@@ -42,10 +42,7 @@ function ShellContent() {
   return (
     <div className="app-shell">
       <header className="app-header">
-        <span className="wordmark">
-          Worship Badi
-          <span className="brand-dot" aria-hidden="true" />
-        </span>
+        <span className="wordmark">Worship Badi</span>
         <nav aria-label="Workspace">
           <button
             type="button"

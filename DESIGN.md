@@ -68,6 +68,8 @@ Light mode uses an off-white surface, white fields, dark green-neutral text and 
 
 ## Typography
 
+The wordmark reads “Worship Badi” without a decorative dot or trailing punctuation.
+
 Use the platform UI sans stack for these native-style controls. The settings heading is 32px; the song-list heading is 24px and editor heading 21px. Section titles are 18px, lyric inputs 16px, song titles 22px, and helper/status text 12px. These are operator controls, not audience typography; bundled scene fonts remain L03 work.
 
 ## Layout

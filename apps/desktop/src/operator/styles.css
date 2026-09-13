@@ -83,12 +83,6 @@ input {
   align-items: baseline;
   gap: 5px;
 }
-.brand-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--accent);
-}
 .device-label {
   color: var(--muted);
   font-size: 12px;
