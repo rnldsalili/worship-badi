@@ -1,6 +1,6 @@
 # L01 settings and process contracts
 
-Implemented in app version 0.1.0. Later song/presentation contracts remain planned.
+Implemented in app version 0.1.0. Song contracts are now implemented in [L02](songs.md); presentation remains planned.
 
 ## Data flow
 
@@ -18,7 +18,7 @@ The sandboxed preload exposes only `window.settings`. Main validates the registe
 - `onCloseRequested(callback)` returns an unsubscribe function. The callback receives a main-generated request ID; `completeClose({ requestId, saved })` replies to that request. A stale or unauthorized response cannot close the window.
 - IPC channels are `settings:read`, `settings:update-library-name`, `settings:close-requested`, and `settings:close-complete`. Argument and result definitions live in `@worship-badi/contracts`.
 
-Main-to-utility messages carry a monotonic request ID and a named `read` or `update` command. Requests time out after 15 seconds; utility exit rejects outstanding requests. Subsequent requests reconnect. Database errors preserve the operator draft and never report Saved.
+Main-to-utility messages carry a monotonic request ID and a named settings or song command. Requests time out after 15 seconds; utility exit rejects outstanding requests. Subsequent requests reconnect. Database errors preserve the operator draft and never report Saved.
 
 ## Save and close semantics
 

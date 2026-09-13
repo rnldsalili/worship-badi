@@ -1,6 +1,10 @@
-import type { LibrarySettings } from "@worship-badi/domain";
+import type { LibrarySettings, Song, SongSummary } from "@worship-badi/domain";
+
+import type { SongSaveInput } from "./songs";
 
 export type ErrorCode =
+  | "STALE_REVISION"
+  | "NOT_FOUND"
   | "VALIDATION"
   | "STORAGE"
   | "UNAUTHORIZED"
@@ -58,10 +62,31 @@ export const channels = {
   update: "settings:update-library-name",
 } as const;
 
-export type DatabaseRequest =
-  | { id: number; method: "read" }
-  | { id: number; method: "update"; input: { name: string } };
+export interface DatabaseOutputs {
+  read: LibrarySettings;
+  update: LibrarySettings;
+  "songs.list": SongSummary[];
+  "songs.get": Song;
+  "songs.save": Song;
+}
+export type DatabaseValue = DatabaseOutputs[keyof DatabaseOutputs];
+export type DatabaseCommand =
+  | { method: "read" }
+  | { method: "update"; input: { name: string } }
+  | { method: "songs.list"; input: { query: string } }
+  | { method: "songs.get"; input: { id: string } }
+  | { method: "songs.save"; input: SongSaveInput };
+export type DatabaseRequest = DatabaseCommand & { id: number };
 export interface DatabaseReply {
   id: number;
-  result: Result<LibrarySettings>;
+  result: Result<DatabaseValue>;
 }
+
+export {
+  parseSongId,
+  parseSongQuery,
+  parseSongSave,
+  songChannels,
+  songContentKey,
+} from "./songs";
+export type { SongsBridge, SongSaveInput } from "./songs";

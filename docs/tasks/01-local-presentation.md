@@ -12,7 +12,7 @@
 
 ## Global constraints
 
-- L01 implementation was explicitly authorized and is implemented. Later tasks require their own implementation authorization.
+- L01 and L02 implementation was explicitly authorized and is implemented. Later tasks require their own implementation authorization.
 - All workspace packages use @worship-badi/* names.
 - Bun manages development; Electron uses its bundled Node.js; never use bun:sqlite in Electron.
 - No network/login dependency, no renderer database access, no query-cache live-state authority.
@@ -56,7 +56,7 @@ Automated checks use bun run test through a Node-compatible runner. Native datab
 
 ## L02 — Create, edit and find multi-slide songs
 
-**Depends on:** L01. **Status:** Not started.
+**Depends on:** L01. **Status:** Ready for verification. [Build and check evidence](../testing/l02-verification.md).
 
 **Deliverable:** Song list, title/lyric search, named sections, explicit slide add/edit/reorder, autosave and restored content.
 
@@ -64,9 +64,9 @@ Automated checks use bun run test through a Node-compatible runner. Native datab
 
 **Interfaces:** songs.list({query}), songs.get({id}), songs.save({song, expectedRevision}) return committed data or validation/stale-revision/storage errors. Save commands serialize per song; stale responses cannot overwrite newer drafts. Query invalidation follows commit.
 
-- [ ] Add song schema/repository and IPC validation with persistence, ordering, and stale-revision tests.
-- [ ] Build Form-based editing and Query-based reads with Saving/Saved/Error states; debounce saves by 300 ms and flush before navigation/normal close.
-- [ ] Add failure recovery preserving unsaved form content, search cancellation/stale-result protection, and restart coverage.
+- [x] Add song schema/repository and IPC validation with persistence, ordering, and stale-revision tests.
+- [x] Build Form-based editing and Query-based reads with Saving/Saved/Error states; debounce saves by 300 ms and flush before navigation/normal close.
+- [x] Add failure recovery preserving unsaved form content, search cancellation/stale-result protection, and restart coverage.
 
 **Manual verification:**
 

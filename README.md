@@ -1,6 +1,6 @@
 # Worship Badi
 
-An offline worship preparation and presentation desktop app. **L01 is implemented:** a local library name with autosave, restart persistence, and a packaged macOS ARM64 app. Song editing and audience presentation are planned next.
+An offline worship preparation and presentation desktop app. **L01 and L02 are implemented:** persistent library settings plus a multi-slide song editor, title/lyric search, autosave and restart persistence. Preview and audience presentation are next.
 
 ## Develop
 
@@ -47,6 +47,14 @@ bun run package:win
 
 To exercise the packaged app with the same tests, set `BADI_EXECUTABLE` to its absolute executable path, then run `bunx playwright test`. Windows CI does this after packaging and also runs the Electron-native database tests. A configured workflow is not proof that Windows checks ran.
 
+## Create and edit songs
+
+The app opens on **Songs**. Click **New song**, name it, enter lyrics in the first slide, and use **Add slide** and **Add section** to structure it. Use the move buttons to reorder slides within a section or reorder sections. Search by title or lyric text in the left pane.
+
+Wait for **Saved**, or use **Save now**. Opening another song, opening settings, and normal Close/Quit flush the draft first. A failed save keeps the editor open with your text and **Retry**. If another version was committed, **Save as new song** preserves your draft as a separate song.
+
+Select **Library settings** in the header to rename the local library. No preview or live output is implemented yet. Whole-song deletion, section/slide removal and imports are outside this increment.
+
 ## Settings and recovery
 
 The app creates **My Library** on first launch. Names retain Unicode and internal spaces, with surrounding whitespace trimmed. Blank names remain visible as an unsaved draft. Autosave waits 300 ms; **Saved** appears only after a committed result. **Save now** flushes immediately.
@@ -64,6 +72,6 @@ bun run scripts/storage-fault.mjs /absolute/path/to/disposable-profile recover
 # Click Retry. Expect Saved.
 ```
 
-The harness installs/removes a SQLite trigger using Electron's runtime. It is not part of the packaged app and does not delete data.
+The harness installs/removes SQLite triggers for settings and song inserts/updates using Electron's runtime. It is not part of the packaged app and does not delete data.
 
-See [documentation](docs/README.md), [settings contracts](docs/architecture/settings.md), and [L01 evidence and manual checks](docs/testing/l01-verification.md).
+See [documentation](docs/README.md), [settings contracts](docs/architecture/settings.md), and [L01 evidence](docs/testing/l01-verification.md), and [L02 evidence and manual checks](docs/testing/l02-verification.md).

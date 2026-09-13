@@ -10,7 +10,7 @@ The planned interface uses React inside an Electron desktop application. This pl
 
 ## Stack
 
-The existing architecture specifies Electron, React, strict TypeScript, Bun workspaces and Turborepo, with Ultracite using Oxlint/Oxfmt. Local persistence uses Drizzle and better-sqlite3 in an Electron utility process. TanStack Router, Form and Query support the operator interface. Cloudflare Workers is an optional later backend. The L01 application scaffold and local settings are implemented; versions and compatibility evidence are documented in docs/architecture/settings.md. See [architecture](docs/architecture/overview.md).
+The existing architecture specifies Electron, React, strict TypeScript, Bun workspaces and Turborepo, with Ultracite using Oxlint/Oxfmt. Local persistence uses Drizzle and better-sqlite3 in an Electron utility process. TanStack Router, Form and Query support the operator interface. Cloudflare Workers is an optional later backend. The L01 application scaffold, local settings and L02 song editor/search are implemented; versions and compatibility evidence are documented in docs/architecture/settings.md. See [architecture](docs/architecture/overview.md).
 
 ## Users
 
@@ -26,7 +26,7 @@ Operators work on a desktop computer with one selected audience display. Windowe
 
 ## Capabilities and Constraints
 
-L01 local library settings, autosave, restart persistence, and a macOS ARM64 app bundle are implemented. The presentation capabilities below remain planned. Detailed requirements remain in [product requirements](docs/product/requirements.md), [Bible design](docs/product/bibles.md), and the sequential [task index](docs/tasks/README.md).
+Local library settings, song creation/editing with ordered sections/slides, title/lyric search, autosave and restart persistence are implemented through L02. Preview and audience presentation remain planned. Detailed requirements remain in [product requirements](docs/product/requirements.md), [Bible design](docs/product/bibles.md), and the sequential [task index](docs/tasks/README.md).
 
 - The first local slice covers song creation, named lyric sections and explicit slides, search, durable editing, preview, frozen Go Live, slide navigation, blackout, managed looping local video and recovery.
 - Preview and Live are separate. Go Live captures the whole song or selected Bible passage, including resolved content, layout and media identity. Edits, imports, searches and future synchronization cannot mutate that captured sequence. Next/Previous stops at its boundaries.
@@ -43,7 +43,7 @@ The product name is Worship Badi. No additional brand voice, logo or visual iden
 
 ## Evidence on Hand
 
-The repository contains product requirements, architecture and task plans, plus a [manual verification guide](docs/testing/manual-verification.md). The Bible design includes a synthetic fixture seed and required fixture variants. The [L01 verification record](docs/testing/l01-verification.md) distinguishes implemented settings and tested macOS behavior from the remaining planning evidence. No customer testimonials, adoption metrics or production-readiness claims have been established.
+The repository contains product requirements, architecture and task plans, plus a [manual verification guide](docs/testing/manual-verification.md). The Bible design includes a synthetic fixture seed and required fixture variants. The [L02 verification record](docs/testing/l02-verification.md) distinguishes implemented settings and tested macOS behavior from the remaining planning evidence. No customer testimonials, adoption metrics or production-readiness claims have been established.
 
 ## Product Principles
 

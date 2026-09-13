@@ -18,11 +18,35 @@ port.on("message", ({ data }: { data: DatabaseRequest }) => {
     let result: DatabaseReply["result"];
     try {
       repository ??= await openSettings(file, migrations);
-      const value =
-        data.method === "read"
-          ? repository.read()
-          : repository.updateLibraryName(data.input);
-      result = { ok: true, value };
+      switch (data.method) {
+        case "read": {
+          result = { ok: true, value: repository.read() };
+          break;
+        }
+        case "update": {
+          result = {
+            ok: true,
+            value: repository.updateLibraryName(data.input),
+          };
+          break;
+        }
+        case "songs.list": {
+          result = { ok: true, value: repository.songs.list(data.input) };
+          break;
+        }
+        case "songs.get": {
+          result = repository.songs.get(data.input);
+          break;
+        }
+        case "songs.save": {
+          result = repository.songs.save(data.input);
+          break;
+        }
+        default: {
+          result = failure("VALIDATION", "Unknown database command.");
+          break;
+        }
+      }
     } catch (error) {
       console.error("Database operation failed:", error);
       const newer =

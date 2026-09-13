@@ -1,6 +1,6 @@
 # Task index
 
-**L01: Ready for verification.** The packaged local-settings increment is implemented; see [L01 evidence](../testing/l01-verification.md). All later tasks remain **Not started** and are not authorized by this implementation.
+**L01 and L02: Ready for verification.** Settings and the song editor/search are implemented; see [L01 evidence](../testing/l01-verification.md) and [L02 evidence](../testing/l02-verification.md). L03 onward remains **Not started** and is not authorized by this implementation.
 
 The first two plans are sequenced application increments with manual acceptance procedures. Later tasks are product backlog items with observable acceptance, and require a focused implementation plan before coding. This prevents the full roadmap from becoming a speculative single implementation pass.
 

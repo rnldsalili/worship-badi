@@ -53,9 +53,9 @@ Login explicitly links the local library or opens an existing account library. L
 
 D1 stores structured records; private R2 stores media. Worker-authorized short-lived transfers require ownership checks, completion verification, and local download before offline readiness. Queues and Durable Objects need a demonstrated requirement.
 
-## Implemented L01 foundation
+## Implemented local foundation
 
-The settings/database/process foundation is implemented in version 0.1.0. See [settings contracts and migration behavior](settings.md), [setup](../../README.md), and [L01 evidence](../testing/l01-verification.md). Audience output, songs, media and cloud behavior above remain planned.
+The settings/database/process foundation (L01) and song editor/search (L02) are implemented in version 0.2.0. See [settings contracts and migration behavior](settings.md), [setup](../../README.md), and [L01 evidence](../testing/l01-verification.md). See [song contracts](songs.md) for L02. Audience output, media and cloud behavior above remain planned.
 
 ## Toolchain baseline and evidence
 

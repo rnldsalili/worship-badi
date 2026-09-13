@@ -1,5 +1,5 @@
-import { channels } from "@worship-badi/contracts";
-import type { SettingsBridge } from "@worship-badi/contracts";
+import { channels, songChannels } from "@worship-badi/contracts";
+import type { SettingsBridge, SongsBridge } from "@worship-badi/contracts";
 import { contextBridge, ipcRenderer } from "electron";
 
 let closeCallback: ((requestId: string) => void) | undefined;
@@ -23,3 +23,10 @@ const bridge: SettingsBridge = {
   updateLibraryName: (input) => ipcRenderer.invoke(channels.update, input),
 };
 contextBridge.exposeInMainWorld("settings", bridge);
+
+const songs: SongsBridge = {
+  list: (input) => ipcRenderer.invoke(songChannels.list, input),
+  get: (input) => ipcRenderer.invoke(songChannels.get, input),
+  save: (input) => ipcRenderer.invoke(songChannels.save, input),
+};
+contextBridge.exposeInMainWorld("songs", songs);

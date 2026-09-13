@@ -28,7 +28,7 @@ jobs:
       - uses: actions/upload-artifact@v7.0.1
         if: always()
         with:
-          name: windows-l01-evidence
+          name: windows-desktop-evidence
           path: |
             test-results/
             apps/desktop/dist/builder-effective-config.yaml

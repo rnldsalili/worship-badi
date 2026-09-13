@@ -1,5 +1,7 @@
 # L01 verification record
 
+Historical version 0.1.0 evidence. See [L02 verification](l02-verification.md) for the current song-enabled app.
+
 **Status:** Ready for verification. Implemented in application version 0.1.0 on branch `feat/l01-persistent-settings`, 2026-09-13. Later tasks remain Not started.
 
 ## Environment and deliverable

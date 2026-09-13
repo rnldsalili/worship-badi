@@ -24,6 +24,9 @@ test("offline library edits persist across app restart and profiles stay isolate
   try {
     let app = await launch(profile);
     let page = await app.firstWindow();
+    await page
+      .getByRole("button", { name: "Library settings", exact: true })
+      .click();
     await page.context().setOffline(true);
     await expect(page.getByLabel("Library name", { exact: true })).toHaveValue(
       "My Library"
@@ -39,6 +42,9 @@ test("offline library edits persist across app restart and profiles stay isolate
     await app.close();
     app = await launch(profile);
     page = await app.firstWindow();
+    await page
+      .getByRole("button", { name: "Library settings", exact: true })
+      .click();
     await page.context().setOffline(true);
     await expect(page.getByLabel("Library name", { exact: true })).toHaveValue(
       "Grace  敬拜"
@@ -51,12 +57,18 @@ test("offline library edits persist across app restart and profiles stay isolate
     await app.waitForEvent("close");
     app = await launch(profile);
     page = await app.firstWindow();
+    await page
+      .getByRole("button", { name: "Library settings", exact: true })
+      .click();
     await expect(page.getByLabel("Library name", { exact: true })).toHaveValue(
       "Close flush"
     );
     await app.close();
     app = await launch(other);
     page = await app.firstWindow();
+    await page
+      .getByRole("button", { name: "Library settings", exact: true })
+      .click();
     await expect(page.getByLabel("Library name", { exact: true })).toHaveValue(
       "My Library"
     );
@@ -82,6 +94,9 @@ test("invalid drafts block normal close; narrow IPC rejects malformed input", as
   });
   try {
     const page = await app.firstWindow();
+    await page
+      .getByRole("button", { name: "Library settings", exact: true })
+      .click();
     await expect(page.getByLabel("Library name", { exact: true })).toHaveValue(
       "My Library"
     );
@@ -135,6 +150,9 @@ test("a real storage failure retains the draft, blocks closing, and can be retri
   });
   try {
     const page = await app.firstWindow();
+    await page
+      .getByRole("button", { name: "Library settings", exact: true })
+      .click();
     await expect(page.getByLabel("Library name", { exact: true })).toHaveValue(
       "My Library"
     );
@@ -193,6 +211,9 @@ test("a second window using the same preload cannot read or update the operator 
   });
   try {
     const page = await app.firstWindow();
+    await page
+      .getByRole("button", { name: "Library settings", exact: true })
+      .click();
     await expect(page.getByLabel("Library name", { exact: true })).toHaveValue(
       "My Library"
     );
@@ -214,7 +235,7 @@ test("a second window using the same preload cannot read or update the operator 
         try {
           await intruder.loadURL(operator.webContents.getURL());
           return await intruder.webContents.executeJavaScript(
-            "Promise.all([window.settings.read(), window.settings.updateLibraryName({name: 'Intruder'})])"
+            "Promise.all([window.settings.read(), window.settings.updateLibraryName({name: 'Intruder'}), window.songs.list({query: ''}), window.songs.get({id: 'song'}), window.songs.save({})])"
           );
         } finally {
           intruder.destroy();
@@ -230,6 +251,12 @@ test("a second window using the same preload cannot read or update the operator 
         ok: false,
         error: expect.objectContaining({ code: "UNAUTHORIZED" }),
       }),
+      ...Array.from({ length: 3 }, () =>
+        expect.objectContaining({
+          ok: false,
+          error: expect.objectContaining({ code: "UNAUTHORIZED" }),
+        })
+      ),
     ]);
     expect(await page.evaluate(() => window.settings.read())).toMatchObject({
       ok: true,

@@ -12,9 +12,11 @@ import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate, readMigrations } from "./migrate";
 import type { Migration } from "./migrate";
 import { libraries } from "./schema";
+import { createSongsRepository } from "./songs";
 
 export interface LocalSettingsRepository extends SettingsRepository {
   close: () => void;
+  songs: ReturnType<typeof createSongsRepository>;
 }
 
 export async function openSettings(
@@ -47,6 +49,7 @@ export async function openSettings(
     };
     return {
       close: () => sqlite.close(),
+      songs: createSongsRepository(sqlite, read().libraryId),
       read,
       updateLibraryName(input) {
         const name = parseLibraryName(input);

@@ -13,6 +13,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, session } from "electron";
 import type { IpcMainEvent, IpcMainInvokeEvent } from "electron";
 
 import { DatabaseClient } from "./database-client";
+import { registerSongHandlers } from "./song-handlers";
 
 app.setName("Worship Badi");
 const profileIndex = process.argv.indexOf("--profile");
@@ -55,6 +56,8 @@ if (app.requestSingleInstanceLock()) {
         operator.webContents.id,
         operatorUrl
       );
+
+    registerSongHandlers(database, authorized);
 
     ipcMain.handle(channels.read, (event, ...args: unknown[]) => {
       if (!authorized(event)) {

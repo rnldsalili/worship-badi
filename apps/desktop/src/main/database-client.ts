@@ -1,10 +1,11 @@
 import { failure } from "@worship-badi/contracts";
 import type {
   DatabaseReply,
-  DatabaseRequest,
+  DatabaseCommand,
+  DatabaseOutputs,
+  DatabaseValue,
   Result,
 } from "@worship-badi/contracts";
-import type { LibrarySettings } from "@worship-badi/domain";
 import { utilityProcess } from "electron";
 import type { UtilityProcess } from "electron";
 
@@ -14,7 +15,7 @@ export class DatabaseClient {
   private readonly pending = new Map<
     number,
     {
-      resolve: (value: Result<LibrarySettings>) => void;
+      resolve: (value: Result<DatabaseValue>) => void;
       timer: ReturnType<typeof setTimeout>;
     }
   >();
@@ -67,11 +68,9 @@ export class DatabaseClient {
     this.pending.clear();
   }
 
-  request(
-    command:
-      | Omit<Extract<DatabaseRequest, { method: "read" }>, "id">
-      | Omit<Extract<DatabaseRequest, { method: "update" }>, "id">
-  ): Promise<Result<LibrarySettings>> {
+  request<C extends DatabaseCommand>(
+    command: C
+  ): Promise<Result<DatabaseOutputs[C["method"]]>> {
     try {
       const child = this.start();
       this.nextId += 1;
@@ -81,7 +80,11 @@ export class DatabaseClient {
           // End this connection before allowing a retry; a timed-out write cannot race a new service.
           this.stop();
         }, 15_000);
-        this.pending.set(id, { resolve, timer });
+        this.pending.set(id, {
+          resolve: (value) =>
+            resolve(value as Result<DatabaseOutputs[C["method"]]>),
+          timer,
+        });
         child.postMessage({ ...command, id });
       });
     } catch {

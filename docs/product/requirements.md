@@ -43,4 +43,8 @@ Autosave uses a short debounce and visible Saving/Saved/Error state. Saved means
 
 ## Documentation and task policy
 
-L01 implementation was subsequently authorized and is implemented. Later tasks still require explicit implementation authorization. Tasks must identify dependencies, an observable deliverable, automated checks, reproducible manual checks, failure cases, and evidence. Platform or hardware limitations are recorded explicitly. Later cloud and advanced feature milestones receive detailed executable tasks after their own product design is approved.
+L01 and L02 implementation was subsequently authorized and is implemented. Later tasks still require explicit implementation authorization. Tasks must identify dependencies, an observable deliverable, automated checks, reproducible manual checks, failure cases, and evidence. Platform or hardware limitations are recorded explicitly. Later cloud and advanced feature milestones receive detailed executable tasks after their own product design is approved.
+
+## Implemented L02 editor decisions
+
+The user selected a split song-list/editor layout. Songs open on the left through title/lyric search; named sections and explicit slides are edited on the right. Library settings remains a separate route. The editor provides add/reorder controls and preserves failed drafts when navigating or closing. Revision conflicts can be preserved as a new song instead of overwriting the committed version. See [song contracts and limits](../architecture/songs.md). Audience output remains L03 onward.
