@@ -383,7 +383,12 @@ input::placeholder {
   border-radius: 6px;
 }
 .theme-toggle {
-  font-size: 12px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 8px;
+  flex-shrink: 0;
 }
 @media (max-width: 760px) {
   .app-header {

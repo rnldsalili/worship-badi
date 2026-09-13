@@ -84,7 +84,7 @@ Inputs and buttons use 6px corners and thin borders. The status indicator is a s
 
 ## Components
 
-Inputs have persistent labels, helper text, an error association, and a 2px focus outline offset by 4px. Buttons retain visible hover, active, disabled, and focus states. Saving/Saved/Not saved is an accessible status output; errors are alerts with Retry. Song list buttons show title and slide count with a tonal selected state. One labelled lyrics textbox replaces individual slide controls. Section headings and -- markers are entered as text. Automatic splitting has an explicit checkbox and a labelled 1–20 line input; a read-only section/slide breakdown explains the result. The main source textarea uses the field palette, 6px corners and a 1.7 line-height. The header theme toggle remains available on both routes.
+Inputs have persistent labels, helper text, an error association, and a 2px focus outline offset by 4px. Buttons retain visible hover, active, disabled, and focus states. Saving/Saved/Not saved is an accessible status output; errors are alerts with Retry. Song list buttons show title and slide count with a tonal selected state. One labelled lyrics textbox replaces individual slide controls. Section headings and -- markers are entered as text. Automatic splitting has an explicit checkbox and a labelled 1–20 line input; a read-only section/slide breakdown explains the result. The main source textarea uses the field palette, 6px corners and a 1.7 line-height. The header theme toggle is a 36px icon-only button: a moon switches to dark mode and a sun switches to light mode. It retains an accessible action label and hover tooltip on both routes.
 
 ## Do's and Don'ts
 

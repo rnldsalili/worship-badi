@@ -49,7 +49,7 @@ To exercise the packaged app with the same tests, set `BADI_EXECUTABLE` to its a
 
 ## Create and edit songs
 
-The app opens in **light mode** on **Songs**. Use the header's **Dark mode / Light mode** toggle to change appearance; your choice is saved per profile.
+The app opens in **light mode** on **Songs**. Use the header's **moon/sun icon** toggle to change appearance; your choice is saved per profile.
 
 Click **New song**, enter its title, and write the whole song in **Lyrics**:
 

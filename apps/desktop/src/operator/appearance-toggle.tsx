@@ -24,20 +24,41 @@ export function AppearanceToggle() {
     }
     setSaving(false);
   };
+  const label =
+    theme === "light" ? "Switch to dark mode" : "Switch to light mode";
   return (
     <div className="appearance-control">
       <button
         type="button"
         className="quiet-button theme-toggle"
-        aria-label={
-          theme === "light" ? "Switch to dark mode" : "Switch to light mode"
-        }
+        aria-label={label}
+        title={label}
         disabled={saving}
         onClick={() => {
           void toggle();
         }}
       >
-        {theme === "light" ? "Dark mode" : "Light mode"}
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+          focusable="false"
+        >
+          {theme === "light" ? (
+            <path d="M20.5 13a8.5 8.5 0 0 1-9.5-9.5A8.5 8.5 0 1 0 20.5 13Z" />
+          ) : (
+            <>
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" />
+            </>
+          )}
+        </svg>
       </button>
       {message ? (
         <p className="appearance-error error-message" role="alert">
