@@ -12,13 +12,13 @@
 
 ## Global constraints
 
-- Documentation only until implementation is explicitly authorized.
+- L01 implementation was explicitly authorized and is implemented. Later tasks require their own implementation authorization.
 - All workspace packages use @worship-badi/* names.
 - Bun manages development; Electron uses its bundled Node.js; never use bun:sqlite in Electron.
 - No network/login dependency, no renderer database access, no query-cache live-state authority.
 - Frozen live song and reconnect-black behavior are confirmed product decisions.
 - Execute one task at a time. Each task must leave a runnable app and update its manual evidence.
-- Task status begins Not started. Manual checks are optional for the user to perform, but the implementer must report which checks they actually ran.
+- Later task status remains Not started. Manual checks are optional for the user to perform, but the implementer must report which checks they actually ran.
 
 ## Files and shared interfaces
 
@@ -32,7 +32,7 @@ Automated checks use bun run test through a Node-compatible runner. Native datab
 
 ## L01 — Launch a packaged desktop app with persistent local settings
 
-**Depends on:** None. **Status:** Not started.
+**Depends on:** None. **Status:** Ready for verification. [Build and check evidence](../testing/l01-verification.md).
 
 **Deliverable:** A real application window with an editable local library name, save status, restart persistence, and a packaged macOS ARM64 build. This makes the toolchain/database foundation manually observable.
 
@@ -40,9 +40,9 @@ Automated checks use bun run test through a Node-compatible runner. Native datab
 
 **Interfaces:** Establish SettingsRepository.read/updateLibraryName and the validated settings IPC bridge. Add a development/test --profile directory override; normal mode uses application user data. One utility process owns the connection.
 
-- [ ] Establish the verified dependency set, scripts, minimal operator route, sandboxed preload and database process. Include the initial migration and a real library-name form.
-- [ ] Test a settings round trip and restart through Electron, migration failure preserving the original, and rejection of invalid IPC/senders.
-- [ ] Produce a macOS ARM64 app bundle; add Windows CI build and native SQLite-load smoke checks. Document missing runner evidence honestly.
+- [x] Establish the verified dependency set, scripts, minimal operator route, sandboxed preload and database process. Include the initial migration and a real library-name form.
+- [x] Test a settings round trip and restart through Electron, migration failure preserving the original, and rejection of invalid IPC/senders.
+- [x] Produce a macOS ARM64 app bundle; add Windows CI build and native SQLite-load smoke checks. Document missing runner evidence honestly.
 
 **Manual verification:**
 

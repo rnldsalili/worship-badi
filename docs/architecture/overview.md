@@ -53,9 +53,13 @@ Login explicitly links the local library or opens an existing account library. L
 
 D1 stores structured records; private R2 stores media. Worker-authorized short-lived transfers require ownership checks, completion verification, and local download before offline readiness. Queues and Durable Objects need a demonstrated requirement.
 
+## Implemented L01 foundation
+
+The settings/database/process foundation is implemented in version 0.1.0. See [settings contracts and migration behavior](settings.md), [setup](../../README.md), and [L01 evidence](../testing/l01-verification.md). Audience output, songs, media and cloud behavior above remain planned.
+
 ## Toolchain baseline and evidence
 
-At planning time the workspace was empty, without Git metadata; the machine reported arm64, Bun 1.4.0, Node 22.23.1. No runtime compatibility or performance tests have passed yet.
+At planning time the workspace was empty, without Git metadata; the machine reported arm64, Bun 1.4.0, Node 22.23.1. That was the planning baseline. L01 now has Electron-native SQLite, desktop persistence, and packaged macOS checks; performance qualification remains future work.
 
 Candidate versions from registry metadata on 2026-09-13: Electron 44.3.0, electron-vite 5.0.0, electron-builder 26.15.3, Vite 7.3.6, @vitejs/plugin-react 5.2.0, React 19.3.0, TypeScript 7.0.2, Turbo 2.10.12, Ultracite 7.11.1, Oxlint 1.82.0, Oxfmt 0.67.0, Drizzle ORM 0.45.2, Drizzle Kit 0.31.10, better-sqlite3 13.0.3. TanStack Router 1.170.35, Query 5.102.8, Form 1.33.5.
 

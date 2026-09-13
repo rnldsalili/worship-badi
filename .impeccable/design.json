@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-09-13T07:18:44.532829+00:00",
+  "title": "Worship Badi design system",
+  "extensions": {
+    "motion": {
+      "control-transition": "border-color 120ms ease-out, background-color 120ms ease-out; only when prefers-reduced-motion is no-preference"
+    },
+    "breakpoints": {
+      "compact-height": "max-height: 560px"
+    },
+    "focus": {
+      "control": "2px solid var(--accent), offset 4px"
+    }
+  }
+}

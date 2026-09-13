@@ -1,5 +1,9 @@
 # Manual verification
 
+## L01 evidence
+
+See [L01 setup, failure harness, and recorded checks](l01-verification.md). Presentation/media regressions do not apply until those features exist.
+
 ## Status vocabulary
 
 Not started: no implementation. Ready for verification: implementer reports checks and supplies build/run steps. Passed: expected results observed. Failed: an expected result was not observed. Not run: hardware, environment or time unavailable. Never turn Not run into Passed.

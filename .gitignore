@@ -1,0 +1,9 @@
+node_modules/
+out/
+dist/
+.turbo/
+test-results/
+playwright-report/
+*.tsbuildinfo
+.DS_Store
+.profiles/

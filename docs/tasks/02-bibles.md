@@ -23,7 +23,7 @@
 
 ## Files and interfaces
 
-Add packages/domain/src/bible.ts, packages/contracts/src/bibles.ts, packages/db-local/src/bibles/*, apps/desktop/src/utility/bible-import/*, apps/desktop/src/main/bible-handlers.ts and apps/desktop/src/operator/features/bibles/*. Fixtures live at apps/desktop/tests/fixtures/zefania/. Do not create a separate parser package unless reuse warrants it.
+Add packages/domain/src/bible.ts, packages/contracts/src/bibles.ts, `packages/db-local/src/bibles/*`, `apps/desktop/src/utility/bible-import/*`, apps/desktop/src/main/bible-handlers.ts and `apps/desktop/src/operator/features/bibles/*`. Fixtures live at apps/desktop/tests/fixtures/zefania/. Do not create a separate parser package unless reuse warrants it.
 
 TranslationId is an opaque ID scoped to LibraryId. Translation stores source metadata, source hash, local displayName and committed status. VerseAddress stores translationId, bookNumber, chapterNumber, verseStart and optional verseEnd. VerseContent holds ordered runs {text, bold, italic} and explicit breaks, plus normalized plainText. ImportJob exposes progress, warnings, error and cancellation; incomplete rows are never returned by Bible reads.
 

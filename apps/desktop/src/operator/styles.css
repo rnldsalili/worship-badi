@@ -1,0 +1,237 @@
+:root {
+  color-scheme: dark;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #e9ece8;
+  background: #181b1a;
+  font-synthesis: none;
+  --surface: #181b1a;
+  --field: #202523;
+  --line: #3e4842;
+  --muted: #aeb9b0;
+  --accent: #b8d9aa;
+  --error: #f1afa0;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+::selection {
+  color: var(--surface);
+  background: var(--accent);
+}
+button,
+input {
+  font: inherit;
+}
+button,
+input {
+  outline-offset: 4px;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.app-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+.app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 28px 40px;
+  border-bottom: 1px solid var(--line);
+}
+.wordmark {
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+}
+.brand-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.device-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+main {
+  width: min(100%, 704px);
+  padding: 52px 40px 40px;
+  margin-inline: auto;
+  flex: 1;
+}
+h1 {
+  font-size: 32px;
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+  font-weight: 600;
+  margin: 0 0 10px;
+  text-wrap: balance;
+}
+.intro {
+  margin: 0;
+  color: var(--muted);
+  font-size: 16px;
+}
+.settings-section {
+  margin-top: 40px;
+  padding-block: 28px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+}
+h2 {
+  font-size: 18px;
+  font-weight: 600;
+  margin: 0;
+}
+.section-description {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 8px 0 28px;
+}
+.save-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.save-status.saved {
+  color: var(--accent);
+}
+.save-status.error {
+  color: var(--error);
+}
+.status-dot {
+  width: 5px;
+  height: 5px;
+  background: currentColor;
+  border-radius: 50%;
+}
+label {
+  display: block;
+  margin-bottom: 10px;
+  font-size: 13px;
+  font-weight: 550;
+}
+input {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid #59665c;
+  border-radius: 6px;
+  color: #e9ece8;
+  background: var(--field);
+  font-size: 16px;
+  caret-color: var(--accent);
+}
+input:hover {
+  border-color: var(--muted);
+}
+input[aria-invalid="true"] {
+  border-color: var(--error);
+}
+input:disabled {
+  color: var(--muted);
+}
+.field-help {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.form-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 22px;
+}
+button {
+  cursor: pointer;
+  padding: 9px 16px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  color: #18201a;
+  background: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  min-height: 36px;
+}
+button:hover {
+  background: #d0e7c6;
+}
+button:active {
+  background: #a5ca96;
+}
+button:disabled {
+  cursor: default;
+  border-color: var(--line);
+  color: var(--muted);
+  background: transparent;
+}
+.error-message {
+  margin: 14px 0 0;
+  color: var(--error);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.local-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 26px;
+  color: var(--muted);
+}
+.local-note svg {
+  flex: none;
+  margin-top: 2px;
+}
+.local-note p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #d0d7cf;
+}
+.local-note span {
+  color: var(--muted);
+}
+footer {
+  padding: 20px 40px;
+  font-size: 11px;
+  color: var(--muted);
+}
+@media (max-height: 560px) {
+  main {
+    padding-block: 28px;
+  }
+  .settings-section {
+    margin-top: 24px;
+    padding-block: 20px;
+  }
+  .section-description {
+    margin-bottom: 18px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  input,
+  button {
+    transition:
+      border-color 120ms ease-out,
+      background-color 120ms ease-out;
+  }
+}

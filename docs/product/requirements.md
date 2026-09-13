@@ -43,4 +43,4 @@ Autosave uses a short debounce and visible Saving/Saved/Error state. Saved means
 
 ## Documentation and task policy
 
-No application implementation is authorized by this documentation pass. Tasks must identify dependencies, an observable deliverable, automated checks, reproducible manual checks, failure cases, and evidence. Platform or hardware limitations are recorded explicitly. Later cloud and advanced feature milestones receive detailed executable tasks after their own product design is approved.
+L01 implementation was subsequently authorized and is implemented. Later tasks still require explicit implementation authorization. Tasks must identify dependencies, an observable deliverable, automated checks, reproducible manual checks, failure cases, and evidence. Platform or hardware limitations are recorded explicitly. Later cloud and advanced feature milestones receive detailed executable tasks after their own product design is approved.

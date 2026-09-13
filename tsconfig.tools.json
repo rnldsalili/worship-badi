@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["oxlint.config.ts", "oxfmt.config.ts", "playwright.config.ts"]
+}
