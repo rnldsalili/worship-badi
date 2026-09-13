@@ -6,6 +6,7 @@
 - Preserve existing work and follow the user's current scope. Planning documents alone do not authorize implementation; an explicit implementation request does.
 - Ask about consequential product decisions that are not already settled. Choose sensible defaults for routine implementation details.
 - Work in small, runnable increments using the dependencies in [docs/tasks/README.md](docs/tasks/README.md). Do not implement the entire roadmap in one pass.
+- Use the `impeccable` skill for all UI-related tasks, including design, implementation, review, and refinement. Read and follow [.agents/skills/impeccable/SKILL.md](.agents/skills/impeccable/SKILL.md) before starting UI work.
 
 ## Keep documentation current
 
