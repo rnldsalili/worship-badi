@@ -4,6 +4,8 @@ Status: design and task planning only. No application has been implemented.
 
 Contributors and agents must follow the root [AGENTS.md](../AGENTS.md), including keeping affected documentation current in the same task.
 
+[Product context](../PRODUCT.md) captures durable audience, purpose and constraints for design work. The detailed documents below define behavior and implementation sequencing.
+
 Read in order:
 
 1. [Product requirements](product/requirements.md)

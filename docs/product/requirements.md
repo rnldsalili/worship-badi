@@ -4,6 +4,8 @@
 
 Worship Badi is an offline-first worship presentation desktop application for church volunteers. Prioritize MacBooks and Apple Silicon; check Windows builds early and qualify Windows hardware and distribution later.
 
+Occasional volunteers who need minimal training and experienced presentation operators are equally important audiences. Confirmed during product-context initialization. Support understandable controls and efficient repeated operation.
+
 ## Non-negotiable behavior
 
 - Preparing and presenting a service never requires an account or network connection.
