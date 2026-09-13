@@ -14,5 +14,7 @@ export const songs = sqliteTable("songs", {
   title: text("title").notNull(),
   revision: integer("revision").notNull(),
   sections: text("sections", { mode: "json" }).$type<SongSection[]>().notNull(),
+  lyricsSource: text("lyrics_source").notNull(),
+  linesPerSlide: integer("lines_per_slide"),
   searchText: text("search_text").notNull(),
 });

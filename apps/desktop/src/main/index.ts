@@ -4,15 +4,30 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import {
+  CloseCompleteSchema,
+  ReadySchema,
+  EmptyArgumentsSchema,
   channels,
   failure,
   isOperatorSender,
   parseLibraryName,
 } from "@worship-badi/contracts";
-import { app, BrowserWindow, dialog, ipcMain, Menu, session } from "electron";
+import { Effect } from "effect";
+import type { Fiber } from "effect";
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  nativeTheme,
+  session,
+} from "electron";
 import type { IpcMainEvent, IpcMainInvokeEvent } from "electron";
 
+import { WorkflowRuntime } from "../shared/workflows";
 import { DatabaseClient } from "./database-client";
+import { PreferencesService } from "./preferences";
 import { registerSongHandlers } from "./song-handlers";
 
 app.setName("Worship Badi");
@@ -27,7 +42,11 @@ if (profileIndex !== -1) {
   app.setPath("userData", directory);
 }
 if (app.requestSingleInstanceLock()) {
-  void app.whenReady().then(() => {
+  void app.whenReady().then(async () => {
+    const runtime = new WorkflowRuntime();
+    const preferences = new PreferencesService(app.getPath("userData"));
+    let theme = await runtime.run(preferences.read());
+    nativeTheme.themeSource = theme;
     const database = new DatabaseClient(
       join(__dirname, "database.js"),
       join(app.getPath("userData"), "library.sqlite"),
@@ -41,9 +60,10 @@ if (app.requestSingleInstanceLock()) {
         : pathToFileURL(join(__dirname, "../renderer/index.html")).href;
     let operator: BrowserWindow | undefined;
     let closeRequest: string | undefined;
-    let closeTimer: ReturnType<typeof setTimeout> | undefined;
+    let closeTimer: Fiber.Fiber<void> | undefined;
     let allowClose = false;
     let rendererReady = false;
+    let themedReady = false;
     const authorized = (event: IpcMainEvent | IpcMainInvokeEvent): boolean =>
       !!operator &&
       !operator.isDestroyed() &&
@@ -58,6 +78,24 @@ if (app.requestSingleInstanceLock()) {
       );
 
     registerSongHandlers(database, authorized);
+    ipcMain.handle(channels.appearance, async (event, input: unknown) => {
+      if (!authorized(event)) {
+        return failure("UNAUTHORIZED", "This window cannot change appearance.");
+      }
+      const result = await runtime.run(preferences.set(input));
+      if (result.ok) {
+        ({ theme } = result.value);
+        nativeTheme.themeSource = theme;
+        operator?.setBackgroundColor(theme === "light" ? "#f7f8f5" : "#181b1a");
+      }
+      return result;
+    });
+    ipcMain.on(channels.ready, (event, input: unknown) => {
+      if (authorized(event) && ReadySchema.safeParse(input).success) {
+        themedReady = true;
+        operator?.show();
+      }
+    });
 
     ipcMain.handle(channels.read, (event, ...args: unknown[]) => {
       if (!authorized(event)) {
@@ -66,7 +104,7 @@ if (app.requestSingleInstanceLock()) {
           "This window cannot access library settings."
         );
       }
-      if (args.length > 0) {
+      if (!EmptyArgumentsSchema.safeParse(args).success) {
         return failure("VALIDATION", "Reading settings takes no arguments.");
       }
       return database.request({ method: "read" });
@@ -81,25 +119,26 @@ if (app.requestSingleInstanceLock()) {
           );
         }
         const name = parseLibraryName(input);
-        if (name === null || extra.length > 0) {
+        if (name === null || !EmptyArgumentsSchema.safeParse(extra).success) {
           return failure("VALIDATION", "Enter a library name.");
         }
         return database.request({ method: "update", input: { name } });
       }
     );
     ipcMain.on(channels.closeComplete, (event, input: unknown) => {
-      if (!authorized(event) || typeof input !== "object" || input === null) {
+      if (!authorized(event)) {
         return;
       }
-      const response = input as Record<string, unknown>;
+      const parsed = CloseCompleteSchema.safeParse(input);
       if (
+        !parsed.success ||
         !closeRequest ||
-        response.requestId !== closeRequest ||
-        typeof response.saved !== "boolean"
+        parsed.data.requestId !== closeRequest
       ) {
         return;
       }
-      clearTimeout(closeTimer);
+      const response = parsed.data;
+      runtime.cancel(closeTimer);
       closeRequest = undefined;
       if (response.saved) {
         allowClose = true;
@@ -144,16 +183,18 @@ if (app.requestSingleInstanceLock()) {
     const createOperator = (): void => {
       allowClose = false;
       rendererReady = false;
+      themedReady = false;
       operator = new BrowserWindow({
         width: 960,
         height: 680,
         minWidth: 640,
         minHeight: 480,
         title: "Worship Badi",
-        backgroundColor: "#181b1a",
+        backgroundColor: theme === "light" ? "#f7f8f5" : "#181b1a",
         show: false,
         webPreferences: {
           preload: join(__dirname, "../preload/index.js"),
+          additionalArguments: [`--badi-theme=${theme}`],
           sandbox: true,
           contextIsolation: true,
           nodeIntegration: false,
@@ -170,7 +211,7 @@ if (app.requestSingleInstanceLock()) {
       operator.webContents.on("did-finish-load", () => {
         rendererReady = true;
       });
-      operator.once("ready-to-show", () => operator?.show());
+
       operator.on("close", (event) => {
         if (allowClose || !rendererReady) {
           return;
@@ -181,21 +222,28 @@ if (app.requestSingleInstanceLock()) {
         }
         closeRequest = randomUUID();
         operator?.webContents.send(channels.closeRequested, closeRequest);
-        closeTimer = setTimeout(() => {
-          closeRequest = undefined;
-          if (operator && !operator.isDestroyed()) {
-            void dialog.showMessageBox(operator, {
-              type: "error",
-              message: "The window could not confirm your changes were saved.",
-              detail:
-                "The app has stayed open to protect your draft. Try closing it again when it responds.",
-              buttons: ["Keep open"],
-            });
-          }
-        }, 20_000);
+        closeTimer = runtime.fork(
+          Effect.sleep(20_000).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                closeRequest = undefined;
+                if (operator && !operator.isDestroyed()) {
+                  void dialog.showMessageBox(operator, {
+                    type: "error",
+                    message:
+                      "The window could not confirm your changes were saved.",
+                    detail:
+                      "The app has stayed open to protect your draft. Try closing it again when it responds.",
+                    buttons: ["Keep open"],
+                  });
+                }
+              })
+            )
+          )
+        );
       });
       operator.on("closed", () => {
-        clearTimeout(closeTimer);
+        runtime.cancel(closeTimer);
         closeRequest = undefined;
         operator = undefined;
       });
@@ -208,11 +256,23 @@ if (app.requestSingleInstanceLock()) {
       }
     });
     app.on("second-instance", () => {
-      operator?.show();
-      operator?.focus();
+      if (themedReady) {
+        operator?.show();
+        operator?.focus();
+      }
     });
     app.on("window-all-closed", () => app.quit());
-    app.on("will-quit", () => database.stop());
+    let disposed = false;
+    app.on("will-quit", (event) => {
+      if (disposed) {
+        return;
+      }
+      event.preventDefault();
+      disposed = true;
+      void Promise.all([database.stop(), runtime.dispose()]).finally(() =>
+        app.quit()
+      );
+    });
   });
 } else {
   app.quit();

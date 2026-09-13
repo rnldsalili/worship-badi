@@ -4,6 +4,8 @@ import { join } from "node:path";
 
 import type Database from "better-sqlite3";
 
+import { migrateLyricsSource } from "./source-migration";
+
 export interface Migration {
   version: number;
   sql: string;
@@ -53,6 +55,9 @@ export async function migrate(
   db.transaction(() => {
     for (const migration of pending) {
       db.exec(migration.sql);
+      if (migration.version === 3) {
+        migrateLyricsSource(db);
+      }
       db.pragma(`user_version = ${migration.version}`);
     }
   })();

@@ -11,6 +11,7 @@
     "@worship-badi/contracts": "workspace:*",
     "@worship-badi/domain": "workspace:*",
     "better-sqlite3": "13.0.3",
-    "drizzle-orm": "0.45.2"
+    "drizzle-orm": "0.45.2",
+    "effect": "4.0.0-rc.115"
   }
 }

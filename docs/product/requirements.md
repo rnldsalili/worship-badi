@@ -29,7 +29,7 @@ Create a song with several lyric slides, save and restart, preview, publish to a
 
 ## Default presentation behavior
 
-- One audience output; English operator interface; readable dark controls.
+- One audience output; English operator interface; light operator controls by default, with a persistent dark-mode toggle.
 - Fixed 16:9 scene coordinates, letterboxing on other display ratios, bundled fonts.
 - Muted looping background video; hard-cut lyric changes initially.
 - Next/Previous stops at the captured sequence boundaries.
@@ -43,8 +43,12 @@ Autosave uses a short debounce and visible Saving/Saved/Error state. Saved means
 
 ## Documentation and task policy
 
-L01 and L02 implementation was subsequently authorized and is implemented. Later tasks still require explicit implementation authorization. Tasks must identify dependencies, an observable deliverable, automated checks, reproducible manual checks, failure cases, and evidence. Platform or hardware limitations are recorded explicitly. Later cloud and advanced feature milestones receive detailed executable tasks after their own product design is approved.
+L01, L02 and E01 implementation was subsequently authorized and is implemented. Later tasks still require explicit implementation authorization. Tasks must identify dependencies, an observable deliverable, automated checks, reproducible manual checks, failure cases, and evidence. Platform or hardware limitations are recorded explicitly. Later cloud and advanced feature milestones receive detailed executable tasks after their own product design is approved.
 
 ## Implemented L02 editor decisions
 
-The user selected a split song-list/editor layout. Songs open on the left through title/lyric search; named sections and explicit slides are edited on the right. Library settings remains a separate route. The editor provides add/reorder controls and preserves failed drafts when navigating or closing. Revision conflicts can be preserved as a new song instead of overwriting the committed version. See [song contracts and limits](../architecture/songs.md). Audience output remains L03 onward.
+The user selected a split song-list/editor layout. Songs open on the left through title/lyric search; a whole-song lyrics textbox and derived slide breakdown appear on the right. Library settings remains a separate route. Section headings and standalone -- separators define structure; new songs split automatically at four entered lines per slide, adjustable or Off. Blank lines are retained and count. The editor preserves raw textbox content and retains failed drafts when navigating or closing. Revision conflicts can be preserved as a new song instead of overwriting the committed version. See [song contracts and limits](../architecture/songs.md). Audience output remains L03 onward.
+
+## E01 editor refinement
+
+The user approved light as the default regardless of OS appearance, a persistent per-profile light/dark toggle, Zod validation, and Effect RC for asynchronous workflows. One full-song textbox replaces per-slide inputs. [Section name] headings support verses, choruses, custom names and repetitions; -- forces a slide boundary. Existing songs preserve manual boundaries with auto-splitting Off. See [the implemented contract](../architecture/editor-workflows.md).

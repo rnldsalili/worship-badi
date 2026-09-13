@@ -12,6 +12,8 @@ const song: Song = {
   libraryId: "library",
   title: "Original",
   revision: 1,
+  lyricsSource: "[Verse 1]\nOriginal",
+  linesPerSlide: null,
   sections: [
     {
       id: "verse",
@@ -115,5 +117,26 @@ test("a conflict cannot be marked Saved by reverting to the former acknowledged 
   controller.edit(song);
   assert.equal(await controller.flush(), false);
   assert.equal(controller.getSnapshot().conflict, true);
+  controller.dispose();
+});
+
+test("invalid lyric syntax remains an editable draft and blocks navigation", async () => {
+  const bridge: SongsBridge = {
+    list: async () => ({ ok: true, value: [] }),
+    get: async () => ({ ok: true, value: song }),
+    save: async ({ song: next }) => ({
+      ok: true,
+      value: { ...next, revision: 2 },
+    }),
+  };
+  const controller = new SongSaveController(song, bridge, () => {});
+  controller.edit({ ...song, lyricsSource: "[]\nUnfinished lyrics" });
+  assert.equal(await controller.flush(), false);
+  assert.equal(
+    controller.getSnapshot().draft.lyricsSource,
+    "[]\nUnfinished lyrics"
+  );
+  controller.edit({ ...song, lyricsSource: "[Verse]\nRecovered lyrics" });
+  assert.equal(await controller.flush(), true);
   controller.dispose();
 });

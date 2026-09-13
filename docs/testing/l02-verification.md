@@ -1,5 +1,7 @@
 # L02 verification record
 
+Historical version 0.2.0 evidence. The per-slide UI was replaced in [E01](editor-refinement-verification.md).
+
 **Status:** Ready for verification. Application version 0.2.0 on `feat/l02-song-editor`, 2026-09-13. L03 and later milestones remain Not started.
 
 ## Environment and deliverable

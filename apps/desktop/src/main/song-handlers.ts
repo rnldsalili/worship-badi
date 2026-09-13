@@ -1,4 +1,5 @@
 import {
+  EmptyArgumentsSchema,
   failure,
   parseSongId,
   parseSongQuery,
@@ -25,7 +26,7 @@ export function registerSongHandlers(
         return failure("UNAUTHORIZED", "This window cannot access songs.");
       }
       const parsed = parse(input);
-      if (!parsed || extra.length) {
+      if (!parsed || !EmptyArgumentsSchema.safeParse(extra).success) {
         return failure(
           "VALIDATION",
           "Check the song title, section names and slide content."

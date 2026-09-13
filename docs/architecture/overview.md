@@ -25,7 +25,7 @@ Create packages only when used. Keep Bible import orchestration in desktop backg
 
 ## Operator and scene state
 
-TanStack Router handles navigation, Form handles editing, and Query handles asynchronous repository calls through typed IPC. Table and Virtual are introduced when a real interface needs them. Query cache is neither durable storage nor the live-state authority.
+TanStack Router handles navigation, Form handles editing, and Query handles repository reads through typed IPC. Scoped Effect workflows own autosave, resource lifetimes, request timeouts and cancellation. Zod defines portable domain and transport schemas. Table and Virtual are introduced when a real interface needs them. Query cache is neither durable storage nor the live-state authority.
 
 Use immutable scene data: source identity/revision, captured slide content, resolved style/layout, and managed media identity. Main stores the currently captured sequence and selected index; audience owns application of the received scene and its continuous playback. Audience never fetches a song or Bible record to resolve a live cue.
 
@@ -55,7 +55,7 @@ D1 stores structured records; private R2 stores media. Worker-authorized short-l
 
 ## Implemented local foundation
 
-The settings/database/process foundation (L01) and song editor/search (L02) are implemented in version 0.2.0. See [settings contracts and migration behavior](settings.md), [setup](../../README.md), and [L01 evidence](../testing/l01-verification.md). See [song contracts](songs.md) for L02. Audience output, media and cloud behavior above remain planned.
+The settings/database/process foundation (L01) and song editor/search (L02) are implemented and refined in version 0.3.0. See [settings contracts and migration behavior](settings.md), [setup](../../README.md), and [L01 evidence](../testing/l01-verification.md). See [current editor/Zod/Effect contracts](editor-workflows.md); they supersede L02 per-slide inputs. Audience output, media and cloud behavior above remain planned.
 
 ## Toolchain baseline and evidence
 

@@ -8,6 +8,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@worship-badi/domain": "workspace:*"
+    "@worship-badi/domain": "workspace:*",
+    "zod": "4.6.4"
   }
 }

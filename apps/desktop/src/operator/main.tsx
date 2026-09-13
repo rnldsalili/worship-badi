@@ -9,14 +9,18 @@ import {
   useLocation,
   useNavigate,
 } from "@tanstack/react-router";
+import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
 
+import { AppearanceToggle } from "./appearance-toggle";
 import { SongsScreen } from "./features/songs/songs-screen";
 import { SaveNavigationProvider, useSaveNavigation } from "./navigation";
 import { SettingsScreen } from "./settings-screen";
 
 import "./styles.css";
 import "./features/songs/songs.css";
+
+document.documentElement.dataset.theme = window.appearance.initialTheme;
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -28,6 +32,10 @@ const queryClient = new QueryClient({
   },
 });
 function ShellContent() {
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => window.appearance.ready());
+    return () => cancelAnimationFrame(frame);
+  }, []);
   const { busy, afterSave } = useSaveNavigation();
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -61,6 +69,7 @@ function ShellContent() {
           >
             Library settings
           </button>
+          <AppearanceToggle />
         </nav>
       </header>
       <fieldset className="workspace-content" disabled={busy}>

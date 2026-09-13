@@ -1,16 +1,27 @@
 ---
 name: Worship Badi
-description: Focused dark desktop controls for local library settings.
+description: Light-first desktop song editing with a persistent dark theme.
 colors:
-  surface: "#181b1a"
-  field: "#202523"
-  sidebar: "#1b201d"
-  selection: "#303c31"
-  text: "#e9ece8"
-  muted: "#aeb9b0"
-  line: "#3e4842"
-  accent: "#b8d9aa"
-  error: "#f1afa0"
+  surface: "#f7f8f5"
+  dark-surface: "#181b1a"
+  field: "#ffffff"
+  dark-field: "#202523"
+  sidebar: "#eef1ea"
+  dark-sidebar: "#1b201d"
+  selection: "#dce8d8"
+  dark-selection: "#303c31"
+  text: "#202820"
+  dark-text: "#e9ece8"
+  muted: "#536052"
+  dark-muted: "#aeb9b0"
+  line: "#ccd3ca"
+  dark-line: "#3e4842"
+  accent: "#2f6439"
+  dark-accent: "#b8d9aa"
+  control-border: "#7b8b7c"
+  dark-control-border: "#718174"
+  error: "#a73226"
+  dark-error: "#f1afa0"
 typography:
   heading:
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
@@ -34,8 +45,8 @@ spacing:
   page: "40px"
 components:
   button:
-    backgroundColor: "{colors.accent}"
-    textColor: "#18201a"
+    backgroundColor: "#386e42"
+    textColor: "#ffffff"
     rounded: "{rounded.control}"
     padding: "9px 16px"
   input:
@@ -49,11 +60,11 @@ components:
 
 ## Overview
 
-L01 and L02 implement focused dark desktop controls for settings and the song editor. This documents those operator surfaces, not the future audience presentation workspace. Native-style controls and clear save feedback serve occasional volunteers and experienced operators.
+L01/L02 with E01 provide light-first desktop controls for settings and a full-song text editor. A persistent dark theme supports lower-light use. This documents those operator surfaces, not the future audience presentation workspace. Native-style controls and clear save feedback serve occasional volunteers and experienced operators.
 
 ## Colors
 
-A dark green-neutral surface supports pale text, muted secondary copy, a soft green saved/action accent, and warm error text. Save states include words; color alone carries no required meaning.
+Light mode uses an off-white surface, white fields, dark green-neutral text and green actions. Dark mode preserves the earlier charcoal/soft-green palette. Semantic CSS variables cover both themes, including selection, native field color scheme, focus, error and disabled states. Save states include words; color alone carries no required meaning.
 
 ## Typography
 
@@ -61,7 +72,7 @@ Use the platform UI sans stack for these native-style controls. The settings hea
 
 ## Layout
 
-A single column has a maximum outer width of 704px and 40px horizontal padding. A compact app header frames the page. Horizontal rules separate settings without nested cards. Below 560px viewport height, reduce main and section vertical spacing. The supported window minimum is 640 × 480. The song workspace uses a 280px list and a flexible editor, with independent scrolling beneath a fixed header. At widths up to 760px, the list narrows to 210px and section controls wrap. Song editing content has a maximum width of 800px.
+A single column has a maximum outer width of 704px and 40px horizontal padding. A compact app header frames the page. Horizontal rules separate settings without nested cards. Below 560px viewport height, reduce main and section vertical spacing. The supported window minimum is 640 × 480. The song workspace uses a 280px list and a flexible editor, with independent scrolling beneath a fixed header. At widths up to 760px, the list narrows to 210px and lyric splitting controls wrap. Song editing content has a maximum width of 800px.
 
 ## Elevation & Depth
 
@@ -73,7 +84,7 @@ Inputs and buttons use 6px corners and thin borders. The status indicator is a s
 
 ## Components
 
-Inputs have persistent labels, helper text, an error association, and a 2px focus outline offset by 4px. Buttons retain visible hover, active, disabled, and focus states. Saving/Saved/Not saved is an accessible status output; errors are alerts with Retry. Song list buttons show title and slide count with a tonal selected state. Each lyric slide has a persistent label and explicit Up/Down controls; section ordering uses Move up/Move down. Textareas retain the field palette, 6px corners and a 1.6 line-height.
+Inputs have persistent labels, helper text, an error association, and a 2px focus outline offset by 4px. Buttons retain visible hover, active, disabled, and focus states. Saving/Saved/Not saved is an accessible status output; errors are alerts with Retry. Song list buttons show title and slide count with a tonal selected state. One labelled lyrics textbox replaces individual slide controls. Section headings and -- markers are entered as text. Automatic splitting has an explicit checkbox and a labelled 1–20 line input; a read-only section/slide breakdown explains the result. The main source textarea uses the field palette, 6px corners and a 1.7 line-height. The header theme toggle remains available on both routes.
 
 ## Do's and Don'ts
 

@@ -1,6 +1,6 @@
 # Worship Badi
 
-An offline worship preparation and presentation desktop app. **L01 and L02 are implemented:** persistent library settings plus a multi-slide song editor, title/lyric search, autosave and restart persistence. Preview and audience presentation are next.
+An offline worship preparation and presentation desktop app. **L01 and L02 are implemented:** persistent library settings plus a text-based song editor, title/lyric search, automatic/manual slide splitting, autosave and restart persistence. Preview and audience presentation are next.
 
 ## Develop
 
@@ -45,21 +45,41 @@ bun run package:win
 & "apps/desktop/dist/win-unpacked/Worship Badi.exe" --profile "C:\Temp\worship-badi-l01"
 ```
 
-To exercise the packaged app with the same tests, set `BADI_EXECUTABLE` to its absolute executable path, then run `bunx playwright test`. Windows CI does this after packaging and also runs the Electron-native database tests. A configured workflow is not proof that Windows checks ran.
+To exercise the packaged app with the same tests, set `BADI_EXECUTABLE` to its absolute executable path, then run `bunx playwright test`. Windows CI does this after packaging and also runs the Electron-native database tests. Automatic triggers are temporarily disabled; run **Desktop checks** manually from GitHub Actions using **Run workflow**. A configured workflow is not proof that Windows checks ran.
 
 ## Create and edit songs
 
-The app opens on **Songs**. Click **New song**, name it, enter lyrics in the first slide, and use **Add slide** and **Add section** to structure it. Use the move buttons to reorder slides within a section or reorder sections. Search by title or lyric text in the left pane.
+The app opens in **light mode** on **Songs**. Use the header's **Dark mode / Light mode** toggle to change appearance; your choice is saved per profile.
+
+Click **New song**, enter its title, and write the whole song in **Lyrics**:
+
+```text
+[Verse 1]
+First line
+Second line
+--
+Third line
+Fourth line
+[Chorus]
+Chorus line one
+Chorus line two
+```
+
+Each [Section name] starts a section; repeated names and custom names are supported. A standalone -- forces a slide break. New songs automatically split at four entered lines per slide. Change **Lines per slide** (1–20), or turn automatic splitting Off. Blank lines count; visual wrapping does not. The read-only **Slide breakdown** shows the result.
+
+Prefix literal marker lines with a backslash: `\--` or `\[Chorus]`. Double a leading backslash. Empty sections/slides are supported. A final newline represents an entered blank line.
+
+Raw textbox content is preserved on save. Existing songs are converted automatically with their original boundaries and automatic splitting Off. The migration backs up the database first; older app versions refuse the newer schema.
 
 Wait for **Saved**, or use **Save now**. Opening another song, opening settings, and normal Close/Quit flush the draft first. A failed save keeps the editor open with your text and **Retry**. If another version was committed, **Save as new song** preserves your draft as a separate song.
 
-Select **Library settings** in the header to rename the local library. No preview or live output is implemented yet. Whole-song deletion, section/slide removal and imports are outside this increment.
+Select **Library settings** in the header to rename the local library. Preview and live output are not implemented yet. See [editor syntax and workflow contracts](docs/architecture/editor-workflows.md).
 
 ## Settings and recovery
 
 The app creates **My Library** on first launch. Names retain Unicode and internal spaces, with surrounding whitespace trimmed. Blank names remain visible as an unsaved draft. Autosave waits 300 ms; **Saved** appears only after a committed result. **Save now** flushes immediately.
 
-Normal Close/Quit flushes pending changes and stays open if a save fails. A failed save retains the draft and exposes **Retry**. Force Quit, process crashes, or power loss can lose an unacknowledged draft; no draft journal exists in L01.
+Normal Close/Quit flushes pending changes and stays open if a save fails. A failed save retains the draft and exposes **Retry**. Force Quit, process crashes, or power loss can lose an unacknowledged draft; no durable draft journal exists yet.
 
 Storage is `<profile>/library.sqlite`, with SQLite WAL sidecars. Migrations create SQLite-aware `.bak` files alongside existing databases before applying transactional changes. Newer schemas are refused, and failed migrations preserve the original data. Do not delete or replace a real library to resolve an error. Preserve the profile and backups before troubleshooting.
 
@@ -74,4 +94,4 @@ bun run scripts/storage-fault.mjs /absolute/path/to/disposable-profile recover
 
 The harness installs/removes SQLite triggers for settings and song inserts/updates using Electron's runtime. It is not part of the packaged app and does not delete data.
 
-See [documentation](docs/README.md), [settings contracts](docs/architecture/settings.md), and [L01 evidence](docs/testing/l01-verification.md), and [L02 evidence and manual checks](docs/testing/l02-verification.md).
+See [documentation](docs/README.md), [settings contracts](docs/architecture/settings.md), and [L01 evidence](docs/testing/l01-verification.md), and [current editor verification and manual checks](docs/testing/editor-refinement-verification.md).

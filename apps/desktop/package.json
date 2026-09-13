@@ -1,6 +1,6 @@
 {
   "name": "@worship-badi/desktop",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Offline worship preparation and presentation",
   "author": "Worship Badi",
@@ -21,6 +21,7 @@
     "@worship-badi/db-local": "workspace:*",
     "@worship-badi/domain": "workspace:*",
     "better-sqlite3": "13.0.3",
+    "effect": "4.0.0-rc.115",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   },

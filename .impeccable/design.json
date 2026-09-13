@@ -1,10 +1,10 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-09-13T08:03:57.228419+00:00",
+  "generatedAt": "2026-09-13T08:53:35.330418+00:00",
   "title": "Worship Badi design system",
   "extensions": {
     "motion": {
-      "control-transition": "border-color 120ms ease-out, background-color 120ms ease-out; only when prefers-reduced-motion is no-preference"
+      "control-transition": "border-color 120ms ease-out; only when prefers-reduced-motion is no-preference"
     },
     "breakpoints": {
       "compact-height": "max-height: 560px",
@@ -12,6 +12,11 @@
     },
     "focus": {
       "control": "2px solid var(--accent), offset 4px"
+    },
+    "themes": {
+      "default": "light",
+      "darkSelector": ":root[data-theme=\"dark\"]",
+      "persistence": "profile preferences.json"
     }
   }
 }

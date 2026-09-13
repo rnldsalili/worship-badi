@@ -12,7 +12,7 @@
 
 ## Global constraints
 
-- L01 and L02 implementation was explicitly authorized and is implemented. Later tasks require their own implementation authorization.
+- L01, L02 and E01 implementation was explicitly authorized and is implemented. Later tasks require their own implementation authorization.
 - All workspace packages use @worship-badi/* names.
 - Bun manages development; Electron uses its bundled Node.js; never use bun:sqlite in Electron.
 - No network/login dependency, no renderer database access, no query-cache live-state authority.
@@ -58,7 +58,7 @@ Automated checks use bun run test through a Node-compatible runner. Native datab
 
 **Depends on:** L01. **Status:** Ready for verification. [Build and check evidence](../testing/l02-verification.md).
 
-**Deliverable:** Song list, title/lyric search, named sections, explicit slide add/edit/reorder, autosave and restored content.
+**Deliverable:** Song list, title/lyric search, named sections, ordered slides, autosave and restored content. The original per-slide UI is superseded by [E01](04-editor-refinement.md); use its current textbox-based manual checks.
 
 **Files:** packages/domain/src/song.ts; packages/contracts/src/songs.ts; packages/db-local/src/songs.ts and migrations; apps/desktop/src/operator/features/songs/*; apps/desktop/src/main/song-handlers.ts; apps/desktop/tests/song-persistence.test.ts.
 
@@ -70,7 +70,7 @@ Automated checks use bun run test through a Node-compatible runner. Native datab
 
 **Manual verification:**
 
-1. Create Manual Song with Verse 1 slides Alpha and Beta, then Chorus slide Gamma. Reorder Beta before Alpha.
+1. Create Manual Song. Enter [Verse 1], Beta, --, Alpha, [Chorus], and Gamma on separate lines. The source order now defines the slide order; individual slide controls were replaced in E01.
 2. Wait for Saved, restart, and reopen. Expect title, section names, text and order preserved.
 3. Search Manual, then Gamma. Expect the song by title and lyric text respectively. Clear search; expect the full list.
 4. Enter rapid successive edits and navigate away after saving. Reopen; expect the newest text, not a stale response.
@@ -80,7 +80,7 @@ Automated checks use bun run test through a Node-compatible runner. Native datab
 
 ## L03 — Preview and publish a frozen song to an audience window
 
-**Depends on:** L02. **Status:** Not started.
+**Depends on:** L02 and E01. **Status:** Not started.
 
 **Deliverable:** Matching preview/output text and an explicit Go Live action that captures the entire song.
 

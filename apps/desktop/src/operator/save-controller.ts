@@ -1,6 +1,10 @@
 import { parseLibraryName } from "@worship-badi/contracts";
 import type { Result } from "@worship-badi/contracts";
 import type { LibrarySettings } from "@worship-badi/domain";
+import { Effect } from "effect";
+import type { Fiber } from "effect";
+
+import { WorkflowRuntime } from "../shared/workflows";
 
 interface SaveState {
   draft: string;
@@ -12,7 +16,8 @@ export class SaveController {
   private state: SaveState;
   private committed: string | undefined;
   private revision = 0;
-  private timer: ReturnType<typeof setTimeout> | undefined;
+  private readonly runtime = new WorkflowRuntime();
+  private timer: Fiber.Fiber<void> | undefined;
   private active: Promise<boolean> | undefined;
   private readonly listeners = new Set<() => void>();
 
@@ -41,75 +46,81 @@ export class SaveController {
 
   edit(draft: string): void {
     this.revision += 1;
-    clearTimeout(this.timer);
+    this.runtime.cancel(this.timer);
     this.emit({ draft, message: "", status: "saving" });
-    this.timer = setTimeout(() => {
-      void this.flush();
-    }, 300);
+    this.timer = this.runtime.fork(
+      Effect.sleep(300).pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            void this.flush();
+          })
+        )
+      )
+    );
   }
 
   flush(): Promise<boolean> {
-    clearTimeout(this.timer);
+    this.runtime.cancel(this.timer);
     if (this.active) {
       return this.active;
     }
-    this.active = this.drain().finally(() => {
+    this.active = this.runtime.run(this.drain()).finally(() => {
       this.active = undefined;
     });
     return this.active;
   }
 
-  private async drain(): Promise<boolean> {
-    for (;;) {
-      const { revision } = this;
-      const name = parseLibraryName({ name: this.state.draft });
-      if (name === null) {
-        this.emit({
-          ...this.state,
-          message: "Enter a library name to save your changes.",
-          status: "error",
-        });
-        return false;
+  private drain(): Effect.Effect<boolean> {
+    return Effect.gen({ self: this }, function* workflow() {
+      for (;;) {
+        const { revision } = this;
+        const name = parseLibraryName({ name: this.state.draft });
+        if (name === null) {
+          this.emit({
+            ...this.state,
+            message: "Enter a library name to save your changes.",
+            status: "error",
+          });
+          return false;
+        }
+        if (name === this.committed) {
+          this.emit({ draft: name, message: "", status: "saved" });
+          return true;
+        }
+        this.emit({ ...this.state, message: "", status: "saving" });
+        const result = yield* Effect.tryPromise(() => this.save({ name })).pipe(
+          Effect.catchCause(() =>
+            Effect.succeed<Result<LibrarySettings>>({
+              ok: false,
+              error: {
+                code: "UNAVAILABLE",
+                message: "Your changes could not be saved. Try again.",
+              },
+            })
+          )
+        );
+        if (!result.ok) {
+          // A missing acknowledgement does not prove the transaction failed.
+          this.committed = undefined;
+          this.emit({
+            ...this.state,
+            message: result.error.message,
+            status: "error",
+          });
+          return false;
+        }
+        this.committed = result.value.name;
+        if (revision === this.revision) {
+          this.emit({ draft: this.committed, message: "", status: "saved" });
+          return true;
+        }
       }
-      if (name === this.committed) {
-        this.emit({ draft: name, message: "", status: "saved" });
-        return true;
-      }
-      this.emit({ ...this.state, message: "", status: "saving" });
-      let result: Result<LibrarySettings>;
-      try {
-        // Each committed response must precede the next draft write.
-        // oxlint-disable-next-line no-await-in-loop
-        result = await this.save({ name });
-      } catch {
-        result = {
-          error: {
-            code: "UNAVAILABLE",
-            message: "Your changes could not be saved. Try again.",
-          },
-          ok: false,
-        };
-      }
-      if (!result.ok) {
-        // A missing acknowledgement does not prove the transaction failed.
-        this.committed = undefined;
-        this.emit({
-          ...this.state,
-          message: result.error.message,
-          status: "error",
-        });
-        return false;
-      }
-      this.committed = result.value.name;
-      if (revision === this.revision) {
-        this.emit({ draft: this.committed, message: "", status: "saved" });
-        return true;
-      }
-    }
+    });
   }
 
   dispose(): void {
-    clearTimeout(this.timer);
+    this.runtime.cancel(this.timer);
     this.listeners.clear();
+    void this.runtime.dispose();
   }
 }

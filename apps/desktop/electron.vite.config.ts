@@ -37,7 +37,19 @@ export default defineConfig(({ command }) => ({
   renderer: {
     build: {
       minify: true,
-      rollupOptions: { input: resolve("src/operator/index.html") },
+      rollupOptions: {
+        input: resolve("src/operator/index.html"),
+        output: {
+          manualChunks(id) {
+            if (
+              id.includes("/node_modules/effect/") ||
+              id.includes("/node_modules/zod/")
+            ) {
+              return "workflow-validation";
+            }
+          },
+        },
+      },
     },
     html: command === "serve" ? { cspNonce: nonce } : {},
     plugins: [

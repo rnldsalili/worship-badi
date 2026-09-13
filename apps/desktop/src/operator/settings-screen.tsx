@@ -4,6 +4,7 @@ import type { LibrarySettings } from "@worship-badi/domain";
 import { useLayoutEffect, useState, useSyncExternalStore } from "react";
 
 import { useSaveNavigation } from "./navigation";
+import { rendererRequest } from "./runtime";
 import { SaveController } from "./save-controller";
 
 function LibraryForm({ initial }: { initial: LibrarySettings }) {
@@ -107,7 +108,7 @@ function LibraryForm({ initial }: { initial: LibrarySettings }) {
 export function SettingsScreen() {
   const query = useQuery({
     queryFn: async () => {
-      const result = await window.settings.read();
+      const result = await rendererRequest(() => window.settings.read());
       if (!result.ok) {
         throw new Error(result.error.message);
       }

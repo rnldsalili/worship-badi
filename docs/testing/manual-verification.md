@@ -2,7 +2,7 @@
 
 ## Implemented milestone evidence
 
-See [L01 setup, failure harness, and recorded checks](l01-verification.md). Also see [L02 song verification](l02-verification.md). Presentation/media regressions do not apply until those features exist.
+See [L01 setup, failure harness, and recorded checks](l01-verification.md). Also see [L02 historical song verification](l02-verification.md) and [current E01 checks](editor-refinement-verification.md). Presentation/media regressions do not apply until those features exist.
 
 ## Status vocabulary
 

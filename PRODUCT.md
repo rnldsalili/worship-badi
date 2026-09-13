@@ -10,7 +10,7 @@ The planned interface uses React inside an Electron desktop application. This pl
 
 ## Stack
 
-The existing architecture specifies Electron, React, strict TypeScript, Bun workspaces and Turborepo, with Ultracite using Oxlint/Oxfmt. Local persistence uses Drizzle and better-sqlite3 in an Electron utility process. TanStack Router, Form and Query support the operator interface. Cloudflare Workers is an optional later backend. The L01 application scaffold, local settings and L02 song editor/search are implemented; versions and compatibility evidence are documented in docs/architecture/settings.md. See [architecture](docs/architecture/overview.md).
+The existing architecture specifies Electron, React, strict TypeScript, Bun workspaces and Turborepo, with Ultracite using Oxlint/Oxfmt. Local persistence uses Drizzle and better-sqlite3 in an Electron utility process. TanStack Router, Form and Query support the operator interface. Cloudflare Workers is an optional later backend. The L01 application scaffold, local settings and L02 song editor/search and E01 textbox/theme refinement are implemented; Zod 4 and Effect RC support validation and scoped workflows; current contracts and compatibility evidence are in docs/architecture/editor-workflows.md. See [architecture](docs/architecture/overview.md).
 
 ## Users
 
@@ -26,7 +26,7 @@ Operators work on a desktop computer with one selected audience display. Windowe
 
 ## Capabilities and Constraints
 
-Local library settings, song creation/editing with ordered sections/slides, title/lyric search, autosave and restart persistence are implemented through L02. Preview and audience presentation remain planned. Detailed requirements remain in [product requirements](docs/product/requirements.md), [Bible design](docs/product/bibles.md), and the sequential [task index](docs/tasks/README.md).
+Local library settings, song creation/editing with ordered sections/slides, title/lyric search, autosave and restart persistence are implemented through L02/E01. Songs use a full-song textbox with section headings, -- slide breaks, and optional line-count splitting. Preview and audience presentation remain planned. Detailed requirements remain in [product requirements](docs/product/requirements.md), [Bible design](docs/product/bibles.md), and the sequential [task index](docs/tasks/README.md).
 
 - The first local slice covers song creation, named lyric sections and explicit slides, search, durable editing, preview, frozen Go Live, slide navigation, blackout, managed looping local video and recovery.
 - Preview and Live are separate. Go Live captures the whole song or selected Bible passage, including resolved content, layout and media identity. Edits, imports, searches and future synchronization cannot mutate that captured sequence. Next/Previous stops at its boundaries.
@@ -34,7 +34,7 @@ Local library settings, song creation/editing with ordered sections/slides, titl
 - Save locally first with visible Saving/Saved/Error states. Saved means the database acknowledged the transaction. Save failure preserves the draft and blocks publication of its uncommitted revision. Abrupt termination can lose changes still marked Saving.
 - Bible support follows the local song slice and precedes playlists/cloud sync. Accept user-imported Zefania XML only; no bundled translations or download catalogue. Support multiple translations, browsing, reference/range lookup, text search and passage presentation. Preserve basic emphasis and reference/translation labels; omit notes and cross-references. Each verse begins a slide, with continuations for long verses. Bible imports remain device-local in this milestone.
 - Later milestones add service playlists, reusable templates, expanded media management and recovery. Accounts, synchronization, stage display and advanced integrations remain later scope; they are not prerequisites for local work.
-- Use shared fixed 16:9 scene coordinates, letterboxing, bundled fonts, initially muted looping video and hard-cut lyric changes. Preserve the documented readable dark operator controls and Bible layout defaults when future visual work begins.
+- Use shared fixed 16:9 scene coordinates, letterboxing, bundled fonts, initially muted looping video and hard-cut lyric changes. Preserve the light-first operator controls with a persistent dark toggle and Bible layout defaults when future visual work begins.
 - Keep expensive database/media work away from main and audience rendering. Maintain sandboxed renderers, context isolation, disabled renderer Node integration and validated role-specific IPC.
 
 ## Brand Commitments
@@ -43,7 +43,7 @@ The product name is Worship Badi. No additional brand voice, logo or visual iden
 
 ## Evidence on Hand
 
-The repository contains product requirements, architecture and task plans, plus a [manual verification guide](docs/testing/manual-verification.md). The Bible design includes a synthetic fixture seed and required fixture variants. The [L02 verification record](docs/testing/l02-verification.md) distinguishes implemented settings and tested macOS behavior from the remaining planning evidence. No customer testimonials, adoption metrics or production-readiness claims have been established.
+The repository contains product requirements, architecture and task plans, plus a [manual verification guide](docs/testing/manual-verification.md). The Bible design includes a synthetic fixture seed and required fixture variants. The [current editor verification record](docs/testing/editor-refinement-verification.md) distinguishes implemented settings and tested macOS behavior from the remaining planning evidence. No customer testimonials, adoption metrics or production-readiness claims have been established.
 
 ## Product Principles
 

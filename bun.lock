@@ -20,7 +20,7 @@
     },
     "apps/desktop": {
       "name": "@worship-badi/desktop",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "dependencies": {
         "@tanstack/react-form": "1.33.5",
         "@tanstack/react-query": "5.102.8",
@@ -29,6 +29,7 @@
         "@worship-badi/db-local": "workspace:*",
         "@worship-badi/domain": "workspace:*",
         "better-sqlite3": "13.0.3",
+        "effect": "4.0.0-rc.115",
         "react": "19.3.0",
         "react-dom": "19.3.0",
       },
@@ -45,6 +46,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@worship-badi/domain": "workspace:*",
+        "zod": "4.6.4",
       },
     },
     "packages/db-local": {
@@ -55,11 +57,15 @@
         "@worship-badi/domain": "workspace:*",
         "better-sqlite3": "13.0.3",
         "drizzle-orm": "0.45.2",
+        "effect": "4.0.0-rc.115",
       },
     },
     "packages/domain": {
       "name": "@worship-badi/domain",
       "version": "0.1.0",
+      "dependencies": {
+        "zod": "4.6.4",
+      },
     },
   },
   "trustedDependencies": [
@@ -610,6 +616,8 @@
     "dunder-proto": ["dunder-proto@1.0.1", "", { "dependencies": { "call-bind-apply-helpers": "^1.0.1", "es-errors": "^1.3.0", "gopd": "^1.2.0" } }, "sha512-KIN/nDJBQRcXw0MLVhZE9iQHmG68qAVIBg9CqmUYjmQIhgij9U5MFvrqkUL5FbtyyzZuOeOt0zdeRe4UY7ct+A=="],
 
     "duplexer2": ["duplexer2@0.1.4", "", { "dependencies": { "readable-stream": "^2.0.2" } }, "sha512-asLFVfWWtJ90ZyOUHMqk7/S2w2guQKxUI2itj3d92ADHhxUSbCMGi1f1cBcJ7xM1To+pE/Khbwo1yuNbMEPKeA=="],
+
+    "effect": ["effect@4.0.0-rc.115", "", {}, "sha512-ogYulZ5ffeOzrJqQrG0XOkDO5lKn2s9KNHhoxJy/6wKUkF0i12dlVXWA9TgsgQ+zV/JzizyG0+XMPepZEQX6vw=="],
 
     "ejs": ["ejs@3.1.10", "", { "dependencies": { "jake": "^10.8.5" }, "bin": { "ejs": "bin/cli.js" } }, "sha512-UeJmFfOrAQS8OJWPZ4qtgHyWExa088/MtK5UEyoJGFH67cDEXkZSviOiKRCZ4Xij0zxI3JECgYs3oKx+AizQBA=="],
 

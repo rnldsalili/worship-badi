@@ -8,6 +8,8 @@ const song = {
   libraryId: "library-1",
   title: "  Grace  敬拜  ",
   revision: 0,
+  lyricsSource: "[Verse 1]\nAlpha\nβeta",
+  linesPerSlide: null,
   sections: [
     {
       id: "verse",
@@ -45,6 +47,8 @@ test("content identity ignores object property insertion order and revisions", (
       },
     ],
     revision: 1,
+    lyricsSource: song.lyricsSource,
+    linesPerSlide: null,
     title: "Grace  敬拜",
     libraryId: "library-1",
     id: "song-1",

@@ -25,21 +25,17 @@ test("create, reorder, search and reopen a multi-slide song offline", async () =
     await page.context().setOffline(true);
     await page.getByRole("button", { name: "New song", exact: true }).click();
     await page.getByLabel("Song title", { exact: true }).fill("Manual Song");
-    await page.getByLabel("Verse 1 slide 1", { exact: true }).fill("Alpha");
-    await page.getByRole("button", { name: "Add slide to Verse 1" }).click();
-    await page.getByLabel("Verse 1 slide 2", { exact: true }).fill("Beta");
-    await page.getByRole("button", { name: "Move Verse 1 slide 2 up" }).click();
+    const source = "[Verse 1]\nBeta\n--\nAlpha\n[Chorus]\nGamma 敬拜";
+    await page.getByLabel("Lyrics", { exact: true }).fill(source);
     await expect(
-      page.getByLabel("Verse 1 slide 1", { exact: true })
-    ).toHaveValue("Beta");
-    await page
-      .getByRole("button", { name: "Add section", exact: true })
-      .click();
-    await page.getByLabel("Section 2 name").fill("Chorus");
-    await page.getByLabel("Chorus slide 1", { exact: true }).fill("Gamma 敬拜");
+      page.getByLabel("Lines per slide", { exact: true })
+    ).toHaveValue("4");
     await expect(
       page.getByRole("status", { name: "Song save status" })
     ).toHaveText("Saved");
+    await expect(
+      page.getByRole("region", { name: "Slide breakdown" })
+    ).toContainText("2 sections · 3 slides");
     await page.getByLabel("Search songs").fill("gamma");
     await expect(
       page.getByRole("button", { name: "Open Manual Song", exact: true })
@@ -61,15 +57,12 @@ test("create, reorder, search and reopen a multi-slide song offline", async () =
     await page
       .getByRole("button", { name: "Open Manual Song", exact: true })
       .click();
+    await expect(page.getByLabel("Lyrics", { exact: true })).toHaveValue(
+      source
+    );
     await expect(
-      page.getByLabel("Verse 1 slide 1", { exact: true })
-    ).toHaveValue("Beta");
-    await expect(
-      page.getByLabel("Verse 1 slide 2", { exact: true })
-    ).toHaveValue("Alpha");
-    await expect(
-      page.getByLabel("Chorus slide 1", { exact: true })
-    ).toHaveValue("Gamma 敬拜");
+      page.getByLabel("Lines per slide", { exact: true })
+    ).toHaveValue("4");
     // Navigation must flush the most recent edit before the debounce expires.
     await page.getByLabel("Song title", { exact: true }).fill("Newest title");
     await page

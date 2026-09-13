@@ -3,6 +3,7 @@ import type { Song } from "@worship-badi/domain";
 import { useState, useCallback } from "react";
 
 import { useSaveNavigation } from "../../navigation";
+import { rendererRequest } from "../../runtime";
 import { SongEditor } from "./song-editor";
 
 export function SongsScreen() {
@@ -13,7 +14,7 @@ export function SongsScreen() {
   const library = useQuery({
     queryKey: ["settings"],
     queryFn: async () => {
-      const result = await window.settings.read();
+      const result = await rendererRequest(() => window.settings.read());
       if (!result.ok) {
         throw new Error(result.error.message);
       }
@@ -24,7 +25,10 @@ export function SongsScreen() {
     queryKey: ["songs", query],
     queryFn: async ({ signal }) => {
       signal.throwIfAborted();
-      const result = await window.songs.list({ query });
+      const result = await rendererRequest(
+        () => window.songs.list({ query }),
+        signal
+      );
       signal.throwIfAborted();
       if (!result.ok) {
         throw new Error(result.error.message);
@@ -41,7 +45,10 @@ export function SongsScreen() {
         throw new Error("Select a song.");
       }
       signal.throwIfAborted();
-      const result = await window.songs.get({ id });
+      const result = await rendererRequest(
+        () => window.songs.get({ id }),
+        signal
+      );
       signal.throwIfAborted();
       if (!result.ok) {
         throw new Error(result.error.message);
@@ -59,6 +66,8 @@ export function SongsScreen() {
       libraryId: library.data.libraryId,
       title: "Untitled song",
       revision: 0,
+      lyricsSource: "[Verse 1]\n",
+      linesPerSlide: 4,
       sections: [
         {
           id: crypto.randomUUID(),

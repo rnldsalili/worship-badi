@@ -1,6 +1,6 @@
 {
   "name": "@worship-badi/workspace",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "workspaces": [
     "apps/*",
@@ -15,7 +15,7 @@
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
     "test": "bun run test:unit && bun run test:native && bun run test:desktop",
-    "test:unit": "node --import tsx --test packages/contracts/src/*.test.ts apps/desktop/src/operator/*.test.ts",
+    "test:unit": "node --import tsx --test packages/domain/src/*.test.ts packages/contracts/src/*.test.ts apps/desktop/src/operator/*.test.ts",
     "test:native": "node scripts/native-tests.mjs",
     "test:desktop": "bun run build && playwright test",
     "package:mac": "bun run build && bun run --cwd apps/desktop package:mac",

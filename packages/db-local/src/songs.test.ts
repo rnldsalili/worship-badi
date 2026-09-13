@@ -21,6 +21,8 @@ test("songs persist ordered content, search literal Unicode lyrics, reject stale
       libraryId: repository.read().libraryId,
       title: "Manual Song",
       revision: 0,
+      lyricsSource: "[Verse 1]\nBeta\n--\nAlpha\n[Chorus]\nGamma 敬拜 100%",
+      linesPerSlide: null,
       sections: [
         {
           id: "verse",

@@ -1,5 +1,6 @@
 import { failure, parseSongSave } from "@worship-badi/contracts";
 import type { Result, SongSaveInput } from "@worship-badi/contracts";
+import { compileLyrics, SongSchema } from "@worship-badi/domain";
 import type { Song, SongSummary } from "@worship-badi/domain";
 import type Database from "better-sqlite3";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -26,13 +27,15 @@ export function createSongsRepository(
     }
     return {
       ok: true,
-      value: {
+      value: SongSchema.parse({
         id: row.id,
         libraryId: row.libraryId,
         title: row.title,
         revision: row.revision,
         sections: row.sections,
-      },
+        lyricsSource: row.lyricsSource,
+        linesPerSlide: row.linesPerSlide,
+      }),
     };
   };
   return {
@@ -78,8 +81,22 @@ export function createSongsRepository(
             "This song changed since you opened it. Your draft is still here. Save a copy to keep your changes."
           );
         }
+        let sections;
+        try {
+          sections = compileLyrics(
+            parsed.song.lyricsSource,
+            parsed.song.linesPerSlide,
+            current.ok ? current.value.sections : []
+          );
+        } catch (error) {
+          return failure(
+            "VALIDATION",
+            error instanceof Error ? error.message : "Check the lyric syntax."
+          );
+        }
         const committed = {
           ...parsed.song,
+          sections,
           revision: parsed.expectedRevision + 1,
         };
         const row = {

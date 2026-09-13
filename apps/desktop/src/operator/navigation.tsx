@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import {
   createContext,
   useCallback,
@@ -8,6 +9,8 @@ import {
   useMemo,
 } from "react";
 import type { ReactNode } from "react";
+
+import { rendererRuntime } from "./runtime";
 
 interface NavigationGuard {
   busy: boolean;
@@ -30,47 +33,71 @@ export function SaveNavigationProvider({ children }: { children: ReactNode }) {
       }
     };
   }, []);
-  const afterSave = useCallback(async (action: () => unknown) => {
+  const afterSave = useCallback((action: () => unknown): Promise<void> => {
     if (locked.current) {
-      return;
+      return Promise.resolve();
     }
     locked.current = true;
     setBusy(true);
     setMessage("");
-    try {
-      if (await flusher.current()) {
-        await action();
-      }
-    } catch {
-      setMessage(
-        "Your changes could not be confirmed as saved. Try saving again."
-      );
-    }
-    locked.current = false;
-    setBusy(false);
+    return rendererRuntime.run(
+      Effect.tryPromise(() => flusher.current()).pipe(
+        Effect.flatMap((saved) =>
+          saved
+            ? Effect.tryPromise(() => Promise.resolve(action()))
+            : Effect.void
+        ),
+        Effect.catchCause(() =>
+          Effect.sync(() =>
+            setMessage(
+              "Your changes could not be confirmed as saved. Try saving again."
+            )
+          )
+        ),
+        Effect.asVoid,
+        Effect.ensuring(
+          Effect.sync(() => {
+            locked.current = false;
+            setBusy(false);
+          })
+        )
+      )
+    );
   }, []);
-  useEffect(
-    () =>
-      window.settings.onCloseRequested((requestId) => {
-        if (locked.current) {
-          window.settings.completeClose({ requestId, saved: false });
-          return;
-        }
-        locked.current = true;
-        setBusy(true);
-        void flusher
-          .current()
-          .catch(() => false)
-          .then((saved) => {
-            window.settings.completeClose({ requestId, saved });
-            if (!saved) {
-              locked.current = false;
-              setBusy(false);
-            }
-          });
-      }),
-    []
-  );
+  useEffect(() => {
+    const subscription = rendererRuntime.fork(
+      Effect.scoped(
+        Effect.acquireRelease(
+          Effect.sync(() =>
+            window.settings.onCloseRequested((requestId) => {
+              if (locked.current) {
+                window.settings.completeClose({ requestId, saved: false });
+                return;
+              }
+              locked.current = true;
+              setBusy(true);
+              rendererRuntime.fork(
+                Effect.tryPromise(() => flusher.current()).pipe(
+                  Effect.catchCause(() => Effect.succeed(false)),
+                  Effect.tap((saved) =>
+                    Effect.sync(() => {
+                      window.settings.completeClose({ requestId, saved });
+                      if (!saved) {
+                        locked.current = false;
+                        setBusy(false);
+                      }
+                    })
+                  )
+                )
+              );
+            })
+          ),
+          (unsubscribe) => Effect.sync(unsubscribe)
+        ).pipe(Effect.andThen(Effect.never))
+      )
+    );
+    return () => rendererRuntime.cancel(subscription);
+  }, []);
   const value = useMemo(
     () => ({ busy, register, afterSave }),
     [busy, register, afterSave]

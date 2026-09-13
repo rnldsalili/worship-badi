@@ -1,6 +1,6 @@
 # Task index
 
-**L01 and L02: Ready for verification.** Settings and the song editor/search are implemented; see [L01 evidence](../testing/l01-verification.md) and [L02 evidence](../testing/l02-verification.md). L03 onward remains **Not started** and is not authorized by this implementation.
+**L01, L02 and E01: Ready for verification.** Settings and the song editor/search are implemented; see [L01 evidence](../testing/l01-verification.md) and [L02 evidence](../testing/l02-verification.md). The [E01 editor refinement](04-editor-refinement.md) adds textbox lyrics, themes and workflow foundations. L03 onward remains **Not started** and is not authorized by this implementation.
 
 The first two plans are sequenced application increments with manual acceptance procedures. Later tasks are product backlog items with observable acceptance, and require a focused implementation plan before coding. This prevents the full roadmap from becoming a speculative single implementation pass.
 
@@ -8,7 +8,8 @@ The first two plans are sequenced application increments with manual acceptance 
 | --- | --- | --- | --- | --- |
 | 1 | L01 | Packaged app with persistent local library settings | None | [Local](01-local-presentation.md#l01--launch-a-packaged-desktop-app-with-persistent-local-settings) |
 | 2 | L02 | Durable multi-slide song editor/search | L01 | [Local](01-local-presentation.md#l02--create-edit-and-find-multi-slide-songs) |
-| 3 | L03 | Preview and frozen Go Live on selected display | L02 | [Local](01-local-presentation.md#l03--preview-and-publish-a-frozen-song-to-an-audience-window) |
+| 2a | E01 | Textbox song entry, light/dark themes, Zod/Effect workflows | L02 | [Editor refinement](04-editor-refinement.md) |
+| 3 | L03 | Preview and frozen Go Live on selected display | E01 | [Local](01-local-presentation.md#l03--preview-and-publish-a-frozen-song-to-an-audience-window) |
 | 4 | L04 | Ordered navigation and blackout | L03 | [Local](01-local-presentation.md#l04--navigate-live-slides-and-control-blackout-predictably) |
 | 5 | L05 | Managed looping local video | L04 | [Local](01-local-presentation.md#l05--present-lyrics-over-managed-looping-video) |
 | 6 | L06 | Display/process recovery and local qualification | L05 | [Local](01-local-presentation.md#l06--recover-output-safely-and-qualify-the-local-milestone) |

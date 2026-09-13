@@ -1,6 +1,6 @@
 # L01 settings and process contracts
 
-Implemented in app version 0.1.0. Song contracts are now implemented in [L02](songs.md); presentation remains planned.
+Originally implemented in app version 0.1.0, with [Effect/theme integration in 0.3.0](editor-workflows.md). Song contracts are now implemented in [L02](songs.md); presentation remains planned.
 
 ## Data flow
 
@@ -15,7 +15,7 @@ The sandboxed preload exposes only `window.settings`. Main validates the registe
 - `SettingsBridge.read()` and `updateLibraryName({ name })` return `Promise<Result<LibrarySettings>>`.
 - `Result<T>` is `{ ok: true; value: T }` or `{ ok: false; error: { code; message } }`. Codes: `VALIDATION`, `STORAGE`, `UNAUTHORIZED`, `UNAVAILABLE`.
 - Payload validation accepts exactly one string property, `name`, trims surrounding whitespace, and rejects blank names and additional properties. There is no product-imposed name-length limit in L01.
-- `onCloseRequested(callback)` returns an unsubscribe function. The callback receives a main-generated request ID; `completeClose({ requestId, saved })` replies to that request. A stale or unauthorized response cannot close the window.
+- `onCloseRequested(callback)` returns an unsubscribe function. Zod validates requests/responses; the callback receives a main-generated request ID; `completeClose({ requestId, saved })` replies to that request. A stale or unauthorized response cannot close the window.
 - IPC channels are `settings:read`, `settings:update-library-name`, `settings:close-requested`, and `settings:close-complete`. Argument and result definitions live in `@worship-badi/contracts`.
 
 Main-to-utility messages carry a monotonic request ID and a named settings or song command. Requests time out after 15 seconds; utility exit rejects outstanding requests. Subsequent requests reconnect. Database errors preserve the operator draft and never report Saved.

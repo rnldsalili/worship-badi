@@ -7,5 +7,7 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
   },
-  "dependencies": {}
+  "dependencies": {
+    "zod": "4.6.4"
+  }
 }

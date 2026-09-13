@@ -1,24 +1,15 @@
 import { useForm } from "@tanstack/react-form";
-import type { Song } from "@worship-badi/domain";
-import { useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { compileLyrics } from "@worship-badi/domain";
+import type { Song, SongSection } from "@worship-badi/domain";
+import {
+  useLayoutEffect,
+  useState,
+  useSyncExternalStore,
+  useMemo,
+} from "react";
 
 import { useSaveNavigation } from "../../navigation";
 import { SongSaveController } from "./song-save-controller";
-
-function move<T>(items: T[], index: number, delta: number): T[] {
-  const result = [...items];
-  const target = index + delta;
-  if (target < 0 || target >= result.length) {
-    return result;
-  }
-  const value = result[index];
-  const other = result[target];
-  if (value !== undefined && other !== undefined) {
-    result[index] = other;
-    result[target] = value;
-  }
-  return result;
-}
 
 export function SongEditor({
   initial,
@@ -27,7 +18,7 @@ export function SongEditor({
   initial: Song;
   onCommitted: (song: Song) => void;
 }) {
-  // One controller owns the mounted draft; query refreshes never replace it.
+  // One scoped controller owns the draft, including its exact source text.
   // oxlint-disable-next-line react/hook-use-state
   const [controller] = useState(
     () => new SongSaveController(initial, window.songs, onCommitted)
@@ -61,11 +52,26 @@ export function SongEditor({
     };
   }, [controller, form, register]);
   const { draft } = state;
-  const slideCount = draft.sections.reduce(
-    (count, section) => count + section.slides.length,
-    0
-  );
-  const update = (song: Song) => controller.edit(song);
+  const breakdown = useMemo((): { sections: SongSection[]; error: string } => {
+    try {
+      return {
+        sections: compileLyrics(
+          draft.lyricsSource,
+          draft.linesPerSlide,
+          draft.sections
+        ),
+        error: "",
+      };
+    } catch (error) {
+      return {
+        sections: [],
+        error:
+          error instanceof Error ? error.message : "Check the lyric syntax.",
+      };
+    }
+  }, [draft.lyricsSource, draft.linesPerSlide, draft.sections]);
+  const update = (change: Partial<Song>) =>
+    controller.edit({ ...draft, ...change });
   return (
     <form
       className="song-form"
@@ -77,7 +83,9 @@ export function SongEditor({
       <div className="editor-heading">
         <div>
           <h2>Edit song</h2>
-          <p className="field-help">Changes save automatically.</p>
+          <p className="field-help">
+            Write the lyrics. Choose where each slide begins.
+          </p>
         </div>
         <output
           className={`save-status ${state.status}`}
@@ -103,13 +111,73 @@ export function SongEditor({
               onBlur={field.handleBlur}
               onChange={(event) => {
                 field.handleChange(event.target.value);
-                update({ ...draft, title: event.target.value });
+                update({ title: event.target.value });
               }}
               aria-invalid={!draft.title.trim()}
             />
           </div>
         )}
       </form.Field>
+      <div className="lyrics-tools">
+        <label className="auto-split-toggle">
+          <input
+            type="checkbox"
+            checked={draft.linesPerSlide !== null}
+            onChange={(event) =>
+              update({ linesPerSlide: event.target.checked ? 4 : null })
+            }
+          />
+          Automatically split slides
+        </label>
+        {draft.linesPerSlide === null ? (
+          <span className="field-help">Manual breaks only</span>
+        ) : (
+          <div className="line-limit">
+            <label htmlFor="lines-per-slide">Lines per slide</label>
+            <input
+              id="lines-per-slide"
+              type="number"
+              min={1}
+              max={20}
+              value={
+                Number.isNaN(draft.linesPerSlide) ? "" : draft.linesPerSlide
+              }
+              onChange={(event) =>
+                update({ linesPerSlide: event.target.valueAsNumber })
+              }
+            />
+          </div>
+        )}
+      </div>
+      <label htmlFor="lyrics-source">Lyrics</label>
+      <textarea
+        id="lyrics-source"
+        className="lyrics-source"
+        value={draft.lyricsSource}
+        rows={16}
+        maxLength={512_000}
+        spellCheck={false}
+        aria-describedby="lyrics-help"
+        onChange={(event) => update({ lyricsSource: event.target.value })}
+      />
+      <p id="lyrics-help" className="field-help">
+        Use [Verse 1], [Chorus], or any [Section name]. Put -- on its own line
+        to start a new slide. Blank lines count.
+      </p>
+      <details className="syntax-help">
+        <summary>Lyric formatting help</summary>
+        <p>
+          Type lyrics before a heading to begin a Verse 1 section. Repeat a
+          heading to repeat a section. Explicit -- breaks always take priority
+          over the line limit.
+        </p>
+        <p>
+          For a literal marker, start its line with a backslash:{" "}
+          <code>{"\\--"}</code> or <code>{"\\[Chorus]"}</code>. Use{" "}
+          <code>{"\\\\"}</code> for a leading backslash. A trailing newline adds
+          a blank line.
+        </p>
+      </details>
       {state.status === "error" ? (
         <div className="song-error">
           <p role="alert" className="error-message">
@@ -125,194 +193,41 @@ export function SongEditor({
           ) : null}
         </div>
       ) : null}
-      <div className="song-sections">
-        {draft.sections.map((section, sectionIndex) => (
-          <section
-            className="lyric-section"
-            key={section.id}
-            aria-label={`Section ${sectionIndex + 1}`}
-          >
-            <div className="lyric-section-header">
-              <div className="section-name-field">
-                <label htmlFor={section.id}>
-                  Section {sectionIndex + 1} name
-                </label>
-                <input
-                  id={section.id}
-                  value={section.name}
-                  maxLength={200}
-                  onChange={(event) =>
-                    update({
-                      ...draft,
-                      sections: draft.sections.map((item) =>
-                        item.id === section.id
-                          ? { ...item, name: event.target.value }
-                          : item
-                      ),
-                    })
-                  }
-                />
-              </div>
-              <div className="order-controls">
-                <button
-                  type="button"
-                  className="quiet-button"
-                  disabled={sectionIndex === 0}
-                  aria-label={`Move section ${sectionIndex + 1} up`}
-                  onClick={() =>
-                    update({
-                      ...draft,
-                      sections: move(draft.sections, sectionIndex, -1),
-                    })
-                  }
-                >
-                  Move up
-                </button>
-                <button
-                  type="button"
-                  className="quiet-button"
-                  disabled={sectionIndex === draft.sections.length - 1}
-                  aria-label={`Move section ${sectionIndex + 1} down`}
-                  onClick={() =>
-                    update({
-                      ...draft,
-                      sections: move(draft.sections, sectionIndex, 1),
-                    })
-                  }
-                >
-                  Move down
-                </button>
-              </div>
-            </div>
-            {section.slides.map((slide, slideIndex) => (
-              <div className="lyric-slide" key={slide.id}>
-                <div className="slide-heading">
-                  <label htmlFor={slide.id}>
-                    {section.name || "Section"} slide {slideIndex + 1}
-                  </label>
-                  <div className="order-controls">
-                    <button
-                      type="button"
-                      className="quiet-button"
-                      disabled={slideIndex === 0}
-                      aria-label={`Move ${section.name} slide ${slideIndex + 1} up`}
-                      onClick={() =>
-                        update({
-                          ...draft,
-                          sections: draft.sections.map((item) =>
-                            item.id === section.id
-                              ? {
-                                  ...item,
-                                  slides: move(item.slides, slideIndex, -1),
-                                }
-                              : item
-                          ),
-                        })
-                      }
-                    >
-                      Up
-                    </button>
-                    <button
-                      type="button"
-                      className="quiet-button"
-                      disabled={slideIndex === section.slides.length - 1}
-                      aria-label={`Move ${section.name} slide ${slideIndex + 1} down`}
-                      onClick={() =>
-                        update({
-                          ...draft,
-                          sections: draft.sections.map((item) =>
-                            item.id === section.id
-                              ? {
-                                  ...item,
-                                  slides: move(item.slides, slideIndex, 1),
-                                }
-                              : item
-                          ),
-                        })
-                      }
-                    >
-                      Down
-                    </button>
-                  </div>
-                </div>
-                <textarea
-                  id={slide.id}
-                  value={slide.text}
-                  rows={4}
-                  maxLength={256_000}
-                  placeholder="Enter lyrics for this slide"
-                  onChange={(event) =>
-                    update({
-                      ...draft,
-                      sections: draft.sections.map((item) =>
-                        item.id === section.id
-                          ? {
-                              ...item,
-                              slides: item.slides.map((value) =>
-                                value.id === slide.id
-                                  ? { ...value, text: event.target.value }
-                                  : value
-                              ),
-                            }
-                          : item
-                      ),
-                    })
-                  }
-                />
-              </div>
-            ))}
-            <button
-              type="button"
-              className="quiet-button add-slide"
-              disabled={slideCount >= 1000}
-              aria-label={`Add slide to ${section.name}`}
-              onClick={() =>
-                update({
-                  ...draft,
-                  sections: draft.sections.map((item) =>
-                    item.id === section.id
-                      ? {
-                          ...item,
-                          slides: [
-                            ...item.slides,
-                            { id: crypto.randomUUID(), text: "" },
-                          ],
-                        }
-                      : item
-                  ),
-                })
-              }
-            >
-              Add slide
-            </button>
-          </section>
-        ))}
-      </div>
       <div className="song-editor-actions">
-        <button
-          type="button"
-          className="quiet-button"
-          disabled={draft.sections.length >= 200 || slideCount >= 1000}
-          onClick={() =>
-            update({
-              ...draft,
-              sections: [
-                ...draft.sections,
-                {
-                  id: crypto.randomUUID(),
-                  name: `Section ${draft.sections.length + 1}`,
-                  slides: [{ id: crypto.randomUUID(), text: "" }],
-                },
-              ],
-            })
-          }
-        >
-          Add section
-        </button>
+        <span className="field-help">
+          Changes save automatically on this computer.
+        </span>
         <button type="submit" disabled={state.status === "saved" || busy}>
           Save now
         </button>
       </div>
+      <section className="slide-breakdown" aria-label="Slide breakdown">
+        <h3>Slide breakdown</h3>
+        {breakdown.error ? (
+          <p className="error-message">{breakdown.error}</p>
+        ) : (
+          <p className="field-help">
+            {breakdown.sections.length} sections ·{" "}
+            {breakdown.sections.reduce(
+              (total, section) => total + section.slides.length,
+              0
+            )}{" "}
+            slides
+          </p>
+        )}
+        {breakdown.sections.map((section) => (
+          <div className="breakdown-section" key={section.id}>
+            <h4>{section.name}</h4>
+            <ol>
+              {section.slides.map((slide) => (
+                <li key={slide.id}>
+                  <pre>{slide.text || "(Empty slide)"}</pre>
+                </li>
+              ))}
+            </ol>
+          </div>
+        ))}
+      </section>
     </form>
   );
 }
