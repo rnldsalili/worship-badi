@@ -71,13 +71,13 @@ Prefix literal marker lines with a backslash: `\--` or `\[Chorus]`. Double a lea
 
 Raw textbox content is preserved on save. Existing songs are converted automatically with their original boundaries and automatic splitting Off. The migration backs up the database first; older app versions refuse the newer schema.
 
-Wait for **Saved**, or use **Save now**. Opening another song and normal Close/Quit flush the draft first. A failed save keeps the editor open with your text and **Retry**. If another version was committed, **Save as new song** preserves your draft as a separate song.
+Wait for **Saved**. Opening another song and normal Close/Quit flush the draft first. A failed save keeps the editor open with your text and **Retry**. If another version was committed, **Save as new song** preserves your draft as a separate song.
 
 The app uses one local library; there is no library-name setting. Preview and live output are not implemented yet. See [editor syntax and workflow contracts](docs/architecture/editor-workflows.md).
 
 ## Saving and recovery
 
-Songs share one internal library record. Existing library IDs, names and songs are preserved. Autosave waits 300 ms; **Saved** appears only after a committed result. **Save now** flushes immediately.
+Songs share one internal library record. Existing library IDs, names and songs are preserved. Autosave waits 300 ms; **Saved** appears only after a committed result. There is no manual save button; **Retry** appears only if saving fails.
 
 Normal Close/Quit flushes pending changes and stays open if a save fails. A failed save retains the draft and exposes **Retry**. Force Quit, process crashes, or power loss can lose an unacknowledged draft; no durable draft journal exists yet.
 

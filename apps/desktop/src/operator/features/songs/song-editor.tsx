@@ -27,7 +27,7 @@ export function SongEditor({
     controller.subscribe,
     controller.getSnapshot
   );
-  const { register, busy } = useSaveNavigation();
+  const { register } = useSaveNavigation();
   const form = useForm({
     defaultValues: initial,
     onSubmit: async () => {
@@ -197,9 +197,6 @@ export function SongEditor({
         <span className="field-help">
           Changes save automatically on this computer.
         </span>
-        <button type="submit" disabled={state.status === "saved" || busy}>
-          Save now
-        </button>
       </div>
       <section className="slide-breakdown" aria-label="Slide breakdown">
         <h3>Slide breakdown</h3>

@@ -95,3 +95,5 @@ Inputs have persistent labels, helper text, an error association, and a 2px focu
 - Don't present future preview or audience controls as functioning features before L03.
 
 The single-library app does not expose a library-name field or Library settings navigation.
+
+Song editing uses autosave with visible Saving/Saved/Not saved status. Do not show a redundant manual save button; show Retry only after a failed save.
