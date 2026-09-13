@@ -47,8 +47,10 @@ L01, L02 and E01 implementation was subsequently authorized and is implemented. 
 
 ## Implemented L02 editor decisions
 
-The user selected a split song-list/editor layout. Songs open on the left through title/lyric search; a whole-song lyrics textbox and derived slide breakdown appear on the right. Library settings remains a separate route. Section headings and standalone -- separators define structure; new songs split automatically at four entered lines per slide, adjustable or Off. Blank lines are retained and count. The editor preserves raw textbox content and retains failed drafts when navigating or closing. Revision conflicts can be preserved as a new song instead of overwriting the committed version. See [song contracts and limits](../architecture/songs.md). Audience output remains L03 onward.
+The user selected a split song-list/editor layout. Songs open on the left through title/lyric search; a whole-song lyrics textbox and derived slide breakdown appear on the right. There is one local library; its identity is internal and no rename screen is exposed. Section headings and standalone -- separators define structure; new songs split automatically at four entered lines per slide, adjustable or Off. Blank lines are retained and count. The editor preserves raw textbox content and retains failed drafts when navigating or closing. Revision conflicts can be preserved as a new song instead of overwriting the committed version. See [song contracts and limits](../architecture/songs.md). Audience output remains L03 onward.
 
 ## E01 editor refinement
 
 The user approved light as the default regardless of OS appearance, a persistent per-profile light/dark toggle, Zod validation, and Effect RC for asynchronous workflows. One full-song textbox replaces per-slide inputs. [Section name] headings support verses, choruses, custom names and repetitions; -- forces a slide boundary. Existing songs preserve manual boundaries with auto-splitting Off. See [the implemented contract](../architecture/editor-workflows.md).
+
+The user requested removal of the single-library rename feature. Preserve the internal library record and existing songs for future Bible support; do not expose library naming until multiple libraries provide a real user need.

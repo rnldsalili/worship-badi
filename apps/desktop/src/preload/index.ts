@@ -31,10 +31,6 @@ ipcRenderer.on(channels.closeRequested, (_event, requestId: unknown) => {
 const bridge: SettingsBridge = {
   read: async () =>
     ResponseSchemas.read.parse(await ipcRenderer.invoke(channels.read)),
-  updateLibraryName: async (input) =>
-    ResponseSchemas.update.parse(
-      await ipcRenderer.invoke(channels.update, input)
-    ),
   onCloseRequested: (callback) => {
     closeCallback = callback;
     return () => {

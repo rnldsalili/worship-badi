@@ -1,6 +1,6 @@
 # Worship Badi
 
-An offline worship preparation and presentation desktop app. **L01 and L02 are implemented:** persistent library settings plus a text-based song editor, title/lyric search, automatic/manual slide splitting, autosave and restart persistence. Preview and audience presentation are next.
+An offline worship preparation and presentation desktop app. **L01 and L02 are implemented:** persistent local storage plus a text-based song editor, title/lyric search, automatic/manual slide splitting, autosave and restart persistence. Preview and audience presentation are next.
 
 ## Develop
 
@@ -71,13 +71,13 @@ Prefix literal marker lines with a backslash: `\--` or `\[Chorus]`. Double a lea
 
 Raw textbox content is preserved on save. Existing songs are converted automatically with their original boundaries and automatic splitting Off. The migration backs up the database first; older app versions refuse the newer schema.
 
-Wait for **Saved**, or use **Save now**. Opening another song, opening settings, and normal Close/Quit flush the draft first. A failed save keeps the editor open with your text and **Retry**. If another version was committed, **Save as new song** preserves your draft as a separate song.
+Wait for **Saved**, or use **Save now**. Opening another song and normal Close/Quit flush the draft first. A failed save keeps the editor open with your text and **Retry**. If another version was committed, **Save as new song** preserves your draft as a separate song.
 
-Select **Library settings** in the header to rename the local library. Preview and live output are not implemented yet. See [editor syntax and workflow contracts](docs/architecture/editor-workflows.md).
+The app uses one local library; there is no library-name setting. Preview and live output are not implemented yet. See [editor syntax and workflow contracts](docs/architecture/editor-workflows.md).
 
-## Settings and recovery
+## Saving and recovery
 
-The app creates **My Library** on first launch. Names retain Unicode and internal spaces, with surrounding whitespace trimmed. Blank names remain visible as an unsaved draft. Autosave waits 300 ms; **Saved** appears only after a committed result. **Save now** flushes immediately.
+Songs share one internal library record. Existing library IDs, names and songs are preserved. Autosave waits 300 ms; **Saved** appears only after a committed result. **Save now** flushes immediately.
 
 Normal Close/Quit flushes pending changes and stays open if a save fails. A failed save retains the draft and exposes **Retry**. Force Quit, process crashes, or power loss can lose an unacknowledged draft; no durable draft journal exists yet.
 
@@ -87,11 +87,11 @@ For reproducible failed-write checks **on a disposable profile only**, open the 
 
 ```sh
 bun run scripts/storage-fault.mjs /absolute/path/to/disposable-profile fail
-# Edit the name. Expect Not saved; closing stays open and preserves the draft.
+# Edit the song title or lyrics. Expect Not saved; closing stays open and preserves the draft.
 bun run scripts/storage-fault.mjs /absolute/path/to/disposable-profile recover
 # Click Retry. Expect Saved.
 ```
 
 The harness installs/removes SQLite triggers for settings and song inserts/updates using Electron's runtime. It is not part of the packaged app and does not delete data.
 
-See [documentation](docs/README.md), [settings contracts](docs/architecture/settings.md), and [L01 evidence](docs/testing/l01-verification.md), and [current editor verification and manual checks](docs/testing/editor-refinement-verification.md).
+See [documentation](docs/README.md), [internal library contracts](docs/architecture/settings.md), and [L01 evidence](docs/testing/l01-verification.md), and [current editor verification and manual checks](docs/testing/editor-refinement-verification.md).

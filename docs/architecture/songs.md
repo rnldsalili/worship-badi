@@ -24,7 +24,7 @@ STALE_REVISION prevents overwriting another committed version. VALIDATION reject
 
 ## Editing and save recovery
 
-The app starts on Songs with a searchable list on the left and the selected song editor on the right. The header and independently scrolling panes keep navigation accessible. Library settings remains available in the header. Narrow windows retain the split layout with a smaller list.
+The app starts on Songs with a searchable list on the left and the selected song editor on the right. The header and independently scrolling panes keep navigation accessible. Library identity remains internal; the former rename screen and its navigation have been removed. Narrow windows retain the split layout with a smaller list.
 
 New song creates Untitled song with a [Verse 1] source heading and four lines per slide. A single textbox replaces the former individual slide inputs. Standalone section headings and -- separators define structure; the line limit is optional. A read-only breakdown shows derived slides. Editing source rearranges or removes content.
 

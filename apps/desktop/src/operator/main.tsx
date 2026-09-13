@@ -15,7 +15,6 @@ import { createRoot } from "react-dom/client";
 import { AppearanceToggle } from "./appearance-toggle";
 import { SongsScreen } from "./features/songs/songs-screen";
 import { SaveNavigationProvider, useSaveNavigation } from "./navigation";
-import { SettingsScreen } from "./settings-screen";
 
 import "./styles.css";
 import "./features/songs/songs.css";
@@ -55,17 +54,6 @@ function ShellContent() {
           >
             Songs
           </button>
-          <button
-            type="button"
-            className="nav-button"
-            aria-current={pathname === "/settings" ? "page" : undefined}
-            disabled={busy}
-            onClick={() => {
-              void afterSave(() => navigate({ to: "/settings" }));
-            }}
-          >
-            Library settings
-          </button>
           <AppearanceToggle />
         </nav>
       </header>
@@ -89,13 +77,8 @@ const songsRoute = createRoute({
   path: "/",
   component: SongsScreen,
 });
-const settingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/settings",
-  component: SettingsScreen,
-});
 const router = createRouter({
-  routeTree: rootRoute.addChildren([songsRoute, settingsRoute]),
+  routeTree: rootRoute.addChildren([songsRoute]),
   history: createMemoryHistory({ initialEntries: ["/"] }),
 });
 const root = document.querySelector("#root");

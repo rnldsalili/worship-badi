@@ -29,7 +29,7 @@ The existing SQLite-aware backup runs before pending migrations. Invalid legacy 
 
 ## Zod validation
 
-Zod 4.6.4 is pinned. Portable domain schemas define inferred Song, section, slide, summary, settings and theme types. Strict contract schemas validate settings/song requests and responses, appearance updates, close acknowledgements, database command/reply envelopes, and shutdown messages.
+Zod 4.6.4 is pinned. Portable domain schemas define inferred Song, section, slide, summary, settings and theme types. Strict contract schemas validate internal library/song requests and responses, appearance updates, close acknowledgements, database command/reply envelopes, and shutdown messages.
 
 Main still authorizes the registered operator webContents, top-level frame and exact application URL before accepting payloads. Authorization is separate from validation. Preload validates responses by operation; malformed or mismatched payloads cannot become successful application records. No Effect objects, filesystem access or generic IPC methods are exposed to renderers.
 
@@ -57,3 +57,7 @@ Semantic CSS variables cover both palettes, fields, text, errors, focus, selecti
 Registry metadata was verified before installation. Effect's [v4 installation guide](https://effect.website/docs/v4/getting-started/installation) specifies the `rc` tag and supports the installed TypeScript/Node baseline. Zod's [schema documentation](https://zod.dev/api) and the installed RC type declarations informed the implementation. Exact versions are committed in manifests and `bun.lock`.
 
 See [E01 verification](../testing/editor-refinement-verification.md) for commands, fixtures, and platform limitations.
+
+## Single-library simplification
+
+The library-name form, /settings route, header navigation and renderer rename operation have been removed. Existing library rows and IDs remain unchanged. The internal settings.read bridge still supplies the library ID; its close-request/acknowledgement methods continue to protect song drafts. Song-to-song navigation replaces the removed route in regression checks.

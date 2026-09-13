@@ -16,11 +16,11 @@ Packaged executable: `apps/desktop/dist/mac-arm64/Worship Badi.app/Contents/MacO
 | --- | --- | --- |
 | Frozen-lockfile install | Dependencies and Electron-native SQLite rebuild completed | Passed |
 | Formatting / lint / typecheck | All configured checks passed | Passed |
-| Portable tests | 30 tests covering parser/serializer, Zod contracts, autosave, Effect cleanup, request lifecycle and preferences | Passed |
+| Portable tests | 25 tests covering parser/serializer, Zod contracts, autosave, Effect cleanup, request lifecycle and preferences | Passed |
 | Electron-native tests | 8 tests covering persistence, rollback, schema compatibility and legacy source conversion | Passed |
-| Desktop suite | 9 scenarios covering existing workflows plus theme/source/line-limit behavior | Passed |
+| Desktop suite | 8 scenarios covering existing workflows plus theme/source/line-limit behavior | Passed |
 | macOS ARM64 package | Version 0.3.0 bundle built with migration resources and native SQLite | Passed |
-| Packaged desktop suite | All 9 scenarios passed outside the development server | Passed |
+| Packaged desktop suite | All 8 scenarios passed outside the development server | Passed |
 | Theme inspection | Light/dark at desktop and minimum 640 × 480 viewport; theme transition, field borders, focus and text checked | Passed |
 | Physical networking disconnected | Automated tests use simulated offline mode; host interfaces were not changed | Not run |
 | Windows execution | Workflow retained; no Windows runner executed in this session | Not run |
@@ -39,7 +39,7 @@ Migration tests create schema 2 fixtures and verify source conversion with origi
 
 Effect tests verify cancellation finalizers, timer disposal, serialized saves, uncertain commits, conflicts, invalid draft retention, timeout cleanup, no replacement before process exit, and graceful utility shutdown. Zod tests reject invalid/unknown fields and responses for the wrong operation.
 
-Desktop tests verify light on a fresh profile, persisted dark mode after restart, exact source preservation, default four-line splitting, changing the limit, turning it Off, search, restart persistence, settings regression, failed-write retry, navigation/close guards, preference failure without draft loss, conflict copies, and rejection of another window's settings/song IPC access.
+Desktop tests verify light on a fresh profile, persisted dark mode after restart, exact source preservation, default four-line splitting, changing the limit, turning it Off, search, restart persistence, internal library identity regression, failed-write retry, navigation/close guards, preference failure without draft loss, conflict copies, and rejection of another window's settings/song IPC access.
 
 ## Reproduce manually
 
@@ -71,3 +71,7 @@ Desktop tests verify light on a fresh profile, persisted dark mode after restart
 ## Compatibility and limits
 
 Existing songs migrate with auto-splitting Off. Backups precede migration; do not bypass newer-schema refusal to downgrade. Appearance lives separately in profile preferences. Source edits can rearrange or remove sections/slides directly; whole-song deletion and import remain unimplemented. Force Quit can lose an unacknowledged draft. Effect remains deliberately pinned to the requested release candidate. This is not a production-readiness claim.
+
+## Single-library follow-up
+
+Removed the library-name screen, /settings route and renderer rename API. Replaced obsolete rename UI tests with checks for absent rename controls, preserved internal library identity, profile isolation, and song flushing on normal close. Native compatibility tests retain coverage of historical library metadata. Song switching and failure/retry remain covered.

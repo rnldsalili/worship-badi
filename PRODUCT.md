@@ -26,7 +26,7 @@ Operators work on a desktop computer with one selected audience display. Windowe
 
 ## Capabilities and Constraints
 
-Local library settings, song creation/editing with ordered sections/slides, title/lyric search, autosave and restart persistence are implemented through L02/E01. Songs use a full-song textbox with section headings, -- slide breaks, and optional line-count splitting. Preview and audience presentation remain planned. Detailed requirements remain in [product requirements](docs/product/requirements.md), [Bible design](docs/product/bibles.md), and the sequential [task index](docs/tasks/README.md).
+Local library storage, song creation/editing with ordered sections/slides, title/lyric search, autosave and restart persistence are implemented through L02/E01. Songs use a full-song textbox with section headings, -- slide breaks, and optional line-count splitting. Preview and audience presentation remain planned. Detailed requirements remain in [product requirements](docs/product/requirements.md), [Bible design](docs/product/bibles.md), and the sequential [task index](docs/tasks/README.md).
 
 - The first local slice covers song creation, named lyric sections and explicit slides, search, durable editing, preview, frozen Go Live, slide navigation, blackout, managed looping local video and recovery.
 - Preview and Live are separate. Go Live captures the whole song or selected Bible passage, including resolved content, layout and media identity. Edits, imports, searches and future synchronization cannot mutate that captured sequence. Next/Previous stops at its boundaries.
@@ -56,3 +56,5 @@ The repository contains product requirements, architecture and task plans, plus 
 ## Accessibility & Inclusion
 
 Preserve readable controls, visible save/output states, presentation buttons alongside shortcuts, and isolation of presentation shortcuts from text-entry focus. Bible layout must report unsupported glyphs in preview and split long verses without shrinking text to fit. No additional accessibility standard or user-specific accommodation has been agreed; this remains open for future requirements work.
+
+The single local library is an internal container for songs and future Bible translations. Its rename screen was removed at the user’s request because the app currently supports only one library. Existing records remain intact.

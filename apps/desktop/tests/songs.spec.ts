@@ -65,13 +65,10 @@ test("create, reorder, search and reopen a multi-slide song offline", async () =
     ).toHaveValue("4");
     // Navigation must flush the most recent edit before the debounce expires.
     await page.getByLabel("Song title", { exact: true }).fill("Newest title");
-    await page
-      .getByRole("button", { name: "Library settings", exact: true })
-      .click();
-    await expect(
-      page.getByLabel("Library name", { exact: true })
-    ).toBeVisible();
-    await page.getByRole("button", { name: "Songs", exact: true }).click();
+    await page.getByRole("button", { name: "New song", exact: true }).click();
+    await expect(page.getByLabel("Song title", { exact: true })).toHaveValue(
+      "Untitled song"
+    );
     await page
       .getByRole("button", { name: "Open Newest title", exact: true })
       .click();
@@ -104,9 +101,7 @@ test("a failed song write blocks switching and close, retains the draft, and ret
       "fail",
     ]);
     await page.getByLabel("Song title", { exact: true }).fill("Retained draft");
-    await page
-      .getByRole("button", { name: "Library settings", exact: true })
-      .click();
+    await page.getByRole("button", { name: "New song", exact: true }).click();
     await expect(
       page.getByRole("status", { name: "Song save status" })
     ).toHaveText("Not saved");

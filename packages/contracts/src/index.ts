@@ -77,9 +77,6 @@ export function isOperatorSender(
 }
 export interface SettingsBridge {
   read: () => Promise<Result<LibrarySettings>>;
-  updateLibraryName: (input: {
-    name: string;
-  }) => Promise<Result<LibrarySettings>>;
   onCloseRequested: (callback: (requestId: string) => void) => () => void;
   completeClose: (input: z.infer<typeof CloseCompleteSchema>) => void;
 }
@@ -92,7 +89,6 @@ export const channels = {
   closeComplete: "settings:close-complete",
   closeRequested: "settings:close-requested",
   read: "settings:read",
-  update: "settings:update-library-name",
   appearance: "appearance:set",
   ready: "appearance:ready",
 } as const;

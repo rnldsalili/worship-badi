@@ -10,7 +10,6 @@ import {
   channels,
   failure,
   isOperatorSender,
-  parseLibraryName,
 } from "@worship-badi/contracts";
 import { Effect } from "effect";
 import type { Fiber } from "effect";
@@ -109,22 +108,6 @@ if (app.requestSingleInstanceLock()) {
       }
       return database.request({ method: "read" });
     });
-    ipcMain.handle(
-      channels.update,
-      (event, input: unknown, ...extra: unknown[]) => {
-        if (!authorized(event)) {
-          return failure(
-            "UNAUTHORIZED",
-            "This window cannot change library settings."
-          );
-        }
-        const name = parseLibraryName(input);
-        if (name === null || !EmptyArgumentsSchema.safeParse(extra).success) {
-          return failure("VALIDATION", "Enter a library name.");
-        }
-        return database.request({ method: "update", input: { name } });
-      }
-    );
     ipcMain.on(channels.closeComplete, (event, input: unknown) => {
       if (!authorized(event)) {
         return;
