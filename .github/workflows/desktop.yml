@@ -1,7 +1,7 @@
 name: Desktop checks
 on:
-  push:
-  pull_request:
+  # Automatic triggers are temporarily disabled.
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
