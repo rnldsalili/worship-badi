@@ -6,8 +6,6 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
-  useLocation,
-  useNavigate,
 } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { createRoot } from "react-dom/client";
@@ -35,27 +33,12 @@ function ShellContent() {
     const frame = requestAnimationFrame(() => window.appearance.ready());
     return () => cancelAnimationFrame(frame);
   }, []);
-  const { busy, afterSave } = useSaveNavigation();
-  const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { busy } = useSaveNavigation();
   return (
     <div className="app-shell">
       <header className="app-header">
         <span className="wordmark">Worship Badi</span>
-        <nav aria-label="Workspace">
-          <button
-            type="button"
-            className="nav-button"
-            aria-current={pathname === "/" ? "page" : undefined}
-            disabled={busy}
-            onClick={() => {
-              void afterSave(() => navigate({ to: "/" }));
-            }}
-          >
-            Songs
-          </button>
-          <AppearanceToggle />
-        </nav>
+        <AppearanceToggle />
       </header>
       <fieldset className="workspace-content" disabled={busy}>
         <legend className="sr-only">Library workspace</legend>

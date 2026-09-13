@@ -25,35 +25,36 @@ colors:
 typography:
   heading:
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
-    fontSize: "32px"
+    fontSize: "15px"
     fontWeight: 600
     lineHeight: 1.2
     letterSpacing: "-0.03em"
   section:
-    fontSize: "18px"
+    fontSize: "13px"
     fontWeight: 600
   input:
-    fontSize: "16px"
+    fontSize: "14px"
   helper:
-    fontSize: "12px"
+    fontSize: "11px"
     lineHeight: 1.5
 rounded:
-  control: "6px"
+  control: "4px"
 spacing:
-  control-gap: "10px"
-  section: "28px"
-  page: "40px"
+  tight: "4px"
+  control-gap: "8px"
+  panel: "12px"
+  section: "16px"
 components:
   button:
     backgroundColor: "#386e42"
     textColor: "#ffffff"
     rounded: "{rounded.control}"
-    padding: "9px 16px"
+    padding: "4px 8px"
   input:
     backgroundColor: "{colors.field}"
     textColor: "{colors.text}"
     rounded: "{rounded.control}"
-    padding: "12px 14px"
+    padding: "4px 8px"
 ---
 
 # Worship Badi design system
@@ -70,11 +71,15 @@ Light mode uses an off-white surface, white fields, dark green-neutral text and 
 
 The wordmark reads “Worship Badi” without a decorative dot or trailing punctuation.
 
-Use the platform UI sans stack for these native-style controls. The settings heading is 32px; the song-list heading is 24px and editor heading 21px. Section titles are 18px, lyric inputs 16px, song titles 22px, and helper/status text 12px. These are operator controls, not audience typography; bundled scene fonts remain L03 work.
+Use the platform UI sans stack. Controls use 13px text, titles 15px, lyrics 14px at 1.5 line height, and status/helpers 11px. These are operator controls, not audience typography.
 
 ## Layout
 
-A single column has a maximum outer width of 704px and 40px horizontal padding. A compact app header frames the page. Horizontal rules separate settings without nested cards. Below 560px viewport height, reduce main and section vertical spacing. The supported window minimum is 640 × 480. The song workspace uses a 280px list and a flexible editor, with independent scrolling beneath a fixed header. At widths up to 760px, the list narrows to 210px and lyric splitting controls wrap. Song editing content has a maximum width of 800px.
+Compact density is the default. The 44px header contains the wordmark and theme icon with 12px horizontal padding. The sidebar is 224px, or 196px below 760px. Song rows are 36px with a truncated title and inline slide count; a tooltip retains the full title.
+
+The editor uses 12px padding and a 4/8/12/16px spacing scale. Title and save status share a row; splitting controls and collapsed formatting help sit above the source textbox. The textbox fills remaining height with a 220px minimum and internal scrolling.
+
+At 1100px and above, a 240px slide breakdown sits beside lyrics and scrolls independently. Below that width it is a collapsed disclosure below the textbox with counts in its summary. Expanding help/breakdown or showing errors can scroll the editor pane; the sidebar and header remain available. Keep the 640 × 480 minimum window size.
 
 ## Elevation & Depth
 
@@ -82,11 +87,11 @@ Use flat surfaces with borders and a slightly lighter input field. No shadows or
 
 ## Shapes
 
-Inputs and buttons use 6px corners and thin borders. The status indicator is a small dot paired with text; the local-computer icon uses a consistent 1.5px SVG stroke.
+Inputs and buttons use 4px corners and thin borders. The status indicator is a small dot paired with text; theme icons use a consistent 1.5px SVG stroke.
 
 ## Components
 
-Inputs have persistent labels, helper text, an error association, and a 2px focus outline offset by 4px. Buttons retain visible hover, active, disabled, and focus states. Saving/Saved/Not saved is an accessible status output; errors are alerts with Retry. Song list buttons show title and slide count with a tonal selected state. One labelled lyrics textbox replaces individual slide controls. Section headings and -- markers are entered as text. Automatic splitting has an explicit checkbox and a labelled 1–20 line input; a read-only section/slide breakdown explains the result. The main source textarea uses the field palette, 6px corners and a 1.7 line-height. The header theme toggle is a 36px icon-only button: a moon switches to dark mode and a sun switches to light mode. It retains an accessible action label and hover tooltip in the app header.
+Inputs have persistent labels, helper text, an error association, and a 2px focus outline offset by 2px. Buttons retain visible hover, active, disabled, and focus states. Saving/Saved/Not saved is an accessible status output; errors are alerts with Retry. Song list buttons show a single-line title and slide count with a tonal selected state. One labelled lyrics textbox replaces individual slide controls. Section headings and -- markers are entered as text. Automatic splitting has an explicit checkbox and a labelled 1–20 line input; a responsive read-only section/slide breakdown explains the result. The main source textarea uses the field palette, 4px corners and a 1.5 line-height. The header theme toggle is a 28px icon-only button: a moon switches to dark mode and a sun switches to light mode. It retains an accessible action label and hover tooltip in the app header.
 
 ## Do's and Don'ts
 

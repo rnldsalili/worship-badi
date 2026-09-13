@@ -54,3 +54,7 @@ The user selected a split song-list/editor layout. Songs open on the left throug
 The user approved light as the default regardless of OS appearance, a persistent per-profile light/dark toggle, Zod validation, and Effect RC for asynchronous workflows. One full-song textbox replaces per-slide inputs. [Section name] headings support verses, choruses, custom names and repetitions; -- forces a slide boundary. Existing songs preserve manual boundaries with auto-splitting Off. See [the implemented contract](../architecture/editor-workflows.md).
 
 The user requested removal of the single-library rename feature. Preserve the internal library record and existing songs for future Bible support; do not expose library naming until multiple libraries provide a real user need.
+
+## Compact desktop density
+
+The user approved compact density as the default. Preserve the light/dark palettes and save/recovery behavior. Keep a dense song list and full-height source editor; the breakdown sits beside lyrics in wide windows and collapses below on narrower windows. The duplicate Songs header button, oversized headings and promotional captions are removed.

@@ -65,7 +65,7 @@ Chorus line one
 Chorus line two
 ```
 
-Each [Section name] starts a section; repeated names and custom names are supported. A standalone -- forces a slide break. New songs automatically split at four entered lines per slide. Change **Lines per slide** (1–20), or turn automatic splitting Off. Blank lines count; visual wrapping does not. The read-only **Slide breakdown** shows the result.
+Each [Section name] starts a section; repeated names and custom names are supported. A standalone -- forces a slide break. New songs automatically split at four entered lines per slide. Change **Lines per slide** (1–20), or turn automatic splitting Off. Blank lines count; visual wrapping does not. The read-only **Slide breakdown** shows the result beside lyrics in wide windows. Below 1100px, expand its summary below the textbox; section/slide counts remain visible while collapsed.
 
 Prefix literal marker lines with a backslash: `\--` or `\[Chorus]`. Double a leading backslash. Empty sections/slides are supported. A final newline represents an entered blank line.
 

@@ -58,3 +58,5 @@ The repository contains product requirements, architecture and task plans, plus 
 Preserve readable controls, visible save/output states, presentation buttons alongside shortcuts, and isolation of presentation shortcuts from text-entry focus. Bible layout must report unsupported glyphs in preview and split long verses without shrinking text to fit. No additional accessibility standard or user-specific accommodation has been agreed; this remains open for future requirements work.
 
 The single local library is an internal container for songs and future Bible translations. Its rename screen was removed at the user’s request because the app currently supports only one library. Existing records remain intact.
+
+The operator UI uses compact desktop density by default: a 44px header, dense song list, full-height lyrics textbox, and responsive breakdown (side pane in wide windows, collapsed disclosure below in smaller windows). Promotional captions and duplicate navigation are omitted.

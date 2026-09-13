@@ -9,6 +9,7 @@ import {
 } from "react";
 
 import { useSaveNavigation } from "../../navigation";
+import { SlideBreakdown } from "./slide-breakdown";
 import { SongSaveController } from "./song-save-controller";
 
 export function SongEditor({
@@ -80,17 +81,30 @@ export function SongEditor({
         void form.handleSubmit();
       }}
     >
-      <div className="editor-heading">
-        <div>
-          <h2>Edit song</h2>
-          <p className="field-help">
-            Write the lyrics. Choose where each slide begins.
-          </p>
-        </div>
+      <div className="editor-title-row">
+        <form.Field name="title">
+          {(field) => (
+            <div className="song-title-field">
+              <label htmlFor="song-title">Song title</label>
+              <input
+                id="song-title"
+                value={field.state.value}
+                maxLength={500}
+                onBlur={field.handleBlur}
+                onChange={(event) => {
+                  field.handleChange(event.target.value);
+                  update({ title: event.target.value });
+                }}
+                aria-invalid={!draft.title.trim()}
+              />
+            </div>
+          )}
+        </form.Field>
         <output
           className={`save-status ${state.status}`}
           aria-label="Song save status"
           aria-live="polite"
+          title="Changes save automatically"
         >
           <span className="status-dot" aria-hidden="true" />
           {
@@ -100,131 +114,85 @@ export function SongEditor({
           }
         </output>
       </div>
-      <form.Field name="title">
-        {(field) => (
-          <div className="song-title-field">
-            <label htmlFor="song-title">Song title</label>
-            <input
-              id="song-title"
-              value={field.state.value}
-              maxLength={500}
-              onBlur={field.handleBlur}
-              onChange={(event) => {
-                field.handleChange(event.target.value);
-                update({ title: event.target.value });
-              }}
-              aria-invalid={!draft.title.trim()}
-            />
+      <div className="editor-body">
+        <div className="lyrics-panel">
+          <div className="lyrics-tools">
+            <label className="auto-split-toggle">
+              <input
+                type="checkbox"
+                checked={draft.linesPerSlide !== null}
+                onChange={(event) =>
+                  update({ linesPerSlide: event.target.checked ? 4 : null })
+                }
+              />
+              Automatically split slides
+            </label>
+            {draft.linesPerSlide === null ? (
+              <span className="field-help">Manual breaks only</span>
+            ) : (
+              <div className="line-limit">
+                <label htmlFor="lines-per-slide">Lines per slide</label>
+                <input
+                  id="lines-per-slide"
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={
+                    Number.isNaN(draft.linesPerSlide) ? "" : draft.linesPerSlide
+                  }
+                  onChange={(event) =>
+                    update({ linesPerSlide: event.target.valueAsNumber })
+                  }
+                />
+              </div>
+            )}
+            <details className="syntax-help">
+              <summary>Formatting help</summary>
+              <p id="lyrics-help">
+                Use [Verse 1], [Chorus], or any [Section name]. Put -- on its
+                own line for a slide break. Blank lines count; visual wrapping
+                does not.
+              </p>
+              <p>
+                Text before a heading begins Verse 1. Repeat headings to repeat
+                sections. Explicit -- breaks take priority over the line limit.
+              </p>
+              <p>
+                Escape literal markers with a backslash: <code>{"\\--"}</code>{" "}
+                or <code>{"\\[Chorus]"}</code>. Double a leading backslash. A
+                trailing newline adds a blank line.
+              </p>
+            </details>
           </div>
-        )}
-      </form.Field>
-      <div className="lyrics-tools">
-        <label className="auto-split-toggle">
-          <input
-            type="checkbox"
-            checked={draft.linesPerSlide !== null}
-            onChange={(event) =>
-              update({ linesPerSlide: event.target.checked ? 4 : null })
-            }
-          />
-          Automatically split slides
-        </label>
-        {draft.linesPerSlide === null ? (
-          <span className="field-help">Manual breaks only</span>
-        ) : (
-          <div className="line-limit">
-            <label htmlFor="lines-per-slide">Lines per slide</label>
-            <input
-              id="lines-per-slide"
-              type="number"
-              min={1}
-              max={20}
-              value={
-                Number.isNaN(draft.linesPerSlide) ? "" : draft.linesPerSlide
-              }
-              onChange={(event) =>
-                update({ linesPerSlide: event.target.valueAsNumber })
-              }
-            />
-          </div>
-        )}
-      </div>
-      <label htmlFor="lyrics-source">Lyrics</label>
-      <textarea
-        id="lyrics-source"
-        className="lyrics-source"
-        value={draft.lyricsSource}
-        rows={16}
-        maxLength={512_000}
-        spellCheck={false}
-        aria-describedby="lyrics-help"
-        onChange={(event) => update({ lyricsSource: event.target.value })}
-      />
-      <p id="lyrics-help" className="field-help">
-        Use [Verse 1], [Chorus], or any [Section name]. Put -- on its own line
-        to start a new slide. Blank lines count.
-      </p>
-      <details className="syntax-help">
-        <summary>Lyric formatting help</summary>
-        <p>
-          Type lyrics before a heading to begin a Verse 1 section. Repeat a
-          heading to repeat a section. Explicit -- breaks always take priority
-          over the line limit.
-        </p>
-        <p>
-          For a literal marker, start its line with a backslash:{" "}
-          <code>{"\\--"}</code> or <code>{"\\[Chorus]"}</code>. Use{" "}
-          <code>{"\\\\"}</code> for a leading backslash. A trailing newline adds
-          a blank line.
-        </p>
-      </details>
-      {state.status === "error" ? (
-        <div className="song-error">
-          <p role="alert" className="error-message">
-            {state.message}
-          </p>
-          <button type="submit" aria-label="Retry song save">
-            Retry
-          </button>
-          {state.conflict ? (
-            <button type="button" onClick={() => controller.saveCopy()}>
-              Save as new song
-            </button>
+          {state.status === "error" ? (
+            <div className="song-error">
+              <p role="alert" className="error-message">
+                {state.message}
+              </p>
+              <button type="submit" aria-label="Retry song save">
+                Retry
+              </button>
+              {state.conflict ? (
+                <button type="button" onClick={() => controller.saveCopy()}>
+                  Save as new song
+                </button>
+              ) : null}
+            </div>
           ) : null}
+          <label htmlFor="lyrics-source">Lyrics</label>
+          <textarea
+            id="lyrics-source"
+            className="lyrics-source"
+            value={draft.lyricsSource}
+            rows={8}
+            maxLength={512_000}
+            spellCheck={false}
+            aria-describedby="lyrics-help"
+            onChange={(event) => update({ lyricsSource: event.target.value })}
+          />
         </div>
-      ) : null}
-      <div className="song-editor-actions">
-        <span className="field-help">
-          Changes save automatically on this computer.
-        </span>
+        <SlideBreakdown sections={breakdown.sections} error={breakdown.error} />
       </div>
-      <section className="slide-breakdown" aria-label="Slide breakdown">
-        <h3>Slide breakdown</h3>
-        {breakdown.error ? (
-          <p className="error-message">{breakdown.error}</p>
-        ) : (
-          <p className="field-help">
-            {breakdown.sections.length} sections ·{" "}
-            {breakdown.sections.reduce(
-              (total, section) => total + section.slides.length,
-              0
-            )}{" "}
-            slides
-          </p>
-        )}
-        {breakdown.sections.map((section) => (
-          <div className="breakdown-section" key={section.id}>
-            <h4>{section.name}</h4>
-            <ol>
-              {section.slides.map((slide) => (
-                <li key={slide.id}>
-                  <pre>{slide.text || "(Empty slide)"}</pre>
-                </li>
-              ))}
-            </ol>
-          </div>
-        ))}
-      </section>
     </form>
   );
 }

@@ -124,7 +124,7 @@ test("a failed song write blocks switching and close, retains the draft, and ret
       page.getByRole("status", { name: "Song save status" })
     ).toHaveText("Saved");
     await page.getByLabel("Song title", { exact: true }).fill(" ");
-    await page.getByRole("button", { name: "Songs", exact: true }).click();
+    await page.getByRole("button", { name: "New song", exact: true }).click();
     await expect(page.getByLabel("Song title", { exact: true })).toHaveValue(
       " "
     );

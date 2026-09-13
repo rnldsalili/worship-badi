@@ -4,6 +4,8 @@
 
 See [L01 setup, failure harness, and recorded checks](l01-verification.md). Also see [L02 historical song verification](l02-verification.md) and [current E01 checks](editor-refinement-verification.md). Presentation/media regressions do not apply until those features exist.
 
+For current layout checks, see [compact workspace verification](compact-workspace-verification.md).
+
 ## Status vocabulary
 
 Not started: no implementation. Ready for verification: implementer reports checks and supplies build/run steps. Passed: expected results observed. Failed: an expected result was not observed. Not run: hardware, environment or time unavailable. Never turn Not run into Passed.

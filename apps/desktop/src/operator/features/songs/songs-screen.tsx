@@ -105,7 +105,6 @@ export function SongsScreen() {
             New song
           </button>
         </div>
-        <p className="library-description">Words for your next service.</p>
         <label htmlFor="song-search">Search songs</label>
         <input
           id="song-search"
@@ -150,6 +149,7 @@ export function SongsScreen() {
               <button
                 type="button"
                 className="song-list-item"
+                title={item.title}
                 aria-label={`Open ${item.title}`}
                 aria-current={id === item.id ? "true" : undefined}
                 onClick={() => {
@@ -166,10 +166,9 @@ export function SongsScreen() {
         </ul>
         {songs.data?.length === 0 ? (
           <p className="library-empty">
-            {query ? "No matching songs" : "Your first song starts here."}
+            {query ? "No matching songs" : "No songs yet."}
           </p>
         ) : null}
-        <p className="local-library-label">Saved on this computer</p>
       </aside>
       <section className="song-detail" aria-label="Song editor">
         {song ? (
@@ -177,12 +176,8 @@ export function SongsScreen() {
         ) : null}
         {selection ? null : (
           <div className="editor-empty">
-            <h2>A song, one slide at a time.</h2>
-            <p>
-              Create a song or choose one from your library.
-              <br />
-              Arrange its lyrics into sections and slides.
-            </p>
+            <h2>Select a song</h2>
+            <p>Choose a song from the list or create a new one.</p>
           </div>
         )}
         {typeof selection === "string" && selected.isPending ? (

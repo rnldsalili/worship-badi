@@ -61,3 +61,7 @@ See [E01 verification](../testing/editor-refinement-verification.md) for command
 ## Single-library simplification
 
 The library-name form, /settings route, header navigation and renderer rename operation have been removed. Existing library rows and IDs remain unchanged. The internal settings.read bridge still supplies the library ID; its close-request/acknowledgement methods continue to protect song drafts. Song-to-song navigation replaces the removed route in regression checks.
+
+## Compact desktop layout
+
+The header is 44px; the song sidebar is 224px (196px below 760px), and controls are 28–30px. Title and save status share a row. At 1100px, the read-only breakdown becomes a 240px independently scrolling pane beside the full-height lyrics editor. Below that width it is a collapsed disclosure with visible counts. No persistence, parsing, IPC or density-preference changes accompany this layout. See [compact workspace verification](../testing/compact-workspace-verification.md).
