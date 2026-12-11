@@ -1,0 +1,11 @@
+[package]
+name = "worship-badi"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.105"
+dirs = "7.0.0"
+gpui-kit = "0.13.0"
+quick-xml = "0.42.0"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
