@@ -56,6 +56,20 @@ PRAGMA user_version = 1;
 COMMIT;
 ";
 
+const MIGRATE_V2: &str = "
+BEGIN;
+ALTER TABLE songs ADD COLUMN arrangement TEXT NOT NULL DEFAULT '';
+ALTER TABLE songs ADD COLUMN copyright TEXT NOT NULL DEFAULT '';
+ALTER TABLE songs ADD COLUMN ccli TEXT NOT NULL DEFAULT '';
+PRAGMA user_version = 2;
+COMMIT;
+";
+
+/// `%`, `_` and `\` taken literally in `LIKE ... ESCAPE '\'`.
+fn like_escape(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
+}
+
 impl Db {
     pub fn open(path: &Path) -> Result<Db> {
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
@@ -77,19 +91,36 @@ impl Db {
         if version < 1 {
             conn.execute_batch(SCHEMA_V1)?;
         }
+        if version < 2 {
+            conn.execute_batch(MIGRATE_V2)?;
+        }
         Ok(Db { conn })
     }
 
-    /// Case-insensitive match on title or lyrics; empty query = all. Sorted by title.
+    /// Case-insensitive match on title, author or lyrics; empty query = all. Ranked: title starts
+    /// with the query, title contains it, author contains it, lyrics only; then by title.
     pub fn search_songs(&self, query: &str) -> Result<Vec<Song>> {
-        let escaped = query.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+        let escaped = like_escape(query);
         let mut stmt = self.conn.prepare(
-            "SELECT id, title, author, lyrics FROM songs
-             WHERE title LIKE ?1 ESCAPE '\\' OR lyrics LIKE ?1 ESCAPE '\\'
-             ORDER BY title COLLATE NOCASE",
+            "SELECT id, title, author, lyrics, arrangement, copyright, ccli FROM songs
+             WHERE title LIKE ?1 ESCAPE '\\' OR author LIKE ?1 ESCAPE '\\' OR lyrics LIKE ?1 ESCAPE '\\'
+             ORDER BY CASE
+                 WHEN title LIKE ?2 ESCAPE '\\' THEN 0
+                 WHEN title LIKE ?1 ESCAPE '\\' THEN 1
+                 WHEN author LIKE ?1 ESCAPE '\\' THEN 2
+                 ELSE 3
+             END, title COLLATE NOCASE",
         )?;
-        let rows = stmt.query_map([format!("%{escaped}%")], |r| {
-            Ok(Song { id: r.get(0)?, title: r.get(1)?, author: r.get(2)?, lyrics: r.get(3)?, ..Default::default() })
+        let rows = stmt.query_map([format!("%{escaped}%"), format!("{escaped}%")], |r| {
+            Ok(Song {
+                id: r.get(0)?,
+                title: r.get(1)?,
+                author: r.get(2)?,
+                lyrics: r.get(3)?,
+                arrangement: r.get(4)?,
+                copyright: r.get(5)?,
+                ccli: r.get(6)?,
+            })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -102,14 +133,16 @@ impl Db {
         }
         if song.id == 0 {
             self.conn.execute(
-                "INSERT INTO songs (title, author, lyrics) VALUES (?1, ?2, ?3)",
-                params![title, song.author, song.lyrics],
+                "INSERT INTO songs (title, author, lyrics, arrangement, copyright, ccli)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![title, song.author, song.lyrics, song.arrangement, song.copyright, song.ccli],
             )?;
             return Ok(self.conn.last_insert_rowid());
         }
         let n = self.conn.execute(
-            "UPDATE songs SET title = ?1, author = ?2, lyrics = ?3 WHERE id = ?4",
-            params![title, song.author, song.lyrics, song.id],
+            "UPDATE songs SET title = ?1, author = ?2, lyrics = ?3, arrangement = ?4, copyright = ?5, ccli = ?6
+             WHERE id = ?7",
+            params![title, song.author, song.lyrics, song.arrangement, song.copyright, song.ccli, song.id],
         )?;
         if n == 0 {
             bail!("song {} not found", song.id);
@@ -181,10 +214,28 @@ impl Db {
     }
 
     /// Verses containing every word of `query` (case-insensitive), in canonical order.
-    // TODO(polish agent): implement.
     pub fn search_verses(&self, bible: i64, query: &str, limit: usize) -> Result<Vec<Verse>> {
-        let _ = (bible, query, limit);
-        Ok(vec![])
+        let words: Vec<String> = query.split_whitespace().map(|w| format!("%{}%", like_escape(w))).collect();
+        if words.is_empty() {
+            return Ok(vec![]);
+        }
+        // Verses containing the exact phrase come first, then the rest in Bible order.
+        let phrase = format!("%{}%", like_escape(&query.split_whitespace().collect::<Vec<_>>().join(" ")));
+        let sql = format!(
+            "SELECT book, chapter, verse, text FROM verses WHERE bible_id = ? AND {}
+             ORDER BY text LIKE ? ESCAPE '\\' DESC, book, chapter, verse LIMIT ?",
+            vec!["text LIKE ? ESCAPE '\\'"; words.len()].join(" AND ")
+        );
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let mut args: Vec<&dyn rusqlite::ToSql> = vec![&bible];
+        args.extend(words.iter().map(|w| w as &dyn rusqlite::ToSql));
+        args.push(&phrase);
+        args.push(&limit);
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(&*args, |r| {
+            Ok(Verse { book: r.get(0)?, chapter: r.get(1)?, verse: r.get(2)?, text: r.get(3)? })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn setting(&self, key: &str) -> Result<Option<String>> {
@@ -236,7 +287,7 @@ mod tests {
         s.author = "Newton".into();
         s.title = "Amazing Grace".into();
         assert_eq!(db.save_song(&s)?, a);
-        assert_eq!(db.search_songs("newton")?.len(), 0); // author is not searched
+        assert_eq!(db.search_songs("newton")?, vec![s.clone()]);
         assert_eq!(db.search_songs("amazing")?, vec![s.clone()]);
 
         assert!(db.save_song(&song("   ", "x")).is_err());
@@ -286,6 +337,107 @@ mod tests {
         assert!(db.verses(kjv, 2, 3)?.is_empty());
         let n: i64 = db.conn.query_row("SELECT COUNT(*) FROM books", [], |r| r.get(0))?;
         assert_eq!(n, 2);
+        Ok(())
+    }
+
+    #[test]
+    fn search_ranking_and_new_fields() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        for (title, author, lyrics) in [
+            ("Zion lyric", "", "we sing of love"),
+            ("Above all", "", "love so amazing"),
+            ("Beautiful love", "", ""),
+            ("love divine", "", ""),
+            ("Cornerstone", "LOVEJOY", ""),
+            ("Lovely", "", ""),
+            ("Unrelated", "", "nothing here"),
+        ] {
+            db.save_song(&Song {
+                title: title.into(),
+                author: author.into(),
+                lyrics: lyrics.into(),
+                ..Default::default()
+            })?;
+        }
+        assert_eq!(
+            titles(db.search_songs("Love")?),
+            ["love divine", "Lovely", "Beautiful love", "Cornerstone", "Above all", "Zion lyric"]
+        );
+        assert_eq!(titles(db.search_songs("")?)[0], "Above all");
+        assert_eq!(db.search_songs("")?.len(), 7);
+
+        let mut s = Song {
+            title: "Oceans".into(),
+            arrangement: "V1 C V2 C B".into(),
+            copyright: "2013 Hillsong".into(),
+            ccli: "6428767".into(),
+            ..Default::default()
+        };
+        s.id = db.save_song(&s)?;
+        assert_eq!(db.search_songs("oceans")?, vec![s.clone()]);
+        s.arrangement = "C".into();
+        s.ccli.clear();
+        db.save_song(&s)?;
+        assert_eq!(db.search_songs("oceans")?, vec![s]);
+        Ok(())
+    }
+
+    #[test]
+    fn migrates_v1_in_place() -> Result<()> {
+        let path = std::env::temp_dir().join(format!("worship-badi-v1-test-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        {
+            let conn = Connection::open(&path)?;
+            conn.execute_batch(SCHEMA_V1)?;
+            conn.execute("INSERT INTO songs (title, author, lyrics) VALUES ('Old', 'Me', 'la la')", [])?;
+            conn.execute("INSERT INTO settings (key, value) VALUES ('k', 'v')", [])?;
+        }
+        let db = Db::open(&path)?;
+        let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        assert_eq!(version, 2);
+        let old = db.search_songs("")?.remove(0);
+        assert_eq!((old.title.as_str(), old.author.as_str(), old.lyrics.as_str()), ("Old", "Me", "la la"));
+        assert_eq!((old.arrangement, old.copyright, old.ccli), (String::new(), String::new(), String::new()));
+        assert_eq!(db.setting("k")?.as_deref(), Some("v"));
+        drop(db);
+        // Reopening an up-to-date database is a no-op.
+        assert_eq!(Db::open(&path)?.search_songs("")?.len(), 1);
+        for ext in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
+        }
+
+        let db = Db::open_in_memory()?;
+        let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        assert_eq!(version, 2);
+        Ok(())
+    }
+
+    #[test]
+    fn verse_search() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let mut b = bible("KJV", 2, 3, "x");
+        b.verses.push(Verse { book: 1, chapter: 2, verse: 4, text: "For God so LOVED the world".into() });
+        b.verses.push(Verse { book: 1, chapter: 1, verse: 4, text: "the world was loved by God".into() });
+        b.verses.push(Verse { book: 1, chapter: 1, verse: 5, text: "100% of the_world".into() });
+        let id = db.import_bible(&b)?;
+        let refs = |q: &str, limit| -> Result<Vec<(u32, u32, u32)>> {
+            Ok(db.search_verses(id, q, limit)?.iter().map(|v| (v.book, v.chapter, v.verse)).collect())
+        };
+        assert_eq!(refs("  god   Loved ", 10)?, [(1, 1, 4), (1, 2, 4)]);
+        // The exact phrase ranks ahead of Bible order.
+        assert_eq!(refs("loved  the", 10)?, [(1, 2, 4), (1, 1, 4)]);
+        assert_eq!(refs("world god", 1)?, [(1, 1, 4)]);
+        assert_eq!(refs("world", 10)?, [(1, 1, 4), (1, 1, 5), (1, 2, 4)]);
+        assert_eq!(refs("god sheep", 10)?, []);
+        // `%` and `_` are literal.
+        assert_eq!(refs("%", 10)?, [(1, 1, 5)]);
+        assert_eq!(refs("e_w", 10)?, [(1, 1, 5)]);
+        // Ordered by book, chapter, verse even though imported in reverse.
+        assert_eq!(refs("x", 3)?, [(1, 1, 1), (1, 1, 2), (1, 1, 3)]);
+        assert_eq!(refs("x", 100)?.len(), 12);
+        assert!(refs("", 10)?.is_empty());
+        assert!(refs(" \t ", 10)?.is_empty());
+        assert!(db.search_verses(id + 1, "god", 10)?.is_empty());
         Ok(())
     }
 

@@ -51,29 +51,62 @@ pub const STANDARD_BOOKS: [&str; 66] = [
     "1 Peter", "2 Peter", "1 John", "2 John", "3 John", "Jude", "Revelation",
 ];
 
-/// Short names for the book picker grid, in canonical order.
-// TODO(polish agent): fill in.
-pub const BOOK_ABBREVIATIONS: [&str; 66] = [""; 66];
+/// Short names for the book picker grid, in canonical order. Each one parses back to its book.
+pub const BOOK_ABBREVIATIONS: [&str; 66] = [
+    "Gen", "Exod", "Lev", "Num", "Deut", "Josh", "Judg", "Ruth", "1 Sam", "2 Sam", "1 Kgs",
+    "2 Kgs", "1 Chr", "2 Chr", "Ezra", "Neh", "Esth", "Job", "Ps", "Prov", "Eccl", "Song",
+    "Isa", "Jer", "Lam", "Ezek", "Dan", "Hos", "Joel", "Amos", "Obad", "Jonah", "Mic", "Nah",
+    "Hab", "Zeph", "Hag", "Zech", "Mal", "Matt", "Mark", "Luke", "John", "Acts", "Rom", "1 Cor",
+    "2 Cor", "Gal", "Eph", "Phil", "Col", "1 Th", "2 Th", "1 Tim", "2 Tim", "Titus", "Phlm",
+    "Heb", "Jas", "1 Pet", "2 Pet", "1 Jn", "2 Jn", "3 Jn", "Jude", "Rev",
+];
 
 /// The book the user is most likely typing, for inline completion: "1 the" -> 1 Thessalonians.
-// TODO(polish agent): implement.
+/// Always the book `parse_reference` would pick for the same input.
 pub fn suggest_book<'a>(input: &str, books: &'a [Book]) -> Option<&'a Book> {
-    let _ = (input, books);
-    None
+    let (number, _) = resolve_book(input, books)?;
+    books.iter().find(|b| b.number == number)
 }
 
 /// Splits text longer than `max_chars` into balanced parts at sentence or clause boundaries.
-// TODO(polish agent): implement.
+/// Parts are near equal in length, so one may run up to ~25% over `max_chars`; a word is never
+/// broken, so text without spaces stays whole. `max_chars == 0` returns the text unchanged.
 pub fn split_text(text: &str, max_chars: usize) -> Vec<String> {
-    let _ = max_chars;
-    vec![text.to_string()]
+    let chars: Vec<char> = text.chars().collect();
+    let n = chars.len();
+    if n <= max_chars || max_chars == 0 {
+        return vec![text.to_string()];
+    }
+    let k = n.div_ceil(max_chars);
+    let window = n / k / 4;
+    // A cut at p splits before the space chars[p]; rank it by the char just before.
+    let rank = |p: usize| match chars[p - 1] {
+        '.' | ';' | ':' | '?' | '!' => 0,
+        ',' => 1,
+        _ => 2,
+    };
+    let mut cuts = vec![0];
+    for i in 1..k {
+        let target = n * i / k;
+        let prev = cuts[cuts.len() - 1];
+        let best = (prev + 1..n).filter(|&p| chars[p].is_whitespace()).min_by_key(|&p| {
+            let d = p.abs_diff(target);
+            (if d <= window { rank(p) } else { 3 }, d)
+        });
+        cuts.extend(best);
+    }
+    cuts.push(n);
+    cuts.windows(2)
+        .map(|w| chars[w[0]..w[1]].iter().collect::<String>().trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
 }
 
 /// Common abbreviations that are not prefixes of the book name (or would hit the wrong book).
 const ALIASES: &[(&str, u32)] = &[
     ("jdg", 7), ("ps", 19), ("psa", 19), ("psalm", 19), ("sos", 22), ("song", 22),
     ("songofsongs", 22), ("ezk", 26), ("mt", 40), ("mk", 41), ("mrk", 41), ("lk", 42),
-    ("jn", 43), ("jhn", 43), ("phil", 50), ("php", 50), ("phm", 57), ("phlm", 57), ("jas", 59),
+    ("1kgs", 11), ("2kgs", 12), ("jn", 43), ("jhn", 43), ("phil", 50), ("php", 50), ("phm", 57), ("phlm", 57), ("jas", 59),
     ("1jn", 62), ("2jn", 63), ("3jn", 64), ("jud", 65), ("rev", 66),
 ];
 
@@ -192,15 +225,12 @@ fn key(s: &str) -> String {
     s.chars().filter(|c| !c.is_whitespace() && *c != '.').flat_map(char::to_lowercase).collect()
 }
 
-/// "jn 3:16-18", "1 Cor 13", "Genesis 1:1" -> Reference, matching names/prefixes of `books`.
-pub fn parse_reference(input: &str, books: &[Book]) -> Option<Reference> {
+/// Splits off the book part (everything up to the last letter: "1 cor", "song of solomon") and
+/// resolves it against `books`. Returns the book number and the rest of the input.
+fn resolve_book<'a>(input: &'a str, books: &[Book]) -> Option<(u32, &'a str)> {
     let input = input.trim();
-    // The book is everything up to the last letter ("1 cor", "song of solomon"); numbers follow.
     let split = input.char_indices().rfind(|(_, c)| c.is_alphabetic()).map(|(i, c)| i + c.len_utf8())?;
-    let (book, rest) = (key(&input[..split]), &input[split..]);
-    if book.is_empty() || !rest.chars().all(|c| c.is_ascii_digit() || c.is_whitespace() || ":.-–".contains(c)) {
-        return None;
-    }
+    let book = key(&input[..split]);
 
     // Match against the bible's own names and the English ones, limited to books it contains.
     let names = || {
@@ -213,12 +243,25 @@ pub fn parse_reference(input: &str, books: &[Book]) -> Option<Reference> {
         .map(|(n, _)| n)
         .or_else(|| ALIASES.iter().find(|(a, n)| *a == book && books.iter().any(|b| b.number == *n)).map(|(_, n)| *n))
         .or_else(|| names().filter(|(_, name)| name.starts_with(&book)).map(|(n, _)| n).min())?;
+    Some((number, &input[split..]))
+}
+
+/// "jn 3:16-18", "1 Cor 13", "Genesis 1:1" -> Reference, matching names/prefixes of `books`.
+/// Also "john 3.16", "john 3 16", "matt 1 2 3" (1:2-3), "john 3:16–18" and "john 3:16-" (to the
+/// end of the chapter). Everything after a comma is ignored: "john 3:16,18" is just 3:16.
+pub fn parse_reference(input: &str, books: &[Book]) -> Option<Reference> {
+    let (number, rest) = resolve_book(input, books)?;
+    let rest = rest.split(',').next().unwrap_or_default();
+    if !rest.chars().all(|c| c.is_ascii_digit() || c.is_whitespace() || ":.-–".contains(c)) {
+        return None;
+    }
 
     let nums: Vec<u32> = rest.split(|c: char| !c.is_ascii_digit()).filter(|t| !t.is_empty()).map(str::parse).collect::<Result<_, _>>().ok()?;
+    let to_end = rest.trim_end().ends_with(['-', '–']);
     let (chapter, verse_start, verse_end) = match nums[..] {
         [] => (1, None, None),
         [c] => (c, None, None),
-        [c, v] => (c, Some(v), None),
+        [c, v] => (c, Some(v), to_end.then_some(u32::MAX)),
         [c, v, e] => (c, Some(v), (e > v).then_some(e)),
         _ => return None,
     };
@@ -304,5 +347,74 @@ mod tests {
         }
         // Only books the bible contains match.
         assert_eq!(parse_reference("gen 1", &books[39..]), None);
+
+        let max = Some(u32::MAX);
+        assert_eq!(r("John 3:16-"), Some((43, 3, Some(16), max)));
+        assert_eq!(r("John 3:16 -"), Some((43, 3, Some(16), max)));
+        assert_eq!(r("John 3:16 –"), Some((43, 3, Some(16), max)));
+        assert_eq!(r("John 3-"), Some((43, 3, None, None)));
+        assert_eq!(r("Matt 1 2 3"), Some((40, 1, Some(2), Some(3))));
+        assert_eq!(r("John 3:16–18"), Some((43, 3, Some(16), Some(18))));
+        assert_eq!(r("John 3.16"), Some((43, 3, Some(16), None)));
+        assert_eq!(r("John 3:16,18"), Some((43, 3, Some(16), None)));
+        assert_eq!(r("John 3:16-18, 20"), Some((43, 3, Some(16), Some(18))));
+        assert_eq!(r("John 3:16-16"), Some((43, 3, Some(16), None)));
+    }
+
+    fn standard_books() -> Vec<Book> {
+        STANDARD_BOOKS.iter().zip(1..).map(|(n, number)| Book { number, name: n.to_string() }).collect()
+    }
+
+    #[test]
+    fn abbreviations_round_trip() {
+        let books = standard_books();
+        for (a, n) in BOOK_ABBREVIATIONS.iter().zip(1..) {
+            assert!(!a.is_empty() && a.chars().count() <= 5, "{a}");
+            assert_eq!(parse_reference(a, &books).map(|r| r.book), Some(n), "{a}");
+        }
+    }
+
+    #[test]
+    fn suggests_books() {
+        let books = standard_books();
+        let s = |s| suggest_book(s, &books).map(|b| b.name.as_str());
+        assert_eq!(s("1 the"), Some("1 Thessalonians"));
+        assert_eq!(s("jn"), Some("John"));
+        assert_eq!(s("jn 3"), Some("John"));
+        assert_eq!(s("ps"), Some("Psalms"));
+        assert_eq!(s("song of"), Some("Song of Solomon"));
+        for none in ["", "  ", "1", "xyz", "3:16"] {
+            assert_eq!(s(none), None, "{none}");
+        }
+        for input in ["jo 1", "1 cor 13", "rev", "phil 4:13", "gen 1:1-"] {
+            assert_eq!(s(input).map(|n| books.iter().find(|b| b.name == n).unwrap().number), parse_reference(input, &books).map(|r| r.book), "{input}");
+        }
+    }
+
+    #[test]
+    fn splits_long_text() {
+        assert_eq!(split_text("Short verse.", 20), vec!["Short verse."]);
+
+        // Prefers the sentence end near the middle over the exact midpoint.
+        let text = "In the beginning God created the heaven. And the earth was without form and void.";
+        assert_eq!(split_text(text, 50), vec!["In the beginning God created the heaven.", "And the earth was without form and void."]);
+
+        // Comma beats a plain space; with neither in the window, the nearest space wins.
+        assert_eq!(split_text("aaaa bbbb, cccc dddd eeee", 15), vec!["aaaa bbbb,", "cccc dddd eeee"]);
+        assert_eq!(split_text("aaaa bbbb cccc dddd", 10), vec!["aaaa bbbb", "cccc dddd"]);
+
+        // Never inside a word, even far from the target; a single word stays whole.
+        assert_eq!(split_text("a bbbbbbbbbbbbbbbbbbbb", 12), vec!["a", "bbbbbbbbbbbbbbbbbbbb"]);
+        assert_eq!(split_text("abcdefghij", 3), vec!["abcdefghij"]);
+
+        // Non-ASCII is cut on chars, and long text gets balanced parts.
+        let long = "Él dijo: ¿quién sabe? Nadie, señor. ".repeat(12);
+        let parts = split_text(&long, 100);
+        assert_eq!(parts.len(), long.chars().count().div_ceil(100));
+        assert_eq!(parts.join(" "), long.trim());
+        for p in &parts {
+            assert!(p.chars().count() <= 125, "{p}");
+            assert!(p.ends_with(['.', ':', '?']), "{p}");
+        }
     }
 }

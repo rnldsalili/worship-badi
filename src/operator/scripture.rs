@@ -1,0 +1,569 @@
+//! Bible panel: reference lookup, book/chapter picker, text search, and verse slides.
+use super::*;
+use crate::bible::{self, BOOK_ABBREVIATIONS, Reference};
+use gpui_kit::component::button::ButtonVariant;
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::input::InputEvent;
+
+/// Longer passages flow onto more slides; longer single verses are split.
+const MAX_SLIDE_CHARS: usize = 320;
+
+pub(super) struct Chapter {
+    pub bible: i64,
+    pub book: u32,
+    pub chapter: u32,
+    pub verses: Vec<Verse>,
+    /// Verses shown together (a typed range, or grown with +).
+    pub merged: Option<Range<usize>>,
+}
+
+impl Operator {
+    pub(super) fn on_reference(
+        &mut self,
+        input: &Entity<InputState>,
+        event: &InputEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            InputEvent::PressEnter { .. } => self.lookup(window, cx),
+            InputEvent::Change => {
+                if input.read(cx).value().trim().is_empty() {
+                    self.verse_hits.clear();
+                }
+                cx.notify();
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn reload_bibles(&mut self, select: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
+        self.bibles = self.report(self.db.bibles(), window, cx).unwrap_or_default();
+        if let Some(id) = select {
+            self.bible_ix = self.bibles.iter().position(|b| b.0 == id).unwrap_or(0);
+        }
+        self.bible_ix = self.bible_ix.min(self.bibles.len().saturating_sub(1));
+        self.books = match self.bibles.get(self.bible_ix) {
+            Some(&(id, _)) => {
+                let saved = self.db.set_setting("bible", &id.to_string());
+                self.report(saved, window, cx);
+                self.report(self.db.books(id), window, cx).unwrap_or_default()
+            }
+            None => vec![],
+        };
+        self.browse_book = None;
+        self.verse_hits.clear();
+        cx.notify();
+    }
+
+    fn bible_name(&self, id: i64) -> &str {
+        self.bibles.iter().find(|b| b.0 == id).map_or("", |b| &b.1)
+    }
+
+    fn book_name(&self, number: u32) -> &str {
+        self.books.iter().find(|b| b.number == number).map_or("", |b| &b.name)
+    }
+
+    fn import_bible(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Import".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = paths.await else { return };
+            let Some(path) = paths.into_iter().next() else { return };
+            let parsed = cx
+                .background_spawn(async move { bible::parse_zefania(&std::fs::read(&path)?) })
+                .await;
+            _ = this.update_in(cx, |this, window, cx| {
+                let Some(parsed) = this.report(parsed, window, cx) else { return };
+                let Some(id) = this.report(this.db.import_bible(&parsed), window, cx) else { return };
+                let verses = parsed.verses.len();
+                window.push_notification(
+                    Notification::success(format!("Imported {} ({verses} verses)", parsed.name)),
+                    cx,
+                );
+                this.reload_bibles(Some(id), window, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn confirm_remove_bible(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((id, name)) = self.bibles.get(self.bible_ix).cloned() else { return };
+        let this = cx.entity().downgrade();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let this = this.clone();
+            alert
+                .confirm()
+                .title(format!("Remove \"{name}\"?"))
+                .description("You can import the XML file again later.")
+                .ok_text("Remove")
+                .ok_variant(ButtonVariant::Danger)
+                .on_ok(move |_, window, cx| {
+                    _ = this.update(cx, |this, cx| {
+                        if this.report(this.db.delete_bible(id), window, cx).is_some() {
+                            if this.chapter.as_ref().is_some_and(|c| c.bible == id) {
+                                this.chapter = None;
+                                this.item_title = "".into();
+                                this.item_subtitle = "".into();
+                                this.set_slides(vec![]);
+                            }
+                            this.reload_bibles(None, window, cx);
+                        }
+                    });
+                    true
+                })
+        });
+    }
+
+    /// Enter in the bible field: a reference loads its chapter, anything else searches the text.
+    fn lookup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let input = self.reference.read(cx).value().trim().to_string();
+        let Some(&(bible, _)) = self.bibles.get(self.bible_ix) else { return };
+        if input.is_empty() {
+            return;
+        }
+        if let Some(r) = bible::parse_reference(&input, &self.books) {
+            self.verse_hits.clear();
+            self.load_chapter(bible, &r, window, cx);
+            window.focus(&self.focus, cx);
+            return;
+        }
+        let hits = self.report(self.db.search_verses(bible, &input, 200), window, cx).unwrap_or_default();
+        if hits.is_empty() {
+            window.push_notification(
+                Notification::warning(format!("No reference or verse matches \"{input}\"")),
+                cx,
+            );
+        }
+        self.verse_hits = hits;
+        self.browse_book = None;
+        cx.notify();
+    }
+
+    /// Loads a chapter; a reference with verses cues them (a range shows together).
+    fn load_chapter(&mut self, bible: i64, r: &Reference, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(verses) = self.report(self.db.verses(bible, r.book, r.chapter), window, cx) else { return };
+        if verses.is_empty() {
+            window.push_notification(Notification::warning("That chapter isn't in this bible"), cx);
+            return;
+        }
+        let merged = r.verse_start.and_then(|start| {
+            let first = verses.iter().position(|v| v.verse >= start)?;
+            let end = r.verse_end.unwrap_or(start);
+            let last = verses.iter().rposition(|v| v.verse <= end).unwrap_or(first).max(first);
+            Some(first..last + 1)
+        });
+        self.chapter = Some(Chapter { bible, book: r.book, chapter: r.chapter, verses, merged: merged.clone() });
+        self.song = None;
+        self.editor = None;
+        self.browse_book = Some(r.book);
+        self.rebuild_chapter_slides();
+        self.cue = Some(match &merged {
+            Some(m) => self.slide_with_verse(m.start).unwrap_or(0),
+            None => 0,
+        });
+        if let Some(cue) = self.cue {
+            self.slides_scroll.scroll_to_item(cue);
+        }
+        cx.notify();
+    }
+
+    fn slide_with_verse(&self, verse_ix: usize) -> Option<usize> {
+        self.slides.iter().position(|s| s.verses.as_ref().is_some_and(|r| r.contains(&verse_ix)))
+    }
+
+    fn rebuild_chapter_slides(&mut self) {
+        let Some(ch) = &self.chapter else { return };
+        let book = self.book_name(ch.book).to_string();
+        let version = self.bible_name(ch.bible).to_string();
+        let slides = chapter_slides(&ch.verses, ch.merged.clone(), &format!("{book} {}", ch.chapter), &version);
+        self.item_title = format!("{book} {}", ch.chapter).into();
+        self.item_subtitle = version.into();
+        self.group = Arc::default();
+        self.footer = "".into();
+        self.set_slides(slides);
+    }
+
+    /// + : add the next verse to the passage on screen.
+    pub(super) fn extend_passage(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(live) = self.live_ix.and_then(|ix| self.slides.get(ix)) else { return };
+        let Some(r) = live.verses.clone() else { return };
+        let Some(ch) = &mut self.chapter else { return };
+        // Grow the whole passage the live slide belongs to, not just the live slide.
+        let (start, end) = ch.merged.clone().filter(|m| m.contains(&r.start)).map_or((r.start, r.end), |m| (m.start, m.end.max(r.end)));
+        if end >= ch.verses.len() {
+            return;
+        }
+        ch.merged = Some(start..end + 1);
+        self.rebuild_chapter_slides();
+        if let Some(ix) = self.slide_with_verse(end) {
+            self.show(ix, cx);
+        }
+    }
+
+    pub(super) fn step_chapter(&mut self, delta: i32, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ch) = &self.chapter else { return };
+        let (bible, book) = (ch.bible, ch.book);
+        let count = self.db.chapter_count(bible, book).unwrap_or(0) as i32;
+        let next = ch.chapter as i32 + delta;
+        if (1..=count).contains(&next) {
+            let r = Reference { book, chapter: next as u32, verse_start: None, verse_end: None };
+            self.load_chapter(bible, &r, window, cx);
+        }
+    }
+
+    fn open_verse(&mut self, v: &Verse, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(&(bible, _)) = self.bibles.get(self.bible_ix) else { return };
+        let r = Reference { book: v.book, chapter: v.chapter, verse_start: Some(v.verse), verse_end: None };
+        self.load_chapter(bible, &r, window, cx);
+        window.focus(&self.focus, cx);
+    }
+
+    // ---- rendering ---------------------------------------------------------------------
+
+    /// What Enter will do with the current input.
+    fn reference_hint(&self, cx: &App) -> String {
+        let input = self.reference.read(cx).value();
+        let input = input.trim();
+        if input.is_empty() {
+            return "Type a reference, or words to search for".into();
+        }
+        if let Some(r) = bible::parse_reference(input, &self.books) {
+            let book = self.book_name(r.book);
+            return match (r.verse_start, r.verse_end) {
+                (None, _) => format!("↵  {book} {}", r.chapter),
+                (Some(s), None) => format!("↵  {book} {}:{s}", r.chapter),
+                (Some(s), Some(u32::MAX)) => format!("↵  {book} {}:{s} to the end", r.chapter),
+                (Some(s), Some(e)) => format!("↵  {book} {}:{s}–{e}", r.chapter),
+            };
+        }
+        match bible::suggest_book(input, &self.books) {
+            Some(book) => format!("{} …", book.name),
+            None => format!("↵  Search for \"{input}\""),
+        }
+    }
+
+    pub(super) fn render_bible(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.bibles.is_empty() {
+            return v_flex().flex_1().child(
+                empty_state(IconName::BookOpen, "No bibles yet", "Import a Zefania XML bible to get started.", cx)
+                    .child(
+                        Button::new("import-first")
+                            .small()
+                            .icon(IconName::FileUp)
+                            .label("Import Zefania XML…")
+                            .on_click(cx.listener(|this, _, window, cx| this.import_bible(window, cx))),
+                    ),
+            );
+        }
+
+        let entity = cx.entity().downgrade();
+        let (bibles, current) = (self.bibles.clone(), self.bible_ix);
+        let current_name = self.bibles[self.bible_ix].1.clone();
+        let translation = Button::new("translation")
+            .small()
+            .ghost()
+            .icon(IconName::BookMarked)
+            .label(current_name.clone())
+            .dropdown_menu(move |menu, _, _| {
+                let menu = bibles.iter().enumerate().fold(menu, |menu, (ix, (_, name))| {
+                    let entity = entity.clone();
+                    menu.item(PopupMenuItem::new(name.clone()).checked(ix == current).on_click(move |_, window, cx| {
+                        _ = entity.update(cx, |this, cx| {
+                            this.bible_ix = ix;
+                            this.reload_bibles(None, window, cx);
+                        });
+                    }))
+                });
+                let (import, remove) = (entity.clone(), entity.clone());
+                menu.separator()
+                    .item(PopupMenuItem::new("Import Zefania XML…").on_click(move |_, window, cx| {
+                        _ = import.update(cx, |this, cx| this.import_bible(window, cx));
+                    }))
+                    .item(PopupMenuItem::new(format!("Remove \"{current_name}\"…")).on_click(move |_, window, cx| {
+                        _ = remove.update(cx, |this, cx| this.confirm_remove_bible(window, cx));
+                    }))
+            });
+
+        let body = if !self.verse_hits.is_empty() {
+            self.render_verse_hits(cx).into_any_element()
+        } else if let Some(book) = self.browse_book {
+            self.render_chapter_grid(book, cx).into_any_element()
+        } else {
+            self.render_book_grid(cx).into_any_element()
+        };
+        let theme = cx.theme();
+
+        v_flex()
+            .flex_1()
+            .min_h_0()
+            .child(
+                v_flex()
+                    .px_2()
+                    .gap_1()
+                    .child(
+                        Input::new(&self.reference)
+                            .small()
+                            .prefix(Icon::new(IconName::Search).small().text_color(theme.muted_foreground))
+                            .cleanable(true),
+                    )
+                    .child(
+                        div()
+                            .px_1()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .truncate()
+                            .child(self.reference_hint(cx)),
+                    )
+                    .child(div().child(translation)),
+            )
+            .child(
+                div()
+                    .id("bible-body")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .border_t_1()
+                    .border_color(theme.border)
+                    .child(body),
+            )
+    }
+
+    fn render_book_grid(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let section = |title: &'static str, books: Vec<Book>, cx: &mut Context<Self>| {
+            v_flex()
+                .gap_1()
+                .child(div().text_xs().font_semibold().text_color(cx.theme().muted_foreground).child(title))
+                .child(div().grid().grid_cols(5).gap_1().children(books.into_iter().map(|b| {
+                    let short = (b.number as usize)
+                        .checked_sub(1)
+                        .and_then(|i| BOOK_ABBREVIATIONS.get(i))
+                        .map_or(b.name.clone(), |s| s.to_string());
+                    let n = b.number;
+                    grid_cell(("book", n), short, false, cx)
+                        .tooltip({
+                            let name = b.name.clone();
+                            move |window, cx| Tooltip::new(name.clone()).build(window, cx)
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.browse_book = Some(n);
+                            cx.notify();
+                        }))
+                })))
+        };
+        let (old, new): (Vec<Book>, Vec<Book>) = self.books.iter().cloned().partition(|b| b.number < 40);
+        v_flex()
+            .p_2()
+            .gap_3()
+            .when(!old.is_empty(), |d| d.child(section("OLD TESTAMENT", old, cx)))
+            .when(!new.is_empty(), |d| d.child(section("NEW TESTAMENT", new, cx)))
+    }
+
+    fn render_chapter_grid(&mut self, book: u32, cx: &mut Context<Self>) -> impl IntoElement {
+        let Some(&(bible, _)) = self.bibles.get(self.bible_ix) else { return v_flex() };
+        let count = self.db.chapter_count(bible, book).unwrap_or(0);
+        let current = self.chapter.as_ref().filter(|c| c.book == book && c.bible == bible).map(|c| c.chapter);
+        v_flex()
+            .p_2()
+            .gap_2()
+            .child(
+                h_flex()
+                    .gap_1()
+                    .child(
+                        Button::new("books")
+                            .xsmall()
+                            .ghost()
+                            .icon(IconName::ChevronLeft)
+                            .label("Books")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.browse_book = None;
+                                cx.notify();
+                            })),
+                    )
+                    .child(div().text_sm().font_semibold().child(self.book_name(book).to_string())),
+            )
+            .child(div().grid().grid_cols(7).gap_1().children((1..=count).map(|c| {
+                grid_cell(("chapter", c), c.to_string(), current == Some(c), cx).on_click(cx.listener(
+                    move |this, _, window, cx| {
+                        let r = Reference { book, chapter: c, verse_start: None, verse_end: None };
+                        this.load_chapter(bible, &r, window, cx);
+                        window.focus(&this.focus, cx);
+                    },
+                ))
+            })))
+    }
+
+    fn render_verse_hits(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let count = self.verse_hits.len();
+        v_flex()
+            .p_2()
+            .gap_1()
+            .child(
+                h_flex()
+                    .justify_between()
+                    .child(
+                        div().text_xs().font_semibold().text_color(theme.muted_foreground).child(if count >= 200 {
+                            "FIRST 200 MATCHES".to_string()
+                        } else {
+                            format!("{count} MATCHES")
+                        }),
+                    )
+                    .child(Button::new("clear-hits").xsmall().ghost().icon(IconName::X).tooltip("Clear results").on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.verse_hits.clear();
+                            cx.notify();
+                        }),
+                    )),
+            )
+            .children(self.verse_hits.iter().enumerate().map(|(ix, v)| {
+                let verse = v.clone();
+                v_flex()
+                    .id(("hit", ix))
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .hover(|d| d.bg(theme.list_hover))
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_semibold()
+                            .child(format!("{} {}:{}", self.book_name(v.book), v.chapter, v.verse)),
+                    )
+                    .child(div().text_xs().text_color(theme.muted_foreground).line_clamp(2).child(v.text.clone()))
+                    .on_click(cx.listener(move |this, _, window, cx| this.open_verse(&verse, window, cx)))
+            }))
+    }
+}
+
+fn grid_cell(id: impl Into<ElementId>, label: String, active: bool, cx: &App) -> Stateful<Div> {
+    let theme = cx.theme();
+    div()
+        .id(id)
+        .min_w_0()
+        .h_7()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_md()
+        .text_xs()
+        .cursor_pointer()
+        .bg(if active { theme.primary } else { theme.secondary })
+        .text_color(if active { theme.primary_foreground } else { theme.secondary_foreground })
+        .hover(|d| d.bg(if active { theme.primary_hover } else { theme.secondary_hover }))
+        .child(label)
+}
+
+fn superscript(n: u32) -> String {
+    n.to_string().chars().map(|c| "⁰¹²³⁴⁵⁶⁷⁸⁹".chars().nth(c as usize - '0' as usize).unwrap_or(c)).collect()
+}
+
+/// One slide per verse, except `merged`, which flows onto as few slides as fit
+/// MAX_SLIDE_CHARS. Single verses longer than that are split.
+fn chapter_slides(verses: &[Verse], merged: Option<Range<usize>>, place: &str, version: &str) -> Vec<SlideItem> {
+    let caption = |first: u32, last: u32| -> SharedString {
+        if first == last {
+            format!("{place}:{first} ({version})").into()
+        } else {
+            format!("{place}:{first}–{last} ({version})").into()
+        }
+    };
+    let mut slides = vec![];
+    let mut i = 0;
+    while i < verses.len() {
+        if let Some(m) = merged.as_ref().filter(|m| m.start == i && m.len() > 1) {
+            // Greedily fill each slide, always taking at least one verse.
+            let mut start = m.start;
+            while start < m.end {
+                let mut end = start + 1;
+                let mut len = verses[start].text.chars().count();
+                while end < m.end && len + verses[end].text.chars().count() <= MAX_SLIDE_CHARS {
+                    len += verses[end].text.chars().count();
+                    end += 1;
+                }
+                let part = &verses[start..end];
+                let (first, last) = (part[0].verse, part[part.len() - 1].verse);
+                slides.push(SlideItem {
+                    label: if first == last { first.to_string() } else { format!("{first}–{last}") }.into(),
+                    text: part
+                        .iter()
+                        .map(|v| format!("{} {}", superscript(v.verse), v.text))
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                        .into(),
+                    caption: caption(first, last),
+                    verses: Some(start..end),
+                });
+                start = end;
+            }
+            i = m.end;
+            continue;
+        }
+        let v = &verses[i];
+        let parts = bible::split_text(&v.text, MAX_SLIDE_CHARS);
+        let n = parts.len();
+        for (k, part) in parts.into_iter().enumerate() {
+            slides.push(SlideItem {
+                label: if n == 1 { v.verse.to_string() } else { format!("{} ({}/{n})", v.verse, k + 1) }.into(),
+                text: part.into(),
+                caption: caption(v.verse, v.verse),
+                verses: Some(i..i + 1),
+            });
+        }
+        i += 1;
+    }
+    slides
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Verse, chapter_slides, superscript};
+
+    fn verses(lens: &[usize]) -> Vec<Verse> {
+        lens.iter()
+            .enumerate()
+            .map(|(i, &n)| Verse { book: 43, chapter: 3, verse: i as u32 + 1, text: "a ".repeat(n / 2).trim().into() })
+            .collect()
+    }
+
+    #[test]
+    fn single_verses_and_merged_range() {
+        let vs = verses(&[100, 100, 100, 100, 100]);
+        let slides = chapter_slides(&vs, Some(1..4), "John 3", "KJV");
+        // 1, then 2–4 flows as 2–4 (300 chars fit), then 5.
+        let labels: Vec<_> = slides.iter().map(|s| s.label.to_string()).collect();
+        assert_eq!(labels, ["1", "2–4", "5"]);
+        assert_eq!(slides[1].caption.as_ref(), "John 3:2–4 (KJV)");
+        assert!(slides[1].text.starts_with("² "));
+        assert_eq!(slides[1].verses, Some(1..4));
+    }
+
+    #[test]
+    fn merged_range_flows_onto_more_slides() {
+        let vs = verses(&[200, 200, 200]);
+        let slides = chapter_slides(&vs, Some(0..3), "John 3", "KJV");
+        let labels: Vec<_> = slides.iter().map(|s| s.label.to_string()).collect();
+        assert_eq!(labels, ["1", "2", "3"]);
+        assert!(slides.iter().all(|s| s.text.starts_with(|c: char| "¹²³".contains(c))));
+    }
+
+    #[test]
+    fn long_single_verse_splits() {
+        let vs = verses(&[900]);
+        let slides = chapter_slides(&vs, None, "Esther 8", "KJV");
+        assert!(slides.len() >= 3);
+        assert!(slides[0].label.ends_with(&format!("/{})", slides.len())));
+        assert!(slides.iter().all(|s| s.caption.as_ref() == "Esther 8:1 (KJV)"));
+    }
+
+    #[test]
+    fn superscripts() {
+        assert_eq!(superscript(16), "¹⁶");
+        assert_eq!(superscript(120), "¹²⁰");
+    }
+}

@@ -19,7 +19,7 @@ fn main() -> anyhow::Result<()> {
     };
     let db = db::Db::open(&path)?;
 
-    gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(move |cx| {
+    gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).run(move |cx| {
         gpui_kit::init(cx);
         Theme::change(ThemeMode::Dark, None, cx);
         operator::bind_keys(cx);
@@ -30,6 +30,7 @@ fn main() -> anyhow::Result<()> {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1280.), px(800.)), cx))),
             titlebar: Some(TitlebarOptions { title: Some("Worship Badi".into()), ..Default::default() }),
+            window_min_size: Some(size(px(980.), px(600.))),
             ..Default::default()
         };
         gpui_kit::open_window(options, cx, move |window, cx| cx.new(|cx| operator::Operator::new(db, window, cx)))
