@@ -1,26 +1,40 @@
 mod bible;
 mod db;
+mod operator;
+mod output;
 mod song;
 
-use gpui_kit::component::button::*;
-use gpui_kit::component::label::Label;
-use gpui_kit::component::*;
+use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::*;
 
-pub struct HelloWorld;
-impl Render for HelloWorld {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().v_flex().gap_2().size_full().items_center().justify_center()
-            .child(Label::new("Hello, World!"))
-            .child(Button::new("ok").primary().label("Go").on_click(|_, _, _| println!("Clicked!")))
-    }
-}
+actions!(app, [Quit]);
 
-fn main() {
-    gpui_kit::application().run(move |cx| {
+fn main() -> anyhow::Result<()> {
+    // WORSHIP_BADI_DB points at another library, e.g. for testing.
+    let path = match std::env::var_os("WORSHIP_BADI_DB") {
+        Some(p) => p.into(),
+        None => dirs::data_dir()
+            .ok_or_else(|| anyhow::anyhow!("no data directory"))?
+            .join("worship-badi/library.db"),
+    };
+    let db = db::Db::open(&path)?;
+
+    gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(move |cx| {
         gpui_kit::init(cx);
-        for d in cx.displays() { println!("display {:?} {:?}", d.id(), d.bounds()); }
-        gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| HelloWorld))
+        Theme::change(ThemeMode::Dark, None, cx);
+        operator::bind_keys(cx);
+        cx.on_action(|_: &Quit, cx| cx.quit());
+        cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
+        cx.set_menus(vec![Menu::new("Worship Badi").items([MenuItem::action("Quit", Quit)])]);
+
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1280.), px(800.)), cx))),
+            titlebar: Some(TitlebarOptions { title: Some("Worship Badi".into()), ..Default::default() }),
+            ..Default::default()
+        };
+        gpui_kit::open_window(options, cx, move |window, cx| cx.new(|cx| operator::Operator::new(db, window, cx)))
             .detach_and_log_err(cx);
+        cx.activate(true);
     });
+    Ok(())
 }
