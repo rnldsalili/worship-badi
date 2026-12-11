@@ -146,7 +146,7 @@ impl Operator {
         self.cleared = false;
         let (text, caption) = (slide.text.clone(), slide.caption.clone());
         self.live.update(cx, |live, cx| {
-            *live = Live { text, caption };
+            *live = Live { text, caption, ..Default::default() };
             cx.notify();
         });
         self.slides_scroll.scroll_to_item(ix);
@@ -253,7 +253,7 @@ impl Operator {
         self.chapter = None;
         self.item_title = song.title.clone().into();
         self.set_slides(
-            song::parse_slides(&song.lyrics)
+            song::parse_slides(&song.lyrics, &song.arrangement, 4)
                 .into_iter()
                 .map(|s| SlideItem { label: s.label.into(), text: s.text.into(), caption: "".into() })
                 .collect(),
@@ -283,6 +283,7 @@ impl Operator {
             title: ed.title.read(cx).value().to_string(),
             author: ed.author.read(cx).value().to_string(),
             lyrics: ed.lyrics.read(cx).value().to_string(),
+            ..Default::default()
         };
         if let Some(id) = self.report(self.db.save_song(&song)) {
             self.status = Some("Song saved".into());
@@ -748,7 +749,7 @@ impl Operator {
 
     fn render_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let preview = size(px(320.), px(180.));
-        let live = self.live.read(cx);
+        let live = self.live.read(cx).clone();
         let next = match (self.cue, self.live_ix) {
             (Some(cue), _) => self.slides.get(cue),
             (None, Some(ix)) => self.slides.get(ix + 1),
@@ -768,12 +769,16 @@ impl Operator {
                     .h(preview.height)
                     .border_1()
                     .border_color(cx.theme().border)
-                    .child(render_slide(&live.text, &live.caption, preview, window)),
+                    .child(render_slide(&live, preview, window)),
             )
             .child(div().pt_2().text_sm().font_weight(FontWeight::SEMIBOLD).child("Next"))
             .child(div().w(preview.width).h(preview.height).opacity(0.8).child(match next {
-                Some(s) => render_slide(&s.text, &s.caption, preview, window),
-                None => render_slide(&"".into(), &"".into(), preview, window),
+                Some(s) => render_slide(
+                    &Live { text: s.text.clone(), caption: s.caption.clone(), ..Default::default() },
+                    preview,
+                    window,
+                ),
+                None => render_slide(&Live::default(), preview, window),
             }))
     }
 }

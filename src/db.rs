@@ -11,6 +11,11 @@ pub struct Song {
     pub title: String,
     pub author: String,
     pub lyrics: String,
+    /// Section order, e.g. "V1 C V2 C B C"; empty = as written.
+    pub arrangement: String,
+    pub copyright: String,
+    /// CCLI song number.
+    pub ccli: String,
 }
 
 pub struct Db {
@@ -84,7 +89,7 @@ impl Db {
              ORDER BY title COLLATE NOCASE",
         )?;
         let rows = stmt.query_map([format!("%{escaped}%")], |r| {
-            Ok(Song { id: r.get(0)?, title: r.get(1)?, author: r.get(2)?, lyrics: r.get(3)? })
+            Ok(Song { id: r.get(0)?, title: r.get(1)?, author: r.get(2)?, lyrics: r.get(3)?, ..Default::default() })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -173,6 +178,13 @@ impl Db {
             Ok(Verse { book, chapter, verse: r.get(0)?, text: r.get(1)? })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Verses containing every word of `query` (case-insensitive), in canonical order.
+    // TODO(polish agent): implement.
+    pub fn search_verses(&self, bible: i64, query: &str, limit: usize) -> Result<Vec<Verse>> {
+        let _ = (bible, query, limit);
+        Ok(vec![])
     }
 
     pub fn setting(&self, key: &str) -> Result<Option<String>> {

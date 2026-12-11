@@ -2,11 +2,19 @@
 //! used by both the output window and the operator's preview.
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use std::sync::Arc;
 
-#[derive(Default)]
+/// What the output shows. Empty `text` = cleared.
+#[derive(Clone, Default, PartialEq)]
 pub struct Live {
     pub text: SharedString,
+    /// Reference under the text, e.g. "John 3:16 (KJV)".
     pub caption: SharedString,
+    /// Small copyright line at the bottom of the screen.
+    pub footer: SharedString,
+    /// Every slide of the current item. The font size fits the largest of them, so it
+    /// doesn't jump between slides. Empty = fit `text` alone.
+    pub group: Arc<[SharedString]>,
 }
 
 pub struct OutputView {
@@ -22,18 +30,15 @@ impl OutputView {
 
 impl Render for OutputView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let live = self.live.read(cx);
-        render_slide(&live.text, &live.caption, window.viewport_size(), window)
+        let live = self.live.read(cx).clone();
+        render_slide(&live, window.viewport_size(), window)
     }
 }
 
 /// Black screen with white, centered text sized to fit `size`.
-pub fn render_slide(
-    text: &SharedString,
-    caption: &SharedString,
-    size: Size<Pixels>,
-    window: &mut Window,
-) -> Div {
+// TODO(polish agent): group font size, footer, shadow, margins.
+pub fn render_slide(live: &Live, size: Size<Pixels>, window: &mut Window) -> Div {
+    let (text, caption) = (&live.text, &live.caption);
     let (w, h) = (f32::from(size.width), f32::from(size.height));
     let text_h = if caption.is_empty() { h * 0.85 } else { h * 0.72 };
     // Slack under the 90% content width absorbs shaping/rounding differences.

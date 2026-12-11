@@ -35,7 +35,7 @@ pub struct Reference {
     pub chapter: u32,
     /// None = whole chapter.
     pub verse_start: Option<u32>,
-    /// None = same as verse_start.
+    /// None = same as verse_start; Some(u32::MAX) = to the end of the chapter ("3:16-").
     pub verse_end: Option<u32>,
 }
 
@@ -50,6 +50,24 @@ pub const STANDARD_BOOKS: [&str; 66] = [
     "2 Thessalonians", "1 Timothy", "2 Timothy", "Titus", "Philemon", "Hebrews", "James",
     "1 Peter", "2 Peter", "1 John", "2 John", "3 John", "Jude", "Revelation",
 ];
+
+/// Short names for the book picker grid, in canonical order.
+// TODO(polish agent): fill in.
+pub const BOOK_ABBREVIATIONS: [&str; 66] = [""; 66];
+
+/// The book the user is most likely typing, for inline completion: "1 the" -> 1 Thessalonians.
+// TODO(polish agent): implement.
+pub fn suggest_book<'a>(input: &str, books: &'a [Book]) -> Option<&'a Book> {
+    let _ = (input, books);
+    None
+}
+
+/// Splits text longer than `max_chars` into balanced parts at sentence or clause boundaries.
+// TODO(polish agent): implement.
+pub fn split_text(text: &str, max_chars: usize) -> Vec<String> {
+    let _ = max_chars;
+    vec![text.to_string()]
+}
 
 /// Common abbreviations that are not prefixes of the book name (or would hit the wrong book).
 const ALIASES: &[(&str, u32)] = &[
