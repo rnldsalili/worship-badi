@@ -74,7 +74,8 @@ pub(super) fn problems(entries: &[Entry], lookup: &Lookup) -> Vec<Problem> {
             Item::Unknown(_) => add(false, "Saved by a newer version of Worship Badi".into()),
             _ => {}
         }
-        if timed && e.planned_minutes.is_none() && e.item.is_presentable() {
+        // Not on an unknown item: its row menu can't give it a length.
+        if timed && e.planned_minutes.is_none() && e.item.is_presentable() && !matches!(e.item, Item::Unknown(_)) {
             add(true, "No planned length: the times after it count it as taking none".into());
         }
         if let Item::Media { ids, .. } = &e.item {

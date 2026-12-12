@@ -469,6 +469,10 @@ fn import_into(db: &Db, package: &Package, name: &str, copied: &mut Vec<PathBuf>
             }
             _ => {}
         }
+        // Untrusted: a length the editor could set (1 to 999 minutes), else none.
+        if known.planned_minutes.is_some_and(|m| !(1..=999).contains(&m)) {
+            _ = value.as_object_mut().and_then(|fields| fields.remove("planned_minutes"));
+        }
         rows.push(value.to_string());
     }
 
@@ -914,7 +918,7 @@ mod tests {
         let content = r#"{
             "name": "Future", "date": "next sunday", "start": 1440, "playlists": [1, 2],
             "items": [
-                {"kind": "song", "song_id": 7, "title": "Grace", "arrangement": "Short"},
+                {"kind": "song", "song_id": 7, "title": "Grace", "arrangement": "Short", "planned_minutes": 4294967295},
                 {"kind": "hologram", "id": 3},
                 {"no_kind": true}
             ],
@@ -942,6 +946,8 @@ mod tests {
             hide_translation: false,
         };
         assert_eq!(items[0].item, short);
+        // A length no editor could set is dropped.
+        assert_eq!(items[0].planned_minutes, None);
         assert!(matches!(&items[1].item, Item::Unknown(raw) if raw.contains("hologram")));
     }
 
