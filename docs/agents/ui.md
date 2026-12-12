@@ -9,17 +9,17 @@ Read when: the operator window, key bindings, slide list, cue and live, the Sett
 | Operator window | [operator/mod.rs](../../src/operator/mod.rs) | Toolbar, library tabs, slide list/grid, preview pane, output control |
 | Songs panel and editor | [operator/songs.rs](../../src/operator/songs.rs) | See [songs](../features/songs.md) |
 | Bible panel | [operator/scripture.rs](../../src/operator/scripture.rs) | See [bible](../features/bible.md) |
-| Stage display window and its toolbar menu | [operator/stage.rs](../../src/operator/stage.rs) | See [stage](../features/stage.md) |
+| Stage display window, its toolbar menu (display, layout, timers, message) and timer readout | [operator/stage.rs](../../src/operator/stage.rs) | See [stage](../features/stage.md) |
 | Service tab, custom slide and countdown editor | [operator/service.rs](../../src/operator/service.rs) | See [services](../features/services.md) |
 | Settings window | [settings/mod.rs](../../src/settings/mod.rs) | General page, song usage export, appearance |
-| Settings → Library page | [settings/library.rs](../../src/settings/library.rs) | Import/export songs, back up, restore; see [library-files](../features/library-files.md) |
+| Settings → Library page | [settings/library.rs](../../src/settings/library.rs) | Import/export songs, back up, restore, automatic backups; see [library-files](../features/library-files.md) |
 | Theme editor | [settings/themes.rs](../../src/settings/themes.rs) | See [themes](../features/themes.md) |
 
 ## Key bindings
 
 - Actions are declared with `actions!` and bound in `operator::bind_keys` and `settings::init`.
 - Slide keys use the `NOT_TYPING` context (`Operator && !Input`) so typing in a field never moves slides.
-- ⌘⇧O (output) and ⌘⇧M (stage) are bound in `Operator`, not `NOT_TYPING`, so they work while a field has focus.
+- ⌘⇧O (output), ⌘⇧M (stage) and ⌘⇧T (sermon timer) are bound in `Operator`, not `NOT_TYPING`, so they work while a field has focus.
 - **PageUp/PageDown are bound in `Operator` only, on purpose:** presentation clickers send them, and they must work while a search field has focus.
 - `]`/`[` (next/previous service item) and ⌥↑/⌥↓ (move the selected item) are bindings in `NOT_TYPING`.
 - Enter (load the selected service item) and Backspace/Delete (remove it) are `NOT_TYPING` bindings that act only while the Service tab shows; elsewhere their handler calls `cx.propagate()`, so the key reaches whatever had it before (a focused button's Enter).
