@@ -479,6 +479,17 @@ impl Operator {
                 let renamed = this.db.rename_media(id, &name);
                 this.report(renamed, window, cx);
                 this.reload_media(window, cx);
+                // Loaded from this tab, the file is the centre pane's title and slide: renamed there too. A
+                // service item keeps the name it was added with.
+                if let (None, Some(Item::Media { ids, name: title, .. })) = (this.loaded_item, &mut this.custom)
+                    && ids.as_slice() == [id]
+                {
+                    *title = name;
+                    let prefs = this.prefs.read(cx).clone();
+                    if let Some(item) = this.custom.clone() {
+                        this.build_media(&item, &prefs);
+                    }
+                }
             }
         }, window, cx);
     }
