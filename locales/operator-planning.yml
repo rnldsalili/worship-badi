@@ -504,14 +504,6 @@ _version: 2
   ko: "예정 %{timing}"
   id: "rencana %{timing}"
 
-"Note: %{note}":
-  en: "Note: %{note}"
-  fil: "Tala: %{note}"
-  es: "Nota: %{note}"
-  pt-BR: "Nota: %{note}"
-  ko: "메모: %{note}"
-  id: "Catatan: %{note}"
-
 "Note…":
   en: "Note…"
   fil: "Tala…"
