@@ -67,16 +67,25 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   *Arrangement* next to *Order* to edit it, or add, rename or delete one there (*New
   arrangement…* starts from the order you are editing). Loading a song from Songs always plays
   its default order.
+  *Translation* beside the lyrics holds the song in a second language, with the same section
+  markers: each of its lines shows under the matching lyric line of that section, smaller and in
+  italics (the theme's *Translation* settings), and lines per slide count a line and its
+  translation as one. A section the translation lacks shows alone. Loading a song from Songs
+  shows its translation; a song in the service can hide it (right-click → *Translation*).
   Type in the search box, ↑/↓ and Enter to cue a song: every word you type matches the start
-  of a word in the title, alternate title, writers, tags, song book number or lyrics (case and
-  accents ignored), titles first. Each song in the list shows its key and the day it was last
-  shown; click a tag above the list to list only songs with it, click it again to clear it.
+  of a word in the title, alternate title, writers, tags, song book number, lyrics or
+  translation (case and accents ignored), titles first. Each song in the list shows its key and
+  the day it was last shown; click a tag above the list to list only songs with it, click it
+  again to clear it.
 - **Bible** (⌘2): import a Zefania, OSIS, Beblia (Holy-Bible-XML-Format) or OpenSong XML
   Bible with *Import Bible…* in the translation menu, then type a
   reference (`John 3:16`, `jn 3:16-18`, `ps 23`, `1 cor 13:4-`) and press Enter, or click
   a book and chapter. A verse range shares slides where it fits. Anything that isn't a
   reference searches the text: every word matches the start of a word, case and accents
-  ignored, verses with the exact phrase first.
+  ignored, verses with the exact phrase first. With two or more translations, *Second
+  translation* beside the translation menu shows another one under each verse (the caption
+  names both); it applies to what you look up next and to the loaded passage from its next
+  slide, and a passage added to the service keeps it.
 - **Service** (⌘3): plan a service order ahead of time. The service's name is its title:
   double-click it (or choose *Rename…* in the menu beside it) to rename, Enter to keep the
   name, Esc to go back. The menu lists services by date (coming up first, nearest first, then
@@ -85,7 +94,7 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   (*Set date…*), checks it (*Check service…*) or deletes it. The open one is remembered; if
   its date has passed when you start the app and a service is coming up, that one opens
   instead and a notice says so. *Check service…* lists what would go wrong: deleted songs,
-  removed translations, song orders with problems, arrangements a song no longer has, missing
+  removed translations (also a passage's second translation), song orders with problems, arrangements a song no longer has, missing
   background files, media files deleted from the media bin or missing, empty custom slides without an image or video, *Until* countdowns already past on the service day, and
   (as warnings) songs without a CCLI number or copyright; each line's button selects the item
   and opens its editor. Add a song or passage after the selected item by right-clicking it in Songs or
@@ -100,8 +109,9 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   it. Any item can carry a note for you (right-click → *Note…*, or the custom slide and
   countdown editor): a note icon shows it on hover, and it never reaches the output. A song
   in the service can play one of its named arrangements, in another theme, or with other lines
-  per slide, for this service only: right-click it → *Arrangement*, *Theme*, *Lines per slide*,
-  or *Options for this service…* for all three with a preview. Small badges on the row show
+  per slide, or without its translation, for this service only: right-click it → *Arrangement*,
+  *Theme*, *Lines per slide*, *Translation*, or *Options for this service…* for all of them with a
+  preview. Small badges on the row show
   them (hover for details); the song itself, and loading it from Songs, stay as they were. If
   the song loses that arrangement, the item plays its default order and *Check service…* says
   so. Saving never changes what the next press
@@ -258,6 +268,16 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   one row; *Clear queue* empties it. A red *Listening* pill in the toolbar shows it is on (its
   tooltip names the language); press ⌘⇧L or click it to stop. It is off at every launch and never
   starts by itself.
+- **Captions** (⌘⇧C, the *Captions* switch in the Listen tab, ⌘K or `worshipbadi://captions`;
+  works while typing too): the last lines of what the preacher says appear on the output and in
+  the LIVE preview as they are spoken, older words scrolling off the top. Turning captions on
+  starts listening if needed; stopping listening takes them down. They stay up across slides,
+  Black covers them, the test pattern hides them, ⇧Esc (Clear all) takes them down (listening
+  goes on) and the output lock applies to turning them on and off. With an audience message on
+  the same edge they sit just above (or below) it. Captions are made by the Mac's speech
+  recognizer, so they can be wrong; like the listener, nothing is recorded. Settings → General →
+  *Captions* sets the lines (1–3), top or bottom, text size and background, and whether the stage
+  display shows them too (off unless you turn it on). Off at every launch.
 
   Speech is recognized on this Mac only: audio never leaves it, and neither audio nor text is
   recorded. The first time, macOS asks to allow the microphone and speech recognition; if you
@@ -266,13 +286,14 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   Settings → Keyboard → Dictation that work offline (English variants on most Macs). A language
   without an offline model is refused, never sent to a server.
 - **Settings** (⌘,, or the gear): lines per song slide, CCLI licence number, the logo theme, the Sermon Listener's language, the corner overlay (image,
-  corner, size, margin, opacity), light or dark appearance, the
+  corner, size, margin, opacity), how captions look, light or dark appearance, the
   library's files and backups, and the themes. Changes show on the output straight away.
 - **Library** (Settings → Library):
   - *Import…* adds songs from one or many files, or from every song file directly inside a
     folder you pick: plain text (the first line is the title; lines like `Verse 1`, `Chorus` or
     `Bridge:` start sections), CCLI SongSelect lyrics `.txt` (song number, writers and copyright
-    come from the footer) and `.usr` files, OpenLyrics `.xml` (with its verse order and chords),
+    come from the footer) and `.usr` files, OpenLyrics `.xml` (with its verse order and chords;
+    verses in a second language become the song's translation),
     ChordPro (`.cho`, `.chordpro`, `.chopro`, `.pro`; chords are kept, tabs are dropped) and
     OpenSong files. OpenLP libraries keep their chords too.
   - It also reads other presentation apps' songs, with their title, writers, copyright, CCLI
@@ -284,10 +305,18 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
     left behind.
   - A song whose title and lyrics are already in the library is skipped, and files that can't be
     read are listed afterwards. *Import songs…* in an empty song list does the same.
+  - *Find duplicates* lists songs that are probably one song imported twice (the same title or
+    alternate title, ignoring case, accents, punctuation, a leading "The" and a bracketed "(Live)",
+    or the same opening lines and mostly the same lyrics), most likely first, with each song's
+    writers, key, first line, how often it was shown and the services using it. Pick the song to
+    keep, compare the lyrics side by side, then *Merge…* shows what will happen before you
+    confirm: the others' service items, song usage and named arrangements move to the kept song,
+    its empty details are filled from them, and they are deleted. *Not duplicates* hides the group
+    for good, until another song joins it.
   - *Export songs* saves every song in a folder you pick, for other software or a readable
     copy: *OpenLyrics…* writes `.xml` files, and importing them brings back the title, alternate
-    title, writers, copyright, CCLI number, key, tempo, song book, tags, notes, order, lyrics and
-    chords. *ChordPro…* writes `.cho` chord sheets (title, writers, key, tempo, copyright, CCLI
+    title, writers, copyright, CCLI number, key, tempo, song book, tags, notes, order, lyrics,
+    chords and translation. *ChordPro…* writes `.cho` chord sheets (title, writers, key, tempo, copyright, CCLI
     number, sections and chords; not the order) for the band's apps.
   - *Back up…* saves songs, Bibles, themes, settings and backgrounds in one `.zip` file.
   - *Restore…* checks a backup, then replaces the library with it and restarts. The library it
@@ -312,7 +341,7 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
 | ← ↑ · PgUp | previous slide |
 | Home / End | first / last slide |
 | Esc | clear the text, press again to bring it back |
-| ⇧Esc | clear all: text, background, message and overlay (Black stays) |
+| ⇧Esc | clear all: text, background, message, overlay and captions (Black stays) |
 | . | fade to black, background included; press again to bring it back |
 | L | show the logo, press again to leave it |
 | C B P T I E | next chorus, bridge, pre-chorus, tag, intro, ending |
@@ -331,6 +360,7 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
 | ⌘J | messages for the audience (works while typing too) |
 | ⌘P | print a run sheet or lyric sheets, or save them as a PDF (works while typing too) |
 | ⌘⇧L | start or stop the Sermon Listener (works while typing too) |
+| ⌘⇧C | captions of the sermon on the output, on or off (works while typing too) |
 | ⌘F | jump to the search box |
 | ⌘1 ⌘2 ⌘3 | Songs, Bible, Service |
 
@@ -350,7 +380,8 @@ registers the scheme; `cargo run` does not receive these links.
 | `worshipbadi://logo`, `lock` | show or leave the logo screen / lock or unlock the output, like L and ⌘L |
 | `worshipbadi://message/hide` | hide the audience message |
 | `worshipbadi://overlay` | show or hide the corner overlay |
-| `worshipbadi://clearall` | clear text, background, message and overlay, like ⇧Esc |
+| `worshipbadi://clearall` | clear text, background, message, overlay and captions, like ⇧Esc |
+| `worshipbadi://captions` | turn captions of the sermon on or off, like ⌘⇧C |
 | `worshipbadi://item/next`, `item/previous` | load the next / previous service item, cued |
 | `worshipbadi://item/3` | load service item 3, cued |
 | `worshipbadi://song/Amazing%20Grace` | load a song by title (or by its number in the library), cued |

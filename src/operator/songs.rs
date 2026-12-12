@@ -31,6 +31,7 @@ pub(super) struct SongEditor {
     ccli: Entity<InputState>,
     pub(super) arrangement: Entity<InputState>,
     lyrics: Entity<TextareaState>,
+    translation: Entity<TextareaState>,
     /// None = the default song theme.
     theme_id: Option<i64>,
     alt_title: Entity<InputState>,
@@ -73,6 +74,7 @@ impl SongEditor {
             notes: self.notes.read(cx).value().to_string(),
             max_lines: self.max_lines,
             arrangements: orders,
+            translation: self.translation.read(cx).value().to_string(),
         }
     }
 }
@@ -188,13 +190,43 @@ impl Operator {
         self.theme = theme::pick(&prefs.themes, &[song.theme_id, prefs.song_theme]);
     }
 
+    /// After Settings merged duplicate songs ([crate::library::MergedSongs]): nothing here points at
+    /// a deleted song. The loaded song and its service item move to the song kept, the open service
+    /// is read again, and an editor on a merged song closes, unless it has unsaved edits: then a
+    /// removed song's editor saves as a new song, so the edits aren't lost.
+    pub(super) fn follow_merged_songs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let merged = std::mem::take(&mut cx.default_global::<crate::library::MergedSongs>().0);
+        if merged.is_empty() {
+            return;
+        }
+        let kept = |id: i64| merged.get(&id).copied().or(merged.values().any(|&k| k == id).then_some(id));
+        if let Some(id) = self.song.as_ref().and_then(|s| kept(s.id)) {
+            self.song = self.db.song(id).inspect_err(|e| log::error!("{e:#}")).ok().flatten();
+        }
+        if let Some(Item::Song { song_id, .. }) = &mut self.song_item
+            && let Some(&id) = merged.get(song_id)
+        {
+            *song_id = id;
+        }
+        if let Some(ed) = &mut self.editor
+            && kept(ed.original.id).is_some()
+        {
+            if ed.value(cx) == ed.original {
+                self.editor = None;
+            } else if merged.contains_key(&ed.original.id) {
+                ed.original.id = 0;
+            }
+        }
+        self.refresh_service(window, cx);
+    }
+
     pub(super) fn edit_song(&mut self, song: Song, window: &mut Window, cx: &mut Context<Self>) {
         self.unless_unsaved(window, cx, move |this, window, cx| {
             let input = |value: &str, placeholder: &'static str, window: &mut Window, cx: &mut Context<Self>| {
                 let value = value.to_string();
                 cx.new(|cx| InputState::new(window, cx).placeholder(placeholder).default_value(value))
             };
-            let lyrics = song.lyrics.clone();
+            let (lyrics, translation) = (song.lyrics.clone(), song.translation.clone());
             let notes = song.notes.clone();
             let tempo = if song.tempo == 0 { String::new() } else { song.tempo.to_string() };
             let editor = SongEditor {
@@ -207,6 +239,11 @@ impl Operator {
                     TextareaState::new(window, cx)
                         .placeholder("[Verse 1]\nAmazing grace, how sweet the sound\nThat saved a wretch like me\n\n[Chorus]\n…")
                         .default_value(lyrics)
+                }),
+                translation: cx.new(|cx| {
+                    TextareaState::new(window, cx)
+                        .placeholder("The lyrics in a second language, same [Section] markers: a line under each line")
+                        .default_value(translation)
                 }),
                 theme_id: song.theme_id,
                 alt_title: input(&song.alt_title, "Also known as", window, cx),
@@ -234,6 +271,7 @@ impl Operator {
             };
             // Keep the preview beside the editor in step with typing.
             cx.observe(&editor.lyrics, |_, _, cx| cx.notify()).detach();
+            cx.observe(&editor.translation, |_, _, cx| cx.notify()).detach();
             cx.observe(&editor.arrangement, |_, _, cx| cx.notify()).detach();
             editor.title.update(cx, |s, cx| s.focus(window, cx));
             this.editor = Some(editor);
@@ -703,7 +741,22 @@ impl Operator {
                                     ),
                             ),
                     )
-                    .child(div().flex_1().min_h_0().child(Textarea::new(&ed.lyrics).h_full())),
+                    .child(
+                        h_flex()
+                            .flex_1()
+                            .min_h_0()
+                            .gap_3()
+                            .child(div().flex_1().min_w_0().h_full().child(Textarea::new(&ed.lyrics).h_full()))
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .h_full()
+                                    .gap_1()
+                                    .child(div().text_xs().font_medium().child("Translation"))
+                                    .child(div().flex_1().min_h_0().child(Textarea::new(&ed.translation).h_full())),
+                            ),
+                    ),
             )
             .child(
                 h_flex()
@@ -795,10 +848,11 @@ impl Operator {
     }
 }
 
-/// A song's slides, split at its own lines per slide, else at `max_lines` (0 = no limit).
+/// A song's slides with its translation's lines under theirs, split at its own lines per slide,
+/// else at `max_lines` (0 = no limit). Clear `translation` (as `Item::present` does) to leave it off.
 pub(super) fn song_slides(song: &Song, max_lines: usize) -> Vec<SlideItem> {
     let max_lines = song.max_lines.map_or(max_lines, |n| n as usize);
-    song::parse_slides(&song.lyrics, &song.arrangement, max_lines)
+    song::translated_slides(&song.lyrics, &song.translation, &song.arrangement, max_lines)
         .into_iter()
         .map(|s| {
             // Chord text only when it differs, so other slides' empty `chords` mean the same.
@@ -862,7 +916,7 @@ mod tests {
         };
         let slides = |arrangement: Option<&str>, max_lines, setting| {
             let arrangement = arrangement.map(str::to_string);
-            let item = Item::Song { song_id: 1, title: String::new(), arrangement, theme_id: None, max_lines };
+            let item = Item::Song { song_id: 1, title: String::new(), arrangement, theme_id: None, max_lines, hide_translation: false };
             song_slides(&item.present(song.clone()), setting).into_iter().map(|s| s.text.to_string()).collect::<Vec<_>>()
         };
         assert_eq!(slides(None, None, 4), ["a\nb", "c\nd"]);
@@ -872,5 +926,17 @@ mod tests {
         assert_eq!(slides(None, Some(0), 1), ["a\nb", "c\nd"]);
         // A name the song no longer has: its default order.
         assert_eq!(slides(Some("Gone"), None, 4), ["a\nb", "c\nd"]);
+    }
+
+    #[test]
+    fn translations_show_unless_the_item_hides_them() {
+        let song = Song { lyrics: "[V1]\na\nb\nc".into(), translation: "[V1]\nA\nB\nC".into(), ..Song::default() };
+        let m = crate::output::SECONDARY;
+        let texts = |song: &Song, max| song_slides(song, max).into_iter().map(|s| s.text.to_string()).collect::<Vec<_>>();
+        // Loaded from Songs: with the translation; two lines per slide are two pairs.
+        assert_eq!(texts(&song, 2), [format!("a\n{m}A\nb\n{m}B"), format!("c\n{m}C")]);
+        let hidden =
+            Item::Song { song_id: 1, title: String::new(), arrangement: None, theme_id: None, max_lines: None, hide_translation: true };
+        assert_eq!(texts(&hidden.present(song.clone()), 2), ["a\nb", "c"]);
     }
 }

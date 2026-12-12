@@ -627,6 +627,7 @@ impl Operator {
             on_screen: (!live.black && !live.test_pattern)
                 .then(|| live.layers.message.as_ref().map(|m| m.text.clone()))
                 .flatten(),
+            captions: live.layers.captions.clone().filter(|c| c.style.stage),
             next,
             next_section,
             // A loaded item with nothing of it on screen yet comes next, else the one `]` loads.
@@ -657,6 +658,8 @@ struct StageInfo {
     logo: bool,
     /// The audience message on screen, so the band knows.
     on_screen: Option<SharedString>,
+    /// Live captions, while they are on and Settings → General → Captions shows them here too.
+    captions: Option<Arc<crate::layers::Captions>>,
     /// What NEXT previews, and its section label.
     next: Live,
     next_section: SharedString,
@@ -735,8 +738,12 @@ impl StageView {
 }
 
 impl Render for StageView {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let viewport = window.viewport_size();
+        // Over the bottom (or top) of whatever the layout shows, drawn like the output's.
+        let captions = self.info.captions.clone().map(|c| {
+            crate::layers::render_captions(&c, None, viewport, window, cx).absolute().inset_0()
+        });
         // Sizes are shares of the window's height, so it reads the same on any screen.
         let vh = f32::from(viewport.height) / 100.;
         let info = &self.info;
@@ -818,12 +825,13 @@ impl Render for StageView {
         };
         let page = v_flex()
             .size_full()
+            .relative()
             .bg(black())
             .font_family(".SystemUIFont")
             .text_size(px(3.6 * vh))
             .text_color(rgb(DIM))
             .child(header);
-        match info.layout {
+        let page = match info.layout {
             StageLayout::Lyrics => page
                 .children(banner)
                 .child(slide(&info.now, &self.now_theme, 60. - message_h, window))
@@ -877,7 +885,8 @@ impl Render for StageView {
                 )
                 .children(banner)
             }
-        }
+        };
+        page.children(captions)
     }
 }
 

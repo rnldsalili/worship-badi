@@ -19,7 +19,7 @@ mod stage;
 use crate::bible::{Book, Verse};
 use crate::db::{Db, Item, Song};
 use crate::library::{Library, Prefs};
-use crate::output::{Live, OutputView, render_slide};
+use crate::output::{Live, OutputView, plain_text, render_slide};
 use crate::settings::{self, Section};
 use crate::song::{SectionKind, section_kind};
 use crate::theme::{self, Theme};
@@ -164,6 +164,8 @@ pub struct Operator {
 
     bibles: Vec<(i64, String)>,
     bible_ix: usize,
+    /// The Bible tab's second translation, shown under each verse (`second_bible` setting).
+    second_bible: Option<i64>,
     books: Vec<Book>,
     reference: Entity<InputState>,
     chapter: Option<scripture::Chapter>,
@@ -251,8 +253,9 @@ impl Operator {
         cx.subscribe_in(&service_name, window, Self::on_service_name).detach();
         cx.on_release(|_, cx| cx.quit()).detach();
         let prefs = cx.global::<Library>().prefs.clone();
-        // Settings also notifies after adding songs (an import), hence the reload.
-        cx.observe(&prefs, |this, _, cx| {
+        // Settings also notifies after adding songs (an import) or merging duplicates, hence the reload.
+        cx.observe_in(&prefs, window, |this, _, window, cx| {
+            this.follow_merged_songs(window, cx);
             this.reload_songs(cx);
             this.restyle(cx);
         })
@@ -263,6 +266,7 @@ impl Operator {
         let stage_display = setting("stage_display").filter(|uuid| !uuid.is_empty());
         let stage_controls = stage::StageControls::new(setting("stage_layout"), setting("stage_sermon_minutes"));
         let last_bible = setting("bible").and_then(|v| v.parse().ok());
+        let second_bible = setting("second_bible").and_then(|v| v.parse().ok());
         let thumbnails = setting("slide_view").as_deref() == Some("thumbnails");
         let last_service = setting("service").and_then(|v| v.parse().ok());
 
@@ -287,6 +291,7 @@ impl Operator {
             song_list: songs::SongList::default(),
             bibles: vec![],
             bible_ix: 0,
+            second_bible,
             books: vec![],
             reference,
             chapter: None,
@@ -418,6 +423,7 @@ impl Operator {
             }),
         }
         self.refresh_overlay(cx);
+        self.refresh_captions(cx);
         cx.notify();
     }
 
@@ -1138,7 +1144,7 @@ impl Operator {
                     )
                     .child(div().flex_1().min_w_0().text_sm().map(|d| match slide.text.is_empty() {
                         true => d.italic().text_color(theme.muted_foreground).child("Background only"),
-                        false => d.child(slide.text.clone()),
+                        false => d.child(plain_text(&slide.text)),
                     }))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         window.focus(&this.focus, cx);
@@ -1460,8 +1466,8 @@ fn next_target(cue: Option<usize>, live: Option<usize>, cleared: bool, at_end: b
 fn slide_name(slide: &SlideItem) -> SharedString {
     match (slide.label.is_empty(), slide.text.is_empty()) {
         (_, true) => "Background only".into(),
-        (true, false) => slide.text.clone(),
-        (false, false) => format!("{}: {}", slide.label, slide.text).into(),
+        (true, false) => plain_text(&slide.text).into(),
+        (false, false) => format!("{}: {}", slide.label, plain_text(&slide.text)).into(),
     }
 }
 

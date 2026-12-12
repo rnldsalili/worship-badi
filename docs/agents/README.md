@@ -42,15 +42,16 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 |---|---|---|
 | Song lyrics, `[Section]` markers, chords (`[G]` inline, chord-only lines), transpose, arrangement/order, named arrangements, lines per slide (global and per song), section jump keys, song editor, song records (key, tempo, tags, song book, notes), song search, tag filter, copyright footer, song usage / CCLI report | [songs.md](../features/songs.md) | [data.md](data.md) |
 | Bible import (Zefania, OSIS, Beblia, OpenSong XML), translations, references (`jn 3:16-18`), book names/abbreviations, verse search, verse slides, extending a passage | [bible.md](../features/bible.md) | [data.md](data.md) |
+| Bilingual / two languages: song translation, a passage's second translation, second-language lines (`SECONDARY`), translation style in themes, hiding a song item's translation, OpenLyrics `lang` | [bilingual.md](../features/bilingual.md) | [rendering.md](rendering.md), [songs.md](../features/songs.md), [bible.md](../features/bible.md) |
 | Themes, presets, default song/Bible theme, theme menu, theme editor, captions, shadow/outline, image and video backgrounds, dim | [themes.md](../features/themes.md) | [rendering.md](rendering.md) |
-| Song import (text, SongSelect, OpenLyrics, ChordPro, OpenSong, OpenLP, EasyWorship, ProPresenter, FreeShow, PowerPoint, Word), song export, back up / restore the library, Settings → Library | [library-files.md](../features/library-files.md) | [data.md](data.md), [architecture.md](architecture.md) |
+| Song import (text, SongSelect, OpenLyrics, ChordPro, OpenSong, OpenLP, EasyWorship, ProPresenter, FreeShow, PowerPoint, Word), song export, back up / restore the library, Settings → Library, find and merge duplicate songs | [library-files.md](../features/library-files.md) | [data.md](data.md), [architecture.md](architecture.md) |
 | Stage display, confidence monitor, band screen, ⌘⇧M, what's next (`up_next`), clock, stage layouts, Chords layout, transpose for the band, service/sermon timers, ⌘⇧T, stage message | [stage.md](../features/stage.md) | [rendering.md](rendering.md), [ui.md](ui.md) |
 | Command palette, ⌘K, drag-and-drop import, dropped files, `worshipbadi://` URL scheme, Stream Deck, Shortcuts | [operator-access.md](../features/operator-access.md) | [ui.md](ui.md), [architecture.md](architecture.md) |
 | Service order / set list, Service tab, `]`/`[`, next item at the end of an item, custom slides, announcements, countdown, section headers, item notes, service dates, check service, a song item's own arrangement/theme/lines | [services.md](../features/services.md) | [ui.md](ui.md), [data.md](data.md) |
 | Logo screen (`l`), quick text (⌘T), output lock (⌘L), test pattern, identify displays, transition length, audience messages / alerts / ticker (⌘J), corner overlay, clear background, clear all (⇧Esc) | [live-controls.md](../features/live-controls.md) | [rendering.md](rendering.md), [ui.md](ui.md) |
 | Print (⌘P), PDF, run sheet, lyric sheets, hand-outs, page setup, Preview, Core Text, CGPDFContext | [print.md](../features/print.md) | [ui.md](ui.md), [data.md](data.md) |
 | Service packages (`.wbservice`), export/import service, shared inbox folder, Inbox menu, `inbox_dir`, `inbox_seen` | [packages.md](../features/packages.md) | [services.md](../features/services.md), [data.md](data.md) |
-| Sermon Listener, ⌘⇧L, Listen tab, speech recognition, spoken references, microphone permission, `listener_locale` | [listener.md](../features/listener.md) | [ui.md](ui.md), [bible.md](../features/bible.md) |
+| Sermon Listener, ⌘⇧L, Listen tab, speech recognition, spoken references, microphone permission, `listener_locale`, live captions on the output, ⌘⇧C, `captions` setting | [listener.md](../features/listener.md) | [ui.md](ui.md), [bible.md](../features/bible.md) |
 | Media bin, Media tab, images/videos/audio/PDFs as slides, `media` table, media service items, letterbox/fill, slide show auto-advance, background audio, video sound, PDF pages | [media.md](../features/media.md) | [rendering.md](rendering.md), [services.md](../features/services.md) |
 
 ## Source map
@@ -71,9 +72,9 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | `src/operator/controls.rs`, `src/operator/output_layers.rs`, `src/layers.rs`, `src/settings/overlay.rs` | [live-controls.md](../features/live-controls.md) |
 | `src/operator/print/` | [print.md](../features/print.md) |
 | `src/package.rs`, `src/inbox.rs`, `src/operator/packages.rs` | [packages.md](../features/packages.md) |
-| `src/listener.rs`, `src/operator/listener.rs` | [listener.md](../features/listener.md) |
+| `src/listener.rs`, `src/operator/listener.rs`, `src/settings/captions.rs` | [listener.md](../features/listener.md) |
 | `src/media.rs`, `src/operator/media.rs` | [media.md](../features/media.md) |
-| `src/songfile.rs`, `src/songimport/`, `src/backup.rs`, `src/settings/library.rs` | [library-files.md](../features/library-files.md) |
+| `src/songfile.rs`, `src/songimport/`, `src/backup.rs`, `src/settings/library.rs`, `src/duplicates.rs`, `src/settings/duplicates.rs` | [library-files.md](../features/library-files.md) |
 | `Cargo.toml`, `rust-toolchain.toml` | [development.md](development.md) |
 | `scripts/`, `assets/icon/`, `assets/logo/` | [release.md](../release.md) |
 | `README.md` (repo root) | User-facing usage; update its key table and *Use* section when behavior changes |

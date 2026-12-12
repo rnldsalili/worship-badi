@@ -1,11 +1,13 @@
 //! Song lyrics -> projectable slides.
 use crate::chords;
+use crate::output::SECONDARY;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Slide {
     /// Section name from the nearest `[Section]` marker above, e.g. "Verse 1"; empty if none.
     pub label: String,
-    /// What the audience sees: no chords, no chord-only lines.
+    /// What the audience sees: no chords, no chord-only lines; a translation's lines as `SECONDARY`
+    /// lines under the lines they translate.
     pub text: String,
     /// The same lines with their chords and chord-only lines, for the stage; equal to `text` when
     /// the slide has no chords.
@@ -76,7 +78,13 @@ pub fn arrangement_problems(lyrics: &str, arrangement: &str) -> Vec<String> {
 /// Slides in `arrangement` order ("V1 C V2 C B C"; empty = document order), with any slide
 /// longer than `max_lines` split into evenly sized slides (0 = no limit).
 pub fn parse_slides(lyrics: &str, arrangement: &str, max_lines: usize) -> Vec<Slide> {
-    let doc = parse_document(lyrics);
+    translated_slides(lyrics, "", arrangement, max_lines)
+}
+
+/// `parse_slides` with the lines of `translation` (same `[Section]` markers) under the lines they
+/// translate (`pair`). Lines per slide count a line and its translation as one.
+pub fn translated_slides(lyrics: &str, translation: &str, arrangement: &str, max_lines: usize) -> Vec<Slide> {
+    let doc = pair(parse_document(lyrics), translation);
     let ordered: Vec<Slide> = if arrangement.trim().is_empty() {
         doc
     } else {
@@ -127,10 +135,53 @@ pub(crate) fn resolve<'a>(slides: &'a [Slide], arrangement: &str) -> Vec<(String
         .collect()
 }
 
+/// Each line of `doc`'s sections followed by the line at the same position in the translation's
+/// section of the same label (spaces and case ignored), as a `SECONDARY` line; blank lines in the
+/// translation don't count. A section the translation lacks, or lines past its end, stay alone; a
+/// label written twice in either starts from the translation's first section of that label.
+fn pair(doc: Vec<Slide>, translation: &str) -> Vec<Slide> {
+    let translated = parse_document(translation);
+    if translated.is_empty() {
+        return doc;
+    }
+    let sections: Vec<(String, Vec<&str>)> = translated
+        .chunk_by(|a, b| a.label == b.label)
+        .map(|s| (norm(&s[0].label), s.iter().flat_map(|slide| slide.text.lines()).collect()))
+        .collect();
+    let mut out = Vec::with_capacity(doc.len());
+    for section in doc.chunk_by(|a, b| a.label == b.label) {
+        let key = norm(&section[0].label);
+        let lines = sections.iter().find(|s| s.0 == key).map_or(&[][..], |s| &s.1[..]);
+        let mut at = 0;
+        for slide in section {
+            let mut text = String::new();
+            for line in slide.text.lines() {
+                text += if text.is_empty() { "" } else { "\n" };
+                text += line;
+                if let Some(t) = lines.get(at) {
+                    text.push('\n');
+                    text.push(SECONDARY);
+                    text += t;
+                }
+                at += 1;
+            }
+            out.push(Slide { text, ..slide.clone() });
+        }
+    }
+    out
+}
+
 /// Splits a slide of n > max lines into ceil(n / max) slides, larger ones first: 5 by 4 -> 3 + 2.
-/// Only sung lines count; a chord-only line goes with the sung line after it (the last at the end).
+/// Only sung lines count; a chord-only line goes with the sung line after it (the last at the end),
+/// a translation's line with the line above it.
 fn split(slide: Slide, max: usize) -> Vec<Slide> {
-    let lines: Vec<&str> = slide.text.lines().collect();
+    let mut lines: Vec<String> = Vec::new();
+    for line in slide.text.lines() {
+        match lines.last_mut() {
+            Some(last) if line.starts_with(SECONDARY) => *last += &format!("\n{line}"),
+            _ => lines.push(line.to_string()),
+        }
+    }
     if max == 0 || lines.len() <= max {
         return vec![slide];
     }
@@ -370,6 +421,25 @@ mod tests {
             vec![s("", "Amazing grace\nhow sweet [x]"), s("", "I once [was] lost"), s("Bridge] [x2", "la")]
         );
         assert_eq!(texts(parse_slides(fixtures[3], "C V C", 2)), ["a\nb", "c", "v", "a\nb", "c"]);
+    }
+
+    #[test]
+    fn translation_lines_pair_by_position_within_sections() {
+        let lyrics = "[Verse 1]\na\nb\n\nc\n[Chorus]\nd\ne\n[Bridge]\nf";
+        // Its own blank lines and chords don't count; a section the song lacks is ignored.
+        let translation = "[verse 1]\n[G]A[C]a\n\nB\n[D] [G]\nC\nextra\n[Chorus]\nD\n[Tag]\nT";
+        let m = SECONDARY;
+        let slides = translated_slides(lyrics, translation, "", 0);
+        assert_eq!(texts(slides.clone()), [format!("a\n{m}Aa\nb\n{m}B"), format!("c\n{m}C"), format!("d\n{m}D\ne"), "f".into()]);
+        // The stage's chord text is the original's alone.
+        assert_eq!(slides[0].chords, "a\nb");
+        // Lines per slide count pairs; repeats in the order keep theirs.
+        let by_one = texts(translated_slides(lyrics, translation, "C C", 1));
+        assert_eq!(by_one, [format!("d\n{m}D"), "e".into(), format!("d\n{m}D"), "e".into()]);
+        // A section written out twice pairs from the translation's start each time.
+        assert_eq!(texts(translated_slides("[C]\nx\n[V]\nv\n[C]\ny", "[C]\nX", "", 0)), [format!("x\n{m}X"), "v".into(), format!("y\n{m}X")]);
+        // No translation: exactly the slides without one.
+        assert_eq!(translated_slides(lyrics, " \n", "", 2), parse_slides(lyrics, "", 2));
     }
 
     #[test]

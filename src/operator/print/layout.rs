@@ -390,8 +390,8 @@ mod tests {
         assert_eq!(item_detail(&song_item, Some(&song), "x"), "Song · John Newton · Key G · 72 BPM · Order: V1 C V2");
         assert_eq!(item_detail(&song_item, Some(&Song::default()), "x"), "Song");
         assert_eq!(item_detail(&song_item, None, "Song deleted"), "Song deleted");
-        let passage =
-            Item::Passage { bible_id: 1, book: 43, chapter: 3, verse_start: None, verse_end: None, label: "John 3".into() };
+        let (label, second_bible_id) = ("John 3".into(), None);
+        let passage = Item::Passage { bible_id: 1, book: 43, chapter: 3, verse_start: None, verse_end: None, label, second_bible_id };
         assert_eq!(item_detail(&passage, None, "KJV"), "Bible passage · KJV");
         let countdown = Item::Countdown { label: "".into(), minutes: 5, until: None, theme_id: None };
         assert_eq!(item_detail(&countdown, None, "Countdown · 5 min"), "Countdown · 5 min");

@@ -36,13 +36,25 @@ fn preview_size(viewport: Size<Pixels>) -> Size<Pixels> {
     size(px(w), px((w * 9. / 16.).floor()))
 }
 
-/// What the previews show: lyrics with a copyright footer, or a verse with its reference.
-/// Thumbnails get two short lines, readable at their size.
-fn sample(theme: Arc<Theme>, bible: bool, big: bool) -> Live {
+/// The editor preview's samples: lyrics, a verse, and lyrics with a translation (`SAMPLES` order).
+const SAMPLES: [&str; 3] = ["Song", "Bible", "Two languages"];
+
+/// What the previews show (`sample`, an index into `SAMPLES`): lyrics with a copyright footer, a
+/// verse with its reference, or lyrics with their translation. Thumbnails get two short lines,
+/// readable at their size.
+fn sample(theme: Arc<Theme>, sample: usize, big: bool) -> Live {
     if !big {
         return Live { text: "Amazing grace\nHow sweet the sound".into(), theme, ..Live::default() };
     }
-    if bible {
+    if sample == 2 {
+        let m = crate::output::SECONDARY;
+        let text = format!(
+            "Amazing grace, how sweet the sound\n{m}Sublime gracia del Señor\nThat saved a wretch like me\n{m}Que a un infeliz salvó"
+        );
+        let footer = "Amazing Grace · John Newton · Public domain".into();
+        return Live { text: text.into(), footer, theme, ..Live::default() };
+    }
+    if sample == 1 {
         Live {
             text: "For God so loved the world, that he gave his only begotten Son, that whosoever \
                    believeth in him should not perish, but have everlasting life."
@@ -75,10 +87,11 @@ enum Knob {
     CaptionSize,
     Dim,
     Transition,
+    SecondarySize,
 }
 
 impl Knob {
-    const ALL: [Knob; 11] = [
+    const ALL: [Knob; 12] = [
         Knob::TextSize,
         Knob::LineSpacing,
         Knob::MarginX,
@@ -90,6 +103,7 @@ impl Knob {
         Knob::CaptionSize,
         Knob::Dim,
         Knob::Transition,
+        Knob::SecondarySize,
     ];
 
     /// (min, max, step). Also the bounds `clamp` keeps saved themes in.
@@ -104,6 +118,7 @@ impl Knob {
             Knob::OutlineWidth => (0.0, 15.0, 0.5),
             Knob::CaptionSize => (1.5, 10.0, 0.1),
             Knob::Transition => (0.0, 2000.0, 50.0),
+            Knob::SecondarySize => (40.0, 100.0, 5.0),
         }
     }
 
@@ -121,6 +136,7 @@ impl Knob {
             Knob::CaptionSize => t.caption_size,
             Knob::Dim => t.dim,
             Knob::Transition => t.transition_ms as f32,
+            Knob::SecondarySize => t.secondary_size,
         }
     }
 
@@ -138,6 +154,7 @@ impl Knob {
             Knob::CaptionSize => t.caption_size = v,
             Knob::Dim => t.dim = v,
             Knob::Transition => t.transition_ms = v.round() as u32,
+            Knob::SecondarySize => t.secondary_size = v,
         }
     }
 
@@ -148,6 +165,7 @@ impl Knob {
             Knob::ShadowOffset | Knob::ShadowBlur => format!("{v:.2}%"),
             Knob::Transition if v < 1.0 => "Cut".into(),
             Knob::Transition => format!("{v:.0} ms"),
+            Knob::SecondarySize => format!("{v:.0}%"),
             _ => format!("{v:.1}%"),
         }
     }
@@ -173,10 +191,11 @@ enum Paint {
     Outline,
     Caption,
     Fill,
+    Secondary,
 }
 
 impl Paint {
-    const ALL: [Paint; 5] = [Paint::Text, Paint::Shadow, Paint::Outline, Paint::Caption, Paint::Fill];
+    const ALL: [Paint; 6] = [Paint::Text, Paint::Shadow, Paint::Outline, Paint::Caption, Paint::Fill, Paint::Secondary];
 
     fn get(self, t: &Theme) -> u32 {
         match self {
@@ -188,6 +207,7 @@ impl Paint {
                 Background::Color(c) => c,
                 _ => 0x000000,
             },
+            Paint::Secondary => t.secondary_color.unwrap_or(t.text_color),
         }
     }
 
@@ -198,6 +218,7 @@ impl Paint {
             Paint::Outline => t.outline.iter_mut().for_each(|o| o.color = c),
             Paint::Caption => t.caption_color = c,
             Paint::Fill => t.background = Background::Color(c),
+            Paint::Secondary => t.secondary_color = Some(c),
         }
     }
 }
@@ -297,7 +318,8 @@ fn clean_name(name: &str) -> Option<String> {
 pub(super) struct SlidePreview {
     theme_id: Option<i64>,
     theme: Arc<Theme>,
-    bible: bool,
+    /// Index into `SAMPLES`.
+    sample: usize,
     /// The editor's preview, sized to the window; else a card thumbnail.
     big: bool,
     _prefs: Subscription,
@@ -314,17 +336,17 @@ impl SlidePreview {
             }
         });
         let theme = Self::find(prefs.read(cx), theme_id);
-        Self { theme_id, theme, bible: false, big, _prefs }
+        Self { theme_id, theme, sample: 0, big, _prefs }
     }
 
     fn find(prefs: &Prefs, id: Option<i64>) -> Arc<Theme> {
         prefs.themes.iter().find(|t| Some(t.id) == id).cloned().unwrap_or_default()
     }
 
-    fn show(&mut self, theme_id: Option<i64>, bible: bool, cx: &mut Context<Self>) {
+    fn show(&mut self, theme_id: Option<i64>, sample: usize, cx: &mut Context<Self>) {
         self.theme_id = theme_id;
         self.theme = Self::find(library(cx).1.read(cx), theme_id);
-        self.bible = bible;
+        self.sample = sample;
         cx.notify();
     }
 }
@@ -332,7 +354,7 @@ impl SlidePreview {
 impl Render for SlidePreview {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let size = if self.big { preview_size(window.viewport_size()) } else { THUMB };
-        render_slide(&sample(self.theme.clone(), self.bible, self.big), size, window, cx)
+        render_slide(&sample(self.theme.clone(), self.sample, self.big), size, window, cx)
     }
 }
 
@@ -340,7 +362,8 @@ pub struct ThemesPage {
     selected: Option<i64>,
     /// The selected theme as it was when it was selected, for Revert.
     original: Option<Theme>,
-    bible: bool,
+    /// The preview's sample, an index into `SAMPLES`.
+    sample: usize,
     tab: usize,
     preview: Entity<SlidePreview>,
     thumbs: Vec<(i64, Entity<SlidePreview>)>,
@@ -398,7 +421,7 @@ impl ThemesPage {
         let mut this = Self {
             selected: None,
             original: None,
-            bible: false,
+            sample: 0,
             tab: 0,
             preview: cx.new(|cx| SlidePreview::new(None, true, cx)),
             thumbs: vec![],
@@ -424,8 +447,8 @@ impl ThemesPage {
         let theme = id.and_then(|id| themes.iter().find(|t| t.id == id)).or(themes.first()).cloned();
         self.selected = theme.as_ref().map(|t| t.id);
         self.original = theme.map(|t| (*t).clone());
-        let (selected, bible) = (self.selected, self.bible);
-        self.preview.update(cx, |p, cx| p.show(selected, bible, cx));
+        let (selected, sample) = (self.selected, self.sample);
+        self.preview.update(cx, |p, cx| p.show(selected, sample, cx));
         self.load_widgets(window, cx);
         cx.notify();
     }
@@ -856,6 +879,16 @@ impl ThemesPage {
                 color(Paint::Text, "Colour", cx),
                 slider(Knob::TextSize, "Largest size", cx),
                 slider(Knob::LineSpacing, "Line spacing", cx),
+                note("A song's translation or a passage's second translation, under each line: see the Two languages sample.", cx)
+                    .into_any_element(),
+                color(Paint::Secondary, "Translation colour", cx),
+                slider(Knob::SecondarySize, "Translation size", cx),
+                row(
+                    "Translation style",
+                    style_toggle("secondary-italic", "Italic", t.secondary_italic, |t, on| t.secondary_italic = on, cx),
+                    cx,
+                )
+                .into_any_element(),
             ],
             1 => vec![
                 row("Position", self.render_position_picker(t, cx), cx).into_any_element(),
@@ -1012,13 +1045,12 @@ impl Render for ThemesPage {
         let sample_tabs = TabBar::new("sample")
             .segmented()
             .xsmall()
-            .selected_index(self.bible as usize)
-            .child(Tab::new().label("Song"))
-            .child(Tab::new().label("Bible"))
+            .selected_index(self.sample)
+            .children(SAMPLES.map(|label| Tab::new().label(label)))
             .on_click(cx.listener(|this, ix: &usize, _, cx| {
-                this.bible = *ix == 1;
-                let (selected, bible) = (this.selected, this.bible);
-                this.preview.update(cx, |p, cx| p.show(selected, bible, cx));
+                this.sample = *ix;
+                let (selected, sample) = (this.selected, this.sample);
+                this.preview.update(cx, |p, cx| p.show(selected, sample, cx));
                 cx.notify();
             }));
         let tabs = TabBar::new("theme-tabs")
@@ -1151,9 +1183,11 @@ mod tests {
             shadow: None,
             dim: 3.0,
             transition_ms: 9000,
+            secondary_size: 5.0,
             ..Theme::default()
         };
         clamp(&mut t);
+        assert_eq!(t.secondary_size, 40.0);
         assert_eq!((t.max_text_size, t.line_spacing, t.margin_x, t.margin_y), (20.0, 0.8, 0.0, 0.0));
         assert_eq!((t.outline.unwrap().width, t.dim, t.transition_ms), (15.0, 1.0, 2000));
         assert_eq!(t.shadow, None, "an effect that is off stays off");
@@ -1210,6 +1244,10 @@ mod tests {
         let mut t = Theme { shadow: None, ..Theme::default() };
         Paint::Shadow.set(&mut t, 0xff0000);
         assert_eq!(t.shadow, None);
+        // The translation colour follows the text colour until it is set.
+        assert_eq!(Paint::Secondary.get(&t), t.text_color);
+        Paint::Secondary.set(&mut t, 0xffcc00);
+        assert_eq!((t.secondary_color, Paint::Secondary.get(&t)), (Some(0xffcc00), 0xffcc00));
         Paint::Fill.set(&mut t, 0x336699);
         assert_eq!((t.background.clone(), Paint::Fill.get(&t)), (Background::Color(0x336699), 0x336699));
     }

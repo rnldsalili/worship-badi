@@ -25,10 +25,12 @@ pub(super) struct Lookup<'a> {
     pub media: &'a dyn Fn(i64) -> Option<crate::db::Media>,
     /// Minutes since local midnight, when the service is dated today; else None.
     pub now: Option<u32>,
+    /// The installed Bible translations, for passages' second translations.
+    pub bibles: &'a [(i64, String)],
 }
 
 /// Every problem in `entries`, in service order. A passage's translation is checked through its
-/// entry's `available`.
+/// entry's `available`, its second translation in `lookup.bibles`.
 pub(super) fn problems(entries: &[Entry], lookup: &Lookup) -> Vec<Problem> {
     let prefs = lookup.prefs;
     let mut found = vec![];
@@ -58,6 +60,9 @@ pub(super) fn problems(entries: &[Entry], lookup: &Lookup) -> Vec<Problem> {
             Item::Song { .. } if song.is_none() => add(false, "The song was deleted".into()),
             Item::Song { arrangement: Some(name), .. } if gone(name) => add(false, missing_arrangement(name)),
             Item::Passage { .. } if !e.available => add(false, "Its Bible translation was removed".into()),
+            &Item::Passage { second_bible_id: Some(id), .. } if !lookup.bibles.iter().any(|b| b.0 == id) => {
+                add(false, "Its second translation was removed: it shows in one language".into())
+            }
             Item::Custom { text, .. } if text.trim().is_empty() && media.is_none() => {
                 add(false, "No text, and its theme has no image or video: it shows a blank screen".into())
             }
@@ -113,7 +118,8 @@ impl Operator {
         let prefs = self.prefs.read(cx).clone();
         let song = |id| db.song(id).inspect_err(|e| log::error!("{e:#}")).ok().flatten();
         let media = |id| self.media_file(id).cloned();
-        let lookup = Lookup { song: &song, prefs: &prefs, exists: &|path: &Path| path.exists(), media: &media, now };
+        let bibles = self.bibles.clone();
+        let lookup = Lookup { song: &song, prefs: &prefs, exists: &|path: &Path| path.exists(), media: &media, now, bibles: &bibles };
         let numbers = item_numbers(&self.service);
         let items = numbers.iter().flatten().count();
         let rows: Rc<[Row]> = problems(&self.service, &lookup)
@@ -200,7 +206,7 @@ mod tests {
 
     fn entry(item: Item, available: bool) -> Entry {
         let (label, detail, note, arrangements) = ("x".into(), "".into(), String::new(), vec![]);
-        Entry { id: 1, item, label, detail, available, note, arrangements }
+        Entry { id: 1, item, label, detail, available, note, arrangements, translated: false }
     }
 
     fn custom(text: &str, theme_id: Option<i64>) -> Item {
@@ -238,23 +244,34 @@ mod tests {
             let kind = if id == 1 { MediaKind::Video } else { MediaKind::Image };
             (id < 3).then(|| Media { id, name: format!("M{id}"), path: path.into(), kind, duration_ms: 0, pages: 0 })
         };
-        let lookup = Lookup { song: &song, prefs: &prefs, exists: &exists, media: &media, now };
+        let bibles = [(9, "KJV".to_string())];
+        let lookup = Lookup { song: &song, prefs: &prefs, exists: &exists, media: &media, now, bibles: &bibles };
         problems(entries, &lookup).into_iter().map(|p| (p.ix, p.warning, p.text)).collect()
     }
 
     #[test]
     fn finds_what_would_go_wrong() {
         let song = |song_id| Item::song(song_id, "Old".into());
-        let passage = Item::Passage { bible_id: 9, book: 43, chapter: 3, verse_start: None, verse_end: None, label: "".into() };
+        let passage = |second_bible_id| Item::Passage {
+            bible_id: 9,
+            book: 43,
+            chapter: 3,
+            verse_start: None,
+            verse_end: None,
+            label: "".into(),
+            second_bible_id,
+        };
         let entries = [
             entry(song(1), true),
             entry(song(2), true),
             entry(song(7), false),
-            entry(passage, false),
+            entry(passage(None), false),
             entry(Item::Header { title: "Word".into() }, true),
             entry(custom("", None), true),
             entry(custom("", Some(3)), true),
             entry(custom("Hello", Some(2)), true),
+            entry(passage(Some(4)), true),
+            entry(passage(Some(9)), true),
         ];
         let texts: Vec<(usize, bool, String)> = found(&entries, None);
         let at = |ix: usize| texts.iter().filter(|t| t.0 == ix).map(|t| (t.1, t.2.as_str())).collect::<Vec<_>>();
@@ -276,13 +293,17 @@ mod tests {
         // Empty over a video that exists: an intended background-only slide.
         assert_eq!(at(6), []);
         assert_eq!(at(7), [(false, "Theme \"T2\" is missing its background file \"gone.jpg\"")]);
+        // A second translation no longer installed; an installed one is fine (only the theme).
+        let theme = (false, "Theme \"T2\" is missing its background file \"gone.jpg\"");
+        assert_eq!(at(8), [(false, "Its second translation was removed: it shows in one language"), theme]);
+        assert_eq!(at(9), [theme]);
     }
 
     #[test]
     fn song_items_are_checked_in_their_choices() {
         let song = |arrangement: Option<&str>, theme_id| {
             let arrangement = arrangement.map(str::to_string);
-            entry(Item::Song { song_id: 3, title: "Joy".into(), arrangement, theme_id, max_lines: None }, true)
+            entry(Item::Song { song_id: 3, title: "Joy".into(), arrangement, theme_id, max_lines: None, hide_translation: false }, true)
         };
         let entries = [song(None, None), song(Some("short"), None), song(Some("Long"), None), song(None, Some(2))];
         let texts = found(&entries, None);

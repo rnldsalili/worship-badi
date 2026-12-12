@@ -8,7 +8,7 @@ Images, videos, audio and PDFs copied into the library and shown as slides: the 
 |---|---|
 | Kinds by extension, length and page probe, `Shown`/`Source`, drawing, PDF page rendering and cache | [media.rs](../../src/media.rs) (`MediaKind`, `probe`, `render`, `page_image`) |
 | Media tab, import, delete, slides of a media item, options menu, audio player, slide show, time left | [operator/media.rs](../../src/operator/media.rs) (`Bin`, `build_media`, `show_media`, `restart_slideshow`, `media_times`) |
-| `media` table (v10), `Item::Media`, `delete_media` | [db.rs](../../src/db.rs) |
+| `media` table (v11), `Item::Media`, `delete_media` | [db.rs](../../src/db.rs) |
 | Video takes and sound, play-once, seek, pause | [video.rs](../../src/video.rs) (`media_video`, `set_sound`, `progress`, `Player`) |
 | `Live.media`, drawing order, which take has sound | [output.rs](../../src/output.rs) |
 | Service rows, loading, first slide, readiness | `entry`, `load_item`, `first_slide`, `build_custom` in [operator/service.rs](../../src/operator/service.rs); `problems` in [operator/readiness.rs](../../src/operator/readiness.rs) |
@@ -52,5 +52,5 @@ Images, videos, audio and PDFs copied into the library and shown as slides: the 
 
 ## Tests and verification
 
-- Unit tests: `media.rs` (kinds, clock, rendering a two-page PDF to PNGs), `db.rs` (v9→v10 upgrade, listing and `delete_media` users, item JSON), `operator/media.rs` (slide-show timing, keeping a take, picked files), `readiness.rs` (deleted and missing files), `package.rs` (media round trip, reuse, a path out of the package). `tests/video.rs` covers play-once, pause, exact seek and replay (needs `ffmpeg`).
+- Unit tests: `media.rs` (kinds, clock, rendering a two-page PDF to PNGs), `db.rs` (v10→v11 upgrade, listing and `delete_media` users, item JSON), `operator/media.rs` (slide-show timing, keeping a take, picked files), `readiness.rs` (deleted and missing files), `package.rs` (media round trip, reuse, a path out of the package). `tests/video.rs` covers play-once, pause, exact seek and replay (needs `ffmpeg`).
 - Not checked in the running app: the Media tab and its five-tab bar, import and delete, thumbnails, letterbox/fill on a projector, video sound on the output, the audio panel, slide shows, the stage's name and time left.

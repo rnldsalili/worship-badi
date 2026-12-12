@@ -78,6 +78,9 @@ struct Passage {
     item: usize,
     /// The translation's name, matched by name on import.
     translation: String,
+    /// The second translation's name (`second_bible_id`), matched the same way; added later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    second: Option<String>,
     /// (verse number, text) of each verse in its range.
     verses: Vec<(u32, String)>,
 }
@@ -155,14 +158,16 @@ pub fn pack(db: &Db, id: i64) -> Result<Packed> {
                 value
             }
         };
-        if let &Item::Passage { bible_id, book, chapter, verse_start, verse_end, .. } = &it.item
+        if let &Item::Passage { bible_id, book, chapter, verse_start, verse_end, second_bible_id, .. } = &it.item
             && let Some((_, translation)) = bibles.iter().find(|b| b.0 == bible_id)
         {
             // No start = the whole chapter; no end = one verse.
             let range = verse_start.unwrap_or(0)..=verse_end.or(verse_start).unwrap_or(u32::MAX);
             let verses = db.verses(bible_id, book, chapter)?.into_iter().filter(|v| range.contains(&v.verse));
             let verses = verses.map(|v| (v.verse, v.text)).collect();
-            content.passages.push(Passage { item: content.items.len(), translation: translation.clone(), verses });
+            let second = second_bible_id.and_then(|id| bibles.iter().find(|b| b.0 == id)).map(|b| b.1.clone());
+            let (item, translation) = (content.items.len(), translation.clone());
+            content.passages.push(Passage { item, translation, second, verses });
         }
         content.items.push(value);
     }
@@ -433,23 +438,32 @@ fn import_into(db: &Db, package: &Package, name: &str, copied: &mut Vec<PathBuf>
             Item::Media { ids, .. } => {
                 value["ids"] = ids.iter().map(|id| media.get(id).copied().unwrap_or(0)).collect::<Vec<i64>>().into()
             }
-            Item::Passage { label, .. } => match content.passages.iter().find(|p| p.item == ix) {
-                // Unavailable where it was exported too: it stays so (no translation has id 0).
-                None => value["bible_id"] = 0.into(),
-                Some(p) => match bibles.iter().find(|b| b.1 == p.translation) {
-                    Some(&(id, _)) => value["bible_id"] = id.into(),
-                    None => {
-                        let text: Vec<String> = p.verses.iter().map(|(n, text)| format!("{n} {text}")).collect();
-                        let title = format!("{label} ({})", p.translation);
-                        let item = Item::Custom { title, text: text.join("\n\n"), theme_id: bible_theme };
-                        value = serde_json::to_value(ServiceItem { item, ..known.clone() })?;
-                        summary.converted += 1;
-                        if !summary.missing_translations.contains(&p.translation) {
-                            summary.missing_translations.push(p.translation.clone());
+            Item::Passage { label, .. } => {
+                let passage = content.passages.iter().find(|p| p.item == ix);
+                // The second translation by name too; one not installed here is left off.
+                let second = passage.and_then(|p| p.second.as_ref()).and_then(|name| bibles.iter().find(|b| &b.1 == name));
+                match second {
+                    Some(&(id, _)) => value["second_bible_id"] = id.into(),
+                    None => _ = value.as_object_mut().and_then(|fields| fields.remove("second_bible_id")),
+                }
+                match passage {
+                    // Unavailable where it was exported too: it stays so (no translation has id 0).
+                    None => value["bible_id"] = 0.into(),
+                    Some(p) => match bibles.iter().find(|b| b.1 == p.translation) {
+                        Some(&(id, _)) => value["bible_id"] = id.into(),
+                        None => {
+                            let text: Vec<String> = p.verses.iter().map(|(n, text)| format!("{n} {text}")).collect();
+                            let title = format!("{label} ({})", p.translation);
+                            let item = Item::Custom { title, text: text.join("\n\n"), theme_id: bible_theme };
+                            value = serde_json::to_value(ServiceItem { item, ..known.clone() })?;
+                            summary.converted += 1;
+                            if !summary.missing_translations.contains(&p.translation) {
+                                summary.missing_translations.push(p.translation.clone());
+                            }
                         }
-                    }
-                },
-            },
+                    },
+                }
+            }
             _ => {}
         }
         rows.push(value.to_string());
@@ -637,7 +651,8 @@ mod tests {
     }
 
     fn passage(bible_id: i64, verse_start: Option<u32>, verse_end: Option<u32>, label: &str) -> ServiceItem {
-        ServiceItem::new(Item::Passage { bible_id, book: 43, chapter: 3, verse_start, verse_end, label: label.into() })
+        let label = label.into();
+        ServiceItem::new(Item::Passage { bible_id, book: 43, chapter: 3, verse_start, verse_end, label, second_bible_id: None })
     }
 
     fn song(title: &str, lyrics: &str) -> Song {
@@ -717,10 +732,12 @@ mod tests {
                     arrangement: Some("Short".into()),
                     theme_id: Some(plain),
                     max_lines: Some(1),
+                    hide_translation: true,
                 })
             },
             ServiceItem::new(Item::song(great, "How Great".into())),
-            passage(kjv, Some(16), Some(17), "John 3:16–17"),
+            // Its second translation isn't installed where it goes: it arrives without one.
+            second(passage(kjv, Some(16), Some(17), "John 3:16–17"), niv),
             ServiceItem { note: "Read slowly".into(), ..passage(niv, Some(16), None, "John 3:16") },
             ServiceItem::new(Item::Custom { title: "Welcome".into(), text: "Hello".into(), theme_id: Some(plain) }),
             ServiceItem::new(Item::Countdown { label: "Starting".into(), minutes: 5, until: None, theme_id: Some(default) }),
@@ -766,11 +783,12 @@ mod tests {
         let got = b.service_items(id).unwrap();
         assert_eq!(got.len(), items.len());
         assert_eq!(got[0].item, Item::Header { title: "Worship".into() });
-        let Item::Song { song_id, ref arrangement, theme_id, max_lines, .. } = got[1].item else {
+        let Item::Song { song_id, ref arrangement, theme_id, max_lines, hide_translation, .. } = got[1].item else {
             panic!("not a song: {:?}", got[1])
         };
         // The item's own choices come along, its theme mapped to the copy here.
         assert_eq!((arrangement.as_deref(), theme_id, max_lines), (Some("Short"), Some(named("Plain (imported)").id), Some(1)));
+        assert!(hide_translation);
         assert_eq!(got[1].note, "Start in G");
         let b_grace = b.song(song_id).unwrap().unwrap();
         assert_eq!((b_grace.key.as_str(), b_grace.tempo, b_grace.tags.as_str()), ("G", 72, "hymn, grace"));
@@ -795,6 +813,40 @@ mod tests {
         let (_, again) = import(&b, &package, "Sunday (2)").unwrap();
         assert_eq!((again.songs_added, again.songs_reused, again.themes_added, again.themes_reused), (0, 2, 0, 3));
         assert_eq!((again.media, b.themes().unwrap().len()), (0, themes.len()));
+    }
+
+    /// `it`, a passage, with `bible` as its second translation.
+    fn second(mut it: ServiceItem, bible: i64) -> ServiceItem {
+        if let Item::Passage { second_bible_id, .. } = &mut it.item {
+            *second_bible_id = Some(bible);
+        }
+        it
+    }
+
+    #[test]
+    fn second_translations_match_by_name_and_song_translations_travel() {
+        let a = Db::open_in_memory().unwrap();
+        let (kjv, adb) = (a.import_bible(&bible("KJV")).unwrap(), a.import_bible(&bible("ADB")).unwrap());
+        let translation = "[Verse 1]\nSublime gracia".to_string();
+        let grace = Song { translation, ..song("Amazing Grace", "[Verse 1]\nAmazing grace") };
+        let grace = a.save_song(&grace).unwrap();
+        let service = a.create_service("Sunday").unwrap();
+        let song_item = ServiceItem::new(Item::song(grace, "Amazing Grace".into()));
+        let items = [song_item, second(passage(kjv, Some(16), None, "John 3:16"), adb)];
+        a.save_service_items(service, &items).unwrap();
+        let package = round_trip(&a, service);
+
+        // Installed in another order here, so with other ids.
+        let b = Db::open_in_memory().unwrap();
+        let b_adb = b.import_bible(&bible("ADB")).unwrap();
+        let b_kjv = b.import_bible(&bible("KJV")).unwrap();
+        assert_ne!((b_kjv, b_adb), (kjv, adb));
+        let (id, _) = import(&b, &package, "Sunday").unwrap();
+        let got = b.service_items(id).unwrap();
+        assert_eq!(got[1].item, second(passage(b_kjv, Some(16), None, "John 3:16"), b_adb).item);
+        let Item::Song { song_id, .. } = got[0].item else { panic!("not a song") };
+        assert_eq!(b.song(song_id).unwrap().unwrap().translation, "[Verse 1]\nSublime gracia");
+        assert_eq!(b.search_songs("sublime").unwrap().len(), 1);
     }
 
     #[test]
@@ -877,6 +929,7 @@ mod tests {
             arrangement: Some("Short".into()),
             theme_id: None,
             max_lines: None,
+            hide_translation: false,
         };
         assert_eq!(items[0].item, short);
         assert!(matches!(&items[1].item, Item::Unknown(raw) if raw.contains("hologram")));

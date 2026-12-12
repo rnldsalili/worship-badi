@@ -1,5 +1,5 @@
-//! Named arrangements in the song editor, and a service song item's own arrangement, theme and
-//! lines per slide: its row menu, badges and options panel.
+//! Named arrangements in the song editor, and a service song item's own arrangement, theme, lines
+//! per slide and translation shown or hidden: its row menu, badges and options panel.
 use super::service::Entry;
 use super::songs::{MAX_SONG_LINES, copyright_line, lines_label, song_slides};
 use super::*;
@@ -115,10 +115,9 @@ impl Operator {
 
     /// The theme menu on a song whose service item chose a theme: the item gets the new one.
     pub(super) fn choose_song_item_theme(&mut self, id: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Item::Song { song_id, title, arrangement, theme_id, max_lines }) = self.song_item.clone() else {
-            return;
-        };
-        let item = Item::Song { song_id, title, arrangement, theme_id: id.or(theme_id), max_lines };
+        let Some(mut item) = self.song_item.clone() else { return };
+        let Item::Song { theme_id, .. } = &mut item else { return };
+        *theme_id = id.or(*theme_id);
         // Taken out of the service since (REMOVED): there is no item left to save.
         if let Some(loaded) = self.loaded_item {
             self.update_item(loaded, |it| it.item = item.clone(), window, cx);
@@ -138,8 +137,8 @@ impl Operator {
         }
     }
 
-    /// The item editor for a song item: its arrangement, theme and lines per slide in this
-    /// service, its note, and the slides they give. Save and Cancel are the item editor's.
+    /// The item editor for a song item: its arrangement, theme, lines per slide and translation in
+    /// this service, its note, and the slides they give. Save and Cancel are the item editor's.
     pub(super) fn render_song_options(
         &mut self,
         note: Entity<InputState>,
@@ -152,7 +151,8 @@ impl Operator {
         let (song, item) = (song.clone(), item.clone());
         let prefs = self.prefs.read(cx).clone();
         let names: Vec<String> = song.arrangements.iter().map(|a| a.0.clone()).collect();
-        let [arrangements, themes, lines] = choices(&item, &names, &prefs.themes);
+        let [arrangements, themes, lines, translation] = choices(&item, &names, &prefs.themes);
+        let translated = !song.translation.trim().is_empty();
         let missing = match &item {
             Item::Song { arrangement: Some(name), .. } if song.named_arrangement(name).is_none() => Some(name.clone()),
             _ => None,
@@ -203,6 +203,7 @@ impl Operator {
         };
         let arrangement_select = select("item-arrangement", arrangements);
         let (theme_select, lines_select) = (select("item-theme", themes), select("item-lines", lines));
+        let translation_select = select("item-translation", translation);
 
         let theme = cx.theme();
         let labeled = |label: &'static str, input: AnyElement| {
@@ -240,7 +241,10 @@ impl Operator {
                     .gap_3()
                     .child(div().w(px(180.)).child(labeled("Arrangement", arrangement_select.into_any_element())))
                     .child(div().w(px(180.)).child(labeled("Theme", theme_select.into_any_element())))
-                    .child(div().w(px(160.)).child(labeled("Lines per slide", lines_select.into_any_element()))),
+                    .child(div().w(px(160.)).child(labeled("Lines per slide", lines_select.into_any_element())))
+                    .when(translated, |d| {
+                        d.child(div().w(px(160.)).child(labeled("Translation", translation_select.into_any_element())))
+                    }),
             )
             .when_some(missing, |d, name| {
                 d.child(
@@ -297,9 +301,9 @@ impl Operator {
     }
 }
 
-/// The row menu's part for song item `id`: submenus for its arrangement, theme and lines per
-/// slide in this service, and the options panel with all of them. Nothing for other items or a
-/// deleted song.
+/// The row menu's part for song item `id`: submenus for its arrangement, theme, lines per slide and
+/// (when the song has one) translation in this service, and the options panel with all of them.
+/// Nothing for other items or a deleted song.
 pub(super) fn song_item_menu(
     menu: PopupMenu,
     this: &WeakEntity<Operator>,
@@ -311,9 +315,9 @@ pub(super) fn song_item_menu(
     let found = {
         let op = op.read(cx);
         let entry = op.service.iter().find(|e| e.id == id && e.available && matches!(e.item, Item::Song { .. }));
-        entry.map(|e| choices(&e.item, &e.arrangements, &op.prefs.read(cx).themes))
+        entry.map(|e| (choices(&e.item, &e.arrangements, &op.prefs.read(cx).themes), e.translated))
     };
-    let Some([arrangements, themes, lines]) = found else { return menu };
+    let Some(([arrangements, themes, lines, translation], translated)) = found else { return menu };
     let submenu = |menu: PopupMenu, label: &'static str, choices: Vec<Choice>, window: &mut Window, cx: &mut _| {
         let this = this.clone();
         menu.submenu(label, window, cx, move |menu, _, _| {
@@ -328,6 +332,7 @@ pub(super) fn song_item_menu(
     let menu = submenu(menu.separator(), "Arrangement", arrangements, window, cx);
     let menu = submenu(menu, "Theme", themes, window, cx);
     let menu = submenu(menu, "Lines per slide", lines, window, cx);
+    let menu = if translated { submenu(menu, "Translation", translation, window, cx) } else { menu };
     let this = this.clone();
     menu.item(PopupMenuItem::new("Options for this service…").on_click(move |_, window, cx| {
         _ = this.update(cx, |this, cx| this.edit_entry(id, window, cx));
@@ -335,9 +340,9 @@ pub(super) fn song_item_menu(
 }
 
 /// Badges for a song item's own choices, each with a tooltip: its arrangement (in the warning
-/// colour when the song no longer has it), theme and lines per slide.
+/// colour when the song no longer has it), theme, lines per slide and a hidden translation.
 pub(super) fn song_item_badges(e: &Entry, themes: &[Arc<Theme>], cx: &App) -> Vec<AnyElement> {
-    let Item::Song { arrangement, theme_id, max_lines, .. } = &e.item else { return vec![] };
+    let Item::Song { arrangement, theme_id, max_lines, hide_translation, .. } = &e.item else { return vec![] };
     let colors = cx.theme();
     let badge = |key: &'static str, text: String, tip: String, warn: bool| {
         div()
@@ -367,6 +372,9 @@ pub(super) fn song_item_badges(e: &Entry, themes: &[Arc<Theme>], cx: &App) -> Ve
         let tip = format!("Lines per slide in this service: {}", lines_label(n));
         badges.push(badge("lines-badge", lines_label(n), tip, false));
     }
+    if *hide_translation && e.translated {
+        badges.push(badge("translation-badge", "No translation".into(), "Translation hidden in this service".into(), false));
+    }
     badges
 }
 
@@ -375,32 +383,38 @@ pub(super) fn missing_arrangement(name: &str) -> String {
     format!("The song has no arrangement \"{name}\" any more: it plays in its default order")
 }
 
-/// A song item's choices for its arrangement (`names`: the song's named ones), theme and lines
-/// per slide, each list starting with the song's own.
-fn choices(item: &Item, names: &[String], themes: &[Arc<Theme>]) -> [Vec<Choice>; 3] {
-    let Item::Song { song_id, title, arrangement, theme_id, max_lines } = item.clone() else {
+/// A song item's choices for its arrangement (`names`: the song's named ones), theme, lines per
+/// slide and translation, each list starting with the song's own.
+fn choices(item: &Item, names: &[String], themes: &[Arc<Theme>]) -> [Vec<Choice>; 4] {
+    let Item::Song { song_id, title, arrangement, theme_id, max_lines, hide_translation } = item.clone() else {
         return Default::default();
     };
-    let song = |arrangement: Option<String>, theme_id, max_lines| {
-        Item::Song { song_id, title: title.clone(), arrangement, theme_id, max_lines }
+    let hide = hide_translation;
+    let song = |arrangement: Option<String>, theme_id, max_lines, hide_translation| {
+        Item::Song { song_id, title: title.clone(), arrangement, theme_id, max_lines, hide_translation }
     };
     let chosen = |name: &str| arrangement.as_ref().is_some_and(|a| a.to_lowercase() == name.to_lowercase());
-    let arrangements = std::iter::once(("Default order".into(), arrangement.is_none(), song(None, theme_id, max_lines)))
-        .chain(names.iter().map(|n| (n.clone().into(), chosen(n), song(Some(n.clone()), theme_id, max_lines))))
-        .collect();
-    let own_theme = ("The song's theme".into(), theme_id.is_none(), song(arrangement.clone(), None, max_lines));
+    let arrangements =
+        std::iter::once(("Default order".into(), arrangement.is_none(), song(None, theme_id, max_lines, hide)))
+            .chain(names.iter().map(|n| (n.clone().into(), chosen(n), song(Some(n.clone()), theme_id, max_lines, hide))))
+            .collect();
+    let own_theme = ("The song's theme".into(), theme_id.is_none(), song(arrangement.clone(), None, max_lines, hide));
     let themes = std::iter::once(own_theme)
         .chain(themes.iter().map(|t| {
-            (t.name.clone().into(), theme_id == Some(t.id), song(arrangement.clone(), Some(t.id), max_lines))
+            (t.name.clone().into(), theme_id == Some(t.id), song(arrangement.clone(), Some(t.id), max_lines, hide))
         }))
         .collect();
-    let own_lines = ("The song's setting".into(), max_lines.is_none(), song(arrangement.clone(), theme_id, None));
+    let own_lines = ("The song's setting".into(), max_lines.is_none(), song(arrangement.clone(), theme_id, None, hide));
     let lines = std::iter::once(own_lines)
         .chain((0..=MAX_SONG_LINES).map(|n| {
-            (lines_label(n).into(), max_lines == Some(n), song(arrangement.clone(), theme_id, Some(n)))
+            (lines_label(n).into(), max_lines == Some(n), song(arrangement.clone(), theme_id, Some(n), hide))
         }))
         .collect();
-    [arrangements, themes, lines]
+    let translation = vec![
+        ("Show the translation".into(), !hide, song(arrangement.clone(), theme_id, max_lines, false)),
+        ("Hide the translation".into(), hide, song(arrangement.clone(), theme_id, max_lines, true)),
+    ];
+    [arrangements, themes, lines, translation]
 }
 
 /// Whether `name` can name order `except` (None = a new one): not empty, and no other order has
@@ -438,10 +452,21 @@ mod tests {
     #[test]
     fn choices_offer_the_songs_own_first_and_check_the_current_one() {
         let arrangement = Some("short".into());
-        let item = Item::Song { song_id: 1, title: "Joy".into(), arrangement, theme_id: None, max_lines: Some(2) };
-        let [arrangements, themes, lines] = choices(&item, &["Short".into(), "Long".into()], &[]);
+        let item = Item::Song {
+            song_id: 1,
+            title: "Joy".into(),
+            arrangement,
+            theme_id: None,
+            max_lines: Some(2),
+            hide_translation: false,
+        };
+        let [arrangements, themes, lines, translation] = choices(&item, &["Short".into(), "Long".into()], &[]);
         let checked = |list: &[super::Choice]| list.iter().position(|c| c.1);
         assert_eq!((checked(&arrangements), checked(&themes), checked(&lines)), (Some(1), Some(0), Some(3)));
+        // Shown by default; hiding it keeps the other choices.
+        assert_eq!(checked(&translation), Some(0));
+        let Item::Song { hide_translation, max_lines, .. } = &translation[1].2 else { panic!() };
+        assert_eq!((hide_translation, max_lines), (&true, &Some(2)));
         // Each choice changes only its own field.
         let Item::Song { arrangement, max_lines, .. } = &arrangements[0].2 else { panic!() };
         assert_eq!((arrangement, max_lines), (&None, &Some(2)));

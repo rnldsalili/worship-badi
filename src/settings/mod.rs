@@ -1,6 +1,8 @@
 //! The Settings window (⌘,): general options, the library's files and backups, and the theme
 //! editor. Changes apply as they are made: saved to the library first, then shared through
 //! `Prefs` for the operator to redraw.
+mod captions;
+mod duplicates;
 mod library;
 mod overlay;
 mod themes;
@@ -195,6 +197,8 @@ pub struct SettingsView {
     themes: Entity<ThemesPage>,
     /// Settings → General → Overlay.
     overlay: Entity<overlay::OverlayGroup>,
+    /// Settings → General → Captions.
+    captions: Entity<captions::CaptionsGroup>,
     /// Made on first render, when the view's own handle exists.
     _subscriptions: Vec<Subscription>,
 }
@@ -240,6 +244,7 @@ impl SettingsView {
             backup_keep,
             themes: cx.new(|cx| ThemesPage::new(window, cx)),
             overlay: cx.new(|cx| overlay::OverlayGroup::new(window, cx)),
+            captions: cx.new(|cx| captions::CaptionsGroup::new(window, cx)),
             _subscriptions: subscriptions,
         };
         this.show(section, window, cx);
@@ -446,6 +451,7 @@ impl SettingsView {
                     cx,
                 ),
             ))
+            .child(section("Captions", div().child(self.captions.clone())))
             .child(section(
                 "Song usage",
                 group(
