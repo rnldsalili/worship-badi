@@ -86,7 +86,7 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   its date has passed when you start the app and a service is coming up, that one opens
   instead and a notice says so. *Check service…* lists what would go wrong: deleted songs,
   removed translations, song orders with problems, arrangements a song no longer has, missing
-  background files, empty custom slides without an image or video, *Until* countdowns already past on the service day, and
+  background files, media files deleted from the media bin or missing, empty custom slides without an image or video, *Until* countdowns already past on the service day, and
   (as warnings) songs without a CCLI number or copyright; each line's button selects the item
   and opens its editor. Add a song or passage after the selected item by right-clicking it in Songs or
   Bible (a song, a verse in the search results, or a chapter), or press *Add to service* in
@@ -120,9 +120,22 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   of 9". Items are marked *Live* while on screen, *Loaded*, and *Up next* for what `]` loads
   when you have loaded something else; a deleted song or a removed translation shows as
   unavailable.
+- **Media** (the fifth tab; the tabs you aren't on show only their icon): add pictures, videos,
+  audio and PDFs with *+* or by dropping them on the window; they are copied into the library.
+  Search by name; each file shows a thumbnail and its length or page count. Click one to load
+  it with its first slide cued, or ⌘-click several and *Load* or *Add to service* them as one
+  slide show; right-click for *Add to service* and *Delete…* (a file a theme or service still
+  uses is kept, and the notice says where). A picture is one slide, a PDF one slide per page, a
+  video one slide that plays full screen with its sound on the output only (Black silences it).
+  Audio puts nothing on screen: showing it starts it in the background, with play/pause, stop,
+  position and volume under the previews, and it plays on until you stop it. The menu in the
+  slide header sets *Letterbox* (the default) or *Fill the screen*, a slide show that moves on
+  by itself every 5 to 30 seconds and loops until you show something else, and *Play again at
+  the end* for video and audio. The time left shows under the LIVE preview and on the stage
+  display, which shows the file's name instead of words.
 - **Service packages**: *Export service…* in the services menu saves the open service as one
   `.wbservice` file (named after the service and its date) with its songs, themes, background
-  pictures and videos, and the text of its Bible passages, so you can plan at home and the
+  pictures and videos, media files, and the text of its Bible passages, so you can plan at home and the
   operator gets everything in one file. *Import service…* (also in an empty Service tab), or
   dropping the file on the window, adds it as a new service with its date and opens it; nothing
   goes on screen. Songs already in the library (same title and lyrics) are reused, a theme that
@@ -154,8 +167,8 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
 - **Drag and drop**: drop files from Finder onto the window to import them. Song files, song
   folders and other apps' song libraries go through the same import as Settings → Library
   (songs already here are skipped, unreadable files are listed); a Bible XML file is imported like *Import…* in the translation menu,
-  and a `.wbservice` file like *Import service…*.
-  Anything else (pictures, videos) is left alone, with a notice naming it.
+  a `.wbservice` file like *Import service…*, and pictures, videos, audio and PDFs go into the
+  media bin. Anything else is left alone, with a notice naming it.
 - **Slides**: the toggle in the slide header switches between a text list and thumbnails,
   each slide drawn as it will look on the output. Click a slide to show it.
 - **Themes**: the theme menu in the slide header changes the look of what's loaded, live

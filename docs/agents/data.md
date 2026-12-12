@@ -10,6 +10,7 @@ Read when: tables, columns, migrations, settings keys, media files, queries, the
 | Songs | `Song`, `search_songs`, `save_song`, `delete_song`, `song_tags`, `last_shown` | Named arrangements in `song_arrangements` (v9); detail: [songs](../features/songs.md) |
 | Bibles | `import_bible`, `books`, `verses`, `search_verses` | Detail: [bible](../features/bible.md) |
 | Themes and media | `themes`, `save_theme`, `delete_theme`, free fn `import_media` | Detail: [themes](../features/themes.md) |
+| Media bin | `Media`, `media`, `add_media`, `delete_media`; table `media` (v10) | Detail: [media](../features/media.md) |
 | Settings | `setting`, `set_setting` | Key/value strings |
 | Song usage | `record_song_use`, `song_usage_csv` | Detail: [songs](../features/songs.md#song-usage) |
 | Services | `Item`, `ServiceItem`, `services`, `service_items`, `save_service_items` | Item JSON tagged by `kind` with an optional `note`; song items' optional `arrangement`, `theme_id`, `max_lines`; `services.date` (v7); detail: [services](../features/services.md#data) |
@@ -25,6 +26,7 @@ Read when: tables, columns, migrations, settings keys, media files, queries, the
 - JSON-valued keys for output layers ([live controls](../features/live-controls.md#output-layers)): `overlay` (a `Prefs` key; image stored by file name in `media/`), and `messages`, `message_style`, read by the operator's Messages dialog. Parsers in [layers.rs](../../src/layers.rs) fall back to defaults and clamp.
 - **Themes** store `id` and `name` in columns and everything else as JSON in `data` (`#[serde(default)]`). A row that fails to parse loads as the default look rather than failing. So a new `Theme` field only needs a default.
 - **Media:** imported backgrounds are copied into `media/` beside the library (`name-2.jpg` when taken); themes reference the copy, never the original, stored by its path relative to `media/` and resolved when loaded ([themes](../features/themes.md#model)). Deleting a theme does not delete its file.
+- The `media` table (v10) records media-bin files the same way (`file` relative to `media/`). `delete_media` deletes a row and its file only when no theme background is that file and no service's `Item::Media` names it; it returns those users instead ([media](../features/media.md#library)).
 - `listener_locale` (BCP 47 tag, default `en-US`) is read by the operator when listening starts, not `Prefs`; Settings lists only on-device languages ([listener](../features/listener.md#settings)).
 - Print page setup keys `print_paper`, `print_margins`, `print_text`, `print_columns` and `print_new_page` are read and written by `Setup` in [print/layout.rs](../../src/operator/print/layout.rs) (not `Prefs`; not `setting("…")` literals), saved when printing ([print](../features/print.md#page-setup)).
 - Automatic backup keys `auto_backup` (`on`), `auto_backup_dir` and `auto_backup_keep` are read by `AutoBackup::load` in [settings/library.rs](../../src/settings/library.rs), not `Prefs` ([library-files](../features/library-files.md#automatic-backups)).

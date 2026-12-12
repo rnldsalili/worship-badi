@@ -47,7 +47,7 @@ fn main() {
     }
 
     // A first frame arrives, in the only format GPUI's renderer draws.
-    let mut player = Player::open(&clip, mtm).unwrap();
+    let mut player = Player::open(&clip, true, mtm).unwrap();
     let opened = Instant::now();
     run(&mut player, Duration::from_secs(5), |p| p.frame.is_none()).unwrap();
     let first = player.frame.clone().expect("no frame within 5 s");
@@ -71,11 +71,36 @@ fn main() {
     assert!(longest < Duration::from_millis(150), "stalled {longest:?}");
     assert!(polls < frames * 3 / 2, "{polls} polls for {frames} frames: redrawing faster than the video");
 
+    // Media-bin videos: played once, they end on their last frame and report where they are.
+    let mut once = Player::open(&clip, false, mtm).unwrap();
+    run(&mut once, Duration::from_secs(5), |p| p.duration().is_none() || p.frame.is_none()).unwrap();
+    let length = once.duration().expect("no length within 5 s");
+    assert!((length - 1.0).abs() < 0.1, "length {length}");
+    once.pause();
+    let paused_at = once.position();
+    run(&mut once, Duration::from_millis(300), |_| true).unwrap();
+    assert!((once.position() - paused_at).abs() < 0.05, "moved while paused: {paused_at} → {}", once.position());
+    once.seek(0.5);
+    once.play();
+    let started = Instant::now();
+    run(&mut once, Duration::from_millis(150), |_| true).unwrap();
+    assert!(once.ended() || once.position() >= 0.5, "didn't seek: at {} s", once.position());
+    run(&mut once, Duration::from_secs(3), |p| !p.ended()).unwrap();
+    assert!(once.ended(), "a 1 s clip played once never ended");
+    println!("video: played once to its end {:?} after seeking to 0.5 s", started.elapsed());
+    assert!(started.elapsed() < Duration::from_millis(900), "seeking to the middle didn't skip ahead");
+    assert_eq!(once.position(), length);
+    assert!(once.frame.is_some(), "the last frame stays up");
+    // Play again after the end: from the start.
+    once.play();
+    run(&mut once, Duration::from_millis(300), |_| true).unwrap();
+    assert!(!once.ended() && once.position() < 0.5, "replay at {}", once.position());
+
     // Files that can't be played fail instead of staying black forever.
     let garbage = dir.join("garbage.mp4");
     std::fs::write(&garbage, "not a video").unwrap();
     for bad in [garbage.as_path(), Path::new("/nonexistent/clip.mp4")] {
-        let mut player = Player::open(bad, mtm).unwrap();
+        let mut player = Player::open(bad, true, mtm).unwrap();
         let failed = run(&mut player, Duration::from_secs(5), |_| true);
         println!("video: {} fails: {:?}", bad.display(), failed.as_ref().map_err(|e| e.to_string()));
         assert!(failed.is_err(), "{} should fail", bad.display());

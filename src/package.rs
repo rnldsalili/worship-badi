@@ -1,9 +1,9 @@
-//! Service packages (`.wbservice`): a service with the songs, themes, background files and verse
-//! text it uses, in one zip made and read by macOS's `ditto` (as backups are), so a service
+//! Service packages (`.wbservice`): a service with the songs, themes, background files, media-bin
+//! files and verse text it uses, in one zip made and read by macOS's `ditto` (as backups are), so a service
 //! planned on one Mac runs on another. Everything read from a package is untrusted: its JSON is
 //! size limited and checked, and no path may lead out of the folder it was unpacked into.
 use crate::backup::{ditto, local_time};
-use crate::db::{self, Db, Item, ServiceItem, Song};
+use crate::db::{self, Db, Item, Media, MediaKind, ServiceItem, Song};
 use crate::theme::{Background, Theme};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
@@ -20,7 +20,8 @@ pub const EXTENSION: &str = "wbservice";
 const FORMAT: u32 = 1;
 const MANIFEST: &str = "manifest.json";
 const CONTENT: &str = "service.json";
-/// The folder holding background files, under the names the packed themes give them.
+/// The folder holding background and media-bin files, under the names the packed themes and
+/// media give them.
 const MEDIA: &str = "media";
 /// Most bytes read from each JSON file.
 const MAX_MANIFEST: u64 = 64 << 10;
@@ -48,6 +49,19 @@ struct Content {
     themes: Vec<PackedTheme>,
     /// Verse text of the passage items, so the receiver can rebuild or replace them.
     passages: Vec<Passage>,
+    /// The media-bin files the media items show.
+    media: Vec<PackedMedia>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct PackedMedia {
+    /// Its id in the exporting library, as the items name it.
+    id: i64,
+    name: String,
+    /// `MediaKind`, as text: a kind this version doesn't know is skipped, not a damaged package.
+    kind: String,
+    /// Its file name in `media/`.
+    file: String,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -118,7 +132,7 @@ pub fn pack(db: &Db, id: i64) -> Result<Packed> {
     let (_, name, date) = db.services()?.into_iter().find(|s| s.0 == id).context("the service no longer exists")?;
     let bibles = db.bibles()?;
     let mut content = Content { name, date, ..Content::default() };
-    let (mut song_ids, mut theme_ids) = (vec![], vec![]);
+    let (mut song_ids, mut theme_ids, mut media_ids) = (vec![], vec![], vec![]);
     for it in db.service_items(id)? {
         let value = match &it.item {
             // As it was: a newer version may know it.
@@ -130,8 +144,10 @@ pub fn pack(db: &Db, id: i64) -> Result<Packed> {
                 }
             },
             item => {
-                if let &Item::Song { song_id, .. } = item {
-                    song_ids.push(song_id);
+                match item {
+                    &Item::Song { song_id, .. } => song_ids.push(song_id),
+                    Item::Media { ids, .. } => media_ids.extend(ids),
+                    _ => {}
                 }
                 let value = serde_json::to_value(&it)?;
                 // Any kind's `theme_id`, so one a later version adds to an item comes along too.
@@ -165,6 +181,10 @@ pub fn pack(db: &Db, id: i64) -> Result<Packed> {
             *path = media_name(&mut media, path).into();
         }
         content.themes.push(PackedTheme { id: theme.id, name: theme.name, data: serde_json::to_value(&packed)? });
+    }
+    for m in db.media()?.into_iter().filter(|m| media_ids.contains(&m.id)) {
+        let file = media_name(&mut media, &m.path);
+        content.media.push(PackedMedia { id: m.id, name: m.name, kind: m.kind.as_str().into(), file });
     }
     let tmp = TempDir::new("package")?;
     let manifest = Manifest {
@@ -290,19 +310,19 @@ pub struct Summary {
     pub songs_reused: usize,
     pub themes_added: usize,
     pub themes_reused: usize,
-    /// Background files copied into the media folder.
+    /// Background and media-bin files copied into the media folder.
     pub media: usize,
     /// Passages turned into custom slides, and the translations they needed.
     pub converted: usize,
     pub missing_translations: Vec<String>,
-    /// Songs, themes or items that couldn't be read, and background files missing from the package.
+    /// Songs, themes, items or media that couldn't be read, and files missing from the package.
     pub skipped: usize,
     /// Made by a newer version, or with fields or item kinds this version doesn't know.
     pub newer: bool,
 }
 
 impl Summary {
-    /// "Imported "Sunday": 2 songs added, 3 already in the library, 1 theme added, 1 background file."
+    /// "Imported "Sunday": 2 songs added, 3 already in the library, 1 theme added, 1 media file."
     pub fn message(&self, service: &str) -> String {
         let count = |n: usize, one: &str, many: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {many}") };
         let parts = [
@@ -310,7 +330,7 @@ impl Summary {
             (self.songs_reused, count(self.songs_reused, "song", "songs") + " already in the library"),
             (self.themes_added, count(self.themes_added, "theme", "themes") + " added"),
             (self.themes_reused, count(self.themes_reused, "theme", "themes") + " already here"),
-            (self.media, count(self.media, "background file", "background files")),
+            (self.media, count(self.media, "media file", "media files")),
         ];
         let parts: Vec<String> = parts.into_iter().filter(|(n, _)| *n > 0).map(|(_, s)| s).collect();
         let mut s = format!("Imported \"{service}\"");
@@ -355,6 +375,7 @@ fn import_into(db: &Db, package: &Package, name: &str, copied: &mut Vec<PathBuf>
     let Package { tmp, content, newer } = package;
     let mut summary = Summary { newer: *newer, ..Summary::default() };
     let themes = import_themes(db, &tmp.0, &content.themes, &mut summary, copied)?;
+    let media = import_media_files(db, &tmp.0, &content.media, &mut summary, copied)?;
 
     // Songs: the import's duplicate rule picks one already here, else the song is added.
     let mut keys: HashMap<(String, String), i64> =
@@ -408,6 +429,10 @@ fn import_into(db: &Db, package: &Package, name: &str, copied: &mut Vec<PathBuf>
         match &known.item {
             // 0 = no song: listed by its title as deleted.
             Item::Song { song_id, .. } => value["song_id"] = songs.get(song_id).copied().unwrap_or(0).into(),
+            // 0 = a file not in the package: listed as deleted.
+            Item::Media { ids, .. } => {
+                value["ids"] = ids.iter().map(|id| media.get(id).copied().unwrap_or(0)).collect::<Vec<i64>>().into()
+            }
             Item::Passage { label, .. } => match content.passages.iter().find(|p| p.item == ix) {
                 // Unavailable where it was exported too: it stays so (no translation has id 0).
                 None => value["bible_id"] = 0.into(),
@@ -499,6 +524,41 @@ fn import_themes(
             unreachable!()
         };
         ids.insert(p.id, id);
+    }
+    Ok(ids)
+}
+
+/// Maps each packed media file's id to one in the media bin here: one with the same name, kind and
+/// bytes, else a copy, read again (length, pages) rather than trusting the package.
+fn import_media_files(
+    db: &Db,
+    root: &Path,
+    packed: &[PackedMedia],
+    summary: &mut Summary,
+    copied: &mut Vec<PathBuf>,
+) -> Result<HashMap<i64, i64>> {
+    let existing = db.media()?;
+    let media_dir = db.media_dir();
+    let mut ids = HashMap::new();
+    for p in packed {
+        // A name with a path in it is refused, never followed.
+        let (Some(kind), Some(file)) = (MediaKind::parse(&p.kind), inside(root, &Path::new(MEDIA).join(&p.file))?) else {
+            summary.skipped += 1;
+            continue;
+        };
+        if let Some(same) = existing.iter().find(|m| (&m.name, m.kind) == (&p.name, kind) && same_bytes(&m.path, &file)) {
+            ids.insert(p.id, same.id);
+            continue;
+        }
+        let path = db::import_media(&media_dir, &file)?;
+        copied.push(path.clone());
+        let Ok((duration_ms, pages)) = crate::media::probe(&path, kind) else {
+            summary.skipped += 1;
+            continue;
+        };
+        let name = if p.name.trim().is_empty() { "Media".into() } else { p.name.clone() };
+        ids.insert(p.id, db.add_media(&Media { id: 0, name, path, kind, duration_ms, pages })?);
+        summary.media += 1;
     }
     Ok(ids)
 }
@@ -735,6 +795,38 @@ mod tests {
         let (_, again) = import(&b, &package, "Sunday (2)").unwrap();
         assert_eq!((again.songs_added, again.songs_reused, again.themes_added, again.themes_reused), (0, 2, 0, 3));
         assert_eq!((again.media, b.themes().unwrap().len()), (0, themes.len()));
+    }
+
+    #[test]
+    fn media_items_carry_their_files() {
+        let file = |db: &Db, name: &str, bytes: &[u8]| {
+            let path = db.media_dir().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            db.add_media(&Media { id: 0, name: name.into(), path, kind: MediaKind::Image, duration_ms: 0, pages: 0 }).unwrap()
+        };
+        let a = Db::open_in_memory().unwrap();
+        let (dawn, dusk) = (file(&a, "dawn.png", b"dawn"), file(&a, "dusk.png", b"dusk"));
+        let service = a.create_service("Sunday").unwrap();
+        // 99: deleted from the bin before the export.
+        let show = |ids| Item::Media { ids, name: "Welcome".into(), fill: true, advance: Some(8), repeat: false };
+        a.save_service_items(service, &[ServiceItem::new(show(vec![dawn, dusk, 99]))]).unwrap();
+        let package = round_trip(&a, service);
+
+        // The receiver has dawn already (same name and bytes), not dusk.
+        let b = Db::open_in_memory().unwrap();
+        let b_dawn = file(&b, "dawn.png", b"dawn");
+        let (id, summary) = import(&b, &package, "Sunday").unwrap();
+        assert_eq!((summary.media, summary.skipped), (1, 0));
+        let media = b.media().unwrap();
+        let b_dusk = media.iter().find(|m| m.name == "dusk.png").unwrap();
+        assert_eq!(std::fs::read(&b_dusk.path).unwrap(), b"dusk");
+        assert!(b_dusk.path.starts_with(b.media_dir()));
+        assert_eq!(b.service_items(id).unwrap()[0].item, show(vec![b_dawn, b_dusk.id, 0]));
+
+        // A file named out of the package is refused, the import with it.
+        let content = r#"{"items":[],"media":[{"id":1,"name":"x","kind":"image","file":"../../etc/hosts"}]}"#;
+        let zip = crafted(&[("manifest.json", MANIFEST_V1), ("service.json", content)]);
+        assert!(import(&b, &read(&zip).unwrap(), "Bad").is_err());
     }
 
     #[test]

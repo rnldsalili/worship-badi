@@ -6,12 +6,13 @@ Read when: what the output shows, fades, clear/black, font fitting, previews and
 
 | Concern | Source | Responsibility |
 |---|---|---|
-| On-screen state | `Live` in [output.rs](../../src/output.rs) | Text, caption, footer, slide group, theme, black, layers |
+| On-screen state | `Live` in [output.rs](../../src/output.rs) | Text, caption, footer, slide group, theme, black, layers, media |
 | Output layers | [layers.rs](../../src/layers.rs) | Message band/ticker, corner overlay, Clear background ([live controls](../features/live-controls.md#output-layers)) |
 | Projector window | `OutputView` | Observes `Live`; crossfades text, background and the black overlay |
 | Shared renderer | `render_slide`, `render_background`, `render_text` | Used by the output, operator preview, thumbnails and the theme editor |
 | Full-screen cover | `cover_screen` | AppKit: borderless window over the whole screen, menu bar included |
-| Video backgrounds | `video_layer` in [video.rs](../../src/video.rs) | AVFoundation decode, drawn with GPUI `surface` |
+| Video backgrounds and media videos | `video_layer`, `media_video` in [video.rs](../../src/video.rs) | AVFoundation decode, drawn with GPUI `surface`; also plays background audio |
+| Media-bin pictures, PDF pages, videos | `render` in [media.rs](../../src/media.rs) | [Media bin](../features/media.md) |
 
 ## Current contracts
 
@@ -25,7 +26,7 @@ Read when: what the output shows, fades, clear/black, font fitting, previews and
 
 ## Output layers
 
-- Draw order, in `OutputView` and `render_slide` alike: background (black instead while `layers.hide_background`), slide text, overlay, message, then Black over everything. The test pattern hides overlay and message.
+- Draw order, in `OutputView` and `render_slide` alike: background (black instead while `layers.hide_background`), `Live.media` (a media-bin picture or video covering the background), slide text, overlay, message, then Black over everything. The test pattern hides overlay and message. `Live.media` fades with the text (`fades` compares the whole `Live`).
 - `fades` ignores `layers` for the text: a message or overlay change never crossfades the slide. `hide_background` counts as a background change. The message fades on its own (`prev_message`, `FADE`); the overlay cuts. Reduce Motion skips the fade, and a ticker stands still, wrapped to two lines.
 - Consumers: the output and the LIVE preview draw `Live.layers`. Thumbnails, NEXT, the song editor's cards, the theme editor and the stage's slides build `Live` without layers, so they show slides, not output state. Keep it that way for any new preview.
 - Sizes are shares of the target size (message text % of height, overlay height and margin % of height), so the LIVE preview matches. A ticker asks for animation frames while drawn, in the operator window too.
@@ -41,9 +42,9 @@ Read when: what the output shows, fades, clear/black, font fitting, previews and
 
 ## Video backgrounds
 
-- One shared player per canonical file path: the output, previews and thumbnails show the same frame. Black until the first frame, black if the file can't play (logged once per file).
+- One shared player per canonical file path and **take**: take 0 (backgrounds, previews, thumbnails) is shared, muted and looping; a media-bin video gets a new take each time it goes live, so it starts over, and the output and LIVE preview share it. Black until the first frame, black if the file can't play (logged once per file).
 - Each view gets one wake-up per frame, at the video's frame rate. Players nobody has drawn for 3 s are stopped and dropped.
-- Muted and looping. Needs the main thread (`MainThreadMarker`).
+- Sound: only the take `video::set_sound` names plays aloud, and only `OutputView` calls it (the live media take, none while Black or once the output closes), so previews never make sound ([media](../features/media.md#showing)). Needs the main thread (`MainThreadMarker`).
 - `video.rs` is compiled three times: in the app, in `tests/video.rs` and in `examples/video_demo.rs` via `#[path]`. Keep it free of `crate::` paths.
 
 ## Change safely

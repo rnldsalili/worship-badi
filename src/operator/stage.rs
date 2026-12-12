@@ -587,7 +587,12 @@ impl Operator {
         let (next, next_section) = self.up_next(cx);
         // The band keeps the words while the audience's text is cleared.
         let cleared_slide = self.live_ix.filter(|_| self.cleared).and_then(|ix| self.slide_live(ix));
-        let now = cleared_slide.unwrap_or_else(|| live.clone());
+        // The band reads a media slide's name in place of words.
+        let named = |live: Live| match &live.media {
+            Some(m) => Live { text: m.name.clone(), ..live },
+            None => live,
+        };
+        let (now, next) = (named(cleared_slide.unwrap_or_else(|| live.clone())), named(next));
         let (service_timer, sermon_timer) = self.stage_controls.readouts(Instant::now());
         // The Chords layout's text, gathered only for it. The next slide is `up_next`'s target.
         let (transpose, chords) = (self.stage_controls.transpose, self.stage_controls.layout == StageLayout::Chords);
@@ -608,6 +613,7 @@ impl Operator {
             sermon_timer,
             message: self.stage_controls.message.clone(),
             countdown: now.countdown.map(|end| service::clock(end).into()),
+            media_times: Some(self.media_times(cx).join(" · ").into()).filter(|t: &SharedString| !t.is_empty()),
             now,
             // The loaded item while its slide is on screen, else the service item still showing.
             title: match self.live_ix {
@@ -643,6 +649,8 @@ struct StageInfo {
     section: SharedString,
     /// A live countdown's time left.
     countdown: Option<SharedString>,
+    /// A media video's or audio file's time left, a slide show's next slide.
+    media_times: Option<SharedString>,
     cleared: bool,
     black: bool,
     /// The audience sees the logo screen.
@@ -766,6 +774,7 @@ impl Render for StageView {
                 d.child(div().max_w(px(60. * vh)).truncate().text_color(rgb(AMBER)).child(format!("On screen: {text}")))
             })
             .when_some(info.countdown.clone(), |d, left| d.child(format!("Countdown {left}")))
+            .when_some(info.media_times.clone(), |d, times| d.child(div().text_color(white()).child(times)))
             .when(!timer, |d| {
                 d.when_some(info.service_timer.clone(), |d, t| d.child(format!("Service {t}"))).when_some(
                     info.sermon_timer.clone(),
