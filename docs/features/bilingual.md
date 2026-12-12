@@ -27,7 +27,7 @@ Two languages on one slide: a song's translation under its lyrics, a passage's s
 - `Song.translation` (schema v10, `songs.translation`) is a second lyrics text with the same `[Section]` markers. `translated_slides` pairs it before the arrangement: within each section (label matched ignoring case and spaces) translation line *n* goes under lyric line *n*, counting across the section's slides; the translation's blank lines and chords don't count. A section it lacks, or lines past its end, show alone; a section written out twice pairs from the start each time.
 - Lines per slide count a line and its translation as one (`split` keeps them together). `Slide.chords` stays the original's lines, so the stage's Chords layout shows the original only; on a slide without chords `stage_chords` drops the `SECONDARY` lines too.
 - Search: `index_song` puts the translation's words (chords stripped) in `songs_fts`' lyrics column. v10 only adds the column; existing rows have no translation, so their index stays valid.
-- Editor: *Translation* sits beside *Lyrics*; the preview shows both.
+- Editor: the *Translation* switch above the lyrics adds the translation box beside them, on when the song has one; hidden, its text is still saved. The preview shows both.
 - **Rule:** loading a song from Songs (or the palette or a URL) shows its translation when it has one. A service song item shows it too unless its *Translation* choice is *Hide the translation* (`hide_translation`, written only when true): row menu submenu, options panel and a *No translation* badge, offered only when the song has a translation ([services](services.md#song-items-own-choices)).
 
 ## Passages

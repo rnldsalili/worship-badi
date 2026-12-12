@@ -1,7 +1,10 @@
 //! Song library panel and song editor.
 use super::*;
 use crate::song;
-use gpui_kit::component::button::ButtonVariant;
+use gpui_kit::component::Placement;
+use gpui_kit::component::scroll::ScrollableElement;
+use gpui_kit::component::button::{ButtonCustomVariant, ButtonVariant};
+use gpui_kit::component::switch::Switch;
 use gpui_kit::base::input::{MoveDown, MoveUp};
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::menu::ContextMenuExt;
@@ -49,6 +52,12 @@ pub(super) struct SongEditor {
     pub(super) order_ix: usize,
     /// The last *Clean up*, offered for Revert while the lyrics are still what it left.
     cleaned: Option<CleanedUp>,
+    /// 0 = the Lyrics tab, 1 = Details.
+    tab: usize,
+    /// The Translation column beside the lyrics; hidden, its text is still saved.
+    show_translation: bool,
+    /// The editor's width at the last paint: the preview cards shrink so the form keeps room.
+    width: Rc<Cell<Pixels>>,
 }
 
 /// What *Clean up* did: its note for the operator, the lyrics before and after, and the fields it
@@ -280,13 +289,21 @@ impl Operator {
                     .collect(),
                 order_ix: 0,
                 cleaned: None,
+                tab: 0,
+                show_translation: !song.translation.trim().is_empty(),
+                width: Rc::new(Cell::new(px(f32::MAX))),
                 original: song.clone(),
             };
             // Keep the preview beside the editor in step with typing.
             cx.observe(&editor.lyrics, |_, _, cx| cx.notify()).detach();
             cx.observe(&editor.translation, |_, _, cx| cx.notify()).detach();
             cx.observe(&editor.arrangement, |_, _, cx| cx.notify()).detach();
-            editor.title.update(cx, |s, cx| s.focus(window, cx));
+            // A new song starts at its title, a saved one at its lyrics.
+            if song.id == 0 {
+                editor.title.update(cx, |s, cx| s.focus(window, cx));
+            } else {
+                editor.lyrics.update(cx, |s, cx| s.focus(window, cx));
+            }
             this.editor = Some(editor);
             cx.notify();
         });
@@ -395,9 +412,8 @@ impl Operator {
         });
     }
 
-    fn confirm_delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(editor) = &self.editor else { return };
-        let (id, title) = (editor.original.id, editor.original.title.clone());
+    /// Delete… in the editor and on a song row: asks, then removes song `id` from the library.
+    fn confirm_delete(&mut self, id: i64, title: String, window: &mut Window, cx: &mut Context<Self>) {
         let this = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |alert, _, _| {
             let this = this.clone();
@@ -411,12 +427,16 @@ impl Operator {
                 .on_ok(move |_, window, cx| {
                     _ = this.update(cx, |this, cx| {
                         if this.report(this.db.delete_song(id), window, cx).is_some() {
-                            this.editor = None;
-                            this.song = None;
-                            this.item_title = "".into();
-                            this.item_subtitle = "".into();
-                            this.slides.clear();
-                            this.reset_position();
+                            if this.editor.as_ref().is_some_and(|ed| ed.original.id == id) {
+                                this.editor = None;
+                            }
+                            if this.song.as_ref().is_some_and(|s| s.id == id) {
+                                this.song = None;
+                                this.item_title = "".into();
+                                this.item_subtitle = "".into();
+                                this.slides.clear();
+                                this.reset_position();
+                            }
                             this.reload_songs(cx);
                             this.refresh_service(window, cx);
                             window.push_notification(t!("Deleted \"%{name}\"", name = title).into_owned(), cx);
@@ -531,12 +551,20 @@ impl Operator {
                         let is_selected = Some(song.id) == selected;
                         let shown = self.song_list.last_shown.get(&song.id).cloned();
                         let item = Item::song(song.id, song.title.clone());
-                        let entity = entity.clone();
-                        // Adds it without loading it.
+                        let (entity, row_song) = (entity.clone(), song.clone());
+                        // Add to service adds it without loading it.
                         let menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
-                            let (entity, item) = (entity.clone(), item.clone());
+                            let (e1, e2, e3, item) = (entity.clone(), entity.clone(), entity.clone(), item.clone());
+                            let (edit, (id, title)) = (row_song.clone(), (row_song.id, row_song.title.clone()));
                             menu.item(PopupMenuItem::new(t!("Add to service")).on_click(move |_, window, cx| {
-                                _ = entity.update(cx, |this, cx| this.add_to_service(item.clone(), window, cx));
+                                _ = e1.update(cx, |this, cx| this.add_to_service(item.clone(), window, cx));
+                            }))
+                            .separator()
+                            .item(PopupMenuItem::new(t!("Edit")).on_click(move |_, window, cx| {
+                                _ = e2.update(cx, |this, cx| this.edit_song(edit.clone(), window, cx));
+                            }))
+                            .item(PopupMenuItem::new(t!("Delete…")).on_click(move |_, window, cx| {
+                                _ = e3.update(cx, |this, cx| this.confirm_delete(id, title.clone(), window, cx));
                             }))
                         };
                         v_flex()
@@ -548,6 +576,9 @@ impl Operator {
                             .py_1()
                             .rounded_md()
                             .cursor_pointer()
+                            // A border too: `list_active` alone is barely visible in light appearance.
+                            .border_1()
+                            .border_color(if is_selected { theme.list_active_border } else { theme.transparent })
                             .when(is_selected, |d| d.bg(theme.list_active))
                             .when(!is_selected, |d| d.hover(|d| d.bg(theme.list_hover)))
                             .child(
@@ -631,19 +662,21 @@ impl Operator {
         let filter = &self.song_list.filter;
         div()
             .id("song-tags")
+            .flex_none()
             .px_2()
-            .pt_1()
+            .py_1()
             .flex()
             .flex_wrap()
             .gap_1()
-            .max_h(px(64.))
-            .overflow_y_scroll()
+            // Three whole rows of 20 pt chips at most, the rest a scroll away: never a row cut in half.
+            .max_h(px(3. * 20. + 2. * 4. + 8.))
+            .overflow_y_scrollbar()
             .children(self.song_list.tags.iter().enumerate().map(|(ix, tag)| {
                 let on = filter.iter().any(|f| same_tag(f, tag));
                 let t = tag.clone();
                 Button::new(("tag", ix))
                     .xsmall()
-                    .outline()
+                    .map(|b| if on { b.primary() } else { b.outline() })
                     .label(tag.clone())
                     .selected(on)
                     .tooltip(if on { t!("Stop filtering by this tag") } else { t!("Show only songs with this tag") })
@@ -669,8 +702,10 @@ impl Operator {
             problems.extend(song::arrangement_problems(&song.lyrics, order).into_iter().map(|p| format!("{name}: {p}")));
         }
 
-        // Preview cards look like the output: the chosen theme, one font size, copyright first.
-        let card = size(px(220.), px(220. / self.output_aspect(cx)));
+        // Preview cards look like the output: the chosen theme, one font size, copyright first. They
+        // shrink from 220 pt to 120 pt in a narrow window, past padding, gap and 240 pt of form.
+        let card_w = (ed.width.get() - px(24. + 16. + 240.)).clamp(px(120.), px(220.));
+        let card = size(card_w, card_w / self.output_aspect(cx));
         let group: Arc<[SharedString]> = slides.iter().map(|s| s.text.clone()).collect();
         let slide_theme = theme::pick(&prefs.themes, &[song.theme_id, prefs.song_theme]);
         let footer: SharedString = copyright_line(&song, &prefs.ccli_licence).into();
@@ -743,7 +778,17 @@ impl Operator {
         let labeled = |label: &'static str, input: AnyElement| {
             v_flex().gap_1().min_w_0().child(div().text_xs().font_medium().child(t!(label))).child(input)
         };
+        // Two equal columns, so labels and fields line up row after row; one column when narrow.
+        let pair = |a: Div, b: Div| {
+            let cell = |d: Div| d.flex_1().min_w(px(140.));
+            h_flex().flex_wrap().gap_3().items_start().child(cell(a)).child(cell(b))
+        };
 
+        // Quiet until hovered: the one destructive button, kept apart from Cancel and Save.
+        let quiet_danger = ButtonCustomVariant::new(cx)
+            .foreground(theme.danger)
+            .hover(theme.danger.opacity(0.1))
+            .active(theme.danger.opacity(0.2));
         let header = h_flex()
             .gap_2()
             .px_3()
@@ -751,20 +796,30 @@ impl Operator {
             .flex_none()
             .border_b_1()
             .border_color(theme.border)
-            .child(div().font_semibold().child(if ed.original.id == 0 { t!("New song") } else { t!("Edit song") }))
-            // Delete sits away from Save so a slip during a service can't hit it.
+            .child(div().flex_1().min_w_0().truncate().font_semibold().child(if ed.original.id == 0 {
+                t!("New song")
+            } else {
+                t!("Edit song")
+            }))
             .when(ed.original.id != 0, |d| {
                 d.child(
                     Button::new("delete")
                         .small()
-                        .ghost()
-                        .danger()
+                        .custom(quiet_danger)
                         .icon(IconName::Trash)
-                        .label(t!("Delete…"))
-                        .on_click(cx.listener(|this, _, window, cx| this.confirm_delete(window, cx))),
+                        // An icon in a narrow window, so the heading isn't cut short.
+                        .map(|b| match ed.width.get() < px(420.) {
+                            true => b.tooltip(t!("Delete…")).accessibility_label(t!("Delete…")),
+                            false => b.label(t!("Delete…")),
+                        })
+                        .mr_2()
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            let Some(ed) = &this.editor else { return };
+                            let (id, title) = (ed.original.id, ed.original.title.clone());
+                            this.confirm_delete(id, title, window, cx);
+                        })),
                 )
             })
-            .child(div().flex_1())
             .child(
                 Button::new("cancel")
                     .small()
@@ -778,135 +833,169 @@ impl Operator {
                     .icon(IconName::Save)
                     .label(t!("Save"))
                     .tooltip(t!("Save (⌘S)"))
+                    // The pointer often rests here as the editor opens: keep the bubble off the preview.
+                    .tooltip_placement(Placement::Left)
                     .on_click(cx.listener(|this, _, window, cx| this.save_song(window, cx))),
             );
 
-        let form = v_flex()
-            .flex_1()
-            .min_w_0()
-            .gap_3()
-            .child(
-                h_flex()
-                    .gap_3()
-                    .child(labeled(tk!("Title"), Input::new(&ed.title).into_any_element()).flex_1())
-                    .child(labeled(tk!("Writers"), Input::new(&ed.author).into_any_element()).flex_1()),
-            )
-            .child(
-                h_flex()
-                    .gap_3()
-                    .child(labeled(tk!("Alternate title"), Input::new(&ed.alt_title).into_any_element()).flex_1())
-                    .child(labeled(tk!("Song book"), Input::new(&ed.songbook).into_any_element()).flex_1())
-                    .child(
-                        div().w(px(72.)).child(labeled(tk!("Number"), Input::new(&ed.songbook_number).into_any_element())),
-                    ),
-            )
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .gap_1()
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap_2()
-                            .child(div().text_xs().font_medium().child(t!("Lyrics")))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .child(cleaned_note.clone().unwrap_or_else(|| {
-                                        t!("[Chorus] on its own line starts a section · blank line starts a slide · \
-                                            [G] before a syllable is a chord for the band")
-                                        .into()
-                                    })),
-                            )
-                            .when(cleaned_note.is_some(), |row| {
-                                row.child(
-                                    Button::new("revert-clean-up")
-                                        .small()
-                                        .outline()
-                                        .label(t!("Revert"))
-                                        .tooltip(t!("Put back the lyrics and fields as they were before Clean up"))
-                                        .on_click(cx.listener(|this, _, window, cx| this.revert_clean_up(window, cx))),
-                                )
-                            })
-                            .child(
-                                Button::new("clean-up-lyrics")
-                                    .small()
-                                    .ghost()
-                                    .label(t!("Clean up"))
-                                    .tooltip(t!(
-                                        "Headings to [Section] markers, chord lines above the words inline, \
-                                         a CCLI footer into the empty fields, spacing tidied"
-                                    ))
-                                    .on_click(cx.listener(|this, _, window, cx| this.clean_up_lyrics(window, cx))),
-                            ),
+        let tabs = TabBar::new("song-editor-tabs")
+            .underline()
+            .small()
+            .selected_index(ed.tab)
+            .child(Tab::new().label(t!("Lyrics")))
+            .child(Tab::new().label(t!("Details")))
+            .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                if let Some(ed) = &mut this.editor {
+                    ed.tab = *ix;
+                }
+                cx.notify();
+            }));
+
+        let body = if ed.tab == 0 {
+            // One muted line; the full syntax (or the whole Clean up note) shows on hover.
+            let (hint, tip): (SharedString, SharedString) = match cleaned_note.clone() {
+                Some(note) => (note.clone(), note),
+                None => (
+                    t!("[Chorus] section · [G] chord").into(),
+                    t!("[Chorus] on its own line starts a section · blank line starts a slide · \
+                        [G] before a syllable is a chord for the band")
+                    .into(),
+                ),
+            };
+            let tools = h_flex()
+                .flex_wrap()
+                .justify_end()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .id("lyrics-hint")
+                        .flex_1()
+                        .min_w(px(120.))
+                        .truncate()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(hint)
+                        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)),
+                )
+                .when(cleaned_note.is_some(), |row| {
+                    row.child(
+                        Button::new("revert-clean-up")
+                            .xsmall()
+                            .outline()
+                            .label(t!("Revert"))
+                            .tooltip(t!("Put back the lyrics and fields as they were before Clean up"))
+                            .on_click(cx.listener(|this, _, window, cx| this.revert_clean_up(window, cx))),
                     )
-                    .child(
+                })
+                .child(
+                    Switch::new("show-translation")
+                        .xsmall()
+                        .checked(ed.show_translation)
+                        .label(SharedString::from(t!("Translation")))
+                        .on_click(cx.listener(|this, on: &bool, _, cx| {
+                            if let Some(ed) = &mut this.editor {
+                                ed.show_translation = *on;
+                            }
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    Button::new("clean-up-lyrics")
+                        .xsmall()
+                        .ghost()
+                        .label(t!("Clean up"))
+                        .tooltip(t!(
+                            "Headings to [Section] markers, chord lines above the words inline, \
+                             a CCLI footer into the empty fields, spacing tidied"
+                        ))
+                        .on_click(cx.listener(|this, _, window, cx| this.clean_up_lyrics(window, cx))),
+                );
+            let column = |area: &Entity<TextareaState>, label: &'static str| {
+                div().flex_1().min_w_0().h_full().child(Textarea::new(area).h_full().aria_label(t!(label)))
+            };
+            v_flex()
+                .flex_1()
+                .min_h_0()
+                .gap_3()
+                .child(pair(
+                    labeled(tk!("Title"), Input::new(&ed.title).into_any_element()),
+                    labeled(tk!("Writers"), Input::new(&ed.author).into_any_element()),
+                ))
+                .child(
+                    v_flex().flex_1().min_h_0().gap_1p5().child(tools).child(
                         h_flex()
                             .flex_1()
                             .min_h_0()
                             .gap_3()
-                            .child(div().flex_1().min_w_0().h_full().child(Textarea::new(&ed.lyrics).h_full()))
-                            .child(
-                                v_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .h_full()
-                                    .gap_1()
-                                    .child(div().text_xs().font_medium().child(t!("Translation")))
-                                    .child(div().flex_1().min_h_0().child(Textarea::new(&ed.translation).h_full())),
-                            ),
+                            .child(column(&ed.lyrics, tk!("Lyrics")))
+                            .when(ed.show_translation, |d| d.child(column(&ed.translation, tk!("Translation")))),
                     ),
-            )
-            // Three short rows: the editor column is about 370 pt wide beside the preview, and one row of
-            // five fields left Tags no width at all.
-            .child(
+                )
+                .into_any_element()
+        } else {
+            let transpose = {
+                let step = |id: &'static str, icon: IconName, semitones: i32, tip: &'static str| {
+                    Button::new(id)
+                        .outline()
+                        .icon(icon)
+                        .tooltip(t!(tip))
+                        .on_click(cx.listener(move |this, _, window, cx| this.transpose_song(semitones, window, cx)))
+                };
+                let down = tk!("Transpose down a semitone: chords and key");
+                let up = tk!("Transpose up a semitone: chords and key");
                 h_flex()
-                    .gap_3()
-                    .child(div().w(px(140.)).child(labeled(tk!("Arrangement"), order_picker)))
-                    .child(labeled(tk!("Order"), Input::new(&ed.arrangement).into_any_element()).flex_1()),
-            )
-            .child(
-                h_flex()
-                    .gap_3()
-                    .child(labeled(tk!("Theme"), theme_select.into_any_element()).flex_1())
-                    .child(labeled(tk!("Lines per slide"), lines_select.into_any_element()).flex_1()),
-            )
-            .child(
-                h_flex()
-                    .gap_3()
-                    .child(div().w(px(64.)).child(labeled(tk!("Key"), Input::new(&ed.key).into_any_element())))
-                    .child(labeled(tk!("Transpose"), {
-                        let step = |id: &'static str, icon: IconName, semitones: i32, tip: &'static str| {
-                            Button::new(id).outline().icon(icon).tooltip(t!(tip)).on_click(
-                                cx.listener(move |this, _, window, cx| this.transpose_song(semitones, window, cx)),
-                            )
-                        };
-                        let down = tk!("Transpose down a semitone: chords and key");
-                        let up = tk!("Transpose up a semitone: chords and key");
-                        h_flex()
-                            .gap_1()
-                            .child(step("transpose-down", IconName::Minus, -1, down))
-                            .child(step("transpose-up", IconName::Plus, 1, up))
-                            .into_any_element()
-                    }))
-                    .child(div().w(px(64.)).child(labeled(tk!("Tempo"), Input::new(&ed.tempo).into_any_element())))
-                    .child(labeled(tk!("Tags"), Input::new(&ed.tags).into_any_element()).flex_1()),
-            )
-            .child(
-                h_flex()
-                    .gap_3()
-                    .child(labeled(tk!("Copyright"), Input::new(&ed.copyright).into_any_element()).flex_1())
-                    .child(
-                        div()
-                            .w(px(120.))
-                            .child(labeled(tk!("CCLI song number"), Input::new(&ed.ccli).into_any_element())),
-                    ),
-            )
-            .child(labeled(tk!("Notes"), Textarea::new(&ed.notes).h(px(56.)).into_any_element()));
+                    .gap_1()
+                    .child(step("transpose-down", IconName::Minus, -1, down))
+                    .child(step("transpose-up", IconName::Plus, 1, up))
+                    .into_any_element()
+            };
+            let input = |state: &Entity<InputState>| Input::new(state).into_any_element();
+            // Groups: how it plays, the music, where it comes from, licensing, notes.
+            v_flex()
+                .id("song-details")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .gap_6()
+                .child(
+                    v_flex()
+                        .gap_3()
+                        .child(pair(labeled(tk!("Arrangement"), order_picker), labeled(tk!("Order"), input(&ed.arrangement))))
+                        .child(pair(
+                            labeled(tk!("Theme"), theme_select.into_any_element()),
+                            labeled(tk!("Lines per slide"), lines_select.into_any_element()),
+                        )),
+                )
+                .child(
+                    v_flex()
+                        .gap_3()
+                        .child(pair(
+                            h_flex()
+                                .gap_3()
+                                .child(labeled(tk!("Key"), input(&ed.key)).flex_1())
+                                .child(labeled(tk!("Transpose"), transpose)),
+                            labeled(tk!("Tempo"), input(&ed.tempo)),
+                        ))
+                        .child(labeled(tk!("Tags"), input(&ed.tags))),
+                )
+                .child(
+                    v_flex()
+                        .gap_3()
+                        .child(labeled(tk!("Alternate title"), input(&ed.alt_title)))
+                        .child(pair(
+                            labeled(tk!("Song book"), input(&ed.songbook)),
+                            labeled(tk!("Number"), input(&ed.songbook_number)),
+                        )),
+                )
+                .child(pair(
+                    labeled(tk!("Copyright"), input(&ed.copyright)),
+                    labeled(tk!("CCLI song number"), input(&ed.ccli)),
+                ))
+                .child(labeled(tk!("Notes"), Textarea::new(&ed.notes).h(px(96.)).into_any_element()))
+                .into_any_element()
+        };
+        let form = v_flex().flex_1().min_w_0().gap_3().child(tabs).child(body);
 
         let preview = v_flex()
             .id("editor-preview")
@@ -951,7 +1040,16 @@ impl Operator {
                     )
             }));
 
-        div().size_full().child(
+        let width = ed.width.clone();
+        let measure = canvas(
+            move |bounds, window, _| {
+                if width.replace(bounds.size.width) != bounds.size.width {
+                    window.refresh();
+                }
+            },
+            |_, _, _, _| {},
+        );
+        div().size_full().relative().child(measure.absolute().size_full()).child(
             v_flex()
                 .size_full()
                 .child(header)
