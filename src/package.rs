@@ -566,6 +566,7 @@ fn import_media_files(
         }
         let path = db::import_media(&media_dir, &file)?;
         copied.push(path.clone());
+        // shortcut: probes (a video's length, a PDF's pages) on the main thread, like `same_bytes`; move it off if big files stall imports.
         let Ok((duration_ms, pages)) = crate::media::probe(&path, kind) else {
             summary.skipped += 1;
             continue;
