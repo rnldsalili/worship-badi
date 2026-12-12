@@ -560,14 +560,17 @@ impl Db {
             bail!("service {service} not found");
         }
         tx.execute("DELETE FROM service_items WHERE service_id = ?1", [service])?;
-        let mut ids = Vec::with_capacity(items.len());
+        let mut ids = vec![0; items.len()];
         {
             let mut stmt =
                 tx.prepare("INSERT INTO service_items (id, service_id, position, data) VALUES (?1, ?2, ?3, ?4)")?;
-            for (position, it) in items.iter().enumerate() {
-                let id = (it.id != 0).then_some(it.id);
-                stmt.execute(params![id, service, position as i64, serde_json::to_string(&it.item)?])?;
-                ids.push(tx.last_insert_rowid());
+            // Kept ids first: a new row takes the highest id + 1, which may be one not yet written back.
+            for new in [false, true] {
+                for (position, it) in items.iter().enumerate().filter(|(_, it)| (it.id == 0) == new) {
+                    let id = (it.id != 0).then_some(it.id);
+                    stmt.execute(params![id, service, position as i64, serde_json::to_string(&it.item)?])?;
+                    ids[position] = tx.last_insert_rowid();
+                }
             }
         }
         tx.commit()?;
@@ -944,6 +947,16 @@ mod tests {
         assert_eq!(titles_of(&items), ["c", "d", "a", "b"]);
         assert_eq!((items[0].id, items[2].id, items[3].id), (ids[2], ids[0], ids[1]));
         assert_eq!(items[1].id, saved[1]);
+
+        // A new item before kept ones never takes an id still to be written back (q's is the highest).
+        let lone = db.create_service("Lone")?;
+        let kept = db.save_service_items(lone, &[new("p"), new("q")])?;
+        let mut lone_items = db.service_items(lone)?;
+        lone_items.insert(1, new("r"));
+        let lone_ids = db.save_service_items(lone, &lone_items)?;
+        assert_eq!((lone_ids[0], lone_ids[2]), (kept[0], kept[1]));
+        assert_eq!(titles_of(&db.service_items(lone)?), ["p", "r", "q"]);
+        db.delete_service(lone)?;
 
         // Edit one, remove another.
         let mut items = items;

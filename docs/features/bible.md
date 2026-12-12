@@ -33,6 +33,7 @@ Zefania import, translations, reference lookup, verse search and verse slides. C
 - Other verses get one slide each; a long verse splits with `split_text` at sentence or clause boundaries into near-equal parts (labels like `16 (1/2)`).
 - Caption: `Book chapter:verse(s) (Translation)`, drawn per the theme's caption settings.
 - `+` grows the passage the live slide belongs to by one verse and shows it.
+- A loaded chapter keeps its book name from its own translation (`Chapter.book_name`), so a service passage in another translation loads without changing the Bible tab's translation.
 - Passages use the `bible_theme` theme; see [themes](themes.md).
 
 ## Tests
