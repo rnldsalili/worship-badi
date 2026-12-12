@@ -31,6 +31,7 @@ enum Target {
     /// Service item by index.
     Entry(usize),
     Black,
+    Logo,
     /// The row's own Action, dispatched by the palette.
     Action,
 }
@@ -128,6 +129,7 @@ impl Operator {
             Some(Target::Passage(r)) => self.cue_passage(r, window, cx),
             Some(Target::Entry(ix)) => self.load_entry(ix, window, cx),
             Some(Target::Black) => self.toggle_black(cx),
+            Some(Target::Logo) => self.toggle_logo(window, cx),
             Some(Target::Action) | None => {}
         }
     }
@@ -155,8 +157,13 @@ impl Operator {
             (item, Target::Entry(ix))
         });
         groups.push(("Service", entries.collect()));
-        let actions: [(&str, Option<Box<dyn Action>>); 12] = [
+        let actions: [(&str, Option<Box<dyn Action>>); 17] = [
             ("Black", None),
+            ("Logo", None),
+            ("Quick text", Some(Box::new(controls::QuickText))),
+            ("Lock or unlock the output", Some(Box::new(controls::ToggleLock))),
+            ("Show test pattern", Some(Box::new(controls::ShowTestPattern))),
+            ("Identify displays", Some(Box::new(controls::IdentifyDisplays))),
             ("Clear", Some(Box::new(ToggleClear))),
             ("Toggle output", Some(Box::new(ToggleOutput))),
             ("Toggle stage display", Some(Box::new(ToggleStage))),
@@ -169,14 +176,15 @@ impl Operator {
             ("Bible tab", Some(Box::new(ShowBible))),
             ("Service tab", Some(Box::new(ShowService))),
         ];
-        // Black has no Action: "." is read in `on_key`, so its row draws its own key.
+        // Black and Logo have no Action: "." and "l" are read in `on_key`, so their rows draw their own key.
         let actions = actions.into_iter().filter(|(label, _)| matches(q, label)).map(|(label, action)| match action {
             Some(action) => (CommandItem::new().label(label).action(action), Target::Action),
             None => {
-                let row = |_: &mut Window, _: &mut App| {
-                    h_flex().flex_1().items_center().child("Black").child(div().ml_auto().child(Kbd::label(".")))
+                let (key, target) = if label == "Black" { (".", Target::Black) } else { ("L", Target::Logo) };
+                let row = move |_: &mut Window, _: &mut App| {
+                    h_flex().flex_1().items_center().child(label).child(div().ml_auto().child(Kbd::label(key)))
                 };
-                (CommandItem::new().label(label).child(row), Target::Black)
+                (CommandItem::new().label(label).child(row), target)
             }
         });
         groups.push(("Actions", actions.collect()));

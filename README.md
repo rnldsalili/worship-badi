@@ -93,8 +93,9 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   when you have loaded something else; a deleted song or a removed translation shows as
   unavailable.
 - **Command palette** (⌘K, works while typing too): one search over songs, Bible passages,
-  the open service's items and actions (Black, Clear, output, stage display, sermon timer,
-  next/previous item, new song, Settings, the tabs, each with its key). Type a title, a reference
+  the open service's items and actions (Black, Clear, logo, quick text, output lock, test
+  pattern, identify displays, output, stage display, sermon timer, next/previous item, new song,
+  Settings, the tabs, each with its key). Type a title, a reference
   (`jn 3:16`) or words from a verse; ↑/↓ and Enter load it with its first slide cued, so
   nothing reaches the screen until you press Next. Esc clears what you typed, then closes it.
 - **Drag and drop**: drop files from Finder onto the window to import them. Song files go
@@ -224,6 +225,7 @@ registers the scheme; `cargo run` does not receive these links.
 | `worshipbadi://next`, `previous`, `first`, `last` | slide controls, like → ← Home End |
 | `worshipbadi://clear`, `black` | clear the text / fade to black, again to bring it back |
 | `worshipbadi://output`, `stage` | show or hide the output / the stage display |
+| `worshipbadi://logo`, `lock` | show or leave the logo screen / lock or unlock the output, like L and ⌘L |
 | `worshipbadi://item/next`, `item/previous` | load the next / previous service item, cued |
 | `worshipbadi://item/3` | load service item 3, cued |
 | `worshipbadi://song/Amazing%20Grace` | load a song by title (or by its number in the library), cued |

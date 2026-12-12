@@ -56,6 +56,8 @@ impl Operator {
             UrlCommand::Black => self.toggle_black(cx),
             UrlCommand::Output => self.toggle_output(&ToggleOutput, window, cx),
             UrlCommand::Stage => self.toggle_stage(window, cx),
+            UrlCommand::Logo => self.toggle_logo(window, cx),
+            UrlCommand::Lock => self.toggle_lock(window, cx),
             UrlCommand::NextItem => _ = self.step_item(1, window, cx),
             UrlCommand::PreviousItem => _ = self.step_item(-1, window, cx),
             // shortcut: every service item counts as presentable; skip headers once services have them.

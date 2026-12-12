@@ -14,6 +14,10 @@ pub enum UrlCommand {
     Output,
     /// Turn the stage display on or off.
     Stage,
+    /// Show or leave the logo screen, like L.
+    Logo,
+    /// Lock or unlock the output, like ⌘L.
+    Lock,
     NextItem,
     PreviousItem,
     /// Service item n, counted from 1.
@@ -47,6 +51,8 @@ pub fn parse_command_url(url: &str) -> Option<UrlCommand> {
         "black" => bare(Black),
         "output" => bare(Output),
         "stage" => bare(Stage),
+        "logo" => bare(Logo),
+        "lock" => bare(Lock),
         "item" => match arg.to_ascii_lowercase().as_str() {
             "next" => Some(NextItem),
             "previous" => Some(PreviousItem),
@@ -90,6 +96,9 @@ mod tests {
         assert_eq!(parse("worshipbadi://black"), Some(Black));
         assert_eq!(parse("worshipbadi://output"), Some(Output));
         assert_eq!(parse("worshipbadi://stage"), Some(Stage));
+        assert_eq!(parse("worshipbadi://Logo/"), Some(Logo));
+        assert_eq!(parse("worshipbadi://lock"), Some(Lock));
+        assert_eq!(parse("worshipbadi://lock/now"), None);
     }
 
     #[test]

@@ -678,7 +678,6 @@ impl StageView {
     }
 }
 
-
 impl Render for StageView {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let viewport = window.viewport_size();
