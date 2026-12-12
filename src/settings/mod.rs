@@ -10,6 +10,7 @@ use anyhow::Context as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputEvent, InputState, NumberInput};
+use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::sidebar::{Sidebar, SidebarMenu, SidebarMenuItem};
 use gpui_kit::component::tab::{Tab, TabBar};
@@ -19,7 +20,7 @@ use gpui_kit::*;
 use std::rc::Rc;
 use themes::ThemesPage;
 
-pub use library::import_songs;
+pub use library::{import_song_files, import_songs, start_auto_backups};
 
 actions!(settings, [ShowSettings, CloseSettings]);
 
@@ -187,6 +188,8 @@ pub struct SettingsView {
     page: Section,
     lines: Entity<InputState>,
     ccli: Entity<InputState>,
+    /// Automatic backups to keep, on the Library page.
+    backup_keep: Entity<InputState>,
     themes: Entity<ThemesPage>,
     /// Made on first render, when the view's own handle exists.
     _subscriptions: Vec<Subscription>,
@@ -204,7 +207,13 @@ impl SettingsView {
                 .max(MAX_LINES as f64)
         });
         let ccli = cx.new(|cx| InputState::new(window, cx).default_value(prefs.ccli_licence).placeholder("e.g. 1234567"));
+        let backup_keep = library::keep_input(window, cx);
         let subscriptions = vec![
+            cx.subscribe_in(&backup_keep, window, |_, input, event, window, cx| {
+                if matches!(event, InputEvent::Change) {
+                    library::save_keep(&input.read(cx).value(), window, cx);
+                }
+            }),
             cx.subscribe_in(&lines, window, |this, _, event, window, cx| {
                 if matches!(event, InputEvent::Change) {
                     this.save_lines(window, cx);
@@ -224,6 +233,7 @@ impl SettingsView {
             page: Section::General,
             lines,
             ccli,
+            backup_keep,
             themes: cx.new(|cx| ThemesPage::new(window, cx)),
             _subscriptions: subscriptions,
         };
@@ -285,8 +295,45 @@ impl SettingsView {
         cx.notify();
     }
 
+    fn set_logo_theme(&mut self, id: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
+        let (db, prefs) = library(cx);
+        if report(db.set_setting("logo_theme", &id.map_or(String::new(), |id| id.to_string())), window, cx).is_some() {
+            prefs.update(cx, |p, cx| {
+                p.logo_theme = id;
+                cx.notify();
+            });
+        }
+        cx.notify();
+    }
+
+    /// Settings → General's logo theme picker: None, or any theme.
+    fn render_logo_picker(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let prefs = library(cx).1.read(cx);
+        let logo = prefs.logo();
+        let themes: Vec<(i64, SharedString)> = prefs.themes.iter().map(|t| (t.id, t.name.clone().into())).collect();
+        let current = logo.as_ref().map(|t| t.id);
+        let entity = cx.entity().downgrade();
+        Button::new("logo-theme")
+            .small()
+            .outline()
+            .label(logo.map_or(SharedString::from("None"), |t| t.name.clone().into()))
+            .dropdown_caret(true)
+            .accessibility_label("Logo theme")
+            .dropdown_menu(move |menu, _, _| {
+                let item = |menu: PopupMenu, label: SharedString, id: Option<i64>| {
+                    let entity = entity.clone();
+                    menu.item(PopupMenuItem::new(label).checked(current == id).on_click(move |_, window, cx| {
+                        _ = entity.update(cx, |this, cx| this.set_logo_theme(id, window, cx));
+                    }))
+                };
+                let menu = item(menu, "None".into(), None).separator();
+                themes.iter().fold(menu, |menu, (id, name)| item(menu, name.clone(), Some(*id)))
+            })
+    }
+
     fn render_general(&self, cx: &mut Context<Self>) -> AnyElement {
         let appearance = Appearance::load(cx);
+        let logo_picker = self.render_logo_picker(cx);
         let tabs = TabBar::new("appearance")
             .segmented()
             .small()
@@ -331,6 +378,19 @@ impl SettingsView {
                         )
                         .into_any_element(),
                     ],
+                    cx,
+                ),
+            ))
+            .child(section(
+                "Output",
+                group(
+                    [setting_row(
+                        "Logo theme",
+                        "L or Logo in the toolbar shows this theme's background, with no text. Give a theme your church's logo as its background.",
+                        logo_picker,
+                        cx,
+                    )
+                    .into_any_element()],
                     cx,
                 ),
             ))
@@ -396,7 +456,7 @@ impl Render for SettingsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page = match self.page {
             Section::General => self.render_general(cx),
-            Section::Library => library::render(cx),
+            Section::Library => library::render(&self.backup_keep, cx),
             Section::Themes(_) => self.themes.clone().into_any_element(),
         };
         h_flex()

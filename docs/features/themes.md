@@ -7,7 +7,7 @@ How slides look: the theme model, presets, which theme applies, the theme menu a
 | Concern | Source |
 |---|---|
 | Model, defaults, `pick` | [theme.rs](../../src/theme.rs) |
-| Storage, presets, delete rules, media import | `themes`, `save_theme`, `delete_theme`, `preset_themes`, `import_media` in [db.rs](../../src/db.rs) |
+| Storage, presets, delete rules, media import, media paths | `themes`, `save_theme`, `delete_theme`, `preset_themes`, `import_media`, `media_relative`, `media_absolute` in [db.rs](../../src/db.rs) |
 | Theme menu in the slide header | `render_theme_menu`, `choose_theme` in [operator/mod.rs](../../src/operator/mod.rs) |
 | Theme editor (Settings → Themes) | [settings/themes.rs](../../src/settings/themes.rs) |
 
@@ -16,6 +16,9 @@ How slides look: the theme model, presets, which theme applies, the theme menu a
 - Fields are documented on `Theme`. Sizes are **percentages of the screen** (text and caption of height, margins of width/height, outline of text size), so every preview matches the output.
 - `Theme::default()` is the pre-themes look: bold white system font on black. Serde fills any missing field from it.
 - Background is a colour, an image or a video; image and video paths point into the library's `media/` folder. `dim` darkens an image or video background.
+- Media paths are **stored relative to `media/`** (`save_theme`) and **resolved to absolute when loaded** (`Db::themes`): an absolute path that is gone relinks to the same file name in `media/` (older libraries, restores, moved libraries). A file found nowhere stays missing and renders black. `Prefs` and the renderer only ever see absolute paths; resolve in `db.rs`, never in `output.rs`.
+- `transition_ms` is how long slides and backgrounds coming in with the theme fade (default 400, 0 = hard cut); see [live controls](live-controls.md#transition-length).
+- The `logo_theme` setting names a theme whose background is the logo screen ([live controls](live-controls.md)).
 
 ## Which theme applies
 
@@ -30,17 +33,17 @@ How slides look: the theme model, presets, which theme applies, the theme menu a
 
 ## Editor
 
-- A card per theme plus an editor with a live preview (`render_slide` at the editor's size). Tabs: Text, Layout, Effects, Caption, Background.
+- A card per theme plus an editor with a live preview (`render_slide` at the editor's size). Tabs: Text, Layout, Effects (shadow, outline, transition), Caption, Background.
 - **Every change saves immediately** (`save` → `Db::save_theme` → update `Prefs`), so a theme in use changes on the output as you edit. *Revert* restores the theme as it was when selected.
 - Numeric values are clamped to each knob's range (`clamp`, NaN → minimum).
-- Images: JPEG, PNG, HEIC, GIF. Videos: MP4, MOV, M4V. The file picker can't filter, so `Media::accepts` checks the extension; the chosen file is copied with `import_media`.
+- Images: JPEG, PNG, HEIC, GIF. Videos: MP4, MOV, M4V. The file picker can't filter, so `Media::accepts` checks the extension; the chosen file is copied with `import_media` on the background executor (it takes the media folder, not the `Db`) while the File row shows *Copying…* and the background controls are locked. The copy then goes to the theme it was chosen for, on the main thread; a failure is a notification.
 - Theme names are trimmed and must not be empty.
 
 ## Change safely
 
 - New field: add it to `Theme` with a default in `Theme::default()`, draw it in `output.rs`, add a control in the editor (and to `clamp` via `Knob` if numeric), and extend `theme_json_round_trip`.
-- Never store an absolute path outside `media/` in a theme; import the file first.
+- Never store an absolute path outside `media/` in a theme; import the file first (`media_relative` keeps such a path absolute, so it is not portable).
 
 ## Tests
 
-`theme.rs` (defaults, caption round-trip, `pick` fallback), `db.rs` (JSON round-trip, save/update/delete, presets on migration, song theme, media import), `settings/themes.rs` (clamping, position picker).
+`theme.rs` (defaults, caption round-trip, `pick` fallback), `db.rs` (JSON round-trip, save/update/delete, presets on migration, song theme, media import, portable media paths), `settings/themes.rs` (clamping, position picker).

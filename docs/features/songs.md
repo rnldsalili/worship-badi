@@ -8,7 +8,7 @@ Lyrics → slides, the song editor and search, the copyright footer, and the son
 |---|---|
 | Parsing, arrangement, line splitting, section kinds | [song.rs](../../src/song.rs) |
 | Library panel, editor, footer, slide items | [operator/songs.rs](../../src/operator/songs.rs) |
-| Storage, search, usage | `Song`, `search_songs`, `save_song`, `record_song_use`, `song_usage_csv` in [db.rs](../../src/db.rs) |
+| Storage, search, tags, usage | `Song`, `search_songs`, `song_tags`, `last_shown`, `save_song`, `record_song_use`, `song_usage_csv` in [db.rs](../../src/db.rs) |
 | Section jump keys | `Operator::on_key`, `find_section` in [operator/mod.rs](../../src/operator/mod.rs) |
 
 ## Lyrics format
@@ -16,6 +16,7 @@ Lyrics → slides, the song editor and search, the copyright footer, and the son
 - `[Name]` alone on a line starts a section; a blank line starts a new slide within it. Text before any marker has an empty label.
 - `parse_slides(lyrics, arrangement, max_lines)` is the single entry point: parse, apply the arrangement, then split by lines.
 - **Lines per slide** (`max_lines` setting, default 4, 0 = no limit, capped at 20 in Settings): a longer slide splits into near-equal parts, larger first (5 lines by 4 → 3 + 2).
+- A song's own `max_lines` (None = the setting, 0 = no limit; the editor offers up to 10) wins. Build song slides only through `song_slides` in [operator/songs.rs](../../src/operator/songs.rs), which applies it, so the output, previews, thumbnails, stage and the service's next-item preview agree.
 
 ## Arrangement (*Order*)
 
@@ -32,7 +33,9 @@ Lyrics → slides, the song editor and search, the copyright footer, and the son
 ## Editor and search
 
 - ⌘N or *+* starts a new song; ⌘S saves; a title is required (`save_song` rejects an empty one). `id == 0` means unsaved.
-- Search matches title, author or lyrics, case-insensitive, ranked: title starts with the query, title contains it, author, lyrics only; then by title. ↑/↓ and Enter cue a song.
+- Song records (schema v6): key, tempo (BPM, 0 = none), tags (comma-separated; `Song::tag_list` splits them), song book and number, alternate title, notes and lines per slide. Notes are operator-only: nothing that builds slides reads them.
+- Search is FTS5 (`songs_fts`, see [data](../agents/data.md#full-text-search)): every word is a prefix, all must match across title, alternate title, author, tags, song book number and lyrics; case and accents ignored. Ranked: title starts with the query, title has every word, the non-lyric fields have every word, lyrics needed; then by title. A blank query lists all; a query with no letters or digits lists none. ↑/↓ and Enter cue a song.
+- The list shows each song's key and *Shown <date>* (`last_shown`, from song usage; refreshed by `show`). Tag chips above it (`song_tags`, case-insensitive) filter in `reload_songs`: a song must have every chosen tag; a chosen tag that disappears stops filtering.
 - Right-click a song row for *Add to service*: added without loading it ([services](services.md#adding-items)).
 - A song's theme is `theme_id` (None = the default song theme); see [themes](themes.md).
 
@@ -48,4 +51,4 @@ Lyrics → slides, the song editor and search, the copyright footer, and the son
 
 ## Tests
 
-`song.rs` tests cover markers, blank lines, arrangement order and precedence, line splitting and problems; `db.rs` tests cover search ranking and usage/CSV.
+`song.rs` tests cover markers, blank lines, arrangement order and precedence, line splitting and problems; `db.rs` tests cover the record fields, FTS search (ranking bands, prefixes, special characters, index kept in step), tags, last shown, the v5 → v6 upgrade and usage/CSV; `operator/songs.rs` tests the per-song lines override.

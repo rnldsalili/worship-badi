@@ -1,0 +1,158 @@
+//! `worshipbadi://` command URLs (Stream Deck, Shortcuts, `open` in Terminal). macOS hands them
+//! to the bundled app; `main` passes each one to the operator. Parsing only: no network.
+
+/// What a command URL asks the operator to do.
+#[derive(Clone, Debug, PartialEq)]
+pub enum UrlCommand {
+    Next,
+    Previous,
+    First,
+    Last,
+    Clear,
+    Black,
+    /// Show or hide the output window.
+    Output,
+    /// Turn the stage display on or off.
+    Stage,
+    /// Show or leave the logo screen, like L.
+    Logo,
+    /// Lock or unlock the output, like ⌘L.
+    Lock,
+    NextItem,
+    PreviousItem,
+    /// Service item n, counted from 1.
+    Item(usize),
+    /// A song by id or title.
+    Song(String),
+    /// A Bible reference, read in the Bible tab's translation.
+    Bible(String),
+}
+
+/// Reads `worshipbadi://<command>[/<argument>]`. The scheme and command ignore case, extra
+/// slashes, a query and a fragment; the argument is percent-decoded. None for anything else.
+pub fn parse_command_url(url: &str) -> Option<UrlCommand> {
+    let url = url.trim();
+    let (scheme, rest) = url.split_once(':')?;
+    if !scheme.eq_ignore_ascii_case("worshipbadi") {
+        return None;
+    }
+    let rest = rest.split(['?', '#']).next().unwrap_or_default().trim_matches('/');
+    let (command, arg) = rest.split_once('/').unwrap_or((rest, ""));
+    let arg = arg.trim_matches('/');
+    let text = || Some(decode(arg)?.trim().to_string()).filter(|s| !s.is_empty());
+    use UrlCommand::*;
+    let bare = |cmd: UrlCommand| arg.is_empty().then_some(cmd);
+    match command.to_ascii_lowercase().as_str() {
+        "next" => bare(Next),
+        "previous" => bare(Previous),
+        "first" => bare(First),
+        "last" => bare(Last),
+        "clear" => bare(Clear),
+        "black" => bare(Black),
+        "output" => bare(Output),
+        "stage" => bare(Stage),
+        "logo" => bare(Logo),
+        "lock" => bare(Lock),
+        "item" => match arg.to_ascii_lowercase().as_str() {
+            "next" => Some(NextItem),
+            "previous" => Some(PreviousItem),
+            n => n.parse().ok().filter(|&n| n > 0).map(Item),
+        },
+        "song" => text().map(Song),
+        "bible" => text().map(Bible),
+        _ => None,
+    }
+}
+
+/// Percent-decoding; None for a broken escape or bytes that aren't UTF-8.
+fn decode(s: &str) -> Option<String> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{UrlCommand::*, parse_command_url as parse};
+
+    #[test]
+    fn slide_and_output_commands() {
+        assert_eq!(parse("worshipbadi://next"), Some(Next));
+        assert_eq!(parse("worshipbadi://previous"), Some(Previous));
+        assert_eq!(parse("worshipbadi://first"), Some(First));
+        assert_eq!(parse("worshipbadi://last"), Some(Last));
+        assert_eq!(parse("worshipbadi://clear"), Some(Clear));
+        assert_eq!(parse("worshipbadi://black"), Some(Black));
+        assert_eq!(parse("worshipbadi://output"), Some(Output));
+        assert_eq!(parse("worshipbadi://stage"), Some(Stage));
+        assert_eq!(parse("worshipbadi://Logo/"), Some(Logo));
+        assert_eq!(parse("worshipbadi://lock"), Some(Lock));
+        assert_eq!(parse("worshipbadi://lock/now"), None);
+    }
+
+    #[test]
+    fn case_slashes_query_and_fragment_are_ignored() {
+        assert_eq!(parse("WorshipBadi://NEXT"), Some(Next));
+        assert_eq!(parse("worshipbadi://next/"), Some(Next));
+        assert_eq!(parse("worshipbadi:///next//"), Some(Next));
+        assert_eq!(parse("worshipbadi:next"), Some(Next));
+        assert_eq!(parse("  worshipbadi://next?from=deck#x "), Some(Next));
+        assert_eq!(parse("worshipbadi://Item/Next/"), Some(NextItem));
+    }
+
+    #[test]
+    fn service_items() {
+        assert_eq!(parse("worshipbadi://item/next"), Some(NextItem));
+        assert_eq!(parse("worshipbadi://item/previous"), Some(PreviousItem));
+        assert_eq!(parse("worshipbadi://item/3"), Some(Item(3)));
+        assert_eq!(parse("worshipbadi://item/0"), None);
+        assert_eq!(parse("worshipbadi://item/-1"), None);
+        assert_eq!(parse("worshipbadi://item/two"), None);
+        assert_eq!(parse("worshipbadi://item"), None);
+    }
+
+    #[test]
+    fn songs_and_passages_are_decoded() {
+        assert_eq!(parse("worshipbadi://song/Amazing%20Grace"), Some(Song("Amazing Grace".into())));
+        assert_eq!(parse("worshipbadi://song/42"), Some(Song("42".into())));
+        // An encoded slash stays in the title; a raw one does too.
+        assert_eq!(parse("worshipbadi://song/AC%2FDC"), Some(Song("AC/DC".into())));
+        assert_eq!(parse("worshipbadi://song/Here/I am/"), Some(Song("Here/I am".into())));
+        assert_eq!(parse("worshipbadi://song/Caf%C3%A9"), Some(Song("Café".into())));
+        assert_eq!(parse("worshipbadi://bible/John%203%3A16-18"), Some(Bible("John 3:16-18".into())));
+        assert_eq!(parse("worshipbadi://BIBLE/jn 3:16"), Some(Bible("jn 3:16".into())));
+    }
+
+    #[test]
+    fn bad_urls_are_refused() {
+        for url in [
+            "",
+            "worshipbadi://",
+            "worshipbadi://jump",
+            "worshipbadi://next/extra",
+            "worshipbadi://song",
+            "worshipbadi://song/%20",
+            "worshipbadi://song/%",
+            "worshipbadi://song/%4",
+            "worshipbadi://song/%zz",
+            "worshipbadi://song/%FF",
+            "worshipbadi://bible/",
+            "http://next",
+            "worshipbadix://next",
+            "next",
+        ] {
+            assert_eq!(parse(url), None, "{url}");
+        }
+    }
+}

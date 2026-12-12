@@ -23,6 +23,8 @@ pub struct Live {
     pub black: bool,
     /// When a running countdown reaches 0:00. The operator rewrites `text` as it ticks.
     pub countdown: Option<Instant>,
+    /// The projector test pattern instead of the text, caption and footer.
+    pub test_pattern: bool,
 }
 
 pub struct OutputView {
@@ -36,6 +38,7 @@ pub struct OutputView {
     black_fade: Option<(f32, Instant)>,
 }
 
+/// The black overlay's fade. Text and backgrounds take their theme's `transition`.
 const FADE: Duration = Duration::from_millis(400);
 
 impl OutputView {
@@ -68,18 +71,28 @@ impl OutputView {
     fn black_level(&self, cx: &App) -> f32 {
         let target = if self.shown.black { 1.0 } else { 0.0 };
         match self.black_fade {
-            Some((from, start)) => from + (target - from) * ease_in_out(progress(start, cx)),
+            Some((from, start)) => from + (target - from) * ease_in_out(progress(start, FADE, cx)),
             None => target,
         }
     }
 }
 
-/// How far a fade that began at `start` has got, 0 to 1.
-fn progress(start: Instant, cx: &App) -> f32 {
+/// How far a fade of length `fade` that began at `start` has got, 0 to 1.
+fn progress(start: Instant, fade: Duration, cx: &App) -> f32 {
     if cx.reduce_motion() {
         return 1.0;
     }
-    (start.elapsed().as_secs_f32() / FADE.as_secs_f32()).min(1.0)
+    fraction(start.elapsed(), fade)
+}
+
+/// `elapsed` as a share of `fade`, at most 1. A zero-length fade is a cut: done at once.
+fn fraction(elapsed: Duration, fade: Duration) -> f32 {
+    if fade.is_zero() { 1.0 } else { (elapsed.as_secs_f32() / fade.as_secs_f32()).min(1.0) }
+}
+
+/// Crossfade length for text and backgrounds coming in with `theme`.
+fn transition(theme: &Theme) -> Duration {
+    Duration::from_millis(theme.transition_ms.into())
 }
 
 /// Which layers crossfade going from `old` to `new`: (text, background). The background only
@@ -96,8 +109,10 @@ fn fades(old: &Live, new: &Live) -> (bool, bool) {
 impl Render for OutputView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let size = window.viewport_size();
-        let bg_t = self.prev_bg.as_ref().map_or(1.0, |(_, start)| progress(*start, cx));
-        let text_t = self.prev_text.as_ref().map_or(1.0, |(_, start)| progress(*start, cx));
+        // The incoming slide's theme sets the length.
+        let fade = transition(&self.shown.theme);
+        let bg_t = self.prev_bg.as_ref().map_or(1.0, |(_, start)| progress(*start, fade, cx));
+        let text_t = self.prev_text.as_ref().map_or(1.0, |(_, start)| progress(*start, fade, cx));
         let black_level = self.black_level(cx);
         if bg_t >= 1.0 {
             self.prev_bg = None;
@@ -105,7 +120,7 @@ impl Render for OutputView {
         if text_t >= 1.0 {
             self.prev_text = None;
         }
-        if self.black_fade.is_some_and(|(_, start)| progress(start, cx) >= 1.0) {
+        if self.black_fade.is_some_and(|(_, start)| progress(start, FADE, cx) >= 1.0) {
             self.black_fade = None;
         }
         if self.prev_bg.is_some() || self.prev_text.is_some() || self.black_fade.is_some() {
@@ -187,6 +202,9 @@ pub fn render_background(theme: &Theme, window: &mut Window, cx: &mut App) -> Di
 
 /// The slide text, caption and footer on a transparent layer, styled and placed by the theme.
 pub fn render_text(live: &Live, size: Size<Pixels>, window: &mut Window) -> Div {
+    if live.test_pattern {
+        return render_test_pattern(size);
+    }
     let t = &*live.theme;
     let (w, h) = (f32::from(size.width), f32::from(size.height));
     let (margin_x, margin_y) = (w * t.margin_x / 100., h * t.margin_y / 100.);
@@ -384,11 +402,81 @@ fn fit_font(ratios: &[f32], w: f32, h: f32, max: f32, line_height: f32) -> f32 {
     size
 }
 
+/// A projector test pattern filling `size`, opaque: a grid of squares, circles that show the
+/// aspect ratio, colour bars, grey steps and the action- and title-safe edges (93% and 90%).
+/// Every size is a share of `size`, so previews match the output.
+pub fn render_test_pattern(size: Size<Pixels>) -> Div {
+    let (w, h) = (f32::from(size.width), f32::from(size.height));
+    let line = (h / 540.).max(1.);
+    let grey = |l: f32| Hsla { h: 0., s: 0., l, a: 1. };
+    let rect = |x: f32, y: f32, bw: f32, bh: f32| div().absolute().left(px(x)).top(px(y)).w(px(bw)).h(px(bh));
+    let outline = |x: f32, y: f32, bw: f32, bh: f32, color: Hsla| rect(x, y, bw, bh).border(px(line)).border_color(color);
+    let circle = |cx: f32, cy: f32, r: f32| outline(cx - r, cy - r, 2. * r, 2. * r, white()).rounded_full();
+    // Square cells, 16 across, lines centred on the screen.
+    let cell = w / 16.;
+    let (half_cols, half_rows) = (8, (h / cell / 2.).ceil() as i32);
+    let columns = (-half_cols..=half_cols).map(|k| rect(w / 2. + k as f32 * cell - line / 2., 0., line, h));
+    let rows = (-half_rows..=half_rows).map(|k| rect(0., h / 2. + k as f32 * cell - line / 2., w, line));
+    let grid = columns.chain(rows).map(|d| d.bg(grey(0.35)));
+    let r = h * 0.11;
+    let corners = [(r * 1.5, r * 1.5), (w - r * 1.5, r * 1.5), (r * 1.5, h - r * 1.5), (w - r * 1.5, h - r * 1.5)];
+    let band = |y: f32, bh: f32, colors: Vec<Hsla>| {
+        let bw = w * 0.6 / colors.len() as f32;
+        colors.into_iter().enumerate().map(move |(i, c)| rect(w * 0.2 + i as f32 * bw, y, bw + 0.5, bh).bg(c))
+    };
+    let bars = [0xffffff, 0xffff00, 0x00ffff, 0x00ff00, 0xff00ff, 0xff0000, 0x0000ff].map(|c| Hsla::from(rgb(c)));
+    let steps = (0..=10).map(|i| grey(i as f32 / 10.)).collect();
+    let safe = |share: f32, color: Hsla| {
+        let (mx, my) = (w * (1. - share) / 2., h * (1. - share) / 2.);
+        outline(mx, my, w - 2. * mx, h - 2. * my, color)
+    };
+    div()
+        .size_full()
+        .relative()
+        .overflow_hidden()
+        .bg(black())
+        .children(grid)
+        .child(circle(w / 2., h / 2., h * 0.45))
+        .children(corners.map(|(x, y)| circle(x, y, r)))
+        .children(band(h * 0.30, h * 0.18, bars.to_vec()))
+        .children(band(h * 0.52, h * 0.12, steps))
+        .child(rect(w / 2. - line / 2., h * 0.25, line, h * 0.5).bg(white()))
+        .child(rect(w * 0.35, h / 2. - line / 2., w * 0.3, line).bg(white()))
+        .child(safe(0.93, Hsla::from(rgb(0xef4444))))
+        .child(safe(0.90, Hsla::from(rgb(0xfacc15))))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Live, effect_copies, fades, fit_font};
+    use super::{Live, effect_copies, fades, fit_font, fraction, transition};
     use crate::theme::{Background, Outline, Shadow, Theme};
     use std::sync::Arc;
+    use std::time::Duration;
+
+    #[test]
+    fn transition_length_comes_from_the_theme() {
+        let fade = transition(&Theme::default());
+        assert_eq!(fade, Duration::from_millis(400));
+        assert_eq!(fraction(Duration::from_millis(100), fade), 0.25);
+        assert_eq!(fraction(Duration::from_secs(1), fade), 1.0);
+        assert_eq!(fraction(Duration::from_millis(500), transition(&Theme { transition_ms: 2000, ..Theme::default() })), 0.25);
+    }
+
+    #[test]
+    fn zero_transition_is_a_cut() {
+        let cut = transition(&Theme { transition_ms: 0, ..Theme::default() });
+        // Done the moment it starts, never NaN.
+        assert_eq!(fraction(Duration::ZERO, cut), 1.0);
+        // The layers still change, so the old ones are dropped on the next frame.
+        let slide = |text: &str| Live { text: text.into(), theme: Arc::new(Theme { transition_ms: 0, ..Theme::default() }), ..Live::default() };
+        assert_eq!(fades(&slide("one"), &slide("two")), (true, false));
+    }
+
+    #[test]
+    fn the_test_pattern_replaces_the_text() {
+        let slide = Live { text: "one".into(), ..Live::default() };
+        assert_eq!(fades(&slide, &Live { test_pattern: true, ..slide.clone() }), (true, false));
+    }
 
     #[test]
     fn fit_font_keeps_lyrics_unwrapped() {

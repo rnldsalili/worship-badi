@@ -1,16 +1,66 @@
-//! The Library page: songs in and out as files, and the whole library backed up and restored.
+//! The Library page: songs in and out as files, and the whole library backed up and restored,
+//! by hand or automatically once a day.
 use super::{group, library, report, setting_row};
+use crate::db::Db;
 use crate::{backup, songfile};
 use anyhow::anyhow;
 use gpui_kit::component::button::{Button, ButtonVariant};
+use gpui_kit::component::input::{InputState, NumberInput};
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{ActiveTheme, Sizable, StyledExt, WindowExt, v_flex};
+use gpui_kit::component::switch::Switch;
+use gpui_kit::component::{ActiveTheme, Sizable, StyledExt, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::cell::Cell;
+use std::path::PathBuf;
 use std::rc::Rc;
+use std::time::Duration;
 
-pub(super) fn render(cx: &App) -> AnyElement {
+/// Automatic backups kept when the `auto_backup_keep` setting is missing, and the most it takes.
+const KEEP_DEFAULT: usize = 10;
+const KEEP_MAX: usize = 100;
+
+/// The automatic backup settings: `auto_backup` ("on"), `auto_backup_dir`, `auto_backup_keep`.
+struct AutoBackup {
+    on: bool,
+    dir: Option<PathBuf>,
+    keep: usize,
+}
+
+impl AutoBackup {
+    fn load(db: &Db) -> AutoBackup {
+        let setting = |key| db.setting(key).ok().flatten();
+        AutoBackup {
+            on: setting("auto_backup").as_deref() == Some("on"),
+            dir: setting("auto_backup_dir").filter(|d| !d.is_empty()).map(PathBuf::from),
+            keep: setting("auto_backup_keep").and_then(|v| v.parse().ok()).unwrap_or(KEEP_DEFAULT),
+        }
+    }
+}
+
+/// The "Keep the last" field, made once by the Settings window.
+pub(super) fn keep_input(window: &mut Window, cx: &mut App) -> Entity<InputState> {
+    let keep = AutoBackup::load(&library(cx).0).keep;
+    cx.new(|cx| {
+        InputState::new(window, cx)
+            .default_value(keep.to_string())
+            .validate(|s, _| s.chars().all(|c| c.is_ascii_digit()))
+            .step(1.)
+            .min(1.)
+            .max(KEEP_MAX as f64)
+    })
+}
+
+/// Saves the "Keep the last" field while it holds a number from 1 to `KEEP_MAX`.
+pub(super) fn save_keep(text: &str, window: &mut Window, cx: &mut App) {
+    let Some(keep) = text.trim().parse::<usize>().ok().filter(|n| (1..=KEEP_MAX).contains(n)) else { return };
+    let db = library(cx).0;
+    if AutoBackup::load(&db).keep != keep {
+        report(db.set_setting("auto_backup_keep", &keep.to_string()), window, cx);
+    }
+}
+
+pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let section = |title: &'static str, group: Div| {
         v_flex().gap_2().child(div().px_1().text_xs().font_semibold().text_color(muted).child(title)).child(group)
@@ -70,7 +120,150 @@ pub(super) fn render(cx: &App) -> AnyElement {
                 cx,
             ),
         ))
+        .child(section("Automatic backups", auto_backup_rows(keep, cx)))
         .into_any_element()
+}
+
+fn auto_backup_rows(keep: &Entity<InputState>, cx: &App) -> Div {
+    let settings = AutoBackup::load(&library(cx).0);
+    let folder = settings.dir.as_ref().map_or_else(|| "No folder chosen".into(), |d| d.display().to_string());
+    group(
+        [
+            setting_row(
+                "Automatic backups",
+                "Once a day, at launch or while Worship Badi is open, a backup goes into the folder below.",
+                Switch::new("auto-backup").checked(settings.on).accessibility_label("Automatic backups").on_click(
+                    |on: &bool, window, cx| {
+                        let db = library(cx).0;
+                        if *on && AutoBackup::load(&db).dir.is_none() {
+                            return choose_backup_folder(window, cx);
+                        }
+                        if report(db.set_setting("auto_backup", if *on { "on" } else { "off" }), window, cx).is_some() {
+                            auto_backup_changed(window, cx);
+                        }
+                    },
+                ),
+                cx,
+            )
+            .into_any_element(),
+            setting_row(
+                "Backup folder",
+                "An external or cloud-synced folder keeps backups safe if this Mac fails.",
+                h_flex()
+                    .gap_2()
+                    .max_w(px(320.))
+                    .child(div().min_w_0().text_xs().truncate().text_color(cx.theme().muted_foreground).child(folder))
+                    .child(
+                        Button::new("auto-backup-folder")
+                            .label("Choose…")
+                            .small()
+                            .outline()
+                            .on_click(|_, window, cx| choose_backup_folder(window, cx)),
+                    ),
+                cx,
+            )
+            .into_any_element(),
+            setting_row(
+                "Keep the last",
+                "Older automatic backups in the folder are deleted. Other files there are never touched.",
+                div().w(px(120.)).child(NumberInput::new(keep).small().accessibility_label("Automatic backups to keep")),
+                cx,
+            )
+            .into_any_element(),
+        ],
+        cx,
+    )
+}
+
+/// Asks for the automatic backup folder, then turns automatic backups on.
+fn choose_backup_folder(window: &mut Window, cx: &mut App) {
+    let paths = cx.prompt_for_paths(PathPromptOptions {
+        files: false,
+        directories: true,
+        multiple: false,
+        prompt: Some("Choose".into()),
+    });
+    window
+        .spawn(cx, async move |cx| {
+            let Ok(Ok(Some(paths))) = paths.await else { return };
+            let Some(dir) = paths.into_iter().next() else { return };
+            _ = cx.update(|window, cx| {
+                let db = library(cx).0;
+                let saved = db.set_setting("auto_backup_dir", &dir.to_string_lossy()).and_then(|()| db.set_setting("auto_backup", "on"));
+                if report(saved, window, cx).is_some() {
+                    auto_backup_changed(window, cx);
+                }
+            });
+        })
+        .detach();
+}
+
+/// Automatic backups this run: one being written, and whether a failure was already shown.
+#[derive(Default)]
+struct AutoBackupRun {
+    writing: bool,
+    warned: bool,
+}
+
+impl Global for AutoBackupRun {}
+
+/// Redraws the page and backs up now if one is due, showing a failure again.
+fn auto_backup_changed(window: &mut Window, cx: &mut App) {
+    cx.default_global::<AutoBackupRun>().warned = false;
+    window.refresh();
+    auto_back_up(window.window_handle(), cx);
+}
+
+/// Backs up into the automatic backup folder whenever one is due: shortly after launch (so the
+/// operator window is up first), then checked hourly while the app is open. Failures are logged
+/// and shown once in `window`. Nothing runs at quit: zipping big videos could hold it up, and the
+/// next launch's backup holds this session's changes.
+pub fn start_auto_backups(window: AnyWindowHandle, cx: &mut App) {
+    cx.spawn(async move |cx| {
+        let mut wait = Duration::from_secs(10);
+        loop {
+            cx.background_executor().timer(wait).await;
+            cx.update(|cx| auto_back_up(window, cx));
+            wait = Duration::from_secs(60 * 60);
+        }
+    })
+    .detach();
+}
+
+fn auto_back_up(window: AnyWindowHandle, cx: &mut App) {
+    let db = library(cx).0;
+    let AutoBackup { on, dir, keep } = AutoBackup::load(&db);
+    let Some(dir) = dir.filter(|_| on) else { return };
+    if cx.default_global::<AutoBackupRun>().writing {
+        return;
+    }
+    // The database copy needs the connection, which lives on this thread; zipping doesn't.
+    let snapshot = match backup::auto_backup_due(&dir).and_then(|due| due.then(|| backup::Snapshot::take(&db)).transpose()) {
+        Ok(Some(snapshot)) => snapshot,
+        Ok(None) => return,
+        Err(e) => return auto_backup_failed(e, window, cx),
+    };
+    cx.global_mut::<AutoBackupRun>().writing = true;
+    cx.spawn(async move |cx| {
+        let written = cx.background_spawn(async move { snapshot.write_auto(&dir, keep) }).await;
+        cx.update(|cx| {
+            cx.global_mut::<AutoBackupRun>().writing = false;
+            match written {
+                Ok(zip) => log::info!("automatic backup: wrote {}", zip.display()),
+                Err(e) => auto_backup_failed(e, window, cx),
+            }
+        });
+    })
+    .detach();
+}
+
+fn auto_backup_failed(e: anyhow::Error, window: AnyWindowHandle, cx: &mut App) {
+    log::error!("automatic backup: {e:#}");
+    if std::mem::replace(&mut cx.default_global::<AutoBackupRun>().warned, true) {
+        return;
+    }
+    let message = format!("Automatic backup failed: {e:#}. Check the folder in Settings → Library.");
+    _ = window.update(cx, |_, window, cx| window.push_notification(Notification::warning(message), cx));
 }
 
 fn songs(n: impl Into<i64>) -> String {
@@ -92,6 +285,16 @@ pub fn import_songs(window: &mut Window, cx: &mut App) {
     window
         .spawn(cx, async move |cx| {
             let Ok(Ok(Some(paths))) = paths.await else { return };
+            _ = cx.update(|window, cx| import_song_files(paths, window, cx));
+        })
+        .detach();
+}
+
+/// Adds the songs in `paths` to the library, skipping songs it already has, and reports in
+/// `window`: the import above, and files dropped on the operator window.
+pub fn import_song_files(paths: Vec<std::path::PathBuf>, window: &mut Window, cx: &mut App) {
+    window
+        .spawn(cx, async move |cx| {
             let (found, failed) = cx.background_spawn(async move { songfile::read_all(&paths) }).await;
             _ = cx.update(|window, cx| {
                 let (db, prefs) = library(cx);

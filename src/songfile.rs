@@ -147,8 +147,8 @@ fn file_stem(title: &str) -> String {
     if s.is_empty() { "Song".into() } else { s.to_string() }
 }
 
-/// The song as an OpenLyrics 0.9 document; `parse` reads it back to the same title, writers,
-/// copyright, CCLI number, order and lyrics.
+/// The song as an OpenLyrics 0.9 document; `parse` reads it back to the same title, alternate
+/// title, writers, copyright, CCLI number, tempo, key, order, song book, tags, notes and lyrics.
 pub fn to_openlyrics(song: &Song) -> String {
     let x = |s: &str| escape(s.trim()).into_owned();
     let doc = song::parse_document(&song.lyrics);
@@ -164,7 +164,11 @@ pub fn to_openlyrics(song: &Song) -> String {
         "<song xmlns=\"http://openlyrics.info/namespace/2009/song\" version=\"0.9\" \
          createdIn=\"Worship Badi {version}\" modifiedIn=\"Worship Badi {version}\">"
     );
-    _ = writeln!(out, "  <properties>\n    <titles>\n      <title>{}</title>\n    </titles>", x(&song.title));
+    _ = writeln!(out, "  <properties>\n    <titles>\n      <title>{}</title>", x(&song.title));
+    if !song.alt_title.trim().is_empty() {
+        _ = writeln!(out, "      <title>{}</title>", x(&song.alt_title));
+    }
+    out += "    </titles>\n";
     // One <author> with every writer, so the field comes back exactly as typed.
     if !song.author.trim().is_empty() {
         _ = writeln!(out, "    <authors>\n      <author>{}</author>\n    </authors>", x(&song.author));
@@ -175,8 +179,29 @@ pub fn to_openlyrics(song: &Song) -> String {
     if !song.ccli.trim().is_empty() {
         _ = writeln!(out, "    <ccliNo>{}</ccliNo>", x(&song.ccli));
     }
+    if song.tempo > 0 {
+        _ = writeln!(out, "    <tempo type=\"bpm\">{}</tempo>", song.tempo);
+    }
+    if !song.key.trim().is_empty() {
+        _ = writeln!(out, "    <key>{}</key>", x(&song.key));
+    }
     if !order.is_empty() {
         _ = writeln!(out, "    <verseOrder>{}</verseOrder>", x(&order.join(" ")));
+    }
+    if !song.songbook.trim().is_empty() || !song.songbook_number.trim().is_empty() {
+        let (name, entry) = (x(&song.songbook), x(&song.songbook_number));
+        let entry = if entry.is_empty() { String::new() } else { format!(" entry=\"{entry}\"") };
+        _ = writeln!(out, "    <songbooks>\n      <songbook name=\"{name}\"{entry}/>\n    </songbooks>");
+    }
+    if song.tag_list().next().is_some() {
+        out += "    <themes>\n";
+        for tag in song.tag_list() {
+            _ = writeln!(out, "      <theme>{}</theme>", x(tag));
+        }
+        out += "    </themes>\n";
+    }
+    if !song.notes.trim().is_empty() {
+        _ = writeln!(out, "    <comments>\n      <comment>{}</comment>\n    </comments>", x(&song.notes));
     }
     out += "  </properties>\n  <lyrics>\n";
     for section in doc.chunk_by(|a, b| a.label == b.label) {
@@ -623,12 +648,28 @@ fn slide_lines(lines: &El) -> Vec<String> {
     text.lines().map(collapse).filter(|l| !l.is_empty()).collect()
 }
 
-/// OpenLyrics: `<properties>` for the title, authors, copyright, CCLI number and verseOrder; a
-/// `<verse name="v1">` per section with a `<lines>` per slide.
+/// OpenLyrics: `<properties>` for the titles (the first is the title, the rest the alternate
+/// title), authors, copyright, CCLI number, tempo in BPM, key, verseOrder, the first song book,
+/// themes (tags) and comments (notes); a `<verse name="v1">` per section with a `<lines>` per slide.
 fn openlyrics(root: &El) -> Song {
     let props = root.child("properties");
     let field = |name: &str| props.map(|p| p.field(name)).unwrap_or_default();
-    let title = props.and_then(|p| p.child("titles")).map(|t| t.field("title")).unwrap_or_default();
+    // The text of each `<item>` in `<list>`, e.g. each <theme> in <themes>.
+    let items = |list: &str, item: &str| -> Vec<String> {
+        props.and_then(|p| p.child(list)).into_iter().flat_map(|l| l.children(item)).map(El::text).collect()
+    };
+    // The same on one line each, without empty ones.
+    let one_line = |list: &str, item: &str| -> Vec<String> {
+        items(list, item).iter().map(|t| collapse(t)).filter(|t| !t.is_empty()).collect()
+    };
+    let titles = one_line("titles", "title");
+    let title = titles.first().cloned().unwrap_or_default();
+    let bpm = |t: &&El| t.attr("type").is_none_or(|k| k.eq_ignore_ascii_case("bpm"));
+    let tempo = props.and_then(|p| p.child("tempo")).filter(bpm);
+    let notes: Vec<String> =
+        items("comments", "comment").iter().map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect();
+    let songbook = props.and_then(|p| p.child("songbooks")).and_then(|b| b.child("songbook"));
+    let book_attr = |name: &str| songbook.and_then(|b| b.attr(name)).map(collapse).unwrap_or_default();
     let authors: Vec<String> = props
         .and_then(|p| p.child("authors"))
         .into_iter()
@@ -657,6 +698,13 @@ fn openlyrics(root: &El) -> Song {
         ccli: field("ccliNo"),
         arrangement: order.join(" "),
         lyrics: tidy(lines),
+        alt_title: titles.get(1..).unwrap_or_default().join("; "),
+        key: field("key"),
+        tempo: tempo.and_then(|t| collapse(&t.text()).parse().ok()).unwrap_or(0),
+        songbook: book_attr("name"),
+        songbook_number: book_attr("entry"),
+        tags: one_line("themes", "theme").join(", "),
+        notes: notes.join("\n"),
         ..Song::default()
     }
 }
@@ -816,7 +864,12 @@ CCLI License # 1234567
     <authors><author type="words">John Newton</author><author>Edwin Excell</author></authors>
     <copyright>Public Domain</copyright>
     <ccliNo>22025</ccliNo>
+    <tempo type="text">moderate</tempo>
+    <key>G</key>
     <verseOrder>v1 c v2 c o1</verseOrder>
+    <songbooks><songbook name="Hymns" entry="48"/><songbook name="Other" entry="9"/></songbooks>
+    <themes><theme>Grace</theme><theme lang="en-US"> Hope </theme></themes>
+    <comments><comment>Capo 2</comment><comment>Slow last verse</comment></comments>
   </properties>
   <lyrics>
     <verse name="v1">
@@ -838,6 +891,9 @@ CCLI License # 1234567
         assert_eq!(s.author, "John Newton, Edwin Excell");
         assert_eq!((s.copyright.as_str(), s.ccli.as_str()), ("Public Domain", "22025"));
         assert_eq!(s.arrangement, "V1 C V2 C Other1");
+        assert_eq!((s.alt_title.as_str(), s.key.as_str(), s.tempo), ("Sublime Gracia", "G", 0));
+        assert_eq!((s.songbook.as_str(), s.songbook_number.as_str()), ("Hymns", "48"));
+        assert_eq!((s.tags.as_str(), s.notes.as_str()), ("Grace, Hope", "Capo 2\nSlow last verse"));
         assert_eq!(
             s.lyrics,
             "[Verse 1]\nAmazing grace how sweet\nthe sound & more\n\nthat saved a wretch\n\n[Chorus]\nChorus line\n\n\
@@ -898,12 +954,23 @@ CCLI License # 1234567
                      [Verse 2]\nTwas grace\n\n[Pre-Chorus 2]\npre\n\n[Bridge]\nbridge\n\n[Tag]\ntag line"
                 .into(),
             theme_id: Some(3),
+            key: "Bb".into(),
+            tempo: 72,
+            tags: "Grace, Hope & Joy".into(),
+            songbook: "Hymns \"Old\"".into(),
+            songbook_number: "48a".into(),
+            alt_title: "Chains <Gone>".into(),
+            notes: "Capo 1\nSoftly on the bridge".into(),
+            max_lines: Some(2),
         };
         let xml = to_openlyrics(&original);
         assert!(xml.contains("<verseOrder>v1 c v2 c p2 b Tag c</verseOrder>"), "{xml}");
+        assert!(xml.contains("<tempo type=\"bpm\">72</tempo>") && xml.contains("<key>Bb</key>"), "{xml}");
+        assert!(xml.contains("<songbook name=\"Hymns &quot;Old&quot;\" entry=\"48a\"/>"), "{xml}");
         assert!(xml.contains("<verse name=\"o\">") && xml.contains("<lines>Amazing grace<br/>how sweet</lines>"), "{xml}");
         let back = song("x.xml", &xml);
-        assert_eq!(back, Song { id: 0, theme_id: None, ..original.clone() });
+        // Lines per slide is ours alone; OpenLyrics has no field for it.
+        assert_eq!(back, Song { id: 0, theme_id: None, max_lines: None, ..original.clone() });
         // A song without the optional fields round-trips too.
         let bare = Song { title: "Bare".into(), lyrics: "just words".into(), ..Song::default() };
         assert_eq!(song("bare.xml", &to_openlyrics(&bare)), bare);

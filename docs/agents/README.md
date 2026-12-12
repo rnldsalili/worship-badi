@@ -25,7 +25,7 @@ Do not read every doc by default. Search a symbol or path first and read its own
 | Task / keywords | Load | Main source |
 |---|---|---|
 | Startup, windows, globals, `Library`/`Prefs`, how a change reaches the output, logs | [architecture.md](architecture.md) | `src/main.rs`, `src/library.rs`, `src/diag.rs` |
-| Table, column, migration, settings key, media folder, queries, CSV | [data.md](data.md) | `src/db.rs` |
+| Table, column, migration, settings key, media folder, queries, full-text search (FTS5), CSV | [data.md](data.md) | `src/db.rs` |
 | What the output shows, fades, black/clear, font fitting, previews, thumbnails, projector window, projector disconnect/reconnect, video backgrounds | [rendering.md](rendering.md) | `src/output.rs`, `src/video.rs` |
 | Operator window, key bindings, slide list, cue/live, Settings window, notifications, appearance, accessibility | [ui.md](ui.md) | `src/operator/`, `src/settings/mod.rs` |
 | Build, run, tests, clippy, formatting, scratch library, video test, project skills | [development.md](development.md) | `Cargo.toml`, `tests/`, `examples/` |
@@ -40,12 +40,14 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 
 | Feature / keywords | Load | Usually also |
 |---|---|---|
-| Song lyrics, `[Section]` markers, arrangement/order, lines per slide, section jump keys, song editor, song search, copyright footer, song usage / CCLI report | [songs.md](../features/songs.md) | [data.md](data.md) |
-| Zefania import, translations, references (`jn 3:16-18`), book names/abbreviations, verse search, verse slides, extending a passage | [bible.md](../features/bible.md) | [data.md](data.md) |
+| Song lyrics, `[Section]` markers, arrangement/order, lines per slide (global and per song), section jump keys, song editor, song records (key, tempo, tags, song book, notes), song search, tag filter, copyright footer, song usage / CCLI report | [songs.md](../features/songs.md) | [data.md](data.md) |
+| Bible import (Zefania, OSIS, Beblia, OpenSong XML), translations, references (`jn 3:16-18`), book names/abbreviations, verse search, verse slides, extending a passage | [bible.md](../features/bible.md) | [data.md](data.md) |
 | Themes, presets, default song/Bible theme, theme menu, theme editor, captions, shadow/outline, image and video backgrounds, dim | [themes.md](../features/themes.md) | [rendering.md](rendering.md) |
 | Song import (text, SongSelect, OpenLyrics, ChordPro, OpenSong, OpenLP, EasyWorship, ProPresenter, FreeShow, PowerPoint, Word), song export, back up / restore the library, Settings → Library | [library-files.md](../features/library-files.md) | [data.md](data.md), [architecture.md](architecture.md) |
-| Stage display, confidence monitor, band screen, ⌘⇧M, what's next (`up_next`), clock | [stage.md](../features/stage.md) | [rendering.md](rendering.md), [ui.md](ui.md) |
+| Stage display, confidence monitor, band screen, ⌘⇧M, what's next (`up_next`), clock, stage layouts, service/sermon timers, ⌘⇧T, stage message | [stage.md](../features/stage.md) | [rendering.md](rendering.md), [ui.md](ui.md) |
+| Command palette, ⌘K, drag-and-drop import, dropped files, `worshipbadi://` URL scheme, Stream Deck, Shortcuts | [operator-access.md](../features/operator-access.md) | [ui.md](ui.md), [architecture.md](architecture.md) |
 | Service order / set list, Service tab, `]`/`[`, next item at the end of an item, custom slides, announcements, countdown | [services.md](../features/services.md) | [ui.md](ui.md), [data.md](data.md) |
+| Logo screen (`l`), quick text (⌘T), output lock (⌘L), test pattern, identify displays, transition length | [live-controls.md](../features/live-controls.md) | [rendering.md](rendering.md), [ui.md](ui.md) |
 
 ## Source map
 
@@ -60,6 +62,8 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | `src/theme.rs`, `src/settings/themes.rs` | [themes.md](../features/themes.md) |
 | `src/operator/service.rs` | [services.md](../features/services.md) |
 | `src/operator/stage.rs` | [stage.md](../features/stage.md) |
+| `src/operator/palette.rs`, `src/operator/commands.rs`, `src/command_url.rs` | [operator-access.md](../features/operator-access.md) |
+| `src/operator/controls.rs` | [live-controls.md](../features/live-controls.md) |
 | `src/songfile.rs`, `src/songimport/`, `src/backup.rs`, `src/settings/library.rs` | [library-files.md](../features/library-files.md) |
 | `Cargo.toml`, `rust-toolchain.toml` | [development.md](development.md) |
 | `scripts/`, `assets/icon/`, `assets/logo/` | [release.md](../release.md) |

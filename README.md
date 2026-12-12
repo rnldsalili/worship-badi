@@ -52,12 +52,19 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   sections; a blank line starts a new slide. *Order* (`V1 C V2 C B C`) repeats sections;
   sections left out of it are skipped. Copyright and CCLI song number go in the footer of
   the first slide. *Theme* picks the song's look (*Default* follows the default song theme);
-  the preview beside the editor shows each slide in it. ⌘S saves. Type in the search box,
-  ↑/↓ and Enter to cue a song.
-- **Bible** (⌘2): import a Zefania XML file from the translation menu, then type a
+  the preview beside the editor shows each slide in it. A song can also keep its key, tempo,
+  tags (comma-separated), song book and number, an alternate title, notes for you (never
+  shown on the output) and its own *Lines per slide* (*Default* follows Settings). ⌘S saves.
+  Type in the search box, ↑/↓ and Enter to cue a song: every word you type matches the start
+  of a word in the title, alternate title, writers, tags, song book number or lyrics (case and
+  accents ignored), titles first. Each song in the list shows its key and the day it was last
+  shown; click a tag above the list to list only songs with it, click it again to clear it.
+- **Bible** (⌘2): import a Zefania, OSIS, Beblia (Holy-Bible-XML-Format) or OpenSong XML
+  Bible with *Import Bible…* in the translation menu, then type a
   reference (`John 3:16`, `jn 3:16-18`, `ps 23`, `1 cor 13:4-`) and press Enter, or click
   a book and chapter. A verse range shares slides where it fits. Anything that isn't a
-  reference searches the text (exact phrase first).
+  reference searches the text: every word matches the start of a word, case and accents
+  ignored, verses with the exact phrase first.
 - **Service** (⌘3): plan a service order ahead of time. The service's name is its title:
   double-click it (or choose *Rename…* in the menu beside it) to rename, Enter to keep the
   name, Esc to go back. The menu opens another service, starts a new one (named after today's
@@ -85,6 +92,16 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   of 9". Items are marked *Live* while on screen, *Loaded*, and *Up next* for what `]` loads
   when you have loaded something else; a deleted song or a removed translation shows as
   unavailable.
+- **Command palette** (⌘K, works while typing too): one search over songs, Bible passages,
+  the open service's items and actions (Black, Clear, logo, quick text, output lock, test
+  pattern, identify displays, output, stage display, sermon timer, next/previous item, new song,
+  Settings, the tabs, each with its key). Type a title, a reference
+  (`jn 3:16`) or words from a verse; ↑/↓ and Enter load it with its first slide cued, so
+  nothing reaches the screen until you press Next. Esc clears what you typed, then closes it.
+- **Drag and drop**: drop files from Finder onto the window to import them. Song files go
+  through the same import as Settings → Library (songs already here are skipped, unreadable
+  files are listed); a Bible XML file is imported like *Import…* in the translation menu.
+  Anything else (pictures, videos) is left alone, with a notice naming it.
 - **Slides**: the toggle in the slide header switches between a text list and thumbnails,
   each slide drawn as it will look on the output. Click a slide to show it.
 - **Themes**: the theme menu in the slide header changes the look of what's loaded, live
@@ -95,6 +112,18 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   shows what is live and what is next. *Clear* (Esc) hides the text and keeps the
   background; *Black* (.) fades everything to black, and stays black while you move between
   slides until you press it again.
+
+  *Logo* (L) shows your church's logo: pick a theme with the logo as its background in
+  Settings → General → *Logo theme*. Press L again, or show any slide, to leave it; your place
+  in the song and the cued slide are kept. ⌘T opens *Quick text*: type a line and press Enter
+  to show it at once in the default song theme (Esc cancels); it isn't saved, and the next
+  slide or Esc takes it away. *Lock* (⌘L) locks the output: until you unlock it, nothing but
+  *Black* changes what the audience sees, while you can still cue, load, search and edit.
+
+  The display menu also has *Identify displays* (each display shows its number for 3 seconds)
+  and *Show test pattern* (a grid, circles, grey steps, colour bars and the safe-area edges,
+  for lining up the projector; Esc or the next slide takes it away). Each theme sets how long
+  its slides fade in (Settings → Themes → Effects → *Transition*; 0 is a hard cut).
 
   If the projector disconnects (a loose cable, a power cycle), the output window closes at once,
   so it never lands on your own screen, and *Black* turns on. The toolbar shows *Projector
@@ -107,7 +136,8 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   on screen now in large white type, with its song and section (e.g. *Verse 2*), the slide
   coming next (what the NEXT preview shows) dimmed below it, the next service item, the time of
   day and a running countdown's time left. When you clear the text or go black, the band still
-  sees the words, marked *CLEARED* or *BLACK*. Nothing it does changes what the audience sees.
+  sees the words, marked *CLEARED* or *BLACK*; the logo screen is marked *LOGO*. Nothing it
+  does changes what the audience sees.
 
   Pick its display with the *Stage* menu in the toolbar, or *Off*. The display showing the
   audience output is listed but can't be picked. On another display the stage covers the whole
@@ -116,7 +146,22 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   The choice is remembered: it comes back on its display at the next launch. If its display
   disconnects, the stage closes at once and reopens when the display comes back; it also steps
   aside, with a notice, if the audience output moves onto its display.
-- **Settings** (⌘,, or the gear): lines per song slide, CCLI licence number, light or dark appearance, the
+
+  The *Stage* menu also holds:
+  - *Layout*: *Lyrics* (as above), *Lyrics, large* (only the slide on screen, as large as it
+    fits), *Next up* (the slide now and the next one at the same size, for singers) or *Timer*
+    (a huge clock and the timers, for the pulpit). The choice is remembered.
+  - *Timers*: a *Service* and a *Sermon* timer that count up (12:34, then 1:02:03 past an hour);
+    start, pause and reset them here. ⌘⇧T starts or pauses the sermon timer. Pick the *Sermon
+    length* (30 minutes unless you change it): on the stage the sermon timer turns amber in the
+    last 5 minutes and red past the length, then shows the overtime (+3:12). Running timers show
+    beside the stage's clock and in the toolbar; clicking the toolbar readout starts or pauses
+    the sermon timer. Timers start from zero at each launch.
+  - *Stage message…*: type a message, or click a preset (*Repeat chorus*, *One more time*, *Wrap
+    up*, *5 minutes*, *2 minutes*) to send it at once. It shows large in an amber banner on the
+    stage only, flashing for 3 seconds (steady with Reduce Motion), until you clear it. The
+    audience never sees it.
+- **Settings** (⌘,, or the gear): lines per song slide, CCLI licence number, the logo theme, light or dark appearance, the
   library's files and backups, and the themes. Changes show on the output straight away.
 - **Library** (Settings → Library):
   - *Import…* adds songs from one or many files, or from every song file directly inside a
@@ -134,12 +179,17 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   - A song whose title and lyrics are already in the library is skipped, and files that can't be
     read are listed afterwards. *Import songs…* in an empty song list does the same.
   - *Export…* saves every song as an OpenLyrics file in a folder you pick, for other software
-    or a readable copy. Importing those files brings back the title, writers, copyright, CCLI
-    number, order and lyrics.
+    or a readable copy. Importing those files brings back the title, alternate title, writers,
+    copyright, CCLI number, key, tempo, song book, tags, notes, order and lyrics.
   - *Back up…* saves songs, Bibles, themes, settings and backgrounds in one `.zip` file.
   - *Restore…* checks a backup, then replaces the library with it and restarts. The library it
     replaces is kept in a `before-restore-…` folder next to `library.db`. Backups from a newer
-    version of Worship Badi are refused.
+    version of Worship Badi are refused. Theme backgrounds come back too, even on another Mac.
+  - *Automatic backups* (off until you turn it on) saves a backup once a day into a folder you
+    choose, when the app starts or while it stays open, named `Worship Badi backup <date
+    time>.zip`. *Keep the last* (10 by default) deletes older automatic backups in that folder;
+    nothing else there is touched. If the folder is missing (say, an unplugged drive) you get one
+    warning and the app carries on.
 - **Song usage**: each song shown on the output is noted once per day. *Export…* under
   Settings → Song usage saves them as a CSV file (date, title, author, CCLI song number,
   copyright) for your CCLI report.
@@ -153,6 +203,7 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
 | Home / End | first / last slide |
 | Esc | clear the text, press again to bring it back |
 | . | fade to black, background included; press again to bring it back |
+| L | show the logo, press again to leave it |
 | C B P T I E | next chorus, bridge, pre-chorus, tag, intro, ending |
 | 1–9 | verse n |
 | + | add the next verse to the passage on screen |
@@ -161,8 +212,34 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
 | Enter | Service tab: load the selected item, first slide cued |
 | Backspace / Delete | Service tab: remove the selected item (Undo in the notice) |
 | ⌘⇧M | turn the stage display on or off (works while typing too) |
+| ⌘K | command palette (works while typing too) |
+| ⌘⇧T | start or pause the sermon timer (works while typing too) |
+| ⌘T | quick text: show a line typed now (works while typing too) |
+| ⌘L | lock or unlock the output (works while typing too) |
 | ⌘F | jump to the search box |
 | ⌘1 ⌘2 ⌘3 | Songs, Bible, Service |
+
+### Command URLs
+
+The app answers `worshipbadi://` links, so a Stream Deck, a macOS Shortcut or a script can
+drive it: in Stream Deck use a *Website* action with the URL (untick *GET request in
+background* if your version shows it), in Shortcuts an *Open URLs* action, in Terminal
+`open worshipbadi://next`. Only the app installed from `scripts/bundle.sh` (the `.app`)
+registers the scheme; `cargo run` does not receive these links.
+
+| URL | Does |
+| --- | --- |
+| `worshipbadi://next`, `previous`, `first`, `last` | slide controls, like → ← Home End |
+| `worshipbadi://clear`, `black` | clear the text / fade to black, again to bring it back |
+| `worshipbadi://output`, `stage` | show or hide the output / the stage display |
+| `worshipbadi://logo`, `lock` | show or leave the logo screen / lock or unlock the output, like L and ⌘L |
+| `worshipbadi://item/next`, `item/previous` | load the next / previous service item, cued |
+| `worshipbadi://item/3` | load service item 3, cued |
+| `worshipbadi://song/Amazing%20Grace` | load a song by title (or by its number in the library), cued |
+| `worshipbadi://bible/John%203:16` | load a passage in the Bible tab's translation, cued |
+
+Case and a trailing `/` don't matter; spaces are written `%20`. A link the app doesn't
+understand is noted in `errors.log` and does nothing.
 
 ## Diagnostics
 

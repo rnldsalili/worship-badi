@@ -20,6 +20,26 @@ pub struct Song {
     pub ccli: String,
     /// None = the default song theme (setting `song_theme`).
     pub theme_id: Option<i64>,
+    /// Musical key, e.g. "G" or "Bb".
+    pub key: String,
+    /// Beats per minute; 0 = none.
+    pub tempo: u32,
+    /// Comma-separated, see `tag_list`.
+    pub tags: String,
+    pub songbook: String,
+    pub songbook_number: String,
+    pub alt_title: String,
+    /// For the operator only; never on the output.
+    pub notes: String,
+    /// Lines per slide for this song (0 = no limit); None = the `max_lines` setting.
+    pub max_lines: Option<u32>,
+}
+
+impl Song {
+    /// The song's tags, trimmed, without empty ones.
+    pub fn tag_list(&self) -> impl Iterator<Item = &str> {
+        self.tags.split(',').map(str::trim).filter(|t| !t.is_empty())
+    }
 }
 
 /// One entry of a service order, stored as JSON in `service_items.data`.
@@ -50,10 +70,10 @@ pub enum Item {
         until: Option<u32>,
         theme_id: Option<i64>,
     },
-    /// Saved by a newer or broken version; shown as unavailable.
-    // shortcut: saving the service rewrites such an item as plain `unknown`; keep its JSON if downgrades happen.
-    #[serde(other)]
-    Unknown,
+    /// Saved by a newer or broken version; shown as unavailable. Holds the row's JSON as it was,
+    /// which saving writes back unchanged (`save_service_items`), so a downgrade loses nothing.
+    #[serde(skip)]
+    Unknown(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -158,10 +178,57 @@ PRAGMA user_version = 5;
 COMMIT;
 ";
 
+/// Song records (key, tempo, tags, song book, alternate title, notes, lines per slide) and
+/// full-text indexes. `songs_fts` reads its text from `songs` and triggers keep it in step;
+/// `verses_fts` holds its own copy because `verses` has no rowid, and `import_bible` and
+/// `delete_bible` keep it in step.
+const MIGRATE_V6: &str = "
+BEGIN;
+ALTER TABLE songs ADD COLUMN key TEXT NOT NULL DEFAULT '';
+ALTER TABLE songs ADD COLUMN tempo INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE songs ADD COLUMN tags TEXT NOT NULL DEFAULT '';
+ALTER TABLE songs ADD COLUMN songbook TEXT NOT NULL DEFAULT '';
+ALTER TABLE songs ADD COLUMN songbook_number TEXT NOT NULL DEFAULT '';
+ALTER TABLE songs ADD COLUMN alt_title TEXT NOT NULL DEFAULT '';
+ALTER TABLE songs ADD COLUMN notes TEXT NOT NULL DEFAULT '';
+ALTER TABLE songs ADD COLUMN max_lines INTEGER;
+CREATE VIRTUAL TABLE songs_fts USING fts5(
+    title, alt_title, author, tags, songbook_number, lyrics,
+    content = 'songs', content_rowid = 'id', tokenize = 'unicode61 remove_diacritics 2'
+);
+INSERT INTO songs_fts (songs_fts) VALUES ('rebuild');
+CREATE TRIGGER songs_fts_insert AFTER INSERT ON songs BEGIN
+    INSERT INTO songs_fts (rowid, title, alt_title, author, tags, songbook_number, lyrics)
+    VALUES (new.id, new.title, new.alt_title, new.author, new.tags, new.songbook_number, new.lyrics);
+END;
+CREATE TRIGGER songs_fts_delete AFTER DELETE ON songs BEGIN
+    INSERT INTO songs_fts (songs_fts, rowid, title, alt_title, author, tags, songbook_number, lyrics)
+    VALUES ('delete', old.id, old.title, old.alt_title, old.author, old.tags, old.songbook_number, old.lyrics);
+END;
+CREATE TRIGGER songs_fts_update AFTER UPDATE OF title, alt_title, author, tags, songbook_number, lyrics ON songs BEGIN
+    INSERT INTO songs_fts (songs_fts, rowid, title, alt_title, author, tags, songbook_number, lyrics)
+    VALUES ('delete', old.id, old.title, old.alt_title, old.author, old.tags, old.songbook_number, old.lyrics);
+    INSERT INTO songs_fts (rowid, title, alt_title, author, tags, songbook_number, lyrics)
+    VALUES (new.id, new.title, new.alt_title, new.author, new.tags, new.songbook_number, new.lyrics);
+END;
+CREATE VIRTUAL TABLE verses_fts USING fts5(
+    text, bible_id UNINDEXED, book UNINDEXED, chapter UNINDEXED, verse UNINDEXED,
+    tokenize = 'unicode61 remove_diacritics 2'
+);
+INSERT INTO verses_fts (text, bible_id, book, chapter, verse) SELECT text, bible_id, book, chapter, verse FROM verses;
+PRAGMA user_version = 6;
+COMMIT;
+";
+
 /// Settings naming the theme used by songs without their own and by Bible passages.
 const THEME_SETTINGS: [&str; 2] = ["song_theme", "bible_theme"];
 
-/// A row of `SELECT id, title, author, lyrics, arrangement, copyright, ccli, theme_id`.
+/// The columns `song_row` reads, qualified so they work in joins.
+const SONG_COLUMNS: &str = "songs.id, songs.title, songs.author, songs.lyrics, songs.arrangement, songs.copyright,
+    songs.ccli, songs.theme_id, songs.key, songs.tempo, songs.tags, songs.songbook, songs.songbook_number,
+    songs.alt_title, songs.notes, songs.max_lines";
+
+/// A row of `SELECT {SONG_COLUMNS}`.
 fn song_row(r: &rusqlite::Row) -> rusqlite::Result<Song> {
     Ok(Song {
         id: r.get(0)?,
@@ -172,6 +239,14 @@ fn song_row(r: &rusqlite::Row) -> rusqlite::Result<Song> {
         copyright: r.get(5)?,
         ccli: r.get(6)?,
         theme_id: r.get(7)?,
+        key: r.get(8)?,
+        tempo: r.get(9)?,
+        tags: r.get(10)?,
+        songbook: r.get(11)?,
+        songbook_number: r.get(12)?,
+        alt_title: r.get(13)?,
+        notes: r.get(14)?,
+        max_lines: r.get(15)?,
     })
 }
 
@@ -179,6 +254,34 @@ fn theme_row(r: &rusqlite::Row) -> rusqlite::Result<Theme> {
     let (id, name, data): (i64, String, String) = (r.get(0)?, r.get(1)?, r.get(2)?);
     // A theme saved by a newer or broken version still loads, as the default look.
     Ok(Theme { id, name, ..serde_json::from_str(&data).unwrap_or_default() })
+}
+
+/// `background` with its image or video path changed by `f`.
+fn map_media(background: &Background, f: impl FnOnce(&Path) -> PathBuf) -> Background {
+    match background {
+        Background::Color(c) => Background::Color(*c),
+        Background::Image(p) => Background::Image(f(p)),
+        Background::Video(p) => Background::Video(f(p)),
+    }
+}
+
+/// How a theme stores a media file: relative to `media` (its file name) when it is in there, so a
+/// library restored on another Mac or moved still finds it.
+fn media_relative(path: &Path, media: &Path) -> PathBuf {
+    path.strip_prefix(media).map_or_else(|_| path.to_path_buf(), Path::to_path_buf)
+}
+
+/// A stored media path made absolute for the renderer: a relative one is in `media`; an absolute
+/// one that is gone (saved before paths were relative, then restored or moved) becomes the file of
+/// the same name in `media` when there is one. A missing file stays missing.
+fn media_absolute(path: &Path, media: &Path) -> PathBuf {
+    if path.is_relative() {
+        return media.join(path);
+    }
+    match path.file_name().map(|name| media.join(name)) {
+        Some(found) if !path.exists() && found.exists() => found,
+        _ => path.to_path_buf(),
+    }
 }
 
 /// The themes a new library starts with: the default, a lower third and a light one.
@@ -207,6 +310,18 @@ fn preset_themes() -> [Theme; 3] {
 /// `%`, `_` and `\` taken literally in `LIKE ... ESCAPE '\'`.
 fn like_escape(s: &str) -> String {
     s.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
+}
+
+/// An FTS5 query matching every word of `query` as a word prefix; None when it has none. Each
+/// word is quoted so no user text is read as FTS syntax; words without a letter or digit would be
+/// empty phrases, so they are dropped.
+fn fts_prefix_query(query: &str) -> Option<String> {
+    let words: Vec<String> = query
+        .split_whitespace()
+        .filter(|w| w.chars().any(char::is_alphanumeric))
+        .map(|w| format!("\"{}\"*", w.replace('"', "\"\"")))
+        .collect();
+    (!words.is_empty()).then(|| words.join(" "))
 }
 
 impl Db {
@@ -263,24 +378,40 @@ impl Db {
         if version < 5 {
             conn.execute_batch(MIGRATE_V5)?;
         }
+        if version < 6 {
+            conn.execute_batch(MIGRATE_V6)?;
+        }
         Ok(Db { conn, media })
     }
 
-    /// Case-insensitive match on title, author or lyrics; empty query = all. Ranked: title starts
-    /// with the query, title contains it, author contains it, lyrics only; then by title.
+    /// Songs matching every word of `query` as a word prefix in the title, alternate title,
+    /// author, tags, song book number or lyrics (case and accents ignored); a blank query = all.
+    /// Ranked: title starts with the query, title has every word, the other fields (lyrics left
+    /// out) have every word, lyrics needed; then by title.
     pub fn search_songs(&self, query: &str) -> Result<Vec<Song>> {
-        let escaped = like_escape(query);
-        let mut stmt = self.conn.prepare(
-            "SELECT id, title, author, lyrics, arrangement, copyright, ccli, theme_id FROM songs
-             WHERE title LIKE ?1 ESCAPE '\\' OR author LIKE ?1 ESCAPE '\\' OR lyrics LIKE ?1 ESCAPE '\\'
+        let Some(words) = fts_prefix_query(query) else {
+            if !query.trim().is_empty() {
+                return Ok(vec![]);
+            }
+            let sql = format!("SELECT {SONG_COLUMNS} FROM songs ORDER BY title COLLATE NOCASE");
+            let mut stmt = self.conn.prepare(&sql)?;
+            let rows = stmt.query_map([], song_row)?;
+            return Ok(rows.collect::<rusqlite::Result<_>>()?);
+        };
+        let starts = format!("{}%", like_escape(&query.split_whitespace().collect::<Vec<_>>().join(" ")));
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {SONG_COLUMNS} FROM songs_fts JOIN songs ON songs.id = songs_fts.rowid
+             WHERE songs_fts MATCH ?1
              ORDER BY CASE
-                 WHEN title LIKE ?2 ESCAPE '\\' THEN 0
-                 WHEN title LIKE ?1 ESCAPE '\\' THEN 1
-                 WHEN author LIKE ?1 ESCAPE '\\' THEN 2
+                 WHEN songs.title LIKE ?2 ESCAPE '\\' THEN 0
+                 WHEN songs.id IN (SELECT rowid FROM songs_fts WHERE songs_fts MATCH ?3) THEN 1
+                 WHEN songs.id IN (SELECT rowid FROM songs_fts WHERE songs_fts MATCH ?4) THEN 2
                  ELSE 3
-             END, title COLLATE NOCASE",
-        )?;
-        let rows = stmt.query_map([format!("%{escaped}%"), format!("{escaped}%")], song_row)?;
+             END, songs.title COLLATE NOCASE"
+        ))?;
+        let title = format!("{{title}} : ({words})");
+        let fields = format!("{{title alt_title author tags songbook_number}} : ({words})");
+        let rows = stmt.query_map(params![words, starts, title, fields], song_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -288,12 +419,33 @@ impl Db {
     pub fn song(&self, id: i64) -> Result<Option<Song>> {
         Ok(self
             .conn
-            .query_row(
-                "SELECT id, title, author, lyrics, arrangement, copyright, ccli, theme_id FROM songs WHERE id = ?1",
-                [id],
-                song_row,
-            )
+            .query_row(&format!("SELECT {SONG_COLUMNS} FROM songs WHERE id = ?1"), [id], song_row)
             .optional()?)
+    }
+
+    /// Every song tag once (first spelling wins, case ignored), sorted.
+    pub fn song_tags(&self) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare("SELECT tags FROM songs WHERE tags != ''")?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        let mut tags: Vec<String> = Vec::new();
+        for row in rows {
+            let song = Song { tags: row?, ..Song::default() };
+            for tag in song.tag_list() {
+                if !tags.iter().any(|t| t.to_lowercase() == tag.to_lowercase()) {
+                    tags.push(tag.to_string());
+                }
+            }
+        }
+        tags.sort_by_key(|t| t.to_lowercase());
+        Ok(tags)
+    }
+
+    /// The local day each song was last shown on the output, as unix seconds at UTC midnight of
+    /// that day, by song id.
+    pub fn last_shown(&self) -> Result<std::collections::HashMap<i64, i64>> {
+        let mut stmt = self.conn.prepare("SELECT song_id, unixepoch(MAX(day)) FROM song_usage GROUP BY song_id")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Insert when id == 0, else update. Returns the id.
@@ -302,27 +454,38 @@ impl Db {
         if title.is_empty() {
             bail!("song title must not be empty");
         }
+        let fields = params![
+            title,
+            song.author,
+            song.lyrics,
+            song.arrangement,
+            song.copyright,
+            song.ccli,
+            song.theme_id,
+            song.key,
+            song.tempo,
+            song.tags,
+            song.songbook,
+            song.songbook_number,
+            song.alt_title,
+            song.notes,
+            song.max_lines,
+            song.id
+        ];
         if song.id == 0 {
             self.conn.execute(
-                "INSERT INTO songs (title, author, lyrics, arrangement, copyright, ccli, theme_id)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![title, song.author, song.lyrics, song.arrangement, song.copyright, song.ccli, song.theme_id],
+                "INSERT INTO songs (title, author, lyrics, arrangement, copyright, ccli, theme_id, key, tempo, tags,
+                 songbook, songbook_number, alt_title, notes, max_lines)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                &fields[..15],
             )?;
             return Ok(self.conn.last_insert_rowid());
         }
         let n = self.conn.execute(
             "UPDATE songs SET title = ?1, author = ?2, lyrics = ?3, arrangement = ?4, copyright = ?5, ccli = ?6,
-             theme_id = ?7 WHERE id = ?8",
-            params![
-                title,
-                song.author,
-                song.lyrics,
-                song.arrangement,
-                song.copyright,
-                song.ccli,
-                song.theme_id,
-                song.id
-            ],
+             theme_id = ?7, key = ?8, tempo = ?9, tags = ?10, songbook = ?11, songbook_number = ?12,
+             alt_title = ?13, notes = ?14, max_lines = ?15 WHERE id = ?16",
+            fields,
         )?;
         if n == 0 {
             bail!("song {} not found", song.id);
@@ -363,6 +526,7 @@ impl Db {
     /// Replaces any bible with the same name. Returns its id.
     pub fn import_bible(&self, bible: &ParsedBible) -> Result<i64> {
         let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM verses_fts WHERE bible_id IN (SELECT id FROM bibles WHERE name = ?1)", [&bible.name])?;
         tx.execute("DELETE FROM bibles WHERE name = ?1", [&bible.name])?;
         tx.execute("INSERT INTO bibles (name) VALUES (?1)", [&bible.name])?;
         let id = tx.last_insert_rowid();
@@ -378,6 +542,11 @@ impl Db {
                 stmt.execute(params![id, v.book, v.chapter, v.verse, v.text])?;
             }
         }
+        tx.execute(
+            "INSERT INTO verses_fts (text, bible_id, book, chapter, verse)
+             SELECT text, bible_id, book, chapter, verse FROM verses WHERE bible_id = ?1",
+            [id],
+        )?;
         tx.commit()?;
         Ok(id)
     }
@@ -390,7 +559,10 @@ impl Db {
     }
 
     pub fn delete_bible(&self, id: i64) -> Result<()> {
-        self.conn.execute("DELETE FROM bibles WHERE id = ?1", [id])?;
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM verses_fts WHERE bible_id = ?1", [id])?;
+        tx.execute("DELETE FROM bibles WHERE id = ?1", [id])?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -418,36 +590,32 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Verses containing every word of `query` (case-insensitive), in canonical order.
+    /// Verses with every word of `query` as a word prefix (case and accents ignored): those with
+    /// the exact phrase first, then in Bible order.
     pub fn search_verses(&self, bible: i64, query: &str, limit: usize) -> Result<Vec<Verse>> {
-        let words: Vec<String> = query.split_whitespace().map(|w| format!("%{}%", like_escape(w))).collect();
-        if words.is_empty() {
-            return Ok(vec![]);
-        }
-        // Verses containing the exact phrase come first, then the rest in Bible order.
-        let phrase = format!("%{}%", like_escape(&query.split_whitespace().collect::<Vec<_>>().join(" ")));
-        let sql = format!(
-            "SELECT book, chapter, verse, text FROM verses WHERE bible_id = ? AND {}
-             ORDER BY text LIKE ? ESCAPE '\\' DESC, book, chapter, verse LIMIT ?",
-            vec!["text LIKE ? ESCAPE '\\'"; words.len()].join(" AND ")
-        );
+        let Some(words) = fts_prefix_query(query) else { return Ok(vec![]) };
+        let phrase = format!("\"{}\"", query.split_whitespace().collect::<Vec<_>>().join(" ").replace('"', "\"\""));
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-        let mut args: Vec<&dyn rusqlite::ToSql> = vec![&bible];
-        args.extend(words.iter().map(|w| w as &dyn rusqlite::ToSql));
-        args.push(&phrase);
-        args.push(&limit);
-        let mut stmt = self.conn.prepare(&sql)?;
-        let rows = stmt.query_map(&*args, |r| {
+        let mut stmt = self.conn.prepare(
+            "SELECT book, chapter, verse, text FROM verses_fts WHERE verses_fts MATCH ?1 AND bible_id = ?2
+             ORDER BY rowid IN (SELECT rowid FROM verses_fts WHERE verses_fts MATCH ?3) DESC, book, chapter, verse
+             LIMIT ?4",
+        )?;
+        let rows = stmt.query_map(params![words, bible, phrase, limit], |r| {
             Ok(Verse { book: r.get(0)?, chapter: r.get(1)?, verse: r.get(2)?, text: r.get(3)? })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Every theme, oldest first.
+    /// Every theme, oldest first, with background files resolved in the media folder.
     pub fn themes(&self) -> Result<Vec<Theme>> {
         let mut stmt = self.conn.prepare("SELECT id, name, data FROM themes ORDER BY id")?;
         let rows = stmt.query_map([], theme_row)?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        Ok(rows.map(|t| t.map(|t| self.resolve_media(t))).collect::<rusqlite::Result<_>>()?)
+    }
+
+    fn resolve_media(&self, theme: Theme) -> Theme {
+        Theme { background: map_media(&theme.background, |p| media_absolute(p, &self.media)), ..theme }
     }
 
     pub fn setting(&self, key: &str) -> Result<Option<String>> {
@@ -564,7 +732,8 @@ impl Db {
             self.conn.prepare("SELECT id, data FROM service_items WHERE service_id = ?1 ORDER BY position")?;
         let rows = stmt.query_map([service], |r| {
             let data: String = r.get(1)?;
-            Ok(ServiceItem { id: r.get(0)?, item: serde_json::from_str(&data).unwrap_or(Item::Unknown) })
+            let item = serde_json::from_str(&data).unwrap_or(Item::Unknown(data));
+            Ok(ServiceItem { id: r.get(0)?, item })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -585,7 +754,11 @@ impl Db {
             for new in [false, true] {
                 for (position, it) in items.iter().enumerate().filter(|(_, it)| (it.id == 0) == new) {
                     let id = (it.id != 0).then_some(it.id);
-                    stmt.execute(params![id, service, position as i64, serde_json::to_string(&it.item)?])?;
+                    let data = match &it.item {
+                        Item::Unknown(raw) => raw.clone(),
+                        item => serde_json::to_string(item)?,
+                    };
+                    stmt.execute(params![id, service, position as i64, data])?;
                     ids[position] = tx.last_insert_rowid();
                 }
             }
@@ -607,7 +780,8 @@ impl Db {
         Ok(self
             .conn
             .query_row("SELECT id, name, data FROM themes WHERE id = ?1", [id], theme_row)
-            .optional()?)
+            .optional()?
+            .map(|t| self.resolve_media(t)))
     }
 
     /// Insert when id == 0, else update. Returns the id.
@@ -616,7 +790,8 @@ impl Db {
         if name.is_empty() {
             bail!("theme name must not be empty");
         }
-        let data = serde_json::to_string(theme)?;
+        let background = map_media(&theme.background, |p| media_relative(p, &self.media));
+        let data = serde_json::to_string(&Theme { background, ..theme.clone() })?;
         if theme.id == 0 {
             self.conn.execute("INSERT INTO themes (name, data) VALUES (?1, ?2)", params![name, data])?;
             return Ok(self.conn.last_insert_rowid());
@@ -656,32 +831,31 @@ impl Db {
         let _ = std::fs::create_dir_all(&self.media);
         self.media.clone()
     }
+}
 
-    /// Copies `src` into the media folder, keeping its name and extension (`name-2.jpg` when
-    /// taken), and returns the copy's path.
-    pub fn import_media(&self, src: &Path) -> Result<PathBuf> {
-        use std::io::ErrorKind;
-        let dir = self.media_dir();
-        let stem = src.file_stem().map_or("media".into(), |s| s.to_string_lossy());
-        let ext = src.extension().map_or(String::new(), |e| format!(".{}", e.to_string_lossy()));
-        let mut from = std::fs::File::open(src).with_context(|| format!("can't open {}", src.display()))?;
-        for n in 1.. {
-            let name = if n == 1 { format!("{stem}{ext}") } else { format!("{stem}-{n}{ext}") };
-            let path = dir.join(name);
-            // create_new claims the name atomically, so two imports never share a file.
-            let mut to = match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
-                Ok(f) => f,
-                Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(e).with_context(|| format!("can't write {}", path.display())),
-            };
-            if let Err(e) = std::io::copy(&mut from, &mut to) {
-                let _ = std::fs::remove_file(&path);
-                return Err(e).with_context(|| format!("can't copy {}", src.display()));
-            }
-            return Ok(path);
+/// Copies `src` into the media folder `dir` (`Db::media_dir`), keeping its name and extension
+/// (`name-2.jpg` when taken), and returns the copy's path. Needs no `Db`, so it runs on any thread.
+pub fn import_media(dir: &Path, src: &Path) -> Result<PathBuf> {
+    use std::io::ErrorKind;
+    let stem = src.file_stem().map_or("media".into(), |s| s.to_string_lossy());
+    let ext = src.extension().map_or(String::new(), |e| format!(".{}", e.to_string_lossy()));
+    let mut from = std::fs::File::open(src).with_context(|| format!("can't open {}", src.display()))?;
+    for n in 1.. {
+        let name = if n == 1 { format!("{stem}{ext}") } else { format!("{stem}-{n}{ext}") };
+        let path = dir.join(name);
+        // create_new claims the name atomically, so two imports never share a file.
+        let mut to = match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(f) => f,
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e).with_context(|| format!("can't write {}", path.display())),
+        };
+        if let Err(e) = std::io::copy(&mut from, &mut to) {
+            let _ = std::fs::remove_file(&path);
+            return Err(e).with_context(|| format!("can't copy {}", src.display()));
         }
-        unreachable!()
+        return Ok(path);
     }
+    unreachable!()
 }
 
 #[cfg(test)]
@@ -707,9 +881,10 @@ mod tests {
         assert_eq!(titles(db.search_songs("")?), ["amazing Grace", "Blessed 100%", "Cornerstone"]);
         assert_eq!(titles(db.search_songs("GRACE")?), ["amazing Grace"]);
         assert_eq!(titles(db.search_songs("hope")?), ["Cornerstone"]);
-        // `%` and `_` are literal, not wildcards.
-        assert_eq!(titles(db.search_songs("%")?), ["Blessed 100%"]);
-        assert_eq!(titles(db.search_songs("t_i")?), ["Blessed 100%"]);
+        // `%` and `_` are word breaks, not wildcards.
+        assert!(db.search_songs("%")?.is_empty());
+        assert_eq!(titles(db.search_songs("100%")?), ["Blessed 100%"]);
+        assert_eq!(titles(db.search_songs("it_is")?), ["Blessed 100%"]);
         assert!(db.search_songs("o_e")?.is_empty());
 
         let mut s = db.search_songs("grace")?.remove(0);
@@ -753,6 +928,11 @@ mod tests {
         assert_eq!(db.bibles()?.len(), 2);
         let n: i64 = db.conn.query_row("SELECT COUNT(*) FROM verses", [], |r| r.get(0))?;
         assert_eq!(n, 2 * 3 * 4 + 2 * 2 * 3);
+        // Replacing a translation replaces its search index too.
+        let indexed = || -> Result<i64> { Ok(db.conn.query_row("SELECT COUNT(*) FROM verses_fts", [], |r| r.get(0))?) };
+        assert_eq!(indexed()?, n);
+        assert!(db.search_verses(kjv, "old", 10)?.is_empty());
+        assert_eq!(db.search_verses(kjv, "new", 1000)?.len(), 2 * 3 * 4);
 
         assert_eq!(db.books(kjv)?.iter().map(|b| b.number).collect::<Vec<_>>(), [1, 2]);
         assert_eq!(db.chapter_count(kjv, 1)?, 3);
@@ -762,6 +942,7 @@ mod tests {
         assert_eq!(vs[0], Verse { book: 2, chapter: 3, verse: 1, text: "new 2:3:1".into() });
 
         db.delete_bible(kjv)?;
+        assert_eq!(indexed()?, 2 * 2 * 3);
         assert_eq!(db.bibles()?, vec![(asv, "ASV".into())]);
         assert!(db.books(kjv)?.is_empty());
         assert!(db.verses(kjv, 2, 3)?.is_empty());
@@ -824,7 +1005,7 @@ mod tests {
         }
         let db = Db::open(&path)?;
         let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 5);
+        assert_eq!(version, 6);
         let old = db.search_songs("")?.remove(0);
         assert_eq!((old.title.as_str(), old.author.as_str(), old.lyrics.as_str()), ("Old", "Me", "la la"));
         assert_eq!((old.arrangement, old.copyright, old.ccli), (String::new(), String::new(), String::new()));
@@ -838,7 +1019,7 @@ mod tests {
 
         let db = Db::open_in_memory()?;
         let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 5);
+        assert_eq!(version, 6);
         Ok(())
     }
 
@@ -946,6 +1127,28 @@ mod tests {
     }
 
     #[test]
+    fn unknown_item_kind_survives_reorder_and_save() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let s = db.create_service("Sunday")?;
+        let ids = db.save_service_items(s, &[ServiceItem { id: 0, item: custom("a") }, ServiceItem { id: 0, item: custom("b") }])?;
+        // As a newer version might save it.
+        let future = r#"{"kind":"future_kind","title":"Offering","extra":{"loop":true,"n":[1,2]}}"#;
+        db.conn.execute("UPDATE service_items SET data = ?1 WHERE id = ?2", params![future, ids[1]])?;
+        let mut items = db.service_items(s)?;
+        assert_eq!(items[1].item, Item::Unknown(future.into()));
+        items.swap(0, 1);
+        db.save_service_items(s, &items)?;
+        let data: String = db.conn.query_row(
+            "SELECT data FROM service_items WHERE service_id = ?1 AND position = 0",
+            [s],
+            |r| r.get(0),
+        )?;
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&data)?, serde_json::from_str::<serde_json::Value>(future)?);
+        assert_eq!(db.service_items(s)?, items);
+        Ok(())
+    }
+
+    #[test]
     fn service_reorder_insert_remove_and_cascade() -> Result<()> {
         let db = Db::open_in_memory()?;
         let s = db.create_service("Sunday")?;
@@ -984,7 +1187,7 @@ mod tests {
 
         // A broken row loads as unknown instead of failing the whole service.
         db.conn.execute("UPDATE service_items SET data = 'nope' WHERE id = ?1", [ids[1]])?;
-        assert_eq!(db.service_items(s)?[2].item, Item::Unknown);
+        assert_eq!(db.service_items(s)?[2].item, Item::Unknown("nope".into()));
 
         // Deleting a service deletes its items only.
         db.delete_service(s)?;
@@ -1038,7 +1241,7 @@ mod tests {
         }
         let db = Db::open(&path)?;
         let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 5);
+        assert_eq!(version, 6);
         let old = db.search_songs("")?.remove(0);
         assert_eq!((old.title.as_str(), old.theme_id), ("Old", Some(7)));
         assert_eq!(db.setting("k")?.as_deref(), Some("v"));
@@ -1070,15 +1273,208 @@ mod tests {
         assert_eq!(refs("world god", 1)?, [(1, 1, 4)]);
         assert_eq!(refs("world", 10)?, [(1, 1, 4), (1, 1, 5), (1, 2, 4)]);
         assert_eq!(refs("god sheep", 10)?, []);
-        // `%` and `_` are literal.
-        assert_eq!(refs("%", 10)?, [(1, 1, 5)]);
-        assert_eq!(refs("e_w", 10)?, [(1, 1, 5)]);
+        // Every word is a prefix; punctuation is a word break, never FTS syntax.
+        assert_eq!(refs("wor LOV", 10)?, [(1, 1, 4), (1, 2, 4)]);
+        assert_eq!(refs("100%", 10)?, [(1, 1, 5)]);
+        assert_eq!(refs("the_world", 10)?, [(1, 1, 4), (1, 1, 5), (1, 2, 4)]);
+        assert!(refs("%", 10)?.is_empty());
+        for q in ["\"god", "god*", "-god", "(god", "god)", "god:", "«god»", "^god", "{god}"] {
+            assert_eq!(refs(q, 10)?, [(1, 1, 4), (1, 2, 4)], "{q}");
+        }
+        // FTS operators are words to find like any other.
+        assert!(refs("god NOT", 10)?.is_empty());
         // Ordered by book, chapter, verse even though imported in reverse.
         assert_eq!(refs("x", 3)?, [(1, 1, 1), (1, 1, 2), (1, 1, 3)]);
         assert_eq!(refs("x", 100)?.len(), 12);
         assert!(refs("", 10)?.is_empty());
         assert!(refs(" \t ", 10)?.is_empty());
         assert!(db.search_verses(id + 1, "god", 10)?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn fts_song_search() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let mut grace = Song {
+            title: "Amazing Grace".into(),
+            alt_title: "Sublime Gracia".into(),
+            author: "John Newton".into(),
+            lyrics: "How sweet the sound".into(),
+            tags: "Hymn, Grace".into(),
+            songbook: "Hymns".into(),
+            songbook_number: "48".into(),
+            ..Default::default()
+        };
+        grace.id = db.save_song(&grace)?;
+        db.save_song(&song("Señor, ten piedad", "Kyrie \"eleison\" - Christe"))?;
+        db.save_song(&song("Gracefully Broken", "it's all yours"))?;
+        let find = |q: &str| -> Result<Vec<String>> { Ok(titles(db.search_songs(q)?)) };
+
+        // Prefixes, any field, every word required.
+        assert_eq!(find("amaz")?, ["Amazing Grace"]);
+        assert_eq!(find("GRAC")?, ["Gracefully Broken", "Amazing Grace"]);
+        assert_eq!(find("sublime")?, ["Amazing Grace"]);
+        assert_eq!(find("newt sweet")?, ["Amazing Grace"]);
+        assert_eq!(find("48")?, ["Amazing Grace"]);
+        assert_eq!(find("hymn")?, ["Amazing Grace"]);
+        assert!(find("amazing broken")?.is_empty());
+        // Case and accents are ignored; quotes, operators and stars are plain text.
+        assert_eq!(find("senor")?, ["Señor, ten piedad"]);
+        assert_eq!(find("SEÑOR")?, ["Señor, ten piedad"]);
+        for q in ["\"eleison\"", "eleison*", "-christe", "(kyrie", "kyrie)", "christe:", "«kyrie»", "{kyrie}"] {
+            assert_eq!(find(q)?, ["Señor, ten piedad"], "{q}");
+        }
+        // FTS operators are words to find like any other.
+        assert!(find("kyrie AND")?.is_empty() && find("NOT")?.is_empty());
+        assert_eq!(find("it's")?, ["Gracefully Broken"]);
+        for q in ["\"", "*", "-", "\"\"", "()", "%"] {
+            assert!(find(q)?.is_empty(), "{q}");
+        }
+
+        // Writes keep the index in step: a rename, a tag change and a delete.
+        grace.title = "Chains Gone".into();
+        grace.tags = "Freedom".into();
+        db.save_song(&grace)?;
+        assert!(find("amazing")?.is_empty() && find("hymn")?.is_empty());
+        assert_eq!(find("chains freedom")?, ["Chains Gone"]);
+        db.delete_song(grace.id)?;
+        assert!(find("chains")?.is_empty());
+        // A theme change doesn't touch the indexed text.
+        db.conn.execute("UPDATE songs SET theme_id = 2", [])?;
+        assert_eq!(find("gracef")?, ["Gracefully Broken"]);
+        db.conn.execute("INSERT INTO songs_fts (songs_fts) VALUES ('integrity-check')", [])?;
+        Ok(())
+    }
+
+    #[test]
+    fn fts_ranking_bands() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        for (title, alt_title, author, tags, lyrics) in [
+            ("Zion", "", "", "", "holy holy holy"),
+            ("Above", "", "", "", "holy is the lord"),
+            ("Mighty", "", "", "Holy week", ""),
+            ("Cornerstone", "Holy ground", "", "", ""),
+            ("We fall down", "", "Holyfield", "", ""),
+            ("Is He holy", "", "", "", ""),
+            ("Holy Spirit", "", "", "", ""),
+            ("holy, holy, holy", "", "", "", ""),
+        ] {
+            let s = Song {
+                title: title.into(),
+                alt_title: alt_title.into(),
+                author: author.into(),
+                tags: tags.into(),
+                lyrics: lyrics.into(),
+                ..Default::default()
+            };
+            db.save_song(&s)?;
+        }
+        // Title starts with it, title has it, other fields, lyrics only; then by title.
+        assert_eq!(
+            titles(db.search_songs("holy")?),
+            ["Holy Spirit", "holy, holy, holy", "Is He holy", "Cornerstone", "Mighty", "We fall down", "Above", "Zion"]
+        );
+        // Several words: every one must be in the title for the title bands.
+        assert_eq!(titles(db.search_songs("holy spir")?), ["Holy Spirit"]);
+        assert_eq!(titles(db.search_songs("lord holy")?), ["Above"]);
+        Ok(())
+    }
+
+    #[test]
+    fn song_records_tags_and_last_shown() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let mut s = Song {
+            title: "Oceans".into(),
+            key: "D".into(),
+            tempo: 66,
+            tags: " Faith, ,  worship ".into(),
+            songbook: "Hillsong".into(),
+            songbook_number: "12b".into(),
+            alt_title: "Where feet may fail".into(),
+            notes: "Long build\nKeys only on V1".into(),
+            max_lines: Some(2),
+            ..Default::default()
+        };
+        s.id = db.save_song(&s)?;
+        assert_eq!(db.song(s.id)?, Some(s.clone()));
+        assert_eq!(s.tag_list().collect::<Vec<_>>(), ["Faith", "worship"]);
+        s.max_lines = Some(0);
+        s.tempo = 0;
+        db.save_song(&s)?;
+        assert_eq!(db.search_songs("oceans")?, vec![s.clone()]);
+        s.max_lines = None;
+        db.save_song(&s)?;
+        assert_eq!(db.song(s.id)?.and_then(|s| s.max_lines), None);
+
+        db.save_song(&Song { title: "B".into(), tags: "WORSHIP, Advent".into(), ..Default::default() })?;
+        assert_eq!(db.song_tags()?, ["Advent", "Faith", "worship"]);
+
+        assert!(db.last_shown()?.is_empty());
+        db.record_song_use(&s)?;
+        let today: i64 = db.conn.query_row("SELECT unixepoch(date('now', 'localtime'))", [], |r| r.get(0))?;
+        assert_eq!(db.last_shown()?.get(&s.id), Some(&today));
+        assert_eq!(today % 86_400, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn migrates_v5_to_v6_and_indexes() -> Result<()> {
+        let path = std::env::temp_dir().join(format!("worship-badi-v5-test-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        {
+            let conn = Connection::open(&path)?;
+            conn.execute_batch(SCHEMA_V1)?;
+            conn.execute_batch(MIGRATE_V2)?;
+            conn.execute_batch(&format!("BEGIN; {MIGRATE_V3} COMMIT;"))?;
+            conn.execute_batch(MIGRATE_V4)?;
+            conn.execute_batch(MIGRATE_V5)?;
+            conn.execute(
+                "INSERT INTO songs (title, author, lyrics, ccli, theme_id) VALUES ('Old', 'Me', 'la la land', '42', 3)",
+                [],
+            )?;
+            conn.execute("INSERT INTO bibles (id, name) VALUES (1, 'KJV')", [])?;
+            conn.execute("INSERT INTO books (bible_id, number, name) VALUES (1, 43, 'John')", [])?;
+            conn.execute(
+                "INSERT INTO verses (bible_id, book, chapter, verse, text) VALUES
+                 (1, 43, 3, 16, 'For God so loved the world'), (1, 43, 10, 2, 'the world loved God')",
+                [],
+            )?;
+            conn.execute("INSERT INTO settings (key, value) VALUES ('k', 'v')", [])?;
+        }
+        let db = Db::open(&path)?;
+        assert_eq!(db.schema_version()?, 6);
+        let old = db.search_songs("land")?.remove(0);
+        let expected = Song {
+            id: old.id,
+            title: "Old".into(),
+            author: "Me".into(),
+            lyrics: "la la land".into(),
+            ccli: "42".into(),
+            theme_id: Some(3),
+            ..Default::default()
+        };
+        assert_eq!(old, expected);
+        assert_eq!(db.setting("k")?.as_deref(), Some("v"));
+        let refs = |q: &str| -> Result<Vec<(u32, u32)>> {
+            Ok(db.search_verses(1, q, 10)?.iter().map(|v| (v.chapter, v.verse)).collect())
+        };
+        // Phrase first, then Bible order (chapter 3 before 10, compared as numbers).
+        assert_eq!(refs("loved god")?, [(10, 2), (3, 16)]);
+        assert_eq!(refs("world")?, [(3, 16), (10, 2)]);
+        // The index follows writes after the upgrade.
+        db.save_song(&Song { title: "Old".into(), notes: "x".into(), ..old.clone() })?;
+        assert_eq!(db.search_songs("land")?.len(), 1);
+        db.delete_song(old.id)?;
+        assert!(db.search_songs("land")?.is_empty());
+        db.delete_bible(1)?;
+        let n: i64 = db.conn.query_row("SELECT COUNT(*) FROM verses_fts", [], |r| r.get(0))?;
+        assert_eq!(n, 0);
+        drop(db);
+        // Reopening an up-to-date library is a no-op.
+        assert_eq!(Db::open(&path)?.schema_version()?, 6);
+        for ext in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
+        }
         Ok(())
     }
 
@@ -1120,7 +1516,7 @@ mod tests {
         }
         let db = Db::open(&path)?;
         let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 5);
+        assert_eq!(version, 6);
         let old = db.search_songs("")?.remove(0);
         assert_eq!((old.title.as_str(), old.ccli.as_str(), old.theme_id), ("Old", "42", None));
         let themes = db.themes()?;
@@ -1155,6 +1551,7 @@ mod tests {
             shadow: None,
             background: Background::Image("/tmp/x.jpg".into()),
             dim: 0.4,
+            transition_ms: 0,
             ..Theme::default()
         };
         let id = db.save_theme(&theme)?;
@@ -1170,6 +1567,8 @@ mod tests {
         // Missing fields take their defaults, unknown ones are ignored.
         let t = raw(r#"{"italic": true, "sparkle": 3, "outline": {"width": 2.0}}"#)?;
         assert_eq!(t, Theme { id, name: "Custom".into(), italic: true, outline: Some(Outline { width: 2.0, ..Outline::default() }), ..Theme::default() });
+        // Themes saved before transitions existed fade for 400 ms.
+        assert_eq!(t.transition_ms, 400);
         // Broken or unknown data loads as the default look, keeping id and name.
         for bad in ["not json", r#"{"background": {"Hologram": 1}}"#, r#"{"bold": "yes"}"#, ""] {
             assert_eq!(raw(bad)?, Theme { id, name: "Custom".into(), ..Theme::default() }, "{bad}");
@@ -1238,8 +1637,8 @@ mod tests {
         let src = src_dir.join("sunrise.JPG");
         std::fs::write(&src, b"pixels")?;
 
-        let a = db.import_media(&src)?;
-        let b = db.import_media(&src)?;
+        let a = import_media(&db.media_dir(), &src)?;
+        let b = import_media(&db.media_dir(), &src)?;
         assert_ne!(a, b);
         for p in [&a, &b] {
             assert_eq!(p.parent(), Some(db.media_dir().as_path()));
@@ -1248,10 +1647,45 @@ mod tests {
         }
         assert_eq!(a.file_name().unwrap(), "sunrise.JPG");
         assert_eq!(b.file_name().unwrap(), "sunrise-2.JPG");
-        assert!(db.import_media(&src_dir.join("missing.png")).is_err());
+        assert!(import_media(&db.media_dir(), &src_dir.join("missing.png")).is_err());
 
         std::fs::remove_dir_all(db.media_dir())?;
         std::fs::remove_dir_all(src_dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn theme_media_paths_are_portable() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let media = db.media_dir();
+        std::fs::write(media.join("sunrise.jpg"), b"pixels")?;
+        let stored = |id: i64| -> Result<String> {
+            Ok(db.conn.query_row("SELECT data FROM themes WHERE id = ?1", [id], |r| r.get(0))?)
+        };
+        let bg = |p: PathBuf| Theme { name: "Bg".into(), background: Background::Image(p), ..Theme::default() };
+
+        // Saved by file name, loaded as the file in this library's media folder.
+        let id = db.save_theme(&bg(media.join("sunrise.jpg")))?;
+        assert!(stored(id)?.contains(r#""Image":"sunrise.jpg""#), "{}", stored(id)?);
+        assert_eq!(db.theme(id)?.unwrap().background, Background::Image(media.join("sunrise.jpg")));
+        assert!(db.themes()?.iter().any(|t| t.background == Background::Image(media.join("sunrise.jpg"))));
+
+        // An absolute path from an older library somewhere else relinks to the file of that name here.
+        let old = r#"{"background":{"Image":"/Users/someone/Library/worship-badi/media/sunrise.jpg"}}"#;
+        db.conn.execute("UPDATE themes SET data = ?1 WHERE id = ?2", params![old, id])?;
+        assert_eq!(db.theme(id)?.unwrap().background, Background::Image(media.join("sunrise.jpg")));
+
+        // A file that is nowhere stays missing: absolute as stored, relative in the media folder.
+        let gone = r#"{"background":{"Video":"/Users/someone/Library/worship-badi/media/loop.mov"}}"#;
+        db.conn.execute("UPDATE themes SET data = ?1 WHERE id = ?2", params![gone, id])?;
+        assert_eq!(db.theme(id)?.unwrap().background, Background::Video("/Users/someone/Library/worship-badi/media/loop.mov".into()));
+        db.conn.execute("UPDATE themes SET data = ?1 WHERE id = ?2", params![r#"{"background":{"Video":"loop.mov"}}"#, id])?;
+        assert_eq!(db.theme(id)?.unwrap().background, Background::Video(media.join("loop.mov")));
+
+        // A file outside the media folder keeps its absolute path.
+        db.save_theme(&Theme { id, ..bg("/elsewhere/x.png".into()) })?;
+        assert_eq!(db.theme(id)?.unwrap().background, Background::Image("/elsewhere/x.png".into()));
+        std::fs::remove_dir_all(media)?;
         Ok(())
     }
 }

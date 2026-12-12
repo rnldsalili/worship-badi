@@ -1,15 +1,17 @@
-//! Zefania XML bible parsing and verse reference parsing.
+//! Bible file parsing (Zefania, OSIS, Beblia, OpenSong XML) and verse reference parsing.
 
 use std::borrow::Cow;
+use std::path::Path;
 
 use anyhow::{anyhow, bail};
 use quick_xml::events::{BytesStart, Event};
+use quick_xml::encoding::{DetectedEncoding, detect_encoding};
 use quick_xml::escape::resolve_predefined_entity;
 use quick_xml::{Reader, XmlVersion};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Book {
-    /// 1..=66 in the standard Protestant order (Zefania `bnumber`).
+    /// 1..=66 in the standard Protestant order (Zefania `bnumber`), deuterocanon from 67.
     pub number: u32,
     pub name: String,
 }
@@ -110,12 +112,14 @@ const ALIASES: &[(&str, u32)] = &[
     ("1jn", 62), ("2jn", 63), ("3jn", 64), ("jud", 65), ("rev", 66),
 ];
 
-/// Accepts UTF-8 (with or without BOM) and any encoding named in the XML declaration.
+/// Accepts UTF-8 (with or without BOM), UTF-16 with a BOM and any encoding named in the XML declaration.
 pub(crate) fn decode(bytes: &[u8]) -> Cow<'_, str> {
     if let Some(rest) = bytes.strip_prefix(b"\xEF\xBB\xBF") {
         return String::from_utf8_lossy(rest);
     }
-    // shortcut: UTF-16 files fall through to lossy UTF-8 and fail as "not Zefania"; sniff the BOM if one shows up.
+    if let Some(d @ (DetectedEncoding::Utf16LeBom | DetectedEncoding::Utf16BeBom)) = detect_encoding(bytes) {
+        return d.encoding().decode_with_bom_removal(bytes).0;
+    }
     if let Ok(Event::Decl(decl)) = Reader::from_reader(bytes).read_event_into(&mut Vec::new())
         && let Some(encoding) = decl.encoder()
     {
@@ -133,17 +137,106 @@ fn num(e: &BytesStart, key: &str) -> Option<u32> {
     attr(e, key)?.parse().ok()
 }
 
-pub fn parse_zefania(bytes: &[u8]) -> anyhow::Result<ParsedBible> {
+/// OSIS book ids for books 1..=66 (same order as `STANDARD_BOOKS`).
+const OSIS_BOOKS: [&str; 66] = [
+    "Gen", "Exod", "Lev", "Num", "Deut", "Josh", "Judg", "Ruth", "1Sam", "2Sam", "1Kgs", "2Kgs", "1Chr", "2Chr",
+    "Ezra", "Neh", "Esth", "Job", "Ps", "Prov", "Eccl", "Song", "Isa", "Jer", "Lam", "Ezek", "Dan", "Hos", "Joel",
+    "Amos", "Obad", "Jonah", "Mic", "Nah", "Hab", "Zeph", "Hag", "Zech", "Mal", "Matt", "Mark", "Luke", "John",
+    "Acts", "Rom", "1Cor", "2Cor", "Gal", "Eph", "Phil", "Col", "1Thess", "2Thess", "1Tim", "2Tim", "Titus", "Phlm",
+    "Heb", "Jas", "1Pet", "2Pet", "1John", "2John", "3John", "Jude", "Rev",
+];
+
+/// Deuterocanonical books as (OSIS id, English name), numbered from 67 the way Zefania files number them.
+const DEUTEROCANON: [(&str, &str); 15] = [
+    ("Jdt", "Judith"), ("Wis", "Wisdom"), ("Tob", "Tobit"), ("Sir", "Sirach"), ("Bar", "Baruch"),
+    ("1Macc", "1 Maccabees"), ("2Macc", "2 Maccabees"), ("AddDan", "Additions to Daniel"),
+    ("AddEsth", "Additions to Esther"), ("PrMan", "Prayer of Manasseh"), ("3Macc", "3 Maccabees"),
+    ("4Macc", "4 Maccabees"), ("EpJer", "Letter of Jeremiah"), ("1Esd", "1 Esdras"), ("2Esd", "2 Esdras"),
+];
+
+/// Books with an OSIS id this app doesn't know are numbered from here, in order of appearance.
+const UNKNOWN_BOOKS: u32 = 100;
+
+/// The app's English name for a book number.
+fn default_name(number: u32) -> String {
+    let i = number as usize;
+    let name = i.checked_sub(1).and_then(|i| STANDARD_BOOKS.get(i).copied());
+    match name.or_else(|| i.checked_sub(67).and_then(|i| DEUTEROCANON.get(i)).map(|d| d.1)) {
+        Some(n) => n.to_string(),
+        None => format!("Book {number}"),
+    }
+}
+
+/// An English book name or common alias ("Psalm", "Song of Songs", "Tobit") -> book number.
+fn book_by_name(name: &str) -> Option<u32> {
+    let name = key(name);
+    let names = STANDARD_BOOKS.iter().copied().zip(1..).chain(DEUTEROCANON.iter().map(|d| d.1).zip(67..));
+    let mut names = names.map(|(s, n)| (key(s), n));
+    names.find(|(s, _)| *s == name).map(|(_, n)| n).or_else(|| ALIASES.iter().find(|(a, _)| *a == name).map(|(_, n)| *n))
+}
+
+/// OSIS book id ("Gen", "1Macc") -> book number; unknown ids get numbers from `UNKNOWN_BOOKS`.
+fn osis_book(id: &str, unknown: &mut Vec<String>) -> u32 {
+    let known = OSIS_BOOKS.iter().copied().chain(DEUTEROCANON.iter().map(|d| d.0)).position(|b| b.eq_ignore_ascii_case(id));
+    if let Some(i) = known {
+        return i as u32 + 1;
+    }
+    let i = unknown.iter().position(|u| u == id).unwrap_or_else(|| {
+        unknown.push(id.to_string());
+        unknown.len() - 1
+    });
+    UNKNOWN_BOOKS + i as u32
+}
+
+/// "Gen.1.1", "KJV:Gen.1.1 Gen.1.2" (first one wins) or "Gen.1.1.seID.00001" -> (book, chapter, verse).
+fn osis_ref(id: &str, unknown: &mut Vec<String>) -> Option<(u32, u32, u32)> {
+    let id = id.split_whitespace().next()?;
+    let mut parts = id.split_once(':').map_or(id, |(_, r)| r).split('.');
+    let (book, chapter, verse) = (parts.next()?, parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
+    Some((osis_book(book, unknown), chapter, verse))
+}
+
+fn add_book(books: &mut Vec<Book>, number: u32, name: impl FnOnce() -> String) {
+    if !books.iter().any(|b| b.number == number) {
+        books.push(Book { number, name: name() });
+    }
+}
+
+/// Stores an open verse (book, chapter, verse, raw text) unless its text is empty.
+fn finish_verse(verse: Option<(u32, u32, u32, String)>, books: &mut Vec<Book>, verses: &mut Vec<Verse>) {
+    let Some((book, chapter, verse, raw)) = verse else { return };
+    let text = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    if !text.is_empty() {
+        add_book(books, book, || default_name(book));
+        verses.push(Verse { book, chapter, verse, text });
+    }
+}
+
+const NOT_A_BIBLE: &str = "not a Bible this app can read: import Zefania, OSIS, Beblia or OpenSong XML";
+
+/// Reads a Bible file in any supported format; the file name stands in for a missing translation name.
+/// The one entry point for importing a Bible file.
+pub fn read_bible(path: &Path) -> anyhow::Result<ParsedBible> {
+    let name = path.file_stem().map(|s| s.to_string_lossy()).unwrap_or_default();
+    parse_bible(&std::fs::read(path)?, &name)
+}
+
+/// Parses a Zefania (`XMLBIBLE`), OSIS (`osis`), Beblia (`bible`/`book`/`chapter`/`verse`) or OpenSong
+/// (`bible`/`b`/`c`/`v`) XML Bible, told apart by the root element and the element names. Other XML is
+/// rejected. The name comes from the file (Zefania `biblename` or title, OSIS work title, Beblia
+/// `translation`), else `fallback_name`.
+pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBible> {
     let text = decode(bytes);
     let mut reader = Reader::from_str(&text);
     // Some files close tags in a different case than they open them.
     reader.config_mut().check_end_names = false;
 
-    let (mut name, mut title) = (None, String::new());
-    let (mut books, mut verses) = (Vec::new(), Vec::new());
-    let (mut book, mut chapter) = (0, 0);
-    let mut verse: Option<(u32, String)> = None;
-    let (mut in_title, mut note_depth) = (false, 0u32);
+    let (mut seen_root, mut name, mut title) = (false, None, String::new());
+    let (mut books, mut verses) = (Vec::<Book>::new(), Vec::<Verse>::new());
+    let (mut book, mut chapter, mut unknown) = (0, 0, Vec::new());
+    let mut verse: Option<(u32, u32, u32, String)> = None;
+    // Notes and in-text titles (headings, footnotes, cross-references) are skipped.
+    let (mut in_title, mut skip_depth) = (false, 0u32);
 
     loop {
         let event = reader
@@ -152,25 +245,59 @@ pub fn parse_zefania(bytes: &[u8]) -> anyhow::Result<ParsedBible> {
         let text: Cow<str> = match event {
             Event::Start(ref e) | Event::Empty(ref e) => {
                 let open = matches!(event, Event::Start(_));
-                match e.local_name().as_ref().to_ascii_lowercase().as_str() {
+                let tag = e.local_name().as_ref().to_ascii_lowercase();
+                let tag = tag.as_str();
+                if !seen_root && !matches!(tag, "xmlbible" | "osis" | "bible") {
+                    bail!(NOT_A_BIBLE);
+                }
+                seen_root = true;
+                let number = |keys: &[&str]| keys.iter().find_map(|k| num(e, k));
+                match tag {
                     "xmlbible" => name = attr(e, "biblename").filter(|n| !n.is_empty()),
-                    "title" => in_title = open && book == 0,
-                    "biblebook" => {
-                        book = num(e, "bnumber").unwrap_or(books.len() as u32 + 1);
-                        chapter = 0;
-                        let name = attr(e, "bname").filter(|n| !n.is_empty()).unwrap_or_else(|| {
-                            match (book as usize).checked_sub(1).and_then(|i| STANDARD_BOOKS.get(i)) {
-                                Some(n) => n.to_string(),
-                                None => format!("Book {book}"),
-                            }
-                        });
-                        books.push(Book { number: book, name });
+                    "bible" => name = attr(e, "translation").or_else(|| attr(e, "name")).filter(|n| !n.is_empty()),
+                    "title" if open && book == 0 && skip_depth == 0 && title.is_empty() => in_title = true,
+                    "title" if open => {
+                        // OSIS: <title short="Genesis"> at the top of a book names it.
+                        if let (Some(short), Some(b)) = (attr(e, "short"), books.last_mut())
+                            && b.number == book
+                            && verses.last().is_none_or(|v| v.book != book)
+                        {
+                            b.name = short;
+                        }
+                        skip_depth += 1;
                     }
-                    "chapter" => chapter = num(e, "cnumber").unwrap_or(chapter + 1),
-                    "vers" if open => verse = num(e, "vnumber").map(|n| (n, String::new())),
-                    "note" if open => note_depth += 1,
-                    "br" => {
-                        if let Some((_, buf)) = &mut verse {
+                    "biblebook" | "book" | "b" => {
+                        let label = attr(e, "bname")
+                            .or_else(|| attr(e, "name"))
+                            .or_else(|| attr(e, "n").filter(|n| n.parse::<u32>().is_err()))
+                            .filter(|n| !n.is_empty());
+                        book = number(&["bnumber", "number", "n"])
+                            .or_else(|| label.as_deref().and_then(book_by_name))
+                            .unwrap_or(book + 1);
+                        chapter = 0;
+                        add_book(&mut books, book, || label.unwrap_or_else(|| default_name(book)));
+                    }
+                    "div" if attr(e, "type").as_deref() == Some("book") => {
+                        if let Some(id) = attr(e, "osisid") {
+                            book = osis_book(&id, &mut unknown);
+                            chapter = 0;
+                            add_book(&mut books, book, || if book >= UNKNOWN_BOOKS { id } else { default_name(book) });
+                        }
+                    }
+                    "chapter" | "c" => chapter = number(&["cnumber", "number", "n"]).unwrap_or(chapter + 1),
+                    // OSIS milestones: <verse sID="Gen.1.1"/>text<verse eID="Gen.1.1"/>.
+                    "vers" | "verse" | "v" if attr(e, "eid").is_some() => finish_verse(verse.take(), &mut books, &mut verses),
+                    "vers" | "verse" | "v" if open || attr(e, "sid").is_some() => {
+                        finish_verse(verse.take(), &mut books, &mut verses);
+                        let osis = attr(e, "osisid").or_else(|| attr(e, "sid")).and_then(|id| osis_ref(&id, &mut unknown));
+                        verse = match osis {
+                            Some((b, c, v)) => Some((b, c, v, String::new())),
+                            None => number(&["vnumber", "number", "n"]).map(|v| (book, chapter, v, String::new())),
+                        };
+                    }
+                    "note" if open => skip_depth += 1,
+                    "br" | "lb" | "l" | "p" => {
+                        if let Some((.., buf)) = &mut verse {
                             buf.push(' ');
                         }
                     }
@@ -180,16 +307,10 @@ pub fn parse_zefania(bytes: &[u8]) -> anyhow::Result<ParsedBible> {
             }
             Event::End(e) => {
                 match e.local_name().as_ref().to_ascii_lowercase().as_str() {
-                    "vers" => {
-                        if let Some((n, raw)) = verse.take() {
-                            let text = raw.split_whitespace().collect::<Vec<_>>().join(" ");
-                            if !text.is_empty() {
-                                verses.push(Verse { book, chapter, verse: n, text });
-                            }
-                        }
-                    }
-                    "note" => note_depth = note_depth.saturating_sub(1),
-                    "title" => in_title = false,
+                    "vers" | "verse" | "v" => finish_verse(verse.take(), &mut books, &mut verses),
+                    "note" => skip_depth = skip_depth.saturating_sub(1),
+                    "title" if in_title => in_title = false,
+                    "title" => skip_depth = skip_depth.saturating_sub(1),
                     _ => {}
                 }
                 continue;
@@ -204,19 +325,21 @@ pub fn parse_zefania(bytes: &[u8]) -> anyhow::Result<ParsedBible> {
             Event::Eof => break,
             _ => continue,
         };
-        if note_depth > 0 {
-        } else if let Some((_, buf)) = &mut verse {
+        if skip_depth > 0 {
+        } else if let Some((.., buf)) = &mut verse {
             buf.push_str(&text);
         } else if in_title {
             title.push_str(&text);
         }
     }
+    finish_verse(verse.take(), &mut books, &mut verses);
 
     if verses.is_empty() {
-        bail!("not a Zefania XML bible: no <BIBLEBOOK>/<CHAPTER>/<VERS> content found");
+        bail!(NOT_A_BIBLE);
     }
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
-    let name = name.or((!title.is_empty()).then_some(title)).unwrap_or_else(|| "Bible".into());
+    let fallback = Some(fallback_name.trim()).filter(|n| !n.is_empty()).unwrap_or("Bible");
+    let name = name.or((!title.is_empty()).then_some(title)).unwrap_or_else(|| fallback.into());
     Ok(ParsedBible { name, books, verses })
 }
 
@@ -291,7 +414,7 @@ mod tests {
 
     #[test]
     fn parses_zefania() {
-        let b = parse_zefania(SAMPLE.as_bytes()).unwrap();
+        let b = parse_bible(SAMPLE.as_bytes(), "").unwrap();
         assert_eq!(b.name, "Test Bible");
         assert_eq!(b.books, vec![Book { number: 1, name: "Genesis".into() }, Book { number: 43, name: "John".into() }]);
         let texts: Vec<_> = b.verses.iter().map(|v| (v.book, v.chapter, v.verse, v.text.as_str())).collect();
@@ -306,18 +429,116 @@ mod tests {
     fn handles_bom_title_and_latin1() {
         let mut bom = b"\xEF\xBB\xBF".to_vec();
         bom.extend(SAMPLE.replace(r#" biblename="Test Bible""#, "").bytes());
-        assert_eq!(parse_zefania(&bom).unwrap().name, "Ignored Title");
+        assert_eq!(parse_bible(&bom, "").unwrap().name, "Ignored Title");
 
         let latin1 = b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><XMLBIBLE><BIBLEBOOK bnumber=\"2\"><CHAPTER cnumber=\"1\"><VERS vnumber=\"1\">Caf\xE9 \x93q\x94</VERS></CHAPTER></BIBLEBOOK></XMLBIBLE>";
-        let b = parse_zefania(latin1).unwrap();
+        let b = parse_bible(latin1, "").unwrap();
         assert_eq!((b.name.as_str(), b.books[0].name.as_str()), ("Bible", "Exodus"));
         assert_eq!(b.verses[0].text, "Café \u{201C}q\u{201D}");
     }
 
     #[test]
-    fn rejects_non_zefania() {
-        let err = parse_zefania(b"<html><body>hi</body></html>").unwrap_err();
-        assert!(err.to_string().contains("not a Zefania"));
+    fn rejects_other_xml() {
+        for xml in [&b"<html><body>hi</body></html>"[..], b"<song><verse number=\"1\">la</verse></song>", b"<bible><x/></bible>"] {
+            let err = parse_bible(xml, "x").unwrap_err().to_string();
+            assert!(err.contains("Zefania, OSIS, Beblia or OpenSong"), "{err}");
+        }
+    }
+
+    fn verses(b: &ParsedBible) -> Vec<(u32, u32, u32, &str)> {
+        b.verses.iter().map(|v| (v.book, v.chapter, v.verse, v.text.as_str())).collect()
+    }
+
+    #[test]
+    fn parses_osis_containers() {
+        let xml = r#"<?xml version="1.0"?><osis xmlns="http://www.bibletechnologies.net/2003/OSIS/namespace"><osisText osisIDWork="T">
+<header><work osisWork="T"><title>Test OSIS Version</title></work></header>
+<div type="bookGroup"><div type="book" osisID="Gen"><title type="main" short="Genese">The Book of Beginnings</title>
+<chapter osisID="Gen.1"><title type="chapter">Chapter 1</title>
+<verse osisID="Gen.1.1"><w lemma="strong:H1" morph="x">Alpha</w> <w lemma="strong:H2">beta</w><note type="crossReference"><reference osisRef="John.1.1">Jn 1:1</reference></note>.</verse>
+<verse osisID="Gen.1.2 Gen.1.3"><transChange type="added">Gamma</transChange><lb/>delta<note>foot</note></verse>
+</chapter></div>
+<div type="book" osisID="1Macc"><chapter osisID="1Macc.2"><verse osisID="T:1Macc.2.4">Epsilon</verse></chapter></div>
+<div type="book" osisID="XYZ"><chapter osisID="XYZ.1"><verse osisID="XYZ.1.1">Zeta</verse></chapter></div>
+</div></osisText></osis>"#;
+        let b = parse_bible(xml.as_bytes(), "file").unwrap();
+        assert_eq!(b.name, "Test OSIS Version");
+        assert_eq!(b.books, vec![
+            Book { number: 1, name: "Genese".into() },
+            Book { number: 72, name: "1 Maccabees".into() },
+            Book { number: UNKNOWN_BOOKS, name: "XYZ".into() },
+        ]);
+        assert_eq!(verses(&b), vec![
+            (1, 1, 1, "Alpha beta."),
+            (1, 1, 2, "Gamma delta"),
+            (72, 2, 4, "Epsilon"),
+            (UNKNOWN_BOOKS, 1, 1, "Zeta"),
+        ]);
+    }
+
+    #[test]
+    fn parses_osis_milestones() {
+        let xml = r#"<osis><osisText><div type="book" osisID="Ps"><chapter sID="Ps.3"/>
+<title type="psalm">A heading</title><p><verse osisID="Ps.3.1" sID="Ps.3.1.seID.1"/>One <hi type="i">two</hi><note type="study">dropped</note></p>
+<p>three<verse eID="Ps.3.1.seID.1"/> outside <verse sID="Ps.3.2"/><l>four</l><l>five</l><verse eID="Ps.3.2"/></p>
+<chapter eID="Ps.3"/></div></osisText></osis>"#;
+        let b = parse_bible(xml.as_bytes(), "Fallback").unwrap();
+        assert_eq!(b.name, "Fallback");
+        assert_eq!(b.books, vec![Book { number: 19, name: "Psalms".into() }]);
+        assert_eq!(verses(&b), vec![(19, 3, 1, "One two three"), (19, 3, 2, "four five")]);
+    }
+
+    #[test]
+    fn parses_beblia() {
+        let xml = r#"<bible translation="Test Translation" status="x"><testament name="Old">
+<book number="1"><chapter number="1"><verse number="1">Alpha</verse><verse number="2">Beta</verse></chapter>
+<chapter number="2"><verse number="1">Gamma</verse></chapter></book></testament>
+<testament name="New"><book number="43"><chapter number="3"><verse number="16">Delta</verse></chapter></book></testament></bible>"#;
+        let b = parse_bible(xml.as_bytes(), "file").unwrap();
+        assert_eq!(b.name, "Test Translation");
+        assert_eq!(b.books, vec![Book { number: 1, name: "Genesis".into() }, Book { number: 43, name: "John".into() }]);
+        assert_eq!(verses(&b), vec![(1, 1, 1, "Alpha"), (1, 1, 2, "Beta"), (1, 2, 1, "Gamma"), (43, 3, 16, "Delta")]);
+    }
+
+    #[test]
+    fn parses_opensong() {
+        // English names map to their book; unknown names follow the previous book.
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?><bible>
+<b n="Genesis"><c n="1"><v n="1">Alpha</v></c></b><b n="Exodo"><c n="1"><v n="1">Beta</v></c></b>
+<b n="Psalm"><c n="23"><v n="1">Gamma</v><v n="2"/></c></b><b n="Tobit"><c n="1"><v n="1">Delta</v></c></b></bible>"#;
+        let b = parse_bible(xml.as_bytes(), "My OpenSong").unwrap();
+        assert_eq!(b.name, "My OpenSong");
+        let books: Vec<_> = b.books.iter().map(|b| (b.number, b.name.as_str())).collect();
+        assert_eq!(books, vec![(1, "Genesis"), (2, "Exodo"), (19, "Psalm"), (69, "Tobit")]);
+        assert_eq!(verses(&b), vec![(1, 1, 1, "Alpha"), (2, 1, 1, "Beta"), (19, 23, 1, "Gamma"), (69, 1, 1, "Delta")]);
+    }
+
+    #[test]
+    fn decodes_utf16_with_bom() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-16"?><bible translation="Ünï"><b n="John"><c n="3"><v n="16">Café</v></c></b></bible>"#;
+        let units: Vec<u16> = xml.encode_utf16().collect();
+        let le = [&[0xFF, 0xFE][..], &units.iter().flat_map(|u| u.to_le_bytes()).collect::<Vec<_>>()].concat();
+        let be = [&[0xFE, 0xFF][..], &units.iter().flat_map(|u| u.to_be_bytes()).collect::<Vec<_>>()].concat();
+        for bytes in [le, be] {
+            let b = parse_bible(&bytes, "x").unwrap();
+            assert_eq!((b.name.as_str(), verses(&b)), ("Ünï", vec![(43, 3, 16, "Café")]));
+        }
+    }
+
+    #[test]
+    fn maps_book_ids_and_names() {
+        let mut unknown = Vec::new();
+        for (id, n) in OSIS_BOOKS.iter().zip(1..) {
+            assert_eq!(osis_book(id, &mut unknown), n, "{id}");
+            assert_eq!(book_by_name(STANDARD_BOOKS[n as usize - 1]), Some(n));
+        }
+        assert_eq!([osis_book("Tob", &mut unknown), osis_book("Jdt", &mut unknown), osis_book("Sir", &mut unknown)], [69, 67, 70]);
+        assert_eq!([osis_book("Wis", &mut unknown), osis_book("Bar", &mut unknown), osis_book("2Esd", &mut unknown)], [68, 71, 81]);
+        assert_eq!([osis_book("Odes", &mut unknown), osis_book("Sus", &mut unknown), osis_book("Odes", &mut unknown)], [100, 101, 100]);
+        assert!(unknown.len() == 2);
+        assert_eq!((default_name(70).as_str(), default_name(66).as_str(), default_name(90).as_str()), ("Sirach", "Revelation", "Book 90"));
+        assert_eq!(osis_ref("KJV:Rev.22.21 Rev.22.22", &mut unknown), Some((66, 22, 21)));
+        assert_eq!(osis_ref("Rev.22", &mut unknown), None);
     }
 
     #[test]

@@ -74,10 +74,11 @@ enum Knob {
     OutlineWidth,
     CaptionSize,
     Dim,
+    Transition,
 }
 
 impl Knob {
-    const ALL: [Knob; 10] = [
+    const ALL: [Knob; 11] = [
         Knob::TextSize,
         Knob::LineSpacing,
         Knob::MarginX,
@@ -88,6 +89,7 @@ impl Knob {
         Knob::OutlineWidth,
         Knob::CaptionSize,
         Knob::Dim,
+        Knob::Transition,
     ];
 
     /// (min, max, step). Also the bounds `clamp` keeps saved themes in.
@@ -101,6 +103,7 @@ impl Knob {
             Knob::ShadowBlur => (0.0, 3.0, 0.05),
             Knob::OutlineWidth => (0.0, 15.0, 0.5),
             Knob::CaptionSize => (1.5, 10.0, 0.1),
+            Knob::Transition => (0.0, 2000.0, 50.0),
         }
     }
 
@@ -117,6 +120,7 @@ impl Knob {
             Knob::OutlineWidth => outline.width,
             Knob::CaptionSize => t.caption_size,
             Knob::Dim => t.dim,
+            Knob::Transition => t.transition_ms as f32,
         }
     }
 
@@ -133,6 +137,7 @@ impl Knob {
             Knob::OutlineWidth => t.outline.iter_mut().for_each(|o| o.width = v),
             Knob::CaptionSize => t.caption_size = v,
             Knob::Dim => t.dim = v,
+            Knob::Transition => t.transition_ms = v.round() as u32,
         }
     }
 
@@ -141,6 +146,8 @@ impl Knob {
             Knob::LineSpacing => format!("{v:.2}×"),
             Knob::ShadowOpacity | Knob::Dim => format!("{:.0}%", v * 100.),
             Knob::ShadowOffset | Knob::ShadowBlur => format!("{v:.2}%"),
+            Knob::Transition if v < 1.0 => "Cut".into(),
+            Knob::Transition => format!("{v:.0} ms"),
             _ => format!("{v:.1}%"),
         }
     }
@@ -340,6 +347,8 @@ pub struct ThemesPage {
     font: Entity<SelectState<SearchableVec<SharedString>>>,
     sliders: Vec<(Knob, Entity<SliderState>)>,
     colors: Vec<(Paint, Entity<ColorPickerState>)>,
+    /// The name of a background file being copied into the media folder.
+    copying: Option<String>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -396,6 +405,7 @@ impl ThemesPage {
             font,
             sliders,
             colors,
+            copying: None,
             _subscriptions: subscriptions,
         };
         this.prefs_changed(window, cx);
@@ -575,6 +585,9 @@ impl ThemesPage {
     }
 
     fn set_background_kind(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.copying.is_some() {
+            return;
+        }
         match ix {
             0 => {
                 let fill = self.color(Paint::Fill, cx);
@@ -614,11 +627,24 @@ impl ThemesPage {
             window.push_notification(Notification::error(kind.wrong_type()), cx);
             return;
         }
-        let db = library(cx).0;
-        // shortcut: copies on the main thread (Db isn't Send), so a big video pauses the UI while
-        // it copies; copy on a background thread if that bites.
-        let Some(copy) = report(db.import_media(path), window, cx) else { return };
-        self.toggle(window, cx, |t| t.background = kind.background(copy));
+        let Some(id) = self.selected else { return };
+        // The copy runs off the main thread (a video can be big); the Db stays on it.
+        let (dir, src) = (library(cx).0.media_dir(), path.to_path_buf());
+        self.copying = Some(path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned()));
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let copied = cx.background_spawn(async move { crate::db::import_media(&dir, &src) }).await;
+            _ = this.update_in(cx, |this, window, cx| {
+                this.copying = None;
+                cx.notify();
+                let Some(copy) = report(copied, window, cx) else { return };
+                // To the theme it was chosen for, even if another is selected now.
+                let Some(theme) = library(cx).1.read(cx).themes.iter().find(|t| t.id == id).cloned() else { return };
+                save(Theme { background: kind.background(copy), ..(*theme).clone() }, window, cx);
+                this.load_widgets(window, cx);
+            });
+        })
+        .detach();
     }
 
     // ---- rendering ---------------------------------------------------------------------
@@ -854,6 +880,7 @@ impl ThemesPage {
                 if t.outline.is_some() {
                     rows.extend([color(Paint::Outline, "Outline colour", cx), slider(Knob::OutlineWidth, "Width", cx)]);
                 }
+                rows.push(slider(Knob::Transition, "Transition", cx));
                 rows
             }
             3 => vec![
@@ -903,30 +930,30 @@ impl ThemesPage {
                     .child(Tab::new().label("Video"))
                     .on_click(cx.listener(|this, ix: &usize, window, cx| this.set_background_kind(*ix, window, cx)));
                 let mut rows = vec![row("Background", tabs, cx).into_any_element()];
+                let file_row = |name: String, button: Button, cx: &mut Context<Self>| {
+                    row(
+                        "File",
+                        h_flex()
+                            .gap_2()
+                            .child(div().flex_1().min_w_0().text_sm().truncate().child(name))
+                            .child(button.small().outline()),
+                        cx,
+                    )
+                    .into_any_element()
+                };
                 match media {
+                    _ if let Some(name) = self.copying.clone() => {
+                        let button = Button::new("choose-media").label("Copying…").loading(true).disabled(true);
+                        rows.push(file_row(name, button, cx));
+                    }
                     None => rows.push(color(Paint::Fill, "Colour", cx)),
                     Some((kind, path)) => {
                         let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
                         let name = if path.exists() { name } else { format!("{name} (missing)") };
-                        rows.push(
-                            row(
-                                "File",
-                                h_flex()
-                                    .gap_2()
-                                    .child(div().flex_1().min_w_0().text_sm().truncate().child(name))
-                                    .child(
-                                        Button::new("choose-media")
-                                            .label("Choose…")
-                                            .small()
-                                            .outline()
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                this.choose_media(kind, window, cx)
-                                            })),
-                                    ),
-                                cx,
-                            )
-                            .into_any_element(),
-                        );
+                        let button = Button::new("choose-media")
+                            .label("Choose…")
+                            .on_click(cx.listener(move |this, _, window, cx| this.choose_media(kind, window, cx)));
+                        rows.push(file_row(name, button, cx));
                         rows.push(slider(Knob::Dim, "Dim", cx));
                     }
                 }
@@ -1123,11 +1150,12 @@ mod tests {
             outline: Some(Outline { width: 99.0, ..Outline::default() }),
             shadow: None,
             dim: 3.0,
+            transition_ms: 9000,
             ..Theme::default()
         };
         clamp(&mut t);
         assert_eq!((t.max_text_size, t.line_spacing, t.margin_x, t.margin_y), (20.0, 0.8, 0.0, 0.0));
-        assert_eq!((t.outline.unwrap().width, t.dim), (15.0, 1.0));
+        assert_eq!((t.outline.unwrap().width, t.dim, t.transition_ms), (15.0, 1.0, 2000));
         assert_eq!(t.shadow, None, "an effect that is off stays off");
 
         // The presets are already in range.

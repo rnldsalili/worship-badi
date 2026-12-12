@@ -1,5 +1,8 @@
 //! The operator window: library, slide list, live control and previews.
+mod commands;
+mod controls;
 mod output_window;
+mod palette;
 mod scripture;
 mod service;
 mod songs;
@@ -41,6 +44,7 @@ actions!(
         ToggleClear,
         ToggleOutput,
         ToggleStage,
+        ToggleSermonTimer,
         NewSong,
         SaveSong,
         FindFocus,
@@ -75,6 +79,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("pageup", PrevSlide, Some("Operator")),
         KeyBinding::new("cmd-shift-o", ToggleOutput, Some("Operator")),
         KeyBinding::new("cmd-shift-m", ToggleStage, Some("Operator")),
+        KeyBinding::new("cmd-shift-t", ToggleSermonTimer, Some("Operator")),
         KeyBinding::new("cmd-n", NewSong, Some("Operator")),
         KeyBinding::new("cmd-s", SaveSong, Some("Operator")),
         KeyBinding::new("cmd-f", FindFocus, Some("Operator")),
@@ -90,7 +95,10 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("enter", LoadItem, Some(NOT_TYPING)),
         KeyBinding::new("backspace", RemoveItem, Some(NOT_TYPING)),
         KeyBinding::new("delete", RemoveItem, Some(NOT_TYPING)),
+        // In `Operator`, so it opens while a field has focus.
+        KeyBinding::new("cmd-k", palette::TogglePalette, Some("Operator")),
     ]);
+    controls::bind_keys(cx);
 }
 
 // Broadcast tally: red is on air, green is next. Both carry white bold text at 4.5:1 or more.
@@ -129,6 +137,8 @@ pub struct Operator {
     stage_display: Option<String>,
     /// The stage window, while open or opening.
     stage: Option<stage::StageWindow>,
+    /// Stage timers, message and layout.
+    stage_controls: stage::StageControls,
     tab: usize,
 
     song_search: Entity<InputState>,
@@ -136,6 +146,7 @@ pub struct Operator {
     song_scroll: ScrollHandle,
     song: Option<Song>,
     editor: Option<songs::SongEditor>,
+    song_list: songs::SongList,
 
     bibles: Vec<(i64, String)>,
     bible_ix: usize,
@@ -196,6 +207,12 @@ pub struct Operator {
     grid_scroll: UniformListScrollHandle,
     /// Slide to bring into view at the next render, in whichever view is showing.
     scroll_target: Option<usize>,
+    /// The ⌘K command palette, while open.
+    palette: Option<palette::Palette>,
+    /// The logo, a quick text or the test pattern, while it is on screen instead of the slides.
+    over: Option<controls::Override>,
+    /// Output lock (⌘L): nothing but Black changes what the audience sees. Not saved.
+    output_locked: bool,
 }
 
 impl Operator {
@@ -220,6 +237,7 @@ impl Operator {
         let setting = |key: &str| db.setting(key).ok().flatten();
         let output_display = setting("output_display");
         let stage_display = setting("stage_display").filter(|uuid| !uuid.is_empty());
+        let stage_controls = stage::StageControls::new(setting("stage_layout"), setting("stage_sermon_minutes"));
         let last_bible = setting("bible").and_then(|v| v.parse().ok());
         let thumbnails = setting("slide_view").as_deref() == Some("thumbnails");
         let last_service = setting("service").and_then(|v| v.parse().ok());
@@ -235,12 +253,14 @@ impl Operator {
             output_waiting: false,
             stage_display,
             stage: None,
+            stage_controls,
             tab: 0,
             song_search,
             songs: vec![],
             song_scroll: ScrollHandle::new(),
             song: None,
             editor: None,
+            song_list: songs::SongList::default(),
             bibles: vec![],
             bible_ix: 0,
             books: vec![],
@@ -277,6 +297,9 @@ impl Operator {
             thumbnails,
             grid_scroll: UniformListScrollHandle::new(),
             scroll_target: None,
+            palette: None,
+            over: None,
+            output_locked: false,
         };
         this.build_slides(cx);
         let theme = this.theme.clone();
@@ -342,16 +365,26 @@ impl Operator {
         let item_theme = self.live_ix.map(|_| self.theme.clone());
         let prefs = self.prefs.read(cx);
         let (themes, song_theme) = (prefs.themes.clone(), prefs.song_theme);
-        self.live.update(cx, |l, cx| {
-            *l = match slide {
-                Some(slide) => Live { black: l.black, ..slide },
-                None => Live {
-                    theme: item_theme.unwrap_or_else(|| theme::pick(&themes, &[Some(l.theme.id), song_theme])),
-                    ..l.clone()
-                },
-            };
-            cx.notify();
-        });
+        // Locked: the output keeps its look until unlocking restyles it.
+        if self.output_locked {
+            return cx.notify();
+        }
+        let restyled = |l: &Live| match slide.clone() {
+            Some(slide) => Live { black: l.black, ..slide },
+            None => Live {
+                theme: item_theme.clone().unwrap_or_else(|| theme::pick(&themes, &[Some(l.theme.id), song_theme])),
+                ..l.clone()
+            },
+        };
+        match self.over.take() {
+            // The logo stays up, in its new look, over the restyled screen beneath.
+            Some(controls::Override::Logo(under)) => self.cover_with_logo(restyled(&under), cx),
+            over @ Some(_) => self.over = over,
+            None => self.live.update(cx, |l, cx| {
+                *l = restyled(l);
+                cx.notify();
+            }),
+        }
         cx.notify();
     }
 
@@ -394,6 +427,7 @@ impl Operator {
             theme: self.theme.clone(),
             black: false,
             countdown: countdown_end,
+            test_pattern: false,
         })
     }
 
@@ -407,10 +441,15 @@ impl Operator {
         {
             log::error!("can't record song use: {e:#}");
         }
+        // The song list shows when each song was last shown.
+        if self.song.is_some() {
+            self.refresh_last_shown();
+        }
         self.live_ix = Some(ix);
         self.live_item = self.loaded_item;
         self.cue = None;
         self.cleared = false;
+        self.over = None;
         let countdown = live.countdown;
         self.live.update(cx, |l, cx| {
             *l = Live { black: l.black, ..live };
@@ -426,6 +465,9 @@ impl Operator {
     /// Where next/previous moves from: the cue, else the live slide. Next past the end of a
     /// service item loads the following item with its first slide cued.
     fn step(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.locked_out(window, cx) {
+            return;
+        }
         if delta > 0 && self.at_item_end() && self.step_item(1, window, cx) {
             return;
         }
@@ -458,22 +500,32 @@ impl Operator {
         self.step(-1, window, cx);
     }
 
-    fn first(&mut self, _: &FirstSlide, _: &mut Window, cx: &mut Context<Self>) {
-        self.show(0, cx);
+    fn first(&mut self, _: &FirstSlide, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.locked_out(window, cx) {
+            self.show(0, cx);
+        }
     }
 
-    fn last(&mut self, _: &LastSlide, _: &mut Window, cx: &mut Context<Self>) {
-        self.show(self.slides.len().saturating_sub(1), cx);
+    fn last(&mut self, _: &LastSlide, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.locked_out(window, cx) {
+            self.show(self.slides.len().saturating_sub(1), cx);
+        }
     }
 
-    fn toggle_clear(&mut self, _: &ToggleClear, _: &mut Window, cx: &mut Context<Self>) {
+    fn toggle_clear(&mut self, _: &ToggleClear, window: &mut Window, cx: &mut Context<Self>) {
+        if self.locked_out(window, cx) {
+            return;
+        }
+        // Over the logo, a quick text or the test pattern, Esc leaves it for a background.
+        let beneath = self.leave_override(cx);
         match self.live_ix {
-            Some(ix) if self.cleared => self.show(ix, cx),
+            Some(ix) if self.cleared && beneath.is_none() => self.show(ix, cx),
             _ => {
                 self.cleared = true;
                 // The background stays up behind the cleared text.
                 self.live.update(cx, |live, cx| {
-                    *live = Live { theme: live.theme.clone(), black: live.black, ..Live::default() };
+                    let theme = beneath.unwrap_or_else(|| live.theme.clone());
+                    *live = Live { theme, black: live.black, ..Live::default() };
                     cx.notify();
                 });
                 cx.notify();
@@ -492,7 +544,7 @@ impl Operator {
     }
 
     /// Section hotkeys (C chorus, B bridge, P pre-chorus, T tag, I intro, E ending, 1-9 verse),
-    /// + to extend a bible passage and . for black. Only while no field has focus.
+    /// + to extend a bible passage, . for black and L for the logo. Only while no field has focus.
     fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let ks = &event.keystroke;
         let m = ks.modifiers;
@@ -507,14 +559,22 @@ impl Operator {
             "t" => (SectionKind::Tag, None),
             "i" => (SectionKind::Intro, None),
             "e" => (SectionKind::Ending, None),
-            "+" | "=" => return self.extend_passage(cx),
+            "+" | "=" => {
+                if !self.locked_out(window, cx) {
+                    self.extend_passage(cx);
+                }
+                return;
+            }
             "." => return self.toggle_black(cx),
+            "l" => return self.toggle_logo(window, cx),
             k => match k.parse::<u32>() {
                 Ok(n) if n > 0 => (SectionKind::Verse, Some(n)),
                 _ => return,
             },
         };
-        if let Some(ix) = self.find_section(target) {
+        if let Some(ix) = self.find_section(target)
+            && !self.locked_out(window, cx)
+        {
             self.show(ix, cx);
         }
     }
@@ -549,6 +609,9 @@ impl Operator {
     }
 
     fn toggle_output(&mut self, _: &ToggleOutput, window: &mut Window, cx: &mut Context<Self>) {
+        if self.locked_out(window, cx) {
+            return;
+        }
         // Waiting for the projector: stop waiting rather than open on the operator's screen.
         if std::mem::take(&mut self.output_waiting) {
             return cx.notify();
@@ -592,6 +655,9 @@ impl Operator {
     }
 
     fn choose_display(&mut self, uuid: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.locked_out(window, cx) {
+            return;
+        }
         if let Some(uuid) = &uuid {
             let saved = self.db.set_setting("output_display", uuid);
             self.report(saved, window, cx);
@@ -649,7 +715,7 @@ impl Operator {
                             .upgrade()
                             .and_then(|e| e.read(cx).output_target(cx))
                             .map(|d| d.id());
-                        cx.displays().iter().enumerate().fold(menu, |menu, (ix, d)| {
+                        let menu = cx.displays().iter().enumerate().fold(menu, |menu, (ix, d)| {
                             let uuid = d.uuid().ok().map(|u| u.to_string());
                             let entity = entity.clone();
                             menu.item(
@@ -659,10 +725,12 @@ impl Operator {
                                         _ = entity.update(cx, |this, cx| this.choose_display(uuid.clone(), window, cx));
                                     }),
                             )
-                        })
+                        });
+                        Self::display_tools(menu, &entity)
                     }),
             )
             .child(self.render_stage_menu(cx))
+            .children(self.render_stage_timers(cx))
             .child(div().w(px(1.)).h_5().mx_1().bg(cx.theme().border))
             .child(
                 Button::new("clear")
@@ -684,8 +752,9 @@ impl Operator {
                     .tooltip("Fade everything to black, background included (.)")
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_black(cx))),
             )
+            .child(self.render_live_controls(cx))
             .child(div().flex_1())
-            .child(status_badge(open, waiting, self.cleared, live.black, live.text.is_empty(), cx))
+            .child(status_badge(open, waiting, self.cleared, live.black, live.text.is_empty(), self.logo_up(), cx))
             .child(
                 Button::new("settings")
                     .small()
@@ -842,7 +911,11 @@ impl Operator {
                         .icon(IconName::TimerReset)
                         .accessibility_label("Restart the countdown")
                         .tooltip("Restart the countdown")
-                        .on_click(cx.listener(|this, _, _, cx| this.restart_countdown(cx))),
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            if !this.locked_out(window, cx) {
+                                this.restart_countdown(cx);
+                            }
+                        })),
                 )
             }));
 
@@ -1004,7 +1077,9 @@ impl Operator {
                     }))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         window.focus(&this.focus, cx);
-                        this.show(ix, cx);
+                        if !this.locked_out(window, cx) {
+                            this.show(ix, cx);
+                        }
                     }))
             }))
             .into_any_element()
@@ -1088,7 +1163,9 @@ impl Operator {
             )
             .on_click(cx.listener(move |this, _, window, cx| {
                 window.focus(&this.focus, cx);
-                this.show(ix, cx);
+                if !this.locked_out(window, cx) {
+                    this.show(ix, cx);
+                }
             }))
     }
 
@@ -1123,6 +1200,8 @@ impl Operator {
         let live_border = on_air(open, &live).then(|| rgb(LIVE_RED).into());
         let overlay = if live.black {
             Some(tag("BLACK · . to restore", cx.theme().secondary, cx.theme().secondary_foreground))
+        } else if let Some(tag) = self.override_tag(cx) {
+            Some(tag)
         } else if self.cleared {
             Some(tag("CLEARED · Esc to show", cx.theme().warning, cx.theme().warning_foreground))
         } else {
@@ -1172,6 +1251,7 @@ impl Render for Operator {
             .on_action(cx.listener(Self::toggle_clear))
             .on_action(cx.listener(Self::toggle_output))
             .on_action(cx.listener(|this, _: &ToggleStage, window, cx| this.toggle_stage(window, cx)))
+            .on_action(cx.listener(|this, _: &ToggleSermonTimer, _, cx| this.toggle_timer(true, cx)))
             .on_action(cx.listener(|_, _: &OpenSettings, _, cx| settings::open(Section::General, cx)))
             .on_action(cx.listener(|this, _: &NewSong, window, cx| this.edit_song(Song::default(), window, cx)))
             .on_action(cx.listener(|this, _: &SaveSong, window, cx| match this.item_editor {
@@ -1195,6 +1275,10 @@ impl Render for Operator {
             }))
             .on_action(cx.listener(|this, _: &FindFocus, window, cx| this.set_tab(this.tab, window, cx)))
             .on_key_down(cx.listener(Self::on_key))
+            .on_action(cx.listener(|this, _: &palette::TogglePalette, window, cx| this.toggle_palette(window, cx)))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.import_dropped(paths.paths(), window, cx)))
+            .relative()
+            .map(|d| Self::control_actions(d, cx))
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .child(self.render_toolbar(cx))
@@ -1224,6 +1308,11 @@ impl Render for Operator {
                             .child(self.render_preview(window, cx)),
                     ),
             )
+            // Tints the window while files from Finder hover over it.
+            .child(div().absolute().inset_0().drag_over::<ExternalPaths>(|style, _, _, cx| {
+                style.bg(cx.theme().primary.opacity(0.12)).border_4().border_color(cx.theme().primary)
+            }))
+            .children(self.render_palette(cx))
     }
 }
 
@@ -1324,11 +1413,12 @@ fn tag(text: &'static str, bg: Hsla, fg: Hsla) -> Div {
         .child(text)
 }
 
-fn status_badge(open: bool, waiting: bool, cleared: bool, black: bool, empty: bool, cx: &App) -> impl IntoElement {
+fn status_badge(open: bool, waiting: bool, cleared: bool, black: bool, empty: bool, logo: bool, cx: &App) -> impl IntoElement {
     let (color, text): (Hsla, &str) = match (open, black, cleared, empty) {
         _ if waiting => (cx.theme().warning, "Projector disconnected"),
         (false, ..) => (cx.theme().muted_foreground, "Output hidden"),
         (true, true, ..) => (gpui_kit::black(), "Black"),
+        _ if logo => (cx.theme().info, "Logo"),
         (true, false, true, _) => (cx.theme().warning, "Cleared"),
         (true, false, false, true) => (cx.theme().muted_foreground, "Nothing on screen"),
         (true, false, false, false) => (rgb(LIVE_RED).into(), "Live"),

@@ -7,9 +7,9 @@ Read when: tables, columns, migrations, settings keys, media files, queries, the
 | Concern | Source | Notes |
 |---|---|---|
 | Schema and migrations | `SCHEMA_V1`, `MIGRATE_V*` and `Db::init` in [db.rs](../../src/db.rs) | Ordered by `PRAGMA user_version` |
-| Songs | `Song`, `search_songs`, `save_song`, `delete_song` | Detail: [songs](../features/songs.md) |
+| Songs | `Song`, `search_songs`, `save_song`, `delete_song`, `song_tags`, `last_shown` | Detail: [songs](../features/songs.md) |
 | Bibles | `import_bible`, `books`, `verses`, `search_verses` | Detail: [bible](../features/bible.md) |
-| Themes and media | `themes`, `save_theme`, `delete_theme`, `import_media` | Detail: [themes](../features/themes.md) |
+| Themes and media | `themes`, `save_theme`, `delete_theme`, free fn `import_media` | Detail: [themes](../features/themes.md) |
 | Settings | `setting`, `set_setting` | Key/value strings |
 | Song usage | `record_song_use`, `song_usage_csv` | Detail: [songs](../features/songs.md#song-usage) |
 | Services | `Item`, `services`, `service_items`, `save_service_items` | Item JSON tagged by `kind`; detail: [services](../features/services.md) |
@@ -20,15 +20,24 @@ Read when: tables, columns, migrations, settings keys, media files, queries, the
 - One SQLite file, opened with `foreign_keys` on and WAL journaling. Bible books and verses cascade-delete with their Bible.
 - **Migrations are append-only.** Each runs when `user_version` is below its number and sets the new version inside the same transaction. Never edit a shipped one: existing libraries already ran it.
 - **Settings** are untyped string pairs. Keys are string literals at their call sites; find them with `rg -n 'setting\("' src`. App-wide ones are loaded into `Prefs` ([library.rs](../../src/library.rs)) with their defaults; a missing or unparsable value falls back to that default.
+- `logo_theme` (theme id, empty = none) is a `Prefs` key; a deleted theme reads as none (`Prefs::logo`), so `delete_theme` need not touch it.
 - **Themes** store `id` and `name` in columns and everything else as JSON in `data` (`#[serde(default)]`). A row that fails to parse loads as the default look rather than failing. So a new `Theme` field only needs a default.
-- **Media:** imported backgrounds are copied into `media/` beside the library (`name-2.jpg` when taken); themes reference the copy, never the original. Deleting a theme does not delete its file.
+- **Media:** imported backgrounds are copied into `media/` beside the library (`name-2.jpg` when taken); themes reference the copy, never the original, stored by its path relative to `media/` and resolved when loaded ([themes](../features/themes.md#model)). Deleting a theme does not delete its file.
+- Automatic backup keys `auto_backup` (`on`), `auto_backup_dir` and `auto_backup_keep` are read by `AutoBackup::load` in [settings/library.rs](../../src/settings/library.rs), not `Prefs` ([library-files](../features/library-files.md#automatic-backups)).
 - `song_usage` is a snapshot (title, author, copyright, CCLI) keyed by song and local date, so editing or deleting the song keeps the history.
-- `LIKE` searches escape `%`, `_` and `\` with `like_escape`; reuse it for any new search.
+- `LIKE` searches escape `%`, `_` and `\` with `like_escape`; reuse it wherever `LIKE` remains (the song title-prefix band).
+
+## Full-text search
+
+- Schema v6 adds FTS5 tables (bundled SQLite has FTS5): `songs_fts`, external content over `songs` kept in step by triggers, and `verses_fts`, its own copy of verse text with the reference as `UNINDEXED` columns (`verses` has no rowid).
+- **Trap:** nothing keeps `verses_fts` in step automatically. Any code that inserts or deletes verses or Bibles must go through `import_bible` / `delete_bible`, which update it in the same transaction; a per-row trigger would scan the index per verse.
+- User text reaches `MATCH` only through `fts_prefix_query`: each word quoted, `"` doubled, `*` appended, words without a letter or digit dropped. Never pass raw input to `MATCH`.
 
 ## Change safely
 
 - New column or table: add `MIGRATE_V<n+1>` (`BEGIN; …; PRAGMA user_version = n+1; COMMIT;`), add `if version < n+1` in `Db::init`, and add a test that upgrades an older library in place (see `migrates_v1_in_place`, `migrates_v2_to_v3_and_seeds_themes`).
 - Data seeded in a migration (like the preset themes at v3) must run in the same transaction as the schema change.
 - Tests use `Db::open_in_memory()` (test-only; gives each test its own temp media dir). Keep new queries covered there.
+- Stage display keys (`stage_display`, `stage_layout`, `stage_sermon_minutes`) are read by the operator, not `Prefs`; values and defaults in [stage](../features/stage.md#layouts-timers-and-message).
 - Dropping or renaming a settings key strands users' saved values; read the old key as a fallback or leave it.
 - Restore accepts backups up to the running `schema_version`, so a new migration needs no restore change; never copy the live database file raw, use `vacuum_into`.

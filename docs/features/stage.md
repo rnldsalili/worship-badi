@@ -1,12 +1,13 @@
 # Stage display
 
-A confidence monitor for the band and singers: the slide on screen now, the next one, item titles, the time of day and a running countdown. Cross-cutting rules: [rendering.md](../agents/rendering.md), [ui.md](../agents/ui.md).
+A confidence monitor for the band, singers and preacher: the slide on screen now, the next one, item titles, the time of day, a running countdown, service and sermon timers and a stage-only message, in one of four layouts. Cross-cutting rules: [rendering.md](../agents/rendering.md), [ui.md](../agents/ui.md).
 
 ## Source
 
 | Concern | Source |
 |---|---|
 | Stage window, view, display choice, display sync, clock | [operator/stage.rs](../../src/operator/stage.rs) (`stage_screen`, `choose_stage`, `sync_stage`) |
+| Layouts, timers, message, their menu items and toolbar readout | `StageControls`, `StageLayout`, `Stopwatch`, `sermon_text`, `stage_controls_menu`, `render_stage_timers` in [operator/stage.rs](../../src/operator/stage.rs) |
 | What's next (shared with the NEXT preview) | `up_next` and pure `next_target` in [operator/mod.rs](../../src/operator/mod.rs); `first_slide`, `item_at` in [operator/service.rs](../../src/operator/service.rs) |
 | Shared window plumbing with the output | `projection_window`, `screen_list`, `from_outside` in [operator/output_window.rs](../../src/operator/output_window.rs) |
 
@@ -14,8 +15,9 @@ A confidence monitor for the band and singers: the slide on screen now, the next
 
 - **Read-only.** The stage reads the `Operator` and `Live` entities and never writes `Live` or touches the output window. It holds a `WeakEntity<Operator>`: a strong one would keep the app from quitting when the operator closes.
 - **One "what's next".** `up_next` feeds both the operator's NEXT preview and the stage; change it, never a copy. At the end of a service item it returns the following item's first slide via `first_slide`, which must stay in step with `build_song`, `build_chapter` and `build_custom` (theme, footer, group, the item's own translation). It reads the database only at an item's end, cached in `next_first_slide` (cleared by `refresh_service` and `restyle`).
-- When the audience output is cleared or black, the stage still shows the words with a *CLEARED* or *BLACK* badge.
+- When the audience output is cleared or black, the stage still shows the words with a *CLEARED* or *BLACK* badge. The logo screen shows a *LOGO* badge (black wins over it, it wins over cleared).
 - Text is drawn with `render_text` and a fixed high-contrast stage theme, so it gets the output's font fitting without theme backgrounds or video.
+- Timers and the message live in `Operator.stage_controls` and reach the stage through `StageInfo`, like everything else; they never touch `Live`.
 - `StageView` redraws only when its gathered state changes (the operator notifies at a video's frame rate while a video preview shows); a one-second timer drives the clock. The clock uses Foundation's `NSDateFormatter` (short style, user locale) because std has no local time zone.
 
 ## Display choice and lifecycle
@@ -26,6 +28,14 @@ A confidence monitor for the band and singers: the slide on screen now, the next
 - `sync_stage` runs after every `sync_output` (display changes, wake), on the stage window's own display events, and when the output opens or changes display. A lost display closes the stage at once with a notice and reopens it on return; the output moving onto its display makes it step aside.
 - `StageWindow.handle` is `None` while opening, which stops a burst of display events opening two windows. Closing the stage's plain window turns it Off and saves that; closing from code or ⌘Q doesn't.
 
+## Layouts, timers and message
+
+- **Layouts** (`stage_layout` setting, default `lyrics`; an unknown value falls back to it): *Lyrics* (now, then NEXT below), *Lyrics, large* (the slide alone, `large_theme`), *Next up* (now and next at equal height) and *Timer* (huge clock and timers, no words). Every layout keeps the CLEARED/BLACK badge, the countdown and the message banner in its header or body.
+- **Timers** are session state (`Stopwatch`, lost at quit): *Service* and *Sermon*, counting up as m:ss, h:mm:ss from an hour. Started, paused and reset from the Stage menu; ⌘⇧T (`ToggleSermonTimer`, `Operator` context, works while typing) and the toolbar readout start/pause the sermon timer. A timer shows once started.
+- **Sermon target** (`stage_sermon_minutes` setting, default 30, picked from `SERMON_LENGTHS`): `sermon_text` turns amber in the last 5 minutes (target included), red past it, then shows overtime as `+m:ss`.
+- While a timer runs, a one-second task (`StageControls.tick`) notifies the operator so the toolbar readout ticks; the stage needs none, its own one-second tick recomputes `StageInfo`.
+- **Message**: *Stage message…* opens a dialog (text field, preset buttons that send at once, Send, Clear); *Clear stage message* in the menu. A banner 14% of the height, amber with black text, flashing white for 3 s via `with_animation` keyed by the message's number. GPUI draws a one-shot animation's end state under Reduce Motion, so the end state must stay steady amber.
+
 ## Tests and verification
 
-`next_target` and `stage_screen` have unit tests. Checked in the running app on one screen (normal window): slide, clock, NEXT across items, CLEARED/BLACK, countdown, ⌘⇧M, relaunch. Not verified: anything needing a second display (full-screen stage, disconnect, output clash), the toolbar menu, light appearance. On a single laptop macOS pauses drawing the stage window while it is fully covered.
+`next_target`, `stage_screen`, timer formatting, sermon pace thresholds and overtime, `Stopwatch`, and layout/length setting fallbacks have unit tests. Layouts, timers, message and ⌘⇧T were not checked in the running app. Checked in the running app on one screen (normal window): slide, clock, NEXT across items, CLEARED/BLACK, countdown, ⌘⇧M, relaunch. Not verified: anything needing a second display (full-screen stage, disconnect, output clash), the toolbar menu, light appearance. On a single laptop macOS pauses drawing the stage window while it is fully covered.
