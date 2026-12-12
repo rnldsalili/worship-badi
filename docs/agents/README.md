@@ -26,7 +26,7 @@ Do not read every doc by default. Search a symbol or path first and read its own
 |---|---|---|
 | Startup, windows, globals, `Library`/`Prefs`, how a change reaches the output, logs | [architecture.md](architecture.md) | `src/main.rs`, `src/library.rs`, `src/diag.rs` |
 | Table, column, migration, settings key, media folder, queries, full-text search (FTS5), CSV | [data.md](data.md) | `src/db.rs` |
-| What the output shows, fades, black/clear, font fitting, previews, thumbnails, projector window, projector disconnect/reconnect, video backgrounds | [rendering.md](rendering.md) | `src/output.rs`, `src/video.rs` |
+| What the output shows, fades, black/clear, layer order, font fitting, previews, thumbnails, projector window, projector disconnect/reconnect, video backgrounds | [rendering.md](rendering.md) | `src/output.rs`, `src/layers.rs`, `src/video.rs` |
 | Operator window, key bindings, slide list, cue/live, Settings window, notifications, appearance, accessibility | [ui.md](ui.md) | `src/operator/`, `src/settings/mod.rs` |
 | Build, run, tests, clippy, formatting, scratch library, video test, project skills | [development.md](development.md) | `Cargo.toml`, `tests/`, `examples/` |
 | Release, app bundle, dmg, signing, notarization, bundle id, minimum macOS, app icon | [release.md](../release.md) | `scripts/bundle.sh`, `scripts/make-icon.sh`, `assets/icon/` |
@@ -47,7 +47,7 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | Stage display, confidence monitor, band screen, ⌘⇧M, what's next (`up_next`), clock, stage layouts, service/sermon timers, ⌘⇧T, stage message | [stage.md](../features/stage.md) | [rendering.md](rendering.md), [ui.md](ui.md) |
 | Command palette, ⌘K, drag-and-drop import, dropped files, `worshipbadi://` URL scheme, Stream Deck, Shortcuts | [operator-access.md](../features/operator-access.md) | [ui.md](ui.md), [architecture.md](architecture.md) |
 | Service order / set list, Service tab, `]`/`[`, next item at the end of an item, custom slides, announcements, countdown, section headers, item notes, service dates, check service | [services.md](../features/services.md) | [ui.md](ui.md), [data.md](data.md) |
-| Logo screen (`l`), quick text (⌘T), output lock (⌘L), test pattern, identify displays, transition length | [live-controls.md](../features/live-controls.md) | [rendering.md](rendering.md), [ui.md](ui.md) |
+| Logo screen (`l`), quick text (⌘T), output lock (⌘L), test pattern, identify displays, transition length, audience messages / alerts / ticker (⌘J), corner overlay, clear background, clear all (⇧Esc) | [live-controls.md](../features/live-controls.md) | [rendering.md](rendering.md), [ui.md](ui.md) |
 
 ## Source map
 
@@ -63,7 +63,7 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | `src/operator/service.rs`, `src/operator/readiness.rs` | [services.md](../features/services.md) |
 | `src/operator/stage.rs` | [stage.md](../features/stage.md) |
 | `src/operator/palette.rs`, `src/operator/commands.rs`, `src/command_url.rs` | [operator-access.md](../features/operator-access.md) |
-| `src/operator/controls.rs` | [live-controls.md](../features/live-controls.md) |
+| `src/operator/controls.rs`, `src/operator/output_layers.rs`, `src/layers.rs`, `src/settings/overlay.rs` | [live-controls.md](../features/live-controls.md) |
 | `src/songfile.rs`, `src/songimport/`, `src/backup.rs`, `src/settings/library.rs` | [library-files.md](../features/library-files.md) |
 | `Cargo.toml`, `rust-toolchain.toml` | [development.md](development.md) |
 | `scripts/`, `assets/icon/`, `assets/logo/` | [release.md](../release.md) |
