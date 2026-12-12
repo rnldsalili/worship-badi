@@ -1346,8 +1346,8 @@ impl Db {
         }
         if users.is_empty() {
             self.conn.execute("DELETE FROM media WHERE id = ?1", [id])?;
-            // Only ever a file the bin copied into the media folder.
-            if m.path.starts_with(&self.media)
+            // Only ever a file the bin copied into the media folder: directly in it, so no `..` leads out.
+            if m.path.parent() == Some(self.media.as_path())
                 && let Err(e) = std::fs::remove_file(&m.path)
             {
                 log::warn!("can't delete {}: {e}", m.path.display());
