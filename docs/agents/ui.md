@@ -59,6 +59,7 @@ Read when: the operator window, key bindings, slide list, cue and live, the Sett
 
 - Tally colours: red = live, green = cue, both carrying white bold text at 4.5:1 contrast or more (`LIVE_RED`, `CUE_GREEN`). Keep that ratio when changing them.
 - Section pills are coloured by `SectionKind` (`section_colors`); keep text readable in light and dark appearance.
+- Slide list rows and grid thumbnails share their tally look: theme border and surface, `LIVE_RED`/`CUE_GREEN` border (rows add a faint tint) from `tally_color`, tag from `tally_tag`. A row's gutter has fixed 20 pt slots (pill, then tag), so the tag never changes the row's height. Thumbnails of a section split over several slides add "n/of" (`section_parts`).
 - Icon-only buttons carry a tooltip; give every new one a tooltip too.
 
 ## Change safely

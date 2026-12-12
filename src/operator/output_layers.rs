@@ -215,7 +215,7 @@ impl MessagesPanel {
         let hint = t!("Message, e.g. Parent of child {} please come to the nursery");
         let text = cx.new(|cx| InputState::new(window, cx).placeholder(hint));
         let value = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Fills the {} in the message")));
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Name to save it under")));
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Name (optional)")));
         let minutes = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(style.auto_hide.to_string())
@@ -302,19 +302,27 @@ impl MessagesPanel {
         cx.notify();
     }
 
-    /// Adds the fields as a new saved message, or (`replace`) saves them over the selected one.
-    fn save(&mut self, replace: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let text = self.text.read(cx).value().trim().to_string();
-        if text.is_empty() {
-            return;
+    /// The name Save stores the message under: the name field, else the text's start. None
+    /// without text.
+    fn save_name(&self, cx: &App) -> Option<String> {
+        let text = self.text.read(cx).value();
+        let text = text.trim();
+        match self.name.read(cx).value().trim() {
+            _ if text.is_empty() => None,
+            "" => Some(text.chars().take(30).collect()),
+            name => Some(name.to_string()),
         }
-        let name = match self.name.read(cx).value().trim() {
-            "" => text.chars().take(30).collect(),
-            name => name.to_string(),
-        };
-        let saved = Saved { name, text };
-        match self.selected.filter(|_| replace).and_then(|ix| self.saved.get_mut(ix)) {
-            Some(slot) => *slot = saved,
+    }
+
+    /// Saves the message field as a saved message; one with the same name is replaced.
+    fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(name) = self.save_name(cx) else { return };
+        let saved = Saved { name, text: self.text.read(cx).value().trim().to_string() };
+        match self.saved.iter().position(|s| s.name == saved.name) {
+            Some(ix) => {
+                self.saved[ix] = saved;
+                self.selected = Some(ix);
+            }
             None => {
                 self.saved.push(saved);
                 self.selected = Some(self.saved.len() - 1);
@@ -323,9 +331,16 @@ impl MessagesPanel {
         self.store(window, cx);
     }
 
-    fn delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(ix) = self.selected.take().filter(|&ix| ix < self.saved.len()) else { return };
+    fn delete(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if ix >= self.saved.len() {
+            return;
+        }
         self.saved.remove(ix);
+        self.selected = self.selected.and_then(|s| match s.cmp(&ix) {
+            std::cmp::Ordering::Less => Some(s),
+            std::cmp::Ordering::Equal => None,
+            std::cmp::Ordering::Greater => Some(s - 1),
+        });
         self.store(window, cx);
     }
 
@@ -345,24 +360,43 @@ impl Render for MessagesPanel {
         let muted = theme.muted_foreground;
         let showing = self.operator.upgrade().is_some_and(|op| op.read(cx).live.read(cx).layers.message.is_some());
         let placeholder = self.text.read(cx).value().contains("{}");
-        let (ready, selected) = (self.ready(cx).is_some(), self.selected.is_some());
-        let heading = |text: &'static str| div().text_xs().font_semibold().text_color(muted).child(t!(text));
+        let ready = self.ready(cx).is_some();
+        let save_name = self.save_name(cx);
+        let updates = save_name.as_ref().is_some_and(|n| self.saved.iter().any(|s| &s.name == n));
+        let heading = |text: &'static str| div().text_sm().font_semibold().child(t!(text));
         let rows = self.saved.iter().enumerate().map(|(ix, s)| {
             let picked = Some(ix) == self.selected;
-            v_flex()
+            h_flex()
                 .id(("saved-message", ix))
-                .role(Role::Button)
-                .aria_label(SharedString::from(s.name.clone()))
-                .aria_selected(picked)
-                .px_2()
+                .gap_2()
+                .pl_2()
+                .pr_1()
                 .py_1()
                 .rounded_md()
-                .cursor_pointer()
                 .hover(|d| d.bg(theme.secondary_hover))
                 .when(picked, |d| d.bg(theme.secondary_active))
-                .child(div().text_sm().font_medium().truncate().child(s.name.clone()))
-                .child(div().text_xs().text_color(muted).truncate().child(s.text.clone()))
-                .on_click(cx.listener(move |this, _, window, cx| this.pick(ix, window, cx)))
+                .child(
+                    v_flex()
+                        .id(("use-message", ix))
+                        .role(Role::Button)
+                        .aria_label(SharedString::from(s.name.clone()))
+                        .aria_selected(picked)
+                        .flex_1()
+                        .min_w_0()
+                        .cursor_pointer()
+                        .child(div().text_sm().font_medium().truncate().child(s.name.clone()))
+                        .child(div().text_xs().text_color(muted).truncate().child(s.text.clone()))
+                        .on_click(cx.listener(move |this, _, window, cx| this.pick(ix, window, cx))),
+                )
+                .child(
+                    Button::new(("delete-message", ix))
+                        .xsmall()
+                        .ghost()
+                        .icon(IconName::Trash)
+                        .accessibility_label(t!("Delete this saved message"))
+                        .tooltip(t!("Delete this saved message"))
+                        .on_click(cx.listener(move |this, _, window, cx| this.delete(ix, window, cx))),
+                )
         });
         let saved = v_flex()
             .id("saved-messages")
@@ -372,13 +406,14 @@ impl Render for MessagesPanel {
             .children(rows)
             .when(self.saved.is_empty(), |d| d.child(div().text_sm().text_color(muted).child(t!("No saved messages yet."))));
         let style = self.style;
-        let position = TabBar::new("message-position")
-            .segmented()
+        let position = ButtonGroup::new("message-position")
             .small()
-            .selected_index(usize::from(style.top))
-            .child(Tab::new().label(t!("Bottom")))
-            .child(Tab::new().label(t!("Top")))
-            .on_click(cx.listener(|this, ix: &usize, _, cx| this.set_style(cx, |s| s.top = *ix == 1)));
+            .outline()
+            .child(Button::new("bottom").label(t!("Bottom")).selected(!style.top))
+            .child(Button::new("top").label(t!("Top")).selected(style.top))
+            .on_click(cx.listener(|this, clicked: &Vec<usize>, _, cx| {
+                this.set_style(cx, |s| s.top = clicked.contains(&1))
+            }));
         let labelled = |label: &'static str, control: AnyElement| {
             h_flex().gap_3().child(div().w(px(136.)).text_sm().child(t!(label))).child(div().flex_1().child(control))
         };
@@ -389,33 +424,51 @@ impl Render for MessagesPanel {
                 .child(div().w(px(56.)).text_xs().text_right().child(value))
                 .into_any_element()
         };
+        let divider = || div().h_px().bg(theme.border);
         v_flex()
             .gap_3()
-            .child(heading(tk!("SAVED")))
-            .child(saved)
+            // What to show now.
+            .child(heading(tk!("Message")))
             .child(Input::new(&self.text))
             .when(placeholder, |d| d.child(Input::new(&self.value)))
             .child(
                 h_flex()
                     .gap_2()
+                    .justify_end()
+                    .when(showing, |d| {
+                        d.child(Button::new("message-hide").label(t!("Hide message")).on_click(cx.listener(
+                            |this, _, window, cx| {
+                                window.close_dialog(cx);
+                                _ = this.operator.update(cx, |op, cx| op.hide_message(window, cx));
+                            },
+                        )))
+                    })
+                    .child(Button::new("message-show").primary().label(t!("Show")).disabled(!ready).on_click(
+                        cx.listener(|this, _, window, cx| this.show(window, cx)),
+                    )),
+            )
+            .child(divider())
+            .child(heading(tk!("Saved messages")))
+            .child(saved)
+            .child(
+                h_flex()
+                    .gap_2()
                     .child(div().flex_1().child(Input::new(&self.name).small()))
-                    .child(Button::new("save-new").small().outline().label(t!("Save as new")).on_click(
-                        cx.listener(|this, _, window, cx| this.save(false, window, cx)),
-                    ))
-                    .child(Button::new("save-over").small().outline().label(t!("Save")).disabled(!selected).on_click(
-                        cx.listener(|this, _, window, cx| this.save(true, window, cx)),
-                    ))
                     .child(
-                        Button::new("delete-message")
+                        Button::new("save-message")
                             .small()
-                            .ghost()
-                            .danger()
-                            .label(t!("Delete"))
-                            .disabled(!selected)
-                            .on_click(cx.listener(|this, _, window, cx| this.delete(window, cx))),
+                            .outline()
+                            .label(if updates { t!("Update saved message") } else { t!("Save message") })
+                            .disabled(save_name.is_none())
+                            .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
                     ),
             )
-            .child(heading(tk!("LOOK · from the next Show")))
+            .child(divider())
+            .child(
+                v_flex()
+                    .child(heading(tk!("How messages look")))
+                    .child(div().text_xs().text_color(muted).child(t!("Changes apply the next time a message is shown."))),
+            )
             .child(labelled(tk!("Position"), position.into_any_element()))
             .child(labelled(tk!("Text size"), slider(&self.size, tk!("Text size"), format!("{:.0}%", style.size), false)))
             .child(labelled(
@@ -443,21 +496,5 @@ impl Render for MessagesPanel {
                     .child(div().text_xs().text_color(muted).child(t!("minutes, 0 = stays until hidden")))
                     .into_any_element(),
             ))
-            .child(
-                h_flex()
-                    .pt_2()
-                    .gap_2()
-                    .justify_end()
-                    .child(Button::new("message-hide").label(t!("Hide message")).disabled(!showing).on_click(cx.listener(
-                        |this, _, window, cx| {
-                            window.close_dialog(cx);
-                            _ = this.operator.update(cx, |op, cx| op.hide_message(window, cx));
-                        },
-                    )))
-                    .child(Button::new("message-cancel").label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(Button::new("message-show").primary().label(t!("Show")).disabled(!ready).on_click(
-                        cx.listener(|this, _, window, cx| this.show(window, cx)),
-                    )),
-            )
     }
 }

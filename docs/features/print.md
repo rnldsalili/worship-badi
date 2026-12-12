@@ -13,7 +13,7 @@ The run sheet, lyric sheets and one song's lyrics as a PDF, opened in Preview (w
 
 ## Flow
 
-- `open_print` enables each choice only when it has something to print (an open service; a service song still available; the song in the editor, else the loaded song) and preselects the edited song, else the run sheet. Nothing at all → a warning, no dialog.
+- `open_print` enables each choice only when it has something to print (an open service; a service song still available; the song in the editor, else the loaded song) and preselects the edited song, else the run sheet. A muted note under the choices says why one is greyed out (no service open, no songs in it, no song loaded). Nothing at all → a warning, no dialog.
 - `print` saves the page setup, then `print_document` reads the Db **on the main thread** and builds `Para`s. Layout and drawing run in `background_spawn`: Core Text and a CGPDFContext per document are safe off the main thread. Errors go through `report`.
 - *Open in Preview* writes `<temp dir>/worship-badi-print/<title>.pdf` (overwritten each time) and runs `/usr/bin/open -a Preview`; *Save PDF…* uses the save panel (Documents, `<title>.pdf`) and notifies where it saved.
 - "This song" prints the editor's current values (`SongEditor::value`), unsaved changes included.

@@ -407,9 +407,13 @@ fn render_text_at(live: &Live, size: Size<Pixels>, window: &mut Window, moment: 
     let box_h = h - margin_y - bottom - caption_h - 2.0 * outline * max;
     let font = slide_font(t);
     let fit = |text: &SharedString| {
-        fit_font(&line_ratios(&cased(text, t), outline, t, window), box_w, box_h, max, line_spacing)
+        fit_font(&line_ratios(&cased(text, t), outline, t, 100., window), box_w, box_h, max, line_spacing)
     };
     let text_size = live.group.iter().map(fit).fold(fit(&live.text), f32::min);
+    // The system font sets small sizes wider (about 19% at 6 px): shrink by that so the text
+    // takes the same share of the box as at 100 px, and wraps alike in the output and every preview.
+    let widest = |at| line_ratios(&cased(&live.text, t), 0., t, at, window).into_iter().map(|l| l.0).fold(0., f32::max);
+    let text_size = text_size / (widest(text_size) / widest(100.)).max(1.0);
     let color = Hsla::from(rgb(t.text_color));
     let shown = !live.text.is_empty();
     let has_caption = shown && !live.caption.is_empty();
@@ -587,9 +591,9 @@ fn effect_copies(t: &Theme, size: f32, h: f32) -> Vec<(f32, f32, Hsla)> {
     copies
 }
 
-/// Each line of `text`: its width in ems of the slide text, shaped in its font, plus `extra` ems on
-/// each side, and its height in slide-text lines. A second-language line is smaller and in its style.
-fn line_ratios(text: &str, extra: f32, t: &Theme, window: &Window) -> Vec<(f32, f32)> {
+/// Each line of `text`: its width in ems of the slide text, shaped in its font at `at` px, plus `extra`
+/// ems on each side, and its height in slide-text lines. A second-language line is smaller and in its style.
+fn line_ratios(text: &str, extra: f32, t: &Theme, at: f32, window: &Window) -> Vec<(f32, f32)> {
     let (primary, second) = (slide_font(t), secondary_font(t));
     text.lines()
         .map(|line| {
@@ -605,8 +609,8 @@ fn line_ratios(text: &str, extra: f32, t: &Theme, window: &Window) -> Vec<(f32, 
                 underline: None,
                 strikethrough: None,
             };
-            let shaped = window.text_system().shape_line(line.to_string().into(), px(100.), &[run], None);
-            ((f32::from(shaped.width) / 100. + 2.0 * extra) * scale, scale)
+            let shaped = window.text_system().shape_line(line.to_string().into(), px(at), &[run], None);
+            ((f32::from(shaped.width) / at + 2.0 * extra) * scale, scale)
         })
         .collect()
 }
