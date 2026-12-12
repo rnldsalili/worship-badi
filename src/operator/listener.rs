@@ -103,6 +103,7 @@ impl Operator {
             return window.push_notification(Notification::warning(message), cx);
         }
         let language = on_device.iter().find(|l| *l.tag() == locale).map_or_else(|| locale.clone(), |l| l.name().to_string());
+        // shortcut: hints are the Bible tab's names at start; a translation switched mid-sermon keeps them until a restart.
         let recognizer = SystemRecognizer::new().locale(locale).expected_phrases(listener::contextual_strings(&self.books));
         let speech = cx.new(|cx| SpeechState::new(cx).recognizer(recognizer).stop_timeout(Duration::from_secs(1)));
         let events = cx.subscribe_in(&speech, window, Self::on_speech);
