@@ -17,6 +17,7 @@ Song import and export, and backing up or restoring the whole library. Cross-cut
 - A song whose title and lyrics match one already in the library, or earlier in the same batch (case and surrounding whitespace ignored), is skipped. `add_songs` inserts the batch in one transaction; a file that fails to parse never stops the rest.
 - After an import, Settings notifies `Prefs`; the operator's `Prefs` observer reloads the song list as well as restyling.
 - Export writes one OpenLyrics file per song, never overwriting (`Title (2).xml`). The writers field goes out as a single `<author>` so it round-trips exactly. Round-trip is tested.
+- OpenLyrics song records: a second `<title>` ↔ alternate title (extra titles on import join with `; `), `<key>`, `<tempo type="bpm">` (other tempo types import as none), the first `<songbook name entry>`, `<themes>` ↔ tags and `<comments>` ↔ notes. Lines per slide has no OpenLyrics field and is not exported.
 - Text that is neither UTF-8 nor UTF-16 is read as Latin-1 (marked `shortcut:`).
 
 ## Backup and restore

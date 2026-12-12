@@ -52,12 +52,18 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   sections; a blank line starts a new slide. *Order* (`V1 C V2 C B C`) repeats sections;
   sections left out of it are skipped. Copyright and CCLI song number go in the footer of
   the first slide. *Theme* picks the song's look (*Default* follows the default song theme);
-  the preview beside the editor shows each slide in it. ⌘S saves. Type in the search box,
-  ↑/↓ and Enter to cue a song.
+  the preview beside the editor shows each slide in it. A song can also keep its key, tempo,
+  tags (comma-separated), song book and number, an alternate title, notes for you (never
+  shown on the output) and its own *Lines per slide* (*Default* follows Settings). ⌘S saves.
+  Type in the search box, ↑/↓ and Enter to cue a song: every word you type matches the start
+  of a word in the title, alternate title, writers, tags, song book number or lyrics (case and
+  accents ignored), titles first. Each song in the list shows its key and the day it was last
+  shown; click a tag above the list to list only songs with it, click it again to clear it.
 - **Bible** (⌘2): import a Zefania XML file from the translation menu, then type a
   reference (`John 3:16`, `jn 3:16-18`, `ps 23`, `1 cor 13:4-`) and press Enter, or click
   a book and chapter. A verse range shares slides where it fits. Anything that isn't a
-  reference searches the text (exact phrase first).
+  reference searches the text: every word matches the start of a word, case and accents
+  ignored, verses with the exact phrase first.
 - **Service** (⌘3): plan a service order ahead of time. The service's name is its title:
   double-click it (or choose *Rename…* in the menu beside it) to rename, Enter to keep the
   name, Esc to go back. The menu opens another service, starts a new one (named after today's
@@ -127,8 +133,8 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
     skipped, and files that can't be read are listed afterwards. *Import songs…* in an empty
     song list does the same.
   - *Export…* saves every song as an OpenLyrics file in a folder you pick, for other software
-    or a readable copy. Importing those files brings back the title, writers, copyright, CCLI
-    number, order and lyrics.
+    or a readable copy. Importing those files brings back the title, alternate title, writers,
+    copyright, CCLI number, key, tempo, song book, tags, notes, order and lyrics.
   - *Back up…* saves songs, Bibles, themes, settings and backgrounds in one `.zip` file.
   - *Restore…* checks a backup, then replaces the library with it and restarts. The library it
     replaces is kept in a `before-restore-…` folder next to `library.db`. Backups from a newer
