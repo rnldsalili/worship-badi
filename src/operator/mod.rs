@@ -2,6 +2,7 @@
 mod commands;
 mod controls;
 mod output_window;
+mod packages;
 mod palette;
 mod readiness;
 mod scripture;
@@ -756,6 +757,7 @@ impl Operator {
             )
             .child(self.render_live_controls(cx))
             .child(div().flex_1())
+            .children(self.render_inbox(cx))
             .child(status_badge(open, waiting, self.cleared, live.black, live.text.is_empty(), self.logo_up(), cx))
             .child(
                 Button::new("settings")

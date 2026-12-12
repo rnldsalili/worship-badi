@@ -22,7 +22,7 @@ pub fn default_name() -> String {
 }
 
 /// The local date and time through SQLite's strftime, which knows the time zone.
-fn local_time(format: &str) -> String {
+pub(crate) fn local_time(format: &str) -> String {
     local_time_at(format, "+0 days")
 }
 
@@ -78,7 +78,7 @@ pub fn library_dir(db: &Db) -> PathBuf {
     db.media_dir().parent().map(Path::to_path_buf).unwrap_or_default()
 }
 
-fn ditto(args: &[&OsStr]) -> Result<()> {
+pub(crate) fn ditto(args: &[&OsStr]) -> Result<()> {
     let out = Command::new("/usr/bin/ditto").args(args).output().context("can't run ditto")?;
     if !out.status.success() {
         bail!("{}", String::from_utf8_lossy(&out.stderr).trim());

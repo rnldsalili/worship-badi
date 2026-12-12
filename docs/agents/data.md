@@ -14,6 +14,7 @@ Read when: tables, columns, migrations, settings keys, media files, queries, the
 | Song usage | `record_song_use`, `song_usage_csv` | Detail: [songs](../features/songs.md#song-usage) |
 | Services | `Item`, `ServiceItem`, `services`, `service_items`, `save_service_items` | Item JSON tagged by `kind` with an optional `note`; `services.date` (v7); detail: [services](../features/services.md#data) |
 | Import, backup | `add_songs`, `schema_version`, `vacuum_into` | Detail: [library-files](../features/library-files.md) |
+| Service packages | `in_transaction`, `insert_service_rows`, `song_key`; serde on `Song` | Format and import: [packages](../features/packages.md) |
 
 ## Current contracts
 
@@ -24,6 +25,8 @@ Read when: tables, columns, migrations, settings keys, media files, queries, the
 - **Themes** store `id` and `name` in columns and everything else as JSON in `data` (`#[serde(default)]`). A row that fails to parse loads as the default look rather than failing. So a new `Theme` field only needs a default.
 - **Media:** imported backgrounds are copied into `media/` beside the library (`name-2.jpg` when taken); themes reference the copy, never the original, stored by its path relative to `media/` and resolved when loaded ([themes](../features/themes.md#model)). Deleting a theme does not delete its file.
 - Automatic backup keys `auto_backup` (`on`), `auto_backup_dir` and `auto_backup_keep` are read by `AutoBackup::load` in [settings/library.rs](../../src/settings/library.rs), not `Prefs` ([library-files](../features/library-files.md#automatic-backups)).
+- Inbox keys `inbox_dir` (folder; empty or missing = off) and `inbox_seen` (JSON list of imported or dismissed files: name, size, modified ms; newest 500) are read by [inbox.rs](../../src/inbox.rs), not `Prefs` ([packages](../features/packages.md#inbox)).
+- `Song` is serde (`#[serde(default)]`) because service packages carry it: a new `Song` field needs a default, and travels in packages with no other change.
 - `song_usage` is a snapshot (title, author, copyright, CCLI) keyed by song and local date, so editing or deleting the song keeps the history.
 - `LIKE` searches escape `%`, `_` and `\` with `like_escape`; reuse it wherever `LIKE` remains (the song title-prefix band).
 
@@ -37,6 +40,7 @@ Read when: tables, columns, migrations, settings keys, media files, queries, the
 
 - New column or table: add `MIGRATE_V<n+1>` (`BEGIN; …; PRAGMA user_version = n+1; COMMIT;`), add `if version < n+1` in `Db::init`, and add a test that upgrades an older library in place (see `migrates_v1_in_place`, `migrates_v2_to_v3_and_seeds_themes`).
 - Data seeded in a migration (like the preset themes at v3) must run in the same transaction as the schema change.
+- `in_transaction` wraps several calls in one transaction; inside it, never call a method that opens its own (`add_songs`, `save_service_items`, `import_bible`, `delete_theme`…): SQLite refuses a nested `BEGIN`.
 - Tests use `Db::open_in_memory()` (test-only; gives each test its own temp media dir). Keep new queries covered there.
 - Stage display keys (`stage_display`, `stage_layout`, `stage_sermon_minutes`) are read by the operator, not `Prefs`; values and defaults in [stage](../features/stage.md#layouts-timers-and-message).
 - Dropping or renaming a settings key strands users' saved values; read the old key as a fallback or leave it.

@@ -1001,6 +1001,13 @@ impl Operator {
                             .icon(IconName::Plus)
                             .label("New service")
                             .on_click(cx.listener(|this, _, window, cx| this.start_new_service(window, cx))),
+                    )
+                    .child(
+                        Button::new("import-first-service")
+                            .small()
+                            .ghost()
+                            .label("Import service…")
+                            .on_click(cx.listener(|this, _, window, cx| this.import_service(window, cx))),
                     ),
             );
         }
@@ -1013,7 +1020,7 @@ impl Operator {
             .ghost()
             .icon(IconName::ChevronDown)
             .accessibility_label("Services")
-            .tooltip("Open, add, date, check, rename or delete a service")
+            .tooltip("Open, add, date, check, rename, import, export or delete a service")
             .dropdown_menu(move |menu, _, _| {
                 // A long list scrolls (opening on the checked one) instead of running off the window.
                 let menu = services.iter().fold(menu.scrollable(true), |menu, (id, name, date)| {
@@ -1046,6 +1053,8 @@ impl Operator {
                 let menu = item(menu, "Rename…".into(), Self::start_rename);
                 let menu = item(menu, "Set date…".into(), Self::choose_date);
                 let menu = item(menu, "Check service…".into(), Self::check_service);
+                let menu = item(menu.separator(), "Import service…".into(), Self::import_service);
+                let menu = item(menu, "Export service…".into(), Self::export_service);
                 item(menu.separator(), format!("Delete \"{name}\"…").into(), Self::confirm_delete_service)
             });
         let entity = cx.entity().downgrade();
@@ -1821,7 +1830,7 @@ fn today_label() -> String {
 }
 
 /// `name`, or `name (2)`, `name (3)`… if a service is already called that.
-fn unique_name(name: &str, services: &[Service]) -> String {
+pub(super) fn unique_name(name: &str, services: &[Service]) -> String {
     let taken = |n: &str| services.iter().any(|s| s.1 == n);
     if !taken(name) {
         return name.to_string();

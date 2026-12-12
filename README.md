@@ -102,6 +102,22 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   of 9". Items are marked *Live* while on screen, *Loaded*, and *Up next* for what `]` loads
   when you have loaded something else; a deleted song or a removed translation shows as
   unavailable.
+- **Service packages**: *Export service…* in the services menu saves the open service as one
+  `.wbservice` file (named after the service and its date) with its songs, themes, background
+  pictures and videos, and the text of its Bible passages, so you can plan at home and the
+  operator gets everything in one file. *Import service…* (also in an empty Service tab), or
+  dropping the file on the window, adds it as a new service with its date and opens it; nothing
+  goes on screen. Songs already in the library (same title and lyrics) are reused, a theme that
+  looks the same is reused (one with the same name but another look comes in as "<name>
+  (imported)"), and a passage whose translation isn't installed becomes a custom slide with its
+  verses. A notice says what was added. Files from a newer version import what this version
+  understands, and the notice says so.
+- **Inbox**: choose a folder in Settings → Library → *Inbox folder* (one shared with iCloud
+  Drive, Dropbox or Syncthing). New service packages and song files in it (not in folders inside
+  it) appear in the *Inbox* menu in the toolbar, with a count; each can be imported or dismissed,
+  and is not offered again. The folder is checked at launch, every 2 minutes and with *Check
+  inbox*. Worship Badi never deletes, moves or changes anything in that folder; if it is missing
+  you get one warning and the app carries on.
 - **Command palette** (⌘K, works while typing too): one search over songs, Bible passages,
   the open service's items and actions (Black, Clear, logo, quick text, output lock, test
   pattern, identify displays, output, stage display, sermon timer, next/previous item, new song,
@@ -110,7 +126,8 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   nothing reaches the screen until you press Next. Esc clears what you typed, then closes it.
 - **Drag and drop**: drop files from Finder onto the window to import them. Song files, song
   folders and other apps' song libraries go through the same import as Settings → Library
-  (songs already here are skipped, unreadable files are listed); a Bible XML file is imported like *Import…* in the translation menu.
+  (songs already here are skipped, unreadable files are listed); a Bible XML file is imported like *Import…* in the translation menu,
+  and a `.wbservice` file like *Import service…*.
   Anything else (pictures, videos) is left alone, with a notice naming it.
 - **Slides**: the toggle in the slide header switches between a text list and thumbnails,
   each slide drawn as it will look on the output. Click a slide to show it.
@@ -200,6 +217,8 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
     time>.zip`. *Keep the last* (10 by default) deletes older automatic backups in that folder;
     nothing else there is touched. If the folder is missing (say, an unplugged drive) you get one
     warning and the app carries on.
+  - *Inbox folder* (off until you choose one) watches a shared folder for service packages and
+    song files; *Turn off* stops it. See **Inbox** above.
 - **Song usage**: each song shown on the output is noted once per day. *Export…* under
   Settings → Song usage saves them as a CSV file (date, title, author, CCLI song number,
   copyright) for your CCLI report.
