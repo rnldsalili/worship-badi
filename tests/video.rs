@@ -13,19 +13,22 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 use video::Player;
 
-/// Polls like a window at ~120 Hz for `time`, calling `each` after every poll.
-fn run(player: &mut Player, time: Duration, mut each: impl FnMut(&Player) -> bool) -> anyhow::Result<()> {
+/// Polls like a window redrawn when `next_frame_in` says, for `time`, calling `each` after
+/// every poll. Returns the number of polls.
+fn run(player: &mut Player, time: Duration, mut each: impl FnMut(&Player) -> bool) -> anyhow::Result<u32> {
     let start = Instant::now();
+    let mut polls = 0;
     while start.elapsed() < time {
-        // SAFETY: reads an immutable CoreFoundation constant.
-        let mode = unsafe { kCFRunLoopDefaultMode };
-        CFRunLoop::run_in_mode(mode, 0.008, false);
         player.poll()?;
+        polls += 1;
         if !each(player) {
             break;
         }
+        // SAFETY: reads an immutable CoreFoundation constant.
+        let mode = unsafe { kCFRunLoopDefaultMode };
+        CFRunLoop::run_in_mode(mode, player.next_frame_in().as_secs_f64(), false);
     }
-    Ok(())
+    Ok(polls)
 }
 
 fn main() {
@@ -53,7 +56,7 @@ fn main() {
 
     // The 1 s clip keeps playing through two loops without a visible stall.
     let (mut frames, mut longest, mut last, mut changed) = (0, Duration::ZERO, first, Instant::now());
-    run(&mut player, Duration::from_millis(2500), |p| {
+    let polls = run(&mut player, Duration::from_millis(2500), |p| {
         let frame = p.frame.as_ref().unwrap();
         if !std::ptr::eq(&**frame, &*last) {
             frames += 1;
@@ -63,9 +66,10 @@ fn main() {
         true
     })
     .unwrap();
-    println!("video: {frames} new frames in 2.5 s, longest gap {longest:?}");
+    println!("video: {frames} new frames in 2.5 s from {polls} polls, longest gap {longest:?}");
     assert!(frames >= 65, "only {frames} new frames in 2.5 s at 30 fps");
     assert!(longest < Duration::from_millis(150), "stalled {longest:?}");
+    assert!(polls < frames * 3 / 2, "{polls} polls for {frames} frames: redrawing faster than the video");
 
     // Files that can't be played fail instead of staying black forever.
     let garbage = dir.join("garbage.mp4");
