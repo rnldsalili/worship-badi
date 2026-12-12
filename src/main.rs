@@ -1,7 +1,9 @@
 mod bible;
 mod db;
+mod library;
 mod operator;
 mod output;
+mod settings;
 mod song;
 mod theme;
 mod video;
@@ -19,11 +21,14 @@ fn main() -> anyhow::Result<()> {
             .ok_or_else(|| anyhow::anyhow!("no data directory"))?
             .join("worship-badi/library.db"),
     };
-    let db = db::Db::open(&path)?;
+    let db = std::rc::Rc::new(db::Db::open(&path)?);
+    let prefs = library::Prefs::load(&db)?;
 
     gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).run(move |cx| {
         gpui_kit::init(cx);
         Theme::change(ThemeMode::Dark, None, cx);
+        let prefs = cx.new(|_| prefs);
+        cx.set_global(library::Library { db: db.clone(), prefs });
         operator::bind_keys(cx);
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);

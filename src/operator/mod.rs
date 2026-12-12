@@ -20,6 +20,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 
 actions!(
@@ -78,7 +79,7 @@ struct SlideItem {
 }
 
 pub struct Operator {
-    db: Db,
+    db: Rc<Db>,
     focus: FocusHandle,
     live: Entity<Live>,
     output: Option<AnyWindowHandle>,
@@ -126,7 +127,7 @@ pub struct Operator {
 }
 
 impl Operator {
-    pub fn new(db: Db, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(db: Rc<Db>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let song_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search songs"));
