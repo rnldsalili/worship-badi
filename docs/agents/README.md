@@ -27,12 +27,12 @@ Do not read every doc by default. Search a symbol or path first and read its own
 | Startup, windows, globals, `Library`/`Prefs`, how a change reaches the output, logs | [architecture.md](architecture.md) | `src/main.rs`, `src/library.rs`, `src/diag.rs` |
 | Table, column, migration, settings key, media folder, queries, full-text search (FTS5), CSV | [data.md](data.md) | `src/db.rs` |
 | What the output shows, fades, black/clear, layer order, font fitting, previews, thumbnails, projector window, projector disconnect/reconnect, video backgrounds | [rendering.md](rendering.md) | `src/output.rs`, `src/layers.rs`, `src/video.rs` |
-| Operator window, key bindings, slide list, cue/live, Settings window, notifications, appearance, accessibility | [ui.md](ui.md) | `src/operator/`, `src/settings/mod.rs` |
+| Operator window, key bindings, Keyboard Shortcuts sheet (⌘/), slide list, cue/live, Settings window, notifications, appearance, accessibility | [ui.md](ui.md) | `src/operator/`, `src/settings/mod.rs` |
 | Build, run, tests, clippy, formatting, scratch library, video test, project skills | [development.md](development.md) | `Cargo.toml`, `tests/`, `examples/` |
 | Release, app bundle, dmg, signing, entitlements, usage descriptions, notarization, bundle id, minimum macOS, app icon | [release.md](../release.md) | `scripts/bundle.sh`, `scripts/make-icon.sh`, `assets/icon/` |
 | Update context, classify docs, fix stale information | [maintain-docs skill](../../.agents/skills/maintain-docs/SKILL.md), [documentation.md](documentation.md) | `docs/agents`, `docs/features` |
 
-Cross-cutting tasks combine topics: a new setting → data + ui; a new theme field → [themes](../features/themes.md) + data + rendering; a new key → ui + the root `README.md` key table.
+Cross-cutting tasks combine topics: a new setting → data + ui; a new theme field → [themes](../features/themes.md) + data + rendering; a new key → ui (its `SHORTCUTS` row) + the root `README.md` key table.
 
 ## Feature docs
 
@@ -61,7 +61,7 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | `src/main.rs`, `src/library.rs`, `src/diag.rs` | [architecture.md](architecture.md) |
 | `src/db.rs` | [data.md](data.md) |
 | `src/output.rs`, `src/video.rs`, `src/operator/output_window.rs`, `tests/video.rs`, `examples/video_demo.rs` | [rendering.md](rendering.md) |
-| `src/operator/mod.rs`, `src/settings/mod.rs` | [ui.md](ui.md) |
+| `src/operator/mod.rs`, `src/operator/shortcuts.rs`, `src/settings/mod.rs` | [ui.md](ui.md) |
 | `src/song.rs`, `src/chords.rs`, `src/operator/songs.rs` | [songs.md](../features/songs.md) |
 | `src/operator/arrangements.rs` | [songs.md](../features/songs.md#named-arrangements), [services.md](../features/services.md#song-items-own-choices) |
 | `src/bible.rs`, `src/operator/scripture.rs` | [bible.md](../features/bible.md) |

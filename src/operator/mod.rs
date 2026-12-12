@@ -13,8 +13,11 @@ mod print;
 mod readiness;
 mod scripture;
 mod service;
+mod shortcuts;
 mod songs;
 mod stage;
+
+pub use shortcuts::ShowShortcuts;
 
 use crate::bible::{Book, Verse};
 use crate::db::{Db, Item, Song};
@@ -106,6 +109,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("delete", RemoveItem, Some(NOT_TYPING)),
         // In `Operator`, so it opens while a field has focus.
         KeyBinding::new("cmd-k", palette::TogglePalette, Some("Operator")),
+        KeyBinding::new("cmd-/", shortcuts::ShowShortcuts, Some("Operator")),
     ]);
     controls::bind_keys(cx);
     print::bind_keys(cx);
@@ -1356,6 +1360,7 @@ impl Render for Operator {
             .on_key_down(cx.listener(Self::on_key))
             .on_action(cx.listener(|this, _: &palette::TogglePalette, window, cx| this.toggle_palette(window, cx)))
             .on_action(cx.listener(|this, _: &print::Print, window, cx| this.open_print(window, cx)))
+            .on_action(cx.listener(|this, _: &shortcuts::ShowShortcuts, window, cx| this.show_shortcuts(window, cx)))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.import_dropped(paths.paths(), window, cx)))
             .relative()
             .map(|d| Self::control_actions(d, cx))
