@@ -215,8 +215,10 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
 
   The display menu also has *Identify displays* (each display shows its number for 3 seconds)
   and *Show test pattern* (a grid, circles, grey steps, colour bars and the safe-area edges,
-  for lining up the projector; Esc or the next slide takes it away). Each theme sets how long
-  its slides fade in (Settings → Themes → Effects → *Transition*; 0 is a hard cut).
+  for lining up the projector; Esc or the next slide takes it away). Each theme sets how its
+  slides come in (Settings → Themes → Effects → *Transition*: Fade, Cut, Slide, Zoom, or Rise,
+  line by line; *Preview* plays it) and how long that takes (*Length*; 0 is a hard cut). With
+  Reduce Motion on, every style crossfades.
 
   If the projector disconnects (a loose cable, a power cycle), the output window closes at once,
   so it never lands on your own screen, and *Black* turns on. The toolbar shows *Projector
