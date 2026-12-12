@@ -2,7 +2,16 @@
 
 Lyrics and Bible projection for macOS, built with Rust and [GPUI](https://gpui-kit.com).
 
-## Run
+## Install
+
+Open `Worship Badi <version>.dmg` and drag *Worship Badi* to *Applications*. It needs
+macOS 12 or later. If the build wasn't signed with a Developer ID, macOS warns the first
+time: right-click the app → *Open*, or *System Settings → Privacy & Security → Open Anyway*.
+
+There is no auto-update, so nothing can interrupt a live service. To update, quit the app and
+replace it in *Applications* with the new one. The library and logs stay where they are.
+
+## Run from source
 
 ```sh
 cargo run --release
@@ -11,6 +20,26 @@ cargo run --release
 The Rust toolchain is pinned in `rust-toolchain.toml` (rustup installs it on first build).
 The library lives in `~/Library/Application Support/worship-badi/library.db`
 (set `WORSHIP_BADI_DB=/path/to.db` to use another one).
+
+## Build a release
+
+```sh
+scripts/bundle.sh               # this Mac's architecture
+scripts/bundle.sh --universal   # Apple silicon and Intel (adds the Rust targets if missing)
+```
+
+This writes `target/bundle/Worship Badi.app` and `target/bundle/Worship Badi <version>.dmg`,
+using only the Xcode command-line tools and rustup. The version comes from `Cargo.toml`.
+Optional environment variables:
+
+- `SIGN_IDENTITY="Developer ID Application: … (TEAMID)"` signs with hardened runtime;
+  without it the app is signed ad hoc and Gatekeeper warns on other Macs.
+- `NOTARY_PROFILE=<profile>` notarizes and staples the dmg (create the profile once with
+  `xcrun notarytool store-credentials`). Needs `SIGN_IDENTITY`.
+- `BUNDLE_ID` (default `org.worshipbadi.WorshipBadi`) and `BUILD_NUMBER` (default: the version).
+
+The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×1024) and run
+`scripts/make-icon.sh` to rebuild the checked-in `AppIcon.icns`.
 
 ## Use
 
