@@ -178,8 +178,9 @@ impl Operator {
             ("Bible tab", Some(Box::new(ShowBible))),
             ("Service tab", Some(Box::new(ShowService))),
         ];
+        let actions = actions.into_iter().chain(output_layers::palette_actions());
         // Black and Logo have no Action: "." and "l" are read in `on_key`, so their rows draw their own key.
-        let actions = actions.into_iter().filter(|(label, _)| matches(q, label)).map(|(label, action)| match action {
+        let actions = actions.filter(|(label, _)| matches(q, label)).map(|(label, action)| match action {
             Some(action) => (CommandItem::new().label(label).action(action), Target::Action),
             None => {
                 let (key, target) = if label == "Black" { (".", Target::Black) } else { ("L", Target::Logo) };
