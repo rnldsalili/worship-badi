@@ -166,7 +166,7 @@ impl Operator {
             ("Show test pattern", Some(Box::new(controls::ShowTestPattern))),
             ("Identify displays", Some(Box::new(controls::IdentifyDisplays))),
             ("Clear", Some(Box::new(ToggleClear))),
-            ("Toggle output", Some(Box::new(ToggleOutput))),
+            ("Show or hide outputs", Some(Box::new(ToggleOutput))),
             ("Toggle stage display", Some(Box::new(ToggleStage))),
             ("Start/pause sermon timer", Some(Box::new(ToggleSermonTimer))),
             ("Next service item", Some(Box::new(NextItem))),
