@@ -1,6 +1,7 @@
 //! The Settings window (⌘,): general options, the library's files and backups, and the theme
 //! editor. Changes apply as they are made: saved to the library first, then shared through
 //! `Prefs` for the operator to redraw.
+mod duplicates;
 mod library;
 mod overlay;
 mod themes;

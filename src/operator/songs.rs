@@ -188,6 +188,36 @@ impl Operator {
         self.theme = theme::pick(&prefs.themes, &[song.theme_id, prefs.song_theme]);
     }
 
+    /// After Settings merged duplicate songs ([crate::library::MergedSongs]): nothing here points at
+    /// a deleted song. The loaded song and its service item move to the song kept, the open service
+    /// is read again, and an editor on a merged song closes, unless it has unsaved edits: then a
+    /// removed song's editor saves as a new song, so the edits aren't lost.
+    pub(super) fn follow_merged_songs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let merged = std::mem::take(&mut cx.default_global::<crate::library::MergedSongs>().0);
+        if merged.is_empty() {
+            return;
+        }
+        let kept = |id: i64| merged.get(&id).copied().or(merged.values().any(|&k| k == id).then_some(id));
+        if let Some(id) = self.song.as_ref().and_then(|s| kept(s.id)) {
+            self.song = self.db.song(id).inspect_err(|e| log::error!("{e:#}")).ok().flatten();
+        }
+        if let Some(Item::Song { song_id, .. }) = &mut self.song_item
+            && let Some(&id) = merged.get(song_id)
+        {
+            *song_id = id;
+        }
+        if let Some(ed) = &mut self.editor
+            && kept(ed.original.id).is_some()
+        {
+            if ed.value(cx) == ed.original {
+                self.editor = None;
+            } else if merged.contains_key(&ed.original.id) {
+                ed.original.id = 0;
+            }
+        }
+        self.refresh_service(window, cx);
+    }
+
     pub(super) fn edit_song(&mut self, song: Song, window: &mut Window, cx: &mut Context<Self>) {
         self.unless_unsaved(window, cx, move |this, window, cx| {
             let input = |value: &str, placeholder: &'static str, window: &mut Window, cx: &mut Context<Self>| {

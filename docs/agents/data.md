@@ -14,6 +14,7 @@ Read when: tables, columns, migrations, settings keys, media files, queries, the
 | Song usage | `record_song_use`, `song_usage_csv` | Detail: [songs](../features/songs.md#song-usage) |
 | Services | `Item`, `ServiceItem`, `services`, `service_items`, `save_service_items` | Item JSON tagged by `kind` with an optional `note`; song items' optional `arrangement`, `theme_id`, `max_lines`; `services.date` (v7); detail: [services](../features/services.md#data) |
 | Import, backup | `add_songs`, `schema_version`, `vacuum_into` | Detail: [library-files](../features/library-files.md) |
+| Duplicate songs | `merge_songs`, `song_use_counts`, `song_services` | Detail: [library-files](../features/library-files.md#duplicate-songs) |
 | Service packages | `in_transaction`, `insert_service_rows`, `song_key`; serde on `Song` | Format and import: [packages](../features/packages.md) |
 
 ## Current contracts
@@ -30,6 +31,7 @@ Read when: tables, columns, migrations, settings keys, media files, queries, the
 - Automatic backup keys `auto_backup` (`on`), `auto_backup_dir` and `auto_backup_keep` are read by `AutoBackup::load` in [settings/library.rs](../../src/settings/library.rs), not `Prefs` ([library-files](../features/library-files.md#automatic-backups)).
 - `song_arrangements` (v9) holds songs' named orders, cascading with the song. `save_song` rewrites a song's rows from `Song.arrangements` inside a `SAVEPOINT`, not a transaction, because `add_songs` already holds one ([songs](../features/songs.md#named-arrangements)).
 - Inbox keys `inbox_dir` (folder; empty or missing = off) and `inbox_seen` (JSON list of imported or dismissed files: name, size, modified ms; newest 500) are read by [inbox.rs](../../src/inbox.rs), not `Prefs` ([packages](../features/packages.md#inbox)).
+- `duplicates_dismissed` (JSON list of song id lists marked not duplicates) is read and written by [settings/duplicates.rs](../../src/settings/duplicates.rs), not `Prefs`.
 - `Song` is serde (`#[serde(default)]`) because service packages carry it: a new `Song` field needs a default, and travels in packages with no other change.
 - `song_usage` is a snapshot (title, author, copyright, CCLI) keyed by song and local date, so editing or deleting the song keeps the history.
 - `LIKE` searches escape `%`, `_` and `\` with `like_escape`; reuse it wherever `LIKE` remains (the song title-prefix band).
@@ -45,7 +47,7 @@ Read when: tables, columns, migrations, settings keys, media files, queries, the
 
 - New column or table: add `MIGRATE_V<n+1>` (`BEGIN; …; PRAGMA user_version = n+1; COMMIT;`), add `if version < n+1` in `Db::init`, and add a test that upgrades an older library in place (see `migrates_v1_in_place`, `migrates_v2_to_v3_and_seeds_themes`).
 - Data seeded in a migration (like the preset themes at v3) must run in the same transaction as the schema change.
-- `in_transaction` wraps several calls in one transaction; inside it, never call a method that opens its own (`add_songs`, `save_service_items`, `import_bible`, `delete_theme`…): SQLite refuses a nested `BEGIN`.
+- `in_transaction` wraps several calls in one transaction; inside it, never call a method that opens its own (`add_songs`, `save_service_items`, `import_bible`, `delete_theme`, `merge_songs`…): SQLite refuses a nested `BEGIN`. `save_song` and `delete_song` use savepoints, so they nest.
 - Tests use `Db::open_in_memory()` (test-only; gives each test its own temp media dir). Keep new queries covered there.
 - Stage display keys (`stage_display`, `stage_layout`, `stage_sermon_minutes`) are read by the operator, not `Prefs`; values and defaults in [stage](../features/stage.md#layouts-timers-and-message).
 - Dropping or renaming a settings key strands users' saved values; read the old key as a fallback or leave it.

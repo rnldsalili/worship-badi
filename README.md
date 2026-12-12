@@ -271,6 +271,14 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
     left behind.
   - A song whose title and lyrics are already in the library is skipped, and files that can't be
     read are listed afterwards. *Import songs…* in an empty song list does the same.
+  - *Find duplicates* lists songs that are probably one song imported twice (the same title or
+    alternate title, ignoring case, accents, punctuation, a leading "The" and a bracketed "(Live)",
+    or the same opening lines and mostly the same lyrics), most likely first, with each song's
+    writers, key, first line, how often it was shown and the services using it. Pick the song to
+    keep, compare the lyrics side by side, then *Merge…* shows what will happen before you
+    confirm: the others' service items, song usage and named arrangements move to the kept song,
+    its empty details are filled from them, and they are deleted. *Not duplicates* hides the group
+    for good, until another song joins it.
   - *Export songs* saves every song in a folder you pick, for other software or a readable
     copy: *OpenLyrics…* writes `.xml` files, and importing them brings back the title, alternate
     title, writers, copyright, CCLI number, key, tempo, song book, tags, notes, order, lyrics and

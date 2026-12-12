@@ -687,11 +687,104 @@ impl Db {
     }
 
     pub fn delete_song(&self, id: i64) -> Result<()> {
+        // A savepoint, not a transaction: `merge_songs` deletes inside its own.
+        self.conn.execute_batch("SAVEPOINT delete_song")?;
+        let deleted = self.conn.execute("DELETE FROM songs WHERE id = ?1", [id]);
+        let deleted = deleted.map_err(Into::into).and_then(|_| index_song(&self.conn, id, ""));
+        let end = if deleted.is_ok() { "RELEASE delete_song" } else { "ROLLBACK TO delete_song; RELEASE delete_song" };
+        self.conn.execute_batch(end)?;
+        deleted
+    }
+
+    /// Merges songs `remove` into song `keep`, in one transaction, committed only when `apply`
+    /// (false = a dry run for the preview). Service items pointing at a removed song point at
+    /// `keep` (their JSON otherwise byte for byte as it was), song usage moves, named arrangements
+    /// `keep` lacks by name are copied, its empty fields are filled from the removed songs in order,
+    /// then the removed songs are deleted.
+    pub fn merge_songs(&self, keep: i64, remove: &[i64], apply: bool) -> Result<MergeReport> {
         let tx = self.conn.unchecked_transaction()?;
-        tx.execute("DELETE FROM songs WHERE id = ?1", [id])?;
-        index_song(&tx, id, "")?;
-        tx.commit()?;
-        Ok(())
+        let mut kept = self.song(keep)?.context("the song to keep no longer exists")?;
+        let mut report = MergeReport::default();
+        let remove: Vec<i64> = remove.iter().copied().filter(|&id| id != keep).collect();
+        for &id in &remove {
+            let song = self.song(id)?.with_context(|| format!("song {id} no longer exists"))?;
+            let fields = [
+                ("author", &mut kept.author, &song.author),
+                ("copyright", &mut kept.copyright, &song.copyright),
+                ("CCLI number", &mut kept.ccli, &song.ccli),
+                ("key", &mut kept.key, &song.key),
+                ("tags", &mut kept.tags, &song.tags),
+                ("song book", &mut kept.songbook, &song.songbook),
+                ("song book number", &mut kept.songbook_number, &song.songbook_number),
+                ("alternate title", &mut kept.alt_title, &song.alt_title),
+                ("notes", &mut kept.notes, &song.notes),
+            ];
+            for (name, field, from) in fields {
+                if field.trim().is_empty() && !from.trim().is_empty() {
+                    field.clone_from(from);
+                    report.filled.push(name);
+                }
+            }
+            if kept.tempo == 0 && song.tempo != 0 {
+                kept.tempo = song.tempo;
+                report.filled.push("tempo");
+            }
+            for (name, order) in &song.arrangements {
+                if kept.named_arrangement(name).is_none() {
+                    kept.arrangements.push((name.clone(), order.clone()));
+                    report.arrangements.push(name.clone());
+                }
+            }
+            // A day both were shown stays one use (the key is song and day).
+            let moved = "UPDATE OR IGNORE song_usage SET song_id = ?1 WHERE song_id = ?2";
+            report.usage += self.conn.execute(moved, [keep, id])?;
+            self.conn.execute("DELETE FROM song_usage WHERE song_id = ?1", [id])?;
+            report.removed.push(song.title);
+        }
+        let rows: Vec<(i64, String)> = {
+            let mut stmt = self.conn.prepare("SELECT id, data FROM service_items")?;
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?
+        };
+        for (id, data) in rows {
+            if let Some(data) = repoint_song_item(&data, &remove, keep) {
+                self.conn.execute("UPDATE service_items SET data = ?1 WHERE id = ?2", params![data, id])?;
+                report.items += 1;
+            }
+        }
+        self.save_song(&kept)?;
+        for &id in &remove {
+            self.delete_song(id)?;
+        }
+        if apply {
+            tx.commit()?;
+        }
+        Ok(report)
+    }
+
+    /// Times each song was shown (days in `song_usage`), by song id.
+    pub fn song_use_counts(&self) -> Result<std::collections::HashMap<i64, i64>> {
+        let mut stmt = self.conn.prepare("SELECT song_id, COUNT(*) FROM song_usage GROUP BY song_id")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The names of the services with an item for each song, once each, by song id.
+    pub fn song_services(&self) -> Result<std::collections::HashMap<i64, Vec<String>>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT services.name, service_items.data FROM service_items
+             JOIN services ON services.id = service_items.service_id ORDER BY services.id DESC",
+        )?;
+        let mut by_song: std::collections::HashMap<i64, Vec<String>> = std::collections::HashMap::new();
+        for row in stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+            let (name, data) = row?;
+            if let Ok(ServiceItem { item: Item::Song { song_id, .. }, .. }) = serde_json::from_str(&data) {
+                let names = by_song.entry(song_id).or_default();
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+        }
+        Ok(by_song)
     }
 
     /// Adds new songs in one transaction, skipping any whose title and lyrics match a song
@@ -971,6 +1064,58 @@ impl Db {
         tx.commit()?;
         Ok(ids)
     }
+}
+
+/// What `Db::merge_songs` did, or would do: service items repointed, usage days moved, named
+/// arrangements copied, fields filled (names, once per removed song that filled one) and the
+/// removed songs' titles.
+#[derive(Debug, Default, PartialEq)]
+pub struct MergeReport {
+    pub items: usize,
+    pub usage: usize,
+    pub arrangements: Vec<String>,
+    pub filled: Vec<&'static str>,
+    pub removed: Vec<String>,
+}
+
+/// A song item row's JSON pointing at `to` instead of one of `from`, every other byte unchanged;
+/// None when the row is not a song item for one of `from`.
+fn repoint_song_item(data: &str, from: &[i64], to: i64) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(data).ok()?;
+    let id = value.get("song_id")?.as_i64()?;
+    if value.get("kind")?.as_str()? != "song" || !from.contains(&id) {
+        return None;
+    }
+    // The top-level `song_id` value's bytes: walk strings and nesting, so no text inside a string
+    // and no nested object's key can match.
+    let bytes = data.as_bytes();
+    let (mut depth, mut i) = (0usize, 0usize);
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' => {
+                let start = i + 1;
+                i = start;
+                while bytes[i] != b'"' {
+                    i += if bytes[i] == b'\\' { 2 } else { 1 };
+                }
+                let key = &data[start..i];
+                i += 1;
+                let rest = data[i..].trim_start();
+                if depth == 1 && key == "song_id" && rest.starts_with(':') {
+                    let value = rest[1..].trim_start();
+                    let at = data.len() - value.len();
+                    let len = value.find(|c: char| !(c.is_ascii_digit() || c == '-')).unwrap_or(value.len());
+                    return Some(format!("{}{to}{}", &data[..at], &data[at + len..]));
+                }
+                continue;
+            }
+            b'{' | b'[' => depth += 1,
+            b'}' | b']' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        i += 1;
+    }
+    None
 }
 
 /// What makes two songs duplicates for an import: title and lyrics, ignoring case and
@@ -1701,6 +1846,76 @@ mod tests {
             let loaded: Vec<Item> = db.service_items(service)?.into_iter().map(|it| it.item).collect();
             assert_eq!(loaded, [chosen.clone(), Item::song(1, "Joy".into())]);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn repointing_a_song_item_changes_only_its_song_id() {
+        let row = r#"{"kind":"song", "song_id" : 7,"title":"\"song_id\":7","note":"x","future":{"song_id":7}}"#;
+        let moved = repoint_song_item(row, &[7], 12).unwrap();
+        assert_eq!(moved, row.replacen(" 7,", " 12,", 1));
+        assert_eq!(repoint_song_item(row, &[8], 12), None);
+        assert_eq!(repoint_song_item(r#"{"kind":"custom","song_id":7}"#, &[7], 12), None);
+        assert_eq!(repoint_song_item("not json", &[7], 12), None);
+    }
+
+    #[test]
+    fn merging_songs_moves_items_usage_and_arrangements() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let keep = db.save_song(&Song {
+            author: "Kept Author".into(),
+            arrangements: vec![("Short".into(), "V1 C".into())],
+            ..song("Amazing Grace", "how sweet")
+        })?;
+        let gone = db.save_song(&Song {
+            author: "Other".into(),
+            ccli: "22025".into(),
+            tempo: 72,
+            arrangements: vec![("short".into(), "C".into()), ("Long".into(), "V1 C V2 C".into())],
+            ..song("Amazing Grace (Live)", "how sweet unique")
+        })?;
+        let other = db.save_song(&song("Other", ""))?;
+        let service = db.create_service("Sunday")?;
+        let item =
+            Item::Song { song_id: gone, title: "AG".into(), arrangement: Some("Long".into()), theme_id: Some(3), max_lines: None };
+        let noted = ServiceItem { note: "slow".into(), ..ServiceItem::new(item) };
+        db.save_service_items(service, &[noted, ServiceItem::new(Item::song(other, "Other".into()))])?;
+        let usage =
+            "INSERT INTO song_usage (song_id, day, title, author, copyright, ccli) VALUES (?1, ?2, '', '', '', '')";
+        for (id, day) in [(keep, "2026-01-04"), (gone, "2026-01-04"), (gone, "2026-01-11")] {
+            db.conn.execute(usage, params![id, day])?;
+        }
+        let rows = |db: &Db| -> Result<Vec<String>> {
+            let mut stmt = db.conn.prepare("SELECT data FROM service_items ORDER BY position")?;
+            Ok(stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+        };
+        let before = rows(&db)?;
+
+        // The dry run reports and changes nothing.
+        let preview = db.merge_songs(keep, &[gone], false)?;
+        assert_eq!(rows(&db)?, before);
+        assert!(db.song(gone)?.is_some());
+        let report = db.merge_songs(keep, &[gone], true)?;
+        assert_eq!(report, preview);
+        assert_eq!(report.items, 1);
+        assert_eq!(report.usage, 1);
+        assert_eq!(report.arrangements, ["Long"]);
+        assert_eq!(report.filled, ["CCLI number", "tempo"]);
+        assert_eq!(report.removed, ["Amazing Grace (Live)"]);
+
+        let after = rows(&db)?;
+        assert_eq!(after[0], before[0].replace(&format!(r#""song_id":{gone}"#), &format!(r#""song_id":{keep}"#)));
+        assert_eq!(after[1], before[1]);
+        assert!(db.song(gone)?.is_none());
+        let kept = db.song(keep)?.unwrap();
+        assert_eq!((kept.author.as_str(), kept.ccli.as_str(), kept.tempo), ("Kept Author", "22025", 72));
+        assert_eq!(kept.arrangements, [("Short".into(), "V1 C".into()), ("Long".into(), "V1 C V2 C".into())]);
+        assert_eq!(db.song_use_counts()?, std::collections::HashMap::from([(keep, 2)]));
+        let sunday = || vec!["Sunday".to_string()];
+        assert_eq!(db.song_services()?, std::collections::HashMap::from([(keep, sunday()), (other, sunday())]));
+        // Search follows: the removed song's own words are gone from the index.
+        assert!(db.search_songs("unique")?.is_empty());
+        assert!(db.merge_songs(keep, &[gone], true).is_err());
         Ok(())
     }
 

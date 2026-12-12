@@ -54,6 +54,13 @@ pub struct Library {
 
 impl Global for Library {}
 
+/// Songs merged away in Settings → Library → Find duplicates, by removed id → kept id. The operator
+/// takes it when the prefs change, to move what it holds of a removed song to the kept one.
+#[derive(Default)]
+pub struct MergedSongs(pub std::collections::HashMap<i64, i64>);
+
+impl Global for MergedSongs {}
+
 #[cfg(test)]
 mod tests {
     use super::Prefs;

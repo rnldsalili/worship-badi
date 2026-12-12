@@ -1,0 +1,351 @@
+//! Settings → Library → Find duplicates: groups of songs that are probably one song
+//! ([crate::duplicates]), each to merge into the song kept or to mark as not duplicates.
+use super::{library, report};
+use crate::db::{Db, MergeReport, Song};
+use crate::duplicates::{self, Group};
+use crate::library::MergedSongs;
+use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
+use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::notification::Notification;
+use gpui_kit::component::radio::Radio;
+use gpui_kit::component::{ActiveTheme, Disableable, Sizable, StyledExt, WindowExt, h_flex, v_flex};
+use gpui_kit::prelude::*;
+use gpui_kit::*;
+use std::collections::{HashMap, HashSet};
+
+/// The `duplicates_dismissed` setting: JSON list of id sets marked not duplicates.
+const DISMISSED: &str = "duplicates_dismissed";
+// shortcut: only the most likely groups are drawn (the list isn't virtualized); merging or
+// dismissing brings the next ones up. Upgrade to a uniform list if libraries show hundreds.
+const SHOWN: usize = 40;
+
+pub(super) fn open(window: &mut Window, cx: &mut App) {
+    let Some(panel) = report(Panel::load(&library(cx).0), window, cx) else { return };
+    let panel = cx.new(|_| panel);
+    window.open_dialog(cx, move |dialog, _, _| dialog.title("Duplicate songs").w(px(860.)).child(panel.clone()));
+}
+
+/// One group as offered: which song to keep, songs left out of the merge, lyrics side by side,
+/// and the merge preview while confirming.
+struct Card {
+    group: Group,
+    keep: i64,
+    left_out: HashSet<i64>,
+    compare: bool,
+    preview: Option<MergeReport>,
+}
+
+impl Card {
+    /// The songs merged into `keep`.
+    fn merged(&self) -> Vec<i64> {
+        self.group.ids.iter().copied().filter(|id| *id != self.keep && !self.left_out.contains(id)).collect()
+    }
+}
+
+struct Panel {
+    songs: HashMap<i64, Song>,
+    uses: HashMap<i64, i64>,
+    services: HashMap<i64, Vec<String>>,
+    cards: Vec<Card>,
+}
+
+impl Panel {
+    fn load(db: &Db) -> anyhow::Result<Panel> {
+        let all = db.search_songs("")?;
+        let dismissed = duplicates::parse_dismissed(db.setting(DISMISSED)?.as_deref());
+        let groups = duplicates::find(&all).into_iter().filter(|g| !duplicates::is_dismissed(g, &dismissed));
+        let uses = db.song_use_counts()?;
+        let services = db.song_services()?;
+        // Keep the song used most, then the one in most services, then the oldest.
+        let rank = |id: &i64| (uses.get(id).copied().unwrap_or(0), services.get(id).map_or(0, Vec::len), -id);
+        let cards = groups
+            .map(|group| Card {
+                keep: group.ids.iter().copied().max_by_key(rank).unwrap_or_default(),
+                group,
+                left_out: HashSet::new(),
+                compare: false,
+                preview: None,
+            })
+            .collect();
+        Ok(Panel { songs: all.into_iter().map(|s| (s.id, s)).collect(), uses, services, cards })
+    }
+
+    fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(panel) = report(Panel::load(&library(cx).0), window, cx) {
+            *self = panel;
+        }
+        cx.notify();
+    }
+
+    fn not_duplicates(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let db = library(cx).0;
+        let saved = db.setting(DISMISSED).and_then(|value| {
+            let value = duplicates::dismiss(&duplicates::parse_dismissed(value.as_deref()), &self.cards[ix].group);
+            db.set_setting(DISMISSED, &value)
+        });
+        if report(saved, window, cx).is_some() {
+            self.cards.remove(ix);
+            cx.notify();
+        }
+    }
+
+    /// Merge…: a dry run of the merge, shown in the card to confirm.
+    fn preview(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let card = &self.cards[ix];
+        let preview = report(library(cx).0.merge_songs(card.keep, &card.merged(), false), window, cx);
+        self.cards[ix].preview = preview;
+        cx.notify();
+    }
+
+    fn merge(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let (db, prefs) = library(cx);
+        let (keep, merged) = (self.cards[ix].keep, self.cards[ix].merged());
+        let Some(done) = report(db.merge_songs(keep, &merged, true), window, cx) else { return };
+        let title = self.songs.get(&keep).map_or_else(String::new, |s| s.title.clone());
+        cx.default_global::<MergedSongs>().0.extend(merged.iter().map(|&id| (id, keep)));
+        // The operator reloads songs and follows the merge whenever the prefs change.
+        prefs.update(cx, |_, cx| cx.notify());
+        window.push_notification(Notification::success(summary(&title, &done, true)), cx);
+        self.reload(window, cx);
+    }
+
+    fn render_song(&self, ix: usize, id: i64, cx: &mut Context<Self>) -> Div {
+        let theme = cx.theme();
+        let card = &self.cards[ix];
+        let Some(song) = self.songs.get(&id) else { return div() };
+        let keep = card.keep == id;
+        let first = first_line(&song.lyrics);
+        let details: Vec<String> = [
+            (!song.author.is_empty()).then(|| song.author.clone()),
+            (!song.key.is_empty()).then(|| format!("Key {}", song.key)),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let uses = match self.uses.get(&id).copied().unwrap_or(0) {
+            0 => "Never shown".to_string(),
+            1 => "Shown on 1 day".to_string(),
+            n => format!("Shown on {n} days"),
+        };
+        let services = match self.services.get(&id) {
+            Some(names) => format!("In {}", names.join(", ")),
+            None => "In no service".into(),
+        };
+        h_flex()
+            .gap_3()
+            .py_1p5()
+            .items_start()
+            .child(
+                Radio::new(("keep", id as u64))
+                    .checked(keep)
+                    .accessibility_label(format!("Keep {}", song.title))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let card = &mut this.cards[ix];
+                        card.keep = id;
+                        card.left_out.remove(&id);
+                        card.preview = None;
+                        cx.notify();
+                    })),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_0p5()
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .child(div().text_sm().font_medium().truncate().child(song.title.clone()))
+                            .when(keep, |d| d.child(div().text_xs().text_color(theme.success).child("Keep"))),
+                    )
+                    .child(div().text_xs().text_color(theme.muted_foreground).truncate().child(details.join(" · ")))
+                    .child(div().text_xs().italic().truncate().child(first))
+                    .child(
+                        div().text_xs().text_color(theme.muted_foreground).truncate().child(format!("{uses} · {services}")),
+                    ),
+            )
+            .when(!keep, |d| {
+                d.child(
+                    Checkbox::new(("merge", id as u64)).label("Merge").checked(!card.left_out.contains(&id)).on_click(
+                        cx.listener(move |this, checked: &bool, _, cx| {
+                            let card = &mut this.cards[ix];
+                            if *checked { card.left_out.remove(&id) } else { card.left_out.insert(id) };
+                            card.preview = None;
+                            cx.notify();
+                        }),
+                    ),
+                )
+            })
+    }
+
+    fn render_card(&self, ix: usize, cx: &mut Context<Self>) -> Stateful<Div> {
+        let theme = cx.theme().clone();
+        let card = &self.cards[ix];
+        let header = format!("{}% likely · {}", card.group.confidence, card.group.reason);
+        let compare = card.compare.then(|| {
+            let songs = card.group.ids.iter().filter_map(|id| self.songs.get(id));
+            h_flex().gap_2().items_start().children(songs.map(|song| {
+                v_flex()
+                    .id(("lyrics", song.id as u64))
+                    .flex_1()
+                    .min_w_0()
+                    .max_h(px(260.))
+                    .overflow_y_scroll()
+                    .p_2()
+                    .rounded_md()
+                    .bg(theme.secondary)
+                    .child(div().text_xs().font_semibold().pb_1().child(song.title.clone()))
+                    .child(div().text_xs().whitespace_normal().child(song.lyrics.clone()))
+            }))
+        });
+        let actions = match &card.preview {
+            Some(preview) => {
+                let title = self.songs.get(&card.keep).map_or_else(String::new, |s| s.title.clone());
+                v_flex()
+                    .gap_2()
+                    .p_2()
+                    .rounded_md()
+                    .bg(theme.warning.opacity(0.12))
+                    .child(div().text_xs().child(summary(&title, preview, false)))
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .justify_end()
+                            .child(Button::new(("cancel", ix)).label("Cancel").small().outline().on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    this.cards[ix].preview = None;
+                                    cx.notify();
+                                },
+                            )))
+                            .child(
+                                Button::new(("merge", ix))
+                                    .label("Merge")
+                                    .small()
+                                    .with_variant(ButtonVariant::Danger)
+                                    .on_click(cx.listener(move |this, _, window, cx| this.merge(ix, window, cx))),
+                            ),
+                    )
+            }
+            None => v_flex().child(
+                h_flex()
+                    .gap_2()
+                    .justify_end()
+                    .child(
+                        Button::new(("compare", ix))
+                            .label(if card.compare { "Hide lyrics" } else { "Compare lyrics" })
+                            .small()
+                            .ghost()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.cards[ix].compare ^= true;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new(("not-duplicates", ix))
+                            .label("Not duplicates")
+                            .small()
+                            .outline()
+                            .on_click(cx.listener(move |this, _, window, cx| this.not_duplicates(ix, window, cx))),
+                    )
+                    .child(
+                        Button::new(("merge-preview", ix))
+                            .label("Merge…")
+                            .small()
+                            .outline()
+                            .disabled(card.merged().is_empty())
+                            .on_click(cx.listener(move |this, _, window, cx| this.preview(ix, window, cx))),
+                    ),
+            ),
+        };
+        v_flex()
+            .id(("duplicate-group", ix))
+            .gap_1()
+            .p_3()
+            .rounded_lg()
+            .border_1()
+            .border_color(theme.border)
+            .child(div().text_xs().font_semibold().text_color(theme.muted_foreground).child(header))
+            .children(card.group.ids.iter().map(|&id| self.render_song(ix, id, cx)))
+            .children(compare)
+            .child(actions)
+    }
+}
+
+impl Render for Panel {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let muted = cx.theme().muted_foreground;
+        let intro = match self.cards.len() {
+            0 => "No likely duplicates. Groups marked Not duplicates aren't offered again.".to_string(),
+            n if n > SHOWN => format!("{n} groups of likely duplicates; the {SHOWN} most likely are shown."),
+            1 => "1 group of likely duplicates.".to_string(),
+            n => format!("{n} groups of likely duplicates."),
+        };
+        let help = "Pick the song to keep. Merging moves the others' service items, song usage and named \
+                    arrangements to it, fills its empty details from them, then deletes them.";
+        v_flex()
+            .gap_3()
+            .child(div().text_sm().child(intro))
+            .when(!self.cards.is_empty(), |d| d.child(div().text_xs().text_color(muted).child(help)))
+            .child(
+                v_flex()
+                    .id("duplicate-groups")
+                    .max_h(px(560.))
+                    .overflow_y_scroll()
+                    .gap_3()
+                    .children((0..self.cards.len().min(SHOWN)).map(|ix| self.render_card(ix, cx))),
+            )
+    }
+}
+
+/// The first lyric line, without chords.
+fn first_line(lyrics: &str) -> String {
+    let text = crate::chords::strip_lyrics(lyrics);
+    let line = text.lines().map(str::trim).find(|l| !l.is_empty() && !crate::chords::is_section(l));
+    line.unwrap_or("(no lyrics)").to_string()
+}
+
+/// What merging into `title` does (`done` false: will do), in a sentence or two.
+fn summary(title: &str, report: &MergeReport, done: bool) -> String {
+    let count = |n: usize, one: &str, many: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {many}") };
+    let removed = report.removed.iter().map(|t| format!("\"{t}\"")).collect::<Vec<_>>().join(", ");
+    let mut parts = vec![
+        format!("{} moved", count(report.items, "service item", "service items")),
+        format!("{} of song usage moved", count(report.usage, "day", "days")),
+    ];
+    if !report.arrangements.is_empty() {
+        parts.push(format!("arrangements copied: {}", report.arrangements.join(", ")));
+    }
+    let mut filled: Vec<&str> = vec![];
+    for f in &report.filled {
+        if !filled.contains(f) {
+            filled.push(f);
+        }
+    }
+    if !filled.is_empty() {
+        parts.push(format!("filled in: {}", filled.join(", ")));
+    }
+    let (head, deleted) = if done { ("Merged", "deleted") } else { ("Merge", "will be deleted") };
+    format!("{head} {removed} into \"{title}\": {}. {removed} {deleted}.", parts.join("; "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MergeReport, first_line, summary};
+
+    #[test]
+    fn summary_reads_as_a_sentence() {
+        let report = MergeReport {
+            items: 1,
+            usage: 3,
+            arrangements: vec!["Long".into()],
+            filled: vec!["key", "key"],
+            removed: vec!["Grace (Live)".into()],
+        };
+        assert_eq!(
+            summary("Grace", &report, true),
+            "Merged \"Grace (Live)\" into \"Grace\": 1 service item moved; 3 days of song usage moved; \
+             arrangements copied: Long; filled in: key. \"Grace (Live)\" deleted."
+        );
+        assert_eq!(first_line("[Verse]\n\n[G]Amazing [C]grace\nhow sweet"), "Amazing grace");
+    }
+}
