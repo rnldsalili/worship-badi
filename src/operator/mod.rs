@@ -1675,7 +1675,10 @@ fn library_tab(label: &'static str, short: &'static str, icon: IconName) -> Tab 
     Tab::new()
         .flex_1()
         .aria_label(t!(label))
-        .tooltip(move |window, cx| Tooltip::new(SharedString::from(t!(label))).build(window, cx))
+        // Only where the tab shows a shorter word: a tooltip repeating the label under it says nothing.
+        .when(t!(label) != t!(short), |tab| {
+            tab.tooltip(move |window, cx| Tooltip::new(SharedString::from(t!(label))).build(window, cx))
+        })
         // Absolute: the tab's 16 pt side padding would leave the label 15 pt.
         .child(
             v_flex()
