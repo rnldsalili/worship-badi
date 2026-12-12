@@ -26,8 +26,8 @@ pub struct Live {
     pub countdown: Option<Instant>,
     /// The projector test pattern instead of the text, caption and footer.
     pub test_pattern: bool,
-    /// Audience message, corner overlay and Clear background: kept across slide changes, hidden
-    /// by the test pattern (message and overlay) and by Black ([layers](crate::layers)).
+    /// Audience message, corner overlay, captions and Clear background: kept across slide changes,
+    /// hidden by the test pattern (message, overlay, captions) and by Black ([layers](crate::layers)).
     pub layers: Layers,
 }
 
@@ -183,14 +183,17 @@ impl Render for OutputView {
             d.child(layer(render_text(old, size, window)).opacity(1.0 - fade))
         })
         .child(layer(render_text(&self.shown, size, window)).opacity(fade))
-        // Overlay, then the message fading in over the one it replaces; the test pattern hides both.
+        // Overlay, then the message fading in over the one it replaces, then the captions (never
+        // faded: they change word by word); the test pattern hides them all.
         .when(!self.shown.test_pattern, |d| {
             let fade = ease_in_out(message_t);
             let old = self.prev_message.as_ref().and_then(|(old, _)| old.as_ref());
-            d.children(self.shown.layers.overlay.as_ref().map(|o| layer(layers::render_overlay(o, size))))
+            let l = &self.shown.layers;
+            d.children(l.overlay.as_ref().map(|o| layer(layers::render_overlay(o, size))))
                 .children(old.map(|m| layer(layers::render_message(m, size, window, cx)).opacity(1.0 - fade)))
-                .children(self.shown.layers.message.as_ref().map(|m| {
-                    layer(layers::render_message(m, size, window, cx)).opacity(fade)
+                .children(l.message.as_ref().map(|m| layer(layers::render_message(m, size, window, cx)).opacity(fade)))
+                .children(l.captions.as_ref().map(|c| {
+                    layer(layers::render_captions(c, l.message.as_deref(), size, window, cx))
                 }))
         })
         .when(black_level > 0.0, |d| d.child(layer(div().bg(black())).opacity(black_level)))
@@ -216,7 +219,7 @@ pub fn cover_screen(window: &Window) {
     ns_window.setFrame_display(screen.frame(), true);
 }
 
-/// A whole slide (background, text, overlay, message and the black overlay) sized to fit `size`.
+/// A whole slide (background, text, overlay, message, captions and the black overlay) sized to fit `size`.
 /// Everything is a proportion of `size`, so the operator's small previews look exactly like the
 /// output. Thumbnails and NEXT pass slides with no layers.
 pub fn render_slide(live: &Live, size: Size<Pixels>, window: &mut Window, cx: &mut App) -> Div {
@@ -229,7 +232,10 @@ pub fn render_slide(live: &Live, size: Size<Pixels>, window: &mut Window, cx: &m
         .when(!live.test_pattern, |d| {
             let overlay = live.layers.overlay.as_ref().map(|o| layers::render_overlay(o, size));
             let message = live.layers.message.as_ref().map(|m| layers::render_message(m, size, window, cx));
-            d.children(overlay.into_iter().chain(message).map(|l| l.absolute().inset_0()))
+            let captions = live.layers.captions.as_ref().map(|c| {
+                layers::render_captions(c, live.layers.message.as_deref(), size, window, cx)
+            });
+            d.children(overlay.into_iter().chain(message).chain(captions).map(|l| l.absolute().inset_0()))
         })
         .when(live.black, |d| d.child(div().absolute().inset_0().bg(black())))
 }
@@ -635,7 +641,7 @@ mod tests {
         let slide = |text: &str, layers: Layers| Live { text: text.into(), layers, ..Live::default() };
         let since = std::time::Instant::now();
         let message = Some(Arc::new(Message { text: "Car GBX 123".into(), style: MessageStyle::default(), since }));
-        let shown = Layers { message, overlay: Some(Arc::new(Overlay::default())), hide_background: false };
+        let shown = Layers { message, overlay: Some(Arc::new(Overlay::default())), ..Layers::default() };
         // A message or overlay coming or going leaves text and background alone.
         assert_eq!(fades(&slide("one", Layers::default()), &slide("one", shown.clone())), (false, false));
         assert_eq!(fades(&slide("one", shown.clone()), &slide("one", Layers::default())), (false, false));
@@ -645,5 +651,22 @@ mod tests {
         assert_eq!(fades(&slide("one", bare.clone()), &slide("one", Layers::default())), (false, true));
         // The next slide under a message fades the text as before.
         assert_eq!(fades(&slide("one", shown.clone()), &slide("two", shown)), (true, false));
+    }
+
+    #[test]
+    fn captions_never_crossfade() {
+        use crate::layers::{CaptionStyle, Captions, Layers};
+        let said = |previous: &str, current: &str| Layers {
+            captions: Some(Arc::new(Captions { previous: previous.into(), current: current.into(), style: CaptionStyle::default() })),
+            ..Layers::default()
+        };
+        let slide = |text: &str, layers: Layers| Live { text: text.into(), layers, ..Live::default() };
+        // Turning them on or off, each new word and the recognizer chaining leave the slide alone.
+        assert_eq!(fades(&slide("one", Layers::default()), &slide("one", said("", "grace"))), (false, false));
+        assert_eq!(fades(&slide("one", said("", "grace")), &slide("one", said("", "grace and"))), (false, false));
+        assert_eq!(fades(&slide("one", said("", "grace and")), &slide("one", said("grace and", ""))), (false, false));
+        assert_eq!(fades(&slide("one", said("", "grace")), &slide("one", Layers::default())), (false, false));
+        // They stay up across the next slide, which fades as before.
+        assert_eq!(fades(&slide("one", said("", "grace")), &slide("two", said("", "grace"))), (true, false));
     }
 }

@@ -50,7 +50,7 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | Logo screen (`l`), quick text (⌘T), output lock (⌘L), test pattern, identify displays, transition length, audience messages / alerts / ticker (⌘J), corner overlay, clear background, clear all (⇧Esc) | [live-controls.md](../features/live-controls.md) | [rendering.md](rendering.md), [ui.md](ui.md) |
 | Print (⌘P), PDF, run sheet, lyric sheets, hand-outs, page setup, Preview, Core Text, CGPDFContext | [print.md](../features/print.md) | [ui.md](ui.md), [data.md](data.md) |
 | Service packages (`.wbservice`), export/import service, shared inbox folder, Inbox menu, `inbox_dir`, `inbox_seen` | [packages.md](../features/packages.md) | [services.md](../features/services.md), [data.md](data.md) |
-| Sermon Listener, ⌘⇧L, Listen tab, speech recognition, spoken references, microphone permission, `listener_locale` | [listener.md](../features/listener.md) | [ui.md](ui.md), [bible.md](../features/bible.md) |
+| Sermon Listener, ⌘⇧L, Listen tab, speech recognition, spoken references, microphone permission, `listener_locale`, live captions on the output, ⌘⇧C, `captions` setting | [listener.md](../features/listener.md) | [ui.md](ui.md), [bible.md](../features/bible.md) |
 
 ## Source map
 
@@ -70,7 +70,7 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | `src/operator/controls.rs`, `src/operator/output_layers.rs`, `src/layers.rs`, `src/settings/overlay.rs` | [live-controls.md](../features/live-controls.md) |
 | `src/operator/print/` | [print.md](../features/print.md) |
 | `src/package.rs`, `src/inbox.rs`, `src/operator/packages.rs` | [packages.md](../features/packages.md) |
-| `src/listener.rs`, `src/operator/listener.rs` | [listener.md](../features/listener.md) |
+| `src/listener.rs`, `src/operator/listener.rs`, `src/settings/captions.rs` | [listener.md](../features/listener.md) |
 | `src/songfile.rs`, `src/songimport/`, `src/backup.rs`, `src/settings/library.rs` | [library-files.md](../features/library-files.md) |
 | `Cargo.toml`, `rust-toolchain.toml` | [development.md](development.md) |
 | `scripts/`, `assets/icon/`, `assets/logo/` | [release.md](../release.md) |

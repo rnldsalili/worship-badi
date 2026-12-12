@@ -409,6 +409,7 @@ impl Operator {
             }),
         }
         self.refresh_overlay(cx);
+        self.refresh_captions(cx);
         cx.notify();
     }
 

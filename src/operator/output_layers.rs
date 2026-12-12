@@ -39,11 +39,11 @@ impl Operator {
             .on_action(cx.listener(|this, _: &ClearAll, window, cx| this.clear_all(window, cx)))
     }
 
-    fn layers(&self, cx: &App) -> layers::Layers {
+    pub(super) fn layers(&self, cx: &App) -> layers::Layers {
         self.live.read(cx).layers.clone()
     }
 
-    fn set_layers(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut layers::Layers)) {
+    pub(super) fn set_layers(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut layers::Layers)) {
         self.live.update(cx, |live, cx| {
             f(&mut live.layers);
             cx.notify();
@@ -112,8 +112,8 @@ impl Operator {
         }
     }
 
-    /// ⇧Esc: text, background, message and overlay off at once; Black stays as it is. Esc brings the
-    /// text back, Clear background the background.
+    /// ⇧Esc: text, background, message, overlay and captions off at once (listening goes on); Black
+    /// stays. Esc brings the text back, Clear background the background, ⌘⇧C the captions.
     pub(super) fn clear_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.locked_out(window, cx) {
             return;
