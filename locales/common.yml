@@ -27,14 +27,6 @@ _version: 2
   ko: "확인"
   id: "OK"
 
-"Close":
-  en: "Close"
-  fil: "Isara"
-  es: "Cerrar"
-  pt-BR: "Fechar"
-  ko: "닫기"
-  id: "Tutup"
-
 "Done":
   en: "Done"
   fil: "Tapos na"
@@ -194,14 +186,6 @@ _version: 2
   pt-BR: "Ocultar"
   ko: "숨기기"
   id: "Sembunyikan"
-
-"On":
-  en: "On"
-  fil: "Naka-on"
-  es: "Activado"
-  pt-BR: "Ativado"
-  ko: "켬"
-  id: "Nyala"
 
 "Off":
   en: "Off"

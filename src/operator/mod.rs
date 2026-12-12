@@ -261,6 +261,9 @@ impl Operator {
             this.song_search.update(cx, |s, cx| s.set_placeholder(t!("Search songs"), window, cx));
             this.reference.update(cx, |s, cx| s.set_placeholder(t!("John 3:16, or words to find"), window, cx));
             this.service_name.update(cx, |s, cx| s.set_placeholder(t!("Service name"), window, cx));
+            // Service row labels and the song list's "last shown" dates are made when read, not drawn.
+            this.refresh_service(window, cx);
+            this.refresh_last_shown();
         })
         .detach();
         cx.on_release(|_, cx| cx.quit()).detach();

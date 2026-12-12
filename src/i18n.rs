@@ -150,8 +150,6 @@ mod tests {
 
     /// Keys looked up only from data that no `t!("…")` or `tk!("…")` literal names.
     const DYNAMIC: &[&str] = &[];
-    /// Shared words in locales/common.yml that the screens converted later will use; delete each once it is.
-    const NOT_YET_USED: &[&str] = &["Add", "Clear", "Close", "Done", "Edit", "Hide", "On", "Show"];
 
     fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
         for entry in std::fs::read_dir(dir).unwrap() {
@@ -305,7 +303,7 @@ mod tests {
         }
         for (key, entry) in &keys {
             let file = &entry.file;
-            if !used.contains_key(key) && !DYNAMIC.contains(&key.as_str()) && !NOT_YET_USED.contains(&key.as_str()) {
+            if !used.contains_key(key) && !DYNAMIC.contains(&key.as_str()) {
                 errors.push(format!("{file}: \"{key}\" is used nowhere in src/ (looked up from data? add it to DYNAMIC)"));
             }
             if entry.values.len() != LANGUAGES.len() {
