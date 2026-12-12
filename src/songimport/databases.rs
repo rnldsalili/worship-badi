@@ -151,9 +151,10 @@ fn openlp_lyrics(xml: &str) -> String {
     tidy(lines)
 }
 
-/// OpenLP slide text: `{br}` breaks the line; formatting tags (`{r}`…`{/r}`) and `[G]` chords go.
+/// OpenLP slide text: `{br}` breaks the line; formatting tags (`{r}`…`{/r}`) and other bracketed
+/// text go; `[G]` chords stay. A line left with one chord alone would read as a section, so it goes.
 fn openlp_text(text: &str) -> String {
-    let (mut out, mut close) = (String::new(), None);
+    let (mut out, mut close, mut bracket) = (String::new(), None, String::new());
     for c in text.replace("{br}", "\n").chars() {
         match (close, c) {
             // A bracket left open ends with its line.
@@ -162,13 +163,21 @@ fn openlp_text(text: &str) -> String {
                 out.push('\n');
             }
             (None, '{') => close = Some('}'),
-            (None, '[') => close = Some(']'),
+            (None, '[') => {
+                close = Some(']');
+                bracket.clear();
+            }
             (None, c) => out.push(c),
+            (Some(']'), ']') if crate::chords::is_chord(&bracket) => {
+                close = None;
+                out += &format!("[{bracket}]");
+            }
             (Some(end), c) if c == end => close = None,
-            (Some(_), _) => {}
+            (Some(_), c) => bracket.push(c),
         }
     }
-    out
+    let lone_chord = |l: &&str| crate::chords::strip(l).trim().is_empty() && !crate::chords::is_chord_line(l);
+    out.split('\n').filter(|l| !lone_chord(l) || l.trim().is_empty()).collect::<Vec<_>>().join("\n")
 }
 
 /// EasyWorship 6 and 7: `song` (rowid, title, author, copyright, vendor_id = CCLI number) in
@@ -243,7 +252,7 @@ pub(super) mod tests {
     fn openlp_songs() -> Result<()> {
         let dir = temp_dir("openlp")?;
         let xml = "<?xml version='1.0' encoding='UTF-8'?>\n<song version=\"1.0\"><lyrics>\
-                   <verse type=\"v\" label=\"1\"><![CDATA[Amazing {r}grace{/r} how sweet\nthe sound[---]That saved a [G]wretch{br}like me]]></verse>\
+                   <verse type=\"v\" label=\"1\"><![CDATA[Amazing {r}grace{/r} how sweet\nthe sound[---]That saved a [G]wretch{br}like [x]me{br}[D]{br}[G] [C]]]></verse>\
                    <verse type=\"c\" label=\"1\"><![CDATA[My chains are gone]]></verse>\
                    <verse type=\"b\" label=\"1\">Bridge &amp; more</verse><verse type=\"o\" label=\"\"><![CDATA[odd]]></verse></lyrics></song>";
         let conn = Connection::open(dir.join("songs.sqlite"))?;
@@ -265,7 +274,7 @@ pub(super) mod tests {
         assert_eq!((s.copyright.as_str(), s.ccli.as_str(), s.arrangement.as_str()), ("Public Domain", "22025", "V1 C1 V1 C1 B1"));
         assert_eq!(
             s.lyrics,
-            "[Verse 1]\nAmazing grace how sweet\nthe sound\n\nThat saved a wretch\nlike me\n\n[Chorus 1]\nMy chains are gone\n\n\
+            "[Verse 1]\nAmazing grace how sweet\nthe sound\n\nThat saved a [G]wretch\nlike me\n[G] [C]\n\n[Chorus 1]\nMy chains are gone\n\n\
              [Bridge 1]\nBridge & more\n\n[Other]\nodd"
         );
         let order: Vec<String> = crate::song::parse_slides(&s.lyrics, &s.arrangement, 0).into_iter().map(|s| s.label).collect();

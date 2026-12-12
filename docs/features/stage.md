@@ -1,6 +1,6 @@
 # Stage display
 
-A confidence monitor for the band, singers and preacher: the slide on screen now, the next one, item titles, the time of day, a running countdown, service and sermon timers and a stage-only message, in one of four layouts. Cross-cutting rules: [rendering.md](../agents/rendering.md), [ui.md](../agents/ui.md).
+A confidence monitor for the band, singers and preacher: the slide on screen now, the next one, item titles, the time of day, a running countdown, service and sermon timers and a stage-only message, in one of five layouts. Cross-cutting rules: [rendering.md](../agents/rendering.md), [ui.md](../agents/ui.md).
 
 ## Source
 
@@ -8,6 +8,7 @@ A confidence monitor for the band, singers and preacher: the slide on screen now
 |---|---|
 | Stage window, view, display choice, display sync, clock | [operator/stage.rs](../../src/operator/stage.rs) (`stage_screen`, `choose_stage`, `sync_stage`) |
 | Layouts, timers, message, their menu items and toolbar readout | `StageControls`, `StageLayout`, `Stopwatch`, `sermon_text`, `stage_controls_menu`, `render_stage_timers` in [operator/stage.rs](../../src/operator/stage.rs) |
+| Chords layout drawing, the chord text for now and next | `chord_chart`, `Operator::stage_chords` in [operator/chord_chart.rs](../../src/operator/chord_chart.rs) |
 | What's next (shared with the NEXT preview) | `up_next` and pure `next_target` in [operator/mod.rs](../../src/operator/mod.rs); `first_slide`, `item_at` in [operator/service.rs](../../src/operator/service.rs) |
 | Shared window plumbing with the output | `projection_window`, `screen_list`, `from_outside` in [operator/output_window.rs](../../src/operator/output_window.rs) |
 
@@ -31,12 +32,18 @@ A confidence monitor for the band, singers and preacher: the slide on screen now
 
 ## Layouts, timers and message
 
-- **Layouts** (`stage_layout` setting, default `lyrics`; an unknown value falls back to it): *Lyrics* (now, then NEXT below), *Lyrics, large* (the slide alone, `large_theme`), *Next up* (now and next at equal height) and *Timer* (huge clock and timers, no words). Every layout keeps the CLEARED/BLACK badge, the countdown and the message banner in its header or body.
+- **Layouts** (`stage_layout` setting, default `lyrics`; an unknown value falls back to it): *Lyrics* (now, then NEXT below), *Lyrics, large* (the slide alone, `large_theme`), *Next up* (now and next at equal height), *Timer* (huge clock and timers, no words) and *Chords* (below). Every layout keeps the CLEARED/BLACK badge, the countdown and the message banner in its header or body.
 - **Timers** are session state (`Stopwatch`, lost at quit): *Service* and *Sermon*, counting up as m:ss, h:mm:ss from an hour. Started, paused and reset from the Stage menu; ⌘⇧T (`ToggleSermonTimer`, `Operator` context, works while typing) and the toolbar readout start/pause the sermon timer. A timer shows once started.
 - **Sermon target** (`stage_sermon_minutes` setting, default 30, picked from `SERMON_LENGTHS`): `sermon_text` turns amber in the last 5 minutes (target included), red past it, then shows overtime as `+m:ss`.
 - While a timer runs, a one-second task (`StageControls.tick`) notifies the operator so the toolbar readout ticks; the stage needs none, its own one-second tick recomputes `StageInfo`.
 - **Message**: *Stage message…* opens a dialog (text field, preset buttons that send at once, Send, Clear); *Clear stage message* in the menu. A banner 14% of the height, amber with black text, flashing white for 3 s via `with_animation` keyed by the message's number. GPUI draws a one-shot animation's end state under Reduce Motion, so the end state must stay steady amber.
 
+## Chords layout
+
+- *Chords* (`chords`) draws now and next like *Lyrics*, but from `SlideItem.chords` ([songs](songs.md#chords)): each line split into words that never wrap apart, every chord in `CHORD` blue at 60% of the lyric size stacked over the text it starts, so it begins where its syllable begins; chord-only lines as a row of chords. `fit` sizes the lyrics to the line count (a chord row adds 60%) and an estimated width (marked `shortcut:`). A slide without chords (a passage, a custom slide) is drawn by `render_text` as in *Lyrics*. No other layout shows chords: the other layouts read `Live.text`, which never has them.
+- `StageInfo.now_chords`/`next_chords` are filled only in this layout. The next slide's index comes from `next_target` with `up_next`'s arguments; the following service item's first slide (at an item's end) shows its plain words (marked `shortcut:`). Text that isn't the slide's own (a countdown, quick text) falls back to `Live.text`.
+- **Transpose for the band** (`StageControls.transpose`, session only, −11…11): Stage menu *Down a semitone*, *Up a semitone*, *Reset*; the header shows *Transpose +2* in this layout. It moves the stage chords only, spelled for the loaded song's key moved as much; the song is transposed in its editor instead.
+
 ## Tests and verification
 
-`next_target`, `stage_screen`, timer formatting, sermon pace thresholds and overtime, `Stopwatch`, and layout/length setting fallbacks have unit tests. Layouts, timers, message and ⌘⇧T were not checked in the running app. Checked in the running app on one screen (normal window): slide, clock, NEXT across items, CLEARED/BLACK, countdown, ⌘⇧M, relaunch. Not verified: anything needing a second display (full-screen stage, disconnect, output clash), the toolbar menu, light appearance. On a single laptop macOS pauses drawing the stage window while it is fully covered.
+`next_target`, `stage_screen`, timer formatting, sermon pace thresholds and overtime, `Stopwatch`, layout/length setting fallbacks, and the Chords layout's word grouping and sizing have unit tests. The Chords layout and band transpose were not checked in the running app. Layouts, timers, message and ⌘⇧T were not checked in the running app. Checked in the running app on one screen (normal window): slide, clock, NEXT across items, CLEARED/BLACK, countdown, ⌘⇧M, relaunch. Not verified: anything needing a second display (full-screen stage, disconnect, output clash), the toolbar menu, light appearance. On a single laptop macOS pauses drawing the stage window while it is fully covered.

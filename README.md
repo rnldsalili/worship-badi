@@ -57,6 +57,12 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   the preview beside the editor shows each slide in it. A song can also keep its key, tempo,
   tags (comma-separated), song book and number, an alternate title, notes for you (never
   shown on the output) and its own *Lines per slide* (*Default* follows Settings). ⌘S saves.
+  Chords for the band go inline, before the syllable they're played on:
+  `[G]Amazing [G7]grace, how [C]sweet the [G]sound`, also mid-word (`glo[D]ry`). A line of only
+  chords (`[G] [C] [D]`) is a chord line. The audience never sees chords or chord lines, and
+  lines per slide count only sung lines; a bracket alone on its line (`[Chorus]`, even `[C]`)
+  still starts a section. *Transpose* − / + beside *Key* moves every chord a semitone and the
+  key with them (spelled with flats in F, B♭, E♭, A♭, D♭, G♭ and their minors); save to keep it.
   Type in the search box, ↑/↓ and Enter to cue a song: every word you type matches the start
   of a word in the title, alternate title, writers, tags, song book number or lyrics (case and
   accents ignored), titles first. Each song in the list shows its key and the day it was last
@@ -203,8 +209,13 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
 
   The *Stage* menu also holds:
   - *Layout*: *Lyrics* (as above), *Lyrics, large* (only the slide on screen, as large as it
-    fits), *Next up* (the slide now and the next one at the same size, for singers) or *Timer*
-    (a huge clock and the timers, for the pulpit). The choice is remembered.
+    fits), *Next up* (the slide now and the next one at the same size, for singers), *Timer*
+    (a huge clock and the timers, for the pulpit) or *Chords* (the slide now and the next one
+    with each chord in blue above the syllable it's played on; slides without chords look as in
+    *Lyrics*). The choice is remembered. Only *Chords* shows chords.
+  - *Transpose for the band*: *Down a semitone*, *Up a semitone* and *Reset* move the chords on
+    the stage only (the header shows e.g. *Transpose +2*), for a capo or a singer's key. The song
+    itself doesn't change, and it starts at none at each launch.
   - *Timers*: a *Service* and a *Sermon* timer that count up (12:34, then 1:02:03 past an hour);
     start, pause and reset them here. ⌘⇧T starts or pauses the sermon timer. Pick the *Sermon
     length* (30 minutes unless you change it): on the stage the sermon timer turns amber in the
@@ -238,8 +249,9 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   - *Import…* adds songs from one or many files, or from every song file directly inside a
     folder you pick: plain text (the first line is the title; lines like `Verse 1`, `Chorus` or
     `Bridge:` start sections), CCLI SongSelect lyrics `.txt` (song number, writers and copyright
-    come from the footer) and `.usr` files, OpenLyrics `.xml` (with its verse order), ChordPro
-    (`.cho`, `.chordpro`, `.chopro`, `.pro`; chords are dropped) and OpenSong files.
+    come from the footer) and `.usr` files, OpenLyrics `.xml` (with its verse order and chords),
+    ChordPro (`.cho`, `.chordpro`, `.chopro`, `.pro`; chords are kept, tabs are dropped) and
+    OpenSong files. OpenLP libraries keep their chords too.
   - It also reads other presentation apps' songs, with their title, writers, copyright, CCLI
     number and, where the app keeps one, the section order: an OpenLP library (`songs.sqlite`),
     an EasyWorship 6 or 7 library (pick `Songs.db`; `SongWords.db` must be in the same folder),
@@ -249,9 +261,11 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
     left behind.
   - A song whose title and lyrics are already in the library is skipped, and files that can't be
     read are listed afterwards. *Import songs…* in an empty song list does the same.
-  - *Export…* saves every song as an OpenLyrics file in a folder you pick, for other software
-    or a readable copy. Importing those files brings back the title, alternate title, writers,
-    copyright, CCLI number, key, tempo, song book, tags, notes, order and lyrics.
+  - *Export songs* saves every song in a folder you pick, for other software or a readable
+    copy: *OpenLyrics…* writes `.xml` files, and importing them brings back the title, alternate
+    title, writers, copyright, CCLI number, key, tempo, song book, tags, notes, order, lyrics and
+    chords. *ChordPro…* writes `.cho` chord sheets (title, writers, key, tempo, copyright, CCLI
+    number, sections and chords; not the order) for the band's apps.
   - *Back up…* saves songs, Bibles, themes, settings and backgrounds in one `.zip` file.
   - *Restore…* checks a backup, then replaces the library with it and restarts. The library it
     replaces is kept in a `before-restore-…` folder next to `library.db`. Backups from a newer

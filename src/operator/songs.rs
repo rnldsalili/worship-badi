@@ -238,6 +238,19 @@ impl Operator {
         window.focus(&self.focus, cx);
     }
 
+    /// The editor's Transpose buttons: every chord in the lyrics and the key move by `semitones`,
+    /// spelled for the new key. An edit like typing: saved with Save.
+    fn transpose_song(&mut self, semitones: i32, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ed) = &self.editor else { return };
+        let (lyrics, key) = (ed.lyrics.read(cx).value().to_string(), ed.key.read(cx).value().to_string());
+        let moved = crate::chords::transpose_lyrics(&lyrics, semitones, &key);
+        ed.lyrics.update(cx, |s, cx| s.set_value(moved, window, cx));
+        if let Some(key) = crate::chords::transpose_key(&key, semitones) {
+            ed.key.update(cx, |s, cx| s.set_value(key, window, cx));
+        }
+        cx.notify();
+    }
+
     pub(super) fn cancel_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.unless_unsaved(window, cx, |this, window, cx| {
             this.editor = None;
@@ -654,7 +667,10 @@ impl Operator {
                                     .min_w_0()
                                     .text_xs()
                                     .text_color(theme.muted_foreground)
-                                    .child("[Chorus] on its own line starts a section · blank line starts a slide"),
+                                    .child(
+                                        "[Chorus] on its own line starts a section · blank line starts a slide · \
+                                         [G] before a syllable is a chord for the band",
+                                    ),
                             ),
                     )
                     .child(div().flex_1().min_h_0().child(Textarea::new(&ed.lyrics).h_full())),
@@ -669,6 +685,20 @@ impl Operator {
                 h_flex()
                     .gap_3()
                     .child(div().w(px(64.)).child(labeled("Key", Input::new(&ed.key).into_any_element())))
+                    .child(labeled("Transpose", {
+                        let step = |id: &'static str, icon: IconName, semitones: i32, tip: &'static str| {
+                            Button::new(id).outline().icon(icon).tooltip(tip).on_click(
+                                cx.listener(move |this, _, window, cx| this.transpose_song(semitones, window, cx)),
+                            )
+                        };
+                        let down = "Transpose down a semitone: chords and key";
+                        let up = "Transpose up a semitone: chords and key";
+                        h_flex()
+                            .gap_1()
+                            .child(step("transpose-down", IconName::Minus, -1, down))
+                            .child(step("transpose-up", IconName::Plus, 1, up))
+                            .into_any_element()
+                    }))
                     .child(div().w(px(64.)).child(labeled("Tempo", Input::new(&ed.tempo).into_any_element())))
                     .child(labeled("Tags", Input::new(&ed.tags).into_any_element()).flex_1())
                     .child(div().w(px(160.)).child(labeled("Lines per slide", lines_select.into_any_element()))),
@@ -739,7 +769,11 @@ pub(super) fn song_slides(song: &Song, max_lines: usize) -> Vec<SlideItem> {
     let max_lines = song.max_lines.map_or(max_lines, |n| n as usize);
     song::parse_slides(&song.lyrics, &song.arrangement, max_lines)
         .into_iter()
-        .map(|s| SlideItem { label: s.label.into(), text: s.text.into(), caption: "".into(), verses: None })
+        .map(|s| {
+            // Chord text only when it differs, so other slides' empty `chords` mean the same.
+            let chords = if s.chords == s.text { "".into() } else { s.chords.into() };
+            SlideItem { label: s.label.into(), text: s.text.into(), caption: "".into(), verses: None, chords }
+        })
         .collect()
 }
 

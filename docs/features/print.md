@@ -7,7 +7,7 @@ The run sheet, lyric sheets and one song's lyrics as a PDF, opened in Preview (w
 | Concern | Source |
 |---|---|
 | ⌘P action, Print dialog, reading the Db, background write, Preview / save panel | [operator/print/mod.rs](../../src/operator/print/mod.rs) |
-| Page setup, documents as paragraphs, item details, chord stripping, pagination (pure) | [operator/print/layout.rs](../../src/operator/print/layout.rs) |
+| Page setup, documents as paragraphs, item details, pagination (pure) | [operator/print/layout.rs](../../src/operator/print/layout.rs) |
 | Core Text measuring and drawing, the CGPDFContext, the footer | [operator/print/pdf.rs](../../src/operator/print/pdf.rs) |
 | Entry points | `Print` bound in `print::bind_keys`; *Print…* in the services menu ([service.rs](../../src/operator/service.rs)); a row in [palette.rs](../../src/operator/palette.rs) |
 
@@ -22,7 +22,7 @@ The run sheet, lyric sheets and one song's lyrics as a PDF, opened in Preview (w
 
 - **Run sheet:** service name, its date (`date_label`), each item numbered by `item_numbers` (headers are unnumbered section dividers), its detail (`item_detail`: a song's author, key, tempo and order; "Bible passage · translation"; else the service list's detail, e.g. countdown length or *until* time) and the note in italics. One column always.
 - **Lyric sheets:** each song's title, author, sections in arrangement order via `song::parse_slides(…, 0)` (lyrics order if none; a repeated section prints again), section names as small labels, and `copyright_line` (the output's footer wording, with the `ccli_licence` setting) under the last verse. Service lyric sheets print each song once, in service order.
-- **Chords:** `strip_chords` drops inline chord tokens (`[G]`, `[F#m7]`, `[C/E]`: A–G then chord characters) and lines left empty; a bracket token alone on a line stays a section marker, and other brackets (`[x2]`) stay. Marked `shortcut:` until the chords module's stripping is merged.
+- **Chords:** lyric sheets print `parse_slides` text, which has no chords or chord-only lines, the same as the audience sees ([songs](songs.md#chords)).
 - Every page's footer: "Printed <long date>" left, "Page n of m" right.
 
 ## Layout contracts
@@ -39,4 +39,4 @@ The run sheet, lyric sheets and one song's lyrics as a PDF, opened in Preview (w
 
 ## Tests
 
-`layout.rs` tests cover the page setup (locale default, saved values round trip), chord stripping, run sheet numbering, headers and notes, item details, lyric order and the copyright line, pagination and footers, two columns, keep-together and long-paragraph breaks, page breaks and top-of-column gaps. `pdf.rs` tests write a two-song PDF (Tagalog, accents, Korean) to a temp dir, check `%PDF` and read the page count back with `CGPDFDocument`, and check measuring. The dialog, Preview and the save panel are not covered by tests.
+`layout.rs` tests cover the page setup (locale default, saved values round trip), run sheet numbering, headers and notes, item details, lyric order and the copyright line, pagination and footers, two columns, keep-together and long-paragraph breaks, page breaks and top-of-column gaps. `pdf.rs` tests write a two-song PDF (Tagalog, accents, Korean) to a temp dir, check `%PDF` and read the page count back with `CGPDFDocument`, and check measuring. The dialog, Preview and the save panel are not covered by tests.

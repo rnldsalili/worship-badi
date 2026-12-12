@@ -40,11 +40,11 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 
 | Feature / keywords | Load | Usually also |
 |---|---|---|
-| Song lyrics, `[Section]` markers, arrangement/order, lines per slide (global and per song), section jump keys, song editor, song records (key, tempo, tags, song book, notes), song search, tag filter, copyright footer, song usage / CCLI report | [songs.md](../features/songs.md) | [data.md](data.md) |
+| Song lyrics, `[Section]` markers, chords (`[G]` inline, chord-only lines), transpose, arrangement/order, lines per slide (global and per song), section jump keys, song editor, song records (key, tempo, tags, song book, notes), song search, tag filter, copyright footer, song usage / CCLI report | [songs.md](../features/songs.md) | [data.md](data.md) |
 | Bible import (Zefania, OSIS, Beblia, OpenSong XML), translations, references (`jn 3:16-18`), book names/abbreviations, verse search, verse slides, extending a passage | [bible.md](../features/bible.md) | [data.md](data.md) |
 | Themes, presets, default song/Bible theme, theme menu, theme editor, captions, shadow/outline, image and video backgrounds, dim | [themes.md](../features/themes.md) | [rendering.md](rendering.md) |
 | Song import (text, SongSelect, OpenLyrics, ChordPro, OpenSong, OpenLP, EasyWorship, ProPresenter, FreeShow, PowerPoint, Word), song export, back up / restore the library, Settings → Library | [library-files.md](../features/library-files.md) | [data.md](data.md), [architecture.md](architecture.md) |
-| Stage display, confidence monitor, band screen, ⌘⇧M, what's next (`up_next`), clock, stage layouts, service/sermon timers, ⌘⇧T, stage message | [stage.md](../features/stage.md) | [rendering.md](rendering.md), [ui.md](ui.md) |
+| Stage display, confidence monitor, band screen, ⌘⇧M, what's next (`up_next`), clock, stage layouts, Chords layout, transpose for the band, service/sermon timers, ⌘⇧T, stage message | [stage.md](../features/stage.md) | [rendering.md](rendering.md), [ui.md](ui.md) |
 | Command palette, ⌘K, drag-and-drop import, dropped files, `worshipbadi://` URL scheme, Stream Deck, Shortcuts | [operator-access.md](../features/operator-access.md) | [ui.md](ui.md), [architecture.md](architecture.md) |
 | Service order / set list, Service tab, `]`/`[`, next item at the end of an item, custom slides, announcements, countdown, section headers, item notes, service dates, check service | [services.md](../features/services.md) | [ui.md](ui.md), [data.md](data.md) |
 | Logo screen (`l`), quick text (⌘T), output lock (⌘L), test pattern, identify displays, transition length, audience messages / alerts / ticker (⌘J), corner overlay, clear background, clear all (⇧Esc) | [live-controls.md](../features/live-controls.md) | [rendering.md](rendering.md), [ui.md](ui.md) |
@@ -60,11 +60,11 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | `src/db.rs` | [data.md](data.md) |
 | `src/output.rs`, `src/video.rs`, `src/operator/output_window.rs`, `tests/video.rs`, `examples/video_demo.rs` | [rendering.md](rendering.md) |
 | `src/operator/mod.rs`, `src/settings/mod.rs` | [ui.md](ui.md) |
-| `src/song.rs`, `src/operator/songs.rs` | [songs.md](../features/songs.md) |
+| `src/song.rs`, `src/chords.rs`, `src/operator/songs.rs` | [songs.md](../features/songs.md) |
 | `src/bible.rs`, `src/operator/scripture.rs` | [bible.md](../features/bible.md) |
 | `src/theme.rs`, `src/settings/themes.rs` | [themes.md](../features/themes.md) |
 | `src/operator/service.rs`, `src/operator/readiness.rs` | [services.md](../features/services.md) |
-| `src/operator/stage.rs` | [stage.md](../features/stage.md) |
+| `src/operator/stage.rs`, `src/operator/chord_chart.rs` | [stage.md](../features/stage.md) |
 | `src/operator/palette.rs`, `src/operator/commands.rs`, `src/command_url.rs` | [operator-access.md](../features/operator-access.md) |
 | `src/operator/controls.rs`, `src/operator/output_layers.rs`, `src/layers.rs`, `src/settings/overlay.rs` | [live-controls.md](../features/live-controls.md) |
 | `src/operator/print/` | [print.md](../features/print.md) |

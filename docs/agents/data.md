@@ -35,8 +35,9 @@ Read when: tables, columns, migrations, settings keys, media files, queries, the
 
 ## Full-text search
 
-- Schema v6 adds FTS5 tables (bundled SQLite has FTS5): `songs_fts`, external content over `songs` kept in step by triggers, and `verses_fts`, its own copy of verse text with the reference as `UNINDEXED` columns (`verses` has no rowid).
-- **Trap:** nothing keeps `verses_fts` in step automatically. Any code that inserts or deletes verses or Bibles must go through `import_bible` / `delete_bible`, which update it in the same transaction; a per-row trigger would scan the index per verse.
+- Schema v6 adds FTS5 tables (bundled SQLite has FTS5): `songs_fts` and `verses_fts`, its own copy of verse text with the reference as `UNINDEXED` columns (`verses` has no rowid).
+- Schema v8 (`MIGRATE_V8`) drops v6's external-content `songs_fts` and its triggers and recreates it holding its own text, lyrics stored through `chords::strip_lyrics` so `glo[D]ry` is indexed as "glory" ([songs](../features/songs.md#chords)); `init` reindexes every song in the migration's transaction. Chosen over an SQL `strip_chords` function so a connection without it (sqlite3, an older build) can't fail on song writes.
+- **Trap:** nothing keeps either index in step automatically. Song writes must go through `save_song` / `delete_song` (`add_songs` uses `save_song`), which call `index_song` in the same transaction; a raw `INSERT`/`UPDATE` of title, alternate title, author, tags, song book number or lyrics leaves search stale. Verses and Bibles go through `import_bible` / `delete_bible`; a per-row trigger would scan the index per verse.
 - User text reaches `MATCH` only through `fts_prefix_query`: each word quoted, `"` doubled, `*` appended, words without a letter or digit dropped. Never pass raw input to `MATCH`.
 
 ## Change safely

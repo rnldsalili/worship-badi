@@ -1,10 +1,15 @@
 //! Song lyrics -> projectable slides.
+use crate::chords;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Slide {
     /// Section name from the nearest `[Section]` marker above, e.g. "Verse 1"; empty if none.
     pub label: String,
+    /// What the audience sees: no chords, no chord-only lines.
     pub text: String,
+    /// The same lines with their chords and chord-only lines, for the stage; equal to `text` when
+    /// the slide has no chords.
+    pub chords: String,
 }
 
 /// Section types, for colours and jump hotkeys.
@@ -123,42 +128,59 @@ pub(crate) fn resolve<'a>(slides: &'a [Slide], arrangement: &str) -> Vec<(String
 }
 
 /// Splits a slide of n > max lines into ceil(n / max) slides, larger ones first: 5 by 4 -> 3 + 2.
+/// Only sung lines count; a chord-only line goes with the sung line after it (the last at the end).
 fn split(slide: Slide, max: usize) -> Vec<Slide> {
     let lines: Vec<&str> = slide.text.lines().collect();
     if max == 0 || lines.len() <= max {
         return vec![slide];
     }
+    // Each line of `chords` with the index of the sung line it belongs to.
+    let mut sung = 0;
+    let chord_lines: Vec<(usize, &str)> = slide
+        .chords
+        .lines()
+        .map(|l| {
+            let ix = sung.min(lines.len() - 1);
+            sung += usize::from(!chords::is_chord_line(l));
+            (ix, l)
+        })
+        .collect();
     let k = lines.len().div_ceil(max);
     let (base, extra) = (lines.len() / k, lines.len() % k);
-    let mut rest = &lines[..];
+    let (mut rest, mut start) = (&lines[..], 0);
     (0..k)
         .map(|i| {
             let (chunk, tail) = rest.split_at(base + usize::from(i < extra));
-            rest = tail;
-            Slide { label: slide.label.clone(), text: chunk.join("\n") }
+            let range = start..start + chunk.len();
+            (rest, start) = (tail, range.end);
+            let with_chords: Vec<&str> = chord_lines.iter().filter(|(ix, _)| range.contains(ix)).map(|l| l.1).collect();
+            Slide { label: slide.label.clone(), text: chunk.join("\n"), chords: with_chords.join("\n") }
         })
         .collect()
 }
 
-/// `[Name]` on its own line starts a section; blank lines split slides within a section.
+/// `[Name]` on its own line starts a section; blank lines split slides within a section. Chords
+/// stay in `Slide::chords` only; a slide of nothing but chord-only lines has no text and is left out.
 pub(crate) fn parse_document(lyrics: &str) -> Vec<Slide> {
     let mut slides = Vec::new();
     let mut label = String::new();
     let mut lines: Vec<&str> = Vec::new();
     let mut flush = |label: &str, lines: &mut Vec<&str>| {
-        let text = lines.join("\n");
+        let sung: Vec<_> = lines.iter().filter(|l| !chords::is_chord_line(l)).map(|l| chords::strip(l)).collect();
+        let text = sung.join("\n");
         let text = text.trim();
         if !text.is_empty() {
-            slides.push(Slide { label: label.to_string(), text: text.to_string() });
+            let chords = lines.join("\n").trim().to_string();
+            slides.push(Slide { label: label.to_string(), text: text.to_string(), chords });
         }
         lines.clear();
     };
     // `lines()` already strips a trailing '\r'.
     for line in lyrics.lines() {
         let t = line.trim();
-        if let Some(name) = t.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+        if chords::is_section(t) {
             flush(&label, &mut lines);
-            label = name.trim().to_string();
+            label = t[1..t.len() - 1].trim().to_string();
         } else if t.is_empty() {
             flush(&label, &mut lines);
         } else {
@@ -174,7 +196,7 @@ mod tests {
     use super::*;
 
     fn s(label: &str, text: &str) -> Slide {
-        Slide { label: label.into(), text: text.into() }
+        Slide { label: label.into(), text: text.into(), chords: text.into() }
     }
 
     #[test]
@@ -297,6 +319,57 @@ mod tests {
         );
         // Splitting applies after arrangement.
         assert_eq!(texts(parse_slides("[C]\na\nb\nc\n[V]\nv", "C V C", 2)), ["a\nb", "c", "v", "a\nb", "c"]);
+    }
+
+    #[test]
+    fn chords_stay_off_the_audience_text() {
+        let lyrics = "[Verse 1]\n[G] [C] [G] [D]\n[G]Amazing [G7]grace, how [C]sweet the [G]sound\nThat saved a glo[D]ry\n\n\
+                      [C]\n[F]Chorus [x] line\n[F] [C]";
+        let slides = parse_slides(lyrics, "", 0);
+        assert_eq!(texts(slides.clone()), ["Amazing grace, how sweet the sound\nThat saved a glory", "Chorus [x] line"]);
+        assert_eq!(slides[0].chords, "[G] [C] [G] [D]\n[G]Amazing [G7]grace, how [C]sweet the [G]sound\nThat saved a glo[D]ry");
+        // `[C]` alone is a section, as before; a chord-only line at the end stays with its slide.
+        assert_eq!((slides[1].label.as_str(), slides[1].chords.as_str()), ("C", "[F]Chorus [x] line\n[F] [C]"));
+        // A section of chords only makes no slide.
+        assert!(parse_slides("[Intro]\n[G] [C]\n[D] [G]", "", 0).is_empty());
+        // A line starting and ending with a chord is sung, not a section.
+        let sung = Slide { chords: "[G]Amazing grace[C]".into(), ..s("", "Amazing grace") };
+        assert_eq!(parse_slides("[G]Amazing grace[C]", "", 0), [sung]);
+    }
+
+    #[test]
+    fn lines_per_slide_count_only_sung_lines() {
+        let lyrics = "[G] [C]\n[G]one\ntwo\n[D] [G]\nth[C]ree\nfour\n[G] [D]";
+        let slides = parse_slides(lyrics, "", 2);
+        assert_eq!(texts(slides.clone()), ["one\ntwo", "three\nfour"]);
+        let chords: Vec<&str> = slides.iter().map(|s| s.chords.as_str()).collect();
+        assert_eq!(chords, ["[G] [C]\n[G]one\ntwo", "[D] [G]\nth[C]ree\nfour\n[G] [D]"]);
+        assert_eq!(parse_slides(lyrics, "", 4).len(), 1);
+    }
+
+    #[test]
+    fn songs_without_chords_are_unchanged() {
+        // Lyrics with brackets that aren't chords, `[C]` as a section and every fixture above: each
+        // slide's chord text is its text, and the text is what these tests expected before chords.
+        let fixtures = [
+            SONG,
+            "intro line\r\n[Verse 1]\r\na\r\nb\r\n\r\nc\r\n[ Chorus ]\r\nd\r\n",
+            "[Chorus 1]\nfirst\n[C]\nexact\n[Chorus 2]\nsecond",
+            "[C]\na\nb\nc\n[V]\nv",
+            "Amazing grace  \nhow sweet [x]\n\n  I once [was] lost\n[Bridge] [x2]\nla",
+        ];
+        for lyrics in fixtures {
+            for max in [0, 1, 2, 4] {
+                for slide in parse_slides(lyrics, "", max) {
+                    assert_eq!(slide.chords, slide.text, "{lyrics:?} by {max}");
+                }
+            }
+        }
+        assert_eq!(
+            parse_document(fixtures[4]),
+            vec![s("", "Amazing grace\nhow sweet [x]"), s("", "I once [was] lost"), s("Bridge] [x2", "la")]
+        );
+        assert_eq!(texts(parse_slides(fixtures[3], "C V C", 2)), ["a\nb", "c", "v", "a\nb", "c"]);
     }
 
     #[test]

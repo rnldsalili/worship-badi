@@ -1,0 +1,281 @@
+//! Chords in lyrics, ChordPro style: `[G]Amazing [G7]grace`, also mid-word (`glo[D]ry`). A bracket
+//! token alone on a line is a section marker, never a chord (`[C]` alone is a section); a line of two
+//! or more chord tokens and nothing else is a chord-only line; bracketed text that isn't a valid chord
+//! stays text. Pure text functions: the audience never sees chords, the stage and the band do.
+use std::borrow::Cow;
+
+const SHARPS: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const FLATS: [&str; 12] = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
+
+/// Pitch class (C = 0) of the note name starting `s`, and its length: "Bb7" -> (10, 2).
+fn note(s: &str) -> Option<(u8, usize)> {
+    let base = match s.as_bytes().first()? {
+        b'C' => 0,
+        b'D' => 2,
+        b'E' => 4,
+        b'F' => 5,
+        b'G' => 7,
+        b'A' => 9,
+        b'B' => 11,
+        _ => return None,
+    };
+    match s.as_bytes().get(1) {
+        Some(b'#') => Some(((base + 1) % 12, 2)),
+        Some(b'b') => Some(((base + 11) % 12, 2)),
+        _ => Some((base, 1)),
+    }
+}
+
+/// A chord's quality and extensions: words, numbers of one or two digits, and b/# before a number
+/// ("m", "maj7", "m7b5", "sus4", "add9", "7(#9)", "°7"). Empty = major.
+fn is_quality(mut q: &str) -> bool {
+    // Longer words first, so "maj" isn't read as "m" + "aj".
+    const WORDS: [&str; 14] = ["maj", "min", "dim", "aug", "sus", "add", "m", "M", "+", "-", "°", "ø", "(", ")"];
+    while !q.is_empty() {
+        let digits = q.len() - q.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        if digits > 2 {
+            return false;
+        } else if digits > 0 {
+            q = &q[digits..];
+        } else if let Some(rest) = q.strip_prefix(['b', '#']).filter(|r| r.starts_with(|c: char| c.is_ascii_digit())) {
+            q = rest;
+        } else if let Some(w) = WORDS.iter().find(|w| q.starts_with(**w)) {
+            q = &q[w.len()..];
+        } else {
+            return false;
+        }
+    }
+    true
+}
+
+/// A chord's root, quality and bass note: "F#m7/C#" -> (6, "m7", Some(1)). None if it isn't a chord.
+fn parse(chord: &str) -> Option<(u8, &str, Option<u8>)> {
+    let (main, bass) = match chord.split_once('/') {
+        Some((main, bass)) => (main, Some(bass)),
+        None => (chord, None),
+    };
+    let (root, n) = note(main)?;
+    let bass = match bass {
+        Some(b) => Some(note(b).filter(|&(_, n)| n == b.len())?.0),
+        None => None,
+    };
+    is_quality(&main[n..]).then_some((root, &main[n..], bass))
+}
+
+/// Whether the text between brackets is a chord: root A–G, optional # or b, a quality, optional /bass.
+pub fn is_chord(s: &str) -> bool {
+    parse(s).is_some()
+}
+
+/// Byte ranges of the chord tokens in a line, brackets included.
+fn tokens(line: &str) -> Vec<(usize, usize)> {
+    let (mut out, mut at) = (Vec::new(), 0);
+    while let Some(open) = line[at..].find('[').map(|i| at + i) {
+        let Some(close) = line[open + 1..].find(['[', ']']).map(|i| open + 1 + i) else { break };
+        if line.as_bytes()[close] == b']' && is_chord(&line[open + 1..close]) {
+            out.push((open, close + 1));
+            at = close + 1;
+        } else {
+            at = close;
+        }
+    }
+    out
+}
+
+/// A line split at its chords: each chord with the text sung from it up to the next chord. Text
+/// before the first chord has the chord "". `glo[D]ry` -> [("", "glo"), ("D", "ry")].
+pub fn segments(line: &str) -> Vec<(&str, &str)> {
+    let (mut out, mut chord, mut from) = (Vec::new(), "", 0);
+    for (open, close) in tokens(line) {
+        if open > from || !chord.is_empty() {
+            out.push((chord, &line[from..open]));
+        }
+        (chord, from) = (&line[open + 1..close - 1], close);
+    }
+    out.push((chord, &line[from..]));
+    out
+}
+
+/// The line without its chords: "[G]Amazing [C] grace" -> "Amazing grace". Spaces left around a
+/// removed chord close up; a line without chords is returned as it is.
+pub fn strip(line: &str) -> Cow<'_, str> {
+    if tokens(line).is_empty() {
+        return Cow::Borrowed(line);
+    }
+    let text: String = segments(line).into_iter().map(|(_, text)| text).collect();
+    Cow::Owned(text.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
+/// Two or more chord tokens and nothing else but spaces: `[G] [C] [D]`.
+pub fn is_chord_line(line: &str) -> bool {
+    tokens(line).len() >= 2 && segments(line).iter().all(|(_, text)| text.trim().is_empty())
+}
+
+/// A `[Section]` marker line: bracketed at both ends and without chords, or one chord token alone
+/// (`[C]` alone is a section). `[G]Amazing grace[C]` is a lyric line, `[G] [C]` a chord-only line.
+pub fn is_section(line: &str) -> bool {
+    let t = line.trim();
+    let tokens = tokens(t);
+    t.starts_with('[') && t.ends_with(']') && (tokens.is_empty() || tokens == [(0, t.len())])
+}
+
+/// Whether any line of `text` has a chord.
+pub fn has_chords(text: &str) -> bool {
+    text.lines().any(|l| !is_section(l) && !tokens(l).is_empty())
+}
+
+/// Lyrics without chords or chord-only lines, section markers kept: what search indexes and
+/// what a lyric sheet prints.
+pub fn strip_lyrics(lyrics: &str) -> String {
+    let lines = lyrics.lines().filter(|l| is_section(l) || !is_chord_line(l));
+    lines.map(|l| if is_section(l) { Cow::Borrowed(l) } else { strip(l) }).collect::<Vec<_>>().join("\n")
+}
+
+/// Whether a key is written with flats: F, Bb, Eb, Ab, Db, Gb and their relative minors.
+fn flat_key(root: u8, minor: bool) -> bool {
+    let major = if minor { (root + 3) % 12 } else { root };
+    matches!(major, 5 | 10 | 3 | 8 | 1 | 6)
+}
+
+fn is_minor(quality: &str) -> bool {
+    quality.starts_with('m') && !quality.starts_with("maj")
+}
+
+/// The chord moved by `semitones` (root and bass; the quality kept), spelled with flats or sharps.
+/// None if it isn't a chord. `transpose("F#m7/C#", 1, true)` -> "Gm7/D".
+pub fn transpose(chord: &str, semitones: i32, flats: bool) -> Option<String> {
+    let (root, quality, bass) = parse(chord)?;
+    let names = if flats { FLATS } else { SHARPS };
+    let name = |pc: u8| names[(i32::from(pc) + semitones).rem_euclid(12) as usize];
+    Some(match bass {
+        Some(bass) => format!("{}{quality}/{}", name(root), name(bass)),
+        None => format!("{}{quality}", name(root)),
+    })
+}
+
+/// Whether chords in `key`, or else in the key of the first chord of `text`, moved by `semitones`,
+/// are spelled with flats.
+pub fn flats_after(key: &str, text: &str, semitones: i32) -> bool {
+    let first =
+        || text.lines().filter(|l| !is_section(l)).find_map(|l| tokens(l).first().map(|&(a, b)| &l[a + 1..b - 1]));
+    let Some((root, quality, _)) = parse(key.trim()).or_else(|| parse(first()?)) else { return false };
+    flat_key((i32::from(root) + semitones).rem_euclid(12) as u8, is_minor(quality))
+}
+
+/// The key moved by `semitones`, spelled by the rule for keys ("Gb", "C#m"); None if it isn't a key.
+pub fn transpose_key(key: &str, semitones: i32) -> Option<String> {
+    transpose(key.trim(), semitones, flats_after(key, "", semitones))
+}
+
+/// Every chord in a line moved by `semitones`; a section marker line is left alone.
+pub fn transpose_line(line: &str, semitones: i32, flats: bool) -> String {
+    if is_section(line) {
+        return line.to_string();
+    }
+    let (mut out, mut from) = (String::new(), 0);
+    for (open, close) in tokens(line) {
+        let chord = &line[open + 1..close - 1];
+        out += &line[from..=open];
+        out += &transpose(chord, semitones, flats).unwrap_or_else(|| chord.to_string());
+        out.push(']');
+        from = close;
+    }
+    out + &line[from..]
+}
+
+/// Every chord in the lyrics moved by `semitones`, spelled for the new key (the song's `key`, or
+/// else the key of its first chord). Everything else is kept exactly.
+pub fn transpose_lyrics(lyrics: &str, semitones: i32, key: &str) -> String {
+    let flats = flats_after(key, lyrics, semitones);
+    lyrics.split('\n').map(|l| transpose_line(l, semitones, flats)).collect::<Vec<_>>().join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chords_are_recognised() {
+        for chord in [
+            "A", "G", "Bb", "F#", "Am", "Cmaj7", "Em7", "D7", "Dsus2", "Asus4", "Bdim", "Caug", "Gadd9", "A6", "E9", "F11",
+            "G13", "Bm7b5", "C/G", "D/F#", "Am7/G", "Ebmaj7/Bb", "C#m", "Bbm", "G7(#9)", "C2", "E5", "Asus", "F°7", "Cm(maj7)",
+        ] {
+            assert!(is_chord(chord), "{chord}");
+        }
+        for not in [
+            "", "H", "g", "Am ", " G", "Chorus", "Verse 1", "Bridge", "Amen", "Add", "Be", "Each", "Do", "C/", "C/H", "C/Gm",
+            "C123", "Gb#", "x", "1", "N.C.", "Cmajor",
+        ] {
+            assert!(!is_chord(not), "{not:?}");
+        }
+    }
+
+    #[test]
+    fn lines_split_at_chords() {
+        assert_eq!(segments("[G]Amazing [G7]grace"), [("G", "Amazing "), ("G7", "grace")]);
+        assert_eq!(segments("glo[D]ry"), [("", "glo"), ("D", "ry")]);
+        assert_eq!(segments("[G][C]la"), [("G", ""), ("C", "la")]);
+        assert_eq!(segments("end[D]"), [("", "end"), ("D", "")]);
+        assert_eq!(segments("no chords"), [("", "no chords")]);
+        // Brackets that aren't chords stay text, even around chords.
+        assert_eq!(segments("[x] a [Am]b [[G]c"), [("", "[x] a "), ("Am", "b ["), ("G", "c")]);
+        assert_eq!(segments("[G"), [("", "[G")]);
+    }
+
+    #[test]
+    fn stripping_chords() {
+        assert_eq!(strip("[G]Amazing [G7]grace, how [C]sweet the [G]sound"), "Amazing grace, how sweet the sound");
+        assert_eq!(strip("glo[D]ry to [G] God"), "glory to God");
+        assert_eq!(strip("[G] Amazing"), "Amazing");
+        // Without chords nothing changes, spaces and brackets included.
+        assert!(matches!(strip("  two  spaces [x]"), Cow::Borrowed("  two  spaces [x]")));
+        assert!(is_chord_line("[G] [C] [D]") && is_chord_line("  [G][Am/E]  "));
+        assert!(!is_chord_line("[G]") && !is_chord_line("[G] [C] x") && !is_chord_line("[G] [Chorus]"));
+        assert_eq!(
+            strip_lyrics("[Verse 1]\n[G]Amazing glo[D]ry\n[G] [C]\n[C]\nplain [x]"),
+            "[Verse 1]\nAmazing glory\n[C]\nplain [x]"
+        );
+        assert!(has_chords("a\nglo[D]ry") && !has_chords("[C]\n[Chorus]\nplain"));
+        // Sections: bracketed lines without chords, or one chord alone; a lyric line may start and end with chords.
+        for section in ["[Chorus]", " [C] ", "[Verse 1]", "[Bridge] [x2]", "[]"] {
+            assert!(is_section(section), "{section:?}");
+        }
+        for not in ["[G]Amazing grace[C]", "[G] [C]", "[G] [Chorus]", "Chorus", "[Chorus"] {
+            assert!(!is_section(not), "{not:?}");
+        }
+    }
+
+    #[test]
+    fn transposing() {
+        assert_eq!(transpose("G", 2, false).as_deref(), Some("A"));
+        assert_eq!(transpose("G", 1, false).as_deref(), Some("G#"));
+        assert_eq!(transpose("G", 1, true).as_deref(), Some("Ab"));
+        assert_eq!(transpose("Bbmaj7", -1, false).as_deref(), Some("Amaj7"));
+        assert_eq!(transpose("D/F#", 3, true).as_deref(), Some("F/A"));
+        assert_eq!(transpose("F#m7/C#", 1, true).as_deref(), Some("Gm7/D"));
+        assert_eq!(transpose("Am7b5", -10, false).as_deref(), Some("Bm7b5"));
+        assert_eq!(transpose("Chorus", 1, false), None);
+        // Twelve semitones come back to the same chord, either way round.
+        for chord in ["C", "F#m7", "Bb/D", "Ebsus4", "G13"] {
+            let flats = chord.contains('b');
+            assert_eq!(transpose(chord, 12, flats).as_deref(), Some(chord));
+            assert_eq!(transpose(chord, -12, flats).as_deref(), Some(chord));
+        }
+        // Keys: flats for F Bb Eb Ab Db Gb and their relative minors, sharps otherwise.
+        let keys = |key: &str| (1..12).map(|n| transpose_key(key, n).unwrap()).collect::<Vec<_>>().join(" ");
+        assert_eq!(keys("C"), "Db D Eb E F Gb G Ab A Bb B");
+        assert_eq!(keys("Am"), "Bbm Bm Cm C#m Dm Ebm Em Fm F#m Gm G#m");
+        assert_eq!(transpose_key("G major", 1), None);
+    }
+
+    #[test]
+    fn transposing_lyrics() {
+        let lyrics = "[Chorus]\n[C]\n[G]Amazing glo[D/F#]ry\n[G] [Em] [C]\nplain [x] text\n";
+        assert_eq!(transpose_lyrics(lyrics, 2, "G"), "[Chorus]\n[C]\n[A]Amazing glo[E/G#]ry\n[A] [F#m] [D]\nplain [x] text\n");
+        // Into F: flats.
+        assert_eq!(transpose_lyrics(lyrics, -2, "G"), "[Chorus]\n[C]\n[F]Amazing glo[C/E]ry\n[F] [Dm] [Bb]\nplain [x] text\n");
+        // No key: the first chord's key decides; Em -> Fm is a flat key.
+        assert_eq!(transpose_lyrics("[Em]a [B7]b", 1, ""), "[Fm]a [C7]b");
+        assert_eq!(transpose_lyrics(&transpose_lyrics(lyrics, 5, "G"), 7, "C"), lyrics);
+    }
+}

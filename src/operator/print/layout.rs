@@ -189,7 +189,8 @@ pub(crate) fn run_sheet(name: &str, date: Option<&str>, items: &[RunItem]) -> Ve
 }
 
 /// Lyric sheets: each song's title and author, its sections in arrangement order (lyrics order
-/// if none) without chords, and `copyright` (the output's copyright line) under it.
+/// if none) without chords (`parse_slides` strips them), and `copyright` (the output's copyright
+/// line) under it.
 pub(crate) fn lyric_sheets(songs: &[(Song, String)], new_page: bool) -> Vec<Para> {
     let mut out = vec![];
     for (ix, (song, copyright)) in songs.iter().enumerate() {
@@ -198,7 +199,7 @@ pub(crate) fn lyric_sheets(songs: &[(Song, String)], new_page: bool) -> Vec<Para
         if !author.is_empty() {
             out.push(para(author, Style::Subtitle, 0.1, true));
         }
-        let slides = song::parse_slides(&strip_chords(&song.lyrics), &song.arrangement, 0);
+        let slides = song::parse_slides(&song.lyrics, &song.arrangement, 0);
         for section in slides.chunk_by(|a, b| a.label == b.label) {
             let label = section[0].label.trim();
             if !label.is_empty() {
@@ -222,44 +223,6 @@ pub(crate) fn lyric_sheets(songs: &[(Song, String)], new_page: bool) -> Vec<Para
         }
     }
     out
-}
-
-/// Lyrics without inline chords: `[G]Amazing [C]grace` -> `Amazing grace`. A bracket token alone
-/// on a line is a section marker and stays; a line of nothing but chords goes.
-// shortcut: use the chords module's stripping once it is merged.
-pub(crate) fn strip_chords(lyrics: &str) -> String {
-    let is_chord = |t: &str| {
-        let mut chars = t.chars();
-        matches!(chars.next(), Some('A'..='G')) && chars.all(|c| c.is_ascii_alphanumeric() || "#/+-()".contains(c))
-    };
-    let mut out: Vec<String> = vec![];
-    for line in lyrics.lines() {
-        let t = line.trim();
-        if t.starts_with('[') && t.find(']') == Some(t.len() - 1) {
-            out.push(line.to_string());
-            continue;
-        }
-        let (mut kept, mut rest, mut chords) = (String::new(), line, false);
-        while let Some(open) = rest.find('[') {
-            let Some(len) = rest[open..].find(']') else { break };
-            let (before, token, after) = (&rest[..open], &rest[open + 1..open + len], &rest[open + len + 1..]);
-            kept.push_str(before);
-            if is_chord(token) {
-                chords = true;
-            } else {
-                kept.push_str(&rest[open..=open + len]);
-            }
-            rest = after;
-        }
-        kept.push_str(rest);
-        if !chords {
-            out.push(kept);
-        } else if !kept.trim().is_empty() {
-            // Chords between words leave doubled spaces.
-            out.push(kept.split_whitespace().collect::<Vec<_>>().join(" "));
-        }
-    }
-    out.join("\n")
 }
 
 /// Lays `paras` out on pages of `setup` in `columns` columns. `measure(text, style, width)` is a
@@ -379,15 +342,6 @@ mod tests {
         assert_eq!(setup, Setup { paper: 0, margin: 2, size: 2, columns: 2, new_page: true });
         let saved = setup.settings();
         assert_eq!(Setup::load(|k| saved.iter().find(|s| s.0 == k).map(|s| s.1.clone()), false), setup);
-    }
-
-    #[test]
-    fn strips_inline_chords_but_keeps_markers() {
-        let lyrics = "[Verse 1]\n[G]Amazing [C/E]grace how [F#m7]sweet\n[G] [D]\nA[Bbmaj7]mazing [x2]\n[Chorus]\nPlain";
-        assert_eq!(strip_chords(lyrics), "[Verse 1]\nAmazing grace how sweet\nAmazing [x2]\n[Chorus]\nPlain");
-        // Only chords before the end: not a marker.
-        assert_eq!(strip_chords("[G]Amazing grace[C]"), "Amazing grace");
-        assert_eq!(strip_chords("[G]"), "[G]");
     }
 
     #[test]

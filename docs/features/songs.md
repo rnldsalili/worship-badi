@@ -1,12 +1,13 @@
 # Songs
 
-Lyrics → slides, the song editor and search, the copyright footer, and the song usage report. Cross-cutting rules: [data.md](../agents/data.md), [ui.md](../agents/ui.md).
+Lyrics → slides, chords, the song editor and search, the copyright footer, and the song usage report. Cross-cutting rules: [data.md](../agents/data.md), [ui.md](../agents/ui.md).
 
 ## Source
 
 | Concern | Source |
 |---|---|
 | Parsing, arrangement, line splitting, section kinds | [song.rs](../../src/song.rs) |
+| Chord tokens, segments, stripping, transposition (pure) | [chords.rs](../../src/chords.rs) |
 | Library panel, editor, footer, slide items | [operator/songs.rs](../../src/operator/songs.rs) |
 | Storage, search, tags, usage | `Song`, `search_songs`, `song_tags`, `last_shown`, `save_song`, `record_song_use`, `song_usage_csv` in [db.rs](../../src/db.rs) |
 | Section jump keys | `Operator::on_key`, `find_section` in [operator/mod.rs](../../src/operator/mod.rs) |
@@ -17,6 +18,15 @@ Lyrics → slides, the song editor and search, the copyright footer, and the son
 - `parse_slides(lyrics, arrangement, max_lines)` is the single entry point: parse, apply the arrangement, then split by lines.
 - **Lines per slide** (`max_lines` setting, default 4, 0 = no limit, capped at 20 in Settings): a longer slide splits into near-equal parts, larger first (5 lines by 4 → 3 + 2).
 - A song's own `max_lines` (None = the setting, 0 = no limit; the editor offers up to 10) wins. Build song slides only through `song_slides` in [operator/songs.rs](../../src/operator/songs.rs), which applies it, so the output, previews, thumbnails, stage and the service's next-item preview agree.
+
+## Chords
+
+- ChordPro-style inline: `[G]Amazing [G7]grace`, mid-word too (`glo[D]ry`). A chord token is root A–G, optional `#`/`b`, a quality built from `chords::is_quality`'s words and numbers (`m`, `maj7`, `sus4`, `m7b5`, `7(#9)`…), optional `/bass`. Other bracketed text in a line stays literal.
+- **Ambiguity rule:** `chords::is_section` is the one test, used by `parse_document`, `tidy` and transposition: a line bracketed at both ends is a section unless it has chord tokens, except one chord token alone (`[C]` alone is a section, as before chords). A line of two or more chord tokens and nothing else (`[G] [C] [D]`) is a chord-only line; `[G]Amazing grace[C]` is a sung line. Without chord tokens every line reads as before.
+- `Slide.text` is what the audience sees (chords stripped, chord-only lines dropped, spaces around a removed chord closed up); `Slide.chords` keeps the raw lines for the stage and equals `text` when there are none. `split` counts only sung lines; a chord-only line goes with the sung line after it. A slide of only chord lines has no text and is left out. `SlideItem.chords` is empty unless it differs from `text`.
+- Lyrics without chords give exactly the slides they gave before chords (tested on the fixtures).
+- `strip_lyrics` (chords and chord-only lines out, markers kept) feeds search and is the helper for anything printing lyrics.
+- **Transpose:** `transpose` moves root and bass, keeps the quality. Spelling follows the target key: F, Bb, Eb, Ab, Db, Gb and their relative minors use flats, others sharps (`flats_after`: the song's key, else its first chord). The editor's *Transpose* −/+ (`transpose_song`) rewrites every chord in the lyrics field (section lines untouched) and the Key field (`transpose_key`); an unsaved edit like typing, undo history cleared. The stage's band transpose is separate ([stage](stage.md#chords-layout)).
 
 ## Arrangement (*Order*)
 
@@ -34,7 +44,7 @@ Lyrics → slides, the song editor and search, the copyright footer, and the son
 
 - ⌘N or *+* starts a new song; ⌘S saves; a title is required (`save_song` rejects an empty one). `id == 0` means unsaved.
 - Song records (schema v6): key, tempo (BPM, 0 = none), tags (comma-separated; `Song::tag_list` splits them), song book and number, alternate title, notes and lines per slide. Notes are operator-only: nothing that builds slides reads them.
-- Search is FTS5 (`songs_fts`, see [data](../agents/data.md#full-text-search)): every word is a prefix, all must match across title, alternate title, author, tags, song book number and lyrics; case and accents ignored. Ranked: title starts with the query, title has every word, the non-lyric fields have every word, lyrics needed; then by title. A blank query lists all; a query with no letters or digits lists none. ↑/↓ and Enter cue a song.
+- Search is FTS5 (`songs_fts`, see [data](../agents/data.md#full-text-search)): every word is a prefix, all must match across title, alternate title, author, tags, song book number and lyrics (indexed without chords, so `glo[D]ry` finds "glory"); case and accents ignored. Ranked: title starts with the query, title has every word, the non-lyric fields have every word, lyrics needed; then by title. A blank query lists all; a query with no letters or digits lists none. ↑/↓ and Enter cue a song.
 - The list shows each song's key and *Shown <date>* (`last_shown`, from song usage; refreshed by `show`). Tag chips above it (`song_tags`, case-insensitive) filter in `reload_songs`: a song must have every chosen tag; a chosen tag that disappears stops filtering.
 - Right-click a song row for *Add to service*: added without loading it ([services](services.md#adding-items)).
 - A song's theme is `theme_id` (None = the default song theme); see [themes](themes.md).
@@ -51,4 +61,4 @@ Lyrics → slides, the song editor and search, the copyright footer, and the son
 
 ## Tests
 
-`song.rs` tests cover markers, blank lines, arrangement order and precedence, line splitting and problems; `db.rs` tests cover the record fields, FTS search (ranking bands, prefixes, special characters, index kept in step), tags, last shown, the v5 → v6 upgrade and usage/CSV; `operator/songs.rs` tests the per-song lines override.
+`song.rs` tests cover markers, blank lines, arrangement order and precedence, line splitting, problems, chords off the audience text, lines per slide with chord lines and the no-chords-unchanged property; `chords.rs` tests cover recognition, segments, stripping and transposition; `db.rs` tests cover the record fields, FTS search (ranking bands, prefixes, special characters, index kept in step), tags, last shown, the v5 → v6 and v7 → v8 upgrades and usage/CSV; `operator/songs.rs` tests the per-song lines override. The editor's Transpose buttons were not clicked in the running app.

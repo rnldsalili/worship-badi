@@ -1,8 +1,8 @@
 //! Song files: plain text, CCLI SongSelect (.txt and .usr), OpenLyrics, ChordPro and OpenSong
-//! in; OpenLyrics out. Conversions are pure text <-> `Song`; only `read_all` and `export_all`
+//! in; OpenLyrics and ChordPro out. Conversions are pure text <-> `Song`; only `read_all` and `export_all`
 //! touch the disk.
 use crate::db::Song;
-use crate::song;
+use crate::{chords, song};
 use anyhow::{Context, Result, anyhow, bail};
 use quick_xml::escape::{escape, resolve_predefined_entity};
 use quick_xml::events::{BytesStart, Event};
@@ -117,15 +117,23 @@ pub fn import_summary(added: usize, duplicates: usize, failed: &[String]) -> Str
 /// gets " (2)", " (3)"… Returns how many were written.
 pub fn export_all(songs: &[Song], dir: &Path) -> Result<usize> {
     for song in songs {
-        write_new(dir, &file_stem(&song.title), to_openlyrics(song).as_bytes())?;
+        write_new(dir, &file_stem(&song.title), "xml", to_openlyrics(song).as_bytes())?;
     }
     Ok(songs.len())
 }
 
-fn write_new(dir: &Path, stem: &str, bytes: &[u8]) -> Result<PathBuf> {
+/// The same as `export_all`, as ChordPro: `<title>.cho`, chords kept for the band.
+pub fn export_chordpro(songs: &[Song], dir: &Path) -> Result<usize> {
+    for song in songs {
+        write_new(dir, &file_stem(&song.title), "cho", to_chordpro(song).as_bytes())?;
+    }
+    Ok(songs.len())
+}
+
+fn write_new(dir: &Path, stem: &str, ext: &str, bytes: &[u8]) -> Result<PathBuf> {
     use std::io::ErrorKind;
     for n in 1.. {
-        let path = dir.join(if n == 1 { format!("{stem}.xml") } else { format!("{stem} ({n}).xml") });
+        let path = dir.join(if n == 1 { format!("{stem}.{ext}") } else { format!("{stem} ({n}).{ext}") });
         // create_new claims the name atomically, so nothing already there is overwritten.
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(mut f) => {
@@ -207,13 +215,80 @@ pub fn to_openlyrics(song: &Song) -> String {
     for section in doc.chunk_by(|a, b| a.label == b.label) {
         _ = writeln!(out, "    <verse name=\"{}\">", x(&ol_name(&section[0].label)));
         for slide in section {
-            let lines: Vec<String> = slide.text.lines().map(|l| escape(l).into_owned()).collect();
+            let lines: Vec<String> = slide.chords.lines().map(ol_line).collect();
             _ = writeln!(out, "      <lines>{}</lines>", lines.join("<br/>"));
         }
         out += "    </verse>\n";
     }
     out += "  </lyrics>\n</song>\n";
     out
+}
+
+/// The song as ChordPro: title, artist, key, tempo, copyright and CCLI directives, chords inline,
+/// choruses inside `{start_of_chorus}`…`{end_of_chorus}` and other sections named by a
+/// `{comment: Verse 1}`. `parse` reads it back; the order, tags and the rest have no directive.
+pub fn to_chordpro(song: &Song) -> String {
+    let mut out = String::new();
+    let tempo = if song.tempo > 0 { song.tempo.to_string() } else { String::new() };
+    let fields = [
+        ("title", song.title.trim()),
+        ("artist", song.author.trim()),
+        ("key", song.key.trim()),
+        ("tempo", &tempo),
+        ("copyright", song.copyright.trim()),
+        ("ccli", song.ccli.trim()),
+    ];
+    for (name, value) in fields.into_iter().filter(|(_, v)| !v.is_empty()) {
+        _ = writeln!(out, "{{{name}: {value}}}");
+    }
+    for section in song::parse_document(&song.lyrics).chunk_by(|a, b| a.label == b.label) {
+        let label = &section[0].label;
+        let chorus = song::section_kind(label).0 == song::SectionKind::Chorus;
+        out.push('\n');
+        match label.as_str() {
+            "Chorus" => out += "{start_of_chorus}\n",
+            _ if chorus => _ = writeln!(out, "{{start_of_chorus: {label}}}"),
+            "" => {}
+            _ => _ = writeln!(out, "{{comment: {label}}}"),
+        }
+        let slides: Vec<&str> = section.iter().map(|s| s.chords.as_str()).collect();
+        out += &slides.join("\n\n");
+        out.push('\n');
+        if chorus {
+            out += "{end_of_chorus}\n";
+        }
+    }
+    out
+}
+
+/// A lyric line in OpenLyrics: each chord as `<chord name="G"/>` where it starts.
+fn ol_line(line: &str) -> String {
+    let mut out = String::new();
+    for (chord, text) in chords::segments(line) {
+        if !chord.is_empty() {
+            _ = write!(out, "<chord name=\"{}\"/>", escape(chord));
+        }
+        out += &escape(text);
+    }
+    out
+}
+
+/// An OpenLyrics `<chord>` as our chord: `name="Am7"` (0.8), or `root`, `structure` and `bass`
+/// (0.9, "min7" written "m7", "dom7" "7"); None if it doesn't read as a chord.
+fn ol_chord(el: &El) -> Option<String> {
+    if let Some(name) = el.attr("name") {
+        return chords::is_chord(name.trim()).then(|| name.trim().to_string());
+    }
+    let structure = el.attr("structure").unwrap_or("").trim();
+    let quality = match structure {
+        "" | "maj" | "major" => String::new(),
+        s => s.replacen("minor", "m", 1).replacen("min", "m", 1).replacen("dom", "", 1),
+    };
+    let bass = el.attr("bass").map(|b| format!("/{}", b.trim())).unwrap_or_default();
+    let root = el.attr("root")?.trim();
+    // An unknown structure still gives the band the root.
+    let tries = [format!("{root}{quality}{bass}"), format!("{root}{bass}"), root.to_string()];
+    tries.into_iter().find(|c| chords::is_chord(c))
 }
 
 // ---- text ----------------------------------------------------------------------------------
@@ -241,8 +316,7 @@ fn collapse(s: &str) -> String {
 }
 
 fn is_marker(line: &str) -> bool {
-    let t = line.trim();
-    t.starts_with('[') && t.ends_with(']')
+    chords::is_section(line)
 }
 
 fn is_directive(line: &str) -> bool {
@@ -373,22 +447,25 @@ fn usr(text: &str) -> Song {
     song
 }
 
-/// "[G]Amazing [C]grace" -> "Amazing grace".
-fn strip_chords(line: &str) -> String {
-    let mut out = String::new();
-    let mut in_chord = false;
-    for c in line.chars() {
-        match c {
-            '[' => in_chord = true,
-            ']' if in_chord => in_chord = false,
-            _ if !in_chord => out.push(c),
-            _ => {}
+/// A ChordPro line with its chords kept and other bracketed text (annotations like `[*Riff]`)
+/// dropped: "[G]Amazing [*x]grace" -> "[G]Amazing grace".
+fn without_annotations(line: &str) -> String {
+    let (mut out, mut rest) = (String::new(), line);
+    while let Some(open) = rest.find('[') {
+        out += &rest[..open];
+        let Some(close) = rest[open..].find(']').map(|i| open + i) else {
+            rest = "";
+            break;
+        };
+        if chords::is_chord(&rest[open + 1..close]) {
+            out += &rest[open..=close];
         }
+        rest = &rest[close + 1..];
     }
-    collapse(&out)
+    collapse(&(out + rest))
 }
 
-/// ChordPro: `{title: …}`-style directives, `[G]` chords inline, `{soc}`…`{eoc}` choruses.
+/// ChordPro: `{title: …}`-style directives, `[G]` chords inline (kept), `{soc}`…`{eoc}` choruses.
 /// Lyrics outside any section, before or between them, become "Verse 1", "Verse 2"…
 fn chordpro(text: &str) -> Song {
     let mut song = Song::default();
@@ -398,19 +475,21 @@ fn chordpro(text: &str) -> Song {
     for raw in text.lines() {
         let line = raw.trim();
         let Some(inner) = line.strip_prefix('{').and_then(|l| l.strip_suffix('}')) else {
-            let words = strip_chords(raw);
-            if in_tab || line.starts_with('#') || (!line.is_empty() && words.is_empty()) {
-                // Tabs, comments and chord-only lines.
+            let kept = without_annotations(raw);
+            let words = chords::strip(&kept).into_owned();
+            let chord_line = chords::is_chord_line(&kept);
+            if in_tab || line.starts_with('#') || (!line.is_empty() && words.is_empty() && !chord_line) {
+                // Tabs, comments, and a lone chord, which would read as a section.
             } else if let Some(h) = heading(&words) {
                 lines.push(format!("[{h}]"));
                 open = true;
             } else {
-                if !open && !words.is_empty() {
+                if !open && !kept.is_empty() {
                     verses += 1;
                     lines.push(format!("[Verse {verses}]"));
                     open = true;
                 }
-                lines.push(words);
+                lines.push(kept);
             }
             continue;
         };
@@ -434,6 +513,8 @@ fn chordpro(text: &str) -> Song {
             }
             "copyright" => song.copyright = value.into(),
             "ccli" => song.ccli = value.into(),
+            "key" => song.key = value.into(),
+            "tempo" => song.tempo = value.parse().unwrap_or(0),
             "soc" | "start_of_chorus" => start(named("Chorus")),
             "sob" | "start_of_bridge" => start(named("Bridge")),
             "sov" | "start_of_verse" => {
@@ -629,8 +710,8 @@ fn xml_tree(text: &str) -> Result<El> {
     doc.kids.into_iter().find_map(|k| if let Node::El(e) = k { Some(e) } else { None }).context("no XML elements")
 }
 
-/// A `<lines>` element's lines: `<br/>` breaks them, chords and tags count by their text,
-/// comments are skipped.
+/// A `<lines>` element's lines: `<br/>` breaks them, chords become `[G]` where they start, tags
+/// count by their text, comments are skipped.
 fn slide_lines(lines: &El) -> Vec<String> {
     fn walk(el: &El, out: &mut String) {
         for kid in &el.kids {
@@ -639,13 +720,22 @@ fn slide_lines(lines: &El) -> Vec<String> {
                 Node::Text(t) => out.push_str(&t.replace(['\n', '\t'], " ")),
                 Node::El(e) if e.name.eq_ignore_ascii_case("br") => out.push('\n'),
                 Node::El(e) if e.name.eq_ignore_ascii_case("comment") => {}
+                Node::El(e) if e.name.eq_ignore_ascii_case("chord") => {
+                    if let Some(chord) = ol_chord(e) {
+                        _ = write!(out, "[{chord}]");
+                    }
+                    // 0.9 chords may hold the text they're played over.
+                    walk(e, out);
+                }
                 Node::El(e) => walk(e, out),
             }
         }
     }
     let mut text = String::new();
     walk(lines, &mut text);
-    text.lines().map(collapse).filter(|l| !l.is_empty()).collect()
+    // A line of one chord alone would read as a section marker.
+    let lone_chord = |l: &String| chords::strip(l).is_empty() && !chords::is_chord_line(l);
+    text.lines().map(collapse).filter(|l| !l.is_empty() && !lone_chord(l)).collect()
 }
 
 /// OpenLyrics: `<properties>` for the titles (the first is the title, the rest the alternate
@@ -896,7 +986,7 @@ CCLI License # 1234567
         assert_eq!((s.tags.as_str(), s.notes.as_str()), ("Grace, Hope", "Capo 2\nSlow last verse"));
         assert_eq!(
             s.lyrics,
-            "[Verse 1]\nAmazing grace how sweet\nthe sound & more\n\nthat saved a wretch\n\n[Chorus]\nChorus line\n\n\
+            "[Verse 1]\nAmazing [G]grace how sweet\nthe sound & more\n\nthat saved a wretch\n\n[Chorus]\nChorus line\n\n\
              [Verse 2]\nTwas grace\n\n[Other 1]\nOther bit\n\n[Tag]\nTag line"
         );
         // The order finds every section it names.
@@ -914,11 +1004,20 @@ CCLI License # 1234567
         assert_eq!(s.title, "Amazing Grace");
         assert_eq!(s.author, "John Newton");
         assert_eq!(s.copyright, "Public Domain");
+        // Chords stay inline, chord-only lines stay; the audience sees the same words as before.
         assert_eq!(
             s.lyrics,
-            "[Verse 1]\nAmazing grace how sweet the sound\nThat saved a wretch like me\n\n[Chorus]\nMy chains are gone\n\n\
-             [Verse 2]\nTwas grace\n\n[Bridge]\nBridge line\n\n[Chorus 2]\nsecond"
+            "[Verse 1]\n[G]Amazing [C] grace how [G]sweet the sound\nThat [D]saved a wretch like me\n[G] [C] [D]\n\n\
+             [Chorus]\n[C]My chains are [G]gone\n\n[Verse 2]\nTwas grace\n\n[Bridge]\nBridge line\n\n[Chorus 2]\nsecond"
         );
+        let words: Vec<String> = song::parse_slides(&s.lyrics, "", 0).into_iter().map(|s| s.text).collect();
+        assert_eq!(
+            words,
+            ["Amazing grace how sweet the sound\nThat saved a wretch like me", "My chains are gone", "Twas grace", "Bridge line", "second"]
+        );
+        // Annotations and a lone chord go; intro chords start a verse.
+        let s = song("x.cho", "[G] [D]\n[*Riff] [G]la [x]la\n[C]\n{key: Bb}\n{tempo: 72}\n");
+        assert_eq!((s.lyrics.as_str(), s.key.as_str(), s.tempo), ("[Verse 1]\n[G] [D]\n[G]la la", "Bb", 72));
         // Recognised by its directives whatever the extension; no title falls back to the name.
         let s = song("Untitled.txt", "{soc}\nla la\n{eoc}\n");
         assert_eq!((s.title.as_str(), s.lyrics.as_str()), ("Untitled", "[Chorus]\nla la"));
@@ -977,6 +1076,44 @@ CCLI License # 1234567
     }
 
     #[test]
+    fn openlyrics_chords() {
+        let xml = r#"<song xmlns="http://openlyrics.info/namespace/2009/song" version="0.9"><properties><titles>
+            <title>C</title></titles></properties><lyrics><verse name="v1"><lines><chord root="G"/>Amazing <chord
+            root="D" structure="dom7" bass="F#">gra</chord>ce<br/><chord root="E" structure="min7"/>glo<chord
+            root="C" structure="weird"/>ry<br/><chord name="G"/><br/><chord name="H"/>la</lines></verse></lyrics></song>"#;
+        assert_eq!(song("c.xml", xml).lyrics, "[Verse 1]\n[G]Amazing [D7/F#]grace\n[Em7]glo[C]ry\nla");
+        let chorded = Song {
+            title: "Chorded".into(),
+            lyrics: "[Verse 1]\n[G] [C]\n[G]Amazing glo[D/F#]ry & more\n\nplain\n\n[Chorus]\n[C]Sing".into(),
+            ..Song::default()
+        };
+        let xml = to_openlyrics(&chorded);
+        assert!(xml.contains("<lines><chord name=\"G\"/> <chord name=\"C\"/><br/><chord name=\"G\"/>Amazing glo<chord name=\"D/F#\"/>ry &amp; more</lines>"), "{xml}");
+        assert_eq!(song("x.xml", &xml), chorded);
+    }
+
+    #[test]
+    fn chordpro_round_trip() {
+        let original = Song {
+            title: "Holy Ground".into(),
+            author: "Me, You".into(),
+            key: "G".into(),
+            tempo: 70,
+            copyright: "2026 Us".into(),
+            ccli: "123".into(),
+            lyrics: "[Verse 1]\n[G] [C]\n[G]We are stand[D]ing\non holy ground\n\nsecond slide\n\n[Chorus]\n[C]Holy\n\n\
+                     [Bridge]\n[Am]Bridge line\n\n[Chorus 2]\nagain"
+                .into(),
+            ..Song::default()
+        };
+        let cho = to_chordpro(&original);
+        assert!(cho.starts_with("{title: Holy Ground}\n{artist: Me, You}\n{key: G}\n{tempo: 70}\n"), "{cho}");
+        assert!(cho.contains("\n{start_of_chorus}\n[C]Holy\n{end_of_chorus}\n") && cho.contains("{comment: Bridge}"), "{cho}");
+        assert!(cho.contains("{start_of_chorus: Chorus 2}"), "{cho}");
+        assert_eq!(song("x.cho", &cho), original);
+    }
+
+    #[test]
     fn section_names() {
         for (name, label) in [("v1", "Verse 1"), ("V2", "Verse 2"), ("c", "Chorus"), ("p", "Pre-Chorus"), ("v1a", "Verse 1a"), ("o", ""), ("o2", "Other 2"), ("Tag", "Tag"), ("vamp", "vamp")] {
             assert_eq!(long_label(name), label, "{name}");
@@ -1006,6 +1143,8 @@ CCLI License # 1234567
         std::fs::create_dir_all(&dir)?;
         std::fs::write(dir.join("Oceans.xml"), "mine")?;
         let s = Song { title: "Oceans".into(), lyrics: "[Verse 1]\nYou call me".into(), ..Song::default() };
+        assert_eq!(export_chordpro(std::slice::from_ref(&s), &dir)?, 1);
+        assert!(std::fs::read_to_string(dir.join("Oceans.cho"))?.contains("{comment: Verse 1}"));
         assert_eq!(export_all(&[s.clone(), s.clone()], &dir)?, 2);
         assert_eq!(std::fs::read_to_string(dir.join("Oceans.xml"))?, "mine");
         let (songs, failed) = read_all(&[dir.join("Oceans (2).xml"), dir.join("Oceans (3).xml"), dir.join("missing.txt")]);
