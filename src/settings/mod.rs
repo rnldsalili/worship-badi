@@ -1,5 +1,21 @@
-//! The Settings window (⌘,): general options and the theme editor.
+//! The Settings window (⌘,): general options and the theme editor. Changes apply as they are
+//! made: saved to the library first, then shared through `Prefs` for the operator to redraw.
+mod themes;
+
+use crate::db::Db;
+use crate::library::{Library, Prefs};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::input::{Input, InputEvent, InputState, NumberInput};
+use gpui_kit::component::notification::Notification;
+use gpui_kit::component::sidebar::{Sidebar, SidebarMenu, SidebarMenuItem};
+use gpui_kit::component::tab::{Tab, TabBar};
+use gpui_kit::component::{ActiveTheme, Sizable, StyledExt, Theme as UiTheme, ThemeMode, WindowExt, h_flex, v_flex};
+use gpui_kit::prelude::*;
 use gpui_kit::*;
+use std::rc::Rc;
+use themes::ThemesPage;
+
+actions!(settings, [ShowSettings, CloseSettings]);
 
 /// Which page the window opens on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -10,9 +26,373 @@ pub enum Section {
     Themes(Option<i64>),
 }
 
+const SIDEBAR_W: f32 = 180.;
+/// Most lines per song slide the setting accepts.
+const MAX_LINES: usize = 20;
+
+/// The one Settings window: being opened (on this section), or open.
+enum Open {
+    Opening(Section),
+    Shown(AnyWindowHandle, WeakEntity<SettingsView>),
+}
+
+struct SettingsWindow(Option<Open>);
+
+impl Global for SettingsWindow {}
+
+/// ⌘, and the app menu's "Settings…" open the window; ⌘W closes it.
+pub fn init(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("cmd-,", ShowSettings, None),
+        KeyBinding::new("cmd-w", CloseSettings, Some("Settings")),
+    ]);
+    cx.on_action(|_: &ShowSettings, cx| open(Section::General, cx));
+}
+
 /// Opens the Settings window on `section`, or brings it forward if it is already open.
 /// Reads and writes through the `Library` global.
 pub fn open(section: Section, cx: &mut App) {
-    // Stub until the settings task lands.
-    let _ = (section, cx);
+    match cx.try_global::<SettingsWindow>().and_then(|w| w.0.as_ref()) {
+        Some(Open::Opening(_)) => return cx.set_global(SettingsWindow(Some(Open::Opening(section)))),
+        Some(Open::Shown(handle, view)) => {
+            let view = view.clone();
+            let shown = handle.update(cx, |_, window, cx| {
+                window.activate_window();
+                view.update(cx, |view, cx| view.show(section, window, cx))
+            });
+            if matches!(shown, Ok(Ok(()))) {
+                return;
+            }
+        }
+        None => {}
+    }
+    cx.set_global(SettingsWindow(Some(Open::Opening(section))));
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(960.), px(680.)), cx))),
+        titlebar: Some(TitlebarOptions { title: Some("Settings".into()), ..Default::default() }),
+        window_min_size: Some(size(px(820.), px(560.))),
+        ..Default::default()
+    };
+    let opened = gpui_kit::open_window(options, cx, |window, cx| {
+        // A second `open` while this one was pending only changes the section.
+        let section = match cx.global::<SettingsWindow>().0 {
+            Some(Open::Opening(section)) => section,
+            _ => Section::General,
+        };
+        let view = cx.new(|cx| SettingsView::new(section, window, cx));
+        cx.set_global(SettingsWindow(Some(Open::Shown(window.window_handle(), view.downgrade()))));
+        view
+    });
+    cx.spawn(async move |cx| {
+        if let Err(e) = opened.await {
+            eprintln!("can't open the Settings window: {e:#}");
+            cx.update(|cx| cx.set_global(SettingsWindow(None)));
+        }
+    })
+    .detach();
+}
+
+/// The look of the app's own windows (not of slides), from the `appearance` setting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Appearance {
+    Dark,
+    Light,
+    System,
+}
+
+impl Appearance {
+    const ALL: [Appearance; 3] = [Appearance::Dark, Appearance::Light, Appearance::System];
+
+    fn parse(value: Option<&str>) -> Appearance {
+        match value {
+            Some("light") => Appearance::Light,
+            Some("system") => Appearance::System,
+            _ => Appearance::Dark,
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Appearance::Dark => "dark",
+            Appearance::Light => "light",
+            Appearance::System => "system",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Appearance::Dark => "Dark",
+            Appearance::Light => "Light",
+            Appearance::System => "Match system",
+        }
+    }
+
+    fn load(cx: &App) -> Appearance {
+        Appearance::parse(library(cx).0.setting("appearance").ok().flatten().as_deref())
+    }
+}
+
+/// Applies the `appearance` setting to the app's UI. Needs the `Library` global.
+pub fn apply_appearance(window: Option<&mut Window>, cx: &mut App) {
+    match Appearance::load(cx) {
+        Appearance::Dark => UiTheme::change(ThemeMode::Dark, window, cx),
+        Appearance::Light => UiTheme::change(ThemeMode::Light, window, cx),
+        Appearance::System => UiTheme::sync_system_appearance(window, cx),
+    }
+}
+
+/// Follows the system's light/dark switch while `appearance` is "Match system". Call it for a
+/// window that lives as long as the app.
+pub fn follow_system_appearance(window: &Window) {
+    window
+        .observe_window_appearance(|window, cx| {
+            if Appearance::load(cx) == Appearance::System {
+                UiTheme::sync_system_appearance(Some(window), cx);
+            }
+        })
+        .detach();
+}
+
+fn library(cx: &App) -> (Rc<Db>, Entity<Prefs>) {
+    let library = cx.global::<Library>();
+    (library.db.clone(), library.prefs.clone())
+}
+
+/// Shows the error as a notification and turns the result into an Option.
+fn report<T>(result: anyhow::Result<T>, window: &mut Window, cx: &mut App) -> Option<T> {
+    result.map_err(|e| window.push_notification(Notification::error(format!("{e:#}")), cx)).ok()
+}
+
+/// "4" → 4, capped at `MAX_LINES`; None while the field doesn't hold a number.
+fn parse_lines(text: &str) -> Option<usize> {
+    text.trim().parse::<usize>().ok().map(|n| n.min(MAX_LINES))
+}
+
+pub struct SettingsView {
+    focus: FocusHandle,
+    themes_page: bool,
+    lines: Entity<InputState>,
+    ccli: Entity<InputState>,
+    themes: Entity<ThemesPage>,
+    /// Made on first render, when the view's own handle exists.
+    _subscriptions: Vec<Subscription>,
+}
+
+impl SettingsView {
+    fn new(section: Section, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let prefs = library(cx).1.read(cx).clone();
+        let lines = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value(prefs.max_lines.to_string())
+                .validate(|s, _| s.chars().all(|c| c.is_ascii_digit()))
+                .step(1.)
+                .min(0.)
+                .max(MAX_LINES as f64)
+        });
+        let ccli = cx.new(|cx| InputState::new(window, cx).default_value(prefs.ccli_licence).placeholder("e.g. 1234567"));
+        let subscriptions = vec![
+            cx.subscribe_in(&lines, window, |this, _, event, window, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.save_lines(window, cx);
+                }
+            }),
+            cx.subscribe_in(&ccli, window, |this, _, event, window, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.save_ccli(window, cx);
+                }
+            }),
+        ];
+        cx.on_release(|_, cx| cx.set_global(SettingsWindow(None))).detach();
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        let mut this = Self {
+            focus,
+            themes_page: false,
+            lines,
+            ccli,
+            themes: cx.new(|cx| ThemesPage::new(window, cx)),
+            _subscriptions: subscriptions,
+        };
+        this.show(section, window, cx);
+        this
+    }
+
+    fn show(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
+        self.themes_page = matches!(section, Section::Themes(_));
+        if let Section::Themes(Some(id)) = section {
+            self.themes.update(cx, |page, cx| page.select(Some(id), window, cx));
+        }
+        cx.notify();
+    }
+
+    fn save_lines(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(lines) = parse_lines(&self.lines.read(cx).value()) else { return };
+        let (db, prefs) = library(cx);
+        if prefs.read(cx).max_lines != lines && report(db.set_setting("max_lines", &lines.to_string()), window, cx).is_some() {
+            prefs.update(cx, |p, cx| {
+                p.max_lines = lines;
+                cx.notify();
+            });
+        }
+    }
+
+    fn save_ccli(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let licence = self.ccli.read(cx).value().trim().to_string();
+        let (db, prefs) = library(cx);
+        if prefs.read(cx).ccli_licence != licence && report(db.set_setting("ccli_licence", &licence), window, cx).is_some() {
+            prefs.update(cx, |p, cx| {
+                p.ccli_licence = licence;
+                cx.notify();
+            });
+        }
+    }
+
+    fn set_appearance(&mut self, appearance: Appearance, window: &mut Window, cx: &mut Context<Self>) {
+        if report(library(cx).0.set_setting("appearance", appearance.key()), window, cx).is_some() {
+            apply_appearance(Some(window), cx);
+        }
+        cx.notify();
+    }
+
+    fn render_general(&self, cx: &mut Context<Self>) -> AnyElement {
+        let appearance = Appearance::load(cx);
+        let tabs = TabBar::new("appearance")
+            .segmented()
+            .small()
+            .selected_index(Appearance::ALL.iter().position(|a| *a == appearance).unwrap_or(0))
+            .children(Appearance::ALL.map(|a| Tab::new().label(a.label())))
+            .on_click(cx.listener(|this, ix: &usize, window, cx| this.set_appearance(Appearance::ALL[*ix], window, cx)));
+        v_flex()
+            .id("general")
+            .size_full()
+            .overflow_y_scroll()
+            .p_6()
+            .gap_5()
+            .child(div().text_xl().font_semibold().child("General"))
+            .child(group(
+                [setting_row("Appearance", "How Worship Badi's own windows look. Slides use their theme.", tabs, cx)
+                    .into_any_element()],
+                cx,
+            ))
+            .child(group(
+                [
+                    setting_row(
+                        "Lines per slide",
+                        "Longer song slides are split evenly. 0 = no limit.",
+                        div().w(px(120.)).child(NumberInput::new(&self.lines).small().accessibility_label("Lines per slide")),
+                        cx,
+                    )
+                    .into_any_element(),
+                    setting_row(
+                        "CCLI licence number",
+                        "Shown in the copyright line on each song's first slide.",
+                        div().w(px(200.)).child(Input::new(&self.ccli).small()),
+                        cx,
+                    )
+                    .into_any_element(),
+                ],
+                cx,
+            ))
+            .into_any_element()
+    }
+}
+
+impl Focusable for SettingsView {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl SettingsView {
+    fn render_sidebar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let themes_page = self.themes_page;
+        Sidebar::new("settings-nav")
+            .collapsible(false)
+            .w(px(SIDEBAR_W))
+            .child(
+            SidebarMenu::new()
+                .child(
+                    SidebarMenuItem::new("General")
+                        .icon(IconName::Settings)
+                        .active(!themes_page)
+                        .on_click(cx.listener(|this, _, window, cx| this.show(Section::General, window, cx))),
+                )
+                .child(
+                    SidebarMenuItem::new("Themes")
+                        .icon(IconName::Palette)
+                        .active(themes_page)
+                        .on_click(cx.listener(|this, _, window, cx| this.show(Section::Themes(None), window, cx))),
+                ),
+            )
+            .into_any_element()
+    }
+}
+
+impl Render for SettingsView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let page = if self.themes_page {
+            self.themes.clone().into_any_element()
+        } else {
+            self.render_general(cx).into_any_element()
+        };
+        h_flex()
+            .key_context("Settings")
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|_, _: &CloseSettings, window, _| window.remove_window()))
+            .size_full()
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
+            .child(self.render_sidebar(cx))
+            .child(div().flex_1().min_w_0().h_full().child(page))
+    }
+}
+
+/// A rounded box of rows with lines between them, like System Settings.
+fn group(rows: impl IntoIterator<Item = AnyElement>, cx: &App) -> Div {
+    let border = cx.theme().border;
+    v_flex()
+        .rounded_lg()
+        .border_1()
+        .border_color(border)
+        .bg(cx.theme().secondary.opacity(0.4))
+        .children(rows.into_iter().enumerate().map(|(i, row)| div().when(i > 0, |d| d.border_t_1().border_color(border)).child(row)))
+}
+
+fn setting_row(title: &'static str, help: &'static str, control: impl IntoElement, cx: &App) -> Div {
+    h_flex()
+        .px_4()
+        .py_3()
+        .gap_4()
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_0p5()
+                .child(div().text_sm().child(title))
+                .child(div().text_xs().text_color(cx.theme().muted_foreground).child(help)),
+        )
+        .child(control)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Appearance, parse_lines};
+
+    #[test]
+    fn lines_per_slide_input() {
+        assert_eq!(parse_lines(" 4 "), Some(4));
+        assert_eq!(parse_lines("0"), Some(0));
+        assert_eq!(parse_lines("99"), Some(20));
+        assert_eq!(parse_lines(""), None);
+        assert_eq!(parse_lines("-1"), None);
+    }
+
+    #[test]
+    fn appearance_setting_round_trips() {
+        for a in Appearance::ALL {
+            assert_eq!(Appearance::parse(Some(a.key())), a);
+        }
+        assert_eq!(Appearance::parse(None), Appearance::Dark);
+        assert_eq!(Appearance::parse(Some("sepia")), Appearance::Dark);
+    }
 }

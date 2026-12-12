@@ -34,7 +34,7 @@ The library lives in `~/Library/Application Support/worship-badi/library.db`
   shows what is live and what is next. *Clear* (Esc) hides the text and keeps the
   background; *Black* (.) fades everything to black, and stays black while you move between
   slides until you press it again.
-- **Settings** (⌘,, or the gear): lines per song slide, CCLI licence number, and the themes.
+- **Settings** (⌘,, or the gear): lines per song slide, CCLI licence number, light or dark appearance, and the themes.
   Changes show on the output straight away.
 
 ### Keys while nothing is being typed

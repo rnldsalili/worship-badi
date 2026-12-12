@@ -8,7 +8,6 @@ mod song;
 mod theme;
 mod video;
 
-use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::*;
 
 actions!(app, [Quit]);
@@ -26,13 +25,18 @@ fn main() -> anyhow::Result<()> {
 
     gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).run(move |cx| {
         gpui_kit::init(cx);
-        Theme::change(ThemeMode::Dark, None, cx);
         let prefs = cx.new(|_| prefs);
         cx.set_global(library::Library { db: db.clone(), prefs });
+        settings::apply_appearance(None, cx);
         operator::bind_keys(cx);
+        settings::init(cx);
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
-        cx.set_menus(vec![Menu::new("Worship Badi").items([MenuItem::action("Quit", Quit)])]);
+        cx.set_menus(vec![Menu::new("Worship Badi").items([
+            MenuItem::action("Settings…", settings::ShowSettings),
+            MenuItem::separator(),
+            MenuItem::action("Quit", Quit),
+        ])]);
 
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1280.), px(800.)), cx))),
@@ -40,8 +44,11 @@ fn main() -> anyhow::Result<()> {
             window_min_size: Some(size(px(980.), px(600.))),
             ..Default::default()
         };
-        gpui_kit::open_window(options, cx, move |window, cx| cx.new(|cx| operator::Operator::new(db, window, cx)))
-            .detach_and_log_err(cx);
+        gpui_kit::open_window(options, cx, move |window, cx| {
+            settings::follow_system_appearance(window);
+            cx.new(|cx| operator::Operator::new(db, window, cx))
+        })
+        .detach_and_log_err(cx);
         cx.activate(true);
     });
     Ok(())

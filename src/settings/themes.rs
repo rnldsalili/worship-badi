@@ -1,0 +1,1153 @@
+//! The Themes page: a card per theme and an editor with a live preview. Every change is saved
+//! straight away and shared through `Prefs`, so a theme in use changes on the output too.
+use super::{SIDEBAR_W, library, report};
+use crate::library::Prefs;
+use crate::output::{Live, render_slide};
+use crate::theme::{Background, HAlign, Outline, Shadow, Theme, VAlign};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
+use gpui_kit::component::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::notification::Notification;
+use gpui_kit::component::searchable_list::SearchableVec;
+use gpui_kit::component::select::{Select, SelectEvent, SelectState};
+use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
+use gpui_kit::component::switch::Switch;
+use gpui_kit::component::tab::{Tab, TabBar};
+use gpui_kit::component::{ActiveTheme, Disableable, Selectable, Sizable, StyledExt, WindowExt, h_flex, v_flex};
+use gpui_kit::prelude::*;
+use gpui_kit::*;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+const LIST_W: f32 = 212.;
+const PAD: f32 = 20.;
+const THUMB: Size<Pixels> = Size { width: px(176.), height: px(99.) };
+const LABEL_W: f32 = 132.;
+/// Name and actions, buttons, and the in-use note.
+/// The font list's entry for the system UI font (an empty `font_family`).
+const SYSTEM_FONT: &str = "System";
+const TABS: [&str; 5] = ["Text", "Layout", "Effects", "Caption", "Background"];
+
+/// The editor's preview: as wide as the editor column, short enough to leave the controls room.
+fn preview_size(viewport: Size<Pixels>) -> Size<Pixels> {
+    let wide = f32::from(viewport.width) - SIDEBAR_W - LIST_W - 2. * PAD;
+    let w = wide.min((f32::from(viewport.height) - 380.) * 16. / 9.).max(240.).floor();
+    size(px(w), px((w * 9. / 16.).floor()))
+}
+
+/// What the previews show: lyrics with a copyright footer, or a verse with its reference.
+/// Thumbnails get two short lines, readable at their size.
+fn sample(theme: Arc<Theme>, bible: bool, big: bool) -> Live {
+    if !big {
+        return Live { text: "Amazing grace\nHow sweet the sound".into(), theme, ..Live::default() };
+    }
+    if bible {
+        Live {
+            text: "For God so loved the world, that he gave his only begotten Son, that whosoever \
+                   believeth in him should not perish, but have everlasting life."
+                .into(),
+            caption: "John 3:16 (KJV)".into(),
+            theme,
+            ..Live::default()
+        }
+    } else {
+        Live {
+            text: "Amazing grace, how sweet the sound\nThat saved a wretch like me\nI once was lost, but now am found\nWas blind, but now I see".into(),
+            footer: "Amazing Grace · John Newton · Public domain".into(),
+            theme,
+            ..Live::default()
+        }
+    }
+}
+
+/// A number on the theme that a slider edits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Knob {
+    TextSize,
+    LineSpacing,
+    MarginX,
+    MarginY,
+    ShadowOpacity,
+    ShadowOffset,
+    ShadowBlur,
+    OutlineWidth,
+    CaptionSize,
+    Dim,
+}
+
+impl Knob {
+    const ALL: [Knob; 10] = [
+        Knob::TextSize,
+        Knob::LineSpacing,
+        Knob::MarginX,
+        Knob::MarginY,
+        Knob::ShadowOpacity,
+        Knob::ShadowOffset,
+        Knob::ShadowBlur,
+        Knob::OutlineWidth,
+        Knob::CaptionSize,
+        Knob::Dim,
+    ];
+
+    /// (min, max, step). Also the bounds `clamp` keeps saved themes in.
+    fn range(self) -> (f32, f32, f32) {
+        match self {
+            Knob::TextSize => (2.0, 20.0, 0.1),
+            Knob::LineSpacing => (0.8, 2.0, 0.05),
+            Knob::MarginX | Knob::MarginY => (0.0, 25.0, 0.5),
+            Knob::ShadowOpacity | Knob::Dim => (0.0, 1.0, 0.05),
+            Knob::ShadowOffset => (0.0, 2.0, 0.05),
+            Knob::ShadowBlur => (0.0, 3.0, 0.05),
+            Knob::OutlineWidth => (0.0, 15.0, 0.5),
+            Knob::CaptionSize => (1.5, 10.0, 0.1),
+        }
+    }
+
+    fn get(self, t: &Theme) -> f32 {
+        let (shadow, outline) = (t.shadow.unwrap_or_default(), t.outline.unwrap_or_default());
+        match self {
+            Knob::TextSize => t.max_text_size,
+            Knob::LineSpacing => t.line_spacing,
+            Knob::MarginX => t.margin_x,
+            Knob::MarginY => t.margin_y,
+            Knob::ShadowOpacity => shadow.opacity,
+            Knob::ShadowOffset => shadow.offset,
+            Knob::ShadowBlur => shadow.blur,
+            Knob::OutlineWidth => outline.width,
+            Knob::CaptionSize => t.caption_size,
+            Knob::Dim => t.dim,
+        }
+    }
+
+    /// Shadow and outline numbers only apply while the effect is on.
+    fn set(self, t: &mut Theme, v: f32) {
+        match self {
+            Knob::TextSize => t.max_text_size = v,
+            Knob::LineSpacing => t.line_spacing = v,
+            Knob::MarginX => t.margin_x = v,
+            Knob::MarginY => t.margin_y = v,
+            Knob::ShadowOpacity => t.shadow.iter_mut().for_each(|s| s.opacity = v),
+            Knob::ShadowOffset => t.shadow.iter_mut().for_each(|s| s.offset = v),
+            Knob::ShadowBlur => t.shadow.iter_mut().for_each(|s| s.blur = v),
+            Knob::OutlineWidth => t.outline.iter_mut().for_each(|o| o.width = v),
+            Knob::CaptionSize => t.caption_size = v,
+            Knob::Dim => t.dim = v,
+        }
+    }
+
+    fn format(self, v: f32) -> String {
+        match self {
+            Knob::LineSpacing => format!("{v:.2}×"),
+            Knob::ShadowOpacity | Knob::Dim => format!("{:.0}%", v * 100.),
+            Knob::ShadowOffset | Knob::ShadowBlur => format!("{v:.2}%"),
+            _ => format!("{v:.1}%"),
+        }
+    }
+}
+
+/// Keeps every number in its slider's range, so a theme can't lose its text off screen.
+fn clamp(t: &mut Theme) {
+    for knob in Knob::ALL {
+        let (lo, hi, _) = knob.range();
+        let v = knob.get(t);
+        let clamped = if v.is_nan() { lo } else { v.clamp(lo, hi) };
+        if clamped != v {
+            knob.set(t, clamped);
+        }
+    }
+}
+
+/// A colour on the theme that a colour picker edits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Paint {
+    Text,
+    Shadow,
+    Outline,
+    Caption,
+    Fill,
+}
+
+impl Paint {
+    const ALL: [Paint; 5] = [Paint::Text, Paint::Shadow, Paint::Outline, Paint::Caption, Paint::Fill];
+
+    fn get(self, t: &Theme) -> u32 {
+        match self {
+            Paint::Text => t.text_color,
+            Paint::Shadow => t.shadow.unwrap_or_default().color,
+            Paint::Outline => t.outline.unwrap_or_default().color,
+            Paint::Caption => t.caption_color,
+            Paint::Fill => match t.background {
+                Background::Color(c) => c,
+                _ => 0x000000,
+            },
+        }
+    }
+
+    fn set(self, t: &mut Theme, c: u32) {
+        match self {
+            Paint::Text => t.text_color = c,
+            Paint::Shadow => t.shadow.iter_mut().for_each(|s| s.color = c),
+            Paint::Outline => t.outline.iter_mut().for_each(|o| o.color = c),
+            Paint::Caption => t.caption_color = c,
+            Paint::Fill => t.background = Background::Color(c),
+        }
+    }
+}
+
+/// 0xRRGGBB, dropping alpha.
+fn to_rgb(c: Hsla) -> u32 {
+    let c = c.to_rgb();
+    let byte = |v: f32| (v.clamp(0., 1.) * 255.).round() as u32;
+    byte(c.r) << 16 | byte(c.g) << 8 | byte(c.b)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Media {
+    Image,
+    Video,
+}
+
+impl Media {
+    fn extensions(self) -> &'static [&'static str] {
+        match self {
+            Media::Image => &["jpg", "jpeg", "png", "heic", "gif"],
+            Media::Video => &["mp4", "mov", "m4v"],
+        }
+    }
+
+    /// The file picker can't filter by type, so the chosen file is checked here.
+    fn accepts(self, path: &Path) -> bool {
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default();
+        self.extensions().iter().any(|x| x.eq_ignore_ascii_case(ext))
+    }
+
+    fn wrong_type(self) -> &'static str {
+        match self {
+            Media::Image => "Choose a JPEG, PNG, HEIC or GIF image.",
+            Media::Video => "Choose an MP4, MOV or M4V video.",
+        }
+    }
+
+    fn of(background: &Background) -> Option<(Media, &Path)> {
+        match background {
+            Background::Color(_) => None,
+            Background::Image(p) => Some((Media::Image, p)),
+            Background::Video(p) => Some((Media::Video, p)),
+        }
+    }
+
+    fn background(self, path: PathBuf) -> Background {
+        match self {
+            Media::Image => Background::Image(path),
+            Media::Video => Background::Video(path),
+        }
+    }
+}
+
+/// The position picker's nine boxes, row by row from the top left.
+const POSITION_NAMES: [&str; 9] = [
+    "Top left",
+    "Top centre",
+    "Top right",
+    "Middle left",
+    "Centre",
+    "Middle right",
+    "Bottom left",
+    "Bottom centre",
+    "Bottom right",
+];
+const COLUMNS: [HAlign; 3] = [HAlign::Left, HAlign::Center, HAlign::Right];
+const ROWS: [VAlign; 3] = [VAlign::Top, VAlign::Middle, VAlign::Bottom];
+
+fn position_cell(align: HAlign, position: VAlign) -> usize {
+    let col = COLUMNS.iter().position(|a| *a == align).unwrap_or(1);
+    let row = ROWS.iter().position(|p| *p == position).unwrap_or(1);
+    row * 3 + col
+}
+
+fn cell_position(cell: usize) -> (HAlign, VAlign) {
+    (COLUMNS[cell % 3], ROWS[(cell / 3).min(2)])
+}
+
+/// Trimmed, at most 60 characters; None when empty.
+fn clean_name(name: &str) -> Option<String> {
+    let name = name.trim();
+    (!name.is_empty()).then(|| name.chars().take(60).collect::<String>().trim_end().to_string())
+}
+
+/// One slide drawn by the real renderer, in its own view, so a playing video background
+/// redraws this view (and its ancestors), not the other previews.
+pub(super) struct SlidePreview {
+    theme_id: Option<i64>,
+    theme: Arc<Theme>,
+    bible: bool,
+    /// The editor's preview, sized to the window; else a card thumbnail.
+    big: bool,
+    _prefs: Subscription,
+}
+
+impl SlidePreview {
+    fn new(theme_id: Option<i64>, big: bool, cx: &mut Context<Self>) -> Self {
+        let prefs = library(cx).1;
+        let _prefs = cx.observe(&prefs, |this, prefs, cx| {
+            let theme = Self::find(prefs.read(cx), this.theme_id);
+            if theme != this.theme {
+                this.theme = theme;
+                cx.notify();
+            }
+        });
+        let theme = Self::find(prefs.read(cx), theme_id);
+        Self { theme_id, theme, bible: false, big, _prefs }
+    }
+
+    fn find(prefs: &Prefs, id: Option<i64>) -> Arc<Theme> {
+        prefs.themes.iter().find(|t| Some(t.id) == id).cloned().unwrap_or_default()
+    }
+
+    fn show(&mut self, theme_id: Option<i64>, bible: bool, cx: &mut Context<Self>) {
+        self.theme_id = theme_id;
+        self.theme = Self::find(library(cx).1.read(cx), theme_id);
+        self.bible = bible;
+        cx.notify();
+    }
+}
+
+impl Render for SlidePreview {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let size = if self.big { preview_size(window.viewport_size()) } else { THUMB };
+        render_slide(&sample(self.theme.clone(), self.bible, self.big), size, window, cx)
+    }
+}
+
+pub struct ThemesPage {
+    selected: Option<i64>,
+    /// The selected theme as it was when it was selected, for Revert.
+    original: Option<Theme>,
+    bible: bool,
+    tab: usize,
+    preview: Entity<SlidePreview>,
+    thumbs: Vec<(i64, Entity<SlidePreview>)>,
+    font: Entity<SelectState<SearchableVec<SharedString>>>,
+    sliders: Vec<(Knob, Entity<SliderState>)>,
+    colors: Vec<(Paint, Entity<ColorPickerState>)>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl ThemesPage {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut fonts = cx.text_system().all_font_names();
+        fonts.retain(|f| !f.starts_with('.'));
+        fonts.sort_by_key(|f| f.to_lowercase());
+        fonts.dedup();
+        let fonts: Vec<SharedString> =
+            std::iter::once(SYSTEM_FONT.into()).chain(fonts.into_iter().map(SharedString::from)).collect();
+        let font = cx.new(|cx| SelectState::new(SearchableVec::new(fonts), None, window, cx).searchable(true));
+        let mut subscriptions = vec![cx.subscribe_in(&font, window, |this, _, event, window, cx| {
+            if let SelectEvent::Confirm(Some(name)) = event {
+                this.set_font(name, window, cx);
+            }
+        })];
+
+        let sliders: Vec<_> = Knob::ALL
+            .iter()
+            .map(|&knob| {
+                let (min, max, step) = knob.range();
+                (knob, cx.new(|_| SliderState::new().min(min).max(max).step(step)))
+            })
+            .collect();
+        for (knob, slider) in &sliders {
+            let knob = *knob;
+            subscriptions.push(cx.subscribe_in(slider, window, move |this, _, event, window, cx| {
+                if let SliderEvent::Change(v) = event {
+                    this.edit(window, cx, |t| knob.set(t, v.start()));
+                }
+            }));
+        }
+
+        let colors: Vec<_> = Paint::ALL.iter().map(|&p| (p, cx.new(|cx| ColorPickerState::new(window, cx)))).collect();
+        for (paint, picker) in &colors {
+            let paint = *paint;
+            subscriptions.push(cx.subscribe_in(picker, window, move |this, _, event, window, cx| {
+                let ColorPickerEvent::Change(Some(color)) = event else { return };
+                let rgb = to_rgb(*color);
+                this.edit(window, cx, |t| paint.set(t, rgb));
+            }));
+        }
+
+        let prefs = library(cx).1;
+        subscriptions.push(cx.observe_in(&prefs, window, |this, _, window, cx| this.prefs_changed(window, cx)));
+        let mut this = Self {
+            selected: None,
+            original: None,
+            bible: false,
+            tab: 0,
+            preview: cx.new(|cx| SlidePreview::new(None, true, cx)),
+            thumbs: vec![],
+            font,
+            sliders,
+            colors,
+            _subscriptions: subscriptions,
+        };
+        this.prefs_changed(window, cx);
+        this
+    }
+
+    /// The selected theme as saved now.
+    fn theme(&self, cx: &App) -> Option<Arc<Theme>> {
+        library(cx).1.read(cx).themes.iter().find(|t| Some(t.id) == self.selected).cloned()
+    }
+
+    /// Selects theme `id` (None or unknown: the first) and remembers it for Revert.
+    pub fn select(&mut self, id: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
+        let prefs = library(cx).1;
+        let themes = &prefs.read(cx).themes;
+        let theme = id.and_then(|id| themes.iter().find(|t| t.id == id)).or(themes.first()).cloned();
+        self.selected = theme.as_ref().map(|t| t.id);
+        self.original = theme.map(|t| (*t).clone());
+        let (selected, bible) = (self.selected, self.bible);
+        self.preview.update(cx, |p, cx| p.show(selected, bible, cx));
+        self.load_widgets(window, cx);
+        cx.notify();
+    }
+
+    /// Keeps a thumbnail per theme, and a selection when the selected theme is gone.
+    fn prefs_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let ids: Vec<i64> = library(cx).1.read(cx).themes.iter().map(|t| t.id).collect();
+        self.thumbs.retain(|(id, _)| ids.contains(id));
+        for id in &ids {
+            if !self.thumbs.iter().any(|(t, _)| t == id) {
+                let thumb = cx.new(|cx| SlidePreview::new(Some(*id), false, cx));
+                self.thumbs.push((*id, thumb));
+            }
+        }
+        if !self.selected.is_some_and(|id| ids.contains(&id)) {
+            self.select(None, window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Shows the selected theme's values in the sliders, colour pickers and font list.
+    fn load_widgets(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(t) = self.theme(cx) else { return };
+        for (knob, slider) in &self.sliders {
+            let v = knob.get(&t);
+            slider.update(cx, |s, cx| s.set_value(v, window, cx));
+        }
+        for (paint, picker) in &self.colors {
+            let color = Hsla::from(rgb(paint.get(&t)));
+            picker.update(cx, |p, cx| p.set_value(color, window, cx));
+        }
+        let family = t.font_family.trim();
+        let font = SharedString::from(if family.is_empty() { SYSTEM_FONT.to_string() } else { family.to_string() });
+        self.font.update(cx, |s, cx| s.set_selected_value(&font, window, cx));
+    }
+
+    /// Applies `change` to the selected theme, keeps it in range and saves it.
+    fn edit(&mut self, window: &mut Window, cx: &mut Context<Self>, change: impl FnOnce(&mut Theme)) {
+        let Some(old) = self.theme(cx) else { return };
+        let mut theme = (*old).clone();
+        change(&mut theme);
+        clamp(&mut theme);
+        if theme != *old {
+            save(theme, window, cx);
+        }
+    }
+
+    fn set_font(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let family = if name == SYSTEM_FONT { String::new() } else { name.to_string() };
+        self.edit(window, cx, |t| t.font_family = family);
+    }
+
+    /// `edit` for changes that switch controls on or off: reloads the widgets' values.
+    fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>, change: impl FnOnce(&mut Theme)) {
+        self.edit(window, cx, change);
+        self.load_widgets(window, cx);
+    }
+
+    fn add(&mut self, theme: Theme, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = save(theme, window, cx) {
+            self.select(Some(id), window, cx);
+        }
+    }
+
+    fn revert(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(original) = self.original.clone() else { return };
+        save(original, window, cx);
+        self.load_widgets(window, cx);
+    }
+
+    fn use_for(&mut self, key: &str, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let (db, prefs) = library(cx);
+        if report(db.set_setting(key, &id.to_string()), window, cx).is_none() {
+            return;
+        }
+        prefs.update(cx, |p, cx| {
+            match key {
+                "song_theme" => p.song_theme = Some(id),
+                _ => p.bible_theme = Some(id),
+            }
+            cx.notify();
+        });
+    }
+
+    fn rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(theme) = self.theme(cx) else { return };
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(theme.name.clone()));
+        input.update(cx, |s, cx| s.focus(window, cx));
+        cx.subscribe_in(&input, window, |this, input, event, window, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) && this.rename_to(&input.read(cx).value(), window, cx) {
+                window.close_dialog(cx);
+            }
+        })
+        .detach();
+        let this = cx.entity().downgrade();
+        let commit = {
+            let input = input.clone();
+            move |window: &mut Window, cx: &mut App| {
+                let name = input.read(cx).value();
+                if this.update(cx, |this, cx| this.rename_to(&name, window, cx)).unwrap_or(false) {
+                    window.close_dialog(cx);
+                }
+            }
+        };
+        window.open_dialog(cx, move |dialog, _, _| {
+            let commit = commit.clone();
+            dialog.title("Rename theme").w(px(380.)).child(Input::new(&input)).footer(
+                h_flex()
+                    .gap_2()
+                    .justify_end()
+                    .child(Button::new("cancel").label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
+                    .child(Button::new("rename").primary().label("Rename").on_click(move |_, window, cx| commit(window, cx))),
+            )
+        });
+    }
+
+    fn rename_to(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(name) = clean_name(name) else {
+            window.push_notification(Notification::error("A theme needs a name."), cx);
+            return false;
+        };
+        self.edit(window, cx, |t| t.name = name);
+        true
+    }
+
+    fn confirm_delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(theme) = self.theme(cx) else { return };
+        let (id, name) = (theme.id, theme.name.clone());
+        let this = cx.entity().downgrade();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let this = this.clone();
+            alert
+                .confirm()
+                .title(format!("Delete \"{name}\"?"))
+                .description("Songs that use it go back to the default song theme. This can't be undone.")
+                .ok_text("Delete")
+                .ok_variant(ButtonVariant::Danger)
+                .on_ok(move |_, window, cx| {
+                    _ = this.update(cx, |this, cx| this.delete(id, window, cx));
+                    true
+                })
+        });
+    }
+
+    fn delete(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let (db, prefs) = library(cx);
+        if report(db.delete_theme(id), window, cx).is_none() {
+            return;
+        }
+        // Deleting moves songs and the default themes off it: reload all of it from the library.
+        if let Some(loaded) = report(Prefs::load(&db), window, cx) {
+            prefs.update(cx, |p, cx| {
+                *p = loaded;
+                cx.notify();
+            });
+        }
+    }
+
+    fn set_background_kind(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        match ix {
+            0 => {
+                let fill = self.color(Paint::Fill, cx);
+                self.toggle(window, cx, |t| {
+                    if !matches!(t.background, Background::Color(_)) {
+                        t.background = Background::Color(fill);
+                    }
+                });
+            }
+            1 => self.choose_media(Media::Image, window, cx),
+            _ => self.choose_media(Media::Video, window, cx),
+        }
+    }
+
+    fn color(&self, paint: Paint, cx: &App) -> u32 {
+        let picker = self.colors.iter().find(|(p, _)| *p == paint).map(|(_, s)| s);
+        picker.and_then(|s| s.read(cx).value()).map_or(0x000000, to_rgb)
+    }
+
+    fn choose_media(&mut self, kind: Media, window: &mut Window, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Choose".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = paths.await else { return };
+            let Some(path) = paths.into_iter().next() else { return };
+            _ = this.update_in(cx, |this, window, cx| this.use_media(kind, &path, window, cx));
+        })
+        .detach();
+    }
+
+    fn use_media(&mut self, kind: Media, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        if !kind.accepts(path) {
+            window.push_notification(Notification::error(kind.wrong_type()), cx);
+            return;
+        }
+        let db = library(cx).0;
+        // shortcut: copies on the main thread (Db isn't Send), so a big video pauses the UI while
+        // it copies; copy on a background thread if that bites.
+        let Some(copy) = report(db.import_media(path), window, cx) else { return };
+        self.toggle(window, cx, |t| t.background = kind.background(copy));
+    }
+
+    // ---- rendering ---------------------------------------------------------------------
+
+    fn slider(&self, knob: Knob) -> &Entity<SliderState> {
+        &self.sliders.iter().find(|(k, _)| *k == knob).expect("a slider per knob").1
+    }
+
+    fn slider_row(&self, knob: Knob, label: &'static str, t: &Theme, cx: &App) -> AnyElement {
+        let value = div().w(px(52.)).text_xs().text_right().child(knob.format(knob.get(t)));
+        let slider = Slider::new(self.slider(knob)).accessibility_label(label);
+        row(label, h_flex().gap_3().child(div().flex_1().child(slider)).child(value), cx)
+            .into_any_element()
+    }
+
+    fn picker(&self, paint: Paint) -> &Entity<ColorPickerState> {
+        &self.colors.iter().find(|(p, _)| *p == paint).expect("a picker per paint").1
+    }
+
+    fn render_list(&self, cx: &mut Context<Self>) -> AnyElement {
+        let prefs = library(cx).1.read(cx).clone();
+        let theme = cx.theme();
+        let cards = prefs.themes.iter().filter_map(|t| {
+            let thumb = self.thumbs.iter().find(|(id, _)| *id == t.id)?.1.clone();
+            let id = t.id;
+            let selected = self.selected == Some(id);
+            Some(
+                v_flex()
+                    .id(("theme-card", id as u64))
+                    .role(Role::Button)
+                    .aria_label(t.name.clone())
+                    .aria_selected(selected)
+                    .p_1p5()
+                    .gap_1p5()
+                    .rounded_lg()
+                    .border_2()
+                    .border_color(if selected { theme.primary } else { transparent_black() })
+                    .when(!selected, |d| d.hover(|d| d.bg(theme.secondary)))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, window, cx| this.select(Some(id), window, cx)))
+                    .child(
+                        div()
+                            .w(THUMB.width)
+                            .h(THUMB.height)
+                            .rounded_md()
+                            .overflow_hidden()
+                            .border_1()
+                            .border_color(theme.border)
+                            .child(thumb.cached(StyleRefinement::default().size_full())),
+                    )
+                    .child(
+                        h_flex()
+                            .gap_1()
+                            .px_0p5()
+                            .child(div().flex_1().min_w_0().text_sm().truncate().child(t.name.clone()))
+                            .when(prefs.song_theme == Some(id), |d| d.child(badge("Songs", cx)))
+                            .when(prefs.bible_theme == Some(id), |d| d.child(badge("Bible", cx))),
+                    ),
+            )
+        });
+        v_flex()
+            .w(px(LIST_W))
+            .h_full()
+            .flex_shrink_0()
+            .border_r_1()
+            .border_color(theme.border)
+            .child(
+                h_flex()
+                    .px_4()
+                    .pt_4()
+                    .pb_2()
+                    .justify_between()
+                    .child(div().font_semibold().child("Themes"))
+                    .child(
+                        Button::new("new-theme")
+                            .icon(IconName::Plus)
+                            .label("New")
+                            .small()
+                            .ghost()
+                            .tooltip("New theme, starting from the default look")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.add(Theme { name: "New theme".into(), ..Theme::default() }, window, cx)
+                            })),
+                    ),
+            )
+            .child(v_flex().id("theme-cards").flex_1().min_h_0().overflow_y_scroll().px_2().pb_3().gap_1().children(cards))
+            .into_any_element()
+    }
+
+    fn render_header(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(t) = self.theme(cx) else { return div().into_any_element() };
+        let prefs = library(cx).1.read(cx).clone();
+        let id = t.id;
+        let (songs, bible) = (prefs.song_theme == Some(id), prefs.bible_theme == Some(id));
+        let in_use = match (songs, bible) {
+            (true, true) => Some("songs and Bible passages"),
+            (true, false) => Some("songs"),
+            (false, true) => Some("Bible passages"),
+            (false, false) => None,
+        };
+        let last = prefs.themes.len() <= 1;
+        let changed = self.original.as_ref().is_some_and(|o| *o != *t);
+        let muted = cx.theme().muted_foreground;
+        v_flex()
+            .gap_2()
+            .child(
+                h_flex()
+                    .gap_1()
+                    .child(div().flex_1().min_w_0().text_lg().font_semibold().truncate().child(t.name.clone()))
+                    .child(
+                        Button::new("rename")
+                            .accessibility_label("Rename")
+                            .icon(IconName::Pencil)
+                            .small()
+                            .ghost()
+                            .tooltip("Rename")
+                            .on_click(cx.listener(|this, _, window, cx| this.rename(window, cx))),
+                    )
+                    .child(
+                        Button::new("duplicate")
+                            .accessibility_label("Duplicate")
+                            .icon(IconName::Copy)
+                            .small()
+                            .ghost()
+                            .tooltip("Duplicate")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                let Some(t) = this.theme(cx) else { return };
+                                let copy = Theme { id: 0, name: format!("{} copy", t.name), ..(*t).clone() };
+                                this.add(copy, window, cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("delete")
+                            .accessibility_label("Delete")
+                            .icon(IconName::Trash)
+                            .small()
+                            .ghost()
+                            .disabled(last)
+                            .tooltip(if last { "The last theme can't be deleted" } else { "Delete" })
+                            .on_click(cx.listener(|this, _, window, cx| this.confirm_delete(window, cx))),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        Button::new("use-songs")
+                            .label(if songs { "Used for songs" } else { "Use for songs" })
+                            .small()
+                            .outline()
+                            .selected(songs)
+                            .disabled(songs)
+                            .on_click(cx.listener(move |this, _, window, cx| this.use_for("song_theme", id, window, cx))),
+                    )
+                    .child(
+                        Button::new("use-bible")
+                            .label(if bible { "Used for Bible" } else { "Use for Bible" })
+                            .small()
+                            .outline()
+                            .selected(bible)
+                            .disabled(bible)
+                            .on_click(cx.listener(move |this, _, window, cx| this.use_for("bible_theme", id, window, cx))),
+                    )
+                    .child(div().flex_1())
+                    .child(
+                        Button::new("revert")
+                            .icon(IconName::Undo)
+                            .label("Revert")
+                            .small()
+                            .ghost()
+                            .disabled(!changed)
+                            .tooltip("Restore the theme as it was when you selected it")
+                            .on_click(cx.listener(|this, _, window, cx| this.revert(window, cx))),
+                    ),
+            )
+            .child(div().h(px(16.)).text_xs().text_color(muted).when_some(in_use, |d, what| {
+                d.child(format!("In use for {what}: changes show on the output straight away."))
+            }))
+            .into_any_element()
+    }
+
+    fn render_controls(&self, t: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let slider = |knob: Knob, label: &'static str, cx: &App| self.slider_row(knob, label, t, cx);
+        let color = |paint: Paint, label: &'static str, cx: &App| {
+            row(label, ColorPicker::new(self.picker(paint)).small().accessibility_label(label), cx).into_any_element()
+        };
+        match self.tab {
+            0 => vec![
+                row(
+                    "Font",
+                    Select::new(&self.font)
+                        .small()
+                        .accessibility_label("Font")
+                        .search_placeholder("Search fonts")
+                        .placeholder(t.font_family.clone()),
+                    cx,
+                )
+                .into_any_element(),
+                row(
+                    "Style",
+                    h_flex()
+                        .gap_1()
+                        .child(style_toggle("bold", "Bold", t.bold, |t, on| t.bold = on, cx))
+                        .child(style_toggle("italic", "Italic", t.italic, |t, on| t.italic = on, cx))
+                        .child(style_toggle("caps", "ALL CAPS", t.uppercase, |t, on| t.uppercase = on, cx)),
+                    cx,
+                )
+                .into_any_element(),
+                color(Paint::Text, "Colour", cx),
+                slider(Knob::TextSize, "Largest size", cx),
+                slider(Knob::LineSpacing, "Line spacing", cx),
+            ],
+            1 => vec![
+                row("Position", self.render_position_picker(t, cx), cx).into_any_element(),
+                slider(Knob::MarginX, "Side margins", cx),
+                slider(Knob::MarginY, "Top & bottom", cx),
+            ],
+            2 => {
+                let mut rows = vec![switch_row("shadow", "Shadow", t.shadow.is_some(), |t, on| {
+                    t.shadow = on.then(Shadow::default)
+                }, cx)];
+                if t.shadow.is_some() {
+                    rows.extend([
+                        color(Paint::Shadow, "Shadow colour", cx),
+                        slider(Knob::ShadowOpacity, "Opacity", cx),
+                        slider(Knob::ShadowOffset, "Offset", cx),
+                        slider(Knob::ShadowBlur, "Blur", cx),
+                    ]);
+                }
+                rows.push(switch_row("outline", "Outline", t.outline.is_some(), |t, on| {
+                    t.outline = on.then(Outline::default)
+                }, cx));
+                if t.outline.is_some() {
+                    rows.extend([color(Paint::Outline, "Outline colour", cx), slider(Knob::OutlineWidth, "Width", cx)]);
+                }
+                rows
+            }
+            3 => vec![
+                note("The reference under a Bible passage.", cx).into_any_element(),
+                color(Paint::Caption, "Colour", cx),
+                slider(Knob::CaptionSize, "Size", cx),
+            ],
+            _ => {
+                let media = Media::of(&t.background);
+                let kind = match media {
+                    None => 0,
+                    Some((Media::Image, _)) => 1,
+                    Some((Media::Video, _)) => 2,
+                };
+                let tabs = TabBar::new("background-kind")
+                    .segmented()
+                    .small()
+                    .selected_index(kind)
+                    .child(Tab::new().label("Colour"))
+                    .child(Tab::new().label("Image"))
+                    .child(Tab::new().label("Video"))
+                    .on_click(cx.listener(|this, ix: &usize, window, cx| this.set_background_kind(*ix, window, cx)));
+                let mut rows = vec![row("Background", tabs, cx).into_any_element()];
+                match media {
+                    None => rows.push(color(Paint::Fill, "Colour", cx)),
+                    Some((kind, path)) => {
+                        let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                        let name = if path.exists() { name } else { format!("{name} (missing)") };
+                        rows.push(
+                            row(
+                                "File",
+                                h_flex()
+                                    .gap_2()
+                                    .child(div().flex_1().min_w_0().text_sm().truncate().child(name))
+                                    .child(
+                                        Button::new("choose-media")
+                                            .label("Choose…")
+                                            .small()
+                                            .outline()
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.choose_media(kind, window, cx)
+                                            })),
+                                    ),
+                                cx,
+                            )
+                            .into_any_element(),
+                        );
+                        rows.push(slider(Knob::Dim, "Dim", cx));
+                    }
+                }
+                rows
+            }
+        }
+    }
+
+    /// Nine boxes, like the slide: click one to put the text there.
+    fn render_position_picker(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let current = position_cell(t.align, t.position);
+        let theme = cx.theme().clone();
+        let cells = (0..9).map(|cell| {
+            let on = cell == current;
+            div()
+                .id(("position", cell))
+                .role(Role::RadioButton)
+                .aria_label(POSITION_NAMES[cell])
+                .aria_selected(on)
+                .w(px(26.))
+                .h(px(16.))
+                .rounded_sm()
+                .border_1()
+                .border_color(if on { theme.primary } else { theme.border })
+                .bg(if on { theme.primary } else { theme.secondary })
+                .cursor_pointer()
+                .when(!on, |d| d.hover(|d| d.bg(theme.secondary_hover)))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let (align, position) = cell_position(cell);
+                    this.edit(window, cx, |t| (t.align, t.position) = (align, position));
+                }))
+        });
+        div()
+            .p_1()
+            .rounded_md()
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.background)
+            .w(px(26. * 3. + 4. * 2. + 8. + 2.))
+            .flex()
+            .flex_wrap()
+            .gap_1()
+            .children(cells)
+            .into_any_element()
+    }
+}
+
+impl Render for ThemesPage {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let list = self.render_list(cx);
+        let Some(t) = self.theme(cx) else {
+            return h_flex().size_full().child(list).into_any_element();
+        };
+        let preview = preview_size(window.viewport_size());
+        let theme = cx.theme().clone();
+        let sample_tabs = TabBar::new("sample")
+            .segmented()
+            .xsmall()
+            .selected_index(self.bible as usize)
+            .child(Tab::new().label("Song"))
+            .child(Tab::new().label("Bible"))
+            .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                this.bible = *ix == 1;
+                let (selected, bible) = (this.selected, this.bible);
+                this.preview.update(cx, |p, cx| p.show(selected, bible, cx));
+                cx.notify();
+            }));
+        let tabs = TabBar::new("theme-tabs")
+            .underline()
+            .small()
+            .selected_index(self.tab)
+            .children(TABS.map(|label| Tab::new().label(label)))
+            .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                this.tab = *ix;
+                cx.notify();
+            }));
+        let editor = v_flex()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .px(px(PAD))
+            .pt_4()
+            .gap_3()
+            .child(self.render_header(cx))
+            .child(
+                div()
+                    .relative()
+                    .w(preview.width)
+                    .h(preview.height)
+                    .flex_shrink_0()
+                    .rounded_md()
+                    .overflow_hidden()
+                    .border_1()
+                    .border_color(theme.border)
+                    .child(self.preview.clone().cached(StyleRefinement::default().size_full()))
+                    .child(div().absolute().top_2().right_2().child(sample_tabs)),
+            )
+            .child(tabs)
+            .child(
+                v_flex()
+                    .id("theme-controls")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .pb_4()
+                    .gap_1()
+                    .children(self.render_controls(&t, cx)),
+            );
+        h_flex().size_full().child(list).child(editor).into_any_element()
+    }
+}
+
+/// Saves `theme` (new when its id is 0) and shares it through `Prefs`. Returns its id.
+fn save(theme: Theme, window: &mut Window, cx: &mut App) -> Option<i64> {
+    let (db, prefs) = library(cx);
+    let id = report(db.save_theme(&theme), window, cx)?;
+    let theme = Arc::new(Theme { id, ..theme });
+    prefs.update(cx, |p, cx| {
+        match p.themes.iter_mut().find(|t| t.id == id) {
+            Some(t) => *t = theme,
+            // New themes have the highest id, so pushing keeps `Db::themes` order.
+            None => p.themes.push(theme),
+        }
+        cx.notify();
+    });
+    Some(id)
+}
+
+fn row(label: &'static str, control: impl IntoElement, cx: &App) -> Div {
+    h_flex()
+        .min_h(px(34.))
+        .gap_3()
+        .child(div().w(px(LABEL_W)).flex_shrink_0().text_sm().text_color(cx.theme().muted_foreground).child(label))
+        .child(div().flex_1().min_w_0().child(control))
+}
+
+fn note(text: &'static str, cx: &App) -> Div {
+    div().py_1().text_xs().text_color(cx.theme().muted_foreground).child(text)
+}
+
+fn badge(label: &'static str, cx: &App) -> Div {
+    div()
+        .px_1p5()
+        .rounded_sm()
+        .text_xs()
+        .bg(cx.theme().secondary)
+        .text_color(cx.theme().secondary_foreground)
+        .child(label)
+}
+
+fn style_toggle(
+    id: &'static str,
+    label: &'static str,
+    on: bool,
+    set: fn(&mut Theme, bool),
+    cx: &mut Context<ThemesPage>,
+) -> Button {
+    Button::new(id)
+        .label(label)
+        .small()
+        .outline()
+        .selected(on)
+        .on_click(cx.listener(move |this, _, window, cx| this.edit(window, cx, |t| set(t, !on))))
+}
+
+fn switch_row(
+    id: &'static str,
+    label: &'static str,
+    on: bool,
+    set: fn(&mut Theme, bool),
+    cx: &mut Context<ThemesPage>,
+) -> AnyElement {
+    let switch = Switch::new(id)
+        .checked(on)
+        .accessibility_label(label)
+        .on_click(cx.listener(move |this, on: &bool, window, cx| this.toggle(window, cx, |t| set(t, *on))));
+    row(label, switch, cx).into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Knob, Media, Paint, cell_position, clamp, clean_name, position_cell, to_rgb};
+    use crate::theme::{Background, HAlign, Outline, Theme, VAlign};
+    use gpui_kit::{Hsla, rgb};
+    use std::path::Path;
+
+    #[test]
+    fn clamp_keeps_numbers_in_range() {
+        let mut t = Theme {
+            max_text_size: 80.0,
+            line_spacing: 0.1,
+            margin_x: -5.0,
+            margin_y: f32::NAN,
+            outline: Some(Outline { width: 99.0, ..Outline::default() }),
+            shadow: None,
+            dim: 3.0,
+            ..Theme::default()
+        };
+        clamp(&mut t);
+        assert_eq!((t.max_text_size, t.line_spacing, t.margin_x, t.margin_y), (20.0, 0.8, 0.0, 0.0));
+        assert_eq!((t.outline.unwrap().width, t.dim), (15.0, 1.0));
+        assert_eq!(t.shadow, None, "an effect that is off stays off");
+
+        // The presets are already in range.
+        let default = Theme::default();
+        let mut same = default.clone();
+        clamp(&mut same);
+        assert_eq!(same, default);
+        for knob in Knob::ALL {
+            let (lo, hi, step) = knob.range();
+            assert!(lo < hi && step > 0.0, "{knob:?}");
+        }
+    }
+
+    #[test]
+    fn position_picker_maps_boxes_to_alignment() {
+        assert_eq!(position_cell(HAlign::Left, VAlign::Top), 0);
+        assert_eq!(position_cell(HAlign::Center, VAlign::Middle), 4);
+        assert_eq!(position_cell(HAlign::Right, VAlign::Bottom), 8);
+        assert_eq!(cell_position(2), (HAlign::Right, VAlign::Top));
+        assert_eq!(cell_position(7), (HAlign::Center, VAlign::Bottom));
+        for cell in 0..9 {
+            let (h, v) = cell_position(cell);
+            assert_eq!(position_cell(h, v), cell);
+        }
+    }
+
+    #[test]
+    fn media_files_are_checked_by_extension() {
+        assert!(Media::Image.accepts(Path::new("/a/Sunrise.JPG")));
+        assert!(Media::Image.accepts(Path::new("b.heic")));
+        assert!(!Media::Image.accepts(Path::new("loop.mov")));
+        assert!(Media::Video.accepts(Path::new("loop.M4V")));
+        assert!(!Media::Video.accepts(Path::new("notes.txt")));
+        assert!(!Media::Video.accepts(Path::new("mp4")));
+        let video = Background::Video("/m/x.mp4".into());
+        assert_eq!(Media::of(&video), Some((Media::Video, Path::new("/m/x.mp4"))));
+        assert!(Media::of(&Background::Color(0)).is_none());
+    }
+
+    #[test]
+    fn names_are_trimmed_and_never_empty() {
+        assert_eq!(clean_name("  Youth  ").as_deref(), Some("Youth"));
+        assert_eq!(clean_name(" \t "), None);
+        assert_eq!(clean_name(&"x".repeat(100)).map(|n| n.len()), Some(60));
+    }
+
+    #[test]
+    fn colours_round_trip() {
+        for c in [0x000000, 0xffffff, 0x1a1a1a, 0xbbbbbb, 0xef4444, 0x123456] {
+            assert_eq!(to_rgb(Hsla::from(rgb(c))), c, "{c:06x}");
+        }
+        let mut t = Theme { shadow: None, ..Theme::default() };
+        Paint::Shadow.set(&mut t, 0xff0000);
+        assert_eq!(t.shadow, None);
+        Paint::Fill.set(&mut t, 0x336699);
+        assert_eq!((t.background.clone(), Paint::Fill.get(&t)), (Background::Color(0x336699), 0x336699));
+    }
+}
