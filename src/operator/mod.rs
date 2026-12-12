@@ -562,11 +562,15 @@ impl Operator {
     /// slide Next goes to, or at the end of a service item the following item's first slide
     /// (Next loads it, one more press shows it).
     fn up_next(&self, cx: &App) -> (Live, SharedString) {
-        let next = match next_target(self.cue, self.live_ix, self.cleared, self.at_item_end(), self.item_at(1)) {
+        self.next_slide(cx).unwrap_or_else(|| (Live { theme: self.theme.clone(), ..Live::default() }, "".into()))
+    }
+
+    /// `up_next`, or None when Next has nothing to go to.
+    fn next_slide(&self, cx: &App) -> Option<(Live, SharedString)> {
+        match next_target(self.cue, self.live_ix, self.cleared, self.at_item_end(), self.item_at(1)) {
             Next::Slide(ix) => self.slide_live(ix).zip(self.slides.get(ix).map(|s| s.label.clone())),
             Next::Item(ix) => self.next_first_slide(ix, cx),
-        };
-        next.unwrap_or_else(|| (Live { theme: self.theme.clone(), ..Live::default() }, "".into()))
+        }
     }
 
     fn next(&mut self, _: &NextSlide, window: &mut Window, cx: &mut Context<Self>) {
@@ -1373,6 +1377,7 @@ impl Operator {
         let preview = size(px(320.), px(320. / self.output_aspect(cx)));
         let live = self.live.read(cx).clone();
         let (next, _) = self.up_next(cx);
+        let nothing_next = self.next_slide(cx).is_none();
         let open = self.output_open(cx);
         let live_slide = render_slide(&live, preview, window, cx);
         let next_slide = render_slide(&next, preview, window, cx);
@@ -1439,7 +1444,16 @@ impl Operator {
             })
             .child(div().pt_2().child(heading(tk!("NEXT"))))
             // Dimmed with an overlay: `.opacity()` doesn't fade a video background.
-            .child(frame(next_slide.child(div().absolute().inset_0().bg(black().opacity(0.15))), self.cue.map(|_| rgb(CUE_GREEN).into())))
+            .child(
+                div()
+                    .relative()
+                    .child(frame(next_slide.child(div().absolute().inset_0().bg(black().opacity(0.15))), self.cue.map(|_| rgb(CUE_GREEN).into())))
+                    // A bare background would read as a blank slide coming.
+                    .when(nothing_next, |d| {
+                        let note = tag(t!("NOTHING NEXT"), cx.theme().secondary, cx.theme().secondary_foreground);
+                        d.child(div().absolute().inset_0().flex().items_center().justify_center().child(note))
+                    }),
+            )
             .child(self.render_transport(cx))
             .children(audio)
     }

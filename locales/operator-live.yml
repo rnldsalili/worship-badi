@@ -343,6 +343,13 @@ _version: 2
   pt-BR: "TEXTO E FUNDO LIMPOS"
   ko: "텍스트와 배경 지워짐"
   id: "TEKS DAN LATAR DIBERSIHKAN"
+"NOTHING NEXT":
+  en: "NOTHING NEXT"
+  fil: "WALANG SUSUNOD"
+  es: "NADA MÁS"
+  pt-BR: "NADA A SEGUIR"
+  ko: "다음 없음"
+  id: "TIDAK ADA BERIKUTNYA"
 "CLEARED · Esc to show":
   en: "CLEARED · Esc to show"
   fil: "NA-CLEAR · Esc para ipakita"
