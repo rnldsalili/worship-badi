@@ -43,7 +43,7 @@ fn matches(query: &str, text: &str) -> bool {
 }
 
 /// "John 3", "John 3:16", "John 3:16–18", "John 3:16 to the end".
-fn reference_label(book: &str, r: &Reference) -> String {
+pub(super) fn reference_label(book: &str, r: &Reference) -> String {
     match (r.verse_start, r.verse_end) {
         (None, _) => format!("{book} {}", r.chapter),
         (Some(s), None) => format!("{book} {}:{s}", r.chapter),
@@ -179,6 +179,8 @@ impl Operator {
             ("Service tab", Some(Box::new(ShowService))),
         ];
         let actions = actions.into_iter().chain(output_layers::palette_actions());
+        // Sermon Listener rows.
+        let actions = actions.into_iter().chain(listener::palette_actions());
         // Black and Logo have no Action: "." and "l" are read in `on_key`, so their rows draw their own key.
         let actions = actions.filter(|(label, _)| matches(q, label)).map(|(label, action)| match action {
             Some(action) => (CommandItem::new().label(label).action(action), Target::Action),

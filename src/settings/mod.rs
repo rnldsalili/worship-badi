@@ -7,6 +7,7 @@ mod themes;
 
 use crate::db::Db;
 use crate::library::{Library, Prefs};
+use crate::listener::{self, DEFAULT_LOCALE, LOCALE_SETTING};
 use anyhow::Context as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
@@ -335,9 +336,41 @@ impl SettingsView {
             })
     }
 
+    /// Settings → General's Sermon Listener language: only languages this Mac recognizes on the
+    /// device, so audio never leaves it.
+    fn render_listener_language(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let saved = library(cx).0.setting(LOCALE_SETTING).ok().flatten().filter(|s| !s.is_empty());
+        let saved = saved.unwrap_or_else(|| DEFAULT_LOCALE.to_string());
+        let entity = cx.entity().downgrade();
+        Button::new("listener-language")
+            .small()
+            .outline()
+            .label(listener::language_name(&saved))
+            .dropdown_caret(true)
+            .accessibility_label("Sermon Listener language")
+            .dropdown_menu(move |menu, _, _| {
+                // Asks the system about every language, so only when the menu opens.
+                let locales = gpui_kit::component::speech::SystemRecognizer::supported_locales();
+                if locales.is_empty() {
+                    return menu.item(PopupMenuItem::new("None on this Mac: add a dictation language").disabled(true));
+                }
+                locales.iter().fold(menu, |menu, locale| {
+                    let (tag, entity) = (locale.tag().to_string(), entity.clone());
+                    let checked = tag.replace('_', "-").eq_ignore_ascii_case(&saved);
+                    menu.item(PopupMenuItem::new(locale.name().clone()).checked(checked).on_click(move |_, window, cx| {
+                        _ = entity.update(cx, |_, cx| {
+                            report(library(cx).0.set_setting(LOCALE_SETTING, &tag), window, cx);
+                            cx.notify();
+                        });
+                    }))
+                })
+            })
+    }
+
     fn render_general(&self, cx: &mut Context<Self>) -> AnyElement {
         let appearance = Appearance::load(cx);
         let logo_picker = self.render_logo_picker(cx);
+        let listener_language = self.render_listener_language(cx);
         let tabs = TabBar::new("appearance")
             .segmented()
             .small()
@@ -399,6 +432,20 @@ impl SettingsView {
                 ),
             ))
             .child(section("Overlay", div().child(self.overlay.clone())))
+            .child(section(
+                "Sermon Listener",
+                group(
+                    [setting_row(
+                        "Language",
+                        "Recognized on this Mac only: audio never leaves it and nothing is recorded. The list shows the \
+                         dictation languages installed under System Settings → Keyboard → Dictation that work offline.",
+                        listener_language,
+                        cx,
+                    )
+                    .into_any_element()],
+                    cx,
+                ),
+            ))
             .child(section(
                 "Song usage",
                 group(
