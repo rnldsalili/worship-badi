@@ -1,4 +1,9 @@
-# Worship Badi
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/logo-dark.png">
+    <img src="assets/logo/logo-light.png" alt="Worship Badi" height="72">
+  </picture>
+</h1>
 
 Lyrics and Bible projection for macOS, built with Rust and [GPUI](https://gpui-kit.com).
 

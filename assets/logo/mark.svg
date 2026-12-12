@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="81" height="100" viewBox="9.6 0 80.8 100">
+  <!-- Worship Badi mark: "Waveform Cross" (Penpot, Logo options, Option 08). -->
+  <defs>
+    <linearGradient id="bar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ff6fae"/>
+      <stop offset="1" stop-color="#7b5cff"/>
+    </linearGradient>
+  </defs>
+  <rect x="9.615" y="23.077" width="11.538" height="15.385" rx="5.769" fill="url(#bar)"/>
+  <rect x="26.923" y="15.385" width="11.538" height="30.769" rx="5.769" fill="url(#bar)"/>
+  <rect x="44.231" y="0.000" width="11.538" height="100.000" rx="5.769" fill="url(#bar)"/>
+  <rect x="61.538" y="15.385" width="11.538" height="30.769" rx="5.769" fill="url(#bar)"/>
+  <rect x="78.846" y="23.077" width="11.538" height="15.385" rx="5.769" fill="url(#bar)"/>
+</svg>
