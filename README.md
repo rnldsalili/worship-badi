@@ -54,7 +54,8 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   the first slide. *Theme* picks the song's look (*Default* follows the default song theme);
   the preview beside the editor shows each slide in it. ⌘S saves. Type in the search box,
   ↑/↓ and Enter to cue a song.
-- **Bible** (⌘2): import a Zefania XML file from the translation menu, then type a
+- **Bible** (⌘2): import a Zefania, OSIS, Beblia (Holy-Bible-XML-Format) or OpenSong XML
+  Bible with *Import Bible…* in the translation menu, then type a
   reference (`John 3:16`, `jn 3:16-18`, `ps 23`, `1 cor 13:4-`) and press Enter, or click
   a book and chapter. A verse range shares slides where it fits. Anything that isn't a
   reference searches the text (exact phrase first).
