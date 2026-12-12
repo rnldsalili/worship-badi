@@ -142,9 +142,9 @@ pub fn check(cx: &mut App) {
                     inbox.files.clear();
                     if !std::mem::replace(&mut inbox.warned, true) {
                         log::error!("inbox: {e:#}");
-                        let message = format!("{e:#}. Check the inbox folder in Settings → Library.");
+                        let message = t!("%{error}. Check the inbox folder in Settings → Library.", error = format!("{e:#}"));
                         if let Some(window) = inbox.window {
-                            _ = window.update(cx, |_, window, cx| window.push_notification(Notification::warning(message), cx));
+                            _ = window.update(cx, |_, window, cx| window.push_notification(Notification::warning(message.into_owned()), cx));
                         }
                     }
                 }

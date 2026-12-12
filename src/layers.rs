@@ -83,8 +83,9 @@ pub fn parse_saved(json: Option<&str>) -> Vec<Saved> {
         .unwrap_or_else(|| {
             let saved = |name: &str, text: &str| Saved { name: name.into(), text: text.into() };
             vec![
-                saved("Nursery", "Parent of child {} please come to the nursery"),
-                saved("Car lights", "The car with licence plate {} has its lights on"),
+                // Examples in the language showing; once saved they are the user's.
+                saved(&t!("Nursery"), &t!("Parent of child {} please come to the nursery")),
+                saved(&t!("Car lights"), &t!("The car with licence plate {} has its lights on")),
             ]
         })
 }

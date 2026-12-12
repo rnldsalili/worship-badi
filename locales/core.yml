@@ -1,6 +1,6 @@
 _version: 2
 
-# Text made in src/ root modules (outputs.rs, layers.rs, db.rs, duplicates.rs, songfile.rs, operator display names).
+# Text made in the root modules of src/ and in src/songimport/.
 # Machine-written translations: native speakers should review them (docs/agents/i18n.md).
 
 "Full":
@@ -242,3 +242,216 @@ _version: 2
   pt-BR: "%{count} arquivos não puderam ser lidos: %{files}"
   ko: "파일 %{count}개를 읽지 못함: %{files}"
   id: "%{count} file tidak bisa dibaca: %{files}"
+
+# package.rs: what a service package import did. Each piece is a whole clause or sentence.
+"1 song added":
+  en: "1 song added"
+  fil: "1 kanta ang naidagdag"
+  es: "1 canción añadida"
+  pt-BR: "1 música adicionada"
+  ko: "1곡 추가됨"
+  id: "1 lagu ditambahkan"
+
+"%{count} songs added":
+  en: "%{count} songs added"
+  fil: "%{count} kanta ang naidagdag"
+  es: "%{count} canciones añadidas"
+  pt-BR: "%{count} músicas adicionadas"
+  ko: "%{count}곡 추가됨"
+  id: "%{count} lagu ditambahkan"
+
+"1 song already in the library":
+  en: "1 song already in the library"
+  fil: "1 kanta ang nasa library na"
+  es: "1 canción ya estaba en la biblioteca"
+  pt-BR: "1 música já estava na biblioteca"
+  ko: "1곡은 이미 라이브러리에 있음"
+  id: "1 lagu sudah ada di pustaka"
+
+"%{count} songs already in the library":
+  en: "%{count} songs already in the library"
+  fil: "%{count} kanta ang nasa library na"
+  es: "%{count} canciones ya estaban en la biblioteca"
+  pt-BR: "%{count} músicas já estavam na biblioteca"
+  ko: "%{count}곡은 이미 라이브러리에 있음"
+  id: "%{count} lagu sudah ada di pustaka"
+
+"1 theme added":
+  en: "1 theme added"
+  fil: "1 tema ang naidagdag"
+  es: "1 tema añadido"
+  pt-BR: "1 tema adicionado"
+  ko: "테마 1개 추가됨"
+  id: "1 tema ditambahkan"
+
+"%{count} themes added":
+  en: "%{count} themes added"
+  fil: "%{count} tema ang naidagdag"
+  es: "%{count} temas añadidos"
+  pt-BR: "%{count} temas adicionados"
+  ko: "테마 %{count}개 추가됨"
+  id: "%{count} tema ditambahkan"
+
+"1 theme already here":
+  en: "1 theme already here"
+  fil: "1 tema ang narito na"
+  es: "1 tema ya estaba aquí"
+  pt-BR: "1 tema já estava aqui"
+  ko: "테마 1개는 이미 있음"
+  id: "1 tema sudah ada"
+
+"%{count} themes already here":
+  en: "%{count} themes already here"
+  fil: "%{count} tema ang narito na"
+  es: "%{count} temas ya estaban aquí"
+  pt-BR: "%{count} temas já estavam aqui"
+  ko: "테마 %{count}개는 이미 있음"
+  id: "%{count} tema sudah ada"
+
+"1 media file":
+  en: "1 media file"
+  fil: "1 media file"
+  es: "1 archivo multimedia"
+  pt-BR: "1 arquivo de mídia"
+  ko: "미디어 파일 1개"
+  id: "1 file media"
+
+"%{count} media files":
+  en: "%{count} media files"
+  fil: "%{count} media file"
+  es: "%{count} archivos multimedia"
+  pt-BR: "%{count} arquivos de mídia"
+  ko: "미디어 파일 %{count}개"
+  id: "%{count} file media"
+
+"Imported \"%{service}\".":
+  en: "Imported \"%{service}\"."
+  fil: "Na-import ang \"%{service}\"."
+  es: "Se importó \"%{service}\"."
+  pt-BR: "\"%{service}\" importado."
+  ko: "\"%{service}\"을(를) 가져왔습니다."
+  id: "\"%{service}\" diimpor."
+
+"Imported \"%{service}\": %{parts}.":
+  en: "Imported \"%{service}\": %{parts}."
+  fil: "Na-import ang \"%{service}\": %{parts}."
+  es: "Se importó \"%{service}\": %{parts}."
+  pt-BR: "\"%{service}\" importado: %{parts}."
+  ko: "\"%{service}\"을(를) 가져왔습니다: %{parts}."
+  id: "\"%{service}\" diimpor: %{parts}."
+
+"1 passage became custom slides (not installed: %{translations}).":
+  en: "1 passage became custom slides (not installed: %{translations})."
+  fil: "Naging custom na slide ang 1 sipi (mga bersyong hindi naka-install: %{translations})."
+  es: "1 pasaje se convirtió en diapositivas personalizadas (versiones no instaladas: %{translations})."
+  pt-BR: "1 passagem virou slides personalizados (versões não instaladas: %{translations})."
+  ko: "본문 1개를 사용자 슬라이드로 바꿨습니다(설치되지 않은 역본: %{translations})."
+  id: "1 bacaan Alkitab menjadi slide kustom (versi belum terpasang: %{translations})."
+
+"%{count} passages became custom slides (not installed: %{translations}).":
+  en: "%{count} passages became custom slides (not installed: %{translations})."
+  fil: "Naging custom na slide ang %{count} sipi (mga bersyong hindi naka-install: %{translations})."
+  es: "%{count} pasajes se convirtieron en diapositivas personalizadas (versiones no instaladas: %{translations})."
+  pt-BR: "%{count} passagens viraram slides personalizados (versões não instaladas: %{translations})."
+  ko: "본문 %{count}개를 사용자 슬라이드로 바꿨습니다(설치되지 않은 역본: %{translations})."
+  id: "%{count} bacaan Alkitab menjadi slide kustom (versi belum terpasang: %{translations})."
+
+"1 part couldn't be read.":
+  en: "1 part couldn't be read."
+  fil: "Hindi mabasa ang 1 bahagi."
+  es: "No se pudo leer 1 parte."
+  pt-BR: "1 parte não pôde ser lida."
+  ko: "1개 항목을 읽지 못했습니다."
+  id: "1 bagian tidak bisa dibaca."
+
+"%{count} parts couldn't be read.":
+  en: "%{count} parts couldn't be read."
+  fil: "Hindi mabasa ang %{count} bahagi."
+  es: "No se pudieron leer %{count} partes."
+  pt-BR: "%{count} partes não puderam ser lidas."
+  ko: "%{count}개 항목을 읽지 못했습니다."
+  id: "%{count} bagian tidak bisa dibaca."
+
+"It was made by a newer version: what this version doesn't know was left out or shows as unavailable.":
+  en: "It was made by a newer version: what this version doesn't know was left out or shows as unavailable."
+  fil: "Gawa ito ng mas bagong bersyon ng app: ang hindi kilala ng bersyong ito ay hindi isinama o lumalabas na hindi available."
+  es: "Lo creó una versión más nueva: lo que esta versión no reconoce se omitió o aparece como no disponible."
+  pt-BR: "Foi criado por uma versão mais nova: o que esta versão não reconhece foi deixado de fora ou aparece como indisponível."
+  ko: "더 새로운 버전에서 만들었습니다. 이 버전이 모르는 항목은 빠졌거나 사용할 수 없음으로 표시됩니다."
+  id: "Dibuat oleh versi yang lebih baru: yang tidak dikenali versi ini dilewati atau tampil sebagai tidak tersedia."
+
+# inbox.rs: the sentence wrapped around a folder error (the error stays English).
+"%{error}. Check the inbox folder in Settings → Library.":
+  en: "%{error}. Check the inbox folder in Settings → Library."
+  fil: "%{error}. Tingnan ang folder ng inbox sa Mga Setting → Library."
+  es: "%{error}. Revisa la carpeta de la bandeja de entrada en Ajustes → Biblioteca."
+  pt-BR: "%{error}. Verifique a pasta da caixa de entrada em Ajustes → Biblioteca."
+  ko: "%{error}. 설정 → 라이브러리에서 수신함 폴더를 확인하세요."
+  id: "%{error}. Periksa folder kotak masuk di Pengaturan → Pustaka."
+
+# song.rs: arrangement problems shown in the song editor and readiness check.
+"Unknown section \"%{section}\"":
+  en: "Unknown section \"%{section}\""
+  fil: "Hindi kilalang bahagi \"%{section}\""
+  es: "Sección desconocida \"%{section}\""
+  pt-BR: "Seção desconhecida \"%{section}\""
+  ko: "알 수 없는 섹션 \"%{section}\""
+  id: "Bagian tidak dikenal \"%{section}\""
+
+"\"%{section}\" isn't in the order":
+  en: "\"%{section}\" isn't in the order"
+  fil: "Wala sa pagkakasunod-sunod ang \"%{section}\""
+  es: "\"%{section}\" no está en el orden"
+  pt-BR: "\"%{section}\" não está na ordem"
+  ko: "\"%{section}\"이(가) 순서에 없습니다"
+  id: "\"%{section}\" tidak ada dalam urutan"
+
+# db.rs: what still uses a media file the operator tried to delete.
+"theme \"%{name}\"":
+  en: "theme \"%{name}\""
+  fil: "tema \"%{name}\""
+  es: "tema \"%{name}\""
+  pt-BR: "tema \"%{name}\""
+  ko: "테마 \"%{name}\""
+  id: "tema \"%{name}\""
+
+"service \"%{name}\"":
+  en: "service \"%{name}\""
+  fil: "serbisyo \"%{name}\""
+  es: "culto \"%{name}\""
+  pt-BR: "culto \"%{name}\""
+  ko: "예배 \"%{name}\""
+  id: "ibadah \"%{name}\""
+
+# layers.rs: the two example saved messages, shown until the list is first saved. Keep the `{}`.
+"Nursery":
+  en: "Nursery"
+  fil: "Nursery"
+  es: "Guardería"
+  pt-BR: "Berçário"
+  ko: "유아실"
+  id: "Ruang bayi"
+
+"Parent of child {} please come to the nursery":
+  en: "Parent of child {} please come to the nursery"
+  fil: "Magulang ng batang {}, pumunta po sa nursery"
+  es: "Padres del niño {}, por favor vengan a la guardería"
+  pt-BR: "Responsáveis pela criança {}, por favor venham ao berçário"
+  ko: "{} 어린이의 부모님은 유아실로 와 주세요"
+  id: "Orang tua dari anak {} dimohon datang ke ruang bayi"
+
+"Car lights":
+  en: "Car lights"
+  fil: "Ilaw ng kotse"
+  es: "Luces del auto"
+  pt-BR: "Faróis do carro"
+  ko: "차량 전조등"
+  id: "Lampu mobil"
+
+"The car with licence plate {} has its lights on":
+  en: "The car with licence plate {} has its lights on"
+  fil: "Nakabukas ang ilaw ng kotseng may plakang {}"
+  es: "El auto con placa {} tiene las luces encendidas"
+  pt-BR: "O carro de placa {} está com os faróis acesos"
+  ko: "차량 번호 {} 차량의 전조등이 켜져 있습니다"
+  id: "Mobil dengan pelat nomor {} lampunya menyala"
