@@ -297,7 +297,7 @@ _version: 2
 "Default (%{theme})":
   en: "Default (%{theme})"
   fil: "Default (%{theme})"
-  es: "Predeterminado (%{theme})"
+  es: "%{theme} (predeterminado)"
   pt-BR: "Padrão (%{theme})"
   ko: "기본값 (%{theme})"
   id: "Bawaan (%{theme})"

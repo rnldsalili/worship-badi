@@ -619,7 +619,7 @@ _version: 2
 "Default (%{name})":
   en: "Default (%{name})"
   fil: "Default (%{name})"
-  es: "Predeterminado (%{name})"
+  es: "%{name} (predeterminado)"
   pt-BR: "Padrão (%{name})"
   ko: "기본값 (%{name})"
   id: "Bawaan (%{name})"

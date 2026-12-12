@@ -963,7 +963,25 @@ impl Operator {
                 v_flex()
                     .flex_1()
                     .min_w(px(60.))
-                    .child(div().font_semibold().truncate().child(self.item_title.clone()))
+                    .child({
+                        // The whole title on hover, only once it is cut off (measured while painting).
+                        let (cut, title) = (Rc::new(Cell::new(false)), self.item_title.clone());
+                        let tip = {
+                            let (cut, title) = (cut.clone(), title.clone());
+                            move |window: &mut Window, cx: &mut App| match cut.get() {
+                                true => Tooltip::new(title.clone()).build(window, cx),
+                                false => cx.new(|_| EmptyView).into(),
+                            }
+                        };
+                        div()
+                            .id("item-title")
+                            .relative()
+                            .font_semibold()
+                            .truncate()
+                            .child(title.clone())
+                            .child(service::cut_off(title, cut))
+                            .tooltip(tip)
+                    })
                     .when(!subtitle.is_empty(), |d| {
                         d.child(
                             div()

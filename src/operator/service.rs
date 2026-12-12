@@ -1861,7 +1861,7 @@ impl Operator {
 
 /// An invisible child that sets `cut` while painting when `text`, in its parent's text style, is
 /// wider than the parent: the parent truncates it.
-fn cut_off(text: SharedString, cut: Rc<Cell<bool>>) -> impl IntoElement {
+pub(super) fn cut_off(text: SharedString, cut: Rc<Cell<bool>>) -> impl IntoElement {
     canvas(
         move |bounds, window, _| {
             let style = window.text_style();
