@@ -49,6 +49,12 @@ pub struct Theme {
     pub dim: f32,
     /// Crossfade, in ms, for slides and backgrounds coming in with this theme; 0 = hard cut.
     pub transition_ms: u32,
+
+    /// Second-language lines (a song's translation, a passage's second translation), drawn under
+    /// each line: size as % of the slide text's, colour (None = the text colour) and italic.
+    pub secondary_size: f32,
+    pub secondary_color: Option<u32>,
+    pub secondary_italic: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -137,6 +143,9 @@ impl Default for Theme {
             background: Background::default(),
             dim: 0.0,
             transition_ms: 400,
+            secondary_size: 80.0,
+            secondary_color: None,
+            secondary_italic: true,
         }
     }
 }
@@ -189,6 +198,15 @@ mod tests {
         let old: Theme = serde_json::from_str(r#"{"caption_size": 5.0}"#).unwrap();
         assert_eq!((old.caption_position, old.caption_align), (CaptionPosition::BelowText, None));
         let t = Theme { caption_position: CaptionPosition::Top, caption_align: Some(HAlign::Right), ..Theme::default() };
+        assert_eq!(serde_json::from_str::<Theme>(&serde_json::to_string(&t).unwrap()).unwrap(), t);
+    }
+
+    #[test]
+    fn secondary_style_defaults_and_round_trips() {
+        // Themes saved before second languages: smaller italic lines in the text colour.
+        let old: Theme = serde_json::from_str(r#"{"text_color": 1193046}"#).unwrap();
+        assert_eq!((old.secondary_size, old.secondary_color, old.secondary_italic), (80.0, None, true));
+        let t = Theme { secondary_size: 60.0, secondary_color: Some(0xffcc00), secondary_italic: false, ..Theme::default() };
         assert_eq!(serde_json::from_str::<Theme>(&serde_json::to_string(&t).unwrap()).unwrap(), t);
     }
 

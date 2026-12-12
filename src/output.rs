@@ -7,6 +7,15 @@ use gpui_kit::*;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+/// Starts a line of `Live.text` in the second language (a song's translation, a passage's second
+/// translation): drawn under the line above in the theme's secondary style, and fitted with it.
+pub const SECONDARY: char = '\u{1f}';
+
+/// `text` as the operator reads it in lists: second-language lines without their mark.
+pub fn plain_text(text: &str) -> String {
+    text.replace(SECONDARY, "")
+}
+
 /// What the output shows. Empty `text` = cleared: caption and footer hidden, background kept.
 #[derive(Clone, Default, PartialEq)]
 pub struct Live {
@@ -267,7 +276,7 @@ pub fn render_text(live: &Live, size: Size<Pixels>, window: &mut Window) -> Div 
     let box_h = h - margin_y - bottom - caption_h - 2.0 * outline * max;
     let font = slide_font(t);
     let fit = |text: &SharedString| {
-        fit_font(&line_ratios(&cased(text, t), outline, &font, window), box_w, box_h, max, line_spacing)
+        fit_font(&line_ratios(&cased(text, t), outline, t, window), box_w, box_h, max, line_spacing)
     };
     let text_size = live.group.iter().map(fit).fold(fit(&live.text), f32::min);
     let color = Hsla::from(rgb(t.text_color));
@@ -309,13 +318,7 @@ pub fn render_text(live: &Live, size: Size<Pixels>, window: &mut Window) -> Div 
                 .when(has_caption && t.caption_position == CaptionPosition::AboveText, |d| {
                     d.child(caption().mb(px(caption_size * 0.6)))
                 })
-                .when(shown, |d| {
-                    d.child(
-                        with_effects(cased(&live.text, t), text_size, t, t.align, h, color)
-                            .text_size(px(text_size))
-                            .line_height(relative(line_spacing)),
-                    )
-                })
+                .when(shown, |d| d.child(slide_text(cased(&live.text, t), text_size, t, h, color)))
                 .when(has_caption && t.caption_position == CaptionPosition::BelowText, |d| {
                     d.child(caption().mt(px(caption_size * 0.6)))
                 }),
@@ -357,6 +360,35 @@ fn slide_font(t: &Theme) -> Font {
         style: if t.italic { FontStyle::Italic } else { FontStyle::Normal },
         ..font(SharedString::from(family.to_string()))
     }
+}
+
+/// The font second-language lines are drawn and measured in.
+fn secondary_font(t: &Theme) -> Font {
+    Font { style: if t.italic || t.secondary_italic { FontStyle::Italic } else { FontStyle::Normal }, ..slide_font(t) }
+}
+
+/// Second-language lines' size as a share of the slide text's.
+fn secondary_scale(t: &Theme) -> f32 {
+    (t.secondary_size / 100.).max(0.1)
+}
+
+/// The slide text at `size` px: one block, or with second-language lines a block per line, so
+/// those take their own size, colour and style under the line they translate.
+fn slide_text(text: SharedString, size: f32, t: &Theme, h: f32, color: Hsla) -> Div {
+    let line_spacing = relative(t.line_spacing.max(0.5));
+    if !text.contains(SECONDARY) {
+        return with_effects(text, size, t, t.align, h, color).text_size(px(size)).line_height(line_spacing);
+    }
+    let (second, second_color) = (size * secondary_scale(t), t.secondary_color.map_or(color, |c| rgb(c).into()));
+    div().w_full().flex().flex_col().children(text.lines().map(|line| match line.strip_prefix(SECONDARY) {
+        Some(rest) => with_effects(rest.to_string().into(), second, t, t.align, h, second_color)
+            .text_size(px(second))
+            .line_height(line_spacing)
+            .when(t.secondary_italic, |d| d.italic()),
+        None => with_effects(line.to_string().into(), size, t, t.align, h, color)
+            .text_size(px(size))
+            .line_height(line_spacing),
+    }))
 }
 
 fn cased(text: &SharedString, t: &Theme) -> SharedString {
@@ -409,10 +441,16 @@ fn effect_copies(t: &Theme, size: f32, h: f32) -> Vec<(f32, f32, Hsla)> {
     copies
 }
 
-/// Width of each line of `text` in ems, shaped in `font`, plus `extra` ems on each side.
-fn line_ratios(text: &str, extra: f32, font: &Font, window: &Window) -> Vec<f32> {
+/// Each line of `text`: its width in ems of the slide text, shaped in its font, plus `extra` ems on
+/// each side, and its height in slide-text lines. A second-language line is smaller and in its style.
+fn line_ratios(text: &str, extra: f32, t: &Theme, window: &Window) -> Vec<(f32, f32)> {
+    let (primary, second) = (slide_font(t), secondary_font(t));
     text.lines()
         .map(|line| {
+            let (line, font, scale) = match line.strip_prefix(SECONDARY) {
+                Some(rest) => (rest, &second, secondary_scale(t)),
+                None => (line, &primary, 1.0),
+            };
             let run = TextRun {
                 len: line.len(),
                 font: font.clone(),
@@ -422,17 +460,17 @@ fn line_ratios(text: &str, extra: f32, font: &Font, window: &Window) -> Vec<f32>
                 strikethrough: None,
             };
             let shaped = window.text_system().shape_line(line.to_string().into(), px(100.), &[run], None);
-            f32::from(shaped.width) / 100. + 2.0 * extra
+            ((f32::from(shaped.width) / 100. + 2.0 * extra) * scale, scale)
         })
         .collect()
 }
 
-/// Largest font size (px, at most `max`) at which lines of the given em widths fit a `w` x `h`
-/// box, `line_height` ems apart. Keeps each line unwrapped when that is still readable, else
-/// lets long lines wrap.
-fn fit_font(ratios: &[f32], w: f32, h: f32, max: f32, line_height: f32) -> f32 {
-    let n = ratios.len().max(1) as f32;
-    let widest = ratios.iter().cloned().fold(0.0, f32::max);
+/// Largest font size (px, at most `max`) at which lines of the given (em width, height in lines)
+/// fit a `w` x `h` box, `line_height` ems apart. Keeps each line unwrapped when that is still
+/// readable, else lets long lines wrap.
+fn fit_font(lines: &[(f32, f32)], w: f32, h: f32, max: f32, line_height: f32) -> f32 {
+    let n = if lines.is_empty() { 1.0 } else { lines.iter().map(|l| l.1).sum() };
+    let widest = lines.iter().map(|l| l.0).fold(0.0, f32::max);
     let unwrapped = max.min(h / (n * line_height)).min(if widest > 0.0 { w / widest } else { f32::MAX });
     if unwrapped >= max.min(h / 14.0) {
         return unwrapped;
@@ -440,8 +478,8 @@ fn fit_font(ratios: &[f32], w: f32, h: f32, max: f32, line_height: f32) -> f32 {
     // Wrapping breaks at words, so leave 10% slack on the width.
     let mut size = max;
     while size > 6.0 {
-        let lines: f32 = ratios.iter().map(|r| (r * size / (w * 0.9)).ceil().max(1.0)).sum();
-        if lines * size * line_height <= h {
+        let rows: f32 = lines.iter().map(|(r, height)| (r * size / (w * 0.9)).ceil().max(1.0) * height).sum();
+        if rows * size * line_height <= h {
             break;
         }
         size *= 0.95;
@@ -495,10 +533,30 @@ pub fn render_test_pattern(size: Size<Pixels>) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::{Live, effect_copies, fades, fit_font, fraction, transition};
+    use super::{Live, effect_copies, fades, fit_font, fraction, plain_text, transition};
     use crate::theme::{Background, Outline, Shadow, Theme};
     use std::sync::Arc;
     use std::time::Duration;
+
+    /// `fit_font` for lines of slide text only, of the given em widths.
+    fn fit(ratios: &[f32], w: f32, h: f32, max: f32, line_height: f32) -> f32 {
+        fit_font(&ratios.iter().map(|&r| (r, 1.0)).collect::<Vec<_>>(), w, h, max, line_height)
+    }
+
+    #[test]
+    fn second_language_lines_fit_at_their_size() {
+        // Height-limited: a line and its 80% translation take 1.8 lines, not 2.
+        let pair = fit_font(&[(1.0, 1.0), (0.8, 0.8)], 1600.0, 900.0, 1000.0, 1.0);
+        assert!((pair - 900.0 / 1.8).abs() < 0.01, "{pair}");
+        assert!(pair > fit(&[1.0, 1.0], 1600.0, 900.0, 1000.0, 1.0));
+        // Width-limited by a long translation, measured at its own size (its width is already scaled).
+        assert!((fit_font(&[(4.0, 1.0), (8.0, 0.8)], 1600.0, 900.0, 1000.0, 1.0) - 200.0).abs() < 0.01);
+        // Wrapping counts each translation row at its height too, and still fits.
+        let size = fit_font(&[(150.0, 1.0), (120.0, 0.8)], 1600.0, 900.0, 100.0, 1.2);
+        let rows = (150.0 * size / 1440.0).ceil() + (120.0 * size / 1440.0).ceil() * 0.8;
+        assert!(rows * size * 1.2 <= 900.0);
+        assert_eq!(plain_text("one\n\u{1f}uno"), "one\nuno");
+    }
 
     #[test]
     fn transition_length_comes_from_the_theme() {
@@ -528,17 +586,17 @@ mod tests {
     #[test]
     fn fit_font_keeps_lyrics_unwrapped() {
         // Two lyric lines ~15 ems wide on a 1600x900 box: width-limited, no wrap.
-        let size = fit_font(&[15.0, 12.0], 1600.0, 900.0, 200.0, 1.2);
+        let size = fit(&[15.0, 12.0], 1600.0, 900.0, 200.0, 1.2);
         assert!((size - 1600.0 / 15.0).abs() < 0.01);
         // Short text is capped.
-        assert_eq!(fit_font(&[2.0], 1600.0, 900.0, 100.0, 1.2), 100.0);
-        assert!(fit_font(&[], 100.0, 100.0, 10.0, 1.2) > 0.0);
+        assert_eq!(fit(&[2.0], 1600.0, 900.0, 100.0, 1.2), 100.0);
+        assert!(fit(&[], 100.0, 100.0, 10.0, 1.2) > 0.0);
     }
 
     #[test]
     fn fit_font_wraps_long_verses() {
         // One 150-em bible verse: wrapping must kick in and still fit vertically.
-        let size = fit_font(&[150.0], 1600.0, 900.0, 100.0, 1.2);
+        let size = fit(&[150.0], 1600.0, 900.0, 100.0, 1.2);
         assert!(size > 900.0 / 14.0 * 0.5);
         let lines = (150.0 * size / (1600.0 * 0.9)).ceil();
         assert!(lines * size * 1.2 <= 900.0);
@@ -548,8 +606,8 @@ mod tests {
     fn fit_font_scales_with_the_box() {
         // Previews are the output scaled down: same proportions give the same relative size.
         for ratios in [&[15.0, 12.0][..], &[150.0], &[30.0; 8]] {
-            let big = fit_font(ratios, 1820.0, 860.0, 100.0, 1.2);
-            let small = fit_font(ratios, 1820.0 / 6.0, 860.0 / 6.0, 100.0 / 6.0, 1.2);
+            let big = fit(ratios, 1820.0, 860.0, 100.0, 1.2);
+            let small = fit(ratios, 1820.0 / 6.0, 860.0 / 6.0, 100.0 / 6.0, 1.2);
             assert!((big / small - 6.0).abs() < 0.5, "{ratios:?}: {big} vs {small}");
         }
     }
@@ -559,7 +617,7 @@ mod tests {
         // The group size is the minimum, which relies on fit_font shrinking as content grows.
         let mut last = f32::MAX;
         for n in 1..12 {
-            let size = fit_font(&vec![20.0; n], 1820.0, 860.0, 100.0, 1.2);
+            let size = fit(&vec![20.0; n], 1820.0, 860.0, 100.0, 1.2);
             assert!(size <= last + 0.01);
             last = size;
         }
@@ -567,8 +625,8 @@ mod tests {
 
     #[test]
     fn taller_lines_get_a_smaller_font() {
-        let tight = fit_font(&[10.0; 6], 1600.0, 900.0, 200.0, 1.0);
-        let loose = fit_font(&[10.0; 6], 1600.0, 900.0, 200.0, 1.5);
+        let tight = fit(&[10.0; 6], 1600.0, 900.0, 200.0, 1.0);
+        let loose = fit(&[10.0; 6], 1600.0, 900.0, 200.0, 1.5);
         assert!((tight / loose - 1.5).abs() < 0.01, "{tight} vs {loose}");
     }
 

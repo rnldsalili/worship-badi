@@ -38,6 +38,9 @@ pub struct Song {
     /// Named section orders (name, order in the syntax of `arrangement`) beside the default one, in
     /// the order they were made; names are unique ignoring case. `save_song` replaces them all.
     pub arrangements: Vec<(String, String)>,
+    /// The lyrics in a second language with the same `[Section]` markers; its lines show under the
+    /// lyrics' lines (`song::translated_slides`). Empty = none.
+    pub translation: String,
 }
 
 impl Song {
@@ -60,7 +63,8 @@ pub enum Item {
     /// `title` is the song's title when it was added, shown if the song is deleted. The rest are
     /// choices for this service only (None = the song's own): one of the song's named arrangements
     /// by name (a name it no longer has plays the default order), a theme and lines per slide.
-    /// Added with schema v9: older rows have none.
+    /// Added with schema v9: older rows have none. `hide_translation` leaves the song's translation
+    /// off in this service (false = shown when the song has one; added later, written only when true).
     Song {
         song_id: i64,
         title: String,
@@ -70,9 +74,12 @@ pub enum Item {
         theme_id: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         max_lines: Option<u32>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        hide_translation: bool,
     },
     /// Verses `verse_start..=verse_end` of a chapter (None = the whole chapter); `label` is the
-    /// reference, e.g. "John 3:16–18".
+    /// reference, e.g. "John 3:16–18". `second_bible_id` shows a second translation under each
+    /// verse (added later: None is not written, so older rows and passages without one match).
     Passage {
         bible_id: i64,
         book: u32,
@@ -80,6 +87,8 @@ pub enum Item {
         verse_start: Option<u32>,
         verse_end: Option<u32>,
         label: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        second_bible_id: Option<i64>,
     },
     /// Free text, a blank line starts a slide. `theme_id` None = the default song theme.
     Custom { title: String, text: String, theme_id: Option<i64> },
@@ -110,19 +119,21 @@ impl Item {
 
     /// A song item without choices of its own.
     pub fn song(song_id: i64, title: String) -> Item {
-        Item::Song { song_id, title, arrangement: None, theme_id: None, max_lines: None }
+        Item::Song { song_id, title, arrangement: None, theme_id: None, max_lines: None, hide_translation: false }
     }
 
     /// `song` as this song item presents it: in the named arrangement it chose (the default order
-    /// when the song has none by that name), with its theme and lines per slide over the song's.
-    /// Other items leave the song as it is. The song itself is never changed.
+    /// when the song has none by that name), with its theme and lines per slide over the song's,
+    /// without its translation when the item hides it. Other items leave the song as it is. The
+    /// song itself is never changed.
     pub fn present(&self, song: Song) -> Song {
-        let Item::Song { arrangement, theme_id, max_lines, .. } = self else { return song };
+        let Item::Song { arrangement, theme_id, max_lines, hide_translation, .. } = self else { return song };
         let named = arrangement.as_deref().and_then(|name| song.named_arrangement(name)).map(str::to_string);
         Song {
             arrangement: named.unwrap_or(song.arrangement),
             theme_id: theme_id.or(song.theme_id),
             max_lines: max_lines.or(song.max_lines),
+            translation: if *hide_translation { String::new() } else { song.translation },
             ..song
         }
     }
@@ -322,13 +333,22 @@ PRAGMA user_version = 9;
 COMMIT;
 ";
 
+/// A song's lyrics in a second language (`Song.translation`). Search finds its words through
+/// `index_song`; existing songs have none, so their index stays as it is.
+const MIGRATE_V10: &str = "
+BEGIN;
+ALTER TABLE songs ADD COLUMN translation TEXT NOT NULL DEFAULT '';
+PRAGMA user_version = 10;
+COMMIT;
+";
+
 /// Settings naming the theme used by songs without their own and by Bible passages.
 const THEME_SETTINGS: [&str; 2] = ["song_theme", "bible_theme"];
 
 /// The columns `song_row` reads, qualified so they work in joins.
 const SONG_COLUMNS: &str = "songs.id, songs.title, songs.author, songs.lyrics, songs.arrangement, songs.copyright,
     songs.ccli, songs.theme_id, songs.key, songs.tempo, songs.tags, songs.songbook, songs.songbook_number,
-    songs.alt_title, songs.notes, songs.max_lines";
+    songs.alt_title, songs.notes, songs.max_lines, songs.translation";
 
 /// A row of `SELECT {SONG_COLUMNS}`.
 fn song_row(r: &rusqlite::Row) -> rusqlite::Result<Song> {
@@ -349,6 +369,7 @@ fn song_row(r: &rusqlite::Row) -> rusqlite::Result<Song> {
         alt_title: r.get(13)?,
         notes: r.get(14)?,
         max_lines: r.get(15)?,
+        translation: r.get(16)?,
         // Filled by `with_arrangements`.
         arrangements: Vec::new(),
     })
@@ -411,14 +432,17 @@ fn preset_themes() -> [Theme; 3] {
     [default, lower_third, light]
 }
 
-/// Puts song `id` in `songs_fts` as it now is in `songs`, with `lyrics` (its own) without chords;
-/// a deleted song leaves it. Nothing else keeps `songs_fts` in step (v8).
-fn index_song(conn: &Connection, id: i64, lyrics: &str) -> Result<()> {
+/// Puts song `id` in `songs_fts` as it now is in `songs`, with its `lyrics` and `translation`
+/// (its own, v10) without chords in the lyrics column; a deleted song leaves it. Nothing else keeps
+/// `songs_fts` in step (v8).
+fn index_song(conn: &Connection, id: i64, lyrics: &str, translation: &str) -> Result<()> {
+    use crate::chords::strip_lyrics;
     conn.execute("DELETE FROM songs_fts WHERE rowid = ?1", [id])?;
+    let words = format!("{}\n{}", strip_lyrics(lyrics), strip_lyrics(translation));
     conn.execute(
         "INSERT INTO songs_fts (rowid, title, alt_title, author, tags, songbook_number, lyrics)
          SELECT id, title, alt_title, author, tags, songbook_number, ?2 FROM songs WHERE id = ?1",
-        params![id, crate::chords::strip_lyrics(lyrics)],
+        params![id, words.trim_end()],
     )?;
     Ok(())
 }
@@ -508,12 +532,15 @@ impl Db {
                 stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
             drop(stmt);
             for (id, lyrics) in songs {
-                index_song(&tx, id, &lyrics)?;
+                index_song(&tx, id, &lyrics, "")?;
             }
             tx.commit()?;
         }
         if version < 9 {
             conn.execute_batch(MIGRATE_V9)?;
+        }
+        if version < 10 {
+            conn.execute_batch(MIGRATE_V10)?;
         }
         Ok(Db { conn, media })
     }
@@ -660,36 +687,37 @@ impl Db {
             song.alt_title,
             song.notes,
             song.max_lines,
+            song.translation,
             song.id
         ];
         if song.id == 0 {
             self.conn.execute(
                 "INSERT INTO songs (title, author, lyrics, arrangement, copyright, ccli, theme_id, key, tempo, tags,
-                 songbook, songbook_number, alt_title, notes, max_lines)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
-                &fields[..15],
+                 songbook, songbook_number, alt_title, notes, max_lines, translation)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+                &fields[..16],
             )?;
             let id = self.conn.last_insert_rowid();
-            index_song(&self.conn, id, &song.lyrics)?;
+            index_song(&self.conn, id, &song.lyrics, &song.translation)?;
             return Ok(id);
         }
         let n = self.conn.execute(
             "UPDATE songs SET title = ?1, author = ?2, lyrics = ?3, arrangement = ?4, copyright = ?5, ccli = ?6,
              theme_id = ?7, key = ?8, tempo = ?9, tags = ?10, songbook = ?11, songbook_number = ?12,
-             alt_title = ?13, notes = ?14, max_lines = ?15 WHERE id = ?16",
+             alt_title = ?13, notes = ?14, max_lines = ?15, translation = ?16 WHERE id = ?17",
             fields,
         )?;
         if n == 0 {
             bail!("song {} not found", song.id);
         }
-        index_song(&self.conn, song.id, &song.lyrics)?;
+        index_song(&self.conn, song.id, &song.lyrics, &song.translation)?;
         Ok(song.id)
     }
 
     pub fn delete_song(&self, id: i64) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
         tx.execute("DELETE FROM songs WHERE id = ?1", [id])?;
-        index_song(&tx, id, "")?;
+        index_song(&tx, id, "", "")?;
         tx.commit()?;
         Ok(())
     }
@@ -1237,7 +1265,7 @@ mod tests {
         }
         let db = Db::open(&path)?;
         let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 9);
+        assert_eq!(version, 10);
         let old = db.search_songs("")?.remove(0);
         assert_eq!((old.title.as_str(), old.author.as_str(), old.lyrics.as_str()), ("Old", "Me", "la la"));
         assert_eq!((old.arrangement, old.copyright, old.ccli), (String::new(), String::new(), String::new()));
@@ -1251,7 +1279,7 @@ mod tests {
 
         let db = Db::open_in_memory()?;
         let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 9);
+        assert_eq!(version, 10);
         Ok(())
     }
 
@@ -1325,6 +1353,7 @@ mod tests {
                 verse_start: Some(16),
                 verse_end: Some(18),
                 label: "John 3:16–18".into(),
+                second_bible_id: Some(2),
             },
             Item::Custom { title: "Welcome".into(), text: "Hello\n\nNotices".into(), theme_id: Some(2) },
             Item::Countdown { label: "Service starts in".into(), minutes: 5, until: None, theme_id: None },
@@ -1473,7 +1502,7 @@ mod tests {
         }
         let db = Db::open(&path)?;
         let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 9);
+        assert_eq!(version, 10);
         let old = db.search_songs("")?.remove(0);
         assert_eq!((old.title.as_str(), old.theme_id), ("Old", Some(7)));
         assert_eq!(db.setting("k")?.as_deref(), Some("v"));
@@ -1548,7 +1577,7 @@ mod tests {
         }
         let db = Db::open(&path)?;
         let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 9);
+        assert_eq!(version, 10);
         // Old services are undated, and their items load without notes.
         assert_eq!(db.services()?, vec![(1, "Old".into(), None)]);
         assert_eq!(db.service_items(1)?, vec![ServiceItem { id: 1, ..ServiceItem::new(custom("Hi")) }]);
@@ -1581,7 +1610,7 @@ mod tests {
             assert_eq!(found, 0);
         }
         let db = Db::open(&path)?;
-        assert_eq!(db.schema_version()?, 9);
+        assert_eq!(db.schema_version()?, 10);
         let find = |q: &str| -> Result<Vec<String>> { Ok(titles(db.search_songs(q)?)) };
         assert_eq!(find("glory king")?, ["Crowns"]);
         assert_eq!(find("me crowns")?, ["Crowns"]);
@@ -1596,6 +1625,48 @@ mod tests {
         assert_eq!(find("worthy")?, ["New"]);
         db.delete_song(crowns.id)?;
         assert!(find("holy")?.is_empty());
+        db.conn.execute("INSERT INTO songs_fts (songs_fts) VALUES ('integrity-check')", [])?;
+        drop(db);
+        for ext in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn migrates_v9_to_v10_and_searches_translations() -> Result<()> {
+        let path = std::env::temp_dir().join(format!("worship-badi-v9-v10-test-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        {
+            let conn = Connection::open(&path)?;
+            conn.execute_batch(SCHEMA_V1)?;
+            conn.execute_batch(MIGRATE_V2)?;
+            conn.execute_batch(&format!("BEGIN; {MIGRATE_V3} COMMIT;"))?;
+            for migration in [MIGRATE_V4, MIGRATE_V5, MIGRATE_V6, MIGRATE_V7] {
+                conn.execute_batch(migration)?;
+            }
+            conn.execute_batch(&format!("BEGIN; {MIGRATE_V8} COMMIT;"))?;
+            conn.execute_batch(MIGRATE_V9)?;
+            conn.execute("INSERT INTO songs (title, lyrics) VALUES ('Grace', 'Amazing grace')", [])?;
+            index_song(&conn, 1, "Amazing grace", "")?;
+        }
+        let db = Db::open(&path)?;
+        assert_eq!(db.schema_version()?, 10);
+        let find = |q: &str| -> Result<Vec<String>> { Ok(titles(db.search_songs(q)?)) };
+        // Still searchable as it was, with no translation yet.
+        assert_eq!(find("amazing")?, ["Grace"]);
+        let mut grace = db.song(1)?.unwrap();
+        assert_eq!(grace.translation, "");
+        // A translation's words are found too, its chords not in the way.
+        grace.translation = "[Verse 1]\nSublime [G]gra[D]cia".into();
+        db.save_song(&grace)?;
+        assert_eq!(db.song(1)?.unwrap().translation, grace.translation);
+        assert_eq!(find("gracia sublime")?, ["Grace"]);
+        assert_eq!(find("amazing")?, ["Grace"]);
+        db.add_songs(&[Song { translation: "Santo santo".into(), ..song("Holy", "Holy holy") }])?;
+        assert_eq!(find("santo")?, ["Holy"]);
+        db.delete_song(grace.id)?;
+        assert!(find("gracia")?.is_empty());
         db.conn.execute("INSERT INTO songs_fts (songs_fts) VALUES ('integrity-check')", [])?;
         drop(db);
         for ext in ["", "-wal", "-shm"] {
@@ -1622,7 +1693,7 @@ mod tests {
             conn.execute("INSERT INTO service_items (service_id, position, data) VALUES (1, 0, ?1)", [data])?;
         }
         let db = Db::open(&path)?;
-        assert_eq!(db.schema_version()?, 9);
+        assert_eq!(db.schema_version()?, 10);
         // Songs have no named arrangements yet, and items saved before have no choices.
         let mut old = db.song(1)?.unwrap();
         assert_eq!((old.arrangement.as_str(), old.arrangements.len()), ("V1 V1", 0));
@@ -1631,7 +1702,7 @@ mod tests {
         db.save_song(&old)?;
         assert_eq!(db.song(1)?.unwrap().arrangements, old.arrangements);
         drop(db);
-        assert_eq!(Db::open(&path)?.schema_version()?, 9);
+        assert_eq!(Db::open(&path)?.schema_version()?, 10);
         for ext in ["", "-wal", "-shm"] {
             let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
         }
@@ -1685,6 +1756,7 @@ mod tests {
             arrangement: Some("Short".into()),
             theme_id: Some(2),
             max_lines: Some(0),
+            hide_translation: true,
         };
         let items = [ServiceItem::new(chosen.clone()), ServiceItem::new(Item::song(1, "Joy".into()))];
         db.save_service_items(s, &items)?;
@@ -1694,6 +1766,7 @@ mod tests {
             .query_map([], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         assert!(data[0].contains(r#""arrangement":"Short""#) && data[0].contains(r#""max_lines":0"#), "{}", data[0]);
+        assert!(data[0].contains(r#""hide_translation":true"#), "{}", data[0]);
         // No choices, no fields: the JSON stays as older versions wrote it.
         assert_eq!(data[1], r#"{"kind":"song","song_id":1,"title":"Joy"}"#);
         let copy = db.duplicate_service(s, "Copy")?;
@@ -1719,6 +1792,7 @@ mod tests {
             arrangement: arrangement.map(str::to_string),
             theme_id,
             max_lines,
+            hide_translation: false,
         };
         // No choices: the song as it is.
         assert_eq!(item(None, None, None).present(song.clone()), song);
@@ -1728,6 +1802,28 @@ mod tests {
         assert_eq!(shown.arrangements, song.arrangements);
         // A name the song no longer has plays the default order.
         assert_eq!(item(Some("Christmas"), None, None).present(song.clone()).arrangement, "V1 C V2 C");
+        // The translation shows unless the item hides it.
+        let song = Song { translation: "uno".into(), ..song };
+        assert_eq!(item(None, None, None).present(song.clone()).translation, "uno");
+        let mut hidden = item(None, None, None);
+        if let Item::Song { hide_translation, .. } = &mut hidden {
+            *hide_translation = true;
+        }
+        assert_eq!(hidden.present(song.clone()), Song { translation: String::new(), ..song });
+    }
+
+    #[test]
+    fn passage_second_translation_json() {
+        let older = r#"{"kind":"passage","bible_id":1,"book":43,"chapter":3,"verse_start":16,"verse_end":null,"label":"John 3:16"}"#;
+        let item: Item = serde_json::from_str(older).unwrap();
+        assert!(matches!(item, Item::Passage { second_bible_id: None, .. }));
+        // Without a second translation the JSON is byte for byte what older versions wrote.
+        assert_eq!(serde_json::to_string(&item).unwrap(), older);
+        let Item::Passage { bible_id, book, chapter, verse_start, verse_end, label, .. } = item else { panic!() };
+        let both = Item::Passage { bible_id, book, chapter, verse_start, verse_end, label, second_bible_id: Some(4) };
+        let json = serde_json::to_string(&both).unwrap();
+        assert!(json.ends_with(r#""label":"John 3:16","second_bible_id":4}"#), "{json}");
+        assert_eq!(serde_json::from_str::<Item>(&json).unwrap(), both);
     }
 
     #[test]
@@ -1916,7 +2012,7 @@ mod tests {
             conn.execute("INSERT INTO settings (key, value) VALUES ('k', 'v')", [])?;
         }
         let db = Db::open(&path)?;
-        assert_eq!(db.schema_version()?, 9);
+        assert_eq!(db.schema_version()?, 10);
         let old = db.search_songs("land")?.remove(0);
         let expected = Song {
             id: old.id,
@@ -1945,7 +2041,7 @@ mod tests {
         assert_eq!(n, 0);
         drop(db);
         // Reopening an up-to-date library is a no-op.
-        assert_eq!(Db::open(&path)?.schema_version()?, 9);
+        assert_eq!(Db::open(&path)?.schema_version()?, 10);
         for ext in ["", "-wal", "-shm"] {
             let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
         }
@@ -1990,7 +2086,7 @@ mod tests {
         }
         let db = Db::open(&path)?;
         let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 9);
+        assert_eq!(version, 10);
         let old = db.search_songs("")?.remove(0);
         assert_eq!((old.title.as_str(), old.ccli.as_str(), old.theme_id), ("Old", "42", None));
         let themes = db.themes()?;

@@ -17,6 +17,7 @@ How slides look: the theme model, presets, which theme applies, the theme menu a
 - `Theme::default()` is the pre-themes look: bold white system font on black. Serde fills any missing field from it.
 - Background is a colour, an image or a video; image and video paths point into the library's `media/` folder. `dim` darkens an image or video background.
 - Media paths are **stored relative to `media/`** (`save_theme`) and **resolved to absolute when loaded** (`Db::themes`): an absolute path that is gone relinks to the same file name in `media/` (older libraries, restores, moved libraries). A file found nowhere stays missing and renders black. `Prefs` and the renderer only ever see absolute paths; resolve in `db.rs`, never in `output.rs`.
+- `secondary_size` (% of the slide text), `secondary_color` (None = the text colour) and `secondary_italic` style second-language lines ([bilingual](bilingual.md)); the editor sets them on the Text tab and its *Two languages* sample shows them.
 - `transition_ms` is how long slides and backgrounds coming in with the theme fade (default 400, 0 = hard cut); see [live controls](live-controls.md#transition-length).
 - The `logo_theme` setting names a theme whose background is the logo screen ([live controls](live-controls.md)).
 

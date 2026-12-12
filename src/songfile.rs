@@ -156,7 +156,8 @@ fn file_stem(title: &str) -> String {
 }
 
 /// The song as an OpenLyrics 0.9 document; `parse` reads it back to the same title, alternate
-/// title, writers, copyright, CCLI number, tempo, key, order, song book, tags, notes and lyrics.
+/// title, writers, copyright, CCLI number, tempo, key, order, song book, tags, notes, lyrics and
+/// translation (verses with a `lang`, after the lyrics' own).
 pub fn to_openlyrics(song: &Song) -> String {
     let x = |s: &str| escape(s.trim()).into_owned();
     let doc = song::parse_document(&song.lyrics);
@@ -212,13 +213,18 @@ pub fn to_openlyrics(song: &Song) -> String {
         _ = writeln!(out, "    <comments>\n      <comment>{}</comment>\n    </comments>", x(&song.notes));
     }
     out += "  </properties>\n  <lyrics>\n";
-    for section in doc.chunk_by(|a, b| a.label == b.label) {
-        _ = writeln!(out, "    <verse name=\"{}\">", x(&ol_name(&section[0].label)));
-        for slide in section {
-            let lines: Vec<String> = slide.chords.lines().map(ol_line).collect();
-            _ = writeln!(out, "      <lines>{}</lines>", lines.join("<br/>"));
+    // shortcut: songs don't record their languages, so the translation's verses say "und"
+    // (undetermined, BCP 47) and the lyrics' none; store language codes if another app needs them.
+    let translation = song::parse_document(&song.translation);
+    for (doc, lang) in [(&doc, ""), (&translation, " lang=\"und\"")] {
+        for section in doc.chunk_by(|a, b| a.label == b.label) {
+            _ = writeln!(out, "    <verse name=\"{}\"{lang}>", x(&ol_name(&section[0].label)));
+            for slide in section {
+                let lines: Vec<String> = slide.chords.lines().map(ol_line).collect();
+                _ = writeln!(out, "      <lines>{}</lines>", lines.join("<br/>"));
+            }
+            out += "    </verse>\n";
         }
-        out += "    </verse>\n";
     }
     out += "  </lyrics>\n</song>\n";
     out
@@ -741,6 +747,8 @@ fn slide_lines(lines: &El) -> Vec<String> {
 /// OpenLyrics: `<properties>` for the titles (the first is the title, the rest the alternate
 /// title), authors, copyright, CCLI number, tempo in BPM, key, verseOrder, the first song book,
 /// themes (tags) and comments (notes); a `<verse name="v1">` per section with a `<lines>` per slide.
+/// Verses in the first verse's language (`lang` and `translit`) are the lyrics, those in the next
+/// language met the translation; any further language is left out.
 fn openlyrics(root: &El) -> Song {
     let props = root.child("properties");
     let field = |name: &str| props.map(|p| p.field(name)).unwrap_or_default();
@@ -768,26 +776,34 @@ fn openlyrics(root: &El) -> Song {
         .filter(|a| !a.is_empty())
         .collect();
     let order: Vec<String> = field("verseOrder").split_whitespace().filter_map(order_token).collect();
-    let mut lines = Vec::new();
-    for verse in root.child("lyrics").into_iter().flat_map(|l| l.children("verse")) {
-        let label = long_label(verse.attr("name").unwrap_or("o"));
-        // Unlabelled text only stays apart from the section above it at the very top.
-        let label = if label.is_empty() && !lines.is_empty() { "Other".into() } else { label };
-        if !label.is_empty() {
-            lines.push(format!("[{label}]"));
+    let verses: Vec<&El> = root.child("lyrics").into_iter().flat_map(|l| l.children("verse")).collect();
+    let lang = |v: &El| (v.attr("lang").map(str::to_string), v.attr("translit").map(str::to_string));
+    let first = verses.first().map(|v| lang(v));
+    let second = verses.iter().map(|v| lang(v)).find(|l| Some(l) != first.as_ref());
+    let text = |want: Option<_>| {
+        let mut lines = Vec::new();
+        for verse in verses.iter().filter(|v| want.as_ref() == Some(&lang(v))) {
+            let label = long_label(verse.attr("name").unwrap_or("o"));
+            // Unlabelled text only stays apart from the section above it at the very top.
+            let label = if label.is_empty() && !lines.is_empty() { "Other".into() } else { label };
+            if !label.is_empty() {
+                lines.push(format!("[{label}]"));
+            }
+            for slide in verse.children("lines") {
+                lines.extend(slide_lines(slide));
+                lines.push(String::new());
+            }
         }
-        for slide in verse.children("lines") {
-            lines.extend(slide_lines(slide));
-            lines.push(String::new());
-        }
-    }
+        tidy(lines)
+    };
     Song {
         title,
         author: authors.join(", "),
         copyright: field("copyright"),
         ccli: field("ccliNo"),
         arrangement: order.join(" "),
-        lyrics: tidy(lines),
+        lyrics: text(first),
+        translation: text(second),
         alt_title: titles.get(1..).unwrap_or_default().join("; "),
         key: field("key"),
         tempo: tempo.and_then(|t| collapse(&t.text()).parse().ok()).unwrap_or(0),
@@ -995,6 +1011,25 @@ CCLI License # 1234567
     }
 
     #[test]
+    fn openlyrics_languages() {
+        let xml = r#"<song xmlns="http://openlyrics.info/namespace/2009/song" version="0.9"><properties><titles>
+            <title>Grace</title></titles></properties><lyrics>
+            <verse name="v1" lang="en"><lines>Amazing grace</lines></verse>
+            <verse name="v1" lang="es"><lines>Sublime gracia</lines></verse>
+            <verse name="c" lang="en"><lines>My chains</lines></verse>
+            <verse name="c" lang="es"><lines>Mis <chord name="G"/>cadenas</lines></verse>
+            <verse name="v1" lang="de"><lines>Erstaunliche Gnade</lines></verse>
+            </lyrics></song>"#;
+        let s = song("grace.xml", xml);
+        assert_eq!(s.lyrics, "[Verse 1]\nAmazing grace\n\n[Chorus]\nMy chains");
+        // The second language is the translation; a third is left out.
+        assert_eq!(s.translation, "[Verse 1]\nSublime gracia\n\n[Chorus]\nMis [G]cadenas");
+        // One language, with or without `lang`: no translation.
+        let unmarked = ["en", "es", "de"].iter().fold(xml.to_string(), |x, l| x.replace(&format!(" lang=\"{l}\""), ""));
+        assert_eq!(song("one.xml", &unmarked).translation, "");
+    }
+
+    #[test]
     fn chordpro_import() {
         let cho = "{title: Amazing Grace}\n{artist: John Newton}\n{composer: John Newton}\n{copyright: Public Domain}\n\
                    # a comment\n[G]Amazing [C] grace how [G]sweet the sound\nThat [D]saved a wretch like me\n[G] [C] [D]\n\n\
@@ -1062,8 +1097,10 @@ CCLI License # 1234567
             notes: "Capo 1\nSoftly on the bridge".into(),
             max_lines: Some(2),
             arrangements: vec![("Short".into(), "V1 C".into())],
+            translation: "[Verse 1]\nSublime gracia\n\n[Chorus]\nMis cadenas".into(),
         };
         let xml = to_openlyrics(&original);
+        assert!(xml.contains("<verse name=\"v1\" lang=\"und\">\n      <lines>Sublime gracia</lines>"), "{xml}");
         assert!(xml.contains("<verseOrder>v1 c v2 c p2 b Tag c</verseOrder>"), "{xml}");
         assert!(xml.contains("<tempo type=\"bpm\">72</tempo>") && xml.contains("<key>Bb</key>"), "{xml}");
         assert!(xml.contains("<songbook name=\"Hymns &quot;Old&quot;\" entry=\"48a\"/>"), "{xml}");
