@@ -1250,6 +1250,22 @@ _version: 2
   ko: "한 줄에 [Chorus]만 쓰면 섹션이 시작됩니다 · 빈 줄은 새 슬라이드 · 음절 앞의 [G]는 밴드용 코드입니다"
   id: "[Chorus] di barisnya sendiri memulai bagian · baris kosong memulai slide · [G] sebelum suku kata adalah akor untuk band"
 
+"[Chorus] section · [G] chord":
+  en: "[Chorus] section · [G] chord"
+  fil: "[Chorus] bahagi · [G] chord"
+  es: "[Chorus] sección · [G] acorde"
+  pt-BR: "[Chorus] seção · [G] acorde"
+  ko: "[Chorus] 섹션 · [G] 코드"
+  id: "[Chorus] bagian · [G] akor"
+
+"Details":
+  en: "Details"
+  fil: "Detalye"
+  es: "Detalles"
+  pt-BR: "Detalhes"
+  ko: "세부 정보"
+  id: "Detail"
+
 "Put back the lyrics and fields as they were before Clean up":
   en: "Put back the lyrics and fields as they were before Clean up"
   fil: "Ibalik ang liriko at mga field gaya bago ang Linisin"

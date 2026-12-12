@@ -52,7 +52,8 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
 
 - **Songs** (⌘1): ⌘N or *+* for a new song. `[Verse 1]`, `[Chorus]`, `[Bridge]`… start
   sections; a blank line starts a new slide. *Order* (`V1 C V2 C B C`) repeats sections;
-  sections left out of it are skipped. Copyright and CCLI song number go in the footer of
+  sections left out of it are skipped. The editor's *Lyrics* tab holds title, writers and the
+  lyrics; *Details* holds the rest. Copyright and CCLI song number go in the footer of
   the first slide. *Theme* picks the song's look (*Default* follows the default song theme);
   the preview beside the editor shows each slide in it. A song can also keep its key, tempo,
   tags (comma-separated), song book and number, an alternate title, notes for you (never
@@ -72,8 +73,8 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   *Arrangement* next to *Order* to edit it, or add, rename or delete one there (*New
   arrangement…* starts from the order you are editing). Loading a song from Songs always plays
   its default order.
-  *Translation* beside the lyrics holds the song in a second language, with the same section
-  markers: each of its lines shows under the matching lyric line of that section, smaller and in
+  The *Translation* switch above the lyrics opens a second box for the song in another
+  language, with the same section markers: each of its lines shows under the matching lyric line of that section, smaller and in
   italics (the theme's *Translation* settings), and lines per slide count a line and its
   translation as one. A section the translation lacks shows alone. Loading a song from Songs
   shows its translation; a song in the service can hide it (right-click → *Translation*).
@@ -81,7 +82,7 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   of a word in the title, alternate title, writers, tags, song book number, lyrics or
   translation (case and accents ignored), titles first. Each song in the list shows its key and
   the day it was last shown; click a tag above the list to list only songs with it, click it
-  again to clear it.
+  again to clear it. Right-click a song to add it to the service, edit it or delete it.
 - **Bible** (⌘2): import a Zefania, OSIS, Beblia (Holy-Bible-XML-Format) or OpenSong XML
   Bible with *Import Bible…* in the translation menu, then type a
   reference (`John 3:16`, `jn 3:16-18`, `ps 23`, `1 cor 13:4-`) and press Enter, or click
