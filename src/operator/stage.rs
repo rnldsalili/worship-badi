@@ -705,7 +705,7 @@ struct StageInfo {
     logo: bool,
     /// The audience message on screen, so the band knows.
     on_screen: Option<SharedString>,
-    /// Live captions, while they are on and Settings → General → Captions shows them here too.
+    /// Live captions, while they are on and Settings → Sermon Listener → Captions shows them here too.
     captions: Option<Arc<crate::layers::Captions>>,
     /// What NEXT previews, and its section label.
     next: Live,

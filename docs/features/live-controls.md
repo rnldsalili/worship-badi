@@ -14,14 +14,14 @@ The logo screen, quick text, the output lock, the test pattern, identifying disp
 | Stage LOGO badge | `StageInfo.logo` in [operator/stage.rs](../../src/operator/stage.rs) |
 | Layer types, settings parsing, placeholder, overlay placement, ticker, drawing (pure, tested) | [layers.rs](../../src/layers.rs) |
 | Messages dialog (⌘J), Clear menu, Message pill, layer actions and gating | [operator/output_layers.rs](../../src/operator/output_layers.rs) |
-| Overlay settings (Settings → General → Overlay) | [settings/overlay.rs](../../src/settings/overlay.rs); `Prefs::overlay` in [library.rs](../../src/library.rs) |
+| Overlay settings (Settings → Outputs → Overlay) | [settings/overlay.rs](../../src/settings/overlay.rs); `Prefs::overlay` in [library.rs](../../src/library.rs) |
 | Stage "On screen" notice | `StageInfo.on_screen` in [operator/stage.rs](../../src/operator/stage.rs) |
 
 ## Override: logo, quick text, test pattern
 
 - `Operator.over` holds what is on screen instead of the loaded item's slides. Each one is an ordinary `Live` put on the output (black kept), so the output, LIVE preview and fades need nothing special.
 - `show` ends any override. Esc (`toggle_clear` via `leave_override`) ends it too and leaves a cleared background: the covered screen's theme for the logo, the current theme otherwise.
-- **Logo** (`l`, toolbar *Logo*, `ToggleLogo`): the `logo_theme` setting's background with no text. `Override::Logo` keeps the `Live` it covers; pressing `l` again puts it back (a covered countdown ticks on). Cue, `live_ix` and `cleared` are untouched. No logo theme (unset or deleted) → warning notification pointing at Settings → General. Never records song usage (it bypasses `show`).
+- **Logo** (`l`, toolbar *Logo*, `ToggleLogo`): the `logo_theme` setting's background with no text. `Override::Logo` keeps the `Live` it covers; pressing `l` again puts it back (a covered countdown ticks on). Cue, `live_ix` and `cleared` are untouched. No logo theme (unset or deleted) → warning notification pointing at Settings → Outputs. Never records song usage (it bypasses `show`).
 - **Quick text** (⌘T, `QuickText`): kit dialog with one `Input`; Enter or *Show* puts the trimmed text up at once in the default song theme, empty does nothing, Esc cancels. Sets `cleared = false`, keeps `live_ix` and the cue, so Next continues from the slide shown before. Not saved anywhere.
 - **Test pattern** (display menu, `ShowTestPattern`): `Live.test_pattern`; `render_text` draws `render_test_pattern` instead of text. It is opaque, sized from the target size only, so previews match. The stage display builds its own `Live` and never shows it.
 - `restyle` with an override up: the logo restyles the screen beneath and refreshes the logo theme (leaving if it is gone); quick text and the pattern stay as they are.

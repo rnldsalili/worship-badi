@@ -1,4 +1,4 @@
-//! Settings → General → Overlay: the corner overlay's image, corner, size, margin and opacity
+//! Settings → Outputs → Overlay: the corner overlay's image, corner, size, margin and opacity
 //! (`overlay` setting). The operator toggles it on the output; a shown overlay follows changes here.
 use super::themes::Media;
 use super::{group, library, report, setting_row};
@@ -114,7 +114,7 @@ impl Render for OverlayGroup {
                 .w(px(240.))
                 .gap_3()
                 .child(div().flex_1().child(Slider::new(state).accessibility_label(label)))
-                .child(div().w(px(40.)).text_xs().text_right().child(value))
+                .child(div().w(px(40.)).text_xs().text_right().font_features(super::themes::tabular_digits()).child(value))
         };
         let size = slider(&self.size, t!("Overlay size").into(), format!("{:.0}%", o.size));
         let margin = slider(&self.margin, t!("Overlay margin").into(), format!("{:.1}%", o.margin));

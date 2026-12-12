@@ -347,13 +347,13 @@ _version: 2
   ko: "오버레이 불투명도"
   id: "Opasitas overlay"
 
-"Each output shows what is live. ⌘⇧O shows and hides every output that is on. The first output is the audience's: it goes black when its projector disconnects. A video's sound plays from the first output that is on and on a display; the others stay silent.":
-  en: "Each output shows what is live. ⌘⇧O shows and hides every output that is on. The first output is the audience's: it goes black when its projector disconnects. A video's sound plays from the first output that is on and on a display; the others stay silent."
-  fil: "Ipinapakita ng bawat output ang nasa live. Ipinapakita at itinatago ng ⌘⇧O ang bawat output na naka-on. Ang unang output ay para sa kongregasyon: nagiging itim ito kapag nadiskonekta ang projector nito. Tumutunog ang video mula sa unang output na naka-on at nasa isang display; tahimik ang iba."
-  es: "Cada salida muestra lo que está en vivo. ⌘⇧O muestra y oculta todas las salidas activadas. La primera salida es la de la congregación: se pone en negro cuando se desconecta su proyector. El sonido de un video sale por la primera salida activada que esté en una pantalla; las demás quedan en silencio."
-  pt-BR: "Cada saída mostra o que está ao vivo. ⌘⇧O mostra e oculta todas as saídas ativadas. A primeira saída é a da congregação: fica preta quando o projetor dela se desconecta. O som de um vídeo sai pela primeira saída ativada que esteja em uma tela; as outras ficam em silêncio."
-  ko: "각 출력은 라이브 화면을 보여 줍니다. ⌘⇧O로 켜져 있는 모든 출력을 보이거나 숨깁니다. 첫 번째 출력은 회중용이며, 프로젝터 연결이 끊기면 검은 화면이 됩니다. 동영상 소리는 디스플레이에 있는 켜진 출력 중 첫 번째에서만 나고, 나머지는 소리가 나지 않습니다."
-  id: "Setiap output menampilkan apa yang sedang tayang. ⌘⇧O menampilkan dan menyembunyikan semua output yang menyala. Output pertama untuk jemaat: menjadi hitam saat proyektornya terputus. Suara video diputar dari output pertama yang menyala dan berada di sebuah layar; yang lain tetap senyap."
+"Each output shows what is live; ⌘⇧O shows or hides all that are on. The first is the audience's: it plays a video's sound and goes black if its projector disconnects.":
+  en: "Each output shows what is live; ⌘⇧O shows or hides all that are on. The first is the audience's: it plays a video's sound and goes black if its projector disconnects."
+  fil: "Ipinapakita ng bawat output ang nasa live; ipinapakita o itinatago ng ⌘⇧O ang lahat ng naka-on. Ang una ay para sa kongregasyon: dito tumutunog ang video at nagiging itim ito kapag nadiskonekta ang projector nito."
+  es: "Cada salida muestra lo que está en vivo; ⌘⇧O muestra u oculta todas las activadas. La primera es la de la congregación: reproduce el sonido de los videos y se pone en negro si se desconecta su proyector."
+  pt-BR: "Cada saída mostra o que está ao vivo; ⌘⇧O mostra ou oculta todas as ativadas. A primeira é a da congregação: toca o som dos vídeos e fica preta se o projetor dela se desconectar."
+  ko: "각 출력은 라이브 화면을 보여 주며, ⌘⇧O로 켜진 출력을 모두 보이거나 숨깁니다. 첫 번째 출력은 회중용으로, 동영상 소리를 내고 프로젝터 연결이 끊기면 검은 화면이 됩니다."
+  id: "Setiap output menampilkan apa yang sedang tayang; ⌘⇧O menampilkan atau menyembunyikan semua yang menyala. Output pertama untuk jemaat: memutar suara video dan menjadi hitam jika proyektornya terputus."
 
 "Add output":
   en: "Add output"
@@ -435,13 +435,13 @@ _version: 2
   ko: "표시 방식"
   id: "Preset"
 
-"How an output draws the slides: in another theme, on black, on a chroma-key colour, or transparent (window outputs only) for OBS window capture, and which layers show. Built-in looks can't be changed; copy one to edit it.":
-  en: "How an output draws the slides: in another theme, on black, on a chroma-key colour, or transparent (window outputs only) for OBS window capture, and which layers show. Built-in looks can't be changed; copy one to edit it."
-  fil: "Kung paano iginuguhit ng output ang mga slide: sa ibang tema, sa itim, sa kulay ng chroma key, o transparent (para lang sa window output) para sa window capture ng OBS, at kung aling mga layer ang makikita. Hindi mababago ang mga built-in na look; kopyahin ang isa para i-edit."
-  es: "Cómo dibuja una salida las diapositivas: con otro tema, sobre negro, sobre un color de croma o transparente (solo salidas en ventana) para la captura de ventana de OBS, y qué capas se ven. Los aspectos integrados no se pueden cambiar; copia uno para editarlo."
-  pt-BR: "Como uma saída desenha os slides: em outro tema, sobre preto, sobre uma cor de chroma key ou transparente (só saídas em janela) para a captura de janela do OBS, e quais camadas aparecem. Visuais integrados não podem ser alterados; copie um para editá-lo."
-  ko: "출력이 슬라이드를 그리는 방식입니다. 다른 테마로, 검정 위에, 크로마키 색 위에, 또는 OBS 창 캡처용 투명 배경(창 출력만)으로 그리고, 보일 레이어를 정합니다. 기본 제공 표시 방식은 바꿀 수 없으니 복사해서 편집하세요."
-  id: "Cara output menggambar slide: dengan tema lain, di atas hitam, di atas warna chroma key, atau transparan (khusus output jendela) untuk tangkapan jendela OBS, serta lapisan mana yang tampil. Preset bawaan tidak bisa diubah; salin satu untuk mengeditnya."
+"How an output draws the slides: theme, background (black, chroma key, or transparent for OBS) and layers. Built-in looks are read-only; copy one to edit it.":
+  en: "How an output draws the slides: theme, background (black, chroma key, or transparent for OBS) and layers. Built-in looks are read-only; copy one to edit it."
+  fil: "Kung paano iginuguhit ng output ang mga slide: tema, background (itim, chroma key, o transparent para sa OBS) at mga layer. Hindi mababago ang mga built-in na look; kopyahin ang isa para i-edit."
+  es: "Cómo dibuja una salida las diapositivas: tema, fondo (negro, croma o transparente para OBS) y capas. Los aspectos integrados son de solo lectura; copia uno para editarlo."
+  pt-BR: "Como uma saída desenha os slides: tema, fundo (preto, chroma key ou transparente para o OBS) e camadas. Visuais integrados são só leitura; copie um para editá-lo."
+  ko: "출력이 슬라이드를 그리는 방식: 테마, 배경(검정, 크로마키, 또는 OBS용 투명), 레이어입니다. 기본 제공 표시 방식은 읽기 전용이니 복사해서 편집하세요."
+  id: "Cara output menggambar slide: tema, latar (hitam, chroma key, atau transparan untuk OBS) dan lapisan. Preset bawaan hanya-baca; salin satu untuk mengeditnya."
 
 "Look":
   en: "Look"
@@ -1227,14 +1227,6 @@ _version: 2
   ko: "성경 본문에 사용 중: 변경 사항이 출력에 바로 나타납니다."
   id: "Dipakai untuk bacaan Alkitab: perubahan langsung tampil di output."
 
-"In use for songs and Bible passages: changes show on the output straight away.":
-  en: "In use for songs and Bible passages: changes show on the output straight away."
-  fil: "Ginagamit para sa mga kanta at sipi ng Bibliya: lumalabas agad sa output ang mga pagbabago."
-  es: "En uso para canciones y pasajes bíblicos: los cambios se ven en la salida al instante."
-  pt-BR: "Em uso para músicas e passagens bíblicas: as mudanças aparecem na saída na hora."
-  ko: "곡과 성경 본문에 사용 중: 변경 사항이 출력에 바로 나타납니다."
-  id: "Dipakai untuk lagu dan bacaan Alkitab: perubahan langsung tampil di output."
-
 "Layout":
   en: "Layout"
   fil: "Layout"
@@ -1618,3 +1610,10 @@ _version: 2
   pt-BR: "Escolha um vídeo MP4, MOV ou M4V."
   ko: "MP4, MOV 또는 M4V 동영상을 선택하세요."
   id: "Pilih video MP4, MOV, atau M4V."
+"Recognition":
+  en: "Recognition"
+  fil: "Pagkilala"
+  es: "Reconocimiento"
+  pt-BR: "Reconhecimento"
+  ko: "인식"
+  id: "Pengenalan"

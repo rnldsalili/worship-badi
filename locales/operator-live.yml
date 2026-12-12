@@ -415,13 +415,13 @@ _version: 2
   pt-BR: "Saída bloqueada. Só Preto (.) funciona até você desbloqueá-la (⌘L)."
   ko: "출력이 잠겼습니다. 잠금을 풀 때까지(⌘L) 검은 화면(.)만 작동합니다."
   id: "Output terkunci. Hanya Hitam (.) yang berfungsi sampai Anda membukanya (⌘L)."
-"No logo theme yet. Pick one in Settings → General → Logo theme.":
-  en: "No logo theme yet. Pick one in Settings → General → Logo theme."
-  fil: "Wala pang tema ng logo. Pumili sa Mga Setting → Pangkalahatan → Tema ng logo."
-  es: "Aún no hay tema del logo. Elige uno en Ajustes → General → Tema del logo."
-  pt-BR: "Ainda não há tema do logo. Escolha um em Ajustes → Geral → Tema do logo."
-  ko: "로고 테마가 아직 없습니다. 설정 → 일반 → 로고 테마에서 고르세요."
-  id: "Belum ada tema logo. Pilih di Pengaturan → Umum → Tema logo."
+"No logo theme yet. Pick one in Settings → Outputs → Logo theme.":
+  en: "No logo theme yet. Pick one in Settings → Outputs → Logo theme."
+  fil: "Wala pang tema ng logo. Pumili sa Mga Setting → Mga output → Tema ng logo."
+  es: "Aún no hay tema del logo. Elige uno en Ajustes → Salidas → Tema del logo."
+  pt-BR: "Ainda não há tema do logo. Escolha um em Ajustes → Saídas → Tema do logo."
+  ko: "로고 테마가 아직 없습니다. 설정 → 출력 → 로고 테마에서 고르세요."
+  id: "Belum ada tema logo. Pilih di Pengaturan → Output → Tema logo."
 "Words to show now":
   en: "Words to show now"
   fil: "Mga salitang ipapakita ngayon"
@@ -537,13 +537,13 @@ _version: 2
   pt-BR: "Limpar tudo"
   ko: "모두 지우기"
   id: "Bersihkan semua"
-"No overlay image yet. Choose one in Settings → General → Overlay.":
-  en: "No overlay image yet. Choose one in Settings → General → Overlay."
-  fil: "Wala pang larawan ng overlay. Pumili sa Mga Setting → Pangkalahatan → Overlay."
-  es: "Aún no hay imagen de superposición. Elige una en Ajustes → General → Superposición."
-  pt-BR: "Ainda não há imagem de sobreposição. Escolha uma em Ajustes → Geral → Sobreposição."
-  ko: "오버레이 이미지가 아직 없습니다. 설정 → 일반 → 오버레이에서 고르세요."
-  id: "Belum ada gambar overlay. Pilih di Pengaturan → Umum → Overlay."
+"No overlay image yet. Choose one in Settings → Outputs → Overlay.":
+  en: "No overlay image yet. Choose one in Settings → Outputs → Overlay."
+  fil: "Wala pang larawan ng overlay. Pumili sa Mga Setting → Mga output → Overlay."
+  es: "Aún no hay imagen de superposición. Elige una en Ajustes → Salidas → Superposición."
+  pt-BR: "Ainda não há imagem de sobreposição. Escolha uma em Ajustes → Saídas → Sobreposição."
+  ko: "오버레이 이미지가 아직 없습니다. 설정 → 출력 → 오버레이에서 고르세요."
+  id: "Belum ada gambar overlay. Pilih di Pengaturan → Output → Overlay."
 "Clear and layers":
   en: "Clear and layers"
   fil: "Clear at mga layer"
@@ -729,13 +729,13 @@ _version: 2
   pt-BR: "Legendas: o que o pregador diz, na saída (⌘⇧C). Geradas neste Mac, então podem ter erros; nada é gravado."
   ko: "자막: 설교자의 말을 출력에 표시합니다 (⌘⇧C). 이 Mac에서 기계가 만들기 때문에 틀릴 수 있으며, 아무것도 녹음하지 않습니다."
   id: "Subtitel: ucapan pengkhotbah, di output (⌘⇧C). Dibuat mesin di Mac ini, jadi bisa salah; tidak ada yang direkam."
-"%{name} can't be recognized on this Mac, and the Sermon Listener never sends audio to a server. Add it under System Settings → Keyboard → Dictation → Languages, or choose another language in Settings → General → Sermon Listener.":
-  en: "%{name} can't be recognized on this Mac, and the Sermon Listener never sends audio to a server. Add it under System Settings → Keyboard → Dictation → Languages, or choose another language in Settings → General → Sermon Listener."
-  fil: "Hindi makikilala ang %{name} sa Mac na ito, at hindi kailanman nagpapadala ng audio sa server ang Tagapakinig ng Sermon. Idagdag ito sa System Settings → Keyboard → Dictation → Languages, o pumili ng ibang wika sa Mga Setting → Pangkalahatan → Tagapakinig ng Sermon."
-  es: "Esta Mac no puede reconocer %{name}, y el Oyente del sermón nunca envía audio a un servidor. Agrégalo en Ajustes del Sistema → Teclado → Dictado → Idiomas, o elige otro idioma en Ajustes → General → Oyente del sermón."
-  pt-BR: "Este Mac não reconhece %{name}, e o Ouvinte do sermão nunca envia áudio a um servidor. Adicione-o em Ajustes do Sistema → Teclado → Ditado → Idiomas, ou escolha outro idioma em Ajustes → Geral → Ouvinte do sermão."
-  ko: "이 Mac에서는 %{name}을(를) 인식할 수 없으며, 설교 리스너는 오디오를 서버로 보내지 않습니다. 시스템 설정 → 키보드 → 받아쓰기 → 언어에서 추가하거나, 설정 → 일반 → 설교 리스너에서 다른 언어를 고르세요."
-  id: "%{name} tidak dapat dikenali di Mac ini, dan Pendengar Khotbah tidak pernah mengirim audio ke server. Tambahkan di Pengaturan Sistem → Papan Ketik → Dikte → Bahasa, atau pilih bahasa lain di Pengaturan → Umum → Pendengar Khotbah."
+"%{name} can't be recognized on this Mac, and the Sermon Listener never sends audio to a server. Add it under System Settings → Keyboard → Dictation → Languages, or choose another language in Settings → Sermon Listener.":
+  en: "%{name} can't be recognized on this Mac, and the Sermon Listener never sends audio to a server. Add it under System Settings → Keyboard → Dictation → Languages, or choose another language in Settings → Sermon Listener."
+  fil: "Hindi makikilala ang %{name} sa Mac na ito, at hindi kailanman nagpapadala ng audio sa server ang Tagapakinig ng Sermon. Idagdag ito sa System Settings → Keyboard → Dictation → Languages, o pumili ng ibang wika sa Mga Setting → Tagapakinig ng Sermon."
+  es: "Esta Mac no puede reconocer %{name}, y el Oyente del sermón nunca envía audio a un servidor. Agrégalo en Ajustes del Sistema → Teclado → Dictado → Idiomas, o elige otro idioma en Ajustes → Oyente del sermón."
+  pt-BR: "Este Mac não reconhece %{name}, e o Ouvinte do sermão nunca envia áudio a um servidor. Adicione-o em Ajustes do Sistema → Teclado → Ditado → Idiomas, ou escolha outro idioma em Ajustes → Ouvinte do sermão."
+  ko: "이 Mac에서는 %{name}을(를) 인식할 수 없으며, 설교 리스너는 오디오를 서버로 보내지 않습니다. 시스템 설정 → 키보드 → 받아쓰기 → 언어에서 추가하거나, 설정 → 설교 리스너에서 다른 언어를 고르세요."
+  id: "%{name} tidak dapat dikenali di Mac ini, dan Pendengar Khotbah tidak pernah mengirim audio ke server. Tambahkan di Pengaturan Sistem → Papan Ketik → Dikte → Bahasa, atau pilih bahasa lain di Pengaturan → Pendengar Khotbah."
 "The Sermon Listener works in the Worship Badi app only: macOS asks for speech recognition permission for an app bundle, not for a binary started with cargo run.":
   en: "The Sermon Listener works in the Worship Badi app only: macOS asks for speech recognition permission for an app bundle, not for a binary started with cargo run."
   fil: "Gumagana lang ang Tagapakinig ng Sermon sa Worship Badi app: humihingi ang macOS ng pahintulot sa speech recognition para sa isang app bundle, hindi para sa binary na pinatakbo gamit ang cargo run."

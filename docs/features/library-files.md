@@ -39,7 +39,7 @@ Song import and export, and backing up or restoring the whole library. Cross-cut
 
 ## Duplicate songs
 
-- The import skips only exact duplicates (`song_key`). Settings → Library → *Find duplicates* opens a dialog of likely ones from `duplicates::find`, run on every song on the main thread when it opens and after each merge.
+- The import skips only exact duplicates (`song_key`). Settings → Library → *Find duplicates* opens a dialog (as wide as the window allows, up to 860 pt) of likely ones from `duplicates::find`, run on every song on the main thread when it opens and after each merge.
 - **Matching:** the same normalized title, a title equal to another's alternate title (split on `;`), or the same first 8 lyric words with bigram Jaccard ≥ 0.6. Titles drop bracketed parts, accents (Latin only, `shortcut:`), punctuation and one leading `the`/`a`/`an`; lyrics drop chords, chord-only lines and `[Section]` markers.
 - **No all-pairs comparison:** songs are bucketed by those keys and lyrics compared only within a bucket; a bucket over 100 songs is skipped (`shortcut:`). Groups are connected pairs; confidence is the best pair's (title 40 or alternate title 30, plus 60 × lyric likeness). A 10,000-song test bounds the time.
 - **Not duplicates** saves the group's ids in `duplicates_dismissed` (JSON list of id lists, not `Prefs`); a group is hidden while all its ids are in one saved set.

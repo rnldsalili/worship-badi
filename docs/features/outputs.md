@@ -10,7 +10,7 @@ Several output windows show the one shared `Live`: the audience projector, an ov
 | Windows per output: show/hide, open, display assignment (`assign`), disconnect and return (`output_fix`, `sync_output`), feeding each window (`feed_outputs`), settings changes (`outputs_changed`, `Layout`) | [operator/output_window.rs](../../src/operator/output_window.rs) |
 | `OutputView`'s `sound` and `clear` flags | [output.rs](../../src/output.rs) |
 | Toolbar display menu (first output) | `render_toolbar` in [operator/mod.rs](../../src/operator/mod.rs) |
-| Settings → Outputs page | [settings/outputs.rs](../../src/settings/outputs.rs) |
+| Settings → Outputs page (outputs and looks; the logo theme and overlay below them come from `settings/mod.rs`) | [settings/outputs.rs](../../src/settings/outputs.rs) |
 | Identify displays with output names | `identify_displays` in [operator/controls.rs](../../src/operator/controls.rs), `outputs_by_display` |
 
 ## Model and settings
@@ -27,7 +27,7 @@ Several output windows show the one shared `Live`: the audience projector, an ov
 - Theme override: a theme id drawn instead of the slide's (a deleted theme = the slide's). Background: as the theme says, black, a chroma-key colour (`chroma`, one of OBS's chroma-key presets, `KEY_COLOURS`), or transparent. Black, chroma and transparent replace the theme's background with a colour and drop its dim, and ignore Clear background.
 - Layers on or off: text (empty text also hides caption and footer), media (`Live.media`), message, overlay, captions.
 - **Black on a keyed look** (chroma or transparent) empties the picture instead of covering it: text, media and layers fade out and the key colour stays, so Black never puts a black frame over the camera picture.
-- Built-ins (`all_looks`): *Full* (default, everything as is), *Lower third on green* (the preset theme named "Lower third", found by name, on green, text and captions only), *Text only* (the slide's theme on black, text only). They can't be edited; *New look* copies any look. Their names are stored in English and shown translated (`look_label`, [i18n](../agents/i18n.md#never-translate)).
+- Built-ins (`all_looks`): *Full* (default, everything as is), *Lower third on green* (the preset theme named "Lower third", found by name, on green, text and captions only), *Text only* (the slide's theme on black, text only). They can't be edited; *New look* copies any look. A user look's row labels its *Theme* and *Background* menus, shows its layers as checkboxes, and deletes from a red trash icon after a confirmation. Their names are stored in English and shown translated (`look_label`, [i18n](../agents/i18n.md#never-translate)).
 
 ## Transparent
 

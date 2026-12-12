@@ -1,4 +1,4 @@
-//! Settings → General → Captions: how live captions of the sermon look on the output (lines, text
+//! Settings → Sermon Listener → Captions: how live captions of the sermon look on the output (lines, text
 //! size, top or bottom, background) and whether the stage display shows them (`captions` setting).
 //! The operator turns them on and off; shown captions follow changes here.
 use super::{group, library, report, setting_row};
@@ -73,7 +73,7 @@ impl Render for CaptionsGroup {
                 .w(px(240.))
                 .gap_3()
                 .child(div().flex_1().child(Slider::new(state).accessibility_label(label)))
-                .child(div().w(px(40.)).text_xs().text_right().child(value))
+                .child(div().w(px(40.)).text_xs().text_right().font_features(super::themes::tabular_digits()).child(value))
         };
         let stage = Switch::new("captions-stage")
             .checked(s.stage)

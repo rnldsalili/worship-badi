@@ -81,7 +81,7 @@ impl Operator {
         self.set_layers(cx, |l| l.message = None);
     }
 
-    /// Shows or hides the overlay chosen in Settings → General.
+    /// Shows or hides the overlay chosen in Settings → Outputs.
     pub(super) fn toggle_overlay(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.locked_out(window, cx) {
             return;
@@ -92,7 +92,7 @@ impl Operator {
         } else if overlay.has_image() {
             self.set_layers(cx, |l| l.overlay = Some(Arc::new(overlay)));
         } else {
-            let notice = t!("No overlay image yet. Choose one in Settings → General → Overlay.");
+            let notice = t!("No overlay image yet. Choose one in Settings → Outputs → Overlay.");
             window.push_notification(Notification::warning(notice), cx);
         }
     }

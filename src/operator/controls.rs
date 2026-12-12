@@ -79,7 +79,7 @@ impl Operator {
             over => {
                 self.over = over;
                 if self.prefs.read(cx).logo().is_none() {
-                    let notice = t!("No logo theme yet. Pick one in Settings → General → Logo theme.");
+                    let notice = t!("No logo theme yet. Pick one in Settings → Outputs → Logo theme.");
                     window.push_notification(Notification::warning(notice), cx);
                     return;
                 }

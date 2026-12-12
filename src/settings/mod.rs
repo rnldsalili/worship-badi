@@ -34,12 +34,15 @@ actions!(settings, [ShowSettings, CloseSettings]);
 /// Which page the window opens on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Section {
+    /// Appearance, language and song slides.
     #[default]
     General,
-    /// Song import and export, backup and restore.
-    Library,
-    /// The output windows and their looks.
+    /// The output windows and their looks, the logo theme and the overlay.
     Outputs,
+    /// The Sermon Listener's language and captions.
+    Listener,
+    /// Song import and export, duplicates, backup and restore, the song usage report.
+    Library,
     /// The themes page, with this theme selected for editing (None = keep the selection).
     Themes(Option<i64>),
 }
@@ -205,9 +208,9 @@ pub struct SettingsView {
     /// Automatic backups to keep, on the Library page.
     backup_keep: Entity<InputState>,
     themes: Entity<ThemesPage>,
-    /// Settings → General → Overlay.
+    /// Settings → Outputs → Overlay.
     overlay: Entity<overlay::OverlayGroup>,
-    /// Settings → General → Captions.
+    /// Settings → Sermon Listener → Captions.
     captions: Entity<captions::CaptionsGroup>,
     /// Made on first render, when the view's own handle exists.
     _subscriptions: Vec<Subscription>,
@@ -337,6 +340,7 @@ impl SettingsView {
             .small()
             .outline()
             .label(if chosen.is_empty() { system.clone() } else { i18n::name(chosen).into() })
+            .max_w(px(240.))
             .dropdown_caret(true)
             .accessibility_label(t!("Language"))
             .dropdown_menu(move |menu, _, _| {
@@ -362,7 +366,7 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// Settings → General's logo theme picker: None, or any theme.
+    /// Settings → Outputs' logo theme picker: None, or any theme.
     fn render_logo_picker(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let prefs = library(cx).1.read(cx);
         let logo = prefs.logo();
@@ -373,6 +377,7 @@ impl SettingsView {
             .small()
             .outline()
             .label(logo.map_or(SharedString::from(t!("None")), |t| t.name.clone().into()))
+            .max_w(px(240.))
             .dropdown_caret(true)
             .accessibility_label(t!("Logo theme"))
             .dropdown_menu(move |menu, _, _| {
@@ -387,7 +392,7 @@ impl SettingsView {
             })
     }
 
-    /// Settings → General's Sermon Listener language: only languages this Mac recognizes on the
+    /// Settings → Sermon Listener's language: only languages this Mac recognizes on the
     /// device, so audio never leaves it.
     fn render_listener_language(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let saved = library(cx).0.setting(LOCALE_SETTING).ok().flatten().filter(|s| !s.is_empty());
@@ -397,6 +402,7 @@ impl SettingsView {
             .small()
             .outline()
             .label(listener::language_name(&saved))
+            .max_w(px(240.))
             .dropdown_caret(true)
             .accessibility_label(t!("Sermon Listener language"))
             .dropdown_menu(move |menu, _, _| {
@@ -420,8 +426,6 @@ impl SettingsView {
 
     fn render_general(&self, cx: &mut Context<Self>) -> AnyElement {
         let appearance = Appearance::load(cx);
-        let logo_picker = self.render_logo_picker(cx);
-        let listener_language = self.render_listener_language(cx);
         let language = self.render_language_picker(cx);
         let tabs = TabBar::new("appearance")
             .segmented()
@@ -429,17 +433,7 @@ impl SettingsView {
             .selected_index(Appearance::ALL.iter().position(|a| *a == appearance).unwrap_or(0))
             .children(Appearance::ALL.map(|a| Tab::new().label(a.label())))
             .on_click(cx.listener(|this, ix: &usize, window, cx| this.set_appearance(Appearance::ALL[*ix], window, cx)));
-        let muted = cx.theme().muted_foreground;
-        let section = |title: Cow<'static, str>, group: Div| {
-            v_flex().gap_2().child(div().px_1().text_xs().font_semibold().text_color(muted).child(title)).child(group)
-        };
-        v_flex()
-            .id("general")
-            .size_full()
-            .overflow_y_scroll()
-            .p_6()
-            .gap_5()
-            .child(div().text_xl().font_semibold().child(t!("General")))
+        page("general", t!("General"))
             .child(section(
                 t!("Interface"),
                 group(
@@ -457,6 +451,7 @@ impl SettingsView {
                     ],
                     cx,
                 ),
+                cx,
             ))
             .child(section(
                 t!("Song slides"),
@@ -479,24 +474,36 @@ impl SettingsView {
                     ],
                     cx,
                 ),
+                cx,
             ))
+            .into_any_element()
+    }
+
+    /// The outputs and looks, then what else draws on them: the logo theme and the overlay.
+    fn render_outputs(&self, cx: &mut Context<Self>) -> AnyElement {
+        let logo_picker = self.render_logo_picker(cx);
+        let logo = group(
+            [setting_row(
+                t!("Logo theme"),
+                t!("L or Logo in the toolbar shows this theme's background, with no text. Give a theme your church's \
+                    logo as its background."),
+                logo_picker,
+                cx,
+            )
+            .into_any_element()],
+            cx,
+        );
+        outputs::render(cx)
+            .child(section(t!("Logo"), logo, cx))
+            .child(section(t!("Overlay"), div().child(self.overlay.clone()), cx))
+            .into_any_element()
+    }
+
+    fn render_listener(&self, cx: &mut Context<Self>) -> AnyElement {
+        let listener_language = self.render_listener_language(cx);
+        page("listener", t!("Sermon Listener"))
             .child(section(
-                t!("Output"),
-                group(
-                    [setting_row(
-                        t!("Logo theme"),
-                        t!("L or Logo in the toolbar shows this theme's background, with no text. Give a theme your church's \
-                            logo as its background."),
-                        logo_picker,
-                        cx,
-                    )
-                    .into_any_element()],
-                    cx,
-                ),
-            ))
-            .child(section(t!("Overlay"), div().child(self.overlay.clone())))
-            .child(section(
-                t!("Sermon Listener"),
+                t!("Recognition"),
                 group(
                     [setting_row(
                         t!("Language"),
@@ -508,26 +515,29 @@ impl SettingsView {
                     .into_any_element()],
                     cx,
                 ),
+                cx,
             ))
-            .child(section(t!("Captions"), div().child(self.captions.clone())))
-            .child(section(
-                t!("Song usage"),
-                group(
-                    [setting_row(
-                        t!("Song usage report"),
-                        t!("Songs shown on the output, once per song per day, as a CSV file for your CCLI report."),
-                        Button::new("export-usage")
-                            .label(t!("Export…"))
-                            .small()
-                            .outline()
-                            .on_click(cx.listener(|this, _, window, cx| this.export_song_usage(window, cx))),
-                        cx,
-                    )
-                    .into_any_element()],
-                    cx,
-                ),
-            ))
+            .child(section(t!("Captions"), div().child(self.captions.clone()), cx))
             .into_any_element()
+    }
+
+    /// The library's files and backups, then the song usage report.
+    fn render_library(&self, cx: &mut Context<Self>) -> AnyElement {
+        let usage = group(
+            [setting_row(
+                t!("Song usage report"),
+                t!("Songs shown on the output, once per song per day, as a CSV file for your CCLI report."),
+                Button::new("export-usage")
+                    .label(t!("Export…"))
+                    .small()
+                    .outline()
+                    .on_click(cx.listener(|this, _, window, cx| this.export_song_usage(window, cx))),
+                cx,
+            )
+            .into_any_element()],
+            cx,
+        );
+        library::render(&self.backup_keep, cx).child(section(t!("Song usage"), usage, cx)).into_any_element()
     }
 }
 
@@ -540,35 +550,22 @@ impl Focusable for SettingsView {
 impl SettingsView {
     fn render_sidebar(&self, cx: &mut Context<Self>) -> AnyElement {
         let page = self.page;
+        let item = |label: Cow<'static, str>, icon: IconName, section: Section| {
+            SidebarMenuItem::new(label)
+                .icon(icon)
+                .active(page == section)
+                .on_click(cx.listener(move |this, _, window, cx| this.show(section, window, cx)))
+        };
         Sidebar::new("settings-nav")
             .collapsible(false)
             .w(px(SIDEBAR_W))
             .child(
-            SidebarMenu::new()
-                .child(
-                    SidebarMenuItem::new(t!("General"))
-                        .icon(IconName::Settings)
-                        .active(page == Section::General)
-                        .on_click(cx.listener(|this, _, window, cx| this.show(Section::General, window, cx))),
-                )
-                .child(
-                    SidebarMenuItem::new(t!("Library"))
-                        .icon(IconName::Folder)
-                        .active(page == Section::Library)
-                        .on_click(cx.listener(|this, _, window, cx| this.show(Section::Library, window, cx))),
-                )
-                .child(
-                    SidebarMenuItem::new(t!("Outputs"))
-                        .icon(IconName::Monitor)
-                        .active(page == Section::Outputs)
-                        .on_click(cx.listener(|this, _, window, cx| this.show(Section::Outputs, window, cx))),
-                )
-                .child(
-                    SidebarMenuItem::new(t!("Themes"))
-                        .icon(IconName::Palette)
-                        .active(page == Section::Themes(None))
-                        .on_click(cx.listener(|this, _, window, cx| this.show(Section::Themes(None), window, cx))),
-                ),
+                SidebarMenu::new()
+                    .child(item(t!("General"), IconName::Settings, Section::General))
+                    .child(item(t!("Outputs"), IconName::Monitor, Section::Outputs))
+                    .child(item(t!("Sermon Listener"), IconName::Mic, Section::Listener))
+                    .child(item(t!("Library"), IconName::Folder, Section::Library))
+                    .child(item(t!("Themes"), IconName::Palette, Section::Themes(None))),
             )
             .into_any_element()
     }
@@ -578,8 +575,9 @@ impl Render for SettingsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page = match self.page {
             Section::General => self.render_general(cx),
-            Section::Library => library::render(&self.backup_keep, cx),
-            Section::Outputs => outputs::render(cx),
+            Section::Outputs => self.render_outputs(cx),
+            Section::Listener => self.render_listener(cx),
+            Section::Library => self.render_library(cx),
             Section::Themes(_) => self.themes.clone().into_any_element(),
         };
         h_flex()
@@ -592,6 +590,17 @@ impl Render for SettingsView {
             .child(self.render_sidebar(cx))
             .child(div().flex_1().min_w_0().h_full().child(page))
     }
+}
+
+/// A Settings page: its title over sections, scrolling.
+fn page(id: &'static str, title: impl Into<SharedString>) -> Stateful<Div> {
+    v_flex().id(id).size_full().overflow_y_scroll().p_6().gap_5().child(div().text_xl().font_semibold().child(title.into()))
+}
+
+/// A page's group of settings under a small heading.
+fn section(title: impl Into<SharedString>, body: impl IntoElement, cx: &App) -> Div {
+    let heading = div().px_1().text_xs().font_semibold().text_color(cx.theme().muted_foreground).child(title.into());
+    v_flex().gap_2().child(heading).child(body)
 }
 
 /// A rounded box of rows with lines between them, like System Settings.
