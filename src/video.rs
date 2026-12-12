@@ -21,9 +21,11 @@ use std::time::{Duration, Instant};
 
 /// Players nobody has drawn for this long are stopped and dropped.
 const IDLE: Duration = Duration::from_secs(3);
+/// How soon to look again while a file loads or a frame is late.
+const RETRY: Duration = Duration::from_millis(8);
 
 /// The current frame of the video at `path`, scaled to cover the parent and cropped to it.
-/// Keeps the window redrawing while the video plays. Every caller showing the same file
+/// Redraws the calling view when each new frame is due. Every caller showing the same file
 /// shares one player, so the output and the operator's previews show the same frame.
 /// Black until the first frame is decoded, and black if the file can't be played.
 /// Players nobody has drawn for a few seconds are stopped and dropped.
@@ -52,12 +54,36 @@ fn current_frame(path: &Path, window: &mut Window, cx: &mut App) -> Option<CFRet
         return None;
     }
     let frame = player.frame.clone();
-    window.request_animation_frame();
-    if !players.sweeping {
-        players.sweeping = true;
+    // One wake-up per view: redraws in between (other videos, other windows) don't add timers.
+    let due = Instant::now() + player.next_frame_in();
+    let view = (window.window_handle().window_id(), window.current_view());
+    let wake = players.wakes.get(&view).is_none_or(|&pending| due < pending);
+    if wake {
+        players.wakes.insert(view, due);
+    }
+    let sweep = !std::mem::replace(&mut players.sweeping, true);
+    if wake {
+        wake_at(view, due, cx);
+    }
+    if sweep {
         sweep_idle(cx);
     }
     frame
+}
+
+/// Redraws `view` at `due`, unless an earlier wake-up has replaced this one.
+fn wake_at(view: (WindowId, EntityId), due: Instant, cx: &mut App) {
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(due.saturating_duration_since(Instant::now())).await;
+        cx.update(|cx| {
+            let wakes = &mut cx.global_mut::<Players>().wakes;
+            if wakes.get(&view) == Some(&due) {
+                wakes.remove(&view);
+                cx.notify(view.1);
+            }
+        });
+    })
+    .detach();
 }
 
 fn log_error(path: &Path, e: &anyhow::Error) {
@@ -88,6 +114,8 @@ fn sweep_idle(cx: &mut App) {
 struct Players {
     map: HashMap<PathBuf, Entry>,
     sweeping: bool,
+    /// When each view showing a video is next redrawn.
+    wakes: HashMap<(WindowId, EntityId), Instant>,
 }
 
 impl Global for Players {}
@@ -110,6 +138,10 @@ pub(crate) struct Player {
     mtm: MainThreadMarker,
     /// The newest frame, kept so every window draws the same one.
     pub(crate) frame: Option<CFRetained<CVPixelBuffer>>,
+    /// When the frame after it is due.
+    next_frame: Instant,
+    /// Seconds per frame, once the video's frame rate is known.
+    period: Option<f64>,
 }
 
 impl Player {
@@ -133,7 +165,16 @@ impl Player {
             player.setMuted(true);
             (asset, player)
         };
-        Ok(Player { asset, player, queue: Vec::new(), attributes, mtm, frame: None })
+        Ok(Player {
+            asset,
+            player,
+            queue: Vec::new(),
+            attributes,
+            mtm,
+            frame: None,
+            next_frame: Instant::now(),
+            period: None,
+        })
     }
 
     /// Takes the frame due now if a new one is decoded. Errors if the file can't be played.
@@ -161,15 +202,51 @@ impl Player {
                 }
                 self.player.play();
             }
-            let (item, output) = &self.queue[0];
+            let (item, output) = self.queue[0].clone();
             let time = item.currentTime();
+            let mut shown = time;
             if output.hasNewPixelBufferForItemTime(time)
-                && let Some(frame) = output.copyPixelBufferForItemTime_itemTimeForDisplay(time, std::ptr::null_mut())
+                && let Some(frame) = output.copyPixelBufferForItemTime_itemTimeForDisplay(time, &mut shown)
             {
                 self.frame = Some(frame.into());
+                // The next frame is due one period after this one was; timed from the video's
+                // clock, so late redraws don't add up.
+                let period = self.frame_period(&item);
+                let secs = |value: i64, timescale: i32| value as f64 / f64::from(timescale.max(1));
+                let ahead = secs(shown.value, shown.timescale) + period - secs(time.value, time.timescale);
+                self.next_frame = Instant::now() + Duration::from_secs_f64(ahead.clamp(0.0, period));
             }
         }
         Ok(())
+    }
+
+    /// How long until a new frame can be due; a short retry while loading or if a frame is late.
+    pub(crate) fn next_frame_in(&self) -> Duration {
+        match self.next_frame.saturating_duration_since(Instant::now()) {
+            Duration::ZERO => RETRY,
+            wait => wait,
+        }
+    }
+
+    /// Seconds per frame: the video's frame rate capped at 60 fps, or 30 fps until it's known.
+    fn frame_period(&mut self, item: &AVPlayerItem) -> f64 {
+        if self.period.is_none() {
+            // SAFETY: -[AVPlayerItem tracks] holds AVPlayerItemTracks, whose assetTrack's
+            // nominalFrameRate is a float (0 for audio); none of these are in the enabled bindings.
+            // They're loaded once the item plays, so reading them doesn't block.
+            let rate = unsafe {
+                let tracks: Retained<NSArray<AnyObject>> = msg_send![item, tracks];
+                tracks
+                    .iter()
+                    .filter_map(|track| -> Option<Retained<AnyObject>> { msg_send![&*track, assetTrack] })
+                    .map(|track| -> f32 { msg_send![&*track, nominalFrameRate] })
+                    .fold(0.0, f32::max)
+            };
+            if rate > 0.0 {
+                self.period = Some(1.0 / f64::from(rate.min(60.0)));
+            }
+        }
+        self.period.unwrap_or(1.0 / 30.0)
     }
 
     /// Whether the file's duration has loaded. Loading it first means opening never blocks,
