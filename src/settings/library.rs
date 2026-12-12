@@ -88,6 +88,14 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> AnyElement {
                     )
                     .into_any_element(),
                     setting_row(
+                        "Find duplicates",
+                        "Songs imported twice, say from two apps under slightly different titles: compare them, \
+                         then merge each group into the song you keep.",
+                        button("find-duplicates", "Find…", super::duplicates::open),
+                        cx,
+                    )
+                    .into_any_element(),
+                    setting_row(
                         "Export songs",
                         "Every song as a file in a folder you choose, for other software or safekeeping: OpenLyrics, \
                          or ChordPro with the chords for the band.",

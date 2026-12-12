@@ -7,7 +7,9 @@ While the preacher speaks, the Bible references they say ("John three sixteen", 
 | Concern | Source |
 |---|---|
 | Detection (pure, tested): spoken numbers, book matching, reference grammar, snippets, the dedup queue, locale choice, contextual strings | [listener.rs](../../src/listener.rs) |
-| Speech session, request chaining, Listen tab, toolbar toggle and pill, ⌘⇧L, palette rows | [operator/listener.rs](../../src/operator/listener.rs) |
+| Speech session, request chaining, Listen tab, toolbar toggle and pill, ⌘⇧L, captions toggle ⌘⇧C, palette rows | [operator/listener.rs](../../src/operator/listener.rs) |
+| Captions layer: `Captions`, `CaptionStyle`, line wrapping, stacking with the message band, drawing (pure, tested) | [layers.rs](../../src/layers.rs) |
+| Captions settings (Settings → General → Captions) | [settings/captions.rs](../../src/settings/captions.rs); `Prefs::captions` in [library.rs](../../src/library.rs) |
 | Recognizer and microphone | gpui-kit's `speech` feature (`SpeechState`, `SystemRecognizer`, `Microphone` in gpui-component `src/speech/`) |
 | Language picker | `render_listener_language` in [settings/mod.rs](../../src/settings/mod.rs) |
 | Usage descriptions, microphone entitlement | [scripts/bundle.sh](../../scripts/bundle.sh), [scripts/entitlements.plist](../../scripts/entitlements.plist) |
@@ -15,8 +17,8 @@ While the preacher speaks, the Bible references they say ("John three sixteen", 
 ## Privacy contracts
 
 - **On-device only.** gpui-kit's `SystemRecognizer` sets `requiresOnDeviceRecognition` on every request and reports a locale without an on-device model as unsupported. `pick_locale` refuses (warning notification pointing at System Settings → Keyboard → Dictation → Languages) rather than fall back to server recognition or to another language. Never add a path that lets audio leave the Mac.
-- **Nothing stored.** No audio or transcript is written anywhere, logs included. The rolling transcript is the previous request's text (last `KEEP_CHARS` characters) plus the running one, dropped when listening stops. The queue lives in memory until *Clear queue* or quit.
-- **Never starts by itself.** Off at launch; only ⌘⇧L, the toolbar's *Listen*, the tab's *Start listening* or the palette row start it. Quitting drops the session with the operator.
+- **Nothing stored.** No audio or transcript is written anywhere, logs included. The rolling transcript is the previous request's text (last `KEEP_CHARS` characters) plus the running one, dropped when listening stops. Captions show a copy of it in `Live.layers`, memory only. The queue lives in memory until *Clear queue* or quit.
+- **Never starts by itself.** Off at launch; only ⌘⇧L, the toolbar's *Listen*, the tab's *Start listening*, the palette row or turning captions on start it. Quitting drops the session with the operator.
 - **Nothing goes live by itself.** Enter, a double click or *Load* calls `cue_passage` (the Bible tab's translation, cued, like Enter in the Bible field). Loading only cues, so it is not gated by the output lock.
 
 ## Recognition
@@ -42,11 +44,25 @@ While the preacher speaks, the Bible references they say ("John three sixteen", 
 - Rows: reference (Bible tab's book names), time heard, the verse text read once per translation (`heard_text`, "Not in …" when missing) and the heard snippet. Click selects; Enter (selected, else newest), double click or *Load* loads. The last transcript words show small and muted while listening.
 - Toolbar: *Listen* (ghost, `Mic`) or the red *Listening* pill (`LIVE_RED`, white bold; tooltip names the language). Palette: *Start/stop listening (Sermon Listener)* and *Listen tab*, chained onto the Actions rows from `palette_actions`.
 
+## Captions
+
+- **What:** the last 1–3 lines of what is heard, live on the output as an output layer (`Layers.captions`), updating with each partial result; older lines scroll off the top. Off at launch, never saved as on (the `captions` setting holds only the look).
+- **Toggle** (`toggle_captions`): ⌘⇧C (`Operator` context, works while typing), the Listen tab's *Captions* switch, ⌘K *Captions on the output* and `worshipbadi://captions`. Turning on starts listening if needed (a refusal leaves them off); stopping listening takes them down. Both go through `locked_out`: with captions up, ⌘⇧L's stop is refused while locked. A recognizer error stops listening and takes captions down even while locked (no words to show).
+- **Updates** (`refresh_captions`, after every speech event and in `restyle`): rebuilds `Captions { previous, current, style }` from the transcript and `Prefs::captions`, and writes `Live` only when it changed. Not gated by the lock, like a countdown's ticks.
+- **No jump at request chaining:** `caption_lines` wraps each request's text on its own, then keeps the last `lines`. When a request ends its text becomes `previous` unchanged and `current` is empty, so the same lines stay up; the next request starts a new line. Wrapping is measured in ems (`render_captions`), so the LIVE preview breaks lines where the output does.
+- **Drawing and stacking:** each line on its own dark strip (background opacity), left-aligned in a centred column 90% wide, 5% of the height from the chosen edge. An audience message band on the same edge pushes them just past it (`captions_offset`, `band_height`), so both stay readable. They never crossfade, stay up across slides, Black covers them and the test pattern hides them ([live controls](live-controls.md#output-layers); Clear all takes them down).
+- **Stage display:** shown over the layout only with Settings → General → Captions → *Stage display* on (`style.stage`, off by default).
+- **Machine-made:** the switch's tooltip, a note on the Listen tab while they are on, and the Settings help say captions are machine-made and can be wrong.
+- Known limit: the last words stay up through a silence until captions or listening are turned off.
+
 ## Settings
 
 `listener_locale`: Settings → General → Sermon Listener → *Language*. The menu lists only on-device locales, read when it opens (asking the system about each language is slow). Read by the operator when listening starts, not through `Prefs`.
 
+`captions` (JSON, `CaptionStyle::parse` clamps): Settings → General → *Captions*: lines (1–3), position (top/bottom), text size, background opacity, stage display. Through `Prefs`; a shown caption follows changes at once.
+
 ## Tests and verification
 
+- `layers::tests`: caption style parsing, word wrapping, the last lines scrolling, chaining without a jump, stacking past a message band. `output::tests::captions_never_crossfade`. `command_url::tests::layer_commands` (`captions`).
 - `listener::tests`: spoken numbers, references, ranges, ordinal books, run-together digits, false positives, a sample sermon, the Bible's own names, waiting for a half-said reference, snippets, the dedup window, the on-device locale choice, contextual strings.
-- Unverified in the running app at the time of writing: microphone and speech permission prompts, recognition quality and request chaining over a whole sermon, the Listen tab's look, the pill, and the Settings menu. A bundled app is needed for permission; `cargo run` refuses with a notice.
+- Unverified in the running app at the time of writing: microphone and speech permission prompts, recognition quality and request chaining over a whole sermon, the Listen tab's look, the pill, and the Settings menu. Captions too: their look on a projector, word-by-word updates over a sermon, stacking with a real message band, the stage overlay and the Settings group. A bundled app is needed for permission; `cargo run` refuses with a notice.

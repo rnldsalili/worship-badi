@@ -77,6 +77,7 @@ impl Operator {
             UrlCommand::HideMessage => self.hide_message(window, cx),
             UrlCommand::Overlay => self.toggle_overlay(window, cx),
             UrlCommand::ClearAll => self.clear_all(window, cx),
+            UrlCommand::Captions => self.toggle_captions(window, cx),
         }
     }
 

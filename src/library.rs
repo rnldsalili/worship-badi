@@ -24,6 +24,8 @@ pub struct Prefs {
     pub logo_theme: Option<i64>,
     /// The corner overlay's image and placement (`overlay` setting), image resolved in `media/`.
     pub overlay: crate::layers::Overlay,
+    /// How live captions look (`captions` setting).
+    pub captions: crate::layers::CaptionStyle,
 }
 
 impl Prefs {
@@ -37,6 +39,7 @@ impl Prefs {
             ccli_licence: setting("ccli_licence").unwrap_or_default(),
             logo_theme: setting("logo_theme").and_then(|v| v.parse().ok()),
             overlay: crate::layers::Overlay::parse(setting("overlay").as_deref(), &db.media_dir()),
+            captions: crate::layers::CaptionStyle::parse(setting("captions").as_deref()),
         })
     }
 
@@ -53,6 +56,13 @@ pub struct Library {
 }
 
 impl Global for Library {}
+
+/// Songs merged away in Settings → Library → Find duplicates, by removed id → kept id. The operator
+/// takes it when the prefs change, to move what it holds of a removed song to the kept one.
+#[derive(Default)]
+pub struct MergedSongs(pub std::collections::HashMap<i64, i64>);
+
+impl Global for MergedSongs {}
 
 #[cfg(test)]
 mod tests {

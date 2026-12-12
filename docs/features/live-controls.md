@@ -1,6 +1,6 @@
 # Live output controls
 
-The logo screen, quick text, the output lock, the test pattern, identifying displays, the per-theme transition length, and the output layers: audience messages, the corner overlay and the clear groups. Output state and fades: [rendering.md](../agents/rendering.md). Keys and toolbar: [ui.md](../agents/ui.md).
+The logo screen, quick text, the output lock, the test pattern, identifying displays, the per-theme transition length, and the output layers: audience messages, the corner overlay, live captions ([listener](listener.md#captions)) and the clear groups. Output state and fades: [rendering.md](../agents/rendering.md). Keys and toolbar: [ui.md](../agents/ui.md).
 
 ## Source
 
@@ -40,12 +40,12 @@ The logo screen, quick text, the output lock, the test pattern, identifying disp
 
 ## Output layers
 
-- `Live.layers` holds the message, the overlay and `hide_background`. Every place that replaces `Live` keeps them (`Live { black, layers, ..new }`), so slide changes, item loads, the logo, quick text and the test pattern leave them up; Black covers them and the test pattern hides message and overlay. Draw order and fades: [rendering](../agents/rendering.md#output-layers).
-- Each change (`show_message`, `hide_message`, `toggle_overlay`, `toggle_clear_background`, `clear_all`) starts with `locked_out`. Not gated: the message's auto-hide timer (`message_hide`, like a countdown's ticks) and a shown overlay following its settings (`refresh_overlay`, run by `restyle`, which skips it while locked).
+- `Live.layers` holds the message, the overlay, the captions and `hide_background`. Every place that replaces `Live` keeps them (`Live { black, layers, ..new }`), so slide changes, item loads, the logo, quick text and the test pattern leave them up; Black covers them and the test pattern hides message, overlay and captions. Draw order and fades: [rendering](../agents/rendering.md#output-layers).
+- Each change (`show_message`, `hide_message`, `toggle_overlay`, `toggle_clear_background`, `clear_all`, `toggle_captions`) starts with `locked_out`. Not gated: the message's auto-hide timer (`message_hide`, like a countdown's ticks) and a shown overlay following its settings (`refresh_overlay`, run by `restyle`, which skips it while locked).
 - **Messages** (⌘J, `OpenMessages`): a kit Dialog whose body is the `MessagesPanel` view. Pick a saved message (it fills the name and text fields), or type one; a text with `{}` asks for its fill-in, and *Show* stays off until it is filled (`fill`). *Save as new*, *Save* (over the selected one: rename or edit) and *Delete* rewrite the `messages` setting at once. The look (top or bottom, text size, ticker and speed, auto-hide minutes; `message_style`) saves as it changes and applies from the next Show.
 - A shown message is `Message { text, style, since }`; `since` drives the ticker and identifies it for auto-hide. The toolbar shows a *Message:* pill with *Hide* while one is up; the stage header shows *On screen: …* unless black or the test pattern hides it.
 - **Overlay**: one image copied into `media/` with `db::import_media` and stored by file name in the `overlay` setting (corner, size, margin, opacity too; `Overlay::parse` resolves and clamps). Toggled from the Clear menu, ⌘K and `worshipbadi://overlay`; not saved, so it never comes up by itself at launch. No image chosen → warning pointing at Settings.
-- **Clear groups** (the menu beside *Clear*): *Clear text* (Esc, `ToggleClear`, unchanged), *Clear background* (toggle: black behind the text, text stays; `toggle_logo` turns it off when the logo goes up, so L never shows black), *Hide message*, *Overlay*, and *Clear all* (⇧Esc: `layers::clear_all` + `cleared`, also ends an override; Black untouched). Esc then brings the text back; the background stays hidden until *Clear background* again.
+- **Clear groups** (the menu beside *Clear*): *Clear text* (Esc, `ToggleClear`, unchanged), *Clear background* (toggle: black behind the text, text stays; `toggle_logo` turns it off when the logo goes up, so L never shows black), *Hide message*, *Overlay*, and *Clear all* (⇧Esc: `layers::clear_all` + `cleared`, also ends an override; Black untouched). Clear all takes captions down too (listening goes on; ⌘⇧C brings them back), because ⇧Esc means an empty screen. Esc then brings the text back; the background stays hidden until *Clear background* again.
 - LIVE preview tags: *BACKGROUND CLEARED*, *TEXT AND BACKGROUND CLEARED*; the status badge adds "· no background".
 
 ## Identify displays
@@ -54,4 +54,4 @@ The logo screen, quick text, the output lock, the test pattern, identifying disp
 
 ## Tests
 
-`output.rs` (`transition_length_comes_from_the_theme`, `zero_transition_is_a_cut`, `the_test_pattern_replaces_the_text`, `layers_never_fade_the_text`), `layers.rs` (placeholder, saved messages and style parsing, overlay storage and corner placement, ticker offset, Clear all), `command_url.rs` (`layer_commands`), `library.rs` (logo theme lookup), `settings/themes.rs` (clamp covers the transition), `db.rs` (`theme_json_round_trip` with `transition_ms`). The lock gate, overrides, the Messages dialog and how the band, ticker and overlay look need a window and are not unit-tested; check them in the running app.
+`output.rs` (`transition_length_comes_from_the_theme`, `zero_transition_is_a_cut`, `the_test_pattern_replaces_the_text`, `layers_never_fade_the_text`), `layers.rs` (placeholder, saved messages and style parsing, overlay storage and corner placement, ticker offset, Clear all, caption lines and stacking), `command_url.rs` (`layer_commands`), `library.rs` (logo theme lookup), `settings/themes.rs` (clamp covers the transition), `db.rs` (`theme_json_round_trip` with `transition_ms`). The lock gate, overrides, the Messages dialog and how the band, ticker and overlay look need a window and are not unit-tested; check them in the running app.

@@ -249,8 +249,9 @@ impl Operator {
         cx.subscribe_in(&service_name, window, Self::on_service_name).detach();
         cx.on_release(|_, cx| cx.quit()).detach();
         let prefs = cx.global::<Library>().prefs.clone();
-        // Settings also notifies after adding songs (an import), hence the reload.
-        cx.observe(&prefs, |this, _, cx| {
+        // Settings also notifies after adding songs (an import) or merging duplicates, hence the reload.
+        cx.observe_in(&prefs, window, |this, _, window, cx| {
+            this.follow_merged_songs(window, cx);
             this.reload_songs(cx);
             this.restyle(cx);
         })
@@ -413,6 +414,7 @@ impl Operator {
             }),
         }
         self.refresh_overlay(cx);
+        self.refresh_captions(cx);
         cx.notify();
     }
 

@@ -255,6 +255,16 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   one row; *Clear queue* empties it. A red *Listening* pill in the toolbar shows it is on (its
   tooltip names the language); press ⌘⇧L or click it to stop. It is off at every launch and never
   starts by itself.
+- **Captions** (⌘⇧C, the *Captions* switch in the Listen tab, ⌘K or `worshipbadi://captions`;
+  works while typing too): the last lines of what the preacher says appear on the output and in
+  the LIVE preview as they are spoken, older words scrolling off the top. Turning captions on
+  starts listening if needed; stopping listening takes them down. They stay up across slides,
+  Black covers them, the test pattern hides them, ⇧Esc (Clear all) takes them down (listening
+  goes on) and the output lock applies to turning them on and off. With an audience message on
+  the same edge they sit just above (or below) it. Captions are made by the Mac's speech
+  recognizer, so they can be wrong; like the listener, nothing is recorded. Settings → General →
+  *Captions* sets the lines (1–3), top or bottom, text size and background, and whether the stage
+  display shows them too (off unless you turn it on). Off at every launch.
 
   Speech is recognized on this Mac only: audio never leaves it, and neither audio nor text is
   recorded. The first time, macOS asks to allow the microphone and speech recognition; if you
@@ -263,7 +273,7 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   Settings → Keyboard → Dictation that work offline (English variants on most Macs). A language
   without an offline model is refused, never sent to a server.
 - **Settings** (⌘,, or the gear): lines per song slide, CCLI licence number, the logo theme, the Sermon Listener's language, the corner overlay (image,
-  corner, size, margin, opacity), light or dark appearance, the
+  corner, size, margin, opacity), how captions look, light or dark appearance, the
   library's files and backups, and the themes. Changes show on the output straight away.
 - **Library** (Settings → Library):
   - *Import…* adds songs from one or many files, or from every song file directly inside a
@@ -282,6 +292,14 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
     left behind.
   - A song whose title and lyrics are already in the library is skipped, and files that can't be
     read are listed afterwards. *Import songs…* in an empty song list does the same.
+  - *Find duplicates* lists songs that are probably one song imported twice (the same title or
+    alternate title, ignoring case, accents, punctuation, a leading "The" and a bracketed "(Live)",
+    or the same opening lines and mostly the same lyrics), most likely first, with each song's
+    writers, key, first line, how often it was shown and the services using it. Pick the song to
+    keep, compare the lyrics side by side, then *Merge…* shows what will happen before you
+    confirm: the others' service items, song usage and named arrangements move to the kept song,
+    its empty details are filled from them, and they are deleted. *Not duplicates* hides the group
+    for good, until another song joins it.
   - *Export songs* saves every song in a folder you pick, for other software or a readable
     copy: *OpenLyrics…* writes `.xml` files, and importing them brings back the title, alternate
     title, writers, copyright, CCLI number, key, tempo, song book, tags, notes, order, lyrics,
@@ -310,7 +328,7 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
 | ← ↑ · PgUp | previous slide |
 | Home / End | first / last slide |
 | Esc | clear the text, press again to bring it back |
-| ⇧Esc | clear all: text, background, message and overlay (Black stays) |
+| ⇧Esc | clear all: text, background, message, overlay and captions (Black stays) |
 | . | fade to black, background included; press again to bring it back |
 | L | show the logo, press again to leave it |
 | C B P T I E | next chorus, bridge, pre-chorus, tag, intro, ending |
@@ -329,6 +347,7 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
 | ⌘J | messages for the audience (works while typing too) |
 | ⌘P | print a run sheet or lyric sheets, or save them as a PDF (works while typing too) |
 | ⌘⇧L | start or stop the Sermon Listener (works while typing too) |
+| ⌘⇧C | captions of the sermon on the output, on or off (works while typing too) |
 | ⌘F | jump to the search box |
 | ⌘1 ⌘2 ⌘3 | Songs, Bible, Service |
 
@@ -348,7 +367,8 @@ registers the scheme; `cargo run` does not receive these links.
 | `worshipbadi://logo`, `lock` | show or leave the logo screen / lock or unlock the output, like L and ⌘L |
 | `worshipbadi://message/hide` | hide the audience message |
 | `worshipbadi://overlay` | show or hide the corner overlay |
-| `worshipbadi://clearall` | clear text, background, message and overlay, like ⇧Esc |
+| `worshipbadi://clearall` | clear text, background, message, overlay and captions, like ⇧Esc |
+| `worshipbadi://captions` | turn captions of the sermon on or off, like ⌘⇧C |
 | `worshipbadi://item/next`, `item/previous` | load the next / previous service item, cued |
 | `worshipbadi://item/3` | load service item 3, cued |
 | `worshipbadi://song/Amazing%20Grace` | load a song by title (or by its number in the library), cued |
