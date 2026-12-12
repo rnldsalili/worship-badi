@@ -345,7 +345,12 @@ impl Operator {
             }
         };
         let live = self.live.clone();
-        let task = cx.open_window(options, move |_, cx| cx.new(|cx| OutputView::new(live, cx)));
+        let task = cx.open_window(options, move |window, cx| {
+            if !on_operator_screen {
+                crate::output::cover_screen(window);
+            }
+            cx.new(|cx| OutputView::new(live, cx))
+        });
         cx.spawn_in(window, async move |this, cx| {
             let handle = task.await;
             this.update_in(cx, |this, window, cx| {

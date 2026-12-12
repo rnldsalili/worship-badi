@@ -69,6 +69,22 @@ const SLIDE_WEIGHT: FontWeight = FontWeight::BOLD;
 
 /// Black screen with white, centered text sized to fit `size`. Everything is a proportion
 /// of `size`, so the operator's small previews look exactly like the output.
+/// Stretch a window over its whole screen, menu bar included. GPUI gives "borderless"
+/// windows a hidden title bar, and AppKit keeps titled windows below the menu bar.
+#[cfg(target_os = "macos")]
+pub fn cover_screen(window: &Window) {
+    use objc2_app_kit::{NSView, NSWindowStyleMask};
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let Ok(handle) = HasWindowHandle::window_handle(window) else { return };
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return };
+    // SAFETY: GPUI's AppKit handle is its live content NSView, and we are on the main thread.
+    let view: &NSView = unsafe { handle.ns_view.cast().as_ref() };
+    let Some(ns_window) = view.window() else { return };
+    let Some(screen) = ns_window.screen() else { return };
+    ns_window.setStyleMask(NSWindowStyleMask::Borderless);
+    ns_window.setFrame_display(screen.frame(), true);
+}
+
 pub fn render_slide(live: &Live, size: Size<Pixels>, window: &mut Window) -> Div {
     let (w, h) = (f32::from(size.width), f32::from(size.height));
     let (margin_x, margin_y) = (w * 0.026, h * 0.08);

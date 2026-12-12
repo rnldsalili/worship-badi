@@ -8311,7 +8311,9 @@ dependencies = [
  "anyhow",
  "dirs 7.0.0",
  "gpui-kit",
+ "objc2-app-kit 0.3.2",
  "quick-xml 0.42.0",
+ "raw-window-handle",
  "rusqlite",
 ]
 
