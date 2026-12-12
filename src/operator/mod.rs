@@ -811,10 +811,10 @@ impl Operator {
             .segmented()
             .small()
             .selected_index(self.tab)
-            .child(library_tab(IconName::Music, "Songs"))
-            .child(library_tab(IconName::BookOpen, "Bible"))
-            .child(library_tab(IconName::ListOrdered, "Service"))
-            .child(library_tab(IconName::Mic, "Listen"))
+            .child(library_tab("Songs"))
+            .child(library_tab("Bible"))
+            .child(library_tab("Service"))
+            .child(library_tab("Listen"))
             .on_click(cx.listener(|this, ix: &usize, window, cx| this.set_tab(*ix, window, cx)));
         let body = match self.tab {
             0 => self.render_songs(cx).into_any_element(),
@@ -1342,7 +1342,7 @@ impl Render for Operator {
                                 .child(
                                     resizable_panel()
                                         .size(px(300.))
-                                        .size_range(px(240.)..px(480.))
+                                        .size_range(px(270.)..px(480.))
                                         .child(self.render_library(window, cx)),
                                 )
                                 .child(resizable_panel().child(self.render_center(window, cx))),
@@ -1440,11 +1440,9 @@ fn slide_name(slide: &SlideItem) -> SharedString {
 }
 
 /// A library tab whose icon sits beside its label: Tab centres its children, not a prefix.
-fn library_tab(icon: IconName, label: &'static str) -> Tab {
-    Tab::new()
-        .aria_label(label)
-        .flex_1()
-        .child(h_flex().gap_1().child(Icon::new(icon).small()).child(label))
+// Labels only: four with icons need a 342 pt panel; these fit the 270 pt minimum.
+fn library_tab(label: &'static str) -> Tab {
+    Tab::new().aria_label(label).flex_1().child(label)
 }
 
 /// Whether the output shows text now: the LIVE preview's red border and a service row's LIVE tag.
