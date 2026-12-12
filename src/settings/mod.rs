@@ -2,6 +2,7 @@
 //! editor. Changes apply as they are made: saved to the library first, then shared through
 //! `Prefs` for the operator to redraw.
 mod captions;
+mod duplicates;
 mod library;
 mod overlay;
 mod themes;
