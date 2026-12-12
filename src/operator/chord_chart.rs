@@ -93,7 +93,8 @@ impl Operator {
         let slide = ix.and_then(|ix| self.slides.get(ix)).filter(|s| s.text == live.text);
         let text = match slide {
             Some(s) if !s.chords.is_empty() => s.chords.clone(),
-            _ => live.text.clone(),
+            // The band reads the original: translation lines (`SECONDARY`) stay off the chart, as they do with chords.
+            _ => live.text.lines().filter(|l| !l.starts_with(crate::output::SECONDARY)).collect::<Vec<_>>().join("\n").into(),
         };
         if semitones == 0 || !chords::has_chords(&text) {
             return text;
