@@ -83,6 +83,8 @@ impl Operator {
                     return;
                 }
                 let under = self.live.read(cx).clone();
+                // Pressing L asks for the logo, so it ends Clear background rather than showing black.
+                self.live.update(cx, |l, _| l.layers.hide_background = false);
                 self.cover_with_logo(under, cx);
             }
         }

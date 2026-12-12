@@ -149,8 +149,8 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   the stage display tells the musicians *On screen: …*.
 
   The menu beside *Clear* hides one thing at a time: *Clear text* (Esc), *Clear background*
-  (black behind the text, press again to bring the background back; it hides the logo's
-  background too), *Hide message*, *Overlay* (shows or hides your corner image, chosen in
+  (black behind the text, press again to bring the background back; showing the logo turns
+  it off), *Hide message*, *Overlay* (shows or hides your corner image, chosen in
   Settings → General → *Overlay*), and *Clear all* (⇧Esc: text, background, message and overlay
   at once; *Black* stays as it is). Esc then brings the text back. The overlay stays up while you
   change slides and never shows on the stage display or in the slide thumbnails.
