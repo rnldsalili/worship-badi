@@ -194,7 +194,10 @@ impl Operator {
     /// Shows the error as a notification and turns the result into an Option.
     fn report<T>(&self, result: anyhow::Result<T>, window: &mut Window, cx: &mut App) -> Option<T> {
         result
-            .map_err(|e| window.push_notification(Notification::error(format!("{e:#}")), cx))
+            .map_err(|e| {
+                log::error!("{e:#}");
+                window.push_notification(Notification::error(format!("{e:#}")), cx)
+            })
             .ok()
     }
 
@@ -284,6 +287,13 @@ impl Operator {
 
     fn show(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(live) = self.slide_live(ix) else { return };
+        // Only what reaches the screen counts for the CCLI report; unsaved songs have no id.
+        if let Some(song) = self.song.as_ref().filter(|s| s.id != 0)
+            && self.output_open(cx)
+            && let Err(e) = self.db.record_song_use(song)
+        {
+            log::error!("can't record song use: {e:#}");
+        }
         self.live_ix = Some(ix);
         self.cue = None;
         self.cleared = false;

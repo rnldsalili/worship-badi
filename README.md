@@ -36,6 +36,9 @@ The library lives in `~/Library/Application Support/worship-badi/library.db`
   slides until you press it again.
 - **Settings** (⌘,, or the gear): lines per song slide, CCLI licence number, light or dark appearance, and the themes.
   Changes show on the output straight away.
+- **Song usage**: each song shown on the output is noted once per day. *Export…* under
+  Settings → Song usage saves them as a CSV file (date, title, author, CCLI song number,
+  copyright) for your CCLI report.
 
 ### Keys while nothing is being typed
 
@@ -50,6 +53,12 @@ The library lives in `~/Library/Application Support/worship-badi/library.db`
 | 1–9 | verse n |
 | + | add the next verse to the passage on screen |
 | ⌘F | jump to the search box |
+
+## Diagnostics
+
+Worship Badi sends nothing anywhere. Crashes are written to `crash.log` and errors to
+`errors.log`, next to `library.db`. Attach them to a bug report if you like. A log over 1 MB
+is renamed to `.log.old` at the next launch.
 
 ## License
 

@@ -1,5 +1,6 @@
 mod bible;
 mod db;
+mod diag;
 mod library;
 mod operator;
 mod output;
@@ -20,7 +21,9 @@ fn main() -> anyhow::Result<()> {
             .ok_or_else(|| anyhow::anyhow!("no data directory"))?
             .join("worship-badi/library.db"),
     };
-    let db = std::rc::Rc::new(db::Db::open(&path)?);
+    diag::init(path.parent().unwrap_or(std::path::Path::new(".")));
+    let db = db::Db::open(&path).inspect_err(|e| log::error!("can't open the library {}: {e:#}", path.display()))?;
+    let db = std::rc::Rc::new(db);
     let prefs = library::Prefs::load(&db)?;
 
     gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).run(move |cx| {

@@ -81,6 +81,23 @@ ALTER TABLE songs ADD COLUMN theme_id INTEGER;
 PRAGMA user_version = 3;
 ";
 
+/// Songs shown on the output, for the CCLI report. A snapshot of the song, so deleting or
+/// editing it later keeps the history.
+const MIGRATE_V4: &str = "
+BEGIN;
+CREATE TABLE IF NOT EXISTS song_usage (
+    song_id INTEGER NOT NULL,
+    day TEXT NOT NULL,
+    title TEXT NOT NULL,
+    author TEXT NOT NULL,
+    copyright TEXT NOT NULL,
+    ccli TEXT NOT NULL,
+    PRIMARY KEY (song_id, day)
+) WITHOUT ROWID;
+PRAGMA user_version = 4;
+COMMIT;
+";
+
 /// Settings naming the theme used by songs without their own and by Bible passages.
 const THEME_SETTINGS: [&str; 2] = ["song_theme", "bible_theme"];
 
@@ -165,6 +182,9 @@ impl Db {
                 }
             }
             tx.commit()?;
+        }
+        if version < 4 {
+            conn.execute_batch(MIGRATE_V4)?;
         }
         Ok(Db { conn, media })
     }
@@ -342,6 +362,37 @@ impl Db {
         )?;
         Ok(())
     }
+
+    /// Notes that `song` was shown on the output today (local date).
+    // shortcut: once per song per day, so two services on one day count as one; upgrade to a per-service count if churches ask.
+    pub fn record_song_use(&self, song: &Song) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO song_usage (song_id, day, title, author, copyright, ccli)
+             VALUES (?1, date('now', 'localtime'), ?2, ?3, ?4, ?5)",
+            params![song.id, song.title, song.author, song.copyright, song.ccli],
+        )?;
+        Ok(())
+    }
+
+    /// Every recorded song use as CSV, oldest first.
+    pub fn song_usage_csv(&self) -> Result<String> {
+        let mut stmt = self.conn.prepare(
+            "SELECT day, title, author, ccli, copyright FROM song_usage ORDER BY day, title COLLATE NOCASE",
+        )?;
+        let mut csv = String::from("Date,Title,Author,CCLI Song Number,Copyright\r\n");
+        let mut rows = stmt.query([])?;
+        while let Some(r) = rows.next()? {
+            let fields: Vec<String> = (0..5).map(|i| r.get::<_, String>(i).map(|f| csv_field(&f))).collect::<rusqlite::Result<_>>()?;
+            csv.push_str(&fields.join(","));
+            csv.push_str("\r\n");
+        }
+        Ok(csv)
+    }
+}
+
+/// Quoted when it holds a comma, quote or line break (RFC 4180).
+fn csv_field(s: &str) -> String {
+    if s.contains([',', '"', '\n', '\r']) { format!("\"{}\"", s.replace('"', "\"\"")) } else { s.to_string() }
 }
 
 /// Theme and media editing, for the theme editor.
@@ -568,7 +619,7 @@ mod tests {
         }
         let db = Db::open(&path)?;
         let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 3);
+        assert_eq!(version, 4);
         let old = db.search_songs("")?.remove(0);
         assert_eq!((old.title.as_str(), old.author.as_str(), old.lyrics.as_str()), ("Old", "Me", "la la"));
         assert_eq!((old.arrangement, old.copyright, old.ccli), (String::new(), String::new(), String::new()));
@@ -582,7 +633,24 @@ mod tests {
 
         let db = Db::open_in_memory()?;
         let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 3);
+        assert_eq!(version, 4);
+        Ok(())
+    }
+
+    #[test]
+    fn song_usage_once_per_day_and_csv() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let title = "Holy, \"Holy\"";
+        let s = Song { id: db.save_song(&song(title, ""))?, title: title.into(), ccli: "1234".into(), ..Default::default() };
+        db.record_song_use(&s)?;
+        db.record_song_use(&s)?;
+        // The history outlives the song.
+        db.delete_song(s.id)?;
+        let csv = db.song_usage_csv()?;
+        let lines: Vec<&str> = csv.lines().collect();
+        assert_eq!(lines.len(), 2, "{csv}");
+        assert_eq!(lines[0], "Date,Title,Author,CCLI Song Number,Copyright");
+        assert!(lines[1].ends_with(",\"Holy, \"\"Holy\"\"\",,1234,"), "{csv}");
         Ok(())
     }
 
@@ -653,7 +721,7 @@ mod tests {
         }
         let db = Db::open(&path)?;
         let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 3);
+        assert_eq!(version, 4);
         let old = db.search_songs("")?.remove(0);
         assert_eq!((old.title.as_str(), old.ccli.as_str(), old.theme_id), ("Old", "42", None));
         let themes = db.themes()?;

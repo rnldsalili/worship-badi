@@ -87,7 +87,7 @@ fn wake_at(view: (WindowId, EntityId), due: Instant, cx: &mut App) {
 }
 
 fn log_error(path: &Path, e: &anyhow::Error) {
-    eprintln!("can't play video {}: {e:#}", path.display());
+    log::error!("can't play video {}: {e:#}", path.display());
 }
 
 /// Every few seconds, drops the players nobody drew since the last check. Stops when none are left.

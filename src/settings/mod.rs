@@ -4,7 +4,9 @@ mod themes;
 
 use crate::db::Db;
 use crate::library::{Library, Prefs};
+use anyhow::Context as _;
 use gpui_kit::assets::IconName;
+use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputEvent, InputState, NumberInput};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::sidebar::{Sidebar, SidebarMenu, SidebarMenuItem};
@@ -85,7 +87,7 @@ pub fn open(section: Section, cx: &mut App) {
     });
     cx.spawn(async move |cx| {
         if let Err(e) = opened.await {
-            eprintln!("can't open the Settings window: {e:#}");
+            log::error!("can't open the Settings window: {e:#}");
             cx.update(|cx| cx.set_global(SettingsWindow(None)));
         }
     })
@@ -160,7 +162,12 @@ fn library(cx: &App) -> (Rc<Db>, Entity<Prefs>) {
 
 /// Shows the error as a notification and turns the result into an Option.
 fn report<T>(result: anyhow::Result<T>, window: &mut Window, cx: &mut App) -> Option<T> {
-    result.map_err(|e| window.push_notification(Notification::error(format!("{e:#}")), cx)).ok()
+    result
+        .map_err(|e| {
+            log::error!("{e:#}");
+            window.push_notification(Notification::error(format!("{e:#}")), cx)
+        })
+        .ok()
 }
 
 /// "4" → 4, capped at `MAX_LINES`; None while the field doesn't hold a number.
@@ -247,6 +254,23 @@ impl SettingsView {
         }
     }
 
+    fn export_song_usage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let dir = dirs::document_dir().or_else(dirs::home_dir).unwrap_or_default();
+        let path = cx.prompt_for_new_path(&dir, Some("Song usage.csv"));
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(path))) = path.await else { return };
+            _ = this.update_in(cx, |_, window, cx| {
+                let written = library(cx).0.song_usage_csv().and_then(|csv| {
+                    std::fs::write(&path, csv).with_context(|| format!("can't write {}", path.display()))
+                });
+                if report(written, window, cx).is_some() {
+                    window.push_notification(Notification::success("Song usage exported"), cx);
+                }
+            });
+        })
+        .detach();
+    }
+
     fn set_appearance(&mut self, appearance: Appearance, window: &mut Window, cx: &mut Context<Self>) {
         if report(library(cx).0.set_setting("appearance", appearance.key()), window, cx).is_some() {
             apply_appearance(Some(window), cx);
@@ -300,6 +324,23 @@ impl SettingsView {
                         )
                         .into_any_element(),
                     ],
+                    cx,
+                ),
+            ))
+            .child(section(
+                "Song usage",
+                group(
+                    [setting_row(
+                        "Song usage report",
+                        "Songs shown on the output, once per song per day, as a CSV file for your CCLI report.",
+                        Button::new("export-usage")
+                            .label("Export…")
+                            .small()
+                            .outline()
+                            .on_click(cx.listener(|this, _, window, cx| this.export_song_usage(window, cx))),
+                        cx,
+                    )
+                    .into_any_element()],
                     cx,
                 ),
             ))
