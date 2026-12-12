@@ -53,6 +53,8 @@ impl Operator {
         };
         self.browse_book = None;
         self.verse_hits.clear();
+        // Passages in the service become (un)available with their translation.
+        self.refresh_service(window, cx);
         cx.notify();
     }
 
@@ -146,7 +148,7 @@ impl Operator {
     }
 
     /// Loads a chapter; a reference with verses cues them (a range shows together).
-    fn load_chapter(&mut self, bible: i64, r: &Reference, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn load_chapter(&mut self, bible: i64, r: &Reference, window: &mut Window, cx: &mut Context<Self>) {
         let Some(verses) = self.report(self.db.verses(bible, r.book, r.chapter), window, cx) else { return };
         if verses.is_empty() {
             window.push_notification(Notification::warning("That chapter isn't in this bible"), cx);
@@ -160,7 +162,9 @@ impl Operator {
         });
         self.chapter = Some(Chapter { bible, book: r.book, chapter: r.chapter, verses, merged: merged.clone() });
         self.song = None;
+        self.custom = None;
         self.editor = None;
+        self.item_editor = None;
         self.browse_book = Some(r.book);
         self.build_slides(cx);
         self.reset_position();

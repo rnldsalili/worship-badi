@@ -24,10 +24,22 @@ The library lives in `~/Library/Application Support/worship-badi/library.db`
   reference (`John 3:16`, `jn 3:16-18`, `ps 23`, `1 cor 13:4-`) and press Enter, or click
   a book and chapter. A verse range shares slides where it fits. Anything that isn't a
   reference searches the text (exact phrase first).
+- **Service** (⌘3): plan a service order ahead of time. The name field renames the open
+  service; the menu beside it opens another, starts a new one or deletes this one (the open
+  one is remembered). *Add to service* (the list-plus button in the slide header) adds the
+  loaded song or passage after the selected item; *+* adds a custom slide (a title, text
+  where a blank line starts a slide, and a theme; leave the text empty to show only the
+  theme's image or video) or a countdown (a caption and a length in minutes; the clock starts
+  when you show it and stops at 0:00). Click an item to load it with its first slide cued.
+  `]` and `[` load the next and previous item, and Next on the last slide of an item loads
+  the following one, so one more press shows it: nothing goes live on its own. The arrows
+  under the list (⌥↑/⌥↓) reorder the selected item, the pencil edits a custom slide or
+  countdown, and × takes it out of the service. Items are marked *Live* and *Loaded*; a
+  deleted song or a removed translation shows as unavailable.
 - **Slides**: the toggle in the slide header switches between a text list and thumbnails,
   each slide drawn as it will look on the output. Click a slide to show it.
 - **Themes**: the theme menu in the slide header changes the look of what's loaded, live
-  slide included. For a song it sets the song's own theme (or *Default*); for a Bible passage
+  slide included. For a song, custom slide or countdown it sets its own theme (or *Default*); for a Bible passage
   it sets the theme every passage uses. *Edit themes…* opens the theme editor.
 - **Output** (⌘⇧O): opens a borderless window covering the chosen display (pick it in the
   toolbar). On the operator's own screen it opens as a normal window. The right-hand pane
@@ -52,7 +64,7 @@ The library lives in `~/Library/Application Support/worship-badi/library.db`
 
 | Key | Action |
 | --- | --- |
-| → ↓ Space · PgDn | next slide |
+| → ↓ Space · PgDn | next slide; on the last slide of a service item, load the next item |
 | ← ↑ · PgUp | previous slide |
 | Home / End | first / last slide |
 | Esc | clear the text, press again to bring it back |
@@ -60,7 +72,10 @@ The library lives in `~/Library/Application Support/worship-badi/library.db`
 | C B P T I E | next chorus, bridge, pre-chorus, tag, intro, ending |
 | 1–9 | verse n |
 | + | add the next verse to the passage on screen |
+| ] / [ | load the next / previous service item, first slide cued |
+| ⌥↑ / ⌥↓ | move the selected service item up / down |
 | ⌘F | jump to the search box |
+| ⌘1 ⌘2 ⌘3 | Songs, Bible, Service |
 
 ## Diagnostics
 

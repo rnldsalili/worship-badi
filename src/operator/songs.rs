@@ -92,6 +92,7 @@ impl Operator {
     pub(super) fn load_song(&mut self, song: Song, cx: &mut Context<Self>) {
         self.song = Some(song);
         self.chapter = None;
+        self.custom = None;
         self.build_slides(cx);
         self.reset_position();
         cx.notify();
@@ -141,13 +142,17 @@ impl Operator {
         let Some(editor) = &self.editor else { return };
         let song = editor.value(cx);
         let Some(id) = self.report(self.db.save_song(&song), window, cx) else { return };
+        // A song loaded from the service stays that service item.
+        let item = self.loaded_item.filter(|_| self.song.as_ref().is_some_and(|s| s.id == id));
         self.editor = None;
         self.reload_songs(cx);
+        self.refresh_service(window, cx);
         self.load_song(Song { id, title: song.title.trim().into(), ..song }, cx);
+        self.loaded_item = item;
         window.focus(&self.focus, cx);
     }
 
-    fn cancel_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn cancel_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.unless_unsaved(window, cx, |this, window, cx| {
             this.editor = None;
             window.focus(&this.focus, cx);
@@ -178,6 +183,7 @@ impl Operator {
                             this.slides.clear();
                             this.reset_position();
                             this.reload_songs(cx);
+                            this.refresh_service(window, cx);
                             window.push_notification(format!("Deleted \"{title}\""), cx);
                         }
                     });
@@ -186,23 +192,29 @@ impl Operator {
         });
     }
 
-    /// Runs `then` now, or after the operator agrees to throw away unsaved editor changes.
+    /// Runs `then` now, or after the operator agrees to throw away unsaved editor changes. A
+    /// custom slide or countdown editor closes either way.
     pub(super) fn unless_unsaved(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) {
-        let dirty = self.editor.as_ref().is_some_and(|e| e.value(cx) != e.original);
+        let dirty = self.editor.as_ref().is_some_and(|e| e.value(cx) != e.original)
+            || self.item_editor.as_ref().is_some_and(|e| e.dirty(cx));
         if !dirty {
+            self.item_editor = None;
             return then(self, window, cx);
         }
-        let title = self.editor.as_ref().map(|e| e.value(cx).title).unwrap_or_default();
+        let (title, what) = match &self.item_editor {
+            Some(e) => (e.title(cx), "this slide"),
+            None => (self.editor.as_ref().map(|e| e.value(cx).title).unwrap_or_default(), "this song"),
+        };
         let then = Rc::new(Cell::new(Some(then)));
         let this = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |alert, _, _| {
             let (this, then) = (this.clone(), then.clone());
-            let name = if title.trim().is_empty() { "this song".to_string() } else { format!("\"{}\"", title.trim()) };
+            let name = if title.trim().is_empty() { what.to_string() } else { format!("\"{}\"", title.trim()) };
             alert
                 .confirm()
                 .title(format!("Discard changes to {name}?"))
@@ -214,6 +226,7 @@ impl Operator {
                     if let Some(then) = then.take() {
                         _ = this.update(cx, |this, cx| {
                             this.editor = None;
+                            this.item_editor = None;
                             then(this, window, cx);
                         });
                     }
