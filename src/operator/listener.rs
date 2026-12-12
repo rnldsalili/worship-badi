@@ -472,8 +472,9 @@ impl Operator {
                                     .child(
                                         h_flex()
                                             .gap_2()
-                                            .child(div().text_sm().font_semibold().truncate().child(label))
-                                            .child(div().ml_auto().text_xs().text_color(theme.muted_foreground).child(clock)),
+                                            .child(div().min_w_0().text_sm().font_semibold().truncate().child(label))
+                                            // A long reference gives way; the time never wraps or clips.
+                                            .child(div().ml_auto().flex_shrink_0().whitespace_nowrap().text_xs().text_color(theme.muted_foreground).child(clock)),
                                     )
                                     .child(div().text_xs().line_clamp(2).text_ellipsis().child(text))
                                     .child(
