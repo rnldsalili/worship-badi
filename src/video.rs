@@ -27,7 +27,6 @@ const IDLE: Duration = Duration::from_secs(3);
 /// shares one player, so the output and the operator's previews show the same frame.
 /// Black until the first frame is decoded, and black if the file can't be played.
 /// Players nobody has drawn for a few seconds are stopped and dropped.
-#[allow(dead_code)] // shortcut: nothing calls it until the themes work lands; drop this then.
 pub fn video_layer(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement {
     div()
         .size_full()
