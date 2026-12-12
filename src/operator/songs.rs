@@ -119,7 +119,7 @@ impl Operator {
                 author: input(&song.author, "Writers", window, cx),
                 copyright: input(&song.copyright, "e.g. 2004 Worship Together", window, cx),
                 ccli: input(&song.ccli, "e.g. 4348399", window, cx),
-                arrangement: input(&song.arrangement, "Optional, e.g. V1 C V2 C B C", window, cx),
+                arrangement: input(&song.arrangement, "e.g. V1 C V2 C B C", window, cx),
                 lyrics: cx.new(|cx| {
                     TextareaState::new(window, cx)
                         .placeholder("[Verse 1]\nAmazing grace, how sweet the sound\nThat saved a wretch like me\n\n[Chorus]\n…")
@@ -258,6 +258,7 @@ impl Operator {
                             .small()
                             .ghost()
                             .icon(IconName::Plus)
+                            .accessibility_label("New song")
                             .tooltip("New song (⌘N)")
                             .on_click(cx.listener(|this, _, window, cx| this.edit_song(Song::default(), window, cx))),
                     ),
@@ -276,6 +277,9 @@ impl Operator {
                         let is_selected = Some(song.id) == selected;
                         v_flex()
                             .id(("song", song.id as u64))
+                            .role(Role::Button)
+                            .aria_label(song.title.clone())
+                            .aria_selected(is_selected)
                             .px_2()
                             .py_1()
                             .rounded_md()
@@ -341,7 +345,7 @@ impl Operator {
         let problems = song::arrangement_problems(&song.lyrics, &song.arrangement);
 
         // Preview cards look like the output: the chosen theme, one font size, copyright first.
-        let card = size(px(258.), px(258. / self.output_aspect(cx)));
+        let card = size(px(220.), px(220. / self.output_aspect(cx)));
         let group: Arc<[SharedString]> = slides.iter().map(|s| s.text.clone()).collect();
         let slide_theme = theme::pick(&prefs.themes, &[song.theme_id, prefs.song_theme]);
         let footer: SharedString = copyright_line(&song, &prefs.ccli_licence).into();
@@ -398,7 +402,8 @@ impl Operator {
             .flex_none()
             .border_b_1()
             .border_color(theme.border)
-            .child(div().flex_1().font_semibold().child(if ed.original.id == 0 { "New song" } else { "Edit song" }))
+            .child(div().font_semibold().child(if ed.original.id == 0 { "New song" } else { "Edit song" }))
+            // Delete sits away from Save so a slip during a service can't hit it.
             .when(ed.original.id != 0, |d| {
                 d.child(
                     Button::new("delete")
@@ -410,6 +415,7 @@ impl Operator {
                         .on_click(cx.listener(|this, _, window, cx| this.confirm_delete(window, cx))),
                 )
             })
+            .child(div().flex_1())
             .child(
                 Button::new("cancel")
                     .small()
@@ -437,14 +443,25 @@ impl Operator {
                     .child(labeled("Writers", Input::new(&ed.author).into_any_element()).flex_1()),
             )
             .child(
-                h_flex()
-                    .gap_3()
-                    .child(labeled("Copyright", Input::new(&ed.copyright).into_any_element()).flex_1())
+                v_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .gap_1()
                     .child(
-                        div()
-                            .w(px(160.))
-                            .child(labeled("CCLI song number", Input::new(&ed.ccli).into_any_element())),
-                    ),
+                        h_flex()
+                            .items_start()
+                            .gap_2()
+                            .child(div().text_xs().font_medium().child("Lyrics"))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_xs()
+                                    .text_color(theme.muted_foreground)
+                                    .child("[Chorus] on its own line starts a section · blank line starts a slide"),
+                            ),
+                    )
+                    .child(div().flex_1().min_h_0().child(Textarea::new(&ed.lyrics).h_full())),
             )
             .child(
                 h_flex()
@@ -453,29 +470,19 @@ impl Operator {
                     .child(div().w(px(160.)).child(labeled("Theme", theme_select.into_any_element()))),
             )
             .child(
-                v_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .gap_1()
+                h_flex()
+                    .gap_3()
+                    .child(labeled("Copyright", Input::new(&ed.copyright).into_any_element()).flex_1())
                     .child(
-                        h_flex()
-                            .gap_2()
-                            .child(div().text_xs().font_medium().child("Lyrics"))
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground)
-                                    .child("[Chorus] on its own line starts a section · blank line starts a slide"),
-                            ),
-                    )
-                    .child(div().flex_1().min_h_0().child(Textarea::new(&ed.lyrics).h_full())),
+                        div()
+                            .w(px(120.))
+                            .child(labeled("CCLI song number", Input::new(&ed.ccli).into_any_element())),
+                    ),
             );
 
         let preview = v_flex()
             .id("editor-preview")
-            .w(px(260.))
+            .w(card.width + px(2.))
             .flex_none()
             .gap_1p5()
             .overflow_y_scroll()
