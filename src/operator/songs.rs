@@ -4,6 +4,7 @@ use crate::song;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::base::input::{MoveDown, MoveUp};
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::component::menu::ContextMenuExt;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -240,6 +241,7 @@ impl Operator {
     pub(super) fn render_songs(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let selected = self.song.as_ref().map(|s| s.id);
         let query_empty = self.song_search.read(cx).value().trim().is_empty();
+        let entity = cx.entity().downgrade();
         let theme = cx.theme();
         v_flex()
             .flex_1()
@@ -288,6 +290,15 @@ impl Operator {
                     .children(self.songs.iter().map(|song| {
                         let s = song.clone();
                         let is_selected = Some(song.id) == selected;
+                        let item = Item::Song { song_id: song.id, title: song.title.clone() };
+                        let entity = entity.clone();
+                        // Adds it without loading it.
+                        let menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
+                            let (entity, item) = (entity.clone(), item.clone());
+                            menu.item(PopupMenuItem::new("Add to service").on_click(move |_, window, cx| {
+                                _ = entity.update(cx, |this, cx| this.add_to_service(item.clone(), window, cx));
+                            }))
+                        };
                         v_flex()
                             .id(("song", song.id as u64))
                             .role(Role::Button)
@@ -310,6 +321,7 @@ impl Operator {
                                 )
                             })
                             .on_click(cx.listener(move |this, _, window, cx| this.select_song(s.clone(), window, cx)))
+                            .context_menu(menu)
                     }))
                     .when(self.songs.is_empty() && query_empty, |d| {
                         d.child(
@@ -350,9 +362,11 @@ impl Operator {
                     .text_color(theme.muted_foreground)
                     .border_t_1()
                     .border_color(theme.border)
+                    .truncate()
                     .child(match self.songs.len() {
-                        1 => "1 song".to_string(),
-                        n => format!("{n} songs"),
+                        0 => "0 songs".to_string(),
+                        1 => "1 song · right-click to add to the service".to_string(),
+                        n => format!("{n} songs · right-click to add to the service"),
                     }),
             )
     }

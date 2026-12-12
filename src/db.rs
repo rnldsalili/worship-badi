@@ -535,6 +535,23 @@ impl Db {
         Ok(())
     }
 
+    /// A new service called `name` with copies of service `id`'s items (new ids, same order), in
+    /// one transaction. Returns the new service's id.
+    pub fn duplicate_service(&self, id: i64, name: &str) -> Result<i64> {
+        let tx = self.conn.unchecked_transaction()?;
+        if tx.query_row("SELECT COUNT(*) FROM services WHERE id = ?1", [id], |r| r.get::<_, i64>(0))? == 0 {
+            bail!("service {id} not found");
+        }
+        let copy = self.create_service(name)?;
+        tx.execute(
+            "INSERT INTO service_items (service_id, position, data)
+             SELECT ?1, position, data FROM service_items WHERE service_id = ?2 ORDER BY position",
+            params![copy, id],
+        )?;
+        tx.commit()?;
+        Ok(copy)
+    }
+
     /// Its items go with it.
     pub fn delete_service(&self, id: i64) -> Result<()> {
         self.conn.execute("DELETE FROM services WHERE id = ?1", [id])?;
@@ -975,6 +992,34 @@ mod tests {
         let n: i64 = db.conn.query_row("SELECT COUNT(*) FROM service_items", [], |r| r.get(0))?;
         assert_eq!(n, 1);
         assert_eq!(db.services()?, vec![(other, "Other".into())]);
+        Ok(())
+    }
+
+    #[test]
+    fn duplicate_service_copies_items_with_new_ids() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let s = db.create_service("Sunday")?;
+        let new = |t: &str| ServiceItem { id: 0, item: custom(t) };
+        let ids = db.save_service_items(s, &[new("a"), new("b"), new("c")])?;
+        // Positions with a gap, as after a reorder elsewhere: order is kept, not positions.
+        let mut items = db.service_items(s)?;
+        items.swap(0, 2);
+        db.save_service_items(s, &items)?;
+        let before = db.service_items(s)?;
+
+        let copy = db.duplicate_service(s, "Sunday copy")?;
+        assert_eq!(db.services()?[0], (copy, "Sunday copy".into()));
+        let copied = db.service_items(copy)?;
+        assert_eq!(titles_of(&copied), ["c", "b", "a"]);
+        assert!(copied.iter().all(|it| !ids.contains(&it.id)));
+        // The original is untouched, and the copy saves on its own.
+        assert_eq!(db.service_items(s)?, before);
+        db.save_service_items(copy, &copied[..1])?;
+        assert_eq!(db.service_items(s)?, before);
+
+        assert!(db.duplicate_service(999, "x").is_err());
+        assert!(db.duplicate_service(s, " ").is_err());
+        assert_eq!(db.services()?.len(), 2);
         Ok(())
     }
 

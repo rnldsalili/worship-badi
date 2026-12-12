@@ -26,6 +26,8 @@ Zefania import, translations, reference lookup, verse search and verse slides. C
 
 `search_verses` requires every word (`LIKE`, escaped), puts verses with the exact phrase first, then Bible order; the panel asks for 200 hits. No hits shows a warning notification.
 
+Right-click a search result (that verse) or a chapter cell in the picker (the whole chapter) for *Add to service*: a passage in the Bible tab's translation, added without loading it (`passage`, `add_menu`; [services](services.md#adding-items)).
+
 ## Slides
 
 - Loading a reference loads the **whole chapter** as slides and cues the first referenced verse.

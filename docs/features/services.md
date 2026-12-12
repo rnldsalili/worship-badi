@@ -7,7 +7,8 @@ Service orders (set lists): the Service tab, running through items, custom slide
 | Concern | Source |
 |---|---|
 | Service tab, run-through, item editor, countdown ticker | [operator/service.rs](../../src/operator/service.rs) |
-| `Item`, `ServiceItem`, storage and queries | `Item`, `services`, `create_service`, `service_items`, `save_service_items` and neighbours in [db.rs](../../src/db.rs) |
+| `Item`, `ServiceItem`, storage and queries | `Item`, `services`, `create_service`, `duplicate_service`, `service_items`, `save_service_items` and neighbours in [db.rs](../../src/db.rs) |
+| Adding from Songs and Bible (right-click) | `render_songs` in [operator/songs.rs](../../src/operator/songs.rs), `add_menu` in [operator/scripture.rs](../../src/operator/scripture.rs) |
 | Next at an item's end, `]`/`[`, Enter, Backspace actions and bindings | `step`, `bind_keys` in [operator/mod.rs](../../src/operator/mod.rs) |
 | Countdown on the output | `Live.countdown`, `fades` in [output.rs](../../src/output.rs) |
 | Restart button, countdown text in slides and previews | `render_center` header, `slide_live` in [operator/mod.rs](../../src/operator/mod.rs) |
@@ -20,6 +21,7 @@ Service orders (set lists): the Service tab, running through items, custom slide
 - Songs and passages are **references**, not copies: edits to the song show up. A song item keeps its title at add time so a deleted song still lists by name, as unavailable; a passage keeps its reference label.
 - Trap: an item kind this version doesn't know parses as `Item::Unknown`, and saving that service rewrites it as unknown, losing its data (only on a downgrade; marked `shortcut:` in source).
 - The open service is remembered in the `service` setting.
+- *Duplicate service* copies the items in one transaction (`duplicate_service`: new ids, same order and data), so a copy never shares ids with its original.
 
 ## Selection and resume point
 
@@ -27,7 +29,7 @@ Two separate states (`service_sel`, `service_resume` in [operator/mod.rs](../../
 
 - **Selection**: a single click, a right click, a drag or a reorder selects. Move, Remove, Edit and where new items go (after it) act on the selection. Selecting never loads, so a click mid-service can't change what the next press shows.
 - **Resume point**: the service item loaded last. `]`/`[` and Next at an item's end move from it (`item_at`). It stays put while the operator selects other rows or loads from Songs or Bible.
-- Loading (double click, Enter, the row menu's *Load*, `]`/`[`, saving in the item editor while nothing is on screen) selects the item and makes it the resume point; so does *Add to service*.
+- Loading (double click, Enter, the row menu's *Load*, `]`/`[`, saving in the item editor while nothing is on screen) selects the item and makes it the resume point; so does the slide header's *Add to service*. Adding from a library list's right-click menu only selects.
 
 ## Running a service
 
@@ -36,7 +38,18 @@ Two separate states (`service_sel`, `service_resume` in [operator/mod.rs](../../
 - A passage item ends at the last verse of its range, not its chapter; `+` still extends it. An unavailable item has nothing to show, so one Next skips past it.
 - A passage item loads in its own translation (`Chapter.book_name`); the Bible tab keeps its own translation.
 - The NEXT preview and the stage display show the following item's first slide at an item's end (`up_next`, [stage](stage.md#contracts)). `next_first_slide` caches it by item id and item (countdowns skip the cache: their time left changes); `refresh_service` and `restyle` clear the cache, so a new path that changes songs, translations or prefs must go through one of them.
-- *Add to service* (slide header) inserts the loaded song or passage after the selected item; it is hidden when the loaded item came from the service.
+## Adding items
+
+- Every add goes after the selected item, else at the end (`add_item`), and makes a service first if there is none. Songs and passages go through `add_to_service`, whose notification says where (`added_message`: after "X", at the end, at the top), because the selection is invisible from Songs and Bible.
+- Right-click *Add to service* on a song row, a verse search result (that verse) or a chapter cell (the whole chapter) adds it in the Bible tab's translation without loading anything.
+- *Add to service* (labelled button in the slide header) adds the loaded song or passage and makes it the loaded item and resume point. It is hidden for an item loaded from the service, and shown again once that item was removed (`REMOVED`) so it can go back.
+- *+* offers *Song…* and *Bible passage…* (switch tab and focus its search via `set_tab`), then *Custom slide* and *Countdown* (the item editor).
+
+## Naming and the services menu
+
+- The name is a title (truncating), not a field: double-click it or choose *Rename…* to swap in the `service_name` input, focused and selected (`renaming`). Enter or leaving the field commits, Esc (caught on a wrapper, since the input passes it on) restores; an empty name is never saved. Switching service drops rename mode, so the old service's text can't rename the new one.
+- New services are named after today's date in the user's locale, full date style without time (`today_label`, Foundation `NSDateFormatter`), with " (2)", " (3)"… when taken (`unique_name`); a duplicate is "<name> copy", made unique the same way. Both open in rename mode.
+- The services menu is `scrollable` (the kit caps its height and opens it on the checked service); a separator sets *Delete …* apart from New, Duplicate and Rename.
 
 ## Service list
 
@@ -60,4 +73,4 @@ Two separate states (`service_sel`, `service_resume` in [operator/mod.rs](../../
 
 ## Tests
 
-`db.rs` tests cover service CRUD with every item kind, a countdown saved without `until`, reordering, inserting before kept ids, unknown items and the v4→v5 migration; `operator/service.rs` tests cover clock rounding, minutes parsing, time-left until a time of day, custom-text splitting, stepping from the resume point, removing it, and the Undo index; `output.rs` tests cover countdown ticks not fading. Drawing, drag and drop, the row menu, Undo and the editor are not covered by tests.
+`db.rs` tests cover service CRUD with every item kind, duplicating a service, a countdown saved without `until`, reordering, inserting before kept ids, unknown items and the v4→v5 migration; `operator/service.rs` tests cover clock rounding, minutes parsing, time-left until a time of day, custom-text splitting, stepping from the resume point, removing it, the Undo index, unique service names and the added-item wording; `output.rs` tests cover countdown ticks not fading. Drawing, drag and drop, the menus, renaming, Undo and the editor are not covered by tests.

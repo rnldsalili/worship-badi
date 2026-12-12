@@ -4,6 +4,7 @@ use crate::bible::{self, BOOK_ABBREVIATIONS, Reference};
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::input::InputEvent;
+use gpui_kit::component::menu::ContextMenuExt;
 
 /// Longer passages flow onto more slides; longer single verses are split.
 const MAX_SLIDE_CHARS: usize = 320;
@@ -224,6 +225,14 @@ impl Operator {
         }
     }
 
+    /// A passage of the Bible tab's translation for the service: one verse, or the whole chapter.
+    fn passage(&self, book: u32, chapter: u32, verse: Option<u32>) -> Option<Item> {
+        let &(bible_id, _) = self.bibles.get(self.bible_ix)?;
+        let place = format!("{} {chapter}", self.book_name(book));
+        let label = verse.map_or(place.clone(), |v| format!("{place}:{v}"));
+        Some(Item::Passage { bible_id, book, chapter, verse_start: verse, verse_end: verse, label })
+    }
+
     fn open_verse(&mut self, v: &Verse, window: &mut Window, cx: &mut Context<Self>) {
         let Some(&(bible, _)) = self.bibles.get(self.bible_ix) else { return };
         let r = Reference { book: v.book, chapter: v.chapter, verse_start: Some(v.verse), verse_end: None };
@@ -405,6 +414,7 @@ impl Operator {
                         this.load_chapter(bible, &r, window, cx);
                         window.focus(&this.focus, cx);
                     }))
+                    .context_menu(add_menu(cx.entity().downgrade(), book, c, None))
             })))
     }
 
@@ -457,7 +467,27 @@ impl Operator {
                     )
                     .child(div().text_xs().text_color(theme.muted_foreground).line_clamp(2).child(v.text.clone()))
                     .on_click(cx.listener(move |this, _, window, cx| this.open_verse(&verse, window, cx)))
+                    .context_menu(add_menu(cx.entity().downgrade(), v.book, v.chapter, Some(v.verse)))
             }))
+    }
+}
+
+/// Right-click menu of a verse or chapter: adds it to the service without loading it.
+fn add_menu(
+    entity: WeakEntity<Operator>,
+    book: u32,
+    chapter: u32,
+    verse: Option<u32>,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    move |menu, _, _| {
+        let entity = entity.clone();
+        menu.item(PopupMenuItem::new("Add to service").on_click(move |_, window, cx| {
+            _ = entity.update(cx, |this, cx| {
+                if let Some(item) = this.passage(book, chapter, verse) {
+                    this.add_to_service(item, window, cx);
+                }
+            });
+        }))
     }
 }
 
