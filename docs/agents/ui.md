@@ -11,6 +11,7 @@ Read when: the operator window, key bindings, slide list, cue and live, the Sett
 | Bible panel | [operator/scripture.rs](../../src/operator/scripture.rs) | See [bible](../features/bible.md) |
 | Stage display window, its toolbar menu (display, layout, timers, message) and timer readout | [operator/stage.rs](../../src/operator/stage.rs) | See [stage](../features/stage.md) |
 | Service tab, custom slide and countdown editor | [operator/service.rs](../../src/operator/service.rs) | See [services](../features/services.md) |
+| Check service dialog | [operator/readiness.rs](../../src/operator/readiness.rs) | See [services](../features/services.md#check-service) |
 | ⌘K palette, dropped files, `worshipbadi://` commands | [operator/palette.rs](../../src/operator/palette.rs), [operator/commands.rs](../../src/operator/commands.rs) | See [operator-access](../features/operator-access.md) |
 | Logo, quick text, output lock, test pattern, identify displays | [operator/controls.rs](../../src/operator/controls.rs) | See [live controls](../features/live-controls.md) |
 | Settings window | [settings/mod.rs](../../src/settings/mod.rs) | General page (incl. logo theme), song usage export, appearance |

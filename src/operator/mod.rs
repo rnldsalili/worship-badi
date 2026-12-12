@@ -3,6 +3,7 @@ mod commands;
 mod controls;
 mod output_window;
 mod palette;
+mod readiness;
 mod scripture;
 mod service;
 mod songs;
@@ -157,8 +158,9 @@ pub struct Operator {
     browse_book: Option<u32>,
     verse_hits: Vec<Verse>,
 
-    /// Service orders (id, name), newest first, and the open one (`service` setting).
-    services: Vec<(i64, String)>,
+    /// Service orders (id, name, date), coming up first (`order_services`), and the open one
+    /// (`service` setting).
+    services: Vec<service::Service>,
     service_id: Option<i64>,
     /// Name field of the open service, shown in place of its title while renaming.
     service_name: Entity<InputState>,
@@ -306,7 +308,7 @@ impl Operator {
         this.live.update(cx, |live, _| live.theme = theme);
         this.reload_songs(cx);
         this.reload_bibles(last_bible, window, cx);
-        this.reload_services(last_service, window, cx);
+        this.open_first_service(last_service, window, cx);
         Self::watch_displays(window, cx);
         // The stage display comes back on its display at launch.
         cx.defer_in(window, Self::sync_stage);
@@ -816,10 +818,7 @@ impl Operator {
                 this.set_thumbnails(clicked.contains(&1), window, cx)
             }));
         // "Item 3 of 9" after what the item says of itself, for an item loaded from the service.
-        let position = self
-            .loaded_item
-            .and_then(|id| self.service.iter().position(|e| e.id == id))
-            .map(|ix| format!("Item {} of {}", ix + 1, self.service.len()));
+        let position = self.loaded_item.and_then(|id| self.item_number(id)).map(|(n, of)| format!("Item {n} of {of}"));
         let subtitle: SharedString = match position {
             Some(p) if self.item_subtitle.is_empty() => p.into(),
             Some(p) => format!("{} · {p}", self.item_subtitle).into(),

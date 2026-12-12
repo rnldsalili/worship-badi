@@ -67,16 +67,26 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   ignored, verses with the exact phrase first.
 - **Service** (⌘3): plan a service order ahead of time. The service's name is its title:
   double-click it (or choose *Rename…* in the menu beside it) to rename, Enter to keep the
-  name, Esc to go back. The menu opens another service, starts a new one (named after today's
-  date), duplicates this one (to reuse last week's order) or deletes it (the open one is
-  remembered). Add a song or passage after the selected item by right-clicking it in Songs or
+  name, Esc to go back. The menu lists services by date (coming up first, nearest first, then
+  past ones, then undated), opens another, starts a new one (named and dated today),
+  duplicates this one (to reuse last week's order; the copy is dated today), sets its date
+  (*Set date…*), checks it (*Check service…*) or deletes it. The open one is remembered; if
+  its date has passed when you start the app and a service is coming up, that one opens
+  instead and a notice says so. *Check service…* lists what would go wrong: deleted songs,
+  removed translations, song orders with problems, missing background files, empty custom
+  slides without an image or video, *Until* countdowns already past on the service day, and
+  (as warnings) songs without a CCLI number or copyright; each line's button selects the item
+  and opens its editor. Add a song or passage after the selected item by right-clicking it in Songs or
   Bible (a song, a verse in the search results, or a chapter), or press *Add to service* in
   the slide header to add what is loaded; the notice says where it went. *+* takes you to
   Songs or Bible to find one, or adds a custom slide (a name shown only
   in the service list, text where a blank line starts a slide, and a theme; leave the text
   empty to show only the theme's image or video) or a countdown (a caption, and either *For*
   a number of minutes or *Until* a time of day; it starts when you show it and stops at 0:00,
-  and a time that has already passed shows 0:00). Saving never changes what the next press
+  and a time that has already passed shows 0:00), or a header ("Worship", "Word") that
+  divides the list: it is never loaded, numbered or stepped onto, and double-click renames
+  it. Any item can carry a note for you (right-click → *Note…*, or the custom slide and
+  countdown editor): a note icon shows it on hover, and it never reaches the output. Saving never changes what the next press
   shows while a slide is on screen: an edited loaded item updates in place, a new one is only
   selected. A countdown keeps running when you load it again; *Restart* (in the slide header)
   starts a *For* countdown over. Click an item to select it; double-click it or press

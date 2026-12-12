@@ -60,9 +60,11 @@ impl Operator {
             UrlCommand::Lock => self.toggle_lock(window, cx),
             UrlCommand::NextItem => _ = self.step_item(1, window, cx),
             UrlCommand::PreviousItem => _ = self.step_item(-1, window, cx),
-            // shortcut: every service item counts as presentable; skip headers once services have them.
-            UrlCommand::Item(n) if n <= self.service.len() => self.load_entry(n - 1, window, cx),
-            UrlCommand::Item(n) => self.not_found(format!("The service has no item {n}"), window, cx),
+            // Numbered as the service list numbers them: headers don't count.
+            UrlCommand::Item(n) => match service::item_numbers(&self.service).iter().position(|&m| m == Some(n)) {
+                Some(ix) => self.load_entry(ix, window, cx),
+                None => self.not_found(format!("The service has no item {n}"), window, cx),
+            },
             UrlCommand::Song(title) => match self.find_song(&title) {
                 Some(song) => self.cue_song(song, window, cx),
                 None => self.not_found(format!("No song matches \"{title}\""), window, cx),

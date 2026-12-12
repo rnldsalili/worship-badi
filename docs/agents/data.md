@@ -12,7 +12,7 @@ Read when: tables, columns, migrations, settings keys, media files, queries, the
 | Themes and media | `themes`, `save_theme`, `delete_theme`, free fn `import_media` | Detail: [themes](../features/themes.md) |
 | Settings | `setting`, `set_setting` | Key/value strings |
 | Song usage | `record_song_use`, `song_usage_csv` | Detail: [songs](../features/songs.md#song-usage) |
-| Services | `Item`, `services`, `service_items`, `save_service_items` | Item JSON tagged by `kind`; detail: [services](../features/services.md) |
+| Services | `Item`, `ServiceItem`, `services`, `service_items`, `save_service_items` | Item JSON tagged by `kind` with an optional `note`; `services.date` (v7); detail: [services](../features/services.md#data) |
 | Import, backup | `add_songs`, `schema_version`, `vacuum_into` | Detail: [library-files](../features/library-files.md) |
 
 ## Current contracts

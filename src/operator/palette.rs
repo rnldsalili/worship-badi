@@ -150,11 +150,12 @@ impl Operator {
             (item, Target::Passage(r.clone()))
         });
         groups.push(("Bible", passages.collect()));
-        // shortcut: every service item counts as loadable; skip headers once services have them.
-        let entries = self.service.iter().enumerate().filter(|(_, e)| matches(q, &e.label) || matches(q, &e.detail));
-        let entries = entries.map(|(ix, e)| {
-            let item = CommandItem::new().icon(IconName::ListOrdered).label(format!("{}. {} · {}", ix + 1, e.label, e.detail));
-            (item, Target::Entry(ix))
+        // Headers aren't loadable; items keep the service list's numbers.
+        let numbers = service::item_numbers(&self.service);
+        let entries = self.service.iter().zip(numbers).enumerate().filter_map(|(ix, (e, n))| {
+            let n = n.filter(|_| matches(q, &e.label) || matches(q, &e.detail))?;
+            let item = CommandItem::new().icon(IconName::ListOrdered).label(format!("{n}. {} · {}", e.label, e.detail));
+            Some((item, Target::Entry(ix)))
         });
         groups.push(("Service", entries.collect()));
         let actions: [(&str, Option<Box<dyn Action>>); 17] = [

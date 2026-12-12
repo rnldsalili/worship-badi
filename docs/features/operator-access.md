@@ -20,7 +20,7 @@ Faster ways to reach what the operator needs: the ⌘K command palette, files dr
 - Action rows carry their Action, which the palette dispatches (then `on_confirm` closes it; focus returns to the slides only if it is still inside the palette). Black and Logo have no Action (`.` and `l` are read in `on_key`), so their rows are handled in `palette_confirm` and draw their own key hint. The live controls (quick text, lock, test pattern, identify displays) dispatch `controls` actions.
 - Esc follows the kit: the first press clears a typed query, the next closes the palette. A click outside closes it; ⌘K toggles.
 - **Dropped files** are sorted by their first 4 KB (`classify`, tested): a Bible root element (`<XMLBIBLE`, `<osis`, `<bible`) goes to `import_bible_file` (the Bible menu's import, `bible::read_bible`), other text to `settings::import_song_files` (Settings → Library → Import: duplicate rule, batch insert, unreadable-files report), and binary files (images, videos, archives) are named in one warning. The drop highlight is a `drag_over::<ExternalPaths>` overlay on the operator window.
-- **URLs:** an unknown or malformed URL logs one error and does nothing. A well-formed one that finds nothing (no such song, item or reference) logs and shows a warning. `song/<id or title>`: an all-digit argument is an id; otherwise an exact title (ignoring case) wins over the first search match. `item/<n>` counts from 1. `logo` and `lock` toggle like L and ⌘L.
+- **URLs:** an unknown or malformed URL logs one error and does nothing. A well-formed one that finds nothing (no such song, item or reference) logs and shows a warning. `song/<id or title>`: an all-digit argument is an id; otherwise an exact title (ignoring case) wins over the first search match. `item/<n>` counts from 1, as the service list numbers items (headers don't count). `logo` and `lock` toggle like L and ⌘L.
 - Only the bundled `.app` registers the scheme; `cargo run` never receives URLs. URLs arriving before the operator window opens (a cold launch from a URL) wait in the channel.
 
 ## Change safely
@@ -28,7 +28,7 @@ Faster ways to reach what the operator needs: the ⌘K command palette, files dr
 - A new URL command: add a `UrlCommand` variant and its parser arm with tests, handle it in `open_url`, and list it in the README *Command URLs* section.
 - A new palette action: add a row in `palette_groups` with its Action so the key hint shows; keep loading actions cue-only.
 - New Bible import formats need their root element in `classify` so dropped files reach them; a new song format with a binary file (a database) needs `classify` to stop treating it as media.
-- Services with non-loadable items (headers) must be skipped by the palette's Service group and by `item/<n>`; both are marked `shortcut:` in code.
+- Headers are not loadable: the palette's Service group lists only numbered items and `item/<n>` finds the n-th of them, both through `service::item_numbers`. Keep any new service-item command on it.
 
 ## Tests and verification
 

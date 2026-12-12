@@ -1,0 +1,258 @@
+//! Check service…: what would go wrong during the service, found before it starts.
+use super::service::{Entry, edit_label, item_numbers, item_theme, local_secs_of_day, time_label, today_iso};
+use super::*;
+use crate::song::arrangement_problems;
+use crate::theme::Background;
+use objc2_foundation::NSDate;
+use std::path::Path;
+
+/// Something in a service to fix before it starts, or (a warning) worth a look.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Problem {
+    /// Index of the item in the service.
+    pub ix: usize,
+    pub warning: bool,
+    pub text: String,
+}
+
+/// What the check reads besides the items.
+pub(super) struct Lookup<'a> {
+    pub song: &'a dyn Fn(i64) -> Option<Song>,
+    pub prefs: &'a Prefs,
+    pub exists: &'a dyn Fn(&Path) -> bool,
+    /// Minutes since local midnight, when the service is dated today; else None.
+    pub now: Option<u32>,
+}
+
+/// Every problem in `entries`, in service order. A passage's translation is checked through its
+/// entry's `available`.
+pub(super) fn problems(entries: &[Entry], lookup: &Lookup) -> Vec<Problem> {
+    let prefs = lookup.prefs;
+    let mut found = vec![];
+    for (ix, e) in entries.iter().enumerate() {
+        let mut add = |warning: bool, text: String| found.push(Problem { ix, warning, text });
+        let song = match &e.item {
+            Item::Song { song_id, .. } => (lookup.song)(*song_id),
+            _ => None,
+        };
+        // The theme it shows in, picked as loading it would.
+        let theme = match &e.item {
+            Item::Song { .. } => song.as_ref().map(|s| theme::pick(&prefs.themes, &[s.theme_id, prefs.song_theme])),
+            Item::Passage { .. } => Some(theme::pick(&prefs.themes, &[prefs.bible_theme])),
+            Item::Custom { .. } | Item::Countdown { .. } => {
+                Some(theme::pick(&prefs.themes, &[item_theme(&e.item), prefs.song_theme]))
+            }
+            Item::Header { .. } | Item::Unknown(_) => None,
+        };
+        let media = theme.as_ref().and_then(|t| match &t.background {
+            Background::Image(path) | Background::Video(path) => Some((t.name.clone(), path)),
+            Background::Color(_) => None,
+        });
+        match &e.item {
+            Item::Song { .. } if song.is_none() => add(false, "The song was deleted".into()),
+            Item::Passage { .. } if !e.available => add(false, "Its Bible translation was removed".into()),
+            Item::Custom { text, .. } if text.trim().is_empty() && media.is_none() => {
+                add(false, "No text, and its theme has no image or video: it shows a blank screen".into())
+            }
+            &Item::Countdown { until: Some(until), .. } if lookup.now.is_some_and(|now| now >= until) => {
+                add(false, format!("Counts down to {}, which has passed: it shows 0:00", time_label(until)))
+            }
+            Item::Unknown(_) => add(false, "Saved by a newer version of Worship Badi".into()),
+            _ => {}
+        }
+        if let Some(song) = &song {
+            for problem in arrangement_problems(&song.lyrics, &song.arrangement) {
+                add(false, format!("Order: {problem}"));
+            }
+            if song.ccli.trim().is_empty() {
+                add(true, "No CCLI song number".into());
+            }
+            if song.copyright.trim().is_empty() {
+                add(true, "No copyright".into());
+            }
+        }
+        if let Some((theme, path)) = media.filter(|(_, path)| !(lookup.exists)(path)) {
+            let file = path.file_name().map_or(path.display().to_string(), |f| f.to_string_lossy().into_owned());
+            add(false, format!("Theme \"{theme}\" is missing its background file \"{file}\""));
+        }
+    }
+    found
+}
+
+/// A line of the check: item id, its name ("3. Amazing Grace"), what is wrong, whether it is a
+/// warning, and its editor's label.
+type Row = (i64, SharedString, SharedString, bool, Option<&'static str>);
+
+impl Operator {
+    /// Check service… in the services menu: a dialog listing the open service's problems, each
+    /// with a button that selects its item and opens its editor where there is one.
+    pub(super) fn check_service(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(service) = self.services.iter().find(|s| Some(s.0) == self.service_id) else { return };
+        let name = service.1.clone();
+        let dated_today = service.2.as_deref() == Some(today_iso().as_str());
+        let now = dated_today.then(|| (local_secs_of_day(&NSDate::now()) / 60.) as u32);
+        let db = self.db.clone();
+        let prefs = self.prefs.read(cx).clone();
+        let song = |id| db.song(id).inspect_err(|e| log::error!("{e:#}")).ok().flatten();
+        let lookup = Lookup { song: &song, prefs: &prefs, exists: &|path: &Path| path.exists(), now };
+        let numbers = item_numbers(&self.service);
+        let items = numbers.iter().flatten().count();
+        let rows: Rc<[Row]> = problems(&self.service, &lookup)
+            .into_iter()
+            .map(|p| {
+                let e = &self.service[p.ix];
+                let item = format!("{}{}", numbers[p.ix].map_or(String::new(), |n| format!("{n}. ")), e.label);
+                (e.id, item.into(), p.text.into(), p.warning, edit_label(e))
+            })
+            .collect();
+        let this = cx.entity().downgrade();
+        window.open_dialog(cx, move |dialog, _, cx| {
+            let theme = cx.theme();
+            let body = if rows.is_empty() {
+                let text = match items {
+                    0 => "This service has no items yet.".to_string(),
+                    1 => "Ready: nothing to fix in its 1 item.".to_string(),
+                    n => format!("Ready: nothing to fix in its {n} items."),
+                };
+                h_flex()
+                    .gap_2()
+                    .py_2()
+                    .child(Icon::new(IconName::CircleCheck).text_color(theme.success))
+                    .child(div().text_sm().child(text))
+                    .into_any_element()
+            } else {
+                v_flex()
+                    .id("service-problems")
+                    .max_h(px(360.))
+                    .overflow_y_scroll()
+                    .gap_2()
+                    .children(rows.iter().enumerate().map(|(ix, (id, item, text, warning, edit))| {
+                        let (id, edit, this) = (*id, *edit, this.clone());
+                        let (icon, color) = match warning {
+                            true => (IconName::TriangleAlert, theme.warning),
+                            false => (IconName::CircleAlert, theme.danger),
+                        };
+                        h_flex()
+                            .items_start()
+                            .gap_2()
+                            .child(Icon::new(icon).small().mt_0p5().text_color(color))
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(div().text_sm().font_medium().truncate().child(item.clone()))
+                                    .child(div().text_xs().text_color(theme.muted_foreground).child(text.clone())),
+                            )
+                            .child(Button::new(("problem", ix)).xsmall().outline().label(edit.unwrap_or("Select")).on_click(
+                                move |_, window, cx| {
+                                    window.close_dialog(cx);
+                                    _ = this.update(cx, |this, cx| this.show_problem(id, edit.is_some(), window, cx));
+                                },
+                            ))
+                    }))
+                    .into_any_element()
+            };
+            dialog.title(format!("Check \"{name}\"")).w(px(480.)).child(body).footer(
+                h_flex()
+                    .justify_end()
+                    .child(Button::new("done").primary().label("Done").on_click(|_, window, cx| window.close_dialog(cx))),
+            )
+        });
+    }
+
+    /// A problem's button: selects item `id` and, with `edit`, opens its editor.
+    fn show_problem(&mut self, id: i64, edit: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ix) = self.service.iter().position(|e| e.id == id) else { return };
+        self.service_sel = Some(id);
+        self.service_scroll.scroll_to_item(ix);
+        if edit {
+            self.edit_service_item(id, window, cx);
+        }
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // Not `super::*`: GPUI's `test` attribute would shadow the standard one.
+    use super::{Background, Entry, Item, Lookup, Path, Prefs, Song, Theme, problems};
+    use std::sync::Arc;
+
+    fn entry(item: Item, available: bool) -> Entry {
+        Entry { id: 1, item, label: "x".into(), detail: "".into(), available, note: String::new() }
+    }
+
+    fn custom(text: &str, theme_id: Option<i64>) -> Item {
+        Item::Custom { title: String::new(), text: text.into(), theme_id }
+    }
+
+    fn found(entries: &[Entry], now: Option<u32>) -> Vec<(usize, bool, String)> {
+        let theme = |id, background| Arc::new(Theme { id, name: format!("T{id}"), background, ..Theme::default() });
+        let prefs = Prefs {
+            themes: vec![
+                theme(1, Background::Color(0)),
+                theme(2, Background::Image("/media/gone.jpg".into())),
+                theme(3, Background::Video("/media/here.mp4".into())),
+            ],
+            song_theme: Some(1),
+            bible_theme: Some(2),
+            ..Prefs::default()
+        };
+        let song = |id| match id {
+            1 => Some(Song { id, lyrics: "[V1]\nla".into(), arrangement: "V1 X".into(), ..Song::default() }),
+            2 => Some(Song { id, ccli: "123".into(), copyright: "© Someone".into(), ..Song::default() }),
+            _ => None,
+        };
+        let exists = |path: &Path| path == Path::new("/media/here.mp4");
+        let lookup = Lookup { song: &song, prefs: &prefs, exists: &exists, now };
+        problems(entries, &lookup).into_iter().map(|p| (p.ix, p.warning, p.text)).collect()
+    }
+
+    #[test]
+    fn finds_what_would_go_wrong() {
+        let song = |song_id| Item::Song { song_id, title: "Old".into() };
+        let passage = Item::Passage { bible_id: 9, book: 43, chapter: 3, verse_start: None, verse_end: None, label: "".into() };
+        let entries = [
+            entry(song(1), true),
+            entry(song(2), true),
+            entry(song(7), false),
+            entry(passage, false),
+            entry(Item::Header { title: "Word".into() }, true),
+            entry(custom("", None), true),
+            entry(custom("", Some(3)), true),
+            entry(custom("Hello", Some(2)), true),
+        ];
+        let texts: Vec<(usize, bool, String)> = found(&entries, None);
+        let at = |ix: usize| texts.iter().filter(|t| t.0 == ix).map(|t| (t.1, t.2.as_str())).collect::<Vec<_>>();
+        assert_eq!(at(0), [
+            (false, "Order: Unknown section \"X\""),
+            (true, "No CCLI song number"),
+            (true, "No copyright"),
+        ]);
+        // Complete, in a theme without media: nothing.
+        assert_eq!(at(1), []);
+        assert_eq!(at(2), [(false, "The song was deleted")]);
+        // The removed translation, and the Bible theme's missing image.
+        assert_eq!(at(3), [
+            (false, "Its Bible translation was removed"),
+            (false, "Theme \"T2\" is missing its background file \"gone.jpg\""),
+        ]);
+        assert_eq!(at(4), []);
+        assert_eq!(at(5), [(false, "No text, and its theme has no image or video: it shows a blank screen")]);
+        // Empty over a video that exists: an intended background-only slide.
+        assert_eq!(at(6), []);
+        assert_eq!(at(7), [(false, "Theme \"T2\" is missing its background file \"gone.jpg\"")]);
+    }
+
+    #[test]
+    fn until_countdowns_count_as_past_only_on_the_service_day() {
+        let countdown = |until| entry(Item::Countdown { label: "".into(), minutes: 5, until, theme_id: None }, true);
+        let entries = [countdown(Some(10 * 60)), countdown(None)];
+        // Not dated today: nothing to say about the time.
+        assert_eq!(found(&entries, None), []);
+        assert_eq!(found(&entries, Some(9 * 60 + 59)), []);
+        let past = found(&entries, Some(10 * 60));
+        assert_eq!(past.iter().map(|p| (p.0, p.1)).collect::<Vec<_>>(), [(0, false)]);
+        assert!(past[0].2.ends_with("which has passed: it shows 0:00"), "{}", past[0].2);
+    }
+}
