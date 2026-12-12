@@ -89,6 +89,8 @@ pub(super) struct ItemEditor {
     original_note: String,
     /// A song item's song and choices (arrangement, theme, lines per slide); None otherwise.
     pub(super) song: Option<arrangements::SongOptions>,
+    /// Too narrow for the preview beside the form, as measured when last painted.
+    narrow: Rc<Cell<bool>>,
 }
 
 impl ItemEditor {
@@ -1047,6 +1049,7 @@ impl Operator {
                 until: until.is_some(),
                 time: cx.new(|cx| time_field(time, window, cx)),
                 theme_id,
+                narrow: Rc::default(),
                 note: input(note.clone(), tk!("e.g. Leave up during the offering"), window, cx),
                 original_note: note,
                 original: item.clone(),
@@ -1151,7 +1154,6 @@ impl Operator {
         let (services, current, name) = (self.services.clone(), self.service_id, self.service_label());
         let today = today_iso();
         let switch = Button::new("services")
-            .small()
             .ghost()
             .icon(IconName::ChevronDown)
             .accessibility_label(t!("Services"))
@@ -1196,7 +1198,6 @@ impl Operator {
             });
         let entity = cx.entity().downgrade();
         let add = Button::new("add-item")
-            .small()
             .ghost()
             .icon(IconName::Plus)
             .accessibility_label(t!("Add to the service"))
@@ -1238,9 +1239,9 @@ impl Operator {
                 .child(Input::new(&self.service_name).small())
                 .into_any_element()
         } else {
+            // Shrinks to the name so the chevron reads as part of it; a long name truncates.
             v_flex()
                 .id("service-title")
-                .flex_1()
                 .min_w_0()
                 .h_6()
                 .px_1()
@@ -1267,13 +1268,14 @@ impl Operator {
         // from Songs), so the operator sees where the service goes on.
         let up_next = self.item_at(1).filter(|_| self.loaded_item.is_none_or(|id| Some(id) != self.service_resume));
         let tool = |id: &'static str, icon: IconName, label: &'static str, tooltip: &'static str, enabled: bool| {
-            Button::new(id).xsmall().ghost().icon(icon).accessibility_label(t!(label)).tooltip(t!(tooltip)).disabled(!enabled)
+            Button::new(id).ghost().icon(icon).accessibility_label(t!(label)).tooltip(t!(tooltip)).disabled(!enabled)
         };
         let edit = selected.and_then(|ix| edit_label(&self.service[ix]));
         let sel_id = self.service_sel;
         let start = self.services.iter().find(|s| Some(s.0) == self.service_id).and_then(|s| s.3);
         let lengths = planned_lengths(&self.service);
-        let starts = start.map(|start| planned_starts(start, &lengths));
+        // Row times only once some item has a length: before that every row reads the start time.
+        let starts = start.filter(|_| lengths.iter().any(Option::is_some)).map(|start| planned_starts(start, &lengths));
         let run = run_label(start, lengths.iter().flatten().sum());
         let pace = self.service_pace();
         let entity = cx.entity().downgrade();
@@ -1288,6 +1290,7 @@ impl Operator {
                     .gap_1()
                     .child(title)
                     .child(switch)
+                    .when(!self.renaming, |d| d.child(div().flex_1()))
                     .child(add),
             )
             // The planned run and, once the service is under way, how it is keeping to it.
@@ -1347,11 +1350,21 @@ impl Operator {
                         label.extend((!e.note.is_empty()).then(|| t!("note: %{note}", note = e.note).into_owned()));
                         let timing = timing_label(starts.as_ref().map(|s| s[ix]), lengths[ix]);
                         label.extend((!timing.is_empty()).then(|| t!("planned %{timing}", timing = timing).into_owned()));
-                        let mut full = format!("{}\n{}", e.label, e.detail);
-                        if !e.note.is_empty() {
-                            full = format!("{full}\n{}", t!("Note: %{note}", note = e.note));
-                        }
-                        let full: SharedString = full.into();
+                        // The tooltip only adds what the row can't show: the whole title and detail once
+                        // either is cut off (measured while painting), and the note.
+                        let cut = Rc::new(Cell::new(false));
+                        let tip = {
+                            let (cut, text, note) = (cut.clone(), format!("{}\n{}", e.label, e.detail), e.note.clone());
+                            move |window: &mut Window, cx: &mut App| {
+                                let tip = match (cut.get(), note.is_empty()) {
+                                    (false, true) => return cx.new(|_| EmptyView).into(),
+                                    (false, false) => note.clone(),
+                                    (true, true) => text.clone(),
+                                    (true, false) => format!("{text}\n\n{note}"),
+                                };
+                                Tooltip::new(tip).build(window, cx)
+                            }
+                        };
                         let icon = match e.item {
                             Item::Song { .. } => IconName::Music,
                             Item::Passage { .. } => IconName::BookOpen,
@@ -1366,7 +1379,6 @@ impl Operator {
                             div()
                                 .id(("service-note", id as u64))
                                 .flex_none()
-                                .mt_0p5()
                                 .child(Icon::new(IconName::MessageSquareText).small().text_color(theme.muted_foreground))
                                 .tooltip(move |window, cx| Tooltip::new(note.clone()).build(window, cx))
                         });
@@ -1379,17 +1391,29 @@ impl Operator {
                                     cx.notify();
                                 });
                                 type Act = fn(&mut Operator, i64, &mut Window, &mut Context<Operator>);
-                                let item = |menu: PopupMenu, label: &'static str, enabled: bool, act: Act| {
+                                type Key = Option<Box<dyn Action>>;
+                                let keyed = |menu: PopupMenu, label: &'static str, enabled: bool, key: Key, act: Act| {
                                     let entity = entity.clone();
-                                    menu.item(PopupMenuItem::new(t!(label)).disabled(!enabled).on_click(move |_, window, cx| {
+                                    let item = PopupMenuItem::new(t!(label)).disabled(!enabled).on_click(move |_, window, cx| {
                                         _ = entity.update(cx, |this, cx| act(this, id, window, cx));
-                                    }))
+                                    });
+                                    // The action only shows its key: the click handler runs instead of it.
+                                    menu.item(match key {
+                                        Some(key) => item.action(key),
+                                        None => item,
+                                    })
                                 };
-                                let menu = item(menu, tk!("Load"), !header, |this, id, window, cx| {
-                                    if let Some(ix) = this.ix_of(Some(id)) {
-                                        this.load_entry(ix, window, cx);
-                                    }
-                                });
+                                let item = |menu, label, enabled, act| keyed(menu, label, enabled, None, act);
+                                // A header is never loaded and has no length: its menu leaves those out.
+                                let menu = if header {
+                                    menu
+                                } else {
+                                    keyed(menu, tk!("Load"), true, Some(Box::new(LoadItem)), |this, id, window, cx| {
+                                        if let Some(ix) = this.ix_of(Some(id)) {
+                                            this.load_entry(ix, window, cx);
+                                        }
+                                    })
+                                };
                                 let menu = item(menu, edit.unwrap_or(tk!("Edit")), edit.is_some(), |this, id, window, cx| {
                                     this.edit_service_item(id, window, cx)
                                 });
@@ -1398,24 +1422,29 @@ impl Operator {
                                     this.edit_note(id, window, cx)
                                 });
                                 // A header's section takes as long as its items.
-                                let menu = item(menu, tk!("Length…"), !unknown && !header, |this, id, window, cx| {
-                                    this.edit_length(id, window, cx)
-                                });
+                                let menu = if header {
+                                    menu
+                                } else {
+                                    item(menu, tk!("Length…"), !unknown, |this, id, window, cx| this.edit_length(id, window, cx))
+                                };
                                 // A song item's own arrangement, theme and lines per slide.
                                 let menu = arrangements::song_item_menu(menu, &entity, id, window, cx);
                                 let menu = item(menu.separator(), tk!("Move to top"), ix > 0, |this, id, window, cx| {
                                     this.move_item_to(id, 0, window, cx)
                                 });
-                                let menu = item(menu, tk!("Move up"), ix > 0, |this, id, window, cx| {
+                                let up: Key = Some(Box::new(MoveItemUp));
+                                let menu = keyed(menu, tk!("Move up"), ix > 0, up, |this, id, window, cx| {
                                     this.shift_item(id, -1, window, cx)
                                 });
-                                let menu = item(menu, tk!("Move down"), ix + 1 < rows, |this, id, window, cx| {
+                                let down: Key = Some(Box::new(MoveItemDown));
+                                let menu = keyed(menu, tk!("Move down"), ix + 1 < rows, down, |this, id, window, cx| {
                                     this.shift_item(id, 1, window, cx)
                                 });
                                 let menu = item(menu, tk!("Move to bottom"), ix + 1 < rows, |this, id, window, cx| {
                                     this.move_item_to(id, usize::MAX, window, cx)
                                 });
-                                item(menu.separator(), tk!("Remove from service"), true, |this, id, window, cx| {
+                                let remove: Key = Some(Box::new(RemoveItem));
+                                keyed(menu.separator(), tk!("Remove from service"), true, remove, |this, id, window, cx| {
                                     this.service_sel = Some(id);
                                     this.remove_item(window, cx);
                                 })
@@ -1436,11 +1465,11 @@ impl Operator {
                             .cursor_pointer()
                             .when(is_sel, |d| d.bg(theme.list_active))
                             .when(!is_sel, |d| d.hover(|d| d.bg(theme.list_hover)))
-                            .when(done, |d| d.opacity(0.55))
-                            .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx))
-                            // A header is a divider: its title over a rule, without number or tags.
+                            .tooltip(tip)
+                            // A header is a divider: its title over a rule, without number or tags, with
+                            // more room above than below so the rows under it read as its group.
                             .when(header, |d| {
-                                d.pt_2().child(
+                                d.when(ix > 0, |d| d.mt_3()).pb_0p5().child(
                                     h_flex()
                                         .flex_1()
                                         .min_w_0()
@@ -1451,7 +1480,8 @@ impl Operator {
                                                 .font_semibold()
                                                 .truncate()
                                                 .text_color(theme.muted_foreground)
-                                                .child(e.label.to_uppercase()),
+                                                .child(e.label.to_uppercase())
+                                                .child(cut_off(e.label.to_uppercase().into(), cut.clone())),
                                         )
                                         .child(div().flex_1().h_px().bg(theme.border)),
                                 )
@@ -1470,41 +1500,63 @@ impl Operator {
                                 v_flex()
                                     .flex_1()
                                     .min_w_0()
+                                    // The state tag ends the title line, so it never squeezes the detail and,
+                                    // being shorter than the title's line, never changes the row's height.
                                     .child(
-                                        div()
-                                            .text_sm()
-                                            .truncate()
-                                            .when(!e.available, |d| d.text_color(theme.muted_foreground))
-                                            .child(e.label.clone()),
+                                        h_flex()
+                                            .gap_1()
+                                            .min_w_0()
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .text_sm()
+                                                    .truncate()
+                                                    // Done reads quieter but stays readable; never dim the whole row.
+                                                    .when(!e.available || done, |d| d.text_color(theme.muted_foreground))
+                                                    .child(e.label.clone())
+                                                    .child(cut_off(e.label.clone(), cut.clone())),
+                                            )
+                                            .children(note)
+                                            .map(|d| match (is_live, is_loaded, is_next) {
+                                                (true, ..) => d.child(tag(t!("LIVE"), rgb(LIVE_RED).into(), white()).flex_none()),
+                                                (_, true, _) => {
+                                                    d.child(tag(t!("LOADED"), theme.primary, theme.primary_foreground).flex_none())
+                                                }
+                                                (.., true) => d.child(
+                                                    tag(t!("UP NEXT"), theme.secondary, theme.secondary_foreground).flex_none(),
+                                                ),
+                                                _ => d,
+                                            }),
                                     )
                                     .child(
                                         h_flex()
                                             .gap_1()
                                             .min_w_0()
-                                            .when(is_live, |d| d.child(tag(t!("LIVE"), rgb(LIVE_RED).into(), white())))
-                                            .when(is_loaded, |d| {
-                                                d.child(tag(t!("LOADED"), theme.primary, theme.primary_foreground))
-                                            })
-                                            .when(is_next, |d| {
-                                                d.child(tag(t!("UP NEXT"), theme.secondary, theme.secondary_foreground))
-                                            })
                                             .children(arrangements::song_item_badges(e, &themes, cx))
                                             .child(
                                                 div()
+                                                    .flex_1()
+                                                    .min_w_0()
                                                     .text_xs()
                                                     .truncate()
                                                     .text_color(match e.available {
                                                         true => theme.muted_foreground,
                                                         false => theme.warning,
                                                     })
-                                                    .child(e.detail.clone()),
-                                            ),
+                                                    .child(e.detail.clone())
+                                                    .child(cut_off(e.detail.clone(), cut.clone())),
+                                            )
+                                            // On the detail line, so the title keeps the row's width.
+                                            .when(!timing.is_empty(), |d| {
+                                                let muted = theme.muted_foreground;
+                                                d.child(div().flex_none().text_xs().text_color(muted).child(timing.clone()))
+                                            }),
                                     ),
                             ))
-                            .when(!timing.is_empty(), |d| {
-                                d.child(div().flex_none().mt_0p5().text_xs().text_color(theme.muted_foreground).child(timing))
+                            .when(header && !timing.is_empty(), |d| {
+                                d.child(div().flex_none().text_xs().text_color(theme.muted_foreground).child(timing))
                             })
-                            .children(note)
                             // One click selects, a double click loads (renames a header): a click
                             // never changes what the next press shows.
                             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
@@ -1643,13 +1695,14 @@ impl Operator {
             });
 
         let theme = cx.theme();
+        // A hint goes under its field and wraps: never cut mid-sentence.
         let labeled = |label: &'static str, hint: &'static str, input: AnyElement| {
-            let hint = div().flex_1().min_w_0().text_xs().text_color(theme.muted_foreground).truncate().child(t!(hint));
             v_flex()
                 .gap_1()
                 .min_w_0()
-                .child(h_flex().gap_2().child(div().text_xs().font_medium().child(t!(label))).child(hint))
+                .child(div().text_xs().font_medium().child(t!(label)))
                 .child(input)
+                .when(!hint.is_empty(), |d| d.child(div().text_xs().text_color(theme.muted_foreground).child(t!(hint))))
         };
         let heading = match (ed.id == 0, countdown) {
             (true, false) => t!("New custom slide"),
@@ -1715,7 +1768,9 @@ impl Operator {
                 .gap_3()
                 .child(labeled(tk!("Caption|countdown"), "", Input::new(&ed.title).into_any_element()))
                 .child(
+                    // Wraps rather than squeezing its fields in a narrow window.
                     h_flex()
+                        .flex_wrap()
                         .items_start()
                         .gap_3()
                         .child(labeled(tk!("Count down"), "", mode.into_any_element()))
@@ -1731,20 +1786,13 @@ impl Operator {
                 .flex_1()
                 .min_w_0()
                 .gap_3()
-                .child(
-                    h_flex()
-                        .gap_3()
-                        .child(
-                            labeled(tk!("Name"), tk!("Only shown in the service list"), Input::new(&ed.title).into_any_element())
-                                .flex_1(),
-                        )
-                        .child(div().w(px(200.)).child(labeled(tk!("Theme"), "", theme_select.into_any_element()))),
-                )
+                .child(labeled(tk!("Name"), tk!("Only shown in the service list"), Input::new(&ed.title).into_any_element()))
+                .child(div().w(px(200.)).child(labeled(tk!("Theme"), "", theme_select.into_any_element())))
                 .child(note)
                 .child(
                     v_flex()
                         .flex_1()
-                        .min_h_0()
+                        .min_h(px(120.))
                         .gap_1()
                         .child(
                             h_flex()
@@ -1796,13 +1844,46 @@ impl Operator {
                     .child(render)
             }));
 
-        div().size_full().child(
-            v_flex()
-                .size_full()
-                .child(header)
-                .child(h_flex().flex_1().min_h_0().items_start().gap_4().p_3().child(form.h_full()).child(preview.h_full())),
+        // Beside the form when there is room for both, else under it in one scrolling column.
+        let narrow = ed.narrow.clone();
+        let body = if narrow.get() {
+            v_flex().id("item-body").flex_1().min_h_0().overflow_y_scroll().gap_4().p_3().child(form.flex_none()).child(preview)
+        } else {
+            h_flex().id("item-body").flex_1().min_h_0().items_start().gap_4().p_3().child(form.h_full()).child(preview.h_full())
+        };
+        let measure = canvas(
+            move |bounds, window, _| {
+                let now = bounds.size.width < card.width + px(320.);
+                if narrow.replace(now) != now {
+                    window.on_next_frame(|window, _| window.refresh());
+                }
+            },
+            |_, _, _, _| {},
         )
+        .absolute()
+        .size_full();
+        div().size_full().relative().child(measure).child(v_flex().size_full().child(header).child(body))
     }
+}
+
+/// An invisible child that sets `cut` while painting when `text`, in its parent's text style, is
+/// wider than the parent: the parent truncates it.
+fn cut_off(text: SharedString, cut: Rc<Cell<bool>>) -> impl IntoElement {
+    canvas(
+        move |bounds, window, _| {
+            let style = window.text_style();
+            let size = style.font_size.to_pixels(window.rem_size());
+            let width = window.text_system().shape_line(text.clone(), size, &[style.to_run(text.len())], None).width;
+            if width > bounds.size.width + px(0.5) {
+                cut.set(true);
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
 }
 
 /// What editing a service item opens, as its tooltip and menu label; None for a passage or
