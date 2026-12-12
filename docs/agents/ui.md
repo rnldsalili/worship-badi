@@ -14,6 +14,7 @@ Read when: the operator window, key bindings, slide list, cue and live, the Sett
 | Check service dialog | [operator/readiness.rs](../../src/operator/readiness.rs) | See [services](../features/services.md#check-service) |
 | ⌘K palette, dropped files, `worshipbadi://` commands | [operator/palette.rs](../../src/operator/palette.rs), [operator/commands.rs](../../src/operator/commands.rs) | See [operator-access](../features/operator-access.md) |
 | Logo, quick text, output lock, test pattern, identify displays | [operator/controls.rs](../../src/operator/controls.rs) | See [live controls](../features/live-controls.md) |
+| Print dialog (⌘P), PDF hand-outs | [operator/print/](../../src/operator/print/mod.rs) | See [print](../features/print.md) |
 | Settings window | [settings/mod.rs](../../src/settings/mod.rs) | General page (incl. logo theme), song usage export, appearance |
 | Settings → Library page | [settings/library.rs](../../src/settings/library.rs) | Import/export songs, back up, restore, automatic backups; see [library-files](../features/library-files.md) |
 | Theme editor | [settings/themes.rs](../../src/settings/themes.rs) | See [themes](../features/themes.md) |
@@ -23,6 +24,7 @@ Read when: the operator window, key bindings, slide list, cue and live, the Sett
 - Actions are declared with `actions!` and bound in `operator::bind_keys` and `settings::init`.
 - Slide keys use the `NOT_TYPING` context (`Operator && !Input`) so typing in a field never moves slides.
 - ⌘⇧O (output), ⌘⇧M (stage), ⌘⇧T (sermon timer), ⌘T (quick text) and ⌘L (output lock) are bound in `Operator`, not `NOT_TYPING`, so they work while a field has focus. ⌘T and ⌘L live in `controls::bind_keys`.
+- ⌘P (Print dialog, `print::bind_keys`) is bound in `Operator`, so it works while a field has focus.
 - ⌘K (command palette) is bound in `Operator` too. The palette renders inside the operator's tree so its search field keeps slide keys off and its action rows reach the operator ([operator-access](../features/operator-access.md)).
 - **PageUp/PageDown are bound in `Operator` only, on purpose:** presentation clickers send them, and they must work while a search field has focus.
 - `]`/`[` (next/previous service item) and ⌥↑/⌥↓ (move the selected item) are bindings in `NOT_TYPING`.
