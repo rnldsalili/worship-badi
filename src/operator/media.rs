@@ -63,8 +63,13 @@ struct Slideshow {
 
 impl Bin {
     pub(super) fn new(window: &mut Window, cx: &mut Context<Operator>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search media"));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Search media")));
         cx.observe(&search, |_, _, cx| cx.notify()).detach();
+        // The placeholder is made once: made again in the new language.
+        cx.observe_global_in::<crate::i18n::Language>(window, |this, window, cx| {
+            this.bin.search.update(cx, |s, cx| s.set_placeholder(t!("Search media"), window, cx));
+        })
+        .detach();
         Bin {
             files: vec![],
             search,
@@ -115,11 +120,11 @@ fn detail(m: &Media) -> String {
         ms => format!("{what} · {}", clock(ms as f64 / 1000.)),
     };
     match m.kind {
-        MediaKind::Image => "Image".into(),
-        MediaKind::Video => length("Video"),
-        MediaKind::Audio => length("Audio"),
-        MediaKind::Pdf if m.pages == 1 => "PDF · 1 page".into(),
-        MediaKind::Pdf => format!("PDF · {} pages", m.pages),
+        MediaKind::Image => t!("Image").into(),
+        MediaKind::Video => length(&t!("Video")),
+        MediaKind::Audio => length(&t!("Audio")),
+        MediaKind::Pdf if m.pages == 1 => t!("PDF · 1 page").into(),
+        MediaKind::Pdf => t!("PDF · %{count} pages", count = m.pages).into(),
     }
 }
 
@@ -137,7 +142,7 @@ fn item_of(files: &[&Media]) -> Item {
     let name = match files {
         [] => String::new(),
         [one] => one.name.clone(),
-        [first, rest @ ..] => format!("{} and {} more", first.name, rest.len()),
+        [first, rest @ ..] => t!("%{name} and %{count} more", name = first.name, count = rest.len()).into(),
     };
     Item::Media { ids: files.iter().map(|m| m.id).collect(), name, fill: false, advance: None, repeat: false }
 }
@@ -161,10 +166,12 @@ impl Operator {
     pub(super) fn media_entry(&self, ids: &[i64]) -> (String, bool) {
         let files: Vec<&Media> = ids.iter().filter_map(|id| self.media_file(*id)).collect();
         let detail = match files.as_slice() {
-            [] => "Media deleted".to_string(),
-            _ if files.len() < ids.len() => format!("Slide show · {} of {} files deleted", ids.len() - files.len(), ids.len()),
+            [] => t!("Media deleted").into(),
+            _ if files.len() < ids.len() => {
+                t!("Slide show · %{deleted} of %{count} files deleted", deleted = ids.len() - files.len(), count = ids.len()).into()
+            }
             [one] => detail(one),
-            many => format!("Slide show · {} files", many.len()),
+            many => t!("Slide show · %{count} files", count = many.len()).into(),
         };
         (detail, !files.is_empty())
     }
@@ -196,9 +203,9 @@ impl Operator {
             .iter()
             .map(|m| {
                 let text = match &m.source {
-                    Source::Page(_, page) if pages(m) > 1 => format!("{} · page {page}", m.name),
-                    Source::Video(_) => format!("Video: {}", m.name),
-                    Source::Audio(_) => format!("Audio: {} (plays in the background)", m.name),
+                    Source::Page(_, page) if pages(m) > 1 => t!("%{name} · page %{page}", name = m.name, page = page).into(),
+                    Source::Video(_) => t!("Video: %{name}", name = m.name).into(),
+                    Source::Audio(_) => t!("Audio: %{name} (plays in the background)", name = m.name).into(),
                     _ => m.name.to_string(),
                 };
                 SlideItem { label: "".into(), text: text.into(), caption: "".into(), verses: None, chords: "".into() }
@@ -206,10 +213,10 @@ impl Operator {
             .collect();
         self.group = Arc::default();
         self.footer = "".into();
-        self.item_title = if name.trim().is_empty() { "Media".into() } else { name.clone().into() };
+        self.item_title = if name.trim().is_empty() { t!("Media").into() } else { name.clone().into() };
         self.item_subtitle = match self.bin.slides.len() {
-            1 => "Media".into(),
-            n => format!("Media · {n} slides").into(),
+            1 => t!("Media").into(),
+            n => t!("Media · %{count} slides", count = n).into(),
         };
         // Letterbox bars are black; an audio slide leaves the song theme's background up.
         self.theme = theme::pick(&prefs.themes, &[prefs.song_theme]);
@@ -363,7 +370,7 @@ impl Operator {
         let Some(audio) = &mut self.bin.audio else { return false };
         if let Err(e) = audio.player.poll() {
             log::error!("can't play {}: {e:#}", audio.path.display());
-            window.push_notification(Notification::error(format!("Can't play \"{}\"", audio.name)), cx);
+            window.push_notification(Notification::error(t!("Can't play “%{name}”", name = audio.name)), cx);
             self.bin.audio = None;
             cx.notify();
             return false;
@@ -399,7 +406,7 @@ impl Operator {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some("Add".into()),
+            prompt: Some(t!("Add").into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = paths.await else { return };
@@ -415,7 +422,7 @@ impl Operator {
         let (files, other): (Vec<_>, Vec<_>) = paths.into_iter().partition(|p| MediaKind::of(p).is_some());
         if !other.is_empty() {
             let names: Vec<String> = other.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect();
-            let message = format!("Not added: {}. The media bin takes images, videos, audio and PDFs.", names.join(", "));
+            let message = t!("Not added: %{names}. The media bin takes images, videos, audio and PDFs.", names = names.join(", "));
             window.push_notification(Notification::warning(message), cx);
         }
         if files.is_empty() {
@@ -446,8 +453,11 @@ impl Operator {
                 }
                 this.reload_media(window, cx);
                 if added > 0 {
-                    let files = if added == 1 { "1 file".to_string() } else { format!("{added} files") };
-                    window.push_notification(Notification::success(format!("Added {files} to the media bin.")), cx);
+                    let message = match added {
+                        1 => t!("Added 1 file to the media bin."),
+                        _ => t!("Added %{count} files to the media bin.", count = added),
+                    };
+                    window.push_notification(Notification::success(message), cx);
                 }
             });
         })
@@ -461,15 +471,17 @@ impl Operator {
             let (this, name) = (this.clone(), name.clone());
             alert
                 .confirm()
-                .title(format!("Delete \"{name}\"?"))
-                .description("It is removed from the media bin, and its copy from the library folder.")
-                .ok_text("Delete")
+                .title(t!("Delete “%{name}”?", name = name))
+                .description(t!("It is removed from the media bin, and its copy from the library folder."))
+                .ok_text(t!("Delete"))
+                .cancel_text(t!("Cancel"))
                 .ok_variant(ButtonVariant::Danger)
                 .on_ok(move |_, window, cx| {
                     _ = this.update(cx, |this, cx| {
                         let Some(users) = this.report(this.db.delete_media(id), window, cx) else { return };
                         if !users.is_empty() {
-                            let message = format!("\"{name}\" is still used by {}. Remove it there first.", users.join(", "));
+                            let users = users.join(", ");
+                            let message = t!("“%{name}” is still used by %{users}. Remove it there first.", name = name, users = users);
                             window.push_notification(Notification::warning(message), cx);
                         }
                         this.reload_media(window, cx);
@@ -513,9 +525,9 @@ impl Operator {
         let plays = kinds.iter().any(|k| matches!(k, MediaKind::Video | MediaKind::Audio));
         let entity = cx.entity().downgrade();
         let label: SharedString = match advance {
-            Some(s) => format!("Every {s} s").into(),
-            None if fill => "Fill".into(),
-            None => "Letterbox".into(),
+            Some(s) => t!("Every %{seconds} s", seconds = s).into(),
+            None if fill => t!("Fill").into(),
+            None => t!("Letterbox").into(),
         };
         Some(
             Button::new("media-options")
@@ -524,7 +536,7 @@ impl Operator {
                 .icon(IconName::Settings2)
                 .label(label)
                 .dropdown_caret(true)
-                .tooltip("How this media shows")
+                .tooltip(t!("How this media shows"))
                 .dropdown_menu(move |menu, _, _| {
                     let choose = |menu: PopupMenu, label: SharedString, checked: bool, item: Item| {
                         let entity = entity.clone();
@@ -533,17 +545,17 @@ impl Operator {
                         }))
                     };
                     let with = |fill: bool, advance: Option<u32>, repeat: bool| Item::Media { ids: ids.clone(), name: name.clone(), fill, advance, repeat };
-                    let menu = choose(menu, "Letterbox".into(), !fill, with(false, advance, repeat));
-                    let mut menu = choose(menu, "Fill the screen".into(), fill, with(true, advance, repeat));
+                    let menu = choose(menu, t!("Letterbox").into(), !fill, with(false, advance, repeat));
+                    let mut menu = choose(menu, t!("Fill the screen").into(), fill, with(true, advance, repeat));
                     if pictures {
-                        menu = choose(menu.separator(), "Advance by hand".into(), advance.is_none(), with(fill, None, repeat));
+                        menu = choose(menu.separator(), t!("Advance by hand").into(), advance.is_none(), with(fill, None, repeat));
                         for s in ADVANCE {
-                            let label = format!("Every {s} seconds, looping").into();
+                            let label = t!("Every %{seconds} seconds, looping", seconds = s).into();
                             menu = choose(menu, label, advance == Some(s), with(fill, Some(s), repeat));
                         }
                     }
                     if plays {
-                        menu = choose(menu.separator(), "Play again at the end".into(), repeat, with(fill, advance, !repeat));
+                        menu = choose(menu.separator(), t!("Play again at the end").into(), repeat, with(fill, advance, !repeat));
                     }
                     menu
                 }),
@@ -560,17 +572,17 @@ impl Operator {
         if let Some((path, take)) = live.media.as_deref().and_then(Shown::sound)
             && let Some((at, length)) = crate::video::progress(path, take, cx)
         {
-            times.push(format!("Video {} left", clock(length - at)).into());
+            times.push(t!("Video %{time} left", time = clock(length - at)).into());
         }
         if let Some(show) = &self.bin.slideshow {
             let left = show.due.saturating_duration_since(Instant::now()).as_secs_f64().ceil();
-            times.push(format!("Next slide in {}", clock(left)).into());
+            times.push(t!("Next slide in %{time}", time = clock(left)).into());
         }
         if let Some(audio) = &self.bin.audio
             && let Some(length) = audio.player.duration()
             && !audio.player.ended()
         {
-            times.push(format!("Audio {} left", clock(length - audio.player.position())).into());
+            times.push(t!("Audio %{time} left", time = clock(length - audio.player.position())).into());
         }
         times
     }
@@ -597,7 +609,7 @@ impl Operator {
             v_flex()
                 .gap_1()
                 .pt_2()
-                .child(div().text_xs().font_semibold().text_color(theme.muted_foreground).child("AUDIO"))
+                .child(div().text_xs().font_semibold().text_color(theme.muted_foreground).child(t!("AUDIO")))
                 .child(
                     h_flex()
                         .gap_1()
@@ -605,7 +617,7 @@ impl Operator {
                         .child(div().flex_1().min_w_0().text_sm().truncate().child(audio.name.clone()))
                         .child(div().text_xs().text_color(theme.muted_foreground).child(times)),
                 )
-                .child(Slider::new(&audio.position).accessibility_label("Audio position"))
+                .child(Slider::new(&audio.position).accessibility_label(t!("Audio position")))
                 .child(
                     h_flex()
                         .gap_1()
@@ -614,8 +626,8 @@ impl Operator {
                                 .small()
                                 .ghost()
                                 .icon(if playing { IconName::Pause } else { IconName::Play })
-                                .accessibility_label(if playing { "Pause" } else { "Play" })
-                                .tooltip(if playing { "Pause" } else { "Play" })
+                                .accessibility_label(if playing { t!("Pause") } else { t!("Play") })
+                                .tooltip(if playing { t!("Pause") } else { t!("Play") })
                                 .on_click(cx.listener(|this, _, window, cx| this.toggle_audio(window, cx))),
                         )
                         .child(
@@ -623,15 +635,15 @@ impl Operator {
                                 .small()
                                 .ghost()
                                 .icon(IconName::Square)
-                                .accessibility_label("Stop")
-                                .tooltip("Stop and close the audio")
+                                .accessibility_label(t!("Stop"))
+                                .tooltip(t!("Stop and close the audio"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.bin.audio = None;
                                     cx.notify();
                                 })),
                         )
                         .child(Icon::new(IconName::Volume2).small().text_color(theme.muted_foreground))
-                        .child(div().flex_1().child(Slider::new(&audio.volume).accessibility_label("Audio volume"))),
+                        .child(div().flex_1().child(Slider::new(&audio.volume).accessibility_label(t!("Audio volume")))),
                 ),
         )
     }
@@ -673,14 +685,14 @@ impl Operator {
                             .small()
                             .ghost()
                             .icon(IconName::Plus)
-                            .accessibility_label("Add media")
-                            .tooltip("Add images, videos, audio or PDFs (or drop them on the window)")
+                            .accessibility_label(t!("Add media"))
+                            .tooltip(t!("Add images, videos, audio or PDFs (or drop them on the window)"))
                             .on_click(cx.listener(|this, _, window, cx| this.choose_media_files(window, cx))),
                     ),
             )
             .when(copying > 0, |d| {
-                let files = if copying == 1 { "1 file".to_string() } else { format!("{copying} files") };
-                d.child(div().px_3().pt_1().text_xs().text_color(theme.muted_foreground).child(format!("Copying {files}…")))
+                let text = if copying == 1 { t!("Copying 1 file…") } else { t!("Copying %{count} files…", count = copying) };
+                d.child(div().px_3().pt_1().text_xs().text_color(theme.muted_foreground).child(text))
             })
             .child(
                 v_flex()
@@ -701,25 +713,28 @@ impl Operator {
                             let (e1, e2, e3, e4) = (entity.clone(), entity.clone(), entity.clone(), entity.clone());
                             let (load, add) = (single.clone(), single.clone());
                             let menu = menu
-                                .item(PopupMenuItem::new("Load").on_click(move |_, window, cx| {
+                                .item(PopupMenuItem::new(t!("Load")).on_click(move |_, window, cx| {
                                     _ = e1.update(cx, |this, cx| this.load_media_item(load.clone(), window, cx));
                                 }))
-                                .item(PopupMenuItem::new("Add to service").on_click(move |_, window, cx| {
+                                .item(PopupMenuItem::new(t!("Add to service")).on_click(move |_, window, cx| {
                                     _ = e2.update(cx, |this, cx| this.add_to_service(add.clone(), window, cx));
                                 }));
                             let menu = match picked_item.clone().filter(|_| is_picked) {
-                                Some(show) => menu.item(PopupMenuItem::new("Add the picked files as one slide show").on_click(
+                                Some(show) => menu.item(PopupMenuItem::new(t!("Add the picked files as one slide show")).on_click(
                                     move |_, window, cx| {
                                         _ = e3.update(cx, |this, cx| this.add_to_service(show.clone(), window, cx));
                                     },
                                 )),
                                 None => menu,
                             };
-                            menu.separator().item(PopupMenuItem::new("Delete…").on_click(move |_, window, cx| {
+                            menu.separator().item(PopupMenuItem::new(t!("Delete…")).on_click(move |_, window, cx| {
                                 _ = e4.update(cx, |this, cx| this.confirm_delete_media(id, window, cx));
                             }))
                         };
-                        let spoken = format!("{}, {}{}", m.name, detail(&m), if is_picked { ", picked" } else { "" });
+                        let spoken = match is_picked {
+                            true => t!("%{name}, %{detail}, picked", name = m.name, detail = detail(&m)).into_owned(),
+                            false => format!("{}, {}", m.name, detail(&m)),
+                        };
                         h_flex()
                             .id(("media", id as u64))
                             .role(Role::Button)
@@ -742,7 +757,10 @@ impl Operator {
                                     .child(div().text_xs().text_color(theme.muted_foreground).truncate().child(detail(&m))),
                             )
                             .when(is_picked, |d| d.child(Icon::new(IconName::Check).small().text_color(theme.primary)))
-                            .tooltip(move |window, cx| Tooltip::new("Click to load, ⌘-click to pick for a slide show").build(window, cx))
+                            .tooltip(move |window, cx| {
+                                let tip = SharedString::from(t!("Click to load, ⌘-click to pick for a slide show"));
+                                Tooltip::new(tip).build(window, cx)
+                            })
                             .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                                 if e.modifiers().platform {
                                     match this.bin.picked.iter().position(|p| *p == id) {
@@ -757,19 +775,20 @@ impl Operator {
                             .context_menu(menu)
                     }))
                     .when(empty, |d| {
+                        let body = t!("Add images, videos, audio or PDFs, or drop them here.");
                         d.child(
-                            empty_state(IconName::Images, "No media yet", "Add images, videos, audio or PDFs, or drop them here.", cx)
+                            empty_state(IconName::Images, t!("No media yet"), body, cx)
                                 .child(
                                     Button::new("first-media")
                                         .small()
                                         .icon(IconName::Plus)
-                                        .label("Add media…")
+                                        .label(t!("Add media…"))
                                         .on_click(cx.listener(|this, _, window, cx| this.choose_media_files(window, cx))),
                                 ),
                         )
                     })
                     .when(!empty && self.bin.files.iter().all(|m| !m.name.to_lowercase().contains(&query)), |d| {
-                        d.child(div().p_2().text_sm().text_color(theme.muted_foreground).child("No media matches your search"))
+                        d.child(div().p_2().text_sm().text_color(theme.muted_foreground).child(t!("No media matches your search")))
                     }),
             )
             .when_some(picked_item.filter(|_| !picked.is_empty()), |d, show| {
@@ -782,20 +801,20 @@ impl Operator {
                         .py_1p5()
                         .border_t_1()
                         .border_color(theme.border)
-                        .child(div().flex_1().text_xs().text_color(theme.muted_foreground).child(format!("{count} picked")))
+                        .child(div().flex_1().text_xs().text_color(theme.muted_foreground).child(t!("%{count} picked", count = count)))
                         .child(
                             Button::new("load-picked")
                                 .xsmall()
                                 .outline()
-                                .label("Load")
-                                .tooltip("Load the picked files as one slide show")
+                                .label(t!("Load"))
+                                .tooltip(t!("Load the picked files as one slide show"))
                                 .on_click(cx.listener(move |this, _, window, cx| this.load_media_item(show.clone(), window, cx))),
                         )
                         .child(
                             Button::new("add-picked")
                                 .xsmall()
                                 .outline()
-                                .label("Add to service")
+                                .label(t!("Add to service"))
                                 .on_click(cx.listener(move |this, _, window, cx| _ = this.add_to_service(add.clone(), window, cx))),
                         )
                         .child(
@@ -803,8 +822,8 @@ impl Operator {
                                 .xsmall()
                                 .ghost()
                                 .icon(IconName::X)
-                                .accessibility_label("Clear the picked files")
-                                .tooltip("Clear the picked files")
+                                .accessibility_label(t!("Clear the picked files"))
+                                .tooltip(t!("Clear the picked files"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.bin.picked.clear();
                                     cx.notify();

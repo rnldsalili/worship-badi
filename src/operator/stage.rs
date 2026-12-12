@@ -68,7 +68,9 @@ const ITEM_CLOSING: i64 = 60;
 const FLASH: Duration = Duration::from_secs(3);
 /// Sermon lengths offered in the Stage menu, in minutes.
 const SERMON_LENGTHS: [u32; 10] = [10, 15, 20, 25, 30, 35, 40, 45, 50, 60];
-const MESSAGE_PRESETS: [&str; 5] = ["Repeat chorus", "One more time", "Wrap up", "5 minutes", "2 minutes"];
+/// Sent in the language showing: the app's words, not the operator's.
+const MESSAGE_PRESETS: [&str; 5] =
+    [tk!("Repeat chorus"), tk!("One more time"), tk!("Wrap up"), tk!("5 minutes"), tk!("2 minutes")];
 
 /// What the stage display shows, picked in the Stage menu (`stage_layout` setting).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -89,11 +91,11 @@ pub(super) enum StageLayout {
 impl StageLayout {
     /// Each layout, its settings value and its menu label.
     const ALL: [(StageLayout, &str, &str); 5] = [
-        (StageLayout::Lyrics, "lyrics", "Lyrics"),
-        (StageLayout::Large, "large", "Lyrics, large"),
-        (StageLayout::NextUp, "next", "Next up"),
-        (StageLayout::Timer, "timer", "Timer"),
-        (StageLayout::Chords, "chords", "Chords"),
+        (StageLayout::Lyrics, "lyrics", tk!("Lyrics")),
+        (StageLayout::Large, "large", tk!("Lyrics, large")),
+        (StageLayout::NextUp, "next", tk!("Next up")),
+        (StageLayout::Timer, "timer", tk!("Timer")),
+        (StageLayout::Chords, "chords", tk!("Chords")),
     ];
 
     /// A saved setting's layout; missing or unknown is Lyrics.
@@ -167,9 +169,9 @@ fn sermon_text(elapsed: Duration, target_minutes: u32) -> (String, Pace) {
 fn item_left_text(left_secs: i64) -> (String, Pace) {
     let text = |secs: i64| elapsed_text(Duration::from_secs(secs.unsigned_abs()));
     match left_secs {
-        s if s < 0 => (format!("+{} over", text(s)), Pace::Over),
-        s if s <= ITEM_CLOSING => (format!("{} left", text(s)), Pace::Closing),
-        s => (format!("{} left", text(s)), Pace::OnTime),
+        s if s < 0 => (t!("+%{time} over", time = text(s)).into(), Pace::Over),
+        s if s <= ITEM_CLOSING => (t!("%{time} left", time = text(s)).into(), Pace::Closing),
+        s => (t!("%{time} left", time = text(s)).into(), Pace::OnTime),
     }
 }
 
@@ -271,7 +273,7 @@ impl Operator {
 
     /// The Stage menu's message dialog: type a message, or send a preset with one click.
     fn open_stage_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Message for the stage"));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Message for the stage")));
         input.update(cx, |s, cx| s.focus(window, cx));
         cx.subscribe_in(&input, window, |this, input, event, window, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
@@ -289,9 +291,10 @@ impl Operator {
                     window.close_dialog(cx);
                 }
             };
-            let presets = MESSAGE_PRESETS.iter().enumerate().map(|(ix, text)| {
-                let button = Button::new(("stage-preset", ix)).small().outline().label(*text);
-                button.on_click(send((*text).into(), this.clone()))
+            let presets = MESSAGE_PRESETS.iter().enumerate().map(|(ix, &text)| {
+                let text: SharedString = t!(text).into();
+                let button = Button::new(("stage-preset", ix)).small().outline().label(text.clone());
+                button.on_click(send(text, this.clone()))
             });
             let typed = {
                 let (input, this) = (input.clone(), this.clone());
@@ -302,12 +305,12 @@ impl Operator {
                 }
             };
             dialog
-                .title("Stage message")
+                .title(t!("Stage message"))
                 .w(px(440.))
                 .child(
                     v_flex()
                         .gap_3()
-                        .child("Shown large on the stage display only, until you clear it. The audience never sees it.")
+                        .child(t!("Shown large on the stage display only, until you clear it. The audience never sees it."))
                         .child(Input::new(&input))
                         .child(h_flex().flex_wrap().gap_2().children(presets)),
                 )
@@ -317,11 +320,11 @@ impl Operator {
                         .justify_end()
                         .child(
                             Button::new("stage-message-clear")
-                                .label("Clear")
+                                .label(t!("Clear"))
                                 .disabled(!showing)
                                 .on_click(send(SharedString::default(), this.clone())),
                         )
-                        .child(Button::new("stage-message-send").primary().label("Send").on_click(typed)),
+                        .child(Button::new("stage-message-send").primary().label(t!("Send")).on_click(typed)),
                 )
         });
     }
@@ -336,10 +339,10 @@ impl Operator {
         let Some(op) = entity.upgrade() else { return menu };
         let controls = &op.read(cx).stage_controls;
         let (layout, minutes, showing) = (controls.layout, controls.sermon_minutes, controls.message.is_some());
-        let timers = [(false, "service", controls.service), (true, "sermon", controls.sermon)];
-        let menu = StageLayout::ALL.iter().fold(menu.separator().label("Layout"), |menu, &(l, _, label)| {
+        let timers = [(false, controls.service), (true, controls.sermon)];
+        let menu = StageLayout::ALL.iter().fold(menu.separator().label(t!("Layout")), |menu, &(l, _, label)| {
             let entity = entity.clone();
-            menu.item(PopupMenuItem::new(label).checked(layout == l).on_click(move |_, window, cx| {
+            menu.item(PopupMenuItem::new(t!(label)).checked(layout == l).on_click(move |_, window, cx| {
                 _ = entity.update(cx, |this, cx| this.set_stage_layout(l, window, cx));
             }))
         });
@@ -348,48 +351,56 @@ impl Operator {
             let transpose = controls.transpose;
             let step = |label: &'static str, to: i32| {
                 let entity = entity.clone();
-                PopupMenuItem::new(label).disabled(to == transpose).on_click(move |_, _, cx| {
+                PopupMenuItem::new(t!(label)).disabled(to == transpose).on_click(move |_, _, cx| {
                     _ = entity.update(cx, |this, cx| {
                         this.stage_controls.transpose = to;
                         cx.notify();
                     });
                 })
             };
-            let shown = if transpose == 0 { "none".to_string() } else { format!("{transpose:+}") };
+            let heading = match transpose {
+                0 => t!("Transpose for the band · none"),
+                _ => t!("Transpose for the band · %{steps}", steps = format!("{transpose:+}")),
+            };
             menu.separator()
-                .label(format!("Transpose for the band · {shown}"))
-                .item(step("Down a semitone", (transpose - 1).max(-11)))
-                .item(step("Up a semitone", (transpose + 1).min(11)))
-                .item(step("Reset", 0))
+                .label(heading)
+                .item(step(tk!("Down a semitone"), (transpose - 1).max(-11)))
+                .item(step(tk!("Up a semitone"), (transpose + 1).min(11)))
+                .item(step(tk!("Reset"), 0))
         };
-        let menu = timers.into_iter().fold(menu.separator().label("Timers"), |menu, (sermon, name, timer)| {
-            let verb = if timer.since.is_some() { "Pause" } else { "Start" };
-            let key = if sermon { " (⌘⇧T)" } else { "" };
+        let menu = timers.into_iter().fold(menu.separator().label(t!("Timers")), |menu, (sermon, timer)| {
+            let (toggle_label, reset_label) = match (sermon, timer.since.is_some()) {
+                (false, false) => (t!("Start service timer"), t!("Reset service timer")),
+                (false, true) => (t!("Pause service timer"), t!("Reset service timer")),
+                (true, false) => (t!("Start sermon timer (⌘⇧T)"), t!("Reset sermon timer")),
+                (true, true) => (t!("Pause sermon timer (⌘⇧T)"), t!("Reset sermon timer")),
+            };
             let (toggle, reset) = (entity.clone(), entity.clone());
-            menu.item(PopupMenuItem::new(format!("{verb} {name} timer{key}")).on_click(move |_, _, cx| {
+            menu.item(PopupMenuItem::new(toggle_label).on_click(move |_, _, cx| {
                 _ = toggle.update(cx, |this, cx| this.toggle_timer(sermon, cx));
             }))
             .item(
-                PopupMenuItem::new(format!("Reset {name} timer"))
+                PopupMenuItem::new(reset_label)
                     .disabled(timer.shown(Instant::now()).is_none())
                     .on_click(move |_, _, cx| _ = reset.update(cx, |this, cx| this.reset_timer(sermon, cx))),
             )
         });
         let lengths = entity.clone();
-        let menu = menu.submenu(format!("Sermon length · {minutes} min"), window, cx, move |menu, _, _| {
+        let menu = menu.submenu(t!("Sermon length · %{minutes} min", minutes = minutes), window, cx, move |menu, _, _| {
             SERMON_LENGTHS.iter().fold(menu, |menu, &m| {
                 let entity = lengths.clone();
-                menu.item(PopupMenuItem::new(format!("{m} minutes")).checked(m == minutes).on_click(move |_, window, cx| {
+                let item = PopupMenuItem::new(t!("%{minutes} minutes", minutes = m)).checked(m == minutes);
+                menu.item(item.on_click(move |_, window, cx| {
                     _ = entity.update(cx, |this, cx| this.set_sermon_minutes(m, window, cx));
                 }))
             })
         });
         let (open, clear) = (entity.clone(), entity);
         menu.separator()
-            .item(PopupMenuItem::new("Stage message…").on_click(move |_, window, cx| {
+            .item(PopupMenuItem::new(t!("Stage message…")).on_click(move |_, window, cx| {
                 _ = open.update(cx, |this, cx| this.open_stage_message(window, cx));
             }))
-            .item(PopupMenuItem::new("Clear stage message").disabled(!showing).on_click(move |_, _, cx| {
+            .item(PopupMenuItem::new(t!("Clear stage message")).disabled(!showing).on_click(move |_, _, cx| {
                 _ = clear.update(cx, |this, cx| this.send_stage_message("", cx));
             }))
     }
@@ -397,7 +408,7 @@ impl Operator {
     /// The toolbar's readout of running stage timers; clicking starts or pauses the sermon timer.
     pub(super) fn render_stage_timers(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let (service, sermon) = self.stage_controls.readouts(Instant::now());
-        let parts = [service.map(|t| format!("Service {t}")), sermon.map(|(t, _)| format!("Sermon {t}"))];
+        let parts = [service.map(|t| t!("Service %{time}", time = t)), sermon.map(|(t, _)| t!("Sermon %{time}", time = t))];
         let label = parts.into_iter().flatten().collect::<Vec<_>>().join(" · ");
         (!label.is_empty()).then(|| {
             let target = self.stage_controls.sermon_minutes;
@@ -406,9 +417,10 @@ impl Operator {
                 .ghost()
                 .icon(IconName::Timer)
                 .label(label)
-                .tooltip(format!(
+                .tooltip(t!(
                     "Timers on the stage display. Click to start or pause the sermon timer (⌘⇧T); \
-                     its target is {target} minutes"
+                     its target is %{minutes} minutes",
+                    minutes = target
                 ))
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_timer(true, cx)))
         })
@@ -436,7 +448,7 @@ impl Operator {
         if let Some(uuid) = &uuid
             && stage_screen(Some(uuid), output_on.as_deref(), &screens).is_none()
         {
-            let notice = "That display shows the audience output. Pick another one for the stage display.";
+            let notice = t!("That display shows the audience output. Pick another one for the stage display.");
             window.push_notification(Notification::warning(notice).id::<StageNotice>(), cx);
             return;
         }
@@ -486,8 +498,8 @@ impl Operator {
                 }
                 if let (Some(Ok(_)), None, Some(chosen)) = (&now_on, want, &self.stage_display) {
                     let notice = match screens.iter().any(|(u, _)| u.as_ref() == Some(chosen)) {
-                        true => "Stage display hidden: its display now shows the audience output.",
-                        false => "Stage display disconnected. It comes back when the display reconnects.",
+                        true => t!("Stage display hidden: its display now shows the audience output."),
+                        false => t!("Stage display disconnected. It comes back when the display reconnects."),
                     };
                     window.push_notification(Notification::warning(notice).id::<StageNotice>(), cx);
                 }
@@ -503,7 +515,7 @@ impl Operator {
 
     fn open_stage(&mut self, display: &Rc<dyn PlatformDisplay>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(uuid) = display_uuid(display) else { return };
-        let (options, cover) = projection_window(display, "Stage display", cx);
+        let (options, cover) = projection_window(display, &t!("Stage display"), cx);
         let this = cx.entity().downgrade();
         let sync = Self::from_outside(window, cx, Self::sync_stage);
         let task = cx.open_window(options, move |window, cx| {
@@ -557,9 +569,9 @@ impl Operator {
         let chosen = self.stage_display.clone();
         let shown = chosen.as_ref().and_then(|c| screens.iter().position(|(u, _)| u.as_ref() == Some(c)));
         let label = match (&chosen, shown.filter(|_| self.stage.is_some())) {
-            (None, _) => "Stage off".to_string(),
-            (Some(_), Some(ix)) => format!("Stage · Display {}", ix + 1),
-            (Some(_), None) => "Stage · waiting".to_string(),
+            (None, _) => t!("Stage off"),
+            (Some(_), Some(ix)) => t!("Stage · Display %{n}", n = ix + 1),
+            (Some(_), None) => t!("Stage · waiting"),
         };
         let entity = cx.entity().downgrade();
         Button::new("stage")
@@ -567,10 +579,10 @@ impl Operator {
             .ghost()
             .icon(IconName::MonitorSpeaker)
             .label(label)
-            .tooltip("Stage display for the band: display, layout, timers and message (⌘⇧M)")
+            .tooltip(t!("Stage display for the band: display, layout, timers and message (⌘⇧M)"))
             .dropdown_menu(move |menu, window, cx| {
                 let off = entity.clone();
-                let menu = menu.item(PopupMenuItem::new("Off").checked(chosen.is_none()).on_click(move |_, window, cx| {
+                let menu = menu.item(PopupMenuItem::new(t!("Off")).checked(chosen.is_none()).on_click(move |_, window, cx| {
                     _ = off.update(cx, |this, cx| this.choose_stage(None, window, cx));
                 }));
                 let menu = displays.iter().enumerate().fold(menu.separator(), |menu, (ix, d)| {
@@ -578,7 +590,7 @@ impl Operator {
                     // The audience output's display is listed, so the reason is plain, but can't be picked.
                     let free = stage_screen(Some(&uuid), output_on.as_deref(), &screens).is_some();
                     let name = display_name(ix, d, primary);
-                    let label = if free { name } else { format!("{name} · audience output") };
+                    let label = if free { name } else { t!("%{name} · audience output", name = name).into_owned() };
                     let entity = entity.clone();
                     let checked = chosen.as_deref() == Some(uuid.as_str());
                     menu.item(PopupMenuItem::new(label).checked(checked).disabled(!free).on_click(move |_, window, cx| {
@@ -595,7 +607,7 @@ impl Operator {
         let entry = |id: Option<i64>| self.service.iter().find(|e| Some(e.id) == id).map(|e| e.label.clone());
         // The next item with its planned length, so the band knows how long it runs.
         let with_length = |e: &service::Entry| match e.planned_minutes {
-            Some(m) => format!("{} · {m} min", e.label).into(),
+            Some(m) => t!("%{item} · %{minutes} min", item = e.label, minutes = m).into(),
             None => e.label.clone(),
         };
         let (next, next_section) = self.up_next(cx);
@@ -778,9 +790,9 @@ impl Render for StageView {
         };
         let now_line = joined([&info.title, &info.section]);
         let badge = match (info.black, info.cleared) {
-            (true, _) => Some(("BLACK", rgb(0x525252), white())),
-            _ if info.logo => Some(("LOGO", rgb(0x2563eb), white())),
-            (false, true) => Some(("CLEARED", rgb(0xfbbf24), black())),
+            (true, _) => Some((t!("BLACK"), rgb(0x525252), white())),
+            _ if info.logo => Some((t!("LOGO"), rgb(0x2563eb), white())),
+            (false, true) => Some((t!("CLEARED"), rgb(0xfbbf24), black())),
             _ => None,
         };
         let pace_color = |pace: Pace| match pace {
@@ -798,25 +810,25 @@ impl Render for StageView {
                 d.child(pill.bg(bg).text_color(fg).child(text))
             })
             .when_some(info.on_screen.clone(), |d, text| {
-                d.child(div().max_w(px(60. * vh)).truncate().text_color(rgb(AMBER)).child(format!("On screen: {text}")))
+                d.child(div().max_w(px(60. * vh)).truncate().text_color(rgb(AMBER)).child(t!("On screen: %{text}", text = text)))
             })
-            .when_some(info.countdown.clone(), |d, left| d.child(format!("Countdown {left}")))
+            .when_some(info.countdown.clone(), |d, left| d.child(t!("Countdown %{time}", time = left)))
             .when_some(info.media_times.clone(), |d, times| d.child(div().text_color(white()).child(times)))
             // Layouts without a NEXT bar say what comes next up here.
             .when(matches!(info.layout, StageLayout::Large | StageLayout::Timer) && !info.next_item.is_empty(), |d| {
-                d.child(div().max_w(px(50. * vh)).truncate().child(format!("Then: {}", info.next_item)))
+                d.child(div().max_w(px(50. * vh)).truncate().child(t!("Then: %{item}", item = info.next_item)))
             })
             .when(!timer, |d| {
                 d.when_some(info.item_left.clone(), |d, (t, pace)| {
-                    d.child(div().text_color(pace_color(pace)).child(format!("Item {t}")))
+                    d.child(div().text_color(pace_color(pace)).child(t!("Item %{time}", time = t)))
                 })
-                .when_some(info.service_timer.clone(), |d, t| d.child(format!("Service {t}"))).when_some(
+                .when_some(info.service_timer.clone(), |d, t| d.child(t!("Service %{time}", time = t))).when_some(
                     info.sermon_timer.clone(),
-                    |d, (t, pace)| d.child(div().text_color(pace_color(pace)).child(format!("Sermon {t}"))),
+                    |d, (t, pace)| d.child(div().text_color(pace_color(pace)).child(t!("Sermon %{time}", time = t))),
                 )
             })
             .when(info.layout == StageLayout::Chords && info.transpose != 0, |d| {
-                d.child(div().text_color(white()).child(format!("Transpose {:+}", info.transpose)))
+                d.child(div().text_color(white()).child(t!("Transpose %{steps}", steps = format!("{:+}", info.transpose))))
             })
             .when(!timer, |d| d.child(div().font_weight(FontWeight::BOLD).text_color(white()).child(clock.clone())));
         // Shown large, flashing between amber and white for its first seconds (steady with Reduce
@@ -844,10 +856,10 @@ impl Render for StageView {
             d.border_t_1()
                 .border_color(rgb(0x404040))
                 .text_size(px(3. * vh))
-                .child(div().flex_none().font_weight(FontWeight::BOLD).child("NEXT"))
+                .child(div().flex_none().font_weight(FontWeight::BOLD).child(t!("NEXT")))
                 .child(div().flex_1().min_w_0().truncate().child(info.next_section.clone()))
                 .when(!info.next_item.is_empty(), |d| {
-                    d.child(div().min_w_0().truncate().child(format!("Then: {}", info.next_item)))
+                    d.child(div().min_w_0().truncate().child(t!("Then: %{item}", item = info.next_item)))
                 })
         };
         let page = v_flex()
@@ -893,14 +905,14 @@ impl Render for StageView {
                 let readout = |label: &'static str, text: SharedString, color: Hsla| {
                     v_flex()
                         .items_center()
-                        .child(div().text_size(px(3.6 * vh)).child(label))
+                        .child(div().text_size(px(3.6 * vh)).child(t!(label)))
                         .child(div().text_size(px(16. * vh)).font_weight(FontWeight::BOLD).text_color(color).child(text))
                 };
                 let timers = h_flex()
                     .gap(px(8. * vh))
-                    .when_some(info.item_left.clone(), |d, (t, pace)| d.child(readout("ITEM", t, pace_color(pace))))
-                    .when_some(info.service_timer.clone(), |d, t| d.child(readout("SERVICE", t, white())))
-                    .when_some(info.sermon_timer.clone(), |d, (t, pace)| d.child(readout("SERMON", t, pace_color(pace))));
+                    .when_some(info.item_left.clone(), |d, (t, pace)| d.child(readout(tk!("ITEM"), t, pace_color(pace))))
+                    .when_some(info.service_timer.clone(), |d, t| d.child(readout(tk!("SERVICE"), t, white())))
+                    .when_some(info.sermon_timer.clone(), |d, (t, pace)| d.child(readout(tk!("SERMON"), t, pace_color(pace))));
                 page.child(
                     v_flex()
                         .flex_1()

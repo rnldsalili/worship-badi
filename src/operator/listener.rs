@@ -37,18 +37,18 @@ pub(super) fn bind_keys(cx: &mut App) {
     ]);
 }
 
-/// The palette's Listener rows (`palette_groups`).
+/// The palette's Listener rows (`palette_groups`): English keys, which the palette translates.
 pub(super) fn palette_actions() -> [(&'static str, Option<Box<dyn Action>>); 3] {
     [
-        ("Start/stop listening (Sermon Listener)", Some(Box::new(ToggleListening))),
-        ("Captions on the output (on/off)", Some(Box::new(ToggleCaptions))),
-        ("Listen tab", Some(Box::new(ShowListener))),
+        (tk!("Start/stop listening (Sermon Listener)"), Some(Box::new(ToggleListening))),
+        (tk!("Captions on the output (on/off)"), Some(Box::new(ToggleCaptions))),
+        (tk!("Listen tab"), Some(Box::new(ShowListener))),
     ]
 }
 
 /// Said wherever captions are turned on.
-const CAPTIONS_TIP: &str = "Captions: what the preacher says, on the output (⌘⇧C). Machine-made on this Mac, so they \
-                            can be wrong; nothing is recorded.";
+const CAPTIONS_TIP: &str = tk!("Captions: what the preacher says, on the output (⌘⇧C). Machine-made on this Mac, so \
+                                they can be wrong; nothing is recorded.");
 
 #[derive(Default)]
 pub(super) struct Listener {
@@ -143,17 +143,20 @@ impl Operator {
             Ok(locale) => locale,
             Err(locale) => {
                 let name = listener::language_name(&locale);
-                let message = format!(
-                    "{name} can't be recognized on this Mac, and the Sermon Listener never sends audio to a server. \
+                let message = t!(
+                    "%{name} can't be recognized on this Mac, and the Sermon Listener never sends audio to a server. \
                      Add it under System Settings → Keyboard → Dictation → Languages, or choose another language in \
-                     Settings → General → Sermon Listener."
+                     Settings → General → Sermon Listener.",
+                    name = name
                 );
                 return window.push_notification(Notification::warning(message), cx);
             }
         };
         if !bundled() {
-            let message = "The Sermon Listener works in the Worship Badi app only: macOS asks for speech recognition \
-                           permission for an app bundle, not for a binary started with cargo run.";
+            let message = t!(
+                "The Sermon Listener works in the Worship Badi app only: macOS asks for speech recognition \
+                 permission for an app bundle, not for a binary started with cargo run."
+            );
             return window.push_notification(Notification::warning(message), cx);
         }
         let language = on_device.iter().find(|l| *l.tag() == locale).map_or_else(|| locale.clone(), |l| l.name().to_string());
@@ -227,17 +230,19 @@ impl Operator {
                 self.stop_listening(cx);
                 let language = &self.listener.language;
                 let message = match error {
-                    SpeechError::PermissionDenied => "Worship Badi isn't allowed to listen. Allow it under System \
-                        Settings → Privacy & Security → Microphone and → Speech Recognition, then press ⌘⇧L again."
-                        .to_string(),
-                    SpeechError::NoInputDevice => {
-                        "No microphone found. Connect one, or pick an input in System Settings → Sound.".into()
-                    }
-                    SpeechError::Unsupported => format!(
-                        "Speech recognition in {language} isn't available on this Mac right now. Check that it is listed \
-                         under System Settings → Keyboard → Dictation → Languages."
+                    SpeechError::PermissionDenied => t!(
+                        "Worship Badi isn't allowed to listen. Allow it under System Settings → Privacy & Security → \
+                         Microphone and → Speech Recognition, then press ⌘⇧L again."
                     ),
-                    error => format!("The Sermon Listener stopped: {error}"),
+                    SpeechError::NoInputDevice => {
+                        t!("No microphone found. Connect one, or pick an input in System Settings → Sound.")
+                    }
+                    SpeechError::Unsupported => t!(
+                        "Speech recognition in %{language} isn't available on this Mac right now. Check that it is \
+                         listed under System Settings → Keyboard → Dictation → Languages.",
+                        language = language
+                    ),
+                    error => t!("The Sermon Listener stopped: %{error}", error = error.to_string()),
                 };
                 window.push_notification(Notification::warning(message), cx);
             }
@@ -261,10 +266,14 @@ impl Operator {
         let fast = l.started.is_none_or(|t| t.elapsed() < FAST_END);
         l.fast_ends = if fast { l.fast_ends + 1 } else { 0 };
         if l.fast_ends >= MAX_FAST_ENDS {
+            let message = match &failed {
+                Some(why) => t!("The Sermon Listener stopped: %{error}", error = why),
+                None => t!("The Sermon Listener stopped: speech recognition keeps ending."),
+            };
             let why = failed.unwrap_or_else(|| "speech recognition keeps ending".into());
             log::error!("Sermon Listener stopped: {why}");
             self.stop_listening(cx);
-            return window.push_notification(Notification::error(format!("The Sermon Listener stopped: {why}")), cx);
+            return window.push_notification(Notification::error(message), cx);
         }
         if !fast {
             return speech.update(cx, |speech, cx| speech.start(cx));
@@ -312,7 +321,7 @@ impl Operator {
     /// The verse text of queue entry `ix` in the Bible tab's translation, read once per translation.
     fn heard_text(&mut self, ix: usize) -> SharedString {
         let Some((bible, version)) = self.bibles.get(self.bible_ix).cloned() else {
-            return "Import a Bible to see the verse".into();
+            return t!("Import a Bible to see the verse").into();
         };
         let entry = &self.listener.queue.entries[ix];
         if let Some((b, text)) = &entry.text
@@ -322,7 +331,10 @@ impl Operator {
         }
         let (r, verse) = (entry.reference.clone(), entry.reference.verse_start.unwrap_or(1));
         let text = match self.db.verses(bible, r.book, r.chapter) {
-            Ok(verses) => verses.into_iter().find(|v| v.verse == verse).map_or_else(|| format!("Not in {version}"), |v| v.text),
+            Ok(verses) => verses
+                .into_iter()
+                .find(|v| v.verse == verse)
+                .map_or_else(|| t!("Not in %{version}", version = version).into_owned(), |v| v.text),
             Err(e) => {
                 log::error!("{e:#}");
                 String::new()
@@ -339,17 +351,18 @@ impl Operator {
                 .small()
                 .ghost()
                 .icon(IconName::Mic)
-                .label("Listen")
-                .tooltip("Sermon Listener: queue the Bible references the preacher says (⌘⇧L)")
+                .label(t!("Listen"))
+                .tooltip(t!("Sermon Listener: queue the Bible references the preacher says (⌘⇧L)"))
                 .on_click(cx.listener(|this, _, window, cx| this.toggle_listening(window, cx)))
                 .into_any_element();
         }
         let language = &self.listener.language;
-        let tip: SharedString = format!("Listening in {language}, on this Mac only. Click or ⌘⇧L to stop.").into();
+        let tip: SharedString =
+            t!("Listening in %{language}, on this Mac only. Click or ⌘⇧L to stop.", language = language).into();
         h_flex()
             .id("listening")
             .role(Role::Button)
-            .aria_label("Listening. Stop listening")
+            .aria_label(t!("Listening. Stop listening"))
             .gap_1p5()
             .px_2()
             .py_0p5()
@@ -360,7 +373,7 @@ impl Operator {
             .font_bold()
             .text_color(white())
             .child(div().size_2().rounded_full().bg(white()))
-            .child("Listening")
+            .child(t!("Listening"))
             .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
             .on_click(cx.listener(|this, _, window, cx| this.toggle_listening(window, cx)))
             .into_any_element()
@@ -388,8 +401,8 @@ impl Operator {
         let heard = listener::tail(heard, 90);
         let theme = cx.theme();
         let status: SharedString = match listening {
-            true => format!("Listening in {}", self.listener.language).into(),
-            false => "Not listening. Audio stays on this Mac; nothing is recorded.".into(),
+            true => t!("Listening in %{language}", language = self.listener.language).into(),
+            false => t!("Not listening. Audio stays on this Mac; nothing is recorded.").into(),
         };
         v_flex()
             .flex_1()
@@ -406,17 +419,17 @@ impl Operator {
                                 Button::new("listen-toggle")
                                     .small()
                                     .icon(IconName::Mic)
-                                    .label(if listening { "Stop listening" } else { "Start listening" })
+                                    .label(if listening { t!("Stop listening") } else { t!("Start listening") })
                                     .when(!listening, |b| b.primary())
-                                    .tooltip("Start or stop the Sermon Listener (⌘⇧L)")
+                                    .tooltip(t!("Start or stop the Sermon Listener (⌘⇧L)"))
                                     .on_click(cx.listener(|this, _, window, cx| this.toggle_listening(window, cx))),
                             )
                             .child(
                                 Switch::new("captions")
                                     .checked(captions)
-                                    .label("Captions")
-                                    .accessibility_label("Captions on the output")
-                                    .tooltip(CAPTIONS_TIP)
+                                    .label(SharedString::from(t!("Captions")))
+                                    .accessibility_label(t!("Captions on the output"))
+                                    .tooltip(t!(CAPTIONS_TIP))
                                     .on_click(cx.listener(|this, _: &bool, window, cx| this.toggle_captions(window, cx))),
                             )
                             .child(div().flex_1())
@@ -425,8 +438,8 @@ impl Operator {
                                     .small()
                                     .ghost()
                                     .icon(IconName::Trash)
-                                    .accessibility_label("Clear queue")
-                                    .tooltip("Clear queue")
+                                    .accessibility_label(t!("Clear queue"))
+                                    .tooltip(t!("Clear queue"))
                                     .disabled(rows.is_empty())
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.listener.queue.entries.clear();
@@ -437,7 +450,7 @@ impl Operator {
                     )
                     .child(div().px_1().text_xs().text_color(theme.muted_foreground).child(status))
                     .when(captions, |d| {
-                        let note = "Captions are on the output. They are machine-made and can be wrong.";
+                        let note = t!("Captions are on the output. They are machine-made and can be wrong.");
                         d.child(div().px_1().text_xs().text_color(theme.warning).child(note))
                     })
                     .when(listening && !heard.is_empty(), |d| {
@@ -457,9 +470,9 @@ impl Operator {
                     .when(rows.is_empty(), |d| {
                         d.child(empty_state(
                             IconName::Mic,
-                            "No references yet",
-                            "Start listening during the sermon: the Bible references the preacher says appear here, \
-                             newest first. Enter or a double click loads one, cued.",
+                            t!("No references yet"),
+                            t!("Start listening during the sermon: the Bible references the preacher says appear here, \
+                                newest first. Enter or a double click loads one, cued."),
                             cx,
                         ))
                     })
@@ -497,8 +510,8 @@ impl Operator {
                                 Button::new(("heard-load", id))
                                     .xsmall()
                                     .outline()
-                                    .label("Load")
-                                    .tooltip("Load this passage, cued (Enter)")
+                                    .label(t!("Load"))
+                                    .tooltip(t!("Load this passage, cued (Enter)"))
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         cx.stop_propagation();
                                         this.load_heard(Some(id), window, cx);

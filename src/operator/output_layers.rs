@@ -18,14 +18,14 @@ pub(super) fn bind_keys(cx: &mut App) {
     ]);
 }
 
-/// The command palette's rows for this module.
+/// The command palette's rows for this module: English keys, which the palette translates.
 pub(super) fn palette_actions() -> [(&'static str, Option<Box<dyn Action>>); 5] {
     [
-        ("Messages", Some(Box::new(OpenMessages))),
-        ("Hide message", Some(Box::new(HideMessage))),
-        ("Toggle overlay", Some(Box::new(ToggleOverlay))),
-        ("Clear background", Some(Box::new(ToggleClearBackground))),
-        ("Clear all", Some(Box::new(ClearAll))),
+        (tk!("Messages"), Some(Box::new(OpenMessages))),
+        (tk!("Hide message"), Some(Box::new(HideMessage))),
+        (tk!("Toggle overlay"), Some(Box::new(ToggleOverlay))),
+        (tk!("Clear background"), Some(Box::new(ToggleClearBackground))),
+        (tk!("Clear all"), Some(Box::new(ClearAll))),
     ]
 }
 
@@ -92,7 +92,7 @@ impl Operator {
         } else if overlay.has_image() {
             self.set_layers(cx, |l| l.overlay = Some(Arc::new(overlay)));
         } else {
-            let notice = "No overlay image yet. Choose one in Settings → General → Overlay.";
+            let notice = t!("No overlay image yet. Choose one in Settings → General → Overlay.");
             window.push_notification(Notification::warning(notice), cx);
         }
     }
@@ -133,7 +133,7 @@ impl Operator {
     pub(super) fn open_messages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let operator = cx.entity().downgrade();
         let panel = cx.new(|cx| MessagesPanel::new(operator, &self.db, window, cx));
-        window.open_dialog(cx, move |dialog, _, _| dialog.title("Messages").w(px(560.)).child(panel.clone()));
+        window.open_dialog(cx, move |dialog, _, _| dialog.title(t!("Messages")).w(px(560.)).child(panel.clone()));
     }
 
     // ---- rendering ---------------------------------------------------------------------
@@ -147,20 +147,20 @@ impl Operator {
             .ghost()
             .icon(IconName::Layers)
             .dropdown_caret(true)
-            .accessibility_label("Clear and layers")
-            .tooltip("Clear the background, message or overlay, or everything (⇧Esc)")
+            .accessibility_label(t!("Clear and layers"))
+            .tooltip(t!("Clear the background, message or overlay, or everything (⇧Esc)"))
             .dropdown_menu(move |menu, _, _| {
-                let item = |label: &'static str, action: Box<dyn Action>| PopupMenuItem::new(label).action(action);
+                let item = |label: &'static str, action: Box<dyn Action>| PopupMenuItem::new(t!(label)).action(action);
                 // Actions go to the operator, whose handlers run each item.
                 menu.action_context(focus.clone())
-                    .item(item("Clear text", Box::new(ToggleClear)).checked(cleared))
-                    .item(item("Clear background", Box::new(ToggleClearBackground)).checked(l.hide_background))
-                    .item(item("Hide message", Box::new(HideMessage)).disabled(l.message.is_none()))
-                    .item(item("Overlay", Box::new(ToggleOverlay)).checked(l.overlay.is_some()))
+                    .item(item(tk!("Clear text"), Box::new(ToggleClear)).checked(cleared))
+                    .item(item(tk!("Clear background"), Box::new(ToggleClearBackground)).checked(l.hide_background))
+                    .item(item(tk!("Hide message"), Box::new(HideMessage)).disabled(l.message.is_none()))
+                    .item(item(tk!("Overlay"), Box::new(ToggleOverlay)).checked(l.overlay.is_some()))
                     .separator()
-                    .item(item("Clear all", Box::new(ClearAll)))
+                    .item(item(tk!("Clear all"), Box::new(ClearAll)))
                     .separator()
-                    .item(item("Messages…", Box::new(OpenMessages)))
+                    .item(item(tk!("Messages…"), Box::new(OpenMessages)))
             })
     }
 
@@ -177,14 +177,14 @@ impl Operator {
                 .text_xs()
                 .font_medium()
                 .child(Icon::new(IconName::Megaphone).xsmall().text_color(theme.info))
-                .child("Message:")
+                .child(t!("Message:"))
                 .child(div().max_w(px(160.)).truncate().font_normal().child(message.text.clone()))
                 .child(
                     Button::new("hide-message")
                         .xsmall()
                         .ghost()
-                        .label("Hide")
-                        .tooltip("Hide the audience message")
+                        .label(t!("Hide"))
+                        .tooltip(t!("Hide the audience message"))
                         .on_click(cx.listener(|this, _, window, cx| this.hide_message(window, cx))),
                 ),
         )
@@ -212,10 +212,10 @@ impl MessagesPanel {
     fn new(operator: WeakEntity<Operator>, db: &Rc<Db>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let setting = |key: &str| db.setting(key).inspect_err(|e| log::error!("{e:#}")).ok().flatten();
         let style = MessageStyle::parse(setting("message_style").as_deref());
-        let hint = "Message, e.g. Parent of child {} please come to the nursery";
+        let hint = t!("Message, e.g. Parent of child {} please come to the nursery");
         let text = cx.new(|cx| InputState::new(window, cx).placeholder(hint));
-        let value = cx.new(|cx| InputState::new(window, cx).placeholder("Fills the {} in the message"));
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder("Name to save it under"));
+        let value = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Fills the {} in the message")));
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Name to save it under")));
         let minutes = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(style.auto_hide.to_string())
@@ -333,7 +333,7 @@ impl MessagesPanel {
         let json = serde_json::to_string(&self.saved).unwrap_or_default();
         if let Err(e) = self.db.set_setting("messages", &json) {
             log::error!("{e:#}");
-            window.push_notification(Notification::error(format!("Can't save the messages: {e:#}")), cx);
+            window.push_notification(Notification::error(t!("Can't save the messages: %{error}", error = format!("{e:#}"))), cx);
         }
         cx.notify();
     }
@@ -346,7 +346,7 @@ impl Render for MessagesPanel {
         let showing = self.operator.upgrade().is_some_and(|op| op.read(cx).live.read(cx).layers.message.is_some());
         let placeholder = self.text.read(cx).value().contains("{}");
         let (ready, selected) = (self.ready(cx).is_some(), self.selected.is_some());
-        let heading = |text: &'static str| div().text_xs().font_semibold().text_color(muted).child(text);
+        let heading = |text: &'static str| div().text_xs().font_semibold().text_color(muted).child(t!(text));
         let rows = self.saved.iter().enumerate().map(|(ix, s)| {
             let picked = Some(ix) == self.selected;
             v_flex()
@@ -370,28 +370,28 @@ impl Render for MessagesPanel {
             .overflow_y_scroll()
             .gap_0p5()
             .children(rows)
-            .when(self.saved.is_empty(), |d| d.child(div().text_sm().text_color(muted).child("No saved messages yet.")));
+            .when(self.saved.is_empty(), |d| d.child(div().text_sm().text_color(muted).child(t!("No saved messages yet."))));
         let style = self.style;
         let position = TabBar::new("message-position")
             .segmented()
             .small()
             .selected_index(usize::from(style.top))
-            .child(Tab::new().label("Bottom"))
-            .child(Tab::new().label("Top"))
+            .child(Tab::new().label(t!("Bottom")))
+            .child(Tab::new().label(t!("Top")))
             .on_click(cx.listener(|this, ix: &usize, _, cx| this.set_style(cx, |s| s.top = *ix == 1)));
         let labelled = |label: &'static str, control: AnyElement| {
-            h_flex().gap_3().child(div().w(px(96.)).text_sm().child(label)).child(div().flex_1().child(control))
+            h_flex().gap_3().child(div().w(px(96.)).text_sm().child(t!(label))).child(div().flex_1().child(control))
         };
         let slider = |state: &Entity<SliderState>, label: &'static str, value: String, off: bool| {
             h_flex()
                 .gap_3()
-                .child(Slider::new(state).disabled(off).accessibility_label(label))
+                .child(Slider::new(state).disabled(off).accessibility_label(t!(label)))
                 .child(div().w(px(56.)).text_xs().text_right().child(value))
                 .into_any_element()
         };
         v_flex()
             .gap_3()
-            .child(heading("SAVED"))
+            .child(heading(tk!("SAVED")))
             .child(saved)
             .child(Input::new(&self.text))
             .when(placeholder, |d| d.child(Input::new(&self.value)))
@@ -399,10 +399,10 @@ impl Render for MessagesPanel {
                 h_flex()
                     .gap_2()
                     .child(div().flex_1().child(Input::new(&self.name).small()))
-                    .child(Button::new("save-new").small().outline().label("Save as new").on_click(
+                    .child(Button::new("save-new").small().outline().label(t!("Save as new")).on_click(
                         cx.listener(|this, _, window, cx| this.save(false, window, cx)),
                     ))
-                    .child(Button::new("save-over").small().outline().label("Save").disabled(!selected).on_click(
+                    .child(Button::new("save-over").small().outline().label(t!("Save")).disabled(!selected).on_click(
                         cx.listener(|this, _, window, cx| this.save(true, window, cx)),
                     ))
                     .child(
@@ -410,37 +410,37 @@ impl Render for MessagesPanel {
                             .small()
                             .ghost()
                             .danger()
-                            .label("Delete")
+                            .label(t!("Delete"))
                             .disabled(!selected)
                             .on_click(cx.listener(|this, _, window, cx| this.delete(window, cx))),
                     ),
             )
-            .child(heading("LOOK · from the next Show"))
-            .child(labelled("Position", position.into_any_element()))
-            .child(labelled("Text size", slider(&self.size, "Text size", format!("{:.0}%", style.size), false)))
+            .child(heading(tk!("LOOK · from the next Show")))
+            .child(labelled(tk!("Position"), position.into_any_element()))
+            .child(labelled(tk!("Text size"), slider(&self.size, tk!("Text size"), format!("{:.0}%", style.size), false)))
             .child(labelled(
-                "Ticker",
+                tk!("Ticker"),
                 h_flex()
                     .gap_3()
-                    .child(Switch::new("message-ticker").checked(style.ticker).accessibility_label("Ticker").on_click(
+                    .child(Switch::new("message-ticker").checked(style.ticker).accessibility_label(t!("Ticker")).on_click(
                         cx.listener(|this, on: &bool, _, cx| this.set_style(cx, |s| s.ticker = *on)),
                     ))
                     .child(div().flex_1().child(slider(
                         &self.speed,
-                        "Ticker speed",
+                        tk!("Ticker speed"),
                         format!("{:.0}%/s", style.speed),
                         !style.ticker,
                     )))
                     .into_any_element(),
             ))
             .child(labelled(
-                "Auto-hide",
+                tk!("Auto-hide"),
                 h_flex()
                     .gap_2()
                     .child(
-                        div().w(px(120.)).child(NumberInput::new(&self.minutes).small().accessibility_label("Auto-hide minutes")),
+                        div().w(px(120.)).child(NumberInput::new(&self.minutes).small().accessibility_label(t!("Auto-hide minutes"))),
                     )
-                    .child(div().text_xs().text_color(muted).child("minutes, 0 = stays until hidden"))
+                    .child(div().text_xs().text_color(muted).child(t!("minutes, 0 = stays until hidden")))
                     .into_any_element(),
             ))
             .child(
@@ -448,14 +448,14 @@ impl Render for MessagesPanel {
                     .pt_2()
                     .gap_2()
                     .justify_end()
-                    .child(Button::new("message-hide").label("Hide message").disabled(!showing).on_click(cx.listener(
+                    .child(Button::new("message-hide").label(t!("Hide message")).disabled(!showing).on_click(cx.listener(
                         |this, _, window, cx| {
                             window.close_dialog(cx);
                             _ = this.operator.update(cx, |op, cx| op.hide_message(window, cx));
                         },
                     )))
-                    .child(Button::new("message-cancel").label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(Button::new("message-show").primary().label("Show").disabled(!ready).on_click(
+                    .child(Button::new("message-cancel").label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
+                    .child(Button::new("message-show").primary().label(t!("Show")).disabled(!ready).on_click(
                         cx.listener(|this, _, window, cx| this.show(window, cx)),
                     )),
             )
