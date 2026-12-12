@@ -340,6 +340,8 @@ pub struct ThemesPage {
     font: Entity<SelectState<SearchableVec<SharedString>>>,
     sliders: Vec<(Knob, Entity<SliderState>)>,
     colors: Vec<(Paint, Entity<ColorPickerState>)>,
+    /// The name of a background file being copied into the media folder.
+    copying: Option<String>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -396,6 +398,7 @@ impl ThemesPage {
             font,
             sliders,
             colors,
+            copying: None,
             _subscriptions: subscriptions,
         };
         this.prefs_changed(window, cx);
@@ -575,6 +578,9 @@ impl ThemesPage {
     }
 
     fn set_background_kind(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.copying.is_some() {
+            return;
+        }
         match ix {
             0 => {
                 let fill = self.color(Paint::Fill, cx);
@@ -614,11 +620,24 @@ impl ThemesPage {
             window.push_notification(Notification::error(kind.wrong_type()), cx);
             return;
         }
-        let db = library(cx).0;
-        // shortcut: copies on the main thread (Db isn't Send), so a big video pauses the UI while
-        // it copies; copy on a background thread if that bites.
-        let Some(copy) = report(db.import_media(path), window, cx) else { return };
-        self.toggle(window, cx, |t| t.background = kind.background(copy));
+        let Some(id) = self.selected else { return };
+        // The copy runs off the main thread (a video can be big); the Db stays on it.
+        let (dir, src) = (library(cx).0.media_dir(), path.to_path_buf());
+        self.copying = Some(path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned()));
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let copied = cx.background_spawn(async move { crate::db::import_media(&dir, &src) }).await;
+            _ = this.update_in(cx, |this, window, cx| {
+                this.copying = None;
+                cx.notify();
+                let Some(copy) = report(copied, window, cx) else { return };
+                // To the theme it was chosen for, even if another is selected now.
+                let Some(theme) = library(cx).1.read(cx).themes.iter().find(|t| t.id == id).cloned() else { return };
+                save(Theme { background: kind.background(copy), ..(*theme).clone() }, window, cx);
+                this.load_widgets(window, cx);
+            });
+        })
+        .detach();
     }
 
     // ---- rendering ---------------------------------------------------------------------
@@ -903,30 +922,30 @@ impl ThemesPage {
                     .child(Tab::new().label("Video"))
                     .on_click(cx.listener(|this, ix: &usize, window, cx| this.set_background_kind(*ix, window, cx)));
                 let mut rows = vec![row("Background", tabs, cx).into_any_element()];
+                let file_row = |name: String, button: Button, cx: &mut Context<Self>| {
+                    row(
+                        "File",
+                        h_flex()
+                            .gap_2()
+                            .child(div().flex_1().min_w_0().text_sm().truncate().child(name))
+                            .child(button.small().outline()),
+                        cx,
+                    )
+                    .into_any_element()
+                };
                 match media {
+                    _ if let Some(name) = self.copying.clone() => {
+                        let button = Button::new("choose-media").label("Copying…").loading(true).disabled(true);
+                        rows.push(file_row(name, button, cx));
+                    }
                     None => rows.push(color(Paint::Fill, "Colour", cx)),
                     Some((kind, path)) => {
                         let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
                         let name = if path.exists() { name } else { format!("{name} (missing)") };
-                        rows.push(
-                            row(
-                                "File",
-                                h_flex()
-                                    .gap_2()
-                                    .child(div().flex_1().min_w_0().text_sm().truncate().child(name))
-                                    .child(
-                                        Button::new("choose-media")
-                                            .label("Choose…")
-                                            .small()
-                                            .outline()
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                this.choose_media(kind, window, cx)
-                                            })),
-                                    ),
-                                cx,
-                            )
-                            .into_any_element(),
-                        );
+                        let button = Button::new("choose-media")
+                            .label("Choose…")
+                            .on_click(cx.listener(move |this, _, window, cx| this.choose_media(kind, window, cx)));
+                        rows.push(file_row(name, button, cx));
                         rows.push(slider(Knob::Dim, "Dim", cx));
                     }
                 }

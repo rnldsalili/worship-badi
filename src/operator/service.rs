@@ -168,7 +168,7 @@ impl Operator {
                 };
                 (named(label, "Countdown"), detail, true)
             }
-            Item::Unknown => ("Unknown item".into(), "Saved by a newer version".into(), false),
+            Item::Unknown(_) => ("Unknown item".into(), "Saved by a newer version".into(), false),
         };
         Entry { id, item, label: label.into(), detail: detail.into(), available }
     }
@@ -479,7 +479,7 @@ impl Operator {
                 self.reset_position();
                 true
             }
-            Item::Passage { .. } | Item::Unknown => false,
+            Item::Passage { .. } | Item::Unknown(_) => false,
         };
         if !loaded {
             self.song = None;
@@ -558,7 +558,7 @@ impl Operator {
                 let theme = theme::pick(&prefs.themes, &[item_theme(&entry.item), prefs.song_theme]);
                 (item_slides(&entry.item), 0, Arc::default(), "".into(), theme)
             }
-            Item::Passage { .. } | Item::Unknown => return None,
+            Item::Passage { .. } | Item::Unknown(_) => return None,
         };
         let slide = slides.get(ix)?;
         let footer = if ix == 0 { footer } else { "".into() };
@@ -977,7 +977,7 @@ impl Operator {
                             Item::Passage { .. } => IconName::BookOpen,
                             Item::Custom { .. } => IconName::StickyNote,
                             Item::Countdown { .. } => IconName::Timer,
-                            Item::Unknown => IconName::CircleAlert,
+                            Item::Unknown(_) => IconName::CircleAlert,
                         };
                         let menu = {
                             let (entity, edit) = (entity.clone(), edit_label(e));

@@ -12,7 +12,7 @@ Read when: the operator window, key bindings, slide list, cue and live, the Sett
 | Stage display window and its toolbar menu | [operator/stage.rs](../../src/operator/stage.rs) | See [stage](../features/stage.md) |
 | Service tab, custom slide and countdown editor | [operator/service.rs](../../src/operator/service.rs) | See [services](../features/services.md) |
 | Settings window | [settings/mod.rs](../../src/settings/mod.rs) | General page, song usage export, appearance |
-| Settings → Library page | [settings/library.rs](../../src/settings/library.rs) | Import/export songs, back up, restore; see [library-files](../features/library-files.md) |
+| Settings → Library page | [settings/library.rs](../../src/settings/library.rs) | Import/export songs, back up, restore, automatic backups; see [library-files](../features/library-files.md) |
 | Theme editor | [settings/themes.rs](../../src/settings/themes.rs) | See [themes](../features/themes.md) |
 
 ## Key bindings

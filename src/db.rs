@@ -50,10 +50,10 @@ pub enum Item {
         until: Option<u32>,
         theme_id: Option<i64>,
     },
-    /// Saved by a newer or broken version; shown as unavailable.
-    // shortcut: saving the service rewrites such an item as plain `unknown`; keep its JSON if downgrades happen.
-    #[serde(other)]
-    Unknown,
+    /// Saved by a newer or broken version; shown as unavailable. Holds the row's JSON as it was,
+    /// which saving writes back unchanged (`save_service_items`), so a downgrade loses nothing.
+    #[serde(skip)]
+    Unknown(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -179,6 +179,34 @@ fn theme_row(r: &rusqlite::Row) -> rusqlite::Result<Theme> {
     let (id, name, data): (i64, String, String) = (r.get(0)?, r.get(1)?, r.get(2)?);
     // A theme saved by a newer or broken version still loads, as the default look.
     Ok(Theme { id, name, ..serde_json::from_str(&data).unwrap_or_default() })
+}
+
+/// `background` with its image or video path changed by `f`.
+fn map_media(background: &Background, f: impl FnOnce(&Path) -> PathBuf) -> Background {
+    match background {
+        Background::Color(c) => Background::Color(*c),
+        Background::Image(p) => Background::Image(f(p)),
+        Background::Video(p) => Background::Video(f(p)),
+    }
+}
+
+/// How a theme stores a media file: relative to `media` (its file name) when it is in there, so a
+/// library restored on another Mac or moved still finds it.
+fn media_relative(path: &Path, media: &Path) -> PathBuf {
+    path.strip_prefix(media).map_or_else(|_| path.to_path_buf(), Path::to_path_buf)
+}
+
+/// A stored media path made absolute for the renderer: a relative one is in `media`; an absolute
+/// one that is gone (saved before paths were relative, then restored or moved) becomes the file of
+/// the same name in `media` when there is one. A missing file stays missing.
+fn media_absolute(path: &Path, media: &Path) -> PathBuf {
+    if path.is_relative() {
+        return media.join(path);
+    }
+    match path.file_name().map(|name| media.join(name)) {
+        Some(found) if !path.exists() && found.exists() => found,
+        _ => path.to_path_buf(),
+    }
 }
 
 /// The themes a new library starts with: the default, a lower third and a light one.
@@ -443,11 +471,15 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Every theme, oldest first.
+    /// Every theme, oldest first, with background files resolved in the media folder.
     pub fn themes(&self) -> Result<Vec<Theme>> {
         let mut stmt = self.conn.prepare("SELECT id, name, data FROM themes ORDER BY id")?;
         let rows = stmt.query_map([], theme_row)?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        Ok(rows.map(|t| t.map(|t| self.resolve_media(t))).collect::<rusqlite::Result<_>>()?)
+    }
+
+    fn resolve_media(&self, theme: Theme) -> Theme {
+        Theme { background: map_media(&theme.background, |p| media_absolute(p, &self.media)), ..theme }
     }
 
     pub fn setting(&self, key: &str) -> Result<Option<String>> {
@@ -564,7 +596,8 @@ impl Db {
             self.conn.prepare("SELECT id, data FROM service_items WHERE service_id = ?1 ORDER BY position")?;
         let rows = stmt.query_map([service], |r| {
             let data: String = r.get(1)?;
-            Ok(ServiceItem { id: r.get(0)?, item: serde_json::from_str(&data).unwrap_or(Item::Unknown) })
+            let item = serde_json::from_str(&data).unwrap_or(Item::Unknown(data));
+            Ok(ServiceItem { id: r.get(0)?, item })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -585,7 +618,11 @@ impl Db {
             for new in [false, true] {
                 for (position, it) in items.iter().enumerate().filter(|(_, it)| (it.id == 0) == new) {
                     let id = (it.id != 0).then_some(it.id);
-                    stmt.execute(params![id, service, position as i64, serde_json::to_string(&it.item)?])?;
+                    let data = match &it.item {
+                        Item::Unknown(raw) => raw.clone(),
+                        item => serde_json::to_string(item)?,
+                    };
+                    stmt.execute(params![id, service, position as i64, data])?;
                     ids[position] = tx.last_insert_rowid();
                 }
             }
@@ -607,7 +644,8 @@ impl Db {
         Ok(self
             .conn
             .query_row("SELECT id, name, data FROM themes WHERE id = ?1", [id], theme_row)
-            .optional()?)
+            .optional()?
+            .map(|t| self.resolve_media(t)))
     }
 
     /// Insert when id == 0, else update. Returns the id.
@@ -616,7 +654,8 @@ impl Db {
         if name.is_empty() {
             bail!("theme name must not be empty");
         }
-        let data = serde_json::to_string(theme)?;
+        let background = map_media(&theme.background, |p| media_relative(p, &self.media));
+        let data = serde_json::to_string(&Theme { background, ..theme.clone() })?;
         if theme.id == 0 {
             self.conn.execute("INSERT INTO themes (name, data) VALUES (?1, ?2)", params![name, data])?;
             return Ok(self.conn.last_insert_rowid());
@@ -656,32 +695,31 @@ impl Db {
         let _ = std::fs::create_dir_all(&self.media);
         self.media.clone()
     }
+}
 
-    /// Copies `src` into the media folder, keeping its name and extension (`name-2.jpg` when
-    /// taken), and returns the copy's path.
-    pub fn import_media(&self, src: &Path) -> Result<PathBuf> {
-        use std::io::ErrorKind;
-        let dir = self.media_dir();
-        let stem = src.file_stem().map_or("media".into(), |s| s.to_string_lossy());
-        let ext = src.extension().map_or(String::new(), |e| format!(".{}", e.to_string_lossy()));
-        let mut from = std::fs::File::open(src).with_context(|| format!("can't open {}", src.display()))?;
-        for n in 1.. {
-            let name = if n == 1 { format!("{stem}{ext}") } else { format!("{stem}-{n}{ext}") };
-            let path = dir.join(name);
-            // create_new claims the name atomically, so two imports never share a file.
-            let mut to = match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
-                Ok(f) => f,
-                Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(e).with_context(|| format!("can't write {}", path.display())),
-            };
-            if let Err(e) = std::io::copy(&mut from, &mut to) {
-                let _ = std::fs::remove_file(&path);
-                return Err(e).with_context(|| format!("can't copy {}", src.display()));
-            }
-            return Ok(path);
+/// Copies `src` into the media folder `dir` (`Db::media_dir`), keeping its name and extension
+/// (`name-2.jpg` when taken), and returns the copy's path. Needs no `Db`, so it runs on any thread.
+pub fn import_media(dir: &Path, src: &Path) -> Result<PathBuf> {
+    use std::io::ErrorKind;
+    let stem = src.file_stem().map_or("media".into(), |s| s.to_string_lossy());
+    let ext = src.extension().map_or(String::new(), |e| format!(".{}", e.to_string_lossy()));
+    let mut from = std::fs::File::open(src).with_context(|| format!("can't open {}", src.display()))?;
+    for n in 1.. {
+        let name = if n == 1 { format!("{stem}{ext}") } else { format!("{stem}-{n}{ext}") };
+        let path = dir.join(name);
+        // create_new claims the name atomically, so two imports never share a file.
+        let mut to = match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(f) => f,
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e).with_context(|| format!("can't write {}", path.display())),
+        };
+        if let Err(e) = std::io::copy(&mut from, &mut to) {
+            let _ = std::fs::remove_file(&path);
+            return Err(e).with_context(|| format!("can't copy {}", src.display()));
         }
-        unreachable!()
+        return Ok(path);
     }
+    unreachable!()
 }
 
 #[cfg(test)]
@@ -946,6 +984,28 @@ mod tests {
     }
 
     #[test]
+    fn unknown_item_kind_survives_reorder_and_save() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let s = db.create_service("Sunday")?;
+        let ids = db.save_service_items(s, &[ServiceItem { id: 0, item: custom("a") }, ServiceItem { id: 0, item: custom("b") }])?;
+        // As a newer version might save it.
+        let future = r#"{"kind":"future_kind","title":"Offering","extra":{"loop":true,"n":[1,2]}}"#;
+        db.conn.execute("UPDATE service_items SET data = ?1 WHERE id = ?2", params![future, ids[1]])?;
+        let mut items = db.service_items(s)?;
+        assert_eq!(items[1].item, Item::Unknown(future.into()));
+        items.swap(0, 1);
+        db.save_service_items(s, &items)?;
+        let data: String = db.conn.query_row(
+            "SELECT data FROM service_items WHERE service_id = ?1 AND position = 0",
+            [s],
+            |r| r.get(0),
+        )?;
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&data)?, serde_json::from_str::<serde_json::Value>(future)?);
+        assert_eq!(db.service_items(s)?, items);
+        Ok(())
+    }
+
+    #[test]
     fn service_reorder_insert_remove_and_cascade() -> Result<()> {
         let db = Db::open_in_memory()?;
         let s = db.create_service("Sunday")?;
@@ -984,7 +1044,7 @@ mod tests {
 
         // A broken row loads as unknown instead of failing the whole service.
         db.conn.execute("UPDATE service_items SET data = 'nope' WHERE id = ?1", [ids[1]])?;
-        assert_eq!(db.service_items(s)?[2].item, Item::Unknown);
+        assert_eq!(db.service_items(s)?[2].item, Item::Unknown("nope".into()));
 
         // Deleting a service deletes its items only.
         db.delete_service(s)?;
@@ -1238,8 +1298,8 @@ mod tests {
         let src = src_dir.join("sunrise.JPG");
         std::fs::write(&src, b"pixels")?;
 
-        let a = db.import_media(&src)?;
-        let b = db.import_media(&src)?;
+        let a = import_media(&db.media_dir(), &src)?;
+        let b = import_media(&db.media_dir(), &src)?;
         assert_ne!(a, b);
         for p in [&a, &b] {
             assert_eq!(p.parent(), Some(db.media_dir().as_path()));
@@ -1248,10 +1308,45 @@ mod tests {
         }
         assert_eq!(a.file_name().unwrap(), "sunrise.JPG");
         assert_eq!(b.file_name().unwrap(), "sunrise-2.JPG");
-        assert!(db.import_media(&src_dir.join("missing.png")).is_err());
+        assert!(import_media(&db.media_dir(), &src_dir.join("missing.png")).is_err());
 
         std::fs::remove_dir_all(db.media_dir())?;
         std::fs::remove_dir_all(src_dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn theme_media_paths_are_portable() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let media = db.media_dir();
+        std::fs::write(media.join("sunrise.jpg"), b"pixels")?;
+        let stored = |id: i64| -> Result<String> {
+            Ok(db.conn.query_row("SELECT data FROM themes WHERE id = ?1", [id], |r| r.get(0))?)
+        };
+        let bg = |p: PathBuf| Theme { name: "Bg".into(), background: Background::Image(p), ..Theme::default() };
+
+        // Saved by file name, loaded as the file in this library's media folder.
+        let id = db.save_theme(&bg(media.join("sunrise.jpg")))?;
+        assert!(stored(id)?.contains(r#""Image":"sunrise.jpg""#), "{}", stored(id)?);
+        assert_eq!(db.theme(id)?.unwrap().background, Background::Image(media.join("sunrise.jpg")));
+        assert!(db.themes()?.iter().any(|t| t.background == Background::Image(media.join("sunrise.jpg"))));
+
+        // An absolute path from an older library somewhere else relinks to the file of that name here.
+        let old = r#"{"background":{"Image":"/Users/someone/Library/worship-badi/media/sunrise.jpg"}}"#;
+        db.conn.execute("UPDATE themes SET data = ?1 WHERE id = ?2", params![old, id])?;
+        assert_eq!(db.theme(id)?.unwrap().background, Background::Image(media.join("sunrise.jpg")));
+
+        // A file that is nowhere stays missing: absolute as stored, relative in the media folder.
+        let gone = r#"{"background":{"Video":"/Users/someone/Library/worship-badi/media/loop.mov"}}"#;
+        db.conn.execute("UPDATE themes SET data = ?1 WHERE id = ?2", params![gone, id])?;
+        assert_eq!(db.theme(id)?.unwrap().background, Background::Video("/Users/someone/Library/worship-badi/media/loop.mov".into()));
+        db.conn.execute("UPDATE themes SET data = ?1 WHERE id = ?2", params![r#"{"background":{"Video":"loop.mov"}}"#, id])?;
+        assert_eq!(db.theme(id)?.unwrap().background, Background::Video(media.join("loop.mov")));
+
+        // A file outside the media folder keeps its absolute path.
+        db.save_theme(&Theme { id, ..bg("/elsewhere/x.png".into()) })?;
+        assert_eq!(db.theme(id)?.unwrap().background, Background::Image("/elsewhere/x.png".into()));
+        std::fs::remove_dir_all(media)?;
         Ok(())
     }
 }

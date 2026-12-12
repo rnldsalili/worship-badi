@@ -132,7 +132,12 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   - *Back up…* saves songs, Bibles, themes, settings and backgrounds in one `.zip` file.
   - *Restore…* checks a backup, then replaces the library with it and restarts. The library it
     replaces is kept in a `before-restore-…` folder next to `library.db`. Backups from a newer
-    version of Worship Badi are refused.
+    version of Worship Badi are refused. Theme backgrounds come back too, even on another Mac.
+  - *Automatic backups* (off until you turn it on) saves a backup once a day into a folder you
+    choose, when the app starts or while it stays open, named `Worship Badi backup <date
+    time>.zip`. *Keep the last* (10 by default) deletes older automatic backups in that folder;
+    nothing else there is touched. If the folder is missing (say, an unplugged drive) you get one
+    warning and the app carries on.
 - **Song usage**: each song shown on the output is noted once per day. *Export…* under
   Settings → Song usage saves them as a CSV file (date, title, author, CCLI song number,
   copyright) for your CCLI report.

@@ -9,7 +9,7 @@ Read when: tables, columns, migrations, settings keys, media files, queries, the
 | Schema and migrations | `SCHEMA_V1`, `MIGRATE_V*` and `Db::init` in [db.rs](../../src/db.rs) | Ordered by `PRAGMA user_version` |
 | Songs | `Song`, `search_songs`, `save_song`, `delete_song` | Detail: [songs](../features/songs.md) |
 | Bibles | `import_bible`, `books`, `verses`, `search_verses` | Detail: [bible](../features/bible.md) |
-| Themes and media | `themes`, `save_theme`, `delete_theme`, `import_media` | Detail: [themes](../features/themes.md) |
+| Themes and media | `themes`, `save_theme`, `delete_theme`, free fn `import_media` | Detail: [themes](../features/themes.md) |
 | Settings | `setting`, `set_setting` | Key/value strings |
 | Song usage | `record_song_use`, `song_usage_csv` | Detail: [songs](../features/songs.md#song-usage) |
 | Services | `Item`, `services`, `service_items`, `save_service_items` | Item JSON tagged by `kind`; detail: [services](../features/services.md) |
@@ -21,7 +21,8 @@ Read when: tables, columns, migrations, settings keys, media files, queries, the
 - **Migrations are append-only.** Each runs when `user_version` is below its number and sets the new version inside the same transaction. Never edit a shipped one: existing libraries already ran it.
 - **Settings** are untyped string pairs. Keys are string literals at their call sites; find them with `rg -n 'setting\("' src`. App-wide ones are loaded into `Prefs` ([library.rs](../../src/library.rs)) with their defaults; a missing or unparsable value falls back to that default.
 - **Themes** store `id` and `name` in columns and everything else as JSON in `data` (`#[serde(default)]`). A row that fails to parse loads as the default look rather than failing. So a new `Theme` field only needs a default.
-- **Media:** imported backgrounds are copied into `media/` beside the library (`name-2.jpg` when taken); themes reference the copy, never the original. Deleting a theme does not delete its file.
+- **Media:** imported backgrounds are copied into `media/` beside the library (`name-2.jpg` when taken); themes reference the copy, never the original, stored by its path relative to `media/` and resolved when loaded ([themes](../features/themes.md#model)). Deleting a theme does not delete its file.
+- Automatic backup keys `auto_backup` (`on`), `auto_backup_dir` and `auto_backup_keep` are read by `AutoBackup::load` in [settings/library.rs](../../src/settings/library.rs), not `Prefs` ([library-files](../features/library-files.md#automatic-backups)).
 - `song_usage` is a snapshot (title, author, copyright, CCLI) keyed by song and local date, so editing or deleting the song keeps the history.
 - `LIKE` searches escape `%`, `_` and `\` with `like_escape`; reuse it for any new search.
 
