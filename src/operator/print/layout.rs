@@ -386,7 +386,7 @@ mod tests {
             arrangement: "V1 C V2".into(),
             ..Song::default()
         };
-        let song_item = Item::Song { song_id: 1, title: "Amazing Grace".into() };
+        let song_item = Item::song(1, "Amazing Grace".into());
         assert_eq!(item_detail(&song_item, Some(&song), "x"), "Song · John Newton · Key G · 72 BPM · Order: V1 C V2");
         assert_eq!(item_detail(&song_item, Some(&Song::default()), "x"), "Song");
         assert_eq!(item_detail(&song_item, None, "Song deleted"), "Song deleted");

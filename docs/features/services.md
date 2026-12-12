@@ -12,6 +12,7 @@ Service orders (set lists): the Service tab, running through items, custom slide
 | Adding from Songs and Bible (right-click) | `render_songs` in [operator/songs.rs](../../src/operator/songs.rs), `add_menu` in [operator/scripture.rs](../../src/operator/scripture.rs) |
 | Next at an item's end, `]`/`[`, Enter, Backspace actions and bindings | `step`, `bind_keys` in [operator/mod.rs](../../src/operator/mod.rs) |
 | Countdown on the output | `Live.countdown`, `fades` in [output.rs](../../src/output.rs) |
+| A song item's own arrangement, theme and lines (menu, badges, options panel) | [operator/arrangements.rs](../../src/operator/arrangements.rs); `Item::present` in [db.rs](../../src/db.rs) |
 | Restart button, countdown text in slides and previews | `render_center` header, `slide_live` in [operator/mod.rs](../../src/operator/mod.rs) |
 
 ## Data
@@ -74,10 +75,19 @@ Two separate states (`service_sel`, `service_resume` in [operator/mod.rs](../../
 - Tags: *LIVE* only while its slide is really on screen (the same `on_air` rule as the LIVE preview's red border: output open, text not cleared, not black); *LOADED*; *UP NEXT* on what `]` loads, shown while the loaded item isn't the resume point.
 - Row menu (right click): Load, Edit, Move to top/up/down/bottom, Remove. Rows drag to a new place (a line shows where they land); dragging never loads. All reorders go through `move_item_to`.
 - Edit (pencil, menu): the song editor for a song, the item editor for a custom slide or countdown; disabled for passages and unavailable items.
+- A song item's row menu adds *Arrangement*, *Theme* and *Lines per slide* submenus and *Options for this service…*; its row shows a badge per choice ([below](#song-items-own-choices)).
 - Remove (×, Backspace, Delete, menu) asks nothing and offers **Undo** in a notification: the item goes back at its old index (the end if the list got shorter), with a new id, into the service it came from even if another is open; a deleted service gets a warning instead.
 - Removing the loaded item keeps its slides: `loaded_item` becomes `REMOVED`, the resume point moves to the item before, so Next at its end and `]` load the one that followed and `[` the one before; a custom slide keeps its header Edit, and saving it adds it back as the loaded item and resume point.
 - Rows are `Role::ListItem` in a `Role::List`; the label carries number and state ("3 of 9, Amazing Grace, John Newton, live", a header "Header, Worship") and the note, the tooltip the full title, detail and note.
 - **Notes:** the row menu's *Note…* (a dialog; empty removes it) and a *Note* field in the item editor set `ServiceItem.note`. A row with a note shows a note icon whose tooltip is the text. Notes stay in the Service list: never on the output or stage.
+
+## Song items' own choices
+
+- `Item::Song` may carry `arrangement` (a name of one of the song's named arrangements), `theme_id` and `max_lines`, each None = the song's own; serde defaults and `skip_serializing_if`, so older rows load without them and an item without choices writes the same JSON as before. `Item::song` builds one without.
+- `Item::present(song)` is the one place that applies them: the named order (a name the song no longer has plays the default order), then the theme and lines over the song's. Everything that builds a song item's slides goes through it: `load_item`, `first_slide` (NEXT, stage up-next, palette and URL loads go through these), `problems`, print ([print](print.md)). The song row is never changed.
+- The loaded one: `Operator.song_item` holds the item beside the pristine `song`; `build_song` presents through it. `load_song` clears it (loading from Songs plays the song's own), `load_item` sets it after, and saving the song in its editor keeps it. Trap: never put a presented song in `song`; Enter in the song search, the header Edit and `choose_theme` save or reuse `song`.
+- Changing a choice (submenus, the options panel: the item editor with `ItemEditor.song`) rebuilds the loaded item in place like a custom slide save. The theme menu on a song whose item chose a theme changes the item's (no *Default* entry; clearing it is the item's *The song's theme*), else the song's as before.
+- Badges (`song_item_badges`): the arrangement name (warning colour and tooltip when the song lost it), the theme name (skipped if deleted: `pick` then falls back to the default song theme, not the song's own), the lines. *Check service…* reports a lost arrangement and checks the item's own order and theme. Removed and restored (Undo, *Add to service* after REMOVED) items keep their choices.
 
 ## Custom slides and countdowns
 
@@ -91,9 +101,9 @@ Two separate states (`service_sel`, `service_resume` in [operator/mod.rs](../../
 
 ## Check service
 
-- `problems` is pure over the entries and a `Lookup` (song by id, `Prefs` themes, a file-exists check, and the minutes since midnight only when the service is dated today). It reports deleted songs, removed translations (the entry's `available`), `arrangement_problems`, a theme image or video missing on disk (theme picked as loading would), empty custom slides whose theme has no image or video, `until` countdowns already past on the service day and unknown items; missing CCLI number or copyright are warnings.
+- `problems` is pure over the entries and a `Lookup` (song by id, `Prefs` themes, a file-exists check, and the minutes since midnight only when the service is dated today). It presents each song item in its choices, then reports deleted songs, a named arrangement the song no longer has, removed translations (the entry's `available`), `arrangement_problems` of the order it plays, a theme image or video missing on disk (theme picked as loading would), empty custom slides whose theme has no image or video, `until` countdowns already past on the service day and unknown items; missing CCLI number or copyright are warnings.
 - `check_service` lists them in a dialog, each named "3. Amazing Grace", with a button that selects the item and opens its editor when `edit_label` has one (else *Select*); nothing found shows an all-good line. The list is a snapshot taken when it opens.
 
 ## Tests
 
-`db.rs` tests cover service CRUD with every item kind, duplicating a service, a countdown saved without `until`, reordering, inserting before kept ids, unknown items, notes and headers in the row JSON, service dates and the v4→v5 and v5→v7 migrations; `operator/service.rs` tests cover clock rounding, minutes parsing, time-left until a time of day, custom-text splitting, stepping from the resume point and over headers, numbering, removing the resume point, the Undo index, unique service names, the added-item wording, date arithmetic, the services' date order and the launch choice; `operator/readiness.rs` tests cover the problem finder; `output.rs` tests cover countdown ticks not fading. Drawing, drag and drop, the menus, dialogs, renaming, Undo and the editor are not covered by tests.
+`db.rs` tests cover service CRUD with every item kind, duplicating a service, song items' choices (JSON round trip, older rows, duplicating) and `Item::present`, a countdown saved without `until`, reordering, inserting before kept ids, unknown items, notes and headers in the row JSON, service dates and the v4→v5 and v5→v7 migrations; `operator/service.rs` tests cover clock rounding, minutes parsing, time-left until a time of day, custom-text splitting, stepping from the resume point and over headers, numbering, removing the resume point, the Undo index, unique service names, the added-item wording, date arithmetic, the services' date order and the launch choice; `operator/readiness.rs` tests cover the problem finder, song items included; `operator/arrangements.rs` tests the choice lists; `output.rs` tests cover countdown ticks not fading. Drawing, drag and drop, the menus, dialogs, renaming, Undo and the editor are not covered by tests.

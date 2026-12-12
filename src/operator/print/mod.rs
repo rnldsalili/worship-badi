@@ -123,7 +123,11 @@ impl Operator {
     fn print_song(&self, cx: &App) -> Option<Song> {
         match &self.editor {
             Some(editor) => Some(editor.value(cx)),
-            None => self.song.clone(),
+            // A song loaded from the service, in its item's arrangement.
+            None => self.song.clone().map(|s| match &self.song_item {
+                Some(item) => item.present(s),
+                None => s,
+            }),
         }
     }
 
@@ -202,7 +206,7 @@ impl Operator {
                     .zip(numbers)
                     .map(|(e, number)| {
                         let found = match e.item {
-                            Item::Song { song_id, .. } => song(song_id),
+                            Item::Song { song_id, .. } => song(song_id).map(|s| e.item.present(s)),
                             _ => None,
                         };
                         let detail = layout::item_detail(&e.item, found.as_ref(), &e.detail);
@@ -212,15 +216,17 @@ impl Operator {
                 (format!("Run sheet - {name}"), layout::run_sheet(&name, date.as_deref(), &items), 1)
             }
             SERVICE_LYRICS => {
-                let mut ids = vec![];
+                let mut ids: Vec<(i64, &Item)> = vec![];
                 for e in &self.service {
                     if let Item::Song { song_id, .. } = e.item
-                        && !ids.contains(&song_id)
+                        && !ids.iter().any(|(id, _)| *id == song_id)
                     {
-                        ids.push(song_id);
+                        ids.push((song_id, &e.item));
                     }
                 }
-                let songs: Vec<(Song, String)> = ids.into_iter().filter_map(song).map(with_copyright).collect();
+                // In the arrangement the service plays (its first item's, if it is there twice).
+                let songs = ids.into_iter().filter_map(|(id, item)| song(id).map(|s| item.present(s)));
+                let songs: Vec<(Song, String)> = songs.map(with_copyright).collect();
                 (format!("Lyrics - {name}"), layout::lyric_sheets(&songs, setup.new_page), setup.columns)
             }
             _ => {

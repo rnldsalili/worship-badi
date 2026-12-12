@@ -152,7 +152,6 @@ pub fn pack(db: &Db, id: i64) -> Result<Packed> {
     }
     song_ids.sort_unstable();
     song_ids.dedup();
-    // shortcut: named song arrangements are not exported, only what the song and item JSON hold; add them to `Content` once they exist.
     for id in song_ids {
         if let Some(song) = db.song(id)? {
             theme_ids.extend(song.theme_id);
@@ -640,6 +639,7 @@ mod tests {
             songbook_number: "123".into(),
             notes: "Slow intro".into(),
             max_lines: Some(2),
+            arrangements: vec![("Short".into(), "V1".into())],
             ..song("Amazing Grace", "[Verse 1]\nAmazing grace")
         };
         let grace = a.save_song(&grace).unwrap();
@@ -649,8 +649,17 @@ mod tests {
         let unknown = r#"{"kind":"poll","question":"Coffee?","note":"from the future"}"#;
         let items = vec![
             ServiceItem::new(Item::Header { title: "Worship".into() }),
-            ServiceItem { note: "Start in G".into(), ..ServiceItem::new(Item::Song { song_id: grace, title: "Amazing Grace".into() }) },
-            ServiceItem::new(Item::Song { song_id: great, title: "How Great".into() }),
+            ServiceItem {
+                note: "Start in G".into(),
+                ..ServiceItem::new(Item::Song {
+                    song_id: grace,
+                    title: "Amazing Grace".into(),
+                    arrangement: Some("Short".into()),
+                    theme_id: Some(plain),
+                    max_lines: Some(1),
+                })
+            },
+            ServiceItem::new(Item::song(great, "How Great".into())),
             passage(kjv, Some(16), Some(17), "John 3:16–17"),
             ServiceItem { note: "Read slowly".into(), ..passage(niv, Some(16), None, "John 3:16") },
             ServiceItem::new(Item::Custom { title: "Welcome".into(), text: "Hello".into(), theme_id: Some(plain) }),
@@ -697,12 +706,17 @@ mod tests {
         let got = b.service_items(id).unwrap();
         assert_eq!(got.len(), items.len());
         assert_eq!(got[0].item, Item::Header { title: "Worship".into() });
-        let Item::Song { song_id, .. } = got[1].item else { panic!("not a song: {:?}", got[1]) };
+        let Item::Song { song_id, ref arrangement, theme_id, max_lines, .. } = got[1].item else {
+            panic!("not a song: {:?}", got[1])
+        };
+        // The item's own choices come along, its theme mapped to the copy here.
+        assert_eq!((arrangement.as_deref(), theme_id, max_lines), (Some("Short"), Some(named("Plain (imported)").id), Some(1)));
         assert_eq!(got[1].note, "Start in G");
         let b_grace = b.song(song_id).unwrap().unwrap();
         assert_eq!((b_grace.key.as_str(), b_grace.tempo, b_grace.tags.as_str()), ("G", 72, "hymn, grace"));
         assert_eq!((b_grace.notes.as_str(), b_grace.max_lines, b_grace.theme_id), ("Slow intro", Some(2), Some(named("Blue").id)));
-        assert_eq!(got[2].item, Item::Song { song_id: b_great, title: "How Great".into() });
+        assert_eq!(b_grace.arrangements, [("Short".to_string(), "V1".to_string())]);
+        assert_eq!(got[2].item, Item::song(b_great, "How Great".into()));
         assert_eq!(got[3].item, passage(b_kjv, Some(16), Some(17), "John 3:16–17").item);
         let converted = Item::Custom {
             title: "John 3:16 (NIV)".into(),
@@ -764,7 +778,15 @@ mod tests {
         let items = db.service_items(id).unwrap();
         assert_eq!(items.len(), 2);
         let grace = db.search_songs("Grace").unwrap()[0].id;
-        assert_eq!(items[0].item, Item::Song { song_id: grace, title: "Grace".into() });
+        // Its arrangement name is a field this version knows now.
+        let short = Item::Song {
+            song_id: grace,
+            title: "Grace".into(),
+            arrangement: Some("Short".into()),
+            theme_id: None,
+            max_lines: None,
+        };
+        assert_eq!(items[0].item, short);
         assert!(matches!(&items[1].item, Item::Unknown(raw) if raw.contains("hologram")));
     }
 
