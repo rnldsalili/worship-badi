@@ -17,7 +17,7 @@ A `.wbservice` file carries one service with everything it needs, so a worship l
 
 ## Format
 
-- A zip made and read by `/usr/bin/ditto` (as backups are), files at the top: `manifest.json` (format, app version, export time), `service.json` (`Content`: name, date, items, songs, themes, passages, media) and `media/` (background and media-bin files).
+- A zip made and read by `/usr/bin/ditto` (as backups are), files at the top: `manifest.json` (format, app version, export time), `service.json` (`Content`: name, date, start time, items, songs, themes, passages, media; item lengths ride in the item JSON) and `media/` (background and media-bin files).
 - Items are the stored `ServiceItem` JSON, notes and headers included; an `Item::Unknown` row travels as its raw JSON. Songs are `Song` JSON (serde on `Song`, `#[serde(default)]`), so a field added to `Song` with a default travels with no package change.
 - Themes: every theme an item's `theme_id` (any kind, read from the JSON so new item fields come along) or a song names; `data` is `Theme` JSON whose image or video path is a file name in `media/` (`media_name` numbers clashes).
 - Media: every media-bin file a media item names (id, name, kind as text, file name in `media/`, numbered by `media_name` with the backgrounds).
@@ -32,7 +32,7 @@ A `.wbservice` file carries one service with everything it needs, so a worship l
 - Themes: a theme with the same name, or an earlier import's "<name> (imported)" / "(imported 2)"…, that looks the same (settings equal, background file with the same bytes) is reused; else it is added under the first of those names not taken. New themes' files go through `db::import_media` (never overwrites); copies are removed if the import fails.
 - Media files: one here with the same name, kind and bytes is reused; else the file is copied (`import_media`) and probed again for length and pages (never the package's word), and recorded. An unknown kind or a file missing from the package is skipped and counted.
 - Ids are mapped: `song_id` (0 when the song isn't in the package: listed as deleted), any `theme_id` (null when unknown), a media item's `ids` (0 when not in the package), `bible_id` to the installed translation with the same name, `second_bible_id` likewise (dropped when not installed). Without one, the passage becomes a custom slide (title "<label> (<translation>)", one verse per slide, the Bible theme), counted in the summary. A passage unavailable at export gets `bible_id` 0.
-- The service gets the caller's name, made unique with `service::unique_name` ("(2)"), and the package's date when it is `yyyy-mm-dd`. It opens on the Service tab with nothing loaded: the output never changes.
+- The service gets the caller's name, made unique with `service::unique_name` ("(2)"), and the package's date when it is `yyyy-mm-dd` and start time when under 24 hours; an item length outside 1–999 minutes is dropped. It opens on the Service tab with nothing loaded: the output never changes.
 - The notification (`Summary::message`) counts songs added/reused, themes, media files (backgrounds and media bin), converted passages and unreadable parts; it is a warning when something needs a look.
 
 ## Untrusted input

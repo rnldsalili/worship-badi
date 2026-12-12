@@ -1,6 +1,6 @@
 # Stage display
 
-A confidence monitor for the band, singers and preacher: the slide on screen now, the next one, item titles, the time of day, a running countdown, service and sermon timers and a stage-only message, in one of five layouts. Cross-cutting rules: [rendering.md](../agents/rendering.md), [ui.md](../agents/ui.md).
+A confidence monitor for the band, singers and preacher: the slide on screen now, the next one, item titles, the time of day, a running countdown, the loaded item's planned time left, service and sermon timers and a stage-only message, in one of five layouts. Cross-cutting rules: [rendering.md](../agents/rendering.md), [ui.md](../agents/ui.md).
 
 ## Source
 
@@ -34,6 +34,7 @@ A confidence monitor for the band, singers and preacher: the slide on screen now
 
 - **Layouts** (`stage_layout` setting, default `lyrics`; an unknown value falls back to it): *Lyrics* (now, then NEXT below), *Lyrics, large* (the slide alone, `large_theme`), *Next up* (now and next at equal height), *Timer* (huge clock and timers, no words) and *Chords* (below). Every layout keeps the CLEARED/BLACK badge, the countdown and the message banner in its header or body.
 - **Timers** are session state (`Stopwatch`, lost at quit): *Service* and *Sermon*, counting up as m:ss, h:mm:ss from an hour. Started, paused and reset from the Stage menu; ⌘⇧T (`ToggleSermonTimer`, `Operator` context, works while typing) and the toolbar readout start/pause the sermon timer. A timer shows once started.
+- **Item time left**: with a planned length on the loaded service item ([services](services.md#run-down-timing)), `item_left_text` shows "Item 3:12 left" in the header (an *ITEM* readout in *Timer*), amber in its last minute, then "+0:40 over" in red: the sermon colours. The next item's name carries its length ("Then: Offering · 5 min"); *Lyrics, large* and *Timer*, which have no NEXT bar, show it in the header.
 - **Sermon target** (`stage_sermon_minutes` setting, default 30, picked from `SERMON_LENGTHS`): `sermon_text` turns amber in the last 5 minutes (target included), red past it, then shows overtime as `+m:ss`.
 - While a timer runs, a one-second task (`StageControls.tick`) notifies the operator so the toolbar readout ticks; the stage needs none, its own one-second tick recomputes `StageInfo`.
 - **Message**: *Stage message…* opens a dialog (text field, preset buttons that send at once, Send, Clear); *Clear stage message* in the menu. A banner 14% of the height, amber with black text, flashing white for 3 s via `with_animation` keyed by the message's number. GPUI draws a one-shot animation's end state under Reduce Motion, so the end state must stay steady amber.
@@ -46,4 +47,4 @@ A confidence monitor for the band, singers and preacher: the slide on screen now
 
 ## Tests and verification
 
-`next_target`, `stage_screen`, timer formatting, sermon pace thresholds and overtime, `Stopwatch`, layout/length setting fallbacks, and the Chords layout's word grouping and sizing have unit tests. The Chords layout and band transpose were not checked in the running app. Layouts, timers, message and ⌘⇧T were not checked in the running app. Checked in the running app on one screen (normal window): slide, clock, NEXT across items, CLEARED/BLACK, countdown, ⌘⇧M, relaunch. Not verified: anything needing a second display (full-screen stage, disconnect, output clash), the toolbar menu, light appearance. On a single laptop macOS pauses drawing the stage window while it is fully covered.
+`next_target`, `stage_screen`, timer formatting, sermon pace thresholds and overtime, the item time-left text, `Stopwatch`, layout/length setting fallbacks, and the Chords layout's word grouping and sizing have unit tests. The Chords layout, band transpose and the item time left were not checked in the running app. Layouts, timers, message and ⌘⇧T were not checked in the running app. Checked in the running app on one screen (normal window): slide, clock, NEXT across items, CLEARED/BLACK, countdown, ⌘⇧M, relaunch. Not verified: anything needing a second display (full-screen stage, disconnect, output clash), the toolbar menu, light appearance. On a single laptop macOS pauses drawing the stage window while it is fully covered.

@@ -170,6 +170,8 @@ mod tests {
         assert_eq!(classify(b"<?xml version=\"1.0\"?><song xmlns=\"http://openlyrics.info/\">"), Dropped::Song);
         assert_eq!(classify(b"Amazing Grace\n\nVerse 1\nAmazing grace"), Dropped::Song);
         assert_eq!(classify(b"\xff\xfeA\0m\0"), Dropped::Song);
+        // SongSelect .usr files, Latin-1 included.
+        assert_eq!(classify(b"[File]\r\nType=SongSelect Import File\r\nTitle=Caf\xe9"), Dropped::Song);
         // PNG and MP4 headers carry NUL bytes; an empty file or a folder reads as nothing.
         assert_eq!(classify(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"), Dropped::Other);
         assert_eq!(classify(b"\0\0\0\x20ftypisom"), Dropped::Other);

@@ -47,6 +47,17 @@ pub(super) struct SongEditor {
     /// Order field holds the text of `order_ix`; the others wait here (see `arrangements.rs`).
     pub(super) orders: Vec<(String, String)>,
     pub(super) order_ix: usize,
+    /// The last *Clean up*, offered for Revert while the lyrics are still what it left.
+    cleaned: Option<CleanedUp>,
+}
+
+/// What *Clean up* did: its note for the operator, the lyrics before and after, and the fields it
+/// filled with what it put there.
+struct CleanedUp {
+    note: SharedString,
+    before: String,
+    after: String,
+    filled: Vec<(Entity<InputState>, String)>,
 }
 
 impl SongEditor {
@@ -267,6 +278,7 @@ impl Operator {
                     .chain(song.arrangements.iter().cloned())
                     .collect(),
                 order_ix: 0,
+                cleaned: None,
                 original: song.clone(),
             };
             // Keep the preview beside the editor in step with typing.
@@ -308,6 +320,64 @@ impl Operator {
         ed.lyrics.update(cx, |s, cx| s.set_value(moved, window, cx));
         if let Some(key) = crate::chords::transpose_key(&key, semitones) {
             ed.key.update(cx, |s, cx| s.set_value(key, window, cx));
+        }
+        cx.notify();
+    }
+
+    /// The Lyrics box's *Clean up*: pasted text into the app's syntax (`songfile::clean_up`), and a
+    /// trailing CCLI footer into the empty writers, copyright and CCLI fields. Recorded in each box's
+    /// undo history (⌘Z); Revert undoes all of it at once.
+    fn clean_up_lyrics(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ed) = &mut self.editor else { return };
+        let before = ed.lyrics.read(cx).value().to_string();
+        let c = crate::songfile::clean_up(&before);
+        let mut filled = Vec::new();
+        for (field, value) in [(&ed.author, &c.author), (&ed.copyright, &c.copyright), (&ed.ccli, &c.ccli)] {
+            if !value.is_empty() && field.read(cx).value().trim().is_empty() {
+                field.update(cx, |s, cx| s.replace_all(value.clone(), window, cx));
+                filled.push((field.clone(), value.clone()));
+            }
+        }
+        if c.lyrics == before && filled.is_empty() {
+            ed.cleaned = None;
+            window.push_notification(Notification::success("The lyrics are already clean."), cx);
+            return;
+        }
+        if c.lyrics != before {
+            ed.lyrics.update(cx, |s, cx| s.replace_all(c.lyrics.clone(), window, cx));
+        }
+        let count = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
+        let mut done = Vec::new();
+        if c.headings > 0 {
+            done.push(count(c.headings, "heading"));
+        }
+        if c.chord_lines > 0 {
+            done.push(count(c.chord_lines, "chord line"));
+        }
+        let names = [(&c.author, "writers"), (&c.copyright, "copyright"), (&c.ccli, "CCLI number")];
+        let moved: Vec<&str> = names.iter().filter(|(v, _)| filled.iter().any(|(_, f)| f == *v)).map(|(_, n)| *n).collect();
+        if !moved.is_empty() {
+            done.push(format!("footer to {}", moved.join(", ")));
+        } else if names.iter().any(|(v, _)| !v.is_empty()) {
+            done.push("footer removed (its fields were already filled)".into());
+        }
+        if done.is_empty() {
+            done.push("spacing tidied".into());
+        }
+        let note = format!("Cleaned up: {}.", done.join(", ")).into();
+        ed.cleaned = Some(CleanedUp { note, before, after: c.lyrics, filled });
+        cx.notify();
+    }
+
+    /// Puts back the lyrics and empties the fields the last *Clean up* filled, unless edited since.
+    fn revert_clean_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ed) = &mut self.editor else { return };
+        let Some(c) = ed.cleaned.take() else { return };
+        ed.lyrics.update(cx, |s, cx| s.replace_all(c.before, window, cx));
+        for (field, put) in c.filled {
+            if field.read(cx).value() == put.as_str() {
+                field.update(cx, |s, cx| s.replace_all("", window, cx));
+            }
         }
         cx.notify();
     }
@@ -582,6 +652,9 @@ impl Operator {
         let order = ed.arrangement.read(cx).value().to_string();
         let slides = song_slides(&Song { arrangement: order, ..song.clone() }, prefs.max_lines);
         let lines_default = format!("Default ({})", lines_label(prefs.max_lines as u32));
+        // Typing after Clean up ends its Revert.
+        let cleaned_note: Option<SharedString> =
+            ed.cleaned.as_ref().filter(|c| c.after == song.lyrics).map(|c| c.note.clone());
         let mut problems = song::arrangement_problems(&song.lyrics, &song.arrangement);
         // Each named order is checked too, under its name.
         for (name, order) in &song.arrangements {
@@ -726,7 +799,7 @@ impl Operator {
                     .gap_1()
                     .child(
                         h_flex()
-                            .items_start()
+                            .items_center()
                             .gap_2()
                             .child(div().text_xs().font_medium().child("Lyrics"))
                             .child(
@@ -735,10 +808,32 @@ impl Operator {
                                     .min_w_0()
                                     .text_xs()
                                     .text_color(theme.muted_foreground)
-                                    .child(
+                                    .child(cleaned_note.clone().unwrap_or_else(|| {
                                         "[Chorus] on its own line starts a section · blank line starts a slide · \
-                                         [G] before a syllable is a chord for the band",
-                                    ),
+                                         [G] before a syllable is a chord for the band"
+                                            .into()
+                                    })),
+                            )
+                            .when(cleaned_note.is_some(), |row| {
+                                row.child(
+                                    Button::new("revert-clean-up")
+                                        .small()
+                                        .outline()
+                                        .label("Revert")
+                                        .tooltip("Put back the lyrics and fields as they were before Clean up")
+                                        .on_click(cx.listener(|this, _, window, cx| this.revert_clean_up(window, cx))),
+                                )
+                            })
+                            .child(
+                                Button::new("clean-up-lyrics")
+                                    .small()
+                                    .ghost()
+                                    .label("Clean up")
+                                    .tooltip(
+                                        "Headings to [Section] markers, chord lines above the words inline, \
+                                         a CCLI footer into the empty fields, spacing tidied",
+                                    )
+                                    .on_click(cx.listener(|this, _, window, cx| this.clean_up_lyrics(window, cx))),
                             ),
                     )
                     .child(

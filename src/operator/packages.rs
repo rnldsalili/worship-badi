@@ -10,7 +10,7 @@ impl Operator {
     /// Export service… in the services menu: a save panel, then the package is written in the
     /// background.
     pub(super) fn export_service(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((id, name, date)) = self.services.iter().find(|s| Some(s.0) == self.service_id).cloned() else { return };
+        let Some((id, name, date, _)) = self.services.iter().find(|s| Some(s.0) == self.service_id).cloned() else { return };
         let file = package::file_name(&name, &date.unwrap_or_else(service::today_iso));
         let dir = dirs::document_dir().or_else(dirs::home_dir).unwrap_or_default();
         let path = cx.prompt_for_new_path(&dir, Some(&file));

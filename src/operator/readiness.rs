@@ -34,6 +34,8 @@ pub(super) struct Lookup<'a> {
 pub(super) fn problems(entries: &[Entry], lookup: &Lookup) -> Vec<Problem> {
     let prefs = lookup.prefs;
     let mut found = vec![];
+    // A service planned with lengths: an item without one throws off the times after it.
+    let timed = entries.iter().any(|e| e.planned_minutes.is_some() && e.item.is_presentable());
     for (ix, e) in entries.iter().enumerate() {
         let mut add = |warning: bool, text: String| found.push(Problem { ix, warning, text });
         // As loading it would show it: in the item's arrangement, theme and lines per slide.
@@ -71,6 +73,10 @@ pub(super) fn problems(entries: &[Entry], lookup: &Lookup) -> Vec<Problem> {
             }
             Item::Unknown(_) => add(false, "Saved by a newer version of Worship Badi".into()),
             _ => {}
+        }
+        // Not on an unknown item: its row menu can't give it a length.
+        if timed && e.planned_minutes.is_none() && e.item.is_presentable() && !matches!(e.item, Item::Unknown(_)) {
+            add(true, "No planned length: the times after it count it as taking none".into());
         }
         if let Item::Media { ids, .. } = &e.item {
             let files: Vec<_> = ids.iter().filter_map(|id| (lookup.media)(*id)).collect();
@@ -206,7 +212,7 @@ mod tests {
 
     fn entry(item: Item, available: bool) -> Entry {
         let (label, detail, note, arrangements) = ("x".into(), "".into(), String::new(), vec![]);
-        Entry { id: 1, item, label, detail, available, note, arrangements, translated: false }
+        Entry { id: 1, item, label, detail, available, note, arrangements, translated: false, planned_minutes: None }
     }
 
     fn custom(text: &str, theme_id: Option<i64>) -> Item {
@@ -338,5 +344,14 @@ mod tests {
         assert_eq!(at(1), [(false, "The file of \"M2\" is missing from the library folder")]);
         assert_eq!(at(2), [(false, "Its file was deleted from the media bin")]);
         assert_eq!(at(3), [(false, "2 of its 3 files were deleted from the media bin")]);
+    }
+
+    #[test]
+    fn items_without_a_length_are_flagged_only_in_a_timed_service() {
+        let timed = |planned_minutes| Entry { planned_minutes, ..entry(custom("Hi", None), true) };
+        let header = Entry { planned_minutes: None, ..entry(Item::Header { title: "Word".into() }, true) };
+        assert_eq!(found(&[timed(None), timed(None)], None), []);
+        let got = found(&[header, timed(Some(5)), timed(None)], None);
+        assert_eq!(got, [(2, true, "No planned length: the times after it count it as taking none".to_string())]);
     }
 }

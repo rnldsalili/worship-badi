@@ -62,6 +62,8 @@ const AMBER: u32 = 0xfbbf24;
 const RED: u32 = 0xf87171;
 /// The sermon timer turns amber this long before its target.
 const CLOSING: u64 = 5 * 60;
+/// The loaded item's time left turns amber this many seconds before its planned end.
+const ITEM_CLOSING: i64 = 60;
 /// A new stage message flashes this long, then stays steady.
 const FLASH: Duration = Duration::from_secs(3);
 /// Sermon lengths offered in the Stage menu, in minutes.
@@ -157,6 +159,17 @@ fn sermon_text(elapsed: Duration, target_minutes: u32) -> (String, Pace) {
         s if s > target => (format!("+{}", elapsed_text(Duration::from_secs(s - target))), Pace::Over),
         s if s + CLOSING >= target => (elapsed_text(elapsed), Pace::Closing),
         _ => (elapsed_text(elapsed), Pace::OnTime),
+    }
+}
+
+/// The loaded item's planned time left ("3:12 left"), amber in its last minute, then its overtime
+/// ("+0:40 over") in red: the sermon timer's colours.
+fn item_left_text(left_secs: i64) -> (String, Pace) {
+    let text = |secs: i64| elapsed_text(Duration::from_secs(secs.unsigned_abs()));
+    match left_secs {
+        s if s < 0 => (format!("+{} over", text(s)), Pace::Over),
+        s if s <= ITEM_CLOSING => (format!("{} left", text(s)), Pace::Closing),
+        s => (format!("{} left", text(s)), Pace::OnTime),
     }
 }
 
@@ -580,6 +593,11 @@ impl Operator {
     fn stage_info(&self, cx: &App) -> StageInfo {
         let live = self.live.read(cx);
         let entry = |id: Option<i64>| self.service.iter().find(|e| Some(e.id) == id).map(|e| e.label.clone());
+        // The next item with its planned length, so the band knows how long it runs.
+        let with_length = |e: &service::Entry| match e.planned_minutes {
+            Some(m) => format!("{} · {m} min", e.label).into(),
+            None => e.label.clone(),
+        };
         let (next, next_section) = self.up_next(cx);
         // The band keeps the words while the audience's text is cleared.
         let cleared_slide = self.live_ix.filter(|_| self.cleared).and_then(|ix| self.slide_live(ix));
@@ -628,10 +646,14 @@ impl Operator {
             next_section,
             // A loaded item with nothing of it on screen yet comes next, else the one `]` loads.
             next_item: match (self.loaded_item, self.live_ix) {
-                (Some(id), None) => entry(Some(id)),
-                _ => self.item_at(1).map(|ix| self.service[ix].label.clone()),
+                (Some(id), None) => self.service.iter().find(|e| e.id == id).map(with_length),
+                _ => self.item_at(1).map(|ix| with_length(&self.service[ix])),
             }
             .unwrap_or_default(),
+            item_left: self.planned_left().map(|left| {
+                let (text, pace) = item_left_text(left);
+                (text.into(), pace)
+            }),
         }
     }
 }
@@ -659,8 +681,10 @@ struct StageInfo {
     /// What NEXT previews, and its section label.
     next: Live,
     next_section: SharedString,
-    /// The service item that comes next.
+    /// The service item that comes next, with its planned length.
     next_item: SharedString,
+    /// The loaded service item's planned time left (or overtime) and pace; None without a length.
+    item_left: Option<(SharedString, Pace)>,
     layout: StageLayout,
     /// The timers once started; the sermon one with its pace.
     service_timer: Option<SharedString>,
@@ -778,8 +802,15 @@ impl Render for StageView {
             })
             .when_some(info.countdown.clone(), |d, left| d.child(format!("Countdown {left}")))
             .when_some(info.media_times.clone(), |d, times| d.child(div().text_color(white()).child(times)))
+            // Layouts without a NEXT bar say what comes next up here.
+            .when(matches!(info.layout, StageLayout::Large | StageLayout::Timer) && !info.next_item.is_empty(), |d| {
+                d.child(div().max_w(px(50. * vh)).truncate().child(format!("Then: {}", info.next_item)))
+            })
             .when(!timer, |d| {
-                d.when_some(info.service_timer.clone(), |d, t| d.child(format!("Service {t}"))).when_some(
+                d.when_some(info.item_left.clone(), |d, (t, pace)| {
+                    d.child(div().text_color(pace_color(pace)).child(format!("Item {t}")))
+                })
+                .when_some(info.service_timer.clone(), |d, t| d.child(format!("Service {t}"))).when_some(
                     info.sermon_timer.clone(),
                     |d, (t, pace)| d.child(div().text_color(pace_color(pace)).child(format!("Sermon {t}"))),
                 )
@@ -867,6 +898,7 @@ impl Render for StageView {
                 };
                 let timers = h_flex()
                     .gap(px(8. * vh))
+                    .when_some(info.item_left.clone(), |d, (t, pace)| d.child(readout("ITEM", t, pace_color(pace))))
                     .when_some(info.service_timer.clone(), |d, t| d.child(readout("SERVICE", t, white())))
                     .when_some(info.sermon_timer.clone(), |d, (t, pace)| d.child(readout("SERMON", t, pace_color(pace))));
                 page.child(
@@ -889,7 +921,7 @@ impl Render for StageView {
 #[cfg(test)]
 mod tests {
     use super::{
-        NSDate, Pace, StageLayout, Stopwatch, elapsed_text, sermon_minutes, sermon_text, stage_screen, time_of_day,
+        NSDate, Pace, StageLayout, Stopwatch, elapsed_text, item_left_text, sermon_minutes, sermon_text, stage_screen, time_of_day,
         until_next_second,
     };
     use std::time::{Duration, Instant};
@@ -918,6 +950,14 @@ mod tests {
         assert_eq!(sermon_text(secs(90 * 60), 20), ("+1:10:00".into(), Pace::Over));
         // Shorter than the warning: amber from the start.
         assert_eq!(sermon_text(secs(0), 3).1, Pace::Closing);
+    }
+
+    #[test]
+    fn an_items_time_left_turns_amber_in_its_last_minute_then_counts_over() {
+        assert_eq!(item_left_text(61), ("1:01 left".into(), Pace::OnTime));
+        assert_eq!(item_left_text(60), ("1:00 left".into(), Pace::Closing));
+        assert_eq!(item_left_text(0), ("0:00 left".into(), Pace::Closing));
+        assert_eq!(item_left_text(-40), ("+0:40 over".into(), Pace::Over));
     }
 
     #[test]

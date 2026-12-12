@@ -63,6 +63,11 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   lines per slide count only sung lines; a bracket alone on its line (`[Chorus]`, even `[C]`)
   still starts a section. *Transpose* − / + beside *Key* moves every chord a semitone and the
   key with them (spelled with flats in F, B♭, E♭, A♭, D♭, G♭ and their minors); save to keep it.
+  *Clean up* above the lyrics tidies pasted text: headings like `VERSE 1:` or `Pre-Chorus`
+  become `[Verse 1]` markers, chords written on their own line above the words move inline
+  (`[G]Amazing [C]grace`), a CCLI or © footer at the end fills the empty writers, copyright and
+  CCLI fields, and extra blank lines and spaces go. A note says what changed; *Revert* (or ⌘Z in
+  the lyrics) undoes it.
   Named arrangements ("Short", "Christmas") sit beside the default order: pick one in
   *Arrangement* next to *Order* to edit it, or add, rename or delete one there (*New
   arrangement…* starts from the order you are editing). Loading a song from Songs always plays
@@ -91,12 +96,12 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   name, Esc to go back. The menu lists services by date (coming up first, nearest first, then
   past ones, then undated), opens another, starts a new one (named and dated today),
   duplicates this one (to reuse last week's order; the copy is dated today), sets its date
-  (*Set date…*), checks it (*Check service…*) or deletes it. The open one is remembered; if
+  (*Set date…*) and start time (*Set start time…*), checks it (*Check service…*) or deletes it. The open one is remembered; if
   its date has passed when you start the app and a service is coming up, that one opens
   instead and a notice says so. *Check service…* lists what would go wrong: deleted songs,
   removed translations (also a passage's second translation), song orders with problems, arrangements a song no longer has, missing
   background files, media files deleted from the media bin or missing, empty custom slides without an image or video, *Until* countdowns already past on the service day, and
-  (as warnings) songs without a CCLI number or copyright; each line's button selects the item
+  (as warnings) songs without a CCLI number or copyright, and items without a length when others have one; each line's button selects the item
   and opens its editor. Add a song or passage after the selected item by right-clicking it in Songs or
   Bible (a song, a verse in the search results, or a chapter), or press *Add to service* in
   the slide header to add what is loaded; the notice says where it went. *+* takes you to
@@ -129,7 +134,12 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   notice. Items are numbered; the ones already done are dimmed, and the header shows "Item 3
   of 9". Items are marked *Live* while on screen, *Loaded*, and *Up next* for what `]` loads
   when you have loaded something else; a deleted song or a removed translation shows as
-  unavailable.
+  unavailable. Give items a planned length (right-click → *Length…*) and the service a start
+  time: each row shows when it should start and how long it takes (e.g. *10:05 · 5 min*), and the
+  line under the title shows the planned start, end and total. Headers take as long as their
+  items; an item without a length counts as taking none. Once the service has started (an item
+  loaded at or after its start time, on its day), that line says whether you're on time, behind
+  or ahead, from when you loaded the last item against when it was planned.
 - **Media** (the fifth tab; the tabs you aren't on show only their icon): add pictures, videos,
   audio and PDFs with *+* or by dropping them on the window; they are copied into the library.
   Search by name; each file shows a thumbnail and its length or page count. Click one to load
@@ -256,8 +266,9 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   Badi sends nothing over the network for this: OBS reads the window from macOS.
 - **Stage display** (⌘⇧M): a plain black screen for the band and singers. It shows the slide
   on screen now in large white type, with its song and section (e.g. *Verse 2*), the slide
-  coming next (what the NEXT preview shows) dimmed below it, the next service item, the time of
-  day and a running countdown's time left. When you clear the text or go black, the band still
+  coming next (what the NEXT preview shows) dimmed below it, the next service item (with its
+  planned length), the time of day, a running countdown's time left and, when the loaded item
+  has a planned length, its time left (amber in its last minute, red with the overtime past it). When you clear the text or go black, the band still
   sees the words, marked *CLEARED* or *BLACK*; the logo screen is marked *LOGO*; an audience
   message reads *On screen: …*. Nothing it does changes what the audience sees.
 
@@ -320,8 +331,9 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
 - **Library** (Settings → Library):
   - *Import…* adds songs from one or many files, or from every song file directly inside a
     folder you pick: plain text (the first line is the title; lines like `Verse 1`, `Chorus` or
-    `Bridge:` start sections), CCLI SongSelect lyrics `.txt` (song number, writers and copyright
-    come from the footer) and `.usr` files, OpenLyrics `.xml` (with its verse order and chords;
+    `Bridge:` start sections; chord sheets with chords above the words get them inline), CCLI
+    SongSelect lyrics `.txt` (song number, writers and copyright come from the footer) and `.usr`
+    files (also key and themes, as tags), OpenLyrics `.xml` (with its verse order and chords;
     verses in a second language become the song's translation),
     ChordPro (`.cho`, `.chordpro`, `.chopro`, `.pro`; chords are kept, tabs are dropped) and
     OpenSong files. OpenLP libraries keep their chords too.
