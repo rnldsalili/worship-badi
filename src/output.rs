@@ -21,6 +21,8 @@ pub struct Live {
     pub theme: Arc<Theme>,
     /// Fade everything, background included, to black.
     pub black: bool,
+    /// When a running countdown reaches 0:00. The operator rewrites `text` as it ticks.
+    pub countdown: Option<Instant>,
 }
 
 pub struct OutputView {
@@ -81,9 +83,12 @@ fn progress(start: Instant, cx: &App) -> f32 {
 }
 
 /// Which layers crossfade going from `old` to `new`: (text, background). The background only
-/// when it really changes, so stepping through slides never restarts a video.
+/// when it really changes, so stepping through slides never restarts a video. A countdown
+/// ticking changes its digits without a fade.
 fn fades(old: &Live, new: &Live) -> (bool, bool) {
-    let text = (Live { black: new.black, ..old.clone() }) != *new;
+    let tick = old.countdown.is_some() && old.countdown == new.countdown;
+    let digits = if tick { new.text.clone() } else { old.text.clone() };
+    let text = (Live { black: new.black, text: digits, ..old.clone() }) != *new;
     let background = old.theme.background != new.theme.background || old.theme.dim != new.theme.dim;
     (text, background)
 }
@@ -474,5 +479,18 @@ mod tests {
         assert_eq!(fades(&slide("one"), &dimmed), (true, true));
         let plain = Live { theme: Arc::new(Theme::default()), ..slide("one") };
         assert_eq!(fades(&slide("one"), &plain), (true, true));
+    }
+
+    #[test]
+    fn countdown_ticks_without_a_fade() {
+        let now = std::time::Instant::now();
+        let end = Some(now);
+        let clock = |text: &str| Live { text: text.into(), caption: "Starts in".into(), countdown: end, ..Live::default() };
+        assert_eq!(fades(&clock("4:59"), &clock("4:58")), (false, false));
+        // Going to or from a countdown, or another countdown, still fades.
+        assert_eq!(fades(&Live { countdown: None, ..clock("4:59") }, &clock("4:59")), (true, false));
+        assert_eq!(fades(&clock("0:00"), &Live { countdown: None, ..clock("Hello") }), (true, false));
+        let other = Some(now + std::time::Duration::from_secs(1));
+        assert_eq!(fades(&clock("4:59"), &Live { countdown: other, ..clock("4:58") }), (true, false));
     }
 }

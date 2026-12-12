@@ -1,9 +1,10 @@
 //! The operator window: library, slide list, live control and previews.
 mod scripture;
+mod service;
 mod songs;
 
 use crate::bible::{Book, Verse};
-use crate::db::{Db, Song};
+use crate::db::{Db, Item, Song};
 use crate::library::{Library, Prefs};
 use crate::output::{Live, OutputView, render_slide};
 use crate::settings::{self, Section};
@@ -24,6 +25,7 @@ use gpui_kit::*;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Instant;
 
 actions!(
     operator,
@@ -39,7 +41,12 @@ actions!(
         FindFocus,
         OpenSettings,
         ShowSongs,
-        ShowBible
+        ShowBible,
+        ShowService,
+        NextItem,
+        PrevItem,
+        MoveItemUp,
+        MoveItemDown
     ]
 );
 
@@ -66,6 +73,11 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-,", OpenSettings, Some("Operator")),
         KeyBinding::new("cmd-1", ShowSongs, Some("Operator")),
         KeyBinding::new("cmd-2", ShowBible, Some("Operator")),
+        KeyBinding::new("cmd-3", ShowService, Some("Operator")),
+        KeyBinding::new("]", NextItem, Some(NOT_TYPING)),
+        KeyBinding::new("[", PrevItem, Some(NOT_TYPING)),
+        KeyBinding::new("alt-up", MoveItemUp, Some(NOT_TYPING)),
+        KeyBinding::new("alt-down", MoveItemDown, Some(NOT_TYPING)),
     ]);
 }
 
@@ -111,6 +123,28 @@ pub struct Operator {
     browse_book: Option<u32>,
     verse_hits: Vec<Verse>,
 
+    /// Service orders (id, name), newest first, and the open one (`service` setting).
+    services: Vec<(i64, String)>,
+    service_id: Option<i64>,
+    /// Name field of the open service.
+    service_name: Entity<InputState>,
+    /// The open service's items, in order.
+    service: Vec<service::Entry>,
+    service_scroll: ScrollHandle,
+    /// Selected service item: `]` and `[` move on from it, new items go after it.
+    service_sel: Option<i64>,
+    /// Service item in the slide pane; None when it came from Songs or Bible.
+    loaded_item: Option<i64>,
+    /// Service item whose slide went to the output last.
+    live_item: Option<i64>,
+    /// A custom slide or countdown loaded from the service.
+    custom: Option<Item>,
+    item_editor: Option<service::ItemEditor>,
+    /// When the loaded countdown reaches 0:00, from the first time it is shown.
+    countdown_end: Option<Instant>,
+    /// Rewrites a live countdown's digits every second.
+    ticker: Option<Task<()>>,
+
     item_title: SharedString,
     item_subtitle: SharedString,
     slides: Vec<SlideItem>,
@@ -140,6 +174,8 @@ impl Operator {
         cx.subscribe_in(&song_search, window, Self::on_song_search).detach();
         let reference = cx.new(|cx| InputState::new(window, cx).placeholder("John 3:16, or words to find"));
         cx.subscribe_in(&reference, window, Self::on_reference).detach();
+        let service_name = cx.new(|cx| InputState::new(window, cx).placeholder("Service name"));
+        cx.subscribe_in(&service_name, window, Self::on_service_name).detach();
         cx.on_release(|_, cx| cx.quit()).detach();
         let prefs = cx.global::<Library>().prefs.clone();
         cx.observe(&prefs, |this, _, cx| this.restyle(cx)).detach();
@@ -148,6 +184,7 @@ impl Operator {
         let output_display = setting("output_display");
         let last_bible = setting("bible").and_then(|v| v.parse().ok());
         let thumbnails = setting("slide_view").as_deref() == Some("thumbnails");
+        let last_service = setting("service").and_then(|v| v.parse().ok());
 
         let mut this = Self {
             db,
@@ -169,6 +206,18 @@ impl Operator {
             chapter: None,
             browse_book: None,
             verse_hits: vec![],
+            services: vec![],
+            service_id: None,
+            service_name,
+            service: vec![],
+            service_scroll: ScrollHandle::new(),
+            service_sel: None,
+            loaded_item: None,
+            live_item: None,
+            custom: None,
+            item_editor: None,
+            countdown_end: None,
+            ticker: None,
             item_title: "".into(),
             item_subtitle: "".into(),
             slides: vec![],
@@ -188,6 +237,7 @@ impl Operator {
         this.live.update(cx, |live, _| live.theme = theme);
         this.reload_songs(cx);
         this.reload_bibles(last_bible, window, cx);
+        this.reload_services(last_service, window, cx);
         this
     }
 
@@ -201,10 +251,13 @@ impl Operator {
             .ok()
     }
 
-    /// Back to the top with nothing live or cued, after loading another item.
+    /// Back to the top with nothing live or cued, after loading another item. Whoever loads a
+    /// service item marks it loaded afterwards.
     fn reset_position(&mut self) {
         self.live_ix = None;
         self.cue = None;
+        self.loaded_item = None;
+        self.countdown_end = None;
         self.scroll_target = None;
         self.slides_scroll.set_offset(point(px(0.), px(0.)));
         self.grid_scroll.0.borrow().base_handle.set_offset(point(px(0.), px(0.)));
@@ -218,6 +271,8 @@ impl Operator {
             self.build_song(&song, prefs);
         } else if self.chapter.is_some() {
             self.build_chapter(prefs);
+        } else if let Some(item) = self.custom.clone() {
+            self.build_custom(&item, prefs);
         } else {
             // Until something goes live, the output shows the song theme's background.
             self.theme = theme::pick(&prefs.themes, &[prefs.song_theme]);
@@ -250,7 +305,8 @@ impl Operator {
         cx.notify();
     }
 
-    /// Theme menu: the song's own theme (None = the default song theme), or the Bible theme.
+    /// Theme menu: the song's, custom slide's or countdown's own theme (None = the default song
+    /// theme), or the Bible theme.
     fn choose_theme(&mut self, id: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(song) = self.song.clone() {
             let song = Song { theme_id: id, ..song };
@@ -259,6 +315,8 @@ impl Operator {
                 self.reload_songs(cx);
                 self.restyle(cx);
             }
+        } else if self.custom.is_some() {
+            self.choose_item_theme(id, window, cx);
         } else if let Some(id) = id
             && self.report(self.db.set_setting("bible_theme", &id.to_string()), window, cx).is_some()
         {
@@ -272,20 +330,23 @@ impl Operator {
 
     // ---- live control ------------------------------------------------------------------
 
-    /// Slide `ix` of the loaded item, as the output would show it.
+    /// Slide `ix` of the loaded item, as the output would show it. A countdown that has started
+    /// shows the time left.
     fn slide_live(&self, ix: usize) -> Option<Live> {
         let slide = self.slides.get(ix)?;
         Some(Live {
-            text: slide.text.clone(),
+            text: self.countdown_end.map_or(slide.text.clone(), |end| service::clock(end).into()),
             caption: slide.caption.clone(),
             footer: if ix == 0 { self.footer.clone() } else { "".into() },
             group: self.group.clone(),
             theme: self.theme.clone(),
             black: false,
+            countdown: self.countdown_end,
         })
     }
 
     fn show(&mut self, ix: usize, cx: &mut Context<Self>) {
+        self.start_countdown();
         let Some(live) = self.slide_live(ix) else { return };
         // Only what reaches the screen counts for the CCLI report; unsaved songs have no id.
         if let Some(song) = self.song.as_ref().filter(|s| s.id != 0)
@@ -295,18 +356,27 @@ impl Operator {
             log::error!("can't record song use: {e:#}");
         }
         self.live_ix = Some(ix);
+        self.live_item = self.loaded_item;
         self.cue = None;
         self.cleared = false;
+        let countdown = live.countdown;
         self.live.update(cx, |l, cx| {
             *l = Live { black: l.black, ..live };
             cx.notify();
         });
+        if let Some(end) = countdown {
+            self.tick_countdown(end, cx);
+        }
         self.scroll_target = Some(ix);
         cx.notify();
     }
 
-    /// Where next/previous moves from: the cue, else the live slide.
-    fn step(&mut self, delta: isize, cx: &mut Context<Self>) {
+    /// Where next/previous moves from: the cue, else the live slide. Next past the end of a
+    /// service item loads the following item with its first slide cued.
+    fn step(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
+        if delta > 0 && self.at_item_end() && self.step_item(1, window, cx) {
+            return;
+        }
         let last = self.slides.len().saturating_sub(1) as isize;
         let ix = match (self.cue, self.live_ix) {
             (Some(cue), _) => cue,
@@ -317,12 +387,12 @@ impl Operator {
         self.show(ix, cx);
     }
 
-    fn next(&mut self, _: &NextSlide, _: &mut Window, cx: &mut Context<Self>) {
-        self.step(1, cx);
+    fn next(&mut self, _: &NextSlide, window: &mut Window, cx: &mut Context<Self>) {
+        self.step(1, window, cx);
     }
 
-    fn prev(&mut self, _: &PrevSlide, _: &mut Window, cx: &mut Context<Self>) {
-        self.step(-1, cx);
+    fn prev(&mut self, _: &PrevSlide, window: &mut Window, cx: &mut Context<Self>) {
+        self.step(-1, window, cx);
     }
 
     fn first(&mut self, _: &FirstSlide, _: &mut Window, cx: &mut Context<Self>) {
@@ -586,11 +656,12 @@ impl Operator {
             .selected_index(self.tab)
             .child(library_tab(IconName::Music, "Songs"))
             .child(library_tab(IconName::BookOpen, "Bible"))
+            .child(library_tab(IconName::ListOrdered, "Service"))
             .on_click(cx.listener(|this, ix: &usize, window, cx| this.set_tab(*ix, window, cx)));
-        let body = if self.tab == 0 {
-            self.render_songs(cx).into_any_element()
-        } else {
-            self.render_bible(window, cx).into_any_element()
+        let body = match self.tab {
+            0 => self.render_songs(cx).into_any_element(),
+            1 => self.render_bible(window, cx).into_any_element(),
+            _ => self.render_service(cx).into_any_element(),
         };
         v_flex()
             .size_full()
@@ -599,16 +670,23 @@ impl Operator {
             .child(body)
     }
 
+    /// Songs and Bible focus their search field; Service leaves the keys to the slides.
     fn set_tab(&mut self, tab: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.tab = tab;
-        let input = if tab == 0 { &self.song_search } else { &self.reference };
-        input.update(cx, |s, cx| s.focus(window, cx));
+        match tab {
+            0 => self.song_search.update(cx, |s, cx| s.focus(window, cx)),
+            1 => self.reference.update(cx, |s, cx| s.focus(window, cx)),
+            _ => window.focus(&self.focus, cx),
+        }
         cx.notify();
     }
 
     fn render_center(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         if self.editor.is_some() {
             return self.render_editor(window, cx).into_any_element();
+        }
+        if self.item_editor.is_some() {
+            return self.render_item_editor(window, cx).into_any_element();
         }
 
         let theme_menu = self.render_theme_menu(cx);
@@ -662,6 +740,17 @@ impl Operator {
                         .on_click(cx.listener(|this, _, window, cx| this.step_chapter(1, window, cx))),
                 )
             })
+            .when(self.loaded_item.is_none() && (self.song.is_some() || self.chapter.is_some()), |d| {
+                d.child(
+                    Button::new("add-to-service")
+                        .small()
+                        .ghost()
+                        .icon(IconName::ListPlus)
+                        .accessibility_label("Add to service")
+                        .tooltip("Add to the service, after the selected item")
+                        .on_click(cx.listener(|this, _, window, cx| this.add_loaded(window, cx))),
+                )
+            })
             .child(theme_menu)
             .child(view_toggle)
             .when_some(self.song.clone(), |d, song| {
@@ -673,9 +762,24 @@ impl Operator {
                         .label("Edit")
                         .on_click(cx.listener(move |this, _, window, cx| this.edit_song(song.clone(), window, cx))),
                 )
+            })
+            .when_some(self.loaded_item.filter(|_| self.custom.is_some()), |d, id| {
+                d.child(
+                    Button::new("edit-item")
+                        .small()
+                        .ghost()
+                        .icon(IconName::Pencil)
+                        .label("Edit")
+                        .on_click(cx.listener(move |this, _, window, cx| this.edit_entry(id, window, cx))),
+                )
             }));
 
-        let body = if self.slides.is_empty() {
+        let body = if self.slides.is_empty() && self.loaded_item.is_some() {
+            empty_state(IconName::CircleAlert, "Unavailable", "Press ] for the next item, or remove this one.", cx)
+                .flex_1()
+                .justify_center()
+                .into_any_element()
+        } else if self.slides.is_empty() {
             empty_state(IconName::Presentation, "Nothing loaded", "Pick a song, or look up a Bible passage.", cx)
                 .flex_1()
                 .justify_center()
@@ -688,9 +792,12 @@ impl Operator {
 
         let hints: &[(&str, &str)] = if self.chapter.is_some() {
             &[("→", "next"), ("←", "previous"), ("+", "add verse"), ("Esc", "clear"), (".", "black")]
+        } else if self.custom.is_some() {
+            &[("→", "next"), ("←", "previous"), ("Esc", "clear"), (".", "black")]
         } else {
             &[("→", "next"), ("←", "previous"), ("C", "chorus"), ("1–9", "verse"), ("Esc", "clear"), (".", "black")]
         };
+        let item_hints: &[(&str, &str)] = if self.loaded_item.is_some() { &[("[ ]", "item")] } else { &[] };
         v_flex()
             .size_full()
             .min_w_0()
@@ -708,7 +815,7 @@ impl Operator {
                         .text_color(cx.theme().muted_foreground)
                         .border_t_1()
                         .border_color(cx.theme().border)
-                        .children(hints.iter().map(|(key, what)| {
+                        .children(hints.iter().chain(item_hints).map(|(key, what)| {
                             h_flex().gap_1().child(Kbd::label(*key)).child(*what)
                         })),
                 )
@@ -721,8 +828,14 @@ impl Operator {
         let prefs = self.prefs.read(cx);
         let themes: Vec<(i64, SharedString)> = prefs.themes.iter().map(|t| (t.id, t.name.clone().into())).collect();
         let default_name = theme::pick(&prefs.themes, &[prefs.song_theme]).name.clone();
-        // Some(None) = the song follows the default song theme.
-        let song_choice = self.song.as_ref().map(|s| own_theme(s.theme_id, &prefs.themes));
+        // Some(None) = the song (custom slide, countdown) follows the default song theme.
+        let own = self.song.as_ref().map(|s| s.theme_id).or(self.custom.as_ref().map(service::item_theme));
+        let song_choice = own.map(|id| own_theme(id, &prefs.themes));
+        let tooltip = match (&self.song, &self.custom) {
+            (Some(_), _) => "Theme for this song",
+            (None, Some(_)) => "Theme for this slide",
+            _ => "Theme for Bible passages",
+        };
         let current = song_choice.unwrap_or(Some(self.theme.id));
         let edit_id = self.theme.id;
         let entity = cx.entity().downgrade();
@@ -732,7 +845,7 @@ impl Operator {
             .icon(IconName::Palette)
             .label(self.theme.name.clone())
             .dropdown_caret(true)
-            .tooltip(if song_choice.is_some() { "Theme for this song" } else { "Theme for Bible passages" })
+            .tooltip(tooltip)
             .dropdown_menu(move |menu, _, _| {
                 let item = |menu: PopupMenu, label: SharedString, id: Option<i64>| {
                     let entity = entity.clone();
@@ -813,7 +926,10 @@ impl Operator {
                             .when(is_live, |d| d.child(tag("LIVE", rgb(LIVE_RED).into(), white())))
                             .when(is_cue, |d| d.child(tag("NEXT", rgb(CUE_GREEN).into(), white()))),
                     )
-                    .child(div().flex_1().min_w_0().text_sm().child(slide.text.clone()))
+                    .child(div().flex_1().min_w_0().text_sm().map(|d| match slide.text.is_empty() {
+                        true => d.italic().text_color(theme.muted_foreground).child("Background only"),
+                        false => d.child(slide.text.clone()),
+                    }))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         window.focus(&this.focus, cx);
                         this.show(ix, cx);
@@ -988,9 +1104,17 @@ impl Render for Operator {
             .on_action(cx.listener(Self::toggle_output))
             .on_action(cx.listener(|_, _: &OpenSettings, _, cx| settings::open(Section::General, cx)))
             .on_action(cx.listener(|this, _: &NewSong, window, cx| this.edit_song(Song::default(), window, cx)))
-            .on_action(cx.listener(|this, _: &SaveSong, window, cx| this.save_song(window, cx)))
+            .on_action(cx.listener(|this, _: &SaveSong, window, cx| match this.item_editor {
+                Some(_) => this.save_item(window, cx),
+                None => this.save_song(window, cx),
+            }))
             .on_action(cx.listener(|this, _: &ShowSongs, window, cx| this.set_tab(0, window, cx)))
             .on_action(cx.listener(|this, _: &ShowBible, window, cx| this.set_tab(1, window, cx)))
+            .on_action(cx.listener(|this, _: &ShowService, window, cx| this.set_tab(2, window, cx)))
+            .on_action(cx.listener(|this, _: &NextItem, window, cx| _ = this.step_item(1, window, cx)))
+            .on_action(cx.listener(|this, _: &PrevItem, window, cx| _ = this.step_item(-1, window, cx)))
+            .on_action(cx.listener(|this, _: &MoveItemUp, window, cx| this.move_item(-1, window, cx)))
+            .on_action(cx.listener(|this, _: &MoveItemDown, window, cx| this.move_item(1, window, cx)))
             .on_action(cx.listener(|this, _: &FindFocus, window, cx| this.set_tab(this.tab, window, cx)))
             .on_key_down(cx.listener(Self::on_key))
             .bg(cx.theme().background)
@@ -1065,7 +1189,11 @@ impl RenderOnce for SectionPill {
 
 /// Spoken name of a slide row or thumbnail.
 fn slide_name(slide: &SlideItem) -> SharedString {
-    if slide.label.is_empty() { slide.text.clone() } else { format!("{}: {}", slide.label, slide.text).into() }
+    match (slide.label.is_empty(), slide.text.is_empty()) {
+        (_, true) => "Background only".into(),
+        (true, false) => slide.text.clone(),
+        (false, false) => format!("{}: {}", slide.label, slide.text).into(),
+    }
 }
 
 /// A library tab whose icon sits beside its label: Tab centres its children, not a prefix.

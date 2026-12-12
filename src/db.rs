@@ -1,8 +1,9 @@
-//! SQLite library: songs, imported bibles, themes, settings.
+//! SQLite library: songs, imported bibles, themes, services, settings.
 use crate::bible::{Book, ParsedBible, Verse};
 use crate::theme::{Background, Theme, VAlign};
 use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -19,6 +20,39 @@ pub struct Song {
     pub ccli: String,
     /// None = the default song theme (setting `song_theme`).
     pub theme_id: Option<i64>,
+}
+
+/// One entry of a service order, stored as JSON in `service_items.data`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Item {
+    /// `title` is the song's title when it was added, shown if the song is deleted.
+    Song { song_id: i64, title: String },
+    /// Verses `verse_start..=verse_end` of a chapter (None = the whole chapter); `label` is the
+    /// reference, e.g. "John 3:16–18".
+    Passage {
+        bible_id: i64,
+        book: u32,
+        chapter: u32,
+        verse_start: Option<u32>,
+        verse_end: Option<u32>,
+        label: String,
+    },
+    /// Free text, a blank line starts a slide. `theme_id` None = the default song theme.
+    Custom { title: String, text: String, theme_id: Option<i64> },
+    /// `label` is the caption over the time left. `theme_id` None = the default song theme.
+    Countdown { label: String, minutes: u32, theme_id: Option<i64> },
+    /// Saved by a newer or broken version; shown as unavailable.
+    // shortcut: saving the service rewrites such an item as plain `unknown`; keep its JSON if downgrades happen.
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ServiceItem {
+    /// 0 = not yet saved.
+    pub id: i64,
+    pub item: Item,
 }
 
 pub struct Db {
@@ -98,8 +132,40 @@ PRAGMA user_version = 4;
 COMMIT;
 ";
 
+/// Service orders (set lists). `position` orders a service's items.
+const MIGRATE_V5: &str = "
+BEGIN;
+CREATE TABLE IF NOT EXISTS services (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS service_items (
+    id INTEGER PRIMARY KEY,
+    service_id INTEGER NOT NULL REFERENCES services(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    data TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS service_items_order ON service_items (service_id, position);
+PRAGMA user_version = 5;
+COMMIT;
+";
+
 /// Settings naming the theme used by songs without their own and by Bible passages.
 const THEME_SETTINGS: [&str; 2] = ["song_theme", "bible_theme"];
+
+/// A row of `SELECT id, title, author, lyrics, arrangement, copyright, ccli, theme_id`.
+fn song_row(r: &rusqlite::Row) -> rusqlite::Result<Song> {
+    Ok(Song {
+        id: r.get(0)?,
+        title: r.get(1)?,
+        author: r.get(2)?,
+        lyrics: r.get(3)?,
+        arrangement: r.get(4)?,
+        copyright: r.get(5)?,
+        ccli: r.get(6)?,
+        theme_id: r.get(7)?,
+    })
+}
 
 fn theme_row(r: &rusqlite::Row) -> rusqlite::Result<Theme> {
     let (id, name, data): (i64, String, String) = (r.get(0)?, r.get(1)?, r.get(2)?);
@@ -186,6 +252,9 @@ impl Db {
         if version < 4 {
             conn.execute_batch(MIGRATE_V4)?;
         }
+        if version < 5 {
+            conn.execute_batch(MIGRATE_V5)?;
+        }
         Ok(Db { conn, media })
     }
 
@@ -203,19 +272,20 @@ impl Db {
                  ELSE 3
              END, title COLLATE NOCASE",
         )?;
-        let rows = stmt.query_map([format!("%{escaped}%"), format!("{escaped}%")], |r| {
-            Ok(Song {
-                id: r.get(0)?,
-                title: r.get(1)?,
-                author: r.get(2)?,
-                lyrics: r.get(3)?,
-                arrangement: r.get(4)?,
-                copyright: r.get(5)?,
-                ccli: r.get(6)?,
-                theme_id: r.get(7)?,
-            })
-        })?;
+        let rows = stmt.query_map([format!("%{escaped}%"), format!("{escaped}%")], song_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The song with this id, if it still exists.
+    pub fn song(&self, id: i64) -> Result<Option<Song>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id, title, author, lyrics, arrangement, copyright, ccli, theme_id FROM songs WHERE id = ?1",
+                [id],
+                song_row,
+            )
+            .optional()?)
     }
 
     /// Insert when id == 0, else update. Returns the id.
@@ -387,6 +457,76 @@ impl Db {
             csv.push_str("\r\n");
         }
         Ok(csv)
+    }
+}
+
+/// Service orders.
+impl Db {
+    /// (id, name), newest first.
+    pub fn services(&self) -> Result<Vec<(i64, String)>> {
+        let mut stmt = self.conn.prepare("SELECT id, name FROM services ORDER BY id DESC")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Returns the new service's id.
+    pub fn create_service(&self, name: &str) -> Result<i64> {
+        let name = name.trim();
+        if name.is_empty() {
+            bail!("service name must not be empty");
+        }
+        self.conn.execute("INSERT INTO services (name) VALUES (?1)", [name])?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn rename_service(&self, id: i64, name: &str) -> Result<()> {
+        let name = name.trim();
+        if name.is_empty() {
+            bail!("service name must not be empty");
+        }
+        if self.conn.execute("UPDATE services SET name = ?1 WHERE id = ?2", params![name, id])? == 0 {
+            bail!("service {id} not found");
+        }
+        Ok(())
+    }
+
+    /// Its items go with it.
+    pub fn delete_service(&self, id: i64) -> Result<()> {
+        self.conn.execute("DELETE FROM services WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    /// The service's items in order.
+    pub fn service_items(&self, service: i64) -> Result<Vec<ServiceItem>> {
+        let mut stmt =
+            self.conn.prepare("SELECT id, data FROM service_items WHERE service_id = ?1 ORDER BY position")?;
+        let rows = stmt.query_map([service], |r| {
+            let data: String = r.get(1)?;
+            Ok(ServiceItem { id: r.get(0)?, item: serde_json::from_str(&data).unwrap_or(Item::Unknown) })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Makes `items`, in this order, the service's whole list: new items (id 0) are added, items
+    /// left out are removed. Returns each item's id.
+    pub fn save_service_items(&self, service: i64, items: &[ServiceItem]) -> Result<Vec<i64>> {
+        let tx = self.conn.unchecked_transaction()?;
+        if tx.query_row("SELECT COUNT(*) FROM services WHERE id = ?1", [service], |r| r.get::<_, i64>(0))? == 0 {
+            bail!("service {service} not found");
+        }
+        tx.execute("DELETE FROM service_items WHERE service_id = ?1", [service])?;
+        let mut ids = Vec::with_capacity(items.len());
+        {
+            let mut stmt =
+                tx.prepare("INSERT INTO service_items (id, service_id, position, data) VALUES (?1, ?2, ?3, ?4)")?;
+            for (position, it) in items.iter().enumerate() {
+                let id = (it.id != 0).then_some(it.id);
+                stmt.execute(params![id, service, position as i64, serde_json::to_string(&it.item)?])?;
+                ids.push(tx.last_insert_rowid());
+            }
+        }
+        tx.commit()?;
+        Ok(ids)
     }
 }
 
@@ -619,7 +759,7 @@ mod tests {
         }
         let db = Db::open(&path)?;
         let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 4);
+        assert_eq!(version, 5);
         let old = db.search_songs("")?.remove(0);
         assert_eq!((old.title.as_str(), old.author.as_str(), old.lyrics.as_str()), ("Old", "Me", "la la"));
         assert_eq!((old.arrangement, old.copyright, old.ccli), (String::new(), String::new(), String::new()));
@@ -633,7 +773,7 @@ mod tests {
 
         let db = Db::open_in_memory()?;
         let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 4);
+        assert_eq!(version, 5);
         Ok(())
     }
 
@@ -651,6 +791,129 @@ mod tests {
         assert_eq!(lines.len(), 2, "{csv}");
         assert_eq!(lines[0], "Date,Title,Author,CCLI Song Number,Copyright");
         assert!(lines[1].ends_with(",\"Holy, \"\"Holy\"\"\",,1234,"), "{csv}");
+        Ok(())
+    }
+
+    fn custom(title: &str) -> Item {
+        Item::Custom { title: title.into(), text: String::new(), theme_id: None }
+    }
+
+    fn titles_of(items: &[ServiceItem]) -> Vec<&str> {
+        items
+            .iter()
+            .map(|it| match &it.item {
+                Item::Custom { title, .. } => title.as_str(),
+                _ => "?",
+            })
+            .collect()
+    }
+
+    #[test]
+    fn service_crud_and_ordering() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let a = db.create_service(" Sunday 7 Dec ")?;
+        let b = db.create_service("Sunday 14 Dec")?;
+        assert!(db.create_service("  ").is_err());
+        assert_eq!(db.services()?, vec![(b, "Sunday 14 Dec".into()), (a, "Sunday 7 Dec".into())]);
+        db.rename_service(a, "Carols")?;
+        assert!(db.rename_service(a, "").is_err());
+        assert!(db.rename_service(999, "x").is_err());
+        assert_eq!(db.services()?[1].1, "Carols");
+
+        // Every kind round-trips, in order.
+        let song_id = db.save_song(&song("Oceans", "you call me out"))?;
+        let items = vec![
+            Item::Song { song_id, title: "Oceans".into() },
+            Item::Passage {
+                bible_id: 1,
+                book: 43,
+                chapter: 3,
+                verse_start: Some(16),
+                verse_end: Some(18),
+                label: "John 3:16–18".into(),
+            },
+            Item::Custom { title: "Welcome".into(), text: "Hello\n\nNotices".into(), theme_id: Some(2) },
+            Item::Countdown { label: "Service starts in".into(), minutes: 5, theme_id: None },
+        ];
+        let new: Vec<ServiceItem> = items.iter().map(|item| ServiceItem { id: 0, item: item.clone() }).collect();
+        let ids = db.save_service_items(a, &new)?;
+        let saved = db.service_items(a)?;
+        assert_eq!(saved.iter().map(|it| it.id).collect::<Vec<_>>(), ids);
+        assert_eq!(saved.iter().map(|it| it.item.clone()).collect::<Vec<_>>(), items);
+        assert!(db.service_items(b)?.is_empty());
+        assert_eq!(db.song(song_id)?.map(|s| s.title), Some("Oceans".into()));
+        assert_eq!(db.song(song_id + 1)?, None);
+        assert!(db.save_service_items(999, &new).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn service_reorder_insert_remove_and_cascade() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let s = db.create_service("Sunday")?;
+        let other = db.create_service("Other")?;
+        let new = |t: &str| ServiceItem { id: 0, item: custom(t) };
+        let ids = db.save_service_items(s, &[new("a"), new("b"), new("c")])?;
+        db.save_service_items(other, &[new("x")])?;
+
+        // Move c to the front and insert d after it: ids stay with their items.
+        let mut items = db.service_items(s)?;
+        items.swap(1, 2);
+        items.swap(0, 1);
+        items.insert(1, new("d"));
+        let saved = db.save_service_items(s, &items)?;
+        let items = db.service_items(s)?;
+        assert_eq!(titles_of(&items), ["c", "d", "a", "b"]);
+        assert_eq!((items[0].id, items[2].id, items[3].id), (ids[2], ids[0], ids[1]));
+        assert_eq!(items[1].id, saved[1]);
+
+        // Edit one, remove another.
+        let mut items = items;
+        items[1].item = custom("d2");
+        items.remove(2);
+        db.save_service_items(s, &items)?;
+        assert_eq!(titles_of(&db.service_items(s)?), ["c", "d2", "b"]);
+
+        // A broken row loads as unknown instead of failing the whole service.
+        db.conn.execute("UPDATE service_items SET data = 'nope' WHERE id = ?1", [ids[1]])?;
+        assert_eq!(db.service_items(s)?[2].item, Item::Unknown);
+
+        // Deleting a service deletes its items only.
+        db.delete_service(s)?;
+        assert!(db.service_items(s)?.is_empty());
+        let n: i64 = db.conn.query_row("SELECT COUNT(*) FROM service_items", [], |r| r.get(0))?;
+        assert_eq!(n, 1);
+        assert_eq!(db.services()?, vec![(other, "Other".into())]);
+        Ok(())
+    }
+
+    #[test]
+    fn migrates_v4_to_v5() -> Result<()> {
+        let path = std::env::temp_dir().join(format!("worship-badi-v4-test-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        {
+            let conn = Connection::open(&path)?;
+            conn.execute_batch(SCHEMA_V1)?;
+            conn.execute_batch(MIGRATE_V2)?;
+            conn.execute_batch(&format!("BEGIN; {MIGRATE_V3} COMMIT;"))?;
+            conn.execute_batch(MIGRATE_V4)?;
+            conn.execute("INSERT INTO songs (title, lyrics, theme_id) VALUES ('Old', 'la la', 7)", [])?;
+            conn.execute("INSERT INTO settings (key, value) VALUES ('k', 'v')", [])?;
+        }
+        let db = Db::open(&path)?;
+        let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        assert_eq!(version, 5);
+        let old = db.search_songs("")?.remove(0);
+        assert_eq!((old.title.as_str(), old.theme_id), ("Old", Some(7)));
+        assert_eq!(db.setting("k")?.as_deref(), Some("v"));
+        assert!(db.services()?.is_empty());
+        let s = db.create_service("Sunday")?;
+        db.save_service_items(s, &[ServiceItem { id: 0, item: Item::Song { song_id: old.id, title: "Old".into() } }])?;
+        assert_eq!(db.service_items(s)?.len(), 1);
+        drop(db);
+        for ext in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
+        }
         Ok(())
     }
 
@@ -721,7 +984,7 @@ mod tests {
         }
         let db = Db::open(&path)?;
         let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 4);
+        assert_eq!(version, 5);
         let old = db.search_songs("")?.remove(0);
         assert_eq!((old.title.as_str(), old.ccli.as_str(), old.theme_id), ("Old", "42", None));
         let themes = db.themes()?;
