@@ -6,7 +6,8 @@ Song import and export, and backing up or restoring the whole library. Cross-cut
 
 | Concern | Source |
 |---|---|
-| Song file parsers, format detection, OpenLyrics export | [songfile.rs](../../src/songfile.rs) (`parse`, `export_all`, `to_openlyrics`) |
+| Song file parsers, format detection, OpenLyrics export | [songfile.rs](../../src/songfile.rs) (`parse`, `read_all`, `export_all`, `to_openlyrics`) |
+| Other apps' files and databases, folder expansion, RTF, protobuf | [songimport/](../../src/songimport/mod.rs) (`parse`, `expand`, `read_database`; one file per source) |
 | Backup zip, unpack and check, staging, startup swap | [backup.rs](../../src/backup.rs) (`Snapshot`, `unpack`, `Unpacked::stage`, `apply_staged`) |
 | Automatic backups: names, due check, pruning; scheduling and settings | `auto_backup_due`, `Snapshot::write_auto` in [backup.rs](../../src/backup.rs); `start_auto_backups`, `AutoBackup` in [settings/library.rs](../../src/settings/library.rs) |
 | Settings → Library page, pickers, confirm dialog, relaunch | [settings/library.rs](../../src/settings/library.rs) |
@@ -15,6 +16,12 @@ Song import and export, and backing up or restoring the whole library. Cross-cut
 ## Import and export
 
 - `parse(name, bytes)` detects the format from content as well as extension: plain text, SongSelect `.txt`/`.usr`, OpenLyrics, ChordPro, OpenSong. Each is converted to the app's lyrics format (see [songs](songs.md)); OpenLyrics `verseOrder` becomes the arrangement.
+- `parse` asks `songimport::parse` first, for ProPresenter 6 (`.pro6` or an `RVPresentationDocument` root), ProPresenter 7, FreeShow (`.show` or show-shaped JSON), PowerPoint and Word (any zip). Their section orders (ProPresenter's selected or first arrangement, FreeShow's active layout) become the arrangement, as label tokens without spaces (`Verse1`).
+- **`.pro` trap:** it is both ChordPro and ProPresenter 7. The protobuf reader runs first; when it fails on bytes with no NUL, the file is read as ChordPro text.
+- `read_all(paths)` is the entry point for picked or dropped paths (drag and drop can call it too): `songimport::expand` swaps a folder for the song files and song databases directly inside it (not recursive, hidden files skipped), and any file with the SQLite header goes to `read_database` instead of `parse`. A database's failure reason is shown in the "couldn't be read" list, because the fix is the user's (a missing `SongWords.db`).
+- Databases open read-only and are told apart by their tables: OpenLP (`songs` + `authors_songs`), EasyWorship (`song`, with `SongWords.db` beside it; picking `SongWords.db` itself is refused with a hint). Each importer's doc comment lists the tables, columns and protobuf field numbers it relies on.
+- Word and PowerPoint files are unpacked with `/usr/bin/ditto` into a temp folder. A Word document's text goes back through `parse` as a `.txt` file (title line, headings, blank paragraphs between slides); slides follow the `presentation.xml` order and the file name is the title. Their size limit is `MAX_OFFICE`, not the 1 MB one.
+- EasyWorship words and ProPresenter text are RTF: `songimport/rtf.rs` reads `\'hh` as Windows-1252 whatever the code page says, and a `\u` surrogate pair (an emoji) comes out as U+FFFD (both marked `shortcut:`).
 - A song whose title and lyrics match one already in the library, or earlier in the same batch (case and surrounding whitespace ignored), is skipped. `add_songs` inserts the batch in one transaction; a file that fails to parse never stops the rest.
 - After an import, Settings notifies `Prefs`; the operator's `Prefs` observer reloads the song list as well as restyling.
 - Export writes one OpenLyrics file per song, never overwriting (`Title (2).xml`). The writers field goes out as a single `<author>` so it round-trips exactly. Round-trip is tested.
@@ -39,4 +46,4 @@ Song import and export, and backing up or restoring the whole library. Cross-cut
 
 ## Tests
 
-`songfile.rs` tests cover each format and the export round-trip; `backup.rs` tests cover backup then check, refusing a newer schema or a zip with no database, the startup swap including rollback, and automatic backup naming, due check and pruning (pure and on a temp folder). The Settings buttons and pickers were not clicked in the running app; the backup → stage → swap path was run for real on scratch libraries. Automatic backups were not run in the app (timer, switch, folder picker, warning).
+`songfile.rs` tests cover each format and the export round-trip; `songimport` tests build small OpenLP and EasyWorship databases, protobuf bytes, `.pro6` XML, a FreeShow show, RTF snippets and ditto-zipped `.pptx`/`.docx` files in code, plus folder expansion and the `.pro` fallback; no file saved by those apps was tried. `backup.rs` tests cover backup then check, refusing a newer schema or a zip with no database, the startup swap including rollback, and automatic backup naming, due check and pruning (pure and on a temp folder). The Settings buttons and pickers were not clicked in the running app; the backup → stage → swap path was run for real on scratch libraries. Automatic backups were not run in the app (timer, switch, folder picker, warning).
