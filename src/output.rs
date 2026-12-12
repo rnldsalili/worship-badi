@@ -1,11 +1,12 @@
 //! What is on screen: shared live state, the projection window, and the slide renderer
 //! used by both the output window and the operator's preview.
+use crate::theme::{Background, HAlign, Theme, VAlign};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// What the output shows. Empty `text` = cleared (caption and footer hidden too).
+/// What the output shows. Empty `text` = cleared: caption and footer hidden, background kept.
 #[derive(Clone, Default, PartialEq)]
 pub struct Live {
     pub text: SharedString,
@@ -16,12 +17,21 @@ pub struct Live {
     /// Every slide of the current item. The font size fits the largest of them, so it
     /// doesn't jump between slides. Empty = fit `text` alone.
     pub group: Arc<[SharedString]>,
+    /// How it looks: text style, layout and background.
+    pub theme: Arc<Theme>,
+    /// Fade everything, background included, to black.
+    pub black: bool,
 }
 
 pub struct OutputView {
     shown: Live,
-    /// The slide being faded out, and when the fade started.
-    prev: Option<(Live, Instant)>,
+    /// The text being faded out, and when the fade started.
+    prev_text: Option<(Live, Instant)>,
+    /// The background being faded out, and when. Only set when the background changes, so
+    /// stepping through slides never restarts or flickers it.
+    prev_bg: Option<(Arc<Theme>, Instant)>,
+    /// Black overlay level when `black` last changed, and when.
+    black_fade: Option<(f32, Instant)>,
 }
 
 const FADE: Duration = Duration::from_millis(400);
@@ -30,42 +40,104 @@ impl OutputView {
     pub fn new(live: Entity<Live>, cx: &mut Context<Self>) -> Self {
         cx.observe(&live, |this, live, cx| {
             let new = live.read(cx).clone();
-            if new != this.shown {
-                this.prev = Some((std::mem::replace(&mut this.shown, new), Instant::now()));
-                cx.notify();
+            if new == this.shown {
+                return;
             }
+            let now = Instant::now();
+            let (text, background) = fades(&this.shown, &new);
+            if background {
+                this.prev_bg = Some((this.shown.theme.clone(), now));
+            }
+            if new.black != this.shown.black {
+                this.black_fade = Some((this.black_level(cx), now));
+            }
+            if text {
+                this.prev_text = Some((this.shown.clone(), now));
+            }
+            this.shown = new;
+            cx.notify();
         })
         .detach();
         let shown = live.read(cx).clone();
-        Self { shown, prev: None }
+        Self { shown, prev_text: None, prev_bg: None, black_fade: None }
     }
+
+    /// 0 = no black overlay, 1 = all black.
+    fn black_level(&self, cx: &App) -> f32 {
+        let target = if self.shown.black { 1.0 } else { 0.0 };
+        match self.black_fade {
+            Some((from, start)) => from + (target - from) * ease_in_out(progress(start, cx)),
+            None => target,
+        }
+    }
+}
+
+/// How far a fade that began at `start` has got, 0 to 1.
+fn progress(start: Instant, cx: &App) -> f32 {
+    if cx.reduce_motion() {
+        return 1.0;
+    }
+    (start.elapsed().as_secs_f32() / FADE.as_secs_f32()).min(1.0)
+}
+
+/// Which layers crossfade going from `old` to `new`: (text, background). The background only
+/// when it really changes, so stepping through slides never restarts a video.
+fn fades(old: &Live, new: &Live) -> (bool, bool) {
+    let text = (Live { black: new.black, ..old.clone() }) != *new;
+    let background = old.theme.background != new.theme.background || old.theme.dim != new.theme.dim;
+    (text, background)
 }
 
 impl Render for OutputView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let size = window.viewport_size();
-        let t = match &self.prev {
-            Some((_, start)) if !cx.reduce_motion() => start.elapsed().as_secs_f32() / FADE.as_secs_f32(),
-            _ => 1.0,
-        };
-        if t >= 1.0 {
-            self.prev = None;
-        } else {
+        let bg_t = self.prev_bg.as_ref().map_or(1.0, |(_, start)| progress(*start, cx));
+        let text_t = self.prev_text.as_ref().map_or(1.0, |(_, start)| progress(*start, cx));
+        let black_level = self.black_level(cx);
+        if bg_t >= 1.0 {
+            self.prev_bg = None;
+        }
+        if text_t >= 1.0 {
+            self.prev_text = None;
+        }
+        if self.black_fade.is_some_and(|(_, start)| progress(start, cx) >= 1.0) {
+            self.black_fade = None;
+        }
+        if self.prev_bg.is_some() || self.prev_text.is_some() || self.black_fade.is_some() {
             window.request_animation_frame();
         }
-        // The new slide (opaque black) fades in over the old one, so there is never a dip to black.
-        div()
-            .size_full()
-            .relative()
-            .bg(black())
-            .when_some(self.prev.as_ref(), |d, (old, _)| d.child(render_slide(old, size, window).absolute().inset_0()))
-            .child(render_slide(&self.shown, size, window).absolute().inset_0().opacity(ease_in_out(t.min(1.0))))
+
+        let layer = |el: Div| el.absolute().inset_0();
+        let new_bg = layer(render_background(&self.shown.theme, window, cx));
+        let root = div().size_full().relative().overflow_hidden().bg(black());
+        // The new background fades in over the old one. GPUI's `surface` ignores opacity, so a
+        // video can't fade: it goes underneath while the old background fades out instead, and
+        // video to video dips through black.
+        let root = match &self.prev_bg {
+            None => root.child(new_bg),
+            Some((old, _)) => {
+                let fade = ease_in_out(bg_t);
+                let old_bg = layer(render_background(old, window, cx));
+                if !self.shown.theme.background.is_video() {
+                    root.child(old_bg).child(new_bg.opacity(fade))
+                } else if !old.background.is_video() {
+                    root.child(new_bg).child(old_bg.opacity(1.0 - fade))
+                } else {
+                    root.child(new_bg).child(layer(div().bg(black())).opacity(1.0 - fade))
+                }
+            }
+        };
+        let fade = ease_in_out(text_t);
+        root.when_some(self.prev_text.as_ref(), |d, (old, _)| {
+            d.child(layer(render_text(old, size, window)).opacity(1.0 - fade))
+        })
+        .child(layer(render_text(&self.shown, size, window)).opacity(fade))
+        .when(black_level > 0.0, |d| d.child(layer(div().bg(black())).opacity(black_level)))
     }
 }
 
+/// Caption and footer line height.
 const LINE_HEIGHT: f32 = 1.2;
-const SLIDE_FONT: &str = ".SystemUIFont";
-const SLIDE_WEIGHT: FontWeight = FontWeight::BOLD;
 
 /// Stretch a window over its whole screen, menu bar included. GPUI gives "borderless"
 /// windows a hidden title bar, and AppKit keeps titled windows below the menu bar.
@@ -83,28 +155,60 @@ pub fn cover_screen(window: &Window) {
     ns_window.setFrame_display(screen.frame(), true);
 }
 
-/// Black screen with white, centered text sized to fit `size`. Everything is a proportion
-/// of `size`, so the operator's small previews look exactly like the output.
-pub fn render_slide(live: &Live, size: Size<Pixels>, window: &mut Window) -> Div {
-    let (w, h) = (f32::from(size.width), f32::from(size.height));
-    let (margin_x, margin_y) = (w * 0.026, h * 0.08);
-    let bottom = if live.footer.is_empty() { margin_y } else { h * 0.10 };
-    let caption_size = h * 0.045;
-    let caption_h = if live.caption.is_empty() { 0.0 } else { caption_size * (LINE_HEIGHT + 0.6) };
-    // 4% slack under the box width absorbs shaping/rounding differences.
-    let (box_w, box_h) = ((w - 2.0 * margin_x) * 0.96, h - margin_y - bottom - caption_h);
-    let max = h * 0.093;
-    let fit = |text: &str| fit_font(&line_ratios(text, window), box_w, box_h, max);
-    let font = live.group.iter().map(|t| fit(t)).fold(fit(&live.text), f32::min);
-    let shadow = h * 0.002;
-
+/// A whole slide (background, text and the black overlay) sized to fit `size`. Everything is
+/// a proportion of `size`, so the operator's small previews look exactly like the output.
+pub fn render_slide(live: &Live, size: Size<Pixels>, window: &mut Window, cx: &mut App) -> Div {
     div()
         .size_full()
         .relative()
         .overflow_hidden()
-        .bg(black())
-        .text_color(white())
-        .font_family(SLIDE_FONT)
+        .child(render_background(&live.theme, window, cx).absolute().inset_0())
+        .child(render_text(live, size, window).absolute().inset_0())
+        .when(live.black, |d| d.child(div().absolute().inset_0().bg(black())))
+}
+
+/// The theme's background colour, image or video (scaled to cover, cropped) and its dim.
+pub fn render_background(theme: &Theme, window: &mut Window, cx: &mut App) -> Div {
+    let base = div().size_full().relative().overflow_hidden();
+    let media = match &theme.background {
+        Background::Color(color) => return base.bg(Hsla::from(rgb(*color))),
+        Background::Image(path) => img(path.clone()).size_full().object_fit(ObjectFit::Cover).into_any_element(),
+        Background::Video(path) => crate::video::video_layer(path, window, cx),
+    };
+    base.bg(black())
+        .child(div().absolute().inset_0().child(media))
+        .when(theme.dim > 0.0, |d| d.child(div().absolute().inset_0().bg(black().opacity(theme.dim.min(1.0)))))
+}
+
+/// The slide text, caption and footer on a transparent layer, styled and placed by the theme.
+pub fn render_text(live: &Live, size: Size<Pixels>, window: &mut Window) -> Div {
+    let t = &*live.theme;
+    let (w, h) = (f32::from(size.width), f32::from(size.height));
+    let (margin_x, margin_y) = (w * t.margin_x / 100., h * t.margin_y / 100.);
+    let bottom = if live.footer.is_empty() { margin_y } else { margin_y.max(h * 0.10) };
+    let caption_size = h * t.caption_size / 100.;
+    let caption_h = if live.caption.is_empty() { 0.0 } else { caption_size * (LINE_HEIGHT + 0.6) };
+    let line_spacing = t.line_spacing.max(0.5);
+    let max = h * t.max_text_size / 100.;
+    // Outline copies stick out this many ems on every side.
+    let outline = t.outline.map_or(0.0, |o| o.width.max(0.0) / 100.);
+    // 4% slack under the box width absorbs shaping/rounding differences.
+    let box_w = (w - 2.0 * margin_x) * 0.96;
+    let box_h = h - margin_y - bottom - caption_h - 2.0 * outline * max;
+    let font = slide_font(t);
+    let fit = |text: &SharedString| {
+        fit_font(&line_ratios(&cased(text, t), outline, &font, window), box_w, box_h, max, line_spacing)
+    };
+    let text_size = live.group.iter().map(fit).fold(fit(&live.text), f32::min);
+    let color = Hsla::from(rgb(t.text_color));
+    let shown = !live.text.is_empty();
+
+    div()
+        .size_full()
+        .relative()
+        .font_family(font.family.clone())
+        .font_weight(font.weight)
+        .when(t.italic, |d| d.italic())
         .child(
             div()
                 .absolute()
@@ -114,27 +218,29 @@ pub fn render_slide(live: &Live, size: Size<Pixels>, window: &mut Window) -> Div
                 .right(px(margin_x))
                 .flex()
                 .flex_col()
-                .items_center()
-                .justify_center()
-                .when(!live.text.is_empty(), |d| {
+                .map(|d| match t.position {
+                    VAlign::Top => d.justify_start(),
+                    VAlign::Middle => d.justify_center(),
+                    VAlign::Bottom => d.justify_end(),
+                })
+                .when(shown, |d| {
                     d.child(
-                        shadowed(&live.text, shadow)
-                            .font_weight(SLIDE_WEIGHT)
-                            .text_size(px(font))
-                            .line_height(relative(LINE_HEIGHT)),
+                        with_effects(cased(&live.text, t), text_size, t, h, color)
+                            .text_size(px(text_size))
+                            .line_height(relative(line_spacing)),
                     )
                 })
-                .when(!live.text.is_empty() && !live.caption.is_empty(), |d| {
+                .when(shown && !live.caption.is_empty(), |d| {
                     d.child(
-                        shadowed(&live.caption, shadow)
+                        with_effects(live.caption.clone(), caption_size, t, h, rgb(t.caption_color).into())
                             .mt(px(caption_size * 0.6))
                             .text_size(px(caption_size))
-                            .line_height(relative(LINE_HEIGHT))
-                            .text_color(rgb(0xbbbbbb)),
+                            .line_height(relative(LINE_HEIGHT)),
                     )
                 }),
         )
-        .when(!live.text.is_empty() && !live.footer.is_empty(), |d| {
+        .when(shown && !live.footer.is_empty(), |d| {
+            let footer_size = h * 0.027;
             d.child(
                 div()
                     .absolute()
@@ -145,37 +251,78 @@ pub fn render_slide(live: &Live, size: Size<Pixels>, window: &mut Window) -> Div
                     .flex()
                     .items_center()
                     .child(
-                        shadowed(&live.footer, shadow)
-                            .text_size(px(h * 0.027))
-                            .line_height(relative(LINE_HEIGHT))
-                            .text_color(white().opacity(0.8)),
+                        with_effects(live.footer.clone(), footer_size, t, h, color.opacity(0.8))
+                            .text_center()
+                            .text_size(px(footer_size))
+                            .line_height(relative(LINE_HEIGHT)),
                     ),
             )
         })
 }
 
-/// Centered `text` over a black copy of itself. GPUI has no text-shadow; the copy shares the
-/// width and inherited font, so it wraps identically.
-fn shadowed(text: &SharedString, offset: f32) -> Div {
-    div()
-        .relative()
-        .w_full()
-        .text_center()
-        .child(
-            div()
-                .absolute()
-                .top(px(offset))
-                .left(px(offset))
-                .w_full()
-                .text_color(black().opacity(0.8))
-                .child(text.clone()),
-        )
-        .child(text.clone())
+/// The font slide text is drawn and measured in.
+fn slide_font(t: &Theme) -> Font {
+    let family = t.font_family.trim();
+    let family = if family.is_empty() { ".SystemUIFont" } else { family };
+    Font {
+        weight: if t.bold { FontWeight::BOLD } else { FontWeight::NORMAL },
+        style: if t.italic { FontStyle::Italic } else { FontStyle::Normal },
+        ..font(SharedString::from(family.to_string()))
+    }
 }
 
-/// Width of each line of `text` in ems, shaped in the slide font.
-fn line_ratios(text: &str, window: &Window) -> Vec<f32> {
-    let font = Font { weight: SLIDE_WEIGHT, ..font(SLIDE_FONT) };
+fn cased(text: &SharedString, t: &Theme) -> SharedString {
+    if t.uppercase { text.to_uppercase().into() } else { text.clone() }
+}
+
+/// `text` over its shadow and outline copies. GPUI has neither text-shadow nor text-stroke; the
+/// copies share the width and inherited font, so they wrap identically.
+fn with_effects(text: SharedString, size: f32, t: &Theme, h: f32, color: Hsla) -> Div {
+    let aligned = div().relative().w_full().text_color(color);
+    let aligned = match t.align {
+        HAlign::Left => aligned.text_left(),
+        HAlign::Center => aligned.text_center(),
+        HAlign::Right => aligned.text_right(),
+    };
+    aligned
+        .children(effect_copies(t, size, h).into_iter().map(|(dx, dy, c)| {
+            div().absolute().top(px(dy)).left(px(dx)).w_full().text_color(c).child(text.clone())
+        }))
+        .child(text)
+}
+
+/// Offset (x, y, px) and colour of each copy drawn under text of `size` px on a screen `h` px
+/// tall: the shadow first, then the outline.
+fn effect_copies(t: &Theme, size: f32, h: f32) -> Vec<(f32, f32, Hsla)> {
+    let mut copies = vec![];
+    if let Some(s) = t.shadow {
+        let (offset, blur) = (h * s.offset / 100., h * s.blur / 100.);
+        let color = Hsla::from(rgb(s.color));
+        let opacity = s.opacity.clamp(0.0, 1.0);
+        if blur <= 0.0 {
+            copies.push((offset, offset, color.opacity(opacity)));
+        } else {
+            // Five faint copies spread over the blur: as dark as one where they all overlap,
+            // fainter towards the edge.
+            let each = 1.0 - (1.0 - opacity).powf(0.2);
+            for (dx, dy) in [(0., 0.), (-1., -1.), (1., -1.), (-1., 1.), (1., 1.)] {
+                copies.push((offset + dx * blur / 2., offset + dy * blur / 2., color.opacity(each)));
+            }
+        }
+    }
+    if let Some(o) = t.outline {
+        let (r, color) = (size * o.width.max(0.0) / 100., Hsla::from(rgb(o.color)));
+        // Eight copies around the glyphs: cheap, and solid at the widths people use.
+        for i in 0..8 {
+            let a = i as f32 * std::f32::consts::FRAC_PI_4;
+            copies.push((r * a.cos(), r * a.sin(), color));
+        }
+    }
+    copies
+}
+
+/// Width of each line of `text` in ems, shaped in `font`, plus `extra` ems on each side.
+fn line_ratios(text: &str, extra: f32, font: &Font, window: &Window) -> Vec<f32> {
     text.lines()
         .map(|line| {
             let run = TextRun {
@@ -187,17 +334,18 @@ fn line_ratios(text: &str, window: &Window) -> Vec<f32> {
                 strikethrough: None,
             };
             let shaped = window.text_system().shape_line(line.to_string().into(), px(100.), &[run], None);
-            f32::from(shaped.width) / 100.
+            f32::from(shaped.width) / 100. + 2.0 * extra
         })
         .collect()
 }
 
 /// Largest font size (px, at most `max`) at which lines of the given em widths fit a `w` x `h`
-/// box. Keeps each line unwrapped when that is still readable, else lets long lines wrap.
-fn fit_font(ratios: &[f32], w: f32, h: f32, max: f32) -> f32 {
+/// box, `line_height` ems apart. Keeps each line unwrapped when that is still readable, else
+/// lets long lines wrap.
+fn fit_font(ratios: &[f32], w: f32, h: f32, max: f32, line_height: f32) -> f32 {
     let n = ratios.len().max(1) as f32;
     let widest = ratios.iter().cloned().fold(0.0, f32::max);
-    let unwrapped = max.min(h / (n * LINE_HEIGHT)).min(if widest > 0.0 { w / widest } else { f32::MAX });
+    let unwrapped = max.min(h / (n * line_height)).min(if widest > 0.0 { w / widest } else { f32::MAX });
     if unwrapped >= max.min(h / 14.0) {
         return unwrapped;
     }
@@ -205,7 +353,7 @@ fn fit_font(ratios: &[f32], w: f32, h: f32, max: f32) -> f32 {
     let mut size = max;
     while size > 6.0 {
         let lines: f32 = ratios.iter().map(|r| (r * size / (w * 0.9)).ceil().max(1.0)).sum();
-        if lines * size * LINE_HEIGHT <= h {
+        if lines * size * line_height <= h {
             break;
         }
         size *= 0.95;
@@ -215,22 +363,24 @@ fn fit_font(ratios: &[f32], w: f32, h: f32, max: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::fit_font;
+    use super::{Live, effect_copies, fades, fit_font};
+    use crate::theme::{Background, Outline, Shadow, Theme};
+    use std::sync::Arc;
 
     #[test]
     fn fit_font_keeps_lyrics_unwrapped() {
         // Two lyric lines ~15 ems wide on a 1600x900 box: width-limited, no wrap.
-        let size = fit_font(&[15.0, 12.0], 1600.0, 900.0, 200.0);
+        let size = fit_font(&[15.0, 12.0], 1600.0, 900.0, 200.0, 1.2);
         assert!((size - 1600.0 / 15.0).abs() < 0.01);
         // Short text is capped.
-        assert_eq!(fit_font(&[2.0], 1600.0, 900.0, 100.0), 100.0);
-        assert!(fit_font(&[], 100.0, 100.0, 10.0) > 0.0);
+        assert_eq!(fit_font(&[2.0], 1600.0, 900.0, 100.0, 1.2), 100.0);
+        assert!(fit_font(&[], 100.0, 100.0, 10.0, 1.2) > 0.0);
     }
 
     #[test]
     fn fit_font_wraps_long_verses() {
         // One 150-em bible verse: wrapping must kick in and still fit vertically.
-        let size = fit_font(&[150.0], 1600.0, 900.0, 100.0);
+        let size = fit_font(&[150.0], 1600.0, 900.0, 100.0, 1.2);
         assert!(size > 900.0 / 14.0 * 0.5);
         let lines = (150.0 * size / (1600.0 * 0.9)).ceil();
         assert!(lines * size * 1.2 <= 900.0);
@@ -240,8 +390,8 @@ mod tests {
     fn fit_font_scales_with_the_box() {
         // Previews are the output scaled down: same proportions give the same relative size.
         for ratios in [&[15.0, 12.0][..], &[150.0], &[30.0; 8]] {
-            let big = fit_font(ratios, 1820.0, 860.0, 100.0);
-            let small = fit_font(ratios, 1820.0 / 6.0, 860.0 / 6.0, 100.0 / 6.0);
+            let big = fit_font(ratios, 1820.0, 860.0, 100.0, 1.2);
+            let small = fit_font(ratios, 1820.0 / 6.0, 860.0 / 6.0, 100.0 / 6.0, 1.2);
             assert!((big / small - 6.0).abs() < 0.5, "{ratios:?}: {big} vs {small}");
         }
     }
@@ -251,9 +401,60 @@ mod tests {
         // The group size is the minimum, which relies on fit_font shrinking as content grows.
         let mut last = f32::MAX;
         for n in 1..12 {
-            let size = fit_font(&vec![20.0; n], 1820.0, 860.0, 100.0);
+            let size = fit_font(&vec![20.0; n], 1820.0, 860.0, 100.0, 1.2);
             assert!(size <= last + 0.01);
             last = size;
         }
+    }
+
+    #[test]
+    fn taller_lines_get_a_smaller_font() {
+        let tight = fit_font(&[10.0; 6], 1600.0, 900.0, 200.0, 1.0);
+        let loose = fit_font(&[10.0; 6], 1600.0, 900.0, 200.0, 1.5);
+        assert!((tight / loose - 1.5).abs() < 0.01, "{tight} vs {loose}");
+    }
+
+    #[test]
+    fn shadow_and_outline_copies() {
+        let plain = Theme { shadow: None, outline: None, ..Theme::default() };
+        assert!(effect_copies(&plain, 100.0, 1000.0).is_empty());
+
+        // Hard shadow: one copy, offset by % of screen height, at the shadow's opacity.
+        let hard = Theme { shadow: Some(Shadow { offset: 0.5, opacity: 0.6, ..Shadow::default() }), ..plain.clone() };
+        let c = effect_copies(&hard, 100.0, 1000.0);
+        assert_eq!(c.len(), 1);
+        assert_eq!((c[0].0, c[0].1), (5.0, 5.0));
+        assert!((c[0].2.a - 0.6).abs() < 1e-4);
+
+        // Soft shadow: overlapping copies add up to the same opacity.
+        let soft = Theme { shadow: Some(Shadow { blur: 1.0, opacity: 0.6, ..Shadow::default() }), ..plain.clone() };
+        let c = effect_copies(&soft, 100.0, 1000.0);
+        assert_eq!(c.len(), 5);
+        let total = 1.0 - c.iter().map(|x| 1.0 - x.2.a).product::<f32>();
+        assert!((total - 0.6).abs() < 1e-3, "{total}");
+
+        // Outline: eight copies at width % of the text size.
+        let outlined = Theme { outline: Some(Outline { color: 0xff0000, width: 5.0 }), ..plain };
+        let c = effect_copies(&outlined, 200.0, 1000.0);
+        assert_eq!(c.len(), 8);
+        assert!(c.iter().all(|(x, y, _)| ((x * x + y * y).sqrt() - 10.0).abs() < 1e-3));
+    }
+
+    #[test]
+    fn only_real_background_changes_fade_the_background() {
+        let theme = Arc::new(Theme { background: Background::Video("/m/loop.mp4".into()), ..Theme::default() });
+        let slide = |text: &str| Live { text: text.into(), theme: theme.clone(), ..Live::default() };
+        // Next slide, clear, black: the background stays put.
+        assert_eq!(fades(&slide("one"), &slide("two")), (true, false));
+        assert_eq!(fades(&slide("one"), &slide("")), (true, false));
+        assert_eq!(fades(&slide("one"), &Live { black: true, ..slide("one") }), (false, false));
+        // Same background, other text style: only the text.
+        let bold = Live { theme: Arc::new(Theme { bold: false, ..(*theme).clone() }), ..slide("one") };
+        assert_eq!(fades(&slide("one"), &bold), (true, false));
+        // Another background or dim: the background too.
+        let dimmed = Live { theme: Arc::new(Theme { dim: 0.5, ..(*theme).clone() }), ..slide("one") };
+        assert_eq!(fades(&slide("one"), &dimmed), (true, true));
+        let plain = Live { theme: Arc::new(Theme::default()), ..slide("one") };
+        assert_eq!(fades(&slide("one"), &plain), (true, true));
     }
 }

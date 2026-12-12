@@ -28,6 +28,7 @@ impl SongEditor {
             ccli: text(&self.ccli),
             arrangement: text(&self.arrangement),
             lyrics: self.lyrics.read(cx).value().to_string(),
+            theme_id: self.original.theme_id,
         }
     }
 }
@@ -95,6 +96,7 @@ impl Operator {
         self.footer = self.copyright_line(&song).into();
         self.item_title = song.title.clone().into();
         self.item_subtitle = song.author.clone().into();
+        self.theme = theme::pick(&self.themes, &[song.theme_id, self.song_theme]);
         self.chapter = None;
         self.set_slides(slides);
         self.song = Some(song);

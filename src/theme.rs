@@ -3,6 +3,7 @@
 //! so new fields only need a default here.
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 /// Sizes are percentages of the screen, so the output and every preview look the same.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -136,5 +137,41 @@ impl Default for Outline {
 impl Default for Background {
     fn default() -> Self {
         Background::Color(0x000000)
+    }
+}
+
+impl Background {
+    /// Video can't fade (GPUI's `surface` ignores opacity), so transitions treat it specially.
+    pub fn is_video(&self) -> bool {
+        matches!(self, Background::Video(_))
+    }
+}
+
+/// The first of `choices` that names one of `themes`, else the first theme, else the default.
+/// E.g. a song's own theme, then the `song_theme` setting.
+pub fn pick(themes: &[Arc<Theme>], choices: &[Option<i64>]) -> Arc<Theme> {
+    choices
+        .iter()
+        .flatten()
+        .find_map(|id| themes.iter().find(|t| t.id == *id))
+        .or(themes.first())
+        .cloned()
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Theme, pick};
+    use std::sync::Arc;
+
+    #[test]
+    fn pick_falls_back_in_order() {
+        let themes: Vec<Arc<Theme>> =
+            (1..=3).map(|id| Arc::new(Theme { id, name: format!("t{id}"), ..Theme::default() })).collect();
+        assert_eq!(pick(&themes, &[Some(3), Some(2)]).id, 3);
+        assert_eq!(pick(&themes, &[None, Some(2)]).id, 2);
+        assert_eq!(pick(&themes, &[Some(9), Some(2)]).id, 2);
+        assert_eq!(pick(&themes, &[Some(9), None]).id, 1);
+        assert_eq!(*pick(&[], &[Some(1)]), Theme::default());
     }
 }

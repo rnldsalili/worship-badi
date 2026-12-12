@@ -1,8 +1,9 @@
-//! SQLite library: songs, imported bibles, settings.
+//! SQLite library: songs, imported bibles, themes, settings.
 use crate::bible::{Book, ParsedBible, Verse};
-use anyhow::{Result, bail};
+use crate::theme::{Background, Theme, VAlign};
+use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OptionalExtension, params};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Song {
@@ -16,10 +17,14 @@ pub struct Song {
     pub copyright: String,
     /// CCLI song number.
     pub ccli: String,
+    /// None = the default song theme (setting `song_theme`).
+    pub theme_id: Option<i64>,
 }
 
 pub struct Db {
     conn: rusqlite::Connection,
+    /// Where imported backgrounds are copied (see `media_dir`).
+    media: PathBuf,
 }
 
 const SCHEMA_V1: &str = "
@@ -65,6 +70,49 @@ PRAGMA user_version = 2;
 COMMIT;
 ";
 
+/// Run in a transaction with the theme seeding, see `init`.
+const MIGRATE_V3: &str = "
+CREATE TABLE IF NOT EXISTS themes (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    data TEXT NOT NULL
+);
+ALTER TABLE songs ADD COLUMN theme_id INTEGER;
+PRAGMA user_version = 3;
+";
+
+/// Settings naming the theme used by songs without their own and by Bible passages.
+const THEME_SETTINGS: [&str; 2] = ["song_theme", "bible_theme"];
+
+fn theme_row(r: &rusqlite::Row) -> rusqlite::Result<Theme> {
+    let (id, name, data): (i64, String, String) = (r.get(0)?, r.get(1)?, r.get(2)?);
+    // A theme saved by a newer or broken version still loads, as the default look.
+    Ok(Theme { id, name, ..serde_json::from_str(&data).unwrap_or_default() })
+}
+
+/// The themes a new library starts with: the default, a lower third and a light one.
+fn preset_themes() -> [Theme; 3] {
+    let default = Theme::default();
+    let lower_third = Theme {
+        name: "Lower third".into(),
+        max_text_size: 6.0,
+        position: VAlign::Bottom,
+        margin_x: 5.0,
+        margin_y: 6.0,
+        caption_size: 3.5,
+        ..Theme::default()
+    };
+    let light = Theme {
+        name: "Light".into(),
+        text_color: 0x1a1a1a,
+        caption_color: 0x555555,
+        shadow: None,
+        background: Background::Color(0xffffff),
+        ..Theme::default()
+    };
+    [default, lower_third, light]
+}
+
 /// `%`, `_` and `\` taken literally in `LIKE ... ESCAPE '\'`.
 fn like_escape(s: &str) -> String {
     s.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
@@ -72,18 +120,23 @@ fn like_escape(s: &str) -> String {
 
 impl Db {
     pub fn open(path: &Path) -> Result<Db> {
-        if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        let dir = path.parent().unwrap_or(Path::new(""));
+        if !dir.as_os_str().is_empty() {
             std::fs::create_dir_all(dir)?;
         }
-        Self::init(Connection::open(path)?)
+        Self::init(Connection::open(path)?, dir.join("media"))
     }
 
     #[cfg(test)]
     pub fn open_in_memory() -> Result<Db> {
-        Self::init(Connection::open_in_memory()?)
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let n = N.fetch_add(1, Ordering::Relaxed);
+        let media = std::env::temp_dir().join(format!("worship-badi-media-{}-{n}", std::process::id()));
+        Self::init(Connection::open_in_memory()?, media)
     }
 
-    fn init(conn: Connection) -> Result<Db> {
+    fn init(conn: Connection, media: PathBuf) -> Result<Db> {
         conn.pragma_update(None, "foreign_keys", true)?;
         // Returns the resulting mode ("memory" for in-memory dbs), so it must be queried.
         conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
@@ -94,7 +147,26 @@ impl Db {
         if version < 2 {
             conn.execute_batch(MIGRATE_V2)?;
         }
-        Ok(Db { conn })
+        if version < 3 {
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(MIGRATE_V3)?;
+            if tx.query_row("SELECT COUNT(*) FROM themes", [], |r| r.get::<_, i64>(0))? == 0 {
+                for (i, theme) in preset_themes().iter().enumerate() {
+                    tx.execute(
+                        "INSERT INTO themes (name, data) VALUES (?1, ?2)",
+                        params![theme.name, serde_json::to_string(theme)?],
+                    )?;
+                    if i == 0 {
+                        let id = tx.last_insert_rowid().to_string();
+                        for key in THEME_SETTINGS {
+                            tx.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)", [key, &id])?;
+                        }
+                    }
+                }
+            }
+            tx.commit()?;
+        }
+        Ok(Db { conn, media })
     }
 
     /// Case-insensitive match on title, author or lyrics; empty query = all. Ranked: title starts
@@ -102,7 +174,7 @@ impl Db {
     pub fn search_songs(&self, query: &str) -> Result<Vec<Song>> {
         let escaped = like_escape(query);
         let mut stmt = self.conn.prepare(
-            "SELECT id, title, author, lyrics, arrangement, copyright, ccli FROM songs
+            "SELECT id, title, author, lyrics, arrangement, copyright, ccli, theme_id FROM songs
              WHERE title LIKE ?1 ESCAPE '\\' OR author LIKE ?1 ESCAPE '\\' OR lyrics LIKE ?1 ESCAPE '\\'
              ORDER BY CASE
                  WHEN title LIKE ?2 ESCAPE '\\' THEN 0
@@ -120,6 +192,7 @@ impl Db {
                 arrangement: r.get(4)?,
                 copyright: r.get(5)?,
                 ccli: r.get(6)?,
+                theme_id: r.get(7)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -133,16 +206,25 @@ impl Db {
         }
         if song.id == 0 {
             self.conn.execute(
-                "INSERT INTO songs (title, author, lyrics, arrangement, copyright, ccli)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![title, song.author, song.lyrics, song.arrangement, song.copyright, song.ccli],
+                "INSERT INTO songs (title, author, lyrics, arrangement, copyright, ccli, theme_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![title, song.author, song.lyrics, song.arrangement, song.copyright, song.ccli, song.theme_id],
             )?;
             return Ok(self.conn.last_insert_rowid());
         }
         let n = self.conn.execute(
-            "UPDATE songs SET title = ?1, author = ?2, lyrics = ?3, arrangement = ?4, copyright = ?5, ccli = ?6
-             WHERE id = ?7",
-            params![title, song.author, song.lyrics, song.arrangement, song.copyright, song.ccli, song.id],
+            "UPDATE songs SET title = ?1, author = ?2, lyrics = ?3, arrangement = ?4, copyright = ?5, ccli = ?6,
+             theme_id = ?7 WHERE id = ?8",
+            params![
+                title,
+                song.author,
+                song.lyrics,
+                song.arrangement,
+                song.copyright,
+                song.ccli,
+                song.theme_id,
+                song.id
+            ],
         )?;
         if n == 0 {
             bail!("song {} not found", song.id);
@@ -238,6 +320,13 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Every theme, oldest first.
+    pub fn themes(&self) -> Result<Vec<Theme>> {
+        let mut stmt = self.conn.prepare("SELECT id, name, data FROM themes ORDER BY id")?;
+        let rows = stmt.query_map([], theme_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn setting(&self, key: &str) -> Result<Option<String>> {
         Ok(self
             .conn
@@ -255,9 +344,94 @@ impl Db {
     }
 }
 
+/// Theme and media editing, for the theme editor.
+#[allow(dead_code)] // shortcut: nothing edits themes until the theme editor UI lands; drop this then.
+impl Db {
+    pub fn theme(&self, id: i64) -> Result<Option<Theme>> {
+        Ok(self
+            .conn
+            .query_row("SELECT id, name, data FROM themes WHERE id = ?1", [id], theme_row)
+            .optional()?)
+    }
+
+    /// Insert when id == 0, else update. Returns the id.
+    pub fn save_theme(&self, theme: &Theme) -> Result<i64> {
+        let name = theme.name.trim();
+        if name.is_empty() {
+            bail!("theme name must not be empty");
+        }
+        let data = serde_json::to_string(theme)?;
+        if theme.id == 0 {
+            self.conn.execute("INSERT INTO themes (name, data) VALUES (?1, ?2)", params![name, data])?;
+            return Ok(self.conn.last_insert_rowid());
+        }
+        let n = self
+            .conn
+            .execute("UPDATE themes SET name = ?1, data = ?2 WHERE id = ?3", params![name, data, theme.id])?;
+        if n == 0 {
+            bail!("theme {} not found", theme.id);
+        }
+        Ok(theme.id)
+    }
+
+    /// Songs using it go back to the default song theme, and the default song or Bible theme
+    /// moves to the oldest remaining theme. The last theme can't be deleted.
+    pub fn delete_theme(&self, id: i64) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        let other: Option<i64> = tx
+            .query_row("SELECT id FROM themes WHERE id != ?1 ORDER BY id LIMIT 1", [id], |r| r.get(0))
+            .optional()?;
+        let Some(other) = other else { bail!("the last theme can't be deleted") };
+        tx.execute("UPDATE songs SET theme_id = NULL WHERE theme_id = ?1", [id])?;
+        tx.execute("DELETE FROM themes WHERE id = ?1", [id])?;
+        for key in THEME_SETTINGS {
+            tx.execute(
+                "UPDATE settings SET value = ?1 WHERE key = ?2 AND value = ?3",
+                params![other.to_string(), key, id.to_string()],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// `media/` next to the library file, where imported backgrounds live. Created on demand.
+    pub fn media_dir(&self) -> PathBuf {
+        // A failure shows up as an error when copying into it.
+        let _ = std::fs::create_dir_all(&self.media);
+        self.media.clone()
+    }
+
+    /// Copies `src` into the media folder, keeping its name and extension (`name-2.jpg` when
+    /// taken), and returns the copy's path.
+    pub fn import_media(&self, src: &Path) -> Result<PathBuf> {
+        use std::io::ErrorKind;
+        let dir = self.media_dir();
+        let stem = src.file_stem().map_or("media".into(), |s| s.to_string_lossy());
+        let ext = src.extension().map_or(String::new(), |e| format!(".{}", e.to_string_lossy()));
+        let mut from = std::fs::File::open(src).with_context(|| format!("can't open {}", src.display()))?;
+        for n in 1.. {
+            let name = if n == 1 { format!("{stem}{ext}") } else { format!("{stem}-{n}{ext}") };
+            let path = dir.join(name);
+            // create_new claims the name atomically, so two imports never share a file.
+            let mut to = match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+                Ok(f) => f,
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e).with_context(|| format!("can't write {}", path.display())),
+            };
+            if let Err(e) = std::io::copy(&mut from, &mut to) {
+                let _ = std::fs::remove_file(&path);
+                return Err(e).with_context(|| format!("can't copy {}", src.display()));
+            }
+            return Ok(path);
+        }
+        unreachable!()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme::{HAlign, Outline};
 
     fn song(title: &str, lyrics: &str) -> Song {
         Song { title: title.into(), lyrics: lyrics.into(), ..Default::default() }
@@ -394,7 +568,7 @@ mod tests {
         }
         let db = Db::open(&path)?;
         let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 2);
+        assert_eq!(version, 3);
         let old = db.search_songs("")?.remove(0);
         assert_eq!((old.title.as_str(), old.author.as_str(), old.lyrics.as_str()), ("Old", "Me", "la la"));
         assert_eq!((old.arrangement, old.copyright, old.ccli), (String::new(), String::new(), String::new()));
@@ -408,7 +582,7 @@ mod tests {
 
         let db = Db::open_in_memory()?;
         let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 2);
+        assert_eq!(version, 3);
         Ok(())
     }
 
@@ -465,6 +639,152 @@ mod tests {
         assert_eq!(mode, "wal");
         drop(db);
         std::fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+    #[test]
+    fn migrates_v2_to_v3_and_seeds_themes() -> Result<()> {
+        let path = std::env::temp_dir().join(format!("worship-badi-v2-test-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        {
+            let conn = Connection::open(&path)?;
+            conn.execute_batch(SCHEMA_V1)?;
+            conn.execute_batch(MIGRATE_V2)?;
+            conn.execute("INSERT INTO songs (title, lyrics, ccli) VALUES ('Old', 'la la', '42')", [])?;
+        }
+        let db = Db::open(&path)?;
+        let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        assert_eq!(version, 3);
+        let old = db.search_songs("")?.remove(0);
+        assert_eq!((old.title.as_str(), old.ccli.as_str(), old.theme_id), ("Old", "42", None));
+        let themes = db.themes()?;
+        let names: Vec<&str> = themes.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["Default", "Lower third", "Light"]);
+        assert_eq!(themes[0], Theme { id: themes[0].id, ..Theme::default() });
+        assert_eq!(themes[1].position, VAlign::Bottom);
+        assert_eq!(themes[2].background, Background::Color(0xffffff));
+        let default = themes[0].id.to_string();
+        assert_eq!(db.setting("song_theme")?, Some(default.clone()));
+        assert_eq!(db.setting("bible_theme")?, Some(default));
+        drop(db);
+        // Reopening doesn't seed again.
+        assert_eq!(Db::open(&path)?.themes()?.len(), 3);
+        assert_eq!(Db::open(&path)?.media, path.parent().unwrap().join("media"));
+        for ext in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn theme_json_round_trip() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let theme = Theme {
+            name: "Custom".into(),
+            font_family: "Georgia".into(),
+            italic: true,
+            align: HAlign::Left,
+            position: VAlign::Bottom,
+            outline: Some(Outline { color: 0x112233, width: 6.0 }),
+            shadow: None,
+            background: Background::Image("/tmp/x.jpg".into()),
+            dim: 0.4,
+            ..Theme::default()
+        };
+        let id = db.save_theme(&theme)?;
+        assert_eq!(db.theme(id)?, Some(Theme { id, ..theme.clone() }));
+        // id and name are columns, not JSON.
+        let json = serde_json::to_string(&theme)?;
+        assert!(!json.contains("Custom") && !json.contains("\"id\""));
+
+        let raw = |data: &str| -> Result<Theme> {
+            db.conn.execute("UPDATE themes SET data = ?1 WHERE id = ?2", params![data, id])?;
+            Ok(db.theme(id)?.unwrap())
+        };
+        // Missing fields take their defaults, unknown ones are ignored.
+        let t = raw(r#"{"italic": true, "sparkle": 3, "outline": {"width": 2.0}}"#)?;
+        assert_eq!(t, Theme { id, name: "Custom".into(), italic: true, outline: Some(Outline { width: 2.0, ..Outline::default() }), ..Theme::default() });
+        // Broken or unknown data loads as the default look, keeping id and name.
+        for bad in ["not json", r#"{"background": {"Hologram": 1}}"#, r#"{"bold": "yes"}"#, ""] {
+            assert_eq!(raw(bad)?, Theme { id, name: "Custom".into(), ..Theme::default() }, "{bad}");
+        }
+        assert_eq!(db.theme(id + 100)?, None);
+        Ok(())
+    }
+
+    #[test]
+    fn theme_save_update_delete() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let seeded: Vec<i64> = db.themes()?.iter().map(|t| t.id).collect();
+        assert_eq!(seeded.len(), 3);
+
+        let mut t = Theme { name: "  Youth ".into(), ..Theme::default() };
+        t.id = db.save_theme(&t)?;
+        assert_eq!(db.theme(t.id)?.unwrap().name, "Youth");
+        t.name = "Youth night".into();
+        t.uppercase = true;
+        assert_eq!(db.save_theme(&t)?, t.id);
+        assert_eq!(db.theme(t.id)?, Some(t.clone()));
+        assert_eq!(db.themes()?.last(), Some(&t));
+        assert!(db.save_theme(&Theme { name: " ".into(), ..Theme::default() }).is_err());
+        assert!(db.save_theme(&Theme { id: 999, ..t.clone() }).is_err());
+
+        // Deleting moves songs and default settings off the theme.
+        let song = Song { title: "S".into(), theme_id: Some(t.id), ..Default::default() };
+        let other = Song { title: "O".into(), theme_id: Some(seeded[1]), ..Default::default() };
+        db.save_song(&song)?;
+        db.save_song(&other)?;
+        db.set_setting("bible_theme", &t.id.to_string())?;
+        db.delete_theme(t.id)?;
+        assert_eq!(db.theme(t.id)?, None);
+        let ids: Vec<Option<i64>> = db.search_songs("")?.iter().map(|s| s.theme_id).collect();
+        assert_eq!(ids, [Some(seeded[1]), None]);
+        assert_eq!(db.setting("bible_theme")?, Some(seeded[0].to_string()));
+        assert_eq!(db.setting("song_theme")?, Some(seeded[0].to_string()));
+
+        // The default theme can go; the settings move to the next one. The last one stays.
+        db.delete_theme(seeded[0])?;
+        assert_eq!(db.setting("song_theme")?, Some(seeded[1].to_string()));
+        db.delete_theme(seeded[1])?;
+        assert!(db.delete_theme(seeded[2]).is_err());
+        assert_eq!(db.themes()?.len(), 1);
+        assert_eq!(db.setting("bible_theme")?, Some(seeded[2].to_string()));
+        Ok(())
+    }
+
+    #[test]
+    fn song_theme_round_trip() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let mut s = Song { title: "Oceans".into(), theme_id: Some(2), ..Default::default() };
+        s.id = db.save_song(&s)?;
+        assert_eq!(db.search_songs("")?, vec![s.clone()]);
+        s.theme_id = None;
+        db.save_song(&s)?;
+        assert_eq!(db.search_songs("")?, vec![s]);
+        Ok(())
+    }
+
+    #[test]
+    fn import_media_copies_with_unique_names() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let src_dir = std::env::temp_dir().join(format!("worship-badi-src-{}", std::process::id()));
+        std::fs::create_dir_all(&src_dir)?;
+        let src = src_dir.join("sunrise.JPG");
+        std::fs::write(&src, b"pixels")?;
+
+        let a = db.import_media(&src)?;
+        let b = db.import_media(&src)?;
+        assert_ne!(a, b);
+        for p in [&a, &b] {
+            assert_eq!(p.parent(), Some(db.media_dir().as_path()));
+            assert_eq!(p.extension().and_then(|e| e.to_str()), Some("JPG"));
+            assert_eq!(std::fs::read(p)?, b"pixels");
+        }
+        assert_eq!(a.file_name().unwrap(), "sunrise.JPG");
+        assert_eq!(b.file_name().unwrap(), "sunrise-2.JPG");
+        assert!(db.import_media(&src_dir.join("missing.png")).is_err());
+
+        std::fs::remove_dir_all(db.media_dir())?;
+        std::fs::remove_dir_all(src_dir)?;
         Ok(())
     }
 }

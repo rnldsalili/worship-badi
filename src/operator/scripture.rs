@@ -185,6 +185,7 @@ impl Operator {
         self.item_subtitle = version.into();
         self.group = Arc::default();
         self.footer = "".into();
+        self.theme = theme::pick(&self.themes, &[self.bible_theme]);
         self.set_slides(slides);
     }
 

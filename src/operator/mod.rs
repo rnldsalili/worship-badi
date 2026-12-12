@@ -6,6 +6,7 @@ use crate::bible::{Book, Verse};
 use crate::db::{Db, Song};
 use crate::output::{Live, OutputView, render_slide};
 use crate::song::{SectionKind, section_kind};
+use crate::theme::{self, Theme};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputState};
@@ -88,6 +89,10 @@ pub struct Operator {
     ccli_licence: String,
     settings_lines: Entity<InputState>,
     settings_ccli: Entity<InputState>,
+    themes: Vec<Arc<Theme>>,
+    /// Theme ids from settings: songs without their own theme, and Bible passages.
+    song_theme: Option<i64>,
+    bible_theme: Option<i64>,
 
     song_search: Entity<InputState>,
     songs: Vec<Song>,
@@ -111,6 +116,8 @@ pub struct Operator {
     group: Arc<[SharedString]>,
     /// Copyright line shown on a song's first slide.
     footer: SharedString,
+    /// Theme of the loaded song or passage.
+    theme: Arc<Theme>,
     live_ix: Option<usize>,
     /// Slide the next "next" press shows (set by a lookup or by Enter in the song search).
     cue: Option<usize>,
@@ -135,6 +142,8 @@ impl Operator {
         let ccli_licence = setting("ccli_licence").unwrap_or_default();
         let output_display = setting("output_display");
         let last_bible = setting("bible").and_then(|v| v.parse().ok());
+        let song_theme = setting("song_theme").and_then(|v| v.parse().ok());
+        let bible_theme = setting("bible_theme").and_then(|v| v.parse().ok());
 
         let mut this = Self {
             db,
@@ -147,6 +156,9 @@ impl Operator {
             ccli_licence,
             settings_lines,
             settings_ccli,
+            themes: vec![],
+            song_theme,
+            bible_theme,
             song_search,
             songs: vec![],
             song_scroll: ScrollHandle::new(),
@@ -164,11 +176,18 @@ impl Operator {
             slides: vec![],
             group: Arc::default(),
             footer: "".into(),
+            theme: Arc::default(),
             live_ix: None,
             cue: None,
             cleared: false,
             slides_scroll: ScrollHandle::new(),
         };
+        let themes = this.db.themes();
+        this.themes = this.report(themes, window, cx).unwrap_or_default().into_iter().map(Arc::new).collect();
+        // Until something goes live, the output shows the song theme's background.
+        this.theme = theme::pick(&this.themes, &[this.song_theme]);
+        let theme = this.theme.clone();
+        this.live.update(cx, |live, _| live.theme = theme);
         this.reload_songs(cx);
         this.reload_bibles(last_bible, window, cx);
         this
@@ -190,19 +209,26 @@ impl Operator {
 
     // ---- live control ------------------------------------------------------------------
 
-    fn show(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let Some(slide) = self.slides.get(ix) else { return };
-        let live = Live {
+    /// Slide `ix` of the loaded item, as the output would show it.
+    fn slide_live(&self, ix: usize) -> Option<Live> {
+        let slide = self.slides.get(ix)?;
+        Some(Live {
             text: slide.text.clone(),
             caption: slide.caption.clone(),
             footer: if ix == 0 { self.footer.clone() } else { "".into() },
             group: self.group.clone(),
-        };
+            theme: self.theme.clone(),
+            black: false,
+        })
+    }
+
+    fn show(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(live) = self.slide_live(ix) else { return };
         self.live_ix = Some(ix);
         self.cue = None;
         self.cleared = false;
         self.live.update(cx, |l, cx| {
-            *l = live;
+            *l = Live { black: l.black, ..live };
             cx.notify();
         });
         self.slides_scroll.scroll_to_item(ix);
@@ -242,8 +268,9 @@ impl Operator {
             Some(ix) if self.cleared => self.show(ix, cx),
             _ => {
                 self.cleared = true;
+                // The background stays up behind the cleared text.
                 self.live.update(cx, |live, cx| {
-                    *live = Live::default();
+                    *live = Live { theme: live.theme.clone(), black: live.black, ..Live::default() };
                     cx.notify();
                 });
                 cx.notify();
@@ -693,15 +720,11 @@ impl Operator {
             (None, Some(ix)) => Some(ix),
             (None, None) => Some(0),
         }
-        .and_then(|ix| self.slides.get(ix).map(|s| (ix, s)))
-        .map(|(ix, s)| Live {
-            text: s.text.clone(),
-            caption: s.caption.clone(),
-            footer: if ix == 0 { self.footer.clone() } else { "".into() },
-            group: self.group.clone(),
-        })
-        .unwrap_or_default();
+        .and_then(|ix| self.slide_live(ix))
+        .unwrap_or_else(|| Live { theme: self.theme.clone(), ..Live::default() });
         let open = self.output_open(cx);
+        let live_slide = render_slide(&live, preview, window, cx);
+        let next_slide = render_slide(&next, preview, window, cx);
         let frame = |el: Div, highlight: Option<Hsla>| {
             div()
                 .w(preview.width)
@@ -724,7 +747,7 @@ impl Operator {
             .child(
                 div()
                     .relative()
-                    .child(frame(render_slide(&live, preview, window), live_border))
+                    .child(frame(live_slide, live_border))
                     .when(self.cleared, |d| {
                         d.child(
                             div()
@@ -746,7 +769,7 @@ impl Operator {
                 )
             })
             .child(div().pt_2().child(heading("NEXT")))
-            .child(frame(render_slide(&next, preview, window), None).opacity(0.85))
+            .child(frame(next_slide, None).opacity(0.85))
     }
 }
 
