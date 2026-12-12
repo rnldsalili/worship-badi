@@ -19,7 +19,7 @@ use gpui_kit::*;
 use std::rc::Rc;
 use themes::ThemesPage;
 
-pub use library::{import_songs, start_auto_backups};
+pub use library::{import_song_files, import_songs, start_auto_backups};
 
 actions!(settings, [ShowSettings, CloseSettings]);
 

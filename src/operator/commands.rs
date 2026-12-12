@@ -1,0 +1,151 @@
+//! Commands from outside the operator window: `worshipbadi://` URLs and files dropped from Finder.
+use super::*;
+use crate::bible;
+use crate::command_url::{UrlCommand, parse_command_url};
+use std::io::Read as _;
+use std::path::PathBuf;
+
+/// What a dropped file is, from its first bytes.
+#[derive(Debug, PartialEq)]
+enum Dropped {
+    Song,
+    Bible,
+    Other,
+}
+
+/// Bible XML is told apart by its root element; other text goes to the song importers, which
+/// report what they can't read. Binary files (images, videos, archives) are left alone.
+fn classify(head: &[u8]) -> Dropped {
+    let utf16 = head.starts_with(&[0xff, 0xfe]) || head.starts_with(&[0xfe, 0xff]);
+    if head.is_empty() || (!utf16 && head.contains(&0)) {
+        return Dropped::Other;
+    }
+    let text = String::from_utf8_lossy(head).to_lowercase();
+    // Roots `bible::read_bible` tells apart (Zefania, OSIS, Beblia, OpenSong).
+    // shortcut: a UTF-16 Bible goes to the song importer, which reports it unreadable; sniff decoded text if that matters.
+    if ["<xmlbible", "<osis", "<bible"].iter().any(|root| text.contains(root)) { Dropped::Bible } else { Dropped::Song }
+}
+
+fn file_name(path: &std::path::Path) -> String {
+    path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
+}
+
+fn read_head(path: &std::path::Path) -> Vec<u8> {
+    let mut head = Vec::new();
+    if path.is_file()
+        && let Ok(file) = std::fs::File::open(path)
+    {
+        _ = file.take(4096).read_to_end(&mut head);
+    }
+    head
+}
+
+impl Operator {
+    /// A `worshipbadi://` URL: runs it, or logs it and does nothing when it isn't one.
+    pub fn open_url(&mut self, url: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(command) = parse_command_url(url) else {
+            log::error!("unknown command URL: {url}");
+            return;
+        };
+        match command {
+            UrlCommand::Next => self.step(1, window, cx),
+            UrlCommand::Previous => self.step(-1, window, cx),
+            UrlCommand::First => self.first(&FirstSlide, window, cx),
+            UrlCommand::Last => self.last(&LastSlide, window, cx),
+            UrlCommand::Clear => self.toggle_clear(&ToggleClear, window, cx),
+            UrlCommand::Black => self.toggle_black(cx),
+            UrlCommand::Output => self.toggle_output(&ToggleOutput, window, cx),
+            UrlCommand::Stage => self.toggle_stage(window, cx),
+            UrlCommand::NextItem => _ = self.step_item(1, window, cx),
+            UrlCommand::PreviousItem => _ = self.step_item(-1, window, cx),
+            // shortcut: every service item counts as presentable; skip headers once services have them.
+            UrlCommand::Item(n) if n <= self.service.len() => self.load_entry(n - 1, window, cx),
+            UrlCommand::Item(n) => self.not_found(format!("The service has no item {n}"), window, cx),
+            UrlCommand::Song(title) => match self.find_song(&title) {
+                Some(song) => self.cue_song(song, window, cx),
+                None => self.not_found(format!("No song matches \"{title}\""), window, cx),
+            },
+            UrlCommand::Bible(text) => match bible::parse_reference(&text, &self.books) {
+                Some(r) => self.cue_passage(r, window, cx),
+                None => self.not_found(format!("\"{text}\" isn't a reference in this Bible"), window, cx),
+            },
+        }
+    }
+
+    fn not_found(&self, message: String, window: &mut Window, cx: &mut App) {
+        log::error!("command URL: {message}");
+        window.push_notification(Notification::warning(message), cx);
+    }
+
+    /// A song by id, else by title: an exact title first, then the best search match.
+    fn find_song(&self, title: &str) -> Option<Song> {
+        if let Ok(id) = title.parse() {
+            return self.db.song(id).ok().flatten();
+        }
+        let songs = self.db.search_songs(title).ok()?;
+        let exact = songs.iter().position(|s| s.title.trim().eq_ignore_ascii_case(title));
+        songs.into_iter().nth(exact.unwrap_or(0))
+    }
+
+    /// Loads a song with its first slide cued, like Enter in the song search.
+    pub(super) fn cue_song(&mut self, song: Song, window: &mut Window, cx: &mut Context<Self>) {
+        self.unless_unsaved(window, cx, move |this, window, cx| {
+            this.editor = None;
+            this.load_song(song.clone(), cx);
+            this.cue = (!this.slides.is_empty()).then_some(0);
+            window.focus(&this.focus, cx);
+        });
+    }
+
+    /// Loads a passage of the Bible tab's translation, cued, like Enter in the Bible field.
+    pub(super) fn cue_passage(&mut self, r: bible::Reference, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(&(bible, _)) = self.bibles.get(self.bible_ix) else {
+            return self.not_found("Import a Bible first".into(), window, cx);
+        };
+        self.unless_unsaved(window, cx, move |this, window, cx| {
+            this.load_chapter(bible, &r, window, cx);
+            window.focus(&this.focus, cx);
+        });
+    }
+
+    /// Files dropped from Finder: song files go through the Library import, Bible XML through the
+    /// Bible menu's import, and anything else is named in a warning.
+    pub(super) fn import_dropped(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
+        let (mut songs, mut bibles, mut ignored) = (vec![], vec![], vec![]);
+        for path in paths {
+            match classify(&read_head(path)) {
+                Dropped::Song => songs.push(path.clone()),
+                Dropped::Bible => bibles.push(path.clone()),
+                Dropped::Other => ignored.push(file_name(path)),
+            }
+        }
+        if !ignored.is_empty() {
+            let message = format!("Not imported: {}. Drop song files or Bible XML here.", ignored.join(", "));
+            window.push_notification(Notification::warning(message), cx);
+        }
+        if !songs.is_empty() {
+            settings::import_song_files(songs, window, cx);
+        }
+        for path in bibles {
+            self.import_bible_file(path, window, cx);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Dropped, classify};
+
+    #[test]
+    fn dropped_files_are_sorted_by_content() {
+        assert_eq!(classify(b"<?xml version=\"1.0\"?>\n<XMLBIBLE biblename=\"KJV\">"), Dropped::Bible);
+        assert_eq!(classify(b"<?xml version='1.0'?><osis><osisText>"), Dropped::Bible);
+        assert_eq!(classify(b"<?xml version=\"1.0\"?><song xmlns=\"http://openlyrics.info/\">"), Dropped::Song);
+        assert_eq!(classify(b"Amazing Grace\n\nVerse 1\nAmazing grace"), Dropped::Song);
+        assert_eq!(classify(b"\xff\xfeA\0m\0"), Dropped::Song);
+        // PNG and MP4 headers carry NUL bytes; an empty file or a folder reads as nothing.
+        assert_eq!(classify(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"), Dropped::Other);
+        assert_eq!(classify(b"\0\0\0\x20ftypisom"), Dropped::Other);
+        assert_eq!(classify(b""), Dropped::Other);
+    }
+}

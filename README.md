@@ -86,6 +86,15 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   of 9". Items are marked *Live* while on screen, *Loaded*, and *Up next* for what `]` loads
   when you have loaded something else; a deleted song or a removed translation shows as
   unavailable.
+- **Command palette** (⌘K, works while typing too): one search over songs, Bible passages,
+  the open service's items and actions (Black, Clear, output, stage display, sermon timer,
+  next/previous item, new song, Settings, the tabs, each with its key). Type a title, a reference
+  (`jn 3:16`) or words from a verse; ↑/↓ and Enter load it with its first slide cued, so
+  nothing reaches the screen until you press Next. Esc clears what you typed, then closes it.
+- **Drag and drop**: drop files from Finder onto the window to import them. Song files go
+  through the same import as Settings → Library (songs already here are skipped, unreadable
+  files are listed); a Bible XML file is imported like *Import…* in the translation menu.
+  Anything else (pictures, videos) is left alone, with a notice naming it.
 - **Slides**: the toggle in the slide header switches between a text list and thumbnails,
   each slide drawn as it will look on the output. Click a slide to show it.
 - **Themes**: the theme menu in the slide header changes the look of what's loaded, live
@@ -175,9 +184,31 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
 | Enter | Service tab: load the selected item, first slide cued |
 | Backspace / Delete | Service tab: remove the selected item (Undo in the notice) |
 | ⌘⇧M | turn the stage display on or off (works while typing too) |
+| ⌘K | command palette (works while typing too) |
 | ⌘⇧T | start or pause the sermon timer (works while typing too) |
 | ⌘F | jump to the search box |
 | ⌘1 ⌘2 ⌘3 | Songs, Bible, Service |
+
+### Command URLs
+
+The app answers `worshipbadi://` links, so a Stream Deck, a macOS Shortcut or a script can
+drive it: in Stream Deck use a *Website* action with the URL (untick *GET request in
+background* if your version shows it), in Shortcuts an *Open URLs* action, in Terminal
+`open worshipbadi://next`. Only the app installed from `scripts/bundle.sh` (the `.app`)
+registers the scheme; `cargo run` does not receive these links.
+
+| URL | Does |
+| --- | --- |
+| `worshipbadi://next`, `previous`, `first`, `last` | slide controls, like → ← Home End |
+| `worshipbadi://clear`, `black` | clear the text / fade to black, again to bring it back |
+| `worshipbadi://output`, `stage` | show or hide the output / the stage display |
+| `worshipbadi://item/next`, `item/previous` | load the next / previous service item, cued |
+| `worshipbadi://item/3` | load service item 3, cued |
+| `worshipbadi://song/Amazing%20Grace` | load a song by title (or by its number in the library), cued |
+| `worshipbadi://bible/John%203:16` | load a passage in the Bible tab's translation, cued |
+
+Case and a trailing `/` don't matter; spaces are written `%20`. A link the app doesn't
+understand is noted in `errors.log` and does nothing.
 
 ## Diagnostics
 
