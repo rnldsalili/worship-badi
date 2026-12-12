@@ -30,7 +30,7 @@ Bible import (Zefania, OSIS, Beblia, OpenSong XML), translations, reference look
 
 ## Search
 
-`search_verses` requires every word (`LIKE`, escaped), puts verses with the exact phrase first, then Bible order; the panel asks for 200 hits. No hits shows a warning notification.
+`search_verses` uses FTS5 (`verses_fts`, see [data](../agents/data.md#full-text-search)): every word is a prefix and all must match, case and accents ignored; verses with the exact phrase (an FTS phrase match) first, then Bible order. The panel asks for 200 hits. No hits shows a warning notification. `import_bible` and `delete_bible` keep the index in step, so a new importer only has to call `import_bible`.
 
 Right-click a search result (that verse) or a chapter cell in the picker (the whole chapter) for *Add to service*: a passage in the Bible tab's translation, added without loading it (`passage`, `add_menu`; [services](services.md#adding-items)).
 

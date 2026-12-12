@@ -5,8 +5,23 @@ use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::base::input::{MoveDown, MoveUp};
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::menu::ContextMenuExt;
+use objc2_foundation::{NSDate, NSDateFormatter, NSDateFormatterStyle, NSTimeZone};
 use std::cell::Cell;
 use std::rc::Rc;
+
+/// Most lines per slide the editor's menu offers for one song.
+const MAX_SONG_LINES: u32 = 10;
+
+/// Song list state beside the search box.
+#[derive(Default)]
+pub(super) struct SongList {
+    /// Every tag in the library, sorted.
+    tags: Vec<String>,
+    /// Tags a listed song must all have (case ignored); clicking a tag chip toggles it.
+    filter: Vec<String>,
+    /// When each song last reached the output, by song id: "Shown 7 Dec 2026" in the user's locale.
+    last_shown: HashMap<i64, SharedString>,
+}
 
 pub(super) struct SongEditor {
     original: Song,
@@ -18,6 +33,15 @@ pub(super) struct SongEditor {
     lyrics: Entity<TextareaState>,
     /// None = the default song theme.
     theme_id: Option<i64>,
+    alt_title: Entity<InputState>,
+    songbook: Entity<InputState>,
+    songbook_number: Entity<InputState>,
+    key: Entity<InputState>,
+    tempo: Entity<InputState>,
+    tags: Entity<InputState>,
+    notes: Entity<TextareaState>,
+    /// None = the `max_lines` setting.
+    max_lines: Option<u32>,
 }
 
 impl SongEditor {
@@ -32,6 +56,14 @@ impl SongEditor {
             arrangement: text(&self.arrangement),
             lyrics: self.lyrics.read(cx).value().to_string(),
             theme_id: self.theme_id,
+            key: text(&self.key),
+            tempo: text(&self.tempo).trim().parse().unwrap_or(0),
+            tags: text(&self.tags),
+            songbook: text(&self.songbook),
+            songbook_number: text(&self.songbook_number),
+            alt_title: text(&self.alt_title),
+            notes: self.notes.read(cx).value().to_string(),
+            max_lines: self.max_lines,
         }
     }
 }
@@ -61,11 +93,45 @@ impl Operator {
 
     pub(super) fn reload_songs(&mut self, cx: &mut Context<Self>) {
         let query = self.song_search.read(cx).value();
+        let list = &mut self.song_list;
+        if let Ok(tags) = self.db.song_tags() {
+            // A tag no song has any more stops filtering.
+            list.filter.retain(|f| tags.iter().any(|t| same_tag(t, f)));
+            list.tags = tags;
+        }
         // A failing search keeps the old list; errors surface on the next action that has a window.
-        if let Ok(songs) = self.db.search_songs(&query) {
+        if let Ok(mut songs) = self.db.search_songs(&query) {
+            songs.retain(|s| list.filter.iter().all(|f| s.tag_list().any(|t| same_tag(t, f))));
             self.songs = songs;
         }
+        self.refresh_last_shown();
         cx.notify();
+    }
+
+    /// Reads the song list's "last shown" dates again; `show` calls it after recording a use.
+    pub(super) fn refresh_last_shown(&mut self) {
+        if let Ok(days) = self.db.last_shown() {
+            let format = NSDateFormatter::new();
+            format.setDateStyle(NSDateFormatterStyle::MediumStyle);
+            format.setTimeStyle(NSDateFormatterStyle::NoStyle);
+            // The days are UTC midnights, so read them in UTC whatever the local zone.
+            format.setTimeZone(Some(&NSTimeZone::timeZoneForSecondsFromGMT(0)));
+            let label = |secs: i64| {
+                let day = format.stringFromDate(&NSDate::dateWithTimeIntervalSince1970(secs as f64));
+                SharedString::from(format!("Shown {day}"))
+            };
+            self.song_list.last_shown = days.into_iter().map(|(id, secs)| (id, label(secs))).collect();
+        }
+    }
+
+    /// Lists only songs with `tag` too, or no longer filters by it.
+    fn toggle_tag(&mut self, tag: &str, cx: &mut Context<Self>) {
+        let filter = &mut self.song_list.filter;
+        match filter.iter().position(|f| same_tag(f, tag)) {
+            Some(ix) => _ = filter.remove(ix),
+            None => filter.push(tag.to_string()),
+        }
+        self.reload_songs(cx);
     }
 
     /// Up/Down in the search box walk the results.
@@ -116,6 +182,8 @@ impl Operator {
                 cx.new(|cx| InputState::new(window, cx).placeholder(placeholder).default_value(value))
             };
             let lyrics = song.lyrics.clone();
+            let notes = song.notes.clone();
+            let tempo = if song.tempo == 0 { String::new() } else { song.tempo.to_string() };
             let editor = SongEditor {
                 title: input(&song.title, "Song title", window, cx),
                 author: input(&song.author, "Writers", window, cx),
@@ -128,6 +196,23 @@ impl Operator {
                         .default_value(lyrics)
                 }),
                 theme_id: song.theme_id,
+                alt_title: input(&song.alt_title, "Also known as", window, cx),
+                songbook: input(&song.songbook, "e.g. Hymns of Faith", window, cx),
+                songbook_number: input(&song.songbook_number, "e.g. 48", window, cx),
+                key: input(&song.key, "e.g. G", window, cx),
+                tempo: cx.new(|cx| {
+                    InputState::new(window, cx)
+                        .placeholder("BPM")
+                        .default_value(tempo)
+                        .validate(|s, _| s.chars().all(|c| c.is_ascii_digit()))
+                }),
+                tags: input(&song.tags, "e.g. Christmas, Communion", window, cx),
+                notes: cx.new(|cx| {
+                    TextareaState::new(window, cx)
+                        .placeholder("Notes for the operator, never shown on the output")
+                        .default_value(notes)
+                }),
+                max_lines: song.max_lines,
                 original: song.clone(),
             };
             // Keep the preview beside the editor in step with typing.
@@ -242,6 +327,7 @@ impl Operator {
         let selected = self.song.as_ref().map(|s| s.id);
         let query_empty = self.song_search.read(cx).value().trim().is_empty();
         let entity = cx.entity().downgrade();
+        let tag_chips = (!self.song_list.tags.is_empty()).then(|| self.render_tag_chips(cx));
         let theme = cx.theme();
         v_flex()
             .flex_1()
@@ -278,6 +364,7 @@ impl Operator {
                             .on_click(cx.listener(|this, _, window, cx| this.edit_song(Song::default(), window, cx))),
                     ),
             )
+            .children(tag_chips)
             .child(
                 v_flex()
                     .id("song-list")
@@ -290,6 +377,7 @@ impl Operator {
                     .children(self.songs.iter().map(|song| {
                         let s = song.clone();
                         let is_selected = Some(song.id) == selected;
+                        let shown = self.song_list.last_shown.get(&song.id).cloned();
                         let item = Item::Song { song_id: song.id, title: song.title.clone() };
                         let entity = entity.clone();
                         // Adds it without loading it.
@@ -310,14 +398,29 @@ impl Operator {
                             .cursor_pointer()
                             .when(is_selected, |d| d.bg(theme.list_active))
                             .when(!is_selected, |d| d.hover(|d| d.bg(theme.list_hover)))
-                            .child(div().text_sm().truncate().child(song.title.clone()))
-                            .when(!song.author.is_empty(), |d| {
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .child(div().flex_1().min_w_0().text_sm().truncate().child(song.title.clone()))
+                                    .when(!song.key.is_empty(), |d| {
+                                        d.child(
+                                            div()
+                                                .flex_none()
+                                                .text_xs()
+                                                .font_medium()
+                                                .text_color(theme.muted_foreground)
+                                                .child(song.key.clone()),
+                                        )
+                                    }),
+                            )
+                            .when(!song.author.is_empty() || shown.is_some(), |d| {
                                 d.child(
-                                    div()
+                                    h_flex()
+                                        .gap_2()
                                         .text_xs()
-                                        .truncate()
                                         .text_color(theme.muted_foreground)
-                                        .child(song.author.clone()),
+                                        .child(div().flex_1().min_w_0().truncate().child(song.author.clone()))
+                                        .children(shown.map(|day| div().flex_none().child(day))),
                                 )
                             })
                             .on_click(cx.listener(move |this, _, window, cx| this.select_song(s.clone(), window, cx)))
@@ -371,11 +474,38 @@ impl Operator {
             )
     }
 
+    /// One chip per tag; songs must have every chosen tag.
+    fn render_tag_chips(&self, cx: &mut Context<Self>) -> AnyElement {
+        let filter = &self.song_list.filter;
+        div()
+            .id("song-tags")
+            .px_2()
+            .pt_1()
+            .flex()
+            .flex_wrap()
+            .gap_1()
+            .max_h(px(64.))
+            .overflow_y_scroll()
+            .children(self.song_list.tags.iter().enumerate().map(|(ix, tag)| {
+                let on = filter.iter().any(|f| same_tag(f, tag));
+                let t = tag.clone();
+                Button::new(("tag", ix))
+                    .xsmall()
+                    .outline()
+                    .label(tag.clone())
+                    .selected(on)
+                    .tooltip(if on { "Stop filtering by this tag" } else { "Show only songs with this tag" })
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_tag(&t, cx)))
+            }))
+            .into_any_element()
+    }
+
     pub(super) fn render_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(ed) = &self.editor else { return div() };
         let song = ed.value(cx);
         let prefs = self.prefs.read(cx).clone();
         let slides = song_slides(&song, prefs.max_lines);
+        let lines_default = format!("Default ({})", lines_label(prefs.max_lines as u32));
         let problems = song::arrangement_problems(&song.lyrics, &song.arrangement);
 
         // Preview cards look like the output: the chosen theme, one font size, copyright first.
@@ -417,6 +547,29 @@ impl Operator {
                         _ = entity.update(cx, |this, cx| {
                             if let Some(ed) = &mut this.editor {
                                 ed.theme_id = id;
+                            }
+                            cx.notify();
+                        });
+                    }))
+                })
+            });
+
+        let lines_choices: Vec<(Option<u32>, SharedString)> = std::iter::once((None, lines_default.clone().into()))
+            .chain((0..=MAX_SONG_LINES).map(|n| (Some(n), lines_label(n).into())))
+            .collect();
+        let entity = cx.entity().downgrade();
+        let lines_select = Button::new("song-lines")
+            .outline()
+            .w_full()
+            .dropdown_caret(true)
+            .label(song.max_lines.map_or(lines_default, lines_label))
+            .dropdown_menu(move |menu, _, _| {
+                lines_choices.iter().fold(menu, |menu, (n, name)| {
+                    let (entity, n) = (entity.clone(), *n);
+                    menu.item(PopupMenuItem::new(name.clone()).checked(song.max_lines == n).on_click(move |_, _, cx| {
+                        _ = entity.update(cx, |this, cx| {
+                            if let Some(ed) = &mut this.editor {
+                                ed.max_lines = n;
                             }
                             cx.notify();
                         });
@@ -477,6 +630,15 @@ impl Operator {
                     .child(labeled("Writers", Input::new(&ed.author).into_any_element()).flex_1()),
             )
             .child(
+                h_flex()
+                    .gap_3()
+                    .child(labeled("Alternate title", Input::new(&ed.alt_title).into_any_element()).flex_1())
+                    .child(labeled("Song book", Input::new(&ed.songbook).into_any_element()).flex_1())
+                    .child(
+                        div().w(px(72.)).child(labeled("Number", Input::new(&ed.songbook_number).into_any_element())),
+                    ),
+            )
+            .child(
                 v_flex()
                     .flex_1()
                     .min_h_0()
@@ -506,13 +668,22 @@ impl Operator {
             .child(
                 h_flex()
                     .gap_3()
+                    .child(div().w(px(64.)).child(labeled("Key", Input::new(&ed.key).into_any_element())))
+                    .child(div().w(px(64.)).child(labeled("Tempo", Input::new(&ed.tempo).into_any_element())))
+                    .child(labeled("Tags", Input::new(&ed.tags).into_any_element()).flex_1())
+                    .child(div().w(px(160.)).child(labeled("Lines per slide", lines_select.into_any_element()))),
+            )
+            .child(
+                h_flex()
+                    .gap_3()
                     .child(labeled("Copyright", Input::new(&ed.copyright).into_any_element()).flex_1())
                     .child(
                         div()
                             .w(px(120.))
                             .child(labeled("CCLI song number", Input::new(&ed.ccli).into_any_element())),
                     ),
-            );
+            )
+            .child(labeled("Notes", Textarea::new(&ed.notes).h(px(56.)).into_any_element()));
 
         let preview = v_flex()
             .id("editor-preview")
@@ -563,8 +734,9 @@ impl Operator {
     }
 }
 
-/// A song's slides, split at `max_lines` (0 = no limit).
+/// A song's slides, split at its own lines per slide, else at `max_lines` (0 = no limit).
 pub(super) fn song_slides(song: &Song, max_lines: usize) -> Vec<SlideItem> {
+    let max_lines = song.max_lines.map_or(max_lines, |n| n as usize);
     song::parse_slides(&song.lyrics, &song.arrangement, max_lines)
         .into_iter()
         .map(|s| SlideItem { label: s.label.into(), text: s.text.into(), caption: "".into(), verses: None })
@@ -585,4 +757,33 @@ pub(super) fn copyright_line(song: &Song, licence: &str) -> String {
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
         .join(" · ")
+}
+
+/// Tags compare without case.
+fn same_tag(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
+}
+
+/// "No limit", "1 line", "4 lines".
+fn lines_label(n: u32) -> String {
+    match n {
+        0 => "No limit".into(),
+        1 => "1 line".into(),
+        n => format!("{n} lines"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Song, song_slides};
+
+    #[test]
+    fn song_lines_override_the_setting() {
+        let song = Song { lyrics: "a\nb\nc\nd".into(), ..Song::default() };
+        let count = |max_lines: Option<u32>, setting| song_slides(&Song { max_lines, ..song.clone() }, setting).len();
+        assert_eq!((count(None, 4), count(None, 1)), (1, 4));
+        assert_eq!((count(Some(2), 4), count(Some(2), 0)), (2, 2));
+        // 0 = no limit, whatever the setting.
+        assert_eq!(count(Some(0), 1), 1);
+    }
 }
