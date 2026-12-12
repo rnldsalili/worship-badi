@@ -188,7 +188,7 @@ mod tests {
     #[test]
     fn text_pro_files_stay_chordpro() {
         let s = crate::songfile::parse("grace.pro", b"{title: Grace}\n[G]Amazing grace\n").unwrap();
-        assert_eq!((s.title.as_str(), s.lyrics.as_str()), ("Grace", "[Verse 1]\nAmazing grace"));
+        assert_eq!((s.title.as_str(), s.lyrics.as_str()), ("Grace", "[Verse 1]\n[G]Amazing grace"));
         assert!(crate::songfile::parse("x.pro", b"\x0a\x00\xff").is_err());
         assert!(crate::songfile::parse("x.show", b"not json").is_err());
     }

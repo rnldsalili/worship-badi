@@ -251,6 +251,20 @@ PRAGMA user_version = 7;
 COMMIT;
 ";
 
+/// Song search indexes lyrics without chords: `songs_fts` gets its own copy of the text, which
+/// SQL can't strip, so the v6 triggers go and `index_song` fills it from Rust, here (run in a
+/// transaction with the reindex, see `init`) and on every song write.
+const MIGRATE_V8: &str = "
+DROP TRIGGER songs_fts_insert;
+DROP TRIGGER songs_fts_delete;
+DROP TRIGGER songs_fts_update;
+DROP TABLE songs_fts;
+CREATE VIRTUAL TABLE songs_fts USING fts5(
+    title, alt_title, author, tags, songbook_number, lyrics, tokenize = 'unicode61 remove_diacritics 2'
+);
+PRAGMA user_version = 8;
+";
+
 /// Settings naming the theme used by songs without their own and by Bible passages.
 const THEME_SETTINGS: [&str; 2] = ["song_theme", "bible_theme"];
 
@@ -338,6 +352,18 @@ fn preset_themes() -> [Theme; 3] {
     [default, lower_third, light]
 }
 
+/// Puts song `id` in `songs_fts` as it now is in `songs`, with `lyrics` (its own) without chords;
+/// a deleted song leaves it. Nothing else keeps `songs_fts` in step (v8).
+fn index_song(conn: &Connection, id: i64, lyrics: &str) -> Result<()> {
+    conn.execute("DELETE FROM songs_fts WHERE rowid = ?1", [id])?;
+    conn.execute(
+        "INSERT INTO songs_fts (rowid, title, alt_title, author, tags, songbook_number, lyrics)
+         SELECT id, title, alt_title, author, tags, songbook_number, ?2 FROM songs WHERE id = ?1",
+        params![id, crate::chords::strip_lyrics(lyrics)],
+    )?;
+    Ok(())
+}
+
 /// `%`, `_` and `\` taken literally in `LIKE ... ESCAPE '\'`.
 fn like_escape(s: &str) -> String {
     s.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
@@ -414,6 +440,17 @@ impl Db {
         }
         if version < 7 {
             conn.execute_batch(MIGRATE_V7)?;
+        }
+        if version < 8 {
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(MIGRATE_V8)?;
+            let mut stmt = tx.prepare("SELECT id, lyrics FROM songs")?;
+            let songs: Vec<(i64, String)> = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+            drop(stmt);
+            for (id, lyrics) in songs {
+                index_song(&tx, id, &lyrics)?;
+            }
+            tx.commit()?;
         }
         Ok(Db { conn, media })
     }
@@ -506,6 +543,8 @@ impl Db {
             song.max_lines,
             song.id
         ];
+        // The row and its search index change together; `add_songs` calls this inside its own transaction.
+        let tx = self.conn.is_autocommit().then(|| self.conn.unchecked_transaction()).transpose()?;
         if song.id == 0 {
             self.conn.execute(
                 "INSERT INTO songs (title, author, lyrics, arrangement, copyright, ccli, theme_id, key, tempo, tags,
@@ -513,7 +552,10 @@ impl Db {
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
                 &fields[..15],
             )?;
-            return Ok(self.conn.last_insert_rowid());
+            let id = self.conn.last_insert_rowid();
+            index_song(&self.conn, id, &song.lyrics)?;
+            tx.map(|tx| tx.commit()).transpose()?;
+            return Ok(id);
         }
         let n = self.conn.execute(
             "UPDATE songs SET title = ?1, author = ?2, lyrics = ?3, arrangement = ?4, copyright = ?5, ccli = ?6,
@@ -524,11 +566,16 @@ impl Db {
         if n == 0 {
             bail!("song {} not found", song.id);
         }
+        index_song(&self.conn, song.id, &song.lyrics)?;
+        tx.map(|tx| tx.commit()).transpose()?;
         Ok(song.id)
     }
 
     pub fn delete_song(&self, id: i64) -> Result<()> {
-        self.conn.execute("DELETE FROM songs WHERE id = ?1", [id])?;
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM songs WHERE id = ?1", [id])?;
+        index_song(&tx, id, "")?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -1048,7 +1095,7 @@ mod tests {
         }
         let db = Db::open(&path)?;
         let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 7);
+        assert_eq!(version, 8);
         let old = db.search_songs("")?.remove(0);
         assert_eq!((old.title.as_str(), old.author.as_str(), old.lyrics.as_str()), ("Old", "Me", "la la"));
         assert_eq!((old.arrangement, old.copyright, old.ccli), (String::new(), String::new(), String::new()));
@@ -1062,7 +1109,7 @@ mod tests {
 
         let db = Db::open_in_memory()?;
         let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 7);
+        assert_eq!(version, 8);
         Ok(())
     }
 
@@ -1284,7 +1331,7 @@ mod tests {
         }
         let db = Db::open(&path)?;
         let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 7);
+        assert_eq!(version, 8);
         let old = db.search_songs("")?.remove(0);
         assert_eq!((old.title.as_str(), old.theme_id), ("Old", Some(7)));
         assert_eq!(db.setting("k")?.as_deref(), Some("v"));
@@ -1359,12 +1406,55 @@ mod tests {
         }
         let db = Db::open(&path)?;
         let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 7);
+        assert_eq!(version, 8);
         // Old services are undated, and their items load without notes.
         assert_eq!(db.services()?, vec![(1, "Old".into(), None)]);
         assert_eq!(db.service_items(1)?, vec![ServiceItem { id: 1, ..ServiceItem::new(custom("Hi")) }]);
         db.set_service_date(1, Some("2026-12-20"))?;
         assert_eq!(db.services()?[0].2.as_deref(), Some("2026-12-20"));
+        drop(db);
+        for ext in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn migrates_v7_to_v8_and_searches_lyrics_without_chords() -> Result<()> {
+        let path = std::env::temp_dir().join(format!("worship-badi-v7-v8-test-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        {
+            let conn = Connection::open(&path)?;
+            conn.execute_batch(SCHEMA_V1)?;
+            conn.execute_batch(MIGRATE_V2)?;
+            conn.execute_batch(&format!("BEGIN; {MIGRATE_V3} COMMIT;"))?;
+            conn.execute_batch(MIGRATE_V4)?;
+            conn.execute_batch(MIGRATE_V5)?;
+            conn.execute_batch(MIGRATE_V6)?;
+            conn.execute_batch(MIGRATE_V7)?;
+            let lyrics = "[Verse 1]\n[G]Glo[D]ry to the [C]King\n[G] [C]";
+            conn.execute("INSERT INTO songs (title, author, lyrics) VALUES ('Crowns', 'Me', ?1)", [lyrics])?;
+            // Before: the chord splits the word.
+            let found: i64 = conn.query_row("SELECT COUNT(*) FROM songs_fts WHERE songs_fts MATCH 'glory'", [], |r| r.get(0))?;
+            assert_eq!(found, 0);
+        }
+        let db = Db::open(&path)?;
+        assert_eq!(db.schema_version()?, 8);
+        let find = |q: &str| -> Result<Vec<String>> { Ok(titles(db.search_songs(q)?)) };
+        assert_eq!(find("glory king")?, ["Crowns"]);
+        assert_eq!(find("me crowns")?, ["Crowns"]);
+        assert!(find("ry")?.is_empty());
+        // Saving, adding and deleting keep the index chord-free.
+        let mut crowns = db.search_songs("glory")?.remove(0);
+        crowns.lyrics = "Ho[A]ly, [E]ho[D]ly".into();
+        db.save_song(&crowns)?;
+        assert_eq!(find("holy")?, ["Crowns"]);
+        assert!(find("king")?.is_empty());
+        db.add_songs(&[song("New", "Wor[G]thy is the [C]Lamb")])?;
+        assert_eq!(find("worthy")?, ["New"]);
+        db.delete_song(crowns.id)?;
+        assert!(find("holy")?.is_empty());
+        db.conn.execute("INSERT INTO songs_fts (songs_fts) VALUES ('integrity-check')", [])?;
         drop(db);
         for ext in ["", "-wal", "-shm"] {
             let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
@@ -1558,7 +1648,7 @@ mod tests {
             conn.execute("INSERT INTO settings (key, value) VALUES ('k', 'v')", [])?;
         }
         let db = Db::open(&path)?;
-        assert_eq!(db.schema_version()?, 7);
+        assert_eq!(db.schema_version()?, 8);
         let old = db.search_songs("land")?.remove(0);
         let expected = Song {
             id: old.id,
@@ -1587,7 +1677,7 @@ mod tests {
         assert_eq!(n, 0);
         drop(db);
         // Reopening an up-to-date library is a no-op.
-        assert_eq!(Db::open(&path)?.schema_version()?, 7);
+        assert_eq!(Db::open(&path)?.schema_version()?, 8);
         for ext in ["", "-wal", "-shm"] {
             let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
         }
@@ -1632,7 +1722,7 @@ mod tests {
         }
         let db = Db::open(&path)?;
         let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 7);
+        assert_eq!(version, 8);
         let old = db.search_songs("")?.remove(0);
         assert_eq!((old.title.as_str(), old.ccli.as_str(), old.theme_id), ("Old", "42", None));
         let themes = db.themes()?;

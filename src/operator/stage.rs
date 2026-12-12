@@ -80,15 +80,18 @@ pub(super) enum StageLayout {
     NextUp,
     /// Clock, timers and message only, huge, for the pulpit.
     Timer,
+    /// The slide now and the next one with their chords, for the band.
+    Chords,
 }
 
 impl StageLayout {
     /// Each layout, its settings value and its menu label.
-    const ALL: [(StageLayout, &str, &str); 4] = [
+    const ALL: [(StageLayout, &str, &str); 5] = [
         (StageLayout::Lyrics, "lyrics", "Lyrics"),
         (StageLayout::Large, "large", "Lyrics, large"),
         (StageLayout::NextUp, "next", "Next up"),
         (StageLayout::Timer, "timer", "Timer"),
+        (StageLayout::Chords, "chords", "Chords"),
     ];
 
     /// A saved setting's layout; missing or unknown is Lyrics.
@@ -169,6 +172,8 @@ pub(super) struct StageControls {
     sent: usize,
     /// Redraws the operator's timer readout once a second while a timer runs.
     tick: Option<Task<()>>,
+    /// "Transpose for the band": semitones the Chords layout moves chords by, -11 to 11.
+    transpose: i32,
 }
 
 impl StageControls {
@@ -181,6 +186,7 @@ impl StageControls {
             message: None,
             sent: 0,
             tick: None,
+            transpose: 0,
         }
     }
 
@@ -324,6 +330,25 @@ impl Operator {
                 _ = entity.update(cx, |this, cx| this.set_stage_layout(l, window, cx));
             }))
         });
+        let menu = {
+            // Session only, and only the stage's chords: the song itself is transposed in its editor.
+            let transpose = controls.transpose;
+            let step = |label: &'static str, to: i32| {
+                let entity = entity.clone();
+                PopupMenuItem::new(label).disabled(to == transpose).on_click(move |_, _, cx| {
+                    _ = entity.update(cx, |this, cx| {
+                        this.stage_controls.transpose = to;
+                        cx.notify();
+                    });
+                })
+            };
+            let shown = if transpose == 0 { "none".to_string() } else { format!("{transpose:+}") };
+            menu.separator()
+                .label(format!("Transpose for the band · {shown}"))
+                .item(step("Down a semitone", (transpose - 1).max(-11)))
+                .item(step("Up a semitone", (transpose + 1).min(11)))
+                .item(step("Reset", 0))
+        };
         let menu = timers.into_iter().fold(menu.separator().label("Timers"), |menu, (sermon, name, timer)| {
             let verb = if timer.since.is_some() { "Pause" } else { "Start" };
             let key = if sermon { " (⌘⇧T)" } else { "" };
@@ -564,7 +589,20 @@ impl Operator {
         let cleared_slide = self.live_ix.filter(|_| self.cleared).and_then(|ix| self.slide_live(ix));
         let now = cleared_slide.unwrap_or_else(|| live.clone());
         let (service_timer, sermon_timer) = self.stage_controls.readouts(Instant::now());
+        // The Chords layout's text, gathered only for it. The next slide is `up_next`'s target.
+        let (transpose, chords) = (self.stage_controls.transpose, self.stage_controls.layout == StageLayout::Chords);
+        let next_ix = match next_target(self.cue, self.live_ix, self.cleared, self.at_item_end(), self.item_at(1)) {
+            Next::Slide(ix) => Some(ix),
+            // shortcut: the following item's first slide shows its words without chords; carry chords
+            // through `first_slide` if bands ask for them at item changes.
+            Next::Item(_) => None,
+        };
+        let now_chords = if chords { self.stage_chords(self.live_ix, &now, transpose) } else { "".into() };
+        let next_chords = if chords { self.stage_chords(next_ix, &next, transpose) } else { "".into() };
         StageInfo {
+            now_chords,
+            next_chords,
+            transpose,
             layout: self.stage_controls.layout,
             service_timer,
             sermon_timer,
@@ -617,6 +655,11 @@ struct StageInfo {
     sermon_timer: Option<(SharedString, Pace)>,
     /// The stage message and its number (a new number flashes again).
     message: Option<(SharedString, usize)>,
+    /// The Chords layout's slide now and next with their chords, already transposed; else empty.
+    now_chords: SharedString,
+    next_chords: SharedString,
+    /// The band's transpose, shown in the Chords layout's header.
+    transpose: i32,
 }
 
 pub(super) struct StageView {
@@ -721,6 +764,9 @@ impl Render for StageView {
                     |d, (t, pace)| d.child(div().text_color(pace_color(pace)).child(format!("Sermon {t}"))),
                 )
             })
+            .when(info.layout == StageLayout::Chords && info.transpose != 0, |d| {
+                d.child(div().text_color(white()).child(format!("Transpose {:+}", info.transpose)))
+            })
             .when(!timer, |d| d.child(div().font_weight(FontWeight::BOLD).text_color(white()).child(clock.clone())));
         // Shown large, flashing between amber and white for its first seconds (steady with Reduce
         // Motion, which `with_animation` honours by drawing the end state).
@@ -768,6 +814,20 @@ impl Render for StageView {
                 .child(slide(&info.next, &self.next_theme, 26., window)),
             StageLayout::Large => {
                 page.children(banner).child(slide(&info.now, &self.large_theme, 92. - message_h, window))
+            }
+            StageLayout::Chords => {
+                // Slides without chords (a passage, a custom slide) look as in the Lyrics layout.
+                let chart = |text: &SharedString, live: &Live, now: bool, height: f32, window: &mut Window| {
+                    let (theme, color, max) = if now { (&self.now_theme, 0xffffff, 9.) } else { (&self.next_theme, DIM, 6.) };
+                    if !crate::chords::has_chords(text) {
+                        return slide(live, theme, height, window);
+                    }
+                    chord_chart::chord_chart(text, size(viewport.width, px(height * vh)), max * vh, color, now)
+                };
+                page.children(banner)
+                    .child(chart(&info.now_chords, &info.now, true, 60. - message_h, window))
+                    .child(next_bar(bar(6.)))
+                    .child(chart(&info.next_chords, &info.next, false, 26., window))
             }
             StageLayout::NextUp => {
                 let half = (86. - message_h) / 2.;
@@ -856,6 +916,7 @@ mod tests {
         assert_eq!(StageLayout::parse(Some("next")), StageLayout::NextUp);
         assert_eq!(StageLayout::parse(Some("timer")), StageLayout::Timer);
         assert_eq!(StageLayout::parse(Some("lyrics")), StageLayout::Lyrics);
+        assert_eq!(StageLayout::parse(Some("chords")), StageLayout::Chords);
         assert_eq!(StageLayout::parse(Some("huge")), StageLayout::Lyrics);
         assert_eq!(StageLayout::parse(None), StageLayout::Lyrics);
         assert_eq!(sermon_minutes(Some("45")), 45);

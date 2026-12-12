@@ -1762,7 +1762,7 @@ fn item_slides(item: &Item) -> Vec<SlideItem> {
     let caption: SharedString = caption.to_string().into();
     texts
         .into_iter()
-        .map(|text| SlideItem { label: "".into(), text: text.into(), caption: caption.clone(), verses: None })
+        .map(|text| SlideItem { label: "".into(), text: text.into(), caption: caption.clone(), verses: None, chords: "".into() })
         .collect()
 }
 

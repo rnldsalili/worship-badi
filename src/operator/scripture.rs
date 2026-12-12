@@ -572,6 +572,7 @@ pub(super) fn chapter_slides(verses: &[Verse], merged: Option<Range<usize>>, pla
                         .into(),
                     caption: caption(first, last),
                     verses: Some(start..end),
+                    chords: "".into(),
                 });
                 start = end;
             }
@@ -587,6 +588,7 @@ pub(super) fn chapter_slides(verses: &[Verse], merged: Option<Range<usize>>, pla
                 text: part.into(),
                 caption: caption(v.verse, v.verse),
                 verses: Some(i..i + 1),
+                chords: "".into(),
             });
         }
         i += 1;

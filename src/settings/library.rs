@@ -89,8 +89,12 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> AnyElement {
                     .into_any_element(),
                     setting_row(
                         "Export songs",
-                        "Every song as an OpenLyrics file in a folder you choose, for other software or safekeeping.",
-                        button("export-songs", "Export…", export_songs),
+                        "Every song as a file in a folder you choose, for other software or safekeeping: OpenLyrics, \
+                         or ChordPro with the chords for the band.",
+                        h_flex()
+                            .gap_2()
+                            .child(button("export-songs", "OpenLyrics…", |window, cx| export_songs(false, window, cx)))
+                            .child(button("export-chordpro", "ChordPro…", |window, cx| export_songs(true, window, cx))),
                         cx,
                     )
                     .into_any_element(),
@@ -309,7 +313,8 @@ pub fn import_song_files(paths: Vec<std::path::PathBuf>, window: &mut Window, cx
         .detach();
 }
 
-fn export_songs(window: &mut Window, cx: &mut App) {
+/// Writes every song into a chosen folder, as ChordPro or else OpenLyrics.
+fn export_songs(chordpro: bool, window: &mut Window, cx: &mut App) {
     let paths = cx.prompt_for_paths(PathPromptOptions {
         files: false,
         directories: true,
@@ -321,7 +326,8 @@ fn export_songs(window: &mut Window, cx: &mut App) {
             let Ok(Ok(Some(paths))) = paths.await else { return };
             let Some(dir) = paths.into_iter().next() else { return };
             let Ok(Some(all)) = cx.update(|window, cx| report(library(cx).0.search_songs(""), window, cx)) else { return };
-            let written = cx.background_spawn(async move { songfile::export_all(&all, &dir).map(|n| (n, dir)) }).await;
+            let export = if chordpro { songfile::export_chordpro } else { songfile::export_all };
+            let written = cx.background_spawn(async move { export(&all, &dir).map(|n| (n, dir)) }).await;
             _ = cx.update(|window, cx| {
                 if let Some((n, dir)) = report(written, window, cx) {
                     let message = format!("Exported {} to {}", songs(n as i64), dir.display());

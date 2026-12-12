@@ -1,4 +1,5 @@
 //! The operator window: library, slide list, live control and previews.
+mod chord_chart;
 mod commands;
 mod controls;
 mod output_window;
@@ -116,6 +117,8 @@ struct SlideItem {
     caption: SharedString,
     /// Indices into the loaded chapter's verses (bible slides only).
     verses: Option<Range<usize>>,
+    /// The slide with its chords, for the stage's Chords layout; empty = no chords, use `text`.
+    chords: SharedString,
 }
 
 /// A following service item's id, the item, and its first slide with its section label.

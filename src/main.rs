@@ -1,5 +1,6 @@
 mod backup;
 mod bible;
+mod chords;
 mod command_url;
 mod db;
 mod diag;
