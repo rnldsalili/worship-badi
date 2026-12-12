@@ -36,6 +36,7 @@ Read when: startup, windows, app-wide state, how a change reaches the output, lo
 - Panics append a backtrace, app version and macOS version to `crash.log`; `log::error!` (from the app and GPUI) appends to `errors.log`. Both live beside the library file.
 - A log over 1 MB at startup is renamed to `.log.old`. Only `Error` level is recorded.
 - Nothing is uploaded. Keep it that way ([AGENTS.md](../../AGENTS.md)).
+- **Speech:** the Sermon Listener's recognizer is on-device only (`requiresOnDeviceRecognition`; a language without an on-device model is refused, never sent to a server) and keeps audio and transcripts in memory only, never in logs or files ([listener](../features/listener.md#privacy-contracts)).
 
 ## Change safely
 

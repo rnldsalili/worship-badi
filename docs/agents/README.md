@@ -18,7 +18,7 @@ Do not read every doc by default. Search a symbol or path first and read its own
 - What is on screen is one shared `Live` value; the output and every preview draw it with the same renderer.
 - One SQLite file holds songs, imported Bibles, themes, settings and song usage. Background images and videos are copied into `media/` beside it.
 - Themes (text style, layout, background) are JSON rows; a song may pick one, otherwise the default song theme applies. Bible passages share one theme.
-- Nothing leaves the machine: crashes and errors go to local log files only.
+- Nothing leaves the machine: crashes and errors go to local log files only; the Sermon Listener recognizes speech on the device and stores nothing.
 
 ## Task → minimum context
 
@@ -29,7 +29,7 @@ Do not read every doc by default. Search a symbol or path first and read its own
 | What the output shows, fades, black/clear, font fitting, previews, thumbnails, projector window, projector disconnect/reconnect, video backgrounds | [rendering.md](rendering.md) | `src/output.rs`, `src/video.rs` |
 | Operator window, key bindings, slide list, cue/live, Settings window, notifications, appearance, accessibility | [ui.md](ui.md) | `src/operator/`, `src/settings/mod.rs` |
 | Build, run, tests, clippy, formatting, scratch library, video test, project skills | [development.md](development.md) | `Cargo.toml`, `tests/`, `examples/` |
-| Release, app bundle, dmg, signing, notarization, bundle id, minimum macOS, app icon | [release.md](../release.md) | `scripts/bundle.sh`, `scripts/make-icon.sh`, `assets/icon/` |
+| Release, app bundle, dmg, signing, entitlements, usage descriptions, notarization, bundle id, minimum macOS, app icon | [release.md](../release.md) | `scripts/bundle.sh`, `scripts/make-icon.sh`, `assets/icon/` |
 | Update context, classify docs, fix stale information | [maintain-docs skill](../../.agents/skills/maintain-docs/SKILL.md), [documentation.md](documentation.md) | `docs/agents`, `docs/features` |
 
 Cross-cutting tasks combine topics: a new setting → data + ui; a new theme field → [themes](../features/themes.md) + data + rendering; a new key → ui + the root `README.md` key table.
@@ -48,6 +48,7 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | Command palette, ⌘K, drag-and-drop import, dropped files, `worshipbadi://` URL scheme, Stream Deck, Shortcuts | [operator-access.md](../features/operator-access.md) | [ui.md](ui.md), [architecture.md](architecture.md) |
 | Service order / set list, Service tab, `]`/`[`, next item at the end of an item, custom slides, announcements, countdown, section headers, item notes, service dates, check service | [services.md](../features/services.md) | [ui.md](ui.md), [data.md](data.md) |
 | Logo screen (`l`), quick text (⌘T), output lock (⌘L), test pattern, identify displays, transition length | [live-controls.md](../features/live-controls.md) | [rendering.md](rendering.md), [ui.md](ui.md) |
+| Sermon Listener, ⌘⇧L, Listen tab, speech recognition, spoken references, microphone permission, `listener_locale` | [listener.md](../features/listener.md) | [ui.md](ui.md), [bible.md](../features/bible.md) |
 
 ## Source map
 
@@ -64,6 +65,7 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | `src/operator/stage.rs` | [stage.md](../features/stage.md) |
 | `src/operator/palette.rs`, `src/operator/commands.rs`, `src/command_url.rs` | [operator-access.md](../features/operator-access.md) |
 | `src/operator/controls.rs` | [live-controls.md](../features/live-controls.md) |
+| `src/listener.rs`, `src/operator/listener.rs` | [listener.md](../features/listener.md) |
 | `src/songfile.rs`, `src/songimport/`, `src/backup.rs`, `src/settings/library.rs` | [library-files.md](../features/library-files.md) |
 | `Cargo.toml`, `rust-toolchain.toml` | [development.md](development.md) |
 | `scripts/`, `assets/icon/`, `assets/logo/` | [release.md](../release.md) |

@@ -92,6 +92,8 @@ cat >"$APP/Contents/Info.plist" <<EOF
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSHumanReadableCopyright</key><string>Copyright © $HOLDER. MIT License.</string>
+  <key>NSMicrophoneUsageDescription</key><string>The Sermon Listener listens for the Bible references the preacher says. Audio is recognized on this Mac only; nothing is recorded or sent.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>The Sermon Listener turns the sermon into text on this Mac to find Bible references. Recognition runs on the device; nothing is recorded or sent.</string>
   <key>CFBundleURLTypes</key>
   <array>
     <dict>
@@ -105,15 +107,16 @@ EOF
 plutil -lint -s "$APP/Contents/Info.plist"
 
 # --- 3. Sign --------------------------------------------------------------------------------
-# No entitlements: the app isn't sandboxed and nothing here (AVFoundation playback of local
-# files, Metal, file dialogs) needs a hardened-runtime exception.
+# The app isn't sandboxed. Its one hardened-runtime exception is the microphone, for the Sermon
+# Listener (scripts/entitlements.plist); playback, Metal and file dialogs need none.
+ENTITLEMENTS=scripts/entitlements.plist
 if [[ -n ${SIGN_IDENTITY:-} ]]; then
   step "Signing with \"$SIGN_IDENTITY\" (hardened runtime)"
-  codesign --deep --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP"
+  codesign --deep --force --options runtime --entitlements "$ENTITLEMENTS" --timestamp --sign "$SIGN_IDENTITY" "$APP"
   signed_as=$SIGN_IDENTITY
 else
   step "Signing ad hoc (SIGN_IDENTITY not set)"
-  codesign --deep --force --options runtime --sign - "$APP"
+  codesign --deep --force --options runtime --entitlements "$ENTITLEMENTS" --sign - "$APP"
   signed_as="ad hoc"
   echo "Ad-hoc signed: Gatekeeper will warn when this app is opened on another Mac"
   echo "(right-click → Open, or System Settings → Privacy & Security → Open Anyway)."

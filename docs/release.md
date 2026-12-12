@@ -11,7 +11,7 @@ How to build, sign and ship `Worship Badi.app` and its `.dmg`. Everything is in 
 ## Sign and notarize
 
 - Ad hoc by default: Gatekeeper warns on other Macs (right-click → Open).
-- Developer ID: set `SIGN_IDENTITY` to the certificate's name. It signs with the hardened runtime and no entitlements; nothing in the app needs an exception.
+- Developer ID: set `SIGN_IDENTITY` to the certificate's name. It signs with the hardened runtime and [scripts/entitlements.plist](../scripts/entitlements.plist) (ad hoc too). Its one exception, `com.apple.security.device.audio-input`, lets the Sermon Listener use the microphone; without it the hardened runtime blocks capture. The app is not sandboxed.
 - Notarize: store credentials once with `xcrun notarytool store-credentials <profile>`, then set `NOTARY_PROFILE=<profile>` together with `SIGN_IDENTITY`. The script submits the dmg, waits, and staples it.
 - The summary at the end reports the codesign check and, for a real identity, `spctl`. A Developer ID build that isn't notarized yet is expected to be rejected by `spctl`.
 - Unverified: real Developer ID signing, notarization and stapling have not been run (no credentials on the development Mac).
@@ -19,6 +19,7 @@ How to build, sign and ship `Worship Badi.app` and its `.dmg`. Everything is in 
 ## Constraints
 
 - **Minimum macOS 12.0.** GPUI compiles its Metal shaders for 12.0, so the script exports `MACOSX_DEPLOYMENT_TARGET=12.0` to keep the binary and `LSMinimumSystemVersion` in agreement.
+- **Permissions:** the Info.plist carries `NSMicrophoneUsageDescription` and `NSSpeechRecognitionUsageDescription` (on-device only, nothing recorded or sent). macOS asks the first time the Sermon Listener starts; denied permissions are changed in System Settings → Privacy & Security. A `cargo run` binary has no Info.plist, so the listener refuses there with a notice ([listener](features/listener.md#recognition)).
 - **URL scheme** `worshipbadi`: the Info.plist's `CFBundleURLTypes` registers it (name `<bundle id>.command`) for Stream Deck, Shortcuts and `open worshipbadi://next`. macOS learns it when the app is first opened or copied to Applications; a `cargo run` binary never receives URLs ([operator-access](features/operator-access.md)).
 - **Bundle id** `org.worshipbadi.WorshipBadi` (override with `BUNDLE_ID`). Changing it after a release makes macOS treat the app as a different one.
 - **No auto-update**, by design: an update must never interrupt a live service, and the app makes no network calls ([AGENTS.md](../AGENTS.md)). Users replace the app in Applications.

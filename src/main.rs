@@ -4,6 +4,7 @@ mod command_url;
 mod db;
 mod diag;
 mod library;
+mod listener;
 mod operator;
 mod output;
 mod settings;

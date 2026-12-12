@@ -14,6 +14,7 @@ Read when: the operator window, key bindings, slide list, cue and live, the Sett
 | Check service dialog | [operator/readiness.rs](../../src/operator/readiness.rs) | See [services](../features/services.md#check-service) |
 | ⌘K palette, dropped files, `worshipbadi://` commands | [operator/palette.rs](../../src/operator/palette.rs), [operator/commands.rs](../../src/operator/commands.rs) | See [operator-access](../features/operator-access.md) |
 | Logo, quick text, output lock, test pattern, identify displays | [operator/controls.rs](../../src/operator/controls.rs) | See [live controls](../features/live-controls.md) |
+| Listen tab (fourth library tab), Listen toggle / Listening pill, ⌘⇧L | [operator/listener.rs](../../src/operator/listener.rs) | See [listener](../features/listener.md) |
 | Settings window | [settings/mod.rs](../../src/settings/mod.rs) | General page (incl. logo theme), song usage export, appearance |
 | Settings → Library page | [settings/library.rs](../../src/settings/library.rs) | Import/export songs, back up, restore, automatic backups; see [library-files](../features/library-files.md) |
 | Theme editor | [settings/themes.rs](../../src/settings/themes.rs) | See [themes](../features/themes.md) |
@@ -22,11 +23,11 @@ Read when: the operator window, key bindings, slide list, cue and live, the Sett
 
 - Actions are declared with `actions!` and bound in `operator::bind_keys` and `settings::init`.
 - Slide keys use the `NOT_TYPING` context (`Operator && !Input`) so typing in a field never moves slides.
-- ⌘⇧O (output), ⌘⇧M (stage), ⌘⇧T (sermon timer), ⌘T (quick text) and ⌘L (output lock) are bound in `Operator`, not `NOT_TYPING`, so they work while a field has focus. ⌘T and ⌘L live in `controls::bind_keys`.
+- ⌘⇧O (output), ⌘⇧M (stage), ⌘⇧T (sermon timer), ⌘T (quick text), ⌘L (output lock) and ⌘⇧L (Sermon Listener) are bound in `Operator`, not `NOT_TYPING`, so they work while a field has focus. ⌘T and ⌘L live in `controls::bind_keys`, ⌘⇧L in `listener::bind_keys`.
 - ⌘K (command palette) is bound in `Operator` too. The palette renders inside the operator's tree so its search field keeps slide keys off and its action rows reach the operator ([operator-access](../features/operator-access.md)).
 - **PageUp/PageDown are bound in `Operator` only, on purpose:** presentation clickers send them, and they must work while a search field has focus.
 - `]`/`[` (next/previous service item) and ⌥↑/⌥↓ (move the selected item) are bindings in `NOT_TYPING`.
-- Enter (load the selected service item) and Backspace/Delete (remove it) are `NOT_TYPING` bindings that act only while the Service tab shows; elsewhere their handler calls `cx.propagate()`, so the key reaches whatever had it before (a focused button's Enter).
+- Enter (load the selected service item) and Backspace/Delete (remove it) are `NOT_TYPING` bindings that act only while the Service tab shows; elsewhere their handler calls `cx.propagate()`, so the key reaches whatever had it before (a focused button's Enter). On the Listen tab Enter loads a queued reference (`load_heard`), propagating when the queue is empty.
 - Single-letter section jumps, verse numbers, `+`, `.` and `l` (logo) are handled in `Operator::on_key` (only when the operator itself has focus, no modifiers except Shift), not as bindings.
 - The root `README.md` key table is user documentation: update it with any key change.
 

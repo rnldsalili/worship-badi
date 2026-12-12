@@ -105,7 +105,7 @@ pub fn split_text(text: &str, max_chars: usize) -> Vec<String> {
 }
 
 /// Common abbreviations that are not prefixes of the book name (or would hit the wrong book).
-const ALIASES: &[(&str, u32)] = &[
+pub(crate) const ALIASES: &[(&str, u32)] = &[
     ("jdg", 7), ("ps", 19), ("psa", 19), ("psalm", 19), ("sos", 22), ("song", 22),
     ("songofsongs", 22), ("ezk", 26), ("mt", 40), ("mk", 41), ("mrk", 41), ("lk", 42),
     ("1kgs", 11), ("2kgs", 12), ("jn", 43), ("jhn", 43), ("phil", 50), ("php", 50), ("phm", 57), ("phlm", 57), ("jas", 59),
