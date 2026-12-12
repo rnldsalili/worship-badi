@@ -80,7 +80,15 @@ impl Operator {
                 self.over = over;
                 if self.prefs.read(cx).logo().is_none() {
                     let notice = t!("No logo theme yet. Pick one in Settings → General → Logo theme.");
-                    window.push_notification(Notification::warning(notice), cx);
+                    let open = |_: &mut Notification, _: &mut Window, cx: &mut Context<Notification>| {
+                        Button::new("open-settings").small().label(t!("Open Settings")).on_click(cx.listener(
+                            |this, _, window, cx| {
+                                this.dismiss(window, cx);
+                                settings::open(Section::General, cx);
+                            },
+                        ))
+                    };
+                    window.push_notification(Notification::warning(notice).action(open), cx);
                     return;
                 }
                 let under = self.live.read(cx).clone();

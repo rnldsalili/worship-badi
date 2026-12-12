@@ -39,9 +39,10 @@ use gpui_kit::component::{
     ActiveTheme, Disableable, Icon, Selectable, Sizable, StyledExt, TitleBar, WindowExt, h_flex, h_resizable,
     resizable_panel, v_flex,
 };
+use gpui_kit::component::resizable::ResizableState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
@@ -124,6 +125,8 @@ const LIVE_RED: u32 = 0xdc2626;
 const CUE_GREEN: u32 = 0x15803d;
 /// Thumbnails are at least this wide (px), and this far apart.
 const MIN_THUMB: f32 = 200.;
+/// Width of the preview pane.
+const PREVIEW_W: f32 = 346.;
 const GRID_GAP: f32 = 8.;
 
 #[derive(Clone)]
@@ -245,6 +248,8 @@ pub struct Operator {
     listener: listener::Listener,
     /// The Media tab's files, the loaded media item's slides, background audio and slide show.
     bin: media::Bin,
+    /// Width of the toolbar's timer readout with its words, measured as drawn; the toolbar's budget.
+    timers_width: Rc<Cell<f32>>,
 }
 
 impl Operator {
@@ -352,6 +357,7 @@ impl Operator {
             message_hide: None,
             listener: Default::default(),
             bin: media::Bin::new(window, cx),
+            timers_width: Rc::default(),
         };
         // Before the service: its media items are available when their files are in the bin.
         this.reload_media(window, cx);
@@ -685,17 +691,39 @@ impl Operator {
         let (show, hide): (SharedString, SharedString) = (t!("Show output").into(), t!("Hide output").into());
         let output_label = if shown { hide.clone() } else { show.clone() };
         // Labels give way to icons, lowest priority first, so the row never clips: Lock and Listen, then Stage
-        // and the display menu, then the output button (a message and the timers shrink too); Clear, Black and
-        // Logo keep theirs. Widths (pt) per step, measured in the widest language (es or id): the row itself,
-        // a message, the timers (an hour-long service, an overrun sermon). An inbox adds 32.
-        const ROW: [f32; 4] = [1110., 1000., 840., 710.];
-        const MESSAGE: [f32; 4] = [330., 330., 205., 60.];
-        const TIMERS: [f32; 4] = [275., 275., 275., 160.];
-        let (message, timer) = (self.layers(cx).message.is_some() as u8 as f32, self.timers_shown() as u8 as f32);
+        // and the display menu (a message shortens), then the output button (the message and the timers lose
+        // their words); Clear, Black and Logo keep theirs. A step is taken only when what the row really shows,
+        // measured in the language showing, doesn't fit. Fixed parts (pt): traffic lights 80, an icon button 24
+        // (a label adds 10 and its text), a separator and its gaps 17, the status group's gaps, padding 8, and 12
+        // for the rounding of laid-out text.
+        let label = |text: &str| 10. + text_width(text, 0.875, FontWeight::NORMAL, window, cx);
+        let widest = |texts: &[SharedString]| texts.iter().map(|t| label(t)).fold(0., f32::max);
+        let small = |text: &str, weight| text_width(text, 0.75, weight, window, cx);
+        let lock_listen = label(&t!("Lock")) + label(&t!("Listen"));
+        let stage_display = label(&t!("Stage")) + widest(&display_labels);
+        let output_words = widest(&[show.clone(), hide.clone()]);
+        let message = self.layers(cx).message.map(|m| {
+            // Pill: padding 8, icon 12, gaps, then "Message:", the text (at most 160, or 80) and Hide (or its icon, 20).
+            let (text, hide) = (small(&m.text, FontWeight::NORMAL), 8. + small(&t!("Hide"), FontWeight::NORMAL));
+            let full = 24. + small(&t!("Message:"), FontWeight::MEDIUM) + 4. + text.min(160.) + 4. + hide;
+            [full, full, 24. + text.min(80.) + 4. + hide, 44.]
+        });
+        let badge = 30. + 18. + status_states().iter().map(|s| small(&t!(*s), FontWeight::MEDIUM)).fold(0., f32::max);
+        let timers = if self.timers_shown() { self.timers_width.get() + 8. } else { 0. };
         let inbox = cx.try_global::<crate::inbox::Inbox>().is_some_and(|i| i.dir.is_some());
-        let width = f32::from(window.viewport_size().width) - if inbox { 32. } else { 0. };
-        let fits = |step: usize| ROW[step] + message * MESSAGE[step] + timer * TIMERS[step] <= width;
-        let step = (0..3).find(|&step| fits(step)).unwrap_or(3);
+        let fixed = 12. + 80. + 3. * 24. + 8. + 34. + 3. * 24. + 20. + 8. + 2. * 24. + 4. + 8. + badge + 8. + 24. + 8.
+            + label(&t!("Clear")) + label(&t!("Black")) + label(&t!("Logo"))
+            + if inbox { 32. } else { 0. };
+        let need = |step: usize| {
+            fixed
+                + timers
+                + message.map_or(0., |m| m[step] + 4.)
+                + if step < 1 { lock_listen } else { 0. }
+                + if step < 2 { stage_display } else { 0. }
+                + if step < 3 { output_words } else { 0. }
+        };
+        let width = f32::from(window.viewport_size().width);
+        let step = (0..3).find(|&step| need(step) <= width).unwrap_or(3);
         let (short_1, short_2, short_3) = (step >= 1, step >= 2, step >= 3);
         let border = cx.theme().border;
         let separator = || div().w(px(1.)).h_4().mx_1().bg(border);
@@ -761,6 +789,17 @@ impl Operator {
         let (stage, clear_menu) = (self.render_stage_menu(short_2, cx), self.render_clear_menu(cx));
         let (listen, pill) = (self.render_listen_toggle(short_1, cx), self.render_message_pill(short_2, short_3, cx));
         let (timers, inbox_menu) = (self.render_stage_timers(short_3, cx), self.render_inbox(cx));
+        // The readout with its words, unseen and off the window: its width is the `timers` budget above.
+        let timers_width = self.timers_width.clone();
+        let measure = self.render_stage_timers(false, cx).map(|t| {
+            div().absolute().top(px(-100.)).invisible().child(t).on_children_prepainted(move |b, window, _| {
+                let w = b.first().map_or(0., |b| f32::from(b.size.width));
+                if (w - timers_width.get()).abs() > 0.5 {
+                    timers_width.set(w);
+                    window.refresh();
+                }
+            })
+        });
         let badge = status_badge(
             open,
             waiting,
@@ -792,6 +831,7 @@ impl Operator {
                 .child(
                     toolbar_group("status-group")
                         .gap_2()
+                        .children(measure)
                         .children(timers)
                         .children(inbox_menu)
                         .child(badge)
@@ -809,16 +849,15 @@ impl Operator {
     }
 
     fn render_library(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let tab = |ix: usize, label, icon| library_tab(label, icon, ix == self.tab);
         let tabs = TabBar::new("library-tabs")
             .segmented()
-            .small()
+            .large()
             .selected_index(self.tab)
-            .child(tab(0, tk!("Songs"), IconName::Music))
-            .child(tab(1, tk!("Bible"), IconName::BookOpen))
-            .child(tab(2, tk!("Service"), IconName::ListOrdered))
-            .child(tab(listener::TAB, tk!("Listen"), IconName::Ear))
-            .child(tab(media::TAB, tk!("Media|tab"), IconName::Images))
+            .child(library_tab(tk!("Songs"), tk!("Songs|library tab"), IconName::Music))
+            .child(library_tab(tk!("Bible"), tk!("Bible"), IconName::BookOpen))
+            .child(library_tab(tk!("Service"), tk!("Service"), IconName::ListOrdered))
+            .child(library_tab(tk!("Listen"), tk!("Listen"), IconName::Ear))
+            .child(library_tab(tk!("Media|tab"), tk!("Media|tab"), IconName::Images))
             .on_click(cx.listener(|this, ix: &usize, window, cx| this.set_tab(*ix, window, cx)));
         let body = match self.tab {
             0 => self.render_songs(cx).into_any_element(),
@@ -856,7 +895,29 @@ impl Operator {
 
         // A media item shows its own file: options instead of a theme.
         let media_options = self.render_media_options(cx);
-        let theme_menu = media_options.is_none().then(|| self.render_theme_menu(cx));
+        // A song, passage or media from its tab, or one taken out of the service since (REMOVED).
+        let addable = self.loaded_item.is_none_or(|id| id == service::REMOVED)
+            && (self.song.is_some() || self.chapter.is_some() || self.media_loaded());
+        let edit_item = self.loaded_item.filter(|_| self.custom.is_some() && !self.media_loaded());
+        // The header's buttons drop their labels (keeping tooltips) when the pane is too narrow for them and
+        // 120 pt of title. Widths as in the toolbar: an icon button 24, a label adds 10 and its text, a caret 18;
+        // the media options keep their label. Each child adds a gap of 8.
+        let label = |text: &str| 10. + text_width(text, 0.875, FontWeight::NORMAL, window, cx);
+        let media_words = [t!("Letterbox"), t!("Fill"), t!("Every %{seconds} s", seconds = 10)];
+        let buttons = [
+            (self.chapter.is_some(), 2. * 24. + 8.),
+            (addable, 24. + label(&t!("Add to service"))),
+            (media_options.is_some(), 42. + media_words.iter().map(|w| label(w)).fold(0., f32::max)),
+            (media_options.is_none(), 42. + label(&self.theme.name)),
+            (true, 48.),
+            (self.song.is_some() || edit_item.is_some(), 24. + label(&t!("Edit"))),
+            (matches!(self.custom, Some(Item::Countdown { until: None, .. })), 24.),
+        ];
+        let library = Self::panes(window, cx).read(cx).sizes().first().map_or(300., |w| f32::from(*w));
+        let pane = f32::from(window.viewport_size().width) - PREVIEW_W - library;
+        let need = 24. + 120. + buttons.iter().filter(|b| b.0).map(|b| b.1 + 8.).sum::<f32>();
+        let compact = pane < need;
+        let theme_menu = media_options.is_none().then(|| self.render_theme_menu(compact, cx));
         let view_toggle = ButtonGroup::new("slide-view")
             .small()
             .outline()
@@ -885,9 +946,6 @@ impl Operator {
             Some(p) => format!("{} · {p}", self.item_subtitle).into(),
             None => self.item_subtitle.clone(),
         };
-        // A song, passage or media from its tab, or one taken out of the service since (REMOVED).
-        let addable = self.loaded_item.is_none_or(|id| id == service::REMOVED)
-            && (self.song.is_some() || self.chapter.is_some() || self.media_loaded());
         let header = (!self.item_title.is_empty()).then(|| h_flex()
             .gap_2()
             .px_3()
@@ -898,7 +956,7 @@ impl Operator {
             .child(
                 v_flex()
                     .flex_1()
-                    .min_w_0()
+                    .min_w(px(60.))
                     .child(div().font_semibold().truncate().child(self.item_title.clone()))
                     .when(!subtitle.is_empty(), |d| {
                         d.child(
@@ -936,7 +994,8 @@ impl Operator {
                         .small()
                         .ghost()
                         .icon(IconName::ListPlus)
-                        .label(t!("Add to service"))
+                        .when(!compact, |b| b.label(t!("Add to service")))
+                        .accessibility_label(t!("Add to service"))
                         .tooltip(t!("Add to the service, after the selected item"))
                         .on_click(cx.listener(|this, _, window, cx| this.add_loaded(window, cx))),
                 )
@@ -950,17 +1009,25 @@ impl Operator {
                         .small()
                         .ghost()
                         .icon(IconName::Pencil)
-                        .label(t!("Edit"))
+                        .when(!compact, |b| b.label(t!("Edit")))
+                        .accessibility_label(t!("Edit song"))
+                        .tooltip(t!("Edit song"))
                         .on_click(cx.listener(move |this, _, window, cx| this.edit_song(song.clone(), window, cx))),
                 )
             })
-            .when_some(self.loaded_item.filter(|_| self.custom.is_some() && !self.media_loaded()), |d, id| {
+            .when_some(edit_item, |d, id| {
+                let what = match self.custom {
+                    Some(Item::Countdown { .. }) => t!("Edit countdown"),
+                    _ => t!("Edit custom slide"),
+                };
                 d.child(
                     Button::new("edit-item")
                         .small()
                         .ghost()
                         .icon(IconName::Pencil)
-                        .label(t!("Edit"))
+                        .when(!compact, |b| b.label(t!("Edit")))
+                        .accessibility_label(what.clone())
+                        .tooltip(what)
                         .on_click(cx.listener(move |this, _, window, cx| this.edit_entry(id, window, cx))),
                 )
             })
@@ -980,10 +1047,49 @@ impl Operator {
                 )
             }));
 
+        let search_empty = self.song_search.read(cx).value().is_empty();
         let body = if self.slides.is_empty() && self.loaded_item.is_some() {
             empty_state(IconName::CircleAlert, t!("Unavailable"), t!("Press ] for the next item, or remove this one."), cx)
                 .flex_1()
                 .justify_center()
+                .into_any_element()
+        } else if self.slides.is_empty() && self.songs.is_empty() && self.bibles.is_empty() && search_empty {
+            // A new library: the first things a church does, one primary action, the others outline.
+            let body = t!("Bring in your songs and a Bible to get started, or drop their files on this window.");
+            empty_state(IconName::Presentation, t!("Welcome to Worship Badi"), body, cx)
+                .flex_1()
+                .justify_center()
+                .child(
+                    h_flex()
+                        .flex_wrap()
+                        .justify_center()
+                        .gap_2()
+                        .pt_2()
+                        .child(
+                            Button::new("welcome-import-songs")
+                                .small()
+                                .primary()
+                                .icon(IconName::FileUp)
+                                .label(t!("Import songs…"))
+                                .on_click(|_, window, cx| settings::import_songs(window, cx)),
+                        )
+                        .child(
+                            Button::new("welcome-import-bible")
+                                .small()
+                                .outline()
+                                .icon(IconName::BookOpen)
+                                .label(t!("Import Bible…"))
+                                .on_click(cx.listener(|this, _, window, cx| this.choose_bible_file(window, cx))),
+                        )
+                        .child(
+                            Button::new("welcome-new-song")
+                                .small()
+                                .outline()
+                                .icon(IconName::Plus)
+                                .label(t!("New song"))
+                                .on_click(cx.listener(|this, _, window, cx| this.edit_song(Song::default(), window, cx))),
+                        ),
+                )
                 .into_any_element()
         } else if self.slides.is_empty() {
             empty_state(IconName::Presentation, t!("Nothing loaded"), t!("Pick a song, or look up a Bible passage."), cx)
@@ -1014,30 +1120,34 @@ impl Operator {
         v_flex()
             .size_full()
             .min_w_0()
+            .overflow_hidden()
             .children(header)
             .child(body)
-            // The hints do nothing until something is loaded.
+            // The hints do nothing until something is loaded. They wrap onto a second line that is cut off, so
+            // a narrow pane drops whole hints from the end.
             .when(!self.slides.is_empty(), |d| {
                 d.child(
-                    h_flex()
+                    div()
                         .flex_none()
-                        .gap_3()
                         .px_3()
                         .py_1p5()
                         .text_xs()
                         .text_color(cx.theme().muted_foreground)
                         .border_t_1()
                         .border_color(cx.theme().border)
-                        .children(hints.iter().chain(item_hints).map(|&(key, what)| {
-                            h_flex().gap_1().child(Kbd::label(key)).child(t!(what))
-                        })),
+                        .child(h_flex().flex_wrap().h(px(16.)).overflow_hidden().gap_x_3().children(
+                            hints.iter().chain(item_hints).map(|&(key, what)| {
+                                h_flex().h(px(16.)).gap_1().child(Kbd::label(key)).child(t!(what))
+                            }),
+                        )),
                 )
             })
             .into_any_element()
     }
 
     /// The center header's theme menu: a song's own theme or the default, or the Bible theme.
-    fn render_theme_menu(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// `compact`: its icon alone, the theme's name in the tooltip.
+    fn render_theme_menu(&self, compact: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let prefs = self.prefs.read(cx);
         let themes: Vec<(i64, SharedString)> = prefs.themes.iter().map(|t| (t.id, t.name.clone().into())).collect();
         let default_name = theme::pick(&prefs.themes, &[prefs.song_theme]).name.clone();
@@ -1059,9 +1169,11 @@ impl Operator {
             .small()
             .ghost()
             .icon(IconName::Palette)
-            .label(self.theme.name.clone())
-            .dropdown_caret(true)
-            .tooltip(tooltip)
+            .when(!compact, |b| b.label(self.theme.name.clone()))
+            .accessibility_label(self.theme.name.clone())
+            // Icon-only, a button is a 24 pt square that would cut the caret off.
+            .dropdown_caret(!compact)
+            .tooltip(if compact { format!("{}\n{tooltip}", self.theme.name) } else { tooltip.into_owned() })
             .dropdown_menu(move |menu, _, _| {
                 let item = |menu: PopupMenu, label: SharedString, id: Option<i64>| {
                     let entity = entity.clone();
@@ -1330,6 +1442,28 @@ impl Operator {
             .children(audio)
     }
 
+    /// The welcome's Import Bible…: a file prompt, then the Bible tab's import.
+    // shortcut: repeats the Bible tab's private `import_bible` prompt; share it when that file is free to change.
+    fn choose_bible_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(t!("Import").into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = paths.await else { return };
+            let Some(path) = paths.into_iter().next() else { return };
+            _ = this.update_in(cx, |this, window, cx| this.import_bible_file(path, window, cx));
+        })
+        .detach();
+    }
+
+    /// The library and centre panes' sizes, which the centre header reads to fit its buttons.
+    fn panes(window: &mut Window, cx: &mut App) -> Entity<ResizableState> {
+        window.use_keyed_state("panes-state", cx, |_, _| ResizableState::default())
+    }
+
     /// Previous and Next under the NEXT preview, through `step` like the keys, and where the live slide is.
     fn render_transport(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let empty = self.slides.is_empty();
@@ -1426,6 +1560,7 @@ impl Render for Operator {
                     .child(
                         div().flex_1().min_w_0().h_full().child(
                             h_resizable("panes")
+                                .with_state(&Self::panes(window, cx))
                                 .child(
                                     resizable_panel()
                                         .size(px(300.))
@@ -1437,7 +1572,7 @@ impl Render for Operator {
                     )
                     .child(
                         div()
-                            .w(px(346.))
+                            .w(px(PREVIEW_W))
                             .flex_none()
                             .h_full()
                             .border_l_1()
@@ -1530,21 +1665,26 @@ fn slide_name(slide: &SlideItem) -> SharedString {
     }
 }
 
-/// A library tab: the selected one shows its icon and label, the others only their icon, named
-/// by a tooltip and to VoiceOver. Children, not a prefix: Tab centres its children. `label` is a
-/// translation key, short in every language (see the width budget below).
-// Five labelled tabs need about 334 pt, more than the panel's 270 pt minimum. One label fits:
-// 270 − 2 × 8 (panel padding) = 254; − 2 × 3 (bar padding) − 4 × 2 (gaps) = 240. An icon tab is
-// 10 + 14 + 10 = 34, four are 136; the selected tab is 10 + 14 + 4 + label + 10, about 90 for
-// "Service" (52 at 14 pt). 136 + 90 = 226 ≤ 240.
-fn library_tab(label: &'static str, icon: IconName, selected: bool) -> Tab {
-    let tab = Tab::new().aria_label(t!(label));
-    match selected {
-        true => tab.flex_1().child(h_flex().gap_1().child(Icon::new(icon).small()).child(t!(label))),
-        false => tab
-            .child(Icon::new(icon).small())
-            .tooltip(move |window, cx| Tooltip::new(SharedString::from(t!(label))).build(window, cx)),
-    }
+/// A library tab: one of five equal segments, its icon over a small label, so no tab moves when another is
+/// picked. `label` is a translation key; `short` its tab label, when shorter. Children, not a label: Tab centres
+/// them. Each label fits the 270 pt minimum panel in every language: 270 − 2 × 8 (panel padding) − 2 × 4 (bar
+/// padding) − 4 × 2 (gaps) = 238, 47 a tab; the longest label, "Escuchar", is 45 pt at 10 pt.
+fn library_tab(label: &'static str, short: &'static str, icon: IconName) -> Tab {
+    Tab::new()
+        .flex_1()
+        .aria_label(t!(label))
+        .tooltip(move |window, cx| Tooltip::new(SharedString::from(t!(label))).build(window, cx))
+        // Absolute: the tab's 16 pt side padding would leave the label 15 pt.
+        .child(
+            v_flex()
+                .absolute()
+                .inset_0()
+                .items_center()
+                .justify_center()
+                .gap_0p5()
+                .child(Icon::new(icon).small())
+                .child(div().text_size(px(10.)).line_height(px(12.)).child(t!(short))),
+        )
 }
 
 /// Whether the output shows something now (text or media): the LIVE preview's red border and a
@@ -1621,14 +1761,40 @@ fn status_badge(
         (true, false, false, true) => (cx.theme().muted_foreground, tk!("Nothing on screen")),
         (true, false, false, false) => (rgb(LIVE_RED).into(), tk!("Live")),
     };
-    // Clear background shows on top of the rest, while the audience can see it.
-    let text = match no_bg && open && !waiting && !black {
-        true => format!("{} · {}", t!(text), t!("no background")),
-        false => t!(text).into_owned(),
+    // Clear background shows on top of the rest, while the audience can see it: an icon in a slot kept for it,
+    // so the badge, as wide as its longest state, never changes width.
+    let no_bg = no_bg && open && !waiting && !black;
+    let label: SharedString = match no_bg {
+        true => format!("{} · {}", t!(text), t!("no background")).into(),
+        false => t!(text).into(),
     };
-    // As wide as the longest state, so the controls beside it stay put. shortcut: "· no background" still
-    // widens it; reserve that too if operators find the inbox moving.
-    let states = [
+    h_flex()
+        .id("status-badge")
+        .gap_1p5()
+        .px_2()
+        .py_0p5()
+        .rounded_full()
+        // A border too: the Black state's tint doesn't show on a dark title bar.
+        .border_1()
+        .border_color(color.opacity(0.4).blend(cx.theme().border))
+        .bg(color.opacity(0.15))
+        .text_xs()
+        .font_medium()
+        .text_color(cx.theme().foreground)
+        .aria_label(label.clone())
+        .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
+        .child(div().size_2().rounded_full().bg(color).border_1().border_color(cx.theme().muted_foreground.opacity(0.5)))
+        .child(steady_label(t!(text).into(), status_states().map(|s| t!(s).into())))
+        .child(
+            div()
+                .size_3()
+                .when(no_bg, |d| d.child(Icon::new(IconName::ImageOff).xsmall().text_color(cx.theme().warning))),
+        )
+}
+
+/// Every text of the status badge, the longest of which sets its width.
+fn status_states() -> [&'static str; 7] {
+    [
         tk!("Projector disconnected"),
         tk!("Output hidden"),
         tk!("Black"),
@@ -1636,18 +1802,14 @@ fn status_badge(
         tk!("Cleared"),
         tk!("Nothing on screen"),
         tk!("Live"),
-    ];
-    h_flex()
-        .gap_1p5()
-        .px_2()
-        .py_0p5()
-        .rounded_full()
-        .bg(color.opacity(0.15))
-        .text_xs()
-        .font_medium()
-        .text_color(cx.theme().foreground)
-        .child(div().size_2().rounded_full().bg(color).border_1().border_color(cx.theme().muted_foreground.opacity(0.5)))
-        .child(steady_label(text.into(), states.map(|s| t!(s).into())))
+    ]
+}
+
+/// Width (pt) of `text` on one line in the app's font, `size` rems tall.
+fn text_width(text: &str, size: f32, weight: FontWeight, window: &Window, cx: &App) -> f32 {
+    let font = Font { weight, ..font(cx.theme().font_family.clone()) };
+    let run = TextRun { len: text.len(), font, color: black(), background_color: None, underline: None, strikethrough: None };
+    f32::from(window.text_system().shape_line(text.to_string().into(), window.rem_size() * size, &[run], None).width)
 }
 
 /// A run of toolbar controls. Their clicks stop here, so a quick second press never reaches the title
