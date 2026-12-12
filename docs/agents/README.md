@@ -45,7 +45,7 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | Themes, presets, default song/Bible theme, theme menu, theme editor, captions, shadow/outline, image and video backgrounds, dim | [themes.md](../features/themes.md) | [rendering.md](rendering.md) |
 | Song import (text, SongSelect, OpenLyrics, ChordPro, OpenSong), song export, back up / restore the library, Settings → Library | [library-files.md](../features/library-files.md) | [data.md](data.md), [architecture.md](architecture.md) |
 | Stage display, confidence monitor, band screen, ⌘⇧M, what's next (`up_next`), clock | [stage.md](../features/stage.md) | [rendering.md](rendering.md), [ui.md](ui.md) |
-| Service order / set list, Service tab, `]`/`[`, next item at the end of an item, custom slides, announcements, countdown | [services.md](../features/services.md) | [ui.md](ui.md), [data.md](data.md) |
+| Service order / set list, Service tab, `]`/`[`, next item at the end of an item, custom slides, announcements, countdown, section headers, item notes, service dates, check service | [services.md](../features/services.md) | [ui.md](ui.md), [data.md](data.md) |
 
 ## Source map
 
@@ -58,7 +58,7 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | `src/song.rs`, `src/operator/songs.rs` | [songs.md](../features/songs.md) |
 | `src/bible.rs`, `src/operator/scripture.rs` | [bible.md](../features/bible.md) |
 | `src/theme.rs`, `src/settings/themes.rs` | [themes.md](../features/themes.md) |
-| `src/operator/service.rs` | [services.md](../features/services.md) |
+| `src/operator/service.rs`, `src/operator/readiness.rs` | [services.md](../features/services.md) |
 | `src/operator/stage.rs` | [stage.md](../features/stage.md) |
 | `src/songfile.rs`, `src/backup.rs`, `src/settings/library.rs` | [library-files.md](../features/library-files.md) |
 | `Cargo.toml`, `rust-toolchain.toml` | [development.md](development.md) |

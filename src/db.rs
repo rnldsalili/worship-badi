@@ -50,17 +50,40 @@ pub enum Item {
         until: Option<u32>,
         theme_id: Option<i64>,
     },
+    /// A divider in the service list ("Worship", "Word"). Never loaded: stepping, numbering and
+    /// what comes next pass over it (`is_presentable`).
+    Header { title: String },
     /// Saved by a newer or broken version; shown as unavailable.
     // shortcut: saving the service rewrites such an item as plain `unknown`; keep its JSON if downgrades happen.
     #[serde(other)]
     Unknown,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+impl Item {
+    /// Whether it has slides to load: false for a header, which only divides the list.
+    pub fn is_presentable(&self) -> bool {
+        !matches!(self, Item::Header { .. })
+    }
+}
+
+/// A service item as stored: the item's JSON with the operator's `note` beside its fields.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ServiceItem {
     /// 0 = not yet saved.
+    #[serde(skip)]
     pub id: i64,
+    #[serde(flatten)]
     pub item: Item,
+    /// For the operator only, never shown on the output. Added after v5: older rows have none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+}
+
+impl ServiceItem {
+    /// A new item (id 0) without a note.
+    pub fn new(item: Item) -> Self {
+        ServiceItem { id: 0, item, note: String::new() }
+    }
 }
 
 pub struct Db {
@@ -155,6 +178,14 @@ CREATE TABLE IF NOT EXISTS service_items (
 );
 CREATE INDEX IF NOT EXISTS service_items_order ON service_items (service_id, position);
 PRAGMA user_version = 5;
+COMMIT;
+";
+
+/// The day a service is for, `yyyy-mm-dd`; NULL = undated.
+const MIGRATE_V7: &str = "
+BEGIN;
+ALTER TABLE services ADD COLUMN date TEXT;
+PRAGMA user_version = 7;
 COMMIT;
 ";
 
@@ -262,6 +293,9 @@ impl Db {
         }
         if version < 5 {
             conn.execute_batch(MIGRATE_V5)?;
+        }
+        if version < 7 {
+            conn.execute_batch(MIGRATE_V7)?;
         }
         Ok(Db { conn, media })
     }
@@ -507,11 +541,19 @@ impl Db {
 
 /// Service orders.
 impl Db {
-    /// (id, name), newest first.
-    pub fn services(&self) -> Result<Vec<(i64, String)>> {
-        let mut stmt = self.conn.prepare("SELECT id, name FROM services ORDER BY id DESC")?;
-        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    /// (id, name, date), newest first. The date is `yyyy-mm-dd`, None = undated.
+    pub fn services(&self) -> Result<Vec<(i64, String, Option<String>)>> {
+        let mut stmt = self.conn.prepare("SELECT id, name, date FROM services ORDER BY id DESC")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// `date` is `yyyy-mm-dd`; None makes it undated.
+    pub fn set_service_date(&self, id: i64, date: Option<&str>) -> Result<()> {
+        if self.conn.execute("UPDATE services SET date = ?1 WHERE id = ?2", params![date, id])? == 0 {
+            bail!("service {id} not found");
+        }
+        Ok(())
     }
 
     /// Returns the new service's id.
@@ -564,7 +606,8 @@ impl Db {
             self.conn.prepare("SELECT id, data FROM service_items WHERE service_id = ?1 ORDER BY position")?;
         let rows = stmt.query_map([service], |r| {
             let data: String = r.get(1)?;
-            Ok(ServiceItem { id: r.get(0)?, item: serde_json::from_str(&data).unwrap_or(Item::Unknown) })
+            let item = serde_json::from_str(&data).unwrap_or_else(|_| ServiceItem::new(Item::Unknown));
+            Ok(ServiceItem { id: r.get(0)?, ..item })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -585,7 +628,7 @@ impl Db {
             for new in [false, true] {
                 for (position, it) in items.iter().enumerate().filter(|(_, it)| (it.id == 0) == new) {
                     let id = (it.id != 0).then_some(it.id);
-                    stmt.execute(params![id, service, position as i64, serde_json::to_string(&it.item)?])?;
+                    stmt.execute(params![id, service, position as i64, serde_json::to_string(it)?])?;
                     ids[position] = tx.last_insert_rowid();
                 }
             }
@@ -824,7 +867,7 @@ mod tests {
         }
         let db = Db::open(&path)?;
         let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 5);
+        assert_eq!(version, 7);
         let old = db.search_songs("")?.remove(0);
         assert_eq!((old.title.as_str(), old.author.as_str(), old.lyrics.as_str()), ("Old", "Me", "la la"));
         assert_eq!((old.arrangement, old.copyright, old.ccli), (String::new(), String::new(), String::new()));
@@ -838,7 +881,7 @@ mod tests {
 
         let db = Db::open_in_memory()?;
         let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 5);
+        assert_eq!(version, 7);
         Ok(())
     }
 
@@ -895,7 +938,7 @@ mod tests {
         let a = db.create_service(" Sunday 7 Dec ")?;
         let b = db.create_service("Sunday 14 Dec")?;
         assert!(db.create_service("  ").is_err());
-        assert_eq!(db.services()?, vec![(b, "Sunday 14 Dec".into()), (a, "Sunday 7 Dec".into())]);
+        assert_eq!(db.services()?, vec![(b, "Sunday 14 Dec".into(), None), (a, "Sunday 7 Dec".into(), None)]);
         db.rename_service(a, "Carols")?;
         assert!(db.rename_service(a, "").is_err());
         assert!(db.rename_service(999, "x").is_err());
@@ -917,7 +960,7 @@ mod tests {
             Item::Countdown { label: "Service starts in".into(), minutes: 5, until: None, theme_id: None },
             Item::Countdown { label: "Welcome".into(), minutes: 5, until: Some(10 * 60), theme_id: Some(1) },
         ];
-        let new: Vec<ServiceItem> = items.iter().map(|item| ServiceItem { id: 0, item: item.clone() }).collect();
+        let new: Vec<ServiceItem> = items.iter().map(|item| ServiceItem::new(item.clone())).collect();
         let ids = db.save_service_items(a, &new)?;
         let saved = db.service_items(a)?;
         assert_eq!(saved.iter().map(|it| it.id).collect::<Vec<_>>(), ids);
@@ -933,7 +976,7 @@ mod tests {
     fn old_countdown_without_until_round_trips() -> Result<()> {
         let db = Db::open_in_memory()?;
         let s = db.create_service("Sunday")?;
-        let id = db.save_service_items(s, &[ServiceItem { id: 0, item: custom("x") }])?[0];
+        let id = db.save_service_items(s, &[ServiceItem::new(custom("x"))])?[0];
         // As saved before `until` existed.
         let old = r#"{"kind":"countdown","label":"Starts in","minutes":7,"theme_id":null}"#;
         db.conn.execute("UPDATE service_items SET data = ?1 WHERE id = ?2", params![old, id])?;
@@ -950,7 +993,7 @@ mod tests {
         let db = Db::open_in_memory()?;
         let s = db.create_service("Sunday")?;
         let other = db.create_service("Other")?;
-        let new = |t: &str| ServiceItem { id: 0, item: custom(t) };
+        let new = |t: &str| ServiceItem::new(custom(t));
         let ids = db.save_service_items(s, &[new("a"), new("b"), new("c")])?;
         db.save_service_items(other, &[new("x")])?;
 
@@ -991,7 +1034,7 @@ mod tests {
         assert!(db.service_items(s)?.is_empty());
         let n: i64 = db.conn.query_row("SELECT COUNT(*) FROM service_items", [], |r| r.get(0))?;
         assert_eq!(n, 1);
-        assert_eq!(db.services()?, vec![(other, "Other".into())]);
+        assert_eq!(db.services()?, vec![(other, "Other".into(), None)]);
         Ok(())
     }
 
@@ -999,7 +1042,7 @@ mod tests {
     fn duplicate_service_copies_items_with_new_ids() -> Result<()> {
         let db = Db::open_in_memory()?;
         let s = db.create_service("Sunday")?;
-        let new = |t: &str| ServiceItem { id: 0, item: custom(t) };
+        let new = |t: &str| ServiceItem::new(custom(t));
         let ids = db.save_service_items(s, &[new("a"), new("b"), new("c")])?;
         // Positions with a gap, as after a reorder elsewhere: order is kept, not positions.
         let mut items = db.service_items(s)?;
@@ -1008,7 +1051,7 @@ mod tests {
         let before = db.service_items(s)?;
 
         let copy = db.duplicate_service(s, "Sunday copy")?;
-        assert_eq!(db.services()?[0], (copy, "Sunday copy".into()));
+        assert_eq!(db.services()?[0], (copy, "Sunday copy".into(), None));
         let copied = db.service_items(copy)?;
         assert_eq!(titles_of(&copied), ["c", "b", "a"]);
         assert!(copied.iter().all(|it| !ids.contains(&it.id)));
@@ -1038,14 +1081,85 @@ mod tests {
         }
         let db = Db::open(&path)?;
         let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 5);
+        assert_eq!(version, 7);
         let old = db.search_songs("")?.remove(0);
         assert_eq!((old.title.as_str(), old.theme_id), ("Old", Some(7)));
         assert_eq!(db.setting("k")?.as_deref(), Some("v"));
         assert!(db.services()?.is_empty());
         let s = db.create_service("Sunday")?;
-        db.save_service_items(s, &[ServiceItem { id: 0, item: Item::Song { song_id: old.id, title: "Old".into() } }])?;
+        db.save_service_items(s, &[ServiceItem::new(Item::Song { song_id: old.id, title: "Old".into() })])?;
         assert_eq!(db.service_items(s)?.len(), 1);
+        drop(db);
+        for ext in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn notes_and_headers_round_trip() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let s = db.create_service("Sunday")?;
+        let header = ServiceItem::new(Item::Header { title: "Worship".into() });
+        let noted = ServiceItem { note: "Key of G, skip verse 2".into(), ..ServiceItem::new(custom("a")) };
+        db.save_service_items(s, &[header.clone(), noted.clone(), ServiceItem::new(custom("b"))])?;
+        let items = db.service_items(s)?;
+        assert_eq!(items.iter().map(|it| (&it.item, it.note.as_str())).collect::<Vec<_>>(), [
+            (&header.item, ""),
+            (&noted.item, "Key of G, skip verse 2"),
+            (&custom("b"), ""),
+        ]);
+        assert!(!items[0].item.is_presentable() && items[1].item.is_presentable());
+        // The note sits beside the item's fields, and only when there is one.
+        let data = |id: i64| -> Result<String> {
+            Ok(db.conn.query_row("SELECT data FROM service_items WHERE id = ?1", [id], |r| r.get(0))?)
+        };
+        assert_eq!(data(items[0].id)?, r#"{"kind":"header","title":"Worship"}"#);
+        assert!(data(items[1].id)?.contains(r#""note":"Key of G, skip verse 2""#));
+        assert!(!data(items[2].id)?.contains("note"));
+        // An unknown kind with a note still loads as unknown, keeping the note.
+        let newer = r#"{"kind":"video","path":"a.mp4","note":"loud"}"#;
+        db.conn.execute("UPDATE service_items SET data = ?1 WHERE id = ?2", params![newer, items[2].id])?;
+        let items = db.service_items(s)?;
+        assert_eq!((&items[2].item, items[2].note.as_str()), (&Item::Unknown, "loud"));
+        Ok(())
+    }
+
+    #[test]
+    fn service_dates() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let s = db.create_service("Sunday")?;
+        db.set_service_date(s, Some("2026-12-13"))?;
+        assert_eq!(db.services()?, vec![(s, "Sunday".into(), Some("2026-12-13".into()))]);
+        db.set_service_date(s, None)?;
+        assert_eq!(db.services()?[0].2, None);
+        assert!(db.set_service_date(999, Some("2026-12-13")).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn migrates_v5_to_v7() -> Result<()> {
+        let path = std::env::temp_dir().join(format!("worship-badi-v5-test-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        {
+            let conn = Connection::open(&path)?;
+            conn.execute_batch(SCHEMA_V1)?;
+            conn.execute_batch(MIGRATE_V2)?;
+            conn.execute_batch(&format!("BEGIN; {MIGRATE_V3} COMMIT;"))?;
+            conn.execute_batch(MIGRATE_V4)?;
+            conn.execute_batch(MIGRATE_V5)?;
+            conn.execute("INSERT INTO services (name) VALUES ('Old')", [])?;
+            let data = r#"{"kind":"custom","title":"Hi","text":"","theme_id":null}"#;
+            conn.execute("INSERT INTO service_items (service_id, position, data) VALUES (1, 0, ?1)", [data])?;
+        }
+        let db = Db::open(&path)?;
+        let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        assert_eq!(version, 7);
+        // Old services are undated, and their items load without notes.
+        assert_eq!(db.services()?, vec![(1, "Old".into(), None)]);
+        assert_eq!(db.service_items(1)?, vec![ServiceItem { id: 1, ..ServiceItem::new(custom("Hi")) }]);
+        db.set_service_date(1, Some("2026-12-20"))?;
+        assert_eq!(db.services()?[0].2.as_deref(), Some("2026-12-20"));
         drop(db);
         for ext in ["", "-wal", "-shm"] {
             let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
@@ -1120,7 +1234,7 @@ mod tests {
         }
         let db = Db::open(&path)?;
         let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 5);
+        assert_eq!(version, 7);
         let old = db.search_songs("")?.remove(0);
         assert_eq!((old.title.as_str(), old.ccli.as_str(), old.theme_id), ("Old", "42", None));
         let themes = db.themes()?;
