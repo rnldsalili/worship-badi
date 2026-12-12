@@ -30,5 +30,6 @@ Read when: tables, columns, migrations, settings keys, media files, queries, the
 - New column or table: add `MIGRATE_V<n+1>` (`BEGIN; …; PRAGMA user_version = n+1; COMMIT;`), add `if version < n+1` in `Db::init`, and add a test that upgrades an older library in place (see `migrates_v1_in_place`, `migrates_v2_to_v3_and_seeds_themes`).
 - Data seeded in a migration (like the preset themes at v3) must run in the same transaction as the schema change.
 - Tests use `Db::open_in_memory()` (test-only; gives each test its own temp media dir). Keep new queries covered there.
+- Stage display keys (`stage_display`, `stage_layout`, `stage_sermon_minutes`) are read by the operator, not `Prefs`; values and defaults in [stage](../features/stage.md#layouts-timers-and-message).
 - Dropping or renaming a settings key strands users' saved values; read the old key as a fallback or leave it.
 - Restore accepts backups up to the running `schema_version`, so a new migration needs no restore change; never copy the live database file raw, use `vacuum_into`.
