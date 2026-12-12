@@ -4,7 +4,7 @@
 mod layout;
 mod pdf;
 
-use super::service::{date_label, item_numbers, today_iso};
+use super::service::{date_label, item_numbers, planned_lengths, run_label, timing_label, today_iso};
 use super::songs::copyright_line;
 use super::*;
 use anyhow::{Context as _, bail};
@@ -198,18 +198,28 @@ impl Operator {
         };
         let doc = match what {
             RUN_SHEET => {
+                let lengths = planned_lengths(&self.service);
+                let run = run_label(service.and_then(|s| s.3), lengths.iter().flatten().sum());
                 let date = service.and_then(|s| s.2.as_deref()).map(|d| date_label(d, &today_iso()));
+                // The subtitle: the date, then the planned times when there are any.
+                let date = [date, Some(run).filter(|r| !r.is_empty())].into_iter().flatten().collect::<Vec<_>>();
+                let date = Some(date.join(" · ")).filter(|d| !d.is_empty());
+                let starts = self.planned_starts();
                 let numbers = item_numbers(&self.service);
                 let items: Vec<RunItem> = self
                     .service
                     .iter()
                     .zip(numbers)
-                    .map(|(e, number)| {
+                    .enumerate()
+                    .map(|(ix, (e, number))| {
                         let found = match e.item {
                             Item::Song { song_id, .. } => song(song_id).map(|s| e.item.present(s)),
                             _ => None,
                         };
                         let detail = layout::item_detail(&e.item, found.as_ref(), &e.detail);
+                        // Planned start and length first, when set: "10:05 · 5 min · Song · …".
+                        let timing = timing_label(starts.as_ref().map(|s| s[ix]), lengths[ix]);
+                        let detail = [timing, detail].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · ");
                         RunItem { number, title: e.label.to_string(), detail, note: e.note.clone() }
                     })
                     .collect();

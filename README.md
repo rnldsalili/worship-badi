@@ -96,12 +96,12 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   name, Esc to go back. The menu lists services by date (coming up first, nearest first, then
   past ones, then undated), opens another, starts a new one (named and dated today),
   duplicates this one (to reuse last week's order; the copy is dated today), sets its date
-  (*Set date…*), checks it (*Check service…*) or deletes it. The open one is remembered; if
+  (*Set date…*) and start time (*Set start time…*), checks it (*Check service…*) or deletes it. The open one is remembered; if
   its date has passed when you start the app and a service is coming up, that one opens
   instead and a notice says so. *Check service…* lists what would go wrong: deleted songs,
   removed translations (also a passage's second translation), song orders with problems, arrangements a song no longer has, missing
   background files, media files deleted from the media bin or missing, empty custom slides without an image or video, *Until* countdowns already past on the service day, and
-  (as warnings) songs without a CCLI number or copyright; each line's button selects the item
+  (as warnings) songs without a CCLI number or copyright, and items without a length when others have one; each line's button selects the item
   and opens its editor. Add a song or passage after the selected item by right-clicking it in Songs or
   Bible (a song, a verse in the search results, or a chapter), or press *Add to service* in
   the slide header to add what is loaded; the notice says where it went. *+* takes you to
@@ -134,7 +134,12 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   notice. Items are numbered; the ones already done are dimmed, and the header shows "Item 3
   of 9". Items are marked *Live* while on screen, *Loaded*, and *Up next* for what `]` loads
   when you have loaded something else; a deleted song or a removed translation shows as
-  unavailable.
+  unavailable. Give items a planned length (right-click → *Length…*) and the service a start
+  time: each row shows when it should start and how long it takes (e.g. *10:05 · 5 min*), and the
+  line under the title shows the planned start, end and total. Headers take as long as their
+  items; an item without a length counts as taking none. Once the service has started (an item
+  loaded at or after its start time, on its day), that line says whether you're on time, behind
+  or ahead, from when you loaded the last item against when it was planned.
 - **Media** (the fifth tab; the tabs you aren't on show only their icon): add pictures, videos,
   audio and PDFs with *+* or by dropping them on the window; they are copied into the library.
   Search by name; each file shows a thumbnail and its length or page count. Click one to load
@@ -234,8 +239,9 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   the output to its display.
 - **Stage display** (⌘⇧M): a plain black screen for the band and singers. It shows the slide
   on screen now in large white type, with its song and section (e.g. *Verse 2*), the slide
-  coming next (what the NEXT preview shows) dimmed below it, the next service item, the time of
-  day and a running countdown's time left. When you clear the text or go black, the band still
+  coming next (what the NEXT preview shows) dimmed below it, the next service item (with its
+  planned length), the time of day, a running countdown's time left and, when the loaded item
+  has a planned length, its time left (amber in its last minute, red with the overtime past it). When you clear the text or go black, the band still
   sees the words, marked *CLEARED* or *BLACK*; the logo screen is marked *LOGO*; an audience
   message reads *On screen: …*. Nothing it does changes what the audience sees.
 

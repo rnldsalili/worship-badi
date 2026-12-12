@@ -63,10 +63,12 @@ pub(super) struct Entry {
     pub arrangements: Vec<String>,
     /// Whether a song item's song has a translation (its row menu offers to hide it).
     pub translated: bool,
+    /// Planned length in minutes (`ServiceItem.planned_minutes`).
+    pub planned_minutes: Option<u32>,
 }
 
-/// A service as `Db::services` lists it: id, name and `yyyy-mm-dd` date (None = undated).
-pub(super) type Service = (i64, String, Option<String>);
+/// A service as `Db::services` lists it: id, name, date and start time.
+pub(super) type Service = crate::db::ServiceRow;
 
 /// Editor for a custom slide or a countdown.
 pub(super) struct ItemEditor {
@@ -182,7 +184,7 @@ impl Operator {
         cx.notify();
     }
 
-    fn entry(&self, ServiceItem { id, item, note }: ServiceItem) -> Entry {
+    fn entry(&self, ServiceItem { id, item, note, planned_minutes }: ServiceItem) -> Entry {
         let named = |s: &str, fallback: &str| if s.trim().is_empty() { fallback.to_string() } else { s.to_string() };
         let (mut arrangements, mut translated) = (vec![], false);
         let (label, detail, available) = match &item {
@@ -215,11 +217,11 @@ impl Operator {
             }
             Item::Unknown(_) => ("Unknown item".into(), "Saved by a newer version".into(), false),
         };
-        Entry { id, item, label: label.into(), detail: detail.into(), available, note, arrangements, translated }
+        Entry { id, item, label: label.into(), detail: detail.into(), available, note, arrangements, translated, planned_minutes }
     }
 
     fn service_items(&self) -> Vec<ServiceItem> {
-        self.service.iter().map(|e| ServiceItem { id: e.id, item: e.item.clone(), note: e.note.clone() }).collect()
+        self.service.iter().map(|e| ServiceItem { id: e.id, item: e.item.clone(), note: e.note.clone(), planned_minutes: e.planned_minutes }).collect()
     }
 
     fn ix_of(&self, id: Option<i64>) -> Option<usize> {
@@ -352,6 +354,85 @@ impl Operator {
         if self.report(self.db.set_service_date(id, date.as_deref()), window, cx).is_some() {
             self.reload_services(self.service_id, window, cx);
         }
+    }
+
+    /// Set start time… in the services menu (or a click on the timing line): a time field, focused;
+    /// Save sets it, No start time clears it.
+    fn choose_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.service_id else { return };
+        let start = self.services.iter().find(|s| s.0 == id).and_then(|s| s.3).unwrap_or(10 * 60);
+        let time = cx.new(|cx| time_field(start, window, cx));
+        time.update(cx, |t, cx| t.focus(window, cx));
+        let this = cx.entity().downgrade();
+        window.open_dialog(cx, move |dialog, _, _| {
+            let (this, clear, time) = (this.clone(), this.clone(), time.clone());
+            // Typing in it must not move slides: the slide keys are off inside an `Input` context.
+            let field = div().key_context("Input").child(TimeField::new(&time));
+            dialog.title("Service start time").w(px(340.)).child(field).footer(
+                h_flex()
+                    .gap_2()
+                    .child(Button::new("no-start").ghost().label("No start time").on_click(move |_, window, cx| {
+                        _ = clear.update(cx, |this, cx| this.set_start(id, None, window, cx));
+                        window.close_dialog(cx);
+                    }))
+                    .child(div().flex_1())
+                    .child(Button::new("cancel").label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
+                    .child(Button::new("ok").primary().label("Save").on_click(move |_, window, cx| {
+                        let at = time.read(cx).time();
+                        let start = at.hour() as u32 * 60 + at.minute() as u32;
+                        _ = this.update(cx, |this, cx| this.set_start(id, Some(start), window, cx));
+                        window.close_dialog(cx);
+                    })),
+            )
+        });
+    }
+
+    fn set_start(&mut self, id: i64, start: Option<u32>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.report(self.db.set_service_start(id, start), window, cx).is_some() {
+            self.reload_services(self.service_id, window, cx);
+        }
+    }
+
+    /// Length… in the row menu: item `id`'s planned minutes; empty removes it.
+    fn edit_length(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(minutes) = self.service.iter().find(|e| e.id == id).map(|e| e.planned_minutes) else { return };
+        let labels = ("Planned length in minutes", "e.g. 5; empty for none", "Save");
+        let value = minutes.map_or(String::new(), |m| m.to_string());
+        self.ask_text(labels, value, move |this, text, window, cx| {
+            let minutes = parse_minutes(&text);
+            if minutes.is_none() && !text.is_empty() {
+                window.push_notification(Notification::warning("A length is whole minutes, 1 to 999"), cx);
+                return;
+            }
+            this.update_item(id, |it| it.planned_minutes = minutes, window, cx);
+        }, window, cx);
+    }
+
+    /// Each row's planned start (minutes after midnight) once the open service has a start time.
+    pub(super) fn planned_starts(&self) -> Option<Vec<u32>> {
+        let start = self.services.iter().find(|s| Some(s.0) == self.service_id)?.3?;
+        Some(planned_starts(start, &planned_lengths(&self.service)))
+    }
+
+    /// How far the open service runs behind (+) or ahead (-) in whole minutes: when the service
+    /// item loaded last was loaded against its planned start. None before the service started (that
+    /// item was loaded before the start time), on another day, or without a start time.
+    pub(super) fn service_pace(&self) -> Option<i64> {
+        let service = self.services.iter().find(|s| Some(s.0) == self.service_id)?;
+        if service.2.as_deref().is_some_and(|d| d != today_iso()) {
+            return None;
+        }
+        let (id, _, loaded) = self.loaded_at?;
+        let ix = self.ix_of(Some(id))?;
+        pace(service.3?, self.planned_starts()?[ix], loaded)
+    }
+
+    /// The loaded service item's planned time left in seconds, negative once over; None without a
+    /// length.
+    pub(super) fn planned_left(&self) -> Option<i64> {
+        let (id, at, _) = self.loaded_at.filter(|l| Some(l.0) == self.loaded_item)?;
+        let minutes = self.service.iter().find(|e| e.id == id)?.planned_minutes?;
+        Some(i64::from(minutes) * 60 - at.elapsed().as_secs() as i64)
     }
 
     /// A small dialog with one text field. Enter or `ok` gives `done` the trimmed text; Esc or
@@ -622,6 +703,10 @@ impl Operator {
         self.unless_unsaved(window, cx, move |this, window, cx| {
             this.editor = None;
             this.load_item(&entry, window, cx);
+            // Loading it again (or after Songs) keeps when it was first loaded.
+            if this.loaded_at.is_none_or(|l| l.0 != entry.id) {
+                this.loaded_at = Some((entry.id, Instant::now(), local_secs_of_day(&NSDate::now())));
+            }
             this.loaded_item = Some(entry.id);
             this.service_sel = Some(entry.id);
             this.service_resume = Some(entry.id);
@@ -960,15 +1045,7 @@ impl Operator {
                         .max(f64::from(MAX_MINUTES))
                 }),
                 until: until.is_some(),
-                time: cx.new(|cx| {
-                    let cycle = if twelve_hour() { HourCycle::H12 } else { HourCycle::H23 };
-                    let mut state = TimeFieldState::new(window, cx).hour_cycle(cycle);
-                    let at = state.time().with().hour((time / 60) as i8).minute((time % 60) as i8).build();
-                    if let Ok(at) = at {
-                        state.set_time(at, window, cx);
-                    }
-                    state
-                }),
+                time: cx.new(|cx| time_field(time, window, cx)),
                 theme_id,
                 note: input(note.clone(), "e.g. Leave up during the offering", window, cx),
                 original_note: note,
@@ -1081,7 +1158,7 @@ impl Operator {
             .tooltip("Open, add, date, check, print, rename, import, export or delete a service")
             .dropdown_menu(move |menu, _, _| {
                 // A long list scrolls (opening on the checked one) instead of running off the window.
-                let menu = services.iter().fold(menu.scrollable(true), |menu, (id, name, date)| {
+                let menu = services.iter().fold(menu.scrollable(true), |menu, (id, name, date, _)| {
                     let (entity, id, name) = (entity.clone(), *id, name.clone());
                     let date: SharedString = date.as_deref().map_or(String::new(), |d| date_label(d, &today)).into();
                     let spoken = if date.is_empty() { name.clone() } else { format!("{name}, {date}") };
@@ -1110,6 +1187,7 @@ impl Operator {
                 let menu = item(menu, "Duplicate service".into(), Self::duplicate_service);
                 let menu = item(menu, "Rename…".into(), Self::start_rename);
                 let menu = item(menu, "Set date…".into(), Self::choose_date);
+                let menu = item(menu, "Set start time…".into(), Self::choose_start);
                 let menu = item(menu, "Check service…".into(), Self::check_service);
                 let menu = item(menu, "Print…".into(), Self::open_print);
                 let menu = item(menu.separator(), "Import service…".into(), Self::import_service);
@@ -1192,6 +1270,11 @@ impl Operator {
         };
         let edit = selected.and_then(|ix| edit_label(&self.service[ix]));
         let sel_id = self.service_sel;
+        let start = self.services.iter().find(|s| Some(s.0) == self.service_id).and_then(|s| s.3);
+        let lengths = planned_lengths(&self.service);
+        let starts = start.map(|start| planned_starts(start, &lengths));
+        let run = run_label(start, lengths.iter().flatten().sum());
+        let pace = self.service_pace();
         let entity = cx.entity().downgrade();
         let themes = self.prefs.read(cx).themes.clone();
 
@@ -1206,6 +1289,25 @@ impl Operator {
                     .child(switch)
                     .child(add),
             )
+            // The planned run and, once the service is under way, how it is keeping to it.
+            .when(!run.is_empty(), |d| {
+                d.child(
+                    h_flex()
+                        .id("service-run")
+                        .px_3()
+                        .gap_2()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .cursor_pointer()
+                        .tooltip(|window, cx| Tooltip::new("Planned times. Click to set the start time").build(window, cx))
+                        .on_click(cx.listener(|this, _, window, cx| this.choose_start(window, cx)))
+                        .child(div().flex_1().min_w_0().truncate().child(run))
+                        .when_some(pace, |d, behind| {
+                            let color = if behind > 0 { theme.warning } else { theme.muted_foreground };
+                            d.child(div().flex_none().font_semibold().text_color(color).child(pace_label(behind)))
+                        }),
+                )
+            })
             .child(
                 v_flex()
                     .id("service-list")
@@ -1235,6 +1337,8 @@ impl Operator {
                         label.extend(states.iter().filter(|s| s.0).map(|s| s.1.to_string()));
                         label.extend((!e.available).then(|| "unavailable".to_string()));
                         label.extend((!e.note.is_empty()).then(|| format!("note: {}", e.note)));
+                        let timing = timing_label(starts.as_ref().map(|s| s[ix]), lengths[ix]);
+                        label.extend((!timing.is_empty()).then(|| format!("planned {timing}")));
                         let mut full = format!("{}\n{}", e.label, e.detail);
                         if !e.note.is_empty() {
                             full = format!("{full}\nNote: {}", e.note);
@@ -1283,6 +1387,10 @@ impl Operator {
                                 });
                                 // An unknown item is written back as it was read, so a note on it wouldn't be saved.
                                 let menu = item(menu, "Note…", !unknown, |this, id, window, cx| this.edit_note(id, window, cx));
+                                // A header's section takes as long as its items.
+                                let menu = item(menu, "Length…", !unknown && !header, |this, id, window, cx| {
+                                    this.edit_length(id, window, cx)
+                                });
                                 // A song item's own arrangement, theme and lines per slide.
                                 let menu = arrangements::song_item_menu(menu, &entity, id, window, cx);
                                 let menu = item(menu.separator(), "Move to top", ix > 0, |this, id, window, cx| {
@@ -1383,6 +1491,9 @@ impl Operator {
                                             ),
                                     ),
                             ))
+                            .when(!timing.is_empty(), |d| {
+                                d.child(div().flex_none().mt_0p5().text_xs().text_color(theme.muted_foreground).child(timing))
+                            })
                             .children(note)
                             // One click selects, a double click loads (renames a header): a click
                             // never changes what the next press shows.
@@ -1918,6 +2029,68 @@ fn added_message(service: &str, before: Option<&str>, last: bool) -> String {
     }
 }
 
+/// A time field at `minutes` after midnight, on the locale's 12- or 24-hour clock.
+fn time_field(minutes: u32, window: &mut Window, cx: &mut Context<TimeFieldState>) -> TimeFieldState {
+    let cycle = if twelve_hour() { HourCycle::H12 } else { HourCycle::H23 };
+    let mut state = TimeFieldState::new(window, cx).hour_cycle(cycle);
+    let at = state.time().with().hour((minutes / 60) as i8).minute((minutes % 60) as i8).build();
+    if let Ok(at) = at {
+        state.set_time(at, window, cx);
+    }
+    state
+}
+
+/// Each entry's planned length in minutes: none for a header, whose section takes its items' time.
+pub(super) fn planned_lengths(entries: &[Entry]) -> Vec<Option<u32>> {
+    entries.iter().map(|e| e.planned_minutes.filter(|_| e.item.is_presentable())).collect()
+}
+
+/// Each row's planned start in minutes after midnight: `start` plus the lengths before it. An
+/// item without a length takes no time, so the times after it assume none.
+pub(super) fn planned_starts(start: u32, lengths: &[Option<u32>]) -> Vec<u32> {
+    lengths
+        .iter()
+        .scan(start, |at, minutes| {
+            let this = *at;
+            *at += minutes.unwrap_or(0);
+            Some(this)
+        })
+        .collect()
+}
+
+/// Behind (+) or ahead (-) in whole minutes, nearest: an item planned for `planned` (minutes after
+/// midnight) was loaded at `loaded` (seconds into the day). None when it was loaded before the
+/// service's `start`: the service hadn't started.
+// shortcut: compares times of day, so a service running past midnight reads wrong after 00:00; compare dates too if one is planned.
+fn pace(start: u32, planned: u32, loaded: f64) -> Option<i64> {
+    (loaded >= f64::from(start) * 60.).then(|| ((loaded - f64::from(planned) * 60.) / 60.).round() as i64)
+}
+
+/// "On time", "3 min behind", "2 min ahead".
+pub(super) fn pace_label(behind: i64) -> String {
+    match behind {
+        0 => "On time".into(),
+        b if b > 0 => format!("{b} min behind"),
+        b => format!("{} min ahead", -b),
+    }
+}
+
+/// A row's timing: its planned start (when the service has a start time) and length, "10:05 · 5 min".
+pub(super) fn timing_label(start: Option<u32>, minutes: Option<u32>) -> String {
+    [start.map(time_label), minutes.map(|m| format!("{m} min"))].into_iter().flatten().collect::<Vec<_>>().join(" · ")
+}
+
+/// The service's planned run from its start time and its items' `total` minutes: "10:00–11:15 ·
+/// 75 min", "Starts 10:00", "75 min planned", or empty with neither.
+pub(super) fn run_label(start: Option<u32>, total: u32) -> String {
+    match (start, total) {
+        (Some(start), 0) => format!("Starts {}", time_label(start)),
+        (Some(start), total) => format!("{}–{} · {total} min", time_label(start), time_label(start + total)),
+        (None, 0) => String::new(),
+        (None, total) => format!("{total} min planned"),
+    }
+}
+
 /// Whether the user's locale writes times on a 12-hour clock (its pattern has an AM/PM field).
 fn twelve_hour() -> bool {
     time_formatter().dateFormat().to_string().contains('a')
@@ -1942,14 +2115,14 @@ fn clock_text(left: Duration) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Entry, Item, added_message, clock_text, custom_slides, iso_date, iso_days, item_numbers, left_until,
+        Entry, Item, added_message, pace, pace_label, planned_lengths, planned_starts, timing_label, clock_text, custom_slides, iso_date, iso_days, item_numbers, left_until,
         order_services, parse_minutes, reinsert, resume_after_removal, step_index, unique_name, upcoming_instead,
     };
     use std::time::Duration;
 
     #[test]
     fn service_names_are_unique() {
-        let services = |names: &[&str]| names.iter().map(|n| (1, n.to_string(), None)).collect::<Vec<_>>();
+        let services = |names: &[&str]| names.iter().map(|n| (1, n.to_string(), None, None)).collect::<Vec<_>>();
         assert_eq!(unique_name("Sunday", &services(&[])), "Sunday");
         assert_eq!(unique_name("Sunday", &services(&["Sunday copy", "sunday"])), "Sunday");
         assert_eq!(unique_name("Sunday", &services(&["Sunday"])), "Sunday (2)");
@@ -2029,6 +2202,7 @@ mod tests {
             note: String::new(),
             arrangements: vec![],
             translated: false,
+            planned_minutes: None,
         };
         let header = || entry(Item::Header { title: "Word".into() });
         let custom = || entry(Item::Custom { title: String::new(), text: String::new(), theme_id: None });
@@ -2076,12 +2250,12 @@ mod tests {
     #[test]
     fn services_list_coming_up_then_past_then_undated() {
         let mut services = vec![
-            (1, "Undated old".to_string(), None),
-            (2, "Last week".to_string(), Some("2026-12-06".to_string())),
-            (3, "Next week".to_string(), Some("2026-12-20".to_string())),
-            (4, "Today".to_string(), Some("2026-12-13".to_string())),
-            (5, "Last month".to_string(), Some("2026-11-29".to_string())),
-            (6, "Undated new".to_string(), None),
+            (1, "Undated old".to_string(), None, None),
+            (2, "Last week".to_string(), Some("2026-12-06".to_string()), None),
+            (3, "Next week".to_string(), Some("2026-12-20".to_string()), None),
+            (4, "Today".to_string(), Some("2026-12-13".to_string()), None),
+            (5, "Last month".to_string(), Some("2026-11-29".to_string()), None),
+            (6, "Undated new".to_string(), None, None),
         ];
         // Newest first from the library.
         services.reverse();
@@ -2093,10 +2267,10 @@ mod tests {
     #[test]
     fn a_past_service_gives_way_to_the_next_one_at_launch() {
         let services = [
-            (1, "Last week".to_string(), Some("2026-12-06".to_string())),
-            (2, "Next week".to_string(), Some("2026-12-20".to_string())),
-            (3, "Sunday".to_string(), Some("2026-12-13".to_string())),
-            (4, "Undated".to_string(), None),
+            (1, "Last week".to_string(), Some("2026-12-06".to_string()), None),
+            (2, "Next week".to_string(), Some("2026-12-20".to_string()), None),
+            (3, "Sunday".to_string(), Some("2026-12-13".to_string()), None),
+            (4, "Undated".to_string(), None, None),
         ];
         let today = "2026-12-13";
         // The nearest dated today or later.
@@ -2146,5 +2320,53 @@ mod tests {
         // No text: one slide that shows only the theme's background.
         assert_eq!(custom_slides(""), [""]);
         assert_eq!(custom_slides(" \n\n"), [""]);
+    }
+
+    #[test]
+    fn planned_starts_add_up_lengths_and_pass_over_headers() {
+        let entry = |item: Item, minutes| Entry {
+            id: 1,
+            item,
+            label: "".into(),
+            detail: "".into(),
+            available: true,
+            note: String::new(),
+            arrangements: vec![],
+            translated: false,
+            planned_minutes: minutes,
+        };
+        let custom = |minutes| entry(Item::Custom { title: String::new(), text: String::new(), theme_id: None }, minutes);
+        // A length on a header (e.g. from a package) doesn't count: its section takes its items' time.
+        let header = entry(Item::Header { title: "Word".into() }, Some(30));
+        let entries = [header, custom(Some(5)), custom(None), custom(Some(20)), custom(Some(3))];
+        let lengths = planned_lengths(&entries);
+        assert_eq!(lengths, [None, Some(5), None, Some(20), Some(3)]);
+        // 10:00: the header and first item start then; an item without a length takes none.
+        assert_eq!(planned_starts(600, &lengths), [600, 600, 605, 605, 625]);
+        assert_eq!(lengths.iter().flatten().sum::<u32>(), 28);
+        assert_eq!(planned_starts(600, &[]), Vec::<u32>::new());
+    }
+
+    #[test]
+    fn pace_compares_when_an_item_was_loaded_with_its_planned_start() {
+        let at = |h: u32, m: u32, s: u32| f64::from(h * 3600 + m * 60 + s);
+        // Planned for 10:05 in a service starting 10:00.
+        assert_eq!(pace(600, 605, at(10, 8, 10)), Some(3));
+        assert_eq!(pace(600, 605, at(10, 3, 0)), Some(-2));
+        assert_eq!(pace(600, 605, at(10, 5, 29)), Some(0));
+        assert_eq!(pace(600, 605, at(10, 5, 31)), Some(1));
+        // Loaded before the start time (a pre-service loop): the service hasn't started.
+        assert_eq!(pace(600, 600, at(9, 55, 0)), None);
+        assert_eq!(pace(600, 600, at(10, 0, 0)), Some(0));
+        assert_eq!([pace_label(0), pace_label(3), pace_label(-2)], ["On time", "3 min behind", "2 min ahead"]);
+    }
+
+    #[test]
+    fn timing_reads_start_then_length() {
+        assert_eq!(timing_label(None, None), "");
+        assert_eq!(timing_label(None, Some(5)), "5 min");
+        let ten = super::time_label(600);
+        assert_eq!(timing_label(Some(600), None), ten);
+        assert_eq!(timing_label(Some(600), Some(5)), format!("{ten} · 5 min"));
     }
 }
