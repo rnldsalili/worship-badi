@@ -26,7 +26,7 @@ pub(super) struct Palette {
 
 #[derive(Clone)]
 enum Target {
-    Song(Song),
+    Song(Box<Song>),
     Passage(Reference),
     /// Service item by index.
     Entry(usize),
@@ -124,7 +124,7 @@ impl Operator {
         let target = self.palette.as_ref().and_then(|p| p.targets.get(at.section)?.get(at.row).cloned());
         self.close_palette(window, cx);
         match target {
-            Some(Target::Song(song)) => self.cue_song(song, window, cx),
+            Some(Target::Song(song)) => self.cue_song(*song, window, cx),
             Some(Target::Passage(r)) => self.cue_passage(r, window, cx),
             Some(Target::Entry(ix)) => self.load_entry(ix, window, cx),
             Some(Target::Black) => self.toggle_black(cx),
@@ -139,7 +139,7 @@ impl Operator {
         let mut groups: Vec<(&str, Vec<(CommandItem, Target)>)> = vec![];
         let songs = p.songs.iter().map(|s| {
             let label = if s.author.is_empty() { s.title.clone() } else { format!("{} · {}", s.title, s.author) };
-            (CommandItem::new().icon(IconName::Music).label(label), Target::Song(s.clone()))
+            (CommandItem::new().icon(IconName::Music).label(label), Target::Song(Box::new(s.clone())))
         });
         groups.push(("Songs", songs.collect()));
         let version = self.bibles.get(self.bible_ix).map_or("", |b| b.1.as_str());
