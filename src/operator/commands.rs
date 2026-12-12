@@ -11,11 +11,13 @@ enum Dropped {
     Package,
     Song,
     Bible,
+    /// An image, video, audio file or PDF, by its extension: it goes to the media bin.
+    Media,
     Other,
 }
 
 /// Bible XML is told apart by its root element; other text goes to the song importers, which
-/// report what they can't read. Binary files (images, videos, archives) are left alone.
+/// report what they can't read. Other binary files (archives…) are left alone.
 fn classify(head: &[u8]) -> Dropped {
     let utf16 = head.starts_with(&[0xff, 0xfe]) || head.starts_with(&[0xfe, 0xff]);
     if head.is_empty() || (!utf16 && head.contains(&0)) {
@@ -118,16 +120,18 @@ impl Operator {
     }
 
     /// Files dropped from Finder: service packages are imported as services, song files go through
-    /// the Library import, Bible XML through the Bible menu's import, and anything else is named in
-    /// a warning.
+    /// the Library import, Bible XML through the Bible menu's import, images, videos, audio and PDFs
+    /// into the media bin, and anything else is named in a warning.
     pub(super) fn import_dropped(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
-        let (mut songs, mut bibles, mut ignored) = (vec![], vec![], vec![]);
+        let (mut songs, mut bibles, mut media, mut ignored) = (vec![], vec![], vec![], vec![]);
         for path in paths {
             // Folders, song databases and binary song files (ProPresenter 7, PowerPoint, Word).
             let kind = if crate::package::is_package(path) {
                 Dropped::Package
             } else if crate::songimport::takes(path) {
                 Dropped::Song
+            } else if crate::media::MediaKind::of(path).is_some() {
+                Dropped::Media
             } else {
                 classify(&read_head(path))
             };
@@ -135,11 +139,12 @@ impl Operator {
                 Dropped::Package => self.import_package(path.clone(), None, window, cx),
                 Dropped::Song => songs.push(path.clone()),
                 Dropped::Bible => bibles.push(path.clone()),
+                Dropped::Media => media.push(path.clone()),
                 Dropped::Other => ignored.push(file_name(path)),
             }
         }
         if !ignored.is_empty() {
-            let message = format!("Not imported: {}. Drop song files, Bible XML or service packages here.", ignored.join(", "));
+            let message = format!("Not imported: {}. Drop song files, Bible XML, service packages or media here.", ignored.join(", "));
             window.push_notification(Notification::warning(message), cx);
         }
         if !songs.is_empty() {
@@ -147,6 +152,9 @@ impl Operator {
         }
         for path in bibles {
             self.import_bible_file(path, window, cx);
+        }
+        if !media.is_empty() {
+            self.import_media_files(media, window, cx);
         }
     }
 }

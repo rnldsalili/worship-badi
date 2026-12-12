@@ -1,0 +1,56 @@
+# Media bin
+
+Images, videos, audio and PDFs copied into the library and shown as slides: the Media tab, media service items, slide shows that advance by themselves, background audio. Cross-cutting rules: [rendering.md](../agents/rendering.md), [data.md](../agents/data.md), [ui.md](../agents/ui.md).
+
+## Source
+
+| Concern | Source |
+|---|---|
+| Kinds by extension, length and page probe, `Shown`/`Source`, drawing, PDF page rendering and cache | [media.rs](../../src/media.rs) (`MediaKind`, `probe`, `render`, `page_image`) |
+| Media tab, import, delete, slides of a media item, options menu, audio player, slide show, time left | [operator/media.rs](../../src/operator/media.rs) (`Bin`, `build_media`, `show_media`, `restart_slideshow`, `media_times`) |
+| `media` table (v11), `Item::Media`, `delete_media` | [db.rs](../../src/db.rs) |
+| Video takes and sound, play-once, seek, pause | [video.rs](../../src/video.rs) (`media_video`, `set_sound`, `progress`, `Player`) |
+| `Live.media`, drawing order, which take has sound | [output.rs](../../src/output.rs) |
+| Service rows, loading, first slide, readiness | `entry`, `load_item`, `first_slide`, `build_custom` in [operator/service.rs](../../src/operator/service.rs); `problems` in [operator/readiness.rs](../../src/operator/readiness.rs) |
+| Packages carrying media files | `PackedMedia`, `import_media_files` in [package.rs](../../src/package.rs) |
+
+## Library
+
+- Kinds: image, video, audio, PDF, by file extension (`MediaKind::of`; the list is in [media.rs](../../src/media.rs)). Other files are named in a warning.
+- Import (the tab's *+*, the empty state, or dropping files on the window) copies each file with `db::import_media` and reads a video's or audio file's length and a PDF's page count (`probe`) on a background thread, then records it (`add_media`). A copy that can't be read is removed. The tab shows "Copying N files…" meanwhile.
+- `media` rows store the file relative to `media/` like theme backgrounds ([data](../agents/data.md#current-contracts)); `Db::media` lists by name ignoring case and leaves out kinds this version doesn't know.
+- Delete (row menu, after a confirm) goes through `delete_media`: while a theme background is that file or a service's media item names it, nothing is deleted and a warning names them. Otherwise the row goes, and the file only if it is inside `media/`.
+- Rows: a 64×36 thumbnail (the image, a PDF's first page, an icon for video and audio), the name, the kind with length or pages. Click loads the file as an item with its first slide cued; ⌘-click picks files for a slide show (*Load* / *Add to service* / clear in the bar under the list).
+
+## Media items
+
+- `Item::Media { ids, name, fill, advance, repeat }`: media ids in order, the name shown in the service list (kept for deleted files), and options written only when set (`skip_serializing_if`), so a plain item is `{"kind":"media","ids":[…],"name":…}`. Older versions load it as `Item::Unknown`.
+- Slides (`media_shown`): an image is one slide, a PDF one per page, a video one, an audio file one that puts no picture up. Files deleted from the bin are left out; with none left the item is unavailable.
+- Media items reuse `Operator.custom` like custom slides; `bin.slides` holds each slide's `Shown` beside `Operator.slides`, cleared by every `build_slides`. `slide_live` gives a media slide no text and `Live.media` (none for audio); `SlideItem.text` carries the name so the slide list and VoiceOver work unchanged.
+- The theme is the default song theme: its background shows behind audio slides and in letterbox bars only where the picture doesn't cover (bars are black: `render` fills black).
+- The slide header shows an options menu instead of the theme menu (and no Edit): *Letterbox* (default) or *Fill the screen*; for pictures *Advance by hand* or every 5–30 s; for video and audio *Play again at the end*. Changes save to the service item (`update_item`) and rebuild in place via `restyle`.
+
+## Showing
+
+- Everything goes through `show` (cue, Next, click, lock, Black, Clear). `show_media` gives a video a new **take** (`fresh`), so it starts from the beginning; `restyle` keeps the playing take when the file is the same (`keep_take`), so an option change doesn't restart it.
+- Only the output plays a video's sound: `OutputView` calls `video::set_sound` with the live take, none while Black or with the output closed. Previews and thumbnails draw take 0, the shared muted looping player backgrounds use ([rendering](../agents/rendering.md#video-backgrounds)).
+- Audio: showing its slide starts it in the background (`bin.audio`, a `video::Player`); it plays on through other slides, Black and Clear until *Stop*. Its panel under NEXT has play/pause, stop, position (seeks on release) and volume sliders; playing again and seeking obey the output lock, pausing and stopping don't.
+- Slide show: showing a slide of an item with `advance` and two or more slides starts `bin.slideshow`. It moves on every N seconds (pure `advance`, tested), looping, keeping Black and layers, and follows in the slide list while the item is loaded. Any other `show` stops it; so do Esc, the logo, quick text or the test pattern, or the output showing another file. It keeps running under the lock.
+- Time left (`media_times`): under the LIVE preview and in the stage header, a live video's and the audio's time left and the slide show's next slide.
+- Stage display: a media slide's name stands in for its words, now and next ([stage](stage.md)).
+
+## PDF pages
+
+- Pages are rendered once per PDF on a background thread with Core Graphics (`CGPDFDocument`, CropBox, rotation, white page) to PNGs fitting 1920×1080 and 480×270, in `~/Library/Caches/worship-badi/pdf-pages/<name>-<hash of path, size, mtime>/`; a `pages` marker written last marks the folder complete. Until then the slide is black and windows redraw when done.
+- shortcut: pages fit 1920×1080, rendered pages stay cached after the PDF is deleted (both marked in source).
+
+## Services and packages
+
+- Service rows: *Images* icon, detail "Image", "Video · 3:20", "PDF · 12 pages", "Slide show · 4 files". The palette, `]`/`[` and `worshipbadi://item/<n>` treat it like any item.
+- *Check service…* reports files deleted from the bin and files missing from `media/` (`Lookup.media`).
+- Packages carry the files in `media/` (`Content.media`: id, name, kind, file); import reuses a file with the same name, kind and bytes, else copies it and probes it again rather than trusting the package, and maps `ids` (0 for a file not in the package) ([packages](packages.md)).
+
+## Tests and verification
+
+- Unit tests: `media.rs` (kinds, clock, rendering a two-page PDF to PNGs), `db.rs` (v10→v11 upgrade, listing and `delete_media` users, item JSON), `operator/media.rs` (slide-show timing, keeping a take, picked files), `readiness.rs` (deleted and missing files), `package.rs` (media round trip, reuse, a path out of the package). `tests/video.rs` covers play-once, pause, exact seek and replay (needs `ffmpeg`).
+- Not checked in the running app: the Media tab and its five-tab bar, import and delete, thumbnails, letterbox/fill on a projector, video sound on the output, the audio panel, slide shows, the stage's name and time left.

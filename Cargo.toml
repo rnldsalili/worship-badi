@@ -17,6 +17,8 @@ quick-xml = { version = "0.42.0", features = ["encoding"] }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+# Already in the tree via GPUI; the media bin saves rendered PDF pages as PNG (src/media.rs).
+image = { version = "0.25.10", default-features = false, features = ["png"] }
 
 # Already in the tree via GPUI; used to make the output window cover the menu bar.
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -30,7 +32,8 @@ objc2-core-foundation = { version = "0.3.2", default-features = false, features 
 objc2-core-video = { version = "0.3.2", default-features = false, features = ["std", "CVBuffer", "CVImageBuffer", "CVPixelBuffer"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSDate", "NSDateFormatter", "NSBundle", "NSDictionary", "NSError", "NSFormatter", "NSLocale", "NSString", "NSTimeZone", "NSURL", "NSValue"] }
 # Already in the tree via GPUI; print hand-outs (src/operator/print/): Core Text sets the text, a CGPDFContext writes it.
-objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGAffineTransform", "CGColor", "CGContext", "CGPDFContext", "CGPDFDocument", "CGPath"] }
+# The media bin (src/media.rs) draws PDF pages into a bitmap context.
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGAffineTransform", "CGBitmapContext", "CGColor", "CGColorSpace", "CGContext", "CGImage", "CGPDFContext", "CGPDFDocument", "CGPDFPage", "CGPath"] }
 objc2-core-text = { version = "0.3.2", default-features = false, features = ["std", "CTFont", "CTFontTraits", "CTFrame", "CTFramesetter", "CTLine", "CTStringAttributes", "objc2-core-graphics"] }
 
 # AVFoundation reports player status on the main thread; libtest runs tests on other threads.

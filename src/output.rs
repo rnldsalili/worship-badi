@@ -1,6 +1,7 @@
 //! What is on screen: shared live state, the projection window, and the slide renderer
 //! used by both the output window and the operator's preview.
 use crate::layers::{self, Layers, Message};
+use crate::media::{self, Shown};
 use crate::theme::{Background, CaptionPosition, HAlign, Theme, VAlign};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -38,6 +39,9 @@ pub struct Live {
     /// Audience message, corner overlay, captions and Clear background: kept across slide changes,
     /// hidden by the test pattern (message, overlay, captions) and by Black ([layers](crate::layers)).
     pub layers: Layers,
+    /// A media-bin image, PDF page or video covering the background and text; it comes and goes
+    /// with the text's fade. Only the output plays a video's sound ([media](crate::media)).
+    pub media: Option<Arc<Shown>>,
 }
 
 pub struct OutputView {
@@ -77,11 +81,15 @@ impl OutputView {
             if text {
                 this.prev_text = Some((this.shown.clone(), now));
             }
+            crate::video::set_sound(sound(&new), cx);
             this.shown = new;
             cx.notify();
         })
         .detach();
+        // Closing the output silences a media video; the previews never play sound.
+        cx.on_release(|_, cx| crate::video::set_sound(None, cx)).detach();
         let shown = live.read(cx).clone();
+        crate::video::set_sound(sound(&shown), cx);
         Self { shown, prev_text: None, prev_bg: None, prev_message: None, black_fade: None }
     }
 
@@ -125,6 +133,11 @@ fn fades(old: &Live, new: &Live) -> (bool, bool) {
         || old.theme.dim != new.theme.dim
         || old.layers.hide_background != new.layers.hide_background;
     (text, background)
+}
+
+/// The media video whose sound the output plays: the one on screen, unless Black is on.
+fn sound(live: &Live) -> Option<(&std::path::Path, u64)> {
+    live.media.as_deref().filter(|_| !live.black).and_then(Shown::sound)
 }
 
 /// The background behind the text: the theme's, or None for Clear background's black.
@@ -189,8 +202,10 @@ impl Render for OutputView {
         };
         let fade = ease_in_out(text_t);
         root.when_some(self.prev_text.as_ref(), |d, (old, _)| {
-            d.child(layer(render_text(old, size, window)).opacity(1.0 - fade))
+            d.children(old.media.as_ref().map(|m| layer(media::render(m, size, window, cx)).opacity(1.0 - fade)))
+                .child(layer(render_text(old, size, window)).opacity(1.0 - fade))
         })
+        .children(self.shown.media.as_ref().map(|m| layer(media::render(m, size, window, cx)).opacity(fade)))
         .child(layer(render_text(&self.shown, size, window)).opacity(fade))
         // Overlay, then the message fading in over the one it replaces, then the captions (never
         // faded: they change word by word); the test pattern hides them all.
@@ -228,7 +243,7 @@ pub fn cover_screen(window: &Window) {
     ns_window.setFrame_display(screen.frame(), true);
 }
 
-/// A whole slide (background, text, overlay, message, captions and the black overlay) sized to fit `size`.
+/// A whole slide (background, media, text, overlay, message, captions and the black overlay) sized to fit `size`.
 /// Everything is a proportion of `size`, so the operator's small previews look exactly like the
 /// output. Thumbnails and NEXT pass slides with no layers.
 pub fn render_slide(live: &Live, size: Size<Pixels>, window: &mut Window, cx: &mut App) -> Div {
@@ -237,6 +252,7 @@ pub fn render_slide(live: &Live, size: Size<Pixels>, window: &mut Window, cx: &m
         .relative()
         .overflow_hidden()
         .child(render_backdrop(backdrop(live).as_deref(), window, cx).absolute().inset_0())
+        .children(live.media.as_ref().map(|m| media::render(m, size, window, cx).absolute().inset_0()))
         .child(render_text(live, size, window).absolute().inset_0())
         .when(!live.test_pattern, |d| {
             let overlay = live.layers.overlay.as_ref().map(|o| layers::render_overlay(o, size));
@@ -539,7 +555,7 @@ pub fn render_test_pattern(size: Size<Pixels>) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::{Live, effect_copies, fades, fit_font, fraction, plain_text, transition};
+    use super::{Live, effect_copies, fades, fit_font, fraction, plain_text, sound, transition};
     use crate::theme::{Background, Outline, Shadow, Theme};
     use std::sync::Arc;
     use std::time::Duration;
@@ -587,6 +603,22 @@ mod tests {
     fn the_test_pattern_replaces_the_text() {
         let slide = Live { text: "one".into(), ..Live::default() };
         assert_eq!(fades(&slide, &Live { test_pattern: true, ..slide.clone() }), (true, false));
+    }
+
+    #[test]
+    fn media_fades_with_the_text_and_black_keeps_it_quiet() {
+        use crate::media::{Shown, Source};
+        let shown = |path: &str, take| {
+            Some(Arc::new(Shown { name: "v".into(), source: Source::Video(path.into()), fill: false, repeat: false, take }))
+        };
+        let video = Live { media: shown("/m/a.mp4", 3), ..Live::default() };
+        // A new file, or the same one shown again (a new take), crossfades like text; the background stays.
+        assert_eq!(fades(&Live::default(), &video), (true, false));
+        assert_eq!(fades(&video, &Live { media: shown("/m/a.mp4", 4), ..video.clone() }), (true, false));
+        // The live take has the sound, until Black; take 0 (previews) never does.
+        assert_eq!(sound(&video), Some((std::path::Path::new("/m/a.mp4"), 3)));
+        assert_eq!(sound(&Live { black: true, ..video.clone() }), None);
+        assert_eq!(sound(&Live { media: shown("/m/a.mp4", 0), ..Live::default() }), None);
     }
 
     #[test]

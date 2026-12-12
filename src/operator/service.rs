@@ -209,6 +209,10 @@ impl Operator {
                 (named(label, "Countdown"), detail, true)
             }
             Item::Header { title } => (named(title, "Section"), "Header".into(), true),
+            Item::Media { ids, name, .. } => {
+                let (detail, available) = self.media_entry(ids);
+                (named(name, "Media"), detail, available)
+            }
             Item::Unknown(_) => ("Unknown item".into(), "Saved by a newer version".into(), false),
         };
         Entry { id, item, label: label.into(), detail: detail.into(), available, note, arrangements, translated }
@@ -483,13 +487,14 @@ impl Operator {
         Some(id)
     }
 
-    /// "Add to service" in the slide header: the loaded song or passage, which then counts as
-    /// loaded from the service. Also puts it back once it was taken out (REMOVED).
+    /// "Add to service" in the slide header: the loaded song, passage or media, which then counts
+    /// as loaded from the service. Also puts it back once it was taken out (REMOVED).
     pub(super) fn add_loaded(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let item = match (&self.song, &self.chapter) {
+        let item = match (&self.song, &self.chapter, &self.custom) {
             // Taken out of the service and put back: with its choices.
-            (Some(song), _) => self.song_item.clone().unwrap_or_else(|| Item::song(song.id, song.title.clone())),
-            (None, Some(ch)) => passage_item(ch, &self.item_title),
+            (Some(song), ..) => self.song_item.clone().unwrap_or_else(|| Item::song(song.id, song.title.clone())),
+            (None, Some(ch), _) => passage_item(ch, &self.item_title),
+            (None, None, Some(media @ Item::Media { .. })) => media.clone(),
             _ => return,
         };
         if let Some(id) = self.add_to_service(item, window, cx) {
@@ -651,7 +656,15 @@ impl Operator {
                 self.reset_position();
                 true
             }
-            Item::Passage { .. } | Item::Header { .. } | Item::Unknown(_) => false,
+            Item::Media { .. } if entry.available => {
+                self.song = None;
+                self.chapter = None;
+                self.custom = Some(entry.item.clone());
+                self.build_slides(cx);
+                self.reset_position();
+                true
+            }
+            Item::Passage { .. } | Item::Media { .. } | Item::Header { .. } | Item::Unknown(_) => false,
         };
         if !loaded {
             self.song = None;
@@ -744,6 +757,13 @@ impl Operator {
                 let theme = theme::pick(&prefs.themes, &[item_theme(&entry.item), prefs.song_theme]);
                 (item_slides(&entry.item), 0, Arc::default(), "".into(), theme)
             }
+            // The first file shows as itself; audio shows the background it plays over.
+            Item::Media { .. } => {
+                let media = self.media_shown(&entry.item).into_iter().next()?;
+                let theme = theme::pick(&prefs.themes, &[prefs.song_theme]);
+                let media = (!matches!(media.source, crate::media::Source::Audio(_))).then_some(media);
+                return Some((Live { theme, media, ..Live::default() }, "".into()));
+            }
             Item::Passage { .. } | Item::Header { .. } | Item::Unknown(_) => return None,
         };
         let slide = slides.get(ix)?;
@@ -769,11 +789,12 @@ impl Operator {
         self.slides.is_empty() || (!self.cleared && self.live_ix.is_some_and(|ix| ix >= last))
     }
 
-    /// The loaded custom slide's or countdown's slides and theme.
+    /// The loaded custom slide's, countdown's or media item's slides and theme.
     pub(super) fn build_custom(&mut self, item: &Item, prefs: &Prefs) {
         let (title, kind) = match item {
             Item::Custom { title, .. } => (title, "Custom slide"),
             Item::Countdown { label, .. } => (label, "Countdown"),
+            Item::Media { .. } => return self.build_media(item, prefs),
             _ => return,
         };
         self.slides = item_slides(item);
@@ -1225,6 +1246,7 @@ impl Operator {
                             Item::Custom { .. } => IconName::StickyNote,
                             Item::Countdown { .. } => IconName::Timer,
                             Item::Header { .. } => IconName::Heading,
+                            Item::Media { .. } => IconName::Images,
                             Item::Unknown(_) => IconName::CircleAlert,
                         };
                         let note = (!e.note.is_empty()).then(|| {

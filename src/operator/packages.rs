@@ -81,6 +81,8 @@ impl Operator {
                         cx.notify();
                     });
                 }
+                // Before the service, whose media items look their files up in the bin.
+                this.reload_media(window, cx);
                 this.reload_services(Some(id), window, cx);
                 this.set_tab(2, window, cx);
                 let message = summary.message(&name);

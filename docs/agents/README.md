@@ -16,7 +16,7 @@ Do not read every doc by default. Search a symbol or path first and read its own
 - macOS app for a church's projection operator: songs and Bible passages go to a second display.
 - Four windows: the **operator** (library, slides, previews), the **output** (borderless, on the projector), the optional **stage display** (for the band) and **Settings**.
 - What is on screen is one shared `Live` value; the output and every preview draw it with the same renderer.
-- One SQLite file holds songs, imported Bibles, themes, settings and song usage. Background images and videos are copied into `media/` beside it.
+- One SQLite file holds songs, imported Bibles, themes, settings, song usage and the media bin's records. Background files and media-bin files (images, videos, audio, PDFs) are copied into `media/` beside it.
 - Themes (text style, layout, background) are JSON rows; a song may pick one, otherwise the default song theme applies. Bible passages share one theme.
 - Nothing leaves the machine: crashes and errors go to local log files only; the Sermon Listener recognizes speech on the device and stores nothing.
 
@@ -52,6 +52,7 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | Print (⌘P), PDF, run sheet, lyric sheets, hand-outs, page setup, Preview, Core Text, CGPDFContext | [print.md](../features/print.md) | [ui.md](ui.md), [data.md](data.md) |
 | Service packages (`.wbservice`), export/import service, shared inbox folder, Inbox menu, `inbox_dir`, `inbox_seen` | [packages.md](../features/packages.md) | [services.md](../features/services.md), [data.md](data.md) |
 | Sermon Listener, ⌘⇧L, Listen tab, speech recognition, spoken references, microphone permission, `listener_locale`, live captions on the output, ⌘⇧C, `captions` setting | [listener.md](../features/listener.md) | [ui.md](ui.md), [bible.md](../features/bible.md) |
+| Media bin, Media tab, images/videos/audio/PDFs as slides, `media` table, media service items, letterbox/fill, slide show auto-advance, background audio, video sound, PDF pages | [media.md](../features/media.md) | [rendering.md](rendering.md), [services.md](../features/services.md) |
 
 ## Source map
 
@@ -72,6 +73,7 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | `src/operator/print/` | [print.md](../features/print.md) |
 | `src/package.rs`, `src/inbox.rs`, `src/operator/packages.rs` | [packages.md](../features/packages.md) |
 | `src/listener.rs`, `src/operator/listener.rs`, `src/settings/captions.rs` | [listener.md](../features/listener.md) |
+| `src/media.rs`, `src/operator/media.rs` | [media.md](../features/media.md) |
 | `src/songfile.rs`, `src/songimport/`, `src/backup.rs`, `src/settings/library.rs`, `src/duplicates.rs`, `src/settings/duplicates.rs` | [library-files.md](../features/library-files.md) |
 | `Cargo.toml`, `rust-toolchain.toml` | [development.md](development.md) |
 | `scripts/`, `assets/icon/`, `assets/logo/` | [release.md](../release.md) |

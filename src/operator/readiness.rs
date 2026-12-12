@@ -21,6 +21,8 @@ pub(super) struct Lookup<'a> {
     pub song: &'a dyn Fn(i64) -> Option<Song>,
     pub prefs: &'a Prefs,
     pub exists: &'a dyn Fn(&Path) -> bool,
+    /// The media bin's file by id.
+    pub media: &'a dyn Fn(i64) -> Option<crate::db::Media>,
     /// Minutes since local midnight, when the service is dated today; else None.
     pub now: Option<u32>,
     /// The installed Bible translations, for passages' second translations.
@@ -46,7 +48,7 @@ pub(super) fn problems(entries: &[Entry], lookup: &Lookup) -> Vec<Problem> {
             Item::Custom { .. } | Item::Countdown { .. } => {
                 Some(theme::pick(&prefs.themes, &[item_theme(&e.item), prefs.song_theme]))
             }
-            Item::Header { .. } | Item::Unknown(_) => None,
+            Item::Header { .. } | Item::Media { .. } | Item::Unknown(_) => None,
         };
         let media = theme.as_ref().and_then(|t| match &t.background {
             Background::Image(path) | Background::Video(path) => Some((t.name.clone(), path)),
@@ -69,6 +71,17 @@ pub(super) fn problems(entries: &[Entry], lookup: &Lookup) -> Vec<Problem> {
             }
             Item::Unknown(_) => add(false, "Saved by a newer version of Worship Badi".into()),
             _ => {}
+        }
+        if let Item::Media { ids, .. } = &e.item {
+            let files: Vec<_> = ids.iter().filter_map(|id| (lookup.media)(*id)).collect();
+            match ids.len() - files.len() {
+                0 => {}
+                _ if ids.len() == 1 => add(false, "Its file was deleted from the media bin".into()),
+                n => add(false, format!("{n} of its {} files were deleted from the media bin", ids.len())),
+            }
+            for m in files.iter().filter(|m| !(lookup.exists)(&m.path)) {
+                add(false, format!("The file of \"{}\" is missing from the library folder", m.name));
+            }
         }
         if let Some(song) = &song {
             for problem in arrangement_problems(&song.lyrics, &song.arrangement) {
@@ -104,8 +117,9 @@ impl Operator {
         let db = self.db.clone();
         let prefs = self.prefs.read(cx).clone();
         let song = |id| db.song(id).inspect_err(|e| log::error!("{e:#}")).ok().flatten();
+        let media = |id| self.media_file(id).cloned();
         let bibles = self.bibles.clone();
-        let lookup = Lookup { song: &song, prefs: &prefs, exists: &|path: &Path| path.exists(), now, bibles: &bibles };
+        let lookup = Lookup { song: &song, prefs: &prefs, exists: &|path: &Path| path.exists(), media: &media, now, bibles: &bibles };
         let numbers = item_numbers(&self.service);
         let items = numbers.iter().flatten().count();
         let rows: Rc<[Row]> = problems(&self.service, &lookup)
@@ -187,6 +201,7 @@ impl Operator {
 mod tests {
     // Not `super::*`: GPUI's `test` attribute would shadow the standard one.
     use super::{Background, Entry, Item, Lookup, Path, Prefs, Song, Theme, problems};
+    use crate::db::{Media, MediaKind};
     use std::sync::Arc;
 
     fn entry(item: Item, available: bool) -> Entry {
@@ -224,8 +239,13 @@ mod tests {
             _ => None,
         };
         let exists = |path: &Path| path == Path::new("/media/here.mp4");
+        let media = |id| {
+            let path = if id == 1 { "/media/here.mp4" } else { "/media/gone.png" };
+            let kind = if id == 1 { MediaKind::Video } else { MediaKind::Image };
+            (id < 3).then(|| Media { id, name: format!("M{id}"), path: path.into(), kind, duration_ms: 0, pages: 0 })
+        };
         let bibles = [(9, "KJV".to_string())];
-        let lookup = Lookup { song: &song, prefs: &prefs, exists: &exists, now, bibles: &bibles };
+        let lookup = Lookup { song: &song, prefs: &prefs, exists: &exists, media: &media, now, bibles: &bibles };
         problems(entries, &lookup).into_iter().map(|p| (p.ix, p.warning, p.text)).collect()
     }
 
@@ -306,5 +326,17 @@ mod tests {
         let past = found(&entries, Some(10 * 60));
         assert_eq!(past.iter().map(|p| (p.0, p.1)).collect::<Vec<_>>(), [(0, false)]);
         assert!(past[0].2.ends_with("which has passed: it shows 0:00"), "{}", past[0].2);
+    }
+
+    #[test]
+    fn media_items_report_deleted_and_missing_files() {
+        let media = |ids: Vec<i64>| entry(Item::Media { ids, name: "".into(), fill: false, advance: None, repeat: false }, true);
+        let entries = [media(vec![1]), media(vec![2]), media(vec![9]), media(vec![1, 9, 8])];
+        let texts = found(&entries, None);
+        let at = |ix: usize| texts.iter().filter(|t| t.0 == ix).map(|t| (t.1, t.2.as_str())).collect::<Vec<_>>();
+        assert_eq!(at(0), []);
+        assert_eq!(at(1), [(false, "The file of \"M2\" is missing from the library folder")]);
+        assert_eq!(at(2), [(false, "Its file was deleted from the media bin")]);
+        assert_eq!(at(3), [(false, "2 of its 3 files were deleted from the media bin")]);
     }
 }

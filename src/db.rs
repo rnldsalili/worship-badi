@@ -1,5 +1,6 @@
 //! SQLite library: songs, imported bibles, themes, services, settings.
 use crate::bible::{Book, ParsedBible, Verse};
+pub use crate::media::MediaKind;
 use crate::theme::{Background, Theme, VAlign};
 use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -105,6 +106,21 @@ pub enum Item {
     /// A divider in the service list ("Worship", "Word"). Never loaded: stepping, numbering and
     /// what comes next pass over it (`is_presentable`).
     Header { title: String },
+    /// Files of the media bin (`media` table, v10) by id, in order: an image is one slide, a PDF one
+    /// per page, a video one that plays with its sound, audio plays in the background. Several make
+    /// a slide show. `name` is kept for when the files are deleted. `fill` crops to fill the screen
+    /// instead of letterboxing; `advance` moves on every so many seconds, looping; `repeat` plays a
+    /// video or audio file again at its end.
+    Media {
+        ids: Vec<i64>,
+        name: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        fill: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        advance: Option<u32>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        repeat: bool,
+    },
     /// Saved by a newer or broken version; shown as unavailable. Holds the row's JSON as it was,
     /// which saving writes back unchanged (`save_service_items`), so a downgrade loses nothing.
     #[serde(skip)]
@@ -137,6 +153,21 @@ impl Item {
             ..song
         }
     }
+}
+
+/// A file of the media bin (`media` table, v10), copied into `media/` like theme backgrounds.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Media {
+    /// 0 = not yet saved.
+    pub id: i64,
+    pub name: String,
+    /// Absolute once loaded; stored relative to `media/` (`media_relative`).
+    pub path: PathBuf,
+    pub kind: MediaKind,
+    /// A video's or audio file's length; 0 = unknown.
+    pub duration_ms: u64,
+    /// A PDF's pages; 0 for the other kinds.
+    pub pages: u32,
 }
 
 /// A service item as stored: the item's JSON with the operator's `note` beside its fields.
@@ -342,6 +373,21 @@ PRAGMA user_version = 10;
 COMMIT;
 ";
 
+/// The media bin: images, videos, audio and PDFs copied into `media/`, `file` relative to it.
+const MIGRATE_V11: &str = "
+BEGIN;
+CREATE TABLE IF NOT EXISTS media (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    file TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    pages INTEGER NOT NULL DEFAULT 0
+);
+PRAGMA user_version = 11;
+COMMIT;
+";
+
 /// Settings naming the theme used by songs without their own and by Bible passages.
 const THEME_SETTINGS: [&str; 2] = ["song_theme", "bible_theme"];
 
@@ -541,6 +587,9 @@ impl Db {
         }
         if version < 10 {
             conn.execute_batch(MIGRATE_V10)?;
+        }
+        if version < 11 {
+            conn.execute_batch(MIGRATE_V11)?;
         }
         Ok(Db { conn, media })
     }
@@ -1239,6 +1288,75 @@ impl Db {
     }
 }
 
+/// The media bin.
+impl Db {
+    /// Every file in the media bin, by name (case ignored), with paths resolved in the media folder.
+    /// A kind a newer version added is left out.
+    pub fn media(&self) -> Result<Vec<Media>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, name, file, kind, duration_ms, pages FROM media ORDER BY name COLLATE NOCASE, id")?;
+        let rows = stmt.query_map([], |r| {
+            let (file, kind): (String, String) = (r.get(2)?, r.get(3)?);
+            Ok(MediaKind::parse(&kind).map(|kind| Media {
+                id: r.get(0).unwrap_or_default(),
+                name: r.get(1).unwrap_or_default(),
+                path: media_absolute(Path::new(&file), &self.media),
+                kind,
+                duration_ms: r.get::<_, i64>(4).unwrap_or_default().max(0) as u64,
+                pages: r.get(5).unwrap_or_default(),
+            }))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?.into_iter().flatten().collect())
+    }
+
+    /// Records a file already copied into the media folder (`import_media`). Returns its id.
+    pub fn add_media(&self, m: &Media) -> Result<i64> {
+        let file = media_relative(&m.path, &self.media);
+        self.conn.execute(
+            "INSERT INTO media (name, file, kind, duration_ms, pages) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![m.name, file.to_string_lossy(), m.kind.as_str(), m.duration_ms as i64, m.pages],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    /// Deletes media `id` and its file, unless a theme shows the file or a service holds it: then
+    /// nothing is deleted and those are returned, named for the operator ("service \"Sunday\"").
+    pub fn delete_media(&self, id: i64) -> Result<Vec<String>> {
+        let Some(m) = self.media()?.into_iter().find(|m| m.id == id) else { return Ok(vec![]) };
+        let mut users: Vec<String> = self
+            .themes()?
+            .into_iter()
+            .filter(|t| matches!(&t.background, Background::Image(p) | Background::Video(p) if *p == m.path))
+            .map(|t| format!("theme \"{}\"", t.name))
+            .collect();
+        let mut stmt = self.conn.prepare(
+            "SELECT services.name, service_items.data FROM service_items
+             JOIN services ON services.id = service_items.service_id ORDER BY services.id",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        for row in rows {
+            let (service, data) = row?;
+            let holds = matches!(serde_json::from_str::<ServiceItem>(&data),
+                Ok(ServiceItem { item: Item::Media { ids, .. }, .. }) if ids.contains(&id));
+            let name = format!("service \"{service}\"");
+            if holds && !users.contains(&name) {
+                users.push(name);
+            }
+        }
+        if users.is_empty() {
+            self.conn.execute("DELETE FROM media WHERE id = ?1", [id])?;
+            // Only ever a file the bin copied into the media folder.
+            if m.path.starts_with(&self.media)
+                && let Err(e) = std::fs::remove_file(&m.path)
+            {
+                log::warn!("can't delete {}: {e}", m.path.display());
+            }
+        }
+        Ok(users)
+    }
+}
+
 /// Copies `src` into the media folder `dir` (`Db::media_dir`), keeping its name and extension
 /// (`name-2.jpg` when taken), and returns the copy's path. Needs no `Db`, so it runs on any thread.
 pub fn import_media(dir: &Path, src: &Path) -> Result<PathBuf> {
@@ -1411,7 +1529,7 @@ mod tests {
         }
         let db = Db::open(&path)?;
         let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 10);
+        assert_eq!(version, 11);
         let old = db.search_songs("")?.remove(0);
         assert_eq!((old.title.as_str(), old.author.as_str(), old.lyrics.as_str()), ("Old", "Me", "la la"));
         assert_eq!((old.arrangement, old.copyright, old.ccli), (String::new(), String::new(), String::new()));
@@ -1425,7 +1543,7 @@ mod tests {
 
         let db = Db::open_in_memory()?;
         let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 10);
+        assert_eq!(version, 11);
         Ok(())
     }
 
@@ -1648,7 +1766,7 @@ mod tests {
         }
         let db = Db::open(&path)?;
         let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 10);
+        assert_eq!(version, 11);
         let old = db.search_songs("")?.remove(0);
         assert_eq!((old.title.as_str(), old.theme_id), ("Old", Some(7)));
         assert_eq!(db.setting("k")?.as_deref(), Some("v"));
@@ -1723,7 +1841,7 @@ mod tests {
         }
         let db = Db::open(&path)?;
         let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 10);
+        assert_eq!(version, 11);
         // Old services are undated, and their items load without notes.
         assert_eq!(db.services()?, vec![(1, "Old".into(), None)]);
         assert_eq!(db.service_items(1)?, vec![ServiceItem { id: 1, ..ServiceItem::new(custom("Hi")) }]);
@@ -1756,7 +1874,7 @@ mod tests {
             assert_eq!(found, 0);
         }
         let db = Db::open(&path)?;
-        assert_eq!(db.schema_version()?, 10);
+        assert_eq!(db.schema_version()?, 11);
         let find = |q: &str| -> Result<Vec<String>> { Ok(titles(db.search_songs(q)?)) };
         assert_eq!(find("glory king")?, ["Crowns"]);
         assert_eq!(find("me crowns")?, ["Crowns"]);
@@ -1797,7 +1915,7 @@ mod tests {
             index_song(&conn, 1, "Amazing grace", "")?;
         }
         let db = Db::open(&path)?;
-        assert_eq!(db.schema_version()?, 10);
+        assert_eq!(db.schema_version()?, 11);
         let find = |q: &str| -> Result<Vec<String>> { Ok(titles(db.search_songs(q)?)) };
         // Still searchable as it was, with no translation yet.
         assert_eq!(find("amazing")?, ["Grace"]);
@@ -1839,7 +1957,7 @@ mod tests {
             conn.execute("INSERT INTO service_items (service_id, position, data) VALUES (1, 0, ?1)", [data])?;
         }
         let db = Db::open(&path)?;
-        assert_eq!(db.schema_version()?, 10);
+        assert_eq!(db.schema_version()?, 11);
         // Songs have no named arrangements yet, and items saved before have no choices.
         let mut old = db.song(1)?.unwrap();
         assert_eq!((old.arrangement.as_str(), old.arrangements.len()), ("V1 V1", 0));
@@ -1848,11 +1966,83 @@ mod tests {
         db.save_song(&old)?;
         assert_eq!(db.song(1)?.unwrap().arrangements, old.arrangements);
         drop(db);
-        assert_eq!(Db::open(&path)?.schema_version()?, 10);
+        assert_eq!(Db::open(&path)?.schema_version()?, 11);
         for ext in ["", "-wal", "-shm"] {
             let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
         }
         Ok(())
+    }
+
+    #[test]
+    fn migrates_v10_to_v11_with_the_media_bin() -> Result<()> {
+        let path = std::env::temp_dir().join(format!("worship-badi-v10-v11-test-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        {
+            // A v10 library: today's schema without the media table.
+            let db = Db::open(&path)?;
+            db.conn.execute_batch("DROP TABLE media; PRAGMA user_version = 10;")?;
+            db.create_service("Sunday")?;
+        }
+        let db = Db::open(&path)?;
+        assert_eq!(db.schema_version()?, 11);
+        assert_eq!(db.media()?, vec![]);
+        assert_eq!(db.services()?.len(), 1);
+        let clip = Media { id: 0, name: "Clip".into(), path: "/elsewhere/clip.mp4".into(), kind: MediaKind::Video, duration_ms: 1500, pages: 0 };
+        let id = db.add_media(&clip)?;
+        assert_eq!(db.media()?, vec![Media { id, ..clip }]);
+        drop(db);
+        assert_eq!(Db::open(&path)?.schema_version()?, 11);
+        for ext in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_media_bin_keeps_a_file_while_something_uses_it() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let dir = db.media_dir();
+        let file = |name: &str, kind| -> Result<Media> {
+            let path = dir.join(name);
+            std::fs::write(&path, b"x")?;
+            let mut m = Media { id: 0, name: name.into(), path, kind, duration_ms: 61_000, pages: 0 };
+            m.id = db.add_media(&m)?;
+            Ok(m)
+        };
+        let (song, deck, bg) = (file("song.mp3", MediaKind::Audio)?, file("Deck.pdf", MediaKind::Pdf)?, file("bg.jpg", MediaKind::Image)?);
+        // By name ignoring case; stored relative to the media folder, read back absolute.
+        assert_eq!(db.media()?, vec![bg.clone(), deck.clone(), song.clone()]);
+        let stored: String = db.conn.query_row("SELECT file FROM media WHERE id = ?1", [song.id], |r| r.get(0))?;
+        assert_eq!(stored, "song.mp3");
+        // A kind this version doesn't know is left out.
+        db.conn.execute("INSERT INTO media (name, file, kind) VALUES ('Poll', 'p.x', 'poll')", [])?;
+        assert_eq!(db.media()?.len(), 3);
+
+        // Used by a service or a theme: kept, and the users named.
+        let service = db.create_service("Sunday")?;
+        let show = Item::Media { ids: vec![deck.id, song.id], name: "Deck".into(), fill: false, advance: Some(10), repeat: false };
+        db.save_service_items(service, &[ServiceItem::new(show)])?;
+        db.save_theme(&Theme { name: "Photo".into(), background: Background::Image(bg.path.clone()), ..Theme::default() })?;
+        assert_eq!(db.delete_media(song.id)?, ["service \"Sunday\""]);
+        assert_eq!(db.delete_media(bg.id)?, ["theme \"Photo\""]);
+        assert!(song.path.exists() && bg.path.exists());
+        // Out of the service: the record and the file go.
+        db.save_service_items(service, &[])?;
+        assert_eq!(db.delete_media(song.id)?, Vec::<String>::new());
+        assert!(!song.path.exists());
+        assert_eq!(db.media()?, vec![bg, deck]);
+        Ok(())
+    }
+
+    #[test]
+    fn media_items_store_only_the_options_they_change() {
+        let plain = Item::Media { ids: vec![3, 1], name: "Welcome".into(), fill: false, advance: None, repeat: false };
+        let json = serde_json::to_value(ServiceItem::new(plain.clone())).unwrap();
+        assert_eq!(json, serde_json::json!({"kind": "media", "ids": [3, 1], "name": "Welcome"}));
+        assert_eq!(serde_json::from_value::<ServiceItem>(json).unwrap().item, plain);
+        let options = Item::Media { ids: vec![3], name: "".into(), fill: true, advance: Some(8), repeat: true };
+        let json = serde_json::to_string(&ServiceItem::new(options.clone())).unwrap();
+        assert_eq!(serde_json::from_str::<ServiceItem>(&json).unwrap().item, options);
     }
 
     #[test]
@@ -2230,7 +2420,7 @@ mod tests {
             conn.execute("INSERT INTO settings (key, value) VALUES ('k', 'v')", [])?;
         }
         let db = Db::open(&path)?;
-        assert_eq!(db.schema_version()?, 10);
+        assert_eq!(db.schema_version()?, 11);
         let old = db.search_songs("land")?.remove(0);
         let expected = Song {
             id: old.id,
@@ -2259,7 +2449,7 @@ mod tests {
         assert_eq!(n, 0);
         drop(db);
         // Reopening an up-to-date library is a no-op.
-        assert_eq!(Db::open(&path)?.schema_version()?, 10);
+        assert_eq!(Db::open(&path)?.schema_version()?, 11);
         for ext in ["", "-wal", "-shm"] {
             let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
         }
@@ -2304,7 +2494,7 @@ mod tests {
         }
         let db = Db::open(&path)?;
         let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 10);
+        assert_eq!(version, 11);
         let old = db.search_songs("")?.remove(0);
         assert_eq!((old.title.as_str(), old.ccli.as_str(), old.theme_id), ("Old", "42", None));
         let themes = db.themes()?;

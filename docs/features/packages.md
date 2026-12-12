@@ -11,14 +11,16 @@ A `.wbservice` file carries one service with everything it needs, so a worship l
 | *Import service…*, *Export service…*, dropped packages, the toolbar Inbox menu | [operator/packages.rs](../../src/operator/packages.rs) |
 | Services menu entries, empty-state button | `render_service` in [operator/service.rs](../../src/operator/service.rs) |
 | Drop routing (`Dropped::Package`) | `import_dropped` in [operator/commands.rs](../../src/operator/commands.rs) |
+| Media-bin files (`PackedMedia`, `import_media_files`) | [package.rs](../../src/package.rs); [media](media.md#services-and-packages) |
 | Settings → Library → *Inbox folder* | `inbox_rows` in [settings/library.rs](../../src/settings/library.rs) |
 | One transaction, raw item rows, duplicate rule | `in_transaction`, `insert_service_rows`, `song_key` in [db.rs](../../src/db.rs) |
 
 ## Format
 
-- A zip made and read by `/usr/bin/ditto` (as backups are), files at the top: `manifest.json` (format, app version, export time), `service.json` (`Content`: name, date, items, songs, themes, passages) and `media/` (background files).
+- A zip made and read by `/usr/bin/ditto` (as backups are), files at the top: `manifest.json` (format, app version, export time), `service.json` (`Content`: name, date, items, songs, themes, passages, media) and `media/` (background and media-bin files).
 - Items are the stored `ServiceItem` JSON, notes and headers included; an `Item::Unknown` row travels as its raw JSON. Songs are `Song` JSON (serde on `Song`, `#[serde(default)]`), so a field added to `Song` with a default travels with no package change.
 - Themes: every theme an item's `theme_id` (any kind, read from the JSON so new item fields come along) or a song names; `data` is `Theme` JSON whose image or video path is a file name in `media/` (`media_name` numbers clashes).
+- Media: every media-bin file a media item names (id, name, kind as text, file name in `media/`, numbered by `media_name` with the backgrounds).
 - Passages carry the translation's name, the second translation's name when the item has one (`second`), and the verses of their range (no start = the whole chapter, no end = one verse), keyed by item index.
 - `FORMAT` is 1. Bump it only for a change an older reader would get wrong; new optional fields need no bump (see tolerance below).
 - Named arrangements travel as `Song.arrangements` in the song JSON; a song item's own choices (arrangement name, `theme_id`, `max_lines`) ride along in its JSON, its theme mapped like any other. A reused song keeps this library's arrangements, so an item naming one it lacks plays the default order (*Check service…* says so).
@@ -28,9 +30,10 @@ A `.wbservice` file carries one service with everything it needs, so a worship l
 - `read` unpacks into a temp folder (deleted with the `Package`) on a background thread; `import` runs on the main thread in **one transaction** (`Db::in_transaction`). Inside it, never call a `Db` method that opens its own transaction (`add_songs`, `save_service_items`, `import_bible`): SQLite refuses a nested `BEGIN`. Items are written raw with `insert_service_rows`.
 - Songs: `song_key` (title and lyrics, case and outer spaces ignored, the Library import's rule) reuses a song here, else adds it. A reused song keeps this library's version.
 - Themes: a theme with the same name, or an earlier import's "<name> (imported)" / "(imported 2)"…, that looks the same (settings equal, background file with the same bytes) is reused; else it is added under the first of those names not taken. New themes' files go through `db::import_media` (never overwrites); copies are removed if the import fails.
-- Ids are mapped: `song_id` (0 when the song isn't in the package: listed as deleted), any `theme_id` (null when unknown), `bible_id` to the installed translation with the same name, `second_bible_id` likewise (dropped when not installed). Without one, the passage becomes a custom slide (title "<label> (<translation>)", one verse per slide, the Bible theme), counted in the summary. A passage unavailable at export gets `bible_id` 0.
+- Media files: one here with the same name, kind and bytes is reused; else the file is copied (`import_media`) and probed again for length and pages (never the package's word), and recorded. An unknown kind or a file missing from the package is skipped and counted.
+- Ids are mapped: `song_id` (0 when the song isn't in the package: listed as deleted), any `theme_id` (null when unknown), a media item's `ids` (0 when not in the package), `bible_id` to the installed translation with the same name, `second_bible_id` likewise (dropped when not installed). Without one, the passage becomes a custom slide (title "<label> (<translation>)", one verse per slide, the Bible theme), counted in the summary. A passage unavailable at export gets `bible_id` 0.
 - The service gets the caller's name, made unique with `service::unique_name` ("(2)"), and the package's date when it is `yyyy-mm-dd`. It opens on the Service tab with nothing loaded: the output never changes.
-- The notification (`Summary::message`) counts songs added/reused, themes, background files, converted passages and unreadable parts; it is a warning when something needs a look.
+- The notification (`Summary::message`) counts songs added/reused, themes, media files (backgrounds and media bin), converted passages and unreadable parts; it is a warning when something needs a look.
 
 ## Untrusted input
 
@@ -50,6 +53,6 @@ A `.wbservice` file carries one service with everything it needs, so a worship l
 
 ## Tests and verification
 
-- `package.rs` tests: round trip between two in-memory libraries (songs reused and added with all fields, themes reused/added/renamed, media copied, passages kept and converted, headers, notes, unknown items, a second import adding nothing), "(imported 2)" naming, a newer-format package with unknown fields and kinds, crafted packages with `../`, absolute paths and a symlink (refused, nothing added), non-packages.
+- `package.rs` tests: media items' files (reused, copied, ids mapped, a path out of the package refused); round trip between two in-memory libraries (songs reused and added with all fields, themes reused/added/renamed, media copied, passages kept and converted, headers, notes, unknown items, a second import adding nothing), "(imported 2)" naming, a newer-format package with unknown fields and kinds, crafted packages with `../`, absolute paths and a symlink (refused, nothing added), non-packages.
 - `inbox.rs` tests: `fresh` over a listing and the remembered set, the 500 limit, `scan` on a temp folder (subfolders, hidden and non-song files left out, nothing changed).
 - Not run in the app: the save panel and file picker, the services menu entries, dropping a package, the Inbox menu and badge, the 2-minute check, the Settings row and the warning.

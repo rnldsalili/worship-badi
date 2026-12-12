@@ -4,6 +4,7 @@ mod chord_chart;
 mod commands;
 mod controls;
 mod listener;
+mod media;
 mod output_layers;
 mod output_window;
 mod packages;
@@ -29,6 +30,7 @@ use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::tab::{Tab, TabBar};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
     ActiveTheme, Icon, Selectable, Sizable, StyledExt, WindowExt, h_flex, h_resizable, resizable_panel, v_flex,
 };
@@ -235,6 +237,8 @@ pub struct Operator {
     message_hide: Option<Task<()>>,
     /// Sermon Listener (⌘⇧L): the speech session and the queue of heard references. Not saved.
     listener: listener::Listener,
+    /// The Media tab's files, the loaded media item's slides, background audio and slide show.
+    bin: media::Bin,
 }
 
 impl Operator {
@@ -328,7 +332,10 @@ impl Operator {
             output_locked: false,
             message_hide: None,
             listener: Default::default(),
+            bin: media::Bin::new(window, cx),
         };
+        // Before the service: its media items are available when their files are in the bin.
+        this.reload_media(window, cx);
         this.build_slides(cx);
         let theme = this.theme.clone();
         this.live.update(cx, |live, _| live.theme = theme);
@@ -366,6 +373,7 @@ impl Operator {
     /// Rebuilds the loaded song's or passage's slides, footer and theme from the prefs,
     /// keeping the live slide and the cue where they were.
     fn build_slides(&mut self, cx: &App) {
+        self.bin.slides.clear();
         let prefs = self.prefs.read(cx);
         if let Some(song) = self.song.clone() {
             self.build_song(&song, prefs);
@@ -398,7 +406,8 @@ impl Operator {
             return cx.notify();
         }
         let restyled = |l: &Live| match slide.clone() {
-            Some(slide) => Live { black: l.black, layers: l.layers.clone(), ..slide },
+            // A playing video plays on.
+            Some(slide) => Live { black: l.black, layers: l.layers.clone(), media: media::keep_take(&slide.media, &l.media), ..slide },
             None => Live {
                 theme: item_theme.clone().unwrap_or_else(|| theme::pick(&themes, &[Some(l.theme.id), song_theme])),
                 ..l.clone()
@@ -446,13 +455,18 @@ impl Operator {
     // ---- live control ------------------------------------------------------------------
 
     /// Slide `ix` of the loaded item, as the output would show it. A countdown shows the time
-    /// left: running, or from now if it hasn't started.
+    /// left: running, or from now if it hasn't started. A media slide shows its file, no text; an
+    /// audio file shows the background it plays over.
     fn slide_live(&self, ix: usize) -> Option<Live> {
         let slide = self.slides.get(ix)?;
         let countdown_end = self.countdown();
         let clock_end = countdown_end.or_else(|| service::ends_at(self.custom.as_ref()?));
+        let shown = self.bin.slides.get(ix);
         Some(Live {
-            text: clock_end.map_or(slide.text.clone(), |end| service::clock(end).into()),
+            text: match shown {
+                Some(_) => "".into(),
+                None => clock_end.map_or(slide.text.clone(), |end| service::clock(end).into()),
+            },
             caption: slide.caption.clone(),
             footer: if ix == 0 { self.footer.clone() } else { "".into() },
             group: self.group.clone(),
@@ -461,12 +475,14 @@ impl Operator {
             countdown: countdown_end,
             test_pattern: false,
             layers: Default::default(),
+            media: shown.filter(|m| !matches!(m.source, crate::media::Source::Audio(_))).cloned(),
         })
     }
 
     fn show(&mut self, ix: usize, cx: &mut Context<Self>) {
         self.start_countdown();
         let Some(live) = self.slide_live(ix) else { return };
+        let live = self.show_media(ix, live, cx);
         // Only what reaches the screen counts for the CCLI report; unsaved songs have no id.
         if let Some(song) = self.song.as_ref().filter(|s| s.id != 0)
             && self.output_open(cx)
@@ -796,7 +812,7 @@ impl Operator {
                 waiting,
                 self.cleared,
                 live.black,
-                live.text.is_empty(),
+                live.text.is_empty() && live.media.is_none(),
                 self.logo_up(),
                 live.layers.hide_background,
                 cx,
@@ -813,19 +829,22 @@ impl Operator {
     }
 
     fn render_library(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let tab = |ix: usize, label, icon| library_tab(label, icon, ix == self.tab);
         let tabs = TabBar::new("library-tabs")
             .segmented()
             .small()
             .selected_index(self.tab)
-            .child(library_tab("Songs"))
-            .child(library_tab("Bible"))
-            .child(library_tab("Service"))
-            .child(library_tab("Listen"))
+            .child(tab(0, "Songs", IconName::Music))
+            .child(tab(1, "Bible", IconName::BookOpen))
+            .child(tab(2, "Service", IconName::ListOrdered))
+            .child(tab(listener::TAB, "Listen", IconName::Ear))
+            .child(tab(media::TAB, "Media", IconName::Images))
             .on_click(cx.listener(|this, ix: &usize, window, cx| this.set_tab(*ix, window, cx)));
         let body = match self.tab {
             0 => self.render_songs(cx).into_any_element(),
             1 => self.render_bible(window, cx).into_any_element(),
             listener::TAB => self.render_listener(cx).into_any_element(),
+            media::TAB => self.render_media(cx).into_any_element(),
             _ => self.render_service(cx).into_any_element(),
         };
         v_flex()
@@ -835,12 +854,13 @@ impl Operator {
             .child(body)
     }
 
-    /// Songs and Bible focus their search field; Service leaves the keys to the slides.
+    /// Songs, Bible and Media focus their search field; Service leaves the keys to the slides.
     fn set_tab(&mut self, tab: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.tab = tab;
         match tab {
             0 => self.song_search.update(cx, |s, cx| s.focus(window, cx)),
             1 => self.reference.update(cx, |s, cx| s.focus(window, cx)),
+            media::TAB => self.bin.focus_search(window, cx),
             _ => window.focus(&self.focus, cx),
         }
         cx.notify();
@@ -854,7 +874,9 @@ impl Operator {
             return self.render_item_editor(window, cx).into_any_element();
         }
 
-        let theme_menu = self.render_theme_menu(cx);
+        // A media item shows its own file: options instead of a theme.
+        let media_options = self.render_media_options(cx);
+        let theme_menu = media_options.is_none().then(|| self.render_theme_menu(cx));
         let view_toggle = ButtonGroup::new("slide-view")
             .small()
             .outline()
@@ -870,9 +892,9 @@ impl Operator {
             Some(p) => format!("{} · {p}", self.item_subtitle).into(),
             None => self.item_subtitle.clone(),
         };
-        // A song or passage from Songs or Bible, or one taken out of the service since (REMOVED).
+        // A song, passage or media from its tab, or one taken out of the service since (REMOVED).
         let addable = self.loaded_item.is_none_or(|id| id == service::REMOVED)
-            && (self.song.is_some() || self.chapter.is_some());
+            && (self.song.is_some() || self.chapter.is_some() || self.media_loaded());
         let header = (!self.item_title.is_empty()).then(|| h_flex()
             .gap_2()
             .px_3()
@@ -926,7 +948,8 @@ impl Operator {
                         .on_click(cx.listener(|this, _, window, cx| this.add_loaded(window, cx))),
                 )
             })
-            .child(theme_menu)
+            .children(media_options)
+            .children(theme_menu)
             .child(view_toggle)
             .when_some(self.song.clone(), |d, song| {
                 d.child(
@@ -938,7 +961,7 @@ impl Operator {
                         .on_click(cx.listener(move |this, _, window, cx| this.edit_song(song.clone(), window, cx))),
                 )
             })
-            .when_some(self.loaded_item.filter(|_| self.custom.is_some()), |d, id| {
+            .when_some(self.loaded_item.filter(|_| self.custom.is_some() && !self.media_loaded()), |d, id| {
                 d.child(
                     Button::new("edit-item")
                         .small()
@@ -1232,6 +1255,7 @@ impl Operator {
         let open = self.output_open(cx);
         let live_slide = render_slide(&live, preview, window, cx);
         let next_slide = render_slide(&next, preview, window, cx);
+        let (media_times, audio) = (self.render_media_times(cx), self.render_audio(cx));
         let frame = |el: Div, highlight: Option<Hsla>| {
             div()
                 .w(preview.width)
@@ -1272,6 +1296,7 @@ impl Operator {
                         d.child(div().absolute().inset_0().flex().items_center().justify_center().child(overlay))
                     }),
             )
+            .children(media_times)
             .when(!open, |d| {
                 d.child(
                     div()
@@ -1287,6 +1312,7 @@ impl Operator {
             .child(div().pt_2().child(heading("NEXT")))
             // Dimmed with an overlay: `.opacity()` doesn't fade a video background.
             .child(frame(next_slide.child(div().absolute().inset_0().bg(black().opacity(0.15))), self.cue.map(|_| rgb(CUE_GREEN).into())))
+            .children(audio)
     }
 }
 
@@ -1445,15 +1471,24 @@ fn slide_name(slide: &SlideItem) -> SharedString {
     }
 }
 
-/// A library tab whose icon sits beside its label: Tab centres its children, not a prefix.
-// Labels only: four with icons need a 342 pt panel; these fit the 270 pt minimum.
-fn library_tab(label: &'static str) -> Tab {
-    Tab::new().aria_label(label).flex_1().child(label)
+/// A library tab: the selected one shows its icon and label, the others only their icon, named
+/// by a tooltip and to VoiceOver. Children, not a prefix: Tab centres its children.
+// Five labelled tabs need about 334 pt, more than the panel's 270 pt minimum. One label fits:
+// 270 − 2 × 8 (panel padding) = 254; − 2 × 3 (bar padding) − 4 × 2 (gaps) = 240. An icon tab is
+// 10 + 14 + 10 = 34, four are 136; the selected tab is 10 + 14 + 4 + label + 10, about 90 for
+// "Service" (52 at 14 pt). 136 + 90 = 226 ≤ 240.
+fn library_tab(label: &'static str, icon: IconName, selected: bool) -> Tab {
+    let tab = Tab::new().aria_label(label);
+    match selected {
+        true => tab.flex_1().child(h_flex().gap_1().child(Icon::new(icon).small()).child(label)),
+        false => tab.child(Icon::new(icon).small()).tooltip(move |window, cx| Tooltip::new(label).build(window, cx)),
+    }
 }
 
-/// Whether the output shows text now: the LIVE preview's red border and a service row's LIVE tag.
+/// Whether the output shows something now (text or media): the LIVE preview's red border and a
+/// service row's LIVE tag.
 fn on_air(open: bool, live: &Live) -> bool {
-    open && !live.text.is_empty() && !live.black
+    open && (!live.text.is_empty() || live.media.is_some()) && !live.black
 }
 
 fn tag(text: &'static str, bg: Hsla, fg: Hsla) -> Div {

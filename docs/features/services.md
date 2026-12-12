@@ -14,6 +14,7 @@ Service orders (set lists): the Service tab, running through items, custom slide
 | Countdown on the output | `Live.countdown`, `fades` in [output.rs](../../src/output.rs) |
 | A song item's own arrangement, theme and lines (menu, badges, options panel) | [operator/arrangements.rs](../../src/operator/arrangements.rs); `Item::present` in [db.rs](../../src/db.rs) |
 | Restart button, countdown text in slides and previews | `render_center` header, `slide_live` in [operator/mod.rs](../../src/operator/mod.rs) |
+| Media items (images, videos, audio, PDFs, slide shows) | [media](media.md#media-items) |
 
 ## Data
 
@@ -101,7 +102,7 @@ Two separate states (`service_sel`, `service_resume` in [operator/mod.rs](../../
 
 ## Check service
 
-- `problems` is pure over the entries and a `Lookup` (song by id, `Prefs` themes, a file-exists check, the installed Bibles, and the minutes since midnight only when the service is dated today). It presents each song item in its choices, then reports deleted songs, a named arrangement the song no longer has, removed translations (the entry's `available`) and second translations, `arrangement_problems` of the order it plays, a theme image or video missing on disk (theme picked as loading would), empty custom slides whose theme has no image or video, `until` countdowns already past on the service day and unknown items; missing CCLI number or copyright are warnings.
+- `problems` is pure over the entries and a `Lookup` (song by id, `Prefs` themes, a file-exists check, the installed Bibles, media-bin files by id, and the minutes since midnight only when the service is dated today). It presents each song item in its choices, then reports deleted songs, a named arrangement the song no longer has, removed translations (the entry's `available`) and second translations, `arrangement_problems` of the order it plays, a theme image or video missing on disk (theme picked as loading would), empty custom slides whose theme has no image or video, media files deleted from the bin or missing from `media/`, `until` countdowns already past on the service day and unknown items; missing CCLI number or copyright are warnings.
 - `check_service` lists them in a dialog, each named "3. Amazing Grace", with a button that selects the item and opens its editor when `edit_label` has one (else *Select*); nothing found shows an all-good line. The list is a snapshot taken when it opens.
 
 ## Tests

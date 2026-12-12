@@ -9,6 +9,7 @@ mod inbox;
 mod layers;
 mod library;
 mod listener;
+mod media;
 mod operator;
 mod output;
 mod package;
