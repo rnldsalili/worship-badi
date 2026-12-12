@@ -32,7 +32,8 @@ The library lives in `~/Library/Application Support/worship-badi/library.db`
   theme's image or video) or a countdown (a caption and a length in minutes; the clock starts
   when you show it and stops at 0:00). Click an item to load it with its first slide cued.
   `]` and `[` load the next and previous item, and Next on the last slide of an item loads
-  the following one, so one more press shows it: nothing goes live on its own. The arrows
+  the following one, so one more press shows it: nothing goes live on its own. On an item's
+  last slide, the NEXT preview already shows the following item's first slide. The arrows
   under the list (⌥↑/⌥↓) reorder the selected item, the pencil edits a custom slide or
   countdown, and × takes it out of the service. Items are marked *Live* and *Loaded*; a
   deleted song or a removed translation shows as unavailable.
@@ -54,6 +55,19 @@ The library lives in `~/Library/Application Support/worship-badi/library.db`
   still black. Press . or *Restore* when you want the audience to see it. Picking another
   display meanwhile opens the output there. A change of resolution, or waking the Mac, refits
   the output to its display.
+- **Stage display** (⌘⇧M): a plain black screen for the band and singers. It shows the slide
+  on screen now in large white type, with its song and section (e.g. *Verse 2*), the slide
+  coming next (what the NEXT preview shows) dimmed below it, the next service item, the time of
+  day and a running countdown's time left. When you clear the text or go black, the band still
+  sees the words, marked *CLEARED* or *BLACK*. Nothing it does changes what the audience sees.
+
+  Pick its display with the *Stage* menu in the toolbar, or *Off*. The display showing the
+  audience output is listed but can't be picked. On another display the stage covers the whole
+  screen; on your own screen it opens as a normal window, and closing that window turns it off.
+  ⌘⇧M turns it off, or on, on a display that is neither yours nor the output's (else on yours).
+  The choice is remembered: it comes back on its display at the next launch. If its display
+  disconnects, the stage closes at once and reopens when the display comes back; it also steps
+  aside, with a notice, if the audience output moves onto its display.
 - **Settings** (⌘,, or the gear): lines per song slide, CCLI licence number, light or dark appearance, and the themes.
   Changes show on the output straight away.
 - **Song usage**: each song shown on the output is noted once per day. *Export…* under
@@ -74,6 +88,7 @@ The library lives in `~/Library/Application Support/worship-badi/library.db`
 | + | add the next verse to the passage on screen |
 | ] / [ | load the next / previous service item, first slide cued |
 | ⌥↑ / ⌥↓ | move the selected service item up / down |
+| ⌘⇧M | turn the stage display on or off (works while typing too) |
 | ⌘F | jump to the search box |
 | ⌘1 ⌘2 ⌘3 | Songs, Bible, Service |
 

@@ -543,7 +543,7 @@ impl Operator {
 }
 
 /// A song's slides, split at `max_lines` (0 = no limit).
-fn song_slides(song: &Song, max_lines: usize) -> Vec<SlideItem> {
+pub(super) fn song_slides(song: &Song, max_lines: usize) -> Vec<SlideItem> {
     song::parse_slides(&song.lyrics, &song.arrangement, max_lines)
         .into_iter()
         .map(|s| SlideItem { label: s.label.into(), text: s.text.into(), caption: "".into(), verses: None })
@@ -551,7 +551,7 @@ fn song_slides(song: &Song, max_lines: usize) -> Vec<SlideItem> {
 }
 
 /// CCLI asks for title, writers, copyright and the church's licence number at least once.
-fn copyright_line(song: &Song, licence: &str) -> String {
+pub(super) fn copyright_line(song: &Song, licence: &str) -> String {
     if song.copyright.trim().is_empty() && song.ccli.trim().is_empty() {
         return String::new();
     }
