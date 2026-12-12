@@ -906,14 +906,6 @@ _version: 2
   ko: "작사·작곡"
   id: "Penulis"
 
-"e.g. 2004 Worship Together":
-  en: "e.g. 2004 Worship Together"
-  fil: "hal. 2004 Worship Together"
-  es: "p. ej., 2004 Worship Together"
-  pt-BR: "ex.: 2004 Worship Together"
-  ko: "예: 2004 Worship Together"
-  id: "mis. 2004 Worship Together"
-
 "e.g. 4348399":
   en: "e.g. 4348399"
   fil: "hal. 4348399"
@@ -946,14 +938,6 @@ _version: 2
   ko: "예: G"
   id: "mis. G"
 
-"The lyrics in a second language, same [Section] markers: a line under each line":
-  en: "The lyrics in a second language, same [Section] markers: a line under each line"
-  fil: "Ang liriko sa ibang wika, parehong [Section] marker: isang linya sa ilalim ng bawat linya"
-  es: "La letra en otro idioma, con los mismos marcadores [Section]: una línea bajo cada línea"
-  pt-BR: "A letra em outro idioma, com os mesmos marcadores [Section]: uma linha sob cada linha"
-  ko: "다른 언어로 된 가사, 같은 [Section] 표시: 각 줄 아래에 한 줄씩"
-  id: "Lirik dalam bahasa kedua, dengan penanda [Section] yang sama: satu baris di bawah tiap baris"
-
 "Also known as":
   en: "Also known as"
   fil: "Kilala rin bilang"
@@ -977,14 +961,6 @@ _version: 2
   pt-BR: "ex.: Natal, Santa Ceia"
   ko: "예: 성탄절, 성찬"
   id: "mis. Natal, Perjamuan Kudus"
-
-"Notes for the operator, never shown on the output":
-  en: "Notes for the operator, never shown on the output"
-  fil: "Mga tala para sa operator, hindi kailanman ipinapakita sa output"
-  es: "Notas para el operador; nunca se muestran en la salida"
-  pt-BR: "Notas para o operador; nunca aparecem na saída"
-  ko: "운영자를 위한 메모이며 출력에는 표시되지 않습니다"
-  id: "Catatan untuk operator, tidak pernah ditampilkan di output"
 
 "The lyrics are already clean.":
   en: "The lyrics are already clean."
@@ -2385,3 +2361,59 @@ _version: 2
   pt-BR: "Salvo: %{path}"
   ko: "%{path}에 저장했습니다"
   id: "Tersimpan: %{path}"
+
+"Custom slide…":
+  en: "Custom slide…"
+  fil: "Custom na slide…"
+  es: "Diapositiva personalizada…"
+  pt-BR: "Slide personalizado…"
+  ko: "사용자 슬라이드…"
+  id: "Slide kustom…"
+
+"Countdown…":
+  en: "Countdown…"
+  fil: "Countdown…"
+  es: "Cuenta regresiva…"
+  pt-BR: "Contagem regressiva…"
+  ko: "카운트다운…"
+  id: "Hitung mundur…"
+
+"Header…":
+  en: "Header…"
+  fil: "Header…"
+  es: "Encabezado…"
+  pt-BR: "Cabeçalho…"
+  ko: "머리글…"
+  id: "Judul bagian…"
+
+"Rename header…":
+  en: "Rename header…"
+  fil: "Palitan ang pangalan ng header…"
+  es: "Cambiar nombre del encabezado…"
+  pt-BR: "Renomear cabeçalho…"
+  ko: "머리글 이름 변경…"
+  id: "Ganti nama judul bagian…"
+
+"Lyrics in a second\nlanguage, same\n[Section] markers,\na line under each line":
+  en: "Lyrics in a second\nlanguage, same\n[Section] markers,\na line under each line"
+  fil: "Liriko sa ibang wika,\nparehong [Section]\nmarker, isang linya\nsa ilalim ng bawat isa"
+  es: "La letra en otro\nidioma, mismos\nmarcadores [Section],\nuna línea bajo cada\nlínea"
+  pt-BR: "A letra em outro\nidioma, mesmos\nmarcadores [Section],\numa linha sob cada\nlinha"
+  ko: "다른 언어로 된 가사,\n같은 [Section] 표시:\n각 줄 아래에 한 줄씩"
+  id: "Lirik dalam bahasa\nkedua, penanda\n[Section] yang sama,\nsatu baris di bawah\ntiap baris"
+
+"Notes for the operator,\nnever shown on the output":
+  en: "Notes for the operator,\nnever shown on the output"
+  fil: "Mga tala para sa operator,\nhindi ipinapakita\nsa output"
+  es: "Notas para el operador;\nnunca se muestran\nen la salida"
+  pt-BR: "Notas para o operador;\nnunca aparecem na saída"
+  ko: "운영자를 위한 메모,\n출력에는 표시되지 않음"
+  id: "Catatan untuk operator,\ntidak pernah tampil\ndi output"
+
+"e.g. Public domain":
+  en: "e.g. Public domain"
+  fil: "hal. Public domain"
+  es: "p. ej., Dominio público"
+  pt-BR: "ex.: Domínio público"
+  ko: "예: 퍼블릭 도메인"
+  id: "mis. Domain publik"

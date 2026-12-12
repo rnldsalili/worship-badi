@@ -1131,23 +1131,18 @@ impl Operator {
 
     pub(super) fn render_service(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         if self.service_id.is_none() {
-            return v_flex().flex_1().child(
-                empty_state(IconName::ListOrdered, t!("No services yet"), t!("Plan the songs, readings and notices ahead."), cx)
-                    .child(
-                        Button::new("first-service")
-                            .small()
-                            .icon(IconName::Plus)
-                            .label(t!("New service"))
-                            .on_click(cx.listener(|this, _, window, cx| this.start_new_service(window, cx))),
-                    )
-                    .child(
-                        Button::new("import-first-service")
-                            .small()
-                            .ghost()
-                            .label(t!("Import service…"))
-                            .on_click(cx.listener(|this, _, window, cx| this.import_service(window, cx))),
-                    ),
-            );
+            let actions = vec![
+                Button::new("first-service")
+                    .icon(IconName::Plus)
+                    .label(t!("New service"))
+                    .on_click(cx.listener(|this, _, window, cx| this.start_new_service(window, cx))),
+                Button::new("import-first-service")
+                    .icon(IconName::FileUp)
+                    .label(t!("Import service…"))
+                    .on_click(cx.listener(|this, _, window, cx| this.import_service(window, cx))),
+            ];
+            let body = t!("Plan the songs, readings and notices ahead.");
+            return v_flex().flex_1().child(super::songs::library_empty(IconName::ListOrdered, t!("No services yet"), body, actions, cx));
         }
 
         let entity = cx.entity().downgrade();
@@ -1222,8 +1217,8 @@ impl Operator {
                 let countdown = Item::Countdown { label, minutes: 5, until: None, theme_id: None };
                 let menu = tab(tab(menu, tk!("Song…"), 0), tk!("Bible passage…"), 1).separator();
                 let entity = entity.clone();
-                item(item(menu, tk!("Custom slide"), custom), tk!("Countdown"), countdown).separator().item(
-                    PopupMenuItem::new(t!("Header")).on_click(move |_, window, cx| {
+                item(item(menu, tk!("Custom slide…"), custom), tk!("Countdown…"), countdown).separator().item(
+                    PopupMenuItem::new(t!("Header…")).on_click(move |_, window, cx| {
                         _ = entity.update(cx, |this, cx| this.new_header(window, cx));
                     }),
                 )
@@ -1272,11 +1267,15 @@ impl Operator {
         };
         let edit = selected.and_then(|ix| edit_label(&self.service[ix]));
         let sel_id = self.service_sel;
-        let start = self.services.iter().find(|s| Some(s.0) == self.service_id).and_then(|s| s.3);
+        let open = self.services.iter().find(|s| Some(s.0) == self.service_id);
+        let start = open.and_then(|s| s.3);
         let lengths = planned_lengths(&self.service);
         // Row times only once some item has a length: before that every row reads the start time.
         let starts = start.filter(|_| lengths.iter().any(Option::is_some)).map(|start| planned_starts(start, &lengths));
-        let run = run_label(start, lengths.iter().flatten().sum());
+        // "Sun, Dec 13 · Starts 9:00 AM": each part only when set.
+        let date = open.and_then(|s| s.2.as_deref()).map(|d| date_label(d, &today_iso()));
+        let run = date.into_iter().chain(Some(run_label(start, lengths.iter().flatten().sum()))).filter(|s| !s.is_empty());
+        let run = run.collect::<Vec<_>>().join(" · ");
         let pace = self.service_pace();
         let entity = cx.entity().downgrade();
         let themes = self.prefs.read(cx).themes.clone();
@@ -1450,8 +1449,7 @@ impl Operator {
                                 })
                             }
                         };
-                        h_flex()
-                            .id(("service-item", id as u64))
+                        super::songs::list_row(h_flex().id(("service-item", id as u64)), is_sel, cx)
                             .role(Role::ListItem)
                             .aria_position_in_set(ix + 1)
                             .aria_size_of_set(rows)
@@ -1459,12 +1457,6 @@ impl Operator {
                             .aria_selected(is_sel)
                             .items_start()
                             .gap_2()
-                            .px_2()
-                            .py_1()
-                            .rounded_md()
-                            .cursor_pointer()
-                            .when(is_sel, |d| d.bg(theme.list_active))
-                            .when(!is_sel, |d| d.hover(|d| d.bg(theme.list_hover)))
                             .tooltip(tip)
                             // A header is a divider: its title over a rule, without number or tags, with
                             // more room above than below so the rows under it read as its group.
@@ -1572,12 +1564,13 @@ impl Operator {
                             .on_drag(DraggedItem { id, ix, label: e.label.clone() }, |drag, _, _, cx| {
                                 cx.new(|_| drag.clone())
                             })
-                            // The line shows where it lands: below this row coming from above, else above.
+                            // The thick edge shows where it lands: below this row coming from above, else
+                            // above. The padding gives back the extra border, so the row keeps its height.
                             .drag_over::<DraggedItem>(move |style, drag, _, cx| {
                                 let line = cx.theme().drag_border;
                                 match drag.ix.cmp(&ix) {
-                                    Ordering::Less => style.border_b_2().pb_0p5().border_color(line),
-                                    Ordering::Greater => style.border_t_2().pt_0p5().border_color(line),
+                                    Ordering::Less => style.border_b_2().pb(px(3.)).border_color(line),
+                                    Ordering::Greater => style.border_t_2().pt(px(3.)).border_color(line),
                                     Ordering::Equal => style,
                                 }
                             })
@@ -1893,7 +1886,7 @@ pub(super) fn edit_label(e: &Entry) -> Option<&'static str> {
         Item::Song { .. } if e.available => Some(tk!("Edit song")),
         Item::Custom { .. } => Some(tk!("Edit custom slide")),
         Item::Countdown { .. } => Some(tk!("Edit countdown")),
-        Item::Header { .. } => Some(tk!("Rename header")),
+        Item::Header { .. } => Some(tk!("Rename header…")),
         _ => None,
     }
 }

@@ -887,15 +887,19 @@ impl Render for StageView {
             .text_size(px(3.6 * vh))
             .text_color(rgb(DIM))
             .child(header);
+        // The words end the side margin (2 vh) above the bottom edge, out of the last slide's height.
+        let edge = || div().flex_none().h(px(2. * vh));
         let page = match info.layout {
             StageLayout::Lyrics => page
                 .children(banner)
                 .child(slide(&info.now, &self.now_theme, 60. - message_h, window))
                 .child(next_bar(bar(6.)))
-                .child(slide(&info.next, &self.next_theme, 26., window)),
-            StageLayout::Large => {
-                page.children(banner).child(slide(&info.now, &self.large_theme, 92. - message_h, window))
-            }
+                .child(slide(&info.next, &self.next_theme, 24., window))
+                .child(edge()),
+            StageLayout::Large => page
+                .children(banner)
+                .child(slide(&info.now, &self.large_theme, 90. - message_h, window))
+                .child(edge()),
             StageLayout::Chords => {
                 // Slides without chords (a passage, a custom slide) look as in the Lyrics layout.
                 let chart = |text: &SharedString, live: &Live, now: bool, height: f32, window: &mut Window| {
@@ -909,14 +913,16 @@ impl Render for StageView {
                 page.children(banner)
                     .child(chart(&info.now_chords, &info.now, true, 60. - message_h, window))
                     .child(next_bar(bar(6.)))
-                    .child(chart(&info.next_chords, &info.next, false, 26., window))
+                    .child(chart(&info.next_chords, &info.next, false, 24., window))
+                    .child(edge())
             }
             StageLayout::NextUp => {
-                let half = (86. - message_h) / 2.;
+                let half = (84. - message_h) / 2.;
                 page.children(banner)
                     .child(slide(&info.now, &self.now_theme, half, window))
                     .child(next_bar(bar(6.)))
                     .child(slide(&info.next, &self.next_theme, half, window))
+                    .child(edge())
             }
             StageLayout::Timer => {
                 let readout = |label: &'static str, text: SharedString, color: Hsla| {

@@ -1353,6 +1353,16 @@ impl Db {
         Ok(self.conn.last_insert_rowid())
     }
 
+    /// Renames media `id` in the bin. Service items keep the name they were added with.
+    pub fn rename_media(&self, id: i64, name: &str) -> Result<()> {
+        let name = name.trim();
+        if name.is_empty() {
+            bail!("media name must not be empty");
+        }
+        self.conn.execute("UPDATE media SET name = ?1 WHERE id = ?2", params![name, id])?;
+        Ok(())
+    }
+
     /// Deletes media `id` and its file, unless a theme shows the file or a service holds it: then
     /// nothing is deleted and those are returned, named for the operator ("service \"Sunday\"").
     pub fn delete_media(&self, id: i64) -> Result<Vec<String>> {
@@ -2108,6 +2118,11 @@ mod tests {
         assert_eq!(db.media()?, vec![bg.clone(), deck.clone(), song.clone()]);
         let stored: String = db.conn.query_row("SELECT file FROM media WHERE id = ?1", [song.id], |r| r.get(0))?;
         assert_eq!(stored, "song.mp3");
+        // Renamed in the bin, trimmed; an empty name is refused.
+        db.rename_media(song.id, "  Opening song ")?;
+        assert_eq!(db.media()?.iter().find(|m| m.id == song.id).map(|m| m.name.as_str()), Some("Opening song"));
+        assert!(db.rename_media(song.id, " ").is_err());
+        db.rename_media(song.id, "song.mp3")?;
         // A kind this version doesn't know is left out.
         db.conn.execute("INSERT INTO media (name, file, kind) VALUES ('Poll', 'p.x', 'poll')", [])?;
         assert_eq!(db.media()?.len(), 3);

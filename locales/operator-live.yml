@@ -2227,3 +2227,11 @@ _version: 2
   pt-BR: "Próximo slide; no fim de um item, o próximo item (→ ou Espaço)"
   ko: "다음 슬라이드, 항목 끝에서는 다음 항목 (→ 또는 Space)"
   id: "Slide berikutnya; di akhir item, item berikutnya (→ atau Spasi)"
+
+"Rename media":
+  en: "Rename media"
+  fil: "I-rename ang media"
+  es: "Renombrar multimedia"
+  pt-BR: "Renomear mídia"
+  ko: "미디어 이름 변경"
+  id: "Ganti nama media"
