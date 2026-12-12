@@ -40,8 +40,16 @@ pub enum Item {
     },
     /// Free text, a blank line starts a slide. `theme_id` None = the default song theme.
     Custom { title: String, text: String, theme_id: Option<i64> },
-    /// `label` is the caption over the time left. `theme_id` None = the default song theme.
-    Countdown { label: String, minutes: u32, theme_id: Option<i64> },
+    /// `label` is the caption over the time left: for `minutes`, or until `until` (minutes after
+    /// local midnight) when set. `theme_id` None = the default song theme.
+    Countdown {
+        label: String,
+        minutes: u32,
+        // Added after v5: older rows have no `until`.
+        #[serde(default)]
+        until: Option<u32>,
+        theme_id: Option<i64>,
+    },
     /// Saved by a newer or broken version; shown as unavailable.
     // shortcut: saving the service rewrites such an item as plain `unknown`; keep its JSON if downgrades happen.
     #[serde(other)]
@@ -886,7 +894,8 @@ mod tests {
                 label: "John 3:16–18".into(),
             },
             Item::Custom { title: "Welcome".into(), text: "Hello\n\nNotices".into(), theme_id: Some(2) },
-            Item::Countdown { label: "Service starts in".into(), minutes: 5, theme_id: None },
+            Item::Countdown { label: "Service starts in".into(), minutes: 5, until: None, theme_id: None },
+            Item::Countdown { label: "Welcome".into(), minutes: 5, until: Some(10 * 60), theme_id: Some(1) },
         ];
         let new: Vec<ServiceItem> = items.iter().map(|item| ServiceItem { id: 0, item: item.clone() }).collect();
         let ids = db.save_service_items(a, &new)?;
@@ -897,6 +906,22 @@ mod tests {
         assert_eq!(db.song(song_id)?.map(|s| s.title), Some("Oceans".into()));
         assert_eq!(db.song(song_id + 1)?, None);
         assert!(db.save_service_items(999, &new).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn old_countdown_without_until_round_trips() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let s = db.create_service("Sunday")?;
+        let id = db.save_service_items(s, &[ServiceItem { id: 0, item: custom("x") }])?[0];
+        // As saved before `until` existed.
+        let old = r#"{"kind":"countdown","label":"Starts in","minutes":7,"theme_id":null}"#;
+        db.conn.execute("UPDATE service_items SET data = ?1 WHERE id = ?2", params![old, id])?;
+        let items = db.service_items(s)?;
+        let countdown = Item::Countdown { label: "Starts in".into(), minutes: 7, until: None, theme_id: None };
+        assert_eq!(items[0].item, countdown);
+        db.save_service_items(s, &items)?;
+        assert_eq!(db.service_items(s)?, items);
         Ok(())
     }
 

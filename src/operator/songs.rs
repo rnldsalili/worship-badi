@@ -385,7 +385,7 @@ impl Operator {
             .collect();
 
         let own = own_theme(song.theme_id, &prefs.themes);
-        let default_label = format!("Song default ({})", theme::pick(&prefs.themes, &[prefs.song_theme]).name);
+        let default_label = format!("Default ({})", theme::pick(&prefs.themes, &[prefs.song_theme]).name);
         let theme_label = if own.is_some() { slide_theme.name.clone() } else { default_label.clone() };
         let choices: Vec<(Option<i64>, SharedString)> = std::iter::once((None, default_label.into()))
             .chain(prefs.themes.iter().map(|t| (Some(t.id), t.name.clone().into())))
