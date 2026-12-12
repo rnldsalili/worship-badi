@@ -753,13 +753,28 @@ impl Operator {
                                 v_flex()
                                     .flex_1()
                                     .min_w_0()
-                                    .child(div().text_sm().truncate().child(m.name.clone()))
+                                    // File-style names differ at the end ("…_001_720p-2"): keep both ends.
+                                    .child(
+                                        div().text_sm().overflow_hidden().whitespace_nowrap().text_ellipsis_middle().child(m.name.clone()),
+                                    )
                                     .child(div().text_xs().text_color(theme.muted_foreground).truncate().child(detail(&m))),
                             )
                             .when(is_picked, |d| d.child(Icon::new(IconName::Check).small().text_color(theme.primary)))
-                            .tooltip(move |window, cx| {
-                                let tip = SharedString::from(t!("Click to load, ⌘-click to pick for a slide show"));
-                                Tooltip::new(tip).build(window, cx)
+                            .tooltip({
+                                let name = SharedString::from(m.name.clone());
+                                move |window, cx| {
+                                    let name = name.clone();
+                                    // The full name, which the row may cut short, then what a click does.
+                                    Tooltip::element(move |_, cx| {
+                                        v_flex().max_w(px(360.)).child(name.clone()).child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(cx.theme().muted_foreground)
+                                                .child(t!("Click to load, ⌘-click to pick for a slide show")),
+                                        )
+                                    })
+                                    .build(window, cx)
+                                }
                             })
                             .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                                 if e.modifiers().platform {

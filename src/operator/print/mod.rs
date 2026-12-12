@@ -53,6 +53,14 @@ impl Render for PrintDialog {
                 .into_any_element()
         };
         let s = self.setup;
+        // Why a choice is greyed out.
+        let why = match self.enabled {
+            [false, ..] => Some(t!("No service is open.")),
+            [_, false, _] => Some(t!("The service has no songs.")),
+            _ => None,
+        };
+        let why = why.into_iter().chain((!self.enabled[THIS_SONG]).then(|| t!("No song is loaded.")));
+        let why = why.collect::<Vec<_>>().join(" ");
         v_flex()
             .gap_3()
             .child(
@@ -66,6 +74,7 @@ impl Render for PrintDialog {
                         cx.notify();
                     })),
             )
+            .when(!why.is_empty(), |d| d.child(div().text_xs().text_color(muted).child(why)))
             .child(row(tk!("Paper"), choice("paper", &PAPERS.map(|p| p.1), s.paper, |s, ix| s.paper = ix)))
             .child(row(tk!("Margins"), choice("margins", &MARGINS.map(|m| m.1), s.margin, |s, ix| s.margin = ix)))
             .child(row(tk!("Text size"), choice("text-size", &SIZES.map(|t| t.1), s.size, |s, ix| s.size = ix)))

@@ -4,6 +4,7 @@
 use super::*;
 use crate::bible::{self, Reference};
 use gpui_kit::component::IndexPath;
+use gpui_kit::component::label::Label;
 use gpui_kit::component::command::{Command, CommandGroup, CommandItem, CommandState};
 
 actions!(operator, [TogglePalette]);
@@ -19,7 +20,8 @@ pub(super) struct Palette {
     focus: FocusHandle,
     query: String,
     songs: Vec<Song>,
-    passages: Vec<(SharedString, Reference)>,
+    /// Reference label, verse excerpt (empty for a typed reference), reference.
+    passages: Vec<(SharedString, SharedString, Reference)>,
     /// What each row does, by group and row, as last rendered.
     targets: Vec<Vec<Target>>,
 }
@@ -73,6 +75,22 @@ fn excerpt(text: &str, max: usize) -> String {
     }
 }
 
+/// A song or passage row: `main` then `more` muted, cut with an ellipsis at the palette's edge.
+fn palette_row(icon: IconName, main: SharedString, more: SharedString, query: &str) -> CommandItem {
+    let query: SharedString = query.to_string().into();
+    let label = if more.is_empty() { main.clone() } else { format!("{main} · {more}").into() };
+    CommandItem::new().label(label).child(move |_, cx| {
+        let text = Label::new(main.clone()).highlights(query.clone()).flex_1().min_w_0().truncate();
+        h_flex()
+            .flex_1()
+            .min_w_0()
+            .gap_2()
+            .items_center()
+            .child(Icon::new(icon).size_4().text_color(cx.theme().muted_foreground))
+            .child(if more.is_empty() { text } else { text.secondary(more.clone()) })
+    })
+}
+
 impl Operator {
     /// ⌘K: opens the palette over the operator window, or closes it.
     pub(super) fn toggle_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -108,7 +126,7 @@ impl Operator {
             Some(&(bible, _)) => match bible::parse_reference(query, &self.books) {
                 Some(r) => {
                     let book = self.books.iter().find(|b| b.number == r.book).map_or("", |b| &b.name);
-                    vec![(reference_label(book, &r).into(), r)]
+                    vec![(reference_label(book, &r).into(), "".into(), r)]
                 }
                 None if query.chars().count() < MIN_VERSE_QUERY => vec![],
                 None => {
@@ -117,9 +135,9 @@ impl Operator {
                         .into_iter()
                         .map(|v| {
                             let book = self.books.iter().find(|b| b.number == v.book).map_or("", |b| &b.name);
-                            let label = format!("{book} {}:{}  {}", v.chapter, v.verse, excerpt(&v.text, 70));
+                            let label = format!("{book} {}:{}", v.chapter, v.verse);
                             let r = Reference { book: v.book, chapter: v.chapter, verse_start: Some(v.verse), verse_end: None };
-                            (label.into(), r)
+                            (label.into(), excerpt(&v.text, 70).into(), r)
                         })
                         .collect()
                 }
@@ -151,26 +169,29 @@ impl Operator {
     fn palette_groups(&self) -> (Vec<CommandGroup>, Vec<Vec<Target>>) {
         let Some(p) = &self.palette else { return (vec![], vec![]) };
         let q = p.query.as_str();
-        let mut groups: Vec<(&str, Vec<(CommandItem, Target)>)> = vec![];
+        let mut groups: Vec<(SharedString, Vec<(CommandItem, Target)>)> = vec![];
         let songs = p.songs.iter().map(|s| {
-            let label = if s.author.is_empty() { s.title.clone() } else { format!("{} · {}", s.title, s.author) };
-            (CommandItem::new().icon(IconName::Music).label(label), Target::Song(Box::new(s.clone())))
+            let item = palette_row(IconName::Music, s.title.clone().into(), s.author.clone().into(), q);
+            (item, Target::Song(Box::new(s.clone())))
         });
-        groups.push((tk!("Songs"), songs.collect()));
-        let version = self.bibles.get(self.bible_ix).map_or("", |b| b.1.as_str());
-        let passages = p.passages.iter().map(|(label, r)| {
-            let item = CommandItem::new().icon(IconName::BookOpen).label(format!("{label} ({version})"));
-            (item, Target::Passage(r.clone()))
+        groups.push((t!("Songs").into(), songs.collect()));
+        // The translation once, in the heading, rather than on every row.
+        let bible = match self.bibles.get(self.bible_ix) {
+            Some((_, version)) => format!("{} · {version}", t!("Bible")).into(),
+            None => t!("Bible").into(),
+        };
+        let passages = p.passages.iter().map(|(label, text, r)| {
+            (palette_row(IconName::BookOpen, label.clone(), text.clone(), q), Target::Passage(r.clone()))
         });
-        groups.push((tk!("Bible"), passages.collect()));
+        groups.push((bible, passages.collect()));
         // Headers aren't loadable; items keep the service list's numbers.
         let numbers = service::item_numbers(&self.service);
         let entries = self.service.iter().zip(numbers).enumerate().filter_map(|(ix, (e, n))| {
             let n = n.filter(|_| matches(q, &e.label) || matches(q, &e.detail))?;
-            let item = CommandItem::new().icon(IconName::ListOrdered).label(format!("{n}. {} · {}", e.label, e.detail));
+            let item = palette_row(IconName::ListOrdered, format!("{n}. {}", e.label).into(), e.detail.clone(), q);
             Some((item, Target::Entry(ix)))
         });
-        groups.push((tk!("Service"), entries.collect()));
+        groups.push((t!("Service").into(), entries.collect()));
         let actions: [(&str, Option<Box<dyn Action>>); 19] = [
             (tk!("Black|screen"), None),
             (tk!("Logo"), None),
@@ -208,14 +229,14 @@ impl Operator {
                 (CommandItem::new().label(t!(label)).child(row), target)
             }
         });
-        groups.push((tk!("Actions"), actions.collect()));
+        groups.push((t!("Actions").into(), actions.collect()));
 
         groups
             .into_iter()
             .filter(|(_, rows)| !rows.is_empty())
             .map(|(label, rows)| {
                 let (items, targets): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
-                (CommandGroup::new().label(t!(label)).items(items), targets)
+                (CommandGroup::new().label(label).items(items), targets)
             })
             .unzip()
     }

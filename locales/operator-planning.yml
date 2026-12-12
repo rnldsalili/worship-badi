@@ -2138,6 +2138,30 @@ _version: 2
 
 # Print dialog, run sheets and lyric sheets (print/)
 
+"No service is open.":
+  en: "No service is open."
+  fil: "Walang bukas na serbisyo."
+  es: "No hay ningún culto abierto."
+  pt-BR: "Nenhum culto está aberto."
+  ko: "열린 예배가 없습니다."
+  id: "Tidak ada ibadah yang terbuka."
+
+"The service has no songs.":
+  en: "The service has no songs."
+  fil: "Walang kanta ang serbisyo."
+  es: "El culto no tiene canciones."
+  pt-BR: "O culto não tem músicas."
+  ko: "예배에 곡이 없습니다."
+  id: "Ibadah ini tidak memiliki lagu."
+
+"No song is loaded.":
+  en: "No song is loaded."
+  fil: "Walang naka-load na kanta."
+  es: "No hay ninguna canción cargada."
+  pt-BR: "Nenhuma música está carregada."
+  ko: "불러온 곡이 없습니다."
+  id: "Tidak ada lagu yang dimuat."
+
 "US Letter":
   en: "US Letter"
   fil: "US Letter"

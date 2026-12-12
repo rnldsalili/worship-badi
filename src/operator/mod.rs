@@ -1062,7 +1062,7 @@ impl Operator {
             .flex_1()
             .min_h_0()
             .p_2()
-            .gap_1p5()
+            .gap_1()
             .overflow_y_scroll()
             .track_scroll(&self.slides_scroll)
             .children(self.slides.iter().enumerate().map(|(ix, slide)| {
@@ -1070,6 +1070,15 @@ impl Operator {
                 let is_cue = Some(ix) == self.cue;
                 let (kind, _) = section_kind(&slide.label);
                 let starts = ix == 0 || self.slides[ix - 1].label != slide.label;
+                let pill = (starts && !slide.label.is_empty()).then(|| section_pill(&slide.label, kind));
+                let tally = tally_tag(is_live, is_cue);
+                // One 20 pt slot per line of the gutter: the tag takes the pill's second slot, or the
+                // first when there is no pill, so the row's height never changes when it comes or goes.
+                let slot = || div().h_5().flex().items_center();
+                let gutter = match pill {
+                    Some(pill) => v_flex().child(slot().child(pill)).child(slot().children(tally)),
+                    None => v_flex().child(slot().children(tally)),
+                };
                 h_flex()
                     .id(("slide", ix))
                     .role(Role::Button)
@@ -1077,31 +1086,20 @@ impl Operator {
                     .aria_selected(is_live)
                     // Space between sections, so a song's sections read as groups. Bible slides are
                     // one verse each: they stay evenly spaced.
-                    .when(starts && ix > 0 && self.song.is_some(), |d| d.mt_3())
+                    .when(starts && ix > 0 && self.song.is_some(), |d| d.mt_2())
                     .items_start()
                     .gap_3()
-                    .px_3()
-                    .py_2()
+                    .px_2()
+                    .py_1p5()
                     .rounded_md()
-                    .border_2()
+                    .border_1()
                     .cursor_pointer()
-                    .bg(theme.secondary)
-                    .border_color(transparent_black())
-                    .hover(|d| d.bg(theme.secondary_hover))
-                    .when(is_cue, |d| d.border_color(rgb(CUE_GREEN)))
-                    .when(is_live, |d| {
-                        d.border_color(rgb(LIVE_RED)).bg(Hsla::from(rgb(LIVE_RED)).opacity(0.16))
+                    .border_color(theme.border)
+                    .map(|d| match tally_color(is_live, is_cue) {
+                        Some(c) => d.border_color(c).bg(c.opacity(0.08)).hover(move |d| d.bg(c.opacity(0.14))),
+                        None => d.bg(theme.background).hover(|d| d.bg(theme.list_hover)),
                     })
-                    .child(
-                        v_flex()
-                            .w(px(76.))
-                            .flex_none()
-                            .gap_1()
-                            .items_start()
-                            .when(starts && !slide.label.is_empty(), |d| d.child(section_pill(&slide.label, kind)))
-                            .when(is_live, |d| d.child(tag(t!("LIVE"), rgb(LIVE_RED).into(), white())))
-                            .when(is_cue, |d| d.child(tag(t!("NEXT"), rgb(CUE_GREEN).into(), white()))),
-                    )
+                    .child(gutter.w(px(76.)).flex_none().items_start())
                     .child(div().flex_1().min_w_0().text_sm().map(|d| match slide.text.is_empty() {
                         true => d.italic().text_color(theme.muted_foreground).child(t!("Background only")),
                         false => d.child(plain_text(&slide.text)),
@@ -1133,6 +1131,7 @@ impl Operator {
                 if this.grid_scroll.0.borrow().last_item_size.is_some_and(|s| f32::from(s.item.width) != width) {
                     window.request_animation_frame();
                 }
+                let parts = section_parts(&this.slides);
                 range
                     .map(|row| {
                         let slides = row * cols..((row + 1) * cols).min(this.slides.len());
@@ -1140,7 +1139,7 @@ impl Operator {
                             .items_start()
                             .gap(px(GRID_GAP))
                             .pb(px(GRID_GAP))
-                            .children(slides.map(|ix| this.render_thumb(ix, thumb_w, aspect, window, cx)))
+                            .children(slides.map(|ix| this.render_thumb(ix, parts[ix], thumb_w, aspect, window, cx)))
                     })
                     .collect::<Vec<_>>()
             }),
@@ -1152,17 +1151,21 @@ impl Operator {
         .into_any_element()
     }
 
-    fn render_thumb(&self, ix: usize, w: f32, aspect: f32, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// A thumbnail and its label row. `part`: (n, of) for one slide of a section split over several.
+    fn render_thumb(
+        &self,
+        ix: usize,
+        part: Option<(usize, usize)>,
+        w: f32,
+        aspect: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let (is_live, is_cue) = (Some(ix) == self.live_ix, Some(ix) == self.cue);
         let label = self.slides[ix].label.clone();
         let inner = size(px(w - 4.), px((w - 4.) / aspect));
         let slide = render_slide(&self.slide_live(ix).unwrap_or_default(), inner, window, cx);
         let theme = cx.theme();
-        let border = match (is_live, is_cue) {
-            (true, _) => rgb(LIVE_RED).into(),
-            (false, true) => rgb(CUE_GREEN).into(),
-            _ => transparent_black(),
-        };
         let hover = theme.muted_foreground;
         v_flex()
             .id(("thumb", ix))
@@ -1179,8 +1182,10 @@ impl Operator {
                     .rounded_md()
                     .overflow_hidden()
                     .border_2()
-                    .border_color(border)
-                    .when(!is_live && !is_cue, |d| d.hover(|d| d.border_color(hover)))
+                    .map(|d| match tally_color(is_live, is_cue) {
+                        Some(c) => d.border_color(c),
+                        None => d.border_color(theme.border).hover(|d| d.border_color(hover)),
+                    })
                     .child(slide),
             )
             .child(
@@ -1188,9 +1193,11 @@ impl Operator {
                     .h_5()
                     .gap_1()
                     .when(!label.is_empty(), |d| d.child(section_pill(&label, section_kind(&label).0)))
+                    .when_some(part, |d, (n, of)| {
+                        d.child(div().text_xs().text_color(theme.muted_foreground).child(format!("{n}/{of}")))
+                    })
                     .child(div().flex_1())
-                    .when(is_live, |d| d.child(tag(t!("LIVE"), rgb(LIVE_RED).into(), white())))
-                    .when(is_cue, |d| d.child(tag(t!("NEXT"), rgb(CUE_GREEN).into(), white()))),
+                    .children(tally_tag(is_live, is_cue)),
             )
             .on_click(cx.listener(move |this, _, window, cx| {
                 window.focus(&this.focus, cx);
@@ -1459,6 +1466,43 @@ fn on_air(open: bool, live: &Live) -> bool {
     open && (!live.text.is_empty() || live.media.is_some()) && !live.black
 }
 
+/// A slide's tally colour: red when live, green when cued (live wins).
+fn tally_color(is_live: bool, is_cue: bool) -> Option<Hsla> {
+    match (is_live, is_cue) {
+        (true, _) => Some(rgb(LIVE_RED).into()),
+        (false, true) => Some(rgb(CUE_GREEN).into()),
+        _ => None,
+    }
+}
+
+/// The LIVE or NEXT tag of a slide row or thumbnail.
+fn tally_tag(is_live: bool, is_cue: bool) -> Option<Div> {
+    let text = if is_live { t!("LIVE") } else { t!("NEXT") };
+    tally_color(is_live, is_cue).map(|c| tag(text, c, white()))
+}
+
+/// For each slide, (n, of) when it is one of several slides of one section in a row (a verse
+/// split by lines per slide). A slide repeating the run's first one starts a new run (C C).
+fn section_parts(slides: &[SlideItem]) -> Vec<Option<(usize, usize)>> {
+    // Index of the first slide of each slide's run; never decreases.
+    let mut starts: Vec<usize> = Vec::with_capacity(slides.len());
+    for (ix, s) in slides.iter().enumerate() {
+        let start = match starts.last() {
+            Some(&st) if !s.label.is_empty() && slides[ix - 1].label == s.label && slides[st].text != s.text => st,
+            _ => ix,
+        };
+        starts.push(start);
+    }
+    starts
+        .iter()
+        .enumerate()
+        .map(|(ix, &st)| {
+            let of = starts.partition_point(|&o| o <= st) - st;
+            (of > 1).then_some((ix - st + 1, of))
+        })
+        .collect()
+}
+
 fn tag(text: impl Into<SharedString>, bg: Hsla, fg: Hsla) -> Div {
     div()
         .px_1p5()
@@ -1535,7 +1579,7 @@ fn grid_layout(width: f32) -> (usize, f32) {
 
 #[cfg(test)]
 mod tests {
-    use super::{GRID_GAP, MIN_THUMB, Next, grid_layout, next_target};
+    use super::{GRID_GAP, MIN_THUMB, Next, SlideItem, grid_layout, next_target, section_parts};
 
     #[test]
     fn next_follows_the_cue_then_the_live_slide() {
@@ -1551,6 +1595,23 @@ mod tests {
         assert_eq!(next_target(None, Some(4), false, true, Some(2)), Next::Item(2));
         // The last item: past the end, which shows the background only.
         assert_eq!(next_target(None, Some(4), false, true, None), Next::Slide(5));
+    }
+
+    #[test]
+    fn split_sections_are_numbered() {
+        let slide = |label: &'static str, text: &'static str| SlideItem {
+            label: label.into(),
+            text: text.into(),
+            caption: "".into(),
+            verses: None,
+            chords: "".into(),
+        };
+        let slides = [("Verse 1", "a"), ("Verse 1", "b"), ("Chorus", "c"), ("Chorus", "c"), ("", "x"), ("", "y")];
+        let parts = section_parts(&slides.map(|(l, t)| slide(l, t)));
+        assert_eq!(parts, [Some((1, 2)), Some((2, 2)), None, None, None, None]);
+        // A two-slide chorus sung twice in a row: two runs of two.
+        let parts = section_parts(&["a", "b", "a", "b"].map(|t| slide("Chorus", t)));
+        assert_eq!(parts, [Some((1, 2)), Some((2, 2)), Some((1, 2)), Some((2, 2))]);
     }
 
     #[test]

@@ -210,12 +210,13 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
 
   ⌘J opens *Messages*, for notices to the congregation ("Parent of child 42 please come to the
   nursery"). Pick a saved message or type one; a `{}` in it asks for the part to fill in (the
-  child's number), then *Show* puts it in a band across the bottom (or top) of the output, over
-  whatever is on screen. It stays up while you change slides or items, until you hide it (the
-  *Message* pill in the toolbar, or ⌘J → *Hide message*), or after the minutes you set for
-  *Auto-hide*. Save, rename and delete messages there, and choose the position, text size and
-  *Ticker* (the text scrolls across; it stands still with Reduce Motion). *Black* covers it, and
-  the stage display tells the musicians *On screen: …*.
+  child's number), then *Show* puts it in a band across the bottom (or top) of the output,
+  over whatever is on screen. It stays up while you change slides or items, until you hide it
+  (the *Message* pill in the toolbar, or ⌘J → *Hide message*), or after the minutes you set
+  for *Auto-hide*. Save messages there (saving under a name you already used updates that
+  one), delete them, and choose the position, text size and *Ticker* (the text scrolls across;
+  it stands still with Reduce Motion). *Black* covers it, and the stage display tells the
+  musicians *On screen: …*.
 
   The menu beside *Clear* hides one thing at a time: *Clear text* (Esc), *Clear background*
   (black behind the text, press again to bring the background back; showing the logo turns
