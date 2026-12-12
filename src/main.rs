@@ -1,3 +1,4 @@
+mod backup;
 mod bible;
 mod db;
 mod diag;
@@ -6,6 +7,7 @@ mod operator;
 mod output;
 mod settings;
 mod song;
+mod songfile;
 mod theme;
 mod video;
 
@@ -22,6 +24,10 @@ fn main() -> anyhow::Result<()> {
             .join("worship-badi/library.db"),
     };
     diag::init(path.parent().unwrap_or(std::path::Path::new(".")));
+    // A restore chosen in Settings goes in now, while nothing has the library open.
+    if let Err(e) = backup::apply_staged(&path) {
+        log::error!("can't restore the backup, keeping the current library: {e:#}");
+    }
     let db = db::Db::open(&path).inspect_err(|e| log::error!("can't open the library {}: {e:#}", path.display()))?;
     let db = std::rc::Rc::new(db);
     let prefs = library::Prefs::load(&db)?;

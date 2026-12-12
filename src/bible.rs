@@ -111,7 +111,7 @@ const ALIASES: &[(&str, u32)] = &[
 ];
 
 /// Accepts UTF-8 (with or without BOM) and any encoding named in the XML declaration.
-fn decode(bytes: &[u8]) -> Cow<'_, str> {
+pub(crate) fn decode(bytes: &[u8]) -> Cow<'_, str> {
     if let Some(rest) = bytes.strip_prefix(b"\xEF\xBB\xBF") {
         return String::from_utf8_lossy(rest);
     }

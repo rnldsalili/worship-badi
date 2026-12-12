@@ -1,5 +1,7 @@
-//! The Settings window (⌘,): general options and the theme editor. Changes apply as they are
-//! made: saved to the library first, then shared through `Prefs` for the operator to redraw.
+//! The Settings window (⌘,): general options, the library's files and backups, and the theme
+//! editor. Changes apply as they are made: saved to the library first, then shared through
+//! `Prefs` for the operator to redraw.
+mod library;
 mod themes;
 
 use crate::db::Db;
@@ -17,6 +19,8 @@ use gpui_kit::*;
 use std::rc::Rc;
 use themes::ThemesPage;
 
+pub use library::import_songs;
+
 actions!(settings, [ShowSettings, CloseSettings]);
 
 /// Which page the window opens on.
@@ -24,6 +28,8 @@ actions!(settings, [ShowSettings, CloseSettings]);
 pub enum Section {
     #[default]
     General,
+    /// Song import and export, backup and restore.
+    Library,
     /// The themes page, with this theme selected for editing (None = keep the selection).
     Themes(Option<i64>),
 }
@@ -177,7 +183,8 @@ fn parse_lines(text: &str) -> Option<usize> {
 
 pub struct SettingsView {
     focus: FocusHandle,
-    themes_page: bool,
+    /// The page showing; `Themes` always with None.
+    page: Section,
     lines: Entity<InputState>,
     ccli: Entity<InputState>,
     themes: Entity<ThemesPage>,
@@ -214,7 +221,7 @@ impl SettingsView {
         window.focus(&focus, cx);
         let mut this = Self {
             focus,
-            themes_page: false,
+            page: Section::General,
             lines,
             ccli,
             themes: cx.new(|cx| ThemesPage::new(window, cx)),
@@ -225,7 +232,7 @@ impl SettingsView {
     }
 
     fn show(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
-        self.themes_page = matches!(section, Section::Themes(_));
+        self.page = if matches!(section, Section::Themes(_)) { Section::Themes(None) } else { section };
         if let Section::Themes(Some(id)) = section {
             self.themes.update(cx, |page, cx| page.select(Some(id), window, cx));
         }
@@ -356,7 +363,7 @@ impl Focusable for SettingsView {
 
 impl SettingsView {
     fn render_sidebar(&self, cx: &mut Context<Self>) -> AnyElement {
-        let themes_page = self.themes_page;
+        let page = self.page;
         Sidebar::new("settings-nav")
             .collapsible(false)
             .w(px(SIDEBAR_W))
@@ -365,13 +372,19 @@ impl SettingsView {
                 .child(
                     SidebarMenuItem::new("General")
                         .icon(IconName::Settings)
-                        .active(!themes_page)
+                        .active(page == Section::General)
                         .on_click(cx.listener(|this, _, window, cx| this.show(Section::General, window, cx))),
+                )
+                .child(
+                    SidebarMenuItem::new("Library")
+                        .icon(IconName::Folder)
+                        .active(page == Section::Library)
+                        .on_click(cx.listener(|this, _, window, cx| this.show(Section::Library, window, cx))),
                 )
                 .child(
                     SidebarMenuItem::new("Themes")
                         .icon(IconName::Palette)
-                        .active(themes_page)
+                        .active(page == Section::Themes(None))
                         .on_click(cx.listener(|this, _, window, cx| this.show(Section::Themes(None), window, cx))),
                 ),
             )
@@ -381,10 +394,10 @@ impl SettingsView {
 
 impl Render for SettingsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let page = if self.themes_page {
-            self.themes.clone().into_any_element()
-        } else {
-            self.render_general(cx).into_any_element()
+        let page = match self.page {
+            Section::General => self.render_general(cx),
+            Section::Library => library::render(cx),
+            Section::Themes(_) => self.themes.clone().into_any_element(),
         };
         h_flex()
             .key_context("Settings")

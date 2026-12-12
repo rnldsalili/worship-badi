@@ -322,6 +322,13 @@ impl Operator {
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.edit_song(Song::default(), window, cx)
                                         })),
+                                )
+                                .child(
+                                    Button::new("import-songs")
+                                        .small()
+                                        .outline()
+                                        .label("Import songs…")
+                                        .on_click(|_, window, cx| crate::settings::import_songs(window, cx)),
                                 ),
                         )
                     })

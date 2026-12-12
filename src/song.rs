@@ -102,7 +102,7 @@ fn tokens(arrangement: &str) -> Vec<String> {
 }
 
 /// Each arrangement token with the section (consecutive slides under one label) it names, if any.
-fn resolve<'a>(slides: &'a [Slide], arrangement: &str) -> Vec<(String, Option<&'a [Slide]>)> {
+pub(crate) fn resolve<'a>(slides: &'a [Slide], arrangement: &str) -> Vec<(String, Option<&'a [Slide]>)> {
     let sections: Vec<&[Slide]> = slides.chunk_by(|a, b| a.label == b.label).collect();
     tokens(arrangement)
         .into_iter()
@@ -141,7 +141,7 @@ fn split(slide: Slide, max: usize) -> Vec<Slide> {
 }
 
 /// `[Name]` on its own line starts a section; blank lines split slides within a section.
-fn parse_document(lyrics: &str) -> Vec<Slide> {
+pub(crate) fn parse_document(lyrics: &str) -> Vec<Slide> {
     let mut slides = Vec::new();
     let mut label = String::new();
     let mut lines: Vec<&str> = Vec::new();

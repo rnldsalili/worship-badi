@@ -183,7 +183,12 @@ impl Operator {
         cx.subscribe_in(&service_name, window, Self::on_service_name).detach();
         cx.on_release(|_, cx| cx.quit()).detach();
         let prefs = cx.global::<Library>().prefs.clone();
-        cx.observe(&prefs, |this, _, cx| this.restyle(cx)).detach();
+        // Settings also notifies after adding songs (an import), hence the reload.
+        cx.observe(&prefs, |this, _, cx| {
+            this.reload_songs(cx);
+            this.restyle(cx);
+        })
+        .detach();
 
         let setting = |key: &str| db.setting(key).ok().flatten();
         let output_display = setting("output_display");

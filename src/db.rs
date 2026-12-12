@@ -327,6 +327,31 @@ impl Db {
         Ok(())
     }
 
+    /// Adds new songs in one transaction, skipping any whose title and lyrics match a song
+    /// already there or earlier in `songs` (ignoring case and surrounding whitespace). Returns
+    /// how many were added.
+    pub fn add_songs(&self, songs: &[Song]) -> Result<usize> {
+        let key = |title: &str, lyrics: &str| (title.trim().to_lowercase(), lyrics.trim().to_lowercase());
+        let tx = self.conn.unchecked_transaction()?;
+        let mut seen = std::collections::HashSet::new();
+        {
+            let mut stmt = tx.prepare("SELECT title, lyrics FROM songs")?;
+            let mut rows = stmt.query([])?;
+            while let Some(r) = rows.next()? {
+                seen.insert(key(&r.get::<_, String>(0)?, &r.get::<_, String>(1)?));
+            }
+        }
+        let mut added = 0;
+        for song in songs {
+            if seen.insert(key(&song.title, &song.lyrics)) {
+                self.save_song(&Song { id: 0, ..song.clone() })?;
+                added += 1;
+            }
+        }
+        tx.commit()?;
+        Ok(added)
+    }
+
     /// Replaces any bible with the same name. Returns its id.
     pub fn import_bible(&self, bible: &ParsedBible) -> Result<i64> {
         let tx = self.conn.unchecked_transaction()?;
@@ -441,6 +466,18 @@ impl Db {
              VALUES (?1, date('now', 'localtime'), ?2, ?3, ?4, ?5)",
             params![song.id, song.title, song.author, song.copyright, song.ccli],
         )?;
+        Ok(())
+    }
+
+    /// The schema version, which every migration in `init` has brought up to date.
+    pub fn schema_version(&self) -> Result<i32> {
+        Ok(self.conn.pragma_query_value(None, "user_version", |r| r.get(0))?)
+    }
+
+    /// Writes a consistent copy of the whole database to `path`, which must not exist yet.
+    pub fn vacuum_into(&self, path: &Path) -> Result<()> {
+        let path = path.to_str().context("backup path isn't valid UTF-8")?;
+        self.conn.execute("VACUUM INTO ?1", [path]).with_context(|| format!("can't copy the library to {path}"))?;
         Ok(())
     }
 
@@ -774,6 +811,22 @@ mod tests {
         let db = Db::open_in_memory()?;
         let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
         assert_eq!(version, 5);
+        Ok(())
+    }
+
+    #[test]
+    fn add_songs_skips_duplicates() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        db.save_song(&song("Amazing Grace", "How sweet the sound"))?;
+        let batch = [
+            song("  amazing grace ", "how SWEET the sound\n"),
+            Song { id: 99, ..song("Oceans", "You call me out") },
+            song("OCEANS", " you call me out "),
+            song("Oceans", "a different song"),
+        ];
+        assert_eq!(db.add_songs(&batch)?, 2);
+        assert_eq!(titles(db.search_songs("")?), ["Amazing Grace", "Oceans", "Oceans"]);
+        assert_eq!(db.add_songs(&batch)?, 0);
         Ok(())
     }
 

@@ -54,8 +54,23 @@ The library lives in `~/Library/Application Support/worship-badi/library.db`
   still black. Press . or *Restore* when you want the audience to see it. Picking another
   display meanwhile opens the output there. A change of resolution, or waking the Mac, refits
   the output to its display.
-- **Settings** (⌘,, or the gear): lines per song slide, CCLI licence number, light or dark appearance, and the themes.
-  Changes show on the output straight away.
+- **Settings** (⌘,, or the gear): lines per song slide, CCLI licence number, light or dark appearance, the
+  library's files and backups, and the themes. Changes show on the output straight away.
+- **Library** (Settings → Library):
+  - *Import…* adds songs from one or many files: plain text (the first line is the title;
+    lines like `Verse 1`, `Chorus` or `Bridge:` start sections), CCLI SongSelect lyrics `.txt`
+    (song number, writers and copyright come from the footer) and `.usr` files, OpenLyrics
+    `.xml` (with its verse order), ChordPro (`.cho`, `.chordpro`, `.chopro`, `.pro`; chords are
+    dropped) and OpenSong files. A song whose title and lyrics are already in the library is
+    skipped, and files that can't be read are listed afterwards. *Import songs…* in an empty
+    song list does the same.
+  - *Export…* saves every song as an OpenLyrics file in a folder you pick, for other software
+    or a readable copy. Importing those files brings back the title, writers, copyright, CCLI
+    number, order and lyrics.
+  - *Back up…* saves songs, Bibles, themes, settings and backgrounds in one `.zip` file.
+  - *Restore…* checks a backup, then replaces the library with it and restarts. The library it
+    replaces is kept in a `before-restore-…` folder next to `library.db`. Backups from a newer
+    version of Worship Badi are refused.
 - **Song usage**: each song shown on the output is noted once per day. *Export…* under
   Settings → Song usage saves them as a CSV file (date, title, author, CCLI song number,
   copyright) for your CCLI report.

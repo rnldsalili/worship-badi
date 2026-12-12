@@ -1,0 +1,938 @@
+//! Song files: plain text, CCLI SongSelect (.txt and .usr), OpenLyrics, ChordPro and OpenSong
+//! in; OpenLyrics out. Conversions are pure text <-> `Song`; only `read_all` and `export_all`
+//! touch the disk.
+use crate::db::Song;
+use crate::song;
+use anyhow::{Context, Result, anyhow, bail};
+use quick_xml::escape::{escape, resolve_predefined_entity};
+use quick_xml::events::{BytesStart, Event};
+use quick_xml::{Reader, XmlVersion};
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+
+/// ChordPro file extensions; ChordPro without one is recognised by its `{directives}`.
+const CHORDPRO: [&str; 4] = ["cho", "chordpro", "chopro", "pro"];
+
+/// OpenLyrics (and OpenSong) one-letter section names and the labels they stand for.
+const NAMES: [(char, &str); 7] =
+    [('v', "Verse"), ('c', "Chorus"), ('b', "Bridge"), ('p', "Pre-Chorus"), ('i', "Intro"), ('e', "Ending"), ('o', "Other")];
+
+/// Words that make a line of their own a section heading ("Verse 1", "CHORUS:", "Pre-Chorus 2").
+const HEADINGS: [&str; 15] = [
+    "verse", "chorus", "refrain", "prechorus", "bridge", "tag", "intro", "ending", "outro", "interlude", "instrumental",
+    "vamp", "coda", "misc", "turnaround",
+];
+
+/// Anything bigger is not a song file (a video picked by mistake, say).
+const MAX_FILE: u64 = 1 << 20;
+
+/// Reads a song file in any supported format, told apart by its content, then its extension.
+/// `name` is the file name: the extension is a hint and the stem the title if the file has none.
+pub fn parse(name: &str, bytes: &[u8]) -> Result<Song> {
+    let text = decode(bytes).replace("\r\n", "\n").replace('\r', "\n");
+    if text.contains('\0') {
+        bail!("not a text file");
+    }
+    let path = Path::new(name);
+    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let head = text.trim_start();
+    let mut song = if head.starts_with('<') {
+        let root = xml_tree(&text)?;
+        if root.child("properties").is_some() {
+            openlyrics(&root)
+        } else if root.name.eq_ignore_ascii_case("song") && root.child("lyrics").is_some() {
+            opensong(&root)
+        } else {
+            bail!("not an OpenLyrics or OpenSong song");
+        }
+    } else if ext == "usr" || head.starts_with("[File]") {
+        usr(&text)
+    } else if CHORDPRO.contains(&ext.as_str()) || text.lines().any(|l| is_directive(l.trim())) {
+        chordpro(&text)
+    } else if text.lines().any(is_ccli_line) {
+        songselect(&text)
+    } else {
+        plain(&text)
+    };
+    if song.title.trim().is_empty() {
+        song.title = path.file_stem().map(|s| s.to_string_lossy().trim().to_string()).unwrap_or_default();
+    }
+    if song.lyrics.trim().is_empty() {
+        bail!("no lyrics found");
+    }
+    Ok(song)
+}
+
+/// Reads and parses each file. Returns the songs and the names of the files that failed; the
+/// reasons go to the error log.
+pub fn read_all(paths: &[PathBuf]) -> (Vec<Song>, Vec<String>) {
+    let (mut songs, mut failed) = (Vec::new(), Vec::new());
+    for path in paths {
+        let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
+        let song = std::fs::metadata(path).map_err(anyhow::Error::from).and_then(|m| {
+            if m.len() > MAX_FILE {
+                bail!("too big for a song file");
+            }
+            parse(&name, &std::fs::read(path)?)
+        });
+        match song {
+            Ok(song) => songs.push(song),
+            Err(e) => {
+                log::error!("can't import {}: {e:#}", path.display());
+                failed.push(name);
+            }
+        }
+    }
+    (songs, failed)
+}
+
+/// "Imported 42 songs, skipped 3 duplicates, 2 files couldn't be read: a.txt, b.xml".
+pub fn import_summary(added: usize, duplicates: usize, failed: &[String]) -> String {
+    let count = |n: usize, one: &str, many: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {many}") };
+    let mut s = format!("Imported {}", count(added, "song", "songs"));
+    if duplicates > 0 {
+        s += &format!(", skipped {}", count(duplicates, "duplicate", "duplicates"));
+    }
+    if !failed.is_empty() {
+        s += &format!(", {} couldn't be read: {}", count(failed.len(), "file", "files"), failed.join(", "));
+    }
+    s
+}
+
+/// Writes each song into `dir` as `<title>.xml` (OpenLyrics). Never replaces a file: a taken name
+/// gets " (2)", " (3)"… Returns how many were written.
+pub fn export_all(songs: &[Song], dir: &Path) -> Result<usize> {
+    for song in songs {
+        write_new(dir, &file_stem(&song.title), to_openlyrics(song).as_bytes())?;
+    }
+    Ok(songs.len())
+}
+
+fn write_new(dir: &Path, stem: &str, bytes: &[u8]) -> Result<PathBuf> {
+    use std::io::ErrorKind;
+    for n in 1.. {
+        let path = dir.join(if n == 1 { format!("{stem}.xml") } else { format!("{stem} ({n}).xml") });
+        // create_new claims the name atomically, so nothing already there is overwritten.
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut f) => {
+                f.write_all(bytes).with_context(|| format!("can't write {}", path.display()))?;
+                return Ok(path);
+            }
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e).with_context(|| format!("can't write {}", path.display())),
+        }
+    }
+    unreachable!()
+}
+
+/// A song title as a file name: no slashes, colons or control characters, at most 100 characters.
+fn file_stem(title: &str) -> String {
+    let s: String =
+        title.trim().chars().map(|c| if c.is_control() || matches!(c, '/' | ':' | '\\') { '-' } else { c }).take(100).collect();
+    let s = s.trim().trim_start_matches('.');
+    if s.is_empty() { "Song".into() } else { s.to_string() }
+}
+
+/// The song as an OpenLyrics 0.9 document; `parse` reads it back to the same title, writers,
+/// copyright, CCLI number, order and lyrics.
+pub fn to_openlyrics(song: &Song) -> String {
+    let x = |s: &str| escape(s.trim()).into_owned();
+    let doc = song::parse_document(&song.lyrics);
+    let order: Vec<String> = if song.arrangement.trim().is_empty() {
+        vec![]
+    } else {
+        song::resolve(&doc, &song.arrangement).into_iter().filter_map(|(_, s)| Some(ol_name(&s?[0].label))).collect()
+    };
+    let version = env!("CARGO_PKG_VERSION");
+    let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+    _ = writeln!(
+        out,
+        "<song xmlns=\"http://openlyrics.info/namespace/2009/song\" version=\"0.9\" \
+         createdIn=\"Worship Badi {version}\" modifiedIn=\"Worship Badi {version}\">"
+    );
+    _ = writeln!(out, "  <properties>\n    <titles>\n      <title>{}</title>\n    </titles>", x(&song.title));
+    // One <author> with every writer, so the field comes back exactly as typed.
+    if !song.author.trim().is_empty() {
+        _ = writeln!(out, "    <authors>\n      <author>{}</author>\n    </authors>", x(&song.author));
+    }
+    if !song.copyright.trim().is_empty() {
+        _ = writeln!(out, "    <copyright>{}</copyright>", x(&song.copyright));
+    }
+    if !song.ccli.trim().is_empty() {
+        _ = writeln!(out, "    <ccliNo>{}</ccliNo>", x(&song.ccli));
+    }
+    if !order.is_empty() {
+        _ = writeln!(out, "    <verseOrder>{}</verseOrder>", x(&order.join(" ")));
+    }
+    out += "  </properties>\n  <lyrics>\n";
+    for section in doc.chunk_by(|a, b| a.label == b.label) {
+        _ = writeln!(out, "    <verse name=\"{}\">", x(&ol_name(&section[0].label)));
+        for slide in section {
+            let lines: Vec<String> = slide.text.lines().map(|l| escape(l).into_owned()).collect();
+            _ = writeln!(out, "      <lines>{}</lines>", lines.join("<br/>"));
+        }
+        out += "    </verse>\n";
+    }
+    out += "  </lyrics>\n</song>\n";
+    out
+}
+
+// ---- text ----------------------------------------------------------------------------------
+
+/// UTF-8, UTF-16 with a byte order mark, an XML file's declared encoding, or else Latin-1.
+fn decode(bytes: &[u8]) -> String {
+    let utf16 = |unit: fn([u8; 2]) -> u16| {
+        let units: Vec<u16> = bytes[2..].as_chunks::<2>().0.iter().map(|&c| unit(c)).collect();
+        String::from_utf16_lossy(&units)
+    };
+    match bytes {
+        [0xFF, 0xFE, ..] => utf16(u16::from_le_bytes),
+        [0xFE, 0xFF, ..] => utf16(u16::from_be_bytes),
+        _ => match std::str::from_utf8(bytes) {
+            Ok(s) => s.trim_start_matches('\u{feff}').to_string(),
+            Err(_) if bytes.trim_ascii_start().starts_with(b"<") => crate::bible::decode(bytes).into_owned(),
+            // shortcut: Latin-1 gets © right but not the curly quotes of Windows-1252; decode 1252 if older exports come out garbled.
+            Err(_) => bytes.iter().map(|&b| b as char).collect(),
+        },
+    }
+}
+
+fn collapse(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn is_marker(line: &str) -> bool {
+    let t = line.trim();
+    t.starts_with('[') && t.ends_with(']')
+}
+
+fn is_directive(line: &str) -> bool {
+    line.starts_with('{') && line.ends_with('}')
+}
+
+fn is_ccli_line(line: &str) -> bool {
+    line.trim_start().starts_with("CCLI Song")
+}
+
+/// Lines in the app's lyrics format: trailing spaces trimmed, a blank line before each
+/// `[Section]` and none right after it, never two in a row, none at either end.
+fn tidy(lines: impl IntoIterator<Item = String>) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for line in lines {
+        let line = line.trim_end();
+        let last = out.last().map(String::as_str);
+        if line.is_empty() {
+            if last.is_some_and(|l| !l.is_empty() && !is_marker(l)) {
+                out.push(String::new());
+            }
+            continue;
+        }
+        if is_marker(line) && last.is_some_and(|l| !l.is_empty()) {
+            out.push(String::new());
+        }
+        out.push(line.to_string());
+    }
+    while out.last().is_some_and(|l| l.is_empty()) {
+        out.pop();
+    }
+    out.join("\n")
+}
+
+/// A line that is only a section heading ("Verse 1", "CHORUS:", "Pre Chorus 2", "[Bridge]"), as
+/// a label.
+fn heading(line: &str) -> Option<String> {
+    let t = line.trim();
+    if let Some(inner) = t.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+        return Some(inner.trim().to_string());
+    }
+    let t = t.strip_suffix(':').unwrap_or(t).trim_end();
+    let words = t.trim_end_matches(|c: char| c.is_ascii_digit() || c.is_whitespace());
+    let key: String = words.chars().filter(|c| c.is_alphabetic()).flat_map(char::to_lowercase).collect();
+    (t.len() <= 24 && HEADINGS.contains(&key.as_str())).then(|| t.to_string())
+}
+
+/// Lyrics lines with bare headings turned into `[Verse 1]` markers.
+fn lyrics<'a>(lines: impl IntoIterator<Item = &'a str>) -> String {
+    tidy(lines.into_iter().map(|l| heading(l).map_or_else(|| l.to_string(), |h| format!("[{h}]"))))
+}
+
+/// The first non-empty line is the title (unless it is a heading), the rest the lyrics.
+fn plain(text: &str) -> Song {
+    let lines: Vec<&str> = text.lines().collect();
+    let first = lines.iter().position(|l| !l.trim().is_empty()).unwrap_or(lines.len());
+    let (title, rest) = match lines.get(first) {
+        Some(l) if heading(l).is_none() => (l.trim(), &lines[first + 1..]),
+        _ => ("", &lines[first..]),
+    };
+    Song { title: title.into(), lyrics: lyrics(rest.iter().copied()), ..Song::default() }
+}
+
+/// "A | B" -> "A, B" (with `sep` ", ").
+fn rejoin(line: &str, sep: &str) -> String {
+    line.split('|').map(str::trim).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(sep)
+}
+
+/// SongSelect lyrics: title, sections, then a footer block around "CCLI Song #" with the
+/// writers, the © lines and the licence lines.
+fn songselect(text: &str) -> Song {
+    let lines: Vec<&str> = text.lines().collect();
+    let at = lines.iter().position(|l| is_ccli_line(l)).unwrap_or(lines.len());
+    let start = lines[..at].iter().rposition(|l| l.trim().is_empty()).map_or(0, |i| i + 1);
+    let end = lines[at..].iter().position(|l| l.trim().is_empty()).map_or(lines.len(), |i| at + i);
+    let mut song = plain(&lines[..start].join("\n"));
+    let mut copyright: Vec<&str> = Vec::new();
+    for line in lines[start..end].iter().map(|l| l.trim()) {
+        if is_ccli_line(line) {
+            song.ccli = line.chars().filter(char::is_ascii_digit).collect();
+        } else if line.starts_with("CCLI Licen") || line.starts_with("For use solely") || line.contains("ccli.com") {
+        } else if let Some(c) = line.strip_prefix('©').or_else(|| line.strip_prefix("Copyright")) {
+            copyright.push(c.trim());
+        } else if !copyright.is_empty() {
+            // More publishers on the lines under the © line.
+            copyright.push(line);
+        } else if song.author.is_empty() {
+            song.author = rejoin(line, ", ");
+        }
+    }
+    song.copyright = copyright.join("; ");
+    song
+}
+
+/// SongSelect .usr: `Key=Value` lines. `Fields` names the sections and `Words` holds them, both
+/// split by "/t", with "/n" between lines. The CCLI number is in the `[S A1234567]` header.
+fn usr(text: &str) -> Song {
+    let mut song = Song::default();
+    let (mut fields, mut words, mut admin) = ("", "", "");
+    for line in text.lines().map(str::trim) {
+        if let Some(id) = line.strip_prefix("[S ") {
+            song.ccli = id.chars().filter(char::is_ascii_digit).collect();
+        } else if let Some((key, value)) = line.split_once('=') {
+            match key.trim().to_ascii_lowercase().as_str() {
+                "title" => song.title = value.trim().into(),
+                "author" => song.author = rejoin(value, ", "),
+                "copyright" => song.copyright = rejoin(value, "; "),
+                "admin" => admin = value.trim(),
+                "fields" => fields = value,
+                "words" => words = value,
+                _ => {}
+            }
+        }
+    }
+    if !admin.is_empty() {
+        song.copyright = format!("{} (Admin. by {admin})", song.copyright).trim_start().into();
+    }
+    let labels: Vec<&str> = fields.split("/t").map(str::trim).collect();
+    let mut lines = Vec::new();
+    for (i, body) in words.split("/t").enumerate() {
+        if let Some(label) = labels.get(i).filter(|l| !l.is_empty()) {
+            lines.push(format!("[{label}]"));
+        }
+        lines.extend(body.split("/n").map(String::from));
+        lines.push(String::new());
+    }
+    song.lyrics = tidy(lines);
+    song
+}
+
+/// "[G]Amazing [C]grace" -> "Amazing grace".
+fn strip_chords(line: &str) -> String {
+    let mut out = String::new();
+    let mut in_chord = false;
+    for c in line.chars() {
+        match c {
+            '[' => in_chord = true,
+            ']' if in_chord => in_chord = false,
+            _ if !in_chord => out.push(c),
+            _ => {}
+        }
+    }
+    collapse(&out)
+}
+
+/// ChordPro: `{title: …}`-style directives, `[G]` chords inline, `{soc}`…`{eoc}` choruses.
+/// Lyrics outside any section, before or between them, become "Verse 1", "Verse 2"…
+fn chordpro(text: &str) -> Song {
+    let mut song = Song::default();
+    let (mut lines, mut authors) = (Vec::new(), Vec::<String>::new());
+    // `open`: the lines so far belong to a labelled section that hasn't ended.
+    let (mut verses, mut open, mut in_tab) = (0, false, false);
+    for raw in text.lines() {
+        let line = raw.trim();
+        let Some(inner) = line.strip_prefix('{').and_then(|l| l.strip_suffix('}')) else {
+            let words = strip_chords(raw);
+            if in_tab || line.starts_with('#') || (!line.is_empty() && words.is_empty()) {
+                // Tabs, comments and chord-only lines.
+            } else if let Some(h) = heading(&words) {
+                lines.push(format!("[{h}]"));
+                open = true;
+            } else {
+                if !open && !words.is_empty() {
+                    verses += 1;
+                    lines.push(format!("[Verse {verses}]"));
+                    open = true;
+                }
+                lines.push(words);
+            }
+            continue;
+        };
+        let (name, value) = inner.split_once(|c: char| c == ':' || c.is_whitespace()).unwrap_or((inner, ""));
+        let value = value.trim();
+        // A section's own label, as in `{soc: Chorus 2}` or `{start_of_chorus: label="Chorus 2"}`.
+        let named = |default: &str| {
+            let own = value.trim_start_matches("label=").trim_matches('"').trim();
+            if own.is_empty() { default.to_string() } else { own.to_string() }
+        };
+        let mut start = |label: String| {
+            lines.push(format!("[{label}]"));
+            open = true;
+        };
+        match name.trim().to_ascii_lowercase().as_str() {
+            "title" | "t" => song.title = value.into(),
+            "artist" | "composer" | "lyricist" | "author" => {
+                if !value.is_empty() && !authors.iter().any(|a| a == value) {
+                    authors.push(value.into());
+                }
+            }
+            "copyright" => song.copyright = value.into(),
+            "ccli" => song.ccli = value.into(),
+            "soc" | "start_of_chorus" => start(named("Chorus")),
+            "sob" | "start_of_bridge" => start(named("Bridge")),
+            "sov" | "start_of_verse" => {
+                verses += 1;
+                start(named(&format!("Verse {verses}")));
+            }
+            "c" | "comment" | "ci" | "comment_italic" | "cb" | "comment_box" => {
+                if let Some(h) = heading(value) {
+                    start(h);
+                }
+            }
+            "sot" | "start_of_tab" | "sog" | "start_of_grid" => in_tab = true,
+            "eot" | "end_of_tab" | "eog" | "end_of_grid" => in_tab = false,
+            n if n.starts_with("eo") || n.starts_with("end_of_") => {
+                lines.push(String::new());
+                open = false;
+            }
+            _ => {}
+        }
+    }
+    song.author = authors.join(", ");
+    song.lyrics = tidy(lines);
+    song
+}
+
+// ---- XML formats -------------------------------------------------------------------------
+
+/// "v1" -> ('v', "Verse", "1", ""); "c" -> ('c', "Chorus", "", ""); "v2a" -> ('v', "Verse", "2", "a").
+/// None for names that aren't a known letter, digits and at most one more letter.
+fn split_code(name: &str) -> Option<(char, &'static str, &str, &str)> {
+    let mut chars = name.chars();
+    let letter = chars.next()?.to_ascii_lowercase();
+    let rest = chars.as_str();
+    let digits = rest.trim_end_matches(|c: char| c.is_ascii_lowercase());
+    let suffix = &rest[digits.len()..];
+    let &(_, word) = NAMES.iter().find(|(c, _)| *c == letter)?;
+    let ok = digits.bytes().all(|b| b.is_ascii_digit()) && (suffix.is_empty() || (suffix.len() == 1 && !digits.is_empty()));
+    ok.then_some((letter, word, digits, suffix))
+}
+
+/// An OpenLyrics or OpenSong section name as a label: "v1" -> "Verse 1", "c" -> "Chorus"; other
+/// names stay as they are; "o" (other) -> no label.
+fn long_label(name: &str) -> String {
+    let name = name.trim();
+    if name.eq_ignore_ascii_case("o") {
+        return String::new();
+    }
+    match split_code(name) {
+        Some((_, word, "", _)) => word.to_string(),
+        Some((_, word, digits, suffix)) => format!("{word} {digits}{suffix}"),
+        None => name.to_string(),
+    }
+}
+
+/// The inverse of `long_label`: "Verse 1" -> "v1", "Chorus" -> "c", no label -> "o"; other labels
+/// are kept, minus spaces (verseOrder is space separated).
+fn ol_name(label: &str) -> String {
+    if label.is_empty() {
+        return "o".into();
+    }
+    for (code, word) in NAMES {
+        if let Some(rest) = label.strip_prefix(word) {
+            // "Other" alone would read back as no label.
+            if rest.is_empty() && code != 'o' {
+                return code.to_string();
+            }
+            if let Some(n) = rest.strip_prefix(' ')
+                && !n.is_empty()
+                && n.bytes().all(|b| b.is_ascii_digit())
+            {
+                return format!("{code}{n}");
+            }
+        }
+    }
+    label.split_whitespace().collect()
+}
+
+/// A verseOrder name as an arrangement token: "v1" -> "V1", "c" -> "C"; other names by their
+/// label without spaces ("o1" -> "Other1"), which matches it exactly. None for "o": it has no
+/// label to name.
+fn order_token(name: &str) -> Option<String> {
+    match split_code(name) {
+        _ if name.eq_ignore_ascii_case("o") => None,
+        Some((letter, _, digits, "")) if letter != 'o' => Some(format!("{}{digits}", letter.to_ascii_uppercase())),
+        _ => Some(long_label(name).split_whitespace().collect()),
+    }
+}
+
+/// An element with its attributes, child elements and text: enough of a tree for song files.
+#[derive(Debug, Default)]
+struct El {
+    name: String,
+    attrs: Vec<(String, String)>,
+    kids: Vec<Node>,
+}
+
+#[derive(Debug)]
+enum Node {
+    El(El),
+    Text(String),
+}
+
+impl El {
+    /// Child elements called `name` (local name, any case).
+    fn children<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a El> + 'a {
+        self.kids.iter().filter_map(move |k| match k {
+            Node::El(e) if e.name.eq_ignore_ascii_case(name) => Some(e),
+            _ => None,
+        })
+    }
+
+    fn child<'a>(&'a self, name: &'a str) -> Option<&'a El> {
+        self.children(name).next()
+    }
+
+    fn attr(&self, name: &str) -> Option<&str> {
+        self.attrs.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
+    }
+
+    /// All the text inside, tags dropped.
+    fn text(&self) -> String {
+        self.kids.iter().fold(String::new(), |mut s, k| {
+            match k {
+                Node::Text(t) => s.push_str(t),
+                Node::El(e) => s.push_str(&e.text()),
+            }
+            s
+        })
+    }
+
+    /// The text of child `name` on one line; empty if there is none.
+    fn field(&self, name: &str) -> String {
+        self.child(name).map(|e| collapse(&e.text())).unwrap_or_default()
+    }
+}
+
+fn element(e: &BytesStart) -> El {
+    let name = e.local_name().as_ref().to_string();
+    let attrs = e
+        .attributes()
+        .flatten()
+        .filter_map(|a| {
+            let value = a.normalized_value(XmlVersion::Implicit1_0).ok()?.into_owned();
+            Some((a.key.local_name().as_ref().to_string(), value))
+        })
+        .collect();
+    El { name, attrs, kids: vec![] }
+}
+
+/// The document's root element.
+fn xml_tree(text: &str) -> Result<El> {
+    let mut reader = Reader::from_str(text);
+    reader.config_mut().check_end_names = false;
+    let mut stack = vec![El::default()];
+    let close = |stack: &mut Vec<El>| {
+        if stack.len() > 1 {
+            let done = stack.pop().expect("more than one");
+            stack.last_mut().expect("the document").kids.push(Node::El(done));
+        }
+    };
+    loop {
+        let event = reader.read_event().map_err(|e| anyhow!("invalid XML at byte {}: {e}", reader.error_position()))?;
+        let text = match event {
+            Event::Start(e) => {
+                stack.push(element(&e));
+                continue;
+            }
+            Event::Empty(e) => {
+                stack.push(element(&e));
+                close(&mut stack);
+                continue;
+            }
+            Event::End(_) => {
+                close(&mut stack);
+                continue;
+            }
+            Event::Text(t) => t.into_inner().into_owned(),
+            Event::CData(t) => t.into_inner().into_owned(),
+            Event::GeneralRef(r) => match r.resolve_char_ref() {
+                Ok(Some(c)) => c.to_string(),
+                _ => resolve_predefined_entity(&r).unwrap_or(" ").to_string(),
+            },
+            Event::Eof => break,
+            _ => continue,
+        };
+        stack.last_mut().expect("the document").kids.push(Node::Text(text));
+    }
+    // Elements left open at the end still count.
+    while stack.len() > 1 {
+        close(&mut stack);
+    }
+    let doc = stack.pop().expect("the document");
+    doc.kids.into_iter().find_map(|k| if let Node::El(e) = k { Some(e) } else { None }).context("no XML elements")
+}
+
+/// A `<lines>` element's lines: `<br/>` breaks them, chords and tags count by their text,
+/// comments are skipped.
+fn slide_lines(lines: &El) -> Vec<String> {
+    fn walk(el: &El, out: &mut String) {
+        for kid in &el.kids {
+            match kid {
+                // Line breaks in the source are only formatting.
+                Node::Text(t) => out.push_str(&t.replace(['\n', '\t'], " ")),
+                Node::El(e) if e.name.eq_ignore_ascii_case("br") => out.push('\n'),
+                Node::El(e) if e.name.eq_ignore_ascii_case("comment") => {}
+                Node::El(e) => walk(e, out),
+            }
+        }
+    }
+    let mut text = String::new();
+    walk(lines, &mut text);
+    text.lines().map(collapse).filter(|l| !l.is_empty()).collect()
+}
+
+/// OpenLyrics: `<properties>` for the title, authors, copyright, CCLI number and verseOrder; a
+/// `<verse name="v1">` per section with a `<lines>` per slide.
+fn openlyrics(root: &El) -> Song {
+    let props = root.child("properties");
+    let field = |name: &str| props.map(|p| p.field(name)).unwrap_or_default();
+    let title = props.and_then(|p| p.child("titles")).map(|t| t.field("title")).unwrap_or_default();
+    let authors: Vec<String> = props
+        .and_then(|p| p.child("authors"))
+        .into_iter()
+        .flat_map(|a| a.children("author"))
+        .map(|a| collapse(&a.text()))
+        .filter(|a| !a.is_empty())
+        .collect();
+    let order: Vec<String> = field("verseOrder").split_whitespace().filter_map(order_token).collect();
+    let mut lines = Vec::new();
+    for verse in root.child("lyrics").into_iter().flat_map(|l| l.children("verse")) {
+        let label = long_label(verse.attr("name").unwrap_or("o"));
+        // Unlabelled text only stays apart from the section above it at the very top.
+        let label = if label.is_empty() && !lines.is_empty() { "Other".into() } else { label };
+        if !label.is_empty() {
+            lines.push(format!("[{label}]"));
+        }
+        for slide in verse.children("lines") {
+            lines.extend(slide_lines(slide));
+            lines.push(String::new());
+        }
+    }
+    Song {
+        title,
+        author: authors.join(", "),
+        copyright: field("copyright"),
+        ccli: field("ccliNo"),
+        arrangement: order.join(" "),
+        lyrics: tidy(lines),
+        ..Song::default()
+    }
+}
+
+/// OpenSong: `<lyrics>` text with `[V1]` headings, `.` chord lines, `;` comments, `|` line and
+/// `||` slide breaks, and lines numbered "1…", "2…" for verses that share a heading.
+/// `<presentation>` is the order.
+fn opensong(root: &El) -> Song {
+    /// Writes out a section: its plain lines, then each numbered verse under its own heading.
+    fn flush(label: &str, plain: &mut Vec<String>, numbered: &mut BTreeMap<char, Vec<String>>, out: &mut Vec<String>) {
+        if !plain.is_empty() {
+            if !label.is_empty() {
+                out.push(format!("[{label}]"));
+            }
+            out.append(plain);
+            out.push(String::new());
+        }
+        let base = if label.is_empty() { "Verse" } else { label };
+        for (n, lines) in std::mem::take(numbered) {
+            out.push(format!("[{base} {n}]"));
+            out.extend(lines);
+            out.push(String::new());
+        }
+    }
+    let (mut out, mut label) = (Vec::new(), String::new());
+    let (mut plain, mut numbered) = (Vec::new(), BTreeMap::<char, Vec<String>>::new());
+    for raw in root.child("lyrics").map(El::text).unwrap_or_default().lines() {
+        if raw.starts_with(['.', ';']) {
+            continue;
+        }
+        if let Some(name) = raw.trim().strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+            flush(&label, &mut plain, &mut numbered, &mut out);
+            label = long_label(name);
+            continue;
+        }
+        let (target, text) = match raw.chars().next() {
+            Some(n @ '1'..='9') => (numbered.entry(n).or_default(), &raw[1..]),
+            _ => (&mut plain, raw),
+        };
+        target.extend(text.replace("||", "\n\n").split(['|', '\n']).map(|l| l.trim().to_string()));
+    }
+    flush(&label, &mut plain, &mut numbered, &mut out);
+    Song {
+        title: root.field("title"),
+        author: root.field("author"),
+        copyright: root.field("copyright"),
+        ccli: root.field("ccli"),
+        arrangement: root.field("presentation"),
+        lyrics: tidy(out),
+        ..Song::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn song(name: &str, text: &str) -> Song {
+        parse(name, text.as_bytes()).unwrap_or_else(|e| panic!("{name}: {e:#}"))
+    }
+
+    #[test]
+    fn plain_text_with_bare_headings() {
+        let s = song(
+            "grace.txt",
+            "\n  Amazing Grace  \n\nVerse 1\nAmazing grace how sweet the sound\nThat saved a wretch like me\n\
+             CHORUS:\nMy chains are gone\n\n\n\nI've been set free\nPre Chorus 2\nx\n[Bridge]\nb\n\nJust a line\n",
+        );
+        assert_eq!(s.title, "Amazing Grace");
+        assert_eq!(
+            s.lyrics,
+            "[Verse 1]\nAmazing grace how sweet the sound\nThat saved a wretch like me\n\n[CHORUS]\nMy chains are gone\n\n\
+             I've been set free\n\n[Pre Chorus 2]\nx\n\n[Bridge]\nb\n\nJust a line"
+        );
+        assert_eq!((s.author, s.ccli, s.arrangement), (String::new(), String::new(), String::new()));
+        // A file that starts with a heading has no title line: the file name is the title.
+        let s = song("Oceans.txt", "Verse 1\nYou call me out\n");
+        assert_eq!((s.title.as_str(), s.lyrics.as_str()), ("Oceans", "[Verse 1]\nYou call me out"));
+        // Windows line endings, a UTF-8 BOM and UTF-16 all read.
+        assert_eq!(song("a.txt", "\u{feff}Title\r\n\r\nline one\r\nline two\r\n").lyrics, "line one\nline two");
+        let utf16: Vec<u8> = [0xFF, 0xFE].into_iter().chain("Título\nlínea".encode_utf16().flat_map(u16::to_le_bytes)).collect();
+        let s = parse("b.txt", &utf16).unwrap();
+        assert_eq!((s.title.as_str(), s.lyrics.as_str()), ("Título", "línea"));
+        // Latin-1 bytes that aren't UTF-8.
+        assert_eq!(parse("c.txt", b"Caf\xe9\nl\xe0").unwrap().title, "Café");
+    }
+
+    #[test]
+    fn unreadable_files() {
+        assert!(parse("x.txt", b"").is_err());
+        assert!(parse("x.txt", b"Only a title\n").is_err());
+        assert!(parse("x.docx", b"PK\x03\x04\0\0binary").is_err());
+        assert!(parse("x.xml", b"<html><body>hi</body></html>").is_err());
+        assert!(parse("x.xml", b"<song><lyrics>").is_err(), "no lyrics");
+        assert!(parse("x.xml", b"<<<").is_err());
+    }
+
+    const SONGSELECT: &str = "Amazing Grace (My Chains Are Gone)
+
+Verse 1
+Amazing grace how sweet the sound
+That saved a wretch like me
+
+Chorus
+My chains are gone
+I've been set free
+
+CCLI Song # 4768151
+Chris Tomlin | John Newton | Louie Giglio
+© 2006 sixsteps Music (Admin. by Capitol CMG Publishing)
+worshiptogether.com songs (Admin. by Capitol CMG Publishing)
+For use solely with the SongSelect® Terms of Use. All rights reserved. www.ccli.com
+CCLI License # 1234567
+";
+
+    #[test]
+    fn songselect_text() {
+        let s = song("AmazingGrace.txt", SONGSELECT);
+        assert_eq!(s.title, "Amazing Grace (My Chains Are Gone)");
+        assert_eq!(
+            s.lyrics,
+            "[Verse 1]\nAmazing grace how sweet the sound\nThat saved a wretch like me\n\n[Chorus]\nMy chains are gone\nI've been set free"
+        );
+        assert_eq!(s.ccli, "4768151");
+        assert_eq!(s.author, "Chris Tomlin, John Newton, Louie Giglio");
+        assert_eq!(
+            s.copyright,
+            "2006 sixsteps Music (Admin. by Capitol CMG Publishing); worshiptogether.com songs (Admin. by Capitol CMG Publishing)"
+        );
+        // The older layout: writers and © above the song number.
+        let old = "Title\n\nVerse 1\nline\n\nJohn Newton\n© Public Domain\nCCLI Song No. 22025\nCCLI License # 1\n";
+        let s = song("old.txt", old);
+        assert_eq!((s.author.as_str(), s.copyright.as_str(), s.ccli.as_str()), ("John Newton", "Public Domain", "22025"));
+        assert_eq!(s.lyrics, "[Verse 1]\nline");
+    }
+
+    #[test]
+    fn songselect_usr() {
+        let usr = "[File]\nType=SongSelect Import File\nVersion=3.0\n[S A4768151]\nTitle=Amazing Grace\n\
+                   Author=Chris Tomlin | John Newton\nCopyright=2006 sixsteps Music | Vamos Publishing\n\
+                   Admin=Capitol CMG Publishing\nKeys=G\nFields=Verse 1/tChorus\n\
+                   Words=Amazing grace/nhow sweet/n/nthe sound/tMy chains/nare gone\n";
+        let s = song("song.usr", usr);
+        assert_eq!(s.title, "Amazing Grace");
+        assert_eq!(s.ccli, "4768151");
+        assert_eq!(s.author, "Chris Tomlin, John Newton");
+        assert_eq!(s.copyright, "2006 sixsteps Music; Vamos Publishing (Admin. by Capitol CMG Publishing)");
+        assert_eq!(s.lyrics, "[Verse 1]\nAmazing grace\nhow sweet\n\nthe sound\n\n[Chorus]\nMy chains\nare gone");
+        // Recognised by content without the extension.
+        assert_eq!(song("download", usr).ccli, "4768151");
+    }
+
+    const OPENLYRICS: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<song xmlns="http://openlyrics.info/namespace/2009/song" version="0.8" createdIn="OpenLP 2.4">
+  <properties>
+    <titles><title>Amazing Grace</title><title lang="es">Sublime Gracia</title></titles>
+    <authors><author type="words">John Newton</author><author>Edwin Excell</author></authors>
+    <copyright>Public Domain</copyright>
+    <ccliNo>22025</ccliNo>
+    <verseOrder>v1 c v2 c o1</verseOrder>
+  </properties>
+  <lyrics>
+    <verse name="v1">
+      <lines>Amazing <chord name="G"/>grace how sweet<br/>
+        the sound &amp; more</lines>
+      <lines><comment>softly</comment>that saved a wretch</lines>
+    </verse>
+    <verse name="c"><lines>Chorus line</lines></verse>
+    <verse name="v2"><lines>Twas grace</lines></verse>
+    <verse name="o1"><lines>Other bit</lines></verse>
+    <verse name="Tag"><lines>Tag line</lines></verse>
+  </lyrics>
+</song>"#;
+
+    #[test]
+    fn openlyrics_import() {
+        let s = song("Amazing Grace.xml", OPENLYRICS);
+        assert_eq!(s.title, "Amazing Grace");
+        assert_eq!(s.author, "John Newton, Edwin Excell");
+        assert_eq!((s.copyright.as_str(), s.ccli.as_str()), ("Public Domain", "22025"));
+        assert_eq!(s.arrangement, "V1 C V2 C Other1");
+        assert_eq!(
+            s.lyrics,
+            "[Verse 1]\nAmazing grace how sweet\nthe sound & more\n\nthat saved a wretch\n\n[Chorus]\nChorus line\n\n\
+             [Verse 2]\nTwas grace\n\n[Other 1]\nOther bit\n\n[Tag]\nTag line"
+        );
+        // The order finds every section it names.
+        let order: Vec<String> = song::parse_slides(&s.lyrics, &s.arrangement, 0).into_iter().map(|s| s.label).collect();
+        assert_eq!(order, ["Verse 1", "Verse 1", "Chorus", "Verse 2", "Chorus", "Other 1"]);
+    }
+
+    #[test]
+    fn chordpro_import() {
+        let cho = "{title: Amazing Grace}\n{artist: John Newton}\n{composer: John Newton}\n{copyright: Public Domain}\n\
+                   # a comment\n[G]Amazing [C] grace how [G]sweet the sound\nThat [D]saved a wretch like me\n[G] [C] [D]\n\n\
+                   {soc}\n[C]My chains are [G]gone\n{eoc}\n\nTwas grace\n{c: Bridge}\nBridge line\n\
+                   {start_of_chorus: Chorus 2}\nsecond\n{end_of_chorus}\n{sot}\ne|---3---|\n{eot}\n";
+        let s = song("grace.cho", cho);
+        assert_eq!(s.title, "Amazing Grace");
+        assert_eq!(s.author, "John Newton");
+        assert_eq!(s.copyright, "Public Domain");
+        assert_eq!(
+            s.lyrics,
+            "[Verse 1]\nAmazing grace how sweet the sound\nThat saved a wretch like me\n\n[Chorus]\nMy chains are gone\n\n\
+             [Verse 2]\nTwas grace\n\n[Bridge]\nBridge line\n\n[Chorus 2]\nsecond"
+        );
+        // Recognised by its directives whatever the extension; no title falls back to the name.
+        let s = song("Untitled.txt", "{soc}\nla la\n{eoc}\n");
+        assert_eq!((s.title.as_str(), s.lyrics.as_str()), ("Untitled", "[Chorus]\nla la"));
+    }
+
+    #[test]
+    fn opensong_import() {
+        let xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<song>\n  <title>Amazing Grace</title>\n  \
+                   <author>John Newton</author>\n  <copyright>Public Domain</copyright>\n  <ccli>22025</ccli>\n  \
+                   <presentation>V1 V2 C</presentation>\n  <lyrics>[V]\n.G       C\n1 Amazing grace\n2 Twas grace\n\
+                   1 how sweet\n2 that taught\n;comment\n[C]\n Chorus a|Chorus b||Chorus c\n</lyrics>\n</song>";
+        let s = song("Amazing Grace", xml);
+        assert_eq!((s.title.as_str(), s.author.as_str()), ("Amazing Grace", "John Newton"));
+        assert_eq!((s.copyright.as_str(), s.ccli.as_str(), s.arrangement.as_str()), ("Public Domain", "22025", "V1 V2 C"));
+        assert_eq!(
+            s.lyrics,
+            "[Verse 1]\nAmazing grace\nhow sweet\n\n[Verse 2]\nTwas grace\nthat taught\n\n[Chorus]\nChorus a\nChorus b\n\nChorus c"
+        );
+        let order: Vec<String> = song::parse_slides(&s.lyrics, &s.arrangement, 0).into_iter().map(|s| s.text).collect();
+        assert_eq!(order, ["Amazing grace\nhow sweet", "Twas grace\nthat taught", "Chorus a\nChorus b", "Chorus c"]);
+    }
+
+    #[test]
+    fn openlyrics_round_trip() {
+        let original = Song {
+            id: 7,
+            title: "Holy & \"Free\" <Live>".into(),
+            author: "Chris Tomlin, John Newton".into(),
+            copyright: "2006 sixsteps Music".into(),
+            ccli: "4768151".into(),
+            arrangement: "V1 C V2 C P2 B Tag C".into(),
+            lyrics: "Intro words\n\n[Verse 1]\nAmazing grace\nhow sweet\n\nthe sound\n\n[Chorus]\nMy chains\n\n\
+                     [Verse 2]\nTwas grace\n\n[Pre-Chorus 2]\npre\n\n[Bridge]\nbridge\n\n[Tag]\ntag line"
+                .into(),
+            theme_id: Some(3),
+        };
+        let xml = to_openlyrics(&original);
+        assert!(xml.contains("<verseOrder>v1 c v2 c p2 b Tag c</verseOrder>"), "{xml}");
+        assert!(xml.contains("<verse name=\"o\">") && xml.contains("<lines>Amazing grace<br/>how sweet</lines>"), "{xml}");
+        let back = song("x.xml", &xml);
+        assert_eq!(back, Song { id: 0, theme_id: None, ..original.clone() });
+        // A song without the optional fields round-trips too.
+        let bare = Song { title: "Bare".into(), lyrics: "just words".into(), ..Song::default() };
+        assert_eq!(song("bare.xml", &to_openlyrics(&bare)), bare);
+    }
+
+    #[test]
+    fn section_names() {
+        for (name, label) in [("v1", "Verse 1"), ("V2", "Verse 2"), ("c", "Chorus"), ("p", "Pre-Chorus"), ("v1a", "Verse 1a"), ("o", ""), ("o2", "Other 2"), ("Tag", "Tag"), ("vamp", "vamp")] {
+            assert_eq!(long_label(name), label, "{name}");
+        }
+        for label in ["Verse 1", "Chorus", "Chorus 2", "Bridge", "Pre-Chorus", "Intro", "Ending 3", "Other 1", "", "Tag", "Other"] {
+            assert_eq!(long_label(&ol_name(label)), label, "{label:?}");
+        }
+        assert_eq!(ol_name("Misc Part"), "MiscPart");
+    }
+
+    #[test]
+    fn summary_and_file_names() {
+        assert_eq!(import_summary(1, 0, &[]), "Imported 1 song");
+        assert_eq!(
+            import_summary(42, 3, &["a.txt".into(), "b.xml".into()]),
+            "Imported 42 songs, skipped 3 duplicates, 2 files couldn't be read: a.txt, b.xml"
+        );
+        assert_eq!(import_summary(0, 1, &["c".into()]), "Imported 0 songs, skipped 1 duplicate, 1 file couldn't be read: c");
+        assert_eq!(file_stem("AC/DC: Live\n"), "AC-DC- Live");
+        assert_eq!(file_stem(" ..hidden"), "hidden");
+        assert_eq!(file_stem("  "), "Song");
+    }
+
+    #[test]
+    fn export_never_overwrites() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("worship-badi-export-{}", std::process::id()));
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(dir.join("Oceans.xml"), "mine")?;
+        let s = Song { title: "Oceans".into(), lyrics: "[Verse 1]\nYou call me".into(), ..Song::default() };
+        assert_eq!(export_all(&[s.clone(), s.clone()], &dir)?, 2);
+        assert_eq!(std::fs::read_to_string(dir.join("Oceans.xml"))?, "mine");
+        let (songs, failed) = read_all(&[dir.join("Oceans (2).xml"), dir.join("Oceans (3).xml"), dir.join("missing.txt")]);
+        assert_eq!(songs, [s.clone(), s]);
+        assert_eq!(failed, ["missing.txt"]);
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+}
