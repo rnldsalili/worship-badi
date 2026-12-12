@@ -251,6 +251,8 @@ impl Operator {
     pub fn new(db: Rc<Db>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        // A dialog or menu that closes can take the focus with it, and no key binding reaches an unfocused window.
+        cx.on_focus_lost(window, |this, window, cx| window.focus(&this.focus, cx)).detach();
         let song_search = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Search songs")));
         cx.subscribe_in(&song_search, window, Self::on_song_search).detach();
         let reference = cx.new(|cx| InputState::new(window, cx).placeholder(t!("John 3:16, or words to find")));

@@ -254,6 +254,8 @@ impl SettingsView {
         cx.on_release(|_, cx| cx.set_global(SettingsWindow(None))).detach();
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        // A dialog or menu that closes can take the focus with it; ⌘W needs a focused window.
+        cx.on_focus_lost(window, |this, window, cx| window.focus(&this.focus, cx)).detach();
         let mut this = Self {
             focus,
             page: Section::General,
