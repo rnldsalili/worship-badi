@@ -1013,7 +1013,7 @@ impl Operator {
             .ghost()
             .icon(IconName::ChevronDown)
             .accessibility_label("Services")
-            .tooltip("Open, add, date, check, rename or delete a service")
+            .tooltip("Open, add, date, check, print, rename or delete a service")
             .dropdown_menu(move |menu, _, _| {
                 // A long list scrolls (opening on the checked one) instead of running off the window.
                 let menu = services.iter().fold(menu.scrollable(true), |menu, (id, name, date)| {
@@ -1046,6 +1046,7 @@ impl Operator {
                 let menu = item(menu, "Rename…".into(), Self::start_rename);
                 let menu = item(menu, "Set date…".into(), Self::choose_date);
                 let menu = item(menu, "Check service…".into(), Self::check_service);
+                let menu = item(menu, "Print…".into(), Self::open_print);
                 item(menu.separator(), format!("Delete \"{name}\"…").into(), Self::confirm_delete_service)
             });
         let entity = cx.entity().downgrade();

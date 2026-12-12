@@ -210,7 +210,7 @@ fn to_rgb(c: Hsla) -> u32 {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Media {
+pub(super) enum Media {
     Image,
     Video,
 }
@@ -224,12 +224,12 @@ impl Media {
     }
 
     /// The file picker can't filter by type, so the chosen file is checked here.
-    fn accepts(self, path: &Path) -> bool {
+    pub(super) fn accepts(self, path: &Path) -> bool {
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default();
         self.extensions().iter().any(|x| x.eq_ignore_ascii_case(ext))
     }
 
-    fn wrong_type(self) -> &'static str {
+    pub(super) fn wrong_type(self) -> &'static str {
         match self {
             Media::Image => "Choose a JPEG, PNG, HEIC or GIF image.",
             Media::Video => "Choose an MP4, MOV or M4V video.",

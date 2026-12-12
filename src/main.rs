@@ -4,6 +4,7 @@ mod chords;
 mod command_url;
 mod db;
 mod diag;
+mod layers;
 mod library;
 mod operator;
 mod output;

@@ -111,9 +111,18 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
 - **Command palette** (⌘K, works while typing too): one search over songs, Bible passages,
   the open service's items and actions (Black, Clear, logo, quick text, output lock, test
   pattern, identify displays, output, stage display, sermon timer, next/previous item, new song,
-  Settings, the tabs, each with its key). Type a title, a reference
+  print, Settings, the tabs, messages, hide message, overlay, clear background, clear all,
+  each with its key). Type a title, a reference
   (`jn 3:16`) or words from a verse; ↑/↓ and Enter load it with its first slide cued, so
   nothing reaches the screen until you press Next. Esc clears what you typed, then closes it.
+- **Print** (⌘P, or *Print…* in the services menu): print the open service's run sheet (its
+  name and date, the items numbered as in the list with headers as dividers, each song's
+  writers, key, tempo and order, the passage, countdown or custom slide, and your notes in
+  italics), lyric sheets for every song in the service, or just the song loaded or being
+  edited (lyrics in the song's order, without chords, with its copyright and CCLI line). Pick
+  A4 or US Letter (the default follows your region), margins, text size, one or two columns
+  for lyrics and whether each song starts a page; your choices are remembered. *Open in
+  Preview* opens the PDF in Preview, where you print it; *Save PDF…* saves it.
 - **Drag and drop**: drop files from Finder onto the window to import them. Song files, song
   folders and other apps' song libraries go through the same import as Settings → Library
   (songs already here are skipped, unreadable files are listed); a Bible XML file is imported like *Import…* in the translation menu.
@@ -136,6 +145,22 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   slide or Esc takes it away. *Lock* (⌘L) locks the output: until you unlock it, nothing but
   *Black* changes what the audience sees, while you can still cue, load, search and edit.
 
+  ⌘J opens *Messages*, for notices to the congregation ("Parent of child 42 please come to the
+  nursery"). Pick a saved message or type one; a `{}` in it asks for the part to fill in (the
+  child's number), then *Show* puts it in a band across the bottom (or top) of the output, over
+  whatever is on screen. It stays up while you change slides or items, until you hide it (the
+  *Message* pill in the toolbar, or ⌘J → *Hide message*), or after the minutes you set for
+  *Auto-hide*. Save, rename and delete messages there, and choose the position, text size and
+  *Ticker* (the text scrolls across; it stands still with Reduce Motion). *Black* covers it, and
+  the stage display tells the musicians *On screen: …*.
+
+  The menu beside *Clear* hides one thing at a time: *Clear text* (Esc), *Clear background*
+  (black behind the text, press again to bring the background back; showing the logo turns
+  it off), *Hide message*, *Overlay* (shows or hides your corner image, chosen in
+  Settings → General → *Overlay*), and *Clear all* (⇧Esc: text, background, message and overlay
+  at once; *Black* stays as it is). Esc then brings the text back. The overlay stays up while you
+  change slides and never shows on the stage display or in the slide thumbnails.
+
   The display menu also has *Identify displays* (each display shows its number for 3 seconds)
   and *Show test pattern* (a grid, circles, grey steps, colour bars and the safe-area edges,
   for lining up the projector; Esc or the next slide takes it away). Each theme sets how long
@@ -152,8 +177,8 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   on screen now in large white type, with its song and section (e.g. *Verse 2*), the slide
   coming next (what the NEXT preview shows) dimmed below it, the next service item, the time of
   day and a running countdown's time left. When you clear the text or go black, the band still
-  sees the words, marked *CLEARED* or *BLACK*; the logo screen is marked *LOGO*. Nothing it
-  does changes what the audience sees.
+  sees the words, marked *CLEARED* or *BLACK*; the logo screen is marked *LOGO*; an audience
+  message reads *On screen: …*. Nothing it does changes what the audience sees.
 
   Pick its display with the *Stage* menu in the toolbar, or *Off*. The display showing the
   audience output is listed but can't be picked. On another display the stage covers the whole
@@ -182,7 +207,8 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
     up*, *5 minutes*, *2 minutes*) to send it at once. It shows large in an amber banner on the
     stage only, flashing for 3 seconds (steady with Reduce Motion), until you clear it. The
     audience never sees it.
-- **Settings** (⌘,, or the gear): lines per song slide, CCLI licence number, the logo theme, light or dark appearance, the
+- **Settings** (⌘,, or the gear): lines per song slide, CCLI licence number, the logo theme, the corner overlay (image,
+  corner, size, margin, opacity), light or dark appearance, the
   library's files and backups, and the themes. Changes show on the output straight away.
 - **Library** (Settings → Library):
   - *Import…* adds songs from one or many files, or from every song file directly inside a
@@ -226,6 +252,7 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
 | ← ↑ · PgUp | previous slide |
 | Home / End | first / last slide |
 | Esc | clear the text, press again to bring it back |
+| ⇧Esc | clear all: text, background, message and overlay (Black stays) |
 | . | fade to black, background included; press again to bring it back |
 | L | show the logo, press again to leave it |
 | C B P T I E | next chorus, bridge, pre-chorus, tag, intro, ending |
@@ -240,6 +267,8 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
 | ⌘⇧T | start or pause the sermon timer (works while typing too) |
 | ⌘T | quick text: show a line typed now (works while typing too) |
 | ⌘L | lock or unlock the output (works while typing too) |
+| ⌘J | messages for the audience (works while typing too) |
+| ⌘P | print a run sheet or lyric sheets, or save them as a PDF (works while typing too) |
 | ⌘F | jump to the search box |
 | ⌘1 ⌘2 ⌘3 | Songs, Bible, Service |
 
@@ -257,6 +286,9 @@ registers the scheme; `cargo run` does not receive these links.
 | `worshipbadi://clear`, `black` | clear the text / fade to black, again to bring it back |
 | `worshipbadi://output`, `stage` | show or hide the output / the stage display |
 | `worshipbadi://logo`, `lock` | show or leave the logo screen / lock or unlock the output, like L and ⌘L |
+| `worshipbadi://message/hide` | hide the audience message |
+| `worshipbadi://overlay` | show or hide the corner overlay |
+| `worshipbadi://clearall` | clear text, background, message and overlay, like ⇧Esc |
 | `worshipbadi://item/next`, `item/previous` | load the next / previous service item, cued |
 | `worshipbadi://item/3` | load service item 3, cued |
 | `worshipbadi://song/Amazing%20Grace` | load a song by title (or by its number in the library), cued |

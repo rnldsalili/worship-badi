@@ -10,7 +10,7 @@ Start with [docs/agents/README.md](docs/agents/README.md), then load only the to
 
 ## Stack and implementation rules
 
-- Rust toolchain pinned in `rust-toolchain.toml`, edition 2024. macOS only: AppKit and AVFoundation are reached through `objc2` crates.
+- Rust toolchain pinned in `rust-toolchain.toml`, edition 2024. macOS only: AppKit, AVFoundation, Core Graphics and Core Text are reached through `objc2` crates.
 - UI is GPUI with `gpui-kit` components. Use the kit's component (button, input, menu, notification…) before writing your own.
 - Dependencies: prefer crates already in the tree through GPUI (see the comments in `Cargo.toml`); never add a dependency for a few lines.
 - **Privacy:** the app sends nothing anywhere. No network calls, telemetry or update checks. Diagnostics stay in local log files ([architecture](docs/agents/architecture.md#diagnostics)).
