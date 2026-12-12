@@ -59,50 +59,54 @@ pub(super) fn problems(entries: &[Entry], lookup: &Lookup) -> Vec<Problem> {
         // A named arrangement the song no longer has.
         let gone = |name: &str| song.as_ref().is_some_and(|s| s.named_arrangement(name).is_none());
         match &e.item {
-            Item::Song { .. } if song.is_none() => add(false, "The song was deleted".into()),
+            Item::Song { .. } if song.is_none() => add(false, t!("The song was deleted").into()),
             Item::Song { arrangement: Some(name), .. } if gone(name) => add(false, missing_arrangement(name)),
-            Item::Passage { .. } if !e.available => add(false, "Its Bible translation was removed".into()),
+            Item::Passage { .. } if !e.available => add(false, t!("Its Bible translation was removed").into()),
             &Item::Passage { second_bible_id: Some(id), .. } if !lookup.bibles.iter().any(|b| b.0 == id) => {
-                add(false, "Its second translation was removed: it shows in one language".into())
+                add(false, t!("Its second translation was removed: it shows in one language").into())
             }
             Item::Custom { text, .. } if text.trim().is_empty() && media.is_none() => {
-                add(false, "No text, and its theme has no image or video: it shows a blank screen".into())
+                add(false, t!("No text, and its theme has no image or video: it shows a blank screen").into())
             }
             &Item::Countdown { until: Some(until), .. } if lookup.now.is_some_and(|now| now >= until) => {
-                add(false, format!("Counts down to {}, which has passed: it shows 0:00", time_label(until)))
+                add(false, t!("Counts down to %{time}, which has passed: it shows 0:00", time = time_label(until)).into())
             }
-            Item::Unknown(_) => add(false, "Saved by a newer version of Worship Badi".into()),
+            Item::Unknown(_) => add(false, t!("Saved by a newer version of Worship Badi").into()),
             _ => {}
         }
         // Not on an unknown item: its row menu can't give it a length.
         if timed && e.planned_minutes.is_none() && e.item.is_presentable() && !matches!(e.item, Item::Unknown(_)) {
-            add(true, "No planned length: the times after it count it as taking none".into());
+            add(true, t!("No planned length: the times after it count it as taking none").into());
         }
         if let Item::Media { ids, .. } = &e.item {
             let files: Vec<_> = ids.iter().filter_map(|id| (lookup.media)(*id)).collect();
             match ids.len() - files.len() {
                 0 => {}
-                _ if ids.len() == 1 => add(false, "Its file was deleted from the media bin".into()),
-                n => add(false, format!("{n} of its {} files were deleted from the media bin", ids.len())),
+                _ if ids.len() == 1 => add(false, t!("Its file was deleted from the media bin").into()),
+                // Only more than one file reaches here, so "of its %{total} files" is always plural.
+                n => {
+                    let total = ids.len();
+                    add(false, t!("%{n} of its %{total} files were deleted from the media bin", n = n, total = total).into())
+                }
             }
             for m in files.iter().filter(|m| !(lookup.exists)(&m.path)) {
-                add(false, format!("The file of \"{}\" is missing from the library folder", m.name));
+                add(false, t!("The file of \"%{name}\" is missing from the library folder", name = m.name).into());
             }
         }
         if let Some(song) = &song {
             for problem in arrangement_problems(&song.lyrics, &song.arrangement) {
-                add(false, format!("Order: {problem}"));
+                add(false, t!("Order: %{problem}", problem = problem).into());
             }
             if song.ccli.trim().is_empty() {
-                add(true, "No CCLI song number".into());
+                add(true, t!("No CCLI song number").into());
             }
             if song.copyright.trim().is_empty() {
-                add(true, "No copyright".into());
+                add(true, t!("No copyright").into());
             }
         }
         if let Some((theme, path)) = media.filter(|(_, path)| !(lookup.exists)(path)) {
             let file = path.file_name().map_or(path.display().to_string(), |f| f.to_string_lossy().into_owned());
-            add(false, format!("Theme \"{theme}\" is missing its background file \"{file}\""));
+            add(false, t!("Theme \"%{theme}\" is missing its background file \"%{file}\"", theme = theme, file = file).into());
         }
     }
     found
@@ -141,9 +145,9 @@ impl Operator {
             let theme = cx.theme();
             let body = if rows.is_empty() {
                 let text = match items {
-                    0 => "This service has no items yet.".to_string(),
-                    1 => "Ready: nothing to fix in its 1 item.".to_string(),
-                    n => format!("Ready: nothing to fix in its {n} items."),
+                    0 => t!("This service has no items yet."),
+                    1 => t!("Ready: nothing to fix in its 1 item."),
+                    n => t!("Ready: nothing to fix in its %{count} items.", count = n),
                 };
                 h_flex()
                     .gap_2()
@@ -174,7 +178,7 @@ impl Operator {
                                     .child(div().text_sm().font_medium().truncate().child(item.clone()))
                                     .child(div().text_xs().text_color(theme.muted_foreground).child(text.clone())),
                             )
-                            .child(Button::new(("problem", ix)).xsmall().outline().label(edit.unwrap_or("Select")).on_click(
+                            .child(Button::new(("problem", ix)).xsmall().outline().label(t!(edit.unwrap_or(tk!("Select")))).on_click(
                                 move |_, window, cx| {
                                     window.close_dialog(cx);
                                     _ = this.update(cx, |this, cx| this.show_problem(id, edit.is_some(), window, cx));
@@ -183,10 +187,10 @@ impl Operator {
                     }))
                     .into_any_element()
             };
-            dialog.title(format!("Check \"{name}\"")).w(px(480.)).child(body).footer(
+            dialog.title(t!("Check \"%{name}\"", name = name)).w(px(480.)).child(body).footer(
                 h_flex()
                     .justify_end()
-                    .child(Button::new("done").primary().label("Done").on_click(|_, window, cx| window.close_dialog(cx))),
+                    .child(Button::new("done").primary().label(t!("Done")).on_click(|_, window, cx| window.close_dialog(cx))),
             )
         });
     }

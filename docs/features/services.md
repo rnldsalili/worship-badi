@@ -63,8 +63,8 @@ Two separate states (`service_sel`, `service_resume` in [operator/mod.rs](../../
 ## Naming and the services menu
 
 - The name is a title (truncating), not a field: double-click it or choose *Rename…* to swap in the `service_name` input, focused and selected (`renaming`). Enter or leaving the field commits, Esc (caught on a wrapper, since the input passes it on) restores; an empty name is never saved. Switching service drops rename mode, so the old service's text can't rename the new one.
-- New services are named after today's date in the user's locale, full date style without time (`today_label`, Foundation `NSDateFormatter`), with " (2)", " (3)"… when taken (`unique_name`); a duplicate is "<name> copy", made unique the same way. Both are dated today and open in rename mode.
-- The services menu is `scrollable` (the kit caps its height and opens it on the checked service); separators set *Import service…* and *Export service…* ([packages](packages.md)) and then *Delete …* apart from New, Duplicate, Rename, *Set date…*, *Check service…* and *Print…* ([print](print.md)). The empty state (no services) offers *Import service…* beside *New service*. Each service shows its date beside its name (`date_label`: weekday, day and month in the user's locale, the year only when it isn't this year's).
+- New services are named after today's date in the interface language, full date style without time (`today_label`; dates: [i18n](../agents/i18n.md)), with " (2)", " (3)"… when taken (`unique_name`); a duplicate is "<name> copy" in the language showing, made unique the same way. Both are dated today and open in rename mode.
+- The services menu is `scrollable` (the kit caps its height and opens it on the checked service); separators set *Import service…* and *Export service…* ([packages](packages.md)) and then *Delete …* apart from New, Duplicate, Rename, *Set date…*, *Check service…* and *Print…* ([print](print.md)). The empty state (no services) offers *Import service…* beside *New service*. Each service shows its date beside its name (`date_label`: weekday, day and month, the year only when it isn't this year's).
 
 ## Service dates
 

@@ -22,7 +22,7 @@ impl Operator {
             let written = cx.background_spawn(async move { packed.write(&path).map(|()| path) }).await;
             _ = this.update_in(cx, |this, window, cx| {
                 if let Some(path) = this.report(written, window, cx) {
-                    let message = format!("Exported \"{name}\" to {}", path.display());
+                    let message = t!("Exported \"%{name}\" to %{path}", name = name, path = path.display());
                     window.push_notification(Notification::success(message), cx);
                 }
             });
@@ -36,7 +36,7 @@ impl Operator {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some("Import".into()),
+            prompt: Some(t!("Import").into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = paths.await else { return };
@@ -64,7 +64,8 @@ impl Operator {
             _ = this.update_in(cx, |this, window, cx| {
                 let Some(package) = this.report(read, window, cx) else { return };
                 let name = match package.name().trim() {
-                    "" => "Imported service",
+                    // A default name, in the language showing.
+                    "" => &t!("Imported service"),
                     name => name,
                 };
                 let name = service::unique_name(name, &this.services);
@@ -110,9 +111,9 @@ impl Operator {
         inbox.dir.as_ref()?;
         let files = inbox.files.clone();
         let spoken = match files.len() {
-            0 => "Inbox, nothing new".to_string(),
-            1 => "Inbox, 1 new file".into(),
-            n => format!("Inbox, {n} new files"),
+            0 => t!("Inbox, nothing new"),
+            1 => t!("Inbox, 1 new file"),
+            n => t!("Inbox, %{count} new files", count = n),
         };
         let entity = cx.entity().downgrade();
         let button = Button::new("inbox")
@@ -120,25 +121,25 @@ impl Operator {
             .ghost()
             .icon(IconName::Inbox)
             .accessibility_label(spoken)
-            .tooltip("New service packages and song files in the inbox folder")
+            .tooltip(t!("New service packages and song files in the inbox folder"))
             .dropdown_menu(move |menu, window, cx| {
                 let menu = files.iter().fold(menu.scrollable(true), |menu, file| {
                     let (entity, file) = (entity.clone(), file.clone());
                     let icon = if file.is_package() { IconName::ListOrdered } else { IconName::Music };
                     menu.submenu_with_icon(Some(icon.into()), file.seen.name.clone(), window, cx, move |sub, _, _| {
                         let (import, dismiss) = ((entity.clone(), file.clone()), (entity.clone(), file.clone()));
-                        sub.item(PopupMenuItem::new("Import").on_click(move |_, window, cx| {
+                        sub.item(PopupMenuItem::new(t!("Import")).on_click(move |_, window, cx| {
                             let (entity, file) = &import;
                             _ = entity.update(cx, |this, cx| this.import_inbox(file.clone(), window, cx));
                         }))
-                        .item(PopupMenuItem::new("Dismiss").on_click(move |_, window, cx| {
+                        .item(PopupMenuItem::new(t!("Dismiss")).on_click(move |_, window, cx| {
                             let (entity, file) = &dismiss;
                             _ = entity.update(cx, |this, cx| this.report(inbox::remember(file, cx), window, cx));
                         }))
                     })
                 });
-                let menu = if files.is_empty() { menu.label("Nothing new") } else { menu.separator() };
-                menu.item(PopupMenuItem::new("Check inbox").on_click(|_, _, cx| inbox::check(cx)))
+                let menu = if files.is_empty() { menu.label(t!("Nothing new")) } else { menu.separator() };
+                menu.item(PopupMenuItem::new(t!("Check inbox")).on_click(|_, _, cx| inbox::check(cx)))
             });
         Some(Badge::new().count(inbox.files.len()).child(button))
     }

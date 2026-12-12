@@ -113,7 +113,7 @@ impl ItemEditor {
     /// Why it can't be saved: a countdown's minutes that aren't a whole number in range.
     fn error(&self, cx: &App) -> Option<&'static str> {
         let minutes = matches!(self.original, Item::Countdown { .. }) && !self.until;
-        (minutes && parse_minutes(&self.minutes.read(cx).value()).is_none()).then_some("Whole minutes, 1 to 999")
+        (minutes && parse_minutes(&self.minutes.read(cx).value()).is_none()).then_some(tk!("Whole minutes, 1 to 999"))
     }
 
     fn note(&self, cx: &App) -> String {
@@ -160,7 +160,7 @@ impl Operator {
         let upcoming = upcoming_instead(last, &services, &today_iso());
         self.reload_services(upcoming.or(last), window, cx);
         if upcoming.is_some() && self.service_id == upcoming {
-            let note = Notification::info(format!("Opened \"{}\", the next service coming up", self.service_label()));
+            let note = Notification::info(t!("Opened \"%{name}\", the next service coming up", name = self.service_label()));
             // The window's notification layer isn't up while the operator is being built.
             cx.defer_in(window, move |_, window, cx| window.push_notification(note, cx));
         }
@@ -193,29 +193,29 @@ impl Operator {
                     Some(song) => {
                         arrangements = song.arrangements.into_iter().map(|(name, _)| name).collect();
                         translated = !song.translation.trim().is_empty();
-                        (song.title, named(&song.author, "Song"), true)
+                        (song.title, named(&song.author, &t!("Song")), true)
                     }
-                    None => (title.clone(), "Song deleted".into(), false),
+                    None => (title.clone(), t!("Song deleted").into(), false),
                 }
             }
             Item::Passage { bible_id, label, .. } => match self.bibles.iter().find(|b| b.0 == *bible_id) {
                 Some((_, name)) => (label.clone(), name.clone(), true),
-                None => (label.clone(), "Translation removed".into(), false),
+                None => (label.clone(), t!("Translation removed").into(), false),
             },
-            Item::Custom { title, .. } => (named(title, "Custom slide"), "Custom slide".into(), true),
+            Item::Custom { title, .. } => (named(title, &t!("Custom slide")), t!("Custom slide").into(), true),
             Item::Countdown { label, minutes, until, .. } => {
                 let detail = match until {
-                    Some(until) => format!("Countdown · until {}", time_label(*until)),
-                    None => format!("Countdown · {minutes} min"),
+                    Some(until) => t!("Countdown · until %{time}", time = time_label(*until)).into(),
+                    None => t!("Countdown · %{minutes} min", minutes = minutes).into(),
                 };
-                (named(label, "Countdown"), detail, true)
+                (named(label, &t!("Countdown")), detail, true)
             }
-            Item::Header { title } => (named(title, "Section"), "Header".into(), true),
+            Item::Header { title } => (named(title, &t!("Section")), t!("Header").into(), true),
             Item::Media { ids, name, .. } => {
                 let (detail, available) = self.media_entry(ids);
-                (named(name, "Media"), detail, available)
+                (named(name, &t!("Media")), detail, available)
             }
-            Item::Unknown(_) => ("Unknown item".into(), "Saved by a newer version".into(), false),
+            Item::Unknown(_) => (t!("Unknown item").into(), t!("Saved by a newer version").into(), false),
         };
         Entry { id, item, label: label.into(), detail: detail.into(), available, note, arrangements, translated, planned_minutes }
     }
@@ -259,7 +259,7 @@ impl Operator {
     /// Duplicate in the services menu: a copy of the open service, dated today, opened and being named.
     fn duplicate_service(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(id) = self.service_id else { return };
-        let name = unique_name(&format!("{} copy", self.service_label()), &self.services);
+        let name = unique_name(&t!("%{name} copy", name = self.service_label()), &self.services);
         if let Some(copy) = self.report(self.db.duplicate_service(id, &name), window, cx) {
             self.report(self.db.set_service_date(copy, Some(&today_iso())), window, cx);
             self.reload_services(Some(copy), window, cx);
@@ -337,15 +337,15 @@ impl Operator {
         let this = cx.entity().downgrade();
         window.open_dialog(cx, move |dialog, _, _| {
             let this = this.clone();
-            dialog.title("Service date").w(px(320.)).child(Calendar::new(&calendar)).footer(
+            dialog.title(t!("Service date")).w(px(320.)).child(Calendar::new(&calendar)).footer(
                 h_flex()
                     .gap_2()
-                    .child(Button::new("no-date").ghost().label("No date").on_click(move |_, window, cx| {
+                    .child(Button::new("no-date").ghost().label(t!("No date")).on_click(move |_, window, cx| {
                         _ = this.update(cx, |this, cx| this.set_date(id, None, window, cx));
                         window.close_dialog(cx);
                     }))
                     .child(div().flex_1())
-                    .child(Button::new("cancel").label("Cancel").on_click(|_, window, cx| window.close_dialog(cx))),
+                    .child(Button::new("cancel").label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx))),
             )
         });
     }
@@ -368,16 +368,16 @@ impl Operator {
             let (this, clear, time) = (this.clone(), this.clone(), time.clone());
             // Typing in it must not move slides: the slide keys are off inside an `Input` context.
             let field = div().key_context("Input").child(TimeField::new(&time));
-            dialog.title("Service start time").w(px(340.)).child(field).footer(
+            dialog.title(t!("Service start time")).w(px(340.)).child(field).footer(
                 h_flex()
                     .gap_2()
-                    .child(Button::new("no-start").ghost().label("No start time").on_click(move |_, window, cx| {
+                    .child(Button::new("no-start").ghost().label(t!("No start time")).on_click(move |_, window, cx| {
                         _ = clear.update(cx, |this, cx| this.set_start(id, None, window, cx));
                         window.close_dialog(cx);
                     }))
                     .child(div().flex_1())
-                    .child(Button::new("cancel").label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(Button::new("ok").primary().label("Save").on_click(move |_, window, cx| {
+                    .child(Button::new("cancel").label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
+                    .child(Button::new("ok").primary().label(t!("Save")).on_click(move |_, window, cx| {
                         let at = time.read(cx).time();
                         let start = at.hour() as u32 * 60 + at.minute() as u32;
                         _ = this.update(cx, |this, cx| this.set_start(id, Some(start), window, cx));
@@ -396,12 +396,12 @@ impl Operator {
     /// Length… in the row menu: item `id`'s planned minutes; empty removes it.
     fn edit_length(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
         let Some(minutes) = self.service.iter().find(|e| e.id == id).map(|e| e.planned_minutes) else { return };
-        let labels = ("Planned length in minutes", "e.g. 5; empty for none", "Save");
+        let labels = (tk!("Planned length in minutes"), tk!("e.g. 5; empty for none"), tk!("Save"));
         let value = minutes.map_or(String::new(), |m| m.to_string());
         self.ask_text(labels, value, move |this, text, window, cx| {
             let minutes = parse_minutes(&text);
             if minutes.is_none() && !text.is_empty() {
-                window.push_notification(Notification::warning("A length is whole minutes, 1 to 999"), cx);
+                window.push_notification(Notification::warning(t!("A length is whole minutes, 1 to 999")), cx);
                 return;
             }
             this.update_item(id, |it| it.planned_minutes = minutes, window, cx);
@@ -445,7 +445,7 @@ impl Operator {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder).default_value(value));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(t!(placeholder)).default_value(value));
         input.update(cx, |s, cx| {
             s.focus(window, cx);
             s.select_all(window, cx);
@@ -464,12 +464,12 @@ impl Operator {
         let this = cx.entity().downgrade();
         window.open_dialog(cx, move |dialog, _, _| {
             let (this, done, input) = (this.clone(), done.clone(), input.clone());
-            dialog.title(title).w(px(380.)).child(Input::new(&input)).footer(
+            dialog.title(t!(title)).w(px(380.)).child(Input::new(&input)).footer(
                 h_flex()
                     .gap_2()
                     .justify_end()
-                    .child(Button::new("cancel").label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(Button::new("ok").primary().label(ok).on_click(move |_, window, cx| {
+                    .child(Button::new("cancel").label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
+                    .child(Button::new("ok").primary().label(t!(ok)).on_click(move |_, window, cx| {
                         let text = input.read(cx).value().trim().to_string();
                         _ = this.update(cx, |this, cx| done(this, text, window, cx));
                         window.close_dialog(cx);
@@ -481,13 +481,13 @@ impl Operator {
     /// Note… in the row menu: the operator's note on item `id`; empty removes it.
     fn edit_note(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
         let Some(note) = self.service.iter().find(|e| e.id == id).map(|e| e.note.clone()) else { return };
-        let labels = ("Note", "e.g. Key of G, skip verse 2", "Save");
+        let labels = (tk!("Note"), tk!("e.g. Key of G, skip verse 2"), tk!("Save"));
         self.ask_text(labels, note, move |this, note, window, cx| this.update_item(id, |it| it.note = note, window, cx), window, cx);
     }
 
     /// Header in the + menu: names it, then adds it after the selected item.
     fn new_header(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let labels = ("New header", "e.g. Worship", "Add");
+        let labels = (tk!("New header"), tk!("e.g. Worship"), tk!("Add"));
         self.ask_text(labels, String::new(), |this, title, window, cx| {
             if !title.is_empty() {
                 this.add_item(ServiceItem::new(Item::Header { title }), window, cx);
@@ -500,7 +500,7 @@ impl Operator {
         let Some(Item::Header { title }) = self.service.iter().find(|e| e.id == id).map(|e| e.item.clone()) else {
             return;
         };
-        let labels = ("Rename header", "e.g. Worship", "Rename");
+        let labels = (tk!("Rename header"), tk!("e.g. Worship"), tk!("Rename"));
         self.ask_text(labels, title, move |this, title, window, cx| {
             if !title.is_empty() {
                 this.update_item(id, |it| it.item = Item::Header { title }, window, cx);
@@ -525,9 +525,9 @@ impl Operator {
             let this = this.clone();
             alert
                 .confirm()
-                .title(format!("Delete \"{name}\"?"))
-                .description("The service order is removed. Its songs and passages stay in the library.")
-                .ok_text("Delete")
+                .title(t!("Delete \"%{name}\"?", name = name))
+                .description(t!("The service order is removed. Its songs and passages stay in the library."))
+                .ok_text(t!("Delete"))
                 .ok_variant(ButtonVariant::Danger)
                 .on_ok(move |_, window, cx| {
                     _ = this.update(cx, |this, cx| {
@@ -646,9 +646,9 @@ impl Operator {
         let this = cx.entity().downgrade();
         // Taken by the first click, so Undo puts it back once.
         let item = Rc::new(Cell::new(Some(removed)));
-        let note = Notification::info(format!("Removed \"{label}\"")).action(move |_, _, cx| {
+        let note = Notification::info(t!("Removed \"%{name}\"", name = label)).action(move |_, _, cx| {
             let (this, item) = (this.clone(), item.clone());
-            Button::new("undo").small().label("Undo").on_click(cx.listener(move |note, _, window, cx| {
+            Button::new("undo").small().label(t!("Undo")).on_click(cx.listener(move |note, _, window, cx| {
                 if let Some(item) = item.take() {
                     let was = (was_loaded, was_live);
                     _ = this.update(cx, |this, cx| this.restore_item(service, ix, item, was, window, cx));
@@ -672,7 +672,7 @@ impl Operator {
         cx: &mut Context<Self>,
     ) {
         let Some(name) = self.services.iter().find(|s| s.0 == service).map(|s| s.1.clone()) else {
-            window.push_notification(Notification::warning("Can't undo: that service was deleted"), cx);
+            window.push_notification(Notification::warning(t!("Can't undo: that service was deleted")), cx);
             return;
         };
         let Some(mut items) = self.report(self.db.service_items(service), window, cx) else { return };
@@ -680,7 +680,7 @@ impl Operator {
         let at = reinsert(&mut items, ix, ServiceItem { id: 0, ..item });
         let Some(ids) = self.report(self.db.save_service_items(service, &items), window, cx) else { return };
         if self.service_id != Some(service) {
-            window.push_notification(Notification::success(format!("Put back in \"{name}\"")), cx);
+            window.push_notification(Notification::success(t!("Put back in \"%{name}\"", name = name)), cx);
             return;
         }
         let id = ids[at];
@@ -758,7 +758,7 @@ impl Operator {
             self.slides.clear();
             self.reset_position();
             self.item_title = entry.label.clone();
-            self.item_subtitle = format!("Unavailable: {}", entry.detail.to_lowercase()).into();
+            self.item_subtitle = t!("Unavailable: %{reason}", reason = entry.detail.to_lowercase()).into();
         }
         // A passage is cued at its first verse by load_chapter.
         if self.chapter.is_none() {
@@ -877,16 +877,16 @@ impl Operator {
     /// The loaded custom slide's, countdown's or media item's slides and theme.
     pub(super) fn build_custom(&mut self, item: &Item, prefs: &Prefs) {
         let (title, kind) = match item {
-            Item::Custom { title, .. } => (title, "Custom slide"),
-            Item::Countdown { label, .. } => (label, "Countdown"),
+            Item::Custom { title, .. } => (title, tk!("Custom slide")),
+            Item::Countdown { label, .. } => (label, tk!("Countdown")),
             Item::Media { .. } => return self.build_media(item, prefs),
             _ => return,
         };
         self.slides = item_slides(item);
         self.group = Arc::default();
         self.footer = "".into();
-        self.item_title = if title.trim().is_empty() { kind.into() } else { title.clone().into() };
-        self.item_subtitle = kind.into();
+        self.item_title = if title.trim().is_empty() { t!(kind).into() } else { title.clone().into() };
+        self.item_subtitle = t!(kind).into();
         self.theme = theme::pick(&prefs.themes, &[item_theme(item), prefs.song_theme]);
     }
 
@@ -1005,10 +1005,10 @@ impl Operator {
         self.unless_unsaved(window, cx, move |this, window, cx| {
             let (title, text, minutes, until, theme_id, title_hint) = match &item {
                 Item::Custom { title, text, theme_id } => {
-                    (title.clone(), text.clone(), 5, None, *theme_id, "e.g. Welcome")
+                    (title.clone(), text.clone(), 5, None, *theme_id, tk!("e.g. Welcome"))
                 }
                 Item::Countdown { label, minutes, until, theme_id } => {
-                    (label.clone(), String::new(), *minutes, *until, *theme_id, "e.g. Service starts in")
+                    (label.clone(), String::new(), *minutes, *until, *theme_id, tk!("e.g. Service starts in"))
                 }
                 // Its title names it in the discard prompt; the song options have no title field.
                 Item::Song { title, .. } => (title.clone(), String::new(), 5, None, None, ""),
@@ -1025,14 +1025,14 @@ impl Operator {
             // Until mode starts at the next whole hour.
             let time = until.unwrap_or((local_secs_of_day(&NSDate::now()) as u32 / 3600 + 1) % 24 * 60);
             let input = |value: String, placeholder: &'static str, window: &mut Window, cx: &mut Context<Self>| {
-                cx.new(|cx| InputState::new(window, cx).placeholder(placeholder).default_value(value))
+                cx.new(|cx| InputState::new(window, cx).placeholder(t!(placeholder)).default_value(value))
             };
             let editor = ItemEditor {
                 id,
                 title: input(title, title_hint, window, cx),
                 text: cx.new(|cx| {
                     TextareaState::new(window, cx)
-                        .placeholder("Welcome!\n\nCoffee and tea in the hall after the service")
+                        .placeholder(t!("Welcome!\n\nCoffee and tea in the hall after the service"))
                         .default_value(text)
                 }),
                 minutes: cx.new(|cx| {
@@ -1047,7 +1047,7 @@ impl Operator {
                 until: until.is_some(),
                 time: cx.new(|cx| time_field(time, window, cx)),
                 theme_id,
-                note: input(note.clone(), "e.g. Leave up during the offering", window, cx),
+                note: input(note.clone(), tk!("e.g. Leave up during the offering"), window, cx),
                 original_note: note,
                 original: item.clone(),
                 song,
@@ -1129,19 +1129,19 @@ impl Operator {
     pub(super) fn render_service(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         if self.service_id.is_none() {
             return v_flex().flex_1().child(
-                empty_state(IconName::ListOrdered, "No services yet", "Plan the songs, readings and notices ahead.", cx)
+                empty_state(IconName::ListOrdered, t!("No services yet"), t!("Plan the songs, readings and notices ahead."), cx)
                     .child(
                         Button::new("first-service")
                             .small()
                             .icon(IconName::Plus)
-                            .label("New service")
+                            .label(t!("New service"))
                             .on_click(cx.listener(|this, _, window, cx| this.start_new_service(window, cx))),
                     )
                     .child(
                         Button::new("import-first-service")
                             .small()
                             .ghost()
-                            .label("Import service…")
+                            .label(t!("Import service…"))
                             .on_click(cx.listener(|this, _, window, cx| this.import_service(window, cx))),
                     ),
             );
@@ -1154,8 +1154,8 @@ impl Operator {
             .small()
             .ghost()
             .icon(IconName::ChevronDown)
-            .accessibility_label("Services")
-            .tooltip("Open, add, date, check, print, rename, import, export or delete a service")
+            .accessibility_label(t!("Services"))
+            .tooltip(t!("Open, add, date, check, print, rename, import, export or delete a service"))
             .dropdown_menu(move |menu, _, _| {
                 // A long list scrolls (opening on the checked one) instead of running off the window.
                 let menu = services.iter().fold(menu.scrollable(true), |menu, (id, name, date, _)| {
@@ -1183,45 +1183,46 @@ impl Operator {
                         _ = entity.update(cx, |this, cx| act(this, window, cx));
                     }))
                 };
-                let menu = item(menu.separator(), "New service".into(), Self::start_new_service);
-                let menu = item(menu, "Duplicate service".into(), Self::duplicate_service);
-                let menu = item(menu, "Rename…".into(), Self::start_rename);
-                let menu = item(menu, "Set date…".into(), Self::choose_date);
-                let menu = item(menu, "Set start time…".into(), Self::choose_start);
-                let menu = item(menu, "Check service…".into(), Self::check_service);
-                let menu = item(menu, "Print…".into(), Self::open_print);
-                let menu = item(menu.separator(), "Import service…".into(), Self::import_service);
-                let menu = item(menu, "Export service…".into(), Self::export_service);
-                item(menu.separator(), format!("Delete \"{name}\"…").into(), Self::confirm_delete_service)
+                let menu = item(menu.separator(), t!("New service").into(), Self::start_new_service);
+                let menu = item(menu, t!("Duplicate service").into(), Self::duplicate_service);
+                let menu = item(menu, t!("Rename…").into(), Self::start_rename);
+                let menu = item(menu, t!("Set date…").into(), Self::choose_date);
+                let menu = item(menu, t!("Set start time…").into(), Self::choose_start);
+                let menu = item(menu, t!("Check service…").into(), Self::check_service);
+                let menu = item(menu, t!("Print…").into(), Self::open_print);
+                let menu = item(menu.separator(), t!("Import service…").into(), Self::import_service);
+                let menu = item(menu, t!("Export service…").into(), Self::export_service);
+                item(menu.separator(), t!("Delete \"%{name}\"…", name = name).into(), Self::confirm_delete_service)
             });
         let entity = cx.entity().downgrade();
         let add = Button::new("add-item")
             .small()
             .ghost()
             .icon(IconName::Plus)
-            .accessibility_label("Add to the service")
-            .tooltip("Add a song, passage, custom slide, countdown or header")
+            .accessibility_label(t!("Add to the service"))
+            .tooltip(t!("Add a song, passage, custom slide, countdown or header"))
             .dropdown_menu(move |menu, _, _| {
                 // Songs and passages are added from their tab (right click, or Add to service).
                 let tab = |menu: PopupMenu, label: &'static str, tab: usize| {
                     let entity = entity.clone();
-                    menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                    menu.item(PopupMenuItem::new(t!(label)).on_click(move |_, window, cx| {
                         _ = entity.update(cx, |this, cx| this.set_tab(tab, window, cx));
                     }))
                 };
                 let item = |menu: PopupMenu, label: &'static str, item: Item| {
                     let entity = entity.clone();
-                    menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                    menu.item(PopupMenuItem::new(t!(label)).on_click(move |_, window, cx| {
                         _ = entity.update(cx, |this, cx| this.edit_item(0, item.clone(), window, cx));
                     }))
                 };
                 let custom = Item::Custom { title: String::new(), text: String::new(), theme_id: None };
-                let countdown =
-                    Item::Countdown { label: "Service starts in".into(), minutes: 5, until: None, theme_id: None };
-                let menu = tab(tab(menu, "Song…", 0), "Bible passage…", 1).separator();
+                // A default name, in the language showing; the operator's own text from then on.
+                let label = t!("Service starts in").into();
+                let countdown = Item::Countdown { label, minutes: 5, until: None, theme_id: None };
+                let menu = tab(tab(menu, tk!("Song…"), 0), tk!("Bible passage…"), 1).separator();
                 let entity = entity.clone();
-                item(item(menu, "Custom slide", custom), "Countdown", countdown).separator().item(
-                    PopupMenuItem::new("Header").on_click(move |_, window, cx| {
+                item(item(menu, tk!("Custom slide"), custom), tk!("Countdown"), countdown).separator().item(
+                    PopupMenuItem::new(t!("Header")).on_click(move |_, window, cx| {
                         _ = entity.update(cx, |this, cx| this.new_header(window, cx));
                     }),
                 )
@@ -1244,7 +1245,7 @@ impl Operator {
                 .h_6()
                 .px_1()
                 .justify_center()
-                .tooltip(|window, cx| Tooltip::new("Double-click to rename").build(window, cx))
+                .tooltip(|window, cx| Tooltip::new(t!("Double-click to rename").into_owned()).build(window, cx))
                 .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
                     if event.click_count() > 1 {
                         this.start_rename(window, cx);
@@ -1266,7 +1267,7 @@ impl Operator {
         // from Songs), so the operator sees where the service goes on.
         let up_next = self.item_at(1).filter(|_| self.loaded_item.is_none_or(|id| Some(id) != self.service_resume));
         let tool = |id: &'static str, icon: IconName, label: &'static str, tooltip: &'static str, enabled: bool| {
-            Button::new(id).xsmall().ghost().icon(icon).accessibility_label(label).tooltip(tooltip).disabled(!enabled)
+            Button::new(id).xsmall().ghost().icon(icon).accessibility_label(t!(label)).tooltip(t!(tooltip)).disabled(!enabled)
         };
         let edit = selected.and_then(|ix| edit_label(&self.service[ix]));
         let sel_id = self.service_sel;
@@ -1299,7 +1300,9 @@ impl Operator {
                         .text_xs()
                         .text_color(theme.muted_foreground)
                         .cursor_pointer()
-                        .tooltip(|window, cx| Tooltip::new("Planned times. Click to set the start time").build(window, cx))
+                        .tooltip(|window, cx| {
+                            Tooltip::new(t!("Planned times. Click to set the start time").into_owned()).build(window, cx)
+                        })
                         .on_click(cx.listener(|this, _, window, cx| this.choose_start(window, cx)))
                         .child(div().flex_1().min_w_0().truncate().child(run))
                         .when_some(pace, |d, behind| {
@@ -1312,7 +1315,7 @@ impl Operator {
                 v_flex()
                     .id("service-list")
                     .role(Role::List)
-                    .aria_label("Service order")
+                    .aria_label(t!("Service order"))
                     .flex_1()
                     .min_h_0()
                     .px_2()
@@ -1329,19 +1332,24 @@ impl Operator {
                         let is_next = Some(ix) == up_next;
                         // Done: before the resume point. What is on screen stays bright.
                         let done = resume.is_some_and(|r| ix < r) && !is_live;
-                        let states = [(is_live, "live"), (is_loaded, "loaded"), (is_next, "up next"), (done, "done")];
+                        // Spoken as a list, so each part is a whole phrase of its own.
+                        let states =
+                            [(is_live, tk!("live")), (is_loaded, tk!("loaded")), (is_next, tk!("up next")), (done, tk!("done"))];
                         let mut label = match numbers[ix] {
-                            Some(n) => vec![format!("{n} of {count}"), e.label.to_string(), e.detail.to_string()],
-                            None => vec!["Header".to_string(), e.label.to_string()],
+                            Some(n) => {
+                                let place = t!("%{n} of %{count}", n = n, count = count).into_owned();
+                                vec![place, e.label.to_string(), e.detail.to_string()]
+                            }
+                            None => vec![t!("Header").into_owned(), e.label.to_string()],
                         };
-                        label.extend(states.iter().filter(|s| s.0).map(|s| s.1.to_string()));
-                        label.extend((!e.available).then(|| "unavailable".to_string()));
-                        label.extend((!e.note.is_empty()).then(|| format!("note: {}", e.note)));
+                        label.extend(states.iter().filter(|s| s.0).map(|&(_, state)| t!(state).into_owned()));
+                        label.extend((!e.available).then(|| t!("unavailable").into_owned()));
+                        label.extend((!e.note.is_empty()).then(|| t!("note: %{note}", note = e.note).into_owned()));
                         let timing = timing_label(starts.as_ref().map(|s| s[ix]), lengths[ix]);
-                        label.extend((!timing.is_empty()).then(|| format!("planned {timing}")));
+                        label.extend((!timing.is_empty()).then(|| t!("planned %{timing}", timing = timing).into_owned()));
                         let mut full = format!("{}\n{}", e.label, e.detail);
                         if !e.note.is_empty() {
-                            full = format!("{full}\nNote: {}", e.note);
+                            full = format!("{full}\n{}", t!("Note: %{note}", note = e.note));
                         }
                         let full: SharedString = full.into();
                         let icon = match e.item {
@@ -1373,39 +1381,41 @@ impl Operator {
                                 type Act = fn(&mut Operator, i64, &mut Window, &mut Context<Operator>);
                                 let item = |menu: PopupMenu, label: &'static str, enabled: bool, act: Act| {
                                     let entity = entity.clone();
-                                    menu.item(PopupMenuItem::new(label).disabled(!enabled).on_click(move |_, window, cx| {
+                                    menu.item(PopupMenuItem::new(t!(label)).disabled(!enabled).on_click(move |_, window, cx| {
                                         _ = entity.update(cx, |this, cx| act(this, id, window, cx));
                                     }))
                                 };
-                                let menu = item(menu, "Load", !header, |this, id, window, cx| {
+                                let menu = item(menu, tk!("Load"), !header, |this, id, window, cx| {
                                     if let Some(ix) = this.ix_of(Some(id)) {
                                         this.load_entry(ix, window, cx);
                                     }
                                 });
-                                let menu = item(menu, edit.unwrap_or("Edit"), edit.is_some(), |this, id, window, cx| {
+                                let menu = item(menu, edit.unwrap_or(tk!("Edit")), edit.is_some(), |this, id, window, cx| {
                                     this.edit_service_item(id, window, cx)
                                 });
                                 // An unknown item is written back as it was read, so a note on it wouldn't be saved.
-                                let menu = item(menu, "Note…", !unknown, |this, id, window, cx| this.edit_note(id, window, cx));
+                                let menu = item(menu, tk!("Note…"), !unknown, |this, id, window, cx| {
+                                    this.edit_note(id, window, cx)
+                                });
                                 // A header's section takes as long as its items.
-                                let menu = item(menu, "Length…", !unknown && !header, |this, id, window, cx| {
+                                let menu = item(menu, tk!("Length…"), !unknown && !header, |this, id, window, cx| {
                                     this.edit_length(id, window, cx)
                                 });
                                 // A song item's own arrangement, theme and lines per slide.
                                 let menu = arrangements::song_item_menu(menu, &entity, id, window, cx);
-                                let menu = item(menu.separator(), "Move to top", ix > 0, |this, id, window, cx| {
+                                let menu = item(menu.separator(), tk!("Move to top"), ix > 0, |this, id, window, cx| {
                                     this.move_item_to(id, 0, window, cx)
                                 });
-                                let menu = item(menu, "Move up", ix > 0, |this, id, window, cx| {
+                                let menu = item(menu, tk!("Move up"), ix > 0, |this, id, window, cx| {
                                     this.shift_item(id, -1, window, cx)
                                 });
-                                let menu = item(menu, "Move down", ix + 1 < rows, |this, id, window, cx| {
+                                let menu = item(menu, tk!("Move down"), ix + 1 < rows, |this, id, window, cx| {
                                     this.shift_item(id, 1, window, cx)
                                 });
-                                let menu = item(menu, "Move to bottom", ix + 1 < rows, |this, id, window, cx| {
+                                let menu = item(menu, tk!("Move to bottom"), ix + 1 < rows, |this, id, window, cx| {
                                     this.move_item_to(id, usize::MAX, window, cx)
                                 });
-                                item(menu.separator(), "Remove from service", true, |this, id, window, cx| {
+                                item(menu.separator(), tk!("Remove from service"), true, |this, id, window, cx| {
                                     this.service_sel = Some(id);
                                     this.remove_item(window, cx);
                                 })
@@ -1471,12 +1481,12 @@ impl Operator {
                                         h_flex()
                                             .gap_1()
                                             .min_w_0()
-                                            .when(is_live, |d| d.child(tag("LIVE", rgb(LIVE_RED).into(), white())))
+                                            .when(is_live, |d| d.child(tag(t!("LIVE"), rgb(LIVE_RED).into(), white())))
                                             .when(is_loaded, |d| {
-                                                d.child(tag("LOADED", theme.primary, theme.primary_foreground))
+                                                d.child(tag(t!("LOADED"), theme.primary, theme.primary_foreground))
                                             })
                                             .when(is_next, |d| {
-                                                d.child(tag("UP NEXT", theme.secondary, theme.secondary_foreground))
+                                                d.child(tag(t!("UP NEXT"), theme.secondary, theme.secondary_foreground))
                                             })
                                             .children(arrangements::song_item_badges(e, &themes, cx))
                                             .child(
@@ -1530,10 +1540,10 @@ impl Operator {
                                 .p_2()
                                 .text_sm()
                                 .text_color(theme.muted_foreground)
-                                .child(
+                                .child(t!(
                                     "Add songs, passages, custom slides, countdowns and headers with +. Or \
-                                     right-click a song or verse, or press Add to service above its slides.",
-                                ),
+                                     right-click a song or verse, or press Add to service above its slides."
+                                )),
                         )
                     }),
             )
@@ -1547,21 +1557,23 @@ impl Operator {
                     .border_t_1()
                     .border_color(theme.border)
                     .child(div().flex_1().child(match count {
-                        1 => "1 item".to_string(),
-                        n => format!("{n} items"),
+                        1 => t!("1 item"),
+                        n => t!("%{count} items", count = n),
                     }))
                     .child(
-                        tool("item-up", IconName::ArrowUp, "Move up", "Move up (⌥↑)", selected.is_some_and(|ix| ix > 0))
+                        tool("item-up", IconName::ArrowUp, tk!("Move up"), tk!("Move up (⌥↑)"), {
+                            selected.is_some_and(|ix| ix > 0)
+                        })
                             .on_click(cx.listener(|this, _, window, cx| this.move_item(-1, window, cx))),
                     )
                     .child(
-                        tool("item-down", IconName::ArrowDown, "Move down", "Move down (⌥↓)", {
+                        tool("item-down", IconName::ArrowDown, tk!("Move down"), tk!("Move down (⌥↓)"), {
                             selected.is_some_and(|ix| ix + 1 < rows)
                         })
                         .on_click(cx.listener(|this, _, window, cx| this.move_item(1, window, cx))),
                     )
                     .child(
-                        tool("item-edit", IconName::Pencil, "Edit", edit.unwrap_or("Edit"), edit.is_some()).on_click(
+                        tool("item-edit", IconName::Pencil, tk!("Edit"), edit.unwrap_or(tk!("Edit")), edit.is_some()).on_click(
                             cx.listener(move |this, _, window, cx| {
                                 if let Some(id) = sel_id {
                                     this.edit_service_item(id, window, cx);
@@ -1570,7 +1582,9 @@ impl Operator {
                         ),
                     )
                     .child(
-                        tool("item-remove", IconName::X, "Remove from service", "Remove from service", selected.is_some())
+                        tool("item-remove", IconName::X, tk!("Remove from service"), tk!("Remove from service"), {
+                            selected.is_some()
+                        })
                             .on_click(cx.listener(|this, _, window, cx| this.remove_item(window, cx))),
                     ),
             )
@@ -1603,7 +1617,7 @@ impl Operator {
             .collect();
 
         let own = own_theme(item_theme(&item), &prefs.themes);
-        let default_label = format!("Default ({})", theme::pick(&prefs.themes, &[prefs.song_theme]).name);
+        let default_label = t!("Default (%{name})", name = theme::pick(&prefs.themes, &[prefs.song_theme]).name).into_owned();
         let theme_label = if own.is_some() { slide_theme.name.clone() } else { default_label.clone() };
         let choices: Vec<(Option<i64>, SharedString)> = std::iter::once((None, default_label.into()))
             .chain(prefs.themes.iter().map(|t| (Some(t.id), t.name.clone().into())))
@@ -1630,18 +1644,18 @@ impl Operator {
 
         let theme = cx.theme();
         let labeled = |label: &'static str, hint: &'static str, input: AnyElement| {
-            let hint = div().flex_1().min_w_0().text_xs().text_color(theme.muted_foreground).truncate().child(hint);
+            let hint = div().flex_1().min_w_0().text_xs().text_color(theme.muted_foreground).truncate().child(t!(hint));
             v_flex()
                 .gap_1()
                 .min_w_0()
-                .child(h_flex().gap_2().child(div().text_xs().font_medium().child(label)).child(hint))
+                .child(h_flex().gap_2().child(div().text_xs().font_medium().child(t!(label))).child(hint))
                 .child(input)
         };
         let heading = match (ed.id == 0, countdown) {
-            (true, false) => "New custom slide",
-            (false, false) => "Edit custom slide",
-            (true, true) => "New countdown",
-            (false, true) => "Edit countdown",
+            (true, false) => t!("New custom slide"),
+            (false, false) => t!("Edit custom slide"),
+            (true, true) => t!("New countdown"),
+            (false, true) => t!("Edit countdown"),
         };
         let header = h_flex()
             .gap_2()
@@ -1655,7 +1669,7 @@ impl Operator {
             .child(
                 Button::new("cancel")
                     .small()
-                    .label("Cancel")
+                    .label(t!("Cancel"))
                     .on_click(cx.listener(|this, _, window, cx| this.cancel_edit(window, cx))),
             )
             .child(
@@ -1663,20 +1677,20 @@ impl Operator {
                     .small()
                     .primary()
                     .icon(IconName::Save)
-                    .label("Save")
-                    .tooltip("Save (⌘S)")
+                    .label(t!("Save"))
+                    .tooltip(t!("Save (⌘S)"))
                     .disabled(error.is_some())
                     .on_click(cx.listener(|this, _, window, cx| this.save_item(window, cx))),
             );
 
-        let note = labeled("Note", "Only you see it, beside the item in the service list", {
+        let note = labeled(tk!("Note"), tk!("Only you see it, beside the item in the service list"), {
             Input::new(&ed.note).into_any_element()
         });
         let form = if countdown {
             let mode = ButtonGroup::new("countdown-mode")
                 .outline()
-                .child(Button::new("for").label("For").selected(!ed.until))
-                .child(Button::new("until").label("Until").selected(ed.until))
+                .child(Button::new("for").label(t!("For|countdown length")).selected(!ed.until))
+                .child(Button::new("until").label(t!("Until")).selected(ed.until))
                 .on_click(cx.listener(|this, clicked: &Vec<usize>, _, cx| {
                     if let Some(ed) = &mut this.item_editor {
                         ed.until = clicked.contains(&1);
@@ -1686,29 +1700,29 @@ impl Operator {
             let length = if ed.until {
                 // Typing in it must not move slides: the slide keys are off inside an `Input` context.
                 let field = div().key_context("Input").child(TimeField::new(&ed.time));
-                labeled("Time of day", "", field.into_any_element())
+                labeled(tk!("Time of day"), "", field.into_any_element())
             } else {
-                let field = NumberInput::new(&ed.minutes).accessibility_label("Minutes");
-                labeled("Minutes", "", field.into_any_element())
+                let field = NumberInput::new(&ed.minutes).accessibility_label(t!("Minutes"));
+                labeled(tk!("Minutes"), "", field.into_any_element())
             };
             let hint = match ed.until {
-                true => "The clock starts when you show the slide. Once the time has passed it shows 0:00.",
-                false => "The clock starts when you show the slide, and stops at 0:00.",
+                true => t!("The clock starts when you show the slide. Once the time has passed it shows 0:00."),
+                false => t!("The clock starts when you show the slide, and stops at 0:00."),
             };
             v_flex()
                 .flex_1()
                 .min_w_0()
                 .gap_3()
-                .child(labeled("Caption", "", Input::new(&ed.title).into_any_element()))
+                .child(labeled(tk!("Caption|countdown"), "", Input::new(&ed.title).into_any_element()))
                 .child(
                     h_flex()
                         .items_start()
                         .gap_3()
-                        .child(labeled("Count down", "", mode.into_any_element()))
+                        .child(labeled(tk!("Count down"), "", mode.into_any_element()))
                         .child(v_flex().w(px(140.)).gap_1().child(length).when_some(error, |d, error| {
-                            d.child(div().text_xs().text_color(theme.danger).child(error))
+                            d.child(div().text_xs().text_color(theme.danger).child(t!(error)))
                         }))
-                        .child(div().w(px(200.)).child(labeled("Theme", "", theme_select.into_any_element()))),
+                        .child(div().w(px(200.)).child(labeled(tk!("Theme"), "", theme_select.into_any_element()))),
                 )
                 .child(div().text_xs().text_color(theme.muted_foreground).child(hint))
                 .child(note)
@@ -1721,10 +1735,10 @@ impl Operator {
                     h_flex()
                         .gap_3()
                         .child(
-                            labeled("Name", "Only shown in the service list", Input::new(&ed.title).into_any_element())
+                            labeled(tk!("Name"), tk!("Only shown in the service list"), Input::new(&ed.title).into_any_element())
                                 .flex_1(),
                         )
-                        .child(div().w(px(200.)).child(labeled("Theme", "", theme_select.into_any_element()))),
+                        .child(div().w(px(200.)).child(labeled(tk!("Theme"), "", theme_select.into_any_element()))),
                 )
                 .child(note)
                 .child(
@@ -1736,17 +1750,17 @@ impl Operator {
                             h_flex()
                                 .items_start()
                                 .gap_2()
-                                .child(div().text_xs().font_medium().child("Text"))
+                                .child(div().text_xs().font_medium().child(t!("Text")))
                                 .child(
                                     div()
                                         .flex_1()
                                         .min_w_0()
                                         .text_xs()
                                         .text_color(theme.muted_foreground)
-                                        .child(
+                                        .child(t!(
                                             "Blank line starts a slide · leave empty to show just the \
-                                             theme's image or video",
-                                        ),
+                                             theme's image or video"
+                                        )),
                                 ),
                         )
                         .child(div().flex_1().min_h_0().child(Textarea::new(&ed.text).h_full())),
@@ -1765,9 +1779,9 @@ impl Operator {
                     .font_semibold()
                     .text_color(theme.muted_foreground)
                     .child(match slides.len() {
-                        0 => "PREVIEW".to_string(),
-                        1 => "PREVIEW · 1 slide".to_string(),
-                        n => format!("PREVIEW · {n} slides"),
+                        0 => t!("PREVIEW"),
+                        1 => t!("PREVIEW · 1 slide"),
+                        n => t!("PREVIEW · %{count} slides", count = n),
                     }),
             )
             .children(renders.into_iter().map(|render| {
@@ -1795,10 +1809,10 @@ impl Operator {
 /// something unavailable, which can't be edited here.
 pub(super) fn edit_label(e: &Entry) -> Option<&'static str> {
     match e.item {
-        Item::Song { .. } if e.available => Some("Edit song"),
-        Item::Custom { .. } => Some("Edit custom slide"),
-        Item::Countdown { .. } => Some("Edit countdown"),
-        Item::Header { .. } => Some("Rename header"),
+        Item::Song { .. } if e.available => Some(tk!("Edit song")),
+        Item::Custom { .. } => Some(tk!("Edit custom slide")),
+        Item::Countdown { .. } => Some(tk!("Edit countdown")),
+        Item::Header { .. } => Some(tk!("Rename header")),
         _ => None,
     }
 }
@@ -1901,6 +1915,8 @@ pub(super) fn date_label(date: &str, today: &str) -> String {
     let noon = days as f64 * 86_400. + 43_200.;
     let offset = NSTimeZone::localTimeZone().secondsFromGMTForDate(&NSDate::dateWithTimeIntervalSince1970(noon));
     let formatter = NSDateFormatter::new();
+    // Before the template, which it localizes.
+    formatter.setLocale(Some(&crate::i18n::formatter_locale()));
     let template = if date.get(..4) == today.get(..4) { "EEEdMMM" } else { "EEEdMMMy" };
     formatter.setLocalizedDateFormatFromTemplate(&NSString::from_str(template));
     formatter.stringFromDate(&NSDate::dateWithTimeIntervalSince1970(noon - offset as f64)).to_string()
@@ -1991,6 +2007,7 @@ pub(super) fn local_secs_of_day(at: &NSDate) -> f64 {
 /// Formats times in the user's locale, short style ("10:00 AM", "10:00"), like the stage clock.
 fn time_formatter() -> Retained<NSDateFormatter> {
     let formatter = NSDateFormatter::new();
+    formatter.setLocale(Some(&crate::i18n::formatter_locale()));
     formatter.setDateStyle(NSDateFormatterStyle::NoStyle);
     formatter.setTimeStyle(NSDateFormatterStyle::ShortStyle);
     formatter
@@ -2005,6 +2022,7 @@ pub(super) fn time_label(until: u32) -> String {
 /// Today's date as the user's locale writes it in full, without a time ("Sunday, 13 December 2026").
 fn today_label() -> String {
     let formatter = NSDateFormatter::new();
+    formatter.setLocale(Some(&crate::i18n::formatter_locale()));
     formatter.setDateStyle(NSDateFormatterStyle::FullStyle);
     formatter.setTimeStyle(NSDateFormatterStyle::NoStyle);
     formatter.stringFromDate(&NSDate::now()).to_string()
@@ -2022,10 +2040,10 @@ pub(super) fn unique_name(name: &str, services: &[Service]) -> String {
 /// The notification for an item added to `service`: where it went, after the item `before` it.
 fn added_message(service: &str, before: Option<&str>, last: bool) -> String {
     match (before, last) {
-        (None, true) => format!("Added to \"{service}\""),
-        (None, false) => format!("Added to the top of \"{service}\""),
-        (Some(_), true) => format!("Added to the end of \"{service}\""),
-        (Some(before), false) => format!("Added to \"{service}\" after \"{before}\""),
+        (None, true) => t!("Added to \"%{service}\"", service = service).into(),
+        (None, false) => t!("Added to the top of \"%{service}\"", service = service).into(),
+        (Some(_), true) => t!("Added to the end of \"%{service}\"", service = service).into(),
+        (Some(before), false) => t!("Added to \"%{service}\" after \"%{item}\"", service = service, item = before).into(),
     }
 }
 
@@ -2069,25 +2087,28 @@ fn pace(start: u32, planned: u32, loaded: f64) -> Option<i64> {
 /// "On time", "3 min behind", "2 min ahead".
 pub(super) fn pace_label(behind: i64) -> String {
     match behind {
-        0 => "On time".into(),
-        b if b > 0 => format!("{b} min behind"),
-        b => format!("{} min ahead", -b),
+        0 => t!("On time").into(),
+        b if b > 0 => t!("%{n} min behind", n = b).into(),
+        b => t!("%{n} min ahead", n = -b).into(),
     }
 }
 
 /// A row's timing: its planned start (when the service has a start time) and length, "10:05 · 5 min".
 pub(super) fn timing_label(start: Option<u32>, minutes: Option<u32>) -> String {
-    [start.map(time_label), minutes.map(|m| format!("{m} min"))].into_iter().flatten().collect::<Vec<_>>().join(" · ")
+    let minutes = minutes.map(|m| t!("%{n} min", n = m).into_owned());
+    [start.map(time_label), minutes].into_iter().flatten().collect::<Vec<_>>().join(" · ")
 }
 
 /// The service's planned run from its start time and its items' `total` minutes: "10:00–11:15 ·
 /// 75 min", "Starts 10:00", "75 min planned", or empty with neither.
 pub(super) fn run_label(start: Option<u32>, total: u32) -> String {
     match (start, total) {
-        (Some(start), 0) => format!("Starts {}", time_label(start)),
-        (Some(start), total) => format!("{}–{} · {total} min", time_label(start), time_label(start + total)),
+        (Some(start), 0) => t!("Starts %{time}", time = time_label(start)).into(),
+        (Some(start), total) => {
+            t!("%{start}–%{end} · %{n} min", start = time_label(start), end = time_label(start + total), n = total).into()
+        }
         (None, 0) => String::new(),
-        (None, total) => format!("{total} min planned"),
+        (None, total) => t!("%{n} min planned", n = total).into(),
     }
 }
 
