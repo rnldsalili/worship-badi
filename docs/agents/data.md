@@ -20,6 +20,7 @@ Read when: tables, columns, migrations, settings keys, media files, queries, the
 - One SQLite file, opened with `foreign_keys` on and WAL journaling. Bible books and verses cascade-delete with their Bible.
 - **Migrations are append-only.** Each runs when `user_version` is below its number and sets the new version inside the same transaction. Never edit a shipped one: existing libraries already ran it.
 - **Settings** are untyped string pairs. Keys are string literals at their call sites; find them with `rg -n 'setting\("' src`. App-wide ones are loaded into `Prefs` ([library.rs](../../src/library.rs)) with their defaults; a missing or unparsable value falls back to that default.
+- `logo_theme` (theme id, empty = none) is a `Prefs` key; a deleted theme reads as none (`Prefs::logo`), so `delete_theme` need not touch it.
 - **Themes** store `id` and `name` in columns and everything else as JSON in `data` (`#[serde(default)]`). A row that fails to parse loads as the default look rather than failing. So a new `Theme` field only needs a default.
 - **Media:** imported backgrounds are copied into `media/` beside the library (`name-2.jpg` when taken); themes reference the copy, never the original. Deleting a theme does not delete its file.
 - `song_usage` is a snapshot (title, author, copyright, CCLI) keyed by song and local date, so editing or deleting the song keeps the history.

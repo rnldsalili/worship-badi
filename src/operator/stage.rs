@@ -251,6 +251,7 @@ impl Operator {
             section: self.live_ix.and_then(|ix| self.slides.get(ix)).map(|s| s.label.clone()).unwrap_or_default(),
             cleared: self.cleared,
             black: live.black,
+            logo: self.logo_up(),
             next,
             next_section,
             // A loaded item with nothing of it on screen yet comes next, else the one `]` loads.
@@ -275,6 +276,8 @@ struct StageInfo {
     countdown: Option<SharedString>,
     cleared: bool,
     black: bool,
+    /// The audience sees the logo screen.
+    logo: bool,
     /// What NEXT previews, and its section label.
     next: Live,
     next_section: SharedString,
@@ -356,6 +359,7 @@ impl Render for StageView {
         let now_line = joined([&info.title, &info.section]);
         let badge = match (info.black, info.cleared) {
             (true, _) => Some(("BLACK", rgb(0x525252), white())),
+            _ if info.logo => Some(("LOGO", rgb(0x2563eb), white())),
             (false, true) => Some(("CLEARED", rgb(0xfbbf24), black())),
             _ => None,
         };

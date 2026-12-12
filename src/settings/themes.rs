@@ -74,10 +74,11 @@ enum Knob {
     OutlineWidth,
     CaptionSize,
     Dim,
+    Transition,
 }
 
 impl Knob {
-    const ALL: [Knob; 10] = [
+    const ALL: [Knob; 11] = [
         Knob::TextSize,
         Knob::LineSpacing,
         Knob::MarginX,
@@ -88,6 +89,7 @@ impl Knob {
         Knob::OutlineWidth,
         Knob::CaptionSize,
         Knob::Dim,
+        Knob::Transition,
     ];
 
     /// (min, max, step). Also the bounds `clamp` keeps saved themes in.
@@ -101,6 +103,7 @@ impl Knob {
             Knob::ShadowBlur => (0.0, 3.0, 0.05),
             Knob::OutlineWidth => (0.0, 15.0, 0.5),
             Knob::CaptionSize => (1.5, 10.0, 0.1),
+            Knob::Transition => (0.0, 2000.0, 50.0),
         }
     }
 
@@ -117,6 +120,7 @@ impl Knob {
             Knob::OutlineWidth => outline.width,
             Knob::CaptionSize => t.caption_size,
             Knob::Dim => t.dim,
+            Knob::Transition => t.transition_ms as f32,
         }
     }
 
@@ -133,6 +137,7 @@ impl Knob {
             Knob::OutlineWidth => t.outline.iter_mut().for_each(|o| o.width = v),
             Knob::CaptionSize => t.caption_size = v,
             Knob::Dim => t.dim = v,
+            Knob::Transition => t.transition_ms = v.round() as u32,
         }
     }
 
@@ -141,6 +146,8 @@ impl Knob {
             Knob::LineSpacing => format!("{v:.2}×"),
             Knob::ShadowOpacity | Knob::Dim => format!("{:.0}%", v * 100.),
             Knob::ShadowOffset | Knob::ShadowBlur => format!("{v:.2}%"),
+            Knob::Transition if v < 1.0 => "Cut".into(),
+            Knob::Transition => format!("{v:.0} ms"),
             _ => format!("{v:.1}%"),
         }
     }
@@ -854,6 +861,7 @@ impl ThemesPage {
                 if t.outline.is_some() {
                     rows.extend([color(Paint::Outline, "Outline colour", cx), slider(Knob::OutlineWidth, "Width", cx)]);
                 }
+                rows.push(slider(Knob::Transition, "Transition", cx));
                 rows
             }
             3 => vec![
@@ -1123,11 +1131,12 @@ mod tests {
             outline: Some(Outline { width: 99.0, ..Outline::default() }),
             shadow: None,
             dim: 3.0,
+            transition_ms: 9000,
             ..Theme::default()
         };
         clamp(&mut t);
         assert_eq!((t.max_text_size, t.line_spacing, t.margin_x, t.margin_y), (20.0, 0.8, 0.0, 0.0));
-        assert_eq!((t.outline.unwrap().width, t.dim), (15.0, 1.0));
+        assert_eq!((t.outline.unwrap().width, t.dim, t.transition_ms), (15.0, 1.0, 2000));
         assert_eq!(t.shadow, None, "an effect that is off stays off");
 
         // The presets are already in range.

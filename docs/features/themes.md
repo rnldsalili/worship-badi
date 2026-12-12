@@ -16,6 +16,8 @@ How slides look: the theme model, presets, which theme applies, the theme menu a
 - Fields are documented on `Theme`. Sizes are **percentages of the screen** (text and caption of height, margins of width/height, outline of text size), so every preview matches the output.
 - `Theme::default()` is the pre-themes look: bold white system font on black. Serde fills any missing field from it.
 - Background is a colour, an image or a video; image and video paths point into the library's `media/` folder. `dim` darkens an image or video background.
+- `transition_ms` is how long slides and backgrounds coming in with the theme fade (default 400, 0 = hard cut); see [live controls](live-controls.md#transition-length).
+- The `logo_theme` setting names a theme whose background is the logo screen ([live controls](live-controls.md)).
 
 ## Which theme applies
 
@@ -30,7 +32,7 @@ How slides look: the theme model, presets, which theme applies, the theme menu a
 
 ## Editor
 
-- A card per theme plus an editor with a live preview (`render_slide` at the editor's size). Tabs: Text, Layout, Effects, Caption, Background.
+- A card per theme plus an editor with a live preview (`render_slide` at the editor's size). Tabs: Text, Layout, Effects (shadow, outline, transition), Caption, Background.
 - **Every change saves immediately** (`save` → `Db::save_theme` → update `Prefs`), so a theme in use changes on the output as you edit. *Revert* restores the theme as it was when selected.
 - Numeric values are clamped to each knob's range (`clamp`, NaN → minimum).
 - Images: JPEG, PNG, HEIC, GIF. Videos: MP4, MOV, M4V. The file picker can't filter, so `Media::accepts` checks the extension; the chosen file is copied with `import_media`.

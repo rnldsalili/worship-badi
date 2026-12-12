@@ -14,7 +14,7 @@ A confidence monitor for the band and singers: the slide on screen now, the next
 
 - **Read-only.** The stage reads the `Operator` and `Live` entities and never writes `Live` or touches the output window. It holds a `WeakEntity<Operator>`: a strong one would keep the app from quitting when the operator closes.
 - **One "what's next".** `up_next` feeds both the operator's NEXT preview and the stage; change it, never a copy. At the end of a service item it returns the following item's first slide via `first_slide`, which must stay in step with `build_song`, `build_chapter` and `build_custom` (theme, footer, group, the item's own translation). It reads the database only at an item's end, cached in `next_first_slide` (cleared by `refresh_service` and `restyle`).
-- When the audience output is cleared or black, the stage still shows the words with a *CLEARED* or *BLACK* badge.
+- When the audience output is cleared or black, the stage still shows the words with a *CLEARED* or *BLACK* badge. The logo screen shows a *LOGO* badge (black wins over it, it wins over cleared).
 - Text is drawn with `render_text` and a fixed high-contrast stage theme, so it gets the output's font fitting without theme backgrounds or video.
 - `StageView` redraws only when its gathered state changes (the operator notifies at a video's frame rate while a video preview shows); a one-second timer drives the clock. The clock uses Foundation's `NSDateFormatter` (short style, user locale) because std has no local time zone.
 

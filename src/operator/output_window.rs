@@ -82,6 +82,35 @@ pub(super) fn projection_window(display: &Rc<dyn PlatformDisplay>, title: &str, 
     (options, true)
 }
 
+/// Options for a small badge centred on `display` that never takes focus: a non-activating
+/// panel. Run `borderless` once it opens.
+pub(super) fn badge_window(display: &Rc<dyn PlatformDisplay>, cx: &App) -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(Some(display.id()), size(px(440.), px(240.)), cx))),
+        titlebar: None,
+        kind: WindowKind::PopUp,
+        display_id: Some(display.id()),
+        focus: false,
+        is_movable: false,
+        is_resizable: false,
+        ..Default::default()
+    }
+}
+
+/// Drops the hidden title bar GPUI gives a window opened without one (see `cover_screen`).
+#[cfg(target_os = "macos")]
+pub(super) fn borderless(window: &Window) {
+    use objc2_app_kit::{NSView, NSWindowStyleMask};
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let Ok(handle) = HasWindowHandle::window_handle(window) else { return };
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return };
+    // SAFETY: GPUI's AppKit handle is its live content NSView, and we are on the main thread.
+    let view: &NSView = unsafe { handle.ns_view.cast().as_ref() };
+    if let Some(ns_window) = view.window() {
+        ns_window.setStyleMask(NSWindowStyleMask::Borderless);
+    }
+}
+
 impl Operator {
     /// Runs `f` on the operator from outside its window: display events, waking from sleep,
     /// a projection window moving.

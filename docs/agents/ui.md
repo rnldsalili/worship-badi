@@ -11,7 +11,8 @@ Read when: the operator window, key bindings, slide list, cue and live, the Sett
 | Bible panel | [operator/scripture.rs](../../src/operator/scripture.rs) | See [bible](../features/bible.md) |
 | Stage display window and its toolbar menu | [operator/stage.rs](../../src/operator/stage.rs) | See [stage](../features/stage.md) |
 | Service tab, custom slide and countdown editor | [operator/service.rs](../../src/operator/service.rs) | See [services](../features/services.md) |
-| Settings window | [settings/mod.rs](../../src/settings/mod.rs) | General page, song usage export, appearance |
+| Logo, quick text, output lock, test pattern, identify displays | [operator/controls.rs](../../src/operator/controls.rs) | See [live controls](../features/live-controls.md) |
+| Settings window | [settings/mod.rs](../../src/settings/mod.rs) | General page (incl. logo theme), song usage export, appearance |
 | Settings → Library page | [settings/library.rs](../../src/settings/library.rs) | Import/export songs, back up, restore; see [library-files](../features/library-files.md) |
 | Theme editor | [settings/themes.rs](../../src/settings/themes.rs) | See [themes](../features/themes.md) |
 
@@ -19,11 +20,11 @@ Read when: the operator window, key bindings, slide list, cue and live, the Sett
 
 - Actions are declared with `actions!` and bound in `operator::bind_keys` and `settings::init`.
 - Slide keys use the `NOT_TYPING` context (`Operator && !Input`) so typing in a field never moves slides.
-- ⌘⇧O (output) and ⌘⇧M (stage) are bound in `Operator`, not `NOT_TYPING`, so they work while a field has focus.
+- ⌘⇧O (output), ⌘⇧M (stage), ⌘T (quick text) and ⌘L (output lock) are bound in `Operator`, not `NOT_TYPING`, so they work while a field has focus. ⌘T and ⌘L live in `controls::bind_keys`.
 - **PageUp/PageDown are bound in `Operator` only, on purpose:** presentation clickers send them, and they must work while a search field has focus.
 - `]`/`[` (next/previous service item) and ⌥↑/⌥↓ (move the selected item) are bindings in `NOT_TYPING`.
 - Enter (load the selected service item) and Backspace/Delete (remove it) are `NOT_TYPING` bindings that act only while the Service tab shows; elsewhere their handler calls `cx.propagate()`, so the key reaches whatever had it before (a focused button's Enter).
-- Single-letter section jumps, verse numbers, `+` and `.` are handled in `Operator::on_key` (only when the operator itself has focus, no modifiers except Shift), not as bindings.
+- Single-letter section jumps, verse numbers, `+`, `.` and `l` (logo) are handled in `Operator::on_key` (only when the operator itself has focus, no modifiers except Shift), not as bindings.
 - The root `README.md` key table is user documentation: update it with any key change.
 
 ## Current contracts
@@ -32,7 +33,8 @@ Read when: the operator window, key bindings, slide list, cue and live, the Sett
 - **Service run-through:** loading a service item only cues its first slide. Next on the last slide of an item loaded from the service loads the following item cued (`at_item_end` in `step`); nothing ever goes live without a press. Detail: [services](../features/services.md#running-a-service).
 - **What's next** comes from `up_next` alone: the NEXT preview and the stage display both use it, and at a service item's end it is the following item's first slide.
 - **On air:** the LIVE preview's red border and a service row's LIVE tag both use `on_air` (output open, text not empty, not black). Use it for any new "live" indicator.
-- `show(ix)` is the single path that puts a slide on screen; it also records song usage. Route new "go live" actions through it.
+- `show(ix)` is the single path that puts a slide on screen; it also records song usage and ends a logo, quick text or test pattern. Route new "go live" actions through it.
+- **Output lock:** every action that changes the audience's screen starts with `if self.locked_out(window, cx) { return }`; only Black and unlocking skip it. Gate any new one the same way ([live controls](../features/live-controls.md#output-lock)).
 - Theme or prefs changes call `restyle`, which rebuilds the item in place without moving the live slide.
 - Errors: use the window's `report` helper (logs, then an error notification). Use `Notification::warning` for "nothing matched" cases.
 - Use `gpui-kit` components (`Button`, `Input`, `DropdownMenu`, `TabBar`, `Notification`, `Select`, `Slider`, `ColorPicker`) and theme colours from `cx.theme()`; don't hand-roll widgets.

@@ -47,6 +47,8 @@ pub struct Theme {
     pub background: Background,
     /// Black overlay over an image or video background, 0 (none) to 1 (black).
     pub dim: f32,
+    /// Crossfade, in ms, for slides and backgrounds coming in with this theme; 0 = hard cut.
+    pub transition_ms: u32,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -133,6 +135,7 @@ impl Default for Theme {
             caption_align: None,
             background: Background::default(),
             dim: 0.0,
+            transition_ms: 400,
         }
     }
 }

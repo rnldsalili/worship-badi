@@ -14,11 +14,12 @@ Read when: what the output shows, fades, clear/black, font fitting, previews and
 
 ## Current contracts
 
-- `Live` meanings: empty `text` = cleared (caption and footer hidden, background kept); `black` fades everything, background included, and survives slide changes; `group` holds every slide of the item so the font size fits the largest and doesn't jump between slides.
+- `Live` meanings: empty `text` = cleared (caption and footer hidden, background kept); `black` fades everything, background included, and survives slide changes; `group` holds every slide of the item so the font size fits the largest and doesn't jump between slides; `test_pattern` draws `render_test_pattern` in the text layer instead of the text.
+- The logo, quick text and test pattern are plain `Live` values the operator puts up (`Operator.over`); nothing in the renderer knows about them except `test_pattern` ([live controls](../features/live-controls.md)).
 - When replacing `Live`, keep the current `black` (`Live { black: l.black, ..new }`). Dropping it un-blacks the screen.
 - Every size is a proportion of the target size (theme sizes are % of screen), so previews look exactly like the output. Never use fixed pixel sizes inside the renderer.
 - `fit_font` picks one size for the slide group that fits the box; lyrics lines are kept unwrapped where possible, long verses wrap. Its tests pin these properties.
-- Fades take 400 ms and respect reduce-motion. The background fades only when `background` or `dim` really changes (`fades`), so stepping through slides never restarts a video.
+- Text and background fades take the incoming theme's `transition_ms` (`transition`; 0 = cut); the black overlay always takes 400 ms (`FADE`). Reduce Motion skips them all. The background fades only when `background` or `dim` really changes (`fades`), so stepping through slides never restarts a video.
 - GPUI's `surface` ignores opacity: a video can't fade in. A new video goes underneath while the old background fades out; video to video dips through black.
 
 ## Projector window
@@ -26,6 +27,7 @@ Read when: what the output shows, fades, clear/black, font fitting, previews and
 - Target display: the saved `output_display` UUID, else the first non-primary display, else the only one.
 - On a second display it opens as a non-focused `PopUp` and `cover_screen` makes it borderless over the menu bar. On the operator's own screen it opens as a normal 960×540 window so the controls stay visible.
 - Display changes, wake from sleep and the cover window changing screen all run `sync_output` ([output_window.rs](../../src/operator/output_window.rs)); the pure `output_fix` decides. A lost display closes the cover (macOS would move it over the operator's controls), turns black on and sets `output_waiting`; its return reopens it still black. Never un-black automatically.
+- *Identify displays* opens a borderless non-activating badge on each display (`badge_window`, `borderless`) for 3 s; never give it focus.
 - The stage display is a second projection window built with the same `projection_window`; it only reads state and never shares the output's display except on the operator's own screen ([stage](../features/stage.md)).
 - Trap: gpui-fast reports every macOS display at origin 0,0, so rearranging displays fires no event; the window's own display observer covers that case. Hardware unplug paths are unit-tested only.
 
