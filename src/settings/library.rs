@@ -91,6 +91,16 @@ pub fn import_songs(window: &mut Window, cx: &mut App) {
     window
         .spawn(cx, async move |cx| {
             let Ok(Ok(Some(paths))) = paths.await else { return };
+            _ = cx.update(|window, cx| import_song_files(paths, window, cx));
+        })
+        .detach();
+}
+
+/// Adds the songs in `paths` to the library, skipping songs it already has, and reports in
+/// `window`: the import above, and files dropped on the operator window.
+pub fn import_song_files(paths: Vec<std::path::PathBuf>, window: &mut Window, cx: &mut App) {
+    window
+        .spawn(cx, async move |cx| {
             let (found, failed) = cx.background_spawn(async move { songfile::read_all(&paths) }).await;
             _ = cx.update(|window, cx| {
                 let (db, prefs) = library(cx);

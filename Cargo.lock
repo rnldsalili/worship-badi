@@ -8361,6 +8361,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "dirs 7.0.0",
+ "futures",
  "gpui-kit",
  "log",
  "objc2 0.6.5",

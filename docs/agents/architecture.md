@@ -13,6 +13,7 @@ Read when: startup, windows, app-wide state, how a change reaches the output, lo
 | Operator window | [operator/mod.rs](../../src/operator/mod.rs) | Library panels, slide list, cue/live control, previews, output window lifecycle |
 | Settings window | [settings/mod.rs](../../src/settings/mod.rs) | General options, song usage export, Library page ([library-files](../features/library-files.md)), theme editor page |
 | Diagnostics | [diag.rs](../../src/diag.rs) | Panic hook and `log` backend writing local files |
+| Command URLs | [command_url.rs](../../src/command_url.rs), `on_open_urls` in [main.rs](../../src/main.rs) | `worshipbadi://` URLs from macOS, parsed and run by the operator ([operator-access](../features/operator-access.md)) |
 
 ## Flow / state
 
@@ -21,7 +22,8 @@ Read when: startup, windows, app-wide state, how a change reaches the output, lo
 3. `backup::apply_staged` swaps in a restore staged from Settings, **before** `Db::open`: nothing may open the library earlier, or a stale `-wal` could corrupt the restored file ([library-files](../features/library-files.md#backup-and-restore)).
 4. `Library` is set as a GPUI global **before any window opens**; every window and `settings::apply_appearance` read it.
 5. The operator owns one `Entity<Live>`. Showing a slide replaces it and notifies; the output window observes it and redraws ([rendering.md](rendering.md)).
-6. Settings and theme edits: save to the `Db` first, then update the `Prefs` entity and `cx.notify()`. The operator observes `Prefs` and restyles the loaded item and the live slide in place; it also reloads the song list, which is how a song import from Settings reaches it.
+6. `worshipbadi://` URLs: `on_open_urls` (registered before `run`) sends them down a channel; a task drains it into `Operator::open_url` once the operator window has opened. Only the bundled app registers the scheme.
+7. Settings and theme edits: save to the `Db` first, then update the `Prefs` entity and `cx.notify()`. The operator observes `Prefs` and restyles the loaded item and the live slide in place; it also reloads the song list, which is how a song import from Settings reaches it.
 
 ## Current contracts
 

@@ -1,5 +1,7 @@
 //! The operator window: library, slide list, live control and previews.
+mod commands;
 mod output_window;
+mod palette;
 mod scripture;
 mod service;
 mod songs;
@@ -90,6 +92,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("enter", LoadItem, Some(NOT_TYPING)),
         KeyBinding::new("backspace", RemoveItem, Some(NOT_TYPING)),
         KeyBinding::new("delete", RemoveItem, Some(NOT_TYPING)),
+        // In `Operator`, so it opens while a field has focus.
+        KeyBinding::new("cmd-k", palette::TogglePalette, Some("Operator")),
     ]);
 }
 
@@ -196,6 +200,8 @@ pub struct Operator {
     grid_scroll: UniformListScrollHandle,
     /// Slide to bring into view at the next render, in whichever view is showing.
     scroll_target: Option<usize>,
+    /// The ⌘K command palette, while open.
+    palette: Option<palette::Palette>,
 }
 
 impl Operator {
@@ -277,6 +283,7 @@ impl Operator {
             thumbnails,
             grid_scroll: UniformListScrollHandle::new(),
             scroll_target: None,
+            palette: None,
         };
         this.build_slides(cx);
         let theme = this.theme.clone();
@@ -1195,6 +1202,9 @@ impl Render for Operator {
             }))
             .on_action(cx.listener(|this, _: &FindFocus, window, cx| this.set_tab(this.tab, window, cx)))
             .on_key_down(cx.listener(Self::on_key))
+            .on_action(cx.listener(|this, _: &palette::TogglePalette, window, cx| this.toggle_palette(window, cx)))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.import_dropped(paths.paths(), window, cx)))
+            .relative()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .child(self.render_toolbar(cx))
@@ -1224,6 +1234,11 @@ impl Render for Operator {
                             .child(self.render_preview(window, cx)),
                     ),
             )
+            // Tints the window while files from Finder hover over it.
+            .child(div().absolute().inset_0().drag_over::<ExternalPaths>(|style, _, _, cx| {
+                style.bg(cx.theme().primary.opacity(0.12)).border_4().border_color(cx.theme().primary)
+            }))
+            .children(self.render_palette(cx))
     }
 }
 

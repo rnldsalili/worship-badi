@@ -79,6 +79,14 @@ impl Operator {
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = paths.await else { return };
             let Some(path) = paths.into_iter().next() else { return };
+            _ = this.update_in(cx, |this, window, cx| this.import_bible_file(path, window, cx));
+        })
+        .detach();
+    }
+
+    /// Imports the Bible file at `path` and selects it: the menu's import, and a dropped file.
+    pub(super) fn import_bible_file(&mut self, path: std::path::PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
             let parsed = cx
                 .background_spawn(async move { bible::parse_zefania(&std::fs::read(&path)?) })
                 .await;

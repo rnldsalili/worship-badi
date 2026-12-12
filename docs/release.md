@@ -19,6 +19,7 @@ How to build, sign and ship `Worship Badi.app` and its `.dmg`. Everything is in 
 ## Constraints
 
 - **Minimum macOS 12.0.** GPUI compiles its Metal shaders for 12.0, so the script exports `MACOSX_DEPLOYMENT_TARGET=12.0` to keep the binary and `LSMinimumSystemVersion` in agreement.
+- **URL scheme** `worshipbadi`: the Info.plist's `CFBundleURLTypes` registers it (name `<bundle id>.command`) for Stream Deck, Shortcuts and `open worshipbadi://next`. macOS learns it when the app is first opened or copied to Applications; a `cargo run` binary never receives URLs ([operator-access](features/operator-access.md)).
 - **Bundle id** `org.worshipbadi.WorshipBadi` (override with `BUNDLE_ID`). Changing it after a release makes macOS treat the app as a different one.
 - **No auto-update**, by design: an update must never interrupt a live service, and the app makes no network calls ([AGENTS.md](../AGENTS.md)). Users replace the app in Applications.
 - Data and logs live outside the bundle (`~/Library/Application Support/worship-badi/`), so replacing the app keeps the library.

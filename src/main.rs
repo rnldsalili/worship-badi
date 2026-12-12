@@ -1,5 +1,6 @@
 mod backup;
 mod bible;
+mod command_url;
 mod db;
 mod diag;
 mod library;
@@ -32,7 +33,11 @@ fn main() -> anyhow::Result<()> {
     let db = std::rc::Rc::new(db);
     let prefs = library::Prefs::load(&db)?;
 
-    gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).run(move |cx| {
+    // worshipbadi:// URLs can arrive before the operator window exists: they wait in the channel.
+    let (url_tx, mut url_rx) = futures::channel::mpsc::unbounded::<Vec<String>>();
+    let app = gpui_kit::application().with_assets(gpui_kit::assets::AllAssets);
+    app.on_open_urls(move |urls| _ = url_tx.unbounded_send(urls));
+    app.run(move |cx| {
         gpui_kit::init(cx);
         let prefs = cx.new(|_| prefs);
         cx.set_global(library::Library { db: db.clone(), prefs });
@@ -53,11 +58,23 @@ fn main() -> anyhow::Result<()> {
             window_min_size: Some(size(px(980.), px(600.))),
             ..Default::default()
         };
-        gpui_kit::open_window(options, cx, move |window, cx| {
+        let opened = gpui_kit::open_window(options, cx, move |window, cx| {
             settings::follow_system_appearance(window);
             cx.new(|cx| operator::Operator::new(db, window, cx))
+        });
+        cx.spawn(async move |cx| {
+            use futures::StreamExt as _;
+            let (window, operator) = match opened.await {
+                Ok(opened) => opened,
+                Err(e) => return log::error!("{e:#}"),
+            };
+            while let Some(urls) = url_rx.next().await {
+                for url in urls {
+                    _ = window.update(cx, |_, window, cx| operator.update(cx, |op, cx| op.open_url(&url, window, cx)));
+                }
+            }
         })
-        .detach_and_log_err(cx);
+        .detach();
         cx.activate(true);
     });
     Ok(())
