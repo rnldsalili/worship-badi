@@ -111,6 +111,14 @@ _version: 2
   pt-BR: "Ouvir"
   ko: "듣기"
   id: "Dengar"
+# The Songs tab's label, shorter where "Songs" doesn't fit a fifth of the library panel.
+"Songs|library tab":
+  en: "Songs"
+  fil: "Kanta"
+  es: "Cantos"
+  pt-BR: "Músicas"
+  ko: "곡"
+  id: "Lagu"
 "Media|tab":
   en: "Media"
   fil: "Media"
@@ -2227,3 +2235,24 @@ _version: 2
   pt-BR: "Próximo slide; no fim de um item, o próximo item (→ ou Espaço)"
   ko: "다음 슬라이드, 항목 끝에서는 다음 항목 (→ 또는 Space)"
   id: "Slide berikutnya; di akhir item, item berikutnya (→ atau Spasi)"
+"Open Settings":
+  en: "Open Settings"
+  fil: "Buksan ang Mga Setting"
+  es: "Abrir Ajustes"
+  pt-BR: "Abrir Ajustes"
+  ko: "설정 열기"
+  id: "Buka Pengaturan"
+"Welcome to Worship Badi":
+  en: "Welcome to Worship Badi"
+  fil: "Maligayang pagdating sa Worship Badi"
+  es: "Te damos la bienvenida a Worship Badi"
+  pt-BR: "Boas-vindas ao Worship Badi"
+  ko: "Worship Badi에 오신 것을 환영합니다"
+  id: "Selamat datang di Worship Badi"
+"Bring in your songs and a Bible to get started, or drop their files on this window.":
+  en: "Bring in your songs and a Bible to get started, or drop their files on this window."
+  fil: "Magdala ng iyong mga kanta at isang Bibliya para makapagsimula, o i-drop ang kanilang mga file sa window na ito."
+  es: "Trae tus canciones y una Biblia para empezar, o suelta sus archivos en esta ventana."
+  pt-BR: "Traga suas músicas e uma Bíblia para começar, ou solte os arquivos nesta janela."
+  ko: "곡과 성경을 가져와 시작하세요. 파일을 이 창에 끌어다 놓아도 됩니다."
+  id: "Masukkan lagu dan Alkitab Anda untuk memulai, atau letakkan berkasnya di jendela ini."

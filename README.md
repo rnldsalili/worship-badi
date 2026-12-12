@@ -141,7 +141,7 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   items; an item without a length counts as taking none. Once the service has started (an item
   loaded at or after its start time, on its day), that line says whether you're on time, behind
   or ahead, from when you loaded the last item against when it was planned.
-- **Media** (the fifth tab; the tabs you aren't on show only their icon): add pictures, videos,
+- **Media** (the fifth tab): add pictures, videos,
   audio and PDFs with *+* or by dropping them on the window; they are copied into the library.
   Search by name; each file shows a thumbnail and its length or page count. Click one to load
   it with its first slide cued, or ⌘-click several and *Load* or *Add to service* them as one
