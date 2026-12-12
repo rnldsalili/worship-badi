@@ -19,7 +19,7 @@ use gpui_kit::*;
 use std::rc::Rc;
 use themes::ThemesPage;
 
-pub use library::{import_song_files, import_songs};
+pub use library::{import_song_files, import_songs, start_auto_backups};
 
 actions!(settings, [ShowSettings, CloseSettings]);
 
@@ -187,6 +187,8 @@ pub struct SettingsView {
     page: Section,
     lines: Entity<InputState>,
     ccli: Entity<InputState>,
+    /// Automatic backups to keep, on the Library page.
+    backup_keep: Entity<InputState>,
     themes: Entity<ThemesPage>,
     /// Made on first render, when the view's own handle exists.
     _subscriptions: Vec<Subscription>,
@@ -204,7 +206,13 @@ impl SettingsView {
                 .max(MAX_LINES as f64)
         });
         let ccli = cx.new(|cx| InputState::new(window, cx).default_value(prefs.ccli_licence).placeholder("e.g. 1234567"));
+        let backup_keep = library::keep_input(window, cx);
         let subscriptions = vec![
+            cx.subscribe_in(&backup_keep, window, |_, input, event, window, cx| {
+                if matches!(event, InputEvent::Change) {
+                    library::save_keep(&input.read(cx).value(), window, cx);
+                }
+            }),
             cx.subscribe_in(&lines, window, |this, _, event, window, cx| {
                 if matches!(event, InputEvent::Change) {
                     this.save_lines(window, cx);
@@ -224,6 +232,7 @@ impl SettingsView {
             page: Section::General,
             lines,
             ccli,
+            backup_keep,
             themes: cx.new(|cx| ThemesPage::new(window, cx)),
             _subscriptions: subscriptions,
         };
@@ -396,7 +405,7 @@ impl Render for SettingsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page = match self.page {
             Section::General => self.render_general(cx),
-            Section::Library => library::render(cx),
+            Section::Library => library::render(&self.backup_keep, cx),
             Section::Themes(_) => self.themes.clone().into_any_element(),
         };
         h_flex()

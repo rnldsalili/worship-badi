@@ -43,6 +43,7 @@ actions!(
         ToggleClear,
         ToggleOutput,
         ToggleStage,
+        ToggleSermonTimer,
         NewSong,
         SaveSong,
         FindFocus,
@@ -77,6 +78,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("pageup", PrevSlide, Some("Operator")),
         KeyBinding::new("cmd-shift-o", ToggleOutput, Some("Operator")),
         KeyBinding::new("cmd-shift-m", ToggleStage, Some("Operator")),
+        KeyBinding::new("cmd-shift-t", ToggleSermonTimer, Some("Operator")),
         KeyBinding::new("cmd-n", NewSong, Some("Operator")),
         KeyBinding::new("cmd-s", SaveSong, Some("Operator")),
         KeyBinding::new("cmd-f", FindFocus, Some("Operator")),
@@ -133,6 +135,8 @@ pub struct Operator {
     stage_display: Option<String>,
     /// The stage window, while open or opening.
     stage: Option<stage::StageWindow>,
+    /// Stage timers, message and layout.
+    stage_controls: stage::StageControls,
     tab: usize,
 
     song_search: Entity<InputState>,
@@ -226,6 +230,7 @@ impl Operator {
         let setting = |key: &str| db.setting(key).ok().flatten();
         let output_display = setting("output_display");
         let stage_display = setting("stage_display").filter(|uuid| !uuid.is_empty());
+        let stage_controls = stage::StageControls::new(setting("stage_layout"), setting("stage_sermon_minutes"));
         let last_bible = setting("bible").and_then(|v| v.parse().ok());
         let thumbnails = setting("slide_view").as_deref() == Some("thumbnails");
         let last_service = setting("service").and_then(|v| v.parse().ok());
@@ -241,6 +246,7 @@ impl Operator {
             output_waiting: false,
             stage_display,
             stage: None,
+            stage_controls,
             tab: 0,
             song_search,
             songs: vec![],
@@ -670,6 +676,7 @@ impl Operator {
                     }),
             )
             .child(self.render_stage_menu(cx))
+            .children(self.render_stage_timers(cx))
             .child(div().w(px(1.)).h_5().mx_1().bg(cx.theme().border))
             .child(
                 Button::new("clear")
@@ -1179,6 +1186,7 @@ impl Render for Operator {
             .on_action(cx.listener(Self::toggle_clear))
             .on_action(cx.listener(Self::toggle_output))
             .on_action(cx.listener(|this, _: &ToggleStage, window, cx| this.toggle_stage(window, cx)))
+            .on_action(cx.listener(|this, _: &ToggleSermonTimer, _, cx| this.toggle_timer(true, cx)))
             .on_action(cx.listener(|_, _: &OpenSettings, _, cx| settings::open(Section::General, cx)))
             .on_action(cx.listener(|this, _: &NewSong, window, cx| this.edit_song(Song::default(), window, cx)))
             .on_action(cx.listener(|this, _: &SaveSong, window, cx| match this.item_editor {

@@ -21,8 +21,8 @@ fn classify(head: &[u8]) -> Dropped {
         return Dropped::Other;
     }
     let text = String::from_utf8_lossy(head).to_lowercase();
-    // shortcut: roots of the Bible formats the importer reads or is about to (Zefania, OSIS, Beblia
-    // and OpenSong); a UTF-16 Bible goes to the song importer, which reports it unreadable.
+    // Roots `bible::read_bible` tells apart (Zefania, OSIS, Beblia, OpenSong).
+    // shortcut: a UTF-16 Bible goes to the song importer, which reports it unreadable; sniff decoded text if that matters.
     if ["<xmlbible", "<osis", "<bible"].iter().any(|root| text.contains(root)) { Dropped::Bible } else { Dropped::Song }
 }
 

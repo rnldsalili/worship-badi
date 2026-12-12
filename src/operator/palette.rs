@@ -155,11 +155,12 @@ impl Operator {
             (item, Target::Entry(ix))
         });
         groups.push(("Service", entries.collect()));
-        let actions: [(&str, Option<Box<dyn Action>>); 11] = [
+        let actions: [(&str, Option<Box<dyn Action>>); 12] = [
             ("Black", None),
             ("Clear", Some(Box::new(ToggleClear))),
             ("Toggle output", Some(Box::new(ToggleOutput))),
             ("Toggle stage display", Some(Box::new(ToggleStage))),
+            ("Start/pause sermon timer", Some(Box::new(ToggleSermonTimer))),
             ("Next service item", Some(Box::new(NextItem))),
             ("Previous service item", Some(Box::new(PrevItem))),
             ("New song", Some(Box::new(NewSong))),

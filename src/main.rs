@@ -60,6 +60,7 @@ fn main() -> anyhow::Result<()> {
         };
         let opened = gpui_kit::open_window(options, cx, move |window, cx| {
             settings::follow_system_appearance(window);
+            settings::start_auto_backups(window.window_handle(), cx);
             cx.new(|cx| operator::Operator::new(db, window, cx))
         });
         cx.spawn(async move |cx| {

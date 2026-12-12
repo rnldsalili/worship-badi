@@ -88,7 +88,7 @@ impl Operator {
     pub(super) fn import_bible_file(&mut self, path: std::path::PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         cx.spawn_in(window, async move |this, cx| {
             let parsed = cx
-                .background_spawn(async move { bible::parse_zefania(&std::fs::read(&path)?) })
+                .background_spawn(async move { bible::read_bible(&path) })
                 .await;
             _ = this.update_in(cx, |this, window, cx| {
                 let Some(parsed) = this.report(parsed, window, cx) else { return };
@@ -275,12 +275,12 @@ impl Operator {
     pub(super) fn render_bible(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.bibles.is_empty() {
             return v_flex().flex_1().child(
-                empty_state(IconName::BookOpen, "No bibles yet", "Import a Zefania XML bible to get started.", cx)
+                empty_state(IconName::BookOpen, "No bibles yet", "Import a Zefania, OSIS, Beblia or OpenSong XML Bible to get started.", cx)
                     .child(
                         Button::new("import-first")
                             .small()
                             .icon(IconName::FileUp)
-                            .label("Import Zefania XML…")
+                            .label("Import Bible…")
                             .on_click(cx.listener(|this, _, window, cx| this.import_bible(window, cx))),
                     ),
             );
@@ -307,7 +307,7 @@ impl Operator {
                 });
                 let (import, remove) = (entity.clone(), entity.clone());
                 menu.separator()
-                    .item(PopupMenuItem::new("Import Zefania XML…").on_click(move |_, window, cx| {
+                    .item(PopupMenuItem::new("Import Bible…").on_click(move |_, window, cx| {
                         _ = import.update(cx, |this, cx| this.import_bible(window, cx));
                     }))
                     .item(PopupMenuItem::new(format!("Remove \"{current_name}\"…")).on_click(move |_, window, cx| {
