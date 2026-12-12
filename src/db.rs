@@ -1551,6 +1551,7 @@ mod tests {
             shadow: None,
             background: Background::Image("/tmp/x.jpg".into()),
             dim: 0.4,
+            transition_ms: 0,
             ..Theme::default()
         };
         let id = db.save_theme(&theme)?;
@@ -1566,6 +1567,8 @@ mod tests {
         // Missing fields take their defaults, unknown ones are ignored.
         let t = raw(r#"{"italic": true, "sparkle": 3, "outline": {"width": 2.0}}"#)?;
         assert_eq!(t, Theme { id, name: "Custom".into(), italic: true, outline: Some(Outline { width: 2.0, ..Outline::default() }), ..Theme::default() });
+        // Themes saved before transitions existed fade for 400 ms.
+        assert_eq!(t.transition_ms, 400);
         // Broken or unknown data loads as the default look, keeping id and name.
         for bad in ["not json", r#"{"background": {"Hologram": 1}}"#, r#"{"bold": "yes"}"#, ""] {
             assert_eq!(raw(bad)?, Theme { id, name: "Custom".into(), ..Theme::default() }, "{bad}");

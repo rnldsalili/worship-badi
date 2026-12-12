@@ -17,6 +17,8 @@ How slides look: the theme model, presets, which theme applies, the theme menu a
 - `Theme::default()` is the pre-themes look: bold white system font on black. Serde fills any missing field from it.
 - Background is a colour, an image or a video; image and video paths point into the library's `media/` folder. `dim` darkens an image or video background.
 - Media paths are **stored relative to `media/`** (`save_theme`) and **resolved to absolute when loaded** (`Db::themes`): an absolute path that is gone relinks to the same file name in `media/` (older libraries, restores, moved libraries). A file found nowhere stays missing and renders black. `Prefs` and the renderer only ever see absolute paths; resolve in `db.rs`, never in `output.rs`.
+- `transition_ms` is how long slides and backgrounds coming in with the theme fade (default 400, 0 = hard cut); see [live controls](live-controls.md#transition-length).
+- The `logo_theme` setting names a theme whose background is the logo screen ([live controls](live-controls.md)).
 
 ## Which theme applies
 
@@ -31,7 +33,7 @@ How slides look: the theme model, presets, which theme applies, the theme menu a
 
 ## Editor
 
-- A card per theme plus an editor with a live preview (`render_slide` at the editor's size). Tabs: Text, Layout, Effects, Caption, Background.
+- A card per theme plus an editor with a live preview (`render_slide` at the editor's size). Tabs: Text, Layout, Effects (shadow, outline, transition), Caption, Background.
 - **Every change saves immediately** (`save` → `Db::save_theme` → update `Prefs`), so a theme in use changes on the output as you edit. *Revert* restores the theme as it was when selected.
 - Numeric values are clamped to each knob's range (`clamp`, NaN → minimum).
 - Images: JPEG, PNG, HEIC, GIF. Videos: MP4, MOV, M4V. The file picker can't filter, so `Media::accepts` checks the extension; the chosen file is copied with `import_media` on the background executor (it takes the media folder, not the `Db`) while the File row shows *Copying…* and the background controls are locked. The copy then goes to the theme it was chosen for, on the main thread; a failure is a notification.

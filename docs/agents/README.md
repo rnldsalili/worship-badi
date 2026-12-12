@@ -47,6 +47,7 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | Stage display, confidence monitor, band screen, ⌘⇧M, what's next (`up_next`), clock, stage layouts, service/sermon timers, ⌘⇧T, stage message | [stage.md](../features/stage.md) | [rendering.md](rendering.md), [ui.md](ui.md) |
 | Command palette, ⌘K, drag-and-drop import, dropped files, `worshipbadi://` URL scheme, Stream Deck, Shortcuts | [operator-access.md](../features/operator-access.md) | [ui.md](ui.md), [architecture.md](architecture.md) |
 | Service order / set list, Service tab, `]`/`[`, next item at the end of an item, custom slides, announcements, countdown | [services.md](../features/services.md) | [ui.md](ui.md), [data.md](data.md) |
+| Logo screen (`l`), quick text (⌘T), output lock (⌘L), test pattern, identify displays, transition length | [live-controls.md](../features/live-controls.md) | [rendering.md](rendering.md), [ui.md](ui.md) |
 
 ## Source map
 
@@ -62,6 +63,7 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | `src/operator/service.rs` | [services.md](../features/services.md) |
 | `src/operator/stage.rs` | [stage.md](../features/stage.md) |
 | `src/operator/palette.rs`, `src/operator/commands.rs`, `src/command_url.rs` | [operator-access.md](../features/operator-access.md) |
+| `src/operator/controls.rs` | [live-controls.md](../features/live-controls.md) |
 | `src/songfile.rs`, `src/backup.rs`, `src/settings/library.rs` | [library-files.md](../features/library-files.md) |
 | `Cargo.toml`, `rust-toolchain.toml` | [development.md](development.md) |
 | `scripts/`, `assets/icon/`, `assets/logo/` | [release.md](../release.md) |

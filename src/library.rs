@@ -20,6 +20,8 @@ pub struct Prefs {
     pub max_lines: usize,
     /// CCLI licence number for the copyright line (`ccli_licence` setting).
     pub ccli_licence: String,
+    /// Theme whose background is the logo screen (`logo_theme` setting); None = no logo set.
+    pub logo_theme: Option<i64>,
 }
 
 impl Prefs {
@@ -31,7 +33,13 @@ impl Prefs {
             bible_theme: setting("bible_theme").and_then(|v| v.parse().ok()),
             max_lines: setting("max_lines").and_then(|v| v.parse().ok()).unwrap_or(4),
             ccli_licence: setting("ccli_licence").unwrap_or_default(),
+            logo_theme: setting("logo_theme").and_then(|v| v.parse().ok()),
         })
+    }
+
+    /// The logo theme, while one is set and still exists.
+    pub fn logo(&self) -> Option<Arc<Theme>> {
+        self.themes.iter().find(|t| Some(t.id) == self.logo_theme).cloned()
     }
 }
 
@@ -42,3 +50,19 @@ pub struct Library {
 }
 
 impl Global for Library {}
+
+#[cfg(test)]
+mod tests {
+    use super::Prefs;
+    use crate::theme::Theme;
+    use std::sync::Arc;
+
+    #[test]
+    fn logo_is_none_until_set_and_after_its_theme_is_deleted() {
+        let themes = vec![Arc::new(Theme { id: 4, ..Theme::default() })];
+        let prefs = |logo_theme| Prefs { themes: themes.clone(), logo_theme, ..Prefs::default() };
+        assert!(prefs(None).logo().is_none());
+        assert_eq!(prefs(Some(4)).logo().map(|t| t.id), Some(4));
+        assert!(prefs(Some(9)).logo().is_none());
+    }
+}

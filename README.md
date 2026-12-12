@@ -112,6 +112,18 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   background; *Black* (.) fades everything to black, and stays black while you move between
   slides until you press it again.
 
+  *Logo* (L) shows your church's logo: pick a theme with the logo as its background in
+  Settings → General → *Logo theme*. Press L again, or show any slide, to leave it; your place
+  in the song and the cued slide are kept. ⌘T opens *Quick text*: type a line and press Enter
+  to show it at once in the default song theme (Esc cancels); it isn't saved, and the next
+  slide or Esc takes it away. *Lock* (⌘L) locks the output: until you unlock it, nothing but
+  *Black* changes what the audience sees, while you can still cue, load, search and edit.
+
+  The display menu also has *Identify displays* (each display shows its number for 3 seconds)
+  and *Show test pattern* (a grid, circles, grey steps, colour bars and the safe-area edges,
+  for lining up the projector; Esc or the next slide takes it away). Each theme sets how long
+  its slides fade in (Settings → Themes → Effects → *Transition*; 0 is a hard cut).
+
   If the projector disconnects (a loose cable, a power cycle), the output window closes at once,
   so it never lands on your own screen, and *Black* turns on. The toolbar shows *Projector
   disconnected*, and your place in the song or passage is kept. When the same display comes
@@ -123,7 +135,8 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   on screen now in large white type, with its song and section (e.g. *Verse 2*), the slide
   coming next (what the NEXT preview shows) dimmed below it, the next service item, the time of
   day and a running countdown's time left. When you clear the text or go black, the band still
-  sees the words, marked *CLEARED* or *BLACK*. Nothing it does changes what the audience sees.
+  sees the words, marked *CLEARED* or *BLACK*; the logo screen is marked *LOGO*. Nothing it
+  does changes what the audience sees.
 
   Pick its display with the *Stage* menu in the toolbar, or *Off*. The display showing the
   audience output is listed but can't be picked. On another display the stage covers the whole
@@ -147,7 +160,7 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
     up*, *5 minutes*, *2 minutes*) to send it at once. It shows large in an amber banner on the
     stage only, flashing for 3 seconds (steady with Reduce Motion), until you clear it. The
     audience never sees it.
-- **Settings** (⌘,, or the gear): lines per song slide, CCLI licence number, light or dark appearance, the
+- **Settings** (⌘,, or the gear): lines per song slide, CCLI licence number, the logo theme, light or dark appearance, the
   library's files and backups, and the themes. Changes show on the output straight away.
 - **Library** (Settings → Library):
   - *Import…* adds songs from one or many files: plain text (the first line is the title;
@@ -182,6 +195,7 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
 | Home / End | first / last slide |
 | Esc | clear the text, press again to bring it back |
 | . | fade to black, background included; press again to bring it back |
+| L | show the logo, press again to leave it |
 | C B P T I E | next chorus, bridge, pre-chorus, tag, intro, ending |
 | 1–9 | verse n |
 | + | add the next verse to the passage on screen |
@@ -192,6 +206,8 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
 | ⌘⇧M | turn the stage display on or off (works while typing too) |
 | ⌘K | command palette (works while typing too) |
 | ⌘⇧T | start or pause the sermon timer (works while typing too) |
+| ⌘T | quick text: show a line typed now (works while typing too) |
+| ⌘L | lock or unlock the output (works while typing too) |
 | ⌘F | jump to the search box |
 | ⌘1 ⌘2 ⌘3 | Songs, Bible, Service |
 

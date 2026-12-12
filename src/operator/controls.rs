@@ -1,0 +1,304 @@
+//! Live output controls: the logo screen (L), quick text (⌘T), the output lock (⌘L), the
+//! projector test pattern and identifying displays. Each one changes the shared `Live` like a
+//! slide does, so the output and every preview show it.
+use super::output_window::{badge_window, borderless};
+use super::*;
+use gpui_kit::component::input::InputEvent;
+use std::time::Duration;
+
+actions!(operator, [QuickText, ToggleLock, ToggleLogo, IdentifyDisplays, ShowTestPattern]);
+
+/// Lets a newer lock notice replace the last one.
+struct LockNotice;
+
+pub(super) fn bind_keys(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("cmd-t", QuickText, Some("Operator")),
+        KeyBinding::new("cmd-l", ToggleLock, Some("Operator")),
+    ]);
+}
+
+/// Shown in place of the loaded item's slides until a slide is shown or Esc clears it.
+pub(super) enum Override {
+    /// The logo theme's background. Holds the screen it covers, which leaving the logo brings back.
+    Logo(Live),
+    /// A one-off slide typed with ⌘T.
+    QuickText,
+    /// The projector test pattern.
+    TestPattern,
+}
+
+impl Operator {
+    /// The handlers of this module's actions, on the operator's root element.
+    pub(super) fn control_actions(root: Div, cx: &mut Context<Self>) -> Div {
+        root.on_action(cx.listener(|this, _: &QuickText, window, cx| this.open_quick_text(window, cx)))
+            .on_action(cx.listener(|this, _: &ToggleLock, window, cx| this.toggle_lock(window, cx)))
+            .on_action(cx.listener(|this, _: &ToggleLogo, window, cx| this.toggle_logo(window, cx)))
+            .on_action(cx.listener(|this, _: &IdentifyDisplays, window, cx| this.identify_displays(window, cx)))
+            .on_action(cx.listener(|this, _: &ShowTestPattern, window, cx| this.show_test_pattern(window, cx)))
+    }
+
+    // ---- output lock -------------------------------------------------------------------
+
+    /// ⌘L and the toolbar's lock: while locked only Black changes what the audience sees. Not saved.
+    pub(super) fn toggle_lock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.output_locked = !self.output_locked;
+        if !self.output_locked {
+            window.remove_notification::<LockNotice>(cx);
+            // Theme and song edits made while locked reach the output now.
+            self.restyle(cx);
+        }
+        cx.notify();
+    }
+
+    /// The output lock's gate, at every action that changes the output: true, after telling the
+    /// operator, while the lock stops it.
+    pub(super) fn locked_out(&self, window: &mut Window, cx: &mut App) -> bool {
+        if self.output_locked {
+            let notice = Notification::warning("Output locked. Only Black (.) works until you unlock it (⌘L).");
+            window.push_notification(notice.id::<LockNotice>(), cx);
+        }
+        self.output_locked
+    }
+
+    // ---- logo --------------------------------------------------------------------------
+
+    pub(super) fn logo_up(&self) -> bool {
+        matches!(self.over, Some(Override::Logo(_)))
+    }
+
+    /// L and the toolbar's Logo: shows the logo theme's background with no text, or leaves it for
+    /// the screen it covered. The place in the item and the cue stay as they are.
+    pub(super) fn toggle_logo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.locked_out(window, cx) {
+            return;
+        }
+        match self.over.take() {
+            Some(Override::Logo(under)) => self.put_back(under, cx),
+            over => {
+                self.over = over;
+                if self.prefs.read(cx).logo().is_none() {
+                    let notice = "No logo theme yet. Pick one in Settings → General → Logo theme.";
+                    window.push_notification(Notification::warning(notice), cx);
+                    return;
+                }
+                let under = self.live.read(cx).clone();
+                self.cover_with_logo(under, cx);
+            }
+        }
+    }
+
+    /// Shows the logo over `under`, the screen it covers; with no logo theme left, `under` itself.
+    pub(super) fn cover_with_logo(&mut self, under: Live, cx: &mut Context<Self>) {
+        let Some(logo) = self.prefs.read(cx).logo() else { return self.put_back(under, cx) };
+        self.over = Some(Override::Logo(under));
+        self.set_live(Live { theme: logo, ..Live::default() }, cx);
+    }
+
+    /// Brings back the screen the logo covered. A countdown on it ticks on: its time kept running.
+    fn put_back(&mut self, under: Live, cx: &mut Context<Self>) {
+        self.over = None;
+        let countdown = under.countdown;
+        let text = countdown.map_or(under.text.clone(), |end| service::clock(end).into());
+        self.set_live(Live { text, ..under }, cx);
+        if let Some(end) = countdown {
+            self.tick_countdown(end, cx);
+        }
+    }
+
+    /// Esc: ends the logo, quick text or test pattern, if one is up, and gives the theme whose
+    /// background stays on screen.
+    pub(super) fn leave_override(&mut self, cx: &App) -> Option<Arc<Theme>> {
+        Some(match self.over.take()? {
+            Override::Logo(under) => under.theme,
+            _ => self.live.read(cx).theme.clone(),
+        })
+    }
+
+    /// Puts `live` on the output, keeping Black.
+    fn set_live(&mut self, live: Live, cx: &mut Context<Self>) {
+        self.live.update(cx, |l, cx| {
+            *l = Live { black: l.black, ..live };
+            cx.notify();
+        });
+        cx.notify();
+    }
+
+    // ---- quick text --------------------------------------------------------------------
+
+    /// ⌘T: one field in a dialog. Enter shows its text at once; Esc cancels. Slide keys stay off
+    /// while it is open: the dialog sits outside the operator's key context.
+    pub(super) fn open_quick_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.locked_out(window, cx) {
+            return;
+        }
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Words to show now"));
+        input.update(cx, |s, cx| s.focus(window, cx));
+        cx.subscribe_in(&input, window, |this, input, event, window, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.submit_quick_text(&input.read(cx).value(), window, cx);
+            }
+        })
+        .detach();
+        let this = cx.entity().downgrade();
+        window.open_dialog(cx, move |dialog, _, _| {
+            let (this, field) = (this.clone(), input.clone());
+            dialog.title("Quick text").w(px(460.)).child(Input::new(&input)).footer(
+                h_flex()
+                    .gap_2()
+                    .justify_end()
+                    .child(Button::new("cancel").label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
+                    .child(Button::new("show").primary().label("Show").on_click(move |_, window, cx| {
+                        let text = field.read(cx).value();
+                        _ = this.update(cx, |this, cx| this.submit_quick_text(&text, window, cx));
+                    })),
+            )
+        });
+    }
+
+    fn submit_quick_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let text = text.trim();
+        if text.is_empty() {
+            return;
+        }
+        window.close_dialog(cx);
+        if self.locked_out(window, cx) {
+            return;
+        }
+        // An explicit action, like clicking a slide, in the default song theme. Not saved; the
+        // place and cue stay, so Next goes on from the slide shown before it.
+        let theme = {
+            let prefs = self.prefs.read(cx);
+            theme::pick(&prefs.themes, &[prefs.song_theme])
+        };
+        self.over = Some(Override::QuickText);
+        self.cleared = false;
+        self.set_live(Live { text: text.to_string().into(), theme, ..Live::default() }, cx);
+    }
+
+    // ---- test pattern and identifying displays -----------------------------------------
+
+    /// The output display menu's test pattern; Esc or the next slide takes it away.
+    pub(super) fn show_test_pattern(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.locked_out(window, cx) {
+            return;
+        }
+        self.over = Some(Override::TestPattern);
+        let theme = self.live.read(cx).theme.clone();
+        self.set_live(Live { theme, test_pattern: true, ..Live::default() }, cx);
+    }
+
+    /// Each display's number and name for 3 s, in a small window on it that never takes focus.
+    pub(super) fn identify_displays(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The badge shows on the audience's screen too.
+        if self.locked_out(window, cx) {
+            return;
+        }
+        let primary = cx.primary_display().map(|d| d.id());
+        let opening: Vec<_> = cx
+            .displays()
+            .iter()
+            .enumerate()
+            .map(|(ix, d)| {
+                let label: SharedString = display_name(ix, d, primary).into();
+                let options = badge_window(d, cx);
+                cx.open_window(options, move |window, cx| {
+                    borderless(window);
+                    cx.new(|_| DisplayBadge { number: ix + 1, label })
+                })
+            })
+            .collect();
+        cx.spawn(async move |_, cx| {
+            let mut opened = vec![];
+            for window in opening {
+                match window.await {
+                    Ok(handle) => opened.push(handle),
+                    Err(e) => log::error!("can't open a display badge: {e:#}"),
+                }
+            }
+            cx.background_executor().timer(Duration::from_secs(3)).await;
+            cx.update(|cx| {
+                for handle in opened {
+                    _ = handle.update(cx, |_, window, _| window.remove_window());
+                }
+            });
+        })
+        .detach();
+    }
+
+    // ---- rendering ---------------------------------------------------------------------
+
+    /// The toolbar's Logo button and output lock.
+    pub(super) fn render_live_controls(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let locked = self.output_locked;
+        h_flex()
+            .gap_1()
+            .child(
+                Button::new("logo")
+                    .small()
+                    .ghost()
+                    .icon(IconName::Image)
+                    .label("Logo")
+                    .selected(self.logo_up())
+                    .tooltip("Show the logo (L)")
+                    .on_click(cx.listener(|this, _, window, cx| this.toggle_logo(window, cx))),
+            )
+            .child(
+                Button::new("lock")
+                    .small()
+                    .icon(if locked { IconName::Lock } else { IconName::LockOpen })
+                    .label(if locked { "Output locked" } else { "Lock" })
+                    .map(|b| if locked { b.danger() } else { b.ghost() })
+                    .tooltip(if locked {
+                        "Unlock the output (⌘L)"
+                    } else {
+                        "Lock the output: nothing but Black changes what the audience sees (⌘L)"
+                    })
+                    .on_click(cx.listener(|this, _, window, cx| this.toggle_lock(window, cx))),
+            )
+    }
+
+    /// The output display menu's tools, after the displays.
+    pub(super) fn display_tools(menu: PopupMenu, entity: &WeakEntity<Self>) -> PopupMenu {
+        let (identify, pattern) = (entity.clone(), entity.clone());
+        menu.separator()
+            .item(PopupMenuItem::new("Identify displays").on_click(move |_, window, cx| {
+                _ = identify.update(cx, |this, cx| this.identify_displays(window, cx));
+            }))
+            .item(PopupMenuItem::new("Show test pattern").on_click(move |_, window, cx| {
+                _ = pattern.update(cx, |this, cx| this.show_test_pattern(window, cx));
+            }))
+    }
+
+    /// The LIVE preview's tag for the logo or the test pattern.
+    pub(super) fn override_tag(&self, cx: &App) -> Option<Div> {
+        let (bg, fg) = (cx.theme().info, cx.theme().info_foreground);
+        match self.over {
+            Some(Override::Logo(_)) => Some(tag("LOGO · L to leave", bg, fg)),
+            Some(Override::TestPattern) => Some(tag("TEST PATTERN · Esc to leave", bg, fg)),
+            _ => None,
+        }
+    }
+}
+
+/// A display's number and name, shown on it by "Identify displays".
+struct DisplayBadge {
+    number: usize,
+    label: SharedString,
+}
+
+impl Render for DisplayBadge {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        v_flex()
+            .size_full()
+            .items_center()
+            .justify_center()
+            .gap_2()
+            .border_2()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
+            .child(div().text_size(px(96.)).line_height(relative(1.)).font_bold().child(self.number.to_string()))
+            .child(div().text_lg().child(self.label.clone()))
+    }
+}
