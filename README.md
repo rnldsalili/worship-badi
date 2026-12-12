@@ -63,6 +63,11 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   lines per slide count only sung lines; a bracket alone on its line (`[Chorus]`, even `[C]`)
   still starts a section. *Transpose* − / + beside *Key* moves every chord a semitone and the
   key with them (spelled with flats in F, B♭, E♭, A♭, D♭, G♭ and their minors); save to keep it.
+  *Clean up* above the lyrics tidies pasted text: headings like `VERSE 1:` or `Pre-Chorus`
+  become `[Verse 1]` markers, chords written on their own line above the words move inline
+  (`[G]Amazing [C]grace`), a CCLI or © footer at the end fills the empty writers, copyright and
+  CCLI fields, and extra blank lines and spaces go. A note says what changed; *Revert* (or ⌘Z in
+  the lyrics) undoes it.
   Named arrangements ("Short", "Christmas") sit beside the default order: pick one in
   *Arrangement* next to *Order* to edit it, or add, rename or delete one there (*New
   arrangement…* starts from the order you are editing). Loading a song from Songs always plays
@@ -293,8 +298,9 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
 - **Library** (Settings → Library):
   - *Import…* adds songs from one or many files, or from every song file directly inside a
     folder you pick: plain text (the first line is the title; lines like `Verse 1`, `Chorus` or
-    `Bridge:` start sections), CCLI SongSelect lyrics `.txt` (song number, writers and copyright
-    come from the footer) and `.usr` files, OpenLyrics `.xml` (with its verse order and chords;
+    `Bridge:` start sections; chord sheets with chords above the words get them inline), CCLI
+    SongSelect lyrics `.txt` (song number, writers and copyright come from the footer) and `.usr`
+    files (also key and themes, as tags), OpenLyrics `.xml` (with its verse order and chords;
     verses in a second language become the song's translation),
     ChordPro (`.cho`, `.chordpro`, `.chopro`, `.pro`; chords are kept, tabs are dropped) and
     OpenSong files. OpenLP libraries keep their chords too.
