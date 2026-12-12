@@ -178,11 +178,9 @@ pub(crate) fn parse_document(lyrics: &str) -> Vec<Slide> {
     // `lines()` already strips a trailing '\r'.
     for line in lyrics.lines() {
         let t = line.trim();
-        if chords::is_chord_line(t) {
-            lines.push(line.trim_end());
-        } else if let Some(name) = t.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+        if chords::is_section(t) {
             flush(&label, &mut lines);
-            label = name.trim().to_string();
+            label = t[1..t.len() - 1].trim().to_string();
         } else if t.is_empty() {
             flush(&label, &mut lines);
         } else {
@@ -334,6 +332,9 @@ mod tests {
         assert_eq!((slides[1].label.as_str(), slides[1].chords.as_str()), ("C", "[F]Chorus [x] line\n[F] [C]"));
         // A section of chords only makes no slide.
         assert!(parse_slides("[Intro]\n[G] [C]\n[D] [G]", "", 0).is_empty());
+        // A line starting and ending with a chord is sung, not a section.
+        let sung = Slide { chords: "[G]Amazing grace[C]".into(), ..s("", "Amazing grace") };
+        assert_eq!(parse_slides("[G]Amazing grace[C]", "", 0), [sung]);
     }
 
     #[test]
@@ -355,7 +356,7 @@ mod tests {
             "intro line\r\n[Verse 1]\r\na\r\nb\r\n\r\nc\r\n[ Chorus ]\r\nd\r\n",
             "[Chorus 1]\nfirst\n[C]\nexact\n[Chorus 2]\nsecond",
             "[C]\na\nb\nc\n[V]\nv",
-            "Amazing grace  \nhow sweet [x]\n\n  I once [was] lost\n[G] [Chorus]\nla",
+            "Amazing grace  \nhow sweet [x]\n\n  I once [was] lost\n[Bridge] [x2]\nla",
         ];
         for lyrics in fixtures {
             for max in [0, 1, 2, 4] {
@@ -366,7 +367,7 @@ mod tests {
         }
         assert_eq!(
             parse_document(fixtures[4]),
-            vec![s("", "Amazing grace\nhow sweet [x]"), s("", "I once [was] lost"), s("G] [Chorus", "la")]
+            vec![s("", "Amazing grace\nhow sweet [x]"), s("", "I once [was] lost"), s("Bridge] [x2", "la")]
         );
         assert_eq!(texts(parse_slides(fixtures[3], "C V C", 2)), ["a\nb", "c", "v", "a\nb", "c"]);
     }

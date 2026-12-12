@@ -445,7 +445,8 @@ impl Db {
             let tx = conn.unchecked_transaction()?;
             tx.execute_batch(MIGRATE_V8)?;
             let mut stmt = tx.prepare("SELECT id, lyrics FROM songs")?;
-            let songs: Vec<(i64, String)> = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+            let songs: Vec<(i64, String)> =
+                stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
             drop(stmt);
             for (id, lyrics) in songs {
                 index_song(&tx, id, &lyrics)?;

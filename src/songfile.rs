@@ -287,7 +287,8 @@ fn ol_chord(el: &El) -> Option<String> {
     let bass = el.attr("bass").map(|b| format!("/{}", b.trim())).unwrap_or_default();
     let root = el.attr("root")?.trim();
     // An unknown structure still gives the band the root.
-    [format!("{root}{quality}{bass}"), format!("{root}{bass}"), root.to_string()].into_iter().find(|c| chords::is_chord(c))
+    let tries = [format!("{root}{quality}{bass}"), format!("{root}{bass}"), root.to_string()];
+    tries.into_iter().find(|c| chords::is_chord(c))
 }
 
 // ---- text ----------------------------------------------------------------------------------
@@ -315,8 +316,7 @@ fn collapse(s: &str) -> String {
 }
 
 fn is_marker(line: &str) -> bool {
-    let t = line.trim();
-    t.starts_with('[') && t.ends_with(']') && !chords::is_chord_line(t)
+    chords::is_section(line)
 }
 
 fn is_directive(line: &str) -> bool {

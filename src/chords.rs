@@ -111,11 +111,12 @@ pub fn is_chord_line(line: &str) -> bool {
     tokens(line).len() >= 2 && segments(line).iter().all(|(_, text)| text.trim().is_empty())
 }
 
-/// A `[Section]` marker line, as `song::parse_document` reads it: any bracketed line that isn't
-/// a chord-only line, so `[C]` alone is a section.
-fn is_section(line: &str) -> bool {
+/// A `[Section]` marker line: bracketed at both ends and without chords, or one chord token alone
+/// (`[C]` alone is a section). `[G]Amazing grace[C]` is a lyric line, `[G] [C]` a chord-only line.
+pub fn is_section(line: &str) -> bool {
     let t = line.trim();
-    t.starts_with('[') && t.ends_with(']') && !is_chord_line(t)
+    let tokens = tokens(t);
+    t.starts_with('[') && t.ends_with(']') && (tokens.is_empty() || tokens == [(0, t.len())])
 }
 
 /// Whether any line of `text` has a chord.
@@ -155,7 +156,8 @@ pub fn transpose(chord: &str, semitones: i32, flats: bool) -> Option<String> {
 /// Whether chords in `key`, or else in the key of the first chord of `text`, moved by `semitones`,
 /// are spelled with flats.
 pub fn flats_after(key: &str, text: &str, semitones: i32) -> bool {
-    let first = || text.lines().filter(|l| !is_section(l)).find_map(|l| tokens(l).first().map(|&(a, b)| &l[a + 1..b - 1]));
+    let first =
+        || text.lines().filter(|l| !is_section(l)).find_map(|l| tokens(l).first().map(|&(a, b)| &l[a + 1..b - 1]));
     let Some((root, quality, _)) = parse(key.trim()).or_else(|| parse(first()?)) else { return false };
     flat_key((i32::from(root) + semitones).rem_euclid(12) as u8, is_minor(quality))
 }
@@ -234,6 +236,13 @@ mod tests {
             "[Verse 1]\nAmazing glory\n[C]\nplain [x]"
         );
         assert!(has_chords("a\nglo[D]ry") && !has_chords("[C]\n[Chorus]\nplain"));
+        // Sections: bracketed lines without chords, or one chord alone; a lyric line may start and end with chords.
+        for section in ["[Chorus]", " [C] ", "[Verse 1]", "[Bridge] [x2]", "[]"] {
+            assert!(is_section(section), "{section:?}");
+        }
+        for not in ["[G]Amazing grace[C]", "[G] [C]", "[G] [Chorus]", "Chorus", "[Chorus"] {
+            assert!(!is_section(not), "{not:?}");
+        }
     }
 
     #[test]

@@ -691,10 +691,12 @@ impl Operator {
                                 cx.listener(move |this, _, window, cx| this.transpose_song(semitones, window, cx)),
                             )
                         };
+                        let down = "Transpose down a semitone: chords and key";
+                        let up = "Transpose up a semitone: chords and key";
                         h_flex()
                             .gap_1()
-                            .child(step("transpose-down", IconName::Minus, -1, "Transpose down a semitone: chords and key"))
-                            .child(step("transpose-up", IconName::Plus, 1, "Transpose up a semitone: chords and key"))
+                            .child(step("transpose-down", IconName::Minus, -1, down))
+                            .child(step("transpose-up", IconName::Plus, 1, up))
                             .into_any_element()
                     }))
                     .child(div().w(px(64.)).child(labeled("Tempo", Input::new(&ed.tempo).into_any_element())))

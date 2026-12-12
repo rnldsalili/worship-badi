@@ -826,7 +826,8 @@ impl Render for StageView {
             StageLayout::Chords => {
                 // Slides without chords (a passage, a custom slide) look as in the Lyrics layout.
                 let chart = |text: &SharedString, live: &Live, now: bool, height: f32, window: &mut Window| {
-                    let (theme, color, max) = if now { (&self.now_theme, 0xffffff, 9.) } else { (&self.next_theme, DIM, 6.) };
+                    let (theme, color, max) =
+                        if now { (&self.now_theme, 0xffffff, 9.) } else { (&self.next_theme, DIM, 6.) };
                     if !crate::chords::has_chords(text) {
                         return slide(live, theme, height, window);
                     }

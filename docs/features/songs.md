@@ -22,7 +22,7 @@ Lyrics → slides, chords, the song editor and search, the copyright footer, and
 ## Chords
 
 - ChordPro-style inline: `[G]Amazing [G7]grace`, mid-word too (`glo[D]ry`). A chord token is root A–G, optional `#`/`b`, a quality built from `chords::is_quality`'s words and numbers (`m`, `maj7`, `sus4`, `m7b5`, `7(#9)`…), optional `/bass`. Other bracketed text in a line stays literal.
-- **Ambiguity rule:** a bracket token alone on a line is always a section marker (`[C]` alone is a section, as before chords). A line of two or more chord tokens and nothing else (`[G] [C] [D]`) is a chord-only line. `is_section` in chords.rs and `parse_document` must agree on this.
+- **Ambiguity rule:** `chords::is_section` is the one test, used by `parse_document`, `tidy` and transposition: a line bracketed at both ends is a section unless it has chord tokens, except one chord token alone (`[C]` alone is a section, as before chords). A line of two or more chord tokens and nothing else (`[G] [C] [D]`) is a chord-only line; `[G]Amazing grace[C]` is a sung line. Without chord tokens every line reads as before.
 - `Slide.text` is what the audience sees (chords stripped, chord-only lines dropped, spaces around a removed chord closed up); `Slide.chords` keeps the raw lines for the stage and equals `text` when there are none. `split` counts only sung lines; a chord-only line goes with the sung line after it. A slide of only chord lines has no text and is left out. `SlideItem.chords` is empty unless it differs from `text`.
 - Lyrics without chords give exactly the slides they gave before chords (tested on the fixtures).
 - `strip_lyrics` (chords and chord-only lines out, markers kept) feeds search and is the helper for anything printing lyrics.
