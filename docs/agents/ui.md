@@ -15,7 +15,9 @@ Read when: the operator window, key bindings, slide list, cue and live, the Sett
 | ⌘K palette, dropped files, `worshipbadi://` commands | [operator/palette.rs](../../src/operator/palette.rs), [operator/commands.rs](../../src/operator/commands.rs) | See [operator-access](../features/operator-access.md) |
 | Logo, quick text, output lock, test pattern, identify displays | [operator/controls.rs](../../src/operator/controls.rs) | See [live controls](../features/live-controls.md) |
 | Listen tab (fourth library tab), Listen toggle / Listening pill, ⌘⇧L | [operator/listener.rs](../../src/operator/listener.rs) | See [listener](../features/listener.md) |
-| Settings window | [settings/mod.rs](../../src/settings/mod.rs) | General page (incl. logo theme), song usage export, appearance |
+| Print dialog (⌘P), PDF hand-outs | [operator/print/](../../src/operator/print/mod.rs) | See [print](../features/print.md) |
+| Messages dialog, Clear menu, Message pill, overlay and clear-all actions | [operator/output_layers.rs](../../src/operator/output_layers.rs) | See [live controls](../features/live-controls.md#output-layers) |
+| Settings window | [settings/mod.rs](../../src/settings/mod.rs) | General page (incl. logo theme; overlay group in [settings/overlay.rs](../../src/settings/overlay.rs)), song usage export, appearance |
 | Settings → Library page | [settings/library.rs](../../src/settings/library.rs) | Import/export songs, back up, restore, automatic backups; see [library-files](../features/library-files.md) |
 | Theme editor | [settings/themes.rs](../../src/settings/themes.rs) | See [themes](../features/themes.md) |
 
@@ -23,7 +25,8 @@ Read when: the operator window, key bindings, slide list, cue and live, the Sett
 
 - Actions are declared with `actions!` and bound in `operator::bind_keys` and `settings::init`.
 - Slide keys use the `NOT_TYPING` context (`Operator && !Input`) so typing in a field never moves slides.
-- ⌘⇧O (output), ⌘⇧M (stage), ⌘⇧T (sermon timer), ⌘T (quick text), ⌘L (output lock) and ⌘⇧L (Sermon Listener) are bound in `Operator`, not `NOT_TYPING`, so they work while a field has focus. ⌘T and ⌘L live in `controls::bind_keys`, ⌘⇧L in `listener::bind_keys`.
+- ⌘⇧O (output), ⌘⇧M (stage), ⌘⇧T (sermon timer), ⌘T (quick text), ⌘L (output lock), ⌘J (messages), ⌘P (Print dialog) and ⌘⇧L (Sermon Listener) are bound in `Operator`, not `NOT_TYPING`, so they work while a field has focus. ⌘T and ⌘L live in `controls::bind_keys`, ⌘J in `output_layers::bind_keys`, ⌘P in `print::bind_keys`, ⌘⇧L in `listener::bind_keys`.
+- ⇧Esc (Clear all) is a `NOT_TYPING` binding in `output_layers::bind_keys`, like Esc.
 - ⌘K (command palette) is bound in `Operator` too. The palette renders inside the operator's tree so its search field keeps slide keys off and its action rows reach the operator ([operator-access](../features/operator-access.md)).
 - **PageUp/PageDown are bound in `Operator` only, on purpose:** presentation clickers send them, and they must work while a search field has focus.
 - `]`/`[` (next/previous service item) and ⌥↑/⌥↓ (move the selected item) are bindings in `NOT_TYPING`.

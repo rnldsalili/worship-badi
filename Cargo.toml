@@ -29,6 +29,9 @@ objc2-av-foundation = { version = "0.3.2", default-features = false, features = 
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFDate", "CFRunLoop"] }
 objc2-core-video = { version = "0.3.2", default-features = false, features = ["std", "CVBuffer", "CVImageBuffer", "CVPixelBuffer"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSDate", "NSDateFormatter", "NSBundle", "NSDictionary", "NSError", "NSFormatter", "NSLocale", "NSString", "NSTimeZone", "NSURL", "NSValue"] }
+# Already in the tree via GPUI; print hand-outs (src/operator/print/): Core Text sets the text, a CGPDFContext writes it.
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGAffineTransform", "CGColor", "CGContext", "CGPDFContext", "CGPDFDocument", "CGPath"] }
+objc2-core-text = { version = "0.3.2", default-features = false, features = ["std", "CTFont", "CTFontTraits", "CTFrame", "CTFramesetter", "CTLine", "CTStringAttributes", "objc2-core-graphics"] }
 
 # AVFoundation reports player status on the main thread; libtest runs tests on other threads.
 [[test]]

@@ -22,6 +22,8 @@ pub struct Prefs {
     pub ccli_licence: String,
     /// Theme whose background is the logo screen (`logo_theme` setting); None = no logo set.
     pub logo_theme: Option<i64>,
+    /// The corner overlay's image and placement (`overlay` setting), image resolved in `media/`.
+    pub overlay: crate::layers::Overlay,
 }
 
 impl Prefs {
@@ -34,6 +36,7 @@ impl Prefs {
             max_lines: setting("max_lines").and_then(|v| v.parse().ok()).unwrap_or(4),
             ccli_licence: setting("ccli_licence").unwrap_or_default(),
             logo_theme: setting("logo_theme").and_then(|v| v.parse().ok()),
+            overlay: crate::layers::Overlay::parse(setting("overlay").as_deref(), &db.media_dir()),
         })
     }
 

@@ -580,6 +580,9 @@ impl Operator {
             cleared: self.cleared,
             black: live.black,
             logo: self.logo_up(),
+            on_screen: (!live.black && !live.test_pattern)
+                .then(|| live.layers.message.as_ref().map(|m| m.text.clone()))
+                .flatten(),
             next,
             next_section,
             // A loaded item with nothing of it on screen yet comes next, else the one `]` loads.
@@ -606,6 +609,8 @@ struct StageInfo {
     black: bool,
     /// The audience sees the logo screen.
     logo: bool,
+    /// The audience message on screen, so the band knows.
+    on_screen: Option<SharedString>,
     /// What NEXT previews, and its section label.
     next: Live,
     next_section: SharedString,
@@ -713,6 +718,9 @@ impl Render for StageView {
             .when_some(badge, |d, (text, bg, fg)| {
                 let pill = div().px(px(1.2 * vh)).rounded(px(0.6 * vh)).font_weight(FontWeight::BOLD);
                 d.child(pill.bg(bg).text_color(fg).child(text))
+            })
+            .when_some(info.on_screen.clone(), |d, text| {
+                d.child(div().max_w(px(60. * vh)).truncate().text_color(rgb(AMBER)).child(format!("On screen: {text}")))
             })
             .when_some(info.countdown.clone(), |d, left| d.child(format!("Countdown {left}")))
             .when(!timer, |d| {

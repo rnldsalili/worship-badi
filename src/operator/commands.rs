@@ -73,6 +73,9 @@ impl Operator {
                 Some(r) => self.cue_passage(r, window, cx),
                 None => self.not_found(format!("\"{text}\" isn't a reference in this Bible"), window, cx),
             },
+            UrlCommand::HideMessage => self.hide_message(window, cx),
+            UrlCommand::Overlay => self.toggle_overlay(window, cx),
+            UrlCommand::ClearAll => self.clear_all(window, cx),
         }
     }
 

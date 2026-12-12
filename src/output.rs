@@ -1,5 +1,6 @@
 //! What is on screen: shared live state, the projection window, and the slide renderer
 //! used by both the output window and the operator's preview.
+use crate::layers::{self, Layers, Message};
 use crate::theme::{Background, CaptionPosition, HAlign, Theme, VAlign};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -25,15 +26,20 @@ pub struct Live {
     pub countdown: Option<Instant>,
     /// The projector test pattern instead of the text, caption and footer.
     pub test_pattern: bool,
+    /// Audience message, corner overlay and Clear background: kept across slide changes, hidden
+    /// by the test pattern (message and overlay) and by Black ([layers](crate::layers)).
+    pub layers: Layers,
 }
 
 pub struct OutputView {
     shown: Live,
     /// The text being faded out, and when the fade started.
     prev_text: Option<(Live, Instant)>,
-    /// The background being faded out, and when. Only set when the background changes, so
-    /// stepping through slides never restarts or flickers it.
-    prev_bg: Option<(Arc<Theme>, Instant)>,
+    /// The background being faded out (None = Clear background's black), and when. Only set when
+    /// the background changes, so stepping through slides never restarts or flickers it.
+    prev_bg: Option<(Option<Arc<Theme>>, Instant)>,
+    /// The audience message being faded out (None = there was none), and when.
+    prev_message: Option<(Option<Arc<Message>>, Instant)>,
     /// Black overlay level when `black` last changed, and when.
     black_fade: Option<(f32, Instant)>,
 }
@@ -51,7 +57,10 @@ impl OutputView {
             let now = Instant::now();
             let (text, background) = fades(&this.shown, &new);
             if background {
-                this.prev_bg = Some((this.shown.theme.clone(), now));
+                this.prev_bg = Some((backdrop(&this.shown), now));
+            }
+            if new.layers.message != this.shown.layers.message {
+                this.prev_message = Some((this.shown.layers.message.clone(), now));
             }
             if new.black != this.shown.black {
                 this.black_fade = Some((this.black_level(cx), now));
@@ -64,7 +73,7 @@ impl OutputView {
         })
         .detach();
         let shown = live.read(cx).clone();
-        Self { shown, prev_text: None, prev_bg: None, black_fade: None }
+        Self { shown, prev_text: None, prev_bg: None, prev_message: None, black_fade: None }
     }
 
     /// 0 = no black overlay, 1 = all black.
@@ -96,14 +105,30 @@ fn transition(theme: &Theme) -> Duration {
 }
 
 /// Which layers crossfade going from `old` to `new`: (text, background). The background only
-/// when it really changes, so stepping through slides never restarts a video. A countdown
-/// ticking changes its digits without a fade.
+/// when it really changes (Clear background included), so stepping through slides never restarts
+/// a video. A countdown ticking changes its digits without a fade. A message or overlay change
+/// leaves the text alone: the message fades on its own.
 fn fades(old: &Live, new: &Live) -> (bool, bool) {
     let tick = old.countdown.is_some() && old.countdown == new.countdown;
     let digits = if tick { new.text.clone() } else { old.text.clone() };
-    let text = (Live { black: new.black, text: digits, ..old.clone() }) != *new;
-    let background = old.theme.background != new.theme.background || old.theme.dim != new.theme.dim;
+    let text = (Live { black: new.black, text: digits, layers: new.layers.clone(), ..old.clone() }) != *new;
+    let background = old.theme.background != new.theme.background
+        || old.theme.dim != new.theme.dim
+        || old.layers.hide_background != new.layers.hide_background;
     (text, background)
+}
+
+/// The background behind the text: the theme's, or None for Clear background's black.
+fn backdrop(live: &Live) -> Option<Arc<Theme>> {
+    (!live.layers.hide_background).then(|| live.theme.clone())
+}
+
+/// `render_background` of `theme`, or plain black for None.
+fn render_backdrop(theme: Option<&Theme>, window: &mut Window, cx: &mut App) -> Div {
+    match theme {
+        Some(theme) => render_background(theme, window, cx),
+        None => div().size_full().bg(black()),
+    }
 }
 
 impl Render for OutputView {
@@ -113,6 +138,7 @@ impl Render for OutputView {
         let fade = transition(&self.shown.theme);
         let bg_t = self.prev_bg.as_ref().map_or(1.0, |(_, start)| progress(*start, fade, cx));
         let text_t = self.prev_text.as_ref().map_or(1.0, |(_, start)| progress(*start, fade, cx));
+        let message_t = self.prev_message.as_ref().map_or(1.0, |(_, start)| progress(*start, FADE, cx));
         let black_level = self.black_level(cx);
         if bg_t >= 1.0 {
             self.prev_bg = None;
@@ -120,15 +146,20 @@ impl Render for OutputView {
         if text_t >= 1.0 {
             self.prev_text = None;
         }
+        if message_t >= 1.0 {
+            self.prev_message = None;
+        }
         if self.black_fade.is_some_and(|(_, start)| progress(start, FADE, cx) >= 1.0) {
             self.black_fade = None;
         }
-        if self.prev_bg.is_some() || self.prev_text.is_some() || self.black_fade.is_some() {
+        if self.prev_bg.is_some() || self.prev_text.is_some() || self.prev_message.is_some() || self.black_fade.is_some() {
             window.request_animation_frame();
         }
 
         let layer = |el: Div| el.absolute().inset_0();
-        let new_bg = layer(render_background(&self.shown.theme, window, cx));
+        let shown_bg = backdrop(&self.shown);
+        let new_bg = layer(render_backdrop(shown_bg.as_deref(), window, cx));
+        let video = |t: &Option<Arc<Theme>>| t.as_ref().is_some_and(|t| t.background.is_video());
         let root = div().size_full().relative().overflow_hidden().bg(black());
         // The new background fades in over the old one. GPUI's `surface` ignores opacity, so a
         // video can't fade: it goes underneath while the old background fades out instead, and
@@ -137,10 +168,10 @@ impl Render for OutputView {
             None => root.child(new_bg),
             Some((old, _)) => {
                 let fade = ease_in_out(bg_t);
-                let old_bg = layer(render_background(old, window, cx));
-                if !self.shown.theme.background.is_video() {
+                let old_bg = layer(render_backdrop(old.as_deref(), window, cx));
+                if !video(&shown_bg) {
                     root.child(old_bg).child(new_bg.opacity(fade))
-                } else if !old.background.is_video() {
+                } else if !video(old) {
                     root.child(new_bg).child(old_bg.opacity(1.0 - fade))
                 } else {
                     root.child(new_bg).child(layer(div().bg(black())).opacity(1.0 - fade))
@@ -152,6 +183,16 @@ impl Render for OutputView {
             d.child(layer(render_text(old, size, window)).opacity(1.0 - fade))
         })
         .child(layer(render_text(&self.shown, size, window)).opacity(fade))
+        // Overlay, then the message fading in over the one it replaces; the test pattern hides both.
+        .when(!self.shown.test_pattern, |d| {
+            let fade = ease_in_out(message_t);
+            let old = self.prev_message.as_ref().and_then(|(old, _)| old.as_ref());
+            d.children(self.shown.layers.overlay.as_ref().map(|o| layer(layers::render_overlay(o, size))))
+                .children(old.map(|m| layer(layers::render_message(m, size, window, cx)).opacity(1.0 - fade)))
+                .children(self.shown.layers.message.as_ref().map(|m| {
+                    layer(layers::render_message(m, size, window, cx)).opacity(fade)
+                }))
+        })
         .when(black_level > 0.0, |d| d.child(layer(div().bg(black())).opacity(black_level)))
     }
 }
@@ -175,15 +216,21 @@ pub fn cover_screen(window: &Window) {
     ns_window.setFrame_display(screen.frame(), true);
 }
 
-/// A whole slide (background, text and the black overlay) sized to fit `size`. Everything is
-/// a proportion of `size`, so the operator's small previews look exactly like the output.
+/// A whole slide (background, text, overlay, message and the black overlay) sized to fit `size`.
+/// Everything is a proportion of `size`, so the operator's small previews look exactly like the
+/// output. Thumbnails and NEXT pass slides with no layers.
 pub fn render_slide(live: &Live, size: Size<Pixels>, window: &mut Window, cx: &mut App) -> Div {
     div()
         .size_full()
         .relative()
         .overflow_hidden()
-        .child(render_background(&live.theme, window, cx).absolute().inset_0())
+        .child(render_backdrop(backdrop(live).as_deref(), window, cx).absolute().inset_0())
         .child(render_text(live, size, window).absolute().inset_0())
+        .when(!live.test_pattern, |d| {
+            let overlay = live.layers.overlay.as_ref().map(|o| layers::render_overlay(o, size));
+            let message = live.layers.message.as_ref().map(|m| layers::render_message(m, size, window, cx));
+            d.children(overlay.into_iter().chain(message).map(|l| l.absolute().inset_0()))
+        })
         .when(live.black, |d| d.child(div().absolute().inset_0().bg(black())))
 }
 
@@ -580,5 +627,23 @@ mod tests {
         assert_eq!(fades(&clock("0:00"), &Live { countdown: None, ..clock("Hello") }), (true, false));
         let other = Some(now + std::time::Duration::from_secs(1));
         assert_eq!(fades(&clock("4:59"), &Live { countdown: other, ..clock("4:58") }), (true, false));
+    }
+
+    #[test]
+    fn layers_never_fade_the_text() {
+        use crate::layers::{Layers, Message, MessageStyle, Overlay};
+        let slide = |text: &str, layers: Layers| Live { text: text.into(), layers, ..Live::default() };
+        let since = std::time::Instant::now();
+        let message = Some(Arc::new(Message { text: "Car GBX 123".into(), style: MessageStyle::default(), since }));
+        let shown = Layers { message, overlay: Some(Arc::new(Overlay::default())), hide_background: false };
+        // A message or overlay coming or going leaves text and background alone.
+        assert_eq!(fades(&slide("one", Layers::default()), &slide("one", shown.clone())), (false, false));
+        assert_eq!(fades(&slide("one", shown.clone()), &slide("one", Layers::default())), (false, false));
+        // Clear background fades the background only, both ways.
+        let bare = Layers { hide_background: true, ..Layers::default() };
+        assert_eq!(fades(&slide("one", Layers::default()), &slide("one", bare.clone())), (false, true));
+        assert_eq!(fades(&slide("one", bare.clone()), &slide("one", Layers::default())), (false, true));
+        // The next slide under a message fades the text as before.
+        assert_eq!(fades(&slide("one", shown.clone()), &slide("two", shown)), (true, false));
     }
 }

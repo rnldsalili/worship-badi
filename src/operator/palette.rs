@@ -158,7 +158,7 @@ impl Operator {
             Some((item, Target::Entry(ix)))
         });
         groups.push(("Service", entries.collect()));
-        let actions: [(&str, Option<Box<dyn Action>>); 17] = [
+        let actions: [(&str, Option<Box<dyn Action>>); 18] = [
             ("Black", None),
             ("Logo", None),
             ("Quick text", Some(Box::new(controls::QuickText))),
@@ -173,14 +173,16 @@ impl Operator {
             ("Previous service item", Some(Box::new(PrevItem))),
             ("New song", Some(Box::new(NewSong))),
             ("Open settings", Some(Box::new(OpenSettings))),
+            ("Print…", Some(Box::new(print::Print))),
             ("Songs tab", Some(Box::new(ShowSongs))),
             ("Bible tab", Some(Box::new(ShowBible))),
             ("Service tab", Some(Box::new(ShowService))),
         ];
+        let actions = actions.into_iter().chain(output_layers::palette_actions());
         // Sermon Listener rows.
         let actions = actions.into_iter().chain(listener::palette_actions());
         // Black and Logo have no Action: "." and "l" are read in `on_key`, so their rows draw their own key.
-        let actions = actions.into_iter().filter(|(label, _)| matches(q, label)).map(|(label, action)| match action {
+        let actions = actions.filter(|(label, _)| matches(q, label)).map(|(label, action)| match action {
             Some(action) => (CommandItem::new().label(label).action(action), Target::Action),
             None => {
                 let (key, target) = if label == "Black" { (".", Target::Black) } else { ("L", Target::Logo) };

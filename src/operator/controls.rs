@@ -83,6 +83,8 @@ impl Operator {
                     return;
                 }
                 let under = self.live.read(cx).clone();
+                // Pressing L asks for the logo, so it ends Clear background rather than showing black.
+                self.live.update(cx, |l, _| l.layers.hide_background = false);
                 self.cover_with_logo(under, cx);
             }
         }
@@ -115,10 +117,10 @@ impl Operator {
         })
     }
 
-    /// Puts `live` on the output, keeping Black.
+    /// Puts `live` on the output, keeping Black and the layers (message, overlay, background).
     fn set_live(&mut self, live: Live, cx: &mut Context<Self>) {
         self.live.update(cx, |l, cx| {
-            *l = Live { black: l.black, ..live };
+            *l = Live { black: l.black, layers: l.layers.clone(), ..live };
             cx.notify();
         });
         cx.notify();

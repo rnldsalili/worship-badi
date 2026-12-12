@@ -2,8 +2,10 @@
 mod commands;
 mod controls;
 mod listener;
+mod output_layers;
 mod output_window;
 mod palette;
+mod print;
 mod readiness;
 mod scripture;
 mod service;
@@ -101,6 +103,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-k", palette::TogglePalette, Some("Operator")),
     ]);
     controls::bind_keys(cx);
+    print::bind_keys(cx);
+    output_layers::bind_keys(cx);
     listener::bind_keys(cx);
 }
 
@@ -217,6 +221,8 @@ pub struct Operator {
     over: Option<controls::Override>,
     /// Output lock (⌘L): nothing but Black changes what the audience sees. Not saved.
     output_locked: bool,
+    /// Hides the audience message after its auto-hide minutes.
+    message_hide: Option<Task<()>>,
     /// Sermon Listener (⌘⇧L): the speech session and the queue of heard references. Not saved.
     listener: listener::Listener,
 }
@@ -306,6 +312,7 @@ impl Operator {
             palette: None,
             over: None,
             output_locked: false,
+            message_hide: None,
             listener: Default::default(),
         };
         this.build_slides(cx);
@@ -377,7 +384,7 @@ impl Operator {
             return cx.notify();
         }
         let restyled = |l: &Live| match slide.clone() {
-            Some(slide) => Live { black: l.black, ..slide },
+            Some(slide) => Live { black: l.black, layers: l.layers.clone(), ..slide },
             None => Live {
                 theme: item_theme.clone().unwrap_or_else(|| theme::pick(&themes, &[Some(l.theme.id), song_theme])),
                 ..l.clone()
@@ -392,6 +399,7 @@ impl Operator {
                 cx.notify();
             }),
         }
+        self.refresh_overlay(cx);
         cx.notify();
     }
 
@@ -435,6 +443,7 @@ impl Operator {
             black: false,
             countdown: countdown_end,
             test_pattern: false,
+            layers: Default::default(),
         })
     }
 
@@ -459,7 +468,7 @@ impl Operator {
         self.over = None;
         let countdown = live.countdown;
         self.live.update(cx, |l, cx| {
-            *l = Live { black: l.black, ..live };
+            *l = Live { black: l.black, layers: l.layers.clone(), ..live };
             cx.notify();
         });
         if let Some(end) = countdown {
@@ -532,7 +541,7 @@ impl Operator {
                 // The background stays up behind the cleared text.
                 self.live.update(cx, |live, cx| {
                     let theme = beneath.unwrap_or_else(|| live.theme.clone());
-                    *live = Live { theme, black: live.black, ..Live::default() };
+                    *live = Live { theme, black: live.black, layers: live.layers.clone(), ..Live::default() };
                     cx.notify();
                 });
                 cx.notify();
@@ -749,6 +758,7 @@ impl Operator {
                     .tooltip("Hide the text on the output, keeping your place (Esc)")
                     .on_click(cx.listener(|this, _, window, cx| this.toggle_clear(&ToggleClear, window, cx))),
             )
+            .child(self.render_clear_menu(cx))
             .child(
                 Button::new("black")
                     .small()
@@ -760,9 +770,19 @@ impl Operator {
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_black(cx))),
             )
             .child(self.render_live_controls(cx))
+            .children(self.render_message_pill(cx))
             .child(self.render_listen_toggle(cx))
             .child(div().flex_1())
-            .child(status_badge(open, waiting, self.cleared, live.black, live.text.is_empty(), self.logo_up(), cx))
+            .child(status_badge(
+                open,
+                waiting,
+                self.cleared,
+                live.black,
+                live.text.is_empty(),
+                self.logo_up(),
+                live.layers.hide_background,
+                cx,
+            ))
             .child(
                 Button::new("settings")
                     .small()
@@ -1209,8 +1229,12 @@ impl Operator {
             Some(tag("BLACK · . to restore", cx.theme().secondary, cx.theme().secondary_foreground))
         } else if let Some(tag) = self.override_tag(cx) {
             Some(tag)
+        } else if self.cleared && live.layers.hide_background {
+            Some(tag("TEXT AND BACKGROUND CLEARED", cx.theme().warning, cx.theme().warning_foreground))
         } else if self.cleared {
             Some(tag("CLEARED · Esc to show", cx.theme().warning, cx.theme().warning_foreground))
+        } else if live.layers.hide_background {
+            Some(tag("BACKGROUND CLEARED", cx.theme().warning, cx.theme().warning_foreground))
         } else {
             None
         };
@@ -1284,9 +1308,11 @@ impl Render for Operator {
             .on_action(cx.listener(|this, _: &FindFocus, window, cx| this.set_tab(this.tab, window, cx)))
             .on_key_down(cx.listener(Self::on_key))
             .on_action(cx.listener(|this, _: &palette::TogglePalette, window, cx| this.toggle_palette(window, cx)))
+            .on_action(cx.listener(|this, _: &print::Print, window, cx| this.open_print(window, cx)))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.import_dropped(paths.paths(), window, cx)))
             .relative()
             .map(|d| Self::control_actions(d, cx))
+            .map(|d| Self::layer_actions(d, cx))
             .map(|d| Self::listener_actions(d, cx))
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
@@ -1422,7 +1448,17 @@ fn tag(text: &'static str, bg: Hsla, fg: Hsla) -> Div {
         .child(text)
 }
 
-fn status_badge(open: bool, waiting: bool, cleared: bool, black: bool, empty: bool, logo: bool, cx: &App) -> impl IntoElement {
+#[allow(clippy::too_many_arguments)]
+fn status_badge(
+    open: bool,
+    waiting: bool,
+    cleared: bool,
+    black: bool,
+    empty: bool,
+    logo: bool,
+    no_bg: bool,
+    cx: &App,
+) -> impl IntoElement {
     let (color, text): (Hsla, &str) = match (open, black, cleared, empty) {
         _ if waiting => (cx.theme().warning, "Projector disconnected"),
         (false, ..) => (cx.theme().muted_foreground, "Output hidden"),
@@ -1432,6 +1468,8 @@ fn status_badge(open: bool, waiting: bool, cleared: bool, black: bool, empty: bo
         (true, false, false, true) => (cx.theme().muted_foreground, "Nothing on screen"),
         (true, false, false, false) => (rgb(LIVE_RED).into(), "Live"),
     };
+    // Clear background shows on top of the rest, while the audience can see it.
+    let text = if no_bg && open && !waiting && !black { format!("{text} · no background") } else { text.to_string() };
     h_flex()
         .gap_1p5()
         .px_2()

@@ -26,6 +26,12 @@ pub enum UrlCommand {
     Song(String),
     /// A Bible reference, read in the Bible tab's translation.
     Bible(String),
+    /// Hide the audience message.
+    HideMessage,
+    /// Show or hide the corner overlay.
+    Overlay,
+    /// Clear text, background, message and overlay at once, like ⇧Esc.
+    ClearAll,
 }
 
 /// Reads `worshipbadi://<command>[/<argument>]`. The scheme and command ignore case, extra
@@ -60,6 +66,9 @@ pub fn parse_command_url(url: &str) -> Option<UrlCommand> {
         },
         "song" => text().map(Song),
         "bible" => text().map(Bible),
+        "message" => arg.eq_ignore_ascii_case("hide").then_some(HideMessage),
+        "overlay" => bare(Overlay),
+        "clearall" => bare(ClearAll),
         _ => None,
     }
 }
@@ -99,6 +108,19 @@ mod tests {
         assert_eq!(parse("worshipbadi://Logo/"), Some(Logo));
         assert_eq!(parse("worshipbadi://lock"), Some(Lock));
         assert_eq!(parse("worshipbadi://lock/now"), None);
+    }
+
+    #[test]
+    fn layer_commands() {
+        assert_eq!(parse("worshipbadi://message/hide"), Some(HideMessage));
+        assert_eq!(parse("worshipbadi://Message/HIDE/"), Some(HideMessage));
+        assert_eq!(parse("worshipbadi://message"), None);
+        assert_eq!(parse("worshipbadi://message/show"), None);
+        assert_eq!(parse("worshipbadi://overlay"), Some(Overlay));
+        assert_eq!(parse("worshipbadi://overlay/on"), None);
+        assert_eq!(parse("worshipbadi://clearall"), Some(ClearAll));
+        assert_eq!(parse("worshipbadi://ClearAll?x=1"), Some(ClearAll));
+        assert_eq!(parse("worshipbadi://clear/all"), None);
     }
 
     #[test]
