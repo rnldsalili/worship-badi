@@ -125,6 +125,7 @@ impl Operator {
 
     /// Shown captions follow what is heard and their settings. Not gated by the lock, like a
     /// countdown's ticks: the operator turned them on.
+    // shortcut: the last words stay up through a silence until captions or listening go off; add an idle timeout if operators ask.
     pub(super) fn refresh_captions(&mut self, cx: &mut Context<Self>) {
         let Some(shown) = self.layers(cx).captions else { return };
         let captions = self.captions(cx);
