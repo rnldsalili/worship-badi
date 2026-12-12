@@ -3,7 +3,7 @@
 use super::{SIDEBAR_W, library, report};
 use crate::library::Prefs;
 use crate::output::{Live, render_slide};
-use crate::theme::{Background, HAlign, Outline, Shadow, Theme, VAlign};
+use crate::theme::{Background, CaptionPosition, HAlign, Outline, Shadow, Theme, VAlign};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
 use gpui_kit::component::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
@@ -257,6 +257,15 @@ const POSITION_NAMES: [&str; 9] = [
     "Bottom centre",
     "Bottom right",
 ];
+const CAPTION_POSITIONS: [(CaptionPosition, &str); 4] = [
+    (CaptionPosition::BelowText, "Below text"),
+    (CaptionPosition::AboveText, "Above text"),
+    (CaptionPosition::Top, "Top"),
+    (CaptionPosition::Bottom, "Bottom"),
+];
+const CAPTION_ALIGNS: [(Option<HAlign>, &str); 4] =
+    [(None, "Like text"), (Some(HAlign::Left), "Left"), (Some(HAlign::Center), "Centre"), (Some(HAlign::Right), "Right")];
+
 const COLUMNS: [HAlign; 3] = [HAlign::Left, HAlign::Center, HAlign::Right];
 const ROWS: [VAlign; 3] = [VAlign::Top, VAlign::Middle, VAlign::Bottom];
 
@@ -848,7 +857,33 @@ impl ThemesPage {
                 rows
             }
             3 => vec![
-                note("The reference under a Bible passage.", cx).into_any_element(),
+                note("The reference shown with a Bible passage: next to the text, or at the top or bottom of the screen.", cx).into_any_element(),
+                row(
+                    "Position",
+                    TabBar::new("caption-position")
+                        .segmented()
+                        .small()
+                        .selected_index(CAPTION_POSITIONS.iter().position(|(p, _)| *p == t.caption_position).unwrap_or(0))
+                        .children(CAPTION_POSITIONS.map(|(_, label)| Tab::new().label(label)))
+                        .on_click(cx.listener(|this, ix: &usize, window, cx| {
+                            this.edit(window, cx, |t| t.caption_position = CAPTION_POSITIONS[*ix].0)
+                        })),
+                    cx,
+                )
+                .into_any_element(),
+                row(
+                    "Alignment",
+                    TabBar::new("caption-align")
+                        .segmented()
+                        .small()
+                        .selected_index(CAPTION_ALIGNS.iter().position(|(a, _)| *a == t.caption_align).unwrap_or(0))
+                        .children(CAPTION_ALIGNS.map(|(_, label)| Tab::new().label(label)))
+                        .on_click(cx.listener(|this, ix: &usize, window, cx| {
+                            this.edit(window, cx, |t| t.caption_align = CAPTION_ALIGNS[*ix].0)
+                        })),
+                    cx,
+                )
+                .into_any_element(),
                 color(Paint::Caption, "Colour", cx),
                 slider(Knob::CaptionSize, "Size", cx),
             ],
@@ -986,10 +1021,10 @@ impl Render for ThemesPage {
                     .overflow_hidden()
                     .border_1()
                     .border_color(theme.border)
-                    .child(self.preview.clone().cached(StyleRefinement::default().size_full()))
-                    .child(div().absolute().top_2().right_2().child(sample_tabs)),
+                    .child(self.preview.clone().cached(StyleRefinement::default().size_full())),
             )
-            .child(tabs)
+            // The sample switch sits beside the tabs, not on the preview, so it hides nothing.
+            .child(h_flex().items_center().gap_3().child(div().flex_1().min_w_0().child(tabs)).child(sample_tabs))
             .child(
                 v_flex()
                     .id("theme-controls")

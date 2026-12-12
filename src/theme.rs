@@ -36,10 +36,13 @@ pub struct Theme {
     pub shadow: Option<Shadow>,
     pub outline: Option<Outline>,
 
-    /// Bible reference under the text.
+    /// The Bible reference shown with a passage.
     pub caption_color: u32,
     /// % of screen height.
     pub caption_size: f32,
+    pub caption_position: CaptionPosition,
+    /// None = aligned like the slide text.
+    pub caption_align: Option<HAlign>,
 
     pub background: Background,
     /// Black overlay over an image or video background, 0 (none) to 1 (black).
@@ -59,6 +62,16 @@ pub enum VAlign {
     Top,
     #[default]
     Middle,
+    Bottom,
+}
+
+/// Where the caption goes: with the text block, or pinned to the top or bottom of the screen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CaptionPosition {
+    #[default]
+    BelowText,
+    AboveText,
+    Top,
     Bottom,
 }
 
@@ -116,6 +129,8 @@ impl Default for Theme {
             outline: None,
             caption_color: 0xbbbbbb,
             caption_size: 4.5,
+            caption_position: CaptionPosition::BelowText,
+            caption_align: None,
             background: Background::default(),
             dim: 0.0,
         }
@@ -161,8 +176,17 @@ pub fn pick(themes: &[Arc<Theme>], choices: &[Option<i64>]) -> Arc<Theme> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Theme, pick};
+    use super::{CaptionPosition, HAlign, Theme, pick};
     use std::sync::Arc;
+
+    #[test]
+    fn caption_placement_defaults_and_round_trips() {
+        // Themes saved before caption placement existed keep the caption under the text.
+        let old: Theme = serde_json::from_str(r#"{"caption_size": 5.0}"#).unwrap();
+        assert_eq!((old.caption_position, old.caption_align), (CaptionPosition::BelowText, None));
+        let t = Theme { caption_position: CaptionPosition::Top, caption_align: Some(HAlign::Right), ..Theme::default() };
+        assert_eq!(serde_json::from_str::<Theme>(&serde_json::to_string(&t).unwrap()).unwrap(), t);
+    }
 
     #[test]
     fn pick_falls_back_in_order() {

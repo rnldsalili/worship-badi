@@ -1,6 +1,6 @@
 //! What is on screen: shared live state, the projection window, and the slide renderer
 //! used by both the output window and the operator's preview.
-use crate::theme::{Background, HAlign, Theme, VAlign};
+use crate::theme::{Background, CaptionPosition, HAlign, Theme, VAlign};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::sync::Arc;
@@ -202,6 +202,19 @@ pub fn render_text(live: &Live, size: Size<Pixels>, window: &mut Window) -> Div 
     let text_size = live.group.iter().map(fit).fold(fit(&live.text), f32::min);
     let color = Hsla::from(rgb(t.text_color));
     let shown = !live.text.is_empty();
+    let has_caption = shown && !live.caption.is_empty();
+    let caption = || {
+        let align = t.caption_align.unwrap_or(t.align);
+        with_effects(live.caption.clone(), caption_size, t, align, h, rgb(t.caption_color).into())
+            .text_size(px(caption_size))
+            .line_height(relative(LINE_HEIGHT))
+    };
+    // A caption pinned to the top or bottom takes its room from the text box.
+    let (text_top, text_bottom) = match t.caption_position {
+        CaptionPosition::Top if has_caption => (margin_y + caption_h, bottom),
+        CaptionPosition::Bottom if has_caption => (margin_y, bottom + caption_h),
+        _ => (margin_y, bottom),
+    };
 
     div()
         .size_full()
@@ -212,8 +225,8 @@ pub fn render_text(live: &Live, size: Size<Pixels>, window: &mut Window) -> Div 
         .child(
             div()
                 .absolute()
-                .top(px(margin_y))
-                .bottom(px(bottom))
+                .top(px(text_top))
+                .bottom(px(text_bottom))
                 .left(px(margin_x))
                 .right(px(margin_x))
                 .flex()
@@ -223,22 +236,28 @@ pub fn render_text(live: &Live, size: Size<Pixels>, window: &mut Window) -> Div 
                     VAlign::Middle => d.justify_center(),
                     VAlign::Bottom => d.justify_end(),
                 })
+                .when(has_caption && t.caption_position == CaptionPosition::AboveText, |d| {
+                    d.child(caption().mb(px(caption_size * 0.6)))
+                })
                 .when(shown, |d| {
                     d.child(
-                        with_effects(cased(&live.text, t), text_size, t, h, color)
+                        with_effects(cased(&live.text, t), text_size, t, t.align, h, color)
                             .text_size(px(text_size))
                             .line_height(relative(line_spacing)),
                     )
                 })
-                .when(shown && !live.caption.is_empty(), |d| {
-                    d.child(
-                        with_effects(live.caption.clone(), caption_size, t, h, rgb(t.caption_color).into())
-                            .mt(px(caption_size * 0.6))
-                            .text_size(px(caption_size))
-                            .line_height(relative(LINE_HEIGHT)),
-                    )
+                .when(has_caption && t.caption_position == CaptionPosition::BelowText, |d| {
+                    d.child(caption().mt(px(caption_size * 0.6)))
                 }),
         )
+        .when(has_caption && matches!(t.caption_position, CaptionPosition::Top | CaptionPosition::Bottom), |d| {
+            let pinned = div().absolute().left(px(margin_x)).right(px(margin_x));
+            d.child(match t.caption_position {
+                CaptionPosition::Top => pinned.top(px(margin_y)),
+                _ => pinned.bottom(px(bottom)),
+            }
+            .child(caption()))
+        })
         .when(shown && !live.footer.is_empty(), |d| {
             let footer_size = h * 0.027;
             d.child(
@@ -251,8 +270,7 @@ pub fn render_text(live: &Live, size: Size<Pixels>, window: &mut Window) -> Div 
                     .flex()
                     .items_center()
                     .child(
-                        with_effects(live.footer.clone(), footer_size, t, h, color.opacity(0.8))
-                            .text_center()
+                        with_effects(live.footer.clone(), footer_size, t, HAlign::Center, h, color.opacity(0.8))
                             .text_size(px(footer_size))
                             .line_height(relative(LINE_HEIGHT)),
                     ),
@@ -277,9 +295,9 @@ fn cased(text: &SharedString, t: &Theme) -> SharedString {
 
 /// `text` over its shadow and outline copies. GPUI has neither text-shadow nor text-stroke; the
 /// copies share the width and inherited font, so they wrap identically.
-fn with_effects(text: SharedString, size: f32, t: &Theme, h: f32, color: Hsla) -> Div {
+fn with_effects(text: SharedString, size: f32, t: &Theme, align: HAlign, h: f32, color: Hsla) -> Div {
     let aligned = div().relative().w_full().text_color(color);
-    let aligned = match t.align {
+    let aligned = match align {
         HAlign::Left => aligned.text_left(),
         HAlign::Center => aligned.text_center(),
         HAlign::Right => aligned.text_right(),
