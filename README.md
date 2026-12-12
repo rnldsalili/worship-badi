@@ -163,7 +163,7 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   the open service's items and actions (Black, Clear, logo, quick text, output lock, test
   pattern, identify displays, output, stage display, sermon timer, Sermon Listener, next/previous
   item, new song, print, Settings, the tabs, messages, hide message, overlay, clear background,
-  clear all, each with its key). Type a title, a reference
+  clear all, keyboard shortcuts, each with its key). Type a title, a reference
   (`jn 3:16`) or words from a verse; ↑/↓ and Enter load it with its first slide cued, so
   nothing reaches the screen until you press Next. Esc clears what you typed, then closes it.
 - **Print** (⌘P, or *Print…* in the services menu): print the open service's run sheet (its
@@ -333,7 +333,11 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   Settings → Song usage saves them as a CSV file (date, title, author, CCLI song number,
   copyright) for your CCLI report.
 
-### Keys while nothing is being typed
+### Keys
+
+Help → *Keyboard Shortcuts* (⌘/) lists every key in the app, grouped, with a search field.
+Keys with ⌘, and PgUp/PgDn (clickers send them), work while you type in a field; the others
+only while nothing is being typed.
 
 | Key | Action |
 | --- | --- |
@@ -352,17 +356,22 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
 | Enter | Service tab: load the selected item, first slide cued |
 | Enter | Listen tab: load the selected (else newest) reference, verse cued |
 | Backspace / Delete | Service tab: remove the selected item (Undo in the notice) |
-| ⌘⇧M | turn the stage display on or off (works while typing too) |
-| ⌘K | command palette (works while typing too) |
-| ⌘⇧T | start or pause the sermon timer (works while typing too) |
-| ⌘T | quick text: show a line typed now (works while typing too) |
-| ⌘L | lock or unlock the output (works while typing too) |
-| ⌘J | messages for the audience (works while typing too) |
-| ⌘P | print a run sheet or lyric sheets, or save them as a PDF (works while typing too) |
-| ⌘⇧L | start or stop the Sermon Listener (works while typing too) |
-| ⌘⇧C | captions of the sermon on the output, on or off (works while typing too) |
+| ⌘⇧O | turn the output on or off |
+| ⌘⇧M | turn the stage display on or off |
+| ⌘K | command palette |
+| ⌘⇧T | start or pause the sermon timer |
+| ⌘T | quick text: show a line typed now |
+| ⌘L | lock or unlock the output |
+| ⌘J | messages for the audience |
+| ⌘P | print a run sheet or lyric sheets, or save them as a PDF |
+| ⌘⇧L | start or stop the Sermon Listener |
+| ⌘⇧C | captions of the sermon on the output, on or off |
 | ⌘F | jump to the search box |
 | ⌘1 ⌘2 ⌘3 | Songs, Bible, Service |
+| ⌘N / ⌘S | new song / save the song |
+| ⌘, | Settings; ⌘W closes it |
+| ⌘/ | keyboard shortcuts |
+| ⌘Q | quit |
 
 ### Command URLs
 

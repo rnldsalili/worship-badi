@@ -16,6 +16,7 @@ Read when: the operator window, key bindings, slide list, cue and live, the Sett
 | Logo, quick text, output lock, test pattern, identify displays | [operator/controls.rs](../../src/operator/controls.rs) | See [live controls](../features/live-controls.md) |
 | Listen tab (fourth library tab), Listen toggle / Listening pill, ⌘⇧L, captions toggle ⌘⇧C | [operator/listener.rs](../../src/operator/listener.rs) | See [listener](../features/listener.md) |
 | Media tab (fifth library tab), media options menu, audio panel, slide show | [operator/media.rs](../../src/operator/media.rs) | See [media](../features/media.md) |
+| Keyboard Shortcuts sheet (⌘/, Help menu) and its key table `SHORTCUTS` | [operator/shortcuts.rs](../../src/operator/shortcuts.rs) | See [Key bindings](#key-bindings) |
 | Print dialog (⌘P), PDF hand-outs | [operator/print/](../../src/operator/print/mod.rs) | See [print](../features/print.md) |
 | Messages dialog, Clear menu, Message pill, overlay and clear-all actions | [operator/output_layers.rs](../../src/operator/output_layers.rs) | See [live controls](../features/live-controls.md#output-layers) |
 | Settings window | [settings/mod.rs](../../src/settings/mod.rs) | General page (incl. logo theme; overlay group in [settings/overlay.rs](../../src/settings/overlay.rs), captions group in [settings/captions.rs](../../src/settings/captions.rs)), song usage export, appearance |
@@ -24,16 +25,18 @@ Read when: the operator window, key bindings, slide list, cue and live, the Sett
 
 ## Key bindings
 
-- Actions are declared with `actions!` and bound in `operator::bind_keys` and `settings::init`.
+- Actions are declared with `actions!` and bound in `operator::bind_keys` (and each module's `bind_keys` it calls), `settings::init` and `main` (⌘Q).
+- **`shortcuts::SHORTCUTS` is the one key table:** the Keyboard Shortcuts sheet (⌘/, Help menu, palette row) is drawn from it, and `every_bound_key_is_in_the_sheet` parses every `KeyBinding::new` in `src/` and fails, naming the action, when a binding has no row or a row's binding is gone. Keys read in `on_key` have rows with no actions.
 - Slide keys use the `NOT_TYPING` context (`Operator && !Input`) so typing in a field never moves slides.
-- ⌘⇧O (output), ⌘⇧M (stage), ⌘⇧T (sermon timer), ⌘T (quick text), ⌘L (output lock), ⌘J (messages), ⌘P (Print dialog), ⌘⇧L (Sermon Listener) and ⌘⇧C (captions) are bound in `Operator`, not `NOT_TYPING`, so they work while a field has focus. ⌘T and ⌘L live in `controls::bind_keys`, ⌘J in `output_layers::bind_keys`, ⌘P in `print::bind_keys`, ⌘⇧L and ⌘⇧C in `listener::bind_keys`.
+- Every ⌘ key is bound in `Operator` (Settings' ⌘, globally, ⌘W in `Settings`), not `NOT_TYPING`, so it works while a field has focus. ⌘T and ⌘L live in `controls::bind_keys`, ⌘J in `output_layers::bind_keys`, ⌘P in `print::bind_keys`, ⌘⇧L and ⌘⇧C in `listener::bind_keys`.
 - ⇧Esc (Clear all) is a `NOT_TYPING` binding in `output_layers::bind_keys`, like Esc.
 - ⌘K (command palette) is bound in `Operator` too. The palette renders inside the operator's tree so its search field keeps slide keys off and its action rows reach the operator ([operator-access](../features/operator-access.md)).
 - **PageUp/PageDown are bound in `Operator` only, on purpose:** presentation clickers send them, and they must work while a search field has focus.
 - `]`/`[` (next/previous service item) and ⌥↑/⌥↓ (move the selected item) are bindings in `NOT_TYPING`.
 - Enter (load the selected service item) and Backspace/Delete (remove it) are `NOT_TYPING` bindings that act only while the Service tab shows; elsewhere their handler calls `cx.propagate()`, so the key reaches whatever had it before (a focused button's Enter). On the Listen tab Enter loads a queued reference (`load_heard`), propagating when the queue is empty.
 - Single-letter section jumps, verse numbers, `+`, `.` and `l` (logo) are handled in `Operator::on_key` (only when the operator itself has focus, no modifiers except Shift), not as bindings.
-- The root `README.md` key table is user documentation: update it with any key change.
+- The root `README.md` key table is user documentation: keep it matching `SHORTCUTS`.
+- The sheet is a kit `Dialog` (Esc closes it, title read as its label) holding a search `Input` and a list whose rows carry an `aria_label` with the keys spelled out (`key_text`). Help → Keyboard Shortcuts is handled by the operator, so it is greyed out while another window is in front.
 
 ## Current contracts
 
@@ -58,6 +61,6 @@ Read when: the operator window, key bindings, slide list, cue and live, the Sett
 
 ## Change safely
 
-- New operator key: add the action, bind it with the right context (typing-safe or not), update the README key table.
+- New key: add the action, bind it with the right context (typing-safe or not), add its `SHORTCUTS` row (the drift test fails until you do), update the README key table.
 - New setting on the General page: follow the `Prefs` rule in [architecture.md](architecture.md#change-safely) and the key rule in [data.md](data.md#current-contracts).
 - Check UI changes in the running app (`cargo run --release`) in both light and dark appearance.
