@@ -23,7 +23,7 @@ pub(super) fn bind_keys(cx: &mut App) {
 const RUN_SHEET: usize = 0;
 const SERVICE_LYRICS: usize = 1;
 const THIS_SONG: usize = 2;
-const WHAT: [&str; 3] = ["Run sheet", "Lyric sheets for this service", "This song"];
+const WHAT: [&str; 3] = [tk!("Run sheet"), tk!("Lyric sheets for this service"), tk!("This song")];
 
 /// The Print dialog's choices: what to print (`WHAT` index) and the page setup.
 struct PrintDialog {
@@ -37,13 +37,13 @@ impl Render for PrintDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
         let row = |label: &'static str, control: AnyElement| {
-            h_flex().gap_3().child(div().w(px(84.)).text_sm().text_color(muted).child(label)).child(control)
+            h_flex().gap_3().child(div().w(px(84.)).text_sm().text_color(muted).child(t!(label))).child(control)
         };
         let choice = |id: &'static str, labels: &[&'static str], selected: usize, set: fn(&mut Setup, usize)| {
             ButtonGroup::new(id)
                 .small()
                 .outline()
-                .children(labels.iter().enumerate().map(|(ix, l)| Button::new((id, ix)).label(*l).selected(ix == selected)))
+                .children(labels.iter().enumerate().map(|(ix, &l)| Button::new((id, ix)).label(t!(l)).selected(ix == selected)))
                 .on_click(cx.listener(move |this, clicked: &Vec<usize>, _, cx| {
                     if let Some(&ix) = clicked.first() {
                         set(&mut this.setup, ix);
@@ -58,20 +58,24 @@ impl Render for PrintDialog {
             .child(
                 RadioGroup::vertical("print-what")
                     .selected_index(Some(self.what))
-                    .children(WHAT.iter().zip(self.enabled).map(|(label, on)| Radio::new(*label).label(*label).disabled(!on)))
+                    .children(WHAT.iter().zip(self.enabled).map(|(&label, on)| {
+                        Radio::new(label).label(SharedString::from(t!(label))).disabled(!on)
+                    }))
                     .on_click(cx.listener(|this, ix: &usize, _, cx| {
                         this.what = *ix;
                         cx.notify();
                     })),
             )
-            .child(row("Paper", choice("paper", &PAPERS.map(|p| p.1), s.paper, |s, ix| s.paper = ix)))
-            .child(row("Margins", choice("margins", &MARGINS.map(|m| m.1), s.margin, |s, ix| s.margin = ix)))
-            .child(row("Text size", choice("text-size", &SIZES.map(|t| t.1), s.size, |s, ix| s.size = ix)))
+            .child(row(tk!("Paper"), choice("paper", &PAPERS.map(|p| p.1), s.paper, |s, ix| s.paper = ix)))
+            .child(row(tk!("Margins"), choice("margins", &MARGINS.map(|m| m.1), s.margin, |s, ix| s.margin = ix)))
+            .child(row(tk!("Text size"), choice("text-size", &SIZES.map(|t| t.1), s.size, |s, ix| s.size = ix)))
             .when(self.what != RUN_SHEET, |d| {
-                d.child(row("Columns", choice("columns", &["One", "Two"], s.columns - 1, |s, ix| s.columns = ix + 1)))
+                let columns = choice("columns", &[tk!("One"), tk!("Two")], s.columns - 1, |s, ix| s.columns = ix + 1);
+                d.child(row(tk!("Columns"), columns))
             })
             .when(self.what == SERVICE_LYRICS, |d| {
-                d.child(Checkbox::new("new-page").label("Each song on a new page").checked(s.new_page).on_click(
+                let label = SharedString::from(t!("Each song on a new page"));
+                d.child(Checkbox::new("new-page").label(label).checked(s.new_page).on_click(
                     cx.listener(|this, checked: &bool, _, cx| {
                         this.setup.new_page = *checked;
                         cx.notify();
@@ -92,7 +96,7 @@ impl Operator {
         // The song being edited first, else the service, else the loaded song.
         let order = if self.editor.is_some() { [THIS_SONG, RUN_SHEET, SERVICE_LYRICS] } else { [RUN_SHEET, THIS_SONG, SERVICE_LYRICS] };
         let Some(what) = order.into_iter().find(|&w| enabled[w]) else {
-            let note = Notification::warning("Nothing to print. Open a service or load a song first.");
+            let note = Notification::warning(t!("Nothing to print. Open a service or load a song first."));
             return window.push_notification(note, cx);
         };
         let setting = |key: &str| self.db.setting(key).ok().flatten();
@@ -107,13 +111,13 @@ impl Operator {
                     _ = this.update(cx, |this, cx| this.print(what, setup, preview, window, cx));
                 }
             };
-            d.title("Print").w(px(480.)).child(dialog.clone()).footer(
+            d.title(t!("Print")).w(px(480.)).child(dialog.clone()).footer(
                 h_flex()
                     .gap_2()
                     .justify_end()
-                    .child(Button::new("cancel").label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(Button::new("save-pdf").label("Save PDF…").on_click(go(false)))
-                    .child(Button::new("preview").primary().label("Open in Preview").on_click(go(true))),
+                    .child(Button::new("cancel").label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
+                    .child(Button::new("save-pdf").label(t!("Save PDF…")).on_click(go(false)))
+                    .child(Button::new("preview").primary().label(t!("Open in Preview")).on_click(go(true))),
             )
         });
     }
@@ -140,7 +144,7 @@ impl Operator {
             }
         }
         let Some((title, paras, columns)) = self.print_document(what, &setup, cx) else {
-            let note = Notification::warning("There's nothing to print for that.");
+            let note = Notification::warning(t!("There's nothing to print for that."));
             return window.push_notification(note, cx);
         };
         window.close_dialog(cx);
@@ -179,7 +183,7 @@ impl Operator {
                 if let Some(path) = this.report(written, window, cx)
                     && !preview
                 {
-                    window.push_notification(Notification::success(format!("Saved {}", path.display())), cx);
+                    window.push_notification(Notification::success(t!("Saved %{path}", path = path.display())), cx);
                 }
             });
         })
@@ -251,6 +255,7 @@ impl Operator {
 /// Today as the user's locale writes it long, for the footer ("12 December 2026").
 fn printed_label() -> String {
     let formatter = NSDateFormatter::new();
+    formatter.setLocale(Some(&crate::i18n::formatter_locale()));
     formatter.setDateStyle(NSDateFormatterStyle::LongStyle);
     formatter.setTimeStyle(NSDateFormatterStyle::NoStyle);
     formatter.stringFromDate(&NSDate::now()).to_string()

@@ -4,11 +4,14 @@ use crate::db::{Item, Song};
 use crate::song;
 
 /// Paper sizes: setting value, label, width and height in points.
-pub(crate) const PAPERS: [(&str, &str, f64, f64); 2] = [("a4", "A4", 595.28, 841.89), ("letter", "US Letter", 612., 792.)];
+// "A4" is in no locale file: `t!` shows it as it is.
+pub(crate) const PAPERS: [(&str, &str, f64, f64); 2] = [("a4", "A4", 595.28, 841.89), ("letter", tk!("US Letter"), 612., 792.)];
 /// Margins on every side: setting value, label, points.
-pub(crate) const MARGINS: [(&str, &str, f64); 3] = [("narrow", "Narrow", 36.), ("normal", "Normal", 54.), ("wide", "Wide", 72.)];
+pub(crate) const MARGINS: [(&str, &str, f64); 3] =
+    [("narrow", tk!("Narrow"), 36.), ("normal", tk!("Normal"), 54.), ("wide", tk!("Wide"), 72.)];
 /// Body text sizes: setting value, label, points.
-pub(crate) const SIZES: [(&str, &str, f64); 3] = [("small", "Small", 10.), ("normal", "Normal", 12.), ("large", "Large", 14.)];
+pub(crate) const SIZES: [(&str, &str, f64); 3] =
+    [("small", tk!("Small"), 10.), ("normal", tk!("Normal"), 12.), ("large", tk!("Large"), 14.)];
 
 /// Page setup, saved in the `print_*` settings. Margin and size are indexes into their tables.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -155,13 +158,14 @@ pub(crate) struct RunItem {
 pub(crate) fn item_detail(item: &Item, song: Option<&Song>, listed: &str) -> String {
     match (item, song) {
         (Item::Song { .. }, Some(s)) => {
-            let key = (!s.key.trim().is_empty()).then(|| format!("Key {}", s.key.trim()));
-            let tempo = (s.tempo > 0).then(|| format!("{} BPM", s.tempo));
-            let order = (!s.arrangement.trim().is_empty()).then(|| format!("Order: {}", s.arrangement.trim()));
+            let key = (!s.key.trim().is_empty()).then(|| t!("Key %{key}", key = s.key.trim()).into_owned());
+            let tempo = (s.tempo > 0).then(|| t!("%{tempo} BPM", tempo = s.tempo).into_owned());
+            let order = s.arrangement.trim();
+            let order = (!order.is_empty()).then(|| t!("Order: %{order}", order = order).into_owned());
             let author = Some(s.author.trim().to_string()).filter(|a| !a.is_empty());
-            [Some("Song".into()), author, key, tempo, order].into_iter().flatten().collect::<Vec<_>>().join(" · ")
+            [Some(t!("Song").into_owned()), author, key, tempo, order].into_iter().flatten().collect::<Vec<_>>().join(" · ")
         }
-        (Item::Passage { .. }, _) => format!("Bible passage · {listed}"),
+        (Item::Passage { .. }, _) => t!("Bible passage · %{version}", version = listed).into(),
         _ => listed.to_string(),
     }
 }
@@ -300,7 +304,11 @@ pub(crate) fn layout(
     pages
         .into_iter()
         .enumerate()
-        .map(|(ix, items)| Page { items, footer: (format!("Printed {printed}"), format!("Page {} of {total}", ix + 1)) })
+        .map(|(ix, items)| {
+            let page = t!("Page %{n} of %{total}", n = ix + 1, total = total).into();
+            let footer = (t!("Printed %{date}", date = printed).into(), page);
+            Page { items, footer }
+        })
         .collect()
 }
 

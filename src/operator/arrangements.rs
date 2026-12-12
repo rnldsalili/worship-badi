@@ -22,7 +22,9 @@ impl Operator {
     /// the checked one), then adding, renaming and deleting named ones. All wait for Save.
     pub(super) fn render_order_picker(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(ed) = &self.editor else { return div().into_any_element() };
-        let names: Vec<SharedString> = ed.orders.iter().map(|o| o.0.clone().into()).collect();
+        // The first is the song's own order, "Default" in the editor's data and shown translated.
+        let names: Vec<SharedString> =
+            ed.orders.iter().enumerate().map(|(i, o)| if i == 0 { t!("Default").into() } else { o.0.clone().into() }).collect();
         let ix = ed.order_ix;
         let entity = cx.entity().downgrade();
         Button::new("song-orders")
@@ -40,13 +42,13 @@ impl Operator {
                 type Act = fn(&mut Operator, &mut Window, &mut Context<Operator>);
                 let item = |menu: PopupMenu, label: &'static str, enabled: bool, act: Act| {
                     let entity = entity.clone();
-                    menu.item(PopupMenuItem::new(label).disabled(!enabled).on_click(move |_, window, cx| {
+                    menu.item(PopupMenuItem::new(t!(label)).disabled(!enabled).on_click(move |_, window, cx| {
                         _ = entity.update(cx, |this, cx| act(this, window, cx));
                     }))
                 };
-                let menu = item(menu.separator(), "New arrangement…", true, Operator::new_order);
-                let menu = item(menu, "Rename arrangement…", ix > 0, Operator::rename_order);
-                item(menu, "Delete arrangement", ix > 0, Operator::delete_order)
+                let menu = item(menu.separator(), tk!("New arrangement…"), true, Operator::new_order);
+                let menu = item(menu, tk!("Rename arrangement…"), ix > 0, Operator::rename_order);
+                item(menu, tk!("Delete arrangement"), ix > 0, Operator::delete_order)
             })
             .into_any_element()
     }
@@ -63,7 +65,7 @@ impl Operator {
 
     /// New arrangement…: named in a dialog, it starts from the order being edited.
     fn new_order(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let labels = ("New arrangement", "e.g. Short", "Add");
+        let labels = (tk!("New arrangement"), tk!("e.g. Short"), tk!("Add"));
         self.ask_text(labels, String::new(), |this, name, window, cx| {
             let Some(ed) = &mut this.editor else { return };
             if !name_free(&ed.orders, &name, None) {
@@ -84,7 +86,7 @@ impl Operator {
         if ix == 0 {
             return;
         }
-        let labels = ("Rename arrangement", "e.g. Short", "Rename");
+        let labels = (tk!("Rename arrangement"), tk!("e.g. Short"), tk!("Rename"));
         self.ask_text(labels, name, move |this, name, window, cx| {
             let Some(ed) = this.editor.as_mut().filter(|ed| ix < ed.orders.len()) else { return };
             if !name_free(&ed.orders, &name, Some(ix)) {
@@ -183,7 +185,7 @@ impl Operator {
         let entity = cx.entity().downgrade();
         let select = |id: &'static str, choices: Vec<Choice>| {
             let label = choices.iter().find(|c| c.1).map_or_else(
-                || missing.as_ref().map_or(SharedString::default(), |name| format!("{name} (not found)").into()),
+                || missing.as_ref().map_or(SharedString::default(), |name| t!("%{name} (not found)", name = name).into()),
                 |c| c.0.clone(),
             );
             let entity = entity.clone();
@@ -207,7 +209,7 @@ impl Operator {
 
         let theme = cx.theme();
         let labeled = |label: &'static str, input: AnyElement| {
-            v_flex().gap_1().min_w_0().child(div().text_xs().font_medium().child(label)).child(input)
+            v_flex().gap_1().min_w_0().child(div().text_xs().font_medium().child(t!(label))).child(input)
         };
         let header = h_flex()
             .gap_2()
@@ -216,11 +218,13 @@ impl Operator {
             .flex_none()
             .border_b_1()
             .border_color(theme.border)
-            .child(div().flex_1().min_w_0().font_semibold().truncate().child(format!("{} in this service", song.title)))
+            .child(
+                div().flex_1().min_w_0().font_semibold().truncate().child(t!("%{title} in this service", title = song.title)),
+            )
             .child(
                 Button::new("cancel")
                     .small()
-                    .label("Cancel")
+                    .label(t!("Cancel"))
                     .on_click(cx.listener(|this, _, window, cx| this.cancel_edit(window, cx))),
             )
             .child(
@@ -228,8 +232,8 @@ impl Operator {
                     .small()
                     .primary()
                     .icon(IconName::Save)
-                    .label("Save")
-                    .tooltip("Save (⌘S)")
+                    .label(t!("Save"))
+                    .tooltip(t!("Save (⌘S)"))
                     .on_click(cx.listener(|this, _, window, cx| this.save_item(window, cx))),
             );
         let form = v_flex()
@@ -239,11 +243,11 @@ impl Operator {
             .child(
                 h_flex()
                     .gap_3()
-                    .child(div().w(px(180.)).child(labeled("Arrangement", arrangement_select.into_any_element())))
-                    .child(div().w(px(180.)).child(labeled("Theme", theme_select.into_any_element())))
-                    .child(div().w(px(160.)).child(labeled("Lines per slide", lines_select.into_any_element())))
+                    .child(div().w(px(180.)).child(labeled(tk!("Arrangement"), arrangement_select.into_any_element())))
+                    .child(div().w(px(180.)).child(labeled(tk!("Theme"), theme_select.into_any_element())))
+                    .child(div().w(px(160.)).child(labeled(tk!("Lines per slide"), lines_select.into_any_element())))
                     .when(translated, |d| {
-                        d.child(div().w(px(160.)).child(labeled("Translation", translation_select.into_any_element())))
+                        d.child(div().w(px(160.)).child(labeled(tk!("Translation"), translation_select.into_any_element())))
                     }),
             )
             .when_some(missing, |d, name| {
@@ -256,10 +260,10 @@ impl Operator {
                         .child(missing_arrangement(&name)),
                 )
             })
-            .child(div().text_xs().text_color(theme.muted_foreground).child(
-                "These apply in this service only: the song itself, and loading it from Songs, stay as they are.",
-            ))
-            .child(labeled("Note", Input::new(&note).into_any_element()));
+            .child(div().text_xs().text_color(theme.muted_foreground).child(t!(
+                "These apply in this service only: the song itself, and loading it from Songs, stay as they are."
+            )))
+            .child(labeled(tk!("Note"), Input::new(&note).into_any_element()));
         let preview = v_flex()
             .id("song-options-preview")
             .w(card.width + px(2.))
@@ -271,7 +275,10 @@ impl Operator {
                     .text_xs()
                     .font_semibold()
                     .text_color(theme.muted_foreground)
-                    .child(format!("PREVIEW · {} slides", slides.len())),
+                    .child(match slides.len() {
+                        1 => t!("PREVIEW · 1 slide"),
+                        n => t!("PREVIEW · %{count} slides", count = n),
+                    }),
             )
             .children(slides.into_iter().zip(renders).map(|(s, render)| {
                 let (kind, _) = section_kind(&s.label);
@@ -320,7 +327,7 @@ pub(super) fn song_item_menu(
     let Some(([arrangements, themes, lines, translation], translated)) = found else { return menu };
     let submenu = |menu: PopupMenu, label: &'static str, choices: Vec<Choice>, window: &mut Window, cx: &mut _| {
         let this = this.clone();
-        menu.submenu(label, window, cx, move |menu, _, _| {
+        menu.submenu(t!(label), window, cx, move |menu, _, _| {
             choices.iter().fold(menu, |menu, (name, checked, item)| {
                 let (this, item) = (this.clone(), item.clone());
                 menu.item(PopupMenuItem::new(name.clone()).checked(*checked).on_click(move |_, window, cx| {
@@ -329,12 +336,12 @@ pub(super) fn song_item_menu(
             })
         })
     };
-    let menu = submenu(menu.separator(), "Arrangement", arrangements, window, cx);
-    let menu = submenu(menu, "Theme", themes, window, cx);
-    let menu = submenu(menu, "Lines per slide", lines, window, cx);
-    let menu = if translated { submenu(menu, "Translation", translation, window, cx) } else { menu };
+    let menu = submenu(menu.separator(), tk!("Arrangement"), arrangements, window, cx);
+    let menu = submenu(menu, tk!("Theme"), themes, window, cx);
+    let menu = submenu(menu, tk!("Lines per slide"), lines, window, cx);
+    let menu = if translated { submenu(menu, tk!("Translation"), translation, window, cx) } else { menu };
     let this = this.clone();
-    menu.item(PopupMenuItem::new("Options for this service…").on_click(move |_, window, cx| {
+    menu.item(PopupMenuItem::new(t!("Options for this service…")).on_click(move |_, window, cx| {
         _ = this.update(cx, |this, cx| this.edit_entry(id, window, cx));
     }))
 }
@@ -361,26 +368,30 @@ pub(super) fn song_item_badges(e: &Entry, themes: &[Arc<Theme>], cx: &App) -> Ve
     let mut badges = vec![];
     if let Some(name) = arrangement {
         let missing = e.available && !e.arrangements.iter().any(|n| n.to_lowercase() == name.to_lowercase());
-        let tip = if missing { missing_arrangement(name) } else { format!("Arrangement \"{name}\" in this service") };
+        let tip = match missing {
+            true => missing_arrangement(name),
+            false => t!("Arrangement \"%{name}\" in this service", name = name).into(),
+        };
         badges.push(badge("arrangement-badge", name.clone(), tip, missing));
     }
     if let Some(theme) = theme_id.and_then(|id| themes.iter().find(|t| t.id == id)) {
-        let tip = format!("Theme \"{}\" in this service", theme.name);
+        let tip = t!("Theme \"%{name}\" in this service", name = theme.name).into();
         badges.push(badge("theme-badge", theme.name.clone(), tip, false));
     }
     if let Some(n) = *max_lines {
-        let tip = format!("Lines per slide in this service: {}", lines_label(n));
+        let tip = t!("Lines per slide in this service: %{lines}", lines = lines_label(n)).into();
         badges.push(badge("lines-badge", lines_label(n), tip, false));
     }
     if *hide_translation && e.translated {
-        badges.push(badge("translation-badge", "No translation".into(), "Translation hidden in this service".into(), false));
+        let tip = t!("Translation hidden in this service").into();
+        badges.push(badge("translation-badge", t!("No translation").into(), tip, false));
     }
     badges
 }
 
 /// What a song item whose arrangement the song no longer has does instead.
 pub(super) fn missing_arrangement(name: &str) -> String {
-    format!("The song has no arrangement \"{name}\" any more: it plays in its default order")
+    t!("The song has no arrangement \"%{name}\" any more: it plays in its default order", name = name).into()
 }
 
 /// A song item's choices for its arrangement (`names`: the song's named ones), theme, lines per
@@ -395,24 +406,24 @@ fn choices(item: &Item, names: &[String], themes: &[Arc<Theme>]) -> [Vec<Choice>
     };
     let chosen = |name: &str| arrangement.as_ref().is_some_and(|a| a.to_lowercase() == name.to_lowercase());
     let arrangements =
-        std::iter::once(("Default order".into(), arrangement.is_none(), song(None, theme_id, max_lines, hide)))
+        std::iter::once((t!("Default order").into(), arrangement.is_none(), song(None, theme_id, max_lines, hide)))
             .chain(names.iter().map(|n| (n.clone().into(), chosen(n), song(Some(n.clone()), theme_id, max_lines, hide))))
             .collect();
-    let own_theme = ("The song's theme".into(), theme_id.is_none(), song(arrangement.clone(), None, max_lines, hide));
+    let own_theme = (t!("The song's theme").into(), theme_id.is_none(), song(arrangement.clone(), None, max_lines, hide));
     let themes = std::iter::once(own_theme)
         .chain(themes.iter().map(|t| {
             (t.name.clone().into(), theme_id == Some(t.id), song(arrangement.clone(), Some(t.id), max_lines, hide))
         }))
         .collect();
-    let own_lines = ("The song's setting".into(), max_lines.is_none(), song(arrangement.clone(), theme_id, None, hide));
+    let own_lines = (t!("The song's setting").into(), max_lines.is_none(), song(arrangement.clone(), theme_id, None, hide));
     let lines = std::iter::once(own_lines)
         .chain((0..=MAX_SONG_LINES).map(|n| {
             (lines_label(n).into(), max_lines == Some(n), song(arrangement.clone(), theme_id, Some(n), hide))
         }))
         .collect();
     let translation = vec![
-        ("Show the translation".into(), !hide, song(arrangement.clone(), theme_id, max_lines, false)),
-        ("Hide the translation".into(), hide, song(arrangement.clone(), theme_id, max_lines, true)),
+        (t!("Show the translation").into(), !hide, song(arrangement.clone(), theme_id, max_lines, false)),
+        (t!("Hide the translation").into(), hide, song(arrangement.clone(), theme_id, max_lines, true)),
     ];
     [arrangements, themes, lines, translation]
 }
@@ -427,7 +438,7 @@ fn name_free(orders: &[(String, String)], name: &str, except: Option<usize>) -> 
 /// Says why a name wasn't taken; an empty one is just ignored, as for headers.
 fn taken(name: &str, window: &mut Window, cx: &mut App) {
     if !name.is_empty() {
-        let text = format!("There's already an arrangement called \"{name}\"");
+        let text = t!("There's already an arrangement called \"%{name}\"", name = name);
         window.push_notification(Notification::warning(text), cx);
     }
 }

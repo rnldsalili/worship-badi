@@ -1,0 +1,2355 @@
+_version: 2
+
+# The operator window's planning side: services, songs, arrangements, Check service, the palette,
+# packages, the Bible tab, URL commands and Print (src/operator/).
+# Machine-written translations: native speakers should review them (docs/agents/i18n.md).
+
+# Service list, item editor and planned times (service.rs)
+
+"Whole minutes, 1 to 999":
+  en: "Whole minutes, 1 to 999"
+  fil: "Buong minuto, 1 hanggang 999"
+  es: "Minutos enteros, de 1 a 999"
+  pt-BR: "Minutos inteiros, de 1 a 999"
+  ko: "1~999 사이의 정수 분"
+  id: "Menit bulat, 1 sampai 999"
+
+"Opened \"%{name}\", the next service coming up":
+  en: "Opened \"%{name}\", the next service coming up"
+  fil: "Binuksan ang \"%{name}\", ang susunod na serbisyo"
+  es: "Se abrió \"%{name}\", el próximo culto"
+  pt-BR: "\"%{name}\" aberto, o próximo culto"
+  ko: "다음 예배인 \"%{name}\"을(를) 열었습니다"
+  id: "Membuka \"%{name}\", ibadah berikutnya"
+
+"Song deleted":
+  en: "Song deleted"
+  fil: "Na-delete ang kanta"
+  es: "Canción eliminada"
+  pt-BR: "Música apagada"
+  ko: "곡이 삭제됨"
+  id: "Lagu dihapus"
+
+"Translation removed":
+  en: "Translation removed"
+  fil: "Inalis ang bersyon"
+  es: "Versión quitada"
+  pt-BR: "Versão removida"
+  ko: "역본이 제거됨"
+  id: "Versi dihapus"
+
+"Custom slide":
+  en: "Custom slide"
+  fil: "Custom na slide"
+  es: "Diapositiva personalizada"
+  pt-BR: "Slide personalizado"
+  ko: "사용자 슬라이드"
+  id: "Slide kustom"
+
+"Countdown · until %{time}":
+  en: "Countdown · until %{time}"
+  fil: "Countdown · hanggang %{time}"
+  es: "Cuenta regresiva · hasta las %{time}"
+  pt-BR: "Contagem regressiva · até %{time}"
+  ko: "카운트다운 · %{time}까지"
+  id: "Hitung mundur · sampai %{time}"
+
+"Countdown · %{minutes} min":
+  en: "Countdown · %{minutes} min"
+  fil: "Countdown · %{minutes} min"
+  es: "Cuenta regresiva · %{minutes} min"
+  pt-BR: "Contagem regressiva · %{minutes} min"
+  ko: "카운트다운 · %{minutes}분"
+  id: "Hitung mundur · %{minutes} mnt"
+
+"Countdown":
+  en: "Countdown"
+  fil: "Countdown"
+  es: "Cuenta regresiva"
+  pt-BR: "Contagem regressiva"
+  ko: "카운트다운"
+  id: "Hitung mundur"
+
+"Section":
+  en: "Section"
+  fil: "Bahagi"
+  es: "Sección"
+  pt-BR: "Seção"
+  ko: "섹션"
+  id: "Bagian"
+
+"Header":
+  en: "Header"
+  fil: "Header"
+  es: "Encabezado"
+  pt-BR: "Cabeçalho"
+  ko: "머리글"
+  id: "Judul bagian"
+
+"Unknown item":
+  en: "Unknown item"
+  fil: "Hindi kilalang item"
+  es: "Elemento desconocido"
+  pt-BR: "Item desconhecido"
+  ko: "알 수 없는 항목"
+  id: "Item tidak dikenal"
+
+"Saved by a newer version":
+  en: "Saved by a newer version"
+  fil: "Na-save ng mas bagong bersyon"
+  es: "Guardado por una versión más nueva"
+  pt-BR: "Salvo por uma versão mais nova"
+  ko: "최신 버전에서 저장됨"
+  id: "Disimpan oleh versi yang lebih baru"
+
+"Service date":
+  en: "Service date"
+  fil: "Petsa ng serbisyo"
+  es: "Fecha del culto"
+  pt-BR: "Data do culto"
+  ko: "예배 날짜"
+  id: "Tanggal ibadah"
+
+"No date":
+  en: "No date"
+  fil: "Walang petsa"
+  es: "Sin fecha"
+  pt-BR: "Sem data"
+  ko: "날짜 없음"
+  id: "Tanpa tanggal"
+
+"Service start time":
+  en: "Service start time"
+  fil: "Oras ng simula ng serbisyo"
+  es: "Hora de inicio del culto"
+  pt-BR: "Horário de início do culto"
+  ko: "예배 시작 시간"
+  id: "Waktu mulai ibadah"
+
+"No start time":
+  en: "No start time"
+  fil: "Walang oras ng simula"
+  es: "Sin hora de inicio"
+  pt-BR: "Sem horário de início"
+  ko: "시작 시간 없음"
+  id: "Tanpa waktu mulai"
+
+"Planned length in minutes":
+  en: "Planned length in minutes"
+  fil: "Planong haba sa minuto"
+  es: "Duración prevista en minutos"
+  pt-BR: "Duração prevista em minutos"
+  ko: "예정 길이(분)"
+  id: "Durasi rencana dalam menit"
+
+"e.g. 5; empty for none":
+  en: "e.g. 5; empty for none"
+  fil: "hal. 5; iwanang blangko kung wala"
+  es: "p. ej., 5; vacío para ninguna"
+  pt-BR: "ex.: 5; vazio para nenhuma"
+  ko: "예: 5, 없으면 비워 두세요"
+  id: "mis. 5; kosongkan jika tidak ada"
+
+"A length is whole minutes, 1 to 999":
+  en: "A length is whole minutes, 1 to 999"
+  fil: "Ang haba ay buong minuto, 1 hanggang 999"
+  es: "La duración es en minutos enteros, de 1 a 999"
+  pt-BR: "A duração é em minutos inteiros, de 1 a 999"
+  ko: "길이는 1~999 사이의 정수 분입니다"
+  id: "Durasi berupa menit bulat, 1 sampai 999"
+
+"Note":
+  en: "Note"
+  fil: "Tala"
+  es: "Nota"
+  pt-BR: "Nota"
+  ko: "메모"
+  id: "Catatan"
+
+"e.g. Key of G, skip verse 2":
+  en: "e.g. Key of G, skip verse 2"
+  fil: "hal. Tonong G, laktawan ang berso 2"
+  es: "p. ej., Tono G, omitir la estrofa 2"
+  pt-BR: "ex.: Tom de G, pular a estrofe 2"
+  ko: "예: G 키, 2절 생략"
+  id: "mis. Kunci G, lewati bait 2"
+
+"New header":
+  en: "New header"
+  fil: "Bagong header"
+  es: "Nuevo encabezado"
+  pt-BR: "Novo cabeçalho"
+  ko: "새 머리글"
+  id: "Judul bagian baru"
+
+"e.g. Worship":
+  en: "e.g. Worship"
+  fil: "hal. Pagsamba"
+  es: "p. ej., Alabanza"
+  pt-BR: "ex.: Louvor"
+  ko: "예: 찬양"
+  id: "mis. Pujian"
+
+"Rename header":
+  en: "Rename header"
+  fil: "Palitan ang pangalan ng header"
+  es: "Cambiar nombre del encabezado"
+  pt-BR: "Renomear cabeçalho"
+  ko: "머리글 이름 변경"
+  id: "Ganti nama judul bagian"
+
+"The service order is removed. Its songs and passages stay in the library.":
+  en: "The service order is removed. Its songs and passages stay in the library."
+  fil: "Aalisin ang ayos ng serbisyo. Mananatili sa library ang mga kanta at sipi nito."
+  es: "Se elimina el orden del culto. Sus canciones y pasajes quedan en la biblioteca."
+  pt-BR: "A ordem do culto é apagada. As músicas e passagens continuam na biblioteca."
+  ko: "예배 순서가 삭제됩니다. 곡과 본문은 라이브러리에 남습니다."
+  id: "Susunan ibadah dihapus. Lagu dan bacaan Alkitabnya tetap ada di pustaka."
+
+"Removed \"%{name}\"":
+  en: "Removed \"%{name}\""
+  fil: "Inalis ang \"%{name}\""
+  es: "Se quitó \"%{name}\""
+  pt-BR: "\"%{name}\" removido"
+  ko: "\"%{name}\" 제거됨"
+  id: "\"%{name}\" dihapus"
+
+"Undo":
+  en: "Undo"
+  fil: "I-undo"
+  es: "Deshacer"
+  pt-BR: "Desfazer"
+  ko: "실행 취소"
+  id: "Urungkan"
+
+"Can't undo: that service was deleted":
+  en: "Can't undo: that service was deleted"
+  fil: "Hindi ma-undo: na-delete na ang serbisyong iyon"
+  es: "No se puede deshacer: ese culto se eliminó"
+  pt-BR: "Não é possível desfazer: esse culto foi apagado"
+  ko: "실행 취소할 수 없습니다: 해당 예배가 삭제되었습니다"
+  id: "Tidak dapat diurungkan: ibadah itu sudah dihapus"
+
+"Put back in \"%{name}\"":
+  en: "Put back in \"%{name}\""
+  fil: "Ibinalik sa \"%{name}\""
+  es: "Se devolvió a \"%{name}\""
+  pt-BR: "Devolvido a \"%{name}\""
+  ko: "\"%{name}\"에 되돌려 놓았습니다"
+  id: "Dikembalikan ke \"%{name}\""
+
+"Unavailable: %{reason}":
+  en: "Unavailable: %{reason}"
+  fil: "Hindi available: %{reason}"
+  es: "No disponible: %{reason}"
+  pt-BR: "Indisponível: %{reason}"
+  ko: "사용할 수 없음: %{reason}"
+  id: "Tidak tersedia: %{reason}"
+
+"e.g. Welcome":
+  en: "e.g. Welcome"
+  fil: "hal. Maligayang pagdating"
+  es: "p. ej., Bienvenidos"
+  pt-BR: "ex.: Boas-vindas"
+  ko: "예: 환영합니다"
+  id: "mis. Selamat datang"
+
+"e.g. Service starts in":
+  en: "e.g. Service starts in"
+  fil: "hal. Magsisimula ang serbisyo sa"
+  es: "p. ej., El culto empieza en"
+  pt-BR: "ex.: O culto começa em"
+  ko: "예: 예배 시작까지"
+  id: "mis. Ibadah dimulai dalam"
+
+"Welcome!\n\nCoffee and tea in the hall after the service":
+  en: "Welcome!\n\nCoffee and tea in the hall after the service"
+  fil: "Maligayang pagdating!\n\nMay kape at tsaa sa bulwagan pagkatapos ng serbisyo"
+  es: "¡Bienvenidos!\n\nCafé y té en el salón después del culto"
+  pt-BR: "Bem-vindos!\n\nCafé e chá no salão depois do culto"
+  ko: "환영합니다!\n\n예배 후 친교실에 커피와 차가 준비되어 있습니다"
+  id: "Selamat datang!\n\nKopi dan teh di aula setelah ibadah"
+
+"e.g. Leave up during the offering":
+  en: "e.g. Leave up during the offering"
+  fil: "hal. Iwan habang may handog"
+  es: "p. ej., Dejar durante la ofrenda"
+  pt-BR: "ex.: Deixar na tela durante a oferta"
+  ko: "예: 헌금 시간 동안 띄워 두기"
+  id: "mis. Biarkan tampil selama persembahan"
+
+"No services yet":
+  en: "No services yet"
+  fil: "Wala pang serbisyo"
+  es: "Aún no hay cultos"
+  pt-BR: "Nenhum culto ainda"
+  ko: "아직 예배가 없습니다"
+  id: "Belum ada ibadah"
+
+"Plan the songs, readings and notices ahead.":
+  en: "Plan the songs, readings and notices ahead."
+  fil: "Planuhin nang maaga ang mga kanta, pagbasa at patalastas."
+  es: "Planifica con tiempo las canciones, lecturas y anuncios."
+  pt-BR: "Planeje com antecedência as músicas, leituras e avisos."
+  ko: "곡, 성경 봉독, 광고를 미리 계획하세요."
+  id: "Rencanakan lagu, bacaan, dan pengumuman lebih awal."
+
+"New service":
+  en: "New service"
+  fil: "Bagong serbisyo"
+  es: "Nuevo culto"
+  pt-BR: "Novo culto"
+  ko: "새 예배"
+  id: "Ibadah baru"
+
+"Import service…":
+  en: "Import service…"
+  fil: "I-import ang serbisyo…"
+  es: "Importar culto…"
+  pt-BR: "Importar culto…"
+  ko: "예배 가져오기…"
+  id: "Impor ibadah…"
+
+"Open, add, date, check, print, rename, import, export or delete a service":
+  en: "Open, add, date, check, print, rename, import, export or delete a service"
+  fil: "Buksan, magdagdag, lagyan ng petsa, suriin, i-print, palitan ang pangalan, i-import, i-export o i-delete ang serbisyo"
+  es: "Abrir, agregar, fechar, revisar, imprimir, cambiar de nombre, importar, exportar o eliminar un culto"
+  pt-BR: "Abrir, adicionar, datar, verificar, imprimir, renomear, importar, exportar ou apagar um culto"
+  ko: "예배 열기, 추가, 날짜 지정, 점검, 인쇄, 이름 변경, 가져오기, 내보내기, 삭제"
+  id: "Buka, tambah, beri tanggal, periksa, cetak, ganti nama, impor, ekspor, atau hapus ibadah"
+
+"Duplicate service":
+  en: "Duplicate service"
+  fil: "I-duplicate ang serbisyo"
+  es: "Duplicar culto"
+  pt-BR: "Duplicar culto"
+  ko: "예배 복제"
+  id: "Duplikat ibadah"
+
+"Set date…":
+  en: "Set date…"
+  fil: "Itakda ang petsa…"
+  es: "Fijar fecha…"
+  pt-BR: "Definir data…"
+  ko: "날짜 설정…"
+  id: "Atur tanggal…"
+
+"Set start time…":
+  en: "Set start time…"
+  fil: "Itakda ang oras ng simula…"
+  es: "Fijar hora de inicio…"
+  pt-BR: "Definir horário de início…"
+  ko: "시작 시간 설정…"
+  id: "Atur waktu mulai…"
+
+"Check service…":
+  en: "Check service…"
+  fil: "Suriin ang serbisyo…"
+  es: "Revisar culto…"
+  pt-BR: "Verificar culto…"
+  ko: "예배 점검…"
+  id: "Periksa ibadah…"
+
+"Print…":
+  en: "Print…"
+  fil: "I-print…"
+  es: "Imprimir…"
+  pt-BR: "Imprimir…"
+  ko: "인쇄…"
+  id: "Cetak…"
+
+"Export service…":
+  en: "Export service…"
+  fil: "I-export ang serbisyo…"
+  es: "Exportar culto…"
+  pt-BR: "Exportar culto…"
+  ko: "예배 내보내기…"
+  id: "Ekspor ibadah…"
+
+"Delete \"%{name}\"…":
+  en: "Delete \"%{name}\"…"
+  fil: "I-delete ang \"%{name}\"…"
+  es: "Eliminar \"%{name}\"…"
+  pt-BR: "Apagar \"%{name}\"…"
+  ko: "\"%{name}\" 삭제…"
+  id: "Hapus \"%{name}\"…"
+
+"Add to the service":
+  en: "Add to the service"
+  fil: "Idagdag sa serbisyo"
+  es: "Agregar al culto"
+  pt-BR: "Adicionar ao culto"
+  ko: "예배에 추가"
+  id: "Tambahkan ke ibadah"
+
+"Add a song, passage, custom slide, countdown or header":
+  en: "Add a song, passage, custom slide, countdown or header"
+  fil: "Magdagdag ng kanta, sipi, custom na slide, countdown o header"
+  es: "Agrega una canción, pasaje, diapositiva personalizada, cuenta regresiva o encabezado"
+  pt-BR: "Adicione uma música, passagem, slide personalizado, contagem regressiva ou cabeçalho"
+  ko: "곡, 본문, 사용자 슬라이드, 카운트다운, 머리글을 추가합니다"
+  id: "Tambahkan lagu, bacaan Alkitab, slide kustom, hitung mundur, atau judul bagian"
+
+"Service starts in":
+  en: "Service starts in"
+  fil: "Magsisimula ang serbisyo sa"
+  es: "El culto empieza en"
+  pt-BR: "O culto começa em"
+  ko: "예배 시작까지"
+  id: "Ibadah dimulai dalam"
+
+"Song…":
+  en: "Song…"
+  fil: "Kanta…"
+  es: "Canción…"
+  pt-BR: "Música…"
+  ko: "곡…"
+  id: "Lagu…"
+
+"Bible passage…":
+  en: "Bible passage…"
+  fil: "Sipi ng Bibliya…"
+  es: "Pasaje bíblico…"
+  pt-BR: "Passagem bíblica…"
+  ko: "성경 본문…"
+  id: "Bacaan Alkitab…"
+
+"Double-click to rename":
+  en: "Double-click to rename"
+  fil: "I-double-click para palitan ang pangalan"
+  es: "Doble clic para cambiar el nombre"
+  pt-BR: "Clique duas vezes para renomear"
+  ko: "두 번 클릭하여 이름 변경"
+  id: "Klik dua kali untuk mengganti nama"
+
+"Planned times. Click to set the start time":
+  en: "Planned times. Click to set the start time"
+  fil: "Mga planong oras. I-click para itakda ang oras ng simula"
+  es: "Horarios previstos. Haz clic para fijar la hora de inicio"
+  pt-BR: "Horários previstos. Clique para definir o horário de início"
+  ko: "예정 시간입니다. 클릭하여 시작 시간을 설정하세요"
+  id: "Waktu yang direncanakan. Klik untuk mengatur waktu mulai"
+
+"Service order":
+  en: "Service order"
+  fil: "Ayos ng serbisyo"
+  es: "Orden del culto"
+  pt-BR: "Ordem do culto"
+  ko: "예배 순서"
+  id: "Susunan ibadah"
+
+# Spoken service rows: a list of these parts, read with commas between them
+
+"live":
+  en: "live"
+  fil: "live"
+  es: "en vivo"
+  pt-BR: "ao vivo"
+  ko: "라이브"
+  id: "tayang"
+
+"loaded":
+  en: "loaded"
+  fil: "naka-load"
+  es: "cargado"
+  pt-BR: "carregado"
+  ko: "불러옴"
+  id: "dimuat"
+
+"up next":
+  en: "up next"
+  fil: "susunod"
+  es: "a continuación"
+  pt-BR: "a seguir"
+  ko: "다음 차례"
+  id: "berikutnya"
+
+"done":
+  en: "done"
+  fil: "tapos na"
+  es: "terminado"
+  pt-BR: "concluído"
+  ko: "완료"
+  id: "selesai"
+
+"%{n} of %{count}":
+  en: "%{n} of %{count}"
+  fil: "%{n} sa %{count}"
+  es: "%{n} de %{count}"
+  pt-BR: "%{n} de %{count}"
+  ko: "%{count}개 중 %{n}번째"
+  id: "%{n} dari %{count}"
+
+"unavailable":
+  en: "unavailable"
+  fil: "hindi available"
+  es: "no disponible"
+  pt-BR: "indisponível"
+  ko: "사용할 수 없음"
+  id: "tidak tersedia"
+
+"note: %{note}":
+  en: "note: %{note}"
+  fil: "tala: %{note}"
+  es: "nota: %{note}"
+  pt-BR: "nota: %{note}"
+  ko: "메모: %{note}"
+  id: "catatan: %{note}"
+
+"planned %{timing}":
+  en: "planned %{timing}"
+  fil: "plano %{timing}"
+  es: "previsto %{timing}"
+  pt-BR: "previsto %{timing}"
+  ko: "예정 %{timing}"
+  id: "rencana %{timing}"
+
+"Note: %{note}":
+  en: "Note: %{note}"
+  fil: "Tala: %{note}"
+  es: "Nota: %{note}"
+  pt-BR: "Nota: %{note}"
+  ko: "메모: %{note}"
+  id: "Catatan: %{note}"
+
+"Note…":
+  en: "Note…"
+  fil: "Tala…"
+  es: "Nota…"
+  pt-BR: "Nota…"
+  ko: "메모…"
+  id: "Catatan…"
+
+"Length…":
+  en: "Length…"
+  fil: "Haba…"
+  es: "Duración…"
+  pt-BR: "Duração…"
+  ko: "길이…"
+  id: "Durasi…"
+
+"Move to top":
+  en: "Move to top"
+  fil: "Ilipat sa pinakaitaas"
+  es: "Mover al principio"
+  pt-BR: "Mover para o início"
+  ko: "맨 위로 이동"
+  id: "Pindahkan ke paling atas"
+
+"Move up":
+  en: "Move up"
+  fil: "Ilipat pataas"
+  es: "Subir"
+  pt-BR: "Mover para cima"
+  ko: "위로 이동"
+  id: "Pindahkan ke atas"
+
+"Move down":
+  en: "Move down"
+  fil: "Ilipat pababa"
+  es: "Bajar"
+  pt-BR: "Mover para baixo"
+  ko: "아래로 이동"
+  id: "Pindahkan ke bawah"
+
+"Move to bottom":
+  en: "Move to bottom"
+  fil: "Ilipat sa pinakaibaba"
+  es: "Mover al final"
+  pt-BR: "Mover para o fim"
+  ko: "맨 아래로 이동"
+  id: "Pindahkan ke paling bawah"
+
+"Remove from service":
+  en: "Remove from service"
+  fil: "Alisin sa serbisyo"
+  es: "Quitar del culto"
+  pt-BR: "Remover do culto"
+  ko: "예배에서 제거"
+  id: "Hapus dari ibadah"
+
+"LOADED":
+  en: "LOADED"
+  fil: "NAKA-LOAD"
+  es: "CARGADO"
+  pt-BR: "CARREGADO"
+  ko: "불러옴"
+  id: "DIMUAT"
+
+"UP NEXT":
+  en: "UP NEXT"
+  fil: "SUSUNOD"
+  es: "SIGUIENTE"
+  pt-BR: "A SEGUIR"
+  ko: "다음 차례"
+  id: "BERIKUTNYA"
+
+"Add songs, passages, custom slides, countdowns and headers with +. Or right-click a song or verse, or press Add to service above its slides.":
+  en: "Add songs, passages, custom slides, countdowns and headers with +. Or right-click a song or verse, or press Add to service above its slides."
+  fil: "Magdagdag ng mga kanta, sipi, custom na slide, countdown at header gamit ang +. O i-right-click ang kanta o talata, o pindutin ang Idagdag sa serbisyo sa itaas ng mga slide nito."
+  es: "Agrega canciones, pasajes, diapositivas personalizadas, cuentas regresivas y encabezados con +. O haz clic derecho en una canción o versículo, o pulsa Agregar al culto encima de sus diapositivas."
+  pt-BR: "Adicione músicas, passagens, slides personalizados, contagens regressivas e cabeçalhos com +. Ou clique com o botão direito em uma música ou versículo, ou toque em Adicionar ao culto acima dos slides."
+  ko: "+로 곡, 본문, 사용자 슬라이드, 카운트다운, 머리글을 추가하세요. 또는 곡이나 절을 오른쪽 클릭하거나, 슬라이드 위의 예배에 추가를 누르세요."
+  id: "Tambahkan lagu, bacaan Alkitab, slide kustom, hitung mundur, dan judul bagian dengan +. Atau klik kanan lagu atau ayat, atau tekan Tambahkan ke ibadah di atas slide-nya."
+
+"1 item":
+  en: "1 item"
+  fil: "1 item"
+  es: "1 elemento"
+  pt-BR: "1 item"
+  ko: "항목 1개"
+  id: "1 item"
+
+"%{count} items":
+  en: "%{count} items"
+  fil: "%{count} item"
+  es: "%{count} elementos"
+  pt-BR: "%{count} itens"
+  ko: "항목 %{count}개"
+  id: "%{count} item"
+
+"Move up (⌥↑)":
+  en: "Move up (⌥↑)"
+  fil: "Ilipat pataas (⌥↑)"
+  es: "Subir (⌥↑)"
+  pt-BR: "Mover para cima (⌥↑)"
+  ko: "위로 이동 (⌥↑)"
+  id: "Pindahkan ke atas (⌥↑)"
+
+"Move down (⌥↓)":
+  en: "Move down (⌥↓)"
+  fil: "Ilipat pababa (⌥↓)"
+  es: "Bajar (⌥↓)"
+  pt-BR: "Mover para baixo (⌥↓)"
+  ko: "아래로 이동 (⌥↓)"
+  id: "Pindahkan ke bawah (⌥↓)"
+
+"Default (%{name})":
+  en: "Default (%{name})"
+  fil: "Default (%{name})"
+  es: "Predeterminado (%{name})"
+  pt-BR: "Padrão (%{name})"
+  ko: "기본값 (%{name})"
+  id: "Bawaan (%{name})"
+
+"New custom slide":
+  en: "New custom slide"
+  fil: "Bagong custom na slide"
+  es: "Nueva diapositiva personalizada"
+  pt-BR: "Novo slide personalizado"
+  ko: "새 사용자 슬라이드"
+  id: "Slide kustom baru"
+
+"Edit custom slide":
+  en: "Edit custom slide"
+  fil: "I-edit ang custom na slide"
+  es: "Editar diapositiva personalizada"
+  pt-BR: "Editar slide personalizado"
+  ko: "사용자 슬라이드 편집"
+  id: "Edit slide kustom"
+
+"New countdown":
+  en: "New countdown"
+  fil: "Bagong countdown"
+  es: "Nueva cuenta regresiva"
+  pt-BR: "Nova contagem regressiva"
+  ko: "새 카운트다운"
+  id: "Hitung mundur baru"
+
+"Edit countdown":
+  en: "Edit countdown"
+  fil: "I-edit ang countdown"
+  es: "Editar cuenta regresiva"
+  pt-BR: "Editar contagem regressiva"
+  ko: "카운트다운 편집"
+  id: "Edit hitung mundur"
+
+"Save (⌘S)":
+  en: "Save (⌘S)"
+  fil: "I-save (⌘S)"
+  es: "Guardar (⌘S)"
+  pt-BR: "Salvar (⌘S)"
+  ko: "저장 (⌘S)"
+  id: "Simpan (⌘S)"
+
+"Only you see it, beside the item in the service list":
+  en: "Only you see it, beside the item in the service list"
+  fil: "Ikaw lang ang nakakakita nito, katabi ng item sa listahan ng serbisyo"
+  es: "Solo tú lo ves, junto al elemento en la lista del culto"
+  pt-BR: "Só você vê, ao lado do item na lista do culto"
+  ko: "예배 목록의 항목 옆에 나만 볼 수 있게 표시됩니다"
+  id: "Hanya Anda yang melihatnya, di samping item dalam daftar ibadah"
+
+"For|countdown length":
+  en: "For"
+  fil: "Sa loob ng"
+  es: "Durante"
+  pt-BR: "Por"
+  ko: "시간"
+  id: "Selama"
+
+"Until":
+  en: "Until"
+  fil: "Hanggang"
+  es: "Hasta"
+  pt-BR: "Até"
+  ko: "시각"
+  id: "Sampai"
+
+"Time of day":
+  en: "Time of day"
+  fil: "Oras"
+  es: "Hora"
+  pt-BR: "Horário"
+  ko: "시각"
+  id: "Jam"
+
+"Minutes":
+  en: "Minutes"
+  fil: "Minuto"
+  es: "Minutos"
+  pt-BR: "Minutos"
+  ko: "분"
+  id: "Menit"
+
+"The clock starts when you show the slide. Once the time has passed it shows 0:00.":
+  en: "The clock starts when you show the slide. Once the time has passed it shows 0:00."
+  fil: "Nagsisimula ang orasan kapag ipinakita mo ang slide. Kapag lumipas na ang oras, 0:00 ang ipinapakita."
+  es: "El reloj empieza cuando muestras la diapositiva. Una vez pasada la hora, muestra 0:00."
+  pt-BR: "O relógio começa quando você mostra o slide. Depois que o horário passa, mostra 0:00."
+  ko: "슬라이드를 표시하면 시계가 시작됩니다. 시각이 지나면 0:00을 표시합니다."
+  id: "Jam mulai saat Anda menampilkan slide. Setelah waktunya lewat, jam menampilkan 0:00."
+
+"The clock starts when you show the slide, and stops at 0:00.":
+  en: "The clock starts when you show the slide, and stops at 0:00."
+  fil: "Nagsisimula ang orasan kapag ipinakita mo ang slide, at humihinto sa 0:00."
+  es: "El reloj empieza cuando muestras la diapositiva y se detiene en 0:00."
+  pt-BR: "O relógio começa quando você mostra o slide e para em 0:00."
+  ko: "슬라이드를 표시하면 시계가 시작되고 0:00에서 멈춥니다."
+  id: "Jam mulai saat Anda menampilkan slide dan berhenti di 0:00."
+
+"Caption|countdown":
+  en: "Caption"
+  fil: "Label"
+  es: "Rótulo"
+  pt-BR: "Rótulo"
+  ko: "문구"
+  id: "Keterangan"
+
+"Count down":
+  en: "Count down"
+  fil: "Magbilang pababa"
+  es: "Contar"
+  pt-BR: "Contar"
+  ko: "카운트다운"
+  id: "Hitung mundur"
+
+"Name":
+  en: "Name"
+  fil: "Pangalan"
+  es: "Nombre"
+  pt-BR: "Nome"
+  ko: "이름"
+  id: "Nama"
+
+"Only shown in the service list":
+  en: "Only shown in the service list"
+  fil: "Sa listahan ng serbisyo lang ipinapakita"
+  es: "Solo se muestra en la lista del culto"
+  pt-BR: "Só aparece na lista do culto"
+  ko: "예배 목록에만 표시됩니다"
+  id: "Hanya ditampilkan di daftar ibadah"
+
+"Blank line starts a slide · leave empty to show just the theme's image or video":
+  en: "Blank line starts a slide · leave empty to show just the theme's image or video"
+  fil: "Ang blangkong linya ay bagong slide · iwanang blangko para larawan o video lang ng tema ang ipakita"
+  es: "Una línea en blanco inicia una diapositiva · déjalo vacío para mostrar solo la imagen o el video del tema"
+  pt-BR: "Uma linha em branco inicia um slide · deixe vazio para mostrar só a imagem ou o vídeo do tema"
+  ko: "빈 줄은 새 슬라이드를 시작합니다 · 비워 두면 테마의 이미지나 동영상만 표시됩니다"
+  id: "Baris kosong memulai slide · biarkan kosong untuk menampilkan gambar atau video tema saja"
+
+"PREVIEW":
+  en: "PREVIEW"
+  fil: "PREVIEW"
+  es: "VISTA PREVIA"
+  pt-BR: "PRÉVIA"
+  ko: "미리 보기"
+  id: "PRATINJAU"
+
+"PREVIEW · 1 slide":
+  en: "PREVIEW · 1 slide"
+  fil: "PREVIEW · 1 slide"
+  es: "VISTA PREVIA · 1 diapositiva"
+  pt-BR: "PRÉVIA · 1 slide"
+  ko: "미리 보기 · 슬라이드 1개"
+  id: "PRATINJAU · 1 slide"
+
+"PREVIEW · %{count} slides":
+  en: "PREVIEW · %{count} slides"
+  fil: "PREVIEW · %{count} slide"
+  es: "VISTA PREVIA · %{count} diapositivas"
+  pt-BR: "PRÉVIA · %{count} slides"
+  ko: "미리 보기 · 슬라이드 %{count}개"
+  id: "PRATINJAU · %{count} slide"
+
+"Edit song":
+  en: "Edit song"
+  fil: "I-edit ang kanta"
+  es: "Editar canción"
+  pt-BR: "Editar música"
+  ko: "곡 편집"
+  id: "Edit lagu"
+
+"Added to \"%{service}\"":
+  en: "Added to \"%{service}\""
+  fil: "Idinagdag sa \"%{service}\""
+  es: "Agregado a \"%{service}\""
+  pt-BR: "Adicionado a \"%{service}\""
+  ko: "\"%{service}\"에 추가했습니다"
+  id: "Ditambahkan ke \"%{service}\""
+
+"Added to the top of \"%{service}\"":
+  en: "Added to the top of \"%{service}\""
+  fil: "Idinagdag sa itaas ng \"%{service}\""
+  es: "Agregado al principio de \"%{service}\""
+  pt-BR: "Adicionado ao início de \"%{service}\""
+  ko: "\"%{service}\"의 맨 위에 추가했습니다"
+  id: "Ditambahkan di awal \"%{service}\""
+
+"Added to the end of \"%{service}\"":
+  en: "Added to the end of \"%{service}\""
+  fil: "Idinagdag sa dulo ng \"%{service}\""
+  es: "Agregado al final de \"%{service}\""
+  pt-BR: "Adicionado ao fim de \"%{service}\""
+  ko: "\"%{service}\"의 맨 끝에 추가했습니다"
+  id: "Ditambahkan di akhir \"%{service}\""
+
+"Added to \"%{service}\" after \"%{item}\"":
+  en: "Added to \"%{service}\" after \"%{item}\""
+  fil: "Idinagdag sa \"%{service}\" pagkatapos ng \"%{item}\""
+  es: "Agregado a \"%{service}\" después de \"%{item}\""
+  pt-BR: "Adicionado a \"%{service}\" depois de \"%{item}\""
+  ko: "\"%{service}\"의 \"%{item}\" 다음에 추가했습니다"
+  id: "Ditambahkan ke \"%{service}\" setelah \"%{item}\""
+
+"On time":
+  en: "On time"
+  fil: "Nasa oras"
+  es: "A tiempo"
+  pt-BR: "No horário"
+  ko: "정시"
+  id: "Tepat waktu"
+
+"%{n} min behind":
+  en: "%{n} min behind"
+  fil: "%{n} min na huli"
+  es: "%{n} min de retraso"
+  pt-BR: "%{n} min atrasado"
+  ko: "%{n}분 늦음"
+  id: "Terlambat %{n} mnt"
+
+"%{n} min ahead":
+  en: "%{n} min ahead"
+  fil: "%{n} min na maaga"
+  es: "%{n} min adelantado"
+  pt-BR: "%{n} min adiantado"
+  ko: "%{n}분 빠름"
+  id: "Lebih cepat %{n} mnt"
+
+"%{n} min":
+  en: "%{n} min"
+  fil: "%{n} min"
+  es: "%{n} min"
+  pt-BR: "%{n} min"
+  ko: "%{n}분"
+  id: "%{n} mnt"
+
+"Starts %{time}":
+  en: "Starts %{time}"
+  fil: "Magsisimula %{time}"
+  es: "Empieza a las %{time}"
+  pt-BR: "Começa às %{time}"
+  ko: "%{time} 시작"
+  id: "Mulai %{time}"
+
+"%{start}–%{end} · %{n} min":
+  en: "%{start}–%{end} · %{n} min"
+  fil: "%{start}–%{end} · %{n} min"
+  es: "%{start}–%{end} · %{n} min"
+  pt-BR: "%{start}–%{end} · %{n} min"
+  ko: "%{start}–%{end} · %{n}분"
+  id: "%{start}–%{end} · %{n} mnt"
+
+"%{n} min planned":
+  en: "%{n} min planned"
+  fil: "%{n} min na plano"
+  es: "%{n} min previstos"
+  pt-BR: "%{n} min previstos"
+  ko: "%{n}분 예정"
+  id: "%{n} mnt direncanakan"
+
+# Songs tab and song editor (songs.rs)
+
+"Shown %{day}":
+  en: "Shown %{day}"
+  fil: "Ipinakita %{day}"
+  es: "Mostrada el %{day}"
+  pt-BR: "Exibida em %{day}"
+  ko: "%{day} 표시함"
+  id: "Ditampilkan %{day}"
+
+"Song title":
+  en: "Song title"
+  fil: "Pamagat ng kanta"
+  es: "Título de la canción"
+  pt-BR: "Título da música"
+  ko: "곡 제목"
+  id: "Judul lagu"
+
+"Writers":
+  en: "Writers"
+  fil: "Mga sumulat"
+  es: "Autores"
+  pt-BR: "Autores"
+  ko: "작사·작곡"
+  id: "Penulis"
+
+"e.g. 2004 Worship Together":
+  en: "e.g. 2004 Worship Together"
+  fil: "hal. 2004 Worship Together"
+  es: "p. ej., 2004 Worship Together"
+  pt-BR: "ex.: 2004 Worship Together"
+  ko: "예: 2004 Worship Together"
+  id: "mis. 2004 Worship Together"
+
+"e.g. 4348399":
+  en: "e.g. 4348399"
+  fil: "hal. 4348399"
+  es: "p. ej., 4348399"
+  pt-BR: "ex.: 4348399"
+  ko: "예: 4348399"
+  id: "mis. 4348399"
+
+"e.g. V1 C V2 C B C":
+  en: "e.g. V1 C V2 C B C"
+  fil: "hal. V1 C V2 C B C"
+  es: "p. ej., V1 C V2 C B C"
+  pt-BR: "ex.: V1 C V2 C B C"
+  ko: "예: V1 C V2 C B C"
+  id: "mis. V1 C V2 C B C"
+
+"e.g. 48":
+  en: "e.g. 48"
+  fil: "hal. 48"
+  es: "p. ej., 48"
+  pt-BR: "ex.: 48"
+  ko: "예: 48"
+  id: "mis. 48"
+
+"e.g. G":
+  en: "e.g. G"
+  fil: "hal. G"
+  es: "p. ej., G"
+  pt-BR: "ex.: G"
+  ko: "예: G"
+  id: "mis. G"
+
+"The lyrics in a second language, same [Section] markers: a line under each line":
+  en: "The lyrics in a second language, same [Section] markers: a line under each line"
+  fil: "Ang liriko sa ibang wika, parehong [Section] marker: isang linya sa ilalim ng bawat linya"
+  es: "La letra en otro idioma, con los mismos marcadores [Section]: una línea bajo cada línea"
+  pt-BR: "A letra em outro idioma, com os mesmos marcadores [Section]: uma linha sob cada linha"
+  ko: "다른 언어로 된 가사, 같은 [Section] 표시: 각 줄 아래에 한 줄씩"
+  id: "Lirik dalam bahasa kedua, dengan penanda [Section] yang sama: satu baris di bawah tiap baris"
+
+"Also known as":
+  en: "Also known as"
+  fil: "Kilala rin bilang"
+  es: "También conocida como"
+  pt-BR: "Também conhecida como"
+  ko: "다른 이름"
+  id: "Juga dikenal sebagai"
+
+"e.g. Hymns of Faith":
+  en: "e.g. Hymns of Faith"
+  fil: "hal. Hymns of Faith"
+  es: "p. ej., Himnos de fe"
+  pt-BR: "ex.: Hinos de fé"
+  ko: "예: 찬송가"
+  id: "mis. Kidung Jemaat"
+
+"e.g. Christmas, Communion":
+  en: "e.g. Christmas, Communion"
+  fil: "hal. Pasko, Komunyon"
+  es: "p. ej., Navidad, Santa Cena"
+  pt-BR: "ex.: Natal, Santa Ceia"
+  ko: "예: 성탄절, 성찬"
+  id: "mis. Natal, Perjamuan Kudus"
+
+"Notes for the operator, never shown on the output":
+  en: "Notes for the operator, never shown on the output"
+  fil: "Mga tala para sa operator, hindi kailanman ipinapakita sa output"
+  es: "Notas para el operador; nunca se muestran en la salida"
+  pt-BR: "Notas para o operador; nunca aparecem na saída"
+  ko: "운영자를 위한 메모이며 출력에는 표시되지 않습니다"
+  id: "Catatan untuk operator, tidak pernah ditampilkan di output"
+
+"The lyrics are already clean.":
+  en: "The lyrics are already clean."
+  fil: "Malinis na ang liriko."
+  es: "La letra ya está limpia."
+  pt-BR: "A letra já está limpa."
+  ko: "가사가 이미 정리되어 있습니다."
+  id: "Lirik sudah rapi."
+
+"1 heading":
+  en: "1 heading"
+  fil: "1 heading"
+  es: "1 encabezado"
+  pt-BR: "1 título"
+  ko: "제목 1개"
+  id: "1 judul"
+
+"%{count} headings":
+  en: "%{count} headings"
+  fil: "%{count} heading"
+  es: "%{count} encabezados"
+  pt-BR: "%{count} títulos"
+  ko: "제목 %{count}개"
+  id: "%{count} judul"
+
+"1 chord line":
+  en: "1 chord line"
+  fil: "1 linya ng chord"
+  es: "1 línea de acordes"
+  pt-BR: "1 linha de acordes"
+  ko: "코드 줄 1개"
+  id: "1 baris akor"
+
+"%{count} chord lines":
+  en: "%{count} chord lines"
+  fil: "%{count} linya ng chord"
+  es: "%{count} líneas de acordes"
+  pt-BR: "%{count} linhas de acordes"
+  ko: "코드 줄 %{count}개"
+  id: "%{count} baris akor"
+
+"writers":
+  en: "writers"
+  fil: "mga sumulat"
+  es: "autores"
+  pt-BR: "autores"
+  ko: "작사·작곡"
+  id: "penulis"
+
+"footer to %{fields}":
+  en: "footer to %{fields}"
+  fil: "footer sa %{fields}"
+  es: "pie a %{fields}"
+  pt-BR: "rodapé para %{fields}"
+  ko: "푸터를 %{fields}(으)로"
+  id: "footer ke %{fields}"
+
+"footer removed (its fields were already filled)":
+  en: "footer removed (its fields were already filled)"
+  fil: "inalis ang footer (napunan na ang mga field nito)"
+  es: "pie quitado (sus campos ya estaban llenos)"
+  pt-BR: "rodapé removido (os campos já estavam preenchidos)"
+  ko: "푸터 제거됨(해당 필드가 이미 채워져 있음)"
+  id: "footer dihapus (kolomnya sudah terisi)"
+
+"spacing tidied":
+  en: "spacing tidied"
+  fil: "inayos ang espasyo"
+  es: "espaciado ordenado"
+  pt-BR: "espaçamento arrumado"
+  ko: "간격 정리됨"
+  id: "spasi dirapikan"
+
+"Cleaned up: %{changes}.":
+  en: "Cleaned up: %{changes}."
+  fil: "Nilinis: %{changes}."
+  es: "Ordenado: %{changes}."
+  pt-BR: "Organizado: %{changes}."
+  ko: "정리함: %{changes}."
+  id: "Dirapikan: %{changes}."
+
+"The song is removed from the library. This can't be undone.":
+  en: "The song is removed from the library. This can't be undone."
+  fil: "Aalisin ang kanta sa library. Hindi na ito maibabalik."
+  es: "La canción se elimina de la biblioteca. No se puede deshacer."
+  pt-BR: "A música é apagada da biblioteca. Isso não pode ser desfeito."
+  ko: "곡이 라이브러리에서 삭제됩니다. 되돌릴 수 없습니다."
+  id: "Lagu dihapus dari pustaka. Tindakan ini tidak dapat diurungkan."
+
+"Deleted \"%{name}\"":
+  en: "Deleted \"%{name}\""
+  fil: "Na-delete ang \"%{name}\""
+  es: "Se eliminó \"%{name}\""
+  pt-BR: "Apagado: \"%{name}\""
+  ko: "\"%{name}\" 삭제됨"
+  id: "\"%{name}\" dihapus"
+
+"Discard changes to this slide?":
+  en: "Discard changes to this slide?"
+  fil: "Itapon ang mga pagbabago sa slide na ito?"
+  es: "¿Descartar los cambios de esta diapositiva?"
+  pt-BR: "Descartar as alterações neste slide?"
+  ko: "이 슬라이드의 변경 사항을 버릴까요?"
+  id: "Buang perubahan pada slide ini?"
+
+"Discard changes to this song?":
+  en: "Discard changes to this song?"
+  fil: "Itapon ang mga pagbabago sa kantang ito?"
+  es: "¿Descartar los cambios de esta canción?"
+  pt-BR: "Descartar as alterações nesta música?"
+  ko: "이 곡의 변경 사항을 버릴까요?"
+  id: "Buang perubahan pada lagu ini?"
+
+"Discard changes to \"%{name}\"?":
+  en: "Discard changes to \"%{name}\"?"
+  fil: "Itapon ang mga pagbabago sa \"%{name}\"?"
+  es: "¿Descartar los cambios de \"%{name}\"?"
+  pt-BR: "Descartar as alterações em \"%{name}\"?"
+  ko: "\"%{name}\"의 변경 사항을 버릴까요?"
+  id: "Buang perubahan pada \"%{name}\"?"
+
+"Your edits haven't been saved.":
+  en: "Your edits haven't been saved."
+  fil: "Hindi pa na-save ang mga binago mo."
+  es: "Tus cambios no se han guardado."
+  pt-BR: "Suas alterações não foram salvas."
+  ko: "편집한 내용이 저장되지 않았습니다."
+  id: "Suntingan Anda belum disimpan."
+
+"Discard":
+  en: "Discard"
+  fil: "Itapon"
+  es: "Descartar"
+  pt-BR: "Descartar"
+  ko: "버리기"
+  id: "Buang"
+
+"Keep editing":
+  en: "Keep editing"
+  fil: "Ituloy ang pag-edit"
+  es: "Seguir editando"
+  pt-BR: "Continuar editando"
+  ko: "계속 편집"
+  id: "Lanjutkan mengedit"
+
+"New song (⌘N)":
+  en: "New song (⌘N)"
+  fil: "Bagong kanta (⌘N)"
+  es: "Nueva canción (⌘N)"
+  pt-BR: "Nova música (⌘N)"
+  ko: "새 곡 (⌘N)"
+  id: "Lagu baru (⌘N)"
+
+"No songs yet":
+  en: "No songs yet"
+  fil: "Wala pang kanta"
+  es: "Aún no hay canciones"
+  pt-BR: "Nenhuma música ainda"
+  ko: "아직 곡이 없습니다"
+  id: "Belum ada lagu"
+
+"Add your first song to get started.":
+  en: "Add your first song to get started."
+  fil: "Idagdag ang una mong kanta para makapagsimula."
+  es: "Agrega tu primera canción para empezar."
+  pt-BR: "Adicione sua primeira música para começar."
+  ko: "첫 곡을 추가해 시작하세요."
+  id: "Tambahkan lagu pertama Anda untuk memulai."
+
+"Import songs…":
+  en: "Import songs…"
+  fil: "I-import ang mga kanta…"
+  es: "Importar canciones…"
+  pt-BR: "Importar músicas…"
+  ko: "곡 가져오기…"
+  id: "Impor lagu…"
+
+"No songs match your search":
+  en: "No songs match your search"
+  fil: "Walang kantang tugma sa hinahanap mo"
+  es: "Ninguna canción coincide con tu búsqueda"
+  pt-BR: "Nenhuma música corresponde à sua busca"
+  ko: "검색과 일치하는 곡이 없습니다"
+  id: "Tidak ada lagu yang cocok dengan pencarian Anda"
+
+"0 songs":
+  en: "0 songs"
+  fil: "0 kanta"
+  es: "0 canciones"
+  pt-BR: "0 músicas"
+  ko: "곡 0개"
+  id: "0 lagu"
+
+"1 song · right-click to add to the service":
+  en: "1 song · right-click to add to the service"
+  fil: "1 kanta · i-right-click para idagdag sa serbisyo"
+  es: "1 canción · clic derecho para agregarla al culto"
+  pt-BR: "1 música · clique com o botão direito para adicionar ao culto"
+  ko: "곡 1개 · 오른쪽 클릭하여 예배에 추가"
+  id: "1 lagu · klik kanan untuk menambahkan ke ibadah"
+
+"%{count} songs · right-click to add to the service":
+  en: "%{count} songs · right-click to add to the service"
+  fil: "%{count} kanta · i-right-click para idagdag sa serbisyo"
+  es: "%{count} canciones · clic derecho para agregar al culto"
+  pt-BR: "%{count} músicas · clique com o botão direito para adicionar ao culto"
+  ko: "곡 %{count}개 · 오른쪽 클릭하여 예배에 추가"
+  id: "%{count} lagu · klik kanan untuk menambahkan ke ibadah"
+
+"Stop filtering by this tag":
+  en: "Stop filtering by this tag"
+  fil: "Itigil ang pag-filter sa tag na ito"
+  es: "Dejar de filtrar por esta etiqueta"
+  pt-BR: "Parar de filtrar por esta tag"
+  ko: "이 태그로 필터링 중지"
+  id: "Berhenti memfilter dengan tag ini"
+
+"Show only songs with this tag":
+  en: "Show only songs with this tag"
+  fil: "Ipakita lang ang mga kantang may tag na ito"
+  es: "Mostrar solo canciones con esta etiqueta"
+  pt-BR: "Mostrar só músicas com esta tag"
+  ko: "이 태그가 있는 곡만 표시"
+  id: "Tampilkan hanya lagu dengan tag ini"
+
+"Title":
+  en: "Title"
+  fil: "Pamagat"
+  es: "Título"
+  pt-BR: "Título"
+  ko: "제목"
+  id: "Judul"
+
+"Alternate title":
+  en: "Alternate title"
+  fil: "Ibang pamagat"
+  es: "Título alternativo"
+  pt-BR: "Título alternativo"
+  ko: "다른 제목"
+  id: "Judul alternatif"
+
+"Song book":
+  en: "Song book"
+  fil: "Aklat ng awit"
+  es: "Himnario"
+  pt-BR: "Hinário"
+  ko: "찬송가집"
+  id: "Buku nyanyian"
+
+"Number":
+  en: "Number"
+  fil: "Numero"
+  es: "Número"
+  pt-BR: "Número"
+  ko: "번호"
+  id: "Nomor"
+
+"[Chorus] on its own line starts a section · blank line starts a slide · [G] before a syllable is a chord for the band":
+  en: "[Chorus] on its own line starts a section · blank line starts a slide · [G] before a syllable is a chord for the band"
+  fil: "Ang [Chorus] sa sariling linya ay nagsisimula ng bahagi · ang blangkong linya ay bagong slide · ang [G] bago ang pantig ay chord para sa banda"
+  es: "[Chorus] en su propia línea inicia una sección · una línea en blanco inicia una diapositiva · [G] antes de una sílaba es un acorde para la banda"
+  pt-BR: "[Chorus] numa linha própria inicia uma seção · linha em branco inicia um slide · [G] antes de uma sílaba é um acorde para a banda"
+  ko: "한 줄에 [Chorus]만 쓰면 섹션이 시작됩니다 · 빈 줄은 새 슬라이드 · 음절 앞의 [G]는 밴드용 코드입니다"
+  id: "[Chorus] di barisnya sendiri memulai bagian · baris kosong memulai slide · [G] sebelum suku kata adalah akor untuk band"
+
+"Put back the lyrics and fields as they were before Clean up":
+  en: "Put back the lyrics and fields as they were before Clean up"
+  fil: "Ibalik ang liriko at mga field gaya bago ang Linisin"
+  es: "Devuelve la letra y los campos a como estaban antes de Ordenar"
+  pt-BR: "Volta a letra e os campos ao que eram antes de Organizar"
+  ko: "정리 전 상태로 가사와 필드를 되돌립니다"
+  id: "Kembalikan lirik dan kolom seperti sebelum Rapikan"
+
+"Clean up":
+  en: "Clean up"
+  fil: "Linisin"
+  es: "Ordenar"
+  pt-BR: "Organizar"
+  ko: "정리"
+  id: "Rapikan"
+
+"Headings to [Section] markers, chord lines above the words inline, a CCLI footer into the empty fields, spacing tidied":
+  en: "Headings to [Section] markers, chord lines above the words inline, a CCLI footer into the empty fields, spacing tidied"
+  fil: "Heading tungong [Section] marker, isinisingit sa liriko ang mga linya ng chord sa itaas nito, CCLI footer sa mga blangkong field, inaayos ang espasyo"
+  es: "Encabezados a marcadores [Section], líneas de acordes sobre la letra integradas en ella, un pie CCLI a los campos vacíos, espaciado ordenado"
+  pt-BR: "Títulos viram marcadores [Section], linhas de acordes acima da letra vão para dentro dela, um rodapé CCLI vai para os campos vazios, espaçamento arrumado"
+  ko: "제목을 [Section] 표시로, 가사 위의 코드 줄을 가사 안으로, CCLI 푸터를 빈 필드로 옮기고 간격을 정리합니다"
+  id: "Judul menjadi penanda [Section], baris akor di atas lirik disisipkan ke dalamnya, footer CCLI ke kolom kosong, spasi dirapikan"
+
+"Translation":
+  en: "Translation"
+  fil: "Salin"
+  es: "Traducción"
+  pt-BR: "Tradução"
+  ko: "번역"
+  id: "Terjemahan"
+
+"Arrangement":
+  en: "Arrangement"
+  fil: "Areglo"
+  es: "Arreglo"
+  pt-BR: "Arranjo"
+  ko: "구성"
+  id: "Aransemen"
+
+"Order":
+  en: "Order"
+  fil: "Pagkakasunod"
+  es: "Orden"
+  pt-BR: "Ordem"
+  ko: "순서"
+  id: "Urutan"
+
+"Key":
+  en: "Key"
+  fil: "Tono"
+  es: "Tono"
+  pt-BR: "Tom"
+  ko: "키"
+  id: "Kunci"
+
+"Transpose":
+  en: "Transpose"
+  fil: "I-transpose"
+  es: "Transponer"
+  pt-BR: "Transpor"
+  ko: "조옮김"
+  id: "Transpos"
+
+"Transpose down a semitone: chords and key":
+  en: "Transpose down a semitone: chords and key"
+  fil: "I-transpose pababa nang kalahating tono: mga chord at tono"
+  es: "Bajar un semitono: acordes y tono"
+  pt-BR: "Descer um semitom: acordes e tom"
+  ko: "반음 내리기: 코드와 키"
+  id: "Turunkan setengah nada: akor dan kunci"
+
+"Transpose up a semitone: chords and key":
+  en: "Transpose up a semitone: chords and key"
+  fil: "I-transpose pataas nang kalahating tono: mga chord at tono"
+  es: "Subir un semitono: acordes y tono"
+  pt-BR: "Subir um semitom: acordes e tom"
+  ko: "반음 올리기: 코드와 키"
+  id: "Naikkan setengah nada: akor dan kunci"
+
+"Tempo":
+  en: "Tempo"
+  fil: "Tempo"
+  es: "Tempo"
+  pt-BR: "Andamento"
+  ko: "템포"
+  id: "Tempo"
+
+"Tags":
+  en: "Tags"
+  fil: "Mga tag"
+  es: "Etiquetas"
+  pt-BR: "Tags"
+  ko: "태그"
+  id: "Tag"
+
+"Copyright":
+  en: "Copyright"
+  fil: "Copyright"
+  es: "Copyright"
+  pt-BR: "Direitos autorais"
+  ko: "저작권"
+  id: "Hak cipta"
+
+"CCLI song number":
+  en: "CCLI song number"
+  fil: "Numero ng kanta sa CCLI"
+  es: "Número de canción CCLI"
+  pt-BR: "Número da música na CCLI"
+  ko: "CCLI 곡 번호"
+  id: "Nomor lagu CCLI"
+
+"Notes":
+  en: "Notes"
+  fil: "Mga tala"
+  es: "Notas"
+  pt-BR: "Notas"
+  ko: "메모"
+  id: "Catatan"
+
+# The copyright line on a song's first slide and its lyric sheets: keep "CCLI" and the number as they are
+
+"CCLI Song # %{number}":
+  en: "CCLI Song # %{number}"
+  fil: "Kanta sa CCLI # %{number}"
+  es: "Canción CCLI n.º %{number}"
+  pt-BR: "Música CCLI nº %{number}"
+  ko: "CCLI 곡 번호 %{number}"
+  id: "Lagu CCLI # %{number}"
+
+"CCLI Licence # %{number}":
+  en: "CCLI Licence # %{number}"
+  fil: "Lisensya sa CCLI # %{number}"
+  es: "Licencia CCLI n.º %{number}"
+  pt-BR: "Licença CCLI nº %{number}"
+  ko: "CCLI 라이선스 번호 %{number}"
+  id: "Lisensi CCLI # %{number}"
+
+"No limit":
+  en: "No limit"
+  fil: "Walang limitasyon"
+  es: "Sin límite"
+  pt-BR: "Sem limite"
+  ko: "제한 없음"
+  id: "Tanpa batas"
+
+"1 line":
+  en: "1 line"
+  fil: "1 linya"
+  es: "1 línea"
+  pt-BR: "1 linha"
+  ko: "1줄"
+  id: "1 baris"
+
+"%{count} lines":
+  en: "%{count} lines"
+  fil: "%{count} linya"
+  es: "%{count} líneas"
+  pt-BR: "%{count} linhas"
+  ko: "%{count}줄"
+  id: "%{count} baris"
+
+# Command palette (palette.rs)
+
+"%{book} %{chapter}:%{verse} to the end":
+  en: "%{book} %{chapter}:%{verse} to the end"
+  fil: "%{book} %{chapter}:%{verse} hanggang dulo"
+  es: "%{book} %{chapter}:%{verse} hasta el final"
+  pt-BR: "%{book} %{chapter}:%{verse} até o fim"
+  ko: "%{book} %{chapter}:%{verse}부터 끝까지"
+  id: "%{book} %{chapter}:%{verse} sampai akhir"
+
+"Black|screen":
+  en: "Black"
+  fil: "Itim"
+  es: "Negro"
+  pt-BR: "Preto"
+  ko: "검은 화면"
+  id: "Hitam"
+
+"Show or hide outputs":
+  en: "Show or hide outputs"
+  fil: "Ipakita o itago ang mga output"
+  es: "Mostrar u ocultar salidas"
+  pt-BR: "Mostrar ou ocultar saídas"
+  ko: "출력 표시 또는 숨기기"
+  id: "Tampilkan atau sembunyikan output"
+
+"Toggle stage display":
+  en: "Toggle stage display"
+  fil: "I-on/i-off ang stage display"
+  es: "Activar o desactivar la pantalla de escenario"
+  pt-BR: "Ligar ou desligar a tela de palco"
+  ko: "무대 화면 켜기/끄기"
+  id: "Nyalakan/matikan layar panggung"
+
+"Start/pause sermon timer":
+  en: "Start/pause sermon timer"
+  fil: "Simulan/i-pause ang timer ng sermon"
+  es: "Iniciar/pausar el temporizador del sermón"
+  pt-BR: "Iniciar/pausar o cronômetro do sermão"
+  ko: "설교 타이머 시작/일시정지"
+  id: "Mulai/jeda pengatur waktu khotbah"
+
+"Next service item":
+  en: "Next service item"
+  fil: "Susunod na item ng serbisyo"
+  es: "Siguiente elemento del culto"
+  pt-BR: "Próximo item do culto"
+  ko: "다음 예배 항목"
+  id: "Item ibadah berikutnya"
+
+"Previous service item":
+  en: "Previous service item"
+  fil: "Nakaraang item ng serbisyo"
+  es: "Elemento anterior del culto"
+  pt-BR: "Item anterior do culto"
+  ko: "이전 예배 항목"
+  id: "Item ibadah sebelumnya"
+
+"Open settings":
+  en: "Open settings"
+  fil: "Buksan ang mga setting"
+  es: "Abrir ajustes"
+  pt-BR: "Abrir ajustes"
+  ko: "설정 열기"
+  id: "Buka pengaturan"
+
+"Actions":
+  en: "Actions"
+  fil: "Mga aksyon"
+  es: "Acciones"
+  pt-BR: "Ações"
+  ko: "동작"
+  id: "Tindakan"
+
+"Search songs, Bible, service items and actions":
+  en: "Search songs, Bible, service items and actions"
+  fil: "Maghanap ng kanta, Bibliya, item ng serbisyo at aksyon"
+  es: "Buscar canciones, Biblia, elementos del culto y acciones"
+  pt-BR: "Buscar músicas, Bíblia, itens do culto e ações"
+  ko: "곡, 성경, 예배 항목, 동작 검색"
+  id: "Cari lagu, Alkitab, item ibadah, dan tindakan"
+
+"Nothing matches":
+  en: "Nothing matches"
+  fil: "Walang tugma"
+  es: "No hay coincidencias"
+  pt-BR: "Nada encontrado"
+  ko: "일치하는 항목 없음"
+  id: "Tidak ada yang cocok"
+
+# Arrangements and a song item's options (arrangements.rs)
+
+"Default":
+  en: "Default"
+  fil: "Default"
+  es: "Predeterminado"
+  pt-BR: "Padrão"
+  ko: "기본값"
+  id: "Bawaan"
+
+"New arrangement…":
+  en: "New arrangement…"
+  fil: "Bagong areglo…"
+  es: "Nuevo arreglo…"
+  pt-BR: "Novo arranjo…"
+  ko: "새 구성…"
+  id: "Aransemen baru…"
+
+"Rename arrangement…":
+  en: "Rename arrangement…"
+  fil: "Palitan ang pangalan ng areglo…"
+  es: "Cambiar nombre del arreglo…"
+  pt-BR: "Renomear arranjo…"
+  ko: "구성 이름 변경…"
+  id: "Ganti nama aransemen…"
+
+"Delete arrangement":
+  en: "Delete arrangement"
+  fil: "I-delete ang areglo"
+  es: "Eliminar arreglo"
+  pt-BR: "Apagar arranjo"
+  ko: "구성 삭제"
+  id: "Hapus aransemen"
+
+"New arrangement":
+  en: "New arrangement"
+  fil: "Bagong areglo"
+  es: "Nuevo arreglo"
+  pt-BR: "Novo arranjo"
+  ko: "새 구성"
+  id: "Aransemen baru"
+
+"e.g. Short":
+  en: "e.g. Short"
+  fil: "hal. Maikli"
+  es: "p. ej., Corto"
+  pt-BR: "ex.: Curto"
+  ko: "예: 짧게"
+  id: "mis. Pendek"
+
+"Rename arrangement":
+  en: "Rename arrangement"
+  fil: "Palitan ang pangalan ng areglo"
+  es: "Cambiar nombre del arreglo"
+  pt-BR: "Renomear arranjo"
+  ko: "구성 이름 변경"
+  id: "Ganti nama aransemen"
+
+"%{name} (not found)":
+  en: "%{name} (not found)"
+  fil: "%{name} (hindi makita)"
+  es: "%{name} (no encontrado)"
+  pt-BR: "%{name} (não encontrado)"
+  ko: "%{name} (찾을 수 없음)"
+  id: "%{name} (tidak ditemukan)"
+
+"%{title} in this service":
+  en: "%{title} in this service"
+  fil: "%{title} sa serbisyong ito"
+  es: "%{title} en este culto"
+  pt-BR: "%{title} neste culto"
+  ko: "이 예배의 %{title}"
+  id: "%{title} di ibadah ini"
+
+"These apply in this service only: the song itself, and loading it from Songs, stay as they are.":
+  en: "These apply in this service only: the song itself, and loading it from Songs, stay as they are."
+  fil: "Sa serbisyong ito lang ito umiiral: hindi nagbabago ang kanta mismo at ang pag-load nito mula sa Mga kanta."
+  es: "Solo se aplican en este culto: la canción en sí, y cargarla desde Canciones, no cambian."
+  pt-BR: "Valem só neste culto: a música em si, e carregá-la em Músicas, continuam iguais."
+  ko: "이 예배에만 적용됩니다. 곡 자체와 곡 탭에서 불러오는 방식은 그대로입니다."
+  id: "Hanya berlaku di ibadah ini: lagu itu sendiri, dan memuatnya dari Lagu, tetap seperti semula."
+
+"Options for this service…":
+  en: "Options for this service…"
+  fil: "Mga opsyon para sa serbisyong ito…"
+  es: "Opciones para este culto…"
+  pt-BR: "Opções para este culto…"
+  ko: "이 예배용 옵션…"
+  id: "Opsi untuk ibadah ini…"
+
+"Arrangement \"%{name}\" in this service":
+  en: "Arrangement \"%{name}\" in this service"
+  fil: "Areglong \"%{name}\" sa serbisyong ito"
+  es: "Arreglo \"%{name}\" en este culto"
+  pt-BR: "Arranjo \"%{name}\" neste culto"
+  ko: "이 예배의 구성 \"%{name}\""
+  id: "Aransemen \"%{name}\" di ibadah ini"
+
+"Theme \"%{name}\" in this service":
+  en: "Theme \"%{name}\" in this service"
+  fil: "Temang \"%{name}\" sa serbisyong ito"
+  es: "Tema \"%{name}\" en este culto"
+  pt-BR: "Tema \"%{name}\" neste culto"
+  ko: "이 예배의 테마 \"%{name}\""
+  id: "Tema \"%{name}\" di ibadah ini"
+
+"Lines per slide in this service: %{lines}":
+  en: "Lines per slide in this service: %{lines}"
+  fil: "Linya bawat slide sa serbisyong ito: %{lines}"
+  es: "Líneas por diapositiva en este culto: %{lines}"
+  pt-BR: "Linhas por slide neste culto: %{lines}"
+  ko: "이 예배의 슬라이드당 줄 수: %{lines}"
+  id: "Baris per slide di ibadah ini: %{lines}"
+
+"No translation":
+  en: "No translation"
+  fil: "Walang salin"
+  es: "Sin traducción"
+  pt-BR: "Sem tradução"
+  ko: "번역 없음"
+  id: "Tanpa terjemahan"
+
+"Translation hidden in this service":
+  en: "Translation hidden in this service"
+  fil: "Nakatago ang salin sa serbisyong ito"
+  es: "Traducción oculta en este culto"
+  pt-BR: "Tradução oculta neste culto"
+  ko: "이 예배에서 번역 숨김"
+  id: "Terjemahan disembunyikan di ibadah ini"
+
+"The song has no arrangement \"%{name}\" any more: it plays in its default order":
+  en: "The song has no arrangement \"%{name}\" any more: it plays in its default order"
+  fil: "Wala nang areglong \"%{name}\" ang kanta: ipapakita ito sa default na pagkakasunod"
+  es: "La canción ya no tiene el arreglo \"%{name}\": se muestra en su orden predeterminado"
+  pt-BR: "A música não tem mais o arranjo \"%{name}\": ela segue a ordem padrão"
+  ko: "곡에 더 이상 \"%{name}\" 구성이 없습니다. 기본 순서로 진행됩니다"
+  id: "Lagu tidak lagi memiliki aransemen \"%{name}\": lagu diputar dalam urutan bawaan"
+
+"Default order":
+  en: "Default order"
+  fil: "Default na pagkakasunod"
+  es: "Orden predeterminado"
+  pt-BR: "Ordem padrão"
+  ko: "기본 순서"
+  id: "Urutan bawaan"
+
+"The song's theme":
+  en: "The song's theme"
+  fil: "Tema ng kanta"
+  es: "Tema de la canción"
+  pt-BR: "Tema da música"
+  ko: "곡의 테마"
+  id: "Tema lagu"
+
+"The song's setting":
+  en: "The song's setting"
+  fil: "Setting ng kanta"
+  es: "Ajuste de la canción"
+  pt-BR: "Ajuste da música"
+  ko: "곡의 설정"
+  id: "Pengaturan lagu"
+
+"Show the translation":
+  en: "Show the translation"
+  fil: "Ipakita ang salin"
+  es: "Mostrar la traducción"
+  pt-BR: "Mostrar a tradução"
+  ko: "번역 표시"
+  id: "Tampilkan terjemahan"
+
+"Hide the translation":
+  en: "Hide the translation"
+  fil: "Itago ang salin"
+  es: "Ocultar la traducción"
+  pt-BR: "Ocultar a tradução"
+  ko: "번역 숨기기"
+  id: "Sembunyikan terjemahan"
+
+"There's already an arrangement called \"%{name}\"":
+  en: "There's already an arrangement called \"%{name}\""
+  fil: "May areglo nang tinatawag na \"%{name}\""
+  es: "Ya hay un arreglo llamado \"%{name}\""
+  pt-BR: "Já existe um arranjo chamado \"%{name}\""
+  ko: "\"%{name}\"(이)라는 구성이 이미 있습니다"
+  id: "Sudah ada aransemen bernama \"%{name}\""
+
+# Check service (readiness.rs)
+
+"The song was deleted":
+  en: "The song was deleted"
+  fil: "Na-delete ang kanta"
+  es: "La canción se eliminó"
+  pt-BR: "A música foi apagada"
+  ko: "곡이 삭제되었습니다"
+  id: "Lagu telah dihapus"
+
+"Its Bible translation was removed":
+  en: "Its Bible translation was removed"
+  fil: "Inalis ang bersyon nito ng Bibliya"
+  es: "Se quitó su versión de la Biblia"
+  pt-BR: "A versão da Bíblia foi removida"
+  ko: "해당 성경 역본이 제거되었습니다"
+  id: "Versi Alkitabnya telah dihapus"
+
+"Its second translation was removed: it shows in one language":
+  en: "Its second translation was removed: it shows in one language"
+  fil: "Inalis ang ikalawang bersyon nito: sa isang wika lang ito ipapakita"
+  es: "Se quitó su segunda versión: se muestra en un solo idioma"
+  pt-BR: "A segunda versão foi removida: aparece em um só idioma"
+  ko: "두 번째 역본이 제거되었습니다. 한 언어로만 표시됩니다"
+  id: "Versi keduanya telah dihapus: tampil dalam satu bahasa"
+
+"No text, and its theme has no image or video: it shows a blank screen":
+  en: "No text, and its theme has no image or video: it shows a blank screen"
+  fil: "Walang teksto, at walang larawan o video ang tema nito: blangkong screen ang ipapakita"
+  es: "Sin texto, y su tema no tiene imagen ni video: muestra una pantalla vacía"
+  pt-BR: "Sem texto, e o tema não tem imagem nem vídeo: mostra uma tela vazia"
+  ko: "텍스트가 없고 테마에 이미지나 동영상도 없습니다. 빈 화면이 표시됩니다"
+  id: "Tidak ada teks, dan temanya tidak punya gambar atau video: layar kosong yang tampil"
+
+"Counts down to %{time}, which has passed: it shows 0:00":
+  en: "Counts down to %{time}, which has passed: it shows 0:00"
+  fil: "Nagbibilang pababa hanggang %{time}, na lumipas na: 0:00 ang ipapakita"
+  es: "Cuenta hasta las %{time}, que ya pasó: muestra 0:00"
+  pt-BR: "Conta até %{time}, que já passou: mostra 0:00"
+  ko: "%{time}까지 카운트다운하는데 이미 지났습니다. 0:00이 표시됩니다"
+  id: "Menghitung mundur ke %{time}, yang sudah lewat: tampil 0:00"
+
+"Saved by a newer version of Worship Badi":
+  en: "Saved by a newer version of Worship Badi"
+  fil: "Na-save ng mas bagong bersyon ng Worship Badi"
+  es: "Guardado por una versión más nueva de Worship Badi"
+  pt-BR: "Salvo por uma versão mais nova do Worship Badi"
+  ko: "Worship Badi 최신 버전에서 저장되었습니다"
+  id: "Disimpan oleh versi Worship Badi yang lebih baru"
+
+"No planned length: the times after it count it as taking none":
+  en: "No planned length: the times after it count it as taking none"
+  fil: "Walang planong haba: itinuturing itong walang tagal sa mga oras pagkatapos nito"
+  es: "Sin duración prevista: los horarios siguientes cuentan que no dura nada"
+  pt-BR: "Sem duração prevista: os horários seguintes contam que não dura nada"
+  ko: "예정 길이가 없습니다. 이후 시간은 이 항목을 0분으로 계산합니다"
+  id: "Tidak ada durasi rencana: waktu sesudahnya menganggapnya tidak memakan waktu"
+
+"Its file was deleted from the media bin":
+  en: "Its file was deleted from the media bin"
+  fil: "Na-delete ang file nito sa media bin"
+  es: "Su archivo se eliminó de la galería multimedia"
+  pt-BR: "O arquivo foi apagado da galeria de mídia"
+  ko: "파일이 미디어 보관함에서 삭제되었습니다"
+  id: "Berkasnya dihapus dari koleksi media"
+
+"%{n} of its %{total} files were deleted from the media bin":
+  en: "%{n} of its %{total} files were deleted from the media bin"
+  fil: "%{n} sa %{total} file nito ang na-delete sa media bin"
+  es: "Se eliminaron %{n} de sus %{total} archivos de la galería multimedia"
+  pt-BR: "%{n} dos %{total} arquivos foram apagados da galeria de mídia"
+  ko: "파일 %{total}개 중 %{n}개가 미디어 보관함에서 삭제되었습니다"
+  id: "%{n} dari %{total} berkasnya dihapus dari koleksi media"
+
+"The file of \"%{name}\" is missing from the library folder":
+  en: "The file of \"%{name}\" is missing from the library folder"
+  fil: "Nawawala sa library folder ang file ng \"%{name}\""
+  es: "Falta el archivo de \"%{name}\" en la carpeta de la biblioteca"
+  pt-BR: "O arquivo de \"%{name}\" está faltando na pasta da biblioteca"
+  ko: "라이브러리 폴더에 \"%{name}\"의 파일이 없습니다"
+  id: "Berkas \"%{name}\" tidak ada di folder pustaka"
+
+"Order: %{problem}":
+  en: "Order: %{problem}"
+  fil: "Pagkakasunod: %{problem}"
+  es: "Orden: %{problem}"
+  pt-BR: "Ordem: %{problem}"
+  ko: "순서: %{problem}"
+  id: "Urutan: %{problem}"
+
+"No CCLI song number":
+  en: "No CCLI song number"
+  fil: "Walang numero ng kanta sa CCLI"
+  es: "Sin número de canción CCLI"
+  pt-BR: "Sem número da música na CCLI"
+  ko: "CCLI 곡 번호 없음"
+  id: "Tidak ada nomor lagu CCLI"
+
+"No copyright":
+  en: "No copyright"
+  fil: "Walang copyright"
+  es: "Sin copyright"
+  pt-BR: "Sem direitos autorais"
+  ko: "저작권 정보 없음"
+  id: "Tidak ada hak cipta"
+
+"Theme \"%{theme}\" is missing its background file \"%{file}\"":
+  en: "Theme \"%{theme}\" is missing its background file \"%{file}\""
+  fil: "Nawawala ang background file na \"%{file}\" ng temang \"%{theme}\""
+  es: "Al tema \"%{theme}\" le falta su archivo de fondo \"%{file}\""
+  pt-BR: "O tema \"%{theme}\" está sem o arquivo de fundo \"%{file}\""
+  ko: "테마 \"%{theme}\"의 배경 파일 \"%{file}\"이(가) 없습니다"
+  id: "Tema \"%{theme}\" kehilangan berkas latar \"%{file}\""
+
+"This service has no items yet.":
+  en: "This service has no items yet."
+  fil: "Wala pang item ang serbisyong ito."
+  es: "Este culto aún no tiene elementos."
+  pt-BR: "Este culto ainda não tem itens."
+  ko: "이 예배에는 아직 항목이 없습니다."
+  id: "Ibadah ini belum punya item."
+
+"Ready: nothing to fix in its 1 item.":
+  en: "Ready: nothing to fix in its 1 item."
+  fil: "Handa na: walang aayusin sa 1 item nito."
+  es: "Listo: nada que corregir en su único elemento."
+  pt-BR: "Pronto: nada a corrigir no seu único item."
+  ko: "준비 완료: 항목 1개에 고칠 것이 없습니다."
+  id: "Siap: tidak ada yang perlu diperbaiki di 1 item-nya."
+
+"Ready: nothing to fix in its %{count} items.":
+  en: "Ready: nothing to fix in its %{count} items."
+  fil: "Handa na: walang aayusin sa %{count} item nito."
+  es: "Listo: nada que corregir en sus %{count} elementos."
+  pt-BR: "Pronto: nada a corrigir nos seus %{count} itens."
+  ko: "준비 완료: 항목 %{count}개에 고칠 것이 없습니다."
+  id: "Siap: tidak ada yang perlu diperbaiki di %{count} item-nya."
+
+"Select":
+  en: "Select"
+  fil: "Piliin"
+  es: "Seleccionar"
+  pt-BR: "Selecionar"
+  ko: "선택"
+  id: "Pilih"
+
+"Check \"%{name}\"":
+  en: "Check \"%{name}\""
+  fil: "Suriin ang \"%{name}\""
+  es: "Revisar \"%{name}\""
+  pt-BR: "Verificar \"%{name}\""
+  ko: "\"%{name}\" 점검"
+  id: "Periksa \"%{name}\""
+
+# Service packages and the Inbox menu (packages.rs)
+
+"Exported \"%{name}\" to %{path}":
+  en: "Exported \"%{name}\" to %{path}"
+  fil: "Na-export ang \"%{name}\" sa %{path}"
+  es: "Se exportó \"%{name}\" a %{path}"
+  pt-BR: "\"%{name}\" exportado para %{path}"
+  ko: "\"%{name}\"을(를) %{path}(으)로 내보냈습니다"
+  id: "\"%{name}\" diekspor ke %{path}"
+
+"Imported service":
+  en: "Imported service"
+  fil: "Na-import na serbisyo"
+  es: "Culto importado"
+  pt-BR: "Culto importado"
+  ko: "가져온 예배"
+  id: "Ibadah impor"
+
+"Inbox, nothing new":
+  en: "Inbox, nothing new"
+  fil: "Inbox, walang bago"
+  es: "Bandeja de entrada, nada nuevo"
+  pt-BR: "Caixa de entrada, nada novo"
+  ko: "수신함, 새 항목 없음"
+  id: "Kotak masuk, tidak ada yang baru"
+
+"Inbox, 1 new file":
+  en: "Inbox, 1 new file"
+  fil: "Inbox, 1 bagong file"
+  es: "Bandeja de entrada, 1 archivo nuevo"
+  pt-BR: "Caixa de entrada, 1 arquivo novo"
+  ko: "수신함, 새 파일 1개"
+  id: "Kotak masuk, 1 berkas baru"
+
+"Inbox, %{count} new files":
+  en: "Inbox, %{count} new files"
+  fil: "Inbox, %{count} bagong file"
+  es: "Bandeja de entrada, %{count} archivos nuevos"
+  pt-BR: "Caixa de entrada, %{count} arquivos novos"
+  ko: "수신함, 새 파일 %{count}개"
+  id: "Kotak masuk, %{count} berkas baru"
+
+"New service packages and song files in the inbox folder":
+  en: "New service packages and song files in the inbox folder"
+  fil: "Mga bagong service package at song file sa inbox folder"
+  es: "Paquetes de culto y archivos de canciones nuevos en la carpeta de entrada"
+  pt-BR: "Pacotes de culto e arquivos de música novos na pasta de entrada"
+  ko: "수신함 폴더의 새 예배 패키지와 곡 파일"
+  id: "Paket ibadah dan berkas lagu baru di folder kotak masuk"
+
+"Dismiss":
+  en: "Dismiss"
+  fil: "Balewalain"
+  es: "Descartar"
+  pt-BR: "Dispensar"
+  ko: "무시"
+  id: "Abaikan"
+
+"Nothing new":
+  en: "Nothing new"
+  fil: "Walang bago"
+  es: "Nada nuevo"
+  pt-BR: "Nada novo"
+  ko: "새 항목 없음"
+  id: "Tidak ada yang baru"
+
+"Check inbox":
+  en: "Check inbox"
+  fil: "Suriin ang inbox"
+  es: "Revisar la bandeja de entrada"
+  pt-BR: "Verificar a caixa de entrada"
+  ko: "수신함 확인"
+  id: "Periksa kotak masuk"
+
+# Bible tab (scripture.rs)
+
+"Imported %{name} (1 verse)":
+  en: "Imported %{name} (1 verse)"
+  fil: "Na-import ang %{name} (1 talata)"
+  es: "Se importó %{name} (1 versículo)"
+  pt-BR: "Importado: %{name} (1 versículo)"
+  ko: "%{name} 가져옴 (1절)"
+  id: "%{name} diimpor (1 ayat)"
+
+"Imported %{name} (%{count} verses)":
+  en: "Imported %{name} (%{count} verses)"
+  fil: "Na-import ang %{name} (%{count} talata)"
+  es: "Se importó %{name} (%{count} versículos)"
+  pt-BR: "Importado: %{name} (%{count} versículos)"
+  ko: "%{name} 가져옴 (%{count}절)"
+  id: "%{name} diimpor (%{count} ayat)"
+
+"Remove \"%{name}\"?":
+  en: "Remove \"%{name}\"?"
+  fil: "Alisin ang \"%{name}\"?"
+  es: "¿Quitar \"%{name}\"?"
+  pt-BR: "Remover \"%{name}\"?"
+  ko: "\"%{name}\"을(를) 제거할까요?"
+  id: "Hapus \"%{name}\"?"
+
+"You can import the XML file again later.":
+  en: "You can import the XML file again later."
+  fil: "Maaari mong i-import muli ang XML file mamaya."
+  es: "Puedes volver a importar el archivo XML más tarde."
+  pt-BR: "Você pode importar o arquivo XML de novo depois."
+  ko: "나중에 XML 파일을 다시 가져올 수 있습니다."
+  id: "Anda dapat mengimpor berkas XML lagi nanti."
+
+"No reference or verse matches \"%{input}\"":
+  en: "No reference or verse matches \"%{input}\""
+  fil: "Walang sanggunian o talatang tugma sa \"%{input}\""
+  es: "Ninguna referencia ni versículo coincide con \"%{input}\""
+  pt-BR: "Nenhuma referência ou versículo corresponde a \"%{input}\""
+  ko: "\"%{input}\"와(과) 일치하는 장절이나 구절이 없습니다"
+  id: "Tidak ada referensi atau ayat yang cocok dengan \"%{input}\""
+
+"That chapter isn't in this Bible":
+  en: "That chapter isn't in this Bible"
+  fil: "Wala ang kabanatang iyon sa Bibliyang ito"
+  es: "Ese capítulo no está en esta Biblia"
+  pt-BR: "Esse capítulo não está nesta Bíblia"
+  ko: "이 성경에 해당 장이 없습니다"
+  id: "Pasal itu tidak ada di Alkitab ini"
+
+"Type a reference, or words to search for":
+  en: "Type a reference, or words to search for"
+  fil: "Mag-type ng sanggunian, o mga salitang hahanapin"
+  es: "Escribe una referencia o palabras para buscar"
+  pt-BR: "Digite uma referência ou palavras para buscar"
+  ko: "장절이나 검색할 단어를 입력하세요"
+  id: "Ketik referensi, atau kata yang ingin dicari"
+
+"Search for \"%{input}\"":
+  en: "Search for \"%{input}\""
+  fil: "Hanapin ang \"%{input}\""
+  es: "Buscar \"%{input}\""
+  pt-BR: "Buscar \"%{input}\""
+  ko: "\"%{input}\" 검색"
+  id: "Cari \"%{input}\""
+
+"No Bibles yet":
+  en: "No Bibles yet"
+  fil: "Wala pang Bibliya"
+  es: "Aún no hay Biblias"
+  pt-BR: "Nenhuma Bíblia ainda"
+  ko: "아직 성경이 없습니다"
+  id: "Belum ada Alkitab"
+
+"Import a Zefania, OSIS, Beblia or OpenSong XML Bible to get started.":
+  en: "Import a Zefania, OSIS, Beblia or OpenSong XML Bible to get started."
+  fil: "Mag-import ng Zefania, OSIS, Beblia o OpenSong XML na Bibliya para makapagsimula."
+  es: "Importa una Biblia XML de Zefania, OSIS, Beblia u OpenSong para empezar."
+  pt-BR: "Importe uma Bíblia XML Zefania, OSIS, Beblia ou OpenSong para começar."
+  ko: "시작하려면 Zefania, OSIS, Beblia 또는 OpenSong XML 성경을 가져오세요."
+  id: "Impor Alkitab XML Zefania, OSIS, Beblia, atau OpenSong untuk memulai."
+
+"Import Bible…":
+  en: "Import Bible…"
+  fil: "I-import ang Bibliya…"
+  es: "Importar Biblia…"
+  pt-BR: "Importar Bíblia…"
+  ko: "성경 가져오기…"
+  id: "Impor Alkitab…"
+
+"Second translation":
+  en: "Second translation"
+  fil: "Ikalawang bersyon"
+  es: "Segunda versión"
+  pt-BR: "Segunda versão"
+  ko: "두 번째 역본"
+  id: "Versi kedua"
+
+"A second translation under each verse":
+  en: "A second translation under each verse"
+  fil: "Ikalawang bersyon sa ilalim ng bawat talata"
+  es: "Una segunda versión bajo cada versículo"
+  pt-BR: "Uma segunda versão sob cada versículo"
+  ko: "각 절 아래에 두 번째 역본"
+  id: "Versi kedua di bawah setiap ayat"
+
+"Remove \"%{name}\"…":
+  en: "Remove \"%{name}\"…"
+  fil: "Alisin ang \"%{name}\"…"
+  es: "Quitar \"%{name}\"…"
+  pt-BR: "Remover \"%{name}\"…"
+  ko: "\"%{name}\" 제거…"
+  id: "Hapus \"%{name}\"…"
+
+"OLD TESTAMENT":
+  en: "OLD TESTAMENT"
+  fil: "LUMANG TIPAN"
+  es: "ANTIGUO TESTAMENTO"
+  pt-BR: "ANTIGO TESTAMENTO"
+  ko: "구약"
+  id: "PERJANJIAN LAMA"
+
+"NEW TESTAMENT":
+  en: "NEW TESTAMENT"
+  fil: "BAGONG TIPAN"
+  es: "NUEVO TESTAMENTO"
+  pt-BR: "NOVO TESTAMENTO"
+  ko: "신약"
+  id: "PERJANJIAN BARU"
+
+"Books":
+  en: "Books"
+  fil: "Mga aklat"
+  es: "Libros"
+  pt-BR: "Livros"
+  ko: "책"
+  id: "Kitab"
+
+"Chapter %{n}":
+  en: "Chapter %{n}"
+  fil: "Kabanata %{n}"
+  es: "Capítulo %{n}"
+  pt-BR: "Capítulo %{n}"
+  ko: "%{n}장"
+  id: "Pasal %{n}"
+
+"FIRST 200 MATCHES":
+  en: "FIRST 200 MATCHES"
+  fil: "UNANG 200 TUGMA"
+  es: "PRIMERAS 200 COINCIDENCIAS"
+  pt-BR: "PRIMEIROS 200 RESULTADOS"
+  ko: "처음 200개 결과"
+  id: "200 HASIL PERTAMA"
+
+"1 MATCH":
+  en: "1 MATCH"
+  fil: "1 TUGMA"
+  es: "1 COINCIDENCIA"
+  pt-BR: "1 RESULTADO"
+  ko: "결과 1개"
+  id: "1 HASIL"
+
+"%{count} MATCHES":
+  en: "%{count} MATCHES"
+  fil: "%{count} TUGMA"
+  es: "%{count} COINCIDENCIAS"
+  pt-BR: "%{count} RESULTADOS"
+  ko: "결과 %{count}개"
+  id: "%{count} HASIL"
+
+"Clear results":
+  en: "Clear results"
+  fil: "I-clear ang mga resulta"
+  es: "Limpiar resultados"
+  pt-BR: "Limpar resultados"
+  ko: "결과 지우기"
+  id: "Bersihkan hasil"
+
+# worshipbadi:// commands and dropped files (commands.rs)
+
+"The service has no item %{n}":
+  en: "The service has no item %{n}"
+  fil: "Walang item %{n} ang serbisyo"
+  es: "El culto no tiene el elemento %{n}"
+  pt-BR: "O culto não tem o item %{n}"
+  ko: "예배에 %{n}번 항목이 없습니다"
+  id: "Ibadah tidak punya item %{n}"
+
+"No song matches \"%{title}\"":
+  en: "No song matches \"%{title}\""
+  fil: "Walang kantang tugma sa \"%{title}\""
+  es: "Ninguna canción coincide con \"%{title}\""
+  pt-BR: "Nenhuma música corresponde a \"%{title}\""
+  ko: "\"%{title}\"와(과) 일치하는 곡이 없습니다"
+  id: "Tidak ada lagu yang cocok dengan \"%{title}\""
+
+"\"%{text}\" isn't a reference in this Bible":
+  en: "\"%{text}\" isn't a reference in this Bible"
+  fil: "Hindi sanggunian sa Bibliyang ito ang \"%{text}\""
+  es: "\"%{text}\" no es una referencia de esta Biblia"
+  pt-BR: "\"%{text}\" não é uma referência desta Bíblia"
+  ko: "\"%{text}\"은(는) 이 성경의 장절이 아닙니다"
+  id: "\"%{text}\" bukan referensi di Alkitab ini"
+
+"Import a Bible first":
+  en: "Import a Bible first"
+  fil: "Mag-import muna ng Bibliya"
+  es: "Primero importa una Biblia"
+  pt-BR: "Importe uma Bíblia primeiro"
+  ko: "먼저 성경을 가져오세요"
+  id: "Impor Alkitab terlebih dahulu"
+
+"Not imported: %{files}. Drop song files, Bible XML, service packages or media here.":
+  en: "Not imported: %{files}. Drop song files, Bible XML, service packages or media here."
+  fil: "Hindi na-import: %{files}. I-drop dito ang mga song file, Bible XML, service package o media."
+  es: "No importado: %{files}. Suelta aquí archivos de canciones, Biblias XML, paquetes de culto o multimedia."
+  pt-BR: "Não importado: %{files}. Solte aqui arquivos de música, Bíblias XML, pacotes de culto ou mídia."
+  ko: "가져오지 않음: %{files}. 곡 파일, 성경 XML, 예배 패키지 또는 미디어를 여기에 놓으세요."
+  id: "Tidak diimpor: %{files}. Letakkan berkas lagu, XML Alkitab, paket ibadah, atau media di sini."
+
+# Print dialog, run sheets and lyric sheets (print/)
+
+"US Letter":
+  en: "US Letter"
+  fil: "US Letter"
+  es: "Carta (EE. UU.)"
+  pt-BR: "Carta (EUA)"
+  ko: "US 레터"
+  id: "US Letter"
+
+"Narrow":
+  en: "Narrow"
+  fil: "Makitid"
+  es: "Estrecho"
+  pt-BR: "Estreita"
+  ko: "좁게"
+  id: "Sempit"
+
+"Normal":
+  en: "Normal"
+  fil: "Normal"
+  es: "Normal"
+  pt-BR: "Normal"
+  ko: "보통"
+  id: "Normal"
+
+"Wide":
+  en: "Wide"
+  fil: "Malapad"
+  es: "Ancho"
+  pt-BR: "Larga"
+  ko: "넓게"
+  id: "Lebar"
+
+"Small":
+  en: "Small"
+  fil: "Maliit"
+  es: "Pequeño"
+  pt-BR: "Pequeno"
+  ko: "작게"
+  id: "Kecil"
+
+"Large":
+  en: "Large"
+  fil: "Malaki"
+  es: "Grande"
+  pt-BR: "Grande"
+  ko: "크게"
+  id: "Besar"
+
+"%{tempo} BPM":
+  en: "%{tempo} BPM"
+  fil: "%{tempo} BPM"
+  es: "%{tempo} BPM"
+  pt-BR: "%{tempo} BPM"
+  ko: "%{tempo} BPM"
+  id: "%{tempo} BPM"
+
+"Order: %{order}":
+  en: "Order: %{order}"
+  fil: "Pagkakasunod: %{order}"
+  es: "Orden: %{order}"
+  pt-BR: "Ordem: %{order}"
+  ko: "순서: %{order}"
+  id: "Urutan: %{order}"
+
+"Bible passage · %{version}":
+  en: "Bible passage · %{version}"
+  fil: "Sipi ng Bibliya · %{version}"
+  es: "Pasaje bíblico · %{version}"
+  pt-BR: "Passagem bíblica · %{version}"
+  ko: "성경 본문 · %{version}"
+  id: "Bacaan Alkitab · %{version}"
+
+"Printed %{date}":
+  en: "Printed %{date}"
+  fil: "Na-print %{date}"
+  es: "Impreso el %{date}"
+  pt-BR: "Impresso em %{date}"
+  ko: "%{date} 인쇄"
+  id: "Dicetak %{date}"
+
+"Page %{n} of %{total}":
+  en: "Page %{n} of %{total}"
+  fil: "Pahina %{n} ng %{total}"
+  es: "Página %{n} de %{total}"
+  pt-BR: "Página %{n} de %{total}"
+  ko: "%{total}쪽 중 %{n}쪽"
+  id: "Halaman %{n} dari %{total}"
+
+"Run sheet":
+  en: "Run sheet"
+  fil: "Run sheet"
+  es: "Orden del culto"
+  pt-BR: "Roteiro do culto"
+  ko: "예배 순서지"
+  id: "Susunan acara"
+
+"Lyric sheets for this service":
+  en: "Lyric sheets for this service"
+  fil: "Mga lyric sheet para sa serbisyong ito"
+  es: "Hojas de letras de este culto"
+  pt-BR: "Folhas de letras deste culto"
+  ko: "이 예배의 가사지"
+  id: "Lembar lirik untuk ibadah ini"
+
+"This song":
+  en: "This song"
+  fil: "Ang kantang ito"
+  es: "Esta canción"
+  pt-BR: "Esta música"
+  ko: "이 곡"
+  id: "Lagu ini"
+
+"Paper":
+  en: "Paper"
+  fil: "Papel"
+  es: "Papel"
+  pt-BR: "Papel"
+  ko: "용지"
+  id: "Kertas"
+
+"Margins":
+  en: "Margins"
+  fil: "Mga margin"
+  es: "Márgenes"
+  pt-BR: "Margens"
+  ko: "여백"
+  id: "Margin"
+
+"Columns":
+  en: "Columns"
+  fil: "Mga column"
+  es: "Columnas"
+  pt-BR: "Colunas"
+  ko: "단"
+  id: "Kolom"
+
+"One":
+  en: "One"
+  fil: "Isa"
+  es: "Una"
+  pt-BR: "Uma"
+  ko: "1단"
+  id: "Satu"
+
+"Two":
+  en: "Two"
+  fil: "Dalawa"
+  es: "Dos"
+  pt-BR: "Duas"
+  ko: "2단"
+  id: "Dua"
+
+"Each song on a new page":
+  en: "Each song on a new page"
+  fil: "Bawat kanta sa bagong pahina"
+  es: "Cada canción en una página nueva"
+  pt-BR: "Cada música em uma página nova"
+  ko: "곡마다 새 페이지에"
+  id: "Setiap lagu di halaman baru"
+
+"Nothing to print. Open a service or load a song first.":
+  en: "Nothing to print. Open a service or load a song first."
+  fil: "Walang ipi-print. Magbukas muna ng serbisyo o mag-load ng kanta."
+  es: "No hay nada que imprimir. Abre un culto o carga una canción primero."
+  pt-BR: "Nada para imprimir. Abra um culto ou carregue uma música primeiro."
+  ko: "인쇄할 것이 없습니다. 먼저 예배를 열거나 곡을 불러오세요."
+  id: "Tidak ada yang bisa dicetak. Buka ibadah atau muat lagu terlebih dahulu."
+
+"Print":
+  en: "Print"
+  fil: "I-print"
+  es: "Imprimir"
+  pt-BR: "Imprimir"
+  ko: "인쇄"
+  id: "Cetak"
+
+"Save PDF…":
+  en: "Save PDF…"
+  fil: "I-save ang PDF…"
+  es: "Guardar PDF…"
+  pt-BR: "Salvar PDF…"
+  ko: "PDF 저장…"
+  id: "Simpan PDF…"
+
+"Open in Preview":
+  en: "Open in Preview"
+  fil: "Buksan sa Preview"
+  es: "Abrir en Vista Previa"
+  pt-BR: "Abrir no Pré-Visualização"
+  ko: "미리보기에서 열기"
+  id: "Buka di Pratinjau"
+
+"There's nothing to print for that.":
+  en: "There's nothing to print for that."
+  fil: "Walang ipi-print para diyan."
+  es: "No hay nada que imprimir para eso."
+  pt-BR: "Não há nada para imprimir nisso."
+  ko: "해당 항목에는 인쇄할 것이 없습니다."
+  id: "Tidak ada yang bisa dicetak untuk itu."
+
+"Saved %{path}":
+  en: "Saved %{path}"
+  fil: "Na-save ang %{path}"
+  es: "Se guardó %{path}"
+  pt-BR: "Salvo: %{path}"
+  ko: "%{path}에 저장했습니다"
+  id: "Tersimpan: %{path}"

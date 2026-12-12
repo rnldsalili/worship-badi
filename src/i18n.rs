@@ -80,9 +80,32 @@ fn system_languages() -> Vec<String> {
     objc2_foundation::NSLocale::preferredLanguages().iter().map(|tag| tag.to_string()).collect()
 }
 
+/// The locale for dates and times: the app's language with the Mac's region and preferences
+/// ("es" + en_PH → es_PH), so a date reads in the interface language but keeps local conventions.
+pub fn formatter_locale() -> objc2::rc::Retained<objc2_foundation::NSLocale> {
+    use objc2_foundation::{NSLocale, NSString};
+    let mac = NSLocale::currentLocale();
+    match locale_id(&rust_i18n::locale(), &mac.localeIdentifier().to_string()) {
+        Some(id) => NSLocale::localeWithLocaleIdentifier(&NSString::from_str(&id)),
+        None => mac,
+    }
+}
+
+/// The Mac's locale identifier with its language swapped for `app`'s; None when it already
+/// speaks it, so its own settings (a 24-hour clock…) stay as they are.
+fn locale_id(app: &str, mac: &str) -> Option<String> {
+    if supported(mac) == Some(app) {
+        return None;
+    }
+    let lang = app.split('-').next().unwrap_or(app);
+    // The region and any @keywords stay: "en_PH@rg=phzzzz" → "es_PH@rg=phzzzz".
+    let rest = mac.find(['_', '@']).map_or("", |at| &mac[at..]);
+    Some(format!("{lang}{rest}"))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{LANGUAGES, resolve};
+    use super::{LANGUAGES, locale_id, resolve};
     use std::collections::{BTreeMap, BTreeSet};
     use std::path::{Path, PathBuf};
 
@@ -99,6 +122,15 @@ mod tests {
         for (code, _) in LANGUAGES {
             assert_eq!(resolve(code, &[]), code);
         }
+    }
+
+    #[test]
+    fn dates_take_the_app_language_and_the_mac_region() {
+        assert_eq!(locale_id("es", "en_PH"), Some("es_PH".into()));
+        assert_eq!(locale_id("pt-BR", "en_US@rg=gbzzzz"), Some("pt_US@rg=gbzzzz".into()));
+        assert_eq!(locale_id("ko", "en"), Some("ko".into()));
+        assert_eq!(locale_id("en", "en_GB"), None, "the Mac's own locale, preferences included");
+        assert_eq!(locale_id("fil", "tl_PH"), None);
     }
 
     /// Tests run in English: rust-i18n's locale is one global for the process and tests run in

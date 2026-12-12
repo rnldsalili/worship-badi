@@ -42,12 +42,25 @@ fn matches(query: &str, text: &str) -> bool {
     query.to_lowercase().split_whitespace().all(|w| text.contains(w))
 }
 
+/// Whether `query` finds the palette label `label` (an English key) in the language `locale` or
+/// in English, so steps written for the English app still work.
+fn label_matches(query: &str, label: &str, locale: &str) -> bool {
+    matches(query, label.split('|').next().unwrap_or(label)) || matches(query, &t!(label, locale = locale))
+}
+
+/// A key's description in the shortcuts sheet, so the palette and the sheet name it alike.
+fn shortcut(key: &str) -> &'static str {
+    shortcuts::SHORTCUTS.iter().find(|s| s.keys.contains(&key)).map_or("", |s| s.what)
+}
+
 /// "John 3", "John 3:16", "John 3:16–18", "John 3:16 to the end".
 pub(super) fn reference_label(book: &str, r: &Reference) -> String {
     match (r.verse_start, r.verse_end) {
         (None, _) => format!("{book} {}", r.chapter),
         (Some(s), None) => format!("{book} {}:{s}", r.chapter),
-        (Some(s), Some(u32::MAX)) => format!("{book} {}:{s} to the end", r.chapter),
+        (Some(s), Some(u32::MAX)) => {
+            t!("%{book} %{chapter}:%{verse} to the end", book = book, chapter = r.chapter, verse = s).into()
+        }
         (Some(s), Some(e)) => format!("{book} {}:{s}–{e}", r.chapter),
     }
 }
@@ -143,13 +156,13 @@ impl Operator {
             let label = if s.author.is_empty() { s.title.clone() } else { format!("{} · {}", s.title, s.author) };
             (CommandItem::new().icon(IconName::Music).label(label), Target::Song(Box::new(s.clone())))
         });
-        groups.push(("Songs", songs.collect()));
+        groups.push((tk!("Songs"), songs.collect()));
         let version = self.bibles.get(self.bible_ix).map_or("", |b| b.1.as_str());
         let passages = p.passages.iter().map(|(label, r)| {
             let item = CommandItem::new().icon(IconName::BookOpen).label(format!("{label} ({version})"));
             (item, Target::Passage(r.clone()))
         });
-        groups.push(("Bible", passages.collect()));
+        groups.push((tk!("Bible"), passages.collect()));
         // Headers aren't loadable; items keep the service list's numbers.
         let numbers = service::item_numbers(&self.service);
         let entries = self.service.iter().zip(numbers).enumerate().filter_map(|(ix, (e, n))| {
@@ -157,50 +170,52 @@ impl Operator {
             let item = CommandItem::new().icon(IconName::ListOrdered).label(format!("{n}. {} · {}", e.label, e.detail));
             Some((item, Target::Entry(ix)))
         });
-        groups.push(("Service", entries.collect()));
+        groups.push((tk!("Service"), entries.collect()));
         let actions: [(&str, Option<Box<dyn Action>>); 19] = [
-            ("Black", None),
-            ("Logo", None),
-            ("Quick text", Some(Box::new(controls::QuickText))),
-            ("Lock or unlock the output", Some(Box::new(controls::ToggleLock))),
-            ("Show test pattern", Some(Box::new(controls::ShowTestPattern))),
-            ("Identify displays", Some(Box::new(controls::IdentifyDisplays))),
-            ("Clear", Some(Box::new(ToggleClear))),
-            ("Show or hide outputs", Some(Box::new(ToggleOutput))),
-            ("Toggle stage display", Some(Box::new(ToggleStage))),
-            ("Start/pause sermon timer", Some(Box::new(ToggleSermonTimer))),
-            ("Next service item", Some(Box::new(NextItem))),
-            ("Previous service item", Some(Box::new(PrevItem))),
-            ("New song", Some(Box::new(NewSong))),
-            ("Open settings", Some(Box::new(OpenSettings))),
-            ("Print…", Some(Box::new(print::Print))),
-            ("Songs tab", Some(Box::new(ShowSongs))),
-            ("Bible tab", Some(Box::new(ShowBible))),
-            ("Service tab", Some(Box::new(ShowService))),
-            ("Keyboard shortcuts", Some(Box::new(shortcuts::ShowShortcuts))),
+            (tk!("Black|screen"), None),
+            (tk!("Logo"), None),
+            (tk!("Quick text"), Some(Box::new(controls::QuickText))),
+            (shortcut("cmd-l"), Some(Box::new(controls::ToggleLock))),
+            (tk!("Show test pattern"), Some(Box::new(controls::ShowTestPattern))),
+            (tk!("Identify displays"), Some(Box::new(controls::IdentifyDisplays))),
+            (tk!("Clear"), Some(Box::new(ToggleClear))),
+            (tk!("Show or hide outputs"), Some(Box::new(ToggleOutput))),
+            (tk!("Toggle stage display"), Some(Box::new(ToggleStage))),
+            (tk!("Start/pause sermon timer"), Some(Box::new(ToggleSermonTimer))),
+            (tk!("Next service item"), Some(Box::new(NextItem))),
+            (tk!("Previous service item"), Some(Box::new(PrevItem))),
+            (shortcut("cmd-n"), Some(Box::new(NewSong))),
+            (tk!("Open settings"), Some(Box::new(OpenSettings))),
+            (tk!("Print…"), Some(Box::new(print::Print))),
+            (shortcut("cmd-1"), Some(Box::new(ShowSongs))),
+            (shortcut("cmd-2"), Some(Box::new(ShowBible))),
+            (shortcut("cmd-3"), Some(Box::new(ShowService))),
+            (shortcut("cmd-/"), Some(Box::new(shortcuts::ShowShortcuts))),
         ];
         let actions = actions.into_iter().chain(output_layers::palette_actions());
         // Sermon Listener rows.
         let actions = actions.into_iter().chain(listener::palette_actions());
         // Black and Logo have no Action: "." and "l" are read in `on_key`, so their rows draw their own key.
-        let actions = actions.filter(|(label, _)| matches(q, label)).map(|(label, action)| match action {
-            Some(action) => (CommandItem::new().label(label).action(action), Target::Action),
+        // Labels are English keys (from `tk!` here, the shortcuts sheet, the layers and the listener).
+        let locale = rust_i18n::locale();
+        let actions = actions.filter(|(label, _)| label_matches(q, label, &locale)).map(|(label, action)| match action {
+            Some(action) => (CommandItem::new().label(t!(label)).action(action), Target::Action),
             None => {
-                let (key, target) = if label == "Black" { (".", Target::Black) } else { ("L", Target::Logo) };
+                let (key, target) = if label == tk!("Black|screen") { (".", Target::Black) } else { ("L", Target::Logo) };
                 let row = move |_: &mut Window, _: &mut App| {
-                    h_flex().flex_1().items_center().child(label).child(div().ml_auto().child(Kbd::label(key)))
+                    h_flex().flex_1().items_center().child(t!(label)).child(div().ml_auto().child(Kbd::label(key)))
                 };
-                (CommandItem::new().label(label).child(row), target)
+                (CommandItem::new().label(t!(label)).child(row), target)
             }
         });
-        groups.push(("Actions", actions.collect()));
+        groups.push((tk!("Actions"), actions.collect()));
 
         groups
             .into_iter()
             .filter(|(_, rows)| !rows.is_empty())
             .map(|(label, rows)| {
                 let (items, targets): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
-                (CommandGroup::new().label(label).items(items), targets)
+                (CommandGroup::new().label(t!(label)).items(items), targets)
             })
             .unzip()
     }
@@ -217,11 +232,11 @@ impl Operator {
             .fold(Command::new(&palette.state), Command::group)
             .large()
             .filterable(false)
-            .placeholder("Search songs, Bible, service items and actions")
+            .placeholder(t!("Search songs, Bible, service items and actions"))
             .max_h(px(420.))
             .shadow_lg()
             .empty(|_, _, cx| {
-                div().p_4().text_sm().text_color(cx.theme().muted_foreground).child("Nothing matches")
+                div().p_4().text_sm().text_color(cx.theme().muted_foreground).child(t!("Nothing matches"))
             })
             .on_query(move |query, _, cx| _ = on_query.update(cx, |this, cx| this.palette_query(query, cx)))
             .on_confirm(move |at, window, cx| _ = on_confirm.update(cx, |this, cx| this.palette_confirm(at, window, cx)))
@@ -250,13 +265,20 @@ impl Operator {
 
 #[cfg(test)]
 mod tests {
-    use super::{Reference, excerpt, matches, reference_label};
+    use super::{Reference, excerpt, label_matches, matches, reference_label};
 
     #[test]
     fn every_word_must_match() {
         assert!(matches("", "Amazing Grace"));
         assert!(matches("grace AMAZ", "Amazing Grace"));
         assert!(!matches("grace love", "Amazing Grace"));
+    }
+
+    #[test]
+    fn commands_are_found_in_the_language_showing_and_in_english() {
+        assert!(label_matches("rápido", "Quick text", "es"));
+        assert!(label_matches("quick", "Quick text", "es"));
+        assert!(!label_matches("rápido", "Quick text", "en"));
     }
 
     #[test]

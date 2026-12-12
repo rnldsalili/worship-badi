@@ -78,7 +78,7 @@ impl Operator {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Import".into()),
+            prompt: Some(t!("Import").into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = paths.await else { return };
@@ -99,7 +99,10 @@ impl Operator {
                 let Some(id) = this.report(this.db.import_bible(&parsed), window, cx) else { return };
                 let verses = parsed.verses.len();
                 window.push_notification(
-                    Notification::success(format!("Imported {} ({verses} verses)", parsed.name)),
+                    Notification::success(match verses {
+                        1 => t!("Imported %{name} (1 verse)", name = parsed.name),
+                        n => t!("Imported %{name} (%{count} verses)", name = parsed.name, count = n),
+                    }),
                     cx,
                 );
                 this.reload_bibles(Some(id), window, cx);
@@ -115,9 +118,9 @@ impl Operator {
             let this = this.clone();
             alert
                 .confirm()
-                .title(format!("Remove \"{name}\"?"))
-                .description("You can import the XML file again later.")
-                .ok_text("Remove")
+                .title(t!("Remove \"%{name}\"?", name = name))
+                .description(t!("You can import the XML file again later."))
+                .ok_text(t!("Remove"))
                 .ok_variant(ButtonVariant::Danger)
                 .on_ok(move |_, window, cx| {
                     _ = this.update(cx, |this, cx| {
@@ -159,7 +162,7 @@ impl Operator {
         let hits = self.report(self.db.search_verses(bible, &input, 200), window, cx).unwrap_or_default();
         if hits.is_empty() {
             window.push_notification(
-                Notification::warning(format!("No reference or verse matches \"{input}\"")),
+                Notification::warning(t!("No reference or verse matches \"%{input}\"", input = input)),
                 cx,
             );
         }
@@ -191,7 +194,7 @@ impl Operator {
     ) {
         let Some(verses) = self.report(self.db.verses(bible, r.book, r.chapter), window, cx) else { return };
         if verses.is_empty() {
-            window.push_notification(Notification::warning("That chapter isn't in this bible"), cx);
+            window.push_notification(Notification::warning(t!("That chapter isn't in this Bible")), cx);
             return;
         }
         let second = second
@@ -316,32 +319,31 @@ impl Operator {
         let input = self.reference.read(cx).value();
         let input = input.trim();
         if input.is_empty() {
-            return "Type a reference, or words to search for".into();
+            return t!("Type a reference, or words to search for").into();
         }
         if let Some(r) = bible::parse_reference(input, &self.books) {
-            let book = self.book_name(r.book);
-            return match (r.verse_start, r.verse_end) {
-                (None, _) => format!("↵  {book} {}", r.chapter),
-                (Some(s), None) => format!("↵  {book} {}:{s}", r.chapter),
-                (Some(s), Some(u32::MAX)) => format!("↵  {book} {}:{s} to the end", r.chapter),
-                (Some(s), Some(e)) => format!("↵  {book} {}:{s}–{e}", r.chapter),
-            };
+            return format!("↵  {}", super::palette::reference_label(self.book_name(r.book), &r));
         }
         match bible::suggest_book(input, &self.books) {
             Some(book) => format!("{} …", book.name),
-            None => format!("↵  Search for \"{input}\""),
+            None => format!("↵  {}", t!("Search for \"%{input}\"", input = input)),
         }
     }
 
     pub(super) fn render_bible(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.bibles.is_empty() {
             return v_flex().flex_1().child(
-                empty_state(IconName::BookOpen, "No bibles yet", "Import a Zefania, OSIS, Beblia or OpenSong XML Bible to get started.", cx)
+                empty_state(
+                    IconName::BookOpen,
+                    t!("No Bibles yet"),
+                    t!("Import a Zefania, OSIS, Beblia or OpenSong XML Bible to get started."),
+                    cx,
+                )
                     .child(
                         Button::new("import-first")
                             .small()
                             .icon(IconName::FileUp)
-                            .label("Import Bible…")
+                            .label(t!("Import Bible…"))
                             .on_click(cx.listener(|this, _, window, cx| this.import_bible(window, cx))),
                     ),
             );
@@ -358,11 +360,11 @@ impl Operator {
             .ghost()
             .icon(IconName::Languages)
             .dropdown_caret(true)
-            .label(second.map_or("Second translation".to_string(), |id| self.bible_name(id).to_string()))
-            .tooltip("A second translation under each verse")
+            .label(second.map_or(t!("Second translation").into_owned(), |id| self.bible_name(id).to_string()))
+            .tooltip(t!("A second translation under each verse"))
             .dropdown_menu(move |menu, _, _| {
                 let others = others.iter().map(|(id, name)| (Some(*id), name.clone()));
-                std::iter::once((None, "None".to_string())).chain(others).fold(menu, |menu, (id, name)| {
+                std::iter::once((None, t!("None").into_owned())).chain(others).fold(menu, |menu, (id, name)| {
                     let picker = picker.clone();
                     menu.item(PopupMenuItem::new(name).checked(id == second).on_click(move |_, window, cx| {
                         _ = picker.update(cx, |this, cx| this.set_second_bible(id, window, cx));
@@ -387,10 +389,10 @@ impl Operator {
                 });
                 let (import, remove) = (entity.clone(), entity.clone());
                 menu.separator()
-                    .item(PopupMenuItem::new("Import Bible…").on_click(move |_, window, cx| {
+                    .item(PopupMenuItem::new(t!("Import Bible…")).on_click(move |_, window, cx| {
                         _ = import.update(cx, |this, cx| this.import_bible(window, cx));
                     }))
-                    .item(PopupMenuItem::new(format!("Remove \"{current_name}\"…")).on_click(move |_, window, cx| {
+                    .item(PopupMenuItem::new(t!("Remove \"%{name}\"…", name = current_name)).on_click(move |_, window, cx| {
                         _ = remove.update(cx, |this, cx| this.confirm_remove_bible(window, cx));
                     }))
             });
@@ -445,7 +447,7 @@ impl Operator {
         let section = |title: &'static str, books: Vec<Book>, cx: &mut Context<Self>| {
             v_flex()
                 .gap_1()
-                .child(div().text_xs().font_semibold().text_color(cx.theme().muted_foreground).child(title))
+                .child(div().text_xs().font_semibold().text_color(cx.theme().muted_foreground).child(t!(title)))
                 .child(div().grid().grid_cols(5).gap_1().children(books.into_iter().map(|b| {
                     let short = (b.number as usize)
                         .checked_sub(1)
@@ -468,8 +470,8 @@ impl Operator {
         v_flex()
             .p_2()
             .gap_3()
-            .when(!old.is_empty(), |d| d.child(section("OLD TESTAMENT", old, cx)))
-            .when(!new.is_empty(), |d| d.child(section("NEW TESTAMENT", new, cx)))
+            .when(!old.is_empty(), |d| d.child(section(tk!("OLD TESTAMENT"), old, cx)))
+            .when(!new.is_empty(), |d| d.child(section(tk!("NEW TESTAMENT"), new, cx)))
     }
 
     fn render_chapter_grid(&mut self, book: u32, cx: &mut Context<Self>) -> impl IntoElement {
@@ -487,7 +489,7 @@ impl Operator {
                             .xsmall()
                             .ghost()
                             .icon(IconName::ChevronLeft)
-                            .label("Books")
+                            .label(t!("Books"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.browse_book = None;
                                 cx.notify();
@@ -497,7 +499,7 @@ impl Operator {
             )
             .child(div().grid().grid_cols(7).gap_1().children((1..=count).map(|c| {
                 grid_cell(("chapter", c), c.to_string(), current == Some(c), cx)
-                    .aria_label(format!("Chapter {c}"))
+                    .aria_label(t!("Chapter %{n}", n = c))
                     .aria_selected(current == Some(c))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         let r = Reference { book, chapter: c, verse_start: None, verse_end: None };
@@ -518,10 +520,10 @@ impl Operator {
                 h_flex()
                     .justify_between()
                     .child(
-                        div().text_xs().font_semibold().text_color(theme.muted_foreground).child(if count >= 200 {
-                            "FIRST 200 MATCHES".to_string()
-                        } else {
-                            format!("{count} MATCHES")
+                        div().text_xs().font_semibold().text_color(theme.muted_foreground).child(match count {
+                            200.. => t!("FIRST 200 MATCHES"),
+                            1 => t!("1 MATCH"),
+                            n => t!("%{count} MATCHES", count = n),
                         }),
                     )
                     .child(
@@ -529,8 +531,8 @@ impl Operator {
                             .xsmall()
                             .ghost()
                             .icon(IconName::X)
-                            .accessibility_label("Clear results")
-                            .tooltip("Clear results")
+                            .accessibility_label(t!("Clear results"))
+                            .tooltip(t!("Clear results"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.verse_hits.clear();
                                 cx.notify();
@@ -571,7 +573,7 @@ fn add_menu(
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     move |menu, _, _| {
         let entity = entity.clone();
-        menu.item(PopupMenuItem::new("Add to service").on_click(move |_, window, cx| {
+        menu.item(PopupMenuItem::new(t!("Add to service")).on_click(move |_, window, cx| {
             _ = entity.update(cx, |this, cx| {
                 if let Some(item) = this.passage(book, chapter, verse) {
                     this.add_to_service(item, window, cx);

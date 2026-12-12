@@ -134,13 +134,14 @@ impl Operator {
     pub(super) fn refresh_last_shown(&mut self) {
         if let Ok(days) = self.db.last_shown() {
             let format = NSDateFormatter::new();
+            format.setLocale(Some(&crate::i18n::formatter_locale()));
             format.setDateStyle(NSDateFormatterStyle::MediumStyle);
             format.setTimeStyle(NSDateFormatterStyle::NoStyle);
             // The days are UTC midnights, so read them in UTC whatever the local zone.
             format.setTimeZone(Some(&NSTimeZone::timeZoneForSecondsFromGMT(0)));
             let label = |secs: i64| {
                 let day = format.stringFromDate(&NSDate::dateWithTimeIntervalSince1970(secs as f64));
-                SharedString::from(format!("Shown {day}"))
+                SharedString::from(t!("Shown %{day}", day = day))
             };
             self.song_list.last_shown = days.into_iter().map(|(id, secs)| (id, label(secs))).collect();
         }
@@ -235,17 +236,17 @@ impl Operator {
         self.unless_unsaved(window, cx, move |this, window, cx| {
             let input = |value: &str, placeholder: &'static str, window: &mut Window, cx: &mut Context<Self>| {
                 let value = value.to_string();
-                cx.new(|cx| InputState::new(window, cx).placeholder(placeholder).default_value(value))
+                cx.new(|cx| InputState::new(window, cx).placeholder(t!(placeholder)).default_value(value))
             };
             let (lyrics, translation) = (song.lyrics.clone(), song.translation.clone());
             let notes = song.notes.clone();
             let tempo = if song.tempo == 0 { String::new() } else { song.tempo.to_string() };
             let editor = SongEditor {
-                title: input(&song.title, "Song title", window, cx),
-                author: input(&song.author, "Writers", window, cx),
-                copyright: input(&song.copyright, "e.g. 2004 Worship Together", window, cx),
-                ccli: input(&song.ccli, "e.g. 4348399", window, cx),
-                arrangement: input(&song.arrangement, "e.g. V1 C V2 C B C", window, cx),
+                title: input(&song.title, tk!("Song title"), window, cx),
+                author: input(&song.author, tk!("Writers"), window, cx),
+                copyright: input(&song.copyright, tk!("e.g. 2004 Worship Together"), window, cx),
+                ccli: input(&song.ccli, tk!("e.g. 4348399"), window, cx),
+                arrangement: input(&song.arrangement, tk!("e.g. V1 C V2 C B C"), window, cx),
                 lyrics: cx.new(|cx| {
                     TextareaState::new(window, cx)
                         .placeholder("[Verse 1]\nAmazing grace, how sweet the sound\nThat saved a wretch like me\n\n[Chorus]\n…")
@@ -253,24 +254,24 @@ impl Operator {
                 }),
                 translation: cx.new(|cx| {
                     TextareaState::new(window, cx)
-                        .placeholder("The lyrics in a second language, same [Section] markers: a line under each line")
+                        .placeholder(t!("The lyrics in a second language, same [Section] markers: a line under each line"))
                         .default_value(translation)
                 }),
                 theme_id: song.theme_id,
-                alt_title: input(&song.alt_title, "Also known as", window, cx),
-                songbook: input(&song.songbook, "e.g. Hymns of Faith", window, cx),
-                songbook_number: input(&song.songbook_number, "e.g. 48", window, cx),
-                key: input(&song.key, "e.g. G", window, cx),
+                alt_title: input(&song.alt_title, tk!("Also known as"), window, cx),
+                songbook: input(&song.songbook, tk!("e.g. Hymns of Faith"), window, cx),
+                songbook_number: input(&song.songbook_number, tk!("e.g. 48"), window, cx),
+                key: input(&song.key, tk!("e.g. G"), window, cx),
                 tempo: cx.new(|cx| {
                     InputState::new(window, cx)
                         .placeholder("BPM")
                         .default_value(tempo)
                         .validate(|s, _| s.chars().all(|c| c.is_ascii_digit()))
                 }),
-                tags: input(&song.tags, "e.g. Christmas, Communion", window, cx),
+                tags: input(&song.tags, tk!("e.g. Christmas, Communion"), window, cx),
                 notes: cx.new(|cx| {
                     TextareaState::new(window, cx)
-                        .placeholder("Notes for the operator, never shown on the output")
+                        .placeholder(t!("Notes for the operator, never shown on the output"))
                         .default_value(notes)
                 }),
                 max_lines: song.max_lines,
@@ -340,31 +341,35 @@ impl Operator {
         }
         if c.lyrics == before && filled.is_empty() {
             ed.cleaned = None;
-            window.push_notification(Notification::success("The lyrics are already clean."), cx);
+            window.push_notification(Notification::success(t!("The lyrics are already clean.")), cx);
             return;
         }
         if c.lyrics != before {
             ed.lyrics.update(cx, |s, cx| s.replace_all(c.lyrics.clone(), window, cx));
         }
-        let count = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
         let mut done = Vec::new();
-        if c.headings > 0 {
-            done.push(count(c.headings, "heading"));
+        match c.headings {
+            0 => {}
+            1 => done.push(t!("1 heading").into_owned()),
+            n => done.push(t!("%{count} headings", count = n).into_owned()),
         }
-        if c.chord_lines > 0 {
-            done.push(count(c.chord_lines, "chord line"));
+        match c.chord_lines {
+            0 => {}
+            1 => done.push(t!("1 chord line").into_owned()),
+            n => done.push(t!("%{count} chord lines", count = n).into_owned()),
         }
-        let names = [(&c.author, "writers"), (&c.copyright, "copyright"), (&c.ccli, "CCLI number")];
-        let moved: Vec<&str> = names.iter().filter(|(v, _)| filled.iter().any(|(_, f)| f == *v)).map(|(_, n)| *n).collect();
+        let names = [(&c.author, tk!("writers")), (&c.copyright, tk!("copyright")), (&c.ccli, tk!("CCLI number"))];
+        let moved: Vec<String> =
+            names.iter().filter(|(v, _)| filled.iter().any(|(_, f)| f == *v)).map(|&(_, n)| t!(n).into_owned()).collect();
         if !moved.is_empty() {
-            done.push(format!("footer to {}", moved.join(", ")));
+            done.push(t!("footer to %{fields}", fields = moved.join(", ")).into_owned());
         } else if names.iter().any(|(v, _)| !v.is_empty()) {
-            done.push("footer removed (its fields were already filled)".into());
+            done.push(t!("footer removed (its fields were already filled)").into_owned());
         }
         if done.is_empty() {
-            done.push("spacing tidied".into());
+            done.push(t!("spacing tidied").into_owned());
         }
-        let note = format!("Cleaned up: {}.", done.join(", ")).into();
+        let note = t!("Cleaned up: %{changes}.", changes = done.join(", ")).into();
         ed.cleaned = Some(CleanedUp { note, before, after: c.lyrics, filled });
         cx.notify();
     }
@@ -399,9 +404,9 @@ impl Operator {
             let title = title.clone();
             alert
                 .confirm()
-                .title(format!("Delete \"{title}\"?"))
-                .description("The song is removed from the library. This can't be undone.")
-                .ok_text("Delete")
+                .title(t!("Delete \"%{name}\"?", name = title))
+                .description(t!("The song is removed from the library. This can't be undone."))
+                .ok_text(t!("Delete"))
                 .ok_variant(ButtonVariant::Danger)
                 .on_ok(move |_, window, cx| {
                     _ = this.update(cx, |this, cx| {
@@ -414,7 +419,7 @@ impl Operator {
                             this.reset_position();
                             this.reload_songs(cx);
                             this.refresh_service(window, cx);
-                            window.push_notification(format!("Deleted \"{title}\""), cx);
+                            window.push_notification(t!("Deleted \"%{name}\"", name = title).into_owned(), cx);
                         }
                     });
                     true
@@ -437,21 +442,24 @@ impl Operator {
             return then(self, window, cx);
         }
         let (title, what) = match &self.item_editor {
-            Some(e) => (e.title(cx), "this slide"),
-            None => (self.editor.as_ref().map(|e| e.value(cx).title).unwrap_or_default(), "this song"),
+            Some(e) => (e.title(cx), tk!("Discard changes to this slide?")),
+            None => (self.editor.as_ref().map(|e| e.value(cx).title).unwrap_or_default(), tk!("Discard changes to this song?")),
         };
         let then = Rc::new(Cell::new(Some(then)));
         let this = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |alert, _, _| {
             let (this, then) = (this.clone(), then.clone());
-            let name = if title.trim().is_empty() { what.to_string() } else { format!("\"{}\"", title.trim()) };
+            let heading = match title.trim() {
+                "" => t!(what),
+                title => t!("Discard changes to \"%{name}\"?", name = title),
+            };
             alert
                 .confirm()
-                .title(format!("Discard changes to {name}?"))
-                .description("Your edits haven't been saved.")
-                .ok_text("Discard")
+                .title(heading)
+                .description(t!("Your edits haven't been saved."))
+                .ok_text(t!("Discard"))
                 .ok_variant(ButtonVariant::Danger)
-                .cancel_text("Keep editing")
+                .cancel_text(t!("Keep editing"))
                 .on_ok(move |_, window, cx| {
                     if let Some(then) = then.take() {
                         _ = this.update(cx, |this, cx| {
@@ -503,8 +511,8 @@ impl Operator {
                             .small()
                             .ghost()
                             .icon(IconName::Plus)
-                            .accessibility_label("New song")
-                            .tooltip("New song (⌘N)")
+                            .accessibility_label(t!("New song"))
+                            .tooltip(t!("New song (⌘N)"))
                             .on_click(cx.listener(|this, _, window, cx| this.edit_song(Song::default(), window, cx))),
                     ),
             )
@@ -527,7 +535,7 @@ impl Operator {
                         // Adds it without loading it.
                         let menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
                             let (entity, item) = (entity.clone(), item.clone());
-                            menu.item(PopupMenuItem::new("Add to service").on_click(move |_, window, cx| {
+                            menu.item(PopupMenuItem::new(t!("Add to service")).on_click(move |_, window, cx| {
                                 _ = entity.update(cx, |this, cx| this.add_to_service(item.clone(), window, cx));
                             }))
                         };
@@ -572,12 +580,12 @@ impl Operator {
                     }))
                     .when(self.songs.is_empty() && query_empty, |d| {
                         d.child(
-                            empty_state(IconName::Music, "No songs yet", "Add your first song to get started.", cx)
+                            empty_state(IconName::Music, t!("No songs yet"), t!("Add your first song to get started."), cx)
                                 .child(
                                     Button::new("first-song")
                                         .small()
                                         .icon(IconName::Plus)
-                                        .label("New song")
+                                        .label(t!("New song"))
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.edit_song(Song::default(), window, cx)
                                         })),
@@ -586,7 +594,7 @@ impl Operator {
                                     Button::new("import-songs")
                                         .small()
                                         .outline()
-                                        .label("Import songs…")
+                                        .label(t!("Import songs…"))
                                         .on_click(|_, window, cx| crate::settings::import_songs(window, cx)),
                                 ),
                         )
@@ -597,7 +605,7 @@ impl Operator {
                                 .p_2()
                                 .text_sm()
                                 .text_color(theme.muted_foreground)
-                                .child("No songs match your search"),
+                                .child(t!("No songs match your search")),
                         )
                     }),
             )
@@ -611,9 +619,9 @@ impl Operator {
                     .border_color(theme.border)
                     .truncate()
                     .child(match self.songs.len() {
-                        0 => "0 songs".to_string(),
-                        1 => "1 song · right-click to add to the service".to_string(),
-                        n => format!("{n} songs · right-click to add to the service"),
+                        0 => t!("0 songs"),
+                        1 => t!("1 song · right-click to add to the service"),
+                        n => t!("%{count} songs · right-click to add to the service", count = n),
                     }),
             )
     }
@@ -638,7 +646,7 @@ impl Operator {
                     .outline()
                     .label(tag.clone())
                     .selected(on)
-                    .tooltip(if on { "Stop filtering by this tag" } else { "Show only songs with this tag" })
+                    .tooltip(if on { t!("Stop filtering by this tag") } else { t!("Show only songs with this tag") })
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_tag(&t, cx)))
             }))
             .into_any_element()
@@ -651,7 +659,7 @@ impl Operator {
         // The preview plays the order being edited.
         let order = ed.arrangement.read(cx).value().to_string();
         let slides = song_slides(&Song { arrangement: order, ..song.clone() }, prefs.max_lines);
-        let lines_default = format!("Default ({})", lines_label(prefs.max_lines as u32));
+        let lines_default = t!("Default (%{name})", name = lines_label(prefs.max_lines as u32)).into_owned();
         // Typing after Clean up ends its Revert.
         let cleaned_note: Option<SharedString> =
             ed.cleaned.as_ref().filter(|c| c.after == song.lyrics).map(|c| c.note.clone());
@@ -682,7 +690,7 @@ impl Operator {
             .collect();
 
         let own = own_theme(song.theme_id, &prefs.themes);
-        let default_label = format!("Default ({})", theme::pick(&prefs.themes, &[prefs.song_theme]).name);
+        let default_label = t!("Default (%{name})", name = theme::pick(&prefs.themes, &[prefs.song_theme]).name).into_owned();
         let theme_label = if own.is_some() { slide_theme.name.clone() } else { default_label.clone() };
         let choices: Vec<(Option<i64>, SharedString)> = std::iter::once((None, default_label.into()))
             .chain(prefs.themes.iter().map(|t| (Some(t.id), t.name.clone().into())))
@@ -733,7 +741,7 @@ impl Operator {
         let order_picker = self.render_order_picker(cx);
         let theme = cx.theme();
         let labeled = |label: &'static str, input: AnyElement| {
-            v_flex().gap_1().min_w_0().child(div().text_xs().font_medium().child(label)).child(input)
+            v_flex().gap_1().min_w_0().child(div().text_xs().font_medium().child(t!(label))).child(input)
         };
 
         let header = h_flex()
@@ -743,7 +751,7 @@ impl Operator {
             .flex_none()
             .border_b_1()
             .border_color(theme.border)
-            .child(div().font_semibold().child(if ed.original.id == 0 { "New song" } else { "Edit song" }))
+            .child(div().font_semibold().child(if ed.original.id == 0 { t!("New song") } else { t!("Edit song") }))
             // Delete sits away from Save so a slip during a service can't hit it.
             .when(ed.original.id != 0, |d| {
                 d.child(
@@ -752,7 +760,7 @@ impl Operator {
                         .ghost()
                         .danger()
                         .icon(IconName::Trash)
-                        .label("Delete…")
+                        .label(t!("Delete…"))
                         .on_click(cx.listener(|this, _, window, cx| this.confirm_delete(window, cx))),
                 )
             })
@@ -760,7 +768,7 @@ impl Operator {
             .child(
                 Button::new("cancel")
                     .small()
-                    .label("Cancel")
+                    .label(t!("Cancel"))
                     .on_click(cx.listener(|this, _, window, cx| this.cancel_edit(window, cx))),
             )
             .child(
@@ -768,8 +776,8 @@ impl Operator {
                     .small()
                     .primary()
                     .icon(IconName::Save)
-                    .label("Save")
-                    .tooltip("Save (⌘S)")
+                    .label(t!("Save"))
+                    .tooltip(t!("Save (⌘S)"))
                     .on_click(cx.listener(|this, _, window, cx| this.save_song(window, cx))),
             );
 
@@ -780,16 +788,16 @@ impl Operator {
             .child(
                 h_flex()
                     .gap_3()
-                    .child(labeled("Title", Input::new(&ed.title).into_any_element()).flex_1())
-                    .child(labeled("Writers", Input::new(&ed.author).into_any_element()).flex_1()),
+                    .child(labeled(tk!("Title"), Input::new(&ed.title).into_any_element()).flex_1())
+                    .child(labeled(tk!("Writers"), Input::new(&ed.author).into_any_element()).flex_1()),
             )
             .child(
                 h_flex()
                     .gap_3()
-                    .child(labeled("Alternate title", Input::new(&ed.alt_title).into_any_element()).flex_1())
-                    .child(labeled("Song book", Input::new(&ed.songbook).into_any_element()).flex_1())
+                    .child(labeled(tk!("Alternate title"), Input::new(&ed.alt_title).into_any_element()).flex_1())
+                    .child(labeled(tk!("Song book"), Input::new(&ed.songbook).into_any_element()).flex_1())
                     .child(
-                        div().w(px(72.)).child(labeled("Number", Input::new(&ed.songbook_number).into_any_element())),
+                        div().w(px(72.)).child(labeled(tk!("Number"), Input::new(&ed.songbook_number).into_any_element())),
                     ),
             )
             .child(
@@ -801,7 +809,7 @@ impl Operator {
                         h_flex()
                             .items_center()
                             .gap_2()
-                            .child(div().text_xs().font_medium().child("Lyrics"))
+                            .child(div().text_xs().font_medium().child(t!("Lyrics")))
                             .child(
                                 div()
                                     .flex_1()
@@ -809,9 +817,9 @@ impl Operator {
                                     .text_xs()
                                     .text_color(theme.muted_foreground)
                                     .child(cleaned_note.clone().unwrap_or_else(|| {
-                                        "[Chorus] on its own line starts a section · blank line starts a slide · \
-                                         [G] before a syllable is a chord for the band"
-                                            .into()
+                                        t!("[Chorus] on its own line starts a section · blank line starts a slide · \
+                                            [G] before a syllable is a chord for the band")
+                                        .into()
                                     })),
                             )
                             .when(cleaned_note.is_some(), |row| {
@@ -819,8 +827,8 @@ impl Operator {
                                     Button::new("revert-clean-up")
                                         .small()
                                         .outline()
-                                        .label("Revert")
-                                        .tooltip("Put back the lyrics and fields as they were before Clean up")
+                                        .label(t!("Revert"))
+                                        .tooltip(t!("Put back the lyrics and fields as they were before Clean up"))
                                         .on_click(cx.listener(|this, _, window, cx| this.revert_clean_up(window, cx))),
                                 )
                             })
@@ -828,11 +836,11 @@ impl Operator {
                                 Button::new("clean-up-lyrics")
                                     .small()
                                     .ghost()
-                                    .label("Clean up")
-                                    .tooltip(
+                                    .label(t!("Clean up"))
+                                    .tooltip(t!(
                                         "Headings to [Section] markers, chord lines above the words inline, \
-                                         a CCLI footer into the empty fields, spacing tidied",
-                                    )
+                                         a CCLI footer into the empty fields, spacing tidied"
+                                    ))
                                     .on_click(cx.listener(|this, _, window, cx| this.clean_up_lyrics(window, cx))),
                             ),
                     )
@@ -848,7 +856,7 @@ impl Operator {
                                     .min_w_0()
                                     .h_full()
                                     .gap_1()
-                                    .child(div().text_xs().font_medium().child("Translation"))
+                                    .child(div().text_xs().font_medium().child(t!("Translation")))
                                     .child(div().flex_1().min_h_0().child(Textarea::new(&ed.translation).h_full())),
                             ),
                     ),
@@ -856,43 +864,43 @@ impl Operator {
             .child(
                 h_flex()
                     .gap_3()
-                    .child(div().w(px(140.)).child(labeled("Arrangement", order_picker)))
-                    .child(labeled("Order", Input::new(&ed.arrangement).into_any_element()).flex_1())
-                    .child(div().w(px(160.)).child(labeled("Theme", theme_select.into_any_element()))),
+                    .child(div().w(px(140.)).child(labeled(tk!("Arrangement"), order_picker)))
+                    .child(labeled(tk!("Order"), Input::new(&ed.arrangement).into_any_element()).flex_1())
+                    .child(div().w(px(160.)).child(labeled(tk!("Theme"), theme_select.into_any_element()))),
             )
             .child(
                 h_flex()
                     .gap_3()
-                    .child(div().w(px(64.)).child(labeled("Key", Input::new(&ed.key).into_any_element())))
-                    .child(labeled("Transpose", {
+                    .child(div().w(px(64.)).child(labeled(tk!("Key"), Input::new(&ed.key).into_any_element())))
+                    .child(labeled(tk!("Transpose"), {
                         let step = |id: &'static str, icon: IconName, semitones: i32, tip: &'static str| {
-                            Button::new(id).outline().icon(icon).tooltip(tip).on_click(
+                            Button::new(id).outline().icon(icon).tooltip(t!(tip)).on_click(
                                 cx.listener(move |this, _, window, cx| this.transpose_song(semitones, window, cx)),
                             )
                         };
-                        let down = "Transpose down a semitone: chords and key";
-                        let up = "Transpose up a semitone: chords and key";
+                        let down = tk!("Transpose down a semitone: chords and key");
+                        let up = tk!("Transpose up a semitone: chords and key");
                         h_flex()
                             .gap_1()
                             .child(step("transpose-down", IconName::Minus, -1, down))
                             .child(step("transpose-up", IconName::Plus, 1, up))
                             .into_any_element()
                     }))
-                    .child(div().w(px(64.)).child(labeled("Tempo", Input::new(&ed.tempo).into_any_element())))
-                    .child(labeled("Tags", Input::new(&ed.tags).into_any_element()).flex_1())
-                    .child(div().w(px(160.)).child(labeled("Lines per slide", lines_select.into_any_element()))),
+                    .child(div().w(px(64.)).child(labeled(tk!("Tempo"), Input::new(&ed.tempo).into_any_element())))
+                    .child(labeled(tk!("Tags"), Input::new(&ed.tags).into_any_element()).flex_1())
+                    .child(div().w(px(160.)).child(labeled(tk!("Lines per slide"), lines_select.into_any_element()))),
             )
             .child(
                 h_flex()
                     .gap_3()
-                    .child(labeled("Copyright", Input::new(&ed.copyright).into_any_element()).flex_1())
+                    .child(labeled(tk!("Copyright"), Input::new(&ed.copyright).into_any_element()).flex_1())
                     .child(
                         div()
                             .w(px(120.))
-                            .child(labeled("CCLI song number", Input::new(&ed.ccli).into_any_element())),
+                            .child(labeled(tk!("CCLI song number"), Input::new(&ed.ccli).into_any_element())),
                     ),
             )
-            .child(labeled("Notes", Textarea::new(&ed.notes).h(px(56.)).into_any_element()));
+            .child(labeled(tk!("Notes"), Textarea::new(&ed.notes).h(px(56.)).into_any_element()));
 
         let preview = v_flex()
             .id("editor-preview")
@@ -905,7 +913,10 @@ impl Operator {
                     .text_xs()
                     .font_semibold()
                     .text_color(theme.muted_foreground)
-                    .child(format!("PREVIEW · {} slides", slides.len())),
+                    .child(match slides.len() {
+                        1 => t!("PREVIEW · 1 slide"),
+                        n => t!("PREVIEW · %{count} slides", count = n),
+                    }),
             )
             .children(problems.into_iter().map(|p| {
                 h_flex()
@@ -963,8 +974,9 @@ pub(super) fn copyright_line(song: &Song, licence: &str) -> String {
         return String::new();
     }
     let copyright = (!song.copyright.trim().is_empty()).then(|| format!("© {}", song.copyright.trim()));
-    let ccli = (!song.ccli.trim().is_empty()).then(|| format!("CCLI Song # {}", song.ccli.trim()));
-    let licence = (!licence.is_empty()).then(|| format!("CCLI Licence # {licence}"));
+    // Licensing wants "CCLI" and the numbers as they are: translations keep both.
+    let ccli = (!song.ccli.trim().is_empty()).then(|| t!("CCLI Song # %{number}", number = song.ccli.trim()).into_owned());
+    let licence = (!licence.is_empty()).then(|| t!("CCLI Licence # %{number}", number = licence).into_owned());
     [Some(song.title.trim().to_string()), Some(song.author.trim().to_string()), copyright, ccli, licence]
         .into_iter()
         .flatten()
@@ -981,9 +993,9 @@ fn same_tag(a: &str, b: &str) -> bool {
 /// "No limit", "1 line", "4 lines".
 pub(super) fn lines_label(n: u32) -> String {
     match n {
-        0 => "No limit".into(),
-        1 => "1 line".into(),
-        n => format!("{n} lines"),
+        0 => t!("No limit").into(),
+        1 => t!("1 line").into(),
+        n => t!("%{count} lines", count = n).into(),
     }
 }
 

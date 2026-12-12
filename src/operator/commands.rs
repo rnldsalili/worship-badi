@@ -66,15 +66,15 @@ impl Operator {
             // Numbered as the service list numbers them: headers don't count.
             UrlCommand::Item(n) => match service::item_numbers(&self.service).iter().position(|&m| m == Some(n)) {
                 Some(ix) => self.load_entry(ix, window, cx),
-                None => self.not_found(format!("The service has no item {n}"), window, cx),
+                None => self.not_found(t!("The service has no item %{n}", n = n).into(), window, cx),
             },
             UrlCommand::Song(title) => match self.find_song(&title) {
                 Some(song) => self.cue_song(song, window, cx),
-                None => self.not_found(format!("No song matches \"{title}\""), window, cx),
+                None => self.not_found(t!("No song matches \"%{title}\"", title = title).into(), window, cx),
             },
             UrlCommand::Bible(text) => match bible::parse_reference(&text, &self.books) {
                 Some(r) => self.cue_passage(r, window, cx),
-                None => self.not_found(format!("\"{text}\" isn't a reference in this Bible"), window, cx),
+                None => self.not_found(t!("\"%{text}\" isn't a reference in this Bible", text = text).into(), window, cx),
             },
             UrlCommand::HideMessage => self.hide_message(window, cx),
             UrlCommand::Overlay => self.toggle_overlay(window, cx),
@@ -111,7 +111,7 @@ impl Operator {
     /// Loads a passage of the Bible tab's translation, cued, like Enter in the Bible field.
     pub(super) fn cue_passage(&mut self, r: bible::Reference, window: &mut Window, cx: &mut Context<Self>) {
         let Some(&(bible, _)) = self.bibles.get(self.bible_ix) else {
-            return self.not_found("Import a Bible first".into(), window, cx);
+            return self.not_found(t!("Import a Bible first").into(), window, cx);
         };
         self.unless_unsaved(window, cx, move |this, window, cx| {
             this.load_chapter(bible, &r, window, cx);
@@ -144,7 +144,9 @@ impl Operator {
             }
         }
         if !ignored.is_empty() {
-            let message = format!("Not imported: {}. Drop song files, Bible XML, service packages or media here.", ignored.join(", "));
+            let files = ignored.join(", ");
+            let message =
+                t!("Not imported: %{files}. Drop song files, Bible XML, service packages or media here.", files = files);
             window.push_notification(Notification::warning(message), cx);
         }
         if !songs.is_empty() {
