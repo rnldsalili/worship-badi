@@ -722,7 +722,7 @@ impl Operator {
                     }))
                 };
                 let menu = match song_choice {
-                    Some(_) => item(menu, format!("Default ({default_name})").into(), None),
+                    Some(_) => item(menu, format!("Song default ({default_name})").into(), None),
                     None => menu,
                 };
                 themes
