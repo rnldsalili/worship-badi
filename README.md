@@ -105,9 +105,17 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
 - **Command palette** (⌘K, works while typing too): one search over songs, Bible passages,
   the open service's items and actions (Black, Clear, logo, quick text, output lock, test
   pattern, identify displays, output, stage display, sermon timer, next/previous item, new song,
-  Settings, the tabs, each with its key). Type a title, a reference
+  print, Settings, the tabs, each with its key). Type a title, a reference
   (`jn 3:16`) or words from a verse; ↑/↓ and Enter load it with its first slide cued, so
   nothing reaches the screen until you press Next. Esc clears what you typed, then closes it.
+- **Print** (⌘P, or *Print…* in the services menu): print the open service's run sheet (its
+  name and date, the items numbered as in the list with headers as dividers, each song's
+  writers, key, tempo and order, the passage, countdown or custom slide, and your notes in
+  italics), lyric sheets for every song in the service, or just the song loaded or being
+  edited (lyrics in the song's order, without chords, with its copyright and CCLI line). Pick
+  A4 or US Letter (the default follows your region), margins, text size, one or two columns
+  for lyrics and whether each song starts a page; your choices are remembered. *Open in
+  Preview* opens the PDF in Preview, where you print it; *Save PDF…* saves it.
 - **Drag and drop**: drop files from Finder onto the window to import them. Song files, song
   folders and other apps' song libraries go through the same import as Settings → Library
   (songs already here are skipped, unreadable files are listed); a Bible XML file is imported like *Import…* in the translation menu.
@@ -226,6 +234,7 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
 | ⌘⇧T | start or pause the sermon timer (works while typing too) |
 | ⌘T | quick text: show a line typed now (works while typing too) |
 | ⌘L | lock or unlock the output (works while typing too) |
+| ⌘P | print a run sheet or lyric sheets, or save them as a PDF (works while typing too) |
 | ⌘F | jump to the search box |
 | ⌘1 ⌘2 ⌘3 | Songs, Bible, Service |
 

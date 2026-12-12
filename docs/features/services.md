@@ -58,7 +58,7 @@ Two separate states (`service_sel`, `service_resume` in [operator/mod.rs](../../
 
 - The name is a title (truncating), not a field: double-click it or choose *Rename…* to swap in the `service_name` input, focused and selected (`renaming`). Enter or leaving the field commits, Esc (caught on a wrapper, since the input passes it on) restores; an empty name is never saved. Switching service drops rename mode, so the old service's text can't rename the new one.
 - New services are named after today's date in the user's locale, full date style without time (`today_label`, Foundation `NSDateFormatter`), with " (2)", " (3)"… when taken (`unique_name`); a duplicate is "<name> copy", made unique the same way. Both are dated today and open in rename mode.
-- The services menu is `scrollable` (the kit caps its height and opens it on the checked service); a separator sets *Delete …* apart from New, Duplicate, Rename, *Set date…* and *Check service…*. Each service shows its date beside its name (`date_label`: weekday, day and month in the user's locale, the year only when it isn't this year's).
+- The services menu is `scrollable` (the kit caps its height and opens it on the checked service); a separator sets *Delete …* apart from New, Duplicate, Rename, *Set date…*, *Check service…* and *Print…* ([print](print.md)). Each service shows its date beside its name (`date_label`: weekday, day and month in the user's locale, the year only when it isn't this year's).
 
 ## Service dates
 

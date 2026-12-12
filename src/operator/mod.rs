@@ -3,6 +3,7 @@ mod commands;
 mod controls;
 mod output_window;
 mod palette;
+mod print;
 mod readiness;
 mod scripture;
 mod service;
@@ -100,6 +101,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-k", palette::TogglePalette, Some("Operator")),
     ]);
     controls::bind_keys(cx);
+    print::bind_keys(cx);
 }
 
 // Broadcast tally: red is on air, green is next. Both carry white bold text at 4.5:1 or more.
@@ -1275,6 +1277,7 @@ impl Render for Operator {
             .on_action(cx.listener(|this, _: &FindFocus, window, cx| this.set_tab(this.tab, window, cx)))
             .on_key_down(cx.listener(Self::on_key))
             .on_action(cx.listener(|this, _: &palette::TogglePalette, window, cx| this.toggle_palette(window, cx)))
+            .on_action(cx.listener(|this, _: &print::Print, window, cx| this.open_print(window, cx)))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.import_dropped(paths.paths(), window, cx)))
             .relative()
             .map(|d| Self::control_actions(d, cx))

@@ -158,7 +158,7 @@ impl Operator {
             Some((item, Target::Entry(ix)))
         });
         groups.push(("Service", entries.collect()));
-        let actions: [(&str, Option<Box<dyn Action>>); 17] = [
+        let actions: [(&str, Option<Box<dyn Action>>); 18] = [
             ("Black", None),
             ("Logo", None),
             ("Quick text", Some(Box::new(controls::QuickText))),
@@ -173,6 +173,7 @@ impl Operator {
             ("Previous service item", Some(Box::new(PrevItem))),
             ("New song", Some(Box::new(NewSong))),
             ("Open settings", Some(Box::new(OpenSettings))),
+            ("Print…", Some(Box::new(print::Print))),
             ("Songs tab", Some(Box::new(ShowSongs))),
             ("Bible tab", Some(Box::new(ShowBible))),
             ("Service tab", Some(Box::new(ShowService))),
