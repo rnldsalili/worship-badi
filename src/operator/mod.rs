@@ -1,6 +1,7 @@
 //! The operator window: library, slide list, live control and previews.
 mod commands;
 mod controls;
+mod listener;
 mod output_layers;
 mod output_window;
 mod packages;
@@ -105,6 +106,7 @@ pub fn bind_keys(cx: &mut App) {
     controls::bind_keys(cx);
     print::bind_keys(cx);
     output_layers::bind_keys(cx);
+    listener::bind_keys(cx);
 }
 
 // Broadcast tally: red is on air, green is next. Both carry white bold text at 4.5:1 or more.
@@ -222,6 +224,8 @@ pub struct Operator {
     output_locked: bool,
     /// Hides the audience message after its auto-hide minutes.
     message_hide: Option<Task<()>>,
+    /// Sermon Listener (⌘⇧L): the speech session and the queue of heard references. Not saved.
+    listener: listener::Listener,
 }
 
 impl Operator {
@@ -310,6 +314,7 @@ impl Operator {
             over: None,
             output_locked: false,
             message_hide: None,
+            listener: Default::default(),
         };
         this.build_slides(cx);
         let theme = this.theme.clone();
@@ -767,6 +772,7 @@ impl Operator {
             )
             .child(self.render_live_controls(cx))
             .children(self.render_message_pill(cx))
+            .child(self.render_listen_toggle(cx))
             .child(div().flex_1())
             .children(self.render_inbox(cx))
             .child(status_badge(
@@ -798,10 +804,12 @@ impl Operator {
             .child(library_tab(IconName::Music, "Songs"))
             .child(library_tab(IconName::BookOpen, "Bible"))
             .child(library_tab(IconName::ListOrdered, "Service"))
+            .child(library_tab(IconName::Mic, "Listen"))
             .on_click(cx.listener(|this, ix: &usize, window, cx| this.set_tab(*ix, window, cx)));
         let body = match self.tab {
             0 => self.render_songs(cx).into_any_element(),
             1 => self.render_bible(window, cx).into_any_element(),
+            listener::TAB => self.render_listener(cx).into_any_element(),
             _ => self.render_service(cx).into_any_element(),
         };
         v_flex()
@@ -1292,6 +1300,7 @@ impl Render for Operator {
             .on_action(cx.listener(|this, _: &MoveItemDown, window, cx| this.move_item(1, window, cx)))
             .on_action(cx.listener(|this, _: &LoadItem, window, cx| match (this.tab, this.sel_ix()) {
                 (2, Some(ix)) => this.load_entry(ix, window, cx),
+                (listener::TAB, _) => this.load_heard(None, window, cx),
                 _ => cx.propagate(),
             }))
             .on_action(cx.listener(|this, _: &RemoveItem, window, cx| match (this.tab, this.sel_ix()) {
@@ -1306,6 +1315,7 @@ impl Render for Operator {
             .relative()
             .map(|d| Self::control_actions(d, cx))
             .map(|d| Self::layer_actions(d, cx))
+            .map(|d| Self::listener_actions(d, cx))
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .child(self.render_toolbar(cx))

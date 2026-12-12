@@ -38,7 +38,7 @@ fn stage_screen(chosen: Option<&str>, output_on: Option<&str>, screens: &[(Optio
 }
 
 /// The time of day in the user's locale and time zone, short style ("9:41 AM", "09:41").
-fn time_of_day(at: &NSDate) -> String {
+pub(super) fn time_of_day(at: &NSDate) -> String {
     let formatter = NSDateFormatter::new();
     formatter.setDateStyle(NSDateFormatterStyle::NoStyle);
     formatter.setTimeStyle(NSDateFormatterStyle::ShortStyle);

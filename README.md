@@ -23,6 +23,8 @@ cargo run --release
 ```
 
 The Rust toolchain is pinned in `rust-toolchain.toml` (rustup installs it on first build).
+The Sermon Listener needs the built app (below): macOS gives microphone and speech permission
+only to an app bundle.
 The library lives in `~/Library/Application Support/worship-badi/library.db`
 (set `WORSHIP_BADI_DB=/path/to.db` to use another one).
 
@@ -120,9 +122,9 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   you get one warning and the app carries on.
 - **Command palette** (⌘K, works while typing too): one search over songs, Bible passages,
   the open service's items and actions (Black, Clear, logo, quick text, output lock, test
-  pattern, identify displays, output, stage display, sermon timer, next/previous item, new song,
-  print, Settings, the tabs, messages, hide message, overlay, clear background, clear all,
-  each with its key). Type a title, a reference
+  pattern, identify displays, output, stage display, sermon timer, Sermon Listener, next/previous
+  item, new song, print, Settings, the tabs, messages, hide message, overlay, clear background,
+  clear all, each with its key). Type a title, a reference
   (`jn 3:16`) or words from a verse; ↑/↓ and Enter load it with its first slide cued, so
   nothing reaches the screen until you press Next. Esc clears what you typed, then closes it.
 - **Print** (⌘P, or *Print…* in the services menu): print the open service's run sheet (its
@@ -213,7 +215,23 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
     up*, *5 minutes*, *2 minutes*) to send it at once. It shows large in an amber banner on the
     stage only, flashing for 3 seconds (steady with Reduce Motion), until you clear it. The
     audience never sees it.
-- **Settings** (⌘,, or the gear): lines per song slide, CCLI licence number, the logo theme, the corner overlay (image,
+- **Sermon Listener** (⌘⇧L, or *Listen* in the toolbar; works while typing too): while the
+  preacher speaks, the Bible references they say ("John three sixteen", "Romans 8:28", "First
+  Corinthians thirteen four through seven") appear in the *Listen* tab, newest first, with the
+  verse text from the Bible tab's translation and the words heard around it. Enter (the selected
+  row, else the newest), a double click or *Load* loads the passage with the verse cued; nothing
+  reaches the screen until you press Next. The same reference heard again within two minutes stays
+  one row; *Clear queue* empties it. A red *Listening* pill in the toolbar shows it is on (its
+  tooltip names the language); press ⌘⇧L or click it to stop. It is off at every launch and never
+  starts by itself.
+
+  Speech is recognized on this Mac only: audio never leaves it, and neither audio nor text is
+  recorded. The first time, macOS asks to allow the microphone and speech recognition; if you
+  said no, allow them in System Settings → Privacy & Security. Pick the language in Settings →
+  General → *Sermon Listener*: the list shows the dictation languages installed under System
+  Settings → Keyboard → Dictation that work offline (English variants on most Macs). A language
+  without an offline model is refused, never sent to a server.
+- **Settings** (⌘,, or the gear): lines per song slide, CCLI licence number, the logo theme, the Sermon Listener's language, the corner overlay (image,
   corner, size, margin, opacity), light or dark appearance, the
   library's files and backups, and the themes. Changes show on the output straight away.
 - **Library** (Settings → Library):
@@ -266,6 +284,7 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
 | ] / [ | load the next / previous service item, first slide cued |
 | ⌥↑ / ⌥↓ | move the selected service item up / down |
 | Enter | Service tab: load the selected item, first slide cued |
+| Enter | Listen tab: load the selected (else newest) reference, verse cued |
 | Backspace / Delete | Service tab: remove the selected item (Undo in the notice) |
 | ⌘⇧M | turn the stage display on or off (works while typing too) |
 | ⌘K | command palette (works while typing too) |
@@ -274,6 +293,7 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
 | ⌘L | lock or unlock the output (works while typing too) |
 | ⌘J | messages for the audience (works while typing too) |
 | ⌘P | print a run sheet or lyric sheets, or save them as a PDF (works while typing too) |
+| ⌘⇧L | start or stop the Sermon Listener (works while typing too) |
 | ⌘F | jump to the search box |
 | ⌘1 ⌘2 ⌘3 | Songs, Bible, Service |
 
@@ -304,7 +324,8 @@ understand is noted in `errors.log` and does nothing.
 
 ## Diagnostics
 
-Worship Badi sends nothing anywhere. Crashes are written to `crash.log` and errors to
+Worship Badi sends nothing anywhere; the Sermon Listener recognizes speech on this Mac and
+keeps no audio or text. Crashes are written to `crash.log` and errors to
 `errors.log`, next to `library.db`. Attach them to a bug report if you like. A log over 1 MB
 is renamed to `.log.old` at the next launch.
 
