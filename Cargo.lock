@@ -8315,6 +8315,8 @@ dependencies = [
  "quick-xml 0.42.0",
  "raw-window-handle",
  "rusqlite",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

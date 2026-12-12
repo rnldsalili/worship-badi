@@ -1,0 +1,140 @@
+//! How slides look: text style, layout and background. One theme is the default for songs,
+//! one for Bible passages, and a song can pick its own. Stored as JSON in the `themes` table,
+//! so new fields only need a default here.
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+/// Sizes are percentages of the screen, so the output and every preview look the same.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Theme {
+    /// Row id; 0 = not saved yet. Not part of the JSON.
+    #[serde(skip)]
+    pub id: i64,
+    #[serde(skip)]
+    pub name: String,
+
+    /// Font family; empty = the system UI font.
+    pub font_family: String,
+    pub bold: bool,
+    pub italic: bool,
+    /// 0xRRGGBB
+    pub text_color: u32,
+    /// Largest text size, % of screen height. Text shrinks below this to fit.
+    pub max_text_size: f32,
+    /// Line height as a multiple of the text size.
+    pub line_spacing: f32,
+    pub align: HAlign,
+    pub position: VAlign,
+    /// Show slide text in capitals.
+    pub uppercase: bool,
+    /// Left/right margin, % of screen width.
+    pub margin_x: f32,
+    /// Top/bottom margin, % of screen height.
+    pub margin_y: f32,
+    pub shadow: Option<Shadow>,
+    pub outline: Option<Outline>,
+
+    /// Bible reference under the text.
+    pub caption_color: u32,
+    /// % of screen height.
+    pub caption_size: f32,
+
+    pub background: Background,
+    /// Black overlay over an image or video background, 0 (none) to 1 (black).
+    pub dim: f32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HAlign {
+    Left,
+    #[default]
+    Center,
+    Right,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum VAlign {
+    Top,
+    #[default]
+    Middle,
+    Bottom,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Shadow {
+    /// 0xRRGGBB
+    pub color: u32,
+    /// 0..1
+    pub opacity: f32,
+    /// Offset down and right, % of screen height.
+    pub offset: f32,
+    /// Softness, % of screen height; 0 = hard edge.
+    pub blur: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Outline {
+    /// 0xRRGGBB
+    pub color: u32,
+    /// % of the text size.
+    pub width: f32,
+}
+
+/// Image and video paths point into the library's media folder (see `Db::import_media`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Background {
+    /// 0xRRGGBB
+    Color(u32),
+    /// Scaled to cover the screen.
+    Image(PathBuf),
+    /// Muted, looping, scaled to cover the screen.
+    Video(PathBuf),
+}
+
+impl Default for Theme {
+    /// The look before themes existed: bold white system text on black.
+    fn default() -> Self {
+        Self {
+            id: 0,
+            name: "Default".into(),
+            font_family: String::new(),
+            bold: true,
+            italic: false,
+            text_color: 0xffffff,
+            max_text_size: 9.3,
+            line_spacing: 1.2,
+            align: HAlign::Center,
+            position: VAlign::Middle,
+            uppercase: false,
+            margin_x: 2.6,
+            margin_y: 8.0,
+            shadow: Some(Shadow::default()),
+            outline: None,
+            caption_color: 0xbbbbbb,
+            caption_size: 4.5,
+            background: Background::default(),
+            dim: 0.0,
+        }
+    }
+}
+
+impl Default for Shadow {
+    fn default() -> Self {
+        Self { color: 0x000000, opacity: 0.8, offset: 0.2, blur: 0.0 }
+    }
+}
+
+impl Default for Outline {
+    fn default() -> Self {
+        Self { color: 0x000000, width: 4.0 }
+    }
+}
+
+impl Default for Background {
+    fn default() -> Self {
+        Background::Color(0x000000)
+    }
+}

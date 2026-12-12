@@ -67,8 +67,6 @@ const LINE_HEIGHT: f32 = 1.2;
 const SLIDE_FONT: &str = ".SystemUIFont";
 const SLIDE_WEIGHT: FontWeight = FontWeight::BOLD;
 
-/// Black screen with white, centered text sized to fit `size`. Everything is a proportion
-/// of `size`, so the operator's small previews look exactly like the output.
 /// Stretch a window over its whole screen, menu bar included. GPUI gives "borderless"
 /// windows a hidden title bar, and AppKit keeps titled windows below the menu bar.
 #[cfg(target_os = "macos")]
@@ -85,6 +83,8 @@ pub fn cover_screen(window: &Window) {
     ns_window.setFrame_display(screen.frame(), true);
 }
 
+/// Black screen with white, centered text sized to fit `size`. Everything is a proportion
+/// of `size`, so the operator's small previews look exactly like the output.
 pub fn render_slide(live: &Live, size: Size<Pixels>, window: &mut Window) -> Div {
     let (w, h) = (f32::from(size.width), f32::from(size.height));
     let (margin_x, margin_y) = (w * 0.026, h * 0.08);

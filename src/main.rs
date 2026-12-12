@@ -3,6 +3,8 @@ mod db;
 mod operator;
 mod output;
 mod song;
+mod theme;
+mod video;
 
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::*;
