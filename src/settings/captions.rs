@@ -66,9 +66,9 @@ impl Render for CaptionsGroup {
             .segmented()
             .small()
             .selected_index(usize::from(!s.top))
-            .children(["Top", "Bottom"].map(|l| Tab::new().label(l)))
+            .children([t!("Top"), t!("Bottom")].map(|l| Tab::new().label(l)))
             .on_click(|ix: &usize, window, cx| save(window, cx, |s| s.top = *ix == 0));
-        let slider = |state: &Entity<SliderState>, label: &'static str, value: String| {
+        let slider = |state: &Entity<SliderState>, label: SharedString, value: String| {
             h_flex()
                 .w(px(240.))
                 .gap_3()
@@ -77,40 +77,40 @@ impl Render for CaptionsGroup {
         };
         let stage = Switch::new("captions-stage")
             .checked(s.stage)
-            .accessibility_label("Captions on the stage display")
+            .accessibility_label(t!("Captions on the stage display"))
             .on_click(|on: &bool, window, cx| save(window, cx, |s| s.stage = *on));
         group(
             [
                 setting_row(
-                    "Lines",
-                    "What the preacher says, live on the output: ⌘⇧C or the Listen tab turns them on. Machine-made \
-                     on this Mac, so they can be wrong; nothing is recorded. Older words scroll off the top.",
+                    t!("Lines"),
+                    t!("What the preacher says, live on the output: ⌘⇧C or the Listen tab turns them on. Machine-made \
+                        on this Mac, so they can be wrong; nothing is recorded. Older words scroll off the top."),
                     lines,
                     cx,
                 )
                 .into_any_element(),
                 setting_row(
-                    "Position",
-                    "Top or bottom of the screen. An audience message on the same edge goes below them.",
+                    t!("Position"),
+                    t!("Top or bottom of the screen. An audience message on the same edge goes below them."),
                     position,
                     cx,
                 )
                 .into_any_element(),
                 setting_row(
-                    "Text size",
-                    "As a share of the screen height.",
-                    slider(&self.size, "Captions text size", format!("{:.1}%", s.size)),
+                    t!("Text size"),
+                    t!("As a share of the screen height."),
+                    slider(&self.size, t!("Captions text size").into(), format!("{:.1}%", s.size)),
                     cx,
                 )
                 .into_any_element(),
                 setting_row(
-                    "Background",
-                    "The dark strip behind each line. 0% shows the slide through.",
-                    slider(&self.opacity, "Captions background opacity", format!("{:.0}%", s.opacity * 100.)),
+                    t!("Background"),
+                    t!("The dark strip behind each line. 0% shows the slide through."),
+                    slider(&self.opacity, t!("Captions background opacity").into(), format!("{:.0}%", s.opacity * 100.)),
                     cx,
                 )
                 .into_any_element(),
-                setting_row("Stage display", "Show them on the stage display too.", stage, cx).into_any_element(),
+                setting_row(t!("Stage display"), t!("Show them on the stage display too."), stage, cx).into_any_element(),
             ],
             cx,
         )

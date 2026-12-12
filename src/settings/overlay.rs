@@ -47,7 +47,7 @@ impl OverlayGroup {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Choose".into()),
+            prompt: Some(t!("Choose").into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = paths.await else { return };
@@ -84,57 +84,57 @@ fn save(window: &mut Window, cx: &mut App, f: impl FnOnce(&mut Overlay)) {
 impl Render for OverlayGroup {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let o = library(cx).1.read(cx).overlay.clone();
-        let name = o.image.file_name().map_or("None".to_string(), |n| n.to_string_lossy().into_owned());
+        let name = o.image.file_name().map_or(t!("None").into_owned(), |n| n.to_string_lossy().into_owned());
         let image = h_flex()
             .gap_2()
             .child(div().max_w(px(180.)).truncate().text_sm().child(name))
-            .child(Button::new("overlay-choose").small().outline().label("Choose…").on_click(
+            .child(Button::new("overlay-choose").small().outline().label(t!("Choose…")).on_click(
                 cx.listener(|this, _, window, cx| this.choose_image(window, cx)),
             ))
             .when(o.has_image(), |d| {
-                d.child(Button::new("overlay-remove").small().ghost().label("Remove").on_click(|_, window, cx| {
+                d.child(Button::new("overlay-remove").small().ghost().label(t!("Remove")).on_click(|_, window, cx| {
                     save(window, cx, |o| o.image = PathBuf::new())
                 }))
             });
         let corner = Button::new("overlay-corner")
             .small()
             .outline()
-            .label(o.corner.label())
+            .label(t!(o.corner.label()))
             .dropdown_caret(true)
-            .accessibility_label("Overlay corner")
+            .accessibility_label(t!("Overlay corner"))
             .dropdown_menu(move |menu, _, _| {
                 Corner::ALL.iter().fold(menu, |menu, &(c, label)| {
-                    menu.item(PopupMenuItem::new(label).checked(c == o.corner).on_click(move |_, window, cx| {
+                    menu.item(PopupMenuItem::new(t!(label)).checked(c == o.corner).on_click(move |_, window, cx| {
                         save(window, cx, |o| o.corner = c)
                     }))
                 })
             });
-        let slider = |state: &Entity<SliderState>, label: &'static str, value: String| {
+        let slider = |state: &Entity<SliderState>, label: SharedString, value: String| {
             h_flex()
                 .w(px(240.))
                 .gap_3()
                 .child(div().flex_1().child(Slider::new(state).accessibility_label(label)))
                 .child(div().w(px(40.)).text_xs().text_right().child(value))
         };
-        let size = slider(&self.size, "Overlay size", format!("{:.0}%", o.size));
-        let margin = slider(&self.margin, "Overlay margin", format!("{:.1}%", o.margin));
+        let size = slider(&self.size, t!("Overlay size").into(), format!("{:.0}%", o.size));
+        let margin = slider(&self.margin, t!("Overlay margin").into(), format!("{:.1}%", o.margin));
         group(
             [
                 setting_row(
-                    "Image",
-                    "A logo or bug for a corner of the output, over the slides. Show or hide it from the \
-                     toolbar's Clear menu or ⌘K.",
+                    t!("Image"),
+                    t!("A logo or bug for a corner of the output, over the slides. Show or hide it from the \
+                        toolbar's Clear menu or ⌘K."),
                     image,
                     cx,
                 )
                 .into_any_element(),
-                setting_row("Corner", "Where it sits.", corner, cx).into_any_element(),
-                setting_row("Size", "Height, as a share of the screen height.", size, cx).into_any_element(),
-                setting_row("Margin", "Gap to the screen's edges.", margin, cx).into_any_element(),
+                setting_row(t!("Corner"), t!("Where it sits."), corner, cx).into_any_element(),
+                setting_row(t!("Size"), t!("Height, as a share of the screen height."), size, cx).into_any_element(),
+                setting_row(t!("Margin"), t!("Gap to the screen's edges."), margin, cx).into_any_element(),
                 setting_row(
-                    "Opacity",
-                    "Lower lets the slide show through.",
-                    slider(&self.opacity, "Overlay opacity", format!("{:.0}%", o.opacity * 100.)),
+                    t!("Opacity"),
+                    t!("Lower lets the slide show through."),
+                    slider(&self.opacity, t!("Overlay opacity").into(), format!("{:.0}%", o.opacity * 100.)),
                     cx,
                 )
                 .into_any_element(),

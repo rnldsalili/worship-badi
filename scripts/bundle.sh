@@ -73,12 +73,19 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/$EXE"
 cp assets/icon/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+# Translated permission texts. en.lproj stays empty: English comes from Info.plist itself, and the
+# folder only tells macOS that English is one of the app's languages (docs/agents/i18n.md).
+cp -R assets/lproj/. "$APP/Contents/Resources/"
+mkdir -p "$APP/Contents/Resources/en.lproj"
+for strings in "$APP"/Contents/Resources/*.lproj/InfoPlist.strings; do plutil -lint -s "$strings"; done
 cat >"$APP/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleLocalizations</key>
+  <array><string>en</string><string>fil</string><string>es</string><string>pt-BR</string><string>ko</string><string>id</string></array>
   <key>CFBundleName</key><string>$NAME</string>
   <key>CFBundleDisplayName</key><string>$NAME</string>
   <key>CFBundleExecutable</key><string>$EXE</string>

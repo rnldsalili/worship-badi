@@ -22,7 +22,7 @@ const SHOWN: usize = 40;
 pub(super) fn open(window: &mut Window, cx: &mut App) {
     let Some(panel) = report(Panel::load(&library(cx).0), window, cx) else { return };
     let panel = cx.new(|_| panel);
-    window.open_dialog(cx, move |dialog, _, _| dialog.title("Duplicate songs").w(px(860.)).child(panel.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.title(t!("Duplicate songs")).w(px(860.)).child(panel.clone()));
 }
 
 /// One group as offered: which song to keep, songs left out of the merge, lyrics side by side,
@@ -117,19 +117,19 @@ impl Panel {
         let first = first_line(&song.lyrics);
         let details: Vec<String> = [
             (!song.author.is_empty()).then(|| song.author.clone()),
-            (!song.key.is_empty()).then(|| format!("Key {}", song.key)),
+            (!song.key.is_empty()).then(|| t!("Key %{key}", key = song.key).into_owned()),
         ]
         .into_iter()
         .flatten()
         .collect();
         let uses = match self.uses.get(&id).copied().unwrap_or(0) {
-            0 => "Never shown".to_string(),
-            1 => "Shown on 1 day".to_string(),
-            n => format!("Shown on {n} days"),
+            0 => t!("Never shown"),
+            1 => t!("Shown on 1 day"),
+            n => t!("Shown on %{count} days", count = n),
         };
         let services = match self.services.get(&id) {
-            Some(names) => format!("In {}", names.join(", ")),
-            None => "In no service".into(),
+            Some(names) => t!("In %{services}", services = names.join(", ")),
+            None => t!("In no service"),
         };
         h_flex()
             .gap_3()
@@ -138,7 +138,7 @@ impl Panel {
             .child(
                 Radio::new(("keep", id as u64))
                     .checked(keep)
-                    .accessibility_label(format!("Keep {}", song.title))
+                    .accessibility_label(t!("Keep %{song}", song = song.title))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let card = &mut this.cards[ix];
                         card.keep = id;
@@ -156,7 +156,7 @@ impl Panel {
                         h_flex()
                             .gap_2()
                             .child(div().text_sm().font_medium().truncate().child(song.title.clone()))
-                            .when(keep, |d| d.child(div().text_xs().text_color(theme.success).child("Keep"))),
+                            .when(keep, |d| d.child(div().text_xs().text_color(theme.success).child(t!("Keep")))),
                     )
                     .child(div().text_xs().text_color(theme.muted_foreground).truncate().child(details.join(" · ")))
                     .child(div().text_xs().italic().truncate().child(first))
@@ -166,7 +166,7 @@ impl Panel {
             )
             .when(!keep, |d| {
                 d.child(
-                    Checkbox::new(("merge", id as u64)).label("Merge").checked(!card.left_out.contains(&id)).on_click(
+                    Checkbox::new(("merge", id as u64)).label(SharedString::from(t!("Merge"))).checked(!card.left_out.contains(&id)).on_click(
                         cx.listener(move |this, checked: &bool, _, cx| {
                             let card = &mut this.cards[ix];
                             if *checked { card.left_out.remove(&id) } else { card.left_out.insert(id) };
@@ -181,7 +181,7 @@ impl Panel {
     fn render_card(&self, ix: usize, cx: &mut Context<Self>) -> Stateful<Div> {
         let theme = cx.theme().clone();
         let card = &self.cards[ix];
-        let header = format!("{}% likely · {}", card.group.confidence, card.group.reason);
+        let header = format!("{} · {}", t!("%{percent}% likely", percent = card.group.confidence), card.group.reason);
         let compare = card.compare.then(|| {
             let songs = card.group.ids.iter().filter_map(|id| self.songs.get(id));
             h_flex().gap_2().items_start().children(songs.map(|song| {
@@ -211,7 +211,7 @@ impl Panel {
                         h_flex()
                             .gap_2()
                             .justify_end()
-                            .child(Button::new(("cancel", ix)).label("Cancel").small().outline().on_click(cx.listener(
+                            .child(Button::new(("cancel", ix)).label(t!("Cancel")).small().outline().on_click(cx.listener(
                                 move |this, _, _, cx| {
                                     this.cards[ix].preview = None;
                                     cx.notify();
@@ -219,7 +219,7 @@ impl Panel {
                             )))
                             .child(
                                 Button::new(("merge", ix))
-                                    .label("Merge")
+                                    .label(t!("Merge"))
                                     .small()
                                     .with_variant(ButtonVariant::Danger)
                                     .on_click(cx.listener(move |this, _, window, cx| this.merge(ix, window, cx))),
@@ -232,7 +232,7 @@ impl Panel {
                     .justify_end()
                     .child(
                         Button::new(("compare", ix))
-                            .label(if card.compare { "Hide lyrics" } else { "Compare lyrics" })
+                            .label(if card.compare { t!("Hide lyrics") } else { t!("Compare lyrics") })
                             .small()
                             .ghost()
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -242,14 +242,14 @@ impl Panel {
                     )
                     .child(
                         Button::new(("not-duplicates", ix))
-                            .label("Not duplicates")
+                            .label(t!("Not duplicates"))
                             .small()
                             .outline()
                             .on_click(cx.listener(move |this, _, window, cx| this.not_duplicates(ix, window, cx))),
                     )
                     .child(
                         Button::new(("merge-preview", ix))
-                            .label("Merge…")
+                            .label(t!("Merge…"))
                             .small()
                             .outline()
                             .disabled(card.merged().is_empty())
@@ -275,13 +275,13 @@ impl Render for Panel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
         let intro = match self.cards.len() {
-            0 => "No likely duplicates. Groups marked Not duplicates aren't offered again.".to_string(),
-            n if n > SHOWN => format!("{n} groups of likely duplicates; the {SHOWN} most likely are shown."),
-            1 => "1 group of likely duplicates.".to_string(),
-            n => format!("{n} groups of likely duplicates."),
+            0 => t!("No likely duplicates. Groups marked Not duplicates aren't offered again."),
+            n if n > SHOWN => t!("%{count} groups of likely duplicates; the %{shown} most likely are shown.", count = n, shown = SHOWN),
+            1 => t!("1 group of likely duplicates."),
+            n => t!("%{count} groups of likely duplicates.", count = n),
         };
-        let help = "Pick the song to keep. Merging moves the others' service items, song usage and named \
-                    arrangements to it, fills its empty details from them, then deletes them.";
+        let help = t!("Pick the song to keep. Merging moves the others' service items, song usage and named \
+                       arrangements to it, fills its empty details from them, then deletes them.");
         v_flex()
             .gap_3()
             .child(div().text_sm().child(intro))
@@ -301,19 +301,24 @@ impl Render for Panel {
 fn first_line(lyrics: &str) -> String {
     let text = crate::chords::strip_lyrics(lyrics);
     let line = text.lines().map(str::trim).find(|l| !l.is_empty() && !crate::chords::is_section(l));
-    line.unwrap_or("(no lyrics)").to_string()
+    line.map_or_else(|| t!("(no lyrics)").into_owned(), str::to_string)
 }
 
 /// What merging into `title` does (`done` false: will do), in a sentence or two.
 fn summary(title: &str, report: &MergeReport, done: bool) -> String {
-    let count = |n: usize, one: &str, many: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {many}") };
     let removed = report.removed.iter().map(|t| format!("\"{t}\"")).collect::<Vec<_>>().join(", ");
     let mut parts = vec![
-        format!("{} moved", count(report.items, "service item", "service items")),
-        format!("{} of song usage moved", count(report.usage, "day", "days")),
+        match report.items {
+            1 => t!("1 service item moved"),
+            n => t!("%{count} service items moved", count = n),
+        },
+        match report.usage {
+            1 => t!("1 day of song usage moved"),
+            n => t!("%{count} days of song usage moved", count = n),
+        },
     ];
     if !report.arrangements.is_empty() {
-        parts.push(format!("arrangements copied: {}", report.arrangements.join(", ")));
+        parts.push(t!("arrangements copied: %{names}", names = report.arrangements.join(", ")));
     }
     let mut filled: Vec<&str> = vec![];
     for f in &report.filled {
@@ -322,10 +327,21 @@ fn summary(title: &str, report: &MergeReport, done: bool) -> String {
         }
     }
     if !filled.is_empty() {
-        parts.push(format!("filled in: {}", filled.join(", ")));
+        let fields: Vec<_> = filled.into_iter().map(|f| t!(f)).collect();
+        parts.push(t!("filled in: %{fields}", fields = fields.join(", ")));
     }
-    let (head, deleted) = if done { ("Merged", "deleted") } else { ("Merge", "will be deleted") };
-    format!("{head} {removed} into \"{title}\": {}. {removed} {deleted}.", parts.join("; "))
+    let changes = parts.join("; ");
+    if done {
+        t!("Merged %{removed} into \"%{title}\": %{changes}. %{removed} deleted.", removed = removed, title = title, changes = changes)
+    } else {
+        t!(
+            "Merge %{removed} into \"%{title}\": %{changes}. %{removed} will be deleted.",
+            removed = removed,
+            title = title,
+            changes = changes
+        )
+    }
+    .into_owned()
 }
 
 #[cfg(test)]

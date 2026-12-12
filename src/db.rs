@@ -806,16 +806,16 @@ impl Db {
         for &id in &remove {
             let song = self.song(id)?.with_context(|| format!("song {id} no longer exists"))?;
             let fields = [
-                ("author", &mut kept.author, &song.author),
-                ("copyright", &mut kept.copyright, &song.copyright),
-                ("CCLI number", &mut kept.ccli, &song.ccli),
-                ("key", &mut kept.key, &song.key),
-                ("tags", &mut kept.tags, &song.tags),
-                ("song book", &mut kept.songbook, &song.songbook),
-                ("song book number", &mut kept.songbook_number, &song.songbook_number),
-                ("alternate title", &mut kept.alt_title, &song.alt_title),
-                ("notes", &mut kept.notes, &song.notes),
-                ("translation", &mut kept.translation, &song.translation),
+                (tk!("author"), &mut kept.author, &song.author),
+                (tk!("copyright"), &mut kept.copyright, &song.copyright),
+                (tk!("CCLI number"), &mut kept.ccli, &song.ccli),
+                (tk!("key"), &mut kept.key, &song.key),
+                (tk!("tags"), &mut kept.tags, &song.tags),
+                (tk!("song book"), &mut kept.songbook, &song.songbook),
+                (tk!("song book number"), &mut kept.songbook_number, &song.songbook_number),
+                (tk!("alternate title"), &mut kept.alt_title, &song.alt_title),
+                (tk!("notes"), &mut kept.notes, &song.notes),
+                (tk!("translation"), &mut kept.translation, &song.translation),
             ];
             for (name, field, from) in fields {
                 if field.trim().is_empty() && !from.trim().is_empty() {
@@ -825,7 +825,7 @@ impl Db {
             }
             if kept.tempo == 0 && song.tempo != 0 {
                 kept.tempo = song.tempo;
-                report.filled.push("tempo");
+                report.filled.push(tk!("tempo"));
             }
             for (name, order) in &song.arrangements {
                 if kept.named_arrangement(name).is_none() {
@@ -1178,8 +1178,8 @@ impl Db {
 }
 
 /// What `Db::merge_songs` did, or would do: service items repointed, usage days moved, named
-/// arrangements copied, fields filled (names, once per removed song that filled one) and the
-/// removed songs' titles.
+/// arrangements copied, fields filled (names as translation keys, once per removed song that
+/// filled one) and the removed songs' titles.
 #[derive(Debug, Default, PartialEq)]
 pub struct MergeReport {
     pub items: usize,

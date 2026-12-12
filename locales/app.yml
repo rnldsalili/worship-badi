@@ -1,0 +1,36 @@
+_version: 2
+
+# The menu bar (main.rs).
+# Machine-written translations: native speakers should review them (docs/agents/i18n.md).
+
+"Settings…":
+  en: "Settings…"
+  fil: "Mga Setting…"
+  es: "Ajustes…"
+  pt-BR: "Ajustes…"
+  ko: "설정…"
+  id: "Pengaturan…"
+
+"Quit":
+  en: "Quit"
+  fil: "Umalis"
+  es: "Salir"
+  pt-BR: "Encerrar"
+  ko: "종료"
+  id: "Keluar"
+
+"Help":
+  en: "Help"
+  fil: "Tulong"
+  es: "Ayuda"
+  pt-BR: "Ajuda"
+  ko: "도움말"
+  id: "Bantuan"
+
+"Keyboard Shortcuts":
+  en: "Keyboard Shortcuts"
+  fil: "Mga Keyboard Shortcut"
+  es: "Atajos de teclado"
+  pt-BR: "Atalhos de teclado"
+  ko: "키보드 단축키"
+  id: "Pintasan Papan Ketik"

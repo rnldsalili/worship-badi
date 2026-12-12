@@ -1,3 +1,12 @@
+#[macro_use]
+extern crate rust_i18n;
+
+// Every file in locales/ (docs/agents/i18n.md); a key missing in one language shows its English.
+rust_i18n::i18n!("locales", fallback = "en");
+
+// First, so its `tk!` macro is in scope in every module below.
+#[macro_use]
+mod i18n;
 mod backup;
 mod bible;
 mod chords;
@@ -55,15 +64,7 @@ fn main() -> anyhow::Result<()> {
         settings::init(cx);
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
-        cx.set_menus(vec![
-            Menu::new("Worship Badi").items([
-                MenuItem::action("Settings…", settings::ShowSettings),
-                MenuItem::separator(),
-                MenuItem::action("Quit", Quit),
-            ]),
-            // The operator handles it: greyed out while another window is in front.
-            Menu::new("Help").items([MenuItem::action("Keyboard Shortcuts", operator::ShowShortcuts)]),
-        ]);
+        i18n::apply(cx);
 
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1280.), px(800.)), cx))),
@@ -93,4 +94,17 @@ fn main() -> anyhow::Result<()> {
         cx.activate(true);
     });
     Ok(())
+}
+
+/// The menu bar, in the language showing; `i18n::apply` sets it again when the language changes.
+fn menus() -> Vec<Menu> {
+    vec![
+        Menu::new("Worship Badi").items([
+            MenuItem::action(t!("Settings…"), settings::ShowSettings),
+            MenuItem::separator(),
+            MenuItem::action(t!("Quit"), Quit),
+        ]),
+        // The operator handles it: greyed out while another window is in front.
+        Menu::new(t!("Help")).items([MenuItem::action(t!("Keyboard Shortcuts"), operator::ShowShortcuts)]),
+    ]
 }

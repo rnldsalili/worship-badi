@@ -325,7 +325,7 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   General → *Sermon Listener*: the list shows the dictation languages installed under System
   Settings → Keyboard → Dictation that work offline (English variants on most Macs). A language
   without an offline model is refused, never sent to a server.
-- **Settings** (⌘,, or the gear): lines per song slide, CCLI licence number, the logo theme, the Sermon Listener's language, the corner overlay (image,
+- **Settings** (⌘,, or the gear): lines per song slide, CCLI licence number, the logo theme, the Sermon Listener's language, the interface language (System, English, Filipino, Español, Português (Brasil), 한국어 or Bahasa Indonesia; machine-translated, so wording may be rough), the corner overlay (image,
   corner, size, margin, opacity), how captions look, light or dark appearance, the
   library's files and backups, and the themes. Changes show on the output straight away.
 - **Library** (Settings → Library):

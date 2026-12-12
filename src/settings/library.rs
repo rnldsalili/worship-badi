@@ -11,6 +11,7 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme, Sizable, StyledExt, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use std::borrow::Cow;
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -62,10 +63,10 @@ pub(super) fn save_keep(text: &str, window: &mut Window, cx: &mut App) {
 
 pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> AnyElement {
     let muted = cx.theme().muted_foreground;
-    let section = |title: &'static str, group: Div| {
+    let section = |title: Cow<'static, str>, group: Div| {
         v_flex().gap_2().child(div().px_1().text_xs().font_semibold().text_color(muted).child(title)).child(group)
     };
-    let button = |id: &'static str, label: &'static str, action: fn(&mut Window, &mut App)| {
+    let button = |id: &'static str, label: Cow<'static, str>, action: fn(&mut Window, &mut App)| {
         Button::new(id).label(label).small().outline().on_click(move |_, window, cx| action(window, cx))
     };
     v_flex()
@@ -74,35 +75,36 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> AnyElement {
         .overflow_y_scroll()
         .p_6()
         .gap_5()
-        .child(div().text_xl().font_semibold().child("Library"))
+        .child(div().text_xl().font_semibold().child(t!("Library")))
         .child(section(
-            "Songs",
+            t!("Songs"),
             group(
                 [
                     setting_row(
-                        "Import songs",
-                        "Song files or a folder of them: text, SongSelect, OpenLyrics, ChordPro, OpenSong, ProPresenter, \
-                         FreeShow, PowerPoint, Word, or an OpenLP or EasyWorship library. Songs already here are skipped.",
-                        button("import-songs", "Import…", import_songs),
+                        t!("Import songs"),
+                        t!("Song files or a folder of them: text, SongSelect, OpenLyrics, ChordPro, OpenSong, ProPresenter, \
+                            FreeShow, PowerPoint, Word, or an OpenLP or EasyWorship library. Songs already here are skipped."),
+                        button("import-songs", t!("Import…"), import_songs),
                         cx,
                     )
                     .into_any_element(),
                     setting_row(
-                        "Find duplicates",
-                        "Songs imported twice, say from two apps under slightly different titles: compare them, \
-                         then merge each group into the song you keep.",
-                        button("find-duplicates", "Find…", super::duplicates::open),
+                        t!("Find duplicates"),
+                        t!("Songs imported twice, say from two apps under slightly different titles: compare them, \
+                            then merge each group into the song you keep."),
+                        button("find-duplicates", t!("Find…"), super::duplicates::open),
                         cx,
                     )
                     .into_any_element(),
                     setting_row(
-                        "Export songs",
-                        "Every song as a file in a folder you choose, for other software or safekeeping: OpenLyrics, \
-                         or ChordPro with the chords for the band.",
+                        t!("Export songs"),
+                        t!("Every song as a file in a folder you choose, for other software or safekeeping: OpenLyrics, \
+                            or ChordPro with the chords for the band."),
+                        // Format names: the same in every language.
                         h_flex()
                             .gap_2()
-                            .child(button("export-songs", "OpenLyrics…", |window, cx| export_songs(false, window, cx)))
-                            .child(button("export-chordpro", "ChordPro…", |window, cx| export_songs(true, window, cx))),
+                            .child(button("export-songs", "OpenLyrics…".into(), |window, cx| export_songs(false, window, cx)))
+                            .child(button("export-chordpro", "ChordPro…".into(), |window, cx| export_songs(true, window, cx))),
                         cx,
                     )
                     .into_any_element(),
@@ -111,20 +113,20 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> AnyElement {
             ),
         ))
         .child(section(
-            "Backup",
+            t!("Backup"),
             group(
                 [
                     setting_row(
-                        "Back up library",
-                        "Songs, Bibles, themes, settings and backgrounds in one .zip file.",
-                        button("back-up", "Back up…", back_up),
+                        t!("Back up library"),
+                        t!("Songs, Bibles, themes, settings and backgrounds in one .zip file."),
+                        button("back-up", t!("Back up…"), back_up),
                         cx,
                     )
                     .into_any_element(),
                     setting_row(
-                        "Restore from backup",
-                        "Replaces this library with a backup and restarts. The current library is kept beside it.",
-                        button("restore", "Restore…", restore),
+                        t!("Restore from backup"),
+                        t!("Replaces this library with a backup and restarts. The current library is kept beside it."),
+                        button("restore", t!("Restore…"), restore),
                         cx,
                     )
                     .into_any_element(),
@@ -132,20 +134,20 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> AnyElement {
                 cx,
             ),
         ))
-        .child(section("Automatic backups", auto_backup_rows(keep, cx)))
-        .child(section("Inbox", inbox_rows(cx)))
+        .child(section(t!("Automatic backups"), auto_backup_rows(keep, cx)))
+        .child(section(t!("Inbox"), inbox_rows(cx)))
         .into_any_element()
 }
 
 fn auto_backup_rows(keep: &Entity<InputState>, cx: &App) -> Div {
     let settings = AutoBackup::load(&library(cx).0);
-    let folder = settings.dir.as_ref().map_or_else(|| "No folder chosen".into(), |d| d.display().to_string());
+    let folder = settings.dir.as_ref().map_or_else(|| t!("No folder chosen").into_owned(), |d| d.display().to_string());
     group(
         [
             setting_row(
-                "Automatic backups",
-                "Once a day, at launch or while Worship Badi is open, a backup goes into the folder below.",
-                Switch::new("auto-backup").checked(settings.on).accessibility_label("Automatic backups").on_click(
+                t!("Automatic backups"),
+                t!("Once a day, at launch or while Worship Badi is open, a backup goes into the folder below."),
+                Switch::new("auto-backup").checked(settings.on).accessibility_label(t!("Automatic backups")).on_click(
                     |on: &bool, window, cx| {
                         let db = library(cx).0;
                         if *on && AutoBackup::load(&db).dir.is_none() {
@@ -160,15 +162,15 @@ fn auto_backup_rows(keep: &Entity<InputState>, cx: &App) -> Div {
             )
             .into_any_element(),
             setting_row(
-                "Backup folder",
-                "An external or cloud-synced folder keeps backups safe if this Mac fails.",
+                t!("Backup folder"),
+                t!("An external or cloud-synced folder keeps backups safe if this Mac fails."),
                 h_flex()
                     .gap_2()
                     .max_w(px(320.))
                     .child(div().min_w_0().text_xs().truncate().text_color(cx.theme().muted_foreground).child(folder))
                     .child(
                         Button::new("auto-backup-folder")
-                            .label("Choose…")
+                            .label(t!("Choose…"))
                             .small()
                             .outline()
                             .on_click(|_, window, cx| choose_backup_folder(window, cx)),
@@ -177,9 +179,9 @@ fn auto_backup_rows(keep: &Entity<InputState>, cx: &App) -> Div {
             )
             .into_any_element(),
             setting_row(
-                "Keep the last",
-                "Older automatic backups in the folder are deleted. Other files there are never touched.",
-                div().w(px(120.)).child(NumberInput::new(keep).small().accessibility_label("Automatic backups to keep")),
+                t!("Keep the last"),
+                t!("Older automatic backups in the folder are deleted. Other files there are never touched."),
+                div().w(px(120.)).child(NumberInput::new(keep).small().accessibility_label(t!("Automatic backups to keep"))),
                 cx,
             )
             .into_any_element(),
@@ -194,7 +196,7 @@ fn choose_backup_folder(window: &mut Window, cx: &mut App) {
         files: false,
         directories: true,
         multiple: false,
-        prompt: Some("Choose".into()),
+        prompt: Some(t!("Choose").into()),
     });
     window
         .spawn(cx, async move |cx| {
@@ -215,25 +217,25 @@ fn choose_backup_folder(window: &mut Window, cx: &mut App) {
 /// offered in the operator's Inbox menu ([crate::inbox]).
 fn inbox_rows(cx: &App) -> Div {
     let dir = library(cx).0.setting("inbox_dir").ok().flatten().filter(|d| !d.is_empty());
-    let folder = dir.clone().unwrap_or_else(|| "Off".into());
+    let folder = dir.clone().unwrap_or_else(|| t!("Off").into_owned());
     group(
         [setting_row(
-            "Inbox folder",
-            "Service packages and song files that arrive in this folder (shared with iCloud Drive, Dropbox or \
-             Syncthing) are listed in the toolbar's Inbox to import. Files there are never changed or deleted.",
+            t!("Inbox folder"),
+            t!("Service packages and song files that arrive in this folder (shared with iCloud Drive, Dropbox or \
+                Syncthing) are listed in the toolbar's Inbox to import. Files there are never changed or deleted."),
             h_flex()
                 .gap_2()
                 .max_w(px(360.))
                 .child(div().min_w_0().text_xs().truncate().text_color(cx.theme().muted_foreground).child(folder))
                 .child(
                     Button::new("inbox-folder")
-                        .label("Choose…")
+                        .label(t!("Choose…"))
                         .small()
                         .outline()
                         .on_click(|_, window, cx| choose_inbox_folder(window, cx)),
                 )
                 .when(dir.is_some(), |row| {
-                    row.child(Button::new("inbox-off").label("Turn off").small().outline().on_click(|_, window, cx| {
+                    row.child(Button::new("inbox-off").label(t!("Turn off")).small().outline().on_click(|_, window, cx| {
                         set_inbox_dir("", window, cx);
                     }))
                 }),
@@ -249,7 +251,7 @@ fn choose_inbox_folder(window: &mut Window, cx: &mut App) {
         files: false,
         directories: true,
         multiple: false,
-        prompt: Some("Choose".into()),
+        prompt: Some(t!("Choose").into()),
     });
     window
         .spawn(cx, async move |cx| {
@@ -331,15 +333,8 @@ fn auto_backup_failed(e: anyhow::Error, window: AnyWindowHandle, cx: &mut App) {
     if std::mem::replace(&mut cx.default_global::<AutoBackupRun>().warned, true) {
         return;
     }
-    let message = format!("Automatic backup failed: {e:#}. Check the folder in Settings → Library.");
+    let message = t!("Automatic backup failed: %{error}. Check the folder in Settings → Library.", error = format!("{e:#}"));
     _ = window.update(cx, |_, window, cx| window.push_notification(Notification::warning(message), cx));
-}
-
-fn songs(n: impl Into<i64>) -> String {
-    match n.into() {
-        1 => "1 song".into(),
-        n => format!("{n} songs"),
-    }
 }
 
 /// Asks for song files or folders and adds their songs to the library, skipping songs it already
@@ -349,7 +344,7 @@ pub fn import_songs(window: &mut Window, cx: &mut App) {
         files: true,
         directories: true,
         multiple: true,
-        prompt: Some("Import".into()),
+        prompt: Some(t!("Import").into()),
     });
     window
         .spawn(cx, async move |cx| {
@@ -384,7 +379,7 @@ fn export_songs(chordpro: bool, window: &mut Window, cx: &mut App) {
         files: false,
         directories: true,
         multiple: false,
-        prompt: Some("Export".into()),
+        prompt: Some(t!("Export").into()),
     });
     window
         .spawn(cx, async move |cx| {
@@ -395,7 +390,12 @@ fn export_songs(chordpro: bool, window: &mut Window, cx: &mut App) {
             let written = cx.background_spawn(async move { export(&all, &dir).map(|n| (n, dir)) }).await;
             _ = cx.update(|window, cx| {
                 if let Some((n, dir)) = report(written, window, cx) {
-                    let message = format!("Exported {} to {}", songs(n as i64), dir.display());
+                    let folder = dir.display();
+                    let message = if n == 1 {
+                        t!("Exported 1 song to %{folder}", folder = folder)
+                    } else {
+                        t!("Exported %{count} songs to %{folder}", count = n, folder = folder)
+                    };
                     window.push_notification(Notification::success(message), cx);
                 }
             });
@@ -415,7 +415,7 @@ fn back_up(window: &mut Window, cx: &mut App) {
             let written = cx.background_spawn(async move { snapshot.write_zip(&zip).map(|()| zip) }).await;
             _ = cx.update(|window, cx| {
                 if let Some(zip) = report(written, window, cx) {
-                    window.push_notification(Notification::success(format!("Backed up to {}", zip.display())), cx);
+                    window.push_notification(Notification::success(t!("Backed up to %{file}", file = zip.display())), cx);
                 }
             });
         })
@@ -427,7 +427,7 @@ fn restore(window: &mut Window, cx: &mut App) {
         files: true,
         directories: false,
         multiple: false,
-        prompt: Some("Restore".into()),
+        prompt: Some(t!("Restore").into()),
     });
     window
         .spawn(cx, async move |cx| {
@@ -449,21 +449,31 @@ fn restore(window: &mut Window, cx: &mut App) {
 }
 
 fn confirm_restore(unpacked: backup::Unpacked, dir: &std::path::Path, window: &mut Window, cx: &mut App) {
-    let description = format!(
-        "This replaces your current library with the backup ({}). Your current library is kept in a \
-         \"before-restore\" folder in {}. Worship Badi restarts to finish.",
-        songs(unpacked.songs),
-        dir.display()
-    );
+    // The folder's name is what backup.rs writes, so it stays in English.
+    let description = if unpacked.songs == 1 {
+        t!(
+            "This replaces your current library with the backup (1 song). Your current library is kept in a \
+             \"before-restore\" folder in %{folder}. Worship Badi restarts to finish.",
+            folder = dir.display()
+        )
+    } else {
+        t!(
+            "This replaces your current library with the backup (%{count} songs). Your current library is kept in a \
+             \"before-restore\" folder in %{folder}. Worship Badi restarts to finish.",
+            count = unpacked.songs,
+            folder = dir.display()
+        )
+    };
     // Taken by Restore; dropping it otherwise deletes the unpacked copy.
     let unpacked = Rc::new(Cell::new(Some(unpacked)));
     window.open_alert_dialog(cx, move |alert, _, _| {
         let (on_ok, on_close) = (unpacked.clone(), unpacked.clone());
         alert
             .confirm()
-            .title("Restore this backup?")
+            .title(t!("Restore this backup?"))
             .description(description.clone())
-            .ok_text("Restore and restart")
+            .ok_text(t!("Restore and restart"))
+            .cancel_text(t!("Cancel"))
             .ok_variant(ButtonVariant::Danger)
             .on_ok(move |_, window, cx| {
                 if let Some(unpacked) = on_ok.take()

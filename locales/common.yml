@@ -1,0 +1,556 @@
+_version: 2
+
+# Words used all over the app: reuse these before adding your own.
+# Machine-written translations: native speakers should review them (docs/agents/i18n.md).
+
+"Save":
+  en: "Save"
+  fil: "I-save"
+  es: "Guardar"
+  pt-BR: "Salvar"
+  ko: "저장"
+  id: "Simpan"
+
+"Cancel":
+  en: "Cancel"
+  fil: "Kanselahin"
+  es: "Cancelar"
+  pt-BR: "Cancelar"
+  ko: "취소"
+  id: "Batal"
+
+"OK":
+  en: "OK"
+  fil: "OK"
+  es: "Aceptar"
+  pt-BR: "OK"
+  ko: "확인"
+  id: "OK"
+
+"Close":
+  en: "Close"
+  fil: "Isara"
+  es: "Cerrar"
+  pt-BR: "Fechar"
+  ko: "닫기"
+  id: "Tutup"
+
+"Done":
+  en: "Done"
+  fil: "Tapos na"
+  es: "Listo"
+  pt-BR: "Concluído"
+  ko: "완료"
+  id: "Selesai"
+
+"Add":
+  en: "Add"
+  fil: "Magdagdag"
+  es: "Agregar"
+  pt-BR: "Adicionar"
+  ko: "추가"
+  id: "Tambah"
+
+"Edit":
+  en: "Edit"
+  fil: "I-edit"
+  es: "Editar"
+  pt-BR: "Editar"
+  ko: "편집"
+  id: "Edit"
+
+"New":
+  en: "New"
+  fil: "Bago"
+  es: "Nuevo"
+  pt-BR: "Novo"
+  ko: "새로 만들기"
+  id: "Baru"
+
+"Delete":
+  en: "Delete"
+  fil: "I-delete"
+  es: "Eliminar"
+  pt-BR: "Apagar"
+  ko: "삭제"
+  id: "Hapus"
+
+"Remove":
+  en: "Remove"
+  fil: "Alisin"
+  es: "Quitar"
+  pt-BR: "Remover"
+  ko: "제거"
+  id: "Hapus"
+
+"Rename":
+  en: "Rename"
+  fil: "I-rename"
+  es: "Renombrar"
+  pt-BR: "Renomear"
+  ko: "이름 변경"
+  id: "Ganti nama"
+
+"Rename…":
+  en: "Rename…"
+  fil: "I-rename…"
+  es: "Renombrar…"
+  pt-BR: "Renomear…"
+  ko: "이름 변경…"
+  id: "Ganti nama…"
+
+"Duplicate":
+  en: "Duplicate"
+  fil: "I-duplicate"
+  es: "Duplicar"
+  pt-BR: "Duplicar"
+  ko: "복제"
+  id: "Duplikat"
+
+"Choose":
+  en: "Choose"
+  fil: "Pumili"
+  es: "Elegir"
+  pt-BR: "Escolher"
+  ko: "선택"
+  id: "Pilih"
+
+"Choose…":
+  en: "Choose…"
+  fil: "Pumili…"
+  es: "Elegir…"
+  pt-BR: "Escolher…"
+  ko: "선택…"
+  id: "Pilih…"
+
+"Import":
+  en: "Import"
+  fil: "I-import"
+  es: "Importar"
+  pt-BR: "Importar"
+  ko: "가져오기"
+  id: "Impor"
+
+"Import…":
+  en: "Import…"
+  fil: "I-import…"
+  es: "Importar…"
+  pt-BR: "Importar…"
+  ko: "가져오기…"
+  id: "Impor…"
+
+"Export":
+  en: "Export"
+  fil: "I-export"
+  es: "Exportar"
+  pt-BR: "Exportar"
+  ko: "내보내기"
+  id: "Ekspor"
+
+"Export…":
+  en: "Export…"
+  fil: "I-export…"
+  es: "Exportar…"
+  pt-BR: "Exportar…"
+  ko: "내보내기…"
+  id: "Ekspor…"
+
+"Restore":
+  en: "Restore"
+  fil: "I-restore"
+  es: "Restaurar"
+  pt-BR: "Restaurar"
+  ko: "복원"
+  id: "Pulihkan"
+
+"Preview":
+  en: "Preview"
+  fil: "I-preview"
+  es: "Vista previa"
+  pt-BR: "Pré-visualizar"
+  ko: "미리 보기"
+  id: "Pratinjau"
+
+"Clear":
+  en: "Clear"
+  fil: "I-clear"
+  es: "Limpiar"
+  pt-BR: "Limpar"
+  ko: "지우기"
+  id: "Bersihkan"
+
+"Show":
+  en: "Show"
+  fil: "Ipakita"
+  es: "Mostrar"
+  pt-BR: "Mostrar"
+  ko: "보기"
+  id: "Tampilkan"
+
+"Hide":
+  en: "Hide"
+  fil: "Itago"
+  es: "Ocultar"
+  pt-BR: "Ocultar"
+  ko: "숨기기"
+  id: "Sembunyikan"
+
+"On":
+  en: "On"
+  fil: "Naka-on"
+  es: "Activado"
+  pt-BR: "Ativado"
+  ko: "켬"
+  id: "Nyala"
+
+"Off":
+  en: "Off"
+  fil: "Naka-off"
+  es: "Desactivado"
+  pt-BR: "Desativado"
+  ko: "끔"
+  id: "Mati"
+
+"None":
+  en: "None"
+  fil: "Wala"
+  es: "Ninguno"
+  pt-BR: "Nenhum"
+  ko: "없음"
+  id: "Tidak ada"
+
+"Settings":
+  en: "Settings"
+  fil: "Mga Setting"
+  es: "Ajustes"
+  pt-BR: "Ajustes"
+  ko: "설정"
+  id: "Pengaturan"
+
+"General":
+  en: "General"
+  fil: "Pangkalahatan"
+  es: "General"
+  pt-BR: "Geral"
+  ko: "일반"
+  id: "Umum"
+
+"Language":
+  en: "Language"
+  fil: "Wika"
+  es: "Idioma"
+  pt-BR: "Idioma"
+  ko: "언어"
+  id: "Bahasa"
+
+"Library":
+  en: "Library"
+  fil: "Library"
+  es: "Biblioteca"
+  pt-BR: "Biblioteca"
+  ko: "라이브러리"
+  id: "Pustaka"
+
+"Song":
+  en: "Song"
+  fil: "Kanta"
+  es: "Canción"
+  pt-BR: "Música"
+  ko: "곡"
+  id: "Lagu"
+
+"Songs":
+  en: "Songs"
+  fil: "Mga kanta"
+  es: "Canciones"
+  pt-BR: "Músicas"
+  ko: "곡"
+  id: "Lagu"
+
+"Bible":
+  en: "Bible"
+  fil: "Bibliya"
+  es: "Biblia"
+  pt-BR: "Bíblia"
+  ko: "성경"
+  id: "Alkitab"
+
+"Theme":
+  en: "Theme"
+  fil: "Tema"
+  es: "Tema"
+  pt-BR: "Tema"
+  ko: "테마"
+  id: "Tema"
+
+"Themes":
+  en: "Themes"
+  fil: "Mga tema"
+  es: "Temas"
+  pt-BR: "Temas"
+  ko: "테마"
+  id: "Tema"
+
+"Output":
+  en: "Output"
+  fil: "Output"
+  es: "Salida"
+  pt-BR: "Saída"
+  ko: "출력"
+  id: "Output"
+
+"Outputs":
+  en: "Outputs"
+  fil: "Mga output"
+  es: "Salidas"
+  pt-BR: "Saídas"
+  ko: "출력"
+  id: "Output"
+
+"Stage display":
+  en: "Stage display"
+  fil: "Stage display"
+  es: "Pantalla de escenario"
+  pt-BR: "Tela de palco"
+  ko: "무대 화면"
+  id: "Layar panggung"
+
+"Sermon Listener":
+  en: "Sermon Listener"
+  fil: "Tagapakinig ng Sermon"
+  es: "Oyente del sermón"
+  pt-BR: "Ouvinte do sermão"
+  ko: "설교 리스너"
+  id: "Pendengar Khotbah"
+
+"Inbox":
+  en: "Inbox"
+  fil: "Inbox"
+  es: "Bandeja de entrada"
+  pt-BR: "Caixa de entrada"
+  ko: "수신함"
+  id: "Kotak masuk"
+
+"Text":
+  en: "Text"
+  fil: "Teksto"
+  es: "Texto"
+  pt-BR: "Texto"
+  ko: "텍스트"
+  id: "Teks"
+
+"Media":
+  en: "Media"
+  fil: "Media"
+  es: "Multimedia"
+  pt-BR: "Mídia"
+  ko: "미디어"
+  id: "Media"
+
+"Message":
+  en: "Message"
+  fil: "Mensahe"
+  es: "Mensaje"
+  pt-BR: "Mensagem"
+  ko: "메시지"
+  id: "Pesan"
+
+"Overlay":
+  en: "Overlay"
+  fil: "Overlay"
+  es: "Superposición"
+  pt-BR: "Sobreposição"
+  ko: "오버레이"
+  id: "Overlay"
+
+"Captions":
+  en: "Captions"
+  fil: "Caption"
+  es: "Subtítulos"
+  pt-BR: "Legendas"
+  ko: "자막"
+  id: "Subtitel"
+
+"Background":
+  en: "Background"
+  fil: "Background"
+  es: "Fondo"
+  pt-BR: "Fundo"
+  ko: "배경"
+  id: "Latar"
+
+"Image":
+  en: "Image"
+  fil: "Larawan"
+  es: "Imagen"
+  pt-BR: "Imagem"
+  ko: "이미지"
+  id: "Gambar"
+
+"Video":
+  en: "Video"
+  fil: "Video"
+  es: "Video"
+  pt-BR: "Video"
+  ko: "동영상"
+  id: "Video"
+
+"Black":
+  en: "Black"
+  fil: "Itim"
+  es: "Negro"
+  pt-BR: "Preto"
+  ko: "검정"
+  id: "Hitam"
+
+"Transparent":
+  en: "Transparent"
+  fil: "Transparent"
+  es: "Transparente"
+  pt-BR: "Transparente"
+  ko: "투명"
+  id: "Transparan"
+
+"Position":
+  en: "Position"
+  fil: "Posisyon"
+  es: "Posición"
+  pt-BR: "Posição"
+  ko: "위치"
+  id: "Posisi"
+
+"Size":
+  en: "Size"
+  fil: "Laki"
+  es: "Tamaño"
+  pt-BR: "Tamanho"
+  ko: "크기"
+  id: "Ukuran"
+
+"Colour":
+  en: "Colour"
+  fil: "Kulay"
+  es: "Color"
+  pt-BR: "Cor"
+  ko: "색상"
+  id: "Warna"
+
+"Opacity":
+  en: "Opacity"
+  fil: "Opacity"
+  es: "Opacidad"
+  pt-BR: "Opacidade"
+  ko: "불투명도"
+  id: "Opasitas"
+
+"Margin":
+  en: "Margin"
+  fil: "Margin"
+  es: "Margen"
+  pt-BR: "Margem"
+  ko: "여백"
+  id: "Margin"
+
+"Top":
+  en: "Top"
+  fil: "Itaas"
+  es: "Arriba"
+  pt-BR: "Topo"
+  ko: "위"
+  id: "Atas"
+
+"Bottom":
+  en: "Bottom"
+  fil: "Ibaba"
+  es: "Abajo"
+  pt-BR: "Base"
+  ko: "아래"
+  id: "Bawah"
+
+"Left":
+  en: "Left"
+  fil: "Kaliwa"
+  es: "Izquierda"
+  pt-BR: "Esquerda"
+  ko: "왼쪽"
+  id: "Kiri"
+
+"Right":
+  en: "Right"
+  fil: "Kanan"
+  es: "Derecha"
+  pt-BR: "Direita"
+  ko: "오른쪽"
+  id: "Kanan"
+
+"Centre":
+  en: "Centre"
+  fil: "Gitna"
+  es: "Centro"
+  pt-BR: "Centro"
+  ko: "가운데"
+  id: "Tengah"
+
+"Top left":
+  en: "Top left"
+  fil: "Kaliwang itaas"
+  es: "Arriba a la izquierda"
+  pt-BR: "Superior esquerdo"
+  ko: "왼쪽 위"
+  id: "Kiri atas"
+
+"Top right":
+  en: "Top right"
+  fil: "Kanang itaas"
+  es: "Arriba a la derecha"
+  pt-BR: "Superior direito"
+  ko: "오른쪽 위"
+  id: "Kanan atas"
+
+"Bottom left":
+  en: "Bottom left"
+  fil: "Kaliwang ibaba"
+  es: "Abajo a la izquierda"
+  pt-BR: "Inferior esquerdo"
+  ko: "왼쪽 아래"
+  id: "Kiri bawah"
+
+"Bottom right":
+  en: "Bottom right"
+  fil: "Kanang ibaba"
+  es: "Abajo a la derecha"
+  pt-BR: "Inferior direito"
+  ko: "오른쪽 아래"
+  id: "Kanan bawah"
+
+"Fade":
+  en: "Fade"
+  fil: "Fade"
+  es: "Disolver"
+  pt-BR: "Dissolver"
+  ko: "디졸브"
+  id: "Larutkan"
+
+"Cut":
+  en: "Cut"
+  fil: "Diretso"
+  es: "Corte"
+  pt-BR: "Corte"
+  ko: "컷"
+  id: "Langsung"
+
+"Display %{n} · %{size}":
+  en: "Display %{n} · %{size}"
+  fil: "Display %{n} · %{size}"
+  es: "Pantalla %{n} · %{size}"
+  pt-BR: "Tela %{n} · %{size}"
+  ko: "디스플레이 %{n} · %{size}"
+  id: "Layar %{n} · %{size}"
+
+"Display %{n} · %{size} (this screen)":
+  en: "Display %{n} · %{size} (this screen)"
+  fil: "Display %{n} · %{size} (screen na ito)"
+  es: "Pantalla %{n} · %{size} (esta pantalla)"
+  pt-BR: "Tela %{n} · %{size} (esta tela)"
+  ko: "디스플레이 %{n} · %{size} (이 화면)"
+  id: "Layar %{n} · %{size} (layar ini)"

@@ -57,7 +57,7 @@ While the preacher speaks, the Bible references they say ("John three sixteen", 
 
 ## Settings
 
-`listener_locale`: Settings → General → Sermon Listener → *Language*. The menu lists only on-device locales, read when it opens (asking the system about each language is slow). Read by the operator when listening starts, not through `Prefs`.
+`listener_locale`: Settings → General → Sermon Listener → *Language*. The menu lists only on-device locales, read when it opens (asking the system about each language is slow). Read by the operator when listening starts, not through `Prefs`. It is separate from the interface language (`ui_language`).
 
 `captions` (JSON, `CaptionStyle::parse` clamps): Settings → General → *Captions*: lines (1–3), position (top/bottom), text size, background opacity, stage display. Through `Prefs`; a shown caption follows changes at once.
 

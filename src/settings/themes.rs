@@ -17,6 +17,7 @@ use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{ActiveTheme, Disableable, Selectable, Sizable, StyledExt, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -27,8 +28,8 @@ const THUMB: Size<Pixels> = Size { width: px(176.), height: px(99.) };
 const LABEL_W: f32 = 132.;
 /// Name and actions, buttons, and the in-use note.
 /// The font list's entry for the system UI font (an empty `font_family`).
-const SYSTEM_FONT: &str = "System";
-const TABS: [&str; 5] = ["Text", "Layout", "Effects", "Caption", "Background"];
+const SYSTEM_FONT: &str = tk!("System");
+const TABS: [&str; 5] = [tk!("Text"), tk!("Layout"), tk!("Effects"), tk!("Caption"), tk!("Background")];
 
 /// The editor's preview: as wide as the editor column, short enough to leave the controls room.
 fn preview_size(viewport: Size<Pixels>) -> Size<Pixels> {
@@ -38,11 +39,20 @@ fn preview_size(viewport: Size<Pixels>) -> Size<Pixels> {
 }
 
 /// The editor preview's samples: lyrics, a verse, and lyrics with a translation (`SAMPLES` order).
-const SAMPLES: [&str; 3] = ["Song", "Bible", "Two languages"];
+const SAMPLES: [&str; 3] = [tk!("Song"), tk!("Bible"), tk!("Two languages")];
+
+/// The font list: the system font first, then every font family installed.
+fn fonts(cx: &App) -> Vec<SharedString> {
+    let mut fonts = cx.text_system().all_font_names();
+    fonts.retain(|f| !f.starts_with('.'));
+    fonts.sort_by_key(|f| f.to_lowercase());
+    fonts.dedup();
+    std::iter::once(t!(SYSTEM_FONT).into()).chain(fonts.into_iter().map(SharedString::from)).collect()
+}
 
 /// What the previews show (`sample`, an index into `SAMPLES`): lyrics with a copyright footer, a
 /// verse with its reference, or lyrics with their translation. Thumbnails get two short lines,
-/// readable at their size.
+/// readable at their size. Sample words stand for the user's own, so they aren't translated.
 fn sample(theme: Arc<Theme>, sample: usize, big: bool) -> Live {
     if !big {
         return Live { text: "Amazing grace\nHow sweet the sound".into(), theme, ..Live::default() };
@@ -164,7 +174,7 @@ impl Knob {
             Knob::LineSpacing => format!("{v:.2}×"),
             Knob::ShadowOpacity | Knob::Dim => format!("{:.0}%", v * 100.),
             Knob::ShadowOffset | Knob::ShadowBlur => format!("{v:.2}%"),
-            Knob::Transition if v < 1.0 => "Cut".into(),
+            Knob::Transition if v < 1.0 => t!("Cut").into_owned(),
             Knob::Transition => format!("{v:.0} ms"),
             Knob::SecondarySize => format!("{v:.0}%"),
             _ => format!("{v:.1}%"),
@@ -251,10 +261,10 @@ impl Media {
         self.extensions().iter().any(|x| x.eq_ignore_ascii_case(ext))
     }
 
-    pub(super) fn wrong_type(self) -> &'static str {
+    pub(super) fn wrong_type(self) -> Cow<'static, str> {
         match self {
-            Media::Image => "Choose a JPEG, PNG, HEIC or GIF image.",
-            Media::Video => "Choose an MP4, MOV or M4V video.",
+            Media::Image => t!("Choose a JPEG, PNG, HEIC or GIF image."),
+            Media::Video => t!("Choose an MP4, MOV or M4V video."),
         }
     }
 
@@ -276,31 +286,35 @@ impl Media {
 
 /// The position picker's nine boxes, row by row from the top left.
 const POSITION_NAMES: [&str; 9] = [
-    "Top left",
-    "Top centre",
-    "Top right",
-    "Middle left",
-    "Centre",
-    "Middle right",
-    "Bottom left",
-    "Bottom centre",
-    "Bottom right",
+    tk!("Top left"),
+    tk!("Top centre"),
+    tk!("Top right"),
+    tk!("Middle left"),
+    tk!("Centre"),
+    tk!("Middle right"),
+    tk!("Bottom left"),
+    tk!("Bottom centre"),
+    tk!("Bottom right"),
 ];
 const CAPTION_POSITIONS: [(CaptionPosition, &str); 4] = [
-    (CaptionPosition::BelowText, "Below text"),
-    (CaptionPosition::AboveText, "Above text"),
-    (CaptionPosition::Top, "Top"),
-    (CaptionPosition::Bottom, "Bottom"),
+    (CaptionPosition::BelowText, tk!("Below text")),
+    (CaptionPosition::AboveText, tk!("Above text")),
+    (CaptionPosition::Top, tk!("Top")),
+    (CaptionPosition::Bottom, tk!("Bottom")),
 ];
 const TRANSITION_STYLES: [(TransitionStyle, &str); 5] = [
-    (TransitionStyle::Fade, "Fade"),
-    (TransitionStyle::Cut, "Cut"),
-    (TransitionStyle::Slide, "Slide"),
-    (TransitionStyle::Zoom, "Zoom"),
-    (TransitionStyle::Rise, "Rise"),
+    (TransitionStyle::Fade, tk!("Fade")),
+    (TransitionStyle::Cut, tk!("Cut")),
+    (TransitionStyle::Slide, tk!("Slide|transition style")),
+    (TransitionStyle::Zoom, tk!("Zoom")),
+    (TransitionStyle::Rise, tk!("Rise")),
 ];
-const CAPTION_ALIGNS: [(Option<HAlign>, &str); 4] =
-    [(None, "Like text"), (Some(HAlign::Left), "Left"), (Some(HAlign::Center), "Centre"), (Some(HAlign::Right), "Right")];
+const CAPTION_ALIGNS: [(Option<HAlign>, &str); 4] = [
+    (None, tk!("Like text")),
+    (Some(HAlign::Left), tk!("Left")),
+    (Some(HAlign::Center), tk!("Centre")),
+    (Some(HAlign::Right), tk!("Right")),
+];
 
 const COLUMNS: [HAlign; 3] = [HAlign::Left, HAlign::Center, HAlign::Right];
 const ROWS: [VAlign; 3] = [VAlign::Top, VAlign::Middle, VAlign::Bottom];
@@ -403,18 +417,20 @@ pub struct ThemesPage {
 
 impl ThemesPage {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut fonts = cx.text_system().all_font_names();
-        fonts.retain(|f| !f.starts_with('.'));
-        fonts.sort_by_key(|f| f.to_lowercase());
-        fonts.dedup();
-        let fonts: Vec<SharedString> =
-            std::iter::once(SYSTEM_FONT.into()).chain(fonts.into_iter().map(SharedString::from)).collect();
-        let font = cx.new(|cx| SelectState::new(SearchableVec::new(fonts), None, window, cx).searchable(true));
-        let mut subscriptions = vec![cx.subscribe_in(&font, window, |this, _, event, window, cx| {
-            if let SelectEvent::Confirm(Some(name)) = event {
-                this.set_font(name, window, cx);
-            }
-        })];
+        let font = cx.new(|cx| SelectState::new(SearchableVec::new(fonts(cx)), None, window, cx).searchable(true));
+        let mut subscriptions = vec![
+            cx.subscribe_in(&font, window, |this, _, event, window, cx| {
+                if let SelectEvent::Confirm(Some(name)) = event {
+                    this.set_font(name, window, cx);
+                }
+            }),
+            // The list's first entry names the system font in the language showing.
+            cx.observe_global_in::<crate::i18n::Language>(window, |this, window, cx| {
+                let fonts = SearchableVec::new(fonts(cx));
+                this.font.update(cx, |s, cx| s.set_items(fonts, window, cx));
+                this.load_widgets(window, cx);
+            }),
+        ];
 
         let sliders: Vec<_> = Knob::ALL
             .iter()
@@ -507,7 +523,7 @@ impl ThemesPage {
             picker.update(cx, |p, cx| p.set_value(color, window, cx));
         }
         let family = t.font_family.trim();
-        let font = SharedString::from(if family.is_empty() { SYSTEM_FONT.to_string() } else { family.to_string() });
+        let font = SharedString::from(if family.is_empty() { t!(SYSTEM_FONT).into_owned() } else { family.to_string() });
         self.font.update(cx, |s, cx| s.set_selected_value(&font, window, cx));
     }
 
@@ -523,7 +539,7 @@ impl ThemesPage {
     }
 
     fn set_font(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let family = if name == SYSTEM_FONT { String::new() } else { name.to_string() };
+        let family = if name == t!(SYSTEM_FONT) { String::new() } else { name.to_string() };
         self.edit(window, cx, |t| t.font_family = family);
     }
 
@@ -581,19 +597,19 @@ impl ThemesPage {
         };
         window.open_dialog(cx, move |dialog, _, _| {
             let commit = commit.clone();
-            dialog.title("Rename theme").w(px(380.)).child(Input::new(&input)).footer(
+            dialog.title(t!("Rename theme")).w(px(380.)).child(Input::new(&input)).footer(
                 h_flex()
                     .gap_2()
                     .justify_end()
-                    .child(Button::new("cancel").label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(Button::new("rename").primary().label("Rename").on_click(move |_, window, cx| commit(window, cx))),
+                    .child(Button::new("cancel").label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
+                    .child(Button::new("rename").primary().label(t!("Rename")).on_click(move |_, window, cx| commit(window, cx))),
             )
         });
     }
 
     fn rename_to(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(name) = clean_name(name) else {
-            window.push_notification(Notification::error("A theme needs a name."), cx);
+            window.push_notification(Notification::error(t!("A theme needs a name.")), cx);
             return false;
         };
         self.edit(window, cx, |t| t.name = name);
@@ -608,9 +624,10 @@ impl ThemesPage {
             let this = this.clone();
             alert
                 .confirm()
-                .title(format!("Delete \"{name}\"?"))
-                .description("Songs that use it go back to the default song theme. This can't be undone.")
-                .ok_text("Delete")
+                .title(t!("Delete \"%{name}\"?", name = name))
+                .description(t!("Songs that use it go back to the default song theme. This can't be undone."))
+                .ok_text(t!("Delete"))
+                .cancel_text(t!("Cancel"))
                 .ok_variant(ButtonVariant::Danger)
                 .on_ok(move |_, window, cx| {
                     _ = this.update(cx, |this, cx| this.delete(id, window, cx));
@@ -661,7 +678,7 @@ impl ThemesPage {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Choose".into()),
+            prompt: Some(t!("Choose").into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = paths.await else { return };
@@ -702,9 +719,10 @@ impl ThemesPage {
         &self.sliders.iter().find(|(k, _)| *k == knob).expect("a slider per knob").1
     }
 
-    fn slider_row(&self, knob: Knob, label: &'static str, t: &Theme, cx: &App) -> AnyElement {
+    fn slider_row(&self, knob: Knob, label: impl Into<SharedString>, t: &Theme, cx: &App) -> AnyElement {
+        let label = label.into();
         let value = div().w(px(52.)).text_xs().text_right().child(knob.format(knob.get(t)));
-        let slider = Slider::new(self.slider(knob)).accessibility_label(label);
+        let slider = Slider::new(self.slider(knob)).accessibility_label(label.clone());
         row(label, h_flex().gap_3().child(div().flex_1().child(slider)).child(value), cx)
             .into_any_element()
     }
@@ -749,8 +767,8 @@ impl ThemesPage {
                             .gap_1()
                             .px_0p5()
                             .child(div().flex_1().min_w_0().text_sm().truncate().child(t.name.clone()))
-                            .when(prefs.song_theme == Some(id), |d| d.child(badge("Songs", cx)))
-                            .when(prefs.bible_theme == Some(id), |d| d.child(badge("Bible", cx))),
+                            .when(prefs.song_theme == Some(id), |d| d.child(badge(t!("Songs"), cx)))
+                            .when(prefs.bible_theme == Some(id), |d| d.child(badge(t!("Bible"), cx))),
                     ),
             )
         });
@@ -766,16 +784,16 @@ impl ThemesPage {
                     .pt_4()
                     .pb_2()
                     .justify_between()
-                    .child(div().font_semibold().child("Themes"))
+                    .child(div().font_semibold().child(t!("Themes")))
                     .child(
                         Button::new("new-theme")
                             .icon(IconName::Plus)
-                            .label("New")
+                            .label(t!("New"))
                             .small()
                             .ghost()
-                            .tooltip("New theme, starting from the default look")
+                            .tooltip(t!("New theme, starting from the default look"))
                             .on_click(cx.listener(|this, _, window, cx| {
-                                this.add(Theme { name: "New theme".into(), ..Theme::default() }, window, cx)
+                                this.add(Theme { name: t!("New theme").into(), ..Theme::default() }, window, cx)
                             })),
                     ),
             )
@@ -789,9 +807,9 @@ impl ThemesPage {
         let id = t.id;
         let (songs, bible) = (prefs.song_theme == Some(id), prefs.bible_theme == Some(id));
         let in_use = match (songs, bible) {
-            (true, true) => Some("songs and Bible passages"),
-            (true, false) => Some("songs"),
-            (false, true) => Some("Bible passages"),
+            (true, true) => Some(t!("In use for songs and Bible passages: changes show on the output straight away.")),
+            (true, false) => Some(t!("In use for songs: changes show on the output straight away.")),
+            (false, true) => Some(t!("In use for Bible passages: changes show on the output straight away.")),
             (false, false) => None,
         };
         let last = prefs.themes.len() <= 1;
@@ -805,34 +823,34 @@ impl ThemesPage {
                     .child(div().flex_1().min_w_0().text_lg().font_semibold().truncate().child(t.name.clone()))
                     .child(
                         Button::new("rename")
-                            .accessibility_label("Rename")
+                            .accessibility_label(t!("Rename"))
                             .icon(IconName::Pencil)
                             .small()
                             .ghost()
-                            .tooltip("Rename")
+                            .tooltip(t!("Rename"))
                             .on_click(cx.listener(|this, _, window, cx| this.rename(window, cx))),
                     )
                     .child(
                         Button::new("duplicate")
-                            .accessibility_label("Duplicate")
+                            .accessibility_label(t!("Duplicate"))
                             .icon(IconName::Copy)
                             .small()
                             .ghost()
-                            .tooltip("Duplicate")
+                            .tooltip(t!("Duplicate"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let Some(t) = this.theme(cx) else { return };
-                                let copy = Theme { id: 0, name: format!("{} copy", t.name), ..(*t).clone() };
+                                let copy = Theme { id: 0, name: t!("%{name} copy", name = t.name).into(), ..(*t).clone() };
                                 this.add(copy, window, cx);
                             })),
                     )
                     .child(
                         Button::new("delete")
-                            .accessibility_label("Delete")
+                            .accessibility_label(t!("Delete"))
                             .icon(IconName::Trash)
                             .small()
                             .ghost()
                             .disabled(last)
-                            .tooltip(if last { "The last theme can't be deleted" } else { "Delete" })
+                            .tooltip(if last { t!("The last theme can't be deleted") } else { t!("Delete") })
                             .on_click(cx.listener(|this, _, window, cx| this.confirm_delete(window, cx))),
                     ),
             )
@@ -841,7 +859,7 @@ impl ThemesPage {
                     .gap_2()
                     .child(
                         Button::new("use-songs")
-                            .label(if songs { "Used for songs" } else { "Use for songs" })
+                            .label(if songs { t!("Used for songs") } else { t!("Use for songs") })
                             .small()
                             .outline()
                             .selected(songs)
@@ -850,7 +868,7 @@ impl ThemesPage {
                     )
                     .child(
                         Button::new("use-bible")
-                            .label(if bible { "Used for Bible" } else { "Use for Bible" })
+                            .label(if bible { t!("Used for Bible") } else { t!("Use for Bible") })
                             .small()
                             .outline()
                             .selected(bible)
@@ -861,98 +879,103 @@ impl ThemesPage {
                     .child(
                         Button::new("revert")
                             .icon(IconName::Undo)
-                            .label("Revert")
+                            .label(t!("Revert"))
                             .small()
                             .ghost()
                             .disabled(!changed)
-                            .tooltip("Restore the theme as it was when you selected it")
+                            .tooltip(t!("Restore the theme as it was when you selected it"))
                             .on_click(cx.listener(|this, _, window, cx| this.revert(window, cx))),
                     ),
             )
-            .child(div().h(px(16.)).text_xs().text_color(muted).when_some(in_use, |d, what| {
-                d.child(format!("In use for {what}: changes show on the output straight away."))
-            }))
+            .child(div().h(px(16.)).text_xs().text_color(muted).when_some(in_use, |d, note| d.child(note)))
             .into_any_element()
     }
 
     fn render_controls(&self, t: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let slider = |knob: Knob, label: &'static str, cx: &App| self.slider_row(knob, label, t, cx);
-        let color = |paint: Paint, label: &'static str, cx: &App| {
-            row(label, ColorPicker::new(self.picker(paint)).small().accessibility_label(label), cx).into_any_element()
+        let slider = |knob: Knob, label: Cow<'static, str>, cx: &App| self.slider_row(knob, label, t, cx);
+        let color = |paint: Paint, label: Cow<'static, str>, cx: &App| {
+            row(label.clone(), ColorPicker::new(self.picker(paint)).small().accessibility_label(label), cx).into_any_element()
         };
         match self.tab {
             0 => vec![
                 row(
-                    "Font",
+                    t!("Font"),
                     Select::new(&self.font)
                         .small()
-                        .accessibility_label("Font")
-                        .search_placeholder("Search fonts")
+                        .accessibility_label(t!("Font"))
+                        .search_placeholder(t!("Search fonts"))
                         .placeholder(t.font_family.clone()),
                     cx,
                 )
                 .into_any_element(),
                 row(
-                    "Style",
+                    t!("Style"),
                     h_flex()
                         .gap_1()
-                        .child(style_toggle("bold", "Bold", t.bold, |t, on| t.bold = on, cx))
-                        .child(style_toggle("italic", "Italic", t.italic, |t, on| t.italic = on, cx))
-                        .child(style_toggle("caps", "ALL CAPS", t.uppercase, |t, on| t.uppercase = on, cx)),
+                        .child(style_toggle("bold", t!("Bold"), t.bold, |t, on| t.bold = on, cx))
+                        .child(style_toggle("italic", t!("Italic"), t.italic, |t, on| t.italic = on, cx))
+                        .child(style_toggle("caps", t!("ALL CAPS"), t.uppercase, |t, on| t.uppercase = on, cx)),
                     cx,
                 )
                 .into_any_element(),
-                color(Paint::Text, "Colour", cx),
-                slider(Knob::TextSize, "Largest size", cx),
-                slider(Knob::LineSpacing, "Line spacing", cx),
-                note("A song's translation or a passage's second translation, under each line: see the Two languages sample.", cx)
-                    .into_any_element(),
-                color(Paint::Secondary, "Translation colour", cx),
-                slider(Knob::SecondarySize, "Translation size", cx),
+                color(Paint::Text, t!("Colour"), cx),
+                slider(Knob::TextSize, t!("Largest size"), cx),
+                slider(Knob::LineSpacing, t!("Line spacing"), cx),
+                note(
+                    t!("A song's translation or a passage's second translation, under each line: see the Two languages sample."),
+                    cx,
+                )
+                .into_any_element(),
+                color(Paint::Secondary, t!("Translation colour"), cx),
+                slider(Knob::SecondarySize, t!("Translation size"), cx),
                 row(
-                    "Translation style",
-                    style_toggle("secondary-italic", "Italic", t.secondary_italic, |t, on| t.secondary_italic = on, cx),
+                    t!("Translation style"),
+                    style_toggle("secondary-italic", t!("Italic"), t.secondary_italic, |t, on| t.secondary_italic = on, cx),
                     cx,
                 )
                 .into_any_element(),
             ],
             1 => vec![
-                row("Position", self.render_position_picker(t, cx), cx).into_any_element(),
-                slider(Knob::MarginX, "Side margins", cx),
-                slider(Knob::MarginY, "Top & bottom", cx),
+                row(t!("Position"), self.render_position_picker(t, cx), cx).into_any_element(),
+                slider(Knob::MarginX, t!("Side margins"), cx),
+                slider(Knob::MarginY, t!("Top & bottom"), cx),
             ],
             2 => {
-                let mut rows = vec![switch_row("shadow", "Shadow", t.shadow.is_some(), |t, on| {
+                let mut rows = vec![switch_row("shadow", t!("Shadow"), t.shadow.is_some(), |t, on| {
                     t.shadow = on.then(Shadow::default)
                 }, cx)];
                 if t.shadow.is_some() {
                     rows.extend([
-                        color(Paint::Shadow, "Shadow colour", cx),
-                        slider(Knob::ShadowOpacity, "Opacity", cx),
-                        slider(Knob::ShadowOffset, "Offset", cx),
-                        slider(Knob::ShadowBlur, "Blur", cx),
+                        color(Paint::Shadow, t!("Shadow colour"), cx),
+                        slider(Knob::ShadowOpacity, t!("Opacity"), cx),
+                        slider(Knob::ShadowOffset, t!("Offset"), cx),
+                        slider(Knob::ShadowBlur, t!("Blur"), cx),
                     ]);
                 }
-                rows.push(switch_row("outline", "Outline", t.outline.is_some(), |t, on| {
+                rows.push(switch_row("outline", t!("Outline"), t.outline.is_some(), |t, on| {
                     t.outline = on.then(Outline::default)
                 }, cx));
                 if t.outline.is_some() {
-                    rows.extend([color(Paint::Outline, "Outline colour", cx), slider(Knob::OutlineWidth, "Width", cx)]);
+                    rows.extend([color(Paint::Outline, t!("Outline colour"), cx), slider(Knob::OutlineWidth, t!("Width"), cx)]);
                 }
                 let style = t.transition_style;
                 rows.push(
-                    note("How slides change: Rise brings the lines in one after another. With Reduce Motion on, nothing moves: every style crossfades.", cx)
-                        .into_any_element(),
+                    note(
+                        t!("How slides change: Rise brings the lines in one after another. With Reduce Motion on, nothing \
+                            moves: every style crossfades."),
+                        cx,
+                    )
+                    .into_any_element(),
                 );
                 let preview = Button::new("preview-transition")
-                    .label("Preview")
+                    .label(t!("Preview"))
                     .small()
                     .outline()
-                    .tooltip("Play the transition on the preview")
+                    .tooltip(t!("Play the transition on the preview"))
                     .on_click(cx.listener(|this, _, _, cx| this.preview.update(cx, |p, cx| p.play(cx))));
                 rows.push(
                     row(
-                        "Transition",
+                        t!("Transition"),
                         h_flex()
                             .gap_2()
                             .child(
@@ -960,7 +983,7 @@ impl ThemesPage {
                                     .segmented()
                                     .small()
                                     .selected_index(TRANSITION_STYLES.iter().position(|(s, _)| *s == style).unwrap_or(0))
-                                    .children(TRANSITION_STYLES.map(|(_, label)| Tab::new().label(label)))
+                                    .children(TRANSITION_STYLES.map(|(_, label)| Tab::new().label(t!(label))))
                                     .on_click(cx.listener(|this, ix: &usize, window, cx| {
                                         this.edit(window, cx, |t| t.transition_style = TRANSITION_STYLES[*ix].0)
                                     })),
@@ -972,19 +995,20 @@ impl ThemesPage {
                 );
                 // Cut has no length.
                 if style != TransitionStyle::Cut {
-                    rows.push(slider(Knob::Transition, "Length", cx));
+                    rows.push(slider(Knob::Transition, t!("Length"), cx));
                 }
                 rows
             }
             3 => vec![
-                note("The reference shown with a Bible passage: next to the text, or at the top or bottom of the screen.", cx).into_any_element(),
+                note(t!("The reference shown with a Bible passage: next to the text, or at the top or bottom of the screen."), cx)
+                    .into_any_element(),
                 row(
-                    "Position",
+                    t!("Position"),
                     TabBar::new("caption-position")
                         .segmented()
                         .small()
                         .selected_index(CAPTION_POSITIONS.iter().position(|(p, _)| *p == t.caption_position).unwrap_or(0))
-                        .children(CAPTION_POSITIONS.map(|(_, label)| Tab::new().label(label)))
+                        .children(CAPTION_POSITIONS.map(|(_, label)| Tab::new().label(t!(label))))
                         .on_click(cx.listener(|this, ix: &usize, window, cx| {
                             this.edit(window, cx, |t| t.caption_position = CAPTION_POSITIONS[*ix].0)
                         })),
@@ -992,20 +1016,20 @@ impl ThemesPage {
                 )
                 .into_any_element(),
                 row(
-                    "Alignment",
+                    t!("Alignment"),
                     TabBar::new("caption-align")
                         .segmented()
                         .small()
                         .selected_index(CAPTION_ALIGNS.iter().position(|(a, _)| *a == t.caption_align).unwrap_or(0))
-                        .children(CAPTION_ALIGNS.map(|(_, label)| Tab::new().label(label)))
+                        .children(CAPTION_ALIGNS.map(|(_, label)| Tab::new().label(t!(label))))
                         .on_click(cx.listener(|this, ix: &usize, window, cx| {
                             this.edit(window, cx, |t| t.caption_align = CAPTION_ALIGNS[*ix].0)
                         })),
                     cx,
                 )
                 .into_any_element(),
-                color(Paint::Caption, "Colour", cx),
-                slider(Knob::CaptionSize, "Size", cx),
+                color(Paint::Caption, t!("Colour"), cx),
+                slider(Knob::CaptionSize, t!("Size"), cx),
             ],
             _ => {
                 let media = Media::of(&t.background);
@@ -1018,14 +1042,14 @@ impl ThemesPage {
                     .segmented()
                     .small()
                     .selected_index(kind)
-                    .child(Tab::new().label("Colour"))
-                    .child(Tab::new().label("Image"))
-                    .child(Tab::new().label("Video"))
+                    .child(Tab::new().label(t!("Colour")))
+                    .child(Tab::new().label(t!("Image")))
+                    .child(Tab::new().label(t!("Video")))
                     .on_click(cx.listener(|this, ix: &usize, window, cx| this.set_background_kind(*ix, window, cx)));
-                let mut rows = vec![row("Background", tabs, cx).into_any_element()];
+                let mut rows = vec![row(t!("Background"), tabs, cx).into_any_element()];
                 let file_row = |name: String, button: Button, cx: &mut Context<Self>| {
                     row(
-                        "File",
+                        t!("File"),
                         h_flex()
                             .gap_2()
                             .child(div().flex_1().min_w_0().text_sm().truncate().child(name))
@@ -1036,18 +1060,18 @@ impl ThemesPage {
                 };
                 match media {
                     _ if let Some(name) = self.copying.clone() => {
-                        let button = Button::new("choose-media").label("Copying…").loading(true).disabled(true);
+                        let button = Button::new("choose-media").label(t!("Copying…")).loading(true).disabled(true);
                         rows.push(file_row(name, button, cx));
                     }
-                    None => rows.push(color(Paint::Fill, "Colour", cx)),
+                    None => rows.push(color(Paint::Fill, t!("Colour"), cx)),
                     Some((kind, path)) => {
                         let name = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-                        let name = if path.exists() { name } else { format!("{name} (missing)") };
+                        let name = if path.exists() { name } else { t!("%{name} (missing)", name = name).into_owned() };
                         let button = Button::new("choose-media")
-                            .label("Choose…")
+                            .label(t!("Choose…"))
                             .on_click(cx.listener(move |this, _, window, cx| this.choose_media(kind, window, cx)));
                         rows.push(file_row(name, button, cx));
-                        rows.push(slider(Knob::Dim, "Dim", cx));
+                        rows.push(slider(Knob::Dim, t!("Dim"), cx));
                     }
                 }
                 rows
@@ -1064,7 +1088,7 @@ impl ThemesPage {
             div()
                 .id(("position", cell))
                 .role(Role::RadioButton)
-                .aria_label(POSITION_NAMES[cell])
+                .aria_label(t!(POSITION_NAMES[cell]))
                 .aria_selected(on)
                 .w(px(26.))
                 .h(px(16.))
@@ -1106,7 +1130,7 @@ impl Render for ThemesPage {
             .segmented()
             .xsmall()
             .selected_index(self.sample)
-            .children(SAMPLES.map(|label| Tab::new().label(label)))
+            .children(SAMPLES.map(|label| Tab::new().label(t!(label))))
             .on_click(cx.listener(|this, ix: &usize, _, cx| {
                 this.sample = *ix;
                 let (selected, sample) = (this.selected, this.sample);
@@ -1117,7 +1141,7 @@ impl Render for ThemesPage {
             .underline()
             .small()
             .selected_index(self.tab)
-            .children(TABS.map(|label| Tab::new().label(label)))
+            .children(TABS.map(|label| Tab::new().label(t!(label))))
             .on_click(cx.listener(|this, ix: &usize, _, cx| {
                 this.tab = *ix;
                 cx.notify();
@@ -1174,31 +1198,31 @@ fn save(theme: Theme, window: &mut Window, cx: &mut App) -> Option<i64> {
     Some(id)
 }
 
-fn row(label: &'static str, control: impl IntoElement, cx: &App) -> Div {
+fn row(label: impl Into<SharedString>, control: impl IntoElement, cx: &App) -> Div {
     h_flex()
         .min_h(px(34.))
         .gap_3()
-        .child(div().w(px(LABEL_W)).flex_shrink_0().text_sm().text_color(cx.theme().muted_foreground).child(label))
+        .child(div().w(px(LABEL_W)).flex_shrink_0().text_sm().text_color(cx.theme().muted_foreground).child(label.into()))
         .child(div().flex_1().min_w_0().child(control))
 }
 
-fn note(text: &'static str, cx: &App) -> Div {
-    div().py_1().text_xs().text_color(cx.theme().muted_foreground).child(text)
+fn note(text: impl Into<SharedString>, cx: &App) -> Div {
+    div().py_1().text_xs().text_color(cx.theme().muted_foreground).child(text.into())
 }
 
-fn badge(label: &'static str, cx: &App) -> Div {
+fn badge(label: impl Into<SharedString>, cx: &App) -> Div {
     div()
         .px_1p5()
         .rounded_sm()
         .text_xs()
         .bg(cx.theme().secondary)
         .text_color(cx.theme().secondary_foreground)
-        .child(label)
+        .child(label.into())
 }
 
 fn style_toggle(
     id: &'static str,
-    label: &'static str,
+    label: impl Into<SharedString>,
     on: bool,
     set: fn(&mut Theme, bool),
     cx: &mut Context<ThemesPage>,
@@ -1213,14 +1237,15 @@ fn style_toggle(
 
 fn switch_row(
     id: &'static str,
-    label: &'static str,
+    label: impl Into<SharedString>,
     on: bool,
     set: fn(&mut Theme, bool),
     cx: &mut Context<ThemesPage>,
 ) -> AnyElement {
+    let label = label.into();
     let switch = Switch::new(id)
         .checked(on)
-        .accessibility_label(label)
+        .accessibility_label(label.clone())
         .on_click(cx.listener(move |this, on: &bool, window, cx| this.toggle(window, cx, |t| set(t, *on))));
     row(label, switch, cx).into_any_element()
 }
