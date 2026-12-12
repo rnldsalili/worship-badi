@@ -10,7 +10,7 @@ Read when: tables, columns, migrations, settings keys, media files, queries, the
 | Songs | `Song`, `search_songs`, `save_song`, `delete_song`, `song_tags`, `last_shown` | Named arrangements in `song_arrangements` (v9); `songs.translation` (v10, [bilingual](../features/bilingual.md)); detail: [songs](../features/songs.md) |
 | Bibles | `import_bible`, `books`, `verses`, `search_verses` | Detail: [bible](../features/bible.md) |
 | Themes and media | `themes`, `save_theme`, `delete_theme`, free fn `import_media` | Detail: [themes](../features/themes.md) |
-| Media bin | `Media`, `media`, `add_media`, `delete_media`; table `media` (v11) | Detail: [media](../features/media.md) |
+| Media bin | `Media`, `media`, `add_media`, `rename_media`, `delete_media`; table `media` (v11) | Detail: [media](../features/media.md) |
 | Settings | `setting`, `set_setting` | Key/value strings |
 | Song usage | `record_song_use`, `song_usage_csv` | Detail: [songs](../features/songs.md#song-usage) |
 | Services | `Item`, `ServiceItem`, `services`, `service_items`, `save_service_items` | Item JSON tagged by `kind` with an optional `note` and `planned_minutes`; song items' optional `arrangement`, `theme_id`, `max_lines`, `hide_translation`; passages' optional `second_bible_id`; `services.date` (v7), `services.start` (v12); detail: [services](../features/services.md#data) |

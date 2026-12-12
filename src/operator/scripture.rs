@@ -332,21 +332,12 @@ impl Operator {
 
     pub(super) fn render_bible(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.bibles.is_empty() {
-            return v_flex().flex_1().child(
-                empty_state(
-                    IconName::BookOpen,
-                    t!("No Bibles yet"),
-                    t!("Import a Zefania, OSIS, Beblia or OpenSong XML Bible to get started."),
-                    cx,
-                )
-                    .child(
-                        Button::new("import-first")
-                            .small()
-                            .icon(IconName::FileUp)
-                            .label(t!("Import Bible…"))
-                            .on_click(cx.listener(|this, _, window, cx| this.import_bible(window, cx))),
-                    ),
-            );
+            let import = Button::new("import-first")
+                .icon(IconName::FileUp)
+                .label(t!("Import Bible…"))
+                .on_click(cx.listener(|this, _, window, cx| this.import_bible(window, cx)));
+            let body = t!("Import a Zefania, OSIS, Beblia or OpenSong XML Bible to get started.");
+            return v_flex().flex_1().child(super::songs::library_empty(IconName::BookOpen, t!("No Bibles yet"), body, vec![import], cx));
         }
 
         let entity = cx.entity().downgrade();
@@ -542,22 +533,22 @@ impl Operator {
             .children(self.verse_hits.iter().enumerate().map(|(ix, v)| {
                 let verse = v.clone();
                 let reference = format!("{} {}:{}", self.book_name(v.book), v.chapter, v.verse);
-                v_flex()
-                    .id(("hit", ix))
+                // The hit whose verse the loaded chapter starts at, as clicking it does.
+                let is_open = self.chapter.as_ref().is_some_and(|c| {
+                    (c.book, c.chapter) == (v.book, v.chapter)
+                        && c.merged.as_ref().and_then(|m| c.verses.get(m.start)).is_some_and(|o| o.verse == v.verse)
+                });
+                super::songs::list_row(v_flex().id(("hit", ix)), is_open, cx)
                     .role(Role::Button)
                     .aria_label(reference.clone())
-                    .px_2()
-                    .py_1()
-                    .rounded_md()
-                    .cursor_pointer()
-                    .hover(|d| d.bg(theme.list_hover))
+                    .aria_selected(is_open)
                     .child(
                         div()
                             .text_xs()
                             .font_semibold()
                             .child(reference),
                     )
-                    .child(div().text_xs().text_color(theme.muted_foreground).line_clamp(2).child(v.text.clone()))
+                    .child(div().text_xs().text_color(theme.muted_foreground).line_clamp(2).text_ellipsis().child(v.text.clone()))
                     .on_click(cx.listener(move |this, _, window, cx| this.open_verse(&verse, window, cx)))
                     .context_menu(add_menu(cx.entity().downgrade(), v.book, v.chapter, Some(v.verse)))
             }))

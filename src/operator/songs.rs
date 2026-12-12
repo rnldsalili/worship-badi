@@ -252,17 +252,17 @@ impl Operator {
             let editor = SongEditor {
                 title: input(&song.title, tk!("Song title"), window, cx),
                 author: input(&song.author, tk!("Writers"), window, cx),
-                copyright: input(&song.copyright, tk!("e.g. 2004 Worship Together"), window, cx),
+                copyright: input(&song.copyright, tk!("e.g. Public domain"), window, cx),
                 ccli: input(&song.ccli, tk!("e.g. 4348399"), window, cx),
                 arrangement: input(&song.arrangement, tk!("e.g. V1 C V2 C B C"), window, cx),
                 lyrics: cx.new(|cx| {
                     TextareaState::new(window, cx)
-                        .placeholder("[Verse 1]\nAmazing grace, how sweet the sound\nThat saved a wretch like me\n\n[Chorus]\n…")
+                        .placeholder("[Verse 1]\nAmazing grace,\nhow sweet the sound\n[Chorus]\n…")
                         .default_value(lyrics)
                 }),
                 translation: cx.new(|cx| {
                     TextareaState::new(window, cx)
-                        .placeholder(t!("The lyrics in a second language, same [Section] markers: a line under each line"))
+                        .placeholder(t!("Lyrics in a second\nlanguage, same\n[Section] markers,\na line under each line"))
                         .default_value(translation)
                 }),
                 theme_id: song.theme_id,
@@ -279,7 +279,7 @@ impl Operator {
                 tags: input(&song.tags, tk!("e.g. Christmas, Communion"), window, cx),
                 notes: cx.new(|cx| {
                     TextareaState::new(window, cx)
-                        .placeholder(t!("Notes for the operator, never shown on the output"))
+                        .placeholder(t!("Notes for the operator,\nnever shown on the output"))
                         .default_value(notes)
                 }),
                 max_lines: song.max_lines,
@@ -566,20 +566,10 @@ impl Operator {
                                 _ = e3.update(cx, |this, cx| this.confirm_delete(id, title.clone(), window, cx));
                             }))
                         };
-                        v_flex()
-                            .id(("song", song.id as u64))
+                        list_row(v_flex().id(("song", song.id as u64)), is_selected, cx)
                             .role(Role::Button)
                             .aria_label(song.title.clone())
                             .aria_selected(is_selected)
-                            .px_2()
-                            .py_1()
-                            .rounded_md()
-                            .cursor_pointer()
-                            // A border too: `list_active` alone is barely visible in light appearance.
-                            .border_1()
-                            .border_color(if is_selected { theme.list_active_border } else { theme.transparent })
-                            .when(is_selected, |d| d.bg(theme.list_active))
-                            .when(!is_selected, |d| d.hover(|d| d.bg(theme.list_hover)))
                             .child(
                                 h_flex()
                                     .gap_2()
@@ -609,25 +599,17 @@ impl Operator {
                             .context_menu(menu)
                     }))
                     .when(self.songs.is_empty() && query_empty, |d| {
-                        d.child(
-                            empty_state(IconName::Music, t!("No songs yet"), t!("Add your first song to get started."), cx)
-                                .child(
-                                    Button::new("first-song")
-                                        .small()
-                                        .icon(IconName::Plus)
-                                        .label(t!("New song"))
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.edit_song(Song::default(), window, cx)
-                                        })),
-                                )
-                                .child(
-                                    Button::new("import-songs")
-                                        .small()
-                                        .outline()
-                                        .label(t!("Import songs…"))
-                                        .on_click(|_, window, cx| crate::settings::import_songs(window, cx)),
-                                ),
-                        )
+                        let actions = vec![
+                            Button::new("first-song")
+                                .icon(IconName::Plus)
+                                .label(t!("New song"))
+                                .on_click(cx.listener(|this, _, window, cx| this.edit_song(Song::default(), window, cx))),
+                            Button::new("import-songs")
+                                .icon(IconName::FileUp)
+                                .label(t!("Import songs…"))
+                                .on_click(|_, window, cx| crate::settings::import_songs(window, cx)),
+                        ];
+                        d.child(library_empty(IconName::Music, t!("No songs yet"), t!("Add your first song to get started."), actions, cx))
                     })
                     .when(self.songs.is_empty() && !query_empty, |d| {
                         d.child(
@@ -639,8 +621,17 @@ impl Operator {
                         )
                     }),
             )
-            .child(
+            .child({
+                let count: SharedString = match self.songs.len() {
+                    0 => t!("0 songs"),
+                    1 => t!("1 song · right-click to add to the service"),
+                    n => t!("%{count} songs · right-click to add to the service", count = n),
+                }
+                .into();
+                // Longer languages cut it short in a narrow panel: the whole line on hover.
+                let tip = count.clone();
                 div()
+                    .id("song-count")
                     .px_3()
                     .py_1p5()
                     .text_xs()
@@ -648,12 +639,9 @@ impl Operator {
                     .border_t_1()
                     .border_color(theme.border)
                     .truncate()
-                    .child(match self.songs.len() {
-                        0 => t!("0 songs"),
-                        1 => t!("1 song · right-click to add to the service"),
-                        n => t!("%{count} songs · right-click to add to the service", count = n),
-                    }),
-            )
+                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .child(count)
+            })
     }
 
     /// One chip per tag; songs must have every chosen tag.
@@ -924,7 +912,10 @@ impl Operator {
                 ))
                 .child(
                     v_flex().flex_1().min_h_0().gap_1p5().child(tools).child(
-                        h_flex()
+                        // Side by side while the form has room for two lines of lyrics, else the translation under.
+                        div()
+                            .flex()
+                            .when(ed.width.get() - px(24. + 16.) - card_w < px(400.), |d| d.flex_col())
                             .flex_1()
                             .min_h_0()
                             .gap_3()
@@ -1056,6 +1047,38 @@ impl Operator {
                 .child(h_flex().flex_1().min_h_0().items_start().gap_4().p_3().child(form.h_full()).child(preview.h_full())),
         )
     }
+}
+
+/// A library tab's empty state: its first action primary, any others outline, all small; the text
+/// wraps to the same measure in every tab.
+pub(super) fn library_empty(
+    icon: IconName,
+    title: impl Into<SharedString>,
+    body: impl Into<SharedString>,
+    actions: Vec<Button>,
+    cx: &App,
+) -> Div {
+    let has_actions = !actions.is_empty();
+    let buttons = actions.into_iter().enumerate().map(|(ix, b)| if ix == 0 { b.small().primary() } else { b.small().outline() });
+    empty_state(icon, title, body, cx)
+        .w_full()
+        .max_w(px(260.))
+        .mx_auto()
+        .when(has_actions, |d| d.child(h_flex().mt_2().gap_2().flex_wrap().justify_center().children(buttons)))
+}
+
+/// A row of a library list (Songs, Bible results, Service, Listen, Media): selected is a primary
+/// outline over a faint fill (`list_active` alone is barely visible in light appearance). Every row
+/// keeps its 1 px border, so selecting never resizes it or moves its content.
+pub(super) fn list_row(row: Stateful<Div>, selected: bool, cx: &App) -> Stateful<Div> {
+    let theme = cx.theme();
+    row.px_2()
+        .py_1()
+        .rounded_md()
+        .cursor_pointer()
+        .border_1()
+        .border_color(if selected { theme.list_active_border } else { theme.transparent })
+        .map(|d| if selected { d.bg(theme.list_active) } else { d.hover(|d| d.bg(theme.list_hover)) })
 }
 
 /// A song's slides with its translation's lines under theirs, split at its own lines per slide,

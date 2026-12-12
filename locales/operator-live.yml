@@ -2256,3 +2256,11 @@ _version: 2
   pt-BR: "Traga suas músicas e uma Bíblia para começar, ou solte os arquivos nesta janela."
   ko: "곡과 성경을 가져와 시작하세요. 파일을 이 창에 끌어다 놓아도 됩니다."
   id: "Masukkan lagu dan Alkitab Anda untuk memulai, atau letakkan berkasnya di jendela ini."
+
+"Rename media":
+  en: "Rename media"
+  fil: "I-rename ang media"
+  es: "Renombrar multimedia"
+  pt-BR: "Renomear mídia"
+  ko: "미디어 이름 변경"
+  id: "Ganti nama media"

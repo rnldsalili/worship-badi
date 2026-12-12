@@ -61,8 +61,9 @@ impl Render for PrintDialog {
         };
         let why = why.into_iter().chain((!self.enabled[THIS_SONG]).then(|| t!("No song is loaded.")));
         let why = why.collect::<Vec<_>>().join(" ");
-        v_flex()
-            .gap_3()
+        // Two groups, what and the page setup, spaced like the title above and the buttons below.
+        let what = v_flex()
+            .gap_2()
             .child(
                 RadioGroup::vertical("print-what")
                     .selected_index(Some(self.what))
@@ -74,7 +75,9 @@ impl Render for PrintDialog {
                         cx.notify();
                     })),
             )
-            .when(!why.is_empty(), |d| d.child(div().text_xs().text_color(muted).child(why)))
+            .when(!why.is_empty(), |d| d.child(div().text_xs().text_color(muted).child(why)));
+        let setup = v_flex()
+            .gap_2()
             .child(row(tk!("Paper"), choice("paper", &PAPERS.map(|p| p.1), s.paper, |s, ix| s.paper = ix)))
             .child(row(tk!("Margins"), choice("margins", &MARGINS.map(|m| m.1), s.margin, |s, ix| s.margin = ix)))
             .child(row(tk!("Text size"), choice("text-size", &SIZES.map(|t| t.1), s.size, |s, ix| s.size = ix)))
@@ -90,7 +93,8 @@ impl Render for PrintDialog {
                         cx.notify();
                     }),
                 ))
-            })
+            });
+        v_flex().pt_2().pb_2().gap_5().child(what).child(setup)
     }
 }
 

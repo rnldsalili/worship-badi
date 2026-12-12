@@ -447,29 +447,24 @@ impl Operator {
                     .p_1()
                     .gap_0p5()
                     .when(rows.is_empty(), |d| {
-                        d.child(empty_state(
+                        // Its action, Start listening, is the tab's own first button.
+                        d.child(super::songs::library_empty(
                             IconName::Mic,
                             t!("No references yet"),
                             t!("Start listening during the sermon: the Bible references the preacher says appear here, \
                                 newest first. Enter or a double click loads one, cued."),
+                            vec![],
                             cx,
                         ))
                     })
                     .children(rows.into_iter().map(|(id, label, text, snippet, clock)| {
                         let is_sel = selected == Some(id);
-                        h_flex()
-                            .id(("heard", id))
+                        super::songs::list_row(h_flex().id(("heard", id)), is_sel, cx)
                             .role(Role::ListItem)
                             .aria_label(SharedString::from(label.clone()))
                             .aria_selected(is_sel)
                             .items_start()
                             .gap_2()
-                            .px_2()
-                            .py_1()
-                            .rounded_md()
-                            .cursor_pointer()
-                            .when(is_sel, |d| d.bg(theme.list_active))
-                            .when(!is_sel, |d| d.hover(|d| d.bg(theme.list_hover)))
                             .child(
                                 v_flex()
                                     .flex_1()
@@ -480,7 +475,7 @@ impl Operator {
                                             .child(div().text_sm().font_semibold().truncate().child(label))
                                             .child(div().ml_auto().text_xs().text_color(theme.muted_foreground).child(clock)),
                                     )
-                                    .child(div().text_xs().line_clamp(2).child(text))
+                                    .child(div().text_xs().line_clamp(2).text_ellipsis().child(text))
                                     .child(
                                         div().text_xs().italic().truncate().text_color(theme.muted_foreground).child(snippet),
                                     ),

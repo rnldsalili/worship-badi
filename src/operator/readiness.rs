@@ -132,12 +132,23 @@ impl Operator {
         let lookup = Lookup { song: &song, prefs: &prefs, exists: &|path: &Path| path.exists(), media: &media, now, bibles: &bibles };
         let numbers = item_numbers(&self.service);
         let items = numbers.iter().flatten().count();
-        let rows: Rc<[Row]> = problems(&self.service, &lookup)
+        // One row per item: its problems (they come in service order) joined, a warning only if all are.
+        let mut grouped: Vec<(usize, Vec<String>, bool)> = vec![];
+        for p in problems(&self.service, &lookup) {
+            match grouped.last_mut() {
+                Some((ix, texts, warning)) if *ix == p.ix => {
+                    texts.push(p.text);
+                    *warning &= p.warning;
+                }
+                _ => grouped.push((p.ix, vec![p.text], p.warning)),
+            }
+        }
+        let rows: Rc<[Row]> = grouped
             .into_iter()
-            .map(|p| {
-                let e = &self.service[p.ix];
-                let item = format!("{}{}", numbers[p.ix].map_or(String::new(), |n| format!("{n}. ")), e.label);
-                (e.id, item.into(), p.text.into(), p.warning, edit_label(e))
+            .map(|(ix, texts, warning)| {
+                let e = &self.service[ix];
+                let item = format!("{}{}", numbers[ix].map_or(String::new(), |n| format!("{n}. ")), e.label);
+                (e.id, item.into(), texts.join(" · ").into(), warning, edit_label(e))
             })
             .collect();
         let this = cx.entity().downgrade();

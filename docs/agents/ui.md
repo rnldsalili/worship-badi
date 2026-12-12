@@ -72,6 +72,7 @@ Read when: the operator window, key bindings, slide list, cue and live, the Sett
 - Section pills are coloured by `SectionKind` (`section_colors`); keep text readable in light and dark appearance.
 - Slide list rows and grid thumbnails share their tally look: theme border and surface, `LIVE_RED`/`CUE_GREEN` border (rows add a faint tint) from `tally_color`, tag from `tally_tag`. A row's gutter has fixed 20 pt slots (pill, then tag), so the tag never changes the row's height. Thumbnails of a section split over several slides add "n/of" (`section_parts`).
 - Icon-only buttons carry a tooltip; give every new one a tooltip too.
+- Library lists (Songs, Bible results, Service, Listen, Media) draw rows with `songs::list_row`: selected is a `list_active_border` outline over `list_active`, and every row keeps its 1 px border so selecting never shifts it. Their empty states use `songs::library_empty` (first action primary, the rest outline, one text measure).
 
 ## Change safely
 

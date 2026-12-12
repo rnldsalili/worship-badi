@@ -214,9 +214,15 @@ impl Operator {
         self.group = Arc::default();
         self.footer = "".into();
         self.item_title = if name.trim().is_empty() { t!("Media").into() } else { name.clone().into() };
-        self.item_subtitle = match self.bin.slides.len() {
-            1 => t!("Media").into(),
-            n => t!("Media · %{count} slides", count = n).into(),
+        // As its list row says it: "Video · 10:02", "PDF · 3 pages"; a slide show counts its slides.
+        let files: Vec<&Media> = match item {
+            Item::Media { ids, .. } => ids.iter().filter_map(|id| self.media_file(*id)).collect(),
+            _ => vec![],
+        };
+        self.item_subtitle = match (files.as_slice(), self.bin.slides.len()) {
+            ([one], _) => detail(one).into(),
+            (_, 1) => t!("Media").into(),
+            (_, n) => t!("Media · %{count} slides", count = n).into(),
         };
         // Letterbox bars are black; an audio slide leaves the song theme's background up.
         self.theme = theme::pick(&prefs.themes, &[prefs.song_theme]);
@@ -462,6 +468,19 @@ impl Operator {
             });
         })
         .detach();
+    }
+
+    /// Rename… in a file's menu. An empty name keeps the old one.
+    fn rename_media(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(name) = self.media_file(id).map(|m| m.name.clone()) else { return };
+        let labels = (tk!("Rename media"), tk!("Name"), tk!("Rename"));
+        self.ask_text(labels, name, move |this, name, window, cx| {
+            if !name.is_empty() {
+                let renamed = this.db.rename_media(id, &name);
+                this.report(renamed, window, cx);
+                this.reload_media(window, cx);
+            }
+        }, window, cx);
     }
 
     fn confirm_delete_media(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
@@ -710,7 +729,7 @@ impl Operator {
                         let single = item_of(&[&m]);
                         let (entity, picked_item) = (entity.clone(), picked_item.clone());
                         let menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
-                            let (e1, e2, e3, e4) = (entity.clone(), entity.clone(), entity.clone(), entity.clone());
+                            let (e1, e2, e3, e4, e5) = (entity.clone(), entity.clone(), entity.clone(), entity.clone(), entity.clone());
                             let (load, add) = (single.clone(), single.clone());
                             let menu = menu
                                 .item(PopupMenuItem::new(t!("Load")).on_click(move |_, window, cx| {
@@ -727,28 +746,49 @@ impl Operator {
                                 )),
                                 None => menu,
                             };
-                            menu.separator().item(PopupMenuItem::new(t!("Delete…")).on_click(move |_, window, cx| {
-                                _ = e4.update(cx, |this, cx| this.confirm_delete_media(id, window, cx));
-                            }))
+                            menu.separator()
+                                .item(PopupMenuItem::new(t!("Rename…")).on_click(move |_, window, cx| {
+                                    _ = e5.update(cx, |this, cx| this.rename_media(id, window, cx));
+                                }))
+                                .item(PopupMenuItem::new(t!("Delete…")).on_click(move |_, window, cx| {
+                                    _ = e4.update(cx, |this, cx| this.confirm_delete_media(id, window, cx));
+                                }))
                         };
                         let spoken = match is_picked {
                             true => t!("%{name}, %{detail}, picked", name = m.name, detail = detail(&m)).into_owned(),
                             false => format!("{}, {}", m.name, detail(&m)),
                         };
-                        h_flex()
-                            .id(("media", id as u64))
+                        // Picked rows look selected too; their check sits on the thumbnail, so nothing moves.
+                        let check = is_picked.then(|| {
+                            div()
+                                .absolute()
+                                .top_0p5()
+                                .right_0p5()
+                                .rounded_full()
+                                .bg(theme.primary)
+                                .p_0p5()
+                                .child(Icon::new(IconName::Check).xsmall().text_color(theme.primary_foreground))
+                        });
+                        super::songs::list_row(h_flex().id(("media", id as u64)), is_loaded || is_picked, cx)
                             .role(Role::Button)
                             .aria_label(spoken)
                             .aria_selected(is_loaded)
                             .gap_2()
-                            .px_2()
-                            .py_1()
-                            .rounded_md()
-                            .cursor_pointer()
-                            .when(is_loaded, |d| d.bg(theme.list_active))
-                            .when(!is_loaded, |d| d.hover(|d| d.bg(theme.list_hover)))
-                            .when(is_picked, |d| d.border_1().border_color(theme.primary))
-                            .child(div().w(px(64.)).h(px(36.)).flex_none().rounded_sm().overflow_hidden().bg(black()).child(thumb))
+                            // Every kind the same frame: an image, a PDF page or a kind icon on black.
+                            .child(
+                                div()
+                                    .relative()
+                                    .w(px(64.))
+                                    .h(px(36.))
+                                    .flex_none()
+                                    .rounded_sm()
+                                    .overflow_hidden()
+                                    .border_1()
+                                    .border_color(theme.border)
+                                    .bg(black())
+                                    .child(thumb)
+                                    .children(check),
+                            )
                             .child(
                                 v_flex()
                                     .flex_1()
@@ -759,7 +799,6 @@ impl Operator {
                                     )
                                     .child(div().text_xs().text_color(theme.muted_foreground).truncate().child(detail(&m))),
                             )
-                            .when(is_picked, |d| d.child(Icon::new(IconName::Check).small().text_color(theme.primary)))
                             .tooltip({
                                 let name = SharedString::from(m.name.clone());
                                 move |window, cx| {
@@ -791,16 +830,11 @@ impl Operator {
                     }))
                     .when(empty, |d| {
                         let body = t!("Add images, videos, audio or PDFs, or drop them here.");
-                        d.child(
-                            empty_state(IconName::Images, t!("No media yet"), body, cx)
-                                .child(
-                                    Button::new("first-media")
-                                        .small()
-                                        .icon(IconName::Plus)
-                                        .label(t!("Add media…"))
-                                        .on_click(cx.listener(|this, _, window, cx| this.choose_media_files(window, cx))),
-                                ),
-                        )
+                        let add = Button::new("first-media")
+                            .icon(IconName::Plus)
+                            .label(t!("Add media…"))
+                            .on_click(cx.listener(|this, _, window, cx| this.choose_media_files(window, cx)));
+                        d.child(super::songs::library_empty(IconName::Images, t!("No media yet"), body, vec![add], cx))
                     })
                     .when(!empty && self.bin.files.iter().all(|m| !m.name.to_lowercase().contains(&query)), |d| {
                         d.child(div().p_2().text_sm().text_color(theme.muted_foreground).child(t!("No media matches your search")))
