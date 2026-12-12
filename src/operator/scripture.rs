@@ -58,7 +58,7 @@ impl Operator {
         cx.notify();
     }
 
-    fn bible_name(&self, id: i64) -> &str {
+    pub(super) fn bible_name(&self, id: i64) -> &str {
         self.bibles.iter().find(|b| b.0 == id).map_or("", |b| &b.1)
     }
 
@@ -154,12 +154,7 @@ impl Operator {
             window.push_notification(Notification::warning("That chapter isn't in this bible"), cx);
             return;
         }
-        let merged = r.verse_start.and_then(|start| {
-            let first = verses.iter().position(|v| v.verse >= start)?;
-            let end = r.verse_end.unwrap_or(start);
-            let last = verses.iter().rposition(|v| v.verse <= end).unwrap_or(first).max(first);
-            Some(first..last + 1)
-        });
+        let merged = merged_range(&verses, r.verse_start, r.verse_end);
         self.chapter = Some(Chapter { bible, book: r.book, chapter: r.chapter, verses, merged: merged.clone() });
         self.song = None;
         self.custom = None;
@@ -169,15 +164,11 @@ impl Operator {
         self.build_slides(cx);
         self.reset_position();
         self.cue = Some(match &merged {
-            Some(m) => self.slide_with_verse(m.start).unwrap_or(0),
+            Some(m) => slide_with_verse(&self.slides, m.start).unwrap_or(0),
             None => 0,
         });
         self.scroll_target = self.cue;
         cx.notify();
-    }
-
-    fn slide_with_verse(&self, verse_ix: usize) -> Option<usize> {
-        self.slides.iter().position(|s| s.verses.as_ref().is_some_and(|r| r.contains(&verse_ix)))
     }
 
     /// The loaded chapter's slides and the Bible theme.
@@ -206,7 +197,7 @@ impl Operator {
         }
         ch.merged = Some(start..end + 1);
         self.build_slides(cx);
-        if let Some(ix) = self.slide_with_verse(end) {
+        if let Some(ix) = slide_with_verse(&self.slides, end) {
             self.show(ix, cx);
         }
     }
@@ -482,9 +473,24 @@ fn superscript(n: u32) -> String {
     n.to_string().chars().map(|c| "⁰¹²³⁴⁵⁶⁷⁸⁹".chars().nth(c as usize - '0' as usize).unwrap_or(c)).collect()
 }
 
+/// Indices of the verses from `start` to `end` (just `start` without an end) in a chapter's
+/// verses, shown together. None without a start verse.
+pub(super) fn merged_range(verses: &[Verse], start: Option<u32>, end: Option<u32>) -> Option<Range<usize>> {
+    let start = start?;
+    let first = verses.iter().position(|v| v.verse >= start)?;
+    let end = end.unwrap_or(start);
+    let last = verses.iter().rposition(|v| v.verse <= end).unwrap_or(first).max(first);
+    Some(first..last + 1)
+}
+
+/// The slide showing verse `verse_ix` (an index into the chapter's verses).
+pub(super) fn slide_with_verse(slides: &[SlideItem], verse_ix: usize) -> Option<usize> {
+    slides.iter().position(|s| s.verses.as_ref().is_some_and(|r| r.contains(&verse_ix)))
+}
+
 /// One slide per verse, except `merged`, which flows onto as few slides as fit
 /// MAX_SLIDE_CHARS. Single verses longer than that are split.
-fn chapter_slides(verses: &[Verse], merged: Option<Range<usize>>, place: &str, version: &str) -> Vec<SlideItem> {
+pub(super) fn chapter_slides(verses: &[Verse], merged: Option<Range<usize>>, place: &str, version: &str) -> Vec<SlideItem> {
     let caption = |first: u32, last: u32| -> SharedString {
         if first == last {
             format!("{place}:{first} ({version})").into()

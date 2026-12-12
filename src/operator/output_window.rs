@@ -1,5 +1,5 @@
 //! Keeps the output on its display while screens come and go: a loose HDMI cable or a projector
-//! power cycling mid-service.
+//! power cycling mid-service. The stage display (stage.rs) opens its window the same way.
 use super::Operator;
 use gpui_kit::component::WindowExt;
 use gpui_kit::component::notification::Notification;
@@ -45,14 +45,60 @@ pub(super) fn display_uuid(display: &Rc<dyn PlatformDisplay>) -> Option<String> 
     display.uuid().ok().map(|u| u.to_string())
 }
 
+/// Each display's UUID, and whether it is the operator's own screen.
+pub(super) fn screen_list(displays: &[Rc<dyn PlatformDisplay>], cx: &App) -> Vec<(Option<String>, bool)> {
+    let primary = cx.primary_display().map(|d| d.id());
+    displays.iter().map(|d| (display_uuid(d), Some(d.id()) == primary)).collect()
+}
+
+/// Options for a window shown on `display`: borderless over the whole screen (run `cover_screen`
+/// once it opens), or on the operator's own screen a normal 960×540 window titled `title`, so
+/// the controls stay visible. Also returns whether it covers the screen.
+pub(super) fn projection_window(display: &Rc<dyn PlatformDisplay>, title: &str, cx: &App) -> (WindowOptions, bool) {
+    if Some(display.id()) == cx.primary_display().map(|d| d.id()) {
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+                Some(display.id()),
+                size(px(960.), px(540.)),
+                cx,
+            ))),
+            titlebar: Some(TitlebarOptions { title: Some(title.to_string().into()), ..Default::default() }),
+            display_id: Some(display.id()),
+            focus: false,
+            ..Default::default()
+        };
+        return (options, false);
+    }
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(display.bounds())),
+        titlebar: None,
+        kind: WindowKind::PopUp,
+        display_id: Some(display.id()),
+        focus: false,
+        is_movable: false,
+        is_resizable: false,
+        ..Default::default()
+    };
+    (options, true)
+}
+
 impl Operator {
-    /// Runs `sync_output` from outside the operator window: display events, waking from sleep,
-    /// the output window moving.
-    pub(super) fn output_sync(window: &Window, cx: &Context<Self>) -> impl Fn(&mut App) + Clone + 'static {
+    /// Runs `f` on the operator from outside its window: display events, waking from sleep,
+    /// a projection window moving.
+    pub(super) fn from_outside(
+        window: &Window,
+        cx: &Context<Self>,
+        f: fn(&mut Self, &mut Window, &mut Context<Self>),
+    ) -> impl Fn(&mut App) + Clone + 'static {
         let (handle, this) = (window.window_handle(), cx.entity().downgrade());
         move |cx| {
-            _ = handle.update(cx, |_, window, cx| this.update(cx, |this, cx| this.sync_output(window, cx)));
+            _ = handle.update(cx, |_, window, cx| this.update(cx, |this, cx| f(this, window, cx)));
         }
+    }
+
+    /// Runs `sync_output` from outside the operator window.
+    pub(super) fn output_sync(window: &Window, cx: &Context<Self>) -> impl Fn(&mut App) + Clone + 'static {
+        Self::from_outside(window, cx, Self::sync_output)
     }
 
     /// Keeps the output on its display as displays come and go, change size, or the Mac wakes.
@@ -67,10 +113,10 @@ impl Operator {
     }
 
     /// Closes the output, black, when its display goes away and reopens it, still black, when
-    /// the display returns. Otherwise fits it to its display again.
+    /// the display returns. Otherwise fits it to its display again. Then the stage display
+    /// follows, so it never lands on the output's display.
     fn sync_output(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let primary = cx.primary_display().map(|d| d.id());
-        let displays: Vec<_> = cx.displays().iter().map(|d| (display_uuid(d), Some(d.id()) == primary)).collect();
+        let displays = screen_list(&cx.displays(), cx);
         // Fails, and so is None, once the output window is closed.
         let cover = self.output.zip(self.output_cover.clone()).and_then(|(handle, opened_on)| {
             let now_on = handle.update(cx, |_, window, cx| window.display(cx)).ok()?;
@@ -105,6 +151,7 @@ impl Operator {
                 }
             }
         }
+        self.sync_stage(window, cx);
         cx.notify();
     }
 

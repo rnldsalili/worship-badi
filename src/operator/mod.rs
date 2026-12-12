@@ -3,6 +3,7 @@ mod output_window;
 mod scripture;
 mod service;
 mod songs;
+mod stage;
 
 use crate::bible::{Book, Verse};
 use crate::db::{Db, Item, Song};
@@ -37,6 +38,7 @@ actions!(
         LastSlide,
         ToggleClear,
         ToggleOutput,
+        ToggleStage,
         NewSong,
         SaveSong,
         FindFocus,
@@ -68,6 +70,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("pagedown", NextSlide, Some("Operator")),
         KeyBinding::new("pageup", PrevSlide, Some("Operator")),
         KeyBinding::new("cmd-shift-o", ToggleOutput, Some("Operator")),
+        KeyBinding::new("cmd-shift-m", ToggleStage, Some("Operator")),
         KeyBinding::new("cmd-n", NewSong, Some("Operator")),
         KeyBinding::new("cmd-s", SaveSong, Some("Operator")),
         KeyBinding::new("cmd-f", FindFocus, Some("Operator")),
@@ -111,6 +114,10 @@ pub struct Operator {
     output_cover: Option<String>,
     /// The output should be open but its display is missing: it reopens, black, when it's back.
     output_waiting: bool,
+    /// UUID of the display chosen for the stage display (`stage_display` setting); None = off.
+    stage_display: Option<String>,
+    /// The stage window, while open or opening.
+    stage: Option<stage::StageWindow>,
     tab: usize,
 
     song_search: Entity<InputState>,
@@ -192,6 +199,7 @@ impl Operator {
 
         let setting = |key: &str| db.setting(key).ok().flatten();
         let output_display = setting("output_display");
+        let stage_display = setting("stage_display").filter(|uuid| !uuid.is_empty());
         let last_bible = setting("bible").and_then(|v| v.parse().ok());
         let thumbnails = setting("slide_view").as_deref() == Some("thumbnails");
         let last_service = setting("service").and_then(|v| v.parse().ok());
@@ -205,6 +213,8 @@ impl Operator {
             output_display,
             output_cover: None,
             output_waiting: false,
+            stage_display,
+            stage: None,
             tab: 0,
             song_search,
             songs: vec![],
@@ -251,6 +261,8 @@ impl Operator {
         this.reload_bibles(last_bible, window, cx);
         this.reload_services(last_service, window, cx);
         Self::watch_displays(window, cx);
+        // The stage display comes back on its display at launch.
+        cx.defer_in(window, Self::sync_stage);
         this
     }
 
@@ -400,6 +412,17 @@ impl Operator {
         self.show(ix, cx);
     }
 
+    /// What NEXT previews, and the stage display shows as next, with its section label: the
+    /// slide Next goes to, or at the end of a service item the following item's first slide
+    /// (Next loads it, one more press shows it).
+    fn up_next(&self, cx: &App) -> (Live, SharedString) {
+        let next = match next_target(self.cue, self.live_ix, self.cleared, self.at_item_end(), self.item_at(1)) {
+            Next::Slide(ix) => self.slide_live(ix).zip(self.slides.get(ix).map(|s| s.label.clone())),
+            Next::Item(ix) => self.first_slide(&self.service[ix], cx),
+        };
+        next.unwrap_or_else(|| (Live { theme: self.theme.clone(), ..Live::default() }, "".into()))
+    }
+
     fn next(&mut self, _: &NextSlide, window: &mut Window, cx: &mut Context<Self>) {
         self.step(1, window, cx);
     }
@@ -513,49 +536,27 @@ impl Operator {
 
     fn open_output(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(display) = self.output_target(cx) else { return };
-        let on_operator_screen = Some(display.id()) == cx.primary_display().map(|d| d.id());
-        let options = if on_operator_screen {
-            // A fullscreen cover on the operator's own screen would hide the controls.
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                    Some(display.id()),
-                    size(px(960.), px(540.)),
-                    cx,
-                ))),
-                titlebar: Some(TitlebarOptions { title: Some("Output".into()), ..Default::default() }),
-                display_id: Some(display.id()),
-                focus: false,
-                ..Default::default()
-            }
-        } else {
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(display.bounds())),
-                titlebar: None,
-                kind: WindowKind::PopUp,
-                display_id: Some(display.id()),
-                focus: false,
-                is_movable: false,
-                is_resizable: false,
-                ..Default::default()
-            }
-        };
+        // A fullscreen cover on the operator's own screen would hide the controls.
+        let (options, covers) = output_window::projection_window(&display, "Output", cx);
         let live = self.live.clone();
         let sync = Self::output_sync(window, cx);
         let task = cx.open_window(options, move |window, cx| {
-            if !on_operator_screen {
+            if covers {
                 crate::output::cover_screen(window);
                 // macOS moves windows off a screen that goes away, maybe over the operator's controls.
                 window.observe_window_display(move |_, cx| cx.defer(sync.clone())).detach();
             }
             cx.new(|cx| OutputView::new(live, cx))
         });
-        let cover = (!on_operator_screen).then(|| output_window::display_uuid(&display)).flatten();
+        let cover = covers.then(|| output_window::display_uuid(&display)).flatten();
         cx.spawn_in(window, async move |this, cx| {
             let handle = task.await;
             this.update_in(cx, |this, window, cx| {
                 if let Some(handle) = this.report(handle, window, cx) {
                     this.output = Some(handle.into());
                     this.output_cover = cover;
+                    // The stage display gives way if it was on this display.
+                    this.sync_stage(window, cx);
                 }
                 cx.notify();
             })
@@ -574,6 +575,7 @@ impl Operator {
         if open || std::mem::take(&mut self.output_waiting) {
             self.open_output(window, cx);
         }
+        self.sync_stage(window, cx);
         cx.notify();
     }
 
@@ -584,11 +586,7 @@ impl Operator {
         let waiting = self.output_waiting;
         let target = self.output_target(cx);
         let primary = cx.primary_display().map(|d| d.id());
-        let display_name = move |ix: usize, d: &std::rc::Rc<dyn PlatformDisplay>| {
-            let b = d.bounds();
-            let main = if Some(d.id()) == primary { " (this screen)" } else { "" };
-            format!("Display {} · {}×{}{main}", ix + 1, f32::from(b.size.width), f32::from(b.size.height))
-        };
+        let display_name = move |ix: usize, d: &std::rc::Rc<dyn PlatformDisplay>| display_name(ix, d, primary);
         let displays = cx.displays();
         let target_label = target
             .as_ref()
@@ -637,6 +635,7 @@ impl Operator {
                         })
                     }),
             )
+            .child(self.render_stage_menu(cx))
             .child(div().w(px(1.)).h_5().mx_1().bg(cx.theme().border))
             .child(
                 Button::new("clear")
@@ -1053,14 +1052,7 @@ impl Operator {
     fn render_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let preview = size(px(320.), px(320. / self.output_aspect(cx)));
         let live = self.live.read(cx).clone();
-        let next = match (self.cue, self.live_ix) {
-            (Some(cue), _) => Some(cue),
-            (None, Some(ix)) if !self.cleared => Some(ix + 1),
-            (None, Some(ix)) => Some(ix),
-            (None, None) => Some(0),
-        }
-        .and_then(|ix| self.slide_live(ix))
-        .unwrap_or_else(|| Live { theme: self.theme.clone(), ..Live::default() });
+        let (next, _) = self.up_next(cx);
         let open = self.output_open(cx);
         let live_slide = render_slide(&live, preview, window, cx);
         let next_slide = render_slide(&next, preview, window, cx);
@@ -1128,6 +1120,7 @@ impl Render for Operator {
             .on_action(cx.listener(Self::last))
             .on_action(cx.listener(Self::toggle_clear))
             .on_action(cx.listener(Self::toggle_output))
+            .on_action(cx.listener(|this, _: &ToggleStage, window, cx| this.toggle_stage(window, cx)))
             .on_action(cx.listener(|_, _: &OpenSettings, _, cx| settings::open(Section::General, cx)))
             .on_action(cx.listener(|this, _: &NewSong, window, cx| this.edit_song(Song::default(), window, cx)))
             .on_action(cx.listener(|this, _: &SaveSong, window, cx| match this.item_editor {
@@ -1213,6 +1206,32 @@ impl RenderOnce for SectionPill {
     }
 }
 
+/// A display's name in the toolbar menus: number, resolution, and whether it is the operator's.
+fn display_name(ix: usize, d: &Rc<dyn PlatformDisplay>, primary: Option<DisplayId>) -> String {
+    let b = d.bounds();
+    let main = if Some(d.id()) == primary { " (this screen)" } else { "" };
+    format!("Display {} · {}×{}{main}", ix + 1, f32::from(b.size.width), f32::from(b.size.height))
+}
+
+/// What comes next: a slide of the loaded item, or the first slide of service item n.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Next {
+    Slide(usize),
+    Item(usize),
+}
+
+/// What NEXT previews. `at_end`: the loaded service item has nothing left (`at_item_end`);
+/// `following`: the service item `]` loads. Cleared text comes back before anything moves on.
+fn next_target(cue: Option<usize>, live: Option<usize>, cleared: bool, at_end: bool, following: Option<usize>) -> Next {
+    match (cue, live, following) {
+        (_, _, Some(item)) if at_end => Next::Item(item),
+        (Some(cue), ..) => Next::Slide(cue),
+        (None, Some(ix), _) if cleared => Next::Slide(ix),
+        (None, Some(ix), _) => Next::Slide(ix + 1),
+        (None, None, _) => Next::Slide(0),
+    }
+}
+
 /// Spoken name of a slide row or thumbnail.
 fn slide_name(slide: &SlideItem) -> SharedString {
     match (slide.label.is_empty(), slide.text.is_empty()) {
@@ -1290,7 +1309,23 @@ fn grid_layout(width: f32) -> (usize, f32) {
 
 #[cfg(test)]
 mod tests {
-    use super::{GRID_GAP, MIN_THUMB, grid_layout};
+    use super::{GRID_GAP, MIN_THUMB, Next, grid_layout, next_target};
+
+    #[test]
+    fn next_follows_the_cue_then_the_live_slide() {
+        assert_eq!(next_target(Some(3), Some(1), false, false, Some(2)), Next::Slide(3));
+        assert_eq!(next_target(None, Some(1), false, false, None), Next::Slide(2));
+        // Cleared text comes back first.
+        assert_eq!(next_target(None, Some(1), true, false, None), Next::Slide(1));
+        assert_eq!(next_target(None, None, false, false, Some(0)), Next::Slide(0));
+    }
+
+    #[test]
+    fn next_at_the_end_of_a_service_item_is_the_following_item() {
+        assert_eq!(next_target(None, Some(4), false, true, Some(2)), Next::Item(2));
+        // The last item: past the end, which shows the background only.
+        assert_eq!(next_target(None, Some(4), false, true, None), Next::Slide(5));
+    }
 
     #[test]
     fn grid_fills_the_width() {

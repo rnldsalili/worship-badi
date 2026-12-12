@@ -318,12 +318,51 @@ impl Operator {
     /// `]` / `[`: loads the item after or before the selected one (the first if none is).
     /// False when there is none.
     pub(super) fn step_item(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let ix = self.sel_ix().map_or(0, |ix| ix as isize + delta);
-        if ix < 0 || ix as usize >= self.service.len() {
-            return false;
-        }
-        self.load_entry(ix as usize, window, cx);
+        let Some(ix) = self.item_at(delta) else { return false };
+        self.load_entry(ix, window, cx);
         true
+    }
+
+    /// Index of the service item `delta` after the selected one (the first if none is).
+    pub(super) fn item_at(&self, delta: isize) -> Option<usize> {
+        let ix = self.sel_ix().map_or(0, |ix| ix as isize + delta);
+        usize::try_from(ix).ok().filter(|&ix| ix < self.service.len())
+    }
+
+    /// The first slide `load_item` would cue for `entry`, and its section label, without
+    /// loading it. None when there is nothing to show; a failed read is reported on loading.
+    pub(super) fn first_slide(&self, entry: &Entry, cx: &App) -> Option<(Live, SharedString)> {
+        let prefs = self.prefs.read(cx);
+        let (slides, ix, group, footer, theme) = match &entry.item {
+            Item::Song { song_id, .. } => {
+                let song = self.db.song(*song_id).ok().flatten()?;
+                let slides = songs::song_slides(&song, prefs.max_lines);
+                let group = slides.iter().map(|s| s.text.clone()).collect();
+                let footer = songs::copyright_line(&song, &prefs.ccli_licence).into();
+                (slides, 0, group, footer, theme::pick(&prefs.themes, &[song.theme_id, prefs.song_theme]))
+            }
+            &Item::Passage { bible_id, book, chapter, verse_start, verse_end, .. } if entry.available => {
+                let verses = self.db.verses(bible_id, book, chapter).ok()?;
+                // Book names as loading it would show them: from its own translation.
+                let books = self.db.books(bible_id).ok()?;
+                let name = books.iter().find(|b| b.number == book).map_or("", |b| &b.name);
+                let merged = scripture::merged_range(&verses, verse_start, verse_end);
+                let place = format!("{name} {chapter}");
+                let slides = scripture::chapter_slides(&verses, merged.clone(), &place, self.bible_name(bible_id));
+                let ix = merged.and_then(|m| scripture::slide_with_verse(&slides, m.start)).unwrap_or(0);
+                (slides, ix, Arc::default(), "".into(), theme::pick(&prefs.themes, &[prefs.bible_theme]))
+            }
+            Item::Custom { .. } | Item::Countdown { .. } => {
+                let theme = theme::pick(&prefs.themes, &[item_theme(&entry.item), prefs.song_theme]);
+                (item_slides(&entry.item), 0, Arc::default(), "".into(), theme)
+            }
+            Item::Passage { .. } | Item::Unknown => return None,
+        };
+        let slide = slides.get(ix)?;
+        let footer = if ix == 0 { footer } else { "".into() };
+        let (text, caption) = (slide.text.clone(), slide.caption.clone());
+        let live = Live { text, caption, footer, group, theme, ..Live::default() };
+        Some((live, slide.label.clone()))
     }
 
     /// Whether the loaded service item has nothing left for Next to show. A passage ends with
