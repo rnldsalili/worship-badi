@@ -11,7 +11,6 @@ use crate::listener::{self, BookNames, Queue};
 use gpui_kit::component::speech::{SpeechError, SpeechEvent, SpeechState, SpeechStatus, SystemRecognizer};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::Disableable;
-use gpui_kit::component::tooltip::Tooltip;
 use objc2_foundation::{NSBundle, NSDate, NSString};
 use std::time::Duration;
 
@@ -344,39 +343,19 @@ impl Operator {
         text.into()
     }
 
-    /// The toolbar's listen toggle: a quiet Listen button, or the red Listening pill while on.
-    pub(super) fn render_listen_toggle(&self, cx: &mut Context<Self>) -> AnyElement {
-        if self.listener.speech.is_none() {
-            return Button::new("listen")
-                .small()
-                .ghost()
-                .icon(IconName::Mic)
-                .label(t!("Listen"))
-                .tooltip(t!("Sermon Listener: queue the Bible references the preacher says (⌘⇧L)"))
-                .on_click(cx.listener(|this, _, window, cx| this.toggle_listening(window, cx)))
-                .into_any_element();
-        }
-        let language = &self.listener.language;
-        let tip: SharedString =
-            t!("Listening in %{language}, on this Mac only. Click or ⌘⇧L to stop.", language = language).into();
-        h_flex()
-            .id("listening")
-            .role(Role::Button)
-            .aria_label(t!("Listening. Stop listening"))
-            .gap_1p5()
-            .px_2()
-            .py_0p5()
-            .rounded_full()
-            .cursor_pointer()
-            .bg(rgb(LIVE_RED))
-            .text_xs()
-            .font_bold()
-            .text_color(white())
-            .child(div().size_2().rounded_full().bg(white()))
-            .child(t!("Listening"))
-            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+    /// The toolbar's Listen toggle, filled red while listening. `short`: only its icon.
+    pub(super) fn render_listen_toggle(&self, short: bool, cx: &mut Context<Self>) -> Button {
+        let (listening, language) = (self.listener.speech.is_some(), &self.listener.language);
+        filled(Button::new("listen").small().icon(IconName::Mic), listening, rgb(LIVE_RED).into(), white(), cx)
+            .when(!short, |b| b.label(t!("Listen")))
+            .accessibility_label(if listening { t!("Listening. Stop listening") } else { t!("Listen") })
+            .toggled(listening)
+            .tooltip(if listening {
+                t!("Listening in %{language}, on this Mac only. Click or ⌘⇧L to stop.", language = language)
+            } else {
+                t!("Sermon Listener: queue the Bible references the preacher says (⌘⇧L)")
+            })
             .on_click(cx.listener(|this, _, window, cx| this.toggle_listening(window, cx)))
-            .into_any_element()
     }
 
     /// The Listen tab: start/stop, what is heard, and the queue, newest first.

@@ -7,7 +7,7 @@ While the preacher speaks, the Bible references they say ("John three sixteen", 
 | Concern | Source |
 |---|---|
 | Detection (pure, tested): spoken numbers, book matching, reference grammar, snippets, the dedup queue, locale choice, contextual strings | [listener.rs](../../src/listener.rs) |
-| Speech session, request chaining, Listen tab, toolbar toggle and pill, ⌘⇧L, captions toggle ⌘⇧C, palette rows | [operator/listener.rs](../../src/operator/listener.rs) |
+| Speech session, request chaining, Listen tab, toolbar toggle, ⌘⇧L, captions toggle ⌘⇧C, palette rows | [operator/listener.rs](../../src/operator/listener.rs) |
 | Captions layer: `Captions`, `CaptionStyle`, line wrapping, stacking with the message band, drawing (pure, tested) | [layers.rs](../../src/layers.rs) |
 | Captions settings (Settings → General → Captions) | [settings/captions.rs](../../src/settings/captions.rs); `Prefs::captions` in [library.rs](../../src/library.rs) |
 | Recognizer and microphone | gpui-kit's `speech` feature (`SpeechState`, `SystemRecognizer`, `Microphone` in gpui-component `src/speech/`) |
@@ -40,9 +40,9 @@ While the preacher speaks, the Bible references they say ("John three sixteen", 
 
 ## Listen tab
 
-- The fourth library tab: a full-height queue fits rows with the verse text, which the dense Bible tab (field, picker, search hits) has no room for, and the toolbar pill shows the state from any tab.
+- The fourth library tab: a full-height queue fits rows with the verse text, which the dense Bible tab (field, picker, search hits) has no room for, and the toolbar toggle shows the state from any tab.
 - Rows: reference (Bible tab's book names), time heard, the verse text read once per translation (`heard_text`, "Not in …" when missing) and the heard snippet. Click selects; Enter (selected, else newest), double click or *Load* loads. The last transcript words show small and muted while listening.
-- Toolbar: *Listen* (ghost, `Mic`) or the red *Listening* pill (`LIVE_RED`, white bold; tooltip names the language). Palette: *Start/stop listening (Sermon Listener)* and *Listen tab*, chained onto the Actions rows from `palette_actions`.
+- Toolbar: *Listen* (`Mic`), ghost while off and filled `LIVE_RED` with white text while listening; same label and width either way, spoken as "Listening. Stop listening", tooltip names the language. Palette: *Start/stop listening (Sermon Listener)* and *Listen tab*, chained onto the Actions rows from `palette_actions`.
 
 ## Captions
 

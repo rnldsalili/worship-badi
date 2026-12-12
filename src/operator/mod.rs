@@ -28,7 +28,7 @@ use crate::settings::{self, Section};
 use crate::song::{SectionKind, section_kind};
 use crate::theme::{self, Theme};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariants};
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonGroup, ButtonVariants};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
@@ -36,7 +36,8 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
-    ActiveTheme, Icon, Selectable, Sizable, StyledExt, WindowExt, h_flex, h_resizable, resizable_panel, v_flex,
+    ActiveTheme, Disableable, Icon, Selectable, Sizable, StyledExt, TitleBar, WindowExt, h_flex, h_resizable,
+    resizable_panel, v_flex,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -660,7 +661,7 @@ impl Operator {
 
     // ---- rendering ---------------------------------------------------------------------
 
-    fn render_toolbar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_toolbar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let open = self.output_open(cx);
         let waiting = self.output_waiting();
         let target = self.output_target(cx);
@@ -668,104 +669,143 @@ impl Operator {
         let primary = cx.primary_display().map(|d| d.id());
         let display_name = move |ix: usize, d: &std::rc::Rc<dyn PlatformDisplay>| display_name(ix, d, primary);
         let displays = cx.displays();
-        let target_label = target
-            .as_ref()
-            .and_then(|t| displays.iter().position(|d| d.id() == t.id()).map(|ix| display_name(ix, t)))
-            .unwrap_or_else(|| if window_first { t!("Window") } else { t!("No display") }.into_owned());
+        // The button shows a short name; the menu rows and the tooltip the full one.
+        let (target_label, target_full): (SharedString, _) = match target.as_ref().and_then(|t| {
+            displays.iter().position(|d| d.id() == t.id()).map(|ix| (ix, display_name(ix, t)))
+        }) {
+            Some((ix, full)) => (t!("Display %{n}", n = ix + 1).into(), full),
+            None if window_first => (t!("Window").into(), t!("Window, for screen capture").into_owned()),
+            None => (t!("No display").into(), t!("No display").into_owned()),
+        };
+        let display_labels =
+            [t!("Display %{n}", n = displays.len().max(1)).into(), t!("Window").into(), t!("No display").into()];
         let entity = cx.entity().downgrade();
         let live = self.live.read(cx).clone();
+        let shown = open || waiting;
+        let (show, hide): (SharedString, SharedString) = (t!("Show output").into(), t!("Hide output").into());
+        let output_label = if shown { hide.clone() } else { show.clone() };
+        // Labels give way to icons, lowest priority first, so the row never clips: Lock and Listen, then Stage
+        // and the display menu, then the output button (a message and the timers shrink too); Clear, Black and
+        // Logo keep theirs. Widths (pt) per step, measured in the widest language (es or id): the row itself,
+        // a message, the timers (an hour-long service, an overrun sermon). An inbox adds 32.
+        const ROW: [f32; 4] = [1110., 1000., 840., 710.];
+        const MESSAGE: [f32; 4] = [330., 330., 205., 60.];
+        const TIMERS: [f32; 4] = [275., 275., 275., 160.];
+        let (message, timer) = (self.layers(cx).message.is_some() as u8 as f32, self.timers_shown() as u8 as f32);
+        let inbox = cx.try_global::<crate::inbox::Inbox>().is_some_and(|i| i.dir.is_some());
+        let width = f32::from(window.viewport_size().width) - if inbox { 32. } else { 0. };
+        let fits = |step: usize| ROW[step] + message * MESSAGE[step] + timer * TIMERS[step] <= width;
+        let step = (0..3).find(|&step| fits(step)).unwrap_or(3);
+        let (short_1, short_2, short_3) = (step >= 1, step >= 2, step >= 3);
+        let border = cx.theme().border;
+        let separator = || div().w(px(1.)).h_4().mx_1().bg(border);
 
-        h_flex()
-            .gap_1()
-            .px_2()
-            .py_1p5()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .child(
-                Button::new("output")
-                    .small()
-                    .icon(if open || waiting { IconName::MonitorOff } else { IconName::MonitorPlay })
-                    .label(if open || waiting { t!("Hide output") } else { t!("Show output") })
-                    .when(!open && !waiting, |b| b.primary())
-                    .tooltip(t!("Show or hide the projection window (⌘⇧O)"))
-                    .on_click(cx.listener(|this, _, window, cx| this.toggle_output(&ToggleOutput, window, cx))),
-            )
-            .child(
-                Button::new("display")
-                    .small()
-                    .ghost()
-                    .icon(IconName::Monitor)
-                    .label(target_label)
-                    .tooltip(t!("Where the first output shows. More outputs and looks: Settings → Outputs"))
-                    .dropdown_menu(move |menu, _, cx| {
-                        let current = entity
-                            .upgrade()
-                            .and_then(|e| e.read(cx).output_target(cx))
-                            .map(|d| d.id());
-                        let pick = |menu: PopupMenu, label: String, checked: bool, target: outputs::Target| {
-                            let entity = entity.clone();
-                            menu.item(PopupMenuItem::new(label).checked(checked).on_click(move |_, window, cx| {
-                                _ = entity.update(cx, |this, cx| this.choose_display(target.clone(), window, cx));
-                            }))
-                        };
-                        let menu = cx.displays().iter().enumerate().fold(menu, |menu, (ix, d)| {
-                            let target = outputs::Target::Display(d.uuid().ok().map(|u| u.to_string()));
-                            pick(menu, display_name(ix, d), !window_first && Some(d.id()) == current, target)
-                        });
-                        let menu = pick(menu, t!("Window, for screen capture").into_owned(), window_first, outputs::Target::Window);
-                        Self::display_tools(menu, &entity).separator().item(
-                            PopupMenuItem::new(t!("Outputs and looks…")).on_click(|_, _, cx| settings::open(Section::Outputs, cx)),
-                        )
-                    }),
-            )
-            .child(self.render_stage_menu(cx))
-            .children(self.render_stage_timers(cx))
-            .child(div().w(px(1.)).h_5().mx_1().bg(cx.theme().border))
-            .child(
-                Button::new("clear")
-                    .small()
-                    .ghost()
-                    .icon(if self.cleared { IconName::Eye } else { IconName::EyeOff })
-                    .label(if self.cleared { t!("Show text") } else { t!("Clear") })
-                    .selected(self.cleared)
-                    .tooltip(t!("Hide the text on the output, keeping your place (Esc)"))
-                    .on_click(cx.listener(|this, _, window, cx| this.toggle_clear(&ToggleClear, window, cx))),
-            )
-            .child(self.render_clear_menu(cx))
-            .child(
-                Button::new("black")
-                    .small()
-                    .ghost()
-                    .icon(IconName::Square)
-                    .label(if live.black { t!("Restore") } else { t!("Black") })
-                    .selected(live.black)
-                    .tooltip(t!("Fade everything to black, background included (.)"))
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_black(cx))),
-            )
-            .child(self.render_live_controls(cx))
-            .children(self.render_message_pill(cx))
-            .child(self.render_listen_toggle(cx))
-            .child(div().flex_1())
-            .children(self.render_inbox(cx))
-            .child(status_badge(
-                open,
-                waiting,
-                self.cleared,
-                live.black,
-                live.text.is_empty() && live.media.is_none(),
-                self.logo_up(),
-                live.layers.hide_background,
-                cx,
+        let output = Button::new("output")
+            .small()
+            .icon(if shown { IconName::MonitorOff } else { IconName::MonitorPlay })
+            .when(!short_3, |b| b.child(steady_label(output_label.clone(), [show, hide])))
+            .accessibility_label(output_label)
+            .when(!shown, |b| b.primary())
+            .tooltip(t!("Show or hide the projection window (⌘⇧O)"))
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_output(&ToggleOutput, window, cx)));
+        let display = Button::new("display")
+            .small()
+            .ghost()
+            .icon(IconName::Monitor)
+            .when(!short_2, |b| b.child(steady_label(target_label.clone(), display_labels)))
+            .accessibility_label(target_label)
+            .tooltip(format!(
+                "{target_full}\n{}",
+                t!("Where the first output shows. More outputs and looks: Settings → Outputs")
             ))
-            .child(
-                Button::new("settings")
-                    .small()
-                    .ghost()
-                    .icon(IconName::Settings)
-                    .accessibility_label(t!("Settings"))
-                    .tooltip(t!("Settings (⌘,)"))
-                    .on_click(|_, _, cx| settings::open(Section::General, cx)),
-            )
+            .dropdown_menu(move |menu, _, cx| {
+                let current = entity
+                    .upgrade()
+                    .and_then(|e| e.read(cx).output_target(cx))
+                    .map(|d| d.id());
+                let pick = |menu: PopupMenu, label: String, checked: bool, target: outputs::Target| {
+                    let entity = entity.clone();
+                    menu.item(PopupMenuItem::new(label).checked(checked).on_click(move |_, window, cx| {
+                        _ = entity.update(cx, |this, cx| this.choose_display(target.clone(), window, cx));
+                    }))
+                };
+                let menu = cx.displays().iter().enumerate().fold(menu, |menu, (ix, d)| {
+                    let target = outputs::Target::Display(d.uuid().ok().map(|u| u.to_string()));
+                    pick(menu, display_name(ix, d), !window_first && Some(d.id()) == current, target)
+                });
+                let menu = pick(menu, t!("Window, for screen capture").into_owned(), window_first, outputs::Target::Window);
+                Self::display_tools(menu, &entity).separator().item(
+                    PopupMenuItem::new(t!("Outputs and looks…")).on_click(|_, _, cx| settings::open(Section::Outputs, cx)),
+                )
+            });
+        let clear = Button::new("clear").small().icon(IconName::EyeOff).label(t!("Clear"));
+        let clear = filled(clear, self.cleared, cx.theme().warning, black(), cx)
+            .toggled(self.cleared)
+            .rounded_r_none()
+            .tooltip(if self.cleared {
+                t!("The text is cleared. Press again or Esc to show it")
+            } else {
+                t!("Hide the text on the output, keeping your place (Esc)")
+            })
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_clear(&ToggleClear, window, cx)));
+        let black_button = Button::new("black").small().icon(IconName::Square).label(t!("Black"));
+        let black_button = filled(black_button, live.black, cx.theme().foreground, cx.theme().background, cx)
+            .toggled(live.black)
+            .tooltip(if live.black {
+                t!("The output is black. Press again or . to restore it")
+            } else {
+                t!("Fade everything to black, background included (.)")
+            })
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_black(cx)));
+        let (logo, lock) = self.render_live_controls(short_1, cx);
+        let (stage, clear_menu) = (self.render_stage_menu(short_2, cx), self.render_clear_menu(cx));
+        let (listen, pill) = (self.render_listen_toggle(short_1, cx), self.render_message_pill(short_2, short_3, cx));
+        let (timers, inbox_menu) = (self.render_stage_timers(short_3, cx), self.render_inbox(cx));
+        let badge = status_badge(
+            open,
+            waiting,
+            self.cleared,
+            live.black,
+            live.text.is_empty() && live.media.is_none(),
+            self.logo_up(),
+            live.layers.hide_background,
+            cx,
+        );
+
+        TitleBar::new().child(
+            h_flex()
+                .flex_1()
+                .gap_1()
+                .pr_2()
+                .child(toolbar_group("output-group").child(output).child(display).child(stage))
+                .child(separator())
+                .child(
+                    toolbar_group("panic-group")
+                        .child(h_flex().child(clear).child(clear_menu))
+                        .child(black_button)
+                        .child(logo),
+                )
+                .child(separator())
+                // The message pill comes and goes last, so nothing moves when it does.
+                .child(toolbar_group("aux-group").child(lock).child(listen).children(pill))
+                .child(div().flex_1())
+                .child(
+                    toolbar_group("status-group")
+                        .gap_2()
+                        .children(timers)
+                        .children(inbox_menu)
+                        .child(badge)
+                        .child(
+                            Button::new("settings")
+                                .small()
+                                .ghost()
+                                .icon(IconName::Settings)
+                                .accessibility_label(t!("Settings"))
+                                .tooltip(t!("Settings (⌘,)"))
+                                .on_click(|_, _, cx| settings::open(Section::General, cx)),
+                        ),
+                ),
+        )
     }
 
     fn render_library(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1229,7 +1269,8 @@ impl Operator {
         let heading = |label: &'static str| {
             div().text_xs().font_semibold().text_color(cx.theme().muted_foreground).child(t!(label))
         };
-        let live_border = on_air(open, &live).then(|| rgb(LIVE_RED).into());
+        let live_red: Hsla = rgb(LIVE_RED).into();
+        let live_border = on_air(open, &live).then_some(live_red);
         let overlay = if live.black {
             Some(tag(t!("BLACK · . to restore"), cx.theme().secondary, cx.theme().secondary_foreground))
         } else if let Some(tag) = self.override_tag(cx) {
@@ -1247,7 +1288,13 @@ impl Operator {
             .size_full()
             .gap_2()
             .p_3()
-            .child(heading(tk!("LIVE")))
+            .child(match live_border {
+                Some(red) => h_flex()
+                    .gap_1p5()
+                    .child(div().size_2().rounded_full().bg(red))
+                    .child(heading(tk!("LIVE")).text_color(red)),
+                None => h_flex().child(heading(tk!("LIVE"))),
+            })
             .child(
                 div()
                     .relative()
@@ -1272,7 +1319,47 @@ impl Operator {
             .child(div().pt_2().child(heading(tk!("NEXT"))))
             // Dimmed with an overlay: `.opacity()` doesn't fade a video background.
             .child(frame(next_slide.child(div().absolute().inset_0().bg(black().opacity(0.15))), self.cue.map(|_| rgb(CUE_GREEN).into())))
+            .child(self.render_transport(cx))
             .children(audio)
+    }
+
+    /// Previous and Next under the NEXT preview, through `step` like the keys, and where the live slide is.
+    fn render_transport(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let empty = self.slides.is_empty();
+        let position = match (self.slides.len(), self.live_ix) {
+            (0, _) => String::new(),
+            (n, Some(ix)) => format!("{} / {n}", ix + 1),
+            (n, None) => format!("– / {n}"),
+        };
+        h_flex()
+            .gap_2()
+            .child(
+                Button::new("prev-slide")
+                    .icon(IconName::ChevronLeft)
+                    .label(t!("Previous"))
+                    .disabled(empty)
+                    .tooltip(t!("Previous slide (← or ↑)"))
+                    .on_click(cx.listener(|this, _, window, cx| this.step(-1, window, cx))),
+            )
+            .child(
+                Button::new("next-slide")
+                    .primary()
+                    .flex_1()
+                    .label(t!("Next"))
+                    .child(Icon::new(IconName::ChevronRight))
+                    .disabled(empty)
+                    .tooltip(t!("Next slide; at an item's end, the next item (→ or Space)"))
+                    .on_click(cx.listener(|this, _, window, cx| this.step(1, window, cx))),
+            )
+            .child(
+                div()
+                    .min_w_12()
+                    .text_right()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .font_features(FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
+                    .child(position),
+            )
     }
 }
 
@@ -1324,7 +1411,7 @@ impl Render for Operator {
             .map(|d| Self::listener_actions(d, cx))
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .child(self.render_toolbar(cx))
+            .child(self.render_toolbar(window, cx))
             .child(
                 h_flex()
                     .flex_1()
@@ -1495,6 +1582,17 @@ fn status_badge(
         true => format!("{} · {}", t!(text), t!("no background")),
         false => t!(text).into_owned(),
     };
+    // As wide as the longest state, so the controls beside it stay put. shortcut: "· no background" still
+    // widens it; reserve that too if operators find the inbox moving.
+    let states = [
+        tk!("Projector disconnected"),
+        tk!("Output hidden"),
+        tk!("Black"),
+        tk!("Logo"),
+        tk!("Cleared"),
+        tk!("Nothing on screen"),
+        tk!("Live"),
+    ];
     h_flex()
         .gap_1p5()
         .px_2()
@@ -1505,7 +1603,28 @@ fn status_badge(
         .font_medium()
         .text_color(cx.theme().foreground)
         .child(div().size_2().rounded_full().bg(color).border_1().border_color(cx.theme().muted_foreground.opacity(0.5)))
-        .child(text)
+        .child(steady_label(text.into(), states.map(|s| t!(s).into())))
+}
+
+/// A run of toolbar controls. Their clicks stop here, so a quick second press never reaches the title
+/// bar's double-click (zoom); the gaps between groups still move and zoom the window.
+fn toolbar_group(id: &'static str) -> Stateful<Div> {
+    h_flex().id(id).gap_1().on_click(|_, _, cx| cx.stop_propagation())
+}
+
+/// A toolbar toggle's look: ghost while off, filled while on, so its label and width never change. The kit's
+/// `*_foreground` colours are for tints; on the solid warning, info and danger fills black text reads best
+/// (4.9:1 or more in both appearances).
+fn filled(button: Button, on: bool, fill: Hsla, text: Hsla, cx: &App) -> Button {
+    match on {
+        true => button.custom(ButtonCustomVariant::new(cx).color(fill).foreground(text).active(fill)).selected(true),
+        false => button.ghost(),
+    }
+}
+
+/// `shown`, as wide as the widest of `all`, so a control keeps its width when its text changes.
+fn steady_label(shown: SharedString, all: impl IntoIterator<Item = SharedString>) -> Div {
+    v_flex().child(shown).children(all.into_iter().map(|text| div().h_0().overflow_hidden().child(text)))
 }
 
 fn empty_state(icon: IconName, title: impl Into<SharedString>, body: impl Into<SharedString>, cx: &App) -> Div {

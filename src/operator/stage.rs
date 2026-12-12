@@ -405,10 +405,20 @@ impl Operator {
             }))
     }
 
-    /// The toolbar's readout of running stage timers; clicking starts or pauses the sermon timer.
-    pub(super) fn render_stage_timers(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+    /// Whether the toolbar shows a timer readout.
+    pub(super) fn timers_shown(&self) -> bool {
         let (service, sermon) = self.stage_controls.readouts(Instant::now());
-        let parts = [service.map(|t| t!("Service %{time}", time = t)), sermon.map(|(t, _)| t!("Sermon %{time}", time = t))];
+        service.is_some() || sermon.is_some()
+    }
+
+    /// The toolbar's readout of running stage timers; clicking starts or pauses the sermon timer. `short`:
+    /// the times without their names (service first), for narrow windows.
+    pub(super) fn render_stage_timers(&self, short: bool, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let (service, sermon) = self.stage_controls.readouts(Instant::now());
+        let parts = [
+            service.map(|t| if short { t.to_string() } else { t!("Service %{time}", time = t).into_owned() }),
+            sermon.map(|(t, _)| if short { t.to_string() } else { t!("Sermon %{time}", time = t).into_owned() }),
+        ];
         let label = parts.into_iter().flatten().collect::<Vec<_>>().join(" · ");
         (!label.is_empty()).then(|| {
             let target = self.stage_controls.sermon_minutes;
@@ -417,6 +427,8 @@ impl Operator {
                 .ghost()
                 .icon(IconName::Timer)
                 .label(label)
+                // Tabular digits: the readout doesn't jitter as the seconds tick.
+                .font_features(FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
                 .tooltip(t!(
                     "Timers on the stage display. Click to start or pause the sermon timer (⌘⇧T); \
                      its target is %{minutes} minutes",
@@ -561,25 +573,30 @@ impl Operator {
         cx.notify();
     }
 
-    /// The toolbar's stage display menu: off, or any display but the audience output's.
-    pub(super) fn render_stage_menu(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// The toolbar's stage display menu: off, or any display but the audience output's. Its label stays
+    /// "Stage" (highlighted while on) so it keeps its width; the state is in its tooltip and spoken name.
+    /// `short`: only its icon.
+    pub(super) fn render_stage_menu(&mut self, short: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let displays = cx.displays();
         let (screens, output_on) = self.screens(&displays, cx);
         let primary = cx.primary_display().map(|d| d.id());
         let chosen = self.stage_display.clone();
         let shown = chosen.as_ref().and_then(|c| screens.iter().position(|(u, _)| u.as_ref() == Some(c)));
-        let label = match (&chosen, shown.filter(|_| self.stage.is_some())) {
+        let state = match (&chosen, shown.filter(|_| self.stage.is_some())) {
             (None, _) => t!("Stage off"),
             (Some(_), Some(ix)) => t!("Stage · Display %{n}", n = ix + 1),
             (Some(_), None) => t!("Stage · waiting"),
         };
+        let tip = t!("Stage display for the band: display, layout, timers and message (⌘⇧M)");
         let entity = cx.entity().downgrade();
         Button::new("stage")
             .small()
             .ghost()
             .icon(IconName::MonitorSpeaker)
-            .label(label)
-            .tooltip(t!("Stage display for the band: display, layout, timers and message (⌘⇧M)"))
+            .when(!short, |b| b.label(t!("Stage")))
+            .selected(chosen.is_some())
+            .accessibility_label(state.clone())
+            .tooltip(format!("{state}\n{tip}"))
             .dropdown_menu(move |menu, window, cx| {
                 let off = entity.clone();
                 let menu = menu.item(PopupMenuItem::new(t!("Off")).checked(chosen.is_none()).on_click(move |_, window, cx| {

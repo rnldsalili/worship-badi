@@ -66,11 +66,13 @@ fn main() -> anyhow::Result<()> {
         cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
         i18n::apply(cx);
 
+        // The operator's toolbar is its title bar (`TitleBar` in `render_toolbar`), with the traffic lights inset.
+        use gpui_kit::component::TitleBar;
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1280.), px(800.)), cx))),
-            titlebar: Some(TitlebarOptions { title: Some("Worship Badi".into()), ..Default::default() }),
+            titlebar: Some(TitlebarOptions { title: Some("Worship Badi".into()), ..TitleBar::title_bar_options() }),
             window_min_size: Some(size(px(980.), px(600.))),
-            ..Default::default()
+            ..TitleBar::window_options()
         };
         let opened = gpui_kit::open_window(options, cx, move |window, cx| {
             settings::follow_system_appearance(window);
