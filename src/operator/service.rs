@@ -61,6 +61,8 @@ pub(super) struct Entry {
     pub note: String,
     /// The names of a song item's song's named arrangements, for its row menu and badges.
     pub arrangements: Vec<String>,
+    /// Whether a song item's song has a translation (its row menu offers to hide it).
+    pub translated: bool,
 }
 
 /// A service as `Db::services` lists it: id, name and `yyyy-mm-dd` date (None = undated).
@@ -182,12 +184,13 @@ impl Operator {
 
     fn entry(&self, ServiceItem { id, item, note }: ServiceItem) -> Entry {
         let named = |s: &str, fallback: &str| if s.trim().is_empty() { fallback.to_string() } else { s.to_string() };
-        let mut arrangements = vec![];
+        let (mut arrangements, mut translated) = (vec![], false);
         let (label, detail, available) = match &item {
             Item::Song { song_id, title, .. } => {
                 match self.db.song(*song_id).inspect_err(|e| log::error!("{e:#}")).ok().flatten() {
                     Some(song) => {
                         arrangements = song.arrangements.into_iter().map(|(name, _)| name).collect();
+                        translated = !song.translation.trim().is_empty();
                         (song.title, named(&song.author, "Song"), true)
                     }
                     None => (title.clone(), "Song deleted".into(), false),
@@ -208,7 +211,7 @@ impl Operator {
             Item::Header { title } => (named(title, "Section"), "Header".into(), true),
             Item::Unknown(_) => ("Unknown item".into(), "Saved by a newer version".into(), false),
         };
-        Entry { id, item, label: label.into(), detail: detail.into(), available, note, arrangements }
+        Entry { id, item, label: label.into(), detail: detail.into(), available, note, arrangements, translated }
     }
 
     fn service_items(&self) -> Vec<ServiceItem> {
@@ -634,9 +637,10 @@ impl Operator {
                 }
                 None => false,
             },
-            &Item::Passage { bible_id, book, chapter, verse_start, verse_end, .. } if entry.available => {
-                // In its own translation; the Bible tab keeps the one picked there.
-                self.load_chapter(bible_id, &Reference { book, chapter, verse_start, verse_end }, window, cx);
+            &Item::Passage { bible_id, book, chapter, verse_start, verse_end, second_bible_id, .. } if entry.available => {
+                // In its own translations; the Bible tab keeps the ones picked there.
+                let r = Reference { book, chapter, verse_start, verse_end };
+                self.load_passage(bible_id, second_bible_id, &r, window, cx);
                 self.chapter.as_ref().is_some_and(|c| (c.bible, c.book, c.chapter) == (bible_id, book, chapter))
             }
             Item::Custom { .. } | Item::Countdown { .. } => {
@@ -719,14 +723,20 @@ impl Operator {
                 let footer = songs::copyright_line(&song, &prefs.ccli_licence).into();
                 (slides, 0, group, footer, theme::pick(&prefs.themes, &[song.theme_id, prefs.song_theme]))
             }
-            &Item::Passage { bible_id, book, chapter, verse_start, verse_end, .. } if entry.available => {
+            &Item::Passage { bible_id, book, chapter, verse_start, verse_end, second_bible_id, .. } if entry.available => {
                 let verses = self.db.verses(bible_id, book, chapter).ok()?;
                 // Book names as loading it would show them: from its own translation.
                 let books = self.db.books(bible_id).ok()?;
                 let name = books.iter().find(|b| b.number == book).map_or("", |b| &b.name);
                 let merged = scripture::merged_range(&verses, verse_start, verse_end);
                 let place = format!("{name} {chapter}");
-                let slides = scripture::chapter_slides(&verses, merged.clone(), &place, self.bible_name(bible_id));
+                // Its second translation as loading it would show it: none when no longer installed.
+                let second = second_bible_id
+                    .filter(|&id| id != bible_id && self.bibles.iter().any(|b| b.0 == id))
+                    .and_then(|id| Some((self.db.verses(id, book, chapter).ok()?, self.bible_name(id))));
+                let version = scripture::versions(self.bible_name(bible_id), second.as_ref().map(|s| s.1));
+                let second = second.as_ref().map(|s| s.0.as_slice());
+                let slides = scripture::chapter_slides(&verses, merged.clone(), &place, &version, second);
                 let ix = merged.and_then(|m| scripture::slide_with_verse(&slides, m.start)).unwrap_or(0);
                 (slides, ix, Arc::default(), "".into(), theme::pick(&prefs.themes, &[prefs.bible_theme]))
             }
@@ -1794,6 +1804,7 @@ fn passage_item(ch: &scripture::Chapter, place: &str) -> Item {
         verse_start: range.map(|r| r.0),
         verse_end: range.map(|r| r.1),
         label,
+        second_bible_id: ch.second.as_ref().map(|s| s.0),
     }
 }
 
@@ -1995,6 +2006,7 @@ mod tests {
             available: true,
             note: String::new(),
             arrangements: vec![],
+            translated: false,
         };
         let header = || entry(Item::Header { title: "Word".into() });
         let custom = || entry(Item::Custom { title: String::new(), text: String::new(), theme_id: None });

@@ -67,16 +67,25 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   *Arrangement* next to *Order* to edit it, or add, rename or delete one there (*New
   arrangement…* starts from the order you are editing). Loading a song from Songs always plays
   its default order.
+  *Translation* beside the lyrics holds the song in a second language, with the same section
+  markers: each of its lines shows under the matching lyric line of that section, smaller and in
+  italics (the theme's *Translation* settings), and lines per slide count a line and its
+  translation as one. A section the translation lacks shows alone. Loading a song from Songs
+  shows its translation; a song in the service can hide it (right-click → *Translation*).
   Type in the search box, ↑/↓ and Enter to cue a song: every word you type matches the start
-  of a word in the title, alternate title, writers, tags, song book number or lyrics (case and
-  accents ignored), titles first. Each song in the list shows its key and the day it was last
-  shown; click a tag above the list to list only songs with it, click it again to clear it.
+  of a word in the title, alternate title, writers, tags, song book number, lyrics or
+  translation (case and accents ignored), titles first. Each song in the list shows its key and
+  the day it was last shown; click a tag above the list to list only songs with it, click it
+  again to clear it.
 - **Bible** (⌘2): import a Zefania, OSIS, Beblia (Holy-Bible-XML-Format) or OpenSong XML
   Bible with *Import Bible…* in the translation menu, then type a
   reference (`John 3:16`, `jn 3:16-18`, `ps 23`, `1 cor 13:4-`) and press Enter, or click
   a book and chapter. A verse range shares slides where it fits. Anything that isn't a
   reference searches the text: every word matches the start of a word, case and accents
-  ignored, verses with the exact phrase first.
+  ignored, verses with the exact phrase first. With two or more translations, *Second
+  translation* beside the translation menu shows another one under each verse (the caption
+  names both); it applies to what you look up next and to the loaded passage from its next
+  slide, and a passage added to the service keeps it.
 - **Service** (⌘3): plan a service order ahead of time. The service's name is its title:
   double-click it (or choose *Rename…* in the menu beside it) to rename, Enter to keep the
   name, Esc to go back. The menu lists services by date (coming up first, nearest first, then
@@ -85,7 +94,7 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   (*Set date…*), checks it (*Check service…*) or deletes it. The open one is remembered; if
   its date has passed when you start the app and a service is coming up, that one opens
   instead and a notice says so. *Check service…* lists what would go wrong: deleted songs,
-  removed translations, song orders with problems, arrangements a song no longer has, missing
+  removed translations (also a passage's second translation), song orders with problems, arrangements a song no longer has, missing
   background files, empty custom slides without an image or video, *Until* countdowns already past on the service day, and
   (as warnings) songs without a CCLI number or copyright; each line's button selects the item
   and opens its editor. Add a song or passage after the selected item by right-clicking it in Songs or
@@ -100,8 +109,9 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   it. Any item can carry a note for you (right-click → *Note…*, or the custom slide and
   countdown editor): a note icon shows it on hover, and it never reaches the output. A song
   in the service can play one of its named arrangements, in another theme, or with other lines
-  per slide, for this service only: right-click it → *Arrangement*, *Theme*, *Lines per slide*,
-  or *Options for this service…* for all three with a preview. Small badges on the row show
+  per slide, or without its translation, for this service only: right-click it → *Arrangement*,
+  *Theme*, *Lines per slide*, *Translation*, or *Options for this service…* for all of them with a
+  preview. Small badges on the row show
   them (hover for details); the song itself, and loading it from Songs, stay as they were. If
   the song loses that arrangement, the item plays its default order and *Check service…* says
   so. Saving never changes what the next press
@@ -269,7 +279,8 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   - *Import…* adds songs from one or many files, or from every song file directly inside a
     folder you pick: plain text (the first line is the title; lines like `Verse 1`, `Chorus` or
     `Bridge:` start sections), CCLI SongSelect lyrics `.txt` (song number, writers and copyright
-    come from the footer) and `.usr` files, OpenLyrics `.xml` (with its verse order and chords),
+    come from the footer) and `.usr` files, OpenLyrics `.xml` (with its verse order and chords;
+    verses in a second language become the song's translation),
     ChordPro (`.cho`, `.chordpro`, `.chopro`, `.pro`; chords are kept, tabs are dropped) and
     OpenSong files. OpenLP libraries keep their chords too.
   - It also reads other presentation apps' songs, with their title, writers, copyright, CCLI
@@ -291,8 +302,8 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
     for good, until another song joins it.
   - *Export songs* saves every song in a folder you pick, for other software or a readable
     copy: *OpenLyrics…* writes `.xml` files, and importing them brings back the title, alternate
-    title, writers, copyright, CCLI number, key, tempo, song book, tags, notes, order, lyrics and
-    chords. *ChordPro…* writes `.cho` chord sheets (title, writers, key, tempo, copyright, CCLI
+    title, writers, copyright, CCLI number, key, tempo, song book, tags, notes, order, lyrics,
+    chords and translation. *ChordPro…* writes `.cho` chord sheets (title, writers, key, tempo, copyright, CCLI
     number, sections and chords; not the order) for the band's apps.
   - *Back up…* saves songs, Bibles, themes, settings and backgrounds in one `.zip` file.
   - *Restore…* checks a backup, then replaces the library with it and restarts. The library it

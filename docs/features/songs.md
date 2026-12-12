@@ -18,6 +18,7 @@ Lyrics → slides, chords, the song editor and search, the copyright footer, and
 - `[Name]` alone on a line starts a section; a blank line starts a new slide within it. Text before any marker has an empty label.
 - `parse_slides(lyrics, arrangement, max_lines)` is the single entry point: parse, apply the arrangement, then split by lines.
 - **Lines per slide** (`max_lines` setting, default 4, 0 = no limit, capped at 20 in Settings): a longer slide splits into near-equal parts, larger first (5 lines by 4 → 3 + 2).
+- A song may hold a translation (`Song.translation`, v10): its lines show under the lyrics' lines, paired per section; slides come from `translated_slides`, which `parse_slides` calls without one. Detail, the Songs-tab rule and the service item's *Translation* choice: [bilingual](bilingual.md#songs).
 - A song's own `max_lines` (None = the setting, 0 = no limit; the editor offers up to 10) wins. Build song slides only through `song_slides` in [operator/songs.rs](../../src/operator/songs.rs), which applies it, so the output, previews, thumbnails, stage and the service's next-item preview agree.
 
 ## Chords
@@ -53,7 +54,7 @@ Lyrics → slides, chords, the song editor and search, the copyright footer, and
 
 - ⌘N or *+* starts a new song; ⌘S saves; a title is required (`save_song` rejects an empty one). `id == 0` means unsaved.
 - Song records (schema v6): key, tempo (BPM, 0 = none), tags (comma-separated; `Song::tag_list` splits them), song book and number, alternate title, notes and lines per slide. Notes are operator-only: nothing that builds slides reads them.
-- Search is FTS5 (`songs_fts`, see [data](../agents/data.md#full-text-search)): every word is a prefix, all must match across title, alternate title, author, tags, song book number and lyrics (indexed without chords, so `glo[D]ry` finds "glory"); case and accents ignored. Ranked: title starts with the query, title has every word, the non-lyric fields have every word, lyrics needed; then by title. A blank query lists all; a query with no letters or digits lists none. ↑/↓ and Enter cue a song.
+- Search is FTS5 (`songs_fts`, see [data](../agents/data.md#full-text-search)): every word is a prefix, all must match across title, alternate title, author, tags, song book number and lyrics (indexed without chords, so `glo[D]ry` finds "glory"; the translation's words count as lyrics); case and accents ignored. Ranked: title starts with the query, title has every word, the non-lyric fields have every word, lyrics needed; then by title. A blank query lists all; a query with no letters or digits lists none. ↑/↓ and Enter cue a song.
 - The list shows each song's key and *Shown <date>* (`last_shown`, from song usage; refreshed by `show`). Tag chips above it (`song_tags`, case-insensitive) filter in `reload_songs`: a song must have every chosen tag; a chosen tag that disappears stops filtering.
 - Right-click a song row for *Add to service*: added without loading it ([services](services.md#adding-items)).
 - A song's theme is `theme_id` (None = the default song theme); see [themes](themes.md).

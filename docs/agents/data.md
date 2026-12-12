@@ -7,12 +7,12 @@ Read when: tables, columns, migrations, settings keys, media files, queries, the
 | Concern | Source | Notes |
 |---|---|---|
 | Schema and migrations | `SCHEMA_V1`, `MIGRATE_V*` and `Db::init` in [db.rs](../../src/db.rs) | Ordered by `PRAGMA user_version` |
-| Songs | `Song`, `search_songs`, `save_song`, `delete_song`, `song_tags`, `last_shown` | Named arrangements in `song_arrangements` (v9); detail: [songs](../features/songs.md) |
+| Songs | `Song`, `search_songs`, `save_song`, `delete_song`, `song_tags`, `last_shown` | Named arrangements in `song_arrangements` (v9); `songs.translation` (v10, [bilingual](../features/bilingual.md)); detail: [songs](../features/songs.md) |
 | Bibles | `import_bible`, `books`, `verses`, `search_verses` | Detail: [bible](../features/bible.md) |
 | Themes and media | `themes`, `save_theme`, `delete_theme`, free fn `import_media` | Detail: [themes](../features/themes.md) |
 | Settings | `setting`, `set_setting` | Key/value strings |
 | Song usage | `record_song_use`, `song_usage_csv` | Detail: [songs](../features/songs.md#song-usage) |
-| Services | `Item`, `ServiceItem`, `services`, `service_items`, `save_service_items` | Item JSON tagged by `kind` with an optional `note`; song items' optional `arrangement`, `theme_id`, `max_lines`; `services.date` (v7); detail: [services](../features/services.md#data) |
+| Services | `Item`, `ServiceItem`, `services`, `service_items`, `save_service_items` | Item JSON tagged by `kind` with an optional `note`; song items' optional `arrangement`, `theme_id`, `max_lines`, `hide_translation`; passages' optional `second_bible_id`; `services.date` (v7); detail: [services](../features/services.md#data) |
 | Import, backup | `add_songs`, `schema_version`, `vacuum_into` | Detail: [library-files](../features/library-files.md) |
 | Duplicate songs | `merge_songs`, `song_use_counts`, `song_services` | Detail: [library-files](../features/library-files.md#duplicate-songs) |
 | Service packages | `in_transaction`, `insert_service_rows`, `song_key`; serde on `Song` | Format and import: [packages](../features/packages.md) |
@@ -26,6 +26,7 @@ Read when: tables, columns, migrations, settings keys, media files, queries, the
 - JSON-valued keys for output layers ([live controls](../features/live-controls.md#output-layers)): `overlay` and `captions` (`Prefs` keys; the overlay's image stored by file name in `media/`), and `messages`, `message_style`, read by the operator's Messages dialog. Captions are never saved as on: `captions` holds only their look. Parsers in [layers.rs](../../src/layers.rs) fall back to defaults and clamp.
 - **Themes** store `id` and `name` in columns and everything else as JSON in `data` (`#[serde(default)]`). A row that fails to parse loads as the default look rather than failing. So a new `Theme` field only needs a default.
 - **Media:** imported backgrounds are copied into `media/` beside the library (`name-2.jpg` when taken); themes reference the copy, never the original, stored by its path relative to `media/` and resolved when loaded ([themes](../features/themes.md#model)). Deleting a theme does not delete its file.
+- `second_bible` (Bible id, empty = none) is the Bible tab's second translation, read and written by the operator, not `Prefs` ([bilingual](../features/bilingual.md#passages)).
 - `listener_locale` (BCP 47 tag, default `en-US`) is read by the operator when listening starts, not `Prefs`; Settings lists only on-device languages ([listener](../features/listener.md#settings)).
 - Print page setup keys `print_paper`, `print_margins`, `print_text`, `print_columns` and `print_new_page` are read and written by `Setup` in [print/layout.rs](../../src/operator/print/layout.rs) (not `Prefs`; not `setting("…")` literals), saved when printing ([print](../features/print.md#page-setup)).
 - Automatic backup keys `auto_backup` (`on`), `auto_backup_dir` and `auto_backup_keep` are read by `AutoBackup::load` in [settings/library.rs](../../src/settings/library.rs), not `Prefs` ([library-files](../features/library-files.md#automatic-backups)).
@@ -40,7 +41,7 @@ Read when: tables, columns, migrations, settings keys, media files, queries, the
 
 - Schema v6 adds FTS5 tables (bundled SQLite has FTS5): `songs_fts` and `verses_fts`, its own copy of verse text with the reference as `UNINDEXED` columns (`verses` has no rowid).
 - Schema v8 (`MIGRATE_V8`) drops v6's external-content `songs_fts` and its triggers and recreates it holding its own text, lyrics stored through `chords::strip_lyrics` so `glo[D]ry` is indexed as "glory" ([songs](../features/songs.md#chords)); `init` reindexes every song in the migration's transaction. Chosen over an SQL `strip_chords` function so a connection without it (sqlite3, an older build) can't fail on song writes.
-- **Trap:** nothing keeps either index in step automatically. Song writes must go through `save_song` / `delete_song` (`add_songs` uses `save_song`), which call `index_song` in the same transaction; a raw `INSERT`/`UPDATE` of title, alternate title, author, tags, song book number or lyrics leaves search stale. Verses and Bibles go through `import_bible` / `delete_bible`; a per-row trigger would scan the index per verse.
+- **Trap:** nothing keeps either index in step automatically. Song writes must go through `save_song` / `delete_song` (`add_songs` uses `save_song`), which call `index_song` in the same transaction; a raw `INSERT`/`UPDATE` of title, alternate title, author, tags, song book number, lyrics or translation (indexed with the lyrics since v10) leaves search stale. Verses and Bibles go through `import_bible` / `delete_bible`; a per-row trigger would scan the index per verse.
 - User text reaches `MATCH` only through `fts_prefix_query`: each word quoted, `"` doubled, `*` appended, words without a letter or digit dropped. Never pass raw input to `MATCH`.
 
 ## Change safely

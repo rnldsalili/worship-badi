@@ -16,6 +16,7 @@ Read when: what the output shows, fades, clear/black, font fitting, previews and
 ## Current contracts
 
 - `Live` meanings: empty `text` = cleared (caption and footer hidden, background kept); `black` fades everything, background included, and survives slide changes; `group` holds every slide of the item so the font size fits the largest and doesn't jump between slides; `test_pattern` draws `render_test_pattern` in the text layer instead of the text.
+- A `text` line starting with `SECONDARY` (U+001F) is a second-language line drawn smaller under the one above and fitted with it; text without one draws as before. UI showing slide text as text strips it with `plain_text` ([bilingual](../features/bilingual.md#how-the-second-language-travels)).
 - The logo, quick text and test pattern are plain `Live` values the operator puts up (`Operator.over`); nothing in the renderer knows about them except `test_pattern` ([live controls](../features/live-controls.md)).
 - When replacing `Live`, keep the current `black` and `layers` (`Live { black: l.black, layers: l.layers.clone(), ..new }`). Dropping them un-blacks the screen or takes the message, overlay and captions down.
 - Every size is a proportion of the target size (theme sizes are % of screen), so previews look exactly like the output. Never use fixed pixel sizes inside the renderer.
