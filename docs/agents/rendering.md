@@ -8,7 +8,7 @@ Read when: what the output shows, fades, clear/black, font fitting, previews and
 |---|---|---|
 | On-screen state | `Live` in [output.rs](../../src/output.rs) | Text, caption, footer, slide group, theme, black, layers, media |
 | Output layers | [layers.rs](../../src/layers.rs) | Message band/ticker, corner overlay, live captions, Clear background ([live controls](../features/live-controls.md#output-layers), [captions](../features/listener.md#captions)) |
-| Projector window | `OutputView` | Observes `Live`; crossfades text, background and the black overlay |
+| Projector window | `OutputView` | Observes `Live`; animates text transitions, crossfades background and the black overlay |
 | Shared renderer | `render_slide`, `render_background`, `render_text` | Used by the output, operator preview, thumbnails and the theme editor |
 | Full-screen cover | `cover_screen` | AppKit: borderless window over the whole screen, menu bar included |
 | Video backgrounds and media videos | `video_layer`, `media_video` in [video.rs](../../src/video.rs) | AVFoundation decode, drawn with GPUI `surface`; also plays background audio |
@@ -22,13 +22,16 @@ Read when: what the output shows, fades, clear/black, font fitting, previews and
 - When replacing `Live`, keep the current `black` and `layers` (`Live { black: l.black, layers: l.layers.clone(), ..new }`). Dropping them un-blacks the screen or takes the message, overlay and captions down.
 - Every size is a proportion of the target size (theme sizes are % of screen), so previews look exactly like the output. Never use fixed pixel sizes inside the renderer.
 - `fit_font` picks one size for the slide group that fits the box; lyrics lines are kept unwrapped where possible, long verses wrap. Its tests pin these properties.
-- Text and background fades take the incoming theme's `transition_ms` (`transition`; 0 = cut); the black overlay always takes 400 ms (`FADE`). Reduce Motion skips them all. The background fades only when `background` or `dim` really changes (`fades`), so stepping through slides never restarts a video.
+- Text and background transitions take the incoming theme's `transition_ms` (`transition`; 0 or the Cut style = cut); the black overlay always takes 400 ms (`FADE`). The background fades only when `background` or `dim` really changes (`fades`), so stepping through slides never restarts a video.
+- `fades` decides *whether* text and background change; `Moment::pose` decides *how* the slide text looks partway (the theme's `transition_style`: offset, opacity, text-size scale, Rise per line via `line_progress`). Only the slide text moves; caption, footer, media, background and output layers only fade. Detail: [live controls](../features/live-controls.md#transitions).
+- Reduce Motion never moves anything but keeps fades: `motion` turns moving styles into Fade; black and message fades play too.
+- Only `OutputView` animates. Every preview (LIVE, NEXT, thumbnails, stage, editor cards) draws the end state through `render_slide`/`render_text`; the theme editor plays a transition only on *Preview* (`render_transition`). Keep any new preview at the end state.
 - GPUI's `surface` ignores opacity: a video can't fade in. A new video goes underneath while the old background fades out; video to video dips through black.
 
 ## Output layers
 
 - Draw order, in `OutputView` and `render_slide` alike: background (black instead while `layers.hide_background`), `Live.media` (a media-bin picture or video covering the background), slide text, overlay, message, captions, then Black over everything. The test pattern hides overlay, message and captions. `Live.media` fades with the text (`fades` compares the whole `Live`).
-- `fades` ignores `layers` for the text: a message, overlay or caption change never crossfades the slide (captions change word by word and always cut; `captions_never_crossfade`). `hide_background` counts as a background change. The message fades on its own (`prev_message`, `FADE`); the overlay cuts. Reduce Motion skips the fade, and a ticker stands still, wrapped to two lines.
+- `fades` ignores `layers` for the text: a message, overlay or caption change never crossfades the slide (captions change word by word and always cut; `captions_never_crossfade`). `hide_background` counts as a background change. The message fades on its own (`prev_message`, `FADE`); the overlay cuts. Under Reduce Motion a ticker stands still, wrapped to two lines.
 - Consumers: the output and the LIVE preview draw `Live.layers`. Thumbnails, NEXT, the song editor's cards, the theme editor and the stage's slides build `Live` without layers, so they show slides, not output state. Keep it that way for any new preview.
 - Sizes are shares of the target size (message text % of height, overlay height and margin % of height), so the LIVE preview matches. A ticker asks for animation frames while drawn, in the operator window too.
 

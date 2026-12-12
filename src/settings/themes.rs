@@ -2,8 +2,8 @@
 //! straight away and shared through `Prefs`, so a theme in use changes on the output too.
 use super::{SIDEBAR_W, library, report};
 use crate::library::Prefs;
-use crate::output::{Live, render_slide};
-use crate::theme::{Background, CaptionPosition, HAlign, Outline, Shadow, Theme, VAlign};
+use crate::output::{Live, progress, render_slide, render_transition, transition};
+use crate::theme::{Background, CaptionPosition, HAlign, Outline, Shadow, Theme, TransitionStyle, VAlign};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
 use gpui_kit::component::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
@@ -19,6 +19,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Instant;
 
 const LIST_W: f32 = 212.;
 const PAD: f32 = 20.;
@@ -291,6 +292,13 @@ const CAPTION_POSITIONS: [(CaptionPosition, &str); 4] = [
     (CaptionPosition::Top, "Top"),
     (CaptionPosition::Bottom, "Bottom"),
 ];
+const TRANSITION_STYLES: [(TransitionStyle, &str); 5] = [
+    (TransitionStyle::Fade, "Fade"),
+    (TransitionStyle::Cut, "Cut"),
+    (TransitionStyle::Slide, "Slide"),
+    (TransitionStyle::Zoom, "Zoom"),
+    (TransitionStyle::Rise, "Rise"),
+];
 const CAPTION_ALIGNS: [(Option<HAlign>, &str); 4] =
     [(None, "Like text"), (Some(HAlign::Left), "Left"), (Some(HAlign::Center), "Centre"), (Some(HAlign::Right), "Right")];
 
@@ -322,6 +330,8 @@ pub(super) struct SlidePreview {
     sample: usize,
     /// The editor's preview, sized to the window; else a card thumbnail.
     big: bool,
+    /// When Preview started playing the theme's transition.
+    playing: Option<Instant>,
     _prefs: Subscription,
 }
 
@@ -336,7 +346,7 @@ impl SlidePreview {
             }
         });
         let theme = Self::find(prefs.read(cx), theme_id);
-        Self { theme_id, theme, sample: 0, big, _prefs }
+        Self { theme_id, theme, sample: 0, big, playing: None, _prefs }
     }
 
     fn find(prefs: &Prefs, id: Option<i64>) -> Arc<Theme> {
@@ -349,12 +359,28 @@ impl SlidePreview {
         self.sample = sample;
         cx.notify();
     }
+
+    /// Plays the theme's transition once, from another slide to the sample.
+    fn play(&mut self, cx: &mut Context<Self>) {
+        self.playing = Some(Instant::now());
+        cx.notify();
+    }
 }
 
 impl Render for SlidePreview {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let size = if self.big { preview_size(window.viewport_size()) } else { THUMB };
-        render_slide(&sample(self.theme.clone(), self.sample, self.big), size, window, cx)
+        let live = sample(self.theme.clone(), self.sample, self.big);
+        if let Some(start) = self.playing {
+            let t = progress(start, transition(&self.theme));
+            if t < 1.0 {
+                window.request_animation_frame();
+                let old = Live { text: "Through many dangers, toils and snares\nI have already come".into(), ..live.clone() };
+                return render_transition(&old, &live, t, size, window, cx);
+            }
+            self.playing = None;
+        }
+        render_slide(&live, size, window, cx)
     }
 }
 
@@ -913,7 +939,41 @@ impl ThemesPage {
                 if t.outline.is_some() {
                     rows.extend([color(Paint::Outline, "Outline colour", cx), slider(Knob::OutlineWidth, "Width", cx)]);
                 }
-                rows.push(slider(Knob::Transition, "Transition", cx));
+                let style = t.transition_style;
+                rows.push(
+                    note("How slides change: Rise brings the lines in one after another. With Reduce Motion on, nothing moves: every style crossfades.", cx)
+                        .into_any_element(),
+                );
+                let preview = Button::new("preview-transition")
+                    .label("Preview")
+                    .small()
+                    .outline()
+                    .tooltip("Play the transition on the preview")
+                    .on_click(cx.listener(|this, _, _, cx| this.preview.update(cx, |p, cx| p.play(cx))));
+                rows.push(
+                    row(
+                        "Transition",
+                        h_flex()
+                            .gap_2()
+                            .child(
+                                TabBar::new("transition-style")
+                                    .segmented()
+                                    .small()
+                                    .selected_index(TRANSITION_STYLES.iter().position(|(s, _)| *s == style).unwrap_or(0))
+                                    .children(TRANSITION_STYLES.map(|(_, label)| Tab::new().label(label)))
+                                    .on_click(cx.listener(|this, ix: &usize, window, cx| {
+                                        this.edit(window, cx, |t| t.transition_style = TRANSITION_STYLES[*ix].0)
+                                    })),
+                            )
+                            .child(preview),
+                        cx,
+                    )
+                    .into_any_element(),
+                );
+                // Cut has no length.
+                if style != TransitionStyle::Cut {
+                    rows.push(slider(Knob::Transition, "Length", cx));
+                }
                 rows
             }
             3 => vec![

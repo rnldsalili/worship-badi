@@ -2,7 +2,7 @@
 //! used by both the output window and the operator's preview.
 use crate::layers::{self, Layers, Message};
 use crate::media::{self, Shown};
-use crate::theme::{Background, CaptionPosition, HAlign, Theme, VAlign};
+use crate::theme::{Background, CaptionPosition, HAlign, Theme, TransitionStyle, VAlign};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::sync::Arc;
@@ -76,7 +76,7 @@ impl OutputView {
                 this.prev_message = Some((this.shown.layers.message.clone(), now));
             }
             if new.black != this.shown.black {
-                this.black_fade = Some((this.black_level(cx), now));
+                this.black_fade = Some((this.black_level(), now));
             }
             if text {
                 this.prev_text = Some((this.shown.clone(), now));
@@ -94,20 +94,18 @@ impl OutputView {
     }
 
     /// 0 = no black overlay, 1 = all black.
-    fn black_level(&self, cx: &App) -> f32 {
+    fn black_level(&self) -> f32 {
         let target = if self.shown.black { 1.0 } else { 0.0 };
         match self.black_fade {
-            Some((from, start)) => from + (target - from) * ease_in_out(progress(start, FADE, cx)),
+            Some((from, start)) => from + (target - from) * ease_in_out(progress(start, FADE)),
             None => target,
         }
     }
 }
 
-/// How far a fade of length `fade` that began at `start` has got, 0 to 1.
-fn progress(start: Instant, fade: Duration, cx: &App) -> f32 {
-    if cx.reduce_motion() {
-        return 1.0;
-    }
+/// How far a fade of length `fade` that began at `start` has got, 0 to 1. Fades play under Reduce
+/// Motion too; only movement stops (`motion`).
+pub fn progress(start: Instant, fade: Duration) -> f32 {
     fraction(start.elapsed(), fade)
 }
 
@@ -116,9 +114,86 @@ fn fraction(elapsed: Duration, fade: Duration) -> f32 {
     if fade.is_zero() { 1.0 } else { (elapsed.as_secs_f32() / fade.as_secs_f32()).min(1.0) }
 }
 
-/// Crossfade length for text and backgrounds coming in with `theme`.
-fn transition(theme: &Theme) -> Duration {
-    Duration::from_millis(theme.transition_ms.into())
+/// Transition length for text and backgrounds coming in with `theme`; the Cut style is zero.
+pub fn transition(theme: &Theme) -> Duration {
+    match theme.transition_style {
+        TransitionStyle::Cut => Duration::ZERO,
+        _ => Duration::from_millis(theme.transition_ms.into()),
+    }
+}
+
+/// The style a transition is drawn in: under Reduce Motion nothing moves, so the moving styles
+/// crossfade (a zero length still cuts).
+fn motion(style: TransitionStyle, reduce_motion: bool) -> TransitionStyle {
+    match style {
+        TransitionStyle::Slide | TransitionStyle::Zoom | TransitionStyle::Rise if reduce_motion => TransitionStyle::Fade,
+        style => style,
+    }
+}
+
+/// How far Slide moves the text, and Rise each line, as shares of the screen height.
+const SLIDE: f32 = 0.06;
+const RISE: f32 = 0.03;
+/// The text size Zoom starts at, as a share of its own.
+const ZOOM: f32 = 0.92;
+
+/// A text transition partway (`fades` decides whether there is one; this says how it looks): the
+/// style, which side is drawn, and how far it has got, 0 to 1 (not eased).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Moment {
+    style: TransitionStyle,
+    /// The slide coming in, else the one going out.
+    incoming: bool,
+    t: f32,
+}
+
+/// Where slide text is drawn: opacity, offset below its place (share of screen height; negative =
+/// above) and text size as a share of its own.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Pose {
+    opacity: f32,
+    rise: f32,
+    scale: f32,
+}
+
+impl Moment {
+    /// Text at rest, as every preview draws it.
+    const REST: Moment = Moment { style: TransitionStyle::Fade, incoming: true, t: 1.0 };
+
+    /// The caption, footer and test pattern only crossfade, whatever the style.
+    fn fade(self) -> f32 {
+        let e = ease_in_out(self.t);
+        if self.incoming { e } else { 1.0 - e }
+    }
+
+    /// Rise draws each line on its own while it plays.
+    fn by_line(self) -> bool {
+        self.style == TransitionStyle::Rise && self.incoming && self.t < 1.0
+    }
+
+    /// Line `line` of `lines` of slide text (the whole block for every style but Rise: 0 of 1).
+    fn pose(self, line: usize, lines: usize) -> Pose {
+        let e = ease_in_out(self.t);
+        let fade = Pose { opacity: self.fade(), rise: 0.0, scale: 1.0 };
+        match self.style {
+            TransitionStyle::Slide if self.incoming => Pose { rise: SLIDE * (1.0 - e), ..fade },
+            TransitionStyle::Slide => Pose { rise: -SLIDE * e, ..fade },
+            TransitionStyle::Zoom if self.incoming => Pose { scale: ZOOM + (1.0 - ZOOM) * e, ..fade },
+            TransitionStyle::Rise if self.incoming => {
+                let e = ease_in_out(line_progress(self.t, line, lines));
+                Pose { opacity: e, rise: RISE * (1.0 - e), scale: 1.0 }
+            }
+            _ => fade,
+        }
+    }
+}
+
+/// How far line `line` of `lines` has risen at `t`: each starts a small stagger after the one above
+/// and the last ends at 1, so the whole slide still takes the theme's length.
+fn line_progress(t: f32, line: usize, lines: usize) -> f32 {
+    let gaps = lines.saturating_sub(1) as f32;
+    let stagger = if gaps > 0.0 { (0.5 / gaps).min(0.15) } else { 0.0 };
+    ((t - stagger * line as f32) / (1.0 - stagger * gaps)).clamp(0.0, 1.0)
 }
 
 /// Which layers crossfade going from `old` to `new`: (text, background). The background only
@@ -158,10 +233,10 @@ impl Render for OutputView {
         let size = window.viewport_size();
         // The incoming slide's theme sets the length.
         let fade = transition(&self.shown.theme);
-        let bg_t = self.prev_bg.as_ref().map_or(1.0, |(_, start)| progress(*start, fade, cx));
-        let text_t = self.prev_text.as_ref().map_or(1.0, |(_, start)| progress(*start, fade, cx));
-        let message_t = self.prev_message.as_ref().map_or(1.0, |(_, start)| progress(*start, FADE, cx));
-        let black_level = self.black_level(cx);
+        let bg_t = self.prev_bg.as_ref().map_or(1.0, |(_, start)| progress(*start, fade));
+        let text_t = self.prev_text.as_ref().map_or(1.0, |(_, start)| progress(*start, fade));
+        let message_t = self.prev_message.as_ref().map_or(1.0, |(_, start)| progress(*start, FADE));
+        let black_level = self.black_level();
         if bg_t >= 1.0 {
             self.prev_bg = None;
         }
@@ -171,7 +246,7 @@ impl Render for OutputView {
         if message_t >= 1.0 {
             self.prev_message = None;
         }
-        if self.black_fade.is_some_and(|(_, start)| progress(start, FADE, cx) >= 1.0) {
+        if self.black_fade.is_some_and(|(_, start)| progress(start, FADE) >= 1.0) {
             self.black_fade = None;
         }
         if self.prev_bg.is_some() || self.prev_text.is_some() || self.prev_message.is_some() || self.black_fade.is_some() {
@@ -200,13 +275,16 @@ impl Render for OutputView {
                 }
             }
         };
+        // Media only crossfades; the text moves by the incoming theme's style.
         let fade = ease_in_out(text_t);
+        let style = motion(self.shown.theme.transition_style, cx.reduce_motion());
+        let at = |incoming| Moment { style, incoming, t: text_t };
         root.when_some(self.prev_text.as_ref(), |d, (old, _)| {
             d.children(old.media.as_ref().map(|m| layer(media::render(m, size, window, cx)).opacity(1.0 - fade)))
-                .child(layer(render_text(old, size, window)).opacity(1.0 - fade))
+                .child(layer(render_text_at(old, size, window, at(false))))
         })
         .children(self.shown.media.as_ref().map(|m| layer(media::render(m, size, window, cx)).opacity(fade)))
-        .child(layer(render_text(&self.shown, size, window)).opacity(fade))
+        .child(layer(render_text_at(&self.shown, size, window, at(true))))
         // Overlay, then the message fading in over the one it replaces, then the captions (never
         // faded: they change word by word); the test pattern hides them all.
         .when(!self.shown.test_pattern, |d| {
@@ -265,6 +343,20 @@ pub fn render_slide(live: &Live, size: Size<Pixels>, window: &mut Window, cx: &m
         .when(live.black, |d| d.child(div().absolute().inset_0().bg(black())))
 }
 
+/// The theme editor's Preview: `new`'s text coming in over `old`'s, `t` of the way (0 to 1, not
+/// eased), on `new`'s background. Slides with no layers or media, like the editor's samples.
+pub fn render_transition(old: &Live, new: &Live, t: f32, size: Size<Pixels>, window: &mut Window, cx: &mut App) -> Div {
+    let style = motion(new.theme.transition_style, cx.reduce_motion());
+    let at = |incoming| Moment { style, incoming, t };
+    div()
+        .size_full()
+        .relative()
+        .overflow_hidden()
+        .child(render_backdrop(backdrop(new).as_deref(), window, cx).absolute().inset_0())
+        .child(render_text_at(old, size, window, at(false)).absolute().inset_0())
+        .child(render_text_at(new, size, window, at(true)).absolute().inset_0())
+}
+
 /// The theme's background colour, image or video (scaled to cover, cropped) and its dim.
 pub fn render_background(theme: &Theme, window: &mut Window, cx: &mut App) -> Div {
     let base = div().size_full().relative().overflow_hidden();
@@ -280,8 +372,14 @@ pub fn render_background(theme: &Theme, window: &mut Window, cx: &mut App) -> Di
 
 /// The slide text, caption and footer on a transparent layer, styled and placed by the theme.
 pub fn render_text(live: &Live, size: Size<Pixels>, window: &mut Window) -> Div {
+    render_text_at(live, size, window, Moment::REST)
+}
+
+/// `render_text` partway through a transition: the slide text takes the style's pose, the caption,
+/// footer and test pattern only fade.
+fn render_text_at(live: &Live, size: Size<Pixels>, window: &mut Window, moment: Moment) -> Div {
     if live.test_pattern {
-        return render_test_pattern(size);
+        return render_test_pattern(size).opacity(moment.fade());
     }
     let t = &*live.theme;
     let (w, h) = (f32::from(size.width), f32::from(size.height));
@@ -309,6 +407,7 @@ pub fn render_text(live: &Live, size: Size<Pixels>, window: &mut Window) -> Div 
         with_effects(live.caption.clone(), caption_size, t, align, h, rgb(t.caption_color).into())
             .text_size(px(caption_size))
             .line_height(relative(LINE_HEIGHT))
+            .opacity(moment.fade())
     };
     // A caption pinned to the top or bottom takes its room from the text box.
     let (text_top, text_bottom) = match t.caption_position {
@@ -340,7 +439,7 @@ pub fn render_text(live: &Live, size: Size<Pixels>, window: &mut Window) -> Div 
                 .when(has_caption && t.caption_position == CaptionPosition::AboveText, |d| {
                     d.child(caption().mb(px(caption_size * 0.6)))
                 })
-                .when(shown, |d| d.child(slide_text(cased(&live.text, t), text_size, t, h, color)))
+                .when(shown, |d| d.child(slide_text(cased(&live.text, t), text_size, t, h, color, moment)))
                 .when(has_caption && t.caption_position == CaptionPosition::BelowText, |d| {
                     d.child(caption().mt(px(caption_size * 0.6)))
                 }),
@@ -364,6 +463,7 @@ pub fn render_text(live: &Live, size: Size<Pixels>, window: &mut Window) -> Div 
                     .h(px(bottom))
                     .flex()
                     .items_center()
+                    .opacity(moment.fade())
                     .child(
                         with_effects(live.footer.clone(), footer_size, t, HAlign::Center, h, color.opacity(0.8))
                             .text_size(px(footer_size))
@@ -394,23 +494,36 @@ fn secondary_scale(t: &Theme) -> f32 {
     (t.secondary_size / 100.).max(0.1)
 }
 
-/// The slide text at `size` px: one block, or with second-language lines a block per line, so
-/// those take their own size, colour and style under the line they translate.
-fn slide_text(text: SharedString, size: f32, t: &Theme, h: f32, color: Hsla) -> Div {
+/// The slide text at `size` px, posed by `moment`: one block, or a block per line when there are
+/// second-language lines (they take their own size, colour and style under the line they
+/// translate) or while Rise brings the lines in one by one.
+fn slide_text(text: SharedString, size: f32, t: &Theme, h: f32, color: Hsla, moment: Moment) -> Div {
     let line_spacing = relative(t.line_spacing.max(0.5));
-    if !text.contains(SECONDARY) {
-        return with_effects(text, size, t, t.align, h, color).text_size(px(size)).line_height(line_spacing);
+    let posed = |d: Div, p: Pose| d.relative().top(px(p.rise * h)).opacity(p.opacity);
+    let whole = moment.pose(0, 1);
+    // Zoom scales the text size, every line alike; the box stays where it is.
+    let size = size * whole.scale;
+    let by_line = moment.by_line();
+    if !text.contains(SECONDARY) && !by_line {
+        return posed(with_effects(text, size, t, t.align, h, color).text_size(px(size)).line_height(line_spacing), whole);
     }
     let (second, second_color) = (size * secondary_scale(t), t.secondary_color.map_or(color, |c| rgb(c).into()));
-    div().w_full().flex().flex_col().children(text.lines().map(|line| match line.strip_prefix(SECONDARY) {
-        Some(rest) => with_effects(rest.to_string().into(), second, t, t.align, h, second_color)
-            .text_size(px(second))
-            .line_height(line_spacing)
-            .when(t.secondary_italic, |d| d.italic()),
-        None => with_effects(line.to_string().into(), size, t, t.align, h, color)
-            .text_size(px(size))
-            .line_height(line_spacing),
-    }))
+    let lines = text.lines().count();
+    let block = div().w_full().flex().flex_col().children(text.lines().enumerate().map(|(i, line)| {
+        // A block of its own needs a character to keep an empty line's height.
+        let line = if line.is_empty() { " " } else { line };
+        let d = match line.strip_prefix(SECONDARY) {
+            Some(rest) => with_effects(rest.to_string().into(), second, t, t.align, h, second_color)
+                .text_size(px(second))
+                .line_height(line_spacing)
+                .when(t.secondary_italic, |d| d.italic()),
+            None => with_effects(line.to_string().into(), size, t, t.align, h, color)
+                .text_size(px(size))
+                .line_height(line_spacing),
+        };
+        if by_line { posed(d, moment.pose(i, lines)) } else { d }
+    }));
+    if by_line { block } else { posed(block, whole) }
 }
 
 fn cased(text: &SharedString, t: &Theme) -> SharedString {
@@ -555,8 +668,8 @@ pub fn render_test_pattern(size: Size<Pixels>) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::{Live, effect_copies, fades, fit_font, fraction, plain_text, sound, transition};
-    use crate::theme::{Background, Outline, Shadow, Theme};
+    use super::{Live, Moment, Pose, effect_copies, fades, fit_font, fraction, line_progress, motion, plain_text, sound, transition};
+    use crate::theme::{Background, Outline, Shadow, Theme, TransitionStyle};
     use std::sync::Arc;
     use std::time::Duration;
 
@@ -597,6 +710,74 @@ mod tests {
         // The layers still change, so the old ones are dropped on the next frame.
         let slide = |text: &str| Live { text: text.into(), theme: Arc::new(Theme { transition_ms: 0, ..Theme::default() }), ..Live::default() };
         assert_eq!(fades(&slide("one"), &slide("two")), (true, false));
+    }
+
+    /// (opacity, rise, scale) of the whole slide text at 0, ½ and 1, coming in or going out.
+    fn poses(style: TransitionStyle, incoming: bool) -> [(f32, f32, f32); 3] {
+        [0.0, 0.5, 1.0].map(|t| {
+            let Pose { opacity, rise, scale } = Moment { style, incoming, t }.pose(0, 1);
+            ((opacity * 1e4).round() / 1e4, (rise * 1e4).round() / 1e4, (scale * 1e4).round() / 1e4)
+        })
+    }
+
+    #[test]
+    fn each_style_poses_the_text() {
+        use TransitionStyle::*;
+        let fade_in = [(0.0, 0.0, 1.0), (0.5, 0.0, 1.0), (1.0, 0.0, 1.0)];
+        let fade_out = [(1.0, 0.0, 1.0), (0.5, 0.0, 1.0), (0.0, 0.0, 1.0)];
+        for style in [Fade, Cut] {
+            assert_eq!((poses(style, true), poses(style, false)), (fade_in, fade_out), "{style:?}");
+        }
+        // Slide: in from below, out above.
+        assert_eq!(poses(Slide, true), [(0.0, 0.06, 1.0), (0.5, 0.03, 1.0), (1.0, 0.0, 1.0)]);
+        assert_eq!(poses(Slide, false), [(1.0, 0.0, 1.0), (0.5, -0.03, 1.0), (0.0, -0.06, 1.0)]);
+        // Zoom: grows into place; the old text just fades.
+        assert_eq!(poses(Zoom, true), [(0.0, 0.0, 0.92), (0.5, 0.0, 0.96), (1.0, 0.0, 1.0)]);
+        assert_eq!(poses(Zoom, false), fade_out);
+        // Rise, one line: rises a little; the old text just fades.
+        assert_eq!(poses(Rise, true), [(0.0, 0.03, 1.0), (0.5, 0.015, 1.0), (1.0, 0.0, 1.0)]);
+        assert_eq!(poses(Rise, false), fade_out);
+        // Only an incoming Rise that is still playing splits the lines; at rest nothing is posed.
+        assert!(Moment { style: Rise, incoming: true, t: 0.5 }.by_line());
+        assert!(!Moment { style: Rise, incoming: true, t: 1.0 }.by_line());
+        assert!(!Moment { style: Rise, incoming: false, t: 0.5 }.by_line());
+        assert_eq!(Moment::REST.pose(0, 1), Pose { opacity: 1.0, rise: 0.0, scale: 1.0 });
+    }
+
+    #[test]
+    fn rise_staggers_the_lines_within_the_length() {
+        // Four lines: each starts 0.15 after the one above and takes 0.55.
+        assert_eq!([0, 1, 2, 3].map(|line| line_progress(0.0, line, 4)), [0.0; 4]);
+        assert!(line_progress(0.1, 0, 4) > 0.0 && line_progress(0.1, 1, 4) == 0.0);
+        assert!((line_progress(0.3, 1, 4) - 0.15 / 0.55).abs() < 1e-5);
+        assert_eq!(line_progress(0.45, 3, 4), 0.0);
+        assert_eq!(line_progress(0.55, 0, 4), 1.0);
+        // Every line is in place exactly at the end, however many there are.
+        for lines in [1, 2, 4, 12] {
+            assert!((0..lines).all(|line| line_progress(1.0, line, lines) == 1.0), "{lines}");
+            assert!(line_progress(0.999, lines - 1, lines) < 1.0, "{lines}");
+        }
+        // Many lines share half the length as stagger, so each still gets the other half.
+        assert!((line_progress(0.5 / 11.0 + 0.25, 1, 12) - 0.5).abs() < 1e-5);
+        // Lines further down are never ahead.
+        let t = 0.4;
+        assert!((1..6).all(|line| line_progress(t, line, 6) <= line_progress(t, line - 1, 6)));
+        let line = |line| Moment { style: TransitionStyle::Rise, incoming: true, t: 0.2 }.pose(line, 4);
+        assert!(line(0).opacity > line(1).opacity && line(1).rise > line(0).rise);
+    }
+
+    #[test]
+    fn reduce_motion_crossfades_and_cut_has_no_length() {
+        use TransitionStyle::*;
+        for style in [Fade, Slide, Zoom, Rise] {
+            assert_eq!(motion(style, true), Fade, "{style:?}");
+            assert_eq!(motion(style, false), style);
+        }
+        assert_eq!(motion(Cut, true), Cut);
+        // Cut ignores the theme's length; a 0 ms length cuts in every style, Reduce Motion or not.
+        assert_eq!(transition(&Theme { transition_style: Cut, ..Theme::default() }), Duration::ZERO);
+        assert_eq!(transition(&Theme { transition_style: Slide, transition_ms: 0, ..Theme::default() }), Duration::ZERO);
+        assert_eq!(transition(&Theme { transition_style: Zoom, ..Theme::default() }), Duration::from_millis(400));
     }
 
     #[test]
