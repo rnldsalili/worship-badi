@@ -9,7 +9,7 @@ While the preacher speaks, the Bible references they say ("John three sixteen", 
 | Detection (pure, tested): spoken numbers, book matching, reference grammar, snippets, the dedup queue, locale choice, contextual strings | [listener.rs](../../src/listener.rs) |
 | Speech session, request chaining, Listen tab, toolbar toggle and pill, ⌘⇧L, captions toggle ⌘⇧C, palette rows | [operator/listener.rs](../../src/operator/listener.rs) |
 | Captions layer: `Captions`, `CaptionStyle`, line wrapping, stacking with the message band, drawing (pure, tested) | [layers.rs](../../src/layers.rs) |
-| Captions settings (Settings → General → Captions) | [settings/captions.rs](../../src/settings/captions.rs); `Prefs::captions` in [library.rs](../../src/library.rs) |
+| Captions settings (Settings → Sermon Listener → Captions) | [settings/captions.rs](../../src/settings/captions.rs); `Prefs::captions` in [library.rs](../../src/library.rs) |
 | Recognizer and microphone | gpui-kit's `speech` feature (`SpeechState`, `SystemRecognizer`, `Microphone` in gpui-component `src/speech/`) |
 | Language picker | `render_listener_language` in [settings/mod.rs](../../src/settings/mod.rs) |
 | Usage descriptions, microphone entitlement | [scripts/bundle.sh](../../scripts/bundle.sh), [scripts/entitlements.plist](../../scripts/entitlements.plist) |
@@ -51,15 +51,15 @@ While the preacher speaks, the Bible references they say ("John three sixteen", 
 - **Updates** (`refresh_captions`, after every speech event and in `restyle`): rebuilds `Captions { previous, current, style }` from the transcript and `Prefs::captions`, and writes `Live` only when it changed. Not gated by the lock, like a countdown's ticks.
 - **No jump at request chaining:** `caption_lines` wraps each request's text on its own, then keeps the last `lines`. When a request ends its text becomes `previous` unchanged and `current` is empty, so the same lines stay up; the next request starts a new line. Wrapping is measured in ems (`render_captions`), so the LIVE preview breaks lines where the output does.
 - **Drawing and stacking:** each line on its own dark strip (background opacity), left-aligned in a centred column 90% wide, 5% of the height from the chosen edge. An audience message band on the same edge pushes them just past it (`captions_offset`, `band_height`), so both stay readable. They never crossfade, stay up across slides, Black covers them and the test pattern hides them ([live controls](live-controls.md#output-layers); Clear all takes them down).
-- **Stage display:** shown over the layout only with Settings → General → Captions → *Stage display* on (`style.stage`, off by default).
+- **Stage display:** shown over the layout only with Settings → Sermon Listener → Captions → *Stage display* on (`style.stage`, off by default).
 - **Machine-made:** the switch's tooltip, a note on the Listen tab while they are on, and the Settings help say captions are machine-made and can be wrong.
 - Known limit: the last words stay up through a silence until captions or listening are turned off.
 
 ## Settings
 
-`listener_locale`: Settings → General → Sermon Listener → *Language*. The menu lists only on-device locales, read when it opens (asking the system about each language is slow). Read by the operator when listening starts, not through `Prefs`. It is separate from the interface language (`ui_language`).
+`listener_locale`: Settings → Sermon Listener → *Language*. The menu lists only on-device locales, read when it opens (asking the system about each language is slow). Read by the operator when listening starts, not through `Prefs`. It is separate from the interface language (`ui_language`).
 
-`captions` (JSON, `CaptionStyle::parse` clamps): Settings → General → *Captions*: lines (1–3), position (top/bottom), text size, background opacity, stage display. Through `Prefs`; a shown caption follows changes at once.
+`captions` (JSON, `CaptionStyle::parse` clamps): Settings → Sermon Listener → *Captions*: lines (1–3), position (top/bottom), text size, background opacity, stage display. Through `Prefs`; a shown caption follows changes at once.
 
 ## Tests and verification
 

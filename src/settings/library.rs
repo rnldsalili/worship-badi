@@ -8,7 +8,7 @@ use gpui_kit::component::button::{Button, ButtonVariant};
 use gpui_kit::component::input::{InputState, NumberInput};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme, Sizable, StyledExt, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Sizable, WindowExt, h_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::borrow::Cow;
@@ -61,21 +61,13 @@ pub(super) fn save_keep(text: &str, window: &mut Window, cx: &mut App) {
     }
 }
 
-pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> AnyElement {
-    let muted = cx.theme().muted_foreground;
-    let section = |title: Cow<'static, str>, group: Div| {
-        v_flex().gap_2().child(div().px_1().text_xs().font_semibold().text_color(muted).child(title)).child(group)
-    };
+/// The page; Settings adds the song usage report below.
+pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> Stateful<Div> {
+    let section = |title: Cow<'static, str>, group: Div| super::section(title, group, cx);
     let button = |id: &'static str, label: Cow<'static, str>, action: fn(&mut Window, &mut App)| {
         Button::new(id).label(label).small().outline().on_click(move |_, window, cx| action(window, cx))
     };
-    v_flex()
-        .id("library")
-        .size_full()
-        .overflow_y_scroll()
-        .p_6()
-        .gap_5()
-        .child(div().text_xl().font_semibold().child(t!("Library")))
+    super::page("library", t!("Library"))
         .child(section(
             t!("Songs"),
             group(
@@ -136,7 +128,6 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> AnyElement {
         ))
         .child(section(t!("Automatic backups"), auto_backup_rows(keep, cx)))
         .child(section(t!("Inbox"), inbox_rows(cx)))
-        .into_any_element()
 }
 
 fn auto_backup_rows(keep: &Entity<InputState>, cx: &App) -> Div {

@@ -14,7 +14,7 @@ The logo screen, quick text, the output lock, the test pattern, identifying disp
 | Stage LOGO badge | `StageInfo.logo` in [operator/stage.rs](../../src/operator/stage.rs) |
 | Layer types, settings parsing, placeholder, overlay placement, ticker, drawing (pure, tested) | [layers.rs](../../src/layers.rs) |
 | Messages dialog (⌘J), Clear menu, Message pill, layer actions and gating | [operator/output_layers.rs](../../src/operator/output_layers.rs) |
-| Overlay settings (Settings → General → Overlay) | [settings/overlay.rs](../../src/settings/overlay.rs); `Prefs::overlay` in [library.rs](../../src/library.rs) |
+| Overlay settings (Settings → Outputs → Overlay) | [settings/overlay.rs](../../src/settings/overlay.rs); `Prefs::overlay` in [library.rs](../../src/library.rs) |
 | Stage "On screen" notice | `StageInfo.on_screen` in [operator/stage.rs](../../src/operator/stage.rs) |
 
 ## Override: logo, quick text, test pattern

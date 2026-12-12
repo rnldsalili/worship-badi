@@ -203,7 +203,7 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   slides until you press it again.
 
   *Logo* (L) shows your church's logo: pick a theme with the logo as its background in
-  Settings → General → *Logo theme*. Press L again, or show any slide, to leave it; your place
+  Settings → Outputs → *Logo theme*. Press L again, or show any slide, to leave it; your place
   in the song and the cued slide are kept. ⌘T opens *Quick text*: type a line and press Enter
   to show it at once in the default song theme (Esc cancels); it isn't saved, and the next
   slide or Esc takes it away. *Lock* (⌘L) locks the output: until you unlock it, nothing but
@@ -222,7 +222,7 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   The menu beside *Clear* hides one thing at a time: *Clear text* (Esc), *Clear background*
   (black behind the text, press again to bring the background back; showing the logo turns
   it off), *Hide message*, *Overlay* (shows or hides your corner image, chosen in
-  Settings → General → *Overlay*), and *Clear all* (⇧Esc: text, background, message and overlay
+  Settings → Outputs → *Overlay*), and *Clear all* (⇧Esc: text, background, message and overlay
   at once; *Black* stays as it is). Esc then brings the text back. The overlay stays up while you
   change slides and never shows on the stage display or in the slide thumbnails.
 
@@ -317,19 +317,19 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   Black covers them, the test pattern hides them, ⇧Esc (Clear all) takes them down (listening
   goes on) and the output lock applies to turning them on and off. With an audience message on
   the same edge they sit just above (or below) it. Captions are made by the Mac's speech
-  recognizer, so they can be wrong; like the listener, nothing is recorded. Settings → General →
-  *Captions* sets the lines (1–3), top or bottom, text size and background, and whether the stage
+  recognizer, so they can be wrong; like the listener, nothing is recorded. Settings → Sermon
+  Listener → *Captions* sets the lines (1–3), top or bottom, text size and background, and whether the stage
   display shows them too (off unless you turn it on). Off at every launch.
 
   Speech is recognized on this Mac only: audio never leaves it, and neither audio nor text is
   recorded. The first time, macOS asks to allow the microphone and speech recognition; if you
   said no, allow them in System Settings → Privacy & Security. Pick the language in Settings →
-  General → *Sermon Listener*: the list shows the dictation languages installed under System
+  *Sermon Listener*: the list shows the dictation languages installed under System
   Settings → Keyboard → Dictation that work offline (English variants on most Macs). A language
   without an offline model is refused, never sent to a server.
-- **Settings** (⌘,, or the gear): lines per song slide, CCLI licence number, the logo theme, the Sermon Listener's language, the interface language (System, English, Filipino, Español, Português (Brasil), 한국어 or Bahasa Indonesia; machine-translated, so wording may be rough), the corner overlay (image,
-  corner, size, margin, opacity), how captions look, light or dark appearance, the
-  library's files and backups, and the themes. Changes show on the output straight away.
+- **Settings** (⌘,, or the gear), on five pages: *General* (light or dark appearance, the interface language (System, English, Filipino, Español, Português (Brasil), 한국어 or Bahasa Indonesia; machine-translated, so wording may be rough), lines per song slide, CCLI licence number); *Outputs* (outputs and looks, the logo theme, the corner overlay's image,
+  corner, size, margin and opacity); *Sermon Listener* (its language, how captions look); *Library* (the
+  library's files and backups, the song usage report); and *Themes*. Changes show on the output straight away.
 - **Library** (Settings → Library):
   - *Import…* adds songs from one or many files, or from every song file directly inside a
     folder you pick: plain text (the first line is the title; lines like `Verse 1`, `Chorus` or
@@ -373,7 +373,7 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   - *Inbox folder* (off until you choose one) watches a shared folder for service packages and
     song files; *Turn off* stops it. See **Inbox** above.
 - **Song usage**: each song shown on the output is noted once per day. *Export…* under
-  Settings → Song usage saves them as a CSV file (date, title, author, CCLI song number,
+  Settings → Library → *Song usage* saves them as a CSV file (date, title, author, CCLI song number,
   copyright) for your CCLI report.
 
 ### Keys

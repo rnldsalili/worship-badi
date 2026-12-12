@@ -3,15 +3,25 @@
 //! reopens or redraws the outputs they touch.
 use super::{group, library, report};
 use crate::outputs::{self, Backdrop, KEY_COLOURS, Look, Output, Target};
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariant, ButtonVariants};
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme, Selectable, Sizable, StyledExt, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Sizable, StyledExt, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::borrow::Cow;
+
+/// Output row columns, shared with their headings.
+const SWITCH_W: f32 = 36.;
+const TARGET_W: f32 = 176.;
+const LOOK_W: f32 = 140.;
+const ACTIONS_W: f32 = 56.;
+/// A look row's labels.
+const LOOK_LABEL_W: f32 = 76.;
 
 /// Changes the outputs, saves them and shares them through `Prefs`.
 fn edit_outputs(window: &mut Window, cx: &mut App, f: impl FnOnce(&mut Vec<Output>)) {
@@ -128,8 +138,8 @@ fn key_name(chroma: u32) -> String {
     KEY_COLOURS.iter().find(|(c, _)| *c == chroma).map_or(format!("#{chroma:06X}"), |&(_, name)| t!(name).into_owned())
 }
 
-/// The page, read from `Prefs` each time it draws.
-pub fn render(cx: &mut App) -> AnyElement {
+/// The page, read from `Prefs` each time it draws; Settings adds the logo theme and overlay below.
+pub fn render(cx: &mut App) -> Stateful<Div> {
     let prefs = library(cx).1.read(cx).clone();
     let looks = prefs.all_looks();
     let primary = cx.primary_display().map(|d| d.id());
@@ -147,7 +157,7 @@ pub fn render(cx: &mut App) -> AnyElement {
             .child(div().px_1().text_xs().text_color(muted).child(help))
             .child(body)
     };
-    let output_rows = prefs.outputs.iter().enumerate().map(|(i, o)| output_row(i, o, &displays, &looks));
+    let output_rows = prefs.outputs.iter().enumerate().map(|(i, o)| output_row(i, o, &displays, &looks, cx));
     let add_output = Button::new("add-output").small().outline().label(t!("Add output")).on_click(|_, window, cx| {
         edit_outputs(window, cx, |list| {
             let name = t!("Output %{n}", n = list.len() + 1).into_owned();
@@ -188,35 +198,29 @@ pub fn render(cx: &mut App) -> AnyElement {
             })
         },
     );
-    v_flex()
-        .id("outputs")
-        .size_full()
-        .overflow_y_scroll()
-        .p_6()
-        .gap_5()
-        .child(div().text_xl().font_semibold().child(t!("Outputs")))
+    super::page("outputs", t!("Outputs"))
         .child(section(
             t!("Outputs"),
-            t!("Each output shows what is live. ⌘⇧O shows and hides every output that is on. The first output is \
-                the audience's: it goes black when its projector disconnects. A video's sound plays from the first \
-                output that is on and on a display; the others stay silent."),
-            v_flex().gap_2().child(group(output_rows, cx)).child(h_flex().child(add_output)),
+            t!("Each output shows what is live; ⌘⇧O shows or hides all that are on. The first is the audience's: it \
+                plays a video's sound and goes black if its projector disconnects."),
+            v_flex()
+                .gap_2()
+                .child(group(std::iter::once(output_header(cx)).chain(output_rows), cx))
+                .child(h_flex().child(add_output)),
         ))
         .child(section(
             t!("Looks"),
-            t!("How an output draws the slides: in another theme, on black, on a chroma-key colour, or transparent \
-                (window outputs only) for OBS window capture, and which layers show. Built-in looks can't be \
-                changed; copy one to edit it."),
+            t!("How an output draws the slides: theme, background (black, chroma key, or transparent for OBS) and \
+                layers. Built-in looks are read-only; copy one to edit it."),
             v_flex()
                 .gap_2()
                 .child(group(builtin_rows, cx))
                 .when(!own_rows.is_empty(), |d| d.child(group(own_rows, cx)))
                 .child(h_flex().child(new_look)),
         ))
-        .into_any_element()
 }
 
-fn output_row(i: usize, o: &Output, displays: &[(Option<String>, String)], looks: &[Look]) -> AnyElement {
+fn output_row(i: usize, o: &Output, displays: &[(Option<String>, String)], looks: &[Look], cx: &App) -> AnyElement {
     let (window_label, any_label) = (t!("Window, for screen capture").into_owned(), t!("Any free display").into_owned());
     let target_label = match &o.target {
         Target::Window => window_label.clone(),
@@ -235,7 +239,9 @@ fn output_row(i: usize, o: &Output, displays: &[(Option<String>, String)], looks
         .small()
         .outline()
         .label(target_label)
+        .w(px(TARGET_W))
         .dropdown_caret(true)
+        .tooltip(t!("Where it shows"))
         .accessibility_label(t!("Where it shows"))
         .dropdown_menu(move |menu, _, _| {
             choices.iter().fold(menu, |menu, (label, t)| {
@@ -252,7 +258,9 @@ fn output_row(i: usize, o: &Output, displays: &[(Option<String>, String)], looks
         .small()
         .outline()
         .label(outputs::look_label(&chosen).into_owned())
+        .w(px(LOOK_W))
         .dropdown_caret(true)
+        .tooltip(t!("Look"))
         .accessibility_label(t!("Look"))
         .dropdown_menu(move |menu: PopupMenu, _, _| {
             look_names.iter().fold(menu, |menu, name| {
@@ -267,35 +275,70 @@ fn output_row(i: usize, o: &Output, displays: &[(Option<String>, String)], looks
     let name = o.name.clone();
     h_flex()
         .px_4()
-        .py_3()
+        .py_2()
         .gap_3()
-        .child(Switch::new(("output-on", i)).checked(o.enabled).accessibility_label(t!("%{name} on", name = o.name)).on_click(
-            move |on: &bool, window, cx| {
-                let on = *on;
-                edit_outputs(window, cx, move |list| list[i].enabled = on);
-            },
-        ))
+        .child(
+            div().w(px(SWITCH_W)).child(
+                Switch::new(("output-on", i)).checked(o.enabled).accessibility_label(t!("%{name} on", name = o.name)).on_click(
+                    move |on: &bool, window, cx| {
+                        let on = *on;
+                        edit_outputs(window, cx, move |list| list[i].enabled = on);
+                    },
+                ),
+            ),
+        )
         .child(div().flex_1().min_w_0().text_sm().truncate().child(o.name.clone()))
         .child(target)
         .child(look)
-        .child(Button::new(("output-rename", i)).small().ghost().label(t!("Rename…")).on_click(move |_, window, cx| {
-            // The dialog is modal: the list can't change under it.
-            ask_name(t!("Rename output").into(), &name, window, cx, move |name, window, cx| {
-                edit_outputs(window, cx, move |list| list[i].name = name);
-                true
-            })
-        }))
-        // The first output is the audience's; it can be turned off but not removed.
-        .when(i > 0, |d| {
-            d.child(Button::new(("output-remove", i)).small().ghost().label(t!("Remove")).on_click(move |_, window, cx| {
-                edit_outputs(window, cx, |list| {
-                    if i < list.len() {
-                        list.remove(i);
-                    }
-                })
-            }))
-        })
+        .child(
+            h_flex()
+                .w(px(ACTIONS_W))
+                .gap_1()
+                .child(icon_button(("output-rename", i), IconName::Pencil, t!("Rename…")).on_click(move |_, window, cx| {
+                    // The dialog is modal: the list can't change under it.
+                    ask_name(t!("Rename output").into(), &name, window, cx, move |name, window, cx| {
+                        edit_outputs(window, cx, move |list| list[i].name = name);
+                        true
+                    })
+                }))
+                // The first output is the audience's; it can be turned off but not removed.
+                .when(i > 0, |d| {
+                    d.child(icon_button(("output-remove", i), IconName::Trash, t!("Remove")).custom(quiet_danger(cx)).on_click(move |_, window, cx| {
+                        edit_outputs(window, cx, |list| {
+                            if i < list.len() {
+                                list.remove(i);
+                            }
+                        })
+                    }))
+                }),
+        )
         .into_any_element()
+}
+
+/// Red text, no fill: for deleting from a list of many rows.
+fn quiet_danger(cx: &App) -> ButtonCustomVariant {
+    let danger = cx.theme().danger;
+    ButtonCustomVariant::new(cx).foreground(danger).hover(danger.opacity(0.1)).active(danger.opacity(0.2))
+}
+
+/// The outputs group's column headings, lined up with `output_row`.
+fn output_header(cx: &App) -> AnyElement {
+    let heading = |text: Cow<'static, str>| div().text_xs().text_color(cx.theme().muted_foreground).truncate().child(text);
+    h_flex()
+        .px_4()
+        .py_1p5()
+        .gap_3()
+        .child(div().w(px(SWITCH_W)))
+        .child(div().flex_1().min_w_0().child(heading(t!("Name"))))
+        .child(div().w(px(TARGET_W)).child(heading(t!("Where it shows"))))
+        .child(div().w(px(LOOK_W)).child(heading(t!("Look"))))
+        .child(div().w(px(ACTIONS_W)))
+        .into_any_element()
+}
+
+/// A small icon-only button that names itself in a tooltip and to VoiceOver.
+fn icon_button(id: impl Into<ElementId>, icon: IconName, label: Cow<'static, str>) -> Button {
+    Button::new(id).small().ghost().icon(icon).tooltip(label.clone()).accessibility_label(label)
 }
 
 fn look_row(ix: usize, l: &Look, themes: &[std::sync::Arc<crate::theme::Theme>], cx: &App) -> AnyElement {
@@ -310,6 +353,7 @@ fn look_row(ix: usize, l: &Look, themes: &[std::sync::Arc<crate::theme::Theme>],
         .small()
         .outline()
         .label(theme_label)
+        .max_w(px(220.))
         .dropdown_caret(true)
         .accessibility_label(t!("Theme"))
         .dropdown_menu(move |menu, _, _| {
@@ -325,6 +369,7 @@ fn look_row(ix: usize, l: &Look, themes: &[std::sync::Arc<crate::theme::Theme>],
         .small()
         .outline()
         .label(t!(l.background.label()))
+        .max_w(px(200.))
         .dropdown_caret(true)
         .accessibility_label(t!("Background"))
         .dropdown_menu(move |menu, _, _| {
@@ -340,6 +385,7 @@ fn look_row(ix: usize, l: &Look, themes: &[std::sync::Arc<crate::theme::Theme>],
         .small()
         .outline()
         .label(key_name(l.chroma))
+        .max_w(px(120.))
         .dropdown_caret(true)
         .accessibility_label(t!("Key colour"))
         .dropdown_menu(move |menu, _, _| {
@@ -350,11 +396,19 @@ fn look_row(ix: usize, l: &Look, themes: &[std::sync::Arc<crate::theme::Theme>],
                 }))
             })
         });
-    let toggle = |what: &'static str, label: Cow<'static, str>, on: bool, set: fn(&mut Look, bool)| {
+    let layer = |what: &'static str, label: Cow<'static, str>, on: bool, set: fn(&mut Look, bool)| {
         let look_name = name.clone();
-        Button::new(id(what)).small().outline().label(label).selected(on).on_click(move |_, window, cx| {
-            edit_look(&look_name, window, cx, |l| set(l, !on))
+        Checkbox::new(id(what)).label(SharedString::from(label)).checked(on).on_click(move |on: &bool, window, cx| {
+            let on = *on;
+            edit_look(&look_name, window, cx, |l| set(l, on))
         })
+    };
+    let muted = cx.theme().muted_foreground;
+    let field = |label: Cow<'static, str>, control: AnyElement| {
+        h_flex()
+            .gap_3()
+            .child(div().w(px(LOOK_LABEL_W)).flex_shrink_0().text_xs().text_color(muted).child(label))
+            .child(control)
     };
     let (rename_from, delete_name) = (name.clone(), name.clone());
     v_flex()
@@ -363,12 +417,9 @@ fn look_row(ix: usize, l: &Look, themes: &[std::sync::Arc<crate::theme::Theme>],
         .gap_2()
         .child(
             h_flex()
-                .gap_2()
-                .child(div().flex_1().min_w_0().text_sm().truncate().child(name.clone()))
-                .child(theme)
-                .child(background)
-                .when(l.background == Backdrop::Chroma, |d| d.child(key))
-                .child(Button::new(id("look-rename")).small().ghost().label(t!("Rename…")).on_click(move |_, window, cx| {
+                .gap_1()
+                .child(div().flex_1().min_w_0().text_sm().font_medium().truncate().child(name.clone()))
+                .child(icon_button(id("look-rename"), IconName::Pencil, t!("Rename…")).on_click(move |_, window, cx| {
                     let old = rename_from.clone();
                     ask_name(t!("Rename look").into(), &rename_from, window, cx, move |new, window, cx| {
                         let taken = new != old && library(cx).1.read(cx).all_looks().iter().any(|l| l.name == new);
@@ -384,39 +435,55 @@ fn look_row(ix: usize, l: &Look, themes: &[std::sync::Arc<crate::theme::Theme>],
                         true
                     })
                 }))
-                .child(Button::new(id("look-delete")).small().ghost().label(t!("Delete")).on_click(move |_, window, cx| {
-                    let name = delete_name.clone();
-                    window.open_alert_dialog(cx, move |alert, _, _| {
-                        let name = name.clone();
-                        alert
-                            .confirm()
-                            .title(t!("Delete the look \"%{name}\"?", name = name))
-                            .description(t!("Outputs that use it go back to %{look}.", look = outputs::look_label(outputs::FULL)))
-                            .ok_text(t!("Delete"))
-                            // The kit has no Filipino, Spanish, Korean or Indonesian of its own.
-                            .cancel_text(t!("Cancel"))
-                            .ok_variant(ButtonVariant::Danger)
-                            .on_ok(move |_, window, cx| {
-                                let name = name.clone();
-                                edit_looks(window, cx, move |looks, list| {
-                                    looks.retain(|l| l.name != name);
-                                    list.iter_mut().filter(|o| o.look == name).for_each(|o| o.look = outputs::FULL.into());
-                                });
-                                true
-                            })
-                    });
-                })),
+                .child(icon_button(id("look-delete"), IconName::Trash, t!("Delete")).custom(quiet_danger(cx)).on_click(
+                    move |_, window, cx| {
+                        let name = delete_name.clone();
+                        window.open_alert_dialog(cx, move |alert, _, _| {
+                            let name = name.clone();
+                            alert
+                                .confirm()
+                                .title(t!("Delete the look \"%{name}\"?", name = name))
+                                .description(t!("Outputs that use it go back to %{look}.", look = outputs::look_label(outputs::FULL)))
+                                .ok_text(t!("Delete"))
+                                // The kit has no Filipino, Spanish, Korean or Indonesian of its own.
+                                .cancel_text(t!("Cancel"))
+                                .ok_variant(ButtonVariant::Danger)
+                                .on_ok(move |_, window, cx| {
+                                    let name = name.clone();
+                                    edit_looks(window, cx, move |looks, list| {
+                                        looks.retain(|l| l.name != name);
+                                        list.iter_mut().filter(|o| o.look == name).for_each(|o| o.look = outputs::FULL.into());
+                                    });
+                                    true
+                                })
+                        });
+                    },
+                )),
         )
-        .child(
+        .child(field(t!("Theme"), theme.into_any_element()))
+        .child(field(
+            t!("Background"),
             h_flex()
-                .gap_1()
-                .child(div().mr_2().text_xs().text_color(cx.theme().muted_foreground).child(t!("Shows")))
-                .child(toggle("look-text", t!("Text"), l.text, |l, on| l.text = on))
-                .child(toggle("look-media", t!("Media"), l.media, |l, on| l.media = on))
-                .child(toggle("look-message", t!("Message"), l.message, |l, on| l.message = on))
-                .child(toggle("look-overlay", t!("Overlay"), l.overlay, |l, on| l.overlay = on))
-                .child(toggle("look-captions", t!("Captions"), l.captions, |l, on| l.captions = on)),
-        )
+                .gap_3()
+                .child(background)
+                .when(l.background == Backdrop::Chroma, |d| {
+                    d.child(div().text_xs().text_color(muted).child(t!("Key colour"))).child(key)
+                })
+                .into_any_element(),
+        ))
+        .child(field(
+            t!("Shows"),
+            h_flex()
+                .flex_wrap()
+                .gap_x_4()
+                .gap_y_1()
+                .child(layer("look-text", t!("Text"), l.text, |l, on| l.text = on))
+                .child(layer("look-media", t!("Media"), l.media, |l, on| l.media = on))
+                .child(layer("look-message", t!("Message"), l.message, |l, on| l.message = on))
+                .child(layer("look-overlay", t!("Overlay"), l.overlay, |l, on| l.overlay = on))
+                .child(layer("look-captions", t!("Captions"), l.captions, |l, on| l.captions = on))
+                .into_any_element(),
+        ))
         .into_any_element()
 }
 

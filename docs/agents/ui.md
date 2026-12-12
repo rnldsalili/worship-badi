@@ -19,7 +19,7 @@ Read when: the operator window, key bindings, slide list, cue and live, the Sett
 | Keyboard Shortcuts sheet (⌘/, Help menu) and its key table `SHORTCUTS` | [operator/shortcuts.rs](../../src/operator/shortcuts.rs) | See [Key bindings](#key-bindings) |
 | Print dialog (⌘P), PDF hand-outs | [operator/print/](../../src/operator/print/mod.rs) | See [print](../features/print.md) |
 | Messages dialog, Clear menu, Message pill, overlay and clear-all actions | [operator/output_layers.rs](../../src/operator/output_layers.rs) | See [live controls](../features/live-controls.md#output-layers) |
-| Settings window | [settings/mod.rs](../../src/settings/mod.rs) | General page (incl. interface language, logo theme; overlay group in [settings/overlay.rs](../../src/settings/overlay.rs), captions group in [settings/captions.rs](../../src/settings/captions.rs)), song usage export, appearance |
+| Settings window | [settings/mod.rs](../../src/settings/mod.rs) | Pages and sidebar (`Section`: General, Outputs, Sermon Listener, Library, Themes); General (appearance, interface language, song slides); adds the logo theme and overlay ([settings/overlay.rs](../../src/settings/overlay.rs)) to Outputs, the listener language and captions ([settings/captions.rs](../../src/settings/captions.rs)) to Sermon Listener, song usage export to Library |
 | Settings → Outputs page, toolbar display menu | [settings/outputs.rs](../../src/settings/outputs.rs), `render_toolbar` | See [outputs](../features/outputs.md) |
 | Settings → Library page | [settings/library.rs](../../src/settings/library.rs) | Import/export songs, back up, restore, automatic backups; see [library-files](../features/library-files.md) |
 | Theme editor | [settings/themes.rs](../../src/settings/themes.rs) | See [themes](../features/themes.md) |
@@ -51,7 +51,7 @@ Read when: the operator window, key bindings, slide list, cue and live, the Sett
 - Theme or prefs changes call `restyle`, which rebuilds the item in place without moving the live slide.
 - Errors: use the window's `report` helper (logs, then an error notification). Use `Notification::warning` for "nothing matched" cases.
 - Use `gpui-kit` components (`Button`, `Input`, `DropdownMenu`, `TabBar`, `Notification`, `Select`, `Slider`, `ColorPicker`) and theme colours from `cx.theme()`; don't hand-roll widgets.
-- Settings window: opened by ⌘, or the app menu, brought forward if already open, ⌘W closes it. Changes save immediately (no Save button).
+- Settings window: opened by ⌘, or the app menu, brought forward if already open, ⌘W closes it. Changes save immediately (no Save button). Pages are built from `page`, `section`, `group` and `setting_row` in `settings/mod.rs`; every page must fit the window's 820×560 minimum: give dropdown buttons a width or `max_w` so long values truncate, and keep segmented controls short (wrap one in an `h_flex` so it sizes to its options).
 - App appearance (`appearance` setting: dark, light or match system) styles the app's own windows, never slides. `follow_system_appearance` must be attached to a window that lives as long as the app.
 - Every label, tooltip, accessibility label and message goes through `t!`, and switching the language redraws open windows; text a view caches must observe `i18n::Language` ([i18n](i18n.md)).
 

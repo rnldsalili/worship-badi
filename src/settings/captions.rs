@@ -73,7 +73,7 @@ impl Render for CaptionsGroup {
                 .w(px(240.))
                 .gap_3()
                 .child(div().flex_1().child(Slider::new(state).accessibility_label(label)))
-                .child(div().w(px(40.)).text_xs().text_right().child(value))
+                .child(div().w(px(40.)).text_xs().text_right().font_features(super::themes::tabular_digits()).child(value))
         };
         let stage = Switch::new("captions-stage")
             .checked(s.stage)

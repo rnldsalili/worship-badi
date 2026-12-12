@@ -22,7 +22,12 @@ const SHOWN: usize = 40;
 pub(super) fn open(window: &mut Window, cx: &mut App) {
     let Some(panel) = report(Panel::load(&library(cx).0), window, cx) else { return };
     let panel = cx.new(|_| panel);
-    window.open_dialog(cx, move |dialog, _, _| dialog.title(t!("Duplicate songs")).w(px(860.)).child(panel.clone()));
+    // Inside the Settings window even at its smallest.
+    let width = (window.viewport_size().width - px(64.)).min(px(860.));
+    window.open_dialog(cx, move |dialog, _, _| {
+        let done = Button::new("duplicates-done").label(t!("Done")).on_click(|_, window, cx| window.close_dialog(cx));
+        dialog.title(t!("Duplicate songs")).w(width).child(panel.clone()).footer(h_flex().justify_end().child(done))
+    });
 }
 
 /// One group as offered: which song to keep, songs left out of the merge, lyrics side by side,
@@ -137,6 +142,8 @@ impl Panel {
             .items_start()
             .child(
                 Radio::new(("keep", id as u64))
+                    // Level with the title's first line.
+                    .mt(px(2.))
                     .checked(keep)
                     .accessibility_label(t!("Keep %{song}", song = song.title))
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -158,7 +165,9 @@ impl Panel {
                             .child(div().text_sm().font_medium().truncate().child(song.title.clone()))
                             .when(keep, |d| d.child(div().text_xs().text_color(theme.success).child(t!("Keep")))),
                     )
-                    .child(div().text_xs().text_color(theme.muted_foreground).truncate().child(details.join(" · ")))
+                    .when(!details.is_empty(), |d| {
+                        d.child(div().text_xs().text_color(theme.muted_foreground).truncate().child(details.join(" · ")))
+                    })
                     .child(div().text_xs().italic().truncate().child(first))
                     .child(
                         div().text_xs().text_color(theme.muted_foreground).truncate().child(format!("{uses} · {services}")),
@@ -251,7 +260,7 @@ impl Panel {
                         Button::new(("merge-preview", ix))
                             .label(t!("Merge…"))
                             .small()
-                            .outline()
+                            .primary()
                             .disabled(card.merged().is_empty())
                             .on_click(cx.listener(move |this, _, window, cx| this.preview(ix, window, cx))),
                     ),
