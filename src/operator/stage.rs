@@ -4,8 +4,10 @@
 use super::output_window::{display_uuid, projection_window, screen_list};
 use super::*;
 use crate::output::render_text;
+use gpui_kit::component::Disableable;
+use gpui_kit::component::input::InputEvent;
 use objc2_foundation::{NSDate, NSDateFormatter, NSDateFormatterStyle};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Labels and the next slide: light grey, 8:1 on black.
 const DIM: u32 = 0xa3a3a3;
@@ -50,9 +52,329 @@ fn until_next_second() -> Duration {
 }
 
 /// Slide text on the stage: plain and centred in the system font, no shadow.
-fn stage_theme(text_color: u32, bold: bool) -> Arc<Theme> {
-    let (max_text_size, margin_x, margin_y) = (24., 3., 4.);
+fn stage_theme(text_color: u32, bold: bool, max_text_size: f32) -> Arc<Theme> {
+    let (margin_x, margin_y) = (3., 4.);
     Arc::new(Theme { text_color, bold, max_text_size, margin_x, margin_y, shadow: None, ..Theme::default() })
+}
+
+/// Amber and red for the sermon timer's last minutes and overtime: 11:1 and 7:1 on black.
+const AMBER: u32 = 0xfbbf24;
+const RED: u32 = 0xf87171;
+/// The sermon timer turns amber this long before its target.
+const CLOSING: u64 = 5 * 60;
+/// A new stage message flashes this long, then stays steady.
+const FLASH: Duration = Duration::from_secs(3);
+/// Sermon lengths offered in the Stage menu, in minutes.
+const SERMON_LENGTHS: [u32; 10] = [10, 15, 20, 25, 30, 35, 40, 45, 50, 60];
+const MESSAGE_PRESETS: [&str; 5] = ["Repeat chorus", "One more time", "Wrap up", "5 minutes", "2 minutes"];
+
+/// What the stage display shows, picked in the Stage menu (`stage_layout` setting).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) enum StageLayout {
+    /// The slide now, the next one below it, smaller.
+    #[default]
+    Lyrics,
+    /// The slide now alone, as large as fits.
+    Large,
+    /// The slide now and the next one at equal size, for singers.
+    NextUp,
+    /// Clock, timers and message only, huge, for the pulpit.
+    Timer,
+}
+
+impl StageLayout {
+    /// Each layout, its settings value and its menu label.
+    const ALL: [(StageLayout, &str, &str); 4] = [
+        (StageLayout::Lyrics, "lyrics", "Lyrics"),
+        (StageLayout::Large, "large", "Lyrics, large"),
+        (StageLayout::NextUp, "next", "Next up"),
+        (StageLayout::Timer, "timer", "Timer"),
+    ];
+
+    /// A saved setting's layout; missing or unknown is Lyrics.
+    fn parse(value: Option<&str>) -> Self {
+        Self::ALL.iter().find(|(_, key, _)| Some(*key) == value).map_or(Self::Lyrics, |l| l.0)
+    }
+}
+
+/// A saved sermon length in minutes; missing or unusable is 30.
+fn sermon_minutes(value: Option<&str>) -> u32 {
+    value.and_then(|v| v.trim().parse().ok()).filter(|m| (1..=600).contains(m)).unwrap_or(30)
+}
+
+/// A count-up timer that can pause.
+#[derive(Clone, Copy, Default)]
+struct Stopwatch {
+    /// Time counted before the current run.
+    banked: Duration,
+    /// When the current run began; None while paused.
+    since: Option<Instant>,
+}
+
+impl Stopwatch {
+    fn elapsed(&self, now: Instant) -> Duration {
+        self.banked + self.since.map_or(Duration::ZERO, |since| now.saturating_duration_since(since))
+    }
+
+    fn toggle(&mut self, now: Instant) {
+        match self.since.take() {
+            Some(since) => self.banked += now.saturating_duration_since(since),
+            None => self.since = Some(now),
+        }
+    }
+
+    /// Time counted, once it has been started.
+    fn shown(&self, now: Instant) -> Option<Duration> {
+        (self.since.is_some() || !self.banked.is_zero()).then(|| self.elapsed(now))
+    }
+}
+
+/// Elapsed time as m:ss, or h:mm:ss from an hour.
+fn elapsed_text(elapsed: Duration) -> String {
+    let secs = elapsed.as_secs();
+    match secs {
+        3600.. => format!("{}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60),
+        _ => format!("{}:{:02}", secs / 60, secs % 60),
+    }
+}
+
+/// How the sermon is doing against its target length.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Pace {
+    OnTime,
+    /// In the last five minutes.
+    Closing,
+    Over,
+}
+
+/// The sermon timer's text and pace: elapsed time, then the overtime past the target ("+3:12").
+fn sermon_text(elapsed: Duration, target_minutes: u32) -> (String, Pace) {
+    let (secs, target) = (elapsed.as_secs(), u64::from(target_minutes) * 60);
+    match secs {
+        s if s > target => (format!("+{}", elapsed_text(Duration::from_secs(s - target))), Pace::Over),
+        s if s + CLOSING >= target => (elapsed_text(elapsed), Pace::Closing),
+        _ => (elapsed_text(elapsed), Pace::OnTime),
+    }
+}
+
+/// Stage timers, message and layout: session state, except the layout and sermon length,
+/// which are settings. None of it touches `Live` or the audience output.
+pub(super) struct StageControls {
+    layout: StageLayout,
+    sermon_minutes: u32,
+    service: Stopwatch,
+    sermon: Stopwatch,
+    /// The message showing on the stage, and its number, which restarts the flash for each one sent.
+    message: Option<(SharedString, usize)>,
+    sent: usize,
+    /// Redraws the operator's timer readout once a second while a timer runs.
+    tick: Option<Task<()>>,
+}
+
+impl StageControls {
+    pub(super) fn new(layout: Option<String>, sermon: Option<String>) -> Self {
+        Self {
+            layout: StageLayout::parse(layout.as_deref()),
+            sermon_minutes: sermon_minutes(sermon.as_deref()),
+            service: Stopwatch::default(),
+            sermon: Stopwatch::default(),
+            message: None,
+            sent: 0,
+            tick: None,
+        }
+    }
+
+    /// The service timer's text and the sermon timer's text and pace, once started.
+    fn readouts(&self, now: Instant) -> (Option<SharedString>, Option<(SharedString, Pace)>) {
+        let service = self.service.shown(now).map(|e| elapsed_text(e).into());
+        let sermon = self.sermon.shown(now).map(|e| {
+            let (text, pace) = sermon_text(e, self.sermon_minutes);
+            (text.into(), pace)
+        });
+        (service, sermon)
+    }
+}
+
+impl Operator {
+    fn set_stage_layout(&mut self, layout: StageLayout, window: &mut Window, cx: &mut Context<Self>) {
+        let key = StageLayout::ALL.iter().find(|l| l.0 == layout).map_or("lyrics", |l| l.1);
+        let saved = self.db.set_setting("stage_layout", key);
+        self.report(saved, window, cx);
+        self.stage_controls.layout = layout;
+        cx.notify();
+    }
+
+    fn set_sermon_minutes(&mut self, minutes: u32, window: &mut Window, cx: &mut Context<Self>) {
+        let saved = self.db.set_setting("stage_sermon_minutes", &minutes.to_string());
+        self.report(saved, window, cx);
+        self.stage_controls.sermon_minutes = minutes;
+        cx.notify();
+    }
+
+    /// Starts or pauses the sermon timer (⌘⇧T, the menu) or the service timer.
+    pub(super) fn toggle_timer(&mut self, sermon: bool, cx: &mut Context<Self>) {
+        let controls = &mut self.stage_controls;
+        let timer = if sermon { &mut controls.sermon } else { &mut controls.service };
+        timer.toggle(Instant::now());
+        if controls.service.since.is_some() || controls.sermon.since.is_some() {
+            // Replaced rather than kept, so only one runs; it ends once no timer runs.
+            controls.tick = Some(cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(until_next_second()).await;
+                    let running = this.update(cx, |this, cx| {
+                        cx.notify();
+                        this.stage_controls.service.since.is_some() || this.stage_controls.sermon.since.is_some()
+                    });
+                    if !matches!(running, Ok(true)) {
+                        break;
+                    }
+                }
+            }));
+        }
+        cx.notify();
+    }
+
+    /// Stops a timer and sets it back to zero.
+    fn reset_timer(&mut self, sermon: bool, cx: &mut Context<Self>) {
+        let controls = &mut self.stage_controls;
+        *(if sermon { &mut controls.sermon } else { &mut controls.service }) = Stopwatch::default();
+        cx.notify();
+    }
+
+    /// Shows a message on the stage display only, until cleared. Empty text clears it.
+    fn send_stage_message(&mut self, text: &str, cx: &mut Context<Self>) {
+        let text = text.trim();
+        let controls = &mut self.stage_controls;
+        controls.sent += 1;
+        controls.message = (!text.is_empty()).then(|| (SharedString::from(text.to_string()), controls.sent));
+        cx.notify();
+    }
+
+    /// The Stage menu's message dialog: type a message, or send a preset with one click.
+    fn open_stage_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Message for the stage"));
+        input.update(cx, |s, cx| s.focus(window, cx));
+        cx.subscribe_in(&input, window, |this, input, event, window, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.send_stage_message(&input.read(cx).value(), cx);
+                window.close_dialog(cx);
+            }
+        })
+        .detach();
+        let this = cx.entity().downgrade();
+        let showing = self.stage_controls.message.is_some();
+        window.open_dialog(cx, move |dialog, _, _| {
+            let send = |text: SharedString, this: WeakEntity<Operator>| {
+                move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                    _ = this.update(cx, |this, cx| this.send_stage_message(&text, cx));
+                    window.close_dialog(cx);
+                }
+            };
+            let presets = MESSAGE_PRESETS.iter().enumerate().map(|(ix, text)| {
+                let button = Button::new(("stage-preset", ix)).small().outline().label(*text);
+                button.on_click(send((*text).into(), this.clone()))
+            });
+            let typed = {
+                let (input, this) = (input.clone(), this.clone());
+                move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                    let text = input.read(cx).value();
+                    _ = this.update(cx, |this, cx| this.send_stage_message(&text, cx));
+                    window.close_dialog(cx);
+                }
+            };
+            dialog
+                .title("Stage message")
+                .w(px(440.))
+                .child(
+                    v_flex()
+                        .gap_3()
+                        .child("Shown large on the stage display only, until you clear it. The audience never sees it.")
+                        .child(Input::new(&input))
+                        .child(h_flex().flex_wrap().gap_2().children(presets)),
+                )
+                .footer(
+                    h_flex()
+                        .gap_2()
+                        .justify_end()
+                        .child(
+                            Button::new("stage-message-clear")
+                                .label("Clear")
+                                .disabled(!showing)
+                                .on_click(send(SharedString::default(), this.clone())),
+                        )
+                        .child(Button::new("stage-message-send").primary().label("Send").on_click(typed)),
+                )
+        });
+    }
+
+    /// The Stage menu's layout, timer and message items, after the displays.
+    fn stage_controls_menu(
+        menu: PopupMenu,
+        entity: WeakEntity<Operator>,
+        window: &mut Window,
+        cx: &mut Context<PopupMenu>,
+    ) -> PopupMenu {
+        let Some(op) = entity.upgrade() else { return menu };
+        let controls = &op.read(cx).stage_controls;
+        let (layout, minutes, showing) = (controls.layout, controls.sermon_minutes, controls.message.is_some());
+        let timers = [(false, "service", controls.service), (true, "sermon", controls.sermon)];
+        let menu = StageLayout::ALL.iter().fold(menu.separator().label("Layout"), |menu, &(l, _, label)| {
+            let entity = entity.clone();
+            menu.item(PopupMenuItem::new(label).checked(layout == l).on_click(move |_, window, cx| {
+                _ = entity.update(cx, |this, cx| this.set_stage_layout(l, window, cx));
+            }))
+        });
+        let menu = timers.into_iter().fold(menu.separator().label("Timers"), |menu, (sermon, name, timer)| {
+            let verb = if timer.since.is_some() { "Pause" } else { "Start" };
+            let key = if sermon { " (⌘⇧T)" } else { "" };
+            let (toggle, reset) = (entity.clone(), entity.clone());
+            menu.item(PopupMenuItem::new(format!("{verb} {name} timer{key}")).on_click(move |_, _, cx| {
+                _ = toggle.update(cx, |this, cx| this.toggle_timer(sermon, cx));
+            }))
+            .item(
+                PopupMenuItem::new(format!("Reset {name} timer"))
+                    .disabled(timer.shown(Instant::now()).is_none())
+                    .on_click(move |_, _, cx| _ = reset.update(cx, |this, cx| this.reset_timer(sermon, cx))),
+            )
+        });
+        let lengths = entity.clone();
+        let menu = menu.submenu(format!("Sermon length · {minutes} min"), window, cx, move |menu, _, _| {
+            SERMON_LENGTHS.iter().fold(menu, |menu, &m| {
+                let entity = lengths.clone();
+                menu.item(PopupMenuItem::new(format!("{m} minutes")).checked(m == minutes).on_click(move |_, window, cx| {
+                    _ = entity.update(cx, |this, cx| this.set_sermon_minutes(m, window, cx));
+                }))
+            })
+        });
+        let (open, clear) = (entity.clone(), entity);
+        menu.separator()
+            .item(PopupMenuItem::new("Stage message…").on_click(move |_, window, cx| {
+                _ = open.update(cx, |this, cx| this.open_stage_message(window, cx));
+            }))
+            .item(PopupMenuItem::new("Clear stage message").disabled(!showing).on_click(move |_, _, cx| {
+                _ = clear.update(cx, |this, cx| this.send_stage_message("", cx));
+            }))
+    }
+
+    /// The toolbar's readout of running stage timers; clicking starts or pauses the sermon timer.
+    pub(super) fn render_stage_timers(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let (service, sermon) = self.stage_controls.readouts(Instant::now());
+        let parts = [service.map(|t| format!("Service {t}")), sermon.map(|(t, _)| format!("Sermon {t}"))];
+        let label = parts.into_iter().flatten().collect::<Vec<_>>().join(" · ");
+        (!label.is_empty()).then(|| {
+            let target = self.stage_controls.sermon_minutes;
+            Button::new("stage-timers")
+                .small()
+                .ghost()
+                .icon(IconName::Timer)
+                .label(label)
+                .tooltip(format!(
+                    "Timers on the stage display. Click to start or pause the sermon timer (⌘⇧T); \
+                     its target is {target} minutes"
+                ))
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_timer(true, cx)))
+        })
+    }
 }
 
 impl Operator {
@@ -211,13 +533,13 @@ impl Operator {
             .ghost()
             .icon(IconName::MonitorSpeaker)
             .label(label)
-            .tooltip("Stage display for the band: the slide now and next, and a clock (⌘⇧M)")
-            .dropdown_menu(move |menu, _, _| {
+            .tooltip("Stage display for the band: display, layout, timers and message (⌘⇧M)")
+            .dropdown_menu(move |menu, window, cx| {
                 let off = entity.clone();
                 let menu = menu.item(PopupMenuItem::new("Off").checked(chosen.is_none()).on_click(move |_, window, cx| {
                     _ = off.update(cx, |this, cx| this.choose_stage(None, window, cx));
                 }));
-                displays.iter().enumerate().fold(menu.separator(), |menu, (ix, d)| {
+                let menu = displays.iter().enumerate().fold(menu.separator(), |menu, (ix, d)| {
                     let Some(uuid) = display_uuid(d) else { return menu };
                     // The audience output's display is listed, so the reason is plain, but can't be picked.
                     let free = stage_screen(Some(&uuid), output_on.as_deref(), &screens).is_some();
@@ -228,7 +550,8 @@ impl Operator {
                     menu.item(PopupMenuItem::new(label).checked(checked).disabled(!free).on_click(move |_, window, cx| {
                         _ = entity.update(cx, |this, cx| this.choose_stage(Some(uuid.clone()), window, cx));
                     }))
-                })
+                });
+                Self::stage_controls_menu(menu, entity.clone(), window, cx)
             })
     }
 
@@ -240,7 +563,12 @@ impl Operator {
         // The band keeps the words while the audience's text is cleared.
         let cleared_slide = self.live_ix.filter(|_| self.cleared).and_then(|ix| self.slide_live(ix));
         let now = cleared_slide.unwrap_or_else(|| live.clone());
+        let (service_timer, sermon_timer) = self.stage_controls.readouts(Instant::now());
         StageInfo {
+            layout: self.stage_controls.layout,
+            service_timer,
+            sermon_timer,
+            message: self.stage_controls.message.clone(),
             countdown: now.countdown.map(|end| service::clock(end).into()),
             now,
             // The loaded item while its slide is on screen, else the service item still showing.
@@ -283,6 +611,12 @@ struct StageInfo {
     next_section: SharedString,
     /// The service item that comes next.
     next_item: SharedString,
+    layout: StageLayout,
+    /// The timers once started; the sermon one with its pace.
+    service_timer: Option<SharedString>,
+    sermon_timer: Option<(SharedString, Pace)>,
+    /// The stage message and its number (a new number flashes again).
+    message: Option<(SharedString, usize)>,
 }
 
 pub(super) struct StageView {
@@ -291,6 +625,8 @@ pub(super) struct StageView {
     clock: SharedString,
     now_theme: Arc<Theme>,
     next_theme: Arc<Theme>,
+    /// The "Lyrics, large" layout's slide: as large as fits.
+    large_theme: Arc<Theme>,
     _tick: Task<()>,
 }
 
@@ -324,8 +660,9 @@ impl StageView {
             operator,
             info,
             clock: time_of_day(&NSDate::now()).into(),
-            now_theme: stage_theme(0xffffff, true),
-            next_theme: stage_theme(DIM, false),
+            now_theme: stage_theme(0xffffff, true, 24.),
+            next_theme: stage_theme(DIM, false, 24.),
+            large_theme: stage_theme(0xffffff, true, 45.),
             _tick: tick,
         }
     }
@@ -340,6 +677,7 @@ impl StageView {
         }
     }
 }
+
 
 impl Render for StageView {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -363,42 +701,169 @@ impl Render for StageView {
             (false, true) => Some(("CLEARED", rgb(0xfbbf24), black())),
             _ => None,
         };
+        let pace_color = |pace: Pace| match pace {
+            Pace::OnTime => white(),
+            Pace::Closing => rgb(AMBER).into(),
+            Pace::Over => rgb(RED).into(),
+        };
+        let (timer, clock) = (info.layout == StageLayout::Timer, self.clock.clone());
         let bar = |height: f32| h_flex().flex_none().h(px(height * vh)).px(px(2. * vh)).gap(px(2. * vh));
-        v_flex()
+        let header = bar(8.)
+            // The pulpit's Timer layout leaves the words out.
+            .child(div().flex_1().min_w_0().truncate().text_color(white()).when(!timer, |d| d.child(now_line)))
+            .when_some(badge, |d, (text, bg, fg)| {
+                let pill = div().px(px(1.2 * vh)).rounded(px(0.6 * vh)).font_weight(FontWeight::BOLD);
+                d.child(pill.bg(bg).text_color(fg).child(text))
+            })
+            .when_some(info.countdown.clone(), |d, left| d.child(format!("Countdown {left}")))
+            .when(!timer, |d| {
+                d.when_some(info.service_timer.clone(), |d, t| d.child(format!("Service {t}"))).when_some(
+                    info.sermon_timer.clone(),
+                    |d, (t, pace)| d.child(div().text_color(pace_color(pace)).child(format!("Sermon {t}"))),
+                )
+            })
+            .when(!timer, |d| d.child(div().font_weight(FontWeight::BOLD).text_color(white()).child(clock.clone())));
+        // Shown large, flashing between amber and white for its first seconds (steady with Reduce
+        // Motion, which `with_animation` honours by drawing the end state).
+        let message_h = if info.message.is_some() { 14. } else { 0. };
+        let banner = info.message.clone().map(|(text, n)| {
+            div()
+                .flex_none()
+                .h(px(message_h * vh))
+                .px(px(2. * vh))
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(rgb(AMBER))
+                .text_color(black())
+                .text_size(px(5.5 * vh))
+                .font_weight(FontWeight::BOLD)
+                .child(div().text_center().line_clamp(2).child(text))
+                .with_animation(("stage-message", n), Animation::new(FLASH), |d, delta| {
+                    // Three on-off cycles, ending steady amber.
+                    if (delta * 6.).ceil() as u32 % 2 == 1 { d.bg(white()) } else { d.bg(rgb(AMBER)) }
+                })
+        });
+        let next_bar = |d: Div| {
+            d.border_t_1()
+                .border_color(rgb(0x404040))
+                .text_size(px(3. * vh))
+                .child(div().flex_none().font_weight(FontWeight::BOLD).child("NEXT"))
+                .child(div().flex_1().min_w_0().truncate().child(info.next_section.clone()))
+                .when(!info.next_item.is_empty(), |d| {
+                    d.child(div().min_w_0().truncate().child(format!("Then: {}", info.next_item)))
+                })
+        };
+        let page = v_flex()
             .size_full()
             .bg(black())
             .font_family(".SystemUIFont")
             .text_size(px(3.6 * vh))
             .text_color(rgb(DIM))
-            .child(
-                bar(8.)
-                    .child(div().flex_1().min_w_0().truncate().text_color(white()).child(now_line))
-                    .when_some(badge, |d, (text, bg, fg)| {
-                        let pill = div().px(px(1.2 * vh)).rounded(px(0.6 * vh)).font_weight(FontWeight::BOLD);
-                        d.child(pill.bg(bg).text_color(fg).child(text))
-                    })
-                    .when_some(info.countdown.clone(), |d, left| d.child(format!("Countdown {left}")))
-                    .child(div().font_weight(FontWeight::BOLD).text_color(white()).child(self.clock.clone())),
-            )
-            .child(slide(&info.now, &self.now_theme, 60., window))
-            .child(
-                bar(6.)
-                    .border_t_1()
-                    .border_color(rgb(0x404040))
-                    .text_size(px(3. * vh))
-                    .child(div().flex_none().font_weight(FontWeight::BOLD).child("NEXT"))
-                    .child(div().flex_1().min_w_0().truncate().child(info.next_section.clone()))
-                    .when(!info.next_item.is_empty(), |d| {
-                        d.child(div().min_w_0().truncate().child(format!("Then: {}", info.next_item)))
-                    }),
-            )
-            .child(slide(&info.next, &self.next_theme, 26., window))
+            .child(header);
+        match info.layout {
+            StageLayout::Lyrics => page
+                .children(banner)
+                .child(slide(&info.now, &self.now_theme, 60. - message_h, window))
+                .child(next_bar(bar(6.)))
+                .child(slide(&info.next, &self.next_theme, 26., window)),
+            StageLayout::Large => {
+                page.children(banner).child(slide(&info.now, &self.large_theme, 92. - message_h, window))
+            }
+            StageLayout::NextUp => {
+                let half = (86. - message_h) / 2.;
+                page.children(banner)
+                    .child(slide(&info.now, &self.now_theme, half, window))
+                    .child(next_bar(bar(6.)))
+                    .child(slide(&info.next, &self.next_theme, half, window))
+            }
+            StageLayout::Timer => {
+                let readout = |label: &'static str, text: SharedString, color: Hsla| {
+                    v_flex()
+                        .items_center()
+                        .child(div().text_size(px(3.6 * vh)).child(label))
+                        .child(div().text_size(px(16. * vh)).font_weight(FontWeight::BOLD).text_color(color).child(text))
+                };
+                let timers = h_flex()
+                    .gap(px(8. * vh))
+                    .when_some(info.service_timer.clone(), |d, t| d.child(readout("SERVICE", t, white())))
+                    .when_some(info.sermon_timer.clone(), |d, (t, pace)| d.child(readout("SERMON", t, pace_color(pace))));
+                page.child(
+                    v_flex()
+                        .flex_1()
+                        .min_h_0()
+                        .items_center()
+                        .justify_center()
+                        .gap(px(3. * vh))
+                        .child(div().text_size(px(26. * vh)).font_weight(FontWeight::BOLD).text_color(white()).child(clock))
+                        .child(timers),
+                )
+                .children(banner)
+            }
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{NSDate, stage_screen, time_of_day, until_next_second};
+    use super::{
+        NSDate, Pace, StageLayout, Stopwatch, elapsed_text, sermon_minutes, sermon_text, stage_screen, time_of_day,
+        until_next_second,
+    };
+    use std::time::{Duration, Instant};
+
+    const fn secs(s: u64) -> Duration {
+        Duration::from_secs(s)
+    }
+
+    #[test]
+    fn timers_read_minutes_then_hours() {
+        assert_eq!(elapsed_text(secs(0)), "0:00");
+        assert_eq!(elapsed_text(Duration::from_millis(59_999)), "0:59");
+        assert_eq!(elapsed_text(secs(754)), "12:34");
+        assert_eq!(elapsed_text(secs(3599)), "59:59");
+        assert_eq!(elapsed_text(secs(3600)), "1:00:00");
+        assert_eq!(elapsed_text(secs(3 * 3600 + 62)), "3:01:02");
+    }
+
+    #[test]
+    fn the_sermon_timer_turns_amber_then_red_and_counts_overtime() {
+        assert_eq!(sermon_text(secs(24 * 60 + 59), 30), ("24:59".into(), Pace::OnTime));
+        assert_eq!(sermon_text(secs(25 * 60), 30), ("25:00".into(), Pace::Closing));
+        assert_eq!(sermon_text(secs(30 * 60), 30), ("30:00".into(), Pace::Closing));
+        assert_eq!(sermon_text(secs(30 * 60 + 1), 30), ("+0:01".into(), Pace::Over));
+        assert_eq!(sermon_text(secs(33 * 60 + 12), 30), ("+3:12".into(), Pace::Over));
+        assert_eq!(sermon_text(secs(90 * 60), 20), ("+1:10:00".into(), Pace::Over));
+        // Shorter than the warning: amber from the start.
+        assert_eq!(sermon_text(secs(0), 3).1, Pace::Closing);
+    }
+
+    #[test]
+    fn a_stopwatch_pauses_and_resumes() {
+        let start = Instant::now();
+        let mut timer = Stopwatch::default();
+        assert_eq!(timer.shown(start), None);
+        timer.toggle(start);
+        assert_eq!(timer.shown(start + secs(10)), Some(secs(10)));
+        timer.toggle(start + secs(10));
+        assert_eq!(timer.shown(start + secs(100)), Some(secs(10)));
+        timer.toggle(start + secs(100));
+        assert_eq!(timer.elapsed(start + secs(105)), secs(15));
+    }
+
+    #[test]
+    fn stage_settings_fall_back_to_defaults() {
+        assert_eq!(StageLayout::parse(Some("large")), StageLayout::Large);
+        assert_eq!(StageLayout::parse(Some("next")), StageLayout::NextUp);
+        assert_eq!(StageLayout::parse(Some("timer")), StageLayout::Timer);
+        assert_eq!(StageLayout::parse(Some("lyrics")), StageLayout::Lyrics);
+        assert_eq!(StageLayout::parse(Some("huge")), StageLayout::Lyrics);
+        assert_eq!(StageLayout::parse(None), StageLayout::Lyrics);
+        assert_eq!(sermon_minutes(Some("45")), 45);
+        assert_eq!(sermon_minutes(Some("0")), 30);
+        assert_eq!(sermon_minutes(Some("soon")), 30);
+        assert_eq!(sermon_minutes(None), 30);
+    }
 
     fn screens(list: &[(&str, bool)]) -> Vec<(Option<String>, bool)> {
         list.iter().map(|(u, primary)| (Some(u.to_string()), *primary)).collect()

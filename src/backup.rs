@@ -23,9 +23,54 @@ pub fn default_name() -> String {
 
 /// The local date and time through SQLite's strftime, which knows the time zone.
 fn local_time(format: &str) -> String {
+    local_time_at(format, "+0 days")
+}
+
+/// `local_time`, shifted by an SQLite date modifier such as "-1 day".
+fn local_time_at(format: &str, shift: &str) -> String {
     Connection::open_in_memory()
-        .and_then(|c| c.query_row("SELECT strftime(?1, 'now', 'localtime')", [format], |r| r.get(0)))
+        .and_then(|c| c.query_row("SELECT strftime(?1, 'now', 'localtime', ?2)", [format, shift], |r| r.get(0)))
         .unwrap_or_default()
+}
+
+/// Automatic backups are "Worship Badi backup 2026-12-12 0930.zip": this, a local date and time
+/// (`AUTO_STAMP`), ".zip". Pruning only ever deletes files named exactly like that.
+const AUTO_PREFIX: &str = "Worship Badi backup ";
+const AUTO_STAMP: &str = "%Y-%m-%d %H%M";
+
+/// "2026-12-12 0930" from an automatic backup's file name; None for any other file, including a
+/// backup made with Back Up… ("Worship Badi backup 2026-12-12.zip").
+fn auto_stamp(name: &str) -> Option<&str> {
+    let stamp = name.strip_prefix(AUTO_PREFIX)?.strip_suffix(".zip")?;
+    let pattern = b"0000-00-00 0000";
+    let fits = stamp.len() == pattern.len()
+        && stamp.bytes().zip(pattern).all(|(c, &p)| if p == b'0' { c.is_ascii_digit() } else { c == p });
+    fits.then_some(stamp)
+}
+
+/// Whether an automatic backup is due: none of `names` is one made after `since`, the stamp of
+/// 24 hours ago. Stamps sort as text.
+fn auto_due(names: &[String], since: &str) -> bool {
+    !names.iter().filter_map(|n| auto_stamp(n)).any(|stamp| stamp > since)
+}
+
+/// The automatic backups among `names` beyond the newest `keep` (at least one), oldest first.
+fn auto_prune(names: &[String], keep: usize) -> Vec<&str> {
+    let mut auto: Vec<&str> = names.iter().map(String::as_str).filter(|n| auto_stamp(n).is_some()).collect();
+    auto.sort_unstable();
+    auto.truncate(auto.len().saturating_sub(keep.max(1)));
+    auto
+}
+
+fn file_names(dir: &Path) -> Result<Vec<String>> {
+    let entries = std::fs::read_dir(dir).with_context(|| format!("can't open the backup folder {}", dir.display()))?;
+    Ok(entries.flatten().filter_map(|e| e.file_name().into_string().ok()).collect())
+}
+
+/// Whether the folder `dir` has no automatic backup from the last 24 hours. An error if the
+/// folder can't be read, e.g. a disconnected drive.
+pub fn auto_backup_due(dir: &Path) -> Result<bool> {
+    Ok(auto_due(&file_names(dir)?, &local_time_at(AUTO_STAMP, "-1 day")))
 }
 
 /// The folder holding the library file (and `media/`, see `Db::open`).
@@ -107,6 +152,19 @@ impl Snapshot {
             _ = std::fs::remove_file(&partial);
         }
         zipped.with_context(|| format!("can't write {}", zip.display()))
+    }
+
+    /// Writes an automatic backup into the folder `dir`, then deletes its automatic backups beyond
+    /// the newest `keep`. Returns the new file.
+    pub fn write_auto(self, dir: &Path, keep: usize) -> Result<PathBuf> {
+        let zip = dir.join(format!("{AUTO_PREFIX}{}.zip", local_time(AUTO_STAMP)));
+        self.write_zip(&zip)?;
+        for name in auto_prune(&file_names(dir)?, keep) {
+            if let Err(e) = std::fs::remove_file(dir.join(name)) {
+                log::warn!("automatic backup: can't delete the old backup {name}: {e}");
+            }
+        }
+        Ok(zip)
     }
 }
 
@@ -243,7 +301,7 @@ mod tests {
         let db = Db::open(&base.join("live/library.db"))?;
         db.save_song(&Song { title: "Oceans".into(), lyrics: "You call me".into(), ..Song::default() })?;
         fs::write(base.join("sunrise.jpg"), b"pixels")?;
-        db.import_media(&base.join("sunrise.jpg"))?;
+        crate::db::import_media(&db.media_dir(), &base.join("sunrise.jpg"))?;
         let backup = base.join("backup.zip");
         Snapshot::take(&db)?.write_zip(&backup)?;
         assert!(backup.is_file() && !base.join("backup.zip.partial").exists());
@@ -297,6 +355,59 @@ mod tests {
         // Not a zip at all.
         assert!(unpack(&folder.join("readme.txt"), &base, 4).is_err());
         assert!(!base.join(UNPACKED).exists());
+        fs::remove_dir_all(base)?;
+        Ok(())
+    }
+
+    fn names(names: &[&str]) -> Vec<String> {
+        names.iter().map(|n| n.to_string()).collect()
+    }
+
+    #[test]
+    fn automatic_backups_due_and_pruned_by_name() {
+        let others = ["Worship Badi backup 2026-12-12.zip", "Worship Badi backup 2026-12-12 0930.zip.partial", "notes.txt",
+            "Worship Badi backup 2026-1-2 0930.zip", "Worship Badi backup 2026-12-12 9:30.zip", "worship badi backup 2026-12-12 0930.zip"];
+        assert!(others.iter().all(|n| auto_stamp(n).is_none()), "{others:?}");
+        assert_eq!(auto_stamp("Worship Badi backup 2026-12-12 0930.zip"), Some("2026-12-12 0930"));
+
+        let mut all = names(&others);
+        assert!(auto_due(&all, "2026-12-11 1000"), "only manual backups and other files");
+        all.extend(names(&["Worship Badi backup 2026-12-10 0800.zip", "Worship Badi backup 2026-12-11 1200.zip"]));
+        assert!(!auto_due(&all, "2026-12-11 1000"), "one from 22 hours ago");
+        assert!(auto_due(&all, "2026-12-11 1200"), "the newest is exactly 24 hours old");
+        assert!(auto_due(&all, "2026-12-13 0900"));
+
+        all.extend(names(&["Worship Badi backup 2026-12-12 0930.zip", "Worship Badi backup 2025-01-31 2359.zip"]));
+        assert_eq!(auto_prune(&all, 2), ["Worship Badi backup 2025-01-31 2359.zip", "Worship Badi backup 2026-12-10 0800.zip"]);
+        assert_eq!(auto_prune(&all, 10), Vec::<&str>::new());
+        // Never the newest one, even with keep 0.
+        assert_eq!(auto_prune(&all, 0).len(), 3);
+        assert!(!auto_prune(&all, 0).contains(&"Worship Badi backup 2026-12-12 0930.zip"));
+    }
+
+    #[test]
+    fn automatic_backup_writes_and_prunes_only_its_own() -> Result<()> {
+        let base = temp("auto");
+        let db = Db::open(&base.join("live/library.db"))?;
+        let folder = base.join("backups");
+        assert!(auto_backup_due(&folder).is_err(), "missing folder");
+        fs::create_dir_all(&folder)?;
+        let kept = ["Worship Badi backup 2020-01-01.zip", "notes.txt", "Worship Badi backup 2020-01-02 0900.zip.partial"];
+        let old = ["Worship Badi backup 2020-01-01 0900.zip", "Worship Badi backup 2020-01-02 0900.zip"];
+        for name in kept.iter().chain(&old) {
+            fs::write(folder.join(name), "x")?;
+        }
+        assert!(auto_backup_due(&folder)?);
+        let zip = Snapshot::take(&db)?.write_auto(&folder, 2)?;
+        assert!(auto_stamp(&zip.file_name().unwrap().to_string_lossy()).is_some(), "{}", zip.display());
+        assert!(!auto_backup_due(&folder)?);
+        let mut left = file_names(&folder)?;
+        left.sort();
+        let mut want = names(&kept);
+        want.extend([old[1].to_string(), zip.file_name().unwrap().to_string_lossy().into_owned()]);
+        want.sort();
+        assert_eq!(left, want);
+        assert_eq!(unpack(&zip, &base, db.schema_version()?)?.songs, 0);
         fs::remove_dir_all(base)?;
         Ok(())
     }

@@ -99,7 +99,8 @@ pub struct Outline {
     pub width: f32,
 }
 
-/// Image and video paths point into the library's media folder (see `Db::import_media`).
+/// Image and video paths point into the library's media folder (see `db::import_media`). Stored
+/// relative to it; `Db::themes` hands them out absolute.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Background {
     /// 0xRRGGBB
