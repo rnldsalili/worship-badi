@@ -115,7 +115,9 @@ impl Operator {
     pub(super) fn import_dropped(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
         let (mut songs, mut bibles, mut ignored) = (vec![], vec![], vec![]);
         for path in paths {
-            match classify(&read_head(path)) {
+            // Folders, song databases and binary song files (ProPresenter 7, PowerPoint, Word).
+            let kind = if crate::songimport::takes(path) { Dropped::Song } else { classify(&read_head(path)) };
+            match kind {
                 Dropped::Song => songs.push(path.clone()),
                 Dropped::Bible => bibles.push(path.clone()),
                 Dropped::Other => ignored.push(file_name(path)),

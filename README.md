@@ -98,9 +98,9 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   Settings, the tabs, each with its key). Type a title, a reference
   (`jn 3:16`) or words from a verse; ↑/↓ and Enter load it with its first slide cued, so
   nothing reaches the screen until you press Next. Esc clears what you typed, then closes it.
-- **Drag and drop**: drop files from Finder onto the window to import them. Song files go
-  through the same import as Settings → Library (songs already here are skipped, unreadable
-  files are listed); a Bible XML file is imported like *Import…* in the translation menu.
+- **Drag and drop**: drop files from Finder onto the window to import them. Song files, song
+  folders and other apps' song libraries go through the same import as Settings → Library
+  (songs already here are skipped, unreadable files are listed); a Bible XML file is imported like *Import…* in the translation menu.
   Anything else (pictures, videos) is left alone, with a notice naming it.
 - **Slides**: the toggle in the slide header switches between a text list and thumbnails,
   each slide drawn as it will look on the output. Click a slide to show it.

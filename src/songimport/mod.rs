@@ -77,6 +77,13 @@ fn wanted(path: &Path) -> bool {
     }
 }
 
+/// A dropped path for the song import that isn't text: a folder, an SQLite file (a song database,
+/// or one whose problem the import explains) or a ProPresenter 7, PowerPoint or Word file.
+pub fn takes(path: &Path) -> bool {
+    let ext = extension(&path.to_string_lossy());
+    path.is_dir() || databases::kind(path).is_some() || matches!(ext.as_str(), "pro" | "pptx" | "docx")
+}
+
 /// A PowerPoint or Word file, by name.
 pub fn is_office(name: &str) -> bool {
     matches!(extension(name).as_str(), "pptx" | "docx")
@@ -155,6 +162,9 @@ mod tests {
         assert_eq!(found, ["OpenSong Song", "Songs.db", "a.pro6", "b.txt"]);
         // A file is taken as it is.
         assert_eq!(expand(&[dir.join("photo.jpg")]), [dir.join("photo.jpg")]);
+        // Dropped: folders and databases go to the import; text files are told apart by the drop's own check.
+        assert!(takes(&dir) && takes(&dir.join("Songs.db")) && takes(&dir.join("SongWords.db")));
+        assert!(!takes(&dir.join("photo.jpg")) && !takes(&dir.join("b.txt")));
         std::fs::remove_dir_all(dir)?;
         Ok(())
     }
