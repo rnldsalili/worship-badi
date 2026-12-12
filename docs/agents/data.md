@@ -7,12 +7,12 @@ Read when: tables, columns, migrations, settings keys, media files, queries, the
 | Concern | Source | Notes |
 |---|---|---|
 | Schema and migrations | `SCHEMA_V1`, `MIGRATE_V*` and `Db::init` in [db.rs](../../src/db.rs) | Ordered by `PRAGMA user_version` |
-| Songs | `Song`, `search_songs`, `save_song`, `delete_song`, `song_tags`, `last_shown` | Detail: [songs](../features/songs.md) |
+| Songs | `Song`, `search_songs`, `save_song`, `delete_song`, `song_tags`, `last_shown` | Named arrangements in `song_arrangements` (v9); detail: [songs](../features/songs.md) |
 | Bibles | `import_bible`, `books`, `verses`, `search_verses` | Detail: [bible](../features/bible.md) |
 | Themes and media | `themes`, `save_theme`, `delete_theme`, free fn `import_media` | Detail: [themes](../features/themes.md) |
 | Settings | `setting`, `set_setting` | Key/value strings |
 | Song usage | `record_song_use`, `song_usage_csv` | Detail: [songs](../features/songs.md#song-usage) |
-| Services | `Item`, `ServiceItem`, `services`, `service_items`, `save_service_items` | Item JSON tagged by `kind` with an optional `note`; `services.date` (v7); detail: [services](../features/services.md#data) |
+| Services | `Item`, `ServiceItem`, `services`, `service_items`, `save_service_items` | Item JSON tagged by `kind` with an optional `note`; song items' optional `arrangement`, `theme_id`, `max_lines`; `services.date` (v7); detail: [services](../features/services.md#data) |
 | Import, backup | `add_songs`, `schema_version`, `vacuum_into` | Detail: [library-files](../features/library-files.md) |
 
 ## Current contracts
@@ -24,6 +24,7 @@ Read when: tables, columns, migrations, settings keys, media files, queries, the
 - **Themes** store `id` and `name` in columns and everything else as JSON in `data` (`#[serde(default)]`). A row that fails to parse loads as the default look rather than failing. So a new `Theme` field only needs a default.
 - **Media:** imported backgrounds are copied into `media/` beside the library (`name-2.jpg` when taken); themes reference the copy, never the original, stored by its path relative to `media/` and resolved when loaded ([themes](../features/themes.md#model)). Deleting a theme does not delete its file.
 - Automatic backup keys `auto_backup` (`on`), `auto_backup_dir` and `auto_backup_keep` are read by `AutoBackup::load` in [settings/library.rs](../../src/settings/library.rs), not `Prefs` ([library-files](../features/library-files.md#automatic-backups)).
+- `song_arrangements` (v9) holds songs' named orders, cascading with the song. `save_song` rewrites a song's rows from `Song.arrangements` inside a `SAVEPOINT`, not a transaction, because `add_songs` already holds one ([songs](../features/songs.md#named-arrangements)).
 - `song_usage` is a snapshot (title, author, copyright, CCLI) keyed by song and local date, so editing or deleting the song keeps the history.
 - `LIKE` searches escape `%`, `_` and `\` with `like_escape`; reuse it wherever `LIKE` remains (the song title-prefix band).
 

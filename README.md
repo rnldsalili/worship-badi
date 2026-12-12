@@ -55,6 +55,10 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   the preview beside the editor shows each slide in it. A song can also keep its key, tempo,
   tags (comma-separated), song book and number, an alternate title, notes for you (never
   shown on the output) and its own *Lines per slide* (*Default* follows Settings). ⌘S saves.
+  Named arrangements ("Short", "Christmas") sit beside the default order: pick one in
+  *Arrangement* next to *Order* to edit it, or add, rename or delete one there (*New
+  arrangement…* starts from the order you are editing). Loading a song from Songs always plays
+  its default order.
   Type in the search box, ↑/↓ and Enter to cue a song: every word you type matches the start
   of a word in the title, alternate title, writers, tags, song book number or lyrics (case and
   accents ignored), titles first. Each song in the list shows its key and the day it was last
@@ -73,8 +77,8 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   (*Set date…*), checks it (*Check service…*) or deletes it. The open one is remembered; if
   its date has passed when you start the app and a service is coming up, that one opens
   instead and a notice says so. *Check service…* lists what would go wrong: deleted songs,
-  removed translations, song orders with problems, missing background files, empty custom
-  slides without an image or video, *Until* countdowns already past on the service day, and
+  removed translations, song orders with problems, arrangements a song no longer has, missing
+  background files, empty custom slides without an image or video, *Until* countdowns already past on the service day, and
   (as warnings) songs without a CCLI number or copyright; each line's button selects the item
   and opens its editor. Add a song or passage after the selected item by right-clicking it in Songs or
   Bible (a song, a verse in the search results, or a chapter), or press *Add to service* in
@@ -86,7 +90,13 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   and a time that has already passed shows 0:00), or a header ("Worship", "Word") that
   divides the list: it is never loaded, numbered or stepped onto, and double-click renames
   it. Any item can carry a note for you (right-click → *Note…*, or the custom slide and
-  countdown editor): a note icon shows it on hover, and it never reaches the output. Saving never changes what the next press
+  countdown editor): a note icon shows it on hover, and it never reaches the output. A song
+  in the service can play one of its named arrangements, in another theme, or with other lines
+  per slide, for this service only: right-click it → *Arrangement*, *Theme*, *Lines per slide*,
+  or *Options for this service…* for all three with a preview. Small badges on the row show
+  them (hover for details); the song itself, and loading it from Songs, stay as they were. If
+  the song loses that arrangement, the item plays its default order and *Check service…* says
+  so. Saving never changes what the next press
   shows while a slide is on screen: an edited loaded item updates in place, a new one is only
   selected. A countdown keeps running when you load it again; *Restart* (in the slide header)
   starts a *For* countdown over. Click an item to select it; double-click it or press
@@ -116,7 +126,7 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   each slide drawn as it will look on the output. Click a slide to show it.
 - **Themes**: the theme menu in the slide header changes the look of what's loaded, live
   slide included. For a song, custom slide or countdown it sets its own theme (or *Default*); for a Bible passage
-  it sets the theme every passage uses. *Edit themes…* opens the theme editor.
+  it sets the theme every passage uses; for a song whose service item has its own theme, that item's. *Edit themes…* opens the theme editor.
 - **Output** (⌘⇧O): opens a borderless window covering the chosen display (pick it in the
   toolbar). On the operator's own screen it opens as a normal window. The right-hand pane
   shows what is live and what is next. *Clear* (Esc) hides the text and keeps the

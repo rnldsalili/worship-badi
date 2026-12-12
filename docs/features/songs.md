@@ -10,6 +10,7 @@ Lyrics → slides, the song editor and search, the copyright footer, and the son
 | Library panel, editor, footer, slide items | [operator/songs.rs](../../src/operator/songs.rs) |
 | Storage, search, tags, usage | `Song`, `search_songs`, `song_tags`, `last_shown`, `save_song`, `record_song_use`, `song_usage_csv` in [db.rs](../../src/db.rs) |
 | Section jump keys | `Operator::on_key`, `find_section` in [operator/mod.rs](../../src/operator/mod.rs) |
+| Named arrangements: storage, editor picker | `Song.arrangements`, `named_arrangement`, `save_song` in [db.rs](../../src/db.rs); `render_order_picker` in [operator/arrangements.rs](../../src/operator/arrangements.rs) |
 
 ## Lyrics format
 
@@ -22,7 +23,15 @@ Lyrics → slides, the song editor and search, the copyright footer, and the son
 
 - Tokens like `V1 C V2 C B C` name sections; repeated tokens repeat the section; sections left out are skipped. Empty = as written.
 - A token matches a section's exact label first (normalised: case, spaces, hyphens and dots ignored), else by kind and number via `section_kind` (`V2` = `Verse 2`, `C` = `Chorus`, `PC` = `Pre-Chorus`…).
-- The editor shows `arrangement_problems`: unknown tokens, then labelled sections the order never uses.
+- The editor shows `arrangement_problems`: unknown tokens, then labelled sections the order never uses; named orders' problems follow, prefixed with their name.
+
+## Named arrangements
+
+- Besides its default order (`songs.arrangement`) a song keeps any number of named ones ("Short", "Christmas") in `song_arrangements` (schema v9, [data](../agents/data.md)): same token syntax, names unique per song ignoring case, deleted with the song.
+- `Song.arrangements` is (name, order) in creation order. `search_songs` and `song` fill it; `save_song` replaces the whole list in one savepoint with the song row (also inside `add_songs`' transaction), refusing empty or duplicate names. Trap: a `Song` built without them and saved over an existing id deletes its arrangements.
+- Editor: the *Arrangement* picker beside *Order* lists Default and the named ones; the Order field edits the checked one (`SongEditor.orders`, Default first, the others wait there). *New arrangement…* starts from the order being edited; rename and delete apply on Save. The preview plays the order being edited.
+- Loading from Songs always plays the default order; a service item may pick a named one ([services](services.md#song-items-own-choices)).
+- OpenLyrics has one `verseOrder`, so export and import carry only the default order; backups carry everything.
 
 ## Section kinds and keys
 
@@ -51,4 +60,4 @@ Lyrics → slides, the song editor and search, the copyright footer, and the son
 
 ## Tests
 
-`song.rs` tests cover markers, blank lines, arrangement order and precedence, line splitting and problems; `db.rs` tests cover the record fields, FTS search (ranking bands, prefixes, special characters, index kept in step), tags, last shown, the v5 → v6 upgrade and usage/CSV; `operator/songs.rs` tests the per-song lines override.
+`song.rs` tests cover markers, blank lines, arrangement order and precedence, line splitting and problems; `db.rs` tests cover the record fields, FTS search (ranking bands, prefixes, special characters, index kept in step), tags, last shown, the v5 → v6 and v7 → v9 upgrades, named arrangements (CRUD, unique names, all-or-nothing save, cascade) and usage/CSV; `operator/songs.rs` tests the per-song lines override and slides built in a service item's choices; `operator/arrangements.rs` tests arrangement names. The picker itself is not covered.

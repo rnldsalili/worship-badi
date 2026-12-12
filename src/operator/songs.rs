@@ -10,7 +10,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 /// Most lines per slide the editor's menu offers for one song.
-const MAX_SONG_LINES: u32 = 10;
+pub(super) const MAX_SONG_LINES: u32 = 10;
 
 /// Song list state beside the search box.
 #[derive(Default)]
@@ -29,7 +29,7 @@ pub(super) struct SongEditor {
     author: Entity<InputState>,
     copyright: Entity<InputState>,
     ccli: Entity<InputState>,
-    arrangement: Entity<InputState>,
+    pub(super) arrangement: Entity<InputState>,
     lyrics: Entity<TextareaState>,
     /// None = the default song theme.
     theme_id: Option<i64>,
@@ -42,18 +42,26 @@ pub(super) struct SongEditor {
     notes: Entity<TextareaState>,
     /// None = the `max_lines` setting.
     max_lines: Option<u32>,
+    /// Every order by name: Default (the song's `arrangement`) first, then the named ones. The
+    /// Order field holds the text of `order_ix`; the others wait here (see `arrangements.rs`).
+    pub(super) orders: Vec<(String, String)>,
+    pub(super) order_ix: usize,
 }
 
 impl SongEditor {
     fn value(&self, cx: &App) -> Song {
         let text = |s: &Entity<InputState>| s.read(cx).value().to_string();
+        // The Order field edits order `order_ix`; the others wait in `orders`.
+        let mut orders = self.orders.clone();
+        orders[self.order_ix].1 = text(&self.arrangement);
+        let arrangement = orders.remove(0).1;
         Song {
             id: self.original.id,
             title: text(&self.title),
             author: text(&self.author),
             copyright: text(&self.copyright),
             ccli: text(&self.ccli),
-            arrangement: text(&self.arrangement),
+            arrangement,
             lyrics: self.lyrics.read(cx).value().to_string(),
             theme_id: self.theme_id,
             key: text(&self.key),
@@ -64,6 +72,7 @@ impl SongEditor {
             alt_title: text(&self.alt_title),
             notes: self.notes.read(cx).value().to_string(),
             max_lines: self.max_lines,
+            arrangements: orders,
         }
     }
 }
@@ -158,6 +167,8 @@ impl Operator {
 
     pub(super) fn load_song(&mut self, song: Song, cx: &mut Context<Self>) {
         self.song = Some(song);
+        // Loading from the service sets it again afterwards.
+        self.song_item = None;
         self.chapter = None;
         self.custom = None;
         self.build_slides(cx);
@@ -167,6 +178,8 @@ impl Operator {
 
     /// The loaded song's slides, copyright line and theme.
     pub(super) fn build_song(&mut self, song: &Song, prefs: &Prefs) {
+        // A song loaded from the service follows its item's arrangement, theme and lines per slide.
+        let song = &self.song_item.as_ref().map_or_else(|| song.clone(), |item| item.present(song.clone()));
         self.slides = song_slides(song, prefs.max_lines);
         self.group = self.slides.iter().map(|s| s.text.clone()).collect();
         self.footer = copyright_line(song, &prefs.ccli_licence).into();
@@ -213,6 +226,10 @@ impl Operator {
                         .default_value(notes)
                 }),
                 max_lines: song.max_lines,
+                orders: std::iter::once(("Default".to_string(), song.arrangement.clone()))
+                    .chain(song.arrangements.iter().cloned())
+                    .collect(),
+                order_ix: 0,
                 original: song.clone(),
             };
             // Keep the preview beside the editor in step with typing.
@@ -230,11 +247,17 @@ impl Operator {
         let Some(id) = self.report(self.db.save_song(&song), window, cx) else { return };
         // A song loaded from the service stays that service item.
         let item = self.loaded_item.filter(|_| self.song.as_ref().is_some_and(|s| s.id == id));
+        let song_item = self.song_item.clone().filter(|_| item.is_some());
         self.editor = None;
         self.reload_songs(cx);
         self.refresh_service(window, cx);
         self.load_song(Song { id, title: song.title.trim().into(), ..song }, cx);
         self.loaded_item = item;
+        // Still that service item, in its choices.
+        if song_item.is_some() {
+            self.song_item = song_item;
+            self.build_slides(cx);
+        }
         window.focus(&self.focus, cx);
     }
 
@@ -378,7 +401,7 @@ impl Operator {
                         let s = song.clone();
                         let is_selected = Some(song.id) == selected;
                         let shown = self.song_list.last_shown.get(&song.id).cloned();
-                        let item = Item::Song { song_id: song.id, title: song.title.clone() };
+                        let item = Item::song(song.id, song.title.clone());
                         let entity = entity.clone();
                         // Adds it without loading it.
                         let menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
@@ -504,9 +527,15 @@ impl Operator {
         let Some(ed) = &self.editor else { return div() };
         let song = ed.value(cx);
         let prefs = self.prefs.read(cx).clone();
-        let slides = song_slides(&song, prefs.max_lines);
+        // The preview plays the order being edited.
+        let order = ed.arrangement.read(cx).value().to_string();
+        let slides = song_slides(&Song { arrangement: order, ..song.clone() }, prefs.max_lines);
         let lines_default = format!("Default ({})", lines_label(prefs.max_lines as u32));
-        let problems = song::arrangement_problems(&song.lyrics, &song.arrangement);
+        let mut problems = song::arrangement_problems(&song.lyrics, &song.arrangement);
+        // Each named order is checked too, under its name.
+        for (name, order) in &song.arrangements {
+            problems.extend(song::arrangement_problems(&song.lyrics, order).into_iter().map(|p| format!("{name}: {p}")));
+        }
 
         // Preview cards look like the output: the chosen theme, one font size, copyright first.
         let card = size(px(220.), px(220. / self.output_aspect(cx)));
@@ -577,6 +606,7 @@ impl Operator {
                 })
             });
 
+        let order_picker = self.render_order_picker(cx);
         let theme = cx.theme();
         let labeled = |label: &'static str, input: AnyElement| {
             v_flex().gap_1().min_w_0().child(div().text_xs().font_medium().child(label)).child(input)
@@ -662,6 +692,7 @@ impl Operator {
             .child(
                 h_flex()
                     .gap_3()
+                    .child(div().w(px(140.)).child(labeled("Arrangement", order_picker)))
                     .child(labeled("Order", Input::new(&ed.arrangement).into_any_element()).flex_1())
                     .child(div().w(px(160.)).child(labeled("Theme", theme_select.into_any_element()))),
             )
@@ -765,7 +796,7 @@ fn same_tag(a: &str, b: &str) -> bool {
 }
 
 /// "No limit", "1 line", "4 lines".
-fn lines_label(n: u32) -> String {
+pub(super) fn lines_label(n: u32) -> String {
     match n {
         0 => "No limit".into(),
         1 => "1 line".into(),
@@ -775,7 +806,7 @@ fn lines_label(n: u32) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Song, song_slides};
+    use super::{Item, Song, song_slides};
 
     #[test]
     fn song_lines_override_the_setting() {
@@ -785,5 +816,27 @@ mod tests {
         assert_eq!((count(Some(2), 4), count(Some(2), 0)), (2, 2));
         // 0 = no limit, whatever the setting.
         assert_eq!(count(Some(0), 1), 1);
+    }
+
+    #[test]
+    fn service_items_build_slides_in_their_choices() {
+        let song = Song {
+            lyrics: "[V1]\na\nb\n[C]\nc\nd".into(),
+            max_lines: Some(2),
+            arrangements: vec![("Short".into(), "C".into())],
+            ..Song::default()
+        };
+        let slides = |arrangement: Option<&str>, max_lines, setting| {
+            let arrangement = arrangement.map(str::to_string);
+            let item = Item::Song { song_id: 1, title: String::new(), arrangement, theme_id: None, max_lines };
+            song_slides(&item.present(song.clone()), setting).into_iter().map(|s| s.text.to_string()).collect::<Vec<_>>()
+        };
+        assert_eq!(slides(None, None, 4), ["a\nb", "c\nd"]);
+        assert_eq!(slides(Some("Short"), None, 4), ["c\nd"]);
+        // The item's lines per slide beat the song's own and the setting.
+        assert_eq!(slides(Some("Short"), Some(1), 4), ["c", "d"]);
+        assert_eq!(slides(None, Some(0), 1), ["a\nb", "c\nd"]);
+        // A name the song no longer has: its default order.
+        assert_eq!(slides(Some("Gone"), None, 4), ["a\nb", "c\nd"]);
     }
 }

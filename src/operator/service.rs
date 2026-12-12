@@ -59,6 +59,8 @@ pub(super) struct Entry {
     pub available: bool,
     /// The operator's note; never shown on the output.
     pub note: String,
+    /// The names of a song item's song's named arrangements, for its row menu and badges.
+    pub arrangements: Vec<String>,
 }
 
 /// A service as `Db::services` lists it: id, name and `yyyy-mm-dd` date (None = undated).
@@ -81,12 +83,15 @@ pub(super) struct ItemEditor {
     /// The operator's note on the item, and what it was when the editor opened.
     note: Entity<InputState>,
     original_note: String,
+    /// A song item's song and choices (arrangement, theme, lines per slide); None otherwise.
+    pub(super) song: Option<arrangements::SongOptions>,
 }
 
 impl ItemEditor {
     fn value(&self, cx: &App) -> Item {
         let title = self.title.read(cx).value().to_string();
         match self.original {
+            Item::Song { .. } => self.song.as_ref().map_or_else(|| self.original.clone(), |o| o.item.clone()),
             Item::Countdown { .. } => {
                 let time = self.time.read(cx).time();
                 Item::Countdown {
@@ -177,10 +182,14 @@ impl Operator {
 
     fn entry(&self, ServiceItem { id, item, note }: ServiceItem) -> Entry {
         let named = |s: &str, fallback: &str| if s.trim().is_empty() { fallback.to_string() } else { s.to_string() };
+        let mut arrangements = vec![];
         let (label, detail, available) = match &item {
-            Item::Song { song_id, title } => {
+            Item::Song { song_id, title, .. } => {
                 match self.db.song(*song_id).inspect_err(|e| log::error!("{e:#}")).ok().flatten() {
-                    Some(song) => (song.title, named(&song.author, "Song"), true),
+                    Some(song) => {
+                        arrangements = song.arrangements.into_iter().map(|(name, _)| name).collect();
+                        (song.title, named(&song.author, "Song"), true)
+                    }
                     None => (title.clone(), "Song deleted".into(), false),
                 }
             }
@@ -199,7 +208,7 @@ impl Operator {
             Item::Header { title } => (named(title, "Section"), "Header".into(), true),
             Item::Unknown(_) => ("Unknown item".into(), "Saved by a newer version".into(), false),
         };
-        Entry { id, item, label: label.into(), detail: detail.into(), available, note }
+        Entry { id, item, label: label.into(), detail: detail.into(), available, note, arrangements }
     }
 
     fn service_items(&self) -> Vec<ServiceItem> {
@@ -340,7 +349,7 @@ impl Operator {
 
     /// A small dialog with one text field. Enter or `ok` gives `done` the trimmed text; Esc or
     /// Cancel drops it.
-    fn ask_text(
+    pub(super) fn ask_text(
         &mut self,
         (title, placeholder, ok): (&'static str, &'static str, &'static str),
         value: String,
@@ -412,7 +421,7 @@ impl Operator {
     }
 
     /// Changes item `id` of the open service in place and saves the service.
-    fn update_item(&mut self, id: i64, change: impl FnOnce(&mut ServiceItem), window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn update_item(&mut self, id: i64, change: impl FnOnce(&mut ServiceItem), window: &mut Window, cx: &mut Context<Self>) {
         let mut items = self.service_items();
         if let Some(it) = items.iter_mut().find(|it| it.id == id) {
             change(it);
@@ -475,7 +484,8 @@ impl Operator {
     /// loaded from the service. Also puts it back once it was taken out (REMOVED).
     pub(super) fn add_loaded(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let item = match (&self.song, &self.chapter) {
-            (Some(song), _) => Item::Song { song_id: song.id, title: song.title.clone() },
+            // Taken out of the service and put back: with its choices.
+            (Some(song), _) => self.song_item.clone().unwrap_or_else(|| Item::song(song.id, song.title.clone())),
             (None, Some(ch)) => passage_item(ch, &self.item_title),
             _ => return,
         };
@@ -617,6 +627,9 @@ impl Operator {
             Item::Song { song_id, .. } => match self.report(self.db.song(*song_id), window, cx).flatten() {
                 Some(song) => {
                     self.load_song(song, cx);
+                    // In the item's arrangement, theme and lines per slide.
+                    self.song_item = Some(entry.item.clone());
+                    self.build_slides(cx);
                     true
                 }
                 None => false,
@@ -700,7 +713,7 @@ impl Operator {
         let prefs = self.prefs.read(cx);
         let (slides, ix, group, footer, theme) = match &entry.item {
             Item::Song { song_id, .. } => {
-                let song = self.db.song(*song_id).ok().flatten()?;
+                let song = entry.item.present(self.db.song(*song_id).ok().flatten()?);
                 let slides = songs::song_slides(&song, prefs.max_lines);
                 let group = slides.iter().map(|s| s.text.clone()).collect();
                 let footer = songs::copyright_line(&song, &prefs.ccli_licence).into();
@@ -881,7 +894,16 @@ impl Operator {
                 Item::Countdown { label, minutes, until, theme_id } => {
                     (label.clone(), String::new(), *minutes, *until, *theme_id, "e.g. Service starts in")
                 }
+                // Its title names it in the discard prompt; the song options have no title field.
+                Item::Song { title, .. } => (title.clone(), String::new(), 5, None, None, ""),
                 _ => return,
+            };
+            let song = match &item {
+                Item::Song { song_id, .. } => match this.report(this.db.song(*song_id), window, cx).flatten() {
+                    Some(song) => Some(arrangements::SongOptions { song, item: item.clone() }),
+                    None => return,
+                },
+                _ => None,
             };
             let note = this.service.iter().find(|e| e.id == id).map_or(String::new(), |e| e.note.clone());
             // Until mode starts at the next whole hour.
@@ -920,13 +942,15 @@ impl Operator {
                 note: input(note.clone(), "e.g. Leave up during the offering", window, cx),
                 original_note: note,
                 original: item.clone(),
+                song,
             };
             // Keep the preview beside the editor in step with typing.
             cx.observe(&editor.title, |_, _, cx| cx.notify()).detach();
             cx.observe(&editor.text, |_, _, cx| cx.notify()).detach();
             cx.observe(&editor.minutes, |_, _, cx| cx.notify()).detach();
             cx.observe(&editor.time, |_, _, cx| cx.notify()).detach();
-            editor.title.update(cx, |s, cx| s.focus(window, cx));
+            let field = if editor.song.is_some() { &editor.note } else { &editor.title };
+            field.update(cx, |s, cx| s.focus(window, cx));
             this.editor = None;
             this.item_editor = Some(editor);
             cx.notify();
@@ -975,7 +999,10 @@ impl Operator {
         let ix = self.service.iter().position(|e| e.id == id);
         if self.loaded_item == Some(id) {
             // Like a theme change: the live slide and the cue stay where they were.
-            self.custom = Some(item);
+            match item {
+                Item::Song { .. } => self.song_item = Some(item),
+                _ => self.custom = Some(item),
+            }
             self.build_slides(cx);
         } else if self.live_ix.is_some() {
             self.service_sel = Some(id);
@@ -1125,6 +1152,7 @@ impl Operator {
         let edit = selected.and_then(|ix| edit_label(&self.service[ix]));
         let sel_id = self.service_sel;
         let entity = cx.entity().downgrade();
+        let themes = self.prefs.read(cx).themes.clone();
 
         v_flex()
             .flex_1()
@@ -1190,7 +1218,7 @@ impl Operator {
                         });
                         let menu = {
                             let (entity, edit) = (entity.clone(), edit_label(e));
-                            move |menu: PopupMenu, _: &mut Window, cx: &mut Context<PopupMenu>| {
+                            move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| {
                                 // The menu acts on this row: select it, as a click would.
                                 _ = entity.update(cx, |this, cx| {
                                     this.service_sel = Some(id);
@@ -1213,6 +1241,8 @@ impl Operator {
                                 });
                                 // An unknown item is written back as it was read, so a note on it wouldn't be saved.
                                 let menu = item(menu, "Note…", !unknown, |this, id, window, cx| this.edit_note(id, window, cx));
+                                // A song item's own arrangement, theme and lines per slide.
+                                let menu = arrangements::song_item_menu(menu, &entity, id, window, cx);
                                 let menu = item(menu.separator(), "Move to top", ix > 0, |this, id, window, cx| {
                                     this.move_item_to(id, 0, window, cx)
                                 });
@@ -1298,6 +1328,7 @@ impl Operator {
                                             .when(is_next, |d| {
                                                 d.child(tag("UP NEXT", theme.secondary, theme.secondary_foreground))
                                             })
+                                            .children(arrangements::song_item_badges(e, &themes, cx))
                                             .child(
                                                 div()
                                                     .text_xs()
@@ -1394,6 +1425,11 @@ impl Operator {
 
     pub(super) fn render_item_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(ed) = &self.item_editor else { return div() };
+        // A song item has its own form: arrangement, theme and lines per slide.
+        if ed.song.is_some() {
+            let note = ed.note.clone();
+            return self.render_song_options(note, window, cx);
+        }
         let item = ed.value(cx);
         let countdown = matches!(item, Item::Countdown { .. });
         let error = ed.error(cx);
@@ -1941,7 +1977,15 @@ mod tests {
 
     #[test]
     fn numbers_count_only_items() {
-        let entry = |item: Item| Entry { id: 1, item, label: "".into(), detail: "".into(), available: true, note: String::new() };
+        let entry = |item: Item| Entry {
+            id: 1,
+            item,
+            label: "".into(),
+            detail: "".into(),
+            available: true,
+            note: String::new(),
+            arrangements: vec![],
+        };
         let header = || entry(Item::Header { title: "Word".into() });
         let custom = || entry(Item::Custom { title: String::new(), text: String::new(), theme_id: None });
         let entries = [header(), custom(), custom(), header(), custom(), entry(Item::Unknown(String::new()))];

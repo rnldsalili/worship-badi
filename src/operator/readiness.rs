@@ -1,4 +1,5 @@
 //! Check service…: what would go wrong during the service, found before it starts.
+use super::arrangements::missing_arrangement;
 use super::service::{Entry, edit_label, item_numbers, item_theme, local_secs_of_day, time_label, today_iso};
 use super::*;
 use crate::song::arrangement_problems;
@@ -31,8 +32,9 @@ pub(super) fn problems(entries: &[Entry], lookup: &Lookup) -> Vec<Problem> {
     let mut found = vec![];
     for (ix, e) in entries.iter().enumerate() {
         let mut add = |warning: bool, text: String| found.push(Problem { ix, warning, text });
+        // As loading it would show it: in the item's arrangement, theme and lines per slide.
         let song = match &e.item {
-            Item::Song { song_id, .. } => (lookup.song)(*song_id),
+            Item::Song { song_id, .. } => (lookup.song)(*song_id).map(|s| e.item.present(s)),
             _ => None,
         };
         // The theme it shows in, picked as loading it would.
@@ -48,8 +50,11 @@ pub(super) fn problems(entries: &[Entry], lookup: &Lookup) -> Vec<Problem> {
             Background::Image(path) | Background::Video(path) => Some((t.name.clone(), path)),
             Background::Color(_) => None,
         });
+        // A named arrangement the song no longer has.
+        let gone = |name: &str| song.as_ref().is_some_and(|s| s.named_arrangement(name).is_none());
         match &e.item {
             Item::Song { .. } if song.is_none() => add(false, "The song was deleted".into()),
+            Item::Song { arrangement: Some(name), .. } if gone(name) => add(false, missing_arrangement(name)),
             Item::Passage { .. } if !e.available => add(false, "Its Bible translation was removed".into()),
             Item::Custom { text, .. } if text.trim().is_empty() && media.is_none() => {
                 add(false, "No text, and its theme has no image or video: it shows a blank screen".into())
@@ -179,7 +184,8 @@ mod tests {
     use std::sync::Arc;
 
     fn entry(item: Item, available: bool) -> Entry {
-        Entry { id: 1, item, label: "x".into(), detail: "".into(), available, note: String::new() }
+        let (label, detail, note, arrangements) = ("x".into(), "".into(), String::new(), vec![]);
+        Entry { id: 1, item, label, detail, available, note, arrangements }
     }
 
     fn custom(text: &str, theme_id: Option<i64>) -> Item {
@@ -201,6 +207,14 @@ mod tests {
         let song = |id| match id {
             1 => Some(Song { id, lyrics: "[V1]\nla".into(), arrangement: "V1 X".into(), ..Song::default() }),
             2 => Some(Song { id, ccli: "123".into(), copyright: "© Someone".into(), ..Song::default() }),
+            3 => Some(Song {
+                id,
+                lyrics: "[V1]\nla\n[Chorus]\nlo".into(),
+                arrangements: vec![("Short".into(), "V1 Chorus X".into())],
+                ccli: "123".into(),
+                copyright: "© Someone".into(),
+                ..Song::default()
+            }),
             _ => None,
         };
         let exists = |path: &Path| path == Path::new("/media/here.mp4");
@@ -210,7 +224,7 @@ mod tests {
 
     #[test]
     fn finds_what_would_go_wrong() {
-        let song = |song_id| Item::Song { song_id, title: "Old".into() };
+        let song = |song_id| Item::song(song_id, "Old".into());
         let passage = Item::Passage { bible_id: 9, book: 43, chapter: 3, verse_start: None, verse_end: None, label: "".into() };
         let entries = [
             entry(song(1), true),
@@ -242,6 +256,23 @@ mod tests {
         // Empty over a video that exists: an intended background-only slide.
         assert_eq!(at(6), []);
         assert_eq!(at(7), [(false, "Theme \"T2\" is missing its background file \"gone.jpg\"")]);
+    }
+
+    #[test]
+    fn song_items_are_checked_in_their_choices() {
+        let song = |arrangement: Option<&str>, theme_id| {
+            let arrangement = arrangement.map(str::to_string);
+            entry(Item::Song { song_id: 3, title: "Joy".into(), arrangement, theme_id, max_lines: None }, true)
+        };
+        let entries = [song(None, None), song(Some("short"), None), song(Some("Long"), None), song(None, Some(2))];
+        let texts = found(&entries, None);
+        let at = |ix: usize| texts.iter().filter(|t| t.0 == ix).map(|t| (t.1, t.2.as_str())).collect::<Vec<_>>();
+        // The default order (as written) is fine; the item's own order is the one checked.
+        assert_eq!(at(0), []);
+        assert_eq!(at(1), [(false, "Order: Unknown section \"X\"")]);
+        assert_eq!(at(2), [(false, "The song has no arrangement \"Long\" any more: it plays in its default order")]);
+        // The item's theme is the one shown, so its missing image counts.
+        assert_eq!(at(3), [(false, "Theme \"T2\" is missing its background file \"gone.jpg\"")]);
     }
 
     #[test]

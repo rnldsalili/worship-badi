@@ -1,4 +1,5 @@
 //! The operator window: library, slide list, live control and previews.
+mod arrangements;
 mod commands;
 mod controls;
 mod output_window;
@@ -181,6 +182,9 @@ pub struct Operator {
     next_slide: RefCell<NextSlideCache>,
     /// A custom slide or countdown loaded from the service.
     custom: Option<Item>,
+    /// The service item a loaded song came from: its slides follow the item's arrangement, theme
+    /// and lines per slide, while `song` stays the song as saved. None for a song from Songs.
+    song_item: Option<Item>,
     item_editor: Option<service::ItemEditor>,
     /// When the loaded countdown reaches 0:00, from the first time it is shown.
     countdown_end: Option<Instant>,
@@ -282,6 +286,7 @@ impl Operator {
             live_item: None,
             next_slide: RefCell::default(),
             custom: None,
+            song_item: None,
             item_editor: None,
             countdown_end: None,
             countdowns: HashMap::new(),
@@ -393,7 +398,9 @@ impl Operator {
     /// Theme menu: the song's, custom slide's or countdown's own theme (None = the default song
     /// theme), or the Bible theme.
     fn choose_theme(&mut self, id: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(song) = self.song.clone() {
+        if self.item_theme_chosen() {
+            self.choose_song_item_theme(id, window, cx);
+        } else if let Some(song) = self.song.clone() {
             let song = Song { theme_id: id, ..song };
             if self.report(self.db.save_song(&song), window, cx).is_some() {
                 self.song = Some(song);
@@ -974,8 +981,11 @@ impl Operator {
         let default_name = theme::pick(&prefs.themes, &[prefs.song_theme]).name.clone();
         // Some(None) = the song (custom slide, countdown) follows the default song theme.
         let own = self.song.as_ref().map(|s| s.theme_id).or(self.custom.as_ref().map(service::item_theme));
+        // A service song item with its own theme: the menu changes that one, so it has no Default.
+        let own = own.filter(|_| !self.item_theme_chosen());
         let song_choice = own.map(|id| own_theme(id, &prefs.themes));
         let tooltip = match (&self.song, &self.custom) {
+            (Some(_), _) if self.item_theme_chosen() => "Theme for this song in this service",
             (Some(_), _) => "Theme for this song",
             (None, Some(_)) => "Theme for this slide",
             _ => "Theme for Bible passages",
