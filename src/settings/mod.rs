@@ -20,7 +20,7 @@ use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::sidebar::{Sidebar, SidebarMenu, SidebarMenuItem};
 use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::{ActiveTheme, Sizable, StyledExt, Theme as UiTheme, ThemeMode, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Sizable, StyledExt, Theme as UiTheme, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::borrow::Cow;
@@ -150,13 +150,18 @@ impl Appearance {
     }
 }
 
-/// Applies the `appearance` setting to the app's UI. Needs the `Library` global.
+/// Applies the `appearance` setting to the app's UI and every window's native title bar. Needs
+/// the `Library` global.
 pub fn apply_appearance(window: Option<&mut Window>, cx: &mut App) {
-    match Appearance::load(cx) {
-        Appearance::Dark => UiTheme::change(ThemeMode::Dark, window, cx),
-        Appearance::Light => UiTheme::change(ThemeMode::Light, window, cx),
-        Appearance::System => UiTheme::sync_system_appearance(window, cx),
-    }
+    let forced = match Appearance::load(cx) {
+        Appearance::Dark => Some(WindowAppearance::Dark),
+        Appearance::Light => Some(WindowAppearance::Light),
+        Appearance::System => None,
+    };
+    // The native chrome (title bars, traffic lights) follows the app, not the kit theme; None follows macOS.
+    cx.set_window_appearance(forced);
+    // The app's appearance, not a window's: a window takes a moment to drop a cleared override.
+    UiTheme::change(forced.unwrap_or_else(|| cx.window_appearance()), window, cx);
 }
 
 /// Follows the system's light/dark switch while `appearance` is "Match system". Call it for a

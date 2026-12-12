@@ -234,34 +234,30 @@ impl Operator {
 
     // ---- rendering ---------------------------------------------------------------------
 
-    /// The toolbar's Logo button and output lock.
-    pub(super) fn render_live_controls(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let locked = self.output_locked;
-        h_flex()
-            .gap_1()
-            .child(
-                Button::new("logo")
-                    .small()
-                    .ghost()
-                    .icon(IconName::Image)
-                    .label(t!("Logo"))
-                    .selected(self.logo_up())
-                    .tooltip(t!("Show the logo (L)"))
-                    .on_click(cx.listener(|this, _, window, cx| this.toggle_logo(window, cx))),
-            )
-            .child(
-                Button::new("lock")
-                    .small()
-                    .icon(if locked { IconName::Lock } else { IconName::LockOpen })
-                    .label(if locked { t!("Output locked") } else { t!("Lock") })
-                    .map(|b| if locked { b.danger() } else { b.ghost() })
-                    .tooltip(if locked {
-                        t!("Unlock the output (⌘L)")
-                    } else {
-                        t!("Lock the output: nothing but Black changes what the audience sees (⌘L)")
-                    })
-                    .on_click(cx.listener(|this, _, window, cx| this.toggle_lock(window, cx))),
-            )
+    /// The toolbar's Logo button and output lock, filled while on. `short`: the lock shows only its icon.
+    pub(super) fn render_live_controls(&self, short: bool, cx: &mut Context<Self>) -> (Button, Button) {
+        let (logo, locked) = (self.logo_up(), self.output_locked);
+        let theme = cx.theme();
+        let button = Button::new("logo").small().icon(IconName::Image).label(t!("Logo"));
+        let logo = filled(button, logo, theme.info, black(), cx)
+            .toggled(logo)
+            .tooltip(match logo {
+                true => t!("The logo is showing. Press again or L to leave it"),
+                false => t!("Show the logo (L)"),
+            })
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_logo(window, cx)));
+        let icon = if locked { IconName::Lock } else { IconName::LockOpen };
+        let lock = filled(Button::new("lock").small().icon(icon), locked, theme.danger, black(), cx)
+            .when(!short, |b| b.label(t!("Lock")))
+            .accessibility_label(t!("Lock"))
+            .toggled(locked)
+            .tooltip(if locked {
+                t!("Unlock the output (⌘L)")
+            } else {
+                t!("Lock the output: nothing but Black changes what the audience sees (⌘L)")
+            })
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_lock(window, cx)));
+        (logo, lock)
     }
 
     /// The output display menu's tools, after the displays.

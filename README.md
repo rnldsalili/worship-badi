@@ -198,9 +198,13 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
 - **Output** (⌘⇧O): opens a borderless window covering the chosen display (pick it in the
   toolbar). On the operator's own screen it opens as a normal window. With more than one output
   (Settings → *Outputs*, below), ⌘⇧O and *Show output* show or hide all of them together. The right-hand pane
-  shows what is live and what is next. *Clear* (Esc) hides the text and keeps the
+  shows what is live (a red dot marks *LIVE* while the audience sees it) and what is next, with
+  *Previous* and *Next* buttons under it that work like the arrow keys, and where you are ("2 / 4").
+  *Clear* (Esc) hides the text and keeps the
   background; *Black* (.) fades everything to black, and stays black while you move between
-  slides until you press it again.
+  slides until you press it again. *Clear*, *Black*, *Logo* and *Lock* keep their place and name:
+  while on, each is filled (amber, black or white, blue, red); press it again to turn it off. In a
+  narrow window the less urgent toolbar buttons show only their icons (hover for their names).
 
   *Logo* (L) shows your church's logo: pick a theme with the logo as its background in
   Settings → General → *Logo theme*. Press L again, or show any slide, to leave it; your place
@@ -238,7 +242,7 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   so it never lands on your own screen, and *Black* turns on. The toolbar shows *Projector
   disconnected*, and your place in the song or passage is kept. When the same display comes
   back (or, if you never picked one, any display other than yours), the output reopens on it,
-  still black. Press . or *Restore* when you want the audience to see it. Picking another
+  still black. Press . or *Black* when you want the audience to see it. Picking another
   display meanwhile opens the output there. A change of resolution, or waking the Mac, refits
   the output to its display. Any other output whose display disconnects closes and comes back
   when that display does, without turning anything black.
@@ -307,7 +311,7 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   verse text from the Bible tab's translation and the words heard around it. Enter (the selected
   row, else the newest), a double click or *Load* loads the passage with the verse cued; nothing
   reaches the screen until you press Next. The same reference heard again within two minutes stays
-  one row; *Clear queue* empties it. A red *Listening* pill in the toolbar shows it is on (its
+  one row; *Clear queue* empties it. *Listen* in the toolbar turns red while it is on (its
   tooltip names the language); press ⌘⇧L or click it to stop. It is off at every launch and never
   starts by itself.
 - **Captions** (⌘⇧C, the *Captions* switch in the Listen tab, ⌘K or `worshipbadi://captions`;

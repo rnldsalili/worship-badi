@@ -6,7 +6,7 @@ Read when: the operator window, key bindings, slide list, cue and live, the Sett
 
 | Concern | Source | Responsibility |
 |---|---|---|
-| Operator window | [operator/mod.rs](../../src/operator/mod.rs) | Toolbar, library tabs, slide list/grid, preview pane, output control |
+| Operator window | [operator/mod.rs](../../src/operator/mod.rs) | Toolbar (`render_toolbar`, also the window's title bar), library tabs, slide list/grid, preview pane and its Previous/Next (`render_preview`, `render_transport`), output control |
 | Songs panel and editor | [operator/songs.rs](../../src/operator/songs.rs) | See [songs](../features/songs.md) |
 | Bible panel | [operator/scripture.rs](../../src/operator/scripture.rs) | See [bible](../features/bible.md) |
 | Stage display window, its toolbar menu (display, layout, timers, message) and timer readout | [operator/stage.rs](../../src/operator/stage.rs) | See [stage](../features/stage.md) |
@@ -14,7 +14,7 @@ Read when: the operator window, key bindings, slide list, cue and live, the Sett
 | Check service dialog | [operator/readiness.rs](../../src/operator/readiness.rs) | See [services](../features/services.md#check-service) |
 | ⌘K palette, dropped files, `worshipbadi://` commands | [operator/palette.rs](../../src/operator/palette.rs), [operator/commands.rs](../../src/operator/commands.rs) | See [operator-access](../features/operator-access.md) |
 | Logo, quick text, output lock, test pattern, identify displays | [operator/controls.rs](../../src/operator/controls.rs) | See [live controls](../features/live-controls.md) |
-| Listen tab (fourth library tab), Listen toggle / Listening pill, ⌘⇧L, captions toggle ⌘⇧C | [operator/listener.rs](../../src/operator/listener.rs) | See [listener](../features/listener.md) |
+| Listen tab (fourth library tab), toolbar Listen toggle, ⌘⇧L, captions toggle ⌘⇧C | [operator/listener.rs](../../src/operator/listener.rs) | See [listener](../features/listener.md) |
 | Media tab (fifth library tab), media options menu, audio panel, slide show | [operator/media.rs](../../src/operator/media.rs) | See [media](../features/media.md) |
 | Keyboard Shortcuts sheet (⌘/, Help menu) and its key table `SHORTCUTS` | [operator/shortcuts.rs](../../src/operator/shortcuts.rs) | See [Key bindings](#key-bindings) |
 | Print dialog (⌘P), PDF hand-outs | [operator/print/](../../src/operator/print/mod.rs) | See [print](../features/print.md) |
@@ -44,7 +44,8 @@ Read when: the operator window, key bindings, slide list, cue and live, the Sett
 - **Cue vs live:** `live_ix` is what is on screen; `cue` is what the next "next" shows (set by a lookup or Enter in song search). Next/previous move from the cue, else the live slide. Loading another item resets both (`reset_position`).
 - **Service run-through:** loading a service item only cues its first slide. Next on the last slide of an item loaded from the service loads the following item cued (`at_item_end` in `step`); nothing ever goes live without a press. Detail: [services](../features/services.md#running-a-service).
 - **What's next** comes from `up_next` alone: the NEXT preview and the stage display both use it, and at a service item's end it is the following item's first slide.
-- **On air:** the LIVE preview's red border and a service row's LIVE tag both use `on_air` (any output open, text or media on screen, not black). Use it for any new "live" indicator.
+- **On air:** the LIVE preview's red border and red-dot heading and a service row's LIVE tag all use `on_air` (any output open, text or media on screen, not black). Use it for any new "live" indicator.
+- **Preview transport:** *Previous*/*Next* under the NEXT preview call `step`, the keys' path, so the output lock and the service run-through apply; disabled while nothing is loaded.
 - **Library tabs:** five don't fit the 270 pt minimum panel with labels, so only the selected tab shows its label; the others are icons with a tooltip and `aria_label` (`library_tab`, its arithmetic in a comment). Keep that if a tab is added or renamed.
 - `show(ix)` is the single path that puts a slide on screen; it also records song usage and ends a logo, quick text or test pattern. Route new "go live" actions through it.
 - **Output lock:** every action that changes the audience's screen starts with `if self.locked_out(window, cx) { return }`; only Black and unlocking skip it. Gate any new one the same way ([live controls](../features/live-controls.md#output-lock)).
@@ -52,8 +53,15 @@ Read when: the operator window, key bindings, slide list, cue and live, the Sett
 - Errors: use the window's `report` helper (logs, then an error notification). Use `Notification::warning` for "nothing matched" cases.
 - Use `gpui-kit` components (`Button`, `Input`, `DropdownMenu`, `TabBar`, `Notification`, `Select`, `Slider`, `ColorPicker`) and theme colours from `cx.theme()`; don't hand-roll widgets.
 - Settings window: opened by ⌘, or the app menu, brought forward if already open, ⌘W closes it. Changes save immediately (no Save button).
-- App appearance (`appearance` setting: dark, light or match system) styles the app's own windows, never slides. `follow_system_appearance` must be attached to a window that lives as long as the app.
+- App appearance (`appearance` setting: dark, light or match system) styles the app's own windows, never slides. `apply_appearance` also sets the app's AppKit appearance (`set_window_appearance`, None for match system), so every native title bar and the traffic lights follow it; for match system it reads `cx.window_appearance()`, since a window reports a cleared override late. `follow_system_appearance` must be attached to a window that lives as long as the app.
 - Every label, tooltip, accessibility label and message goes through `t!`, and switching the language redraws open windows; text a view caches must observe `i18n::Language` ([i18n](i18n.md)).
+
+## Toolbar
+
+- **It is the title bar:** the operator window uses `TitleBar::window_options()` (transparent, traffic lights inset) and `render_toolbar` wraps the row in the kit's `TitleBar`, which drags the window and zooms on double-click. Other windows keep native title bars (OBS captures outputs by title).
+- **Trap:** kit Buttons don't stop click propagation, so a quick second press would reach the title bar's double-click and zoom the window. Every control sits in a `toolbar_group`, which stops clicks; the gaps between groups still drag and zoom.
+- **Controls never move or resize:** toggles keep one label and show state by fill (`filled`: Clear amber, Black inverse, Logo info, Lock danger, Listen `LIVE_RED`, with `.toggled` for VoiceOver); a label that must change reserves its widest text (`steady_label`: output button, display menu, status badge). Things that come and go sit at a row's end (message pill) or right of the spacer (timer readout).
+- **Narrow windows:** labels drop to icons in steps (Lock/Listen, then Stage and the display menu, then the output button; the message pill and timers shrink), chosen from the `ROW`/`MESSAGE`/`TIMERS` widths measured in the widest language. Re-measure them when adding a control or lengthening a label; icon-only buttons keep a tooltip and `accessibility_label`.
 
 ## Accessibility and colour
 
