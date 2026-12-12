@@ -109,7 +109,8 @@ impl Operator {
                                 this.chapter = None;
                                 this.item_title = "".into();
                                 this.item_subtitle = "".into();
-                                this.set_slides(vec![]);
+                                this.slides.clear();
+                                this.reset_position();
                             }
                             this.reload_bibles(None, window, cx);
                         }
@@ -161,14 +162,13 @@ impl Operator {
         self.song = None;
         self.editor = None;
         self.browse_book = Some(r.book);
-        self.rebuild_chapter_slides();
+        self.build_slides(cx);
+        self.reset_position();
         self.cue = Some(match &merged {
             Some(m) => self.slide_with_verse(m.start).unwrap_or(0),
             None => 0,
         });
-        if let Some(cue) = self.cue {
-            self.slides_scroll.scroll_to_item(cue);
-        }
+        self.scroll_target = self.cue;
         cx.notify();
     }
 
@@ -176,7 +176,8 @@ impl Operator {
         self.slides.iter().position(|s| s.verses.as_ref().is_some_and(|r| r.contains(&verse_ix)))
     }
 
-    fn rebuild_chapter_slides(&mut self) {
+    /// The loaded chapter's slides and the Bible theme.
+    pub(super) fn build_chapter(&mut self, prefs: &Prefs) {
         let Some(ch) = &self.chapter else { return };
         let book = self.book_name(ch.book).to_string();
         let version = self.bible_name(ch.bible).to_string();
@@ -185,12 +186,12 @@ impl Operator {
         self.item_subtitle = version.into();
         self.group = Arc::default();
         self.footer = "".into();
-        self.theme = theme::pick(&self.themes, &[self.bible_theme]);
-        self.set_slides(slides);
+        self.theme = theme::pick(&prefs.themes, &[prefs.bible_theme]);
+        self.slides = slides;
     }
 
     /// + : add the next verse to the passage on screen.
-    pub(super) fn extend_passage(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn extend_passage(&mut self, cx: &mut Context<Self>) {
         let Some(live) = self.live_ix.and_then(|ix| self.slides.get(ix)) else { return };
         let Some(r) = live.verses.clone() else { return };
         let Some(ch) = &mut self.chapter else { return };
@@ -200,7 +201,7 @@ impl Operator {
             return;
         }
         ch.merged = Some(start..end + 1);
-        self.rebuild_chapter_slides();
+        self.build_slides(cx);
         if let Some(ix) = self.slide_with_verse(end) {
             self.show(ix, cx);
         }

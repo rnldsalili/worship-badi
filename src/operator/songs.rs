@@ -15,6 +15,8 @@ pub(super) struct SongEditor {
     ccli: Entity<InputState>,
     arrangement: Entity<InputState>,
     lyrics: Entity<TextareaState>,
+    /// None = the default song theme.
+    theme_id: Option<i64>,
 }
 
 impl SongEditor {
@@ -28,7 +30,7 @@ impl SongEditor {
             ccli: text(&self.ccli),
             arrangement: text(&self.arrangement),
             lyrics: self.lyrics.read(cx).value().to_string(),
-            theme_id: self.original.theme_id,
+            theme_id: self.theme_id,
         }
     }
 }
@@ -88,35 +90,21 @@ impl Operator {
     }
 
     pub(super) fn load_song(&mut self, song: Song, cx: &mut Context<Self>) {
-        let slides: Vec<SlideItem> = song::parse_slides(&song.lyrics, &song.arrangement, self.max_lines)
-            .into_iter()
-            .map(|s| SlideItem { label: s.label.into(), text: s.text.into(), caption: "".into(), verses: None })
-            .collect();
-        self.group = slides.iter().map(|s| s.text.clone()).collect();
-        self.footer = self.copyright_line(&song).into();
-        self.item_title = song.title.clone().into();
-        self.item_subtitle = song.author.clone().into();
-        self.theme = theme::pick(&self.themes, &[song.theme_id, self.song_theme]);
-        self.chapter = None;
-        self.set_slides(slides);
         self.song = Some(song);
+        self.chapter = None;
+        self.build_slides(cx);
+        self.reset_position();
         cx.notify();
     }
 
-    /// CCLI asks for title, writers, copyright and the church's licence number at least once.
-    fn copyright_line(&self, song: &Song) -> String {
-        if song.copyright.trim().is_empty() && song.ccli.trim().is_empty() {
-            return String::new();
-        }
-        let copyright = (!song.copyright.trim().is_empty()).then(|| format!("© {}", song.copyright.trim()));
-        let ccli = (!song.ccli.trim().is_empty()).then(|| format!("CCLI Song # {}", song.ccli.trim()));
-        let licence = (!self.ccli_licence.is_empty()).then(|| format!("CCLI Licence # {}", self.ccli_licence));
-        [Some(song.title.trim().to_string()), Some(song.author.trim().to_string()), copyright, ccli, licence]
-            .into_iter()
-            .flatten()
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join(" · ")
+    /// The loaded song's slides, copyright line and theme.
+    pub(super) fn build_song(&mut self, song: &Song, prefs: &Prefs) {
+        self.slides = song_slides(song, prefs.max_lines);
+        self.group = self.slides.iter().map(|s| s.text.clone()).collect();
+        self.footer = copyright_line(song, &prefs.ccli_licence).into();
+        self.item_title = song.title.clone().into();
+        self.item_subtitle = song.author.clone().into();
+        self.theme = theme::pick(&prefs.themes, &[song.theme_id, prefs.song_theme]);
     }
 
     pub(super) fn edit_song(&mut self, song: Song, window: &mut Window, cx: &mut Context<Self>) {
@@ -137,6 +125,7 @@ impl Operator {
                         .placeholder("[Verse 1]\nAmazing grace, how sweet the sound\nThat saved a wretch like me\n\n[Chorus]\n…")
                         .default_value(lyrics)
                 }),
+                theme_id: song.theme_id,
                 original: song.clone(),
             };
             // Keep the preview beside the editor in step with typing.
@@ -186,7 +175,8 @@ impl Operator {
                             this.song = None;
                             this.item_title = "".into();
                             this.item_subtitle = "".into();
-                            this.set_slides(vec![]);
+                            this.slides.clear();
+                            this.reset_position();
                             this.reload_songs(cx);
                             window.push_notification(format!("Deleted \"{title}\""), cx);
                         }
@@ -343,11 +333,59 @@ impl Operator {
             )
     }
 
-    pub(super) fn render_editor(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(ed) = &self.editor else { return div() };
         let song = ed.value(cx);
-        let slides = song::parse_slides(&song.lyrics, &song.arrangement, self.max_lines);
+        let prefs = self.prefs.read(cx).clone();
+        let slides = song_slides(&song, prefs.max_lines);
         let problems = song::arrangement_problems(&song.lyrics, &song.arrangement);
+
+        // Preview cards look like the output: the chosen theme, one font size, copyright first.
+        let card = size(px(258.), px(258. / self.output_aspect(cx)));
+        let group: Arc<[SharedString]> = slides.iter().map(|s| s.text.clone()).collect();
+        let slide_theme = theme::pick(&prefs.themes, &[song.theme_id, prefs.song_theme]);
+        let footer: SharedString = copyright_line(&song, &prefs.ccli_licence).into();
+        let renders: Vec<Div> = slides
+            .iter()
+            .enumerate()
+            .map(|(ix, s)| {
+                let live = Live {
+                    text: s.text.clone(),
+                    footer: if ix == 0 { footer.clone() } else { "".into() },
+                    group: group.clone(),
+                    theme: slide_theme.clone(),
+                    ..Live::default()
+                };
+                render_slide(&live, card, window, cx)
+            })
+            .collect();
+
+        let own = own_theme(song.theme_id, &prefs.themes);
+        let default_label = format!("Default ({})", theme::pick(&prefs.themes, &[prefs.song_theme]).name);
+        let theme_label = if own.is_some() { slide_theme.name.clone() } else { default_label.clone() };
+        let choices: Vec<(Option<i64>, SharedString)> = std::iter::once((None, default_label.into()))
+            .chain(prefs.themes.iter().map(|t| (Some(t.id), t.name.clone().into())))
+            .collect();
+        let entity = cx.entity().downgrade();
+        let theme_select = Button::new("song-theme")
+            .outline()
+            .w_full()
+            .dropdown_caret(true)
+            .label(theme_label)
+            .dropdown_menu(move |menu, _, _| {
+                choices.iter().fold(menu, |menu, (id, name)| {
+                    let (entity, id) = (entity.clone(), *id);
+                    menu.item(PopupMenuItem::new(name.clone()).checked(own == id).on_click(move |_, _, cx| {
+                        _ = entity.update(cx, |this, cx| {
+                            if let Some(ed) = &mut this.editor {
+                                ed.theme_id = id;
+                            }
+                            cx.notify();
+                        });
+                    }))
+                })
+            });
+
         let theme = cx.theme();
         let labeled = |label: &'static str, input: AnyElement| {
             v_flex().gap_1().min_w_0().child(div().text_xs().font_medium().child(label)).child(input)
@@ -408,7 +446,12 @@ impl Operator {
                             .child(labeled("CCLI song number", Input::new(&ed.ccli).into_any_element())),
                     ),
             )
-            .child(labeled("Order", Input::new(&ed.arrangement).into_any_element()))
+            .child(
+                h_flex()
+                    .gap_3()
+                    .child(labeled("Order", Input::new(&ed.arrangement).into_any_element()).flex_1())
+                    .child(div().w(px(160.)).child(labeled("Theme", theme_select.into_any_element()))),
+            )
             .child(
                 v_flex()
                     .flex_1()
@@ -451,17 +494,23 @@ impl Operator {
                     .child(Icon::new(IconName::CircleAlert).xsmall())
                     .child(p)
             }))
-            .children(slides.into_iter().map(|s| {
+            .children(slides.into_iter().zip(renders).map(|(s, render)| {
                 let (kind, _) = section_kind(&s.label);
-                let label: SharedString = s.label.into();
                 v_flex()
                     .items_start()
                     .gap_1()
-                    .p_2()
-                    .rounded_md()
-                    .bg(theme.secondary)
-                    .when(!label.is_empty(), |d| d.child(section_pill(&label, kind)))
-                    .child(div().text_xs().child(s.text))
+                    .when(!s.label.is_empty(), |d| d.child(section_pill(&s.label, kind)))
+                    .child(
+                        div()
+                            .w(card.width + px(2.))
+                            .h(card.height + px(2.))
+                            .flex_none()
+                            .rounded_md()
+                            .overflow_hidden()
+                            .border_1()
+                            .border_color(theme.border)
+                            .child(render),
+                    )
             }));
 
         div().size_full().child(
@@ -471,4 +520,28 @@ impl Operator {
                 .child(h_flex().flex_1().min_h_0().items_start().gap_4().p_3().child(form.h_full()).child(preview.h_full())),
         )
     }
+}
+
+/// A song's slides, split at `max_lines` (0 = no limit).
+fn song_slides(song: &Song, max_lines: usize) -> Vec<SlideItem> {
+    song::parse_slides(&song.lyrics, &song.arrangement, max_lines)
+        .into_iter()
+        .map(|s| SlideItem { label: s.label.into(), text: s.text.into(), caption: "".into(), verses: None })
+        .collect()
+}
+
+/// CCLI asks for title, writers, copyright and the church's licence number at least once.
+fn copyright_line(song: &Song, licence: &str) -> String {
+    if song.copyright.trim().is_empty() && song.ccli.trim().is_empty() {
+        return String::new();
+    }
+    let copyright = (!song.copyright.trim().is_empty()).then(|| format!("© {}", song.copyright.trim()));
+    let ccli = (!song.ccli.trim().is_empty()).then(|| format!("CCLI Song # {}", song.ccli.trim()));
+    let licence = (!licence.is_empty()).then(|| format!("CCLI Licence # {licence}"));
+    [Some(song.title.trim().to_string()), Some(song.author.trim().to_string()), copyright, ccli, licence]
+        .into_iter()
+        .flatten()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
 }

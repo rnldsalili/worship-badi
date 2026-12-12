@@ -4,14 +4,16 @@ mod songs;
 
 use crate::bible::{Book, Verse};
 use crate::db::{Db, Song};
+use crate::library::{Library, Prefs};
 use crate::output::{Live, OutputView, render_slide};
+use crate::settings::{self, Section};
 use crate::song::{SectionKind, section_kind};
 use crate::theme::{self, Theme};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::{Button, ButtonGroup, ButtonVariants};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::kbd::Kbd;
-use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{
@@ -68,6 +70,9 @@ pub fn bind_keys(cx: &mut App) {
 }
 
 const LIVE_RED: u32 = 0xef4444;
+/// Thumbnails are at least this wide (px), and this far apart.
+const MIN_THUMB: f32 = 200.;
+const GRID_GAP: f32 = 8.;
 
 #[derive(Clone)]
 struct SlideItem {
@@ -80,20 +85,14 @@ struct SlideItem {
 
 pub struct Operator {
     db: Rc<Db>,
+    /// Themes, lines per slide and CCLI licence, shared with the Settings window.
+    prefs: Entity<Prefs>,
     focus: FocusHandle,
     live: Entity<Live>,
     output: Option<AnyWindowHandle>,
     /// UUID of the display chosen for output, remembered in settings.
     output_display: Option<String>,
     tab: usize,
-    max_lines: usize,
-    ccli_licence: String,
-    settings_lines: Entity<InputState>,
-    settings_ccli: Entity<InputState>,
-    themes: Vec<Arc<Theme>>,
-    /// Theme ids from settings: songs without their own theme, and Bible passages.
-    song_theme: Option<i64>,
-    bible_theme: Option<i64>,
 
     song_search: Entity<InputState>,
     songs: Vec<Song>,
@@ -124,6 +123,11 @@ pub struct Operator {
     cue: Option<usize>,
     cleared: bool,
     slides_scroll: ScrollHandle,
+    /// Slides as a grid of thumbnails instead of a text list (`slide_view` setting).
+    thumbnails: bool,
+    grid_scroll: UniformListScrollHandle,
+    /// Slide to bring into view at the next render, in whichever view is showing.
+    scroll_target: Option<usize>,
 }
 
 impl Operator {
@@ -134,32 +138,23 @@ impl Operator {
         cx.subscribe_in(&song_search, window, Self::on_song_search).detach();
         let reference = cx.new(|cx| InputState::new(window, cx).placeholder("John 3:16, or words to find"));
         cx.subscribe_in(&reference, window, Self::on_reference).detach();
-        let settings_lines = cx.new(|cx| InputState::new(window, cx));
-        let settings_ccli = cx.new(|cx| InputState::new(window, cx).placeholder("e.g. 1234567"));
         cx.on_release(|_, cx| cx.quit()).detach();
+        let prefs = cx.global::<Library>().prefs.clone();
+        cx.observe(&prefs, |this, _, cx| this.restyle(cx)).detach();
 
         let setting = |key: &str| db.setting(key).ok().flatten();
-        let max_lines = setting("max_lines").and_then(|v| v.parse().ok()).unwrap_or(4);
-        let ccli_licence = setting("ccli_licence").unwrap_or_default();
         let output_display = setting("output_display");
         let last_bible = setting("bible").and_then(|v| v.parse().ok());
-        let song_theme = setting("song_theme").and_then(|v| v.parse().ok());
-        let bible_theme = setting("bible_theme").and_then(|v| v.parse().ok());
+        let thumbnails = setting("slide_view").as_deref() == Some("thumbnails");
 
         let mut this = Self {
             db,
+            prefs,
             focus,
             live: cx.new(|_| Live::default()),
             output: None,
             output_display,
             tab: 0,
-            max_lines,
-            ccli_licence,
-            settings_lines,
-            settings_ccli,
-            themes: vec![],
-            song_theme,
-            bible_theme,
             song_search,
             songs: vec![],
             song_scroll: ScrollHandle::new(),
@@ -182,11 +177,11 @@ impl Operator {
             cue: None,
             cleared: false,
             slides_scroll: ScrollHandle::new(),
+            thumbnails,
+            grid_scroll: UniformListScrollHandle::new(),
+            scroll_target: None,
         };
-        let themes = this.db.themes();
-        this.themes = this.report(themes, window, cx).unwrap_or_default().into_iter().map(Arc::new).collect();
-        // Until something goes live, the output shows the song theme's background.
-        this.theme = theme::pick(&this.themes, &[this.song_theme]);
+        this.build_slides(cx);
         let theme = this.theme.clone();
         this.live.update(cx, |live, _| live.theme = theme);
         this.reload_songs(cx);
@@ -201,11 +196,73 @@ impl Operator {
             .ok()
     }
 
-    fn set_slides(&mut self, slides: Vec<SlideItem>) {
-        self.slides = slides;
+    /// Back to the top with nothing live or cued, after loading another item.
+    fn reset_position(&mut self) {
         self.live_ix = None;
         self.cue = None;
+        self.scroll_target = None;
         self.slides_scroll.set_offset(point(px(0.), px(0.)));
+        self.grid_scroll.0.borrow().base_handle.set_offset(point(px(0.), px(0.)));
+    }
+
+    /// Rebuilds the loaded song's or passage's slides, footer and theme from the prefs,
+    /// keeping the live slide and the cue where they were.
+    fn build_slides(&mut self, cx: &App) {
+        let prefs = self.prefs.read(cx);
+        if let Some(song) = self.song.clone() {
+            self.build_song(&song, prefs);
+        } else if self.chapter.is_some() {
+            self.build_chapter(prefs);
+        } else {
+            // Until something goes live, the output shows the song theme's background.
+            self.theme = theme::pick(&prefs.themes, &[prefs.song_theme]);
+        }
+        let last = self.slides.len().checked_sub(1);
+        let clamp = |ix: Option<usize>| Some(ix?.min(last?));
+        (self.live_ix, self.cue) = (clamp(self.live_ix), clamp(self.cue));
+    }
+
+    /// The prefs or the song's theme changed: rebuild the loaded item in place and restyle the
+    /// output and previews without moving the live slide.
+    fn restyle(&mut self, cx: &mut Context<Self>) {
+        self.build_slides(cx);
+        let slide = self.live_ix.filter(|_| !self.cleared).and_then(|ix| self.slide_live(ix));
+        // Cleared text keeps the item's background. Anything else on screen belongs to an item
+        // that is no longer loaded: it gets the new version of its own theme.
+        let item_theme = self.live_ix.map(|_| self.theme.clone());
+        let prefs = self.prefs.read(cx);
+        let (themes, song_theme) = (prefs.themes.clone(), prefs.song_theme);
+        self.live.update(cx, |l, cx| {
+            *l = match slide {
+                Some(slide) => Live { black: l.black, ..slide },
+                None => Live {
+                    theme: item_theme.unwrap_or_else(|| theme::pick(&themes, &[Some(l.theme.id), song_theme])),
+                    ..l.clone()
+                },
+            };
+            cx.notify();
+        });
+        cx.notify();
+    }
+
+    /// Theme menu: the song's own theme (None = the default song theme), or the Bible theme.
+    fn choose_theme(&mut self, id: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(song) = self.song.clone() {
+            let song = Song { theme_id: id, ..song };
+            if self.report(self.db.save_song(&song), window, cx).is_some() {
+                self.song = Some(song);
+                self.reload_songs(cx);
+                self.restyle(cx);
+            }
+        } else if let Some(id) = id
+            && self.report(self.db.set_setting("bible_theme", &id.to_string()), window, cx).is_some()
+        {
+            // The prefs observer restyles.
+            self.prefs.update(cx, |prefs, cx| {
+                prefs.bible_theme = Some(id);
+                cx.notify();
+            });
+        }
     }
 
     // ---- live control ------------------------------------------------------------------
@@ -232,7 +289,7 @@ impl Operator {
             *l = Live { black: l.black, ..live };
             cx.notify();
         });
-        self.slides_scroll.scroll_to_item(ix);
+        self.scroll_target = Some(ix);
         cx.notify();
     }
 
@@ -279,8 +336,18 @@ impl Operator {
         }
     }
 
-    /// Section hotkeys (C chorus, B bridge, P pre-chorus, T tag, I intro, E ending, 1-9 verse)
-    /// and + to extend a bible passage. Only while no field has focus.
+    /// Fades everything, background included, to black; again brings it back. Moving between
+    /// slides stays black until then.
+    fn toggle_black(&mut self, cx: &mut Context<Self>) {
+        self.live.update(cx, |live, cx| {
+            live.black = !live.black;
+            cx.notify();
+        });
+        cx.notify();
+    }
+
+    /// Section hotkeys (C chorus, B bridge, P pre-chorus, T tag, I intro, E ending, 1-9 verse),
+    /// + to extend a bible passage and . for black. Only while no field has focus.
     fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let ks = &event.keystroke;
         let m = ks.modifiers;
@@ -295,7 +362,8 @@ impl Operator {
             "t" => (SectionKind::Tag, None),
             "i" => (SectionKind::Intro, None),
             "e" => (SectionKind::Ending, None),
-            "+" | "=" => return self.extend_passage(window, cx),
+            "+" | "=" => return self.extend_passage(cx),
+            "." => return self.toggle_black(cx),
             k => match k.parse::<u32>() {
                 Ok(n) if n > 0 => (SectionKind::Verse, Some(n)),
                 _ => return,
@@ -406,63 +474,6 @@ impl Operator {
         cx.notify();
     }
 
-    // ---- settings ----------------------------------------------------------------------
-
-    fn open_settings(&mut self, _: &OpenSettings, window: &mut Window, cx: &mut Context<Self>) {
-        let (lines, ccli) = (self.settings_lines.clone(), self.settings_ccli.clone());
-        let (max_lines, licence) = (self.max_lines.to_string(), self.ccli_licence.clone());
-        lines.update(cx, |s, cx| s.set_value(max_lines, window, cx));
-        ccli.update(cx, |s, cx| s.set_value(licence, window, cx));
-        let this = cx.entity().downgrade();
-        window.open_dialog(cx, move |dialog, _, cx| {
-            let this = this.clone();
-            dialog
-                .title("Settings")
-                .w(px(440.))
-                .child(
-                    v_flex()
-                        .gap_4()
-                        .child(field("Lines per slide", "Longer song slides are split evenly. 0 = no limit.", &lines, cx))
-                        .child(field(
-                            "CCLI licence number",
-                            "Shown in the copyright line on each song's first slide.",
-                            &ccli,
-                            cx,
-                        )),
-                )
-                .footer(
-                    h_flex()
-                        .gap_2()
-                        .justify_end()
-                        .child(Button::new("cancel").label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
-                        .child(Button::new("save").primary().label("Save").on_click(move |_, window, cx| {
-                            _ = this.update(cx, |this, cx| this.save_settings(window, cx));
-                            window.close_dialog(cx);
-                        })),
-                )
-        });
-    }
-
-    fn save_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let lines = self.settings_lines.read(cx).value();
-        let Ok(max_lines) = lines.trim().parse::<usize>() else {
-            window.push_notification(Notification::error(format!("\"{lines}\" isn't a number of lines")), cx);
-            return;
-        };
-        self.max_lines = max_lines;
-        self.ccli_licence = self.settings_ccli.read(cx).value().trim().to_string();
-        let saved = self
-            .db
-            .set_setting("max_lines", &max_lines.to_string())
-            .and_then(|_| self.db.set_setting("ccli_licence", &self.ccli_licence));
-        self.report(saved, window, cx);
-        // Re-split the loaded song with the new limit.
-        if let Some(song) = self.song.clone() {
-            self.load_song(song, cx);
-        }
-        cx.notify();
-    }
-
     // ---- rendering ---------------------------------------------------------------------
 
     fn render_toolbar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -480,6 +491,7 @@ impl Operator {
             .and_then(|t| displays.iter().position(|d| d.id() == t.id()).map(|ix| display_name(ix, t)))
             .unwrap_or_else(|| "No display".into());
         let entity = cx.entity().downgrade();
+        let live = self.live.read(cx).clone();
 
         h_flex()
             .gap_1()
@@ -532,15 +544,25 @@ impl Operator {
                     .tooltip("Hide the text on the output, keeping your place (Esc)")
                     .on_click(cx.listener(|this, _, window, cx| this.toggle_clear(&ToggleClear, window, cx))),
             )
+            .child(
+                Button::new("black")
+                    .small()
+                    .ghost()
+                    .icon(IconName::Square)
+                    .label(if live.black { "Restore" } else { "Black" })
+                    .selected(live.black)
+                    .tooltip("Fade everything to black, background included (.)")
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_black(cx))),
+            )
             .child(div().flex_1())
-            .child(status_badge(open, self.cleared, self.live.read(cx).text.is_empty(), cx))
+            .child(status_badge(open, self.cleared, live.black, live.text.is_empty(), cx))
             .child(
                 Button::new("settings")
                     .small()
                     .ghost()
                     .icon(IconName::Settings)
                     .tooltip("Settings (⌘,)")
-                    .on_click(cx.listener(|this, _, window, cx| this.open_settings(&OpenSettings, window, cx))),
+                    .on_click(|_, _, cx| settings::open(Section::General, cx)),
             )
     }
 
@@ -576,6 +598,15 @@ impl Operator {
             return self.render_editor(window, cx).into_any_element();
         }
 
+        let theme_menu = self.render_theme_menu(cx);
+        let view_toggle = ButtonGroup::new("slide-view")
+            .small()
+            .outline()
+            .child(Button::new("list").icon(IconName::List).tooltip("List").selected(!self.thumbnails))
+            .child(Button::new("grid").icon(IconName::LayoutGrid).tooltip("Thumbnails").selected(self.thumbnails))
+            .on_click(cx.listener(|this, clicked: &Vec<usize>, window, cx| {
+                this.set_thumbnails(clicked.contains(&1), window, cx)
+            }));
         let header = (!self.item_title.is_empty()).then(|| h_flex()
             .gap_2()
             .px_3()
@@ -616,6 +647,8 @@ impl Operator {
                         .on_click(cx.listener(|this, _, window, cx| this.step_chapter(1, window, cx))),
                 )
             })
+            .child(theme_menu)
+            .child(view_toggle)
             .when_some(self.song.clone(), |d, song| {
                 d.child(
                     Button::new("edit")
@@ -627,8 +660,96 @@ impl Operator {
                 )
             }));
 
+        let body = if self.slides.is_empty() {
+            empty_state(IconName::Presentation, "Nothing loaded", "Pick a song, or look up a Bible passage.", cx)
+                .flex_1()
+                .into_any_element()
+        } else if self.thumbnails {
+            self.render_grid(cx)
+        } else {
+            self.render_list(cx)
+        };
+
+        let hints: &[(&str, &str)] = if self.chapter.is_some() {
+            &[("→", "next"), ("←", "previous"), ("+", "add verse"), ("Esc", "clear"), (".", "black")]
+        } else {
+            &[("→", "next"), ("←", "previous"), ("C", "chorus"), ("1–9", "verse"), ("Esc", "clear"), (".", "black")]
+        };
+        v_flex()
+            .size_full()
+            .min_w_0()
+            .children(header)
+            .child(body)
+            .child(
+                h_flex()
+                    .flex_none()
+                    .gap_3()
+                    .px_3()
+                    .py_1p5()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .border_t_1()
+                    .border_color(cx.theme().border)
+                    .children(hints.iter().map(|(key, what)| {
+                        h_flex().gap_1().child(Kbd::label(*key)).child(*what)
+                    })),
+            )
+            .into_any_element()
+    }
+
+    /// The center header's theme menu: a song's own theme or the default, or the Bible theme.
+    fn render_theme_menu(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let prefs = self.prefs.read(cx);
+        let themes: Vec<(i64, SharedString)> = prefs.themes.iter().map(|t| (t.id, t.name.clone().into())).collect();
+        let default_name = theme::pick(&prefs.themes, &[prefs.song_theme]).name.clone();
+        // Some(None) = the song follows the default song theme.
+        let song_choice = self.song.as_ref().map(|s| own_theme(s.theme_id, &prefs.themes));
+        let current = song_choice.unwrap_or(Some(self.theme.id));
+        let edit_id = self.theme.id;
+        let entity = cx.entity().downgrade();
+        Button::new("theme")
+            .small()
+            .ghost()
+            .icon(IconName::Palette)
+            .label(self.theme.name.clone())
+            .dropdown_caret(true)
+            .tooltip(if song_choice.is_some() { "Theme for this song" } else { "Theme for Bible passages" })
+            .dropdown_menu(move |menu, _, _| {
+                let item = |menu: PopupMenu, label: SharedString, id: Option<i64>| {
+                    let entity = entity.clone();
+                    menu.item(PopupMenuItem::new(label).checked(current == id).on_click(move |_, window, cx| {
+                        _ = entity.update(cx, |this, cx| this.choose_theme(id, window, cx));
+                    }))
+                };
+                let menu = match song_choice {
+                    Some(_) => item(menu, format!("Default ({default_name})").into(), None),
+                    None => menu,
+                };
+                themes
+                    .iter()
+                    .fold(menu, |menu, (id, name)| item(menu, name.clone(), Some(*id)))
+                    .separator()
+                    .item(
+                        PopupMenuItem::new("Edit themes…")
+                            .on_click(move |_, _, cx| settings::open(Section::Themes(Some(edit_id)), cx)),
+                    )
+            })
+    }
+
+    fn set_thumbnails(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.thumbnails = on;
+        let saved = self.db.set_setting("slide_view", if on { "thumbnails" } else { "list" });
+        self.report(saved, window, cx);
+        self.scroll_target = self.cue.or(self.live_ix);
+        cx.notify();
+    }
+
+    fn render_list(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(ix) = self.scroll_target.take() {
+            self.slides_scroll.scroll_to_item(ix);
+        }
         let theme = cx.theme();
-        let list = v_flex()
+        v_flex()
             .id("slides")
             .flex_1()
             .min_h_0()
@@ -672,48 +793,98 @@ impl Operator {
                         this.show(ix, cx);
                     }))
             }))
-            .when(self.slides.is_empty(), |d| {
-                d.child(empty_state(
-                    IconName::Presentation,
-                    "Nothing loaded",
-                    "Pick a song, or look up a Bible passage.",
-                    cx,
-                ))
-            });
-
-        let hints: &[(&str, &str)] = if self.chapter.is_some() {
-            &[("→", "next"), ("←", "previous"), ("+", "add verse"), ("Esc", "clear")]
-        } else {
-            &[("→", "next"), ("←", "previous"), ("C", "chorus"), ("1–9", "verse"), ("Esc", "clear")]
-        };
-        v_flex()
-            .size_full()
-            .min_w_0()
-            .children(header)
-            .child(list)
-            .child(
-                h_flex()
-                    .flex_none()
-                    .gap_3()
-                    .px_3()
-                    .py_1p5()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .border_t_1()
-                    .border_color(cx.theme().border)
-                    .children(hints.iter().map(|(key, what)| {
-                        h_flex().gap_1().child(Kbd::label(*key)).child(*what)
-                    })),
-            )
             .into_any_element()
     }
 
-    fn render_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let aspect = self.output_target(cx).map_or(16. / 9., |d| {
+    /// Slides as real renders in a grid. Virtualised by row: only visible thumbnails render.
+    fn render_grid(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        // The grid's width from the last layout; the first frame guesses and corrects itself.
+        let width = self.grid_scroll.0.borrow().last_item_size.map_or(600., |s| f32::from(s.item.width));
+        let (cols, thumb_w) = grid_layout(width);
+        if let Some(ix) = self.scroll_target.take() {
+            self.grid_scroll.scroll_to_item(ix / cols, ScrollStrategy::Nearest);
+        }
+        let aspect = self.output_aspect(cx);
+        let rows = self.slides.len().div_ceil(cols);
+        uniform_list(
+            "slide-grid",
+            rows,
+            cx.processor(move |this, range: Range<usize>, window, cx| {
+                if this.grid_scroll.0.borrow().last_item_size.is_some_and(|s| f32::from(s.item.width) != width) {
+                    window.request_animation_frame();
+                }
+                range
+                    .map(|row| {
+                        let slides = row * cols..((row + 1) * cols).min(this.slides.len());
+                        h_flex()
+                            .items_start()
+                            .gap(px(GRID_GAP))
+                            .pb(px(GRID_GAP))
+                            .children(slides.map(|ix| this.render_thumb(ix, thumb_w, aspect, window, cx)))
+                    })
+                    .collect::<Vec<_>>()
+            }),
+        )
+        .track_scroll(&self.grid_scroll)
+        .flex_1()
+        .min_h_0()
+        .p_2()
+        .into_any_element()
+    }
+
+    fn render_thumb(&self, ix: usize, w: f32, aspect: f32, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let (is_live, is_cue) = (Some(ix) == self.live_ix, Some(ix) == self.cue);
+        let label = self.slides[ix].label.clone();
+        let inner = size(px(w - 4.), px((w - 4.) / aspect));
+        let slide = render_slide(&self.slide_live(ix).unwrap_or_default(), inner, window, cx);
+        let theme = cx.theme();
+        let border = match (is_live, is_cue) {
+            (true, _) => rgb(LIVE_RED).into(),
+            (false, true) => theme.primary,
+            _ => transparent_black(),
+        };
+        let hover = theme.muted_foreground;
+        v_flex()
+            .id(("thumb", ix))
+            .w(px(w))
+            .gap_1()
+            .cursor_pointer()
+            .child(
+                div()
+                    .w(px(w))
+                    .h(inner.height + px(4.))
+                    .rounded_md()
+                    .overflow_hidden()
+                    .border_2()
+                    .border_color(border)
+                    .when(!is_live && !is_cue, |d| d.hover(|d| d.border_color(hover)))
+                    .child(slide),
+            )
+            .child(
+                h_flex()
+                    .h_5()
+                    .gap_1()
+                    .when(!label.is_empty(), |d| d.child(section_pill(&label, section_kind(&label).0)))
+                    .child(div().flex_1())
+                    .when(is_live, |d| d.child(tag("LIVE", rgb(LIVE_RED).into(), white())))
+                    .when(is_cue, |d| d.child(tag("NEXT", theme.primary, theme.primary_foreground))),
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                window.focus(&this.focus, cx);
+                this.show(ix, cx);
+            }))
+    }
+
+    /// Width / height of the output display, so previews and thumbnails match it.
+    fn output_aspect(&self, cx: &App) -> f32 {
+        self.output_target(cx).map_or(16. / 9., |d| {
             let b = d.bounds();
             f32::from(b.size.width) / f32::from(b.size.height).max(1.)
-        });
-        let preview = size(px(320.), px(320. / aspect));
+        })
+    }
+
+    fn render_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let preview = size(px(320.), px(320. / self.output_aspect(cx)));
         let live = self.live.read(cx).clone();
         let next = match (self.cue, self.live_ix) {
             (Some(cue), _) => Some(cue),
@@ -739,7 +910,14 @@ impl Operator {
         let heading = |label: &'static str| {
             div().text_xs().font_semibold().text_color(cx.theme().muted_foreground).child(label)
         };
-        let live_border = (open && !live.text.is_empty()).then(|| rgb(LIVE_RED).into());
+        let live_border = (open && !live.text.is_empty() && !live.black).then(|| rgb(LIVE_RED).into());
+        let overlay = if live.black {
+            Some(tag("BLACK · . to restore", cx.theme().secondary, cx.theme().secondary_foreground))
+        } else if self.cleared {
+            Some(tag("CLEARED · Esc to show", cx.theme().warning, cx.theme().warning_foreground))
+        } else {
+            None
+        };
         v_flex()
             .size_full()
             .gap_2()
@@ -749,16 +927,8 @@ impl Operator {
                 div()
                     .relative()
                     .child(frame(live_slide, live_border))
-                    .when(self.cleared, |d| {
-                        d.child(
-                            div()
-                                .absolute()
-                                .inset_0()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .child(tag("CLEARED · Esc to show", cx.theme().warning, cx.theme().warning_foreground)),
-                        )
+                    .when_some(overlay, |d, overlay| {
+                        d.child(div().absolute().inset_0().flex().items_center().justify_center().child(overlay))
                     }),
             )
             .when(!open, |d| {
@@ -770,7 +940,8 @@ impl Operator {
                 )
             })
             .child(div().pt_2().child(heading("NEXT")))
-            .child(frame(next_slide, None).opacity(0.85))
+            // Dimmed with an overlay: `.opacity()` doesn't fade a video background.
+            .child(frame(next_slide.child(div().absolute().inset_0().bg(black().opacity(0.15))), None))
     }
 }
 
@@ -786,7 +957,7 @@ impl Render for Operator {
             .on_action(cx.listener(Self::last))
             .on_action(cx.listener(Self::toggle_clear))
             .on_action(cx.listener(Self::toggle_output))
-            .on_action(cx.listener(Self::open_settings))
+            .on_action(cx.listener(|_, _: &OpenSettings, _, cx| settings::open(Section::General, cx)))
             .on_action(cx.listener(|this, _: &NewSong, window, cx| this.edit_song(Song::default(), window, cx)))
             .on_action(cx.listener(|this, _: &SaveSong, window, cx| this.save_song(window, cx)))
             .on_action(cx.listener(|this, _: &ShowSongs, window, cx| this.set_tab(0, window, cx)))
@@ -852,7 +1023,7 @@ fn section_pill(label: &SharedString, kind: SectionKind) -> impl IntoElement {
         .child(label.clone())
 }
 
-fn tag(text: &'static str, bg: Hsla, fg: Hsla) -> impl IntoElement {
+fn tag(text: &'static str, bg: Hsla, fg: Hsla) -> Div {
     div()
         .px_1p5()
         .rounded_sm()
@@ -863,19 +1034,20 @@ fn tag(text: &'static str, bg: Hsla, fg: Hsla) -> impl IntoElement {
         .child(text)
 }
 
-fn status_badge(open: bool, cleared: bool, empty: bool, cx: &App) -> impl IntoElement {
-    let (color, text): (Hsla, &str) = match (open, cleared, empty) {
-        (false, _, _) => (cx.theme().muted_foreground, "Output hidden"),
-        (true, true, _) => (cx.theme().warning, "Cleared"),
-        (true, false, true) => (cx.theme().muted_foreground, "Nothing on screen"),
-        (true, false, false) => (rgb(LIVE_RED).into(), "Live"),
+fn status_badge(open: bool, cleared: bool, black: bool, empty: bool, cx: &App) -> impl IntoElement {
+    let (color, text): (Hsla, &str) = match (open, black, cleared, empty) {
+        (false, ..) => (cx.theme().muted_foreground, "Output hidden"),
+        (true, true, ..) => (gpui_kit::black(), "Black"),
+        (true, false, true, _) => (cx.theme().warning, "Cleared"),
+        (true, false, false, true) => (cx.theme().muted_foreground, "Nothing on screen"),
+        (true, false, false, false) => (rgb(LIVE_RED).into(), "Live"),
     };
     h_flex()
         .gap_1p5()
         .px_2()
         .text_xs()
         .text_color(cx.theme().muted_foreground)
-        .child(div().size_2().rounded_full().bg(color))
+        .child(div().size_2().rounded_full().bg(color).border_1().border_color(cx.theme().muted_foreground.opacity(0.5)))
         .child(text)
 }
 
@@ -891,10 +1063,33 @@ fn empty_state(icon: IconName, title: &'static str, body: &'static str, cx: &App
         .child(div().text_sm().text_color(cx.theme().muted_foreground).child(body))
 }
 
-fn field(label: &'static str, help: &'static str, input: &Entity<InputState>, cx: &App) -> impl IntoElement {
-    v_flex()
-        .gap_1()
-        .child(div().text_sm().font_medium().child(label))
-        .child(Input::new(input))
-        .child(div().text_xs().text_color(cx.theme().muted_foreground).child(help))
+/// The song's own theme id, or None when it uses the default song theme (also when its theme
+/// was deleted).
+fn own_theme(theme_id: Option<i64>, themes: &[Arc<Theme>]) -> Option<i64> {
+    theme_id.filter(|id| themes.iter().any(|t| t.id == *id))
+}
+
+/// Columns and thumbnail width for a grid `width` px wide: as many thumbnails of at least
+/// MIN_THUMB as fit, stretched to fill the row.
+fn grid_layout(width: f32) -> (usize, f32) {
+    let cols = ((width + GRID_GAP) / (MIN_THUMB + GRID_GAP)).floor().max(1.) as usize;
+    (cols, ((width - GRID_GAP * (cols - 1) as f32) / cols as f32).max(MIN_THUMB / 4.))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{GRID_GAP, MIN_THUMB, grid_layout};
+
+    #[test]
+    fn grid_fills_the_width() {
+        for width in [120., 200., 407., 408., 600., 1000., 1700.] {
+            let (cols, w) = grid_layout(width);
+            assert!(cols >= 1);
+            assert!(cols == 1 || w >= MIN_THUMB, "{width}: {cols} x {w}");
+            assert!((w * cols as f32 + GRID_GAP * (cols - 1) as f32 - width).abs() < 0.01 || width < MIN_THUMB);
+        }
+        assert_eq!(grid_layout(407.).0, 1);
+        assert_eq!(grid_layout(408.).0, 2);
+        assert_eq!(grid_layout(1000.).0, 4);
+    }
 }
