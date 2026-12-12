@@ -42,6 +42,9 @@ struct Content {
     name: String,
     /// `yyyy-mm-dd`; None = undated.
     date: Option<String>,
+    /// Start time in minutes after local midnight; None = none. Item lengths travel in the items.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    start: Option<u32>,
     /// Each item's JSON as stored (`ServiceItem`, note included), an unknown kind's as it was.
     items: Vec<Value>,
     /// The songs the items name, as `Song` JSON with their ids in the exporting library.
@@ -132,9 +135,9 @@ pub struct Packed {
 
 /// Packs service `id` with the songs, themes and verse text its items use.
 pub fn pack(db: &Db, id: i64) -> Result<Packed> {
-    let (_, name, date) = db.services()?.into_iter().find(|s| s.0 == id).context("the service no longer exists")?;
+    let (_, name, date, start) = db.services()?.into_iter().find(|s| s.0 == id).context("the service no longer exists")?;
     let bibles = db.bibles()?;
-    let mut content = Content { name, date, ..Content::default() };
+    let mut content = Content { name, date, start, ..Content::default() };
     let (mut song_ids, mut theme_ids, mut media_ids) = (vec![], vec![], vec![]);
     for it in db.service_items(id)? {
         let value = match &it.item {
@@ -473,6 +476,8 @@ fn import_into(db: &Db, package: &Package, name: &str, copied: &mut Vec<PathBuf>
     if let Some(date) = content.date.as_deref().filter(|d| is_iso_date(d)) {
         db.set_service_date(id, Some(date))?;
     }
+    // Untrusted: a time of day or nothing.
+    db.set_service_start(id, content.start.filter(|&m| m < 24 * 60))?;
     db.insert_service_rows(id, &rows)?;
     Ok((id, summary))
 }
@@ -722,11 +727,13 @@ mod tests {
         let great = a.save_song(&song("How Great", "O Lord my God")).unwrap();
         let service = a.create_service("Sunday").unwrap();
         a.set_service_date(service, Some("2026-12-13")).unwrap();
+        a.set_service_start(service, Some(10 * 60 + 30)).unwrap();
         let unknown = r#"{"kind":"poll","question":"Coffee?","note":"from the future"}"#;
         let items = vec![
             ServiceItem::new(Item::Header { title: "Worship".into() }),
             ServiceItem {
                 note: "Start in G".into(),
+                planned_minutes: Some(4),
                 ..ServiceItem::new(Item::Song {
                     song_id: grace,
                     title: "Amazing Grace".into(),
@@ -771,7 +778,7 @@ mod tests {
         };
         assert_eq!(summary, expected);
         assert!(summary.message("Sunday").starts_with("Imported \"Sunday\": 1 song added, 1 song already in the library"));
-        assert_eq!(b.services().unwrap()[0], (id, "Sunday".to_string(), Some("2026-12-13".to_string())));
+        assert_eq!(b.services().unwrap()[0], (id, "Sunday".to_string(), Some("2026-12-13".to_string()), Some(630)));
 
         let themes = b.themes().unwrap();
         let named = |name: &str| themes.iter().find(|t| t.name == name).unwrap_or_else(|| panic!("no theme {name}"));
@@ -790,7 +797,9 @@ mod tests {
         // The item's own choices come along, its theme mapped to the copy here.
         assert_eq!((arrangement.as_deref(), theme_id, max_lines), (Some("Short"), Some(named("Plain (imported)").id), Some(1)));
         assert!(hide_translation);
-        assert_eq!(got[1].note, "Start in G");
+        assert_eq!((got[1].note.as_str(), got[1].planned_minutes), ("Start in G", Some(4)));
+        // Items without a length arrive without one.
+        assert!(got[2..].iter().all(|it| it.planned_minutes.is_none()));
         let b_grace = b.song(song_id).unwrap().unwrap();
         assert_eq!((b_grace.key.as_str(), b_grace.tempo, b_grace.tags.as_str()), ("G", 72, "hymn, grace"));
         assert_eq!((b_grace.notes.as_str(), b_grace.max_lines, b_grace.theme_id), ("Slow intro", Some(2), Some(named("Blue").id)));
@@ -903,7 +912,7 @@ mod tests {
     #[test]
     fn a_newer_package_imports_what_this_version_knows() {
         let content = r#"{
-            "name": "Future", "date": "next sunday", "playlists": [1, 2],
+            "name": "Future", "date": "next sunday", "start": 1440, "playlists": [1, 2],
             "items": [
                 {"kind": "song", "song_id": 7, "title": "Grace", "arrangement": "Short"},
                 {"kind": "hologram", "id": 3},
@@ -919,7 +928,7 @@ mod tests {
         assert!(summary.newer && summary.warn());
         // The song without a title, the item without a kind and the broken theme.
         assert_eq!((summary.songs_added, summary.skipped), (1, 3));
-        assert_eq!(db.services().unwrap()[0], (id, "Future".to_string(), None));
+        assert_eq!(db.services().unwrap()[0], (id, "Future".to_string(), None, None));
         let items = db.service_items(id).unwrap();
         assert_eq!(items.len(), 2);
         let grace = db.search_songs("Grace").unwrap()[0].id;

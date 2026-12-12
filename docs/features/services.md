@@ -1,14 +1,15 @@
 # Services
 
-Service orders (set lists): the Service tab, running through items, custom slides, countdowns, headers, notes, service dates and the readiness check. Cross-cutting rules: [data.md](../agents/data.md), [ui.md](../agents/ui.md), [rendering.md](../agents/rendering.md).
+Service orders (set lists): the Service tab, running through items, custom slides, countdowns, headers, notes, service dates, run-down timing and the readiness check. Cross-cutting rules: [data.md](../agents/data.md), [ui.md](../agents/ui.md), [rendering.md](../agents/rendering.md).
 
 ## Source
 
 | Concern | Source |
 |---|---|
 | Service tab, run-through, item editor, countdown ticker, dates and their order | [operator/service.rs](../../src/operator/service.rs) |
+| Run-down timing: start time, lengths, planned starts, pace | `choose_start`, `edit_length`, `planned_starts`, `service_pace`, `planned_left`, `pace` in [operator/service.rs](../../src/operator/service.rs) |
 | *Check service…* (problem finder and its dialog) | `problems`, `check_service` in [operator/readiness.rs](../../src/operator/readiness.rs) |
-| `Item`, `ServiceItem`, storage and queries | `Item`, `services`, `create_service`, `set_service_date`, `duplicate_service`, `service_items`, `save_service_items` and neighbours in [db.rs](../../src/db.rs) |
+| `Item`, `ServiceItem`, storage and queries | `Item`, `services`, `create_service`, `set_service_date`, `set_service_start`, `duplicate_service`, `service_items`, `save_service_items` and neighbours in [db.rs](../../src/db.rs) |
 | Adding from Songs and Bible (right-click) | `render_songs` in [operator/songs.rs](../../src/operator/songs.rs), `add_menu` in [operator/scripture.rs](../../src/operator/scripture.rs) |
 | Next at an item's end, `]`/`[`, Enter, Backspace actions and bindings | `step`, `bind_keys` in [operator/mod.rs](../../src/operator/mod.rs) |
 | Countdown on the output | `Live.countdown`, `fades` in [output.rs](../../src/output.rs) |
@@ -19,7 +20,9 @@ Service orders (set lists): the Service tab, running through items, custom slide
 ## Data
 
 - Tables `services` and `service_items` (migration v5); v7 adds the nullable `services.date` (`yyyy-mm-dd`, NULL = undated). An item is JSON in `data`, tagged by `kind` (`Item` with `#[serde(tag = "kind")]`); deleting a service cascades to its items.
-- The row JSON is a `ServiceItem`: the item's fields flattened, plus an optional `note` (`#[serde(default)]`, omitted when empty), so notes needed no migration. Build new items with `ServiceItem::new`.
+- The row JSON is a `ServiceItem`: the item's fields flattened, plus an optional `note` (`#[serde(default)]`, omitted when empty) and `planned_minutes` (omitted when None), so neither needed a migration. Build new items with `ServiceItem::new`.
+- Trap: `ServiceItem` fields share the JSON object with the item's. Never name one like an item field: `minutes` would swallow a countdown's.
+- v12 adds the nullable `services.start` (minutes after local midnight, NULL = none). `services()` returns `ServiceRow` (id, name, date, start); *Duplicate service* copies the start.
 - Saving rewrites the service's whole item list in one transaction, keeping item ids: add, reorder, edit, remove and undo all go through that one path (`save_service` in the UI).
 - Trap: `INTEGER PRIMARY KEY` without `AUTOINCREMENT`, so a new row takes the highest id + 1 and a deleted highest id comes back. `save_service_items` writes kept ids before new rows, else a new item inserted before kept ones hits a UNIQUE error. Never hold an id of a removed item: the UI uses `REMOVED` (0) instead, and Undo restores with a new id.
 - Songs and passages are **references**, not copies: edits to the song show up. A song item keeps its title at add time so a deleted song still lists by name, as unavailable; a passage keeps its reference label.
@@ -100,11 +103,20 @@ Two separate states (`service_sel`, `service_resume` in [operator/mod.rs](../../
 - Their editor takes over the centre pane like the song editor (Save/Cancel, ⌘S, discard prompt, live preview). Minutes use the kit `NumberInput` with an inline error; Save and ⌘S do nothing while it is invalid. The time uses the kit `TimeField` (12- or 24-hour from the locale), wrapped in an `Input` key context so the slide keys stay off while typing.
 - Saving never hijacks the next press (`save_item`): the loaded item is rebuilt in place like a theme change (live slide and cue kept, output untouched until the next slide); another or a new item is only selected while the loaded item has a slide on screen, else it is loaded cued.
 
+## Run-down timing
+
+- **Planning.** *Set start time…* (services menu, or a click on the timing line) sets `services.start` in a kit `TimeField`; *No start time* clears it. *Length…* in a row's menu sets `planned_minutes` (1–999, empty removes; not for headers or unknown items).
+- **Headers carry no length**: a section takes as long as its items (`planned_lengths` ignores a header's even if a package brings one). An item without a length takes none, so the times after it assume it is instant; *Check service…* warns about it once any item has a length.
+- `planned_starts` adds the lengths before each row to the start. Rows show "10:05 · 5 min" (a header: its section's start). The line under the title shows `run_label` ("10:00–11:15 · 75 min").
+- **Live.** Loading a service item records `loaded_at` (id, `Instant`, local seconds of the day; reloading it keeps it). `service_pace` compares that with the item's planned start: "On time", "3 min behind" (warning colour), "2 min ahead", to the nearest minute.
+- **When the service has started**: an item was loaded from the service at or after its start time, on its date (today, or undated). An item loaded earlier (a pre-service loop) shows no pace. Times of day only: a service past midnight reads wrong (`shortcut:` on `pace`).
+- The stage shows the loaded item's planned time left (`planned_left`: length minus time since loaded) and the next item's length ([stage](stage.md#layouts-timers-and-message)); the run sheet prints the times ([print](print.md)); packages carry the start ([packages](packages.md)).
+
 ## Check service
 
-- `problems` is pure over the entries and a `Lookup` (song by id, `Prefs` themes, a file-exists check, the installed Bibles, media-bin files by id, and the minutes since midnight only when the service is dated today). It presents each song item in its choices, then reports deleted songs, a named arrangement the song no longer has, removed translations (the entry's `available`) and second translations, `arrangement_problems` of the order it plays, a theme image or video missing on disk (theme picked as loading would), empty custom slides whose theme has no image or video, media files deleted from the bin or missing from `media/`, `until` countdowns already past on the service day and unknown items; missing CCLI number or copyright are warnings.
+- `problems` is pure over the entries and a `Lookup` (song by id, `Prefs` themes, a file-exists check, the installed Bibles, media-bin files by id, and the minutes since midnight only when the service is dated today). It presents each song item in its choices, then reports deleted songs, a named arrangement the song no longer has, removed translations (the entry's `available`) and second translations, `arrangement_problems` of the order it plays, a theme image or video missing on disk (theme picked as loading would), empty custom slides whose theme has no image or video, media files deleted from the bin or missing from `media/`, `until` countdowns already past on the service day and unknown items; missing CCLI number or copyright, and items without a length in a service where some have one, are warnings.
 - `check_service` lists them in a dialog, each named "3. Amazing Grace", with a button that selects the item and opens its editor when `edit_label` has one (else *Select*); nothing found shows an all-good line. The list is a snapshot taken when it opens.
 
 ## Tests
 
-`db.rs` tests cover service CRUD with every item kind, duplicating a service, song items' choices (JSON round trip, older rows, duplicating) and `Item::present`, a countdown saved without `until`, reordering, inserting before kept ids, unknown items, notes and headers in the row JSON, service dates and the v4→v5 and v5→v7 migrations; `operator/service.rs` tests cover clock rounding, minutes parsing, time-left until a time of day, custom-text splitting, stepping from the resume point and over headers, numbering, removing the resume point, the Undo index, unique service names, the added-item wording, date arithmetic, the services' date order and the launch choice; `operator/readiness.rs` tests cover the problem finder, song items included; `operator/arrangements.rs` tests the choice lists; `output.rs` tests cover countdown ticks not fading. Drawing, drag and drop, the menus, dialogs, renaming, Undo and the editor are not covered by tests.
+`db.rs` tests cover service CRUD with every item kind, start times and planned lengths (byte-identical JSON without one, no clash with a countdown's `minutes`), the v11→v12 migration, duplicating a service, song items' choices (JSON round trip, older rows, duplicating) and `Item::present`, a countdown saved without `until`, reordering, inserting before kept ids, unknown items, notes and headers in the row JSON, service dates and the v4→v5 and v5→v7 migrations; `operator/service.rs` tests cover clock rounding, minutes parsing, time-left until a time of day, custom-text splitting, stepping from the resume point and over headers, numbering, removing the resume point, the Undo index, unique service names, the added-item wording, date arithmetic, the services' date order and the launch choice, planned starts across headers and items without a length, pace and timing labels; `operator/readiness.rs` tests cover the problem finder, song items and missing lengths included; `operator/arrangements.rs` tests the choice lists; `output.rs` tests cover countdown ticks not fading. Drawing, drag and drop, the menus, dialogs, renaming, Undo and the editor are not covered by tests. The run-down timing UI (start time dialog, *Length…*, the timing line and pace) was not checked in the running app.

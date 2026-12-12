@@ -192,6 +192,9 @@ pub struct Operator {
     loaded_item: Option<i64>,
     /// Service item whose slide went to the output last.
     live_item: Option<i64>,
+    /// The service item loaded last from the service, when (for its planned time left) and at what
+    /// local second of the day (for the service's pace against its start time).
+    loaded_at: Option<(i64, Instant, f64)>,
     /// The last `first_slide` read for `up_next` (`next_first_slide`).
     next_slide: RefCell<NextSlideCache>,
     /// A custom slide or countdown loaded from the service.
@@ -307,6 +310,7 @@ impl Operator {
             service_resume: None,
             loaded_item: None,
             live_item: None,
+            loaded_at: None,
             next_slide: RefCell::default(),
             custom: None,
             song_item: None,
