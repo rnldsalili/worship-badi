@@ -2,7 +2,6 @@
 use super::*;
 use crate::song;
 use gpui_kit::component::Placement;
-use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::button::{ButtonCustomVariant, ButtonVariant};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::base::input::{MoveDown, MoveUp};
@@ -670,7 +669,8 @@ impl Operator {
             .gap_1()
             // Three whole rows of 20 pt chips at most, the rest a scroll away: never a row cut in half.
             .max_h(px(3. * 20. + 2. * 4. + 8.))
-            .overflow_y_scrollbar()
+            .content_start()
+            .overflow_y_scroll()
             .children(self.song_list.tags.iter().enumerate().map(|(ix, tag)| {
                 let on = filter.iter().any(|f| same_tag(f, tag));
                 let t = tag.clone();
