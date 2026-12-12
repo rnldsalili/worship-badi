@@ -4,6 +4,7 @@ mod commands;
 mod controls;
 mod output_layers;
 mod output_window;
+mod packages;
 mod palette;
 mod print;
 mod readiness;
@@ -770,6 +771,7 @@ impl Operator {
             .child(self.render_live_controls(cx))
             .children(self.render_message_pill(cx))
             .child(div().flex_1())
+            .children(self.render_inbox(cx))
             .child(status_badge(
                 open,
                 waiting,

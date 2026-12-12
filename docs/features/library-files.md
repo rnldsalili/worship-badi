@@ -12,6 +12,7 @@ Song import and export, and backing up or restoring the whole library. Cross-cut
 | Automatic backups: names, due check, pruning; scheduling and settings | `auto_backup_due`, `Snapshot::write_auto` in [backup.rs](../../src/backup.rs); `start_auto_backups`, `AutoBackup` in [settings/library.rs](../../src/settings/library.rs) |
 | Settings → Library page, pickers, confirm dialog, relaunch | [settings/library.rs](../../src/settings/library.rs) |
 | Batch insert, schema version, consistent copy | `add_songs`, `schema_version`, `vacuum_into` in [db.rs](../../src/db.rs) |
+| *Inbox folder* row (service packages and song files from a shared folder) | `inbox_rows` in [settings/library.rs](../../src/settings/library.rs); detail in [packages](packages.md#inbox) |
 
 ## Import and export
 
@@ -22,7 +23,7 @@ Song import and export, and backing up or restoring the whole library. Cross-cut
 - Databases open read-only and are told apart by their tables: OpenLP (`songs` + `authors_songs`), EasyWorship (`song`, with `SongWords.db` beside it; picking `SongWords.db` itself is refused with a hint). Each importer's doc comment lists the tables, columns and protobuf field numbers it relies on.
 - Word and PowerPoint files are unpacked with `/usr/bin/ditto` into a temp folder. A Word document's text goes back through `parse` as a `.txt` file (title line, headings, blank paragraphs between slides); slides follow the `presentation.xml` order and the file name is the title. Their size limit is `MAX_OFFICE`, not the 1 MB one.
 - EasyWorship words and ProPresenter text are RTF: `songimport/rtf.rs` reads `\'hh` as Windows-1252 whatever the code page says, and a `\u` surrogate pair (an emoji) comes out as U+FFFD (both marked `shortcut:`).
-- A song whose title and lyrics match one already in the library, or earlier in the same batch (case and surrounding whitespace ignored), is skipped. `add_songs` inserts the batch in one transaction; a file that fails to parse never stops the rest.
+- A song whose title and lyrics match one already in the library, or earlier in the same batch (case and surrounding whitespace ignored, `db::song_key`, also used by service packages), is skipped. `add_songs` inserts the batch in one transaction; a file that fails to parse never stops the rest.
 - After an import, Settings notifies `Prefs`; the operator's `Prefs` observer reloads the song list as well as restyling.
 - Export writes one file per song, never overwriting (`Title (2).xml`): Settings → Library → Export songs → *OpenLyrics…* (`export_all`) or *ChordPro…* (`export_chordpro`, `.cho`). The OpenLyrics writers field goes out as a single `<author>` so it round-trips exactly. Both round-trips are tested.
 - **Chords** ([songs](songs.md#chords)) survive import and export. ChordPro import keeps them inline and keeps chord-only lines (tabs, `#` comments and `[*annotations]` dropped; a lone chord line is dropped, since it would read as a section); it also reads `{key}` and `{tempo}`. OpenLyrics `<chord name>` (0.8) and `<chord root structure bass>` (0.9, `min7`→`m7`, `dom7`→`7`) become inline tokens and export writes `<chord name="…"/>`. OpenLP's inline `[G]` chords are kept. `tidy` tells markers from lyric lines with `chords::is_section`.

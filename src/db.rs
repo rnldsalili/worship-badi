@@ -6,7 +6,9 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-#[derive(Clone, Debug, Default, PartialEq)]
+// Serde for service packages (`package.rs`): a field added later needs only a default.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Song {
     /// 0 = not yet saved.
     pub id: i64,
@@ -584,7 +586,7 @@ impl Db {
     /// already there or earlier in `songs` (ignoring case and surrounding whitespace). Returns
     /// how many were added.
     pub fn add_songs(&self, songs: &[Song]) -> Result<usize> {
-        let key = |title: &str, lyrics: &str| (title.trim().to_lowercase(), lyrics.trim().to_lowercase());
+        let key = song_key;
         let tx = self.conn.unchecked_transaction()?;
         let mut seen = std::collections::HashSet::new();
         {
@@ -856,6 +858,33 @@ impl Db {
         }
         tx.commit()?;
         Ok(ids)
+    }
+}
+
+/// What makes two songs duplicates for an import: title and lyrics, ignoring case and
+/// surrounding whitespace (`add_songs`, service packages).
+pub fn song_key(title: &str, lyrics: &str) -> (String, String) {
+    (title.trim().to_lowercase(), lyrics.trim().to_lowercase())
+}
+
+/// Service packages (`package.rs`): one transaction around many calls.
+impl Db {
+    /// Runs `f` in one transaction, committed only when it returns Ok. `f` must not call a method
+    /// that opens its own transaction (`add_songs`, `save_service_items`, `import_bible`…).
+    pub fn in_transaction<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
+        let tx = self.conn.unchecked_transaction()?;
+        let value = f()?;
+        tx.commit()?;
+        Ok(value)
+    }
+
+    /// Writes item rows, JSON as stored, as the whole list of the new, empty service `service`.
+    pub fn insert_service_rows(&self, service: i64, rows: &[String]) -> Result<()> {
+        let mut stmt = self.conn.prepare("INSERT INTO service_items (service_id, position, data) VALUES (?1, ?2, ?3)")?;
+        for (position, data) in rows.iter().enumerate() {
+            stmt.execute(params![service, position as i64, data])?;
+        }
+        Ok(())
     }
 }
 
