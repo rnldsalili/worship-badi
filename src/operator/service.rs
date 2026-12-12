@@ -4,7 +4,10 @@ use crate::bible::Reference;
 use crate::db::ServiceItem;
 use gpui_kit::component::Disableable;
 use gpui_kit::component::button::ButtonVariant;
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::component::input::{InputEvent, NumberInput, Textarea, TextareaState};
+use gpui_kit::component::time_field::{HourCycle, TimeField, TimeFieldState};
+use objc2::rc::Retained;
+use objc2_foundation::{NSDate, NSDateFormatter, NSDateFormatterStyle, NSTimeZone};
 use std::time::Duration;
 
 /// A countdown is at most this long, in minutes.
@@ -30,6 +33,9 @@ pub(super) struct ItemEditor {
     title: Entity<InputState>,
     text: Entity<TextareaState>,
     minutes: Entity<InputState>,
+    /// A countdown until a time of day (`time`), rather than for `minutes`.
+    until: bool,
+    time: Entity<TimeFieldState>,
     /// None = the default song theme.
     theme_id: Option<i64>,
 }
@@ -38,14 +44,24 @@ impl ItemEditor {
     fn value(&self, cx: &App) -> Item {
         let title = self.title.read(cx).value().to_string();
         match self.original {
-            Item::Countdown { .. } => Item::Countdown {
-                label: title,
-                // Not a number: 0, which saving refuses.
-                minutes: self.minutes.read(cx).value().trim().parse().unwrap_or(0),
-                theme_id: self.theme_id,
-            },
+            Item::Countdown { .. } => {
+                let time = self.time.read(cx).time();
+                Item::Countdown {
+                    label: title,
+                    // Not valid: 0, which `error` refuses in minutes mode.
+                    minutes: parse_minutes(&self.minutes.read(cx).value()).unwrap_or(0),
+                    until: self.until.then(|| time.hour() as u32 * 60 + time.minute() as u32),
+                    theme_id: self.theme_id,
+                }
+            }
             _ => Item::Custom { title, text: self.text.read(cx).value().to_string(), theme_id: self.theme_id },
         }
+    }
+
+    /// Why it can't be saved: a countdown's minutes that aren't a whole number in range.
+    fn error(&self, cx: &App) -> Option<&'static str> {
+        let minutes = matches!(self.original, Item::Countdown { .. }) && !self.until;
+        (minutes && parse_minutes(&self.minutes.read(cx).value()).is_none()).then_some("Whole minutes, 1 to 999")
     }
 
     pub(super) fn dirty(&self, cx: &App) -> bool {
@@ -108,8 +124,12 @@ impl Operator {
                 None => (label.clone(), "Translation removed".into(), false),
             },
             Item::Custom { title, .. } => (named(title, "Custom slide"), "Custom slide".into(), true),
-            Item::Countdown { label, minutes, .. } => {
-                (named(label, "Countdown"), format!("Countdown · {minutes} min"), true)
+            Item::Countdown { label, minutes, until, .. } => {
+                let detail = match until {
+                    Some(until) => format!("Countdown · until {}", time_label(*until)),
+                    None => format!("Countdown · {minutes} min"),
+                };
+                (named(label, "Countdown"), detail, true)
             }
             Item::Unknown => ("Unknown item".into(), "Saved by a newer version".into(), false),
         };
@@ -360,7 +380,9 @@ impl Operator {
         };
         let slide = slides.get(ix)?;
         let footer = if ix == 0 { footer } else { "".into() };
-        let (text, caption) = (slide.text.clone(), slide.caption.clone());
+        // A countdown shown earlier resumes when loaded.
+        let text = self.countdowns.get(&entry.id).map_or(slide.text.clone(), |&end| clock(end).into());
+        let caption = slide.caption.clone();
         let live = Live { text, caption, footer, group, theme, ..Live::default() };
         Some((live, slide.label.clone()))
     }
@@ -411,14 +433,33 @@ impl Operator {
 
     // ---- countdown ---------------------------------------------------------------------
 
-    /// Starts the loaded countdown the first time it is shown; showing it again (after Esc)
-    /// keeps its time. Loading it again restarts it.
+    /// Starts the loaded countdown the first time it is shown. Showing it again (after Esc) or
+    /// loading it again keeps its time; Restart and saving a new length start it over.
     pub(super) fn start_countdown(&mut self) {
-        if let Some(Item::Countdown { minutes, .. }) = &self.custom
-            && self.countdown_end.is_none()
-        {
-            let secs = u64::from((*minutes).min(MAX_MINUTES)) * 60;
-            self.countdown_end = Some(Instant::now() + Duration::from_secs(secs));
+        self.countdown_end = self.countdown().or_else(|| ends_at(self.custom.as_ref()?));
+        if let (Some(id), Some(end)) = (self.loaded_item, self.countdown_end) {
+            self.countdowns.insert(id, end);
+        }
+    }
+
+    /// When the loaded countdown reaches 0:00, once it has been shown: since it was loaded, or
+    /// an earlier time it was.
+    pub(super) fn countdown(&self) -> Option<Instant> {
+        self.countdown_end.or_else(|| self.countdowns.get(&self.loaded_item?).copied())
+    }
+
+    /// Restart in the slide header: the loaded countdown starts over, at once if the output shows
+    /// it (also when it was loaded again since). `show` replaces the ticker, so only one runs.
+    pub(super) fn restart_countdown(&mut self, cx: &mut Context<Self>) {
+        let end = self.countdown();
+        self.countdown_end = None;
+        if let Some(id) = self.loaded_item {
+            self.countdowns.remove(&id);
+        }
+        if end.is_some() && self.live.read(cx).countdown == end {
+            self.show(self.live_ix.unwrap_or(0), cx);
+        } else {
+            cx.notify();
         }
     }
 
@@ -463,13 +504,17 @@ impl Operator {
     /// Opens the editor on `item`, service item `id` (0 = a new item).
     fn edit_item(&mut self, id: i64, item: Item, window: &mut Window, cx: &mut Context<Self>) {
         self.unless_unsaved(window, cx, move |this, window, cx| {
-            let (title, text, minutes, theme_id, title_hint) = match &item {
-                Item::Custom { title, text, theme_id } => (title.clone(), text.clone(), 5, *theme_id, "e.g. Welcome"),
-                Item::Countdown { label, minutes, theme_id } => {
-                    (label.clone(), String::new(), *minutes, *theme_id, "e.g. Service starts in")
+            let (title, text, minutes, until, theme_id, title_hint) = match &item {
+                Item::Custom { title, text, theme_id } => {
+                    (title.clone(), text.clone(), 5, None, *theme_id, "e.g. Welcome")
+                }
+                Item::Countdown { label, minutes, until, theme_id } => {
+                    (label.clone(), String::new(), *minutes, *until, *theme_id, "e.g. Service starts in")
                 }
                 _ => return,
             };
+            // Until mode starts at the next whole hour.
+            let time = until.unwrap_or((local_secs_of_day(&NSDate::now()) as u32 / 3600 + 1) % 24 * 60);
             let input = |value: String, placeholder: &'static str, window: &mut Window, cx: &mut Context<Self>| {
                 cx.new(|cx| InputState::new(window, cx).placeholder(placeholder).default_value(value))
             };
@@ -481,7 +526,25 @@ impl Operator {
                         .placeholder("Welcome!\n\nCoffee and tea in the hall after the service")
                         .default_value(text)
                 }),
-                minutes: input(minutes.to_string(), "5", window, cx),
+                minutes: cx.new(|cx| {
+                    InputState::new(window, cx)
+                        .placeholder("5")
+                        .default_value(minutes.to_string())
+                        // Digits only; the up/down buttons stay within 1 to 999.
+                        .validate(|s, _| s.len() <= 3 && s.chars().all(|c| c.is_ascii_digit()))
+                        .min(1.)
+                        .max(f64::from(MAX_MINUTES))
+                }),
+                until: until.is_some(),
+                time: cx.new(|cx| {
+                    let cycle = if twelve_hour() { HourCycle::H12 } else { HourCycle::H23 };
+                    let mut state = TimeFieldState::new(window, cx).hour_cycle(cycle);
+                    let at = state.time().with().hour((time / 60) as i8).minute((time % 60) as i8).build();
+                    if let Ok(at) = at {
+                        state.set_time(at, window, cx);
+                    }
+                    state
+                }),
                 theme_id,
                 original: item.clone(),
             };
@@ -489,6 +552,7 @@ impl Operator {
             cx.observe(&editor.title, |_, _, cx| cx.notify()).detach();
             cx.observe(&editor.text, |_, _, cx| cx.notify()).detach();
             cx.observe(&editor.minutes, |_, _, cx| cx.notify()).detach();
+            cx.observe(&editor.time, |_, _, cx| cx.notify()).detach();
             editor.title.update(cx, |s, cx| s.focus(window, cx));
             this.editor = None;
             this.item_editor = Some(editor);
@@ -496,20 +560,18 @@ impl Operator {
         });
     }
 
-    /// Saves the editor's item and loads it. The output keeps what it shows until the next slide.
+    /// Saves the editor's item without taking over the next press: the loaded item is rebuilt in
+    /// place, another one is only selected while a slide is on screen, else it is loaded. The
+    /// output keeps what it shows until the next slide.
     pub(super) fn save_item(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ed) = &self.item_editor else { return };
-        let (id, item) = (ed.id, ed.value(cx));
-        if let Item::Countdown { minutes, .. } = item
-            && !(1..=MAX_MINUTES).contains(&minutes)
-        {
-            let e = anyhow::anyhow!("A countdown is a whole number of minutes, from 1 to {MAX_MINUTES}");
-            self.report::<()>(Err(e), window, cx);
+        if ed.error(cx).is_some() {
             return;
         }
+        let (id, item, original) = (ed.id, ed.value(cx), ed.original.clone());
         // A new item, or one removed from the open service while it was being edited, is added.
         let saved = if !self.service.iter().any(|e| e.id == id) {
-            self.add_item(item, window, cx)
+            self.add_item(item.clone(), window, cx)
         } else {
             let mut items = self.service_items();
             items.iter_mut().filter(|it| it.id == id).for_each(|it| it.item = item.clone());
@@ -517,10 +579,32 @@ impl Operator {
         };
         let Some(id) = saved else { return };
         self.item_editor = None;
-        if let Some(ix) = self.service.iter().position(|e| e.id == id) {
+        let length = |item: &Item| match item {
+            Item::Countdown { minutes, until, .. } => Some((*minutes, *until)),
+            _ => None,
+        };
+        // A new length starts over the next time it is shown.
+        if length(&item) != length(&original) {
+            self.countdowns.remove(&id);
+            if self.loaded_item == Some(id) {
+                self.countdown_end = None;
+            }
+        }
+        let ix = self.service.iter().position(|e| e.id == id);
+        if self.loaded_item == Some(id) {
+            // Like a theme change: the live slide and the cue stay where they were.
+            self.custom = Some(item);
+            self.build_slides(cx);
+        } else if self.live_ix.is_some() {
+            self.service_sel = Some(id);
+            if let Some(ix) = ix {
+                self.service_scroll.scroll_to_item(ix);
+            }
+        } else if let Some(ix) = ix {
             self.load_entry(ix, window, cx);
         }
         window.focus(&self.focus, cx);
+        cx.notify();
     }
 
     // ---- rendering ---------------------------------------------------------------------
@@ -580,7 +664,8 @@ impl Operator {
                     }))
                 };
                 let custom = Item::Custom { title: String::new(), text: String::new(), theme_id: None };
-                let countdown = Item::Countdown { label: "Service starts in".into(), minutes: 5, theme_id: None };
+                let countdown =
+                    Item::Countdown { label: "Service starts in".into(), minutes: 5, until: None, theme_id: None };
                 item(item(menu, "Custom slide", custom), "Countdown", countdown)
             });
 
@@ -730,8 +815,10 @@ impl Operator {
         let Some(ed) = &self.item_editor else { return div() };
         let item = ed.value(cx);
         let countdown = matches!(item, Item::Countdown { .. });
+        let error = ed.error(cx);
         let prefs = self.prefs.read(cx).clone();
-        let slides = item_slides(&item);
+        // Invalid minutes have no time to preview.
+        let slides = if error.is_some() { vec![] } else { item_slides(&item) };
 
         // Preview cards look like the output.
         let card = size(px(220.), px(220. / self.output_aspect(cx)));
@@ -746,7 +833,7 @@ impl Operator {
             .collect();
 
         let own = own_theme(item_theme(&item), &prefs.themes);
-        let default_label = format!("Song default ({})", theme::pick(&prefs.themes, &[prefs.song_theme]).name);
+        let default_label = format!("Default ({})", theme::pick(&prefs.themes, &[prefs.song_theme]).name);
         let theme_label = if own.is_some() { slide_theme.name.clone() } else { default_label.clone() };
         let choices: Vec<(Option<i64>, SharedString)> = std::iter::once((None, default_label.into()))
             .chain(prefs.themes.iter().map(|t| (Some(t.id), t.name.clone().into())))
@@ -772,8 +859,13 @@ impl Operator {
             });
 
         let theme = cx.theme();
-        let labeled = |label: &'static str, input: AnyElement| {
-            v_flex().gap_1().min_w_0().child(div().text_xs().font_medium().child(label)).child(input)
+        let labeled = |label: &'static str, hint: &'static str, input: AnyElement| {
+            let hint = div().flex_1().min_w_0().text_xs().text_color(theme.muted_foreground).truncate().child(hint);
+            v_flex()
+                .gap_1()
+                .min_w_0()
+                .child(h_flex().gap_2().child(div().text_xs().font_medium().child(label)).child(hint))
+                .child(input)
         };
         let heading = match (ed.id == 0, countdown) {
             (true, false) => "New custom slide",
@@ -803,27 +895,49 @@ impl Operator {
                     .icon(IconName::Save)
                     .label("Save")
                     .tooltip("Save (⌘S)")
+                    .disabled(error.is_some())
                     .on_click(cx.listener(|this, _, window, cx| this.save_item(window, cx))),
             );
 
         let form = if countdown {
+            let mode = ButtonGroup::new("countdown-mode")
+                .outline()
+                .child(Button::new("for").label("For").selected(!ed.until))
+                .child(Button::new("until").label("Until").selected(ed.until))
+                .on_click(cx.listener(|this, clicked: &Vec<usize>, _, cx| {
+                    if let Some(ed) = &mut this.item_editor {
+                        ed.until = clicked.contains(&1);
+                    }
+                    cx.notify();
+                }));
+            let length = if ed.until {
+                // Typing in it must not move slides: the slide keys are off inside an `Input` context.
+                let field = div().key_context("Input").child(TimeField::new(&ed.time));
+                labeled("Time of day", "", field.into_any_element())
+            } else {
+                let field = NumberInput::new(&ed.minutes).accessibility_label("Minutes");
+                labeled("Minutes", "", field.into_any_element())
+            };
+            let hint = match ed.until {
+                true => "The clock starts when you show the slide. Once the time has passed it shows 0:00.",
+                false => "The clock starts when you show the slide, and stops at 0:00.",
+            };
             v_flex()
                 .flex_1()
                 .min_w_0()
                 .gap_3()
-                .child(labeled("Caption", Input::new(&ed.title).into_any_element()))
+                .child(labeled("Caption", "", Input::new(&ed.title).into_any_element()))
                 .child(
                     h_flex()
+                        .items_start()
                         .gap_3()
-                        .child(div().w(px(120.)).child(labeled("Minutes", Input::new(&ed.minutes).into_any_element())))
-                        .child(div().w(px(200.)).child(labeled("Theme", theme_select.into_any_element()))),
+                        .child(labeled("Count down", "", mode.into_any_element()))
+                        .child(v_flex().w(px(140.)).gap_1().child(length).when_some(error, |d, error| {
+                            d.child(div().text_xs().text_color(theme.danger).child(error))
+                        }))
+                        .child(div().w(px(200.)).child(labeled("Theme", "", theme_select.into_any_element()))),
                 )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child("The clock starts when you show the slide, and stops at 0:00."),
-                )
+                .child(div().text_xs().text_color(theme.muted_foreground).child(hint))
         } else {
             v_flex()
                 .flex_1()
@@ -832,8 +946,11 @@ impl Operator {
                 .child(
                     h_flex()
                         .gap_3()
-                        .child(labeled("Title", Input::new(&ed.title).into_any_element()).flex_1())
-                        .child(div().w(px(200.)).child(labeled("Theme", theme_select.into_any_element()))),
+                        .child(
+                            labeled("Name", "Only shown in the service list", Input::new(&ed.title).into_any_element())
+                                .flex_1(),
+                        )
+                        .child(div().w(px(200.)).child(labeled("Theme", "", theme_select.into_any_element()))),
                 )
                 .child(
                     v_flex()
@@ -872,7 +989,11 @@ impl Operator {
                     .text_xs()
                     .font_semibold()
                     .text_color(theme.muted_foreground)
-                    .child(format!("PREVIEW · {} slides", slides.len())),
+                    .child(match slides.len() {
+                        0 => "PREVIEW".to_string(),
+                        1 => "PREVIEW · 1 slide".to_string(),
+                        n => format!("PREVIEW · {n} slides"),
+                    }),
             )
             .children(renders.into_iter().map(|render| {
                 div()
@@ -922,13 +1043,12 @@ fn passage_item(ch: &scripture::Chapter, place: &str) -> Item {
     }
 }
 
-/// A custom slide's or countdown's slides. A countdown shows its full length until it starts.
+/// A custom slide's or countdown's slides. A countdown shows the time it would have left if it
+/// started now.
 fn item_slides(item: &Item) -> Vec<SlideItem> {
     let (texts, caption) = match item {
         Item::Custom { text, .. } => (custom_slides(text), ""),
-        Item::Countdown { label, minutes, .. } => {
-            (vec![clock_text(Duration::from_secs(u64::from((*minutes).min(MAX_MINUTES)) * 60))], label.trim())
-        }
+        Item::Countdown { label, .. } => (vec![ends_at(item).map(clock).unwrap_or_default()], label.trim()),
         _ => return vec![],
     };
     let caption: SharedString = caption.to_string().into();
@@ -946,6 +1066,54 @@ fn custom_slides(text: &str) -> Vec<String> {
     if slides.is_empty() { vec![String::new()] } else { slides }
 }
 
+/// When `item`, a countdown, reaches 0:00 if it starts now: after its minutes, or at its time of
+/// day (0:00 at once if that has passed today; it never rolls over to tomorrow).
+pub(super) fn ends_at(item: &Item) -> Option<Instant> {
+    let &Item::Countdown { minutes, until, .. } = item else { return None };
+    let left = match until {
+        Some(until) => left_until(until, local_secs_of_day(&NSDate::now())),
+        None => Duration::from_secs(u64::from(minutes.min(MAX_MINUTES)) * 60),
+    };
+    Some(Instant::now() + left)
+}
+
+/// Time from `now_secs` (seconds into the day) until `until` minutes after midnight; zero once
+/// it has passed.
+fn left_until(until: u32, now_secs: f64) -> Duration {
+    Duration::from_secs_f64((f64::from(until) * 60. - now_secs).max(0.))
+}
+
+/// Seconds since local midnight at `at`, in the user's time zone (std has none).
+// shortcut: uses the offset at `at`, so a target across a DST change (2-3 AM) is an hour off; fine for services.
+fn local_secs_of_day(at: &NSDate) -> f64 {
+    let offset = NSTimeZone::localTimeZone().secondsFromGMTForDate(at) as f64;
+    (at.timeIntervalSince1970() + offset).rem_euclid(86_400.)
+}
+
+/// Formats times in the user's locale, short style ("10:00 AM", "10:00"), like the stage clock.
+fn time_formatter() -> Retained<NSDateFormatter> {
+    let formatter = NSDateFormatter::new();
+    formatter.setDateStyle(NSDateFormatterStyle::NoStyle);
+    formatter.setTimeStyle(NSDateFormatterStyle::ShortStyle);
+    formatter
+}
+
+/// `until` minutes after midnight today, as the user's locale writes a time.
+fn time_label(until: u32) -> String {
+    let at = NSDate::dateWithTimeIntervalSinceNow(f64::from(until) * 60. - local_secs_of_day(&NSDate::now()));
+    time_formatter().stringFromDate(&at).to_string()
+}
+
+/// Whether the user's locale writes times on a 12-hour clock (its pattern has an AM/PM field).
+fn twelve_hour() -> bool {
+    time_formatter().dateFormat().to_string().contains('a')
+}
+
+/// A countdown length as typed: whole minutes, 1 to `MAX_MINUTES`.
+fn parse_minutes(text: &str) -> Option<u32> {
+    text.trim().parse().ok().filter(|m| (1..=MAX_MINUTES).contains(m))
+}
+
 /// Time left until `end`, as m:ss.
 pub(super) fn clock(end: Instant) -> String {
     clock_text(end.saturating_duration_since(Instant::now()))
@@ -959,8 +1127,31 @@ fn clock_text(left: Duration) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{clock_text, custom_slides};
+    use super::{clock_text, custom_slides, left_until, parse_minutes};
     use std::time::Duration;
+
+    #[test]
+    fn minutes_are_whole_and_in_range() {
+        assert_eq!(parse_minutes("5"), Some(5));
+        assert_eq!(parse_minutes(" 007 "), Some(7));
+        assert_eq!(parse_minutes("999"), Some(999));
+        for bad in ["", "0", "000", "1000", "2.5", "-3", "five"] {
+            assert_eq!(parse_minutes(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn until_counts_to_the_time_of_day_and_never_rolls_over() {
+        let ten = 10 * 60;
+        // 9:55:30 → 4:30 left.
+        assert_eq!(left_until(ten, 9. * 3600. + 55. * 60. + 30.), Duration::from_secs(270));
+        assert_eq!(clock_text(left_until(ten, 9. * 3600. + 55. * 60. + 30.)), "4:30");
+        assert_eq!(left_until(ten, 10. * 3600.), Duration::ZERO);
+        // Past it: 0:00, not tomorrow's 10:00.
+        assert_eq!(left_until(ten, 10. * 3600. + 1.), Duration::ZERO);
+        assert_eq!(left_until(ten, 23. * 3600.), Duration::ZERO);
+        assert_eq!(clock_text(left_until(23 * 60 + 59, 0.)), "1439:00");
+    }
 
     #[test]
     fn clock_rounds_up_to_the_second() {

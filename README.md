@@ -61,10 +61,14 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
 - **Service** (⌘3): plan a service order ahead of time. The name field renames the open
   service; the menu beside it opens another, starts a new one or deletes this one (the open
   one is remembered). *Add to service* (the list-plus button in the slide header) adds the
-  loaded song or passage after the selected item; *+* adds a custom slide (a title, text
-  where a blank line starts a slide, and a theme; leave the text empty to show only the
-  theme's image or video) or a countdown (a caption and a length in minutes; the clock starts
-  when you show it and stops at 0:00). Click an item to load it with its first slide cued.
+  loaded song or passage after the selected item; *+* adds a custom slide (a name shown only
+  in the service list, text where a blank line starts a slide, and a theme; leave the text
+  empty to show only the theme's image or video) or a countdown (a caption, and either *For*
+  a number of minutes or *Until* a time of day; it starts when you show it and stops at 0:00,
+  and a time that has already passed shows 0:00). Saving never changes what the next press
+  shows while a slide is on screen: an edited loaded item updates in place, a new one is only
+  selected. A countdown keeps running when you load it again; *Restart* (in the slide header)
+  starts a *For* countdown over. Click an item to load it with its first slide cued.
   `]` and `[` load the next and previous item, and Next on the last slide of an item loads
   the following one, so one more press shows it: nothing goes live on its own. On an item's
   last slide, the NEXT preview already shows the following item's first slide. The arrows

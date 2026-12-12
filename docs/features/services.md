@@ -10,6 +10,7 @@ Service orders (set lists): the Service tab, running through items, custom slide
 | `Item`, `ServiceItem`, storage and queries | `Item`, `services`, `create_service`, `service_items`, `save_service_items` and neighbours in [db.rs](../../src/db.rs) |
 | Next at an item's end, `]`/`[` actions and bindings | `step`, `bind_keys` in [operator/mod.rs](../../src/operator/mod.rs) |
 | Countdown on the output | `Live.countdown`, `fades` in [output.rs](../../src/output.rs) |
+| Restart button, countdown text in slides and previews | `render_center` header, `slide_live` in [operator/mod.rs](../../src/operator/mod.rs) |
 
 ## Data
 
@@ -30,11 +31,14 @@ Service orders (set lists): the Service tab, running through items, custom slide
 
 ## Custom slides and countdowns
 
-- Custom slide: title, text (blank line = new slide; empty text = one background-only slide, e.g. an image announcement) and a theme (None = default song theme).
-- Countdown: label (shown as the caption), **duration in minutes** (std has no local time zone, and a duration survives a late start) and a theme. It starts when first shown, keeps its time across Esc, and restarts only when the item is loaded again.
-- The ticker (`tick_countdown`) rewrites `Live.text` once a second while `Live.countdown` matches; `fades` skips the crossfade for those ticks.
-- Their editor takes over the centre pane like the song editor (Save/Cancel, ⌘S, discard prompt, live preview).
+- Custom slide: a name (the `title` field; only the Service list shows it, never the output), text (blank line = new slide; empty text = one background-only slide, e.g. an image announcement) and a theme (None = default song theme, shown as *Default (X)*).
+- Countdown: label (shown as the caption), `minutes` (1–999) or `until` (minutes after local midnight; None = duration mode) and a theme. `until` was added after v5 with `#[serde(default)]`, so older rows parse as duration countdowns.
+- Duration suits a service that may start late; *until* suits "the service starts at 10:00". Local time comes from Foundation (`NSTimeZone`, `NSDateFormatter`, as the stage clock), never std. An `until` that has passed shows 0:00: it never rolls over to tomorrow. Before it starts, slides and previews show the time left from now (`ends_at`).
+- End times: `countdown_end` is the loaded countdown's, and `countdowns` remembers each one by service item id for the session, so loading it again resumes it (0:00 once ended). It starts when first shown and keeps its time across Esc. *Restart* (slide header, duration countdowns only) and saving a new length or target clear it; Restart restarts the output at once when it shows that countdown.
+- The ticker (`tick_countdown`) rewrites `Live.text` once a second while `Live.countdown` matches; `fades` skips the crossfade for those ticks. `show` replaces the ticker task, so only one runs.
+- Their editor takes over the centre pane like the song editor (Save/Cancel, ⌘S, discard prompt, live preview). Minutes use the kit `NumberInput` with an inline error; Save and ⌘S do nothing while it is invalid. The time uses the kit `TimeField` (12- or 24-hour from the locale), wrapped in an `Input` key context so the slide keys stay off while typing.
+- Saving never hijacks the next press (`save_item`): the loaded item is rebuilt in place like a theme change (live slide and cue kept, output untouched until the next slide); another or a new item is only selected while the loaded item has a slide on screen, else it is loaded cued.
 
 ## Tests
 
-`db.rs` tests cover service CRUD with every item kind, reordering, unknown items and the v4→v5 migration; `operator/service.rs` tests cover clock rounding and custom-text splitting; `output.rs` tests cover countdown ticks not fading. The Service tab, editor and run-through were not exercised by hand.
+`db.rs` tests cover service CRUD with every item kind, a countdown saved without `until`, reordering, unknown items and the v4→v5 migration; `operator/service.rs` tests cover clock rounding, minutes parsing, time-left until a time of day and custom-text splitting; `output.rs` tests cover countdown ticks not fading. The Service tab, editor and run-through were not exercised by hand.

@@ -24,6 +24,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -154,6 +155,9 @@ pub struct Operator {
     item_editor: Option<service::ItemEditor>,
     /// When the loaded countdown reaches 0:00, from the first time it is shown.
     countdown_end: Option<Instant>,
+    /// The same for each countdown in a service, by item id, for the session: loading it again
+    /// resumes it.
+    countdowns: HashMap<i64, Instant>,
     /// Rewrites a live countdown's digits every second.
     ticker: Option<Task<()>>,
 
@@ -239,6 +243,7 @@ impl Operator {
             custom: None,
             item_editor: None,
             countdown_end: None,
+            countdowns: HashMap::new(),
             ticker: None,
             item_title: "".into(),
             item_subtitle: "".into(),
@@ -355,18 +360,20 @@ impl Operator {
 
     // ---- live control ------------------------------------------------------------------
 
-    /// Slide `ix` of the loaded item, as the output would show it. A countdown that has started
-    /// shows the time left.
+    /// Slide `ix` of the loaded item, as the output would show it. A countdown shows the time
+    /// left: running, or from now if it hasn't started.
     fn slide_live(&self, ix: usize) -> Option<Live> {
         let slide = self.slides.get(ix)?;
+        let countdown_end = self.countdown();
+        let clock_end = countdown_end.or_else(|| service::ends_at(self.custom.as_ref()?));
         Some(Live {
-            text: self.countdown_end.map_or(slide.text.clone(), |end| service::clock(end).into()),
+            text: clock_end.map_or(slide.text.clone(), |end| service::clock(end).into()),
             caption: slide.caption.clone(),
             footer: if ix == 0 { self.footer.clone() } else { "".into() },
             group: self.group.clone(),
             theme: self.theme.clone(),
             black: false,
-            countdown: self.countdown_end,
+            countdown: countdown_end,
         })
     }
 
@@ -793,6 +800,17 @@ impl Operator {
                         .label("Edit")
                         .on_click(cx.listener(move |this, _, window, cx| this.edit_entry(id, window, cx))),
                 )
+            })
+            .when(matches!(self.custom, Some(Item::Countdown { until: None, .. })), |d| {
+                d.child(
+                    Button::new("restart-countdown")
+                        .small()
+                        .ghost()
+                        .icon(IconName::TimerReset)
+                        .accessibility_label("Restart the countdown")
+                        .tooltip("Restart the countdown")
+                        .on_click(cx.listener(|this, _, _, cx| this.restart_countdown(cx))),
+                )
             }));
 
         let body = if self.slides.is_empty() && self.loaded_item.is_some() {
@@ -875,7 +893,7 @@ impl Operator {
                     }))
                 };
                 let menu = match song_choice {
-                    Some(_) => item(menu, format!("Song default ({default_name})").into(), None),
+                    Some(_) => item(menu, format!("Default ({default_name})").into(), None),
                     None => menu,
                 };
                 themes

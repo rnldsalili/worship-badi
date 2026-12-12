@@ -21,7 +21,7 @@ How slides look: the theme model, presets, which theme applies, the theme menu a
 
 - `pick(themes, choices)`: the first choice that names an existing theme, else the first theme, else the default.
 - Song: its own `theme_id`, then the `song_theme` setting. Bible passage: the `bible_theme` setting. Nothing loaded: the song theme's background.
-- Theme menu: for a song it saves the song's own theme (or *Default* = follow `song_theme`); for a passage it sets `bible_theme`. The live slide restyles in place.
+- Theme menu: for a song, custom slide or countdown it saves its own theme (or *Default (X)* = follow `song_theme`, X its name); for a passage it sets `bible_theme`. The live slide restyles in place.
 
 ## Presets and deletion
 
