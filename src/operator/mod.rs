@@ -69,7 +69,9 @@ pub fn bind_keys(cx: &mut App) {
     ]);
 }
 
-const LIVE_RED: u32 = 0xef4444;
+// Broadcast tally: red is on air, green is next. Both carry white bold text at 4.5:1 or more.
+const LIVE_RED: u32 = 0xdc2626;
+const CUE_GREEN: u32 = 0x15803d;
 /// Thumbnails are at least this wide (px), and this far apart.
 const MIN_THUMB: f32 = 200.;
 const GRID_GAP: f32 = 8.;
@@ -561,6 +563,7 @@ impl Operator {
                     .small()
                     .ghost()
                     .icon(IconName::Settings)
+                    .accessibility_label("Settings")
                     .tooltip("Settings (⌘,)")
                     .on_click(|_, _, cx| settings::open(Section::General, cx)),
             )
@@ -571,8 +574,8 @@ impl Operator {
             .segmented()
             .small()
             .selected_index(self.tab)
-            .child(Tab::new().prefix(Icon::new(IconName::Music).small()).label("Songs").flex_1())
-            .child(Tab::new().prefix(Icon::new(IconName::BookOpen).small()).label("Bible").flex_1())
+            .child(library_tab(IconName::Music, "Songs"))
+            .child(library_tab(IconName::BookOpen, "Bible"))
             .on_click(cx.listener(|this, ix: &usize, window, cx| this.set_tab(*ix, window, cx)));
         let body = if self.tab == 0 {
             self.render_songs(cx).into_any_element()
@@ -602,8 +605,8 @@ impl Operator {
         let view_toggle = ButtonGroup::new("slide-view")
             .small()
             .outline()
-            .child(Button::new("list").icon(IconName::List).tooltip("List").selected(!self.thumbnails))
-            .child(Button::new("grid").icon(IconName::LayoutGrid).tooltip("Thumbnails").selected(self.thumbnails))
+            .child(Button::new("list").icon(IconName::List).accessibility_label("List").tooltip("List").selected(!self.thumbnails))
+            .child(Button::new("grid").icon(IconName::LayoutGrid).accessibility_label("Thumbnails").tooltip("Thumbnails").selected(self.thumbnails))
             .on_click(cx.listener(|this, clicked: &Vec<usize>, window, cx| {
                 this.set_thumbnails(clicked.contains(&1), window, cx)
             }));
@@ -635,6 +638,7 @@ impl Operator {
                         .small()
                         .ghost()
                         .icon(IconName::ChevronLeft)
+                        .accessibility_label("Previous chapter")
                         .tooltip("Previous chapter")
                         .on_click(cx.listener(|this, _, window, cx| this.step_chapter(-1, window, cx))),
                 )
@@ -643,6 +647,7 @@ impl Operator {
                         .small()
                         .ghost()
                         .icon(IconName::ChevronRight)
+                        .accessibility_label("Next chapter")
                         .tooltip("Next chapter")
                         .on_click(cx.listener(|this, _, window, cx| this.step_chapter(1, window, cx))),
                 )
@@ -663,6 +668,7 @@ impl Operator {
         let body = if self.slides.is_empty() {
             empty_state(IconName::Presentation, "Nothing loaded", "Pick a song, or look up a Bible passage.", cx)
                 .flex_1()
+                .justify_center()
                 .into_any_element()
         } else if self.thumbnails {
             self.render_grid(cx)
@@ -680,20 +686,23 @@ impl Operator {
             .min_w_0()
             .children(header)
             .child(body)
-            .child(
-                h_flex()
-                    .flex_none()
-                    .gap_3()
-                    .px_3()
-                    .py_1p5()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .border_t_1()
-                    .border_color(cx.theme().border)
-                    .children(hints.iter().map(|(key, what)| {
-                        h_flex().gap_1().child(Kbd::label(*key)).child(*what)
-                    })),
-            )
+            // The hints do nothing until something is loaded.
+            .when(!self.slides.is_empty(), |d| {
+                d.child(
+                    h_flex()
+                        .flex_none()
+                        .gap_3()
+                        .px_3()
+                        .py_1p5()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .border_t_1()
+                        .border_color(cx.theme().border)
+                        .children(hints.iter().map(|(key, what)| {
+                            h_flex().gap_1().child(Kbd::label(*key)).child(*what)
+                        })),
+                )
+            })
             .into_any_element()
     }
 
@@ -761,8 +770,15 @@ impl Operator {
                 let is_live = Some(ix) == self.live_ix;
                 let is_cue = Some(ix) == self.cue;
                 let (kind, _) = section_kind(&slide.label);
+                let starts = ix == 0 || self.slides[ix - 1].label != slide.label;
                 h_flex()
                     .id(("slide", ix))
+                    .role(Role::Button)
+                    .aria_label(slide_name(slide))
+                    .aria_selected(is_live)
+                    // Space between sections, so a song's sections read as groups. Bible slides are
+                    // one verse each: they stay evenly spaced.
+                    .when(starts && ix > 0 && self.song.is_some(), |d| d.mt_3())
                     .items_start()
                     .gap_3()
                     .px_3()
@@ -773,7 +789,7 @@ impl Operator {
                     .bg(theme.secondary)
                     .border_color(transparent_black())
                     .hover(|d| d.bg(theme.secondary_hover))
-                    .when(is_cue, |d| d.border_color(theme.primary))
+                    .when(is_cue, |d| d.border_color(rgb(CUE_GREEN)))
                     .when(is_live, |d| {
                         d.border_color(rgb(LIVE_RED)).bg(Hsla::from(rgb(LIVE_RED)).opacity(0.16))
                     })
@@ -783,9 +799,9 @@ impl Operator {
                             .flex_none()
                             .gap_1()
                             .items_start()
-                            .when(!slide.label.is_empty(), |d| d.child(section_pill(&slide.label, kind)))
+                            .when(starts && !slide.label.is_empty(), |d| d.child(section_pill(&slide.label, kind)))
                             .when(is_live, |d| d.child(tag("LIVE", rgb(LIVE_RED).into(), white())))
-                            .when(is_cue, |d| d.child(tag("NEXT", theme.primary, theme.primary_foreground))),
+                            .when(is_cue, |d| d.child(tag("NEXT", rgb(CUE_GREEN).into(), white()))),
                     )
                     .child(div().flex_1().min_w_0().text_sm().child(slide.text.clone()))
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -840,12 +856,15 @@ impl Operator {
         let theme = cx.theme();
         let border = match (is_live, is_cue) {
             (true, _) => rgb(LIVE_RED).into(),
-            (false, true) => theme.primary,
+            (false, true) => rgb(CUE_GREEN).into(),
             _ => transparent_black(),
         };
         let hover = theme.muted_foreground;
         v_flex()
             .id(("thumb", ix))
+            .role(Role::Button)
+            .aria_label(slide_name(&self.slides[ix]))
+            .aria_selected(is_live)
             .w(px(w))
             .gap_1()
             .cursor_pointer()
@@ -867,7 +886,7 @@ impl Operator {
                     .when(!label.is_empty(), |d| d.child(section_pill(&label, section_kind(&label).0)))
                     .child(div().flex_1())
                     .when(is_live, |d| d.child(tag("LIVE", rgb(LIVE_RED).into(), white())))
-                    .when(is_cue, |d| d.child(tag("NEXT", theme.primary, theme.primary_foreground))),
+                    .when(is_cue, |d| d.child(tag("NEXT", rgb(CUE_GREEN).into(), white()))),
             )
             .on_click(cx.listener(move |this, _, window, cx| {
                 window.focus(&this.focus, cx);
@@ -941,7 +960,7 @@ impl Operator {
             })
             .child(div().pt_2().child(heading("NEXT")))
             // Dimmed with an overlay: `.opacity()` doesn't fade a video background.
-            .child(frame(next_slide.child(div().absolute().inset_0().bg(black().opacity(0.15))), None))
+            .child(frame(next_slide.child(div().absolute().inset_0().bg(black().opacity(0.15))), self.cue.map(|_| rgb(CUE_GREEN).into())))
     }
 }
 
@@ -998,29 +1017,53 @@ impl Render for Operator {
 
 // ---- small shared pieces ---------------------------------------------------------------
 
-fn section_color(kind: SectionKind) -> Hsla {
-    rgb(match kind {
-        SectionKind::Verse => 0x60a5fa,
-        SectionKind::Chorus => 0xfbbf24,
-        SectionKind::PreChorus => 0x2dd4bf,
-        SectionKind::Bridge => 0xa78bfa,
-        SectionKind::Tag => 0xf472b6,
-        SectionKind::Intro | SectionKind::Ending => 0x94a3b8,
-        SectionKind::Other => 0xa1a1aa,
-    })
-    .into()
+/// A section's tint (Tailwind 400) and its light-mode text shade (800, 4.5:1 on the tint).
+fn section_colors(kind: SectionKind) -> (u32, u32) {
+    match kind {
+        SectionKind::Verse => (0x60a5fa, 0x1e40af),
+        SectionKind::Chorus => (0xfbbf24, 0x92400e),
+        SectionKind::PreChorus => (0x2dd4bf, 0x115e59),
+        SectionKind::Bridge => (0xa78bfa, 0x5b21b6),
+        SectionKind::Tag => (0xf472b6, 0x9d174d),
+        SectionKind::Intro | SectionKind::Ending => (0x94a3b8, 0x334155),
+        SectionKind::Other => (0xa1a1aa, 0x3f3f46),
+    }
 }
 
-fn section_pill(label: &SharedString, kind: SectionKind) -> impl IntoElement {
-    let color = section_color(kind);
-    div()
-        .px_1p5()
-        .rounded_sm()
-        .text_xs()
-        .font_medium()
-        .bg(color.opacity(0.16))
-        .text_color(color)
-        .child(label.clone())
+fn section_pill(label: &SharedString, kind: SectionKind) -> SectionPill {
+    SectionPill(label.clone(), kind)
+}
+
+/// An element rather than a Div so it can read the light/dark mode without callers passing `cx`.
+#[derive(IntoElement)]
+struct SectionPill(SharedString, SectionKind);
+
+impl RenderOnce for SectionPill {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let (tint, dark_text) = section_colors(self.1);
+        let tint: Hsla = rgb(tint).into();
+        div()
+            .px_1p5()
+            .rounded_sm()
+            .text_xs()
+            .font_medium()
+            .bg(tint.opacity(0.16))
+            .text_color(if cx.theme().is_dark() { tint } else { rgb(dark_text).into() })
+            .child(self.0)
+    }
+}
+
+/// Spoken name of a slide row or thumbnail.
+fn slide_name(slide: &SlideItem) -> SharedString {
+    if slide.label.is_empty() { slide.text.clone() } else { format!("{}: {}", slide.label, slide.text).into() }
+}
+
+/// A library tab whose icon sits beside its label: Tab centres its children, not a prefix.
+fn library_tab(icon: IconName, label: &'static str) -> Tab {
+    Tab::new()
+        .aria_label(label)
+        .flex_1()
+        .child(h_flex().gap_1().child(Icon::new(icon).small()).child(label))
 }
 
 fn tag(text: &'static str, bg: Hsla, fg: Hsla) -> Div {
@@ -1045,8 +1088,12 @@ fn status_badge(open: bool, cleared: bool, black: bool, empty: bool, cx: &App) -
     h_flex()
         .gap_1p5()
         .px_2()
+        .py_0p5()
+        .rounded_full()
+        .bg(color.opacity(0.15))
         .text_xs()
-        .text_color(cx.theme().muted_foreground)
+        .font_medium()
+        .text_color(cx.theme().foreground)
         .child(div().size_2().rounded_full().bg(color).border_1().border_color(cx.theme().muted_foreground.opacity(0.5)))
         .child(text)
 }
