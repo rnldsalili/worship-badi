@@ -7,7 +7,7 @@ Read when: what the output shows, fades, clear/black, font fitting, previews and
 | Concern | Source | Responsibility |
 |---|---|---|
 | On-screen state | `Live` in [output.rs](../../src/output.rs) | Text, caption, footer, slide group, theme, black, layers |
-| Output layers | [layers.rs](../../src/layers.rs) | Message band/ticker, corner overlay, Clear background ([live controls](../features/live-controls.md#output-layers)) |
+| Output layers | [layers.rs](../../src/layers.rs) | Message band/ticker, corner overlay, live captions, Clear background ([live controls](../features/live-controls.md#output-layers), [captions](../features/listener.md#captions)) |
 | Projector window | `OutputView` | Observes `Live`; crossfades text, background and the black overlay |
 | Shared renderer | `render_slide`, `render_background`, `render_text` | Used by the output, operator preview, thumbnails and the theme editor |
 | Full-screen cover | `cover_screen` | AppKit: borderless window over the whole screen, menu bar included |
@@ -17,7 +17,7 @@ Read when: what the output shows, fades, clear/black, font fitting, previews and
 
 - `Live` meanings: empty `text` = cleared (caption and footer hidden, background kept); `black` fades everything, background included, and survives slide changes; `group` holds every slide of the item so the font size fits the largest and doesn't jump between slides; `test_pattern` draws `render_test_pattern` in the text layer instead of the text.
 - The logo, quick text and test pattern are plain `Live` values the operator puts up (`Operator.over`); nothing in the renderer knows about them except `test_pattern` ([live controls](../features/live-controls.md)).
-- When replacing `Live`, keep the current `black` and `layers` (`Live { black: l.black, layers: l.layers.clone(), ..new }`). Dropping them un-blacks the screen or takes the message and overlay down.
+- When replacing `Live`, keep the current `black` and `layers` (`Live { black: l.black, layers: l.layers.clone(), ..new }`). Dropping them un-blacks the screen or takes the message, overlay and captions down.
 - Every size is a proportion of the target size (theme sizes are % of screen), so previews look exactly like the output. Never use fixed pixel sizes inside the renderer.
 - `fit_font` picks one size for the slide group that fits the box; lyrics lines are kept unwrapped where possible, long verses wrap. Its tests pin these properties.
 - Text and background fades take the incoming theme's `transition_ms` (`transition`; 0 = cut); the black overlay always takes 400 ms (`FADE`). Reduce Motion skips them all. The background fades only when `background` or `dim` really changes (`fades`), so stepping through slides never restarts a video.
@@ -25,8 +25,8 @@ Read when: what the output shows, fades, clear/black, font fitting, previews and
 
 ## Output layers
 
-- Draw order, in `OutputView` and `render_slide` alike: background (black instead while `layers.hide_background`), slide text, overlay, message, then Black over everything. The test pattern hides overlay and message.
-- `fades` ignores `layers` for the text: a message or overlay change never crossfades the slide. `hide_background` counts as a background change. The message fades on its own (`prev_message`, `FADE`); the overlay cuts. Reduce Motion skips the fade, and a ticker stands still, wrapped to two lines.
+- Draw order, in `OutputView` and `render_slide` alike: background (black instead while `layers.hide_background`), slide text, overlay, message, captions, then Black over everything. The test pattern hides overlay, message and captions.
+- `fades` ignores `layers` for the text: a message, overlay or caption change never crossfades the slide (captions change word by word and always cut; `captions_never_crossfade`). `hide_background` counts as a background change. The message fades on its own (`prev_message`, `FADE`); the overlay cuts. Reduce Motion skips the fade, and a ticker stands still, wrapped to two lines.
 - Consumers: the output and the LIVE preview draw `Live.layers`. Thumbnails, NEXT, the song editor's cards, the theme editor and the stage's slides build `Live` without layers, so they show slides, not output state. Keep it that way for any new preview.
 - Sizes are shares of the target size (message text % of height, overlay height and margin % of height), so the LIVE preview matches. A ticker asks for animation frames while drawn, in the operator window too.
 

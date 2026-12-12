@@ -1,7 +1,8 @@
-//! Output layers over the slide: the audience message (alert band or ticker) and the corner
-//! overlay, plus Clear background. They live in `Live.layers`, so slide changes keep them and the
-//! output and the LIVE preview draw them from one source. Drawing order: background, slide text,
-//! overlay, message, then Black over everything. Pure: no settings or `Db` reads while drawing.
+//! Output layers over the slide: the audience message (alert band or ticker), the corner overlay
+//! and live captions of the sermon, plus Clear background. They live in `Live.layers`, so slide
+//! changes keep them and the output and the LIVE preview draw them from one source. Drawing order:
+//! background, slide text, overlay, message, captions, then Black over everything. Pure: no
+//! settings or `Db` reads while drawing.
 use crate::output::Live;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -17,6 +18,8 @@ pub struct Layers {
     pub overlay: Option<Arc<Overlay>>,
     /// Clear background: black behind the text instead of the theme's colour, image or video.
     pub hide_background: bool,
+    /// Live captions of what the Sermon Listener hears; None = captions off.
+    pub captions: Option<Arc<Captions>>,
 }
 
 /// An audience message as shown: its text with the placeholder filled, how it looks, and when it
@@ -186,10 +189,116 @@ impl Overlay {
     }
 }
 
-/// Clear all (⇧Esc): no text, background, message or overlay. Black stays, and so does the theme,
-/// which the background comes back in.
+/// Captions as shown: the recognizer's text, in memory only, and how it looks. Each request's text
+/// is kept apart so its lines stay put when the recognizer chains to the next request.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Captions {
+    /// What the request before the running one heard.
+    pub previous: SharedString,
+    /// What the running request has heard so far.
+    pub current: SharedString,
+    pub style: CaptionStyle,
+}
+
+/// How captions look (`captions` setting). Sizes are shares of the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CaptionStyle {
+    /// Lines shown, 1 to 3; older ones scroll off the top.
+    pub lines: u8,
+    /// Text size, % of the screen height.
+    pub size: f32,
+    /// At the top of the screen, else the bottom.
+    pub top: bool,
+    /// The background behind each line, 0 to 1.
+    pub opacity: f32,
+    /// The stage display shows them too.
+    pub stage: bool,
+}
+
+impl Default for CaptionStyle {
+    fn default() -> Self {
+        Self { lines: 2, size: 4.5, top: false, opacity: 0.7, stage: false }
+    }
+}
+
+impl CaptionStyle {
+    pub const LINES: (u8, u8) = (1, 3);
+    pub const SIZES: (f32, f32) = (2.0, 10.0);
+    pub const OPACITIES: (f32, f32) = (0.0, 1.0);
+
+    /// The `captions` setting; missing or unreadable is the default, values clamped.
+    pub fn parse(json: Option<&str>) -> CaptionStyle {
+        let s: CaptionStyle = json.and_then(|j| serde_json::from_str(j).ok()).unwrap_or_default();
+        CaptionStyle {
+            lines: s.lines.clamp(Self::LINES.0, Self::LINES.1),
+            size: s.size.clamp(Self::SIZES.0, Self::SIZES.1),
+            opacity: s.opacity.clamp(Self::OPACITIES.0, Self::OPACITIES.1),
+            ..s
+        }
+    }
+}
+
+/// `text` broken into lines at most `max` wide, at spaces: `width` measures a word, a space is
+/// `space` wide. A word wider than `max` gets a line of its own.
+pub fn wrap(text: &str, max: f32, space: f32, width: impl Fn(&str) -> f32) -> Vec<String> {
+    let mut lines: Vec<String> = vec![];
+    let mut line_w = 0.0;
+    for word in text.split_whitespace() {
+        let w = width(word);
+        match lines.last_mut() {
+            Some(line) if !line.is_empty() && line_w + space + w <= max => {
+                line.push(' ');
+                line.push_str(word);
+                line_w += space + w;
+            }
+            _ => {
+                lines.push(word.to_string());
+                line_w = w;
+            }
+        }
+    }
+    lines
+}
+
+/// The caption lines on screen: each request's text wrapped on its own, then the last
+/// `style.lines`. When the recognizer chains, the running request's text becomes the previous one
+/// unchanged, so the lines stay exactly where they were: no jump, no blank.
+pub fn caption_lines(c: &Captions, max: f32, space: f32, width: impl Fn(&str) -> f32) -> Vec<String> {
+    let mut lines = wrap(&c.previous, max, space, &width);
+    lines.extend(wrap(&c.current, max, space, &width));
+    lines.split_off(lines.len().saturating_sub(c.style.lines.into()))
+}
+
+/// Gap between the captions and the screen's edge, % of the screen height.
+const CAPTION_MARGIN: f32 = 5.0;
+/// Gap between the captions and a message band on the same edge, % of the screen height.
+const CAPTION_GAP: f32 = 1.5;
+
+/// The captions' distance in px from their edge of a screen `h` px tall. A message band on the
+/// same edge (`band`: top?, height px) pushes them past it, so both stay readable; one on the
+/// other edge changes nothing.
+pub fn captions_offset(top: bool, h: f32, band: Option<(bool, f32)>) -> f32 {
+    match band {
+        Some((band_top, band_h)) if band_top == top => band_h + h * CAPTION_GAP / 100.,
+        _ => h * CAPTION_MARGIN / 100.,
+    }
+}
+
+/// The message band's height in px on a screen `h` px tall, with `lines` lines of text (the
+/// ticker one, a still message at most two): `render_message`'s line height and padding.
+pub fn band_height(style: &MessageStyle, h: f32, lines: u32) -> f32 {
+    let text_size = h * style.size / 100.;
+    text_size * 1.25 * lines.clamp(1, 2) as f32 + 2. * text_size * BAND_PAD
+}
+
+/// The message band's padding above and below the text, in text sizes.
+const BAND_PAD: f32 = 0.35;
+
+/// Clear all (⇧Esc): no text, background, message, overlay or captions (listening goes on). Black
+/// stays, and so does the theme, which the background comes back in.
 pub fn clear_all(live: &Live) -> Live {
-    let layers = Layers { message: None, overlay: None, hide_background: true };
+    let layers = Layers { message: None, overlay: None, hide_background: true, captions: None };
     Live { theme: live.theme.clone(), black: live.black, layers, ..Live::default() }
 }
 
@@ -225,7 +334,7 @@ pub fn render_overlay(o: &Overlay, size: Size<Pixels>) -> Div {
 pub fn render_message(m: &Message, size: Size<Pixels>, window: &mut Window, cx: &App) -> Div {
     let (w, h) = (f32::from(size.width), f32::from(size.height));
     let text_size = h * m.style.size / 100.;
-    let pad = text_size * 0.35;
+    let pad = text_size * BAND_PAD;
     let band = div()
         .absolute()
         .left_0()
@@ -251,6 +360,46 @@ pub fn render_message(m: &Message, size: Size<Pixels>, window: &mut Window, cx: 
     div().size_full().relative().child(band)
 }
 
+/// The captions on a transparent layer filling `size`: white text, each line on its own translucent
+/// dark strip, left-aligned in a centred column so the line being spoken grows without shifting.
+/// They sit above (or below) a message band on the same edge.
+pub fn render_captions(c: &Captions, message: Option<&Message>, size: Size<Pixels>, window: &mut Window, cx: &App) -> Div {
+    let (w, h) = (f32::from(size.width), f32::from(size.height));
+    let text_size = h * c.style.size / 100.;
+    let pad = text_size * 0.3;
+    // Measured in ems, so the LIVE preview breaks lines where the output does; 3% slack for shaping.
+    let em = |t: &str| text_width(&SharedString::from(t.to_string()), 100., window) / 100.;
+    let max = ((w * 0.9 - 2. * pad) / text_size * 0.97).max(1.);
+    let lines = caption_lines(c, max, em(" "), em);
+    let band = message.map(|m| {
+        let lines = if m.style.ticker && !cx.reduce_motion() {
+            1
+        } else {
+            let text_w = text_width(&m.text, h * m.style.size / 100., window);
+            (text_w / (w * 0.94)).ceil() as u32
+        };
+        (m.style.top, band_height(&m.style, h, lines))
+    });
+    let offset = captions_offset(c.style.top, h, band);
+    let column = div()
+        .flex()
+        .flex_col()
+        .absolute()
+        .left(px(w * 0.05))
+        .right(px(w * 0.05))
+        .items_start()
+        .map(|d| if c.style.top { d.top(px(offset)) } else { d.bottom(px(offset)) })
+        .text_color(white())
+        .font_family(".SystemUIFont")
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_size(px(text_size))
+        .line_height(relative(1.25))
+        .children(lines.into_iter().map(|line| {
+            div().px(px(pad)).bg(black().opacity(c.style.opacity)).whitespace_nowrap().child(line)
+        }));
+    div().size_full().relative().child(column)
+}
+
 /// Width in px of `text` on one line, `size` px tall, in the band's font.
 fn text_width(text: &SharedString, size: f32, window: &Window) -> f32 {
     let run = TextRun {
@@ -267,7 +416,10 @@ fn text_width(text: &SharedString, size: f32, window: &Window) -> f32 {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: gpui's `test` macro would replace `#[test]`.
-    use super::{Corner, Layers, Message, MessageStyle, Overlay, Saved, clear_all, fill, parse_saved, ticker_x};
+    use super::{
+        CaptionStyle, Captions, Corner, Layers, Message, MessageStyle, Overlay, Saved, band_height, caption_lines,
+        captions_offset, clear_all, fill, parse_saved, ticker_x, wrap,
+    };
     use crate::output::Live;
     use crate::theme::Theme;
     use std::path::Path;
@@ -361,14 +513,89 @@ mod tests {
             footer: "© 1779".into(),
             theme: theme.clone(),
             black: true,
-            layers: Layers { message, overlay, hide_background: false },
+            layers: Layers { message, overlay, hide_background: false, captions: Some(Arc::new(captions("Amen", ""))) },
             ..Live::default()
         };
         let cleared = clear_all(&live);
         assert!(cleared.text.is_empty() && cleared.caption.is_empty() && cleared.footer.is_empty());
         assert!(cleared.black && Arc::ptr_eq(&cleared.theme, &theme));
-        assert_eq!(cleared.layers, Layers { message: None, overlay: None, hide_background: true });
+        // Captions go too; listening goes on in the operator.
+        assert_eq!(cleared.layers, Layers { message: None, overlay: None, hide_background: true, captions: None });
         // Again changes nothing.
         assert!(clear_all(&cleared) == cleared);
+    }
+
+    fn captions(previous: &str, current: &str) -> Captions {
+        Captions { previous: previous.into(), current: current.into(), style: CaptionStyle::default() }
+    }
+
+    /// One unit per character, a space one unit: lines of at most `max` characters.
+    fn chars(t: &str) -> f32 {
+        t.chars().count() as f32
+    }
+
+    #[test]
+    fn caption_style_parses_with_defaults_and_clamps() {
+        assert_eq!(CaptionStyle::parse(None), CaptionStyle::default());
+        assert_eq!(CaptionStyle::parse(Some("nope")), CaptionStyle::default());
+        let s = CaptionStyle::parse(Some(r#"{"lines":9,"size":50,"opacity":-1,"top":true}"#));
+        assert_eq!(s, CaptionStyle { lines: 3, size: 10.0, top: true, opacity: 0.0, stage: false });
+        assert_eq!(CaptionStyle::parse(Some(r#"{"lines":0}"#)).lines, 1);
+        let s = CaptionStyle { lines: 1, stage: true, ..CaptionStyle::default() };
+        assert_eq!(CaptionStyle::parse(Some(&serde_json::to_string(&s).unwrap())), s);
+    }
+
+    #[test]
+    fn words_wrap_at_spaces() {
+        assert_eq!(wrap("the grace of God has appeared", 12.0, 1.0, chars), ["the grace of", "God has", "appeared"]);
+        assert_eq!(wrap("  ", 12.0, 1.0, chars), Vec::<String>::new());
+        // A word too long for a line stands alone.
+        assert_eq!(wrap("a unquestionably b", 5.0, 1.0, chars), ["a", "unquestionably", "b"]);
+    }
+
+    #[test]
+    fn captions_keep_the_last_lines_and_older_words_scroll_off() {
+        let mut c = captions("", "for God so loved the world that he gave");
+        c.style.lines = 2;
+        assert_eq!(caption_lines(&c, 12.0, 1.0, chars), ["world that", "he gave"]);
+        // The next word arrives: the bottom line grows, then rolls up when full.
+        c.current = "for God so loved the world that he gave his".into();
+        assert_eq!(caption_lines(&c, 12.0, 1.0, chars), ["world that", "he gave his"]);
+        c.current = "for God so loved the world that he gave his only".into();
+        assert_eq!(caption_lines(&c, 12.0, 1.0, chars), ["he gave his", "only"]);
+        c.style.lines = 3;
+        assert_eq!(caption_lines(&c, 12.0, 1.0, chars), ["world that", "he gave his", "only"]);
+        assert!(caption_lines(&captions("", ""), 12.0, 1.0, chars).is_empty());
+    }
+
+    #[test]
+    fn chaining_requests_leaves_the_lines_where_they_were() {
+        // The running request ends: its text becomes the previous one and the next starts empty.
+        let before = captions("earlier words here", "and so we come to the end");
+        let after = captions("and so we come to the end", "");
+        let lines = caption_lines(&before, 12.0, 1.0, chars);
+        assert_eq!(lines, caption_lines(&after, 12.0, 1.0, chars));
+        assert_eq!(lines, ["come to the", "end"]);
+        // The next request's first words start a line of their own below.
+        let next = captions("and so we come to the end", "amen");
+        assert_eq!(caption_lines(&next, 12.0, 1.0, chars), ["end", "amen"]);
+    }
+
+    #[test]
+    fn captions_stack_past_a_message_on_the_same_edge() {
+        // Alone: 5% of the screen height from their edge.
+        assert_eq!(captions_offset(false, 1000.0, None), 50.0);
+        assert_eq!(captions_offset(true, 1000.0, None), 50.0);
+        // A message band on the other edge changes nothing.
+        assert_eq!(captions_offset(false, 1000.0, Some((true, 80.0))), 50.0);
+        // On the same edge: just past the band.
+        assert_eq!(captions_offset(false, 1000.0, Some((false, 80.0))), 95.0);
+        assert_eq!(captions_offset(true, 1000.0, Some((true, 120.0))), 135.0);
+        // The band's height follows the message size and its lines, at most two.
+        let style = MessageStyle { size: 4.0, ..MessageStyle::default() };
+        assert!((band_height(&style, 1000.0, 1) - 78.0).abs() < 1e-3);
+        assert!((band_height(&style, 1000.0, 2) - 128.0).abs() < 1e-3);
+        assert_eq!(band_height(&style, 1000.0, 7), band_height(&style, 1000.0, 2));
+        assert_eq!(band_height(&style, 1000.0, 0), band_height(&style, 1000.0, 1));
     }
 }

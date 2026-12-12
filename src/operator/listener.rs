@@ -1,18 +1,21 @@
 //! Sermon Listener (⌘⇧L): the Mac's on-device speech recognizer listens to the preacher and the
 //! Bible references they say queue up in the Listen tab, for the operator to load with one click.
 //! Audio and transcripts stay in memory on this Mac: nothing is recorded, stored or sent. Loading
-//! only cues, like Enter in the Bible field. Detection is in `crate::listener`.
+//! only cues, like Enter in the Bible field. Detection is in `crate::listener`. Captions (⌘⇧C) put
+//! what is heard on the output as a layer ([layers](crate::layers::Captions)), in memory only.
 use super::stage::time_of_day;
 use super::*;
 use crate::bible::STANDARD_BOOKS;
+use crate::layers::Captions;
 use crate::listener::{self, BookNames, Queue};
 use gpui_kit::component::speech::{SpeechError, SpeechEvent, SpeechState, SpeechStatus, SystemRecognizer};
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::Disableable;
 use gpui_kit::component::tooltip::Tooltip;
 use objc2_foundation::{NSBundle, NSDate, NSString};
 use std::time::Duration;
 
-actions!(operator, [ToggleListening, ShowListener]);
+actions!(operator, [ToggleListening, ShowListener, ToggleCaptions]);
 
 /// The Listen tab's index among the library tabs.
 pub(super) const TAB: usize = 3;
@@ -28,13 +31,24 @@ const KEEP_CHARS: usize = 2000;
 
 pub(super) fn bind_keys(cx: &mut App) {
     // In `Operator`, so it works while a field has focus.
-    cx.bind_keys([KeyBinding::new("cmd-shift-l", ToggleListening, Some("Operator"))]);
+    cx.bind_keys([
+        KeyBinding::new("cmd-shift-l", ToggleListening, Some("Operator")),
+        KeyBinding::new("cmd-shift-c", ToggleCaptions, Some("Operator")),
+    ]);
 }
 
 /// The palette's Listener rows (`palette_groups`).
-pub(super) fn palette_actions() -> [(&'static str, Option<Box<dyn Action>>); 2] {
-    [("Start/stop listening (Sermon Listener)", Some(Box::new(ToggleListening))), ("Listen tab", Some(Box::new(ShowListener)))]
+pub(super) fn palette_actions() -> [(&'static str, Option<Box<dyn Action>>); 3] {
+    [
+        ("Start/stop listening (Sermon Listener)", Some(Box::new(ToggleListening))),
+        ("Captions on the output (on/off)", Some(Box::new(ToggleCaptions))),
+        ("Listen tab", Some(Box::new(ShowListener))),
+    ]
 }
+
+/// Said wherever captions are turned on.
+const CAPTIONS_TIP: &str = "Captions: what the preacher says, on the output (⌘⇧C). Machine-made on this Mac, so they \
+                            can be wrong; nothing is recorded.";
 
 #[derive(Default)]
 pub(super) struct Listener {
@@ -70,13 +84,52 @@ impl Operator {
     pub(super) fn listener_actions(root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &ToggleListening, window, cx| this.toggle_listening(window, cx)))
             .on_action(cx.listener(|this, _: &ShowListener, window, cx| this.set_tab(TAB, window, cx)))
+            .on_action(cx.listener(|this, _: &ToggleCaptions, window, cx| this.toggle_captions(window, cx)))
     }
 
-    /// ⌘⇧L and the toolbar's Listen: starts or stops listening.
+    /// ⌘⇧L and the toolbar's Listen: starts or stops listening. Stopping takes captions down, so
+    /// with captions up it goes through the output lock.
     fn toggle_listening(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.listener.speech {
+            Some(_) if self.layers(cx).captions.is_some() && self.locked_out(window, cx) => {}
             Some(_) => self.stop_listening(cx),
             None => self.start_listening(window, cx),
+        }
+    }
+
+    /// ⌘⇧C, the Listen tab, ⌘K and `worshipbadi://captions`: captions on the output on or off.
+    /// Turning them on starts listening if needed; they are never saved as on.
+    pub(super) fn toggle_captions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.locked_out(window, cx) {
+            return;
+        }
+        if self.layers(cx).captions.is_some() {
+            return self.set_layers(cx, |l| l.captions = None);
+        }
+        if self.listener.speech.is_none() {
+            self.start_listening(window, cx);
+        }
+        // Not listening still: `start_listening` said why.
+        if self.listener.speech.is_some() {
+            let captions = self.captions(cx);
+            self.set_layers(cx, |l| l.captions = Some(captions));
+        }
+    }
+
+    /// What captions show now: the transcript in memory and the style from Settings.
+    fn captions(&self, cx: &App) -> Arc<Captions> {
+        let l = &self.listener;
+        let style = self.prefs.read(cx).captions;
+        Arc::new(Captions { previous: l.previous.clone().into(), current: l.current.clone().into(), style })
+    }
+
+    /// Shown captions follow what is heard and their settings. Not gated by the lock, like a
+    /// countdown's ticks: the operator turned them on.
+    pub(super) fn refresh_captions(&mut self, cx: &mut Context<Self>) {
+        let Some(shown) = self.layers(cx).captions else { return };
+        let captions = self.captions(cx);
+        if captions != shown {
+            self.set_layers(cx, |l| l.captions = Some(captions));
         }
     }
 
@@ -133,6 +186,10 @@ impl Operator {
         l.previous.clear();
         l.current.clear();
         (l.started, l.heard) = (None, None);
+        // No words without listening: captions go too (an error stops them even while locked).
+        if self.layers(cx).captions.is_some() {
+            self.set_layers(cx, |l| l.captions = None);
+        }
         cx.notify();
     }
 
@@ -184,6 +241,7 @@ impl Operator {
                 window.push_notification(Notification::warning(message), cx);
             }
         }
+        self.refresh_captions(cx);
         cx.notify();
     }
 
@@ -310,6 +368,7 @@ impl Operator {
     /// The Listen tab: start/stop, what is heard, and the queue, newest first.
     pub(super) fn render_listener(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let listening = self.listener.speech.is_some();
+        let captions = self.layers(cx).captions.is_some();
         let rows: Vec<_> = (0..self.listener.queue.entries.len())
             .map(|ix| {
                 let text = self.heard_text(ix);
@@ -351,6 +410,14 @@ impl Operator {
                                     .tooltip("Start or stop the Sermon Listener (⌘⇧L)")
                                     .on_click(cx.listener(|this, _, window, cx| this.toggle_listening(window, cx))),
                             )
+                            .child(
+                                Switch::new("captions")
+                                    .checked(captions)
+                                    .label("Captions")
+                                    .accessibility_label("Captions on the output")
+                                    .tooltip(CAPTIONS_TIP)
+                                    .on_click(cx.listener(|this, _: &bool, window, cx| this.toggle_captions(window, cx))),
+                            )
                             .child(div().flex_1())
                             .child(
                                 Button::new("listen-clear")
@@ -368,6 +435,10 @@ impl Operator {
                             ),
                     )
                     .child(div().px_1().text_xs().text_color(theme.muted_foreground).child(status))
+                    .when(captions, |d| {
+                        let note = "Captions are on the output. They are machine-made and can be wrong.";
+                        d.child(div().px_1().text_xs().text_color(theme.warning).child(note))
+                    })
                     .when(listening && !heard.is_empty(), |d| {
                         d.child(div().px_1().text_xs().italic().text_color(theme.muted_foreground).line_clamp(2).child(heard))
                     }),

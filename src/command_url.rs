@@ -30,8 +30,10 @@ pub enum UrlCommand {
     HideMessage,
     /// Show or hide the corner overlay.
     Overlay,
-    /// Clear text, background, message and overlay at once, like ⇧Esc.
+    /// Clear text, background, message, overlay and captions at once, like ⇧Esc.
     ClearAll,
+    /// Turn live captions of the sermon on or off, like ⌘⇧C.
+    Captions,
 }
 
 /// Reads `worshipbadi://<command>[/<argument>]`. The scheme and command ignore case, extra
@@ -69,6 +71,7 @@ pub fn parse_command_url(url: &str) -> Option<UrlCommand> {
         "message" => arg.eq_ignore_ascii_case("hide").then_some(HideMessage),
         "overlay" => bare(Overlay),
         "clearall" => bare(ClearAll),
+        "captions" => bare(Captions),
         _ => None,
     }
 }
@@ -121,6 +124,10 @@ mod tests {
         assert_eq!(parse("worshipbadi://clearall"), Some(ClearAll));
         assert_eq!(parse("worshipbadi://ClearAll?x=1"), Some(ClearAll));
         assert_eq!(parse("worshipbadi://clear/all"), None);
+        assert_eq!(parse("worshipbadi://captions"), Some(Captions));
+        assert_eq!(parse("worshipbadi://Captions/?from=deck"), Some(Captions));
+        assert_eq!(parse("worshipbadi://captions/on"), None);
+        assert_eq!(parse("worshipbadi://caption"), None);
     }
 
     #[test]
