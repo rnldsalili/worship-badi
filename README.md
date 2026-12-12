@@ -64,13 +64,19 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   loaded song or passage after the selected item; *+* adds a custom slide (a title, text
   where a blank line starts a slide, and a theme; leave the text empty to show only the
   theme's image or video) or a countdown (a caption and a length in minutes; the clock starts
-  when you show it and stops at 0:00). Click an item to load it with its first slide cued.
-  `]` and `[` load the next and previous item, and Next on the last slide of an item loads
-  the following one, so one more press shows it: nothing goes live on its own. On an item's
-  last slide, the NEXT preview already shows the following item's first slide. The arrows
-  under the list (⌥↑/⌥↓) reorder the selected item, the pencil edits a custom slide or
-  countdown, and × takes it out of the service. Items are marked *Live* and *Loaded*; a
-  deleted song or a removed translation shows as unavailable.
+  when you show it and stops at 0:00). Click an item to select it; double-click it or press
+  Enter to load it with its first slide cued (a passage keeps its own translation; the
+  Bible tab keeps yours). `]` and `[` load the next and previous item after the last one you
+  loaded, even if you loaded a song from Songs in between, and Next on the last slide of an
+  item loads the following one, so one more press shows it: nothing goes live on its own. On
+  an item's last slide, the NEXT preview already shows the following item's first slide.
+  Drag items to reorder them, or use the arrows under the list (⌥↑/⌥↓) and the right-click
+  menu (also Move to top/bottom, Load, Edit, Remove). The pencil edits a song, custom slide
+  or countdown; × (or Backspace) takes the item out of the service, with *Undo* in the
+  notice. Items are numbered; the ones already done are dimmed, and the header shows "Item 3
+  of 9". Items are marked *Live* while on screen, *Loaded*, and *Up next* for what `]` loads
+  when you have loaded something else; a deleted song or a removed translation shows as
+  unavailable.
 - **Slides**: the toggle in the slide header switches between a text list and thumbnails,
   each slide drawn as it will look on the output. Click a slide to show it.
 - **Themes**: the theme menu in the slide header changes the look of what's loaded, live
@@ -137,6 +143,8 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
 | + | add the next verse to the passage on screen |
 | ] / [ | load the next / previous service item, first slide cued |
 | ⌥↑ / ⌥↓ | move the selected service item up / down |
+| Enter | Service tab: load the selected item, first slide cued |
+| Backspace / Delete | Service tab: remove the selected item (Undo in the notice) |
 | ⌘⇧M | turn the stage display on or off (works while typing too) |
 | ⌘F | jump to the search box |
 | ⌘1 ⌘2 ⌘3 | Songs, Bible, Service |

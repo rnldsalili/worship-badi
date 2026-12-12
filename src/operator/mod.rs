@@ -24,6 +24,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -49,7 +50,9 @@ actions!(
         NextItem,
         PrevItem,
         MoveItemUp,
-        MoveItemDown
+        MoveItemDown,
+        LoadItem,
+        RemoveItem
     ]
 );
 
@@ -82,6 +85,10 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("[", PrevItem, Some(NOT_TYPING)),
         KeyBinding::new("alt-up", MoveItemUp, Some(NOT_TYPING)),
         KeyBinding::new("alt-down", MoveItemDown, Some(NOT_TYPING)),
+        // Service tab only: elsewhere they pass the key on.
+        KeyBinding::new("enter", LoadItem, Some(NOT_TYPING)),
+        KeyBinding::new("backspace", RemoveItem, Some(NOT_TYPING)),
+        KeyBinding::new("delete", RemoveItem, Some(NOT_TYPING)),
     ]);
 }
 
@@ -100,6 +107,9 @@ struct SlideItem {
     /// Indices into the loaded chapter's verses (bible slides only).
     verses: Option<Range<usize>>,
 }
+
+/// A following service item's id, the item, and its first slide with its section label.
+type NextSlideCache = Option<(i64, Item, Option<(Live, SharedString)>)>;
 
 pub struct Operator {
     db: Rc<Db>,
@@ -143,12 +153,17 @@ pub struct Operator {
     /// The open service's items, in order.
     service: Vec<service::Entry>,
     service_scroll: ScrollHandle,
-    /// Selected service item: `]` and `[` move on from it, new items go after it.
+    /// Selected service item: moving, removing and editing act on it, new items go after it.
     service_sel: Option<i64>,
+    /// Service item loaded last: `]`, `[` and Next at an item's end move on from it. It stays put
+    /// while the operator loads something from Songs or Bible, or selects another item.
+    service_resume: Option<i64>,
     /// Service item in the slide pane; None when it came from Songs or Bible.
     loaded_item: Option<i64>,
     /// Service item whose slide went to the output last.
     live_item: Option<i64>,
+    /// The last `first_slide` read for `up_next` (`next_first_slide`).
+    next_slide: RefCell<NextSlideCache>,
     /// A custom slide or countdown loaded from the service.
     custom: Option<Item>,
     item_editor: Option<service::ItemEditor>,
@@ -234,8 +249,10 @@ impl Operator {
             service: vec![],
             service_scroll: ScrollHandle::new(),
             service_sel: None,
+            service_resume: None,
             loaded_item: None,
             live_item: None,
+            next_slide: RefCell::default(),
             custom: None,
             item_editor: None,
             countdown_end: None,
@@ -310,6 +327,7 @@ impl Operator {
     /// The prefs or the song's theme changed: rebuild the loaded item in place and restyle the
     /// output and previews without moving the live slide.
     fn restyle(&mut self, cx: &mut Context<Self>) {
+        self.next_slide.take();
         self.build_slides(cx);
         let slide = self.live_ix.filter(|_| !self.cleared).and_then(|ix| self.slide_live(ix));
         // Cleared text keeps the item's background. Anything else on screen belongs to an item
@@ -418,7 +436,7 @@ impl Operator {
     fn up_next(&self, cx: &App) -> (Live, SharedString) {
         let next = match next_target(self.cue, self.live_ix, self.cleared, self.at_item_end(), self.item_at(1)) {
             Next::Slide(ix) => self.slide_live(ix).zip(self.slides.get(ix).map(|s| s.label.clone())),
-            Next::Item(ix) => self.first_slide(&self.service[ix], cx),
+            Next::Item(ix) => self.next_first_slide(ix, cx),
         };
         next.unwrap_or_else(|| (Live { theme: self.theme.clone(), ..Live::default() }, "".into()))
     }
@@ -719,6 +737,16 @@ impl Operator {
             .on_click(cx.listener(|this, clicked: &Vec<usize>, window, cx| {
                 this.set_thumbnails(clicked.contains(&1), window, cx)
             }));
+        // "Item 3 of 9" after what the item says of itself, for an item loaded from the service.
+        let position = self
+            .loaded_item
+            .and_then(|id| self.service.iter().position(|e| e.id == id))
+            .map(|ix| format!("Item {} of {}", ix + 1, self.service.len()));
+        let subtitle: SharedString = match position {
+            Some(p) if self.item_subtitle.is_empty() => p.into(),
+            Some(p) => format!("{} · {p}", self.item_subtitle).into(),
+            None => self.item_subtitle.clone(),
+        };
         let header = (!self.item_title.is_empty()).then(|| h_flex()
             .gap_2()
             .px_3()
@@ -731,13 +759,13 @@ impl Operator {
                     .flex_1()
                     .min_w_0()
                     .child(div().font_semibold().truncate().child(self.item_title.clone()))
-                    .when(!self.item_subtitle.is_empty(), |d| {
+                    .when(!subtitle.is_empty(), |d| {
                         d.child(
                             div()
                                 .text_xs()
                                 .text_color(cx.theme().muted_foreground)
                                 .truncate()
-                                .child(self.item_subtitle.clone()),
+                                .child(subtitle),
                         )
                     }),
             )
@@ -1069,7 +1097,7 @@ impl Operator {
         let heading = |label: &'static str| {
             div().text_xs().font_semibold().text_color(cx.theme().muted_foreground).child(label)
         };
-        let live_border = (open && !live.text.is_empty() && !live.black).then(|| rgb(LIVE_RED).into());
+        let live_border = on_air(open, &live).then(|| rgb(LIVE_RED).into());
         let overlay = if live.black {
             Some(tag("BLACK · . to restore", cx.theme().secondary, cx.theme().secondary_foreground))
         } else if self.cleared {
@@ -1134,6 +1162,14 @@ impl Render for Operator {
             .on_action(cx.listener(|this, _: &PrevItem, window, cx| _ = this.step_item(-1, window, cx)))
             .on_action(cx.listener(|this, _: &MoveItemUp, window, cx| this.move_item(-1, window, cx)))
             .on_action(cx.listener(|this, _: &MoveItemDown, window, cx| this.move_item(1, window, cx)))
+            .on_action(cx.listener(|this, _: &LoadItem, window, cx| match (this.tab, this.sel_ix()) {
+                (2, Some(ix)) => this.load_entry(ix, window, cx),
+                _ => cx.propagate(),
+            }))
+            .on_action(cx.listener(|this, _: &RemoveItem, window, cx| match (this.tab, this.sel_ix()) {
+                (2, Some(_)) => this.remove_item(window, cx),
+                _ => cx.propagate(),
+            }))
             .on_action(cx.listener(|this, _: &FindFocus, window, cx| this.set_tab(this.tab, window, cx)))
             .on_key_down(cx.listener(Self::on_key))
             .bg(cx.theme().background)
@@ -1247,6 +1283,11 @@ fn library_tab(icon: IconName, label: &'static str) -> Tab {
         .aria_label(label)
         .flex_1()
         .child(h_flex().gap_1().child(Icon::new(icon).small()).child(label))
+}
+
+/// Whether the output shows text now: the LIVE preview's red border and a service row's LIVE tag.
+fn on_air(open: bool, live: &Live) -> bool {
+    open && !live.text.is_empty() && !live.black
 }
 
 fn tag(text: &'static str, bg: Hsla, fg: Hsla) -> Div {

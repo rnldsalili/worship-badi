@@ -12,6 +12,8 @@ pub(super) struct Chapter {
     pub bible: i64,
     pub book: u32,
     pub chapter: u32,
+    /// The book's name in this chapter's translation, which may not be the Bible tab's.
+    pub book_name: String,
     pub verses: Vec<Verse>,
     /// Verses shown together (a typed range, or grown with +).
     pub merged: Option<Range<usize>>,
@@ -154,8 +156,17 @@ impl Operator {
             window.push_notification(Notification::warning("That chapter isn't in this bible"), cx);
             return;
         }
+        let book_name = match self.bibles.get(self.bible_ix) {
+            Some(&(id, _)) if id == bible => self.book_name(r.book).to_string(),
+            // A service passage in another translation: the Bible tab keeps its own.
+            _ => match self.report(self.db.books(bible), window, cx) {
+                Some(books) => books.into_iter().find(|b| b.number == r.book).map_or(String::new(), |b| b.name),
+                None => return,
+            },
+        };
         let merged = merged_range(&verses, r.verse_start, r.verse_end);
-        self.chapter = Some(Chapter { bible, book: r.book, chapter: r.chapter, verses, merged: merged.clone() });
+        let (book, chapter) = (r.book, r.chapter);
+        self.chapter = Some(Chapter { bible, book, chapter, book_name, verses, merged: merged.clone() });
         self.song = None;
         self.custom = None;
         self.editor = None;
@@ -174,7 +185,7 @@ impl Operator {
     /// The loaded chapter's slides and the Bible theme.
     pub(super) fn build_chapter(&mut self, prefs: &Prefs) {
         let Some(ch) = &self.chapter else { return };
-        let book = self.book_name(ch.book).to_string();
+        let book = ch.book_name.clone();
         let version = self.bible_name(ch.bible).to_string();
         let slides = chapter_slides(&ch.verses, ch.merged.clone(), &format!("{book} {}", ch.chapter), &version);
         self.item_title = format!("{book} {}", ch.chapter).into();

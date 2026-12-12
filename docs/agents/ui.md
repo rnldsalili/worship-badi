@@ -22,6 +22,7 @@ Read when: the operator window, key bindings, slide list, cue and live, the Sett
 - ⌘⇧O (output) and ⌘⇧M (stage) are bound in `Operator`, not `NOT_TYPING`, so they work while a field has focus.
 - **PageUp/PageDown are bound in `Operator` only, on purpose:** presentation clickers send them, and they must work while a search field has focus.
 - `]`/`[` (next/previous service item) and ⌥↑/⌥↓ (move the selected item) are bindings in `NOT_TYPING`.
+- Enter (load the selected service item) and Backspace/Delete (remove it) are `NOT_TYPING` bindings that act only while the Service tab shows; elsewhere their handler calls `cx.propagate()`, so the key reaches whatever had it before (a focused button's Enter).
 - Single-letter section jumps, verse numbers, `+` and `.` are handled in `Operator::on_key` (only when the operator itself has focus, no modifiers except Shift), not as bindings.
 - The root `README.md` key table is user documentation: update it with any key change.
 
@@ -30,6 +31,7 @@ Read when: the operator window, key bindings, slide list, cue and live, the Sett
 - **Cue vs live:** `live_ix` is what is on screen; `cue` is what the next "next" shows (set by a lookup or Enter in song search). Next/previous move from the cue, else the live slide. Loading another item resets both (`reset_position`).
 - **Service run-through:** loading a service item only cues its first slide. Next on the last slide of an item loaded from the service loads the following item cued (`at_item_end` in `step`); nothing ever goes live without a press. Detail: [services](../features/services.md#running-a-service).
 - **What's next** comes from `up_next` alone: the NEXT preview and the stage display both use it, and at a service item's end it is the following item's first slide.
+- **On air:** the LIVE preview's red border and a service row's LIVE tag both use `on_air` (output open, text not empty, not black). Use it for any new "live" indicator.
 - `show(ix)` is the single path that puts a slide on screen; it also records song usage. Route new "go live" actions through it.
 - Theme or prefs changes call `restyle`, which rebuilds the item in place without moving the live slide.
 - Errors: use the window's `report` helper (logs, then an error notification). Use `Notification::warning` for "nothing matched" cases.
