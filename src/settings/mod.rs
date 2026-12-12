@@ -4,6 +4,7 @@
 mod captions;
 mod duplicates;
 mod library;
+mod outputs;
 mod overlay;
 mod themes;
 
@@ -35,6 +36,8 @@ pub enum Section {
     General,
     /// Song import and export, backup and restore.
     Library,
+    /// The output windows and their looks.
+    Outputs,
     /// The themes page, with this theme selected for editing (None = keep the selection).
     Themes(Option<i64>),
 }
@@ -500,6 +503,12 @@ impl SettingsView {
                         .on_click(cx.listener(|this, _, window, cx| this.show(Section::Library, window, cx))),
                 )
                 .child(
+                    SidebarMenuItem::new("Outputs")
+                        .icon(IconName::Monitor)
+                        .active(page == Section::Outputs)
+                        .on_click(cx.listener(|this, _, window, cx| this.show(Section::Outputs, window, cx))),
+                )
+                .child(
                     SidebarMenuItem::new("Themes")
                         .icon(IconName::Palette)
                         .active(page == Section::Themes(None))
@@ -515,6 +524,7 @@ impl Render for SettingsView {
         let page = match self.page {
             Section::General => self.render_general(cx),
             Section::Library => library::render(&self.backup_keep, cx),
+            Section::Outputs => outputs::render(cx),
             Section::Themes(_) => self.themes.clone().into_any_element(),
         };
         h_flex()

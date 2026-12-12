@@ -26,6 +26,11 @@ pub struct Prefs {
     pub overlay: crate::layers::Overlay,
     /// How live captions look (`captions` setting).
     pub captions: crate::layers::CaptionStyle,
+    /// Every output window, the first being the audience output (`outputs` setting); never empty
+    /// once loaded.
+    pub outputs: Vec<crate::outputs::Output>,
+    /// The user's own looks, after the built-in ones (`looks` setting).
+    pub looks: Vec<crate::outputs::Look>,
 }
 
 impl Prefs {
@@ -40,7 +45,14 @@ impl Prefs {
             logo_theme: setting("logo_theme").and_then(|v| v.parse().ok()),
             overlay: crate::layers::Overlay::parse(setting("overlay").as_deref(), &db.media_dir()),
             captions: crate::layers::CaptionStyle::parse(setting("captions").as_deref()),
+            outputs: crate::outputs::parse_outputs(setting("outputs").as_deref(), setting("output_display").as_deref()),
+            looks: crate::outputs::parse_looks(setting("looks").as_deref()),
         })
+    }
+
+    /// Every look an output can take: the built-in ones, then the user's.
+    pub fn all_looks(&self) -> Vec<crate::outputs::Look> {
+        crate::outputs::all_looks(&self.looks, &self.themes)
     }
 
     /// The logo theme, while one is set and still exists.

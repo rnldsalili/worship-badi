@@ -195,7 +195,8 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   slide included. For a song, custom slide or countdown it sets its own theme (or *Default*); for a Bible passage
   it sets the theme every passage uses; for a song whose service item has its own theme, that item's. *Edit themes…* opens the theme editor.
 - **Output** (⌘⇧O): opens a borderless window covering the chosen display (pick it in the
-  toolbar). On the operator's own screen it opens as a normal window. The right-hand pane
+  toolbar). On the operator's own screen it opens as a normal window. With more than one output
+  (Settings → *Outputs*, below), ⌘⇧O and *Show output* show or hide all of them together. The right-hand pane
   shows what is live and what is next. *Clear* (Esc) hides the text and keeps the
   background; *Black* (.) fades everything to black, and stays black while you move between
   slides until you press it again.
@@ -223,7 +224,8 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   at once; *Black* stays as it is). Esc then brings the text back. The overlay stays up while you
   change slides and never shows on the stage display or in the slide thumbnails.
 
-  The display menu also has *Identify displays* (each display shows its number for 3 seconds)
+  The display menu also has *Identify displays* (each display shows its number, and the names of
+  the outputs on it, for 3 seconds)
   and *Show test pattern* (a grid, circles, grey steps, colour bars and the safe-area edges,
   for lining up the projector; Esc or the next slide takes it away). Each theme sets how its
   slides come in (Settings → Themes → Effects → *Transition*: Fade, Cut, Slide, Zoom, or Rise,
@@ -236,7 +238,32 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   back (or, if you never picked one, any display other than yours), the output reopens on it,
   still black. Press . or *Restore* when you want the audience to see it. Picking another
   display meanwhile opens the output there. A change of resolution, or waking the Mac, refits
-  the output to its display.
+  the output to its display. Any other output whose display disconnects closes and comes back
+  when that display does, without turning anything black.
+- **More outputs** (Settings → *Outputs*): add an output for an overflow room, a lobby TV or a
+  livestream. Each has a name, an on/off switch, where it shows (a display, *Any free display*,
+  or *Window, for screen capture*: an ordinary window whose picture stays 16:9 as you resize
+  it) and a *look*. The first output is the one the toolbar's display menu sets, and the only
+  one that turns black when its projector disconnects. A video's sound plays from the first
+  output that is on and on a display; the others stay silent.
+
+  A look decides how an output draws what is live: in the slide's own theme or another one, with
+  the theme's background, black, a chroma-key colour (green, blue or magenta) or transparent
+  (window outputs only), and with or without the text, media, message, overlay and captions.
+  *Full* shows everything (the default), *Lower third on green* puts the words in the *Lower
+  third* theme on green with captions, and *Text only* puts the words on black. *New look*
+  copies any look for you to change, rename or delete. Black, Clear, Clear all, the logo, quick
+  text, the test pattern and the lock act on every output; on a chroma-key or transparent look
+  Black takes the words away and leaves the key colour, so the camera picture stays clean.
+- **Streaming and OBS**: add an output with *Window, for screen capture* and a look such as
+  *Lower third on green*, and turn on the outputs (⌘⇧O). In OBS add a *macOS Screen Capture*
+  (or *Window Capture*) source, pick the Worship Badi window with the output's name, and add a
+  *Chroma Key* filter to it with the key colour type set to the look's colour (Green by
+  default); put it above your camera source. With a *Transparent* look you can skip the filter:
+  the window's empty areas are see-through to the capture. If OBS shows them black instead, use
+  a chroma-key look. Keep the window at the size you want to capture and not fully covered (macOS pauses drawing a
+  window nobody can see). Worship
+  Badi sends nothing over the network for this: OBS reads the window from macOS.
 - **Stage display** (⌘⇧M): a plain black screen for the band and singers. It shows the slide
   on screen now in large white type, with its song and section (e.g. *Verse 2*), the slide
   coming next (what the NEXT preview shows) dimmed below it, the next service item (with its
@@ -370,7 +397,7 @@ only while nothing is being typed.
 | Enter | Service tab: load the selected item, first slide cued |
 | Enter | Listen tab: load the selected (else newest) reference, verse cued |
 | Backspace / Delete | Service tab: remove the selected item (Undo in the notice) |
-| ⌘⇧O | turn the output on or off |
+| ⌘⇧O | show or hide every output that is on |
 | ⌘⇧M | turn the stage display on or off |
 | ⌘K | command palette |
 | ⌘⇧T | start or pause the sermon timer |

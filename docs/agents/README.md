@@ -14,7 +14,7 @@ Do not read every doc by default. Search a symbol or path first and read its own
 ## Project in six facts
 
 - macOS app for a church's projection operator: songs and Bible passages go to a second display.
-- Four windows: the **operator** (library, slides, previews), the **output** (borderless, on the projector), the optional **stage display** (for the band) and **Settings**.
+- Windows: the **operator** (library, slides, previews), one or more **outputs** (borderless on a projector, or a capture window for OBS), the optional **stage display** (for the band) and **Settings**.
 - What is on screen is one shared `Live` value; the output and every preview draw it with the same renderer.
 - One SQLite file holds songs, imported Bibles, themes, settings, song usage and the media bin's records. Background files and media-bin files (images, videos, audio, PDFs) are copied into `media/` beside it.
 - Themes (text style, layout, background) are JSON rows; a song may pick one, otherwise the default song theme applies. Bible passages share one theme.
@@ -48,6 +48,7 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | Stage display, confidence monitor, band screen, ⌘⇧M, what's next (`up_next`), clock, stage layouts, Chords layout, transpose for the band, service/sermon timers, ⌘⇧T, stage message | [stage.md](../features/stage.md) | [rendering.md](rendering.md), [ui.md](ui.md) |
 | Command palette, ⌘K, drag-and-drop import, dropped files, `worshipbadi://` URL scheme, Stream Deck, Shortcuts | [operator-access.md](../features/operator-access.md) | [ui.md](ui.md), [architecture.md](architecture.md) |
 | Service order / set list, Service tab, `]`/`[`, next item at the end of an item, custom slides, announcements, countdown, section headers, item notes, service dates, check service, a song item's own arrangement/theme/lines | [services.md](../features/services.md) | [ui.md](ui.md), [data.md](data.md) |
+| Several outputs, Settings → Outputs, looks (theme override, chroma key, transparent, layers), lower third for a livestream, OBS window capture, `outputs`/`looks` settings, `output_display` migration, which output plays video sound | [outputs.md](../features/outputs.md) | [rendering.md](rendering.md), [live-controls.md](../features/live-controls.md) |
 | Logo screen (`l`), quick text (⌘T), output lock (⌘L), test pattern, identify displays, transition length and style (Fade, Cut, Slide, Zoom, Rise), audience messages / alerts / ticker (⌘J), corner overlay, clear background, clear all (⇧Esc) | [live-controls.md](../features/live-controls.md) | [rendering.md](rendering.md), [ui.md](ui.md) |
 | Print (⌘P), PDF, run sheet, lyric sheets, hand-outs, page setup, Preview, Core Text, CGPDFContext | [print.md](../features/print.md) | [ui.md](ui.md), [data.md](data.md) |
 | Service packages (`.wbservice`), export/import service, shared inbox folder, Inbox menu, `inbox_dir`, `inbox_seen` | [packages.md](../features/packages.md) | [services.md](../features/services.md), [data.md](data.md) |
@@ -61,6 +62,7 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | `src/main.rs`, `src/library.rs`, `src/diag.rs` | [architecture.md](architecture.md) |
 | `src/db.rs` | [data.md](data.md) |
 | `src/output.rs`, `src/video.rs`, `src/operator/output_window.rs`, `tests/video.rs`, `examples/video_demo.rs` | [rendering.md](rendering.md) |
+| `src/outputs.rs`, `src/settings/outputs.rs` (and the outputs half of `output_window.rs`) | [outputs.md](../features/outputs.md) |
 | `src/operator/mod.rs`, `src/operator/shortcuts.rs`, `src/settings/mod.rs` | [ui.md](ui.md) |
 | `src/song.rs`, `src/chords.rs`, `src/operator/songs.rs` | [songs.md](../features/songs.md) |
 | `src/operator/arrangements.rs` | [songs.md](../features/songs.md#named-arrangements), [services.md](../features/services.md#song-items-own-choices) |
