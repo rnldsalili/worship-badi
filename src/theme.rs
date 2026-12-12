@@ -49,6 +49,8 @@ pub struct Theme {
     pub dim: f32,
     /// Crossfade, in ms, for slides and backgrounds coming in with this theme; 0 = hard cut.
     pub transition_ms: u32,
+    /// How the text of slides coming in with this theme changes. Backgrounds always crossfade.
+    pub transition_style: TransitionStyle,
 
     /// Second-language lines (a song's translation, a passage's second translation), drawn under
     /// each line: size as % of the slide text's, colour (None = the text colour) and italic.
@@ -71,6 +73,23 @@ pub enum VAlign {
     #[default]
     Middle,
     Bottom,
+}
+
+/// How slide text changes over `transition_ms` ([output](crate::output)). Reduce Motion turns
+/// the moving styles into Fade.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TransitionStyle {
+    /// Old text fades out while the new fades in.
+    #[default]
+    Fade,
+    /// No fade: text and background change at once, whatever `transition_ms` says.
+    Cut,
+    /// The new text moves up into place, the old up and out.
+    Slide,
+    /// The new text grows slightly into place while fading in.
+    Zoom,
+    /// The new slide's lines fade and rise in one after another.
+    Rise,
 }
 
 /// Where the caption goes: with the text block, or pinned to the top or bottom of the screen.
@@ -143,6 +162,7 @@ impl Default for Theme {
             background: Background::default(),
             dim: 0.0,
             transition_ms: 400,
+            transition_style: TransitionStyle::Fade,
             secondary_size: 80.0,
             secondary_color: None,
             secondary_italic: true,
@@ -189,7 +209,7 @@ pub fn pick(themes: &[Arc<Theme>], choices: &[Option<i64>]) -> Arc<Theme> {
 
 #[cfg(test)]
 mod tests {
-    use super::{CaptionPosition, HAlign, Theme, pick};
+    use super::{CaptionPosition, HAlign, Theme, TransitionStyle, pick};
     use std::sync::Arc;
 
     #[test]
@@ -207,6 +227,15 @@ mod tests {
         let old: Theme = serde_json::from_str(r#"{"text_color": 1193046}"#).unwrap();
         assert_eq!((old.secondary_size, old.secondary_color, old.secondary_italic), (80.0, None, true));
         let t = Theme { secondary_size: 60.0, secondary_color: Some(0xffcc00), secondary_italic: false, ..Theme::default() };
+        assert_eq!(serde_json::from_str::<Theme>(&serde_json::to_string(&t).unwrap()).unwrap(), t);
+    }
+
+    #[test]
+    fn transition_style_defaults_to_fade_and_round_trips() {
+        // Themes saved before transition styles keep today's crossfade.
+        let old: Theme = serde_json::from_str(r#"{"transition_ms": 800}"#).unwrap();
+        assert_eq!((old.transition_style, old.transition_ms), (TransitionStyle::Fade, 800));
+        let t = Theme { transition_style: TransitionStyle::Rise, ..Theme::default() };
         assert_eq!(serde_json::from_str::<Theme>(&serde_json::to_string(&t).unwrap()).unwrap(), t);
     }
 

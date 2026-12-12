@@ -63,6 +63,11 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   lines per slide count only sung lines; a bracket alone on its line (`[Chorus]`, even `[C]`)
   still starts a section. *Transpose* − / + beside *Key* moves every chord a semitone and the
   key with them (spelled with flats in F, B♭, E♭, A♭, D♭, G♭ and their minors); save to keep it.
+  *Clean up* above the lyrics tidies pasted text: headings like `VERSE 1:` or `Pre-Chorus`
+  become `[Verse 1]` markers, chords written on their own line above the words move inline
+  (`[G]Amazing [C]grace`), a CCLI or © footer at the end fills the empty writers, copyright and
+  CCLI fields, and extra blank lines and spaces go. A note says what changed; *Revert* (or ⌘Z in
+  the lyrics) undoes it.
   Named arrangements ("Short", "Christmas") sit beside the default order: pick one in
   *Arrangement* next to *Order* to edit it, or add, rename or delete one there (*New
   arrangement…* starts from the order you are editing). Loading a song from Songs always plays
@@ -168,7 +173,7 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   the open service's items and actions (Black, Clear, logo, quick text, output lock, test
   pattern, identify displays, output, stage display, sermon timer, Sermon Listener, next/previous
   item, new song, print, Settings, the tabs, messages, hide message, overlay, clear background,
-  clear all, each with its key). Type a title, a reference
+  clear all, keyboard shortcuts, each with its key). Type a title, a reference
   (`jn 3:16`) or words from a verse; ↑/↓ and Enter load it with its first slide cued, so
   nothing reaches the screen until you press Next. Esc clears what you typed, then closes it.
 - **Print** (⌘P, or *Print…* in the services menu): print the open service's run sheet (its
@@ -220,8 +225,10 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
 
   The display menu also has *Identify displays* (each display shows its number for 3 seconds)
   and *Show test pattern* (a grid, circles, grey steps, colour bars and the safe-area edges,
-  for lining up the projector; Esc or the next slide takes it away). Each theme sets how long
-  its slides fade in (Settings → Themes → Effects → *Transition*; 0 is a hard cut).
+  for lining up the projector; Esc or the next slide takes it away). Each theme sets how its
+  slides come in (Settings → Themes → Effects → *Transition*: Fade, Cut, Slide, Zoom, or Rise,
+  line by line; *Preview* plays it) and how long that takes (*Length*; 0 is a hard cut). With
+  Reduce Motion on, every style crossfades.
 
   If the projector disconnects (a loose cable, a power cycle), the output window closes at once,
   so it never lands on your own screen, and *Black* turns on. The toolbar shows *Projector
@@ -297,8 +304,9 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
 - **Library** (Settings → Library):
   - *Import…* adds songs from one or many files, or from every song file directly inside a
     folder you pick: plain text (the first line is the title; lines like `Verse 1`, `Chorus` or
-    `Bridge:` start sections), CCLI SongSelect lyrics `.txt` (song number, writers and copyright
-    come from the footer) and `.usr` files, OpenLyrics `.xml` (with its verse order and chords;
+    `Bridge:` start sections; chord sheets with chords above the words get them inline), CCLI
+    SongSelect lyrics `.txt` (song number, writers and copyright come from the footer) and `.usr`
+    files (also key and themes, as tags), OpenLyrics `.xml` (with its verse order and chords;
     verses in a second language become the song's translation),
     ChordPro (`.cho`, `.chordpro`, `.chopro`, `.pro`; chords are kept, tabs are dropped) and
     OpenSong files. OpenLP libraries keep their chords too.
@@ -339,7 +347,11 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   Settings → Song usage saves them as a CSV file (date, title, author, CCLI song number,
   copyright) for your CCLI report.
 
-### Keys while nothing is being typed
+### Keys
+
+Help → *Keyboard Shortcuts* (⌘/) lists every key in the app, grouped, with a search field.
+Keys with ⌘, and PgUp/PgDn (clickers send them), work while you type in a field; the others
+only while nothing is being typed.
 
 | Key | Action |
 | --- | --- |
@@ -358,17 +370,22 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
 | Enter | Service tab: load the selected item, first slide cued |
 | Enter | Listen tab: load the selected (else newest) reference, verse cued |
 | Backspace / Delete | Service tab: remove the selected item (Undo in the notice) |
-| ⌘⇧M | turn the stage display on or off (works while typing too) |
-| ⌘K | command palette (works while typing too) |
-| ⌘⇧T | start or pause the sermon timer (works while typing too) |
-| ⌘T | quick text: show a line typed now (works while typing too) |
-| ⌘L | lock or unlock the output (works while typing too) |
-| ⌘J | messages for the audience (works while typing too) |
-| ⌘P | print a run sheet or lyric sheets, or save them as a PDF (works while typing too) |
-| ⌘⇧L | start or stop the Sermon Listener (works while typing too) |
-| ⌘⇧C | captions of the sermon on the output, on or off (works while typing too) |
+| ⌘⇧O | turn the output on or off |
+| ⌘⇧M | turn the stage display on or off |
+| ⌘K | command palette |
+| ⌘⇧T | start or pause the sermon timer |
+| ⌘T | quick text: show a line typed now |
+| ⌘L | lock or unlock the output |
+| ⌘J | messages for the audience |
+| ⌘P | print a run sheet or lyric sheets, or save them as a PDF |
+| ⌘⇧L | start or stop the Sermon Listener |
+| ⌘⇧C | captions of the sermon on the output, on or off |
 | ⌘F | jump to the search box |
 | ⌘1 ⌘2 ⌘3 | Songs, Bible, Service |
+| ⌘N / ⌘S | new song / save the song |
+| ⌘, | Settings; ⌘W closes it |
+| ⌘/ | keyboard shortcuts |
+| ⌘Q | quit |
 
 ### Command URLs
 

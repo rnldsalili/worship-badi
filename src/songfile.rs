@@ -55,8 +55,8 @@ pub fn parse(name: &str, bytes: &[u8]) -> Result<Song> {
         usr(&text)
     } else if CHORDPRO.contains(&ext.as_str()) || text.lines().any(|l| is_directive(l.trim())) {
         chordpro(&text)
-    } else if text.lines().any(is_ccli_line) {
-        songselect(&text)
+    } else if let Some(song) = songselect(&text) {
+        song
     } else {
         plain(&text)
     };
@@ -370,9 +370,13 @@ fn heading(line: &str) -> Option<String> {
     (t.len() <= 24 && HEADINGS.contains(&key.as_str())).then(|| t.to_string())
 }
 
-/// Lyrics lines with bare headings turned into `[Verse 1]` markers.
+/// Lyrics lines with bare headings turned into `[Verse 1]` markers, and chord lines above the
+/// words moved inline when there are at least two of them (one could be a lyric that looks like one).
 pub(crate) fn lyrics<'a>(lines: impl IntoIterator<Item = &'a str>) -> String {
-    tidy(lines.into_iter().map(|l| heading(l).map_or_else(|| l.to_string(), |h| format!("[{h}]"))))
+    let marked: Vec<String> =
+        lines.into_iter().map(|l| heading(l).map_or_else(|| l.to_string(), |h| format!("[{h}]"))).collect();
+    let (inlined, moved) = chords::inline_chord_lines(&marked);
+    tidy(if moved >= 2 { inlined } else { marked })
 }
 
 /// The first non-empty line is the title (unless it is a heading), the rest the lyrics.
@@ -391,30 +395,122 @@ fn rejoin(line: &str, sep: &str) -> String {
     line.split('|').map(str::trim).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(sep)
 }
 
-/// SongSelect lyrics: title, sections, then a footer block around "CCLI Song #" with the
-/// writers, the © lines and the licence lines.
-fn songselect(text: &str) -> Song {
-    let lines: Vec<&str> = text.lines().collect();
-    let at = lines.iter().position(|l| is_ccli_line(l)).unwrap_or(lines.len());
-    let start = lines[..at].iter().rposition(|l| l.trim().is_empty()).map_or(0, |i| i + 1);
-    let end = lines[at..].iter().position(|l| l.trim().is_empty()).map_or(lines.len(), |i| at + i);
-    let mut song = plain(&lines[..start].join("\n"));
+/// A line only a CCLI or copyright footer has.
+fn is_footer_line(line: &str) -> bool {
+    let l = line.trim();
+    is_ccli_line(l)
+        || l.starts_with("CCLI Licen")
+        || l.starts_with("For use solely")
+        || l.contains("ccli.com")
+        || l.starts_with('©')
+        || l.starts_with("Copyright")
+}
+
+/// Where a trailing CCLI / copyright footer starts: the last blocks of lines that each have a
+/// footer line. In its first block one line (the writers) may come before them; with more, the
+/// lines above the first footer line are lyrics.
+fn footer_start(lines: &[&str]) -> Option<usize> {
+    let (mut start, mut end) = (None, lines.len());
+    loop {
+        end = lines[..end].iter().rposition(|l| !l.trim().is_empty())? + 1;
+        let from = lines[..end].iter().rposition(|l| l.trim().is_empty()).map_or(0, |i| i + 1);
+        let Some(first) = lines[from..end].iter().position(|l| is_footer_line(l)) else { return start };
+        if first > 1 {
+            return Some(from + first);
+        }
+        start = Some(from);
+        end = from;
+    }
+}
+
+/// A footer's CCLI number, writers and copyright into `song`: the first other line is the writers
+/// (`|` between them), later ones (publishers under the © line, "Public Domain") the copyright.
+fn read_footer(lines: &[&str], song: &mut Song) {
     let mut copyright: Vec<&str> = Vec::new();
-    for line in lines[start..end].iter().map(|l| l.trim()) {
+    for line in lines.iter().map(|l| l.trim()).filter(|l| !l.is_empty()) {
         if is_ccli_line(line) {
             song.ccli = line.chars().filter(char::is_ascii_digit).collect();
         } else if line.starts_with("CCLI Licen") || line.starts_with("For use solely") || line.contains("ccli.com") {
-        } else if let Some(c) = line.strip_prefix('©').or_else(|| line.strip_prefix("Copyright")) {
-            copyright.push(c.trim());
-        } else if !copyright.is_empty() {
-            // More publishers on the lines under the © line.
-            copyright.push(line);
-        } else if song.author.is_empty() {
+        } else if let Some(c) = line.strip_prefix("Copyright").or_else(|| line.strip_prefix('©')) {
+            copyright.push(c.trim().trim_start_matches('©').trim());
+        } else if song.author.is_empty() && copyright.is_empty() {
             song.author = rejoin(line, ", ");
+        } else {
+            copyright.push(line);
         }
     }
     song.copyright = copyright.join("; ");
-    song
+}
+
+/// SongSelect lyrics: title, sections, then a footer with "CCLI Song #", the writers, the © lines
+/// and the licence lines. None unless the text ends in such a footer.
+fn songselect(text: &str) -> Option<Song> {
+    let lines: Vec<&str> = text.lines().collect();
+    let start = footer_start(&lines).filter(|&at| lines[at..].iter().any(|l| is_ccli_line(l)))?;
+    let mut song = plain(&lines[..start].join("\n"));
+    read_footer(&lines[start..], &mut song);
+    Some(song)
+}
+
+/// What *Clean up* made of the lyrics box: the lyrics, the footer's fields (empty when it had
+/// none) and what changed, for the operator.
+#[derive(Debug, Default, PartialEq)]
+pub struct Cleaned {
+    pub lyrics: String,
+    pub author: String,
+    pub copyright: String,
+    pub ccli: String,
+    /// Headings that became `[Section]` markers or changed spelling.
+    pub headings: usize,
+    /// Chord lines moved into the words or made chord-only lines.
+    pub chord_lines: usize,
+}
+
+/// Pasted lyrics in the app's syntax: headings ("VERSE 1:", "Pre-Chorus", "[Chorus]") as markers
+/// (all-capitals ones in title case), chord lines above the words moved inline, a trailing CCLI or
+/// copyright footer taken out for the song's fields, trailing spaces and repeated blank lines gone.
+pub fn clean_up(text: &str) -> Cleaned {
+    let text = text.trim_start_matches('\u{feff}').replace("\r\n", "\n").replace('\r', "\n");
+    let mut lines: Vec<&str> = text.lines().collect();
+    let mut footer = Song::default();
+    if let Some(start) = footer_start(&lines) {
+        read_footer(&lines[start..], &mut footer);
+        lines.truncate(start);
+    }
+    let mut headings = 0;
+    let marked: Vec<String> = lines
+        .iter()
+        .map(|&line| match heading(line).filter(|_| !chords::has_chords(line)) {
+            Some(label) => {
+                let marker = format!("[{}]", title_case(&label));
+                headings += usize::from(marker != line.trim());
+                marker
+            }
+            None => line.to_string(),
+        })
+        .collect();
+    let (inlined, chord_lines) = chords::inline_chord_lines(&marked);
+    Cleaned {
+        lyrics: tidy(inlined),
+        author: footer.author,
+        copyright: footer.copyright,
+        ccli: footer.ccli,
+        headings,
+        chord_lines,
+    }
+}
+
+/// "PRE-CHORUS 2" -> "Pre-Chorus 2"; a label with any lower-case letter is kept as it is.
+fn title_case(label: &str) -> String {
+    if label.chars().any(char::is_lowercase) {
+        return label.to_string();
+    }
+    let (mut out, mut in_word) = (String::new(), false);
+    for c in label.chars() {
+        if in_word { out.extend(c.to_lowercase()) } else { out.push(c) }
+        in_word = c.is_alphabetic();
+    }
+    out
 }
 
 /// SongSelect .usr: `Key=Value` lines. `Fields` names the sections and `Words` holds them, both
@@ -431,6 +527,11 @@ fn usr(text: &str) -> Song {
                 "author" => song.author = rejoin(value, ", "),
                 "copyright" => song.copyright = rejoin(value, "; "),
                 "admin" => admin = value.trim(),
+                // Several keys or themes are separated by "/t" like the sections.
+                "keys" => song.key = value.split("/t").map(str::trim).find(|k| !k.is_empty()).unwrap_or("").into(),
+                "themes" => {
+                    song.tags = value.split("/t").map(str::trim).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(", ")
+                }
                 "fields" => fields = value,
                 "words" => words = value,
                 _ => {}
@@ -961,6 +1062,73 @@ CCLI License # 1234567
         assert_eq!(s.lyrics, "[Verse 1]\nAmazing grace\nhow sweet\n\nthe sound\n\n[Chorus]\nMy chains\nare gone");
         // Recognised by content without the extension.
         assert_eq!(song("download", usr).ccli, "4768151");
+    }
+
+    #[test]
+    fn songselect_usr_records_and_rough_files() {
+        let usr = "\u{feff}[File]\r\nType=SongSelect Import File\r\nVersion=3.0\r\n[S A22025]\r\nTitle=Amazing Grace\r\n\
+                   Author=John Newton\r\nCopyright=Public Domain\r\nThemes=Grace/tSalvation/t Hope \r\nKeys=G/tA\r\n\
+                   Fields=Verse 1/tChorus\r\nWords=Amazing grace/nhow sweet/tMy chains\r\n";
+        let s = song("grace.usr", usr);
+        assert_eq!((s.title.as_str(), s.ccli.as_str(), s.copyright.as_str()), ("Amazing Grace", "22025", "Public Domain"));
+        assert_eq!((s.key.as_str(), s.tags.as_str()), ("G", "Grace, Salvation, Hope"));
+        assert_eq!(s.lyrics, "[Verse 1]\nAmazing grace\nhow sweet\n\n[Chorus]\nMy chains");
+        // Missing fields: no title (the file name), no sections, no number; Latin-1 bytes.
+        let s = parse("Caf\u{e9}.usr", b"[File]\nType=SongSelect Import File\n[S]\nWords=Caf\xe9 au lait/nline 2\n").unwrap();
+        assert_eq!((s.title.as_str(), s.lyrics.as_str(), s.ccli.as_str()), ("Caf\u{e9}", "Caf\u{e9} au lait\nline 2", ""));
+        assert!(parse("empty.usr", b"[File]\nType=SongSelect Import File\nTitle=x\n").is_err());
+    }
+
+    #[test]
+    fn songselect_text_is_told_by_its_footer() {
+        // CRLF, Latin-1 (\xa9 is ©, \xae is ®) and a blank line inside the footer.
+        let latin1 = b"Title\r\n\r\nChorus\r\nline\r\n\r\nCCLI Song # 22025\r\nJohn Newton\r\nPublic Domain\r\n\
+                       For use solely with the SongSelect\xae Terms of Use. All rights reserved. www.ccli.com\r\n\r\nCCLI License # 1\r\n";
+        let s = parse("t.txt", latin1).unwrap();
+        assert_eq!((s.title.as_str(), s.lyrics.as_str()), ("Title", "[Chorus]\nline"));
+        assert_eq!((s.author.as_str(), s.copyright.as_str(), s.ccli.as_str()), ("John Newton", "Public Domain", "22025"));
+        let s = parse("u.txt", b"T\n\nVerse 1\nline\n\nCCLI Song # 1\nA | B\n\xa9 2001 Pub\n").unwrap();
+        assert_eq!((s.author.as_str(), s.copyright.as_str()), ("A, B", "2001 Pub"));
+        // A CCLI line that isn't a trailing footer leaves the text plain: every line stays in the lyrics.
+        let s = song("plain.txt", "Title\n\nCCLI Song # 123\nline\n\nmore lines\n");
+        assert_eq!((s.ccli.as_str(), s.lyrics.as_str()), ("", "CCLI Song # 123\nline\n\nmore lines"));
+        // Lyrics right above the footer in the same block stay lyrics.
+        let s = song("tight.txt", "Title\n\nline one\nline two\nCCLI Song # 9\nWriter\n");
+        assert_eq!((s.lyrics.as_str(), s.ccli.as_str(), s.author.as_str()), ("line one\nline two", "9", "Writer"));
+    }
+
+    #[test]
+    fn plain_text_chord_sheets() {
+        let sheet = "Grace\n\nVerse 1\nG       C\nAmazing grace\n    D         G\nhow sweet the sound\n";
+        assert_eq!(song("g.txt", sheet).lyrics, "[Verse 1]\n[G]Amazing [C]grace\nhow [D]sweet the [G]sound");
+        // One chord-looking line could be a lyric: left alone.
+        assert_eq!(song("h.txt", "Song\n\nG  C\nwords\nmore").lyrics, "G  C\nwords\nmore");
+    }
+
+    #[test]
+    fn clean_up_pasted_lyrics() {
+        let pasted = "VERSE 1:\r\nG       C   \r\nAmazing grace\r\n\r\n\r\n\r\nchorus 2\r\nMy chains\r\n\
+                      Pre-Chorus\r\nx\r\n[BRIDGE]\r\nG  C  D\r\n\r\nTag\r\nEnding:\r\nIntro\r\n\
+                      [Chorus]\r\n[G]already [C]inline\r\n\r\n\
+                      CCLI Song # 4768151\r\nChris Tomlin | John Newton\r\n\u{a9} 2006 sixsteps Music\r\n\
+                      For use solely with the SongSelect\u{ae} Terms of Use. All rights reserved. www.ccli.com\r\nCCLI License # 1\r\n";
+        let c = clean_up(pasted);
+        assert_eq!(
+            c.lyrics,
+            "[Verse 1]\n[G]Amazing [C]grace\n\n[chorus 2]\nMy chains\n\n[Pre-Chorus]\nx\n\n[Bridge]\n[G] [C] [D]\n\n\
+             [Tag]\n\n[Ending]\n\n[Intro]\n\n[Chorus]\n[G]already [C]inline"
+        );
+        assert_eq!((c.ccli.as_str(), c.author.as_str(), c.copyright.as_str()), ("4768151", "Chris Tomlin, John Newton", "2006 sixsteps Music"));
+        // VERSE 1:, chorus 2, Pre-Chorus, [BRIDGE], Tag, Ending:, Intro; [Chorus] was already a marker.
+        assert_eq!((c.headings, c.chord_lines), (7, 2));
+        // A © line alone is a footer too; tidy lyrics with no footer come back unchanged.
+        let c = clean_up("[Verse 1]\nline\n\n\u{a9} 1779 John Newton");
+        assert_eq!((c.lyrics.as_str(), c.copyright.as_str(), c.author.as_str()), ("[Verse 1]\nline", "1779 John Newton", ""));
+        let tidy = "[Verse 1]\n[G]Amazing grace\n[G] [C]\n\n[Chorus]\nline";
+        assert_eq!(clean_up(tidy), Cleaned { lyrics: tidy.into(), ..Cleaned::default() });
+        // Chords in a bracketed line keep their case.
+        assert_eq!(clean_up("[F#M7] [C]\nx").lyrics, "[F#M7] [C]\nx");
+        assert_eq!(title_case("PRE-CHORUS 2"), "Pre-Chorus 2");
     }
 
     const OPENLYRICS: &str = r#"<?xml version="1.0" encoding="UTF-8"?>

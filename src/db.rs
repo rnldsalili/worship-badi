@@ -1418,7 +1418,7 @@ pub fn import_media(dir: &Path, src: &Path) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::{HAlign, Outline};
+    use crate::theme::{HAlign, Outline, TransitionStyle};
 
     fn song(title: &str, lyrics: &str) -> Song {
         Song { title: title.into(), lyrics: lyrics.into(), ..Default::default() }
@@ -2624,6 +2624,7 @@ mod tests {
             background: Background::Image("/tmp/x.jpg".into()),
             dim: 0.4,
             transition_ms: 0,
+            transition_style: TransitionStyle::Rise,
             ..Theme::default()
         };
         let id = db.save_theme(&theme)?;
@@ -2639,8 +2640,8 @@ mod tests {
         // Missing fields take their defaults, unknown ones are ignored.
         let t = raw(r#"{"italic": true, "sparkle": 3, "outline": {"width": 2.0}}"#)?;
         assert_eq!(t, Theme { id, name: "Custom".into(), italic: true, outline: Some(Outline { width: 2.0, ..Outline::default() }), ..Theme::default() });
-        // Themes saved before transitions existed fade for 400 ms.
-        assert_eq!(t.transition_ms, 400);
+        // Themes saved before transitions existed fade for 400 ms; before styles, they crossfade.
+        assert_eq!((t.transition_ms, t.transition_style), (400, TransitionStyle::Fade));
         // Broken or unknown data loads as the default look, keeping id and name.
         for bad in ["not json", r#"{"background": {"Hologram": 1}}"#, r#"{"bold": "yes"}"#, ""] {
             assert_eq!(raw(bad)?, Theme { id, name: "Custom".into(), ..Theme::default() }, "{bad}");

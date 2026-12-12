@@ -54,11 +54,15 @@ fn main() -> anyhow::Result<()> {
         settings::init(cx);
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
-        cx.set_menus(vec![Menu::new("Worship Badi").items([
-            MenuItem::action("Settings…", settings::ShowSettings),
-            MenuItem::separator(),
-            MenuItem::action("Quit", Quit),
-        ])]);
+        cx.set_menus(vec![
+            Menu::new("Worship Badi").items([
+                MenuItem::action("Settings…", settings::ShowSettings),
+                MenuItem::separator(),
+                MenuItem::action("Quit", Quit),
+            ]),
+            // The operator handles it: greyed out while another window is in front.
+            Menu::new("Help").items([MenuItem::action("Keyboard Shortcuts", operator::ShowShortcuts)]),
+        ]);
 
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1280.), px(800.)), cx))),

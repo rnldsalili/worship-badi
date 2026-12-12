@@ -158,7 +158,7 @@ impl Operator {
             Some((item, Target::Entry(ix)))
         });
         groups.push(("Service", entries.collect()));
-        let actions: [(&str, Option<Box<dyn Action>>); 18] = [
+        let actions: [(&str, Option<Box<dyn Action>>); 19] = [
             ("Black", None),
             ("Logo", None),
             ("Quick text", Some(Box::new(controls::QuickText))),
@@ -177,6 +177,7 @@ impl Operator {
             ("Songs tab", Some(Box::new(ShowSongs))),
             ("Bible tab", Some(Box::new(ShowBible))),
             ("Service tab", Some(Box::new(ShowService))),
+            ("Keyboard shortcuts", Some(Box::new(shortcuts::ShowShortcuts))),
         ];
         let actions = actions.into_iter().chain(output_layers::palette_actions());
         // Sermon Listener rows.

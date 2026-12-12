@@ -1,6 +1,6 @@
 # Live output controls
 
-The logo screen, quick text, the output lock, the test pattern, identifying displays, the per-theme transition length, and the output layers: audience messages, the corner overlay, live captions ([listener](listener.md#captions)) and the clear groups. Output state and fades: [rendering.md](../agents/rendering.md). Keys and toolbar: [ui.md](../agents/ui.md).
+The logo screen, quick text, the output lock, the test pattern, identifying displays, the per-theme transition length and style, and the output layers: audience messages, the corner overlay, live captions ([listener](listener.md#captions)) and the clear groups. Output state and fades: [rendering.md](../agents/rendering.md). Keys and toolbar: [ui.md](../agents/ui.md).
 
 ## Source
 
@@ -33,10 +33,14 @@ The logo screen, quick text, the output lock, the test pattern, identifying disp
 - Not gated: Black (`.`), unlocking, cueing, loading items, searching, editing, the stage display, a running countdown's ticks, and display loss/return (`sync_output`).
 - `restyle` leaves `Live` alone while locked; unlocking calls `restyle`, so edits made meanwhile reach the output then.
 
-## Transition length
+## Transitions
 
-- `Theme.transition_ms` (default 400, 0 = cut) sets the text and background crossfades in `OutputView`; the incoming slide's theme decides. The black overlay keeps its own 400 ms `FADE`. Reduce Motion still skips every fade.
-- Editor: Effects tab, *Transition* slider, `Knob::Transition`, clamped 0–2000 ms.
+- `Theme.transition_ms` (default 400, 0 = cut) sets the text and background transition length in `OutputView`; the incoming slide's theme decides, and the old text moves in its style too. The black overlay keeps its own 400 ms `FADE`.
+- `Theme.transition_style` (`TransitionStyle`, serde default Fade) picks how the slide text changes: Fade, Cut (length ignored, background cuts too), Slide (in from below, old out above), Zoom (grows from 92% while fading in), Rise (lines fade and rise in one after another; `line_progress` staggers them by at most 0.15 and the last line ends at 1). Distances and scale: `SLIDE`, `RISE`, `ZOOM` in [output.rs](../../src/output.rs).
+- Backgrounds keep the crossfade rules in [rendering](../agents/rendering.md#current-contracts); caption, footer, media and output layers never move.
+- Reduce Motion: `motion` turns Slide, Zoom and Rise into Fade; Cut and 0 ms still cut. Fades play.
+- Rise draws one block per text line while it plays (second-language lines count as lines), and the whole block at rest, so the end state matches the previews.
+- Editor: Effects tab, *Transition* style picker with *Preview* (`SlidePreview::play` → `render_transition`, from a fixed stanza to the sample), and the *Length* slider (`Knob::Transition`, clamped 0–2000 ms; hidden for Cut).
 
 ## Output layers
 
@@ -54,4 +58,4 @@ The logo screen, quick text, the output lock, the test pattern, identifying disp
 
 ## Tests
 
-`output.rs` (`transition_length_comes_from_the_theme`, `zero_transition_is_a_cut`, `the_test_pattern_replaces_the_text`, `layers_never_fade_the_text`), `layers.rs` (placeholder, saved messages and style parsing, overlay storage and corner placement, ticker offset, Clear all, caption lines and stacking), `command_url.rs` (`layer_commands`), `library.rs` (logo theme lookup), `settings/themes.rs` (clamp covers the transition), `db.rs` (`theme_json_round_trip` with `transition_ms`). The lock gate, overrides, the Messages dialog and how the band, ticker and overlay look need a window and are not unit-tested; check them in the running app.
+`output.rs` (`transition_length_comes_from_the_theme`, `zero_transition_is_a_cut`, `each_style_poses_the_text`, `rise_staggers_the_lines_within_the_length`, `reduce_motion_crossfades_and_cut_has_no_length`, `the_test_pattern_replaces_the_text`, `layers_never_fade_the_text`), `layers.rs` (placeholder, saved messages and style parsing, overlay storage and corner placement, ticker offset, Clear all, caption lines and stacking), `command_url.rs` (`layer_commands`), `library.rs` (logo theme lookup), `settings/themes.rs` (clamp covers the transition), `db.rs` (`theme_json_round_trip` with `transition_ms` and `transition_style`), `theme.rs` (`transition_style_defaults_to_fade_and_round_trips`). The lock gate, overrides, the Messages dialog and how the band, ticker and overlay look need a window and are not unit-tested; check them in the running app.

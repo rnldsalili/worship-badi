@@ -190,6 +190,65 @@ pub fn transpose_lyrics(lyrics: &str, semitones: i32, key: &str) -> String {
     lyrics.split('\n').map(|l| transpose_line(l, semitones, flats)).collect::<Vec<_>>().join("\n")
 }
 
+/// A chord sheet's line of bare chords, each with its column: "G     C" -> [(0, "G"), (6, "C")].
+/// None if any word isn't a chord, or for a lone "A", which is a word.
+// shortcut: a tab counts as one column; expand tabs if tab-aligned chord sheets come out shifted.
+fn chord_columns(line: &str) -> Option<Vec<(usize, &str)>> {
+    let (mut out, mut word) = (Vec::new(), None);
+    for (col, (at, c)) in line.char_indices().chain([(line.len(), ' ')]).enumerate() {
+        match (c.is_whitespace(), word) {
+            (false, None) => word = Some((col, at)),
+            (true, Some((start, from))) => {
+                let chord = &line[from..at];
+                if !is_chord(chord) {
+                    return None;
+                }
+                out.push((start, chord));
+                word = None;
+            }
+            _ => {}
+        }
+    }
+    (!out.is_empty() && line.trim() != "A").then_some(out)
+}
+
+/// Chord sheets' chord lines moved into the words under them by column: "G       C" over
+/// "Amazing grace" -> "[G]Amazing [C]grace"; a chord past the words' end goes at the end. A chord
+/// line with no words under it (blank, a `[Section]`, another chord line, the end) becomes a
+/// chord-only line `[G] [C]`; a single chord there is dropped, since `[G]` alone is a section.
+/// Returns the lines and how many chord lines were moved.
+pub fn inline_chord_lines(lines: &[String]) -> (Vec<String>, usize) {
+    let (mut out, mut moved, mut i) = (Vec::new(), 0, 0);
+    while i < lines.len() {
+        let Some(chords) = chord_columns(&lines[i]) else {
+            out.push(lines[i].clone());
+            i += 1;
+            continue;
+        };
+        moved += 1;
+        let words = lines.get(i + 1).filter(|l| {
+            !l.trim().is_empty() && !is_section(l) && !is_chord_line(l) && chord_columns(l).is_none()
+        });
+        if let Some(words) = words {
+            let (mut line, mut from) = (String::new(), 0);
+            for (col, chord) in chords {
+                let at = words.char_indices().nth(col).map_or(words.len(), |(b, _)| b);
+                line += &words[from..at];
+                line += &format!("[{chord}]");
+                from = at;
+            }
+            out.push(line + &words[from..]);
+            i += 2;
+        } else {
+            if chords.len() > 1 {
+                out.push(chords.iter().map(|(_, c)| format!("[{c}]")).collect::<Vec<_>>().join(" "));
+            }
+            i += 1;
+        }
+    }
+    (out, moved)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -277,5 +336,28 @@ mod tests {
         // No key: the first chord's key decides; Em -> Fm is a flat key.
         assert_eq!(transpose_lyrics("[Em]a [B7]b", 1, ""), "[Fm]a [C7]b");
         assert_eq!(transpose_lyrics(&transpose_lyrics(lyrics, 5, "G"), 7, "C"), lyrics);
+    }
+
+    #[test]
+    fn chord_lines_move_inline() {
+        let inline = |text: &str| {
+            let lines: Vec<String> = text.lines().map(String::from).collect();
+            let (out, moved) = inline_chord_lines(&lines);
+            (out.join("\n"), moved)
+        };
+        // By column, mid-word too; a chord past the words' end goes at the end, in order.
+        assert_eq!(inline("G       C\nAmazing grace"), ("[G]Amazing [C]grace".into(), 1));
+        assert_eq!(inline("  D/F#  Em7\nglory to"), ("gl[D/F#]ory to[Em7]".into(), 1));
+        assert_eq!(inline("G   C  D  G\nshort"), ("[G]shor[C]t[D][G]".into(), 1));
+        // Accented words count characters, not bytes.
+        assert_eq!(inline("   Am\nCanción ti"), ("Can[Am]ción ti".into(), 1));
+        // No words under it: a chord-only line; a single chord there is dropped (it would read as a section).
+        assert_eq!(
+            inline("G  C  D\n\nG\n[Chorus]\nA  E\nD  A\nwords"),
+            ("[G] [C] [D]\n\n[Chorus]\n[A] [E]\n[D]wor[A]ds".into(), 4)
+        );
+        // Lyrics, a lone "A", headings and existing bracket syntax are left alone.
+        let plain = "A\nAmazing grace\nChorus\n[G]How sweet\n[G] [C]\nAm I";
+        assert_eq!(inline(plain), (plain.into(), 0));
     }
 }
