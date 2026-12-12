@@ -8,6 +8,7 @@ use std::path::PathBuf;
 /// What a dropped file is, from its first bytes.
 #[derive(Debug, PartialEq)]
 enum Dropped {
+    Package,
     Song,
     Bible,
     Other,
@@ -73,6 +74,9 @@ impl Operator {
                 Some(r) => self.cue_passage(r, window, cx),
                 None => self.not_found(format!("\"{text}\" isn't a reference in this Bible"), window, cx),
             },
+            UrlCommand::HideMessage => self.hide_message(window, cx),
+            UrlCommand::Overlay => self.toggle_overlay(window, cx),
+            UrlCommand::ClearAll => self.clear_all(window, cx),
         }
     }
 
@@ -112,21 +116,29 @@ impl Operator {
         });
     }
 
-    /// Files dropped from Finder: song files go through the Library import, Bible XML through the
-    /// Bible menu's import, and anything else is named in a warning.
+    /// Files dropped from Finder: service packages are imported as services, song files go through
+    /// the Library import, Bible XML through the Bible menu's import, and anything else is named in
+    /// a warning.
     pub(super) fn import_dropped(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
         let (mut songs, mut bibles, mut ignored) = (vec![], vec![], vec![]);
         for path in paths {
             // Folders, song databases and binary song files (ProPresenter 7, PowerPoint, Word).
-            let kind = if crate::songimport::takes(path) { Dropped::Song } else { classify(&read_head(path)) };
+            let kind = if crate::package::is_package(path) {
+                Dropped::Package
+            } else if crate::songimport::takes(path) {
+                Dropped::Song
+            } else {
+                classify(&read_head(path))
+            };
             match kind {
+                Dropped::Package => self.import_package(path.clone(), None, window, cx),
                 Dropped::Song => songs.push(path.clone()),
                 Dropped::Bible => bibles.push(path.clone()),
                 Dropped::Other => ignored.push(file_name(path)),
             }
         }
         if !ignored.is_empty() {
-            let message = format!("Not imported: {}. Drop song files or Bible XML here.", ignored.join(", "));
+            let message = format!("Not imported: {}. Drop song files, Bible XML or service packages here.", ignored.join(", "));
             window.push_notification(Notification::warning(message), cx);
         }
         if !songs.is_empty() {

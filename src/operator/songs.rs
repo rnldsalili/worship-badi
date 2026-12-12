@@ -49,7 +49,7 @@ pub(super) struct SongEditor {
 }
 
 impl SongEditor {
-    fn value(&self, cx: &App) -> Song {
+    pub(super) fn value(&self, cx: &App) -> Song {
         let text = |s: &Entity<InputState>| s.read(cx).value().to_string();
         // The Order field edits order `order_ix`; the others wait in `orders`.
         let mut orders = self.orders.clone();

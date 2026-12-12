@@ -2,6 +2,7 @@
 //! editor. Changes apply as they are made: saved to the library first, then shared through
 //! `Prefs` for the operator to redraw.
 mod library;
+mod overlay;
 mod themes;
 
 use crate::db::Db;
@@ -191,6 +192,8 @@ pub struct SettingsView {
     /// Automatic backups to keep, on the Library page.
     backup_keep: Entity<InputState>,
     themes: Entity<ThemesPage>,
+    /// Settings → General → Overlay.
+    overlay: Entity<overlay::OverlayGroup>,
     /// Made on first render, when the view's own handle exists.
     _subscriptions: Vec<Subscription>,
 }
@@ -235,6 +238,7 @@ impl SettingsView {
             ccli,
             backup_keep,
             themes: cx.new(|cx| ThemesPage::new(window, cx)),
+            overlay: cx.new(|cx| overlay::OverlayGroup::new(window, cx)),
             _subscriptions: subscriptions,
         };
         this.show(section, window, cx);
@@ -394,6 +398,7 @@ impl SettingsView {
                     cx,
                 ),
             ))
+            .child(section("Overlay", div().child(self.overlay.clone())))
             .child(section(
                 "Song usage",
                 group(

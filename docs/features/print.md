@@ -1,0 +1,42 @@
+# Print and PDF hand-outs
+
+The run sheet, lyric sheets and one song's lyrics as a PDF, opened in Preview (which prints) or saved. Keys and dialogs: [ui.md](../agents/ui.md); settings keys: [data.md](../agents/data.md).
+
+## Source
+
+| Concern | Source |
+|---|---|
+| ⌘P action, Print dialog, reading the Db, background write, Preview / save panel | [operator/print/mod.rs](../../src/operator/print/mod.rs) |
+| Page setup, documents as paragraphs, item details, chord stripping, pagination (pure) | [operator/print/layout.rs](../../src/operator/print/layout.rs) |
+| Core Text measuring and drawing, the CGPDFContext, the footer | [operator/print/pdf.rs](../../src/operator/print/pdf.rs) |
+| Entry points | `Print` bound in `print::bind_keys`; *Print…* in the services menu ([service.rs](../../src/operator/service.rs)); a row in [palette.rs](../../src/operator/palette.rs) |
+
+## Flow
+
+- `open_print` enables each choice only when it has something to print (an open service; a service song still available; the song in the editor, else the loaded song) and preselects the edited song, else the run sheet. Nothing at all → a warning, no dialog.
+- `print` saves the page setup, then `print_document` reads the Db **on the main thread** and builds `Para`s. Layout and drawing run in `background_spawn`: Core Text and a CGPDFContext per document are safe off the main thread. Errors go through `report`.
+- *Open in Preview* writes `<temp dir>/worship-badi-print/<title>.pdf` (overwritten each time) and runs `/usr/bin/open -a Preview`; *Save PDF…* uses the save panel (Documents, `<title>.pdf`) and notifies where it saved.
+- "This song" prints the editor's current values (`SongEditor::value`), unsaved changes included.
+
+## Documents
+
+- **Run sheet:** service name, its date (`date_label`), each item numbered by `item_numbers` (headers are unnumbered section dividers), its detail (`item_detail`: a song's author, key, tempo and order, the item's own arrangement via `Item::present`; "Bible passage · translation"; else the service list's detail, e.g. countdown length or *until* time) and the note in italics. One column always.
+- **Lyric sheets:** each song's title, author, sections in arrangement order via `song::parse_slides(…, 0)` (lyrics order if none; a repeated section prints again), section names as small labels, and `copyright_line` (the output's footer wording, with the `ccli_licence` setting) under the last verse. Service lyric sheets print each song once, in service order, in its first item's arrangement; the loaded song prints in its service item's.
+- **Chords:** `strip_chords` drops inline chord tokens (`[G]`, `[F#m7]`, `[C/E]`: A–G then chord characters) and lines left empty; a bracket token alone on a line stays a section marker, and other brackets (`[x2]`) stay. Marked `shortcut:` until the chords module's stripping is merged.
+- Every page's footer: "Printed <long date>" left, "Page n of m" right.
+
+## Layout contracts
+
+- `layout` is pure: it takes a `measure(text, style, width)` closure, so tests use a fake and `pdf` uses Core Text's `suggest_frame_size`; the same attributed string draws in a frame of that height (+1 pt slack), so measure and draw agree.
+- A paragraph's gap is dropped at the top of a column; `keep` holds it in one column with the next (title + author + first verse, a verse + the copyright line) when the chain fits a column; `page` starts a page unless the page is still empty.
+- A paragraph taller than a column is split into its lines, so a stanza without blank lines still breaks. A single wrapped line taller than a column would be clipped (not handled).
+- Columns fill left then right; the footer's height is kept free above the bottom margin (`footer_height`).
+- Text is the system UI font at `Style::size`; Core Text's font fallback covers scripts it lacks (Korean, etc.). Bold and italic come from symbolic traits.
+
+## Page setup
+
+`Setup` (paper, margins, text size, columns, each song on a new page) loads from the `print_*` settings ([data.md](../agents/data.md#current-contracts)) and saves when printing. Paper defaults to US Letter when the locale isn't metric (`NSLocale.usesMetricSystem`), else A4. Columns and the new-page option apply to lyric sheets only; the dialog hides them for the run sheet.
+
+## Tests
+
+`layout.rs` tests cover the page setup (locale default, saved values round trip), chord stripping, run sheet numbering, headers and notes, item details, lyric order and the copyright line, pagination and footers, two columns, keep-together and long-paragraph breaks, page breaks and top-of-column gaps. `pdf.rs` tests write a two-song PDF (Tagalog, accents, Korean) to a temp dir, check `%PDF` and read the page count back with `CGPDFDocument`, and check measuring. The dialog, Preview and the save panel are not covered by tests.

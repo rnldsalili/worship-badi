@@ -1,0 +1,831 @@
+//! Service packages (`.wbservice`): a service with the songs, themes, background files and verse
+//! text it uses, in one zip made and read by macOS's `ditto` (as backups are), so a service
+//! planned on one Mac runs on another. Everything read from a package is untrusted: its JSON is
+//! size limited and checked, and no path may lead out of the folder it was unpacked into.
+use crate::backup::{ditto, local_time};
+use crate::db::{self, Db, Item, ServiceItem, Song};
+use crate::theme::{Background, Theme};
+use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::ffi::OsStr;
+use std::fs::File;
+use std::io::Read as _;
+use std::path::{Component, Path, PathBuf};
+
+/// The file extension, without the dot.
+pub const EXTENSION: &str = "wbservice";
+/// The format this version writes. A newer one imports as far as this version understands it.
+const FORMAT: u32 = 1;
+const MANIFEST: &str = "manifest.json";
+const CONTENT: &str = "service.json";
+/// The folder holding background files, under the names the packed themes give them.
+const MEDIA: &str = "media";
+/// Most bytes read from each JSON file.
+const MAX_MANIFEST: u64 = 64 << 10;
+const MAX_CONTENT: u64 = 32 << 20;
+
+#[derive(Serialize, Deserialize)]
+struct Manifest {
+    format: u32,
+    app_version: String,
+    /// Local date and time, `yyyy-mm-ddTHH:MM:SS`.
+    exported: String,
+}
+
+/// `service.json`.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Content {
+    name: String,
+    /// `yyyy-mm-dd`; None = undated.
+    date: Option<String>,
+    /// Each item's JSON as stored (`ServiceItem`, note included), an unknown kind's as it was.
+    items: Vec<Value>,
+    /// The songs the items name, as `Song` JSON with their ids in the exporting library.
+    songs: Vec<Value>,
+    themes: Vec<PackedTheme>,
+    /// Verse text of the passage items, so the receiver can rebuild or replace them.
+    passages: Vec<Passage>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct PackedTheme {
+    id: i64,
+    name: String,
+    /// `Theme` JSON; an image or video path is a file name in `media/`.
+    data: Value,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Passage {
+    /// Index of its item in `items`.
+    item: usize,
+    /// The translation's name, matched by name on import.
+    translation: String,
+    /// (verse number, text) of each verse in its range.
+    verses: Vec<(u32, String)>,
+}
+
+/// A service package, by its extension.
+pub fn is_package(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION))
+}
+
+/// "Sunday service 2026-12-13.wbservice"; characters a file name can't hold become "-".
+pub fn file_name(service: &str, date: &str) -> String {
+    let name: String =
+        service.trim().chars().map(|c| if matches!(c, '/' | ':') || c.is_control() { '-' } else { c }).collect();
+    format!("{name} {date}.{EXTENSION}")
+}
+
+/// A new folder in the temp directory, deleted with everything in it when dropped.
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(what: &str) -> Result<TempDir> {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let n = N.fetch_add(1, Ordering::Relaxed);
+        let mut tmp = TempDir(std::env::temp_dir().join(format!("worship-badi-{what}-{}-{n}", std::process::id())));
+        _ = std::fs::remove_dir_all(&tmp.0);
+        std::fs::create_dir_all(&tmp.0).context("can't create a temporary folder")?;
+        // Canonical, so resolved paths compare with it as they are (/var is a link on macOS).
+        tmp.0 = tmp.0.canonicalize()?;
+        Ok(tmp)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+// ---- export ------------------------------------------------------------------------------
+
+/// A service packed into a temp folder on the main thread (the connection lives there); `write`
+/// copies its background files and zips it on any thread.
+pub struct Packed {
+    tmp: TempDir,
+    /// Background files to copy in: where they are, and their name in `media/`.
+    media: Vec<(PathBuf, String)>,
+}
+
+/// Packs service `id` with the songs, themes and verse text its items use.
+pub fn pack(db: &Db, id: i64) -> Result<Packed> {
+    let (_, name, date) = db.services()?.into_iter().find(|s| s.0 == id).context("the service no longer exists")?;
+    let bibles = db.bibles()?;
+    let mut content = Content { name, date, ..Content::default() };
+    let (mut song_ids, mut theme_ids) = (vec![], vec![]);
+    for it in db.service_items(id)? {
+        let value = match &it.item {
+            // As it was: a newer version may know it.
+            Item::Unknown(raw) => match serde_json::from_str(raw) {
+                Ok(value) => value,
+                Err(e) => {
+                    log::warn!("service package: left out a broken item: {e}");
+                    continue;
+                }
+            },
+            item => {
+                if let &Item::Song { song_id, .. } = item {
+                    song_ids.push(song_id);
+                }
+                let value = serde_json::to_value(&it)?;
+                // Any kind's `theme_id`, so one a later version adds to an item comes along too.
+                theme_ids.extend(value.get("theme_id").and_then(Value::as_i64));
+                value
+            }
+        };
+        if let &Item::Passage { bible_id, book, chapter, verse_start, verse_end, .. } = &it.item
+            && let Some((_, translation)) = bibles.iter().find(|b| b.0 == bible_id)
+        {
+            // No start = the whole chapter; no end = one verse.
+            let range = verse_start.unwrap_or(0)..=verse_end.or(verse_start).unwrap_or(u32::MAX);
+            let verses = db.verses(bible_id, book, chapter)?.into_iter().filter(|v| range.contains(&v.verse));
+            let verses = verses.map(|v| (v.verse, v.text)).collect();
+            content.passages.push(Passage { item: content.items.len(), translation: translation.clone(), verses });
+        }
+        content.items.push(value);
+    }
+    song_ids.sort_unstable();
+    song_ids.dedup();
+    for id in song_ids {
+        if let Some(song) = db.song(id)? {
+            theme_ids.extend(song.theme_id);
+            content.songs.push(serde_json::to_value(&song)?);
+        }
+    }
+    let mut media = vec![];
+    for theme in db.themes()?.into_iter().filter(|t| theme_ids.contains(&t.id)) {
+        let mut packed = theme.clone();
+        if let Some(path) = media_path_mut(&mut packed.background) {
+            *path = media_name(&mut media, path).into();
+        }
+        content.themes.push(PackedTheme { id: theme.id, name: theme.name, data: serde_json::to_value(&packed)? });
+    }
+    let tmp = TempDir::new("package")?;
+    let manifest = Manifest {
+        format: FORMAT,
+        app_version: env!("CARGO_PKG_VERSION").into(),
+        exported: local_time("%Y-%m-%dT%H:%M:%S"),
+    };
+    std::fs::write(tmp.0.join(MANIFEST), serde_json::to_vec_pretty(&manifest)?)?;
+    std::fs::write(tmp.0.join(CONTENT), serde_json::to_vec(&content)?)?;
+    Ok(Packed { tmp, media })
+}
+
+/// The name the file at `path` goes under in `media/`: its own, numbered when another file took it.
+fn media_name(media: &mut Vec<(PathBuf, String)>, path: &Path) -> String {
+    if let Some((_, name)) = media.iter().find(|(p, _)| p == path) {
+        return name.clone();
+    }
+    let file = path.file_name().map_or_else(|| "media".into(), |n| n.to_string_lossy().into_owned());
+    let taken = |name: &str| media.iter().any(|(_, m)| m == name);
+    let name = (1..).map(|n| if n == 1 { file.clone() } else { format!("{n}-{file}") }).find(|n| !taken(n));
+    let name = name.unwrap_or_default();
+    media.push((path.to_path_buf(), name.clone()));
+    name
+}
+
+impl Packed {
+    /// Copies the background files in and zips it all to `path`, which is only replaced once
+    /// complete. A background file that is gone is left out (logged); its theme still goes.
+    pub fn write(self, path: &Path) -> Result<()> {
+        let dir = self.tmp.0.join(MEDIA);
+        std::fs::create_dir_all(&dir)?;
+        for (src, name) in &self.media {
+            if let Err(e) = std::fs::copy(src, dir.join(name)) {
+                log::warn!("service package: left out {}: {e}", src.display());
+            }
+        }
+        let partial = path.with_extension(format!("{EXTENSION}.partial"));
+        let os = OsStr::new;
+        let zipped = ditto(&[os("-c"), os("-k"), os("--sequesterRsrc"), self.tmp.0.as_os_str(), partial.as_os_str()])
+            .and_then(|()| std::fs::rename(&partial, path).map_err(Into::into));
+        if zipped.is_err() {
+            _ = std::fs::remove_file(&partial);
+        }
+        zipped.with_context(|| format!("can't write {}", path.display()))
+    }
+}
+
+// ---- import ------------------------------------------------------------------------------
+
+/// A package unpacked into a temp folder (deleted when dropped) and its JSON read.
+pub struct Package {
+    tmp: TempDir,
+    content: Content,
+    /// Made by a newer version, or holds fields this version doesn't know.
+    newer: bool,
+}
+
+impl Package {
+    /// The service's name as packed (maybe empty).
+    pub fn name(&self) -> &str {
+        &self.content.name
+    }
+}
+
+/// Unpacks the package at `path` and reads its manifest and service.
+pub fn read(path: &Path) -> Result<Package> {
+    let tmp = TempDir::new("import")?;
+    let os = OsStr::new;
+    // ditto drops `..` and leading `/` from names in the zip; links are refused by `inside`.
+    // shortcut: the unpacked size isn't capped before ditto runs; read the zip's central directory first if packages come from strangers.
+    ditto(&[os("-x"), os("-k"), path.as_os_str(), tmp.0.as_os_str()])
+        .with_context(|| format!("can't open {} as a service package", path.display()))?;
+    let not_package = || format!("{} isn't a Worship Badi service package", path.display());
+    let manifest_json = read_json(&tmp.0, MANIFEST, MAX_MANIFEST).with_context(not_package)?;
+    let manifest = Manifest::deserialize(&manifest_json).with_context(not_package)?;
+    let content_json = read_json(&tmp.0, CONTENT, MAX_CONTENT)?;
+    let content = Content::deserialize(&content_json).context("the package's service is damaged")?;
+    let newer = manifest.format > FORMAT
+        || unknown_fields(&manifest_json, &manifest)
+        || unknown_fields(&content_json, &content);
+    Ok(Package { tmp, content, newer })
+}
+
+/// The JSON file `name` at the top of the unpacked package `root`, at most `max` bytes.
+fn read_json(root: &Path, name: &str, max: u64) -> Result<Value> {
+    let path = inside(root, Path::new(name))?.with_context(|| format!("{name} is missing"))?;
+    let file = File::open(&path)?;
+    if file.metadata()?.len() > max {
+        bail!("{name} is too big");
+    }
+    serde_json::from_reader(std::io::BufReader::new(file.take(max))).with_context(|| format!("{name} is damaged"))
+}
+
+/// The file `rel` of the unpacked package `root` (canonical): None when there is none, an error
+/// when `rel` or a link on its way leads out of `root`.
+fn inside(root: &Path, rel: &Path) -> Result<Option<PathBuf>> {
+    if rel.as_os_str().is_empty() || !rel.components().all(|c| matches!(c, Component::Normal(_))) {
+        bail!("the package names a file outside it: {}", rel.display());
+    }
+    let path = root.join(rel);
+    if path.symlink_metadata().is_err() {
+        return Ok(None);
+    }
+    let real = path.canonicalize()?;
+    if !real.starts_with(root) {
+        bail!("the package links to a file outside it: {}", rel.display());
+    }
+    Ok(real.is_file().then_some(real))
+}
+
+/// Whether the JSON object `raw` has fields that `parsed`, what this version read from it, lacks.
+fn unknown_fields(raw: &Value, parsed: &impl Serialize) -> bool {
+    match (raw, serde_json::to_value(parsed)) {
+        (Value::Object(raw), Ok(Value::Object(known))) => raw.keys().any(|k| !known.contains_key(k)),
+        _ => false,
+    }
+}
+
+/// What an import did, for its notification.
+#[derive(Debug, Default, PartialEq)]
+pub struct Summary {
+    pub songs_added: usize,
+    pub songs_reused: usize,
+    pub themes_added: usize,
+    pub themes_reused: usize,
+    /// Background files copied into the media folder.
+    pub media: usize,
+    /// Passages turned into custom slides, and the translations they needed.
+    pub converted: usize,
+    pub missing_translations: Vec<String>,
+    /// Songs, themes or items that couldn't be read, and background files missing from the package.
+    pub skipped: usize,
+    /// Made by a newer version, or with fields or item kinds this version doesn't know.
+    pub newer: bool,
+}
+
+impl Summary {
+    /// "Imported "Sunday": 2 songs added, 3 already in the library, 1 theme added, 1 background file."
+    pub fn message(&self, service: &str) -> String {
+        let count = |n: usize, one: &str, many: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {many}") };
+        let parts = [
+            (self.songs_added, count(self.songs_added, "song", "songs") + " added"),
+            (self.songs_reused, count(self.songs_reused, "song", "songs") + " already in the library"),
+            (self.themes_added, count(self.themes_added, "theme", "themes") + " added"),
+            (self.themes_reused, count(self.themes_reused, "theme", "themes") + " already here"),
+            (self.media, count(self.media, "background file", "background files")),
+        ];
+        let parts: Vec<String> = parts.into_iter().filter(|(n, _)| *n > 0).map(|(_, s)| s).collect();
+        let mut s = format!("Imported \"{service}\"");
+        if !parts.is_empty() {
+            s += &format!(": {}", parts.join(", "));
+        }
+        s.push('.');
+        if self.converted > 0 {
+            let passages = count(self.converted, "passage", "passages");
+            s += &format!(" {passages} became custom slides (not installed: {}).", self.missing_translations.join(", "));
+        }
+        if self.skipped > 0 {
+            s += &format!(" {} couldn't be read.", count(self.skipped, "part", "parts"));
+        }
+        if self.newer {
+            s += " It was made by a newer version: what this version doesn't know was left out or shows as unavailable.";
+        }
+        s
+    }
+
+    /// Whether the operator should look at it (a warning rather than a success).
+    pub fn warn(&self) -> bool {
+        self.converted > 0 || self.skipped > 0 || self.newer
+    }
+}
+
+/// Adds `package` to the library in one transaction, as a new service called `name` (made unique
+/// by the caller) with the package's date. Returns the service's id and what was done.
+pub fn import(db: &Db, package: &Package, name: &str) -> Result<(i64, Summary)> {
+    let mut copied = vec![];
+    let imported = db.in_transaction(|| import_into(db, package, name, &mut copied));
+    if imported.is_err() {
+        // The library is as it was: the copied background files would be orphans.
+        for path in &copied {
+            _ = std::fs::remove_file(path);
+        }
+    }
+    imported
+}
+
+fn import_into(db: &Db, package: &Package, name: &str, copied: &mut Vec<PathBuf>) -> Result<(i64, Summary)> {
+    let Package { tmp, content, newer } = package;
+    let mut summary = Summary { newer: *newer, ..Summary::default() };
+    let themes = import_themes(db, &tmp.0, &content.themes, &mut summary, copied)?;
+
+    // Songs: the import's duplicate rule picks one already here, else the song is added.
+    let mut keys: HashMap<(String, String), i64> =
+        db.search_songs("")?.into_iter().map(|s| (db::song_key(&s.title, &s.lyrics), s.id)).collect();
+    let mut songs = HashMap::new();
+    for raw in &content.songs {
+        let song = match Song::deserialize(raw) {
+            Ok(song) if !song.title.trim().is_empty() => song,
+            _ => {
+                summary.skipped += 1;
+                continue;
+            }
+        };
+        summary.newer |= unknown_fields(raw, &song);
+        let key = db::song_key(&song.title, &song.lyrics);
+        let id = match keys.get(&key) {
+            Some(&id) => {
+                summary.songs_reused += 1;
+                id
+            }
+            None => {
+                let theme_id = song.theme_id.and_then(|t| themes.get(&t).copied());
+                let id = db.save_song(&Song { id: 0, theme_id, ..song.clone() })?;
+                keys.insert(key, id);
+                summary.songs_added += 1;
+                id
+            }
+        };
+        songs.insert(song.id, id);
+    }
+
+    let bibles = db.bibles()?;
+    let bible_theme: Option<i64> = db.setting("bible_theme")?.and_then(|v| v.parse().ok());
+    let mut rows = vec![];
+    for (ix, raw) in content.items.iter().enumerate() {
+        if !raw.get("kind").is_some_and(Value::is_string) {
+            summary.skipped += 1;
+            continue;
+        }
+        let Ok(known) = ServiceItem::deserialize(raw) else {
+            // A kind this version doesn't know travels as it was and shows as unavailable.
+            summary.newer = true;
+            rows.push(raw.to_string());
+            continue;
+        };
+        // Ids from the other library mean nothing here: each is mapped, else cleared.
+        let mut value = raw.clone();
+        if let Some(old) = value.get("theme_id").and_then(Value::as_i64) {
+            value["theme_id"] = themes.get(&old).map_or(Value::Null, |&id| id.into());
+        }
+        match &known.item {
+            // 0 = no song: listed by its title as deleted.
+            Item::Song { song_id, .. } => value["song_id"] = songs.get(song_id).copied().unwrap_or(0).into(),
+            Item::Passage { label, .. } => match content.passages.iter().find(|p| p.item == ix) {
+                // Unavailable where it was exported too: it stays so (no translation has id 0).
+                None => value["bible_id"] = 0.into(),
+                Some(p) => match bibles.iter().find(|b| b.1 == p.translation) {
+                    Some(&(id, _)) => value["bible_id"] = id.into(),
+                    None => {
+                        let text: Vec<String> = p.verses.iter().map(|(n, text)| format!("{n} {text}")).collect();
+                        let title = format!("{label} ({})", p.translation);
+                        let item = Item::Custom { title, text: text.join("\n\n"), theme_id: bible_theme };
+                        value = serde_json::to_value(ServiceItem { item, ..known.clone() })?;
+                        summary.converted += 1;
+                        if !summary.missing_translations.contains(&p.translation) {
+                            summary.missing_translations.push(p.translation.clone());
+                        }
+                    }
+                },
+            },
+            _ => {}
+        }
+        rows.push(value.to_string());
+    }
+
+    let id = db.create_service(name)?;
+    if let Some(date) = content.date.as_deref().filter(|d| is_iso_date(d)) {
+        db.set_service_date(id, Some(date))?;
+    }
+    db.insert_service_rows(id, &rows)?;
+    Ok((id, summary))
+}
+
+/// Maps each packed theme's id to a theme here: one with its name (or an earlier import's
+/// "<name> (imported)") that looks the same, else a new one under the first of those names not
+/// taken. A new theme's background file is copied into the media folder.
+fn import_themes(
+    db: &Db,
+    root: &Path,
+    packed: &[PackedTheme],
+    summary: &mut Summary,
+    copied: &mut Vec<PathBuf>,
+) -> Result<HashMap<i64, i64>> {
+    let mut existing = db.themes()?;
+    let media_dir = db.media_dir();
+    let (mut ids, mut copies) = (HashMap::new(), HashMap::<PathBuf, PathBuf>::new());
+    for p in packed {
+        let Ok(mut theme) = Theme::deserialize(&p.data) else {
+            summary.skipped += 1;
+            continue;
+        };
+        summary.newer |= unknown_fields(&p.data, &theme);
+        // A name with a path in it is refused, never followed.
+        let file = match media_path(&theme.background) {
+            Some(rel) => inside(root, &Path::new(MEDIA).join(rel))?,
+            None => None,
+        };
+        if media_path(&theme.background).is_some() && file.is_none() {
+            summary.skipped += 1;
+        }
+        let base = if p.name.trim().is_empty() { "Theme" } else { p.name.trim() };
+        let id = 'named: {
+            for n in 0.. {
+                let candidate = match n {
+                    0 => base.to_string(),
+                    1 => format!("{base} (imported)"),
+                    n => format!("{base} (imported {n})"),
+                };
+                let mut named = existing.iter().filter(|t| t.name == candidate).peekable();
+                if named.peek().is_some() {
+                    if let Some(same) = named.find(|t| same_look(t, &theme, file.as_deref())) {
+                        summary.themes_reused += 1;
+                        break 'named same.id;
+                    }
+                    continue;
+                }
+                if let (Some(src), Some(path)) = (&file, media_path_mut(&mut theme.background)) {
+                    if !copies.contains_key(src) {
+                        let copy = db::import_media(&media_dir, src)?;
+                        copied.push(copy.clone());
+                        copies.insert(src.clone(), copy);
+                        summary.media += 1;
+                    }
+                    path.clone_from(&copies[src]);
+                }
+                let theme = Theme { id: 0, name: candidate, ..theme };
+                let id = db.save_theme(&theme)?;
+                existing.push(Theme { id, ..theme });
+                summary.themes_added += 1;
+                break 'named id;
+            }
+            unreachable!()
+        };
+        ids.insert(p.id, id);
+    }
+    Ok(ids)
+}
+
+fn media_path(background: &Background) -> Option<&Path> {
+    match background {
+        Background::Image(p) | Background::Video(p) => Some(p),
+        Background::Color(_) => None,
+    }
+}
+
+fn media_path_mut(background: &mut Background) -> Option<&mut PathBuf> {
+    match background {
+        Background::Image(p) | Background::Video(p) => Some(p),
+        Background::Color(_) => None,
+    }
+}
+
+/// Whether `here`, a theme in this library, looks like `packed`, whose background file in the
+/// package is `file`: the same settings, and a background file with the same bytes.
+fn same_look(here: &Theme, packed: &Theme, file: Option<&Path>) -> bool {
+    let settings = |t: &Theme| {
+        let mut t = Theme { id: 0, name: String::new(), ..t.clone() };
+        if let Some(path) = media_path_mut(&mut t.background) {
+            *path = PathBuf::new();
+        }
+        t
+    };
+    settings(here) == settings(packed)
+        && match (media_path(&here.background), file) {
+            (None, _) => true,
+            (Some(mine), Some(theirs)) => same_bytes(mine, theirs),
+            // Not in the package: the same name will have to do.
+            (Some(mine), None) => media_path(&packed.background).and_then(Path::file_name) == mine.file_name(),
+        }
+}
+
+/// Whether two files hold the same bytes.
+// shortcut: compares (and the import copies) background files on the main thread; move to the background if big videos stall the UI.
+fn same_bytes(a: &Path, b: &Path) -> bool {
+    let (Ok(mut a), Ok(mut b)) = (File::open(a), File::open(b)) else { return false };
+    let len = |f: &File| f.metadata().map(|m| m.len()).ok();
+    if len(&a) != len(&b) {
+        return false;
+    }
+    let (mut x, mut y) = (vec![0; 1 << 16], vec![0; 1 << 16]);
+    loop {
+        let n = match a.read(&mut x) {
+            Ok(0) => return true,
+            Ok(n) => n,
+            Err(_) => return false,
+        };
+        if b.read_exact(&mut y[..n]).is_err() || x[..n] != y[..n] {
+            return false;
+        }
+    }
+}
+
+/// `yyyy-mm-dd` in digits; the services menu sorts dates as text.
+fn is_iso_date(date: &str) -> bool {
+    date.len() == 10 && date.bytes().enumerate().all(|(i, c)| if i == 4 || i == 7 { c == b'-' } else { c.is_ascii_digit() })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bible::{Book, ParsedBible, Verse};
+
+    fn bible(name: &str) -> ParsedBible {
+        let verse = |verse, text: &str| Verse { book: 43, chapter: 3, verse, text: format!("{text} ({name})") };
+        ParsedBible {
+            name: name.into(),
+            books: vec![Book { number: 43, name: "John".into() }],
+            verses: vec![verse(15, "Whoever believes"), verse(16, "For God so loved"), verse(17, "Not to condemn")],
+        }
+    }
+
+    fn passage(bible_id: i64, verse_start: Option<u32>, verse_end: Option<u32>, label: &str) -> ServiceItem {
+        ServiceItem::new(Item::Passage { bible_id, book: 43, chapter: 3, verse_start, verse_end, label: label.into() })
+    }
+
+    fn song(title: &str, lyrics: &str) -> Song {
+        Song { title: title.into(), lyrics: lyrics.into(), ..Song::default() }
+    }
+
+    /// A theme called `name` in `db`, looking like the default but for `text_color`.
+    fn theme(db: &Db, name: &str, text_color: u32, background: Background) -> i64 {
+        db.save_theme(&Theme { name: name.into(), text_color, background, ..Theme::default() }).unwrap()
+    }
+
+    fn temp_file(name: &str) -> PathBuf {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let n = N.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("worship-badi-package-test-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join(name)
+    }
+
+    /// Exports service `id` of `db` and reads the package back.
+    fn round_trip(db: &Db, id: i64) -> Package {
+        let path = temp_file(&file_name("Sunday", "2026-12-13"));
+        pack(db, id).unwrap().write(&path).unwrap();
+        read(&path).unwrap()
+    }
+
+    /// A package written by hand: `files` (path, contents) zipped with ditto.
+    fn crafted(files: &[(&str, &str)]) -> PathBuf {
+        let dir = temp_file("crafted");
+        for (path, contents) in files {
+            let path = dir.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, contents).unwrap();
+        }
+        let zip = dir.with_extension(EXTENSION);
+        ditto(&[OsStr::new("-c"), OsStr::new("-k"), dir.as_os_str(), zip.as_os_str()]).unwrap();
+        zip
+    }
+
+    const MANIFEST_V1: &str = r#"{"format": 1, "app_version": "0.1.0", "exported": "2026-12-12T10:00:00"}"#;
+
+    #[test]
+    fn round_trip_reuses_adds_and_converts() {
+        let a = Db::open_in_memory().unwrap();
+        let kjv = a.import_bible(&bible("KJV")).unwrap();
+        let niv = a.import_bible(&bible("NIV")).unwrap();
+        let image = a.media_dir().join("dawn.jpg");
+        std::fs::write(&image, b"not really a jpeg").unwrap();
+        let blue = theme(&a, "Blue", 0x0000ff, Background::Image(image.clone()));
+        let plain = theme(&a, "Plain", 0x123456, Background::Color(0));
+        let default = a.themes().unwrap()[0].id;
+        let grace = Song {
+            author: "John Newton".into(),
+            theme_id: Some(blue),
+            key: "G".into(),
+            tempo: 72,
+            tags: "hymn, grace".into(),
+            songbook_number: "123".into(),
+            notes: "Slow intro".into(),
+            max_lines: Some(2),
+            arrangements: vec![("Short".into(), "V1".into())],
+            ..song("Amazing Grace", "[Verse 1]\nAmazing grace")
+        };
+        let grace = a.save_song(&grace).unwrap();
+        let great = a.save_song(&song("How Great", "O Lord my God")).unwrap();
+        let service = a.create_service("Sunday").unwrap();
+        a.set_service_date(service, Some("2026-12-13")).unwrap();
+        let unknown = r#"{"kind":"poll","question":"Coffee?","note":"from the future"}"#;
+        let items = vec![
+            ServiceItem::new(Item::Header { title: "Worship".into() }),
+            ServiceItem {
+                note: "Start in G".into(),
+                ..ServiceItem::new(Item::Song {
+                    song_id: grace,
+                    title: "Amazing Grace".into(),
+                    arrangement: Some("Short".into()),
+                    theme_id: Some(plain),
+                    max_lines: Some(1),
+                })
+            },
+            ServiceItem::new(Item::song(great, "How Great".into())),
+            passage(kjv, Some(16), Some(17), "John 3:16–17"),
+            ServiceItem { note: "Read slowly".into(), ..passage(niv, Some(16), None, "John 3:16") },
+            ServiceItem::new(Item::Custom { title: "Welcome".into(), text: "Hello".into(), theme_id: Some(plain) }),
+            ServiceItem::new(Item::Countdown { label: "Starting".into(), minutes: 5, until: None, theme_id: Some(default) }),
+            ServiceItem::new(Item::Unknown(unknown.into())),
+        ];
+        a.save_service_items(service, &items).unwrap();
+        let package = round_trip(&a, service);
+        assert_eq!(package.name(), "Sunday");
+
+        // The receiver has KJV but not NIV, "How Great" (spelt differently), and another "Plain".
+        let b = Db::open_in_memory().unwrap();
+        b.import_bible(&bible("ESV")).unwrap();
+        let b_kjv = b.import_bible(&bible("KJV")).unwrap();
+        let b_great = b.save_song(&song("how great ", "O Lord my God")).unwrap();
+        let b_plain = theme(&b, "Plain", 0xffffff, Background::Color(0x333333));
+        let b_default = b.themes().unwrap()[0].id;
+        b.set_setting("bible_theme", &b_default.to_string()).unwrap();
+
+        let (id, summary) = import(&b, &package, "Sunday").unwrap();
+        let expected = Summary {
+            songs_added: 1,
+            songs_reused: 1,
+            themes_added: 2,
+            themes_reused: 1,
+            media: 1,
+            converted: 1,
+            missing_translations: vec!["NIV".into()],
+            skipped: 0,
+            newer: true,
+        };
+        assert_eq!(summary, expected);
+        assert!(summary.message("Sunday").starts_with("Imported \"Sunday\": 1 song added, 1 song already in the library"));
+        assert_eq!(b.services().unwrap()[0], (id, "Sunday".to_string(), Some("2026-12-13".to_string())));
+
+        let themes = b.themes().unwrap();
+        let named = |name: &str| themes.iter().find(|t| t.name == name).unwrap_or_else(|| panic!("no theme {name}"));
+        assert_eq!(named("Plain").id, b_plain);
+        assert_eq!(named("Plain (imported)").text_color, 0x123456);
+        let Background::Image(copy) = &named("Blue").background else { panic!("Blue lost its image") };
+        assert!(copy.starts_with(b.media_dir()));
+        assert_eq!(std::fs::read(copy).unwrap(), b"not really a jpeg");
+
+        let got = b.service_items(id).unwrap();
+        assert_eq!(got.len(), items.len());
+        assert_eq!(got[0].item, Item::Header { title: "Worship".into() });
+        let Item::Song { song_id, ref arrangement, theme_id, max_lines, .. } = got[1].item else {
+            panic!("not a song: {:?}", got[1])
+        };
+        // The item's own choices come along, its theme mapped to the copy here.
+        assert_eq!((arrangement.as_deref(), theme_id, max_lines), (Some("Short"), Some(named("Plain (imported)").id), Some(1)));
+        assert_eq!(got[1].note, "Start in G");
+        let b_grace = b.song(song_id).unwrap().unwrap();
+        assert_eq!((b_grace.key.as_str(), b_grace.tempo, b_grace.tags.as_str()), ("G", 72, "hymn, grace"));
+        assert_eq!((b_grace.notes.as_str(), b_grace.max_lines, b_grace.theme_id), ("Slow intro", Some(2), Some(named("Blue").id)));
+        assert_eq!(b_grace.arrangements, [("Short".to_string(), "V1".to_string())]);
+        assert_eq!(got[2].item, Item::song(b_great, "How Great".into()));
+        assert_eq!(got[3].item, passage(b_kjv, Some(16), Some(17), "John 3:16–17").item);
+        let converted = Item::Custom {
+            title: "John 3:16 (NIV)".into(),
+            text: "16 For God so loved (NIV)".into(),
+            theme_id: Some(b_default),
+        };
+        assert_eq!((&got[4].item, got[4].note.as_str()), (&converted, "Read slowly"));
+        let Item::Custom { theme_id, .. } = got[5].item else { panic!("not a custom slide") };
+        assert_eq!(theme_id, Some(named("Plain (imported)").id));
+        let Item::Countdown { theme_id, .. } = got[6].item else { panic!("not a countdown") };
+        assert_eq!(theme_id, Some(b_default));
+        let Item::Unknown(raw) = &got[7].item else { panic!("unknown item lost") };
+        assert_eq!(serde_json::from_str::<Value>(raw).unwrap(), serde_json::from_str::<Value>(unknown).unwrap());
+
+        // Importing it again adds nothing but the service: the earlier import's themes match.
+        let (_, again) = import(&b, &package, "Sunday (2)").unwrap();
+        assert_eq!((again.songs_added, again.songs_reused, again.themes_added, again.themes_reused), (0, 2, 0, 3));
+        assert_eq!((again.media, b.themes().unwrap().len()), (0, themes.len()));
+    }
+
+    #[test]
+    fn a_taken_theme_name_gets_imported_numbers() {
+        let a = Db::open_in_memory().unwrap();
+        let red = theme(&a, "Stage", 0xff0000, Background::Color(0));
+        let service = a.create_service("Evening").unwrap();
+        let custom = Item::Custom { title: "".into(), text: "Hi".into(), theme_id: Some(red) };
+        a.save_service_items(service, &[ServiceItem::new(custom)]).unwrap();
+        let package = round_trip(&a, service);
+
+        let b = Db::open_in_memory().unwrap();
+        theme(&b, "Stage", 0x00ff00, Background::Color(0));
+        theme(&b, "Stage (imported)", 0x0000ff, Background::Color(0));
+        let (_, summary) = import(&b, &package, "Evening").unwrap();
+        assert_eq!((summary.themes_added, summary.themes_reused, summary.newer), (1, 0, false));
+        let added = b.themes().unwrap().into_iter().find(|t| t.name == "Stage (imported 2)").unwrap();
+        assert_eq!(added.text_color, 0xff0000);
+    }
+
+    #[test]
+    fn a_newer_package_imports_what_this_version_knows() {
+        let content = r#"{
+            "name": "Future", "date": "next sunday", "playlists": [1, 2],
+            "items": [
+                {"kind": "song", "song_id": 7, "title": "Grace", "arrangement": "Short"},
+                {"kind": "hologram", "id": 3},
+                {"no_kind": true}
+            ],
+            "songs": [{"id": 7, "title": "Grace", "lyrics": "Amazing", "chords_key": "G"}, {"title": ""}],
+            "themes": [{"id": 1, "name": "Broken", "data": {"text_color": "red"}}]
+        }"#;
+        let manifest = r#"{"format": 9, "app_version": "9.0", "exported": "2030-01-01T00:00:00", "signed": true}"#;
+        let package = read(&crafted(&[(MANIFEST, manifest), (CONTENT, content)])).unwrap();
+        let db = Db::open_in_memory().unwrap();
+        let (id, summary) = import(&db, &package, "Future").unwrap();
+        assert!(summary.newer && summary.warn());
+        // The song without a title, the item without a kind and the broken theme.
+        assert_eq!((summary.songs_added, summary.skipped), (1, 3));
+        assert_eq!(db.services().unwrap()[0], (id, "Future".to_string(), None));
+        let items = db.service_items(id).unwrap();
+        assert_eq!(items.len(), 2);
+        let grace = db.search_songs("Grace").unwrap()[0].id;
+        // Its arrangement name is a field this version knows now.
+        let short = Item::Song {
+            song_id: grace,
+            title: "Grace".into(),
+            arrangement: Some("Short".into()),
+            theme_id: None,
+            max_lines: None,
+        };
+        assert_eq!(items[0].item, short);
+        assert!(matches!(&items[1].item, Item::Unknown(raw) if raw.contains("hologram")));
+    }
+
+    #[test]
+    fn a_path_out_of_the_package_is_refused() {
+        let theme_with = |path: &str| {
+            format!(
+                r#"{{"name": "Bad", "items": [{{"kind": "custom", "title": "", "text": "x", "theme_id": 1}}],
+                "themes": [{{"id": 1, "name": "Evil", "data": {{"background": {{"Image": "{path}"}}}}}}]}}"#
+            )
+        };
+        let db = Db::open_in_memory().unwrap();
+        let themes = db.themes().unwrap().len();
+        for path in ["../../../etc/hosts", "/etc/hosts", "sub/../../x.jpg"] {
+            let package = read(&crafted(&[(MANIFEST, MANIFEST_V1), (CONTENT, &theme_with(path))])).unwrap();
+            let e = import(&db, &package, "Bad").unwrap_err();
+            assert!(format!("{e:#}").contains("outside"), "{path}: {e:#}");
+        }
+        // A link in the package to a file outside it.
+        let zip = crafted(&[(MANIFEST, MANIFEST_V1), (CONTENT, &theme_with("hosts.jpg"))]);
+        let dir = zip.with_extension("");
+        std::fs::create_dir_all(dir.join(MEDIA)).unwrap();
+        std::os::unix::fs::symlink("/etc/hosts", dir.join(MEDIA).join("hosts.jpg")).unwrap();
+        std::fs::remove_file(&zip).unwrap();
+        ditto(&[OsStr::new("-c"), OsStr::new("-k"), dir.as_os_str(), zip.as_os_str()]).unwrap();
+        let e = import(&db, &read(&zip).unwrap(), "Bad").unwrap_err();
+        assert!(format!("{e:#}").contains("links to a file outside"), "{e:#}");
+        // Nothing was added.
+        assert!(db.services().unwrap().is_empty());
+        assert_eq!(db.themes().unwrap().len(), themes);
+        // Not a package at all.
+        assert!(read(&crafted(&[("song.txt", "Amazing grace")])).is_err());
+        assert!(read(&crafted(&[(MANIFEST, "[1, 2"), (CONTENT, "{}")])).is_err());
+    }
+
+    #[test]
+    fn file_names_and_dates() {
+        assert_eq!(file_name(" Sunday 12/13: AM ", "2026-12-13"), "Sunday 12-13- AM 2026-12-13.wbservice");
+        assert!(is_package(Path::new("/x/Sunday.WBSERVICE")) && !is_package(Path::new("/x/Sunday.zip")));
+        assert!(is_iso_date("2026-12-13") && !is_iso_date("2026-12-1x") && !is_iso_date("13.12.2026"));
+    }
+}
