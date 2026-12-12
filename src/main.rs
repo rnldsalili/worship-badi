@@ -8,6 +8,7 @@ mod output;
 mod settings;
 mod song;
 mod songfile;
+mod songimport;
 mod theme;
 mod video;
 

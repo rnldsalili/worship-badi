@@ -119,13 +119,20 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
 - **Settings** (⌘,, or the gear): lines per song slide, CCLI licence number, light or dark appearance, the
   library's files and backups, and the themes. Changes show on the output straight away.
 - **Library** (Settings → Library):
-  - *Import…* adds songs from one or many files: plain text (the first line is the title;
-    lines like `Verse 1`, `Chorus` or `Bridge:` start sections), CCLI SongSelect lyrics `.txt`
-    (song number, writers and copyright come from the footer) and `.usr` files, OpenLyrics
-    `.xml` (with its verse order), ChordPro (`.cho`, `.chordpro`, `.chopro`, `.pro`; chords are
-    dropped) and OpenSong files. A song whose title and lyrics are already in the library is
-    skipped, and files that can't be read are listed afterwards. *Import songs…* in an empty
-    song list does the same.
+  - *Import…* adds songs from one or many files, or from every song file directly inside a
+    folder you pick: plain text (the first line is the title; lines like `Verse 1`, `Chorus` or
+    `Bridge:` start sections), CCLI SongSelect lyrics `.txt` (song number, writers and copyright
+    come from the footer) and `.usr` files, OpenLyrics `.xml` (with its verse order), ChordPro
+    (`.cho`, `.chordpro`, `.chopro`, `.pro`; chords are dropped) and OpenSong files.
+  - It also reads other presentation apps' songs, with their title, writers, copyright, CCLI
+    number and, where the app keeps one, the section order: an OpenLP library (`songs.sqlite`),
+    an EasyWorship 6 or 7 library (pick `Songs.db`; `SongWords.db` must be in the same folder),
+    ProPresenter 6 (`.pro6`) and 7 (`.pro`) presentations, and FreeShow `.show` files. PowerPoint
+    `.pptx` and Word `.docx` files give their text, one song per file: a slide per slide (the file
+    name is the title), or a Word document read like a text file. Pictures and formatting are
+    left behind.
+  - A song whose title and lyrics are already in the library is skipped, and files that can't be
+    read are listed afterwards. *Import songs…* in an empty song list does the same.
   - *Export…* saves every song as an OpenLyrics file in a folder you pick, for other software
     or a readable copy. Importing those files brings back the title, writers, copyright, CCLI
     number, order and lyrics.

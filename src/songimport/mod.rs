@@ -1,0 +1,185 @@
+//! Songs from other presentation apps: OpenLP and EasyWorship databases, ProPresenter 6 and 7,
+//! FreeShow, PowerPoint and Word. Each importer writes the app's lyrics format with `songfile`'s
+//! helpers. `songfile::parse` sends files here first; `songfile::read_all` folders and databases.
+mod databases;
+mod freeshow;
+mod office;
+mod propresenter;
+mod rtf;
+
+use crate::db::Song;
+use anyhow::{Result, anyhow, bail};
+use quick_xml::XmlVersion;
+use quick_xml::escape::resolve_predefined_entity;
+use quick_xml::events::{BytesRef, BytesStart};
+use std::path::{Path, PathBuf};
+
+pub use databases::read_database;
+
+/// Word and PowerPoint files may hold pictures and run to megabytes; only their text is read.
+pub const MAX_OFFICE: u64 = 64 << 20;
+
+/// What a folder import picks up besides song databases and files with no extension (OpenSong).
+const EXTENSIONS: [&str; 11] = ["txt", "usr", "xml", "cho", "chordpro", "chopro", "pro", "pro6", "show", "pptx", "docx"];
+
+/// Reads another app's song file: PowerPoint or Word (zip), ProPresenter 7 (`.pro`, binary;
+/// a text `.pro` is ChordPro), ProPresenter 6 or FreeShow. None for the formats `songfile` reads.
+pub fn parse(name: &str, bytes: &[u8]) -> Option<Result<Song>> {
+    let ext = extension(name);
+    let head = bytes.trim_ascii_start();
+    let pro6 = head.starts_with(b"<") && contains(&head[..head.len().min(4096)], b"<RVPresentationDocument");
+    let song = if bytes.starts_with(b"PK\x03\x04") {
+        office::parse(name, bytes)
+    } else if ext == "pro" {
+        match propresenter::pro7(bytes) {
+            Err(_) if !bytes.contains(&0) => return None,
+            song => song,
+        }
+    } else if ext == "pro6" || pro6 {
+        propresenter::pro6(bytes)
+    } else if let Some(show) = freeshow::show(head) {
+        freeshow::song(&show)
+    } else if ext == "show" {
+        Err(anyhow!("not a FreeShow show"))
+    } else {
+        return None;
+    };
+    Some(song.and_then(|song| finish(name, song)))
+}
+
+/// The files to import for picked or dropped paths: each file, and the song files and song
+/// databases directly inside each folder, in name order.
+pub fn expand(paths: &[PathBuf]) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for path in paths {
+        let Ok(dir) = std::fs::read_dir(path) else {
+            out.push(path.clone());
+            continue;
+        };
+        let mut found: Vec<PathBuf> = dir.flatten().map(|e| e.path()).filter(|p| wanted(p)).collect();
+        found.sort();
+        out.extend(found);
+    }
+    out
+}
+
+fn wanted(path: &Path) -> bool {
+    let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
+    if name.starts_with('.') || !path.is_file() {
+        return false;
+    }
+    match databases::kind(path) {
+        Some(kind) => kind.has_songs(),
+        None => {
+            let ext = extension(&name);
+            ext.is_empty() || EXTENSIONS.contains(&ext.as_str())
+        }
+    }
+}
+
+/// A PowerPoint or Word file, by name.
+pub fn is_office(name: &str) -> bool {
+    matches!(extension(name).as_str(), "pptx" | "docx")
+}
+
+fn extension(name: &str) -> String {
+    Path::new(name).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
+}
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+/// The file name's stem as the title when the file has none; no lyrics is an error.
+fn finish(name: &str, mut song: Song) -> Result<Song> {
+    if song.title.trim().is_empty() {
+        song.title = Path::new(name).file_stem().map(|s| s.to_string_lossy().trim().to_string()).unwrap_or_default();
+    }
+    if song.lyrics.trim().is_empty() {
+        bail!("no lyrics found");
+    }
+    Ok(song)
+}
+
+/// One slide's lines: trimmed, blank ones dropped so the slide stays one slide.
+fn slide_lines(text: &str) -> impl Iterator<Item = String> + '_ {
+    text.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from)
+}
+
+/// A section label as an arrangement token: "Verse 1" -> "Verse1", which matches it exactly.
+fn token(label: &str) -> String {
+    label.chars().filter(|c| !c.is_whitespace() && *c != ',').collect()
+}
+
+/// An attribute's value by its full name (`r:id` in PowerPoint); empty if missing.
+fn attr(e: &BytesStart, key: &str) -> String {
+    let a = e.attributes().flatten().find(|a| a.key.as_ref() == key);
+    a.and_then(|a| Some(a.normalized_value(XmlVersion::Implicit1_0).ok()?.trim().to_string())).unwrap_or_default()
+}
+
+/// The text of an `&amp;` or `&#233;` reference.
+fn reference(r: &BytesRef) -> String {
+    match r.resolve_char_ref() {
+        Ok(Some(c)) => c.to_string(),
+        _ => resolve_predefined_entity(r).unwrap_or(" ").to_string(),
+    }
+}
+
+/// A fresh empty folder in the system temp folder; the caller removes it.
+fn temp_dir(tag: &str) -> Result<PathBuf> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("worship-badi-{tag}-{}-{n}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir)?;
+    Ok(dir)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rusqlite::Connection;
+
+    #[test]
+    fn folders_pick_song_files_and_song_databases() -> Result<()> {
+        let dir = temp_dir("expand")?;
+        for name in ["b.txt", "a.pro6", "OpenSong Song", ".hidden.txt", "photo.jpg"] {
+            std::fs::write(dir.join(name), "Title\n\nline")?;
+        }
+        std::fs::create_dir(dir.join("sub.txt"))?;
+        databases::tests::easyworship(&dir, true)?;
+        Connection::open(dir.join("other.db"))?.execute_batch("CREATE TABLE t (x);")?;
+        let found: Vec<String> =
+            expand(std::slice::from_ref(&dir)).iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(found, ["OpenSong Song", "Songs.db", "a.pro6", "b.txt"]);
+        // A file is taken as it is.
+        assert_eq!(expand(&[dir.join("photo.jpg")]), [dir.join("photo.jpg")]);
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn read_all_takes_databases_and_names_their_problem() -> Result<()> {
+        let dir = temp_dir("read-all")?;
+        databases::tests::easyworship(&dir, false)?;
+        std::fs::write(dir.join("song.txt"), "Title\n\nline")?;
+        let (songs, failed) = crate::songfile::read_all(std::slice::from_ref(&dir));
+        assert_eq!(songs.len(), 1);
+        assert_eq!(failed.len(), 1);
+        assert!(failed[0].starts_with("Songs.db (") && failed[0].contains("SongWords.db"), "{failed:?}");
+        databases::tests::easyworship(&dir, true)?;
+        let (songs, failed) = crate::songfile::read_all(&[dir.join("Songs.db")]);
+        assert_eq!((songs.len(), failed.len()), (2, 0));
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn text_pro_files_stay_chordpro() {
+        let s = crate::songfile::parse("grace.pro", b"{title: Grace}\n[G]Amazing grace\n").unwrap();
+        assert_eq!((s.title.as_str(), s.lyrics.as_str()), ("Grace", "[Verse 1]\nAmazing grace"));
+        assert!(crate::songfile::parse("x.pro", b"\x0a\x00\xff").is_err());
+        assert!(crate::songfile::parse("x.show", b"not json").is_err());
+    }
+}

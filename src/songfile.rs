@@ -31,6 +31,10 @@ const MAX_FILE: u64 = 1 << 20;
 /// Reads a song file in any supported format, told apart by its content, then its extension.
 /// `name` is the file name: the extension is a hint and the stem the title if the file has none.
 pub fn parse(name: &str, bytes: &[u8]) -> Result<Song> {
+    // Other presentation apps' files: ProPresenter, FreeShow, PowerPoint and Word.
+    if let Some(song) = crate::songimport::parse(name, bytes) {
+        return song;
+    }
     let text = decode(bytes).replace("\r\n", "\n").replace('\r', "\n");
     if text.contains('\0') {
         bail!("not a text file");
@@ -65,23 +69,31 @@ pub fn parse(name: &str, bytes: &[u8]) -> Result<Song> {
     Ok(song)
 }
 
-/// Reads and parses each file. Returns the songs and the names of the files that failed; the
-/// reasons go to the error log.
+/// Reads and parses each file, and each song file directly inside a folder; a song database
+/// (OpenLP, EasyWorship) gives all its songs. Returns the songs and the names of the files that
+/// failed; the reasons go to the error log, and a database's is shown with its name.
 pub fn read_all(paths: &[PathBuf]) -> (Vec<Song>, Vec<String>) {
     let (mut songs, mut failed) = (Vec::new(), Vec::new());
-    for path in paths {
+    for path in &crate::songimport::expand(paths) {
         let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
-        let song = std::fs::metadata(path).map_err(anyhow::Error::from).and_then(|m| {
-            if m.len() > MAX_FILE {
-                bail!("too big for a song file");
-            }
-            parse(&name, &std::fs::read(path)?)
+        let database = crate::songimport::read_database(path);
+        let show_reason = database.is_some();
+        let song = database.unwrap_or_else(|| {
+            std::fs::metadata(path).map_err(anyhow::Error::from).and_then(|m| {
+                // Word and PowerPoint files carry pictures; only their text is read.
+                let max = if crate::songimport::is_office(&name) { crate::songimport::MAX_OFFICE } else { MAX_FILE };
+                if m.len() > max {
+                    bail!("too big for a song file");
+                }
+                Ok(vec![parse(&name, &std::fs::read(path)?)?])
+            })
         });
         match song {
-            Ok(song) => songs.push(song),
+            Ok(found) => songs.extend(found),
             Err(e) => {
                 log::error!("can't import {}: {e:#}", path.display());
-                failed.push(name);
+                // A database is a whole library, and the fix is often the user's (a missing SongWords.db).
+                failed.push(if show_reason { format!("{name} ({e})") } else { name });
             }
         }
     }
@@ -218,7 +230,7 @@ fn is_ccli_line(line: &str) -> bool {
 
 /// Lines in the app's lyrics format: trailing spaces trimmed, a blank line before each
 /// `[Section]` and none right after it, never two in a row, none at either end.
-fn tidy(lines: impl IntoIterator<Item = String>) -> String {
+pub(crate) fn tidy(lines: impl IntoIterator<Item = String>) -> String {
     let mut out: Vec<String> = Vec::new();
     for line in lines {
         let line = line.trim_end();
@@ -254,7 +266,7 @@ fn heading(line: &str) -> Option<String> {
 }
 
 /// Lyrics lines with bare headings turned into `[Verse 1]` markers.
-fn lyrics<'a>(lines: impl IntoIterator<Item = &'a str>) -> String {
+pub(crate) fn lyrics<'a>(lines: impl IntoIterator<Item = &'a str>) -> String {
     tidy(lines.into_iter().map(|l| heading(l).map_or_else(|| l.to_string(), |h| format!("[{h}]"))))
 }
 
@@ -439,7 +451,7 @@ fn split_code(name: &str) -> Option<(char, &'static str, &str, &str)> {
 
 /// An OpenLyrics or OpenSong section name as a label: "v1" -> "Verse 1", "c" -> "Chorus"; other
 /// names stay as they are; "o" (other) -> no label.
-fn long_label(name: &str) -> String {
+pub(crate) fn long_label(name: &str) -> String {
     let name = name.trim();
     if name.eq_ignore_ascii_case("o") {
         return String::new();
@@ -477,7 +489,7 @@ fn ol_name(label: &str) -> String {
 /// A verseOrder name as an arrangement token: "v1" -> "V1", "c" -> "C"; other names by their
 /// label without spaces ("o1" -> "Other1"), which matches it exactly. None for "o": it has no
 /// label to name.
-fn order_token(name: &str) -> Option<String> {
+pub(crate) fn order_token(name: &str) -> Option<String> {
     match split_code(name) {
         _ if name.eq_ignore_ascii_case("o") => None,
         Some((letter, _, digits, "")) if letter != 'o' => Some(format!("{}{digits}", letter.to_ascii_uppercase())),

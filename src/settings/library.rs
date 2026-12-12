@@ -31,7 +31,8 @@ pub(super) fn render(cx: &App) -> AnyElement {
                 [
                     setting_row(
                         "Import songs",
-                        "Text, CCLI SongSelect, OpenLyrics, ChordPro or OpenSong files. Songs already here are skipped.",
+                        "Song files or a folder of them: text, SongSelect, OpenLyrics, ChordPro, OpenSong, ProPresenter, \
+                         FreeShow, PowerPoint, Word, or an OpenLP or EasyWorship library. Songs already here are skipped.",
                         button("import-songs", "Import…", import_songs),
                         cx,
                     )
@@ -79,12 +80,12 @@ fn songs(n: impl Into<i64>) -> String {
     }
 }
 
-/// Asks for song files and adds them to the library, skipping songs it already has. Works from
-/// any window; the operator's song list follows the change.
+/// Asks for song files or folders and adds their songs to the library, skipping songs it already
+/// has. Works from any window; the operator's song list follows the change.
 pub fn import_songs(window: &mut Window, cx: &mut App) {
     let paths = cx.prompt_for_paths(PathPromptOptions {
         files: true,
-        directories: false,
+        directories: true,
         multiple: true,
         prompt: Some("Import".into()),
     });
