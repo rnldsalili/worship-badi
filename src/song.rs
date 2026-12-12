@@ -59,7 +59,7 @@ pub fn arrangement_problems(lyrics: &str, arrangement: &str) -> Vec<String> {
     let mut used: Vec<String> = resolved.iter().filter_map(|(_, s)| s.map(|s| norm(&s[0].label))).collect();
     let mut problems: Vec<String> = Vec::new();
     for (token, _) in resolved.iter().filter(|(_, s)| s.is_none()) {
-        let p = format!("Unknown section \"{token}\"");
+        let p = t!("Unknown section \"%{section}\"", section = token).into_owned();
         if !problems.contains(&p) {
             problems.push(p);
         }
@@ -68,7 +68,7 @@ pub fn arrangement_problems(lyrics: &str, arrangement: &str) -> Vec<String> {
         let (label, key) = (&section[0].label, norm(&section[0].label));
         // A label written out twice (e.g. a repeated [Chorus]) counts as used if either copy is.
         if !label.is_empty() && !used.contains(&key) {
-            problems.push(format!("\"{label}\" isn't in the order"));
+            problems.push(t!("\"%{section}\" isn't in the order", section = label).into_owned());
             used.push(key);
         }
     }

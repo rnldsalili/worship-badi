@@ -332,31 +332,49 @@ pub struct Summary {
 impl Summary {
     /// "Imported "Sunday": 2 songs added, 3 already in the library, 1 theme added, 1 media file."
     pub fn message(&self, service: &str) -> String {
-        let count = |n: usize, one: &str, many: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {many}") };
+        let (songs_added, songs_reused) = (self.songs_added, self.songs_reused);
+        let (themes_added, themes_reused, media) = (self.themes_added, self.themes_reused, self.media);
         let parts = [
-            (self.songs_added, count(self.songs_added, "song", "songs") + " added"),
-            (self.songs_reused, count(self.songs_reused, "song", "songs") + " already in the library"),
-            (self.themes_added, count(self.themes_added, "theme", "themes") + " added"),
-            (self.themes_reused, count(self.themes_reused, "theme", "themes") + " already here"),
-            (self.media, count(self.media, "media file", "media files")),
+            (songs_added, if songs_added == 1 { t!("1 song added") } else { t!("%{count} songs added", count = songs_added) }),
+            (songs_reused, match songs_reused {
+                1 => t!("1 song already in the library"),
+                n => t!("%{count} songs already in the library", count = n),
+            }),
+            (themes_added, match themes_added {
+                1 => t!("1 theme added"),
+                n => t!("%{count} themes added", count = n),
+            }),
+            (themes_reused, match themes_reused {
+                1 => t!("1 theme already here"),
+                n => t!("%{count} themes already here", count = n),
+            }),
+            (media, if media == 1 { t!("1 media file") } else { t!("%{count} media files", count = media) }),
         ];
-        let parts: Vec<String> = parts.into_iter().filter(|(n, _)| *n > 0).map(|(_, s)| s).collect();
-        let mut s = format!("Imported \"{service}\"");
-        if !parts.is_empty() {
-            s += &format!(": {}", parts.join(", "));
-        }
-        s.push('.');
+        let parts: Vec<_> = parts.into_iter().filter(|(n, _)| *n > 0).map(|(_, s)| s).collect();
+        let mut sentences = vec![match parts.is_empty() {
+            true => t!("Imported \"%{service}\".", service = service),
+            false => t!("Imported \"%{service}\": %{parts}.", service = service, parts = parts.join(", ")),
+        }];
         if self.converted > 0 {
-            let passages = count(self.converted, "passage", "passages");
-            s += &format!(" {passages} became custom slides (not installed: {}).", self.missing_translations.join(", "));
+            let translations = self.missing_translations.join(", ");
+            sentences.push(match self.converted {
+                1 => t!("1 passage became custom slides (not installed: %{translations}).", translations = translations),
+                n => t!("%{count} passages became custom slides (not installed: %{translations}).", count = n,
+                    translations = translations),
+            });
         }
         if self.skipped > 0 {
-            s += &format!(" {} couldn't be read.", count(self.skipped, "part", "parts"));
+            sentences.push(match self.skipped {
+                1 => t!("1 part couldn't be read."),
+                n => t!("%{count} parts couldn't be read.", count = n),
+            });
         }
         if self.newer {
-            s += " It was made by a newer version: what this version doesn't know was left out or shows as unavailable.";
+            sentences.push(t!(
+                "It was made by a newer version: what this version doesn't know was left out or shows as unavailable."
+            ));
         }
-        s
+        sentences.join(" ")
     }
 
     /// Whether the operator should look at it (a warning rather than a success).

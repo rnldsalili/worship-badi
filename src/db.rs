@@ -1361,7 +1361,7 @@ impl Db {
             .themes()?
             .into_iter()
             .filter(|t| matches!(&t.background, Background::Image(p) | Background::Video(p) if *p == m.path))
-            .map(|t| format!("theme \"{}\"", t.name))
+            .map(|t| t!("theme \"%{name}\"", name = t.name).into_owned())
             .collect();
         let mut stmt = self.conn.prepare(
             "SELECT services.name, service_items.data FROM service_items
@@ -1372,7 +1372,7 @@ impl Db {
             let (service, data) = row?;
             let holds = matches!(serde_json::from_str::<ServiceItem>(&data),
                 Ok(ServiceItem { item: Item::Media { ids, .. }, .. }) if ids.contains(&id));
-            let name = format!("service \"{service}\"");
+            let name = t!("service \"%{name}\"", name = service).into_owned();
             if holds && !users.contains(&name) {
                 users.push(name);
             }
