@@ -345,8 +345,8 @@ impl Db {
 }
 
 /// Theme and media editing, for the theme editor.
-#[allow(dead_code)] // shortcut: nothing edits themes until the theme editor UI lands; drop this then.
 impl Db {
+    #[cfg(test)]
     pub fn theme(&self, id: i64) -> Result<Option<Theme>> {
         Ok(self
             .conn
