@@ -172,6 +172,34 @@ fn keep_aspect(window: &Window) {
     }
 }
 
+/// GPUI stops drawing a window that is fully covered, but OBS's window capture still records it, so a
+/// capture window behind the operator's would stream a frozen slide. While it is covered, ask AppKit
+/// to draw it about 30 times a second (GPUI draws on AppKit's request even then).
+#[cfg(target_os = "macos")]
+fn keep_drawing(window: &Window, cx: &App) {
+    use objc2_app_kit::NSView;
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    window
+        .spawn(cx, async move |cx| loop {
+            cx.background_executor().timer(std::time::Duration::from_millis(33)).await;
+            let open = cx.update(|window, _| {
+                if window.visibility() == WindowVisibility::Hidden
+                    && let Ok(handle) = HasWindowHandle::window_handle(window)
+                    && let RawWindowHandle::AppKit(handle) = handle.as_raw()
+                {
+                    // SAFETY: GPUI's AppKit handle is its live content NSView, and we are on the main thread.
+                    let view: &NSView = unsafe { handle.ns_view.cast().as_ref() };
+                    view.setNeedsDisplay(true);
+                }
+            });
+            // The window closed.
+            if open.is_err() {
+                break;
+            }
+        })
+        .detach();
+}
+
 /// Options for a small badge centred on `display` that never takes focus: a non-activating
 /// panel. Run `borderless` once it opens.
 pub(super) fn badge_window(display: &Rc<dyn PlatformDisplay>, cx: &App) -> WindowOptions {
@@ -402,6 +430,7 @@ impl Operator {
                 window.observe_window_display(move |_, cx| cx.defer(sync.clone())).detach();
             } else if capture {
                 keep_aspect(window);
+                keep_drawing(window, cx);
             }
             cx.new(|cx| OutputView::new(live, sound, clear, cx))
         });

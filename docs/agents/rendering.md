@@ -42,6 +42,7 @@ Read when: what the output shows, fades, clear/black, font fitting, previews and
 - Display changes, wake from sleep and the cover window changing screen all run `sync_output` ([output_window.rs](../../src/operator/output_window.rs)); the pure `output_fix` decides. Per output: a lost display closes the cover (macOS would move it over the operator's controls) and marks it waiting; its return reopens it. Only the first output turns black on loss and stays black on return. Never un-black automatically.
 - *Identify displays* opens a borderless non-activating badge on each display (`badge_window`, `borderless`) for 3 s, naming the outputs on it; never give it focus.
 - The stage display is another projection window built with the same `projection_window`; it only reads state and never shares the first output's display except on the operator's own screen (`main_output_on`, [stage](../features/stage.md)).
+- Trap: gpui-fast stops drawing a fully covered window (occlusion), but a window capture (OBS) still records it. A capture window runs `keep_drawing`, asking AppKit to draw it about 30 times a second while hidden; any new window meant to be captured needs the same.
 - Trap: gpui-fast reports every macOS display at origin 0,0, so rearranging displays fires no event; the window's own display observer covers that case. Hardware unplug paths are unit-tested only.
 
 ## Video backgrounds

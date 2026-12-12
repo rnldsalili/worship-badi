@@ -17,7 +17,7 @@ Several output windows show the one shared `Live`: the audience projector, an ov
 
 - `Prefs.outputs` (`outputs` setting, JSON list) and `Prefs.looks` (`looks` setting, the user's own looks). Both are settings keys, no migration.
 - **Migration:** a library without `outputs` (or with an unreadable or empty one) reads as one output, "Main", on the display the older `output_display` setting names (`parse_outputs`). Nothing writes `output_display` any more; it is only read for that fallback.
-- `Target::Display(uuid)`, `None` = any free display; `Target::Window` = an ordinary titled, resizable window, 960×540 content kept at 16:9 (`capture_window`, `keep_aspect`).
+- `Target::Display(uuid)`, `None` = any free display; `Target::Window` = an ordinary titled, resizable window, 960×540 content kept at 16:9 (`capture_window`, `keep_aspect`). It keeps drawing while covered by other windows (`keep_drawing`), so OBS never streams a frozen slide.
 - Outputs name their look; an unknown name is *Full*. Looks are unique by name: `parse_looks` drops a nameless look or one named like a built-in or an earlier look, and renaming a look rewrites the outputs that use it; deleting one moves them to *Full*. One malformed look makes the whole `looks` value unreadable (no looks) rather than guessed.
 - The first output is the audience output from before: it can be turned off but not removed, the toolbar's display menu sets its target, and only it turns Black when its display goes.
 

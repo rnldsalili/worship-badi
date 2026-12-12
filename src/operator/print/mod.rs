@@ -37,7 +37,7 @@ impl Render for PrintDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
         let row = |label: &'static str, control: AnyElement| {
-            h_flex().gap_3().child(div().w(px(84.)).text_sm().text_color(muted).child(t!(label))).child(control)
+            h_flex().gap_3().child(div().w(px(120.)).text_sm().text_color(muted).child(t!(label))).child(control)
         };
         let choice = |id: &'static str, labels: &[&'static str], selected: usize, set: fn(&mut Setup, usize)| {
             ButtonGroup::new(id)

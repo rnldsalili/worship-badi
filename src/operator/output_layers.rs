@@ -380,7 +380,7 @@ impl Render for MessagesPanel {
             .child(Tab::new().label(t!("Top")))
             .on_click(cx.listener(|this, ix: &usize, _, cx| this.set_style(cx, |s| s.top = *ix == 1)));
         let labelled = |label: &'static str, control: AnyElement| {
-            h_flex().gap_3().child(div().w(px(96.)).text_sm().child(t!(label))).child(div().flex_1().child(control))
+            h_flex().gap_3().child(div().w(px(136.)).text_sm().child(t!(label))).child(div().flex_1().child(control))
         };
         let slider = |state: &Entity<SliderState>, label: &'static str, value: String, off: bool| {
             h_flex()

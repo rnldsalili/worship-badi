@@ -861,12 +861,19 @@ impl Operator {
                             ),
                     ),
             )
+            // Three short rows: the editor column is about 370 pt wide beside the preview, and one row of
+            // five fields left Tags no width at all.
             .child(
                 h_flex()
                     .gap_3()
                     .child(div().w(px(140.)).child(labeled(tk!("Arrangement"), order_picker)))
-                    .child(labeled(tk!("Order"), Input::new(&ed.arrangement).into_any_element()).flex_1())
-                    .child(div().w(px(160.)).child(labeled(tk!("Theme"), theme_select.into_any_element()))),
+                    .child(labeled(tk!("Order"), Input::new(&ed.arrangement).into_any_element()).flex_1()),
+            )
+            .child(
+                h_flex()
+                    .gap_3()
+                    .child(labeled(tk!("Theme"), theme_select.into_any_element()).flex_1())
+                    .child(labeled(tk!("Lines per slide"), lines_select.into_any_element()).flex_1()),
             )
             .child(
                 h_flex()
@@ -887,8 +894,7 @@ impl Operator {
                             .into_any_element()
                     }))
                     .child(div().w(px(64.)).child(labeled(tk!("Tempo"), Input::new(&ed.tempo).into_any_element())))
-                    .child(labeled(tk!("Tags"), Input::new(&ed.tags).into_any_element()).flex_1())
-                    .child(div().w(px(160.)).child(labeled(tk!("Lines per slide"), lines_select.into_any_element()))),
+                    .child(labeled(tk!("Tags"), Input::new(&ed.tags).into_any_element()).flex_1()),
             )
             .child(
                 h_flex()
