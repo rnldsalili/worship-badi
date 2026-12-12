@@ -6,7 +6,7 @@ use std::cell::Cell;
 
 actions!(operator, [ShowShortcuts]);
 
-/// One row of the sheet.
+/// One row of the sheet. `group` and `what` are English keys (the palette reads them too), translated where shown.
 pub(super) struct Shortcut {
     pub group: &'static str,
     /// GPUI keystrokes ("cmd-shift-o"); several are alternatives.
@@ -27,51 +27,51 @@ const fn row(
     Shortcut { group, keys, what, actions }
 }
 
-const LIVE: &str = "Live output";
-const MOVING: &str = "Moving through slides and items";
-const LIBRARY: &str = "Library and search";
-const SERVICES: &str = "Services";
-const WINDOWS: &str = "Windows and tools";
+const LIVE: &str = tk!("Live output");
+const MOVING: &str = tk!("Moving through slides and items");
+const LIBRARY: &str = tk!("Library and search");
+const SERVICES: &str = tk!("Services");
+const WINDOWS: &str = tk!("Windows and tools");
 
 /// Every key, in sheet order. Rows with no actions are keys read in `Operator::on_key`.
 pub(super) const SHORTCUTS: &[Shortcut] = &[
-    row(LIVE, &["escape"], "Clear the text; press again to bring it back", &["ToggleClear"]),
-    row(LIVE, &["shift-escape"], "Clear all: text, background, message, overlay and captions", &["ClearAll"]),
-    row(LIVE, &["."], "Fade to black; press again to bring it back", &[]), // on_key
-    row(LIVE, &["l"], "Show the logo; press again to leave it", &[]),      // on_key
-    row(LIVE, &["cmd-t"], "Quick text: show a line typed now", &["QuickText"]),
-    row(LIVE, &["cmd-l"], "Lock or unlock the output", &["ToggleLock"]),
-    row(LIVE, &["cmd-j"], "Messages for the audience", &["OpenMessages"]),
-    row(LIVE, &["cmd-shift-c"], "Captions of the sermon on the output, on or off", &["ToggleCaptions"]),
-    row(LIVE, &["cmd-shift-o"], "Show or hide every output that is on", &["ToggleOutput"]),
-    row(MOVING, &["right", "down", "space", "pagedown"], "Next slide; at an item's end, the next item", &["NextSlide"]),
-    row(MOVING, &["left", "up", "pageup"], "Previous slide", &["PrevSlide"]),
-    row(MOVING, &["home"], "First slide", &["FirstSlide"]),
-    row(MOVING, &["end"], "Last slide", &["LastSlide"]),
-    row(MOVING, &["c", "b", "p", "t", "i", "e"], "Next chorus, bridge, pre-chorus, tag, intro, ending", &[]), // on_key
-    row(MOVING, &["1–9"], "Verse n", &[]),                                          // on_key
-    row(MOVING, &["+"], "Add the next verse to the passage on screen", &[]), // on_key
-    row(LIBRARY, &["cmd-f"], "Jump to the search box", &["FindFocus"]),
-    row(LIBRARY, &["cmd-1"], "Songs tab", &["ShowSongs"]),
-    row(LIBRARY, &["cmd-2"], "Bible tab", &["ShowBible"]),
-    row(LIBRARY, &["cmd-3"], "Service tab", &["ShowService"]),
-    row(LIBRARY, &["cmd-n"], "New song", &["NewSong"]),
-    row(LIBRARY, &["cmd-s"], "Save the song", &["SaveSong"]),
-    row(LIBRARY, &["cmd-k"], "Command palette", &["TogglePalette"]),
-    row(SERVICES, &["]"], "Load the next service item, first slide cued", &["NextItem"]),
-    row(SERVICES, &["["], "Load the previous service item, first slide cued", &["PrevItem"]),
-    row(SERVICES, &["alt-up"], "Move the selected service item up", &["MoveItemUp"]),
-    row(SERVICES, &["alt-down"], "Move the selected service item down", &["MoveItemDown"]),
-    row(SERVICES, &["enter"], "Load the selected item (Service tab) or reference (Listen tab)", &["LoadItem"]),
-    row(SERVICES, &["backspace", "delete"], "Remove the selected service item", &["RemoveItem"]),
-    row(SERVICES, &["cmd-p"], "Print a run sheet or lyric sheets, or save a PDF", &["Print"]),
-    row(WINDOWS, &["cmd-shift-m"], "Turn the stage display on or off", &["ToggleStage"]),
-    row(WINDOWS, &["cmd-shift-t"], "Start or pause the sermon timer", &["ToggleSermonTimer"]),
-    row(WINDOWS, &["cmd-shift-l"], "Start or stop the Sermon Listener", &["ToggleListening"]),
-    row(WINDOWS, &["cmd-,"], "Settings", &["OpenSettings", "ShowSettings"]),
-    row(WINDOWS, &["cmd-w"], "Close Settings", &["CloseSettings"]),
-    row(WINDOWS, &["cmd-/"], "Keyboard shortcuts", &["ShowShortcuts"]),
-    row(WINDOWS, &["cmd-q"], "Quit", &["Quit"]),
+    row(LIVE, &["escape"], tk!("Clear the text; press again to bring it back"), &["ToggleClear"]),
+    row(LIVE, &["shift-escape"], tk!("Clear all: text, background, message, overlay and captions"), &["ClearAll"]),
+    row(LIVE, &["."], tk!("Fade to black; press again to bring it back"), &[]), // on_key
+    row(LIVE, &["l"], tk!("Show the logo; press again to leave it"), &[]),      // on_key
+    row(LIVE, &["cmd-t"], tk!("Quick text: show a line typed now"), &["QuickText"]),
+    row(LIVE, &["cmd-l"], tk!("Lock or unlock the output"), &["ToggleLock"]),
+    row(LIVE, &["cmd-j"], tk!("Messages for the audience"), &["OpenMessages"]),
+    row(LIVE, &["cmd-shift-c"], tk!("Captions of the sermon on the output, on or off"), &["ToggleCaptions"]),
+    row(LIVE, &["cmd-shift-o"], tk!("Show or hide every output that is on"), &["ToggleOutput"]),
+    row(MOVING, &["right", "down", "space", "pagedown"], tk!("Next slide; at an item's end, the next item"), &["NextSlide"]),
+    row(MOVING, &["left", "up", "pageup"], tk!("Previous slide"), &["PrevSlide"]),
+    row(MOVING, &["home"], tk!("First slide"), &["FirstSlide"]),
+    row(MOVING, &["end"], tk!("Last slide"), &["LastSlide"]),
+    row(MOVING, &["c", "b", "p", "t", "i", "e"], tk!("Next chorus, bridge, pre-chorus, tag, intro, ending"), &[]), // on_key
+    row(MOVING, &["1–9"], tk!("Verse n"), &[]),                                          // on_key
+    row(MOVING, &["+"], tk!("Add the next verse to the passage on screen"), &[]), // on_key
+    row(LIBRARY, &["cmd-f"], tk!("Jump to the search box"), &["FindFocus"]),
+    row(LIBRARY, &["cmd-1"], tk!("Songs tab"), &["ShowSongs"]),
+    row(LIBRARY, &["cmd-2"], tk!("Bible tab"), &["ShowBible"]),
+    row(LIBRARY, &["cmd-3"], tk!("Service tab"), &["ShowService"]),
+    row(LIBRARY, &["cmd-n"], tk!("New song"), &["NewSong"]),
+    row(LIBRARY, &["cmd-s"], tk!("Save the song"), &["SaveSong"]),
+    row(LIBRARY, &["cmd-k"], tk!("Command palette"), &["TogglePalette"]),
+    row(SERVICES, &["]"], tk!("Load the next service item, first slide cued"), &["NextItem"]),
+    row(SERVICES, &["["], tk!("Load the previous service item, first slide cued"), &["PrevItem"]),
+    row(SERVICES, &["alt-up"], tk!("Move the selected service item up"), &["MoveItemUp"]),
+    row(SERVICES, &["alt-down"], tk!("Move the selected service item down"), &["MoveItemDown"]),
+    row(SERVICES, &["enter"], tk!("Load the selected item (Service tab) or reference (Listen tab)"), &["LoadItem"]),
+    row(SERVICES, &["backspace", "delete"], tk!("Remove the selected service item"), &["RemoveItem"]),
+    row(SERVICES, &["cmd-p"], tk!("Print a run sheet or lyric sheets, or save a PDF"), &["Print"]),
+    row(WINDOWS, &["cmd-shift-m"], tk!("Turn the stage display on or off"), &["ToggleStage"]),
+    row(WINDOWS, &["cmd-shift-t"], tk!("Start or pause the sermon timer"), &["ToggleSermonTimer"]),
+    row(WINDOWS, &["cmd-shift-l"], tk!("Start or stop the Sermon Listener"), &["ToggleListening"]),
+    row(WINDOWS, &["cmd-,"], tk!("Settings"), &["OpenSettings", "ShowSettings"]),
+    row(WINDOWS, &["cmd-w"], tk!("Close Settings"), &["CloseSettings"]),
+    row(WINDOWS, &["cmd-/"], tk!("Keyboard shortcuts"), &["ShowShortcuts"]),
+    row(WINDOWS, &["cmd-q"], tk!("Quit"), &["Quit"]),
 ];
 
 /// A GPUI keystroke as shown ("⌘⇧O") and as VoiceOver reads it ("Command Shift O").
@@ -79,44 +79,52 @@ fn key_text(key: &str) -> (String, String) {
     let (mods, name) = key.rsplit_once('-').unwrap_or(("", key));
     let (mut shown, mut spoken) = (String::new(), vec![]);
     // ⌘ before ⇧, as the README and the app's tooltips write it.
-    for (m, sign, word) in [("ctrl", "⌃", "Control"), ("alt", "⌥", "Option"), ("cmd", "⌘", "Command"), ("shift", "⇧", "Shift")] {
+    let modifiers = [
+        ("ctrl", "⌃", tk!("Control")),
+        ("alt", "⌥", tk!("Option")),
+        ("cmd", "⌘", tk!("Command")),
+        ("shift", "⇧", tk!("Shift")),
+    ];
+    for (m, sign, word) in modifiers {
         if mods.split('-').any(|x| x == m) {
             shown.push_str(sign);
-            spoken.push(word.to_string());
+            spoken.push(t!(word).into_owned());
         }
     }
     let (sign, word) = match name {
-        "escape" => ("Esc", "Escape"),
-        "enter" => ("Enter", "Enter"),
-        "space" => ("Space", "Space"),
-        "backspace" => ("Backspace", "Backspace"),
-        "delete" => ("Delete", "Delete"),
-        "home" => ("Home", "Home"),
-        "end" => ("End", "End"),
-        "pageup" => ("PgUp", "Page Up"),
-        "pagedown" => ("PgDn", "Page Down"),
-        "left" => ("←", "Left Arrow"),
-        "right" => ("→", "Right Arrow"),
-        "up" => ("↑", "Up Arrow"),
-        "down" => ("↓", "Down Arrow"),
-        "." => (".", "Period"),
-        "," => (",", "Comma"),
-        "/" => ("/", "Slash"),
-        "+" => ("+", "Plus"),
-        "[" => ("[", "Left Bracket"),
-        "]" => ("]", "Right Bracket"),
-        "1–9" => ("1–9", "1 to 9"),
+        "escape" => ("Esc", tk!("Escape")),
+        "enter" => ("Enter", tk!("Enter|key")),
+        "space" => ("Space", tk!("Space")),
+        "backspace" => ("Backspace", tk!("Backspace")),
+        "delete" => ("Delete", tk!("Delete|key")),
+        "home" => ("Home", tk!("Home|key")),
+        "end" => ("End", tk!("End|key")),
+        "pageup" => ("PgUp", tk!("Page Up")),
+        "pagedown" => ("PgDn", tk!("Page Down")),
+        "left" => ("←", tk!("Left Arrow")),
+        "right" => ("→", tk!("Right Arrow")),
+        "up" => ("↑", tk!("Up Arrow")),
+        "down" => ("↓", tk!("Down Arrow")),
+        "." => (".", tk!("Period")),
+        "," => (",", tk!("Comma")),
+        "/" => ("/", tk!("Slash")),
+        "+" => ("+", tk!("Plus")),
+        "[" => ("[", tk!("Left Bracket")),
+        "]" => ("]", tk!("Right Bracket")),
+        "1–9" => ("1–9", tk!("1 to 9")),
         _ => ("", ""),
     };
     let upper = name.to_uppercase();
     shown.push_str(if sign.is_empty() { &upper } else { sign });
-    spoken.push(if word.is_empty() { upper } else { word.to_string() });
+    // The key caps (⌘⇧O, Esc) stay as printed; the words VoiceOver reads are translated.
+    spoken.push(if word.is_empty() { upper } else { t!(word).into_owned() });
     (shown, spoken.join(" "))
 }
 
-/// Whether `row` has every word of `query` in its action, group or keys (as shown, spoken or bound).
+/// Whether `row` has every word of `query` in its action, group or keys (as shown, spoken or bound),
+/// in the language showing or in English.
 fn row_matches(query: &str, row: &Shortcut) -> bool {
-    let mut text = format!("{} {}", row.what, row.group);
+    let mut text = format!("{} {} {} {}", t!(row.what), t!(row.group), row.what, row.group);
     for k in row.keys {
         let (shown, spoken) = key_text(k);
         text = format!("{text} {k} {shown} {spoken}");
@@ -136,29 +144,33 @@ impl Render for ShortcutsSheet {
         let theme = cx.theme();
         let query = self.query.read(cx).value();
         let mut list =
-            v_flex().id("shortcuts").role(Role::List).aria_label("Keyboard shortcuts").max_h(px(440.)).overflow_y_scroll();
+            v_flex().id("shortcuts").role(Role::List).aria_label(t!("Keyboard shortcuts")).max_h(px(440.)).overflow_y_scroll();
         let mut last_group = "";
         for (ix, s) in SHORTCUTS.iter().enumerate().filter(|(_, s)| row_matches(&query, s)) {
             if s.group != last_group {
                 last_group = s.group;
                 let heading = div().pt_3().pb_1().text_xs().font_semibold().text_color(theme.muted_foreground);
-                list = list.child(heading.id(("group", ix)).role(Role::Heading).child(s.group));
+                list = list.child(heading.id(("group", ix)).role(Role::Heading).child(t!(s.group)));
             }
             let keys: Vec<_> = s.keys.iter().map(|k| key_text(k)).collect();
-            let spoken = keys.iter().map(|(_, s)| s.as_str()).collect::<Vec<_>>().join(", or ");
+            let spoken = keys
+                .iter()
+                .map(|(_, s)| s.clone())
+                .reduce(|a, b| t!("%{first}, or %{second}", first = a, second = b).into_owned());
+            let what = t!(s.what);
             list = list.child(
                 h_flex()
                     .id(("shortcut", ix))
                     .role(Role::ListItem)
-                    .aria_label(SharedString::from(format!("{}: {spoken}", s.what)))
+                    .aria_label(SharedString::from(format!("{what}: {}", spoken.unwrap_or_default())))
                     .gap_2()
                     .py_1()
-                    .child(div().flex_1().min_w_0().text_sm().child(s.what))
+                    .child(div().flex_1().min_w_0().text_sm().child(what))
                     .children(keys.into_iter().map(|(shown, _)| Kbd::label(shown))),
             );
         }
         if last_group.is_empty() {
-            list = list.child(div().py_3().text_sm().text_color(theme.muted_foreground).child("No shortcut matches"));
+            list = list.child(div().py_3().text_sm().text_color(theme.muted_foreground).child(t!("No shortcut matches")));
         }
         v_flex().gap_2().child(Input::new(&self.query).cleanable(true)).child(list)
     }
@@ -167,7 +179,7 @@ impl Render for ShortcutsSheet {
 impl Operator {
     /// ⌘/ and Help → Keyboard Shortcuts: the sheet, its search field focused. Esc closes it.
     pub(super) fn show_shortcuts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search actions or keys, e.g. black or ⌘K"));
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Search actions or keys, e.g. black or ⌘K")));
         let sheet = cx.new(|cx| ShortcutsSheet {
             _changed: cx.subscribe(&query, |_, _, e: &InputEvent, cx| {
                 if let InputEvent::Change = e {
@@ -181,7 +193,7 @@ impl Operator {
             if first.replace(false) {
                 query.update(cx, |q, cx| q.focus(window, cx));
             }
-            dialog.title("Keyboard Shortcuts").w(px(560.)).child(sheet.clone())
+            dialog.title(t!("Keyboard Shortcuts")).w(px(560.)).child(sheet.clone())
         });
     }
 }

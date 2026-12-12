@@ -56,7 +56,7 @@ impl Operator {
     /// operator, while the lock stops it.
     pub(super) fn locked_out(&self, window: &mut Window, cx: &mut App) -> bool {
         if self.output_locked {
-            let notice = Notification::warning("Output locked. Only Black (.) works until you unlock it (⌘L).");
+            let notice = Notification::warning(t!("Output locked. Only Black (.) works until you unlock it (⌘L)."));
             window.push_notification(notice.id::<LockNotice>(), cx);
         }
         self.output_locked
@@ -79,7 +79,7 @@ impl Operator {
             over => {
                 self.over = over;
                 if self.prefs.read(cx).logo().is_none() {
-                    let notice = "No logo theme yet. Pick one in Settings → General → Logo theme.";
+                    let notice = t!("No logo theme yet. Pick one in Settings → General → Logo theme.");
                     window.push_notification(Notification::warning(notice), cx);
                     return;
                 }
@@ -135,7 +135,7 @@ impl Operator {
         if self.locked_out(window, cx) {
             return;
         }
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Words to show now"));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Words to show now")));
         input.update(cx, |s, cx| s.focus(window, cx));
         cx.subscribe_in(&input, window, |this, input, event, window, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
@@ -146,12 +146,12 @@ impl Operator {
         let this = cx.entity().downgrade();
         window.open_dialog(cx, move |dialog, _, _| {
             let (this, field) = (this.clone(), input.clone());
-            dialog.title("Quick text").w(px(460.)).child(Input::new(&input)).footer(
+            dialog.title(t!("Quick text")).w(px(460.)).child(Input::new(&input)).footer(
                 h_flex()
                     .gap_2()
                     .justify_end()
-                    .child(Button::new("cancel").label("Cancel").on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(Button::new("show").primary().label("Show").on_click(move |_, window, cx| {
+                    .child(Button::new("cancel").label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
+                    .child(Button::new("show").primary().label(t!("Show")).on_click(move |_, window, cx| {
                         let text = field.read(cx).value();
                         _ = this.update(cx, |this, cx| this.submit_quick_text(&text, window, cx));
                     })),
@@ -244,21 +244,21 @@ impl Operator {
                     .small()
                     .ghost()
                     .icon(IconName::Image)
-                    .label("Logo")
+                    .label(t!("Logo"))
                     .selected(self.logo_up())
-                    .tooltip("Show the logo (L)")
+                    .tooltip(t!("Show the logo (L)"))
                     .on_click(cx.listener(|this, _, window, cx| this.toggle_logo(window, cx))),
             )
             .child(
                 Button::new("lock")
                     .small()
                     .icon(if locked { IconName::Lock } else { IconName::LockOpen })
-                    .label(if locked { "Output locked" } else { "Lock" })
+                    .label(if locked { t!("Output locked") } else { t!("Lock") })
                     .map(|b| if locked { b.danger() } else { b.ghost() })
                     .tooltip(if locked {
-                        "Unlock the output (⌘L)"
+                        t!("Unlock the output (⌘L)")
                     } else {
-                        "Lock the output: nothing but Black changes what the audience sees (⌘L)"
+                        t!("Lock the output: nothing but Black changes what the audience sees (⌘L)")
                     })
                     .on_click(cx.listener(|this, _, window, cx| this.toggle_lock(window, cx))),
             )
@@ -268,10 +268,10 @@ impl Operator {
     pub(super) fn display_tools(menu: PopupMenu, entity: &WeakEntity<Self>) -> PopupMenu {
         let (identify, pattern) = (entity.clone(), entity.clone());
         menu.separator()
-            .item(PopupMenuItem::new("Identify displays").on_click(move |_, window, cx| {
+            .item(PopupMenuItem::new(t!("Identify displays")).on_click(move |_, window, cx| {
                 _ = identify.update(cx, |this, cx| this.identify_displays(window, cx));
             }))
-            .item(PopupMenuItem::new("Show test pattern").on_click(move |_, window, cx| {
+            .item(PopupMenuItem::new(t!("Show test pattern")).on_click(move |_, window, cx| {
                 _ = pattern.update(cx, |this, cx| this.show_test_pattern(window, cx));
             }))
     }
@@ -280,8 +280,8 @@ impl Operator {
     pub(super) fn override_tag(&self, cx: &App) -> Option<Div> {
         let (bg, fg) = (cx.theme().info, cx.theme().info_foreground);
         match self.over {
-            Some(Override::Logo(_)) => Some(tag("LOGO · L to leave", bg, fg)),
-            Some(Override::TestPattern) => Some(tag("TEST PATTERN · Esc to leave", bg, fg)),
+            Some(Override::Logo(_)) => Some(tag(t!("LOGO · L to leave"), bg, fg)),
+            Some(Override::TestPattern) => Some(tag(t!("TEST PATTERN · Esc to leave"), bg, fg)),
             _ => None,
         }
     }

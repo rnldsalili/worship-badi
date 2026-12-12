@@ -250,12 +250,19 @@ impl Operator {
     pub fn new(db: Rc<Db>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        let song_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search songs"));
+        let song_search = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Search songs")));
         cx.subscribe_in(&song_search, window, Self::on_song_search).detach();
-        let reference = cx.new(|cx| InputState::new(window, cx).placeholder("John 3:16, or words to find"));
+        let reference = cx.new(|cx| InputState::new(window, cx).placeholder(t!("John 3:16, or words to find")));
         cx.subscribe_in(&reference, window, Self::on_reference).detach();
-        let service_name = cx.new(|cx| InputState::new(window, cx).placeholder("Service name"));
+        let service_name = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Service name")));
         cx.subscribe_in(&service_name, window, Self::on_service_name).detach();
+        // Placeholders are made once: made again in the new language. The rest is drawn with `t!` each time.
+        cx.observe_global_in::<crate::i18n::Language>(window, |this, window, cx| {
+            this.song_search.update(cx, |s, cx| s.set_placeholder(t!("Search songs"), window, cx));
+            this.reference.update(cx, |s, cx| s.set_placeholder(t!("John 3:16, or words to find"), window, cx));
+            this.service_name.update(cx, |s, cx| s.set_placeholder(t!("Service name"), window, cx));
+        })
+        .detach();
         cx.on_release(|_, cx| cx.quit()).detach();
         let prefs = cx.global::<Library>().prefs.clone();
         // Settings also notifies after adding songs (an import) or merging duplicates, hence the reload.
@@ -661,7 +668,7 @@ impl Operator {
         let target_label = target
             .as_ref()
             .and_then(|t| displays.iter().position(|d| d.id() == t.id()).map(|ix| display_name(ix, t)))
-            .unwrap_or_else(|| if window_first { "Window" } else { "No display" }.into());
+            .unwrap_or_else(|| if window_first { t!("Window") } else { t!("No display") }.into_owned());
         let entity = cx.entity().downgrade();
         let live = self.live.read(cx).clone();
 
@@ -675,9 +682,9 @@ impl Operator {
                 Button::new("output")
                     .small()
                     .icon(if open || waiting { IconName::MonitorOff } else { IconName::MonitorPlay })
-                    .label(if open || waiting { "Hide output" } else { "Show output" })
+                    .label(if open || waiting { t!("Hide output") } else { t!("Show output") })
                     .when(!open && !waiting, |b| b.primary())
-                    .tooltip("Show or hide the projection window (⌘⇧O)")
+                    .tooltip(t!("Show or hide the projection window (⌘⇧O)"))
                     .on_click(cx.listener(|this, _, window, cx| this.toggle_output(&ToggleOutput, window, cx))),
             )
             .child(
@@ -686,7 +693,7 @@ impl Operator {
                     .ghost()
                     .icon(IconName::Monitor)
                     .label(target_label)
-                    .tooltip("Where the first output shows. More outputs and looks: Settings → Outputs")
+                    .tooltip(t!("Where the first output shows. More outputs and looks: Settings → Outputs"))
                     .dropdown_menu(move |menu, _, cx| {
                         let current = entity
                             .upgrade()
@@ -702,9 +709,9 @@ impl Operator {
                             let target = outputs::Target::Display(d.uuid().ok().map(|u| u.to_string()));
                             pick(menu, display_name(ix, d), !window_first && Some(d.id()) == current, target)
                         });
-                        let menu = pick(menu, "Window, for screen capture".into(), window_first, outputs::Target::Window);
+                        let menu = pick(menu, t!("Window, for screen capture").into_owned(), window_first, outputs::Target::Window);
                         Self::display_tools(menu, &entity).separator().item(
-                            PopupMenuItem::new("Outputs and looks…").on_click(|_, _, cx| settings::open(Section::Outputs, cx)),
+                            PopupMenuItem::new(t!("Outputs and looks…")).on_click(|_, _, cx| settings::open(Section::Outputs, cx)),
                         )
                     }),
             )
@@ -716,9 +723,9 @@ impl Operator {
                     .small()
                     .ghost()
                     .icon(if self.cleared { IconName::Eye } else { IconName::EyeOff })
-                    .label(if self.cleared { "Show text" } else { "Clear" })
+                    .label(if self.cleared { t!("Show text") } else { t!("Clear") })
                     .selected(self.cleared)
-                    .tooltip("Hide the text on the output, keeping your place (Esc)")
+                    .tooltip(t!("Hide the text on the output, keeping your place (Esc)"))
                     .on_click(cx.listener(|this, _, window, cx| this.toggle_clear(&ToggleClear, window, cx))),
             )
             .child(self.render_clear_menu(cx))
@@ -727,9 +734,9 @@ impl Operator {
                     .small()
                     .ghost()
                     .icon(IconName::Square)
-                    .label(if live.black { "Restore" } else { "Black" })
+                    .label(if live.black { t!("Restore") } else { t!("Black") })
                     .selected(live.black)
-                    .tooltip("Fade everything to black, background included (.)")
+                    .tooltip(t!("Fade everything to black, background included (.)"))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_black(cx))),
             )
             .child(self.render_live_controls(cx))
@@ -752,8 +759,8 @@ impl Operator {
                     .small()
                     .ghost()
                     .icon(IconName::Settings)
-                    .accessibility_label("Settings")
-                    .tooltip("Settings (⌘,)")
+                    .accessibility_label(t!("Settings"))
+                    .tooltip(t!("Settings (⌘,)"))
                     .on_click(|_, _, cx| settings::open(Section::General, cx)),
             )
     }
@@ -764,11 +771,11 @@ impl Operator {
             .segmented()
             .small()
             .selected_index(self.tab)
-            .child(tab(0, "Songs", IconName::Music))
-            .child(tab(1, "Bible", IconName::BookOpen))
-            .child(tab(2, "Service", IconName::ListOrdered))
-            .child(tab(listener::TAB, "Listen", IconName::Ear))
-            .child(tab(media::TAB, "Media", IconName::Images))
+            .child(tab(0, tk!("Songs"), IconName::Music))
+            .child(tab(1, tk!("Bible"), IconName::BookOpen))
+            .child(tab(2, tk!("Service"), IconName::ListOrdered))
+            .child(tab(listener::TAB, tk!("Listen"), IconName::Ear))
+            .child(tab(media::TAB, tk!("Media|tab"), IconName::Images))
             .on_click(cx.listener(|this, ix: &usize, window, cx| this.set_tab(*ix, window, cx)));
         let body = match self.tab {
             0 => self.render_songs(cx).into_any_element(),
@@ -810,13 +817,26 @@ impl Operator {
         let view_toggle = ButtonGroup::new("slide-view")
             .small()
             .outline()
-            .child(Button::new("list").icon(IconName::List).accessibility_label("List").tooltip("List").selected(!self.thumbnails))
-            .child(Button::new("grid").icon(IconName::LayoutGrid).accessibility_label("Thumbnails").tooltip("Thumbnails").selected(self.thumbnails))
+            .child(
+                Button::new("list")
+                    .icon(IconName::List)
+                    .accessibility_label(t!("List"))
+                    .tooltip(t!("List"))
+                    .selected(!self.thumbnails),
+            )
+            .child(
+                Button::new("grid")
+                    .icon(IconName::LayoutGrid)
+                    .accessibility_label(t!("Thumbnails"))
+                    .tooltip(t!("Thumbnails"))
+                    .selected(self.thumbnails),
+            )
             .on_click(cx.listener(|this, clicked: &Vec<usize>, window, cx| {
                 this.set_thumbnails(clicked.contains(&1), window, cx)
             }));
         // "Item 3 of 9" after what the item says of itself, for an item loaded from the service.
-        let position = self.loaded_item.and_then(|id| self.item_number(id)).map(|(n, of)| format!("Item {n} of {of}"));
+        let position =
+            self.loaded_item.and_then(|id| self.item_number(id)).map(|(n, of)| t!("Item %{n} of %{count}", n = n, count = of));
         let subtitle: SharedString = match position {
             Some(p) if self.item_subtitle.is_empty() => p.into(),
             Some(p) => format!("{} · {p}", self.item_subtitle).into(),
@@ -853,8 +873,8 @@ impl Operator {
                         .small()
                         .ghost()
                         .icon(IconName::ChevronLeft)
-                        .accessibility_label("Previous chapter")
-                        .tooltip("Previous chapter")
+                        .accessibility_label(t!("Previous chapter"))
+                        .tooltip(t!("Previous chapter"))
                         .on_click(cx.listener(|this, _, window, cx| this.step_chapter(-1, window, cx))),
                 )
                 .child(
@@ -862,8 +882,8 @@ impl Operator {
                         .small()
                         .ghost()
                         .icon(IconName::ChevronRight)
-                        .accessibility_label("Next chapter")
-                        .tooltip("Next chapter")
+                        .accessibility_label(t!("Next chapter"))
+                        .tooltip(t!("Next chapter"))
                         .on_click(cx.listener(|this, _, window, cx| this.step_chapter(1, window, cx))),
                 )
             })
@@ -873,8 +893,8 @@ impl Operator {
                         .small()
                         .ghost()
                         .icon(IconName::ListPlus)
-                        .label("Add to service")
-                        .tooltip("Add to the service, after the selected item")
+                        .label(t!("Add to service"))
+                        .tooltip(t!("Add to the service, after the selected item"))
                         .on_click(cx.listener(|this, _, window, cx| this.add_loaded(window, cx))),
                 )
             })
@@ -887,7 +907,7 @@ impl Operator {
                         .small()
                         .ghost()
                         .icon(IconName::Pencil)
-                        .label("Edit")
+                        .label(t!("Edit"))
                         .on_click(cx.listener(move |this, _, window, cx| this.edit_song(song.clone(), window, cx))),
                 )
             })
@@ -897,7 +917,7 @@ impl Operator {
                         .small()
                         .ghost()
                         .icon(IconName::Pencil)
-                        .label("Edit")
+                        .label(t!("Edit"))
                         .on_click(cx.listener(move |this, _, window, cx| this.edit_entry(id, window, cx))),
                 )
             })
@@ -907,8 +927,8 @@ impl Operator {
                         .small()
                         .ghost()
                         .icon(IconName::TimerReset)
-                        .accessibility_label("Restart the countdown")
-                        .tooltip("Restart the countdown")
+                        .accessibility_label(t!("Restart the countdown"))
+                        .tooltip(t!("Restart the countdown"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             if !this.locked_out(window, cx) {
                                 this.restart_countdown(cx);
@@ -918,12 +938,12 @@ impl Operator {
             }));
 
         let body = if self.slides.is_empty() && self.loaded_item.is_some() {
-            empty_state(IconName::CircleAlert, "Unavailable", "Press ] for the next item, or remove this one.", cx)
+            empty_state(IconName::CircleAlert, t!("Unavailable"), t!("Press ] for the next item, or remove this one."), cx)
                 .flex_1()
                 .justify_center()
                 .into_any_element()
         } else if self.slides.is_empty() {
-            empty_state(IconName::Presentation, "Nothing loaded", "Pick a song, or look up a Bible passage.", cx)
+            empty_state(IconName::Presentation, t!("Nothing loaded"), t!("Pick a song, or look up a Bible passage."), cx)
                 .flex_1()
                 .justify_center()
                 .into_any_element()
@@ -934,13 +954,20 @@ impl Operator {
         };
 
         let hints: &[(&str, &str)] = if self.chapter.is_some() {
-            &[("→", "next"), ("←", "previous"), ("+", "add verse"), ("Esc", "clear"), (".", "black")]
+            &[("→", tk!("next")), ("←", tk!("previous")), ("+", tk!("add verse")), ("Esc", tk!("clear")), (".", tk!("black"))]
         } else if self.custom.is_some() {
-            &[("→", "next"), ("←", "previous"), ("Esc", "clear"), (".", "black")]
+            &[("→", tk!("next")), ("←", tk!("previous")), ("Esc", tk!("clear")), (".", tk!("black"))]
         } else {
-            &[("→", "next"), ("←", "previous"), ("C", "chorus"), ("1–9", "verse"), ("Esc", "clear"), (".", "black")]
+            &[
+                ("→", tk!("next")),
+                ("←", tk!("previous")),
+                ("C", tk!("chorus")),
+                ("1–9", tk!("verse")),
+                ("Esc", tk!("clear")),
+                (".", tk!("black")),
+            ]
         };
-        let item_hints: &[(&str, &str)] = if self.loaded_item.is_some() { &[("[ ]", "item")] } else { &[] };
+        let item_hints: &[(&str, &str)] = if self.loaded_item.is_some() { &[("[ ]", tk!("item"))] } else { &[] };
         v_flex()
             .size_full()
             .min_w_0()
@@ -958,8 +985,8 @@ impl Operator {
                         .text_color(cx.theme().muted_foreground)
                         .border_t_1()
                         .border_color(cx.theme().border)
-                        .children(hints.iter().chain(item_hints).map(|(key, what)| {
-                            h_flex().gap_1().child(Kbd::label(*key)).child(*what)
+                        .children(hints.iter().chain(item_hints).map(|&(key, what)| {
+                            h_flex().gap_1().child(Kbd::label(key)).child(t!(what))
                         })),
                 )
             })
@@ -977,10 +1004,10 @@ impl Operator {
         let own = own.filter(|_| !self.item_theme_chosen());
         let song_choice = own.map(|id| own_theme(id, &prefs.themes));
         let tooltip = match (&self.song, &self.custom) {
-            (Some(_), _) if self.item_theme_chosen() => "Theme for this song in this service",
-            (Some(_), _) => "Theme for this song",
-            (None, Some(_)) => "Theme for this slide",
-            _ => "Theme for Bible passages",
+            (Some(_), _) if self.item_theme_chosen() => t!("Theme for this song in this service"),
+            (Some(_), _) => t!("Theme for this song"),
+            (None, Some(_)) => t!("Theme for this slide"),
+            _ => t!("Theme for Bible passages"),
         };
         let current = song_choice.unwrap_or(Some(self.theme.id));
         let edit_id = self.theme.id;
@@ -1000,7 +1027,7 @@ impl Operator {
                     }))
                 };
                 let menu = match song_choice {
-                    Some(_) => item(menu, format!("Default ({default_name})").into(), None),
+                    Some(_) => item(menu, t!("Default (%{theme})", theme = default_name).into(), None),
                     None => menu,
                 };
                 themes
@@ -1008,7 +1035,7 @@ impl Operator {
                     .fold(menu, |menu, (id, name)| item(menu, name.clone(), Some(*id)))
                     .separator()
                     .item(
-                        PopupMenuItem::new("Edit themes…")
+                        PopupMenuItem::new(t!("Edit themes…"))
                             .on_click(move |_, _, cx| settings::open(Section::Themes(Some(edit_id)), cx)),
                     )
             })
@@ -1069,11 +1096,11 @@ impl Operator {
                             .gap_1()
                             .items_start()
                             .when(starts && !slide.label.is_empty(), |d| d.child(section_pill(&slide.label, kind)))
-                            .when(is_live, |d| d.child(tag("LIVE", rgb(LIVE_RED).into(), white())))
-                            .when(is_cue, |d| d.child(tag("NEXT", rgb(CUE_GREEN).into(), white()))),
+                            .when(is_live, |d| d.child(tag(t!("LIVE"), rgb(LIVE_RED).into(), white())))
+                            .when(is_cue, |d| d.child(tag(t!("NEXT"), rgb(CUE_GREEN).into(), white()))),
                     )
                     .child(div().flex_1().min_w_0().text_sm().map(|d| match slide.text.is_empty() {
-                        true => d.italic().text_color(theme.muted_foreground).child("Background only"),
+                        true => d.italic().text_color(theme.muted_foreground).child(t!("Background only")),
                         false => d.child(plain_text(&slide.text)),
                     }))
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -1159,8 +1186,8 @@ impl Operator {
                     .gap_1()
                     .when(!label.is_empty(), |d| d.child(section_pill(&label, section_kind(&label).0)))
                     .child(div().flex_1())
-                    .when(is_live, |d| d.child(tag("LIVE", rgb(LIVE_RED).into(), white())))
-                    .when(is_cue, |d| d.child(tag("NEXT", rgb(CUE_GREEN).into(), white()))),
+                    .when(is_live, |d| d.child(tag(t!("LIVE"), rgb(LIVE_RED).into(), white())))
+                    .when(is_cue, |d| d.child(tag(t!("NEXT"), rgb(CUE_GREEN).into(), white()))),
             )
             .on_click(cx.listener(move |this, _, window, cx| {
                 window.focus(&this.focus, cx);
@@ -1197,19 +1224,19 @@ impl Operator {
                 .child(el)
         };
         let heading = |label: &'static str| {
-            div().text_xs().font_semibold().text_color(cx.theme().muted_foreground).child(label)
+            div().text_xs().font_semibold().text_color(cx.theme().muted_foreground).child(t!(label))
         };
         let live_border = on_air(open, &live).then(|| rgb(LIVE_RED).into());
         let overlay = if live.black {
-            Some(tag("BLACK · . to restore", cx.theme().secondary, cx.theme().secondary_foreground))
+            Some(tag(t!("BLACK · . to restore"), cx.theme().secondary, cx.theme().secondary_foreground))
         } else if let Some(tag) = self.override_tag(cx) {
             Some(tag)
         } else if self.cleared && live.layers.hide_background {
-            Some(tag("TEXT AND BACKGROUND CLEARED", cx.theme().warning, cx.theme().warning_foreground))
+            Some(tag(t!("TEXT AND BACKGROUND CLEARED"), cx.theme().warning, cx.theme().warning_foreground))
         } else if self.cleared {
-            Some(tag("CLEARED · Esc to show", cx.theme().warning, cx.theme().warning_foreground))
+            Some(tag(t!("CLEARED · Esc to show"), cx.theme().warning, cx.theme().warning_foreground))
         } else if live.layers.hide_background {
-            Some(tag("BACKGROUND CLEARED", cx.theme().warning, cx.theme().warning_foreground))
+            Some(tag(t!("BACKGROUND CLEARED"), cx.theme().warning, cx.theme().warning_foreground))
         } else {
             None
         };
@@ -1217,7 +1244,7 @@ impl Operator {
             .size_full()
             .gap_2()
             .p_3()
-            .child(heading("LIVE"))
+            .child(heading(tk!("LIVE")))
             .child(
                 div()
                     .relative()
@@ -1233,13 +1260,13 @@ impl Operator {
                         .text_xs()
                         .text_color(cx.theme().muted_foreground)
                         .child(if self.output_waiting() {
-                            "Waiting for the projector. The output comes back black when it reconnects."
+                            t!("Waiting for the projector. The output comes back black when it reconnects.")
                         } else {
-                            "Output window is hidden. Press ⌘⇧O to show it."
+                            t!("Output window is hidden. Press ⌘⇧O to show it.")
                         }),
                 )
             })
-            .child(div().pt_2().child(heading("NEXT")))
+            .child(div().pt_2().child(heading(tk!("NEXT"))))
             // Dimmed with an overlay: `.opacity()` doesn't fade a video background.
             .child(frame(next_slide.child(div().absolute().inset_0().bg(black().opacity(0.15))), self.cue.map(|_| rgb(CUE_GREEN).into())))
             .children(audio)
@@ -1400,23 +1427,26 @@ fn next_target(cue: Option<usize>, live: Option<usize>, cleared: bool, at_end: b
 /// Spoken name of a slide row or thumbnail.
 fn slide_name(slide: &SlideItem) -> SharedString {
     match (slide.label.is_empty(), slide.text.is_empty()) {
-        (_, true) => "Background only".into(),
+        (_, true) => t!("Background only").into(),
         (true, false) => plain_text(&slide.text).into(),
         (false, false) => format!("{}: {}", slide.label, plain_text(&slide.text)).into(),
     }
 }
 
 /// A library tab: the selected one shows its icon and label, the others only their icon, named
-/// by a tooltip and to VoiceOver. Children, not a prefix: Tab centres its children.
+/// by a tooltip and to VoiceOver. Children, not a prefix: Tab centres its children. `label` is a
+/// translation key, short in every language (see the width budget below).
 // Five labelled tabs need about 334 pt, more than the panel's 270 pt minimum. One label fits:
 // 270 − 2 × 8 (panel padding) = 254; − 2 × 3 (bar padding) − 4 × 2 (gaps) = 240. An icon tab is
 // 10 + 14 + 10 = 34, four are 136; the selected tab is 10 + 14 + 4 + label + 10, about 90 for
 // "Service" (52 at 14 pt). 136 + 90 = 226 ≤ 240.
 fn library_tab(label: &'static str, icon: IconName, selected: bool) -> Tab {
-    let tab = Tab::new().aria_label(label);
+    let tab = Tab::new().aria_label(t!(label));
     match selected {
-        true => tab.flex_1().child(h_flex().gap_1().child(Icon::new(icon).small()).child(label)),
-        false => tab.child(Icon::new(icon).small()).tooltip(move |window, cx| Tooltip::new(label).build(window, cx)),
+        true => tab.flex_1().child(h_flex().gap_1().child(Icon::new(icon).small()).child(t!(label))),
+        false => tab
+            .child(Icon::new(icon).small())
+            .tooltip(move |window, cx| Tooltip::new(SharedString::from(t!(label))).build(window, cx)),
     }
 }
 
@@ -1426,7 +1456,7 @@ fn on_air(open: bool, live: &Live) -> bool {
     open && (!live.text.is_empty() || live.media.is_some()) && !live.black
 }
 
-fn tag(text: &'static str, bg: Hsla, fg: Hsla) -> Div {
+fn tag(text: impl Into<SharedString>, bg: Hsla, fg: Hsla) -> Div {
     div()
         .px_1p5()
         .rounded_sm()
@@ -1434,7 +1464,7 @@ fn tag(text: &'static str, bg: Hsla, fg: Hsla) -> Div {
         .font_bold()
         .bg(bg)
         .text_color(fg)
-        .child(text)
+        .child(text.into())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1449,16 +1479,19 @@ fn status_badge(
     cx: &App,
 ) -> impl IntoElement {
     let (color, text): (Hsla, &str) = match (open, black, cleared, empty) {
-        _ if waiting => (cx.theme().warning, "Projector disconnected"),
-        (false, ..) => (cx.theme().muted_foreground, "Output hidden"),
-        (true, true, ..) => (gpui_kit::black(), "Black"),
-        _ if logo => (cx.theme().info, "Logo"),
-        (true, false, true, _) => (cx.theme().warning, "Cleared"),
-        (true, false, false, true) => (cx.theme().muted_foreground, "Nothing on screen"),
-        (true, false, false, false) => (rgb(LIVE_RED).into(), "Live"),
+        _ if waiting => (cx.theme().warning, tk!("Projector disconnected")),
+        (false, ..) => (cx.theme().muted_foreground, tk!("Output hidden")),
+        (true, true, ..) => (gpui_kit::black(), tk!("Black")),
+        _ if logo => (cx.theme().info, tk!("Logo")),
+        (true, false, true, _) => (cx.theme().warning, tk!("Cleared")),
+        (true, false, false, true) => (cx.theme().muted_foreground, tk!("Nothing on screen")),
+        (true, false, false, false) => (rgb(LIVE_RED).into(), tk!("Live")),
     };
     // Clear background shows on top of the rest, while the audience can see it.
-    let text = if no_bg && open && !waiting && !black { format!("{text} · no background") } else { text.to_string() };
+    let text = match no_bg && open && !waiting && !black {
+        true => format!("{} · {}", t!(text), t!("no background")),
+        false => t!(text).into_owned(),
+    };
     h_flex()
         .gap_1p5()
         .px_2()
@@ -1472,7 +1505,7 @@ fn status_badge(
         .child(text)
 }
 
-fn empty_state(icon: IconName, title: &'static str, body: &'static str, cx: &App) -> Div {
+fn empty_state(icon: IconName, title: impl Into<SharedString>, body: impl Into<SharedString>, cx: &App) -> Div {
     v_flex()
         .items_center()
         .gap_2()
@@ -1480,8 +1513,8 @@ fn empty_state(icon: IconName, title: &'static str, body: &'static str, cx: &App
         .px_4()
         .text_center()
         .child(Icon::new(icon).size_8().text_color(cx.theme().muted_foreground))
-        .child(div().font_semibold().child(title))
-        .child(div().text_sm().text_color(cx.theme().muted_foreground).child(body))
+        .child(div().font_semibold().child(title.into()))
+        .child(div().text_sm().text_color(cx.theme().muted_foreground).child(body.into()))
 }
 
 /// The song's own theme id, or None when it uses the default song theme (also when its theme
