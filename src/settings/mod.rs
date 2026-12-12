@@ -262,6 +262,10 @@ impl SettingsView {
             .selected_index(Appearance::ALL.iter().position(|a| *a == appearance).unwrap_or(0))
             .children(Appearance::ALL.map(|a| Tab::new().label(a.label())))
             .on_click(cx.listener(|this, ix: &usize, window, cx| this.set_appearance(Appearance::ALL[*ix], window, cx)));
+        let muted = cx.theme().muted_foreground;
+        let section = |title: &'static str, group: Div| {
+            v_flex().gap_2().child(div().px_1().text_xs().font_semibold().text_color(muted).child(title)).child(group)
+        };
         v_flex()
             .id("general")
             .size_full()
@@ -269,29 +273,35 @@ impl SettingsView {
             .p_6()
             .gap_5()
             .child(div().text_xl().font_semibold().child("General"))
-            .child(group(
-                [setting_row("Appearance", "How Worship Badi's own windows look. Slides use their theme.", tabs, cx)
-                    .into_any_element()],
-                cx,
+            .child(section(
+                "Interface",
+                group(
+                    [setting_row("Appearance", "How Worship Badi's own windows look. Slides use their theme.", tabs, cx)
+                        .into_any_element()],
+                    cx,
+                ),
             ))
-            .child(group(
-                [
-                    setting_row(
-                        "Lines per slide",
-                        "Longer song slides are split evenly. 0 = no limit.",
-                        div().w(px(120.)).child(NumberInput::new(&self.lines).small().accessibility_label("Lines per slide")),
-                        cx,
-                    )
-                    .into_any_element(),
-                    setting_row(
-                        "CCLI licence number",
-                        "Shown in the copyright line on each song's first slide.",
-                        div().w(px(200.)).child(Input::new(&self.ccli).small()),
-                        cx,
-                    )
-                    .into_any_element(),
-                ],
-                cx,
+            .child(section(
+                "Song slides",
+                group(
+                    [
+                        setting_row(
+                            "Lines per slide",
+                            "Longer song slides are split evenly. 0 = no limit.",
+                            div().w(px(120.)).child(NumberInput::new(&self.lines).small().accessibility_label("Lines per slide")),
+                            cx,
+                        )
+                        .into_any_element(),
+                        setting_row(
+                            "CCLI licence number",
+                            "Shown in the copyright line on each song's first slide.",
+                            div().w(px(200.)).child(Input::new(&self.ccli).small()),
+                            cx,
+                        )
+                        .into_any_element(),
+                    ],
+                    cx,
+                ),
             ))
             .into_any_element()
     }

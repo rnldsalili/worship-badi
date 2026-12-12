@@ -270,6 +270,7 @@ impl Operator {
             .small()
             .ghost()
             .icon(IconName::BookMarked)
+            .dropdown_caret(true)
             .label(current_name.clone())
             .dropdown_menu(move |menu, _, _| {
                 let menu = bibles.iter().enumerate().fold(menu, |menu, (ix, (_, name))| {
@@ -307,6 +308,7 @@ impl Operator {
                 v_flex()
                     .px_2()
                     .gap_1()
+                    .child(h_flex().child(translation))
                     .child(
                         Input::new(&self.reference)
                             .small()
@@ -320,8 +322,7 @@ impl Operator {
                             .text_color(theme.muted_foreground)
                             .truncate()
                             .child(self.reference_hint(cx)),
-                    )
-                    .child(div().child(translation)),
+                    ),
             )
             .child(
                 div()
@@ -347,6 +348,7 @@ impl Operator {
                         .map_or(b.name.clone(), |s| s.to_string());
                     let n = b.number;
                     grid_cell(("book", n), short, false, cx)
+                        .aria_label(b.name.clone())
                         .tooltip({
                             let name = b.name.clone();
                             move |window, cx| Tooltip::new(name.clone()).build(window, cx)
@@ -389,13 +391,14 @@ impl Operator {
                     .child(div().text_sm().font_semibold().child(self.book_name(book).to_string())),
             )
             .child(div().grid().grid_cols(7).gap_1().children((1..=count).map(|c| {
-                grid_cell(("chapter", c), c.to_string(), current == Some(c), cx).on_click(cx.listener(
-                    move |this, _, window, cx| {
+                grid_cell(("chapter", c), c.to_string(), current == Some(c), cx)
+                    .aria_label(format!("Chapter {c}"))
+                    .aria_selected(current == Some(c))
+                    .on_click(cx.listener(move |this, _, window, cx| {
                         let r = Reference { book, chapter: c, verse_start: None, verse_end: None };
                         this.load_chapter(bible, &r, window, cx);
                         window.focus(&this.focus, cx);
-                    },
-                ))
+                    }))
             })))
     }
 
@@ -415,17 +418,26 @@ impl Operator {
                             format!("{count} MATCHES")
                         }),
                     )
-                    .child(Button::new("clear-hits").xsmall().ghost().icon(IconName::X).tooltip("Clear results").on_click(
-                        cx.listener(|this, _, _, cx| {
-                            this.verse_hits.clear();
-                            cx.notify();
-                        }),
-                    )),
+                    .child(
+                        Button::new("clear-hits")
+                            .xsmall()
+                            .ghost()
+                            .icon(IconName::X)
+                            .accessibility_label("Clear results")
+                            .tooltip("Clear results")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.verse_hits.clear();
+                                cx.notify();
+                            })),
+                    ),
             )
             .children(self.verse_hits.iter().enumerate().map(|(ix, v)| {
                 let verse = v.clone();
+                let reference = format!("{} {}:{}", self.book_name(v.book), v.chapter, v.verse);
                 v_flex()
                     .id(("hit", ix))
+                    .role(Role::Button)
+                    .aria_label(reference.clone())
                     .px_2()
                     .py_1()
                     .rounded_md()
@@ -435,7 +447,7 @@ impl Operator {
                         div()
                             .text_xs()
                             .font_semibold()
-                            .child(format!("{} {}:{}", self.book_name(v.book), v.chapter, v.verse)),
+                            .child(reference),
                     )
                     .child(div().text_xs().text_color(theme.muted_foreground).line_clamp(2).child(v.text.clone()))
                     .on_click(cx.listener(move |this, _, window, cx| this.open_verse(&verse, window, cx)))
@@ -447,6 +459,7 @@ fn grid_cell(id: impl Into<ElementId>, label: String, active: bool, cx: &App) ->
     let theme = cx.theme();
     div()
         .id(id)
+        .role(Role::Button)
         .min_w_0()
         .h_7()
         .flex()
