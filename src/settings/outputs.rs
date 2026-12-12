@@ -18,8 +18,17 @@ use std::borrow::Cow;
 /// Output row columns, shared with their headings.
 const SWITCH_W: f32 = 36.;
 const TARGET_W: f32 = 176.;
+/// The display menu's width when the row has room: a display's full name fits.
+const TARGET_WIDE: f32 = 264.;
+const NAME_MIN_W: f32 = 96.;
 const LOOK_W: f32 = 140.;
 const ACTIONS_W: f32 = 56.;
+
+/// The display column of an output row and of the headings: wide when there is room, down to `TARGET_W` at the
+/// window's minimum width.
+fn target_cell() -> Div {
+    div().w(px(TARGET_WIDE)).min_w(px(TARGET_W))
+}
 /// A look row's labels.
 const LOOK_LABEL_W: f32 = 76.;
 
@@ -239,7 +248,7 @@ fn output_row(i: usize, o: &Output, displays: &[(Option<String>, String)], looks
         .small()
         .outline()
         .label(target_label)
-        .w(px(TARGET_W))
+        .w_full()
         .dropdown_caret(true)
         .tooltip(t!("Where it shows"))
         .accessibility_label(t!("Where it shows"))
@@ -287,8 +296,8 @@ fn output_row(i: usize, o: &Output, displays: &[(Option<String>, String)], looks
                 ),
             ),
         )
-        .child(div().flex_1().min_w_0().text_sm().truncate().child(o.name.clone()))
-        .child(target)
+        .child(div().flex_1().min_w(px(NAME_MIN_W)).text_sm().truncate().child(o.name.clone()))
+        .child(target_cell().child(target))
         .child(look)
         .child(
             h_flex()
@@ -329,8 +338,8 @@ fn output_header(cx: &App) -> AnyElement {
         .py_1p5()
         .gap_3()
         .child(div().w(px(SWITCH_W)))
-        .child(div().flex_1().min_w_0().child(heading(t!("Name"))))
-        .child(div().w(px(TARGET_W)).child(heading(t!("Where it shows"))))
+        .child(div().flex_1().min_w(px(NAME_MIN_W)).child(heading(t!("Name"))))
+        .child(target_cell().child(heading(t!("Where it shows"))))
         .child(div().w(px(LOOK_W)).child(heading(t!("Look"))))
         .child(div().w(px(ACTIONS_W)))
         .into_any_element()
