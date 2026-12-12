@@ -1,0 +1,77 @@
+# Agent context index
+
+Purpose: retrieve the smallest useful project context before working. This summarizes **repository behavior**; source and tests win when they disagree. Checked against source on 2026-12-12. Follow [AGENTS.md](../../AGENTS.md) for mandatory work rules.
+
+## Loading order
+
+1. Read `AGENTS.md`, then this index.
+2. Pick one or two topics from the task table. Follow source links only for the flow being changed.
+3. When the task names a feature in [Feature docs](#feature-docs), load that one file.
+4. Verify the relevant definitions and tests in the checkout before editing. Update affected docs with the change; see [documentation.md](documentation.md).
+
+Do not read every doc by default. Search a symbol or path first and read its owning section.
+
+## Project in six facts
+
+- macOS app for a church's projection operator: songs and Bible passages go to a second display.
+- Four windows: the **operator** (library, slides, previews), the **output** (borderless, on the projector), the optional **stage display** (for the band) and **Settings**.
+- What is on screen is one shared `Live` value; the output and every preview draw it with the same renderer.
+- One SQLite file holds songs, imported Bibles, themes, settings and song usage. Background images and videos are copied into `media/` beside it.
+- Themes (text style, layout, background) are JSON rows; a song may pick one, otherwise the default song theme applies. Bible passages share one theme.
+- Nothing leaves the machine: crashes and errors go to local log files only.
+
+## Task → minimum context
+
+| Task / keywords | Load | Main source |
+|---|---|---|
+| Startup, windows, globals, `Library`/`Prefs`, how a change reaches the output, logs | [architecture.md](architecture.md) | `src/main.rs`, `src/library.rs`, `src/diag.rs` |
+| Table, column, migration, settings key, media folder, queries, CSV | [data.md](data.md) | `src/db.rs` |
+| What the output shows, fades, black/clear, font fitting, previews, thumbnails, projector window, projector disconnect/reconnect, video backgrounds | [rendering.md](rendering.md) | `src/output.rs`, `src/video.rs` |
+| Operator window, key bindings, slide list, cue/live, Settings window, notifications, appearance, accessibility | [ui.md](ui.md) | `src/operator/`, `src/settings/mod.rs` |
+| Build, run, tests, clippy, formatting, scratch library, video test, project skills | [development.md](development.md) | `Cargo.toml`, `tests/`, `examples/` |
+| Release, app bundle, dmg, signing, notarization, bundle id, minimum macOS, app icon | [release.md](../release.md) | `scripts/bundle.sh`, `scripts/make-icon.sh`, `assets/icon/` |
+| Update context, classify docs, fix stale information | [maintain-docs skill](../../.agents/skills/maintain-docs/SKILL.md), [documentation.md](documentation.md) | `docs/agents`, `docs/features` |
+
+Cross-cutting tasks combine topics: a new setting → data + ui; a new theme field → [themes](../features/themes.md) + data + rendering; a new key → ui + the root `README.md` key table.
+
+## Feature docs
+
+Feature docs hold one feature's detail across parsing, storage and UI. Topics keep only its cross-cutting rules and link here.
+
+| Feature / keywords | Load | Usually also |
+|---|---|---|
+| Song lyrics, `[Section]` markers, arrangement/order, lines per slide, section jump keys, song editor, song search, copyright footer, song usage / CCLI report | [songs.md](../features/songs.md) | [data.md](data.md) |
+| Zefania import, translations, references (`jn 3:16-18`), book names/abbreviations, verse search, verse slides, extending a passage | [bible.md](../features/bible.md) | [data.md](data.md) |
+| Themes, presets, default song/Bible theme, theme menu, theme editor, captions, shadow/outline, image and video backgrounds, dim | [themes.md](../features/themes.md) | [rendering.md](rendering.md) |
+| Song import (text, SongSelect, OpenLyrics, ChordPro, OpenSong), song export, back up / restore the library, Settings → Library | [library-files.md](../features/library-files.md) | [data.md](data.md), [architecture.md](architecture.md) |
+| Stage display, confidence monitor, band screen, ⌘⇧M, what's next (`up_next`), clock | [stage.md](../features/stage.md) | [rendering.md](rendering.md), [ui.md](ui.md) |
+| Service order / set list, Service tab, `]`/`[`, next item at the end of an item, custom slides, announcements, countdown | [services.md](../features/services.md) | [ui.md](ui.md), [data.md](data.md) |
+
+## Source map
+
+| Source | Owner doc |
+|---|---|
+| `src/main.rs`, `src/library.rs`, `src/diag.rs` | [architecture.md](architecture.md) |
+| `src/db.rs` | [data.md](data.md) |
+| `src/output.rs`, `src/video.rs`, `src/operator/output_window.rs`, `tests/video.rs`, `examples/video_demo.rs` | [rendering.md](rendering.md) |
+| `src/operator/mod.rs`, `src/settings/mod.rs` | [ui.md](ui.md) |
+| `src/song.rs`, `src/operator/songs.rs` | [songs.md](../features/songs.md) |
+| `src/bible.rs`, `src/operator/scripture.rs` | [bible.md](../features/bible.md) |
+| `src/theme.rs`, `src/settings/themes.rs` | [themes.md](../features/themes.md) |
+| `src/operator/service.rs` | [services.md](../features/services.md) |
+| `src/operator/stage.rs` | [stage.md](../features/stage.md) |
+| `src/songfile.rs`, `src/backup.rs`, `src/settings/library.rs` | [library-files.md](../features/library-files.md) |
+| `Cargo.toml`, `rust-toolchain.toml` | [development.md](development.md) |
+| `scripts/`, `assets/icon/`, `assets/logo/` | [release.md](../release.md) |
+| `README.md` (repo root) | User-facing usage; update its key table and *Use* section when behavior changes |
+
+## Evidence and conflicts
+
+| Material | Use it for | Constraint |
+|---|---|---|
+| User instruction and `AGENTS.md` | Required behavior and work rules | Follow task-specific direction; do not silently weaken policy |
+| Current source + tests | What the checkout implements | A passing test is not proof the app looks right on a projector |
+| `docs/agents`, `docs/features` | Fast map, invariants, traps | Fix stale summaries when found |
+| Root `README.md` | What users are told | Must match behavior; it is not an agent rulebook |
+
+Exact field, key and enum lists belong to source definitions. These docs explain ownership, relationships and traps so you can find those definitions fast.

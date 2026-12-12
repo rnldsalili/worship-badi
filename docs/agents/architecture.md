@@ -1,0 +1,42 @@
+# Architecture
+
+Read when: startup, windows, app-wide state, how a change reaches the output, logging. Related: [data.md](data.md), [rendering.md](rendering.md), [ui.md](ui.md).
+
+## Ownership / entry points
+
+| Concern | Source | Responsibility |
+|---|---|---|
+| Startup | [main.rs](../../src/main.rs) | Library path, `diag::init`, staged restore swap, open `Db`, load `Prefs`, set the `Library` global, keys, menus, operator window |
+| Shared state | [library.rs](../../src/library.rs) | `Library` global (`Rc<Db>` + `Entity<Prefs>`); `Prefs` = themes and app-wide settings |
+| Storage | [db.rs](../../src/db.rs) | Everything persistent; see [data.md](data.md) |
+| What is on screen | [output.rs](../../src/output.rs) | `Live` entity, `OutputView` (projector window), shared slide renderer |
+| Operator window | [operator/mod.rs](../../src/operator/mod.rs) | Library panels, slide list, cue/live control, previews, output window lifecycle |
+| Settings window | [settings/mod.rs](../../src/settings/mod.rs) | General options, song usage export, Library page ([library-files](../features/library-files.md)), theme editor page |
+| Diagnostics | [diag.rs](../../src/diag.rs) | Panic hook and `log` backend writing local files |
+
+## Flow / state
+
+1. `main` resolves the library: `WORSHIP_BADI_DB` if set, else `<data dir>/worship-badi/library.db` (`~/Library/Application Support/…` on macOS).
+2. `diag::init` runs first, so even a failed `Db::open` is logged.
+3. `backup::apply_staged` swaps in a restore staged from Settings, **before** `Db::open`: nothing may open the library earlier, or a stale `-wal` could corrupt the restored file ([library-files](../features/library-files.md#backup-and-restore)).
+4. `Library` is set as a GPUI global **before any window opens**; every window and `settings::apply_appearance` read it.
+5. The operator owns one `Entity<Live>`. Showing a slide replaces it and notifies; the output window observes it and redraws ([rendering.md](rendering.md)).
+6. Settings and theme edits: save to the `Db` first, then update the `Prefs` entity and `cx.notify()`. The operator observes `Prefs` and restyles the loaded item and the live slide in place; it also reloads the song list, which is how a song import from Settings reaches it.
+
+## Current contracts
+
+- Single-threaded UI: `Db` is a plain `rusqlite::Connection` behind `Rc`, used on the main thread only. Do not move it to background tasks without changing that.
+- The output window is created and dropped by the operator (`toggle_output`, and `sync_output` when its display comes or goes); only one exists. The stage display window likewise (`sync_stage`); it only reads operator state ([stage](../features/stage.md)). The Settings window is a singleton tracked by the `SettingsWindow` global.
+- Errors the operator should see go through the window's `report` helper (logs, then shows a notification). Errors with no user action (e.g. recording song usage) are `log::error!` only.
+
+## Diagnostics
+
+- Panics append a backtrace, app version and macOS version to `crash.log`; `log::error!` (from the app and GPUI) appends to `errors.log`. Both live beside the library file.
+- A log over 1 MB at startup is renamed to `.log.old`. Only `Error` level is recorded.
+- Nothing is uploaded. Keep it that way ([AGENTS.md](../../AGENTS.md)).
+
+## Change safely
+
+- A new app-wide preference: add it to `Prefs` and `Prefs::load` (with its default), save it with `Db::set_setting`, then update `Prefs`; never read the setting directly from a window that `Prefs` already covers.
+- A per-window preference (e.g. slide view, output display) stays a plain setting read where it is used.
+- Keep `diag::init` before anything that can fail.

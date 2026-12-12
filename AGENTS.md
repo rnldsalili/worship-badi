@@ -1,0 +1,34 @@
+# AGENTS.md — Worship Badi
+
+Worship Badi is a macOS app that projects song lyrics and Bible passages, written in Rust on GPUI (through `gpui-kit`). One binary crate, one SQLite library file, no server.
+
+## Load context and keep it current
+
+Start with [docs/agents/README.md](docs/agents/README.md), then load only the topic or feature doc the task needs. It routes every task class and maps each source file to its doc.
+
+**Update affected agent docs in the same change whenever behavior, schema, settings keys, entry points, key bindings or commands change.** Fix stale context you find while working. Use the [maintain-docs](.agents/skills/maintain-docs/SKILL.md) skill for every docs edit; its `check_docs.py` must report 0 errors. If no doc update is needed, say why in the handoff. Code and tests describe implemented behavior; ask the user when a conflict needs a product decision.
+
+## Stack and implementation rules
+
+- Rust toolchain pinned in `rust-toolchain.toml`, edition 2024. macOS only: AppKit and AVFoundation are reached through `objc2` crates.
+- UI is GPUI with `gpui-kit` components. Use the kit's component (button, input, menu, notification…) before writing your own.
+- Dependencies: prefer crates already in the tree through GPUI (see the comments in `Cargo.toml`); never add a dependency for a few lines.
+- **Privacy:** the app sends nothing anywhere. No network calls, telemetry or update checks. Diagnostics stay in local log files ([architecture](docs/agents/architecture.md#diagnostics)).
+- **Library schema:** migrations are append-only, gated on `PRAGMA user_version`. Never edit a shipped migration; add the next one. A new `Theme` field needs a serde default, because themes are stored as JSON ([data](docs/agents/data.md)).
+- `src/video.rs` must not use `crate::` paths: `tests/video.rs` and `examples/video_demo.rs` include it with `#[path]`.
+- **Formatting:** there is no rustfmt config and the tree is not rustfmt-clean. Never run `cargo fmt` over the repo; match the surrounding style (lines up to about 120 columns).
+
+## Project skills
+
+A project skill is one directory, `.agents/skills/<name>/SKILL.md`. Link it into each harness folder with `ln -s ../../.agents/skills/<name> .claude/skills/<name>` (same for `.codex`, `.cursor` when used). Edit the `.agents` copy, never a harness copy.
+
+## Verification
+
+Every change must pass `cargo test` and `cargo clippy --all-targets` with zero warnings. Never claim completion with a failed gate. Commands, test layers and the `ffmpeg` dependency of the video test: [development](docs/agents/development.md).
+
+## Completion checklist
+
+- [ ] Scope matches the request; unrelated work preserved
+- [ ] Affected agent docs updated through `maintain-docs` (docs check 0 errors), or the no-update reason stated
+- [ ] No network access added; no shipped migration edited; no repo-wide `cargo fmt`
+- [ ] `cargo test` and `cargo clippy --all-targets` clean; what was and wasn't tested (including in the running app) stated honestly

@@ -1,0 +1,41 @@
+# Development
+
+Read when: building, running, testing, linting, formatting, a scratch library, the video test, adding a project skill. Related: [AGENTS.md](../../AGENTS.md).
+
+## Commands
+
+```bash
+cargo run --release                          # the app
+WORSHIP_BADI_DB=/tmp/wb/library.db cargo run # a scratch library (logs and media/ go beside it)
+cargo test                                   # unit tests + the video integration test
+cargo clippy --all-targets                   # must report zero warnings
+cargo run --release --example video_demo -- clip.mp4
+```
+
+- The toolchain in `rust-toolchain.toml` is installed by rustup on first build.
+- Use `WORSHIP_BADI_DB` whenever you need to try something in the app without touching the real library.
+- Release builds (`.app`, `.dmg`, signing, notarizing, the app icon): [release runbook](../release.md).
+
+## Tests
+
+| Layer | Where | Notes |
+|---|---|---|
+| Unit | `#[cfg(test)] mod tests` at the bottom of each module | Parsers, queries, migrations, font fitting, theme picking |
+| Database | `Db::open_in_memory()` in [db.rs](../../src/db.rs) tests | Each test gets its own media temp dir |
+| Video | [tests/video.rs](../../tests/video.rs) | `harness = false` in `Cargo.toml`: AVFoundation reports status on the main thread's run loop |
+
+- The video test makes a clip with `ffmpeg`. Without it the test prints `video: skipped` and passes; say so when reporting.
+- Nothing tests drawing. For UI or output changes, run the app and look, and say in the handoff whether you did.
+
+## Formatting and lint
+
+- **Do not run `cargo fmt`.** There is no rustfmt config and the code is hand-formatted at about 120 columns; rustfmt would rewrite nearly every file. Format only the lines you touch, like the code around them.
+- Clippy with default lints must stay at zero warnings, tests and examples included (`--all-targets`).
+
+## Logs while debugging
+
+`crash.log` and `errors.log` sit beside the library file in use ([architecture.md](architecture.md#diagnostics)). Errors are also printed to stderr.
+
+## Project skills
+
+Rule in [AGENTS.md](../../AGENTS.md#project-skills). Current skills live in `.agents/skills/`; `.claude/skills/` holds symlinks to them.

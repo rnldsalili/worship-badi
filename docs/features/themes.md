@@ -1,0 +1,46 @@
+# Themes
+
+How slides look: the theme model, presets, which theme applies, the theme menu and the theme editor. Drawing and video: [rendering.md](../agents/rendering.md). Storage: [data.md](../agents/data.md).
+
+## Source
+
+| Concern | Source |
+|---|---|
+| Model, defaults, `pick` | [theme.rs](../../src/theme.rs) |
+| Storage, presets, delete rules, media import | `themes`, `save_theme`, `delete_theme`, `preset_themes`, `import_media` in [db.rs](../../src/db.rs) |
+| Theme menu in the slide header | `render_theme_menu`, `choose_theme` in [operator/mod.rs](../../src/operator/mod.rs) |
+| Theme editor (Settings → Themes) | [settings/themes.rs](../../src/settings/themes.rs) |
+
+## Model
+
+- Fields are documented on `Theme`. Sizes are **percentages of the screen** (text and caption of height, margins of width/height, outline of text size), so every preview matches the output.
+- `Theme::default()` is the pre-themes look: bold white system font on black. Serde fills any missing field from it.
+- Background is a colour, an image or a video; image and video paths point into the library's `media/` folder. `dim` darkens an image or video background.
+
+## Which theme applies
+
+- `pick(themes, choices)`: the first choice that names an existing theme, else the first theme, else the default.
+- Song: its own `theme_id`, then the `song_theme` setting. Bible passage: the `bible_theme` setting. Nothing loaded: the song theme's background.
+- Theme menu: for a song it saves the song's own theme (or *Default* = follow `song_theme`); for a passage it sets `bible_theme`. The live slide restyles in place.
+
+## Presets and deletion
+
+- A new library (migration v3) gets *Default*, *Lower third* and *Light*; *Default* becomes both `song_theme` and `bible_theme`.
+- Deleting a theme sends its songs back to the default song theme and moves `song_theme`/`bible_theme` to the oldest remaining theme. The last theme can't be deleted. The background file stays in `media/`.
+
+## Editor
+
+- A card per theme plus an editor with a live preview (`render_slide` at the editor's size). Tabs: Text, Layout, Effects, Caption, Background.
+- **Every change saves immediately** (`save` → `Db::save_theme` → update `Prefs`), so a theme in use changes on the output as you edit. *Revert* restores the theme as it was when selected.
+- Numeric values are clamped to each knob's range (`clamp`, NaN → minimum).
+- Images: JPEG, PNG, HEIC, GIF. Videos: MP4, MOV, M4V. The file picker can't filter, so `Media::accepts` checks the extension; the chosen file is copied with `import_media`.
+- Theme names are trimmed and must not be empty.
+
+## Change safely
+
+- New field: add it to `Theme` with a default in `Theme::default()`, draw it in `output.rs`, add a control in the editor (and to `clamp` via `Knob` if numeric), and extend `theme_json_round_trip`.
+- Never store an absolute path outside `media/` in a theme; import the file first.
+
+## Tests
+
+`theme.rs` (defaults, caption round-trip, `pick` fallback), `db.rs` (JSON round-trip, save/update/delete, presets on migration, song theme, media import), `settings/themes.rs` (clamping, position picker).

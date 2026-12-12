@@ -1,0 +1,50 @@
+# Operator and Settings UI
+
+Read when: the operator window, key bindings, slide list, cue and live, the Settings window, notifications, app appearance, accessibility. Related: [architecture.md](architecture.md), [rendering.md](rendering.md).
+
+## Ownership / entry points
+
+| Concern | Source | Responsibility |
+|---|---|---|
+| Operator window | [operator/mod.rs](../../src/operator/mod.rs) | Toolbar, library tabs, slide list/grid, preview pane, output control |
+| Songs panel and editor | [operator/songs.rs](../../src/operator/songs.rs) | See [songs](../features/songs.md) |
+| Bible panel | [operator/scripture.rs](../../src/operator/scripture.rs) | See [bible](../features/bible.md) |
+| Stage display window and its toolbar menu | [operator/stage.rs](../../src/operator/stage.rs) | See [stage](../features/stage.md) |
+| Service tab, custom slide and countdown editor | [operator/service.rs](../../src/operator/service.rs) | See [services](../features/services.md) |
+| Settings window | [settings/mod.rs](../../src/settings/mod.rs) | General page, song usage export, appearance |
+| Settings → Library page | [settings/library.rs](../../src/settings/library.rs) | Import/export songs, back up, restore; see [library-files](../features/library-files.md) |
+| Theme editor | [settings/themes.rs](../../src/settings/themes.rs) | See [themes](../features/themes.md) |
+
+## Key bindings
+
+- Actions are declared with `actions!` and bound in `operator::bind_keys` and `settings::init`.
+- Slide keys use the `NOT_TYPING` context (`Operator && !Input`) so typing in a field never moves slides.
+- ⌘⇧O (output) and ⌘⇧M (stage) are bound in `Operator`, not `NOT_TYPING`, so they work while a field has focus.
+- **PageUp/PageDown are bound in `Operator` only, on purpose:** presentation clickers send them, and they must work while a search field has focus.
+- `]`/`[` (next/previous service item) and ⌥↑/⌥↓ (move the selected item) are bindings in `NOT_TYPING`.
+- Single-letter section jumps, verse numbers, `+` and `.` are handled in `Operator::on_key` (only when the operator itself has focus, no modifiers except Shift), not as bindings.
+- The root `README.md` key table is user documentation: update it with any key change.
+
+## Current contracts
+
+- **Cue vs live:** `live_ix` is what is on screen; `cue` is what the next "next" shows (set by a lookup or Enter in song search). Next/previous move from the cue, else the live slide. Loading another item resets both (`reset_position`).
+- **Service run-through:** loading a service item only cues its first slide. Next on the last slide of an item loaded from the service loads the following item cued (`at_item_end` in `step`); nothing ever goes live without a press. Detail: [services](../features/services.md#running-a-service).
+- **What's next** comes from `up_next` alone: the NEXT preview and the stage display both use it, and at a service item's end it is the following item's first slide.
+- `show(ix)` is the single path that puts a slide on screen; it also records song usage. Route new "go live" actions through it.
+- Theme or prefs changes call `restyle`, which rebuilds the item in place without moving the live slide.
+- Errors: use the window's `report` helper (logs, then an error notification). Use `Notification::warning` for "nothing matched" cases.
+- Use `gpui-kit` components (`Button`, `Input`, `DropdownMenu`, `TabBar`, `Notification`, `Select`, `Slider`, `ColorPicker`) and theme colours from `cx.theme()`; don't hand-roll widgets.
+- Settings window: opened by ⌘, or the app menu, brought forward if already open, ⌘W closes it. Changes save immediately (no Save button).
+- App appearance (`appearance` setting: dark, light or match system) styles the app's own windows, never slides. `follow_system_appearance` must be attached to a window that lives as long as the app.
+
+## Accessibility and colour
+
+- Tally colours: red = live, green = cue, both carrying white bold text at 4.5:1 contrast or more (`LIVE_RED`, `CUE_GREEN`). Keep that ratio when changing them.
+- Section pills are coloured by `SectionKind` (`section_colors`); keep text readable in light and dark appearance.
+- Icon-only buttons carry a tooltip; give every new one a tooltip too.
+
+## Change safely
+
+- New operator key: add the action, bind it with the right context (typing-safe or not), update the README key table.
+- New setting on the General page: follow the `Prefs` rule in [architecture.md](architecture.md#change-safely) and the key rule in [data.md](data.md#current-contracts).
+- Check UI changes in the running app (`cargo run --release`) in both light and dark appearance.

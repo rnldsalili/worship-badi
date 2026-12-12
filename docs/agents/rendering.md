@@ -1,0 +1,44 @@
+# Rendering and output
+
+Read when: what the output shows, fades, clear/black, font fitting, previews and thumbnails, the projector window, video backgrounds. Related: [architecture.md](architecture.md), [themes](../features/themes.md).
+
+## Ownership / entry points
+
+| Concern | Source | Responsibility |
+|---|---|---|
+| On-screen state | `Live` in [output.rs](../../src/output.rs) | Text, caption, footer, slide group, theme, black |
+| Projector window | `OutputView` | Observes `Live`; crossfades text, background and the black overlay |
+| Shared renderer | `render_slide`, `render_background`, `render_text` | Used by the output, operator preview, thumbnails and the theme editor |
+| Full-screen cover | `cover_screen` | AppKit: borderless window over the whole screen, menu bar included |
+| Video backgrounds | `video_layer` in [video.rs](../../src/video.rs) | AVFoundation decode, drawn with GPUI `surface` |
+
+## Current contracts
+
+- `Live` meanings: empty `text` = cleared (caption and footer hidden, background kept); `black` fades everything, background included, and survives slide changes; `group` holds every slide of the item so the font size fits the largest and doesn't jump between slides.
+- When replacing `Live`, keep the current `black` (`Live { black: l.black, ..new }`). Dropping it un-blacks the screen.
+- Every size is a proportion of the target size (theme sizes are % of screen), so previews look exactly like the output. Never use fixed pixel sizes inside the renderer.
+- `fit_font` picks one size for the slide group that fits the box; lyrics lines are kept unwrapped where possible, long verses wrap. Its tests pin these properties.
+- Fades take 400 ms and respect reduce-motion. The background fades only when `background` or `dim` really changes (`fades`), so stepping through slides never restarts a video.
+- GPUI's `surface` ignores opacity: a video can't fade in. A new video goes underneath while the old background fades out; video to video dips through black.
+
+## Projector window
+
+- Target display: the saved `output_display` UUID, else the first non-primary display, else the only one.
+- On a second display it opens as a non-focused `PopUp` and `cover_screen` makes it borderless over the menu bar. On the operator's own screen it opens as a normal 960×540 window so the controls stay visible.
+- Display changes, wake from sleep and the cover window changing screen all run `sync_output` ([output_window.rs](../../src/operator/output_window.rs)); the pure `output_fix` decides. A lost display closes the cover (macOS would move it over the operator's controls), turns black on and sets `output_waiting`; its return reopens it still black. Never un-black automatically.
+- The stage display is a second projection window built with the same `projection_window`; it only reads state and never shares the output's display except on the operator's own screen ([stage](../features/stage.md)).
+- Trap: gpui-fast reports every macOS display at origin 0,0, so rearranging displays fires no event; the window's own display observer covers that case. Hardware unplug paths are unit-tested only.
+
+## Video backgrounds
+
+- One shared player per canonical file path: the output, previews and thumbnails show the same frame. Black until the first frame, black if the file can't play (logged once per file).
+- Each view gets one wake-up per frame, at the video's frame rate. Players nobody has drawn for 3 s are stopped and dropped.
+- Muted and looping. Needs the main thread (`MainThreadMarker`).
+- `video.rs` is compiled three times: in the app, in `tests/video.rs` and in `examples/video_demo.rs` via `#[path]`. Keep it free of `crate::` paths.
+
+## Change safely
+
+- A new `Live` field: set it everywhere a `Live` is built in the operator (`slide_live`, `restyle`, `toggle_clear`, previews) and decide whether changing it should fade text.
+- `Live.countdown` marks a running countdown; the operator rewrites `text` each second and `fades` skips the crossfade for those ticks ([services](../features/services.md#custom-slides-and-countdowns)).
+- After touching fades or fitting, run the output tests (`cargo test output`) and look at the real output window; tests cannot see visual glitches.
+- Video changes: run `cargo test --test video` (needs `ffmpeg`; see [development.md](development.md)) and the `video_demo` example.
