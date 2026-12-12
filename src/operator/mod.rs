@@ -1081,7 +1081,7 @@ impl Operator {
                                 .outline()
                                 .icon(IconName::BookOpen)
                                 .label(t!("Import Bible…"))
-                                .on_click(cx.listener(|this, _, window, cx| this.choose_bible_file(window, cx))),
+                                .on_click(cx.listener(|this, _, window, cx| this.import_bible(window, cx))),
                         )
                         .child(
                             Button::new("welcome-new-song")
@@ -1442,23 +1442,6 @@ impl Operator {
             .child(frame(next_slide.child(div().absolute().inset_0().bg(black().opacity(0.15))), self.cue.map(|_| rgb(CUE_GREEN).into())))
             .child(self.render_transport(cx))
             .children(audio)
-    }
-
-    /// The welcome's Import Bible…: a file prompt, then the Bible tab's import.
-    // shortcut: repeats the Bible tab's private `import_bible` prompt; share it when that file is free to change.
-    fn choose_bible_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let paths = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(t!("Import").into()),
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = paths.await else { return };
-            let Some(path) = paths.into_iter().next() else { return };
-            _ = this.update_in(cx, |this, window, cx| this.import_bible_file(path, window, cx));
-        })
-        .detach();
     }
 
     /// The library and centre panes' sizes, which the centre header reads to fit its buttons.

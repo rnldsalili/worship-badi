@@ -73,7 +73,7 @@ impl Operator {
         self.books.iter().find(|b| b.number == number).map_or("", |b| &b.name)
     }
 
-    fn import_bible(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn import_bible(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let paths = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
