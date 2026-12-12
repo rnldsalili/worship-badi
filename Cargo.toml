@@ -16,3 +16,14 @@ serde_json = "1.0.157"
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSResponder", "NSView", "NSWindow", "NSScreen"] }
 raw-window-handle = "0.6.2"
+# Video backgrounds (src/video.rs): AVFoundation decodes, GPUI draws the CVPixelBuffers.
+objc2 = "0.6.5"
+objc2-av-foundation = { version = "0.3.2", default-features = false, features = ["std", "AVAsset", "AVAsynchronousKeyValueLoading", "AVPlayer", "AVPlayerItem", "AVPlayerItemOutput", "block2", "objc2-core-media", "objc2-core-video"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFDate", "CFRunLoop"] }
+objc2-core-video = { version = "0.3.2", default-features = false, features = ["std", "CVBuffer", "CVImageBuffer", "CVPixelBuffer"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSDictionary", "NSError", "NSString", "NSURL", "NSValue"] }
+
+# AVFoundation reports player status on the main thread; libtest runs tests on other threads.
+[[test]]
+name = "video"
+harness = false
