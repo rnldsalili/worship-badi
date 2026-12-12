@@ -1,18 +1,24 @@
 # Bible
 
-Zefania import, translations, reference lookup, verse search and verse slides. Cross-cutting rules: [data.md](../agents/data.md), [ui.md](../agents/ui.md).
+Bible import (Zefania, OSIS, Beblia, OpenSong XML), translations, reference lookup, verse search and verse slides. Cross-cutting rules: [data.md](../agents/data.md), [ui.md](../agents/ui.md).
 
 ## Source
 
 | Concern | Source |
 |---|---|
-| Zefania parsing, references, book names, text splitting | [bible.rs](../../src/bible.rs) |
+| Bible file parsing, book ids, references, book names, text splitting | [bible.rs](../../src/bible.rs) |
 | Bible panel, lookup, picker, slides, extending a passage | [operator/scripture.rs](../../src/operator/scripture.rs) |
 | Storage and queries | `import_bible`, `bibles`, `books`, `chapter_count`, `verses`, `search_verses` in [db.rs](../../src/db.rs) |
 
 ## Import
 
-- Only Zefania XML (`parse_zefania`). It handles a BOM, a title element and Latin-1 encodings, and rejects other XML.
+- One entry point, `read_bible(path)` → `parse_bible(bytes, fallback_name)`; the *Import Bible…* menu item calls it, and any other import path (drag and drop) must too. No file filter: the format is detected from content.
+- Formats, told apart by the root element (`XMLBIBLE`, `osis`, `bible`) and element names in one event loop: Zefania (`BIBLEBOOK`/`CHAPTER`/`VERS`), Beblia / Holy-Bible-XML-Format (`book number`/`chapter number`/`verse number`), OpenSong (`b n`/`c n`/`v n`) and OSIS. Another root, or no verses, fails with an error naming the four formats.
+- OSIS: book, chapter and verse come from the verse's `osisID` (or `sID`), so container verses and milestones (`sID` … `eID`, text across other elements) both work. Notes (footnotes, cross-references) and titles inside books are dropped; `<w>` words are kept. A `<title short>` at the top of a book names it.
+- Book numbers: 1–66 as `STANDARD_BOOKS`; deuterocanon 67–81 (`DEUTEROCANON`, Zefania's numbering); unknown OSIS ids from 100. OpenSong and name-only books map English names and `ALIASES`, else take the previous book + 1, so a non-English OpenSong file is numbered right only when it lists its books in canonical order from Genesis.
+- Book names: the file's (Zefania `bname`, OpenSong `n`, OSIS `title short`), else the app's English name (`default_name`).
+- Translation name: Zefania `biblename` or first title, OSIS work title, Beblia `translation`, else the file name.
+- Encodings: UTF-8 with or without BOM, UTF-16 with a BOM, Latin-1 and any encoding named in the XML declaration (`decode`, shared with song import).
 - Bible names are unique in the library. Removing a translation cascade-deletes its books and verses.
 - The selected translation is remembered in the `bible` setting.
 
@@ -24,7 +30,7 @@ Zefania import, translations, reference lookup, verse search and verse slides. C
 
 ## Search
 
-`search_verses` requires every word (`LIKE`, escaped), puts verses with the exact phrase first, then Bible order; the panel asks for 200 hits. No hits shows a warning notification.
+`search_verses` uses FTS5 (`verses_fts`, see [data](../agents/data.md#full-text-search)): every word is a prefix and all must match, case and accents ignored; verses with the exact phrase (an FTS phrase match) first, then Bible order. The panel asks for 200 hits. No hits shows a warning notification. `import_bible` and `delete_bible` keep the index in step, so a new importer only has to call `import_bible`.
 
 Right-click a search result (that verse) or a chapter cell in the picker (the whole chapter) for *Add to service*: a passage in the Bible tab's translation, added without loading it (`passage`, `add_menu`; [services](services.md#adding-items)).
 
@@ -40,4 +46,4 @@ Right-click a search result (that verse) or a chapter cell in the picker (the wh
 
 ## Tests
 
-`bible.rs` tests cover Zefania parsing, encodings, references, abbreviations, suggestions and text splitting; `operator/scripture.rs` tests cover slide building; `db.rs` tests cover import and verse search.
+`bible.rs` tests cover each format (inline synthetic fixtures, no bundled Bibles), OSIS milestones, book-id mapping, rejection, UTF-16 and other encodings, references, abbreviations, suggestions and text splitting; `operator/scripture.rs` tests cover slide building; `db.rs` tests cover import and verse search.

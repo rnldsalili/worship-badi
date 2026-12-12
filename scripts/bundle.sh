@@ -92,6 +92,13 @@ cat >"$APP/Contents/Info.plist" <<EOF
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSHumanReadableCopyright</key><string>Copyright © $HOLDER. MIT License.</string>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key><string>$BUNDLE_ID.command</string>
+      <key>CFBundleURLSchemes</key><array><string>worshipbadi</string></array>
+    </dict>
+  </array>
 </dict>
 </plist>
 EOF

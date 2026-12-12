@@ -1,0 +1,259 @@
+//! ⌘K command palette: songs, Bible passages, service items and operator actions in one search.
+//! It lives inside the operator's element tree, so its actions reach the operator and its field
+//! keeps the slide keys off (`NOT_TYPING`). Nothing in it shows a slide: loading only cues.
+use super::*;
+use crate::bible::{self, Reference};
+use gpui_kit::component::IndexPath;
+use gpui_kit::component::command::{Command, CommandGroup, CommandItem, CommandState};
+
+actions!(operator, [TogglePalette]);
+
+/// Songs and verse hits listed at most.
+const MAX_HITS: usize = 8;
+/// Shortest text a verse search starts at.
+const MIN_VERSE_QUERY: usize = 3;
+
+pub(super) struct Palette {
+    state: Entity<CommandState>,
+    /// Around the palette: whether focus is still inside when it closes.
+    focus: FocusHandle,
+    query: String,
+    songs: Vec<Song>,
+    passages: Vec<(SharedString, Reference)>,
+    /// What each row does, by group and row, as last rendered.
+    targets: Vec<Vec<Target>>,
+}
+
+#[derive(Clone)]
+enum Target {
+    Song(Box<Song>),
+    Passage(Reference),
+    /// Service item by index.
+    Entry(usize),
+    Black,
+    /// The row's own Action, dispatched by the palette.
+    Action,
+}
+
+/// Whether `text` contains every word of `query`, ignoring case.
+fn matches(query: &str, text: &str) -> bool {
+    let text = text.to_lowercase();
+    query.to_lowercase().split_whitespace().all(|w| text.contains(w))
+}
+
+/// "John 3", "John 3:16", "John 3:16–18", "John 3:16 to the end".
+fn reference_label(book: &str, r: &Reference) -> String {
+    match (r.verse_start, r.verse_end) {
+        (None, _) => format!("{book} {}", r.chapter),
+        (Some(s), None) => format!("{book} {}:{s}", r.chapter),
+        (Some(s), Some(u32::MAX)) => format!("{book} {}:{s} to the end", r.chapter),
+        (Some(s), Some(e)) => format!("{book} {}:{s}–{e}", r.chapter),
+    }
+}
+
+/// First `max` characters of `text`, with an ellipsis when cut.
+fn excerpt(text: &str, max: usize) -> String {
+    match text.char_indices().nth(max) {
+        Some((at, _)) => format!("{}…", text[..at].trim_end()),
+        None => text.to_string(),
+    }
+}
+
+impl Operator {
+    /// ⌘K: opens the palette over the operator window, or closes it.
+    pub(super) fn toggle_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.palette.is_some() {
+            return self.close_palette(window, cx);
+        }
+        let state = cx.new(|cx| CommandState::new(window, cx));
+        state.update(cx, |state, cx| state.focus(window, cx));
+        let focus = cx.focus_handle();
+        self.palette = Some(Palette { state, focus, query: String::new(), songs: vec![], passages: vec![], targets: vec![] });
+        cx.notify();
+    }
+
+    /// Closes the palette; focus goes back to the slides unless an action moved it elsewhere.
+    fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(palette) = self.palette.take()
+            && palette.focus.contains_focused(window, cx)
+        {
+            window.focus(&self.focus, cx);
+        }
+        cx.notify();
+    }
+
+    /// Re-runs the song and Bible searches for what was typed.
+    fn palette_query(&mut self, query: &str, cx: &mut Context<Self>) {
+        let query = query.trim();
+        let songs = match query {
+            "" => vec![],
+            q => self.db.search_songs(q).inspect_err(|e| log::error!("{e:#}")).unwrap_or_default(),
+        };
+        let passages = match self.bibles.get(self.bible_ix) {
+            Some(_) if query.is_empty() => vec![],
+            Some(&(bible, _)) => match bible::parse_reference(query, &self.books) {
+                Some(r) => {
+                    let book = self.books.iter().find(|b| b.number == r.book).map_or("", |b| &b.name);
+                    vec![(reference_label(book, &r).into(), r)]
+                }
+                None if query.chars().count() < MIN_VERSE_QUERY => vec![],
+                None => {
+                    let hits = self.db.search_verses(bible, query, MAX_HITS).inspect_err(|e| log::error!("{e:#}"));
+                    hits.unwrap_or_default()
+                        .into_iter()
+                        .map(|v| {
+                            let book = self.books.iter().find(|b| b.number == v.book).map_or("", |b| &b.name);
+                            let label = format!("{book} {}:{}  {}", v.chapter, v.verse, excerpt(&v.text, 70));
+                            let r = Reference { book: v.book, chapter: v.chapter, verse_start: Some(v.verse), verse_end: None };
+                            (label.into(), r)
+                        })
+                        .collect()
+                }
+            },
+            None => vec![],
+        };
+        if let Some(p) = &mut self.palette {
+            p.query = query.to_string();
+            p.songs = songs.into_iter().take(MAX_HITS).collect();
+            p.passages = passages;
+        }
+        cx.notify();
+    }
+
+    fn palette_confirm(&mut self, at: IndexPath, window: &mut Window, cx: &mut Context<Self>) {
+        let target = self.palette.as_ref().and_then(|p| p.targets.get(at.section)?.get(at.row).cloned());
+        self.close_palette(window, cx);
+        match target {
+            Some(Target::Song(song)) => self.cue_song(*song, window, cx),
+            Some(Target::Passage(r)) => self.cue_passage(r, window, cx),
+            Some(Target::Entry(ix)) => self.load_entry(ix, window, cx),
+            Some(Target::Black) => self.toggle_black(cx),
+            Some(Target::Action) | None => {}
+        }
+    }
+
+    /// The palette's groups for the current query, and what each row does.
+    fn palette_groups(&self) -> (Vec<CommandGroup>, Vec<Vec<Target>>) {
+        let Some(p) = &self.palette else { return (vec![], vec![]) };
+        let q = p.query.as_str();
+        let mut groups: Vec<(&str, Vec<(CommandItem, Target)>)> = vec![];
+        let songs = p.songs.iter().map(|s| {
+            let label = if s.author.is_empty() { s.title.clone() } else { format!("{} · {}", s.title, s.author) };
+            (CommandItem::new().icon(IconName::Music).label(label), Target::Song(Box::new(s.clone())))
+        });
+        groups.push(("Songs", songs.collect()));
+        let version = self.bibles.get(self.bible_ix).map_or("", |b| b.1.as_str());
+        let passages = p.passages.iter().map(|(label, r)| {
+            let item = CommandItem::new().icon(IconName::BookOpen).label(format!("{label} ({version})"));
+            (item, Target::Passage(r.clone()))
+        });
+        groups.push(("Bible", passages.collect()));
+        // Headers aren't loadable; items keep the service list's numbers.
+        let numbers = service::item_numbers(&self.service);
+        let entries = self.service.iter().zip(numbers).enumerate().filter_map(|(ix, (e, n))| {
+            let n = n.filter(|_| matches(q, &e.label) || matches(q, &e.detail))?;
+            let item = CommandItem::new().icon(IconName::ListOrdered).label(format!("{n}. {} · {}", e.label, e.detail));
+            Some((item, Target::Entry(ix)))
+        });
+        groups.push(("Service", entries.collect()));
+        let actions: [(&str, Option<Box<dyn Action>>); 12] = [
+            ("Black", None),
+            ("Clear", Some(Box::new(ToggleClear))),
+            ("Toggle output", Some(Box::new(ToggleOutput))),
+            ("Toggle stage display", Some(Box::new(ToggleStage))),
+            ("Start/pause sermon timer", Some(Box::new(ToggleSermonTimer))),
+            ("Next service item", Some(Box::new(NextItem))),
+            ("Previous service item", Some(Box::new(PrevItem))),
+            ("New song", Some(Box::new(NewSong))),
+            ("Open settings", Some(Box::new(OpenSettings))),
+            ("Songs tab", Some(Box::new(ShowSongs))),
+            ("Bible tab", Some(Box::new(ShowBible))),
+            ("Service tab", Some(Box::new(ShowService))),
+        ];
+        // Black has no Action: "." is read in `on_key`, so its row draws its own key.
+        let actions = actions.into_iter().filter(|(label, _)| matches(q, label)).map(|(label, action)| match action {
+            Some(action) => (CommandItem::new().label(label).action(action), Target::Action),
+            None => {
+                let row = |_: &mut Window, _: &mut App| {
+                    h_flex().flex_1().items_center().child("Black").child(div().ml_auto().child(Kbd::label(".")))
+                };
+                (CommandItem::new().label(label).child(row), Target::Black)
+            }
+        });
+        groups.push(("Actions", actions.collect()));
+
+        groups
+            .into_iter()
+            .filter(|(_, rows)| !rows.is_empty())
+            .map(|(label, rows)| {
+                let (items, targets): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
+                (CommandGroup::new().label(label).items(items), targets)
+            })
+            .unzip()
+    }
+
+    /// The open palette, drawn over the whole operator window; a click outside closes it.
+    pub(super) fn render_palette(&mut self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let (groups, targets) = self.palette_groups();
+        let palette = self.palette.as_mut()?;
+        palette.targets = targets;
+        let this = cx.entity().downgrade();
+        let (on_query, on_confirm, on_cancel) = (this.clone(), this.clone(), this);
+        let command = groups
+            .into_iter()
+            .fold(Command::new(&palette.state), Command::group)
+            .large()
+            .filterable(false)
+            .placeholder("Search songs, Bible, service items and actions")
+            .max_h(px(420.))
+            .shadow_lg()
+            .empty(|_, _, cx| {
+                div().p_4().text_sm().text_color(cx.theme().muted_foreground).child("Nothing matches")
+            })
+            .on_query(move |query, _, cx| _ = on_query.update(cx, |this, cx| this.palette_query(query, cx)))
+            .on_confirm(move |at, window, cx| _ = on_confirm.update(cx, |this, cx| this.palette_confirm(at, window, cx)))
+            .on_cancel(move |window, cx| _ = on_cancel.update(cx, |this, cx| this.close_palette(window, cx)));
+        Some(deferred(
+            div()
+                .absolute()
+                .inset_0()
+                .occlude()
+                .flex()
+                .justify_center()
+                .bg(black().opacity(0.3))
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.close_palette(window, cx)))
+                .child(
+                    div()
+                        .track_focus(&palette.focus)
+                        .mt(px(72.))
+                        .w(px(600.))
+                        .h_auto()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(command),
+                ),
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Reference, excerpt, matches, reference_label};
+
+    #[test]
+    fn every_word_must_match() {
+        assert!(matches("", "Amazing Grace"));
+        assert!(matches("grace AMAZ", "Amazing Grace"));
+        assert!(!matches("grace love", "Amazing Grace"));
+    }
+
+    #[test]
+    fn labels_and_excerpts() {
+        let r = |verse_start, verse_end| Reference { book: 43, chapter: 3, verse_start, verse_end };
+        assert_eq!(reference_label("John", &r(None, None)), "John 3");
+        assert_eq!(reference_label("John", &r(Some(16), None)), "John 3:16");
+        assert_eq!(reference_label("John", &r(Some(16), Some(18))), "John 3:16–18");
+        assert_eq!(reference_label("John", &r(Some(16), Some(u32::MAX))), "John 3:16 to the end");
+        assert_eq!(excerpt("For God so loved", 7), "For God…");
+        assert_eq!(excerpt("Jesus wept", 70), "Jesus wept");
+    }
+}

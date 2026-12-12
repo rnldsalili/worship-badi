@@ -8,6 +8,8 @@ license = "MIT"
 anyhow = "1.0.105"
 dirs = "7.0.0"
 gpui-kit = "0.13.0"
+# Already in the tree via GPUI; its channel carries worshipbadi:// URLs to the operator (main.rs).
+futures = { version = "0.3.34", default-features = false, features = ["std"] }
 # Already in the tree via GPUI; diag.rs installs the logger GPUI reports errors through.
 log = "0.4.35"
 quick-xml = { version = "0.42.0", features = ["encoding"] }

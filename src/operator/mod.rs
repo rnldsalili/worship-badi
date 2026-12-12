@@ -1,5 +1,7 @@
 //! The operator window: library, slide list, live control and previews.
+mod commands;
 mod output_window;
+mod palette;
 mod readiness;
 mod scripture;
 mod service;
@@ -42,6 +44,7 @@ actions!(
         ToggleClear,
         ToggleOutput,
         ToggleStage,
+        ToggleSermonTimer,
         NewSong,
         SaveSong,
         FindFocus,
@@ -76,6 +79,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("pageup", PrevSlide, Some("Operator")),
         KeyBinding::new("cmd-shift-o", ToggleOutput, Some("Operator")),
         KeyBinding::new("cmd-shift-m", ToggleStage, Some("Operator")),
+        KeyBinding::new("cmd-shift-t", ToggleSermonTimer, Some("Operator")),
         KeyBinding::new("cmd-n", NewSong, Some("Operator")),
         KeyBinding::new("cmd-s", SaveSong, Some("Operator")),
         KeyBinding::new("cmd-f", FindFocus, Some("Operator")),
@@ -91,6 +95,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("enter", LoadItem, Some(NOT_TYPING)),
         KeyBinding::new("backspace", RemoveItem, Some(NOT_TYPING)),
         KeyBinding::new("delete", RemoveItem, Some(NOT_TYPING)),
+        // In `Operator`, so it opens while a field has focus.
+        KeyBinding::new("cmd-k", palette::TogglePalette, Some("Operator")),
     ]);
 }
 
@@ -130,6 +136,8 @@ pub struct Operator {
     stage_display: Option<String>,
     /// The stage window, while open or opening.
     stage: Option<stage::StageWindow>,
+    /// Stage timers, message and layout.
+    stage_controls: stage::StageControls,
     tab: usize,
 
     song_search: Entity<InputState>,
@@ -137,6 +145,7 @@ pub struct Operator {
     song_scroll: ScrollHandle,
     song: Option<Song>,
     editor: Option<songs::SongEditor>,
+    song_list: songs::SongList,
 
     bibles: Vec<(i64, String)>,
     bible_ix: usize,
@@ -198,6 +207,8 @@ pub struct Operator {
     grid_scroll: UniformListScrollHandle,
     /// Slide to bring into view at the next render, in whichever view is showing.
     scroll_target: Option<usize>,
+    /// The ⌘K command palette, while open.
+    palette: Option<palette::Palette>,
 }
 
 impl Operator {
@@ -222,6 +233,7 @@ impl Operator {
         let setting = |key: &str| db.setting(key).ok().flatten();
         let output_display = setting("output_display");
         let stage_display = setting("stage_display").filter(|uuid| !uuid.is_empty());
+        let stage_controls = stage::StageControls::new(setting("stage_layout"), setting("stage_sermon_minutes"));
         let last_bible = setting("bible").and_then(|v| v.parse().ok());
         let thumbnails = setting("slide_view").as_deref() == Some("thumbnails");
         let last_service = setting("service").and_then(|v| v.parse().ok());
@@ -237,12 +249,14 @@ impl Operator {
             output_waiting: false,
             stage_display,
             stage: None,
+            stage_controls,
             tab: 0,
             song_search,
             songs: vec![],
             song_scroll: ScrollHandle::new(),
             song: None,
             editor: None,
+            song_list: songs::SongList::default(),
             bibles: vec![],
             bible_ix: 0,
             books: vec![],
@@ -279,6 +293,7 @@ impl Operator {
             thumbnails,
             grid_scroll: UniformListScrollHandle::new(),
             scroll_target: None,
+            palette: None,
         };
         this.build_slides(cx);
         let theme = this.theme.clone();
@@ -408,6 +423,10 @@ impl Operator {
             && let Err(e) = self.db.record_song_use(song)
         {
             log::error!("can't record song use: {e:#}");
+        }
+        // The song list shows when each song was last shown.
+        if self.song.is_some() {
+            self.refresh_last_shown();
         }
         self.live_ix = Some(ix);
         self.live_item = self.loaded_item;
@@ -665,6 +684,7 @@ impl Operator {
                     }),
             )
             .child(self.render_stage_menu(cx))
+            .children(self.render_stage_timers(cx))
             .child(div().w(px(1.)).h_5().mx_1().bg(cx.theme().border))
             .child(
                 Button::new("clear")
@@ -1171,6 +1191,7 @@ impl Render for Operator {
             .on_action(cx.listener(Self::toggle_clear))
             .on_action(cx.listener(Self::toggle_output))
             .on_action(cx.listener(|this, _: &ToggleStage, window, cx| this.toggle_stage(window, cx)))
+            .on_action(cx.listener(|this, _: &ToggleSermonTimer, _, cx| this.toggle_timer(true, cx)))
             .on_action(cx.listener(|_, _: &OpenSettings, _, cx| settings::open(Section::General, cx)))
             .on_action(cx.listener(|this, _: &NewSong, window, cx| this.edit_song(Song::default(), window, cx)))
             .on_action(cx.listener(|this, _: &SaveSong, window, cx| match this.item_editor {
@@ -1194,6 +1215,9 @@ impl Render for Operator {
             }))
             .on_action(cx.listener(|this, _: &FindFocus, window, cx| this.set_tab(this.tab, window, cx)))
             .on_key_down(cx.listener(Self::on_key))
+            .on_action(cx.listener(|this, _: &palette::TogglePalette, window, cx| this.toggle_palette(window, cx)))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.import_dropped(paths.paths(), window, cx)))
+            .relative()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .child(self.render_toolbar(cx))
@@ -1223,6 +1247,11 @@ impl Render for Operator {
                             .child(self.render_preview(window, cx)),
                     ),
             )
+            // Tints the window while files from Finder hover over it.
+            .child(div().absolute().inset_0().drag_over::<ExternalPaths>(|style, _, _, cx| {
+                style.bg(cx.theme().primary.opacity(0.12)).border_4().border_color(cx.theme().primary)
+            }))
+            .children(self.render_palette(cx))
     }
 }
 

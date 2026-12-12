@@ -42,7 +42,7 @@ pub(super) fn problems(entries: &[Entry], lookup: &Lookup) -> Vec<Problem> {
             Item::Custom { .. } | Item::Countdown { .. } => {
                 Some(theme::pick(&prefs.themes, &[item_theme(&e.item), prefs.song_theme]))
             }
-            Item::Header { .. } | Item::Unknown => None,
+            Item::Header { .. } | Item::Unknown(_) => None,
         };
         let media = theme.as_ref().and_then(|t| match &t.background {
             Background::Image(path) | Background::Video(path) => Some((t.name.clone(), path)),
@@ -57,7 +57,7 @@ pub(super) fn problems(entries: &[Entry], lookup: &Lookup) -> Vec<Problem> {
             &Item::Countdown { until: Some(until), .. } if lookup.now.is_some_and(|now| now >= until) => {
                 add(false, format!("Counts down to {}, which has passed: it shows 0:00", time_label(until)))
             }
-            Item::Unknown => add(false, "Saved by a newer version of Worship Badi".into()),
+            Item::Unknown(_) => add(false, "Saved by a newer version of Worship Badi".into()),
             _ => {}
         }
         if let Some(song) = &song {

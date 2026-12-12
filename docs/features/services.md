@@ -21,7 +21,7 @@ Service orders (set lists): the Service tab, running through items, custom slide
 - Saving rewrites the service's whole item list in one transaction, keeping item ids: add, reorder, edit, remove and undo all go through that one path (`save_service` in the UI).
 - Trap: `INTEGER PRIMARY KEY` without `AUTOINCREMENT`, so a new row takes the highest id + 1 and a deleted highest id comes back. `save_service_items` writes kept ids before new rows, else a new item inserted before kept ones hits a UNIQUE error. Never hold an id of a removed item: the UI uses `REMOVED` (0) instead, and Undo restores with a new id.
 - Songs and passages are **references**, not copies: edits to the song show up. A song item keeps its title at add time so a deleted song still lists by name, as unavailable; a passage keeps its reference label.
-- Trap: an item kind this version doesn't know parses as `Item::Unknown`, and saving that service rewrites it as unknown, losing its data (only on a downgrade; marked `shortcut:` in source).
+- An item kind this version doesn't know (or a broken row) loads as `Item::Unknown(raw)`, shown as unavailable and skipped. `save_service_items` writes `raw` back unchanged (its note included, so that note isn't shown or editable), so reordering or editing a service after a downgrade keeps the item. Trap: never serialize `Unknown` with serde (it is `#[serde(skip)]` and fails); fields a newer version adds to a *known* kind are still dropped on save.
 - The open service is remembered in the `service` setting.
 - *Duplicate service* copies the items in one transaction (`duplicate_service`: new ids, same order and data), so a copy never shares ids with its original.
 

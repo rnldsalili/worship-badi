@@ -197,7 +197,7 @@ impl Operator {
                 (named(label, "Countdown"), detail, true)
             }
             Item::Header { title } => (named(title, "Section"), "Header".into(), true),
-            Item::Unknown => ("Unknown item".into(), "Saved by a newer version".into(), false),
+            Item::Unknown(_) => ("Unknown item".into(), "Saved by a newer version".into(), false),
         };
         Entry { id, item, label: label.into(), detail: detail.into(), available, note }
     }
@@ -634,7 +634,7 @@ impl Operator {
                 self.reset_position();
                 true
             }
-            Item::Passage { .. } | Item::Header { .. } | Item::Unknown => false,
+            Item::Passage { .. } | Item::Header { .. } | Item::Unknown(_) => false,
         };
         if !loaded {
             self.song = None;
@@ -721,7 +721,7 @@ impl Operator {
                 let theme = theme::pick(&prefs.themes, &[item_theme(&entry.item), prefs.song_theme]);
                 (item_slides(&entry.item), 0, Arc::default(), "".into(), theme)
             }
-            Item::Passage { .. } | Item::Header { .. } | Item::Unknown => return None,
+            Item::Passage { .. } | Item::Header { .. } | Item::Unknown(_) => return None,
         };
         let slide = slides.get(ix)?;
         let footer = if ix == 0 { footer } else { "".into() };
@@ -1151,6 +1151,7 @@ impl Operator {
                     .children(self.service.iter().enumerate().map(|(ix, e)| {
                         let id = e.id;
                         let header = !e.item.is_presentable();
+                        let unknown = matches!(e.item, Item::Unknown(_));
                         let is_sel = Some(ix) == selected;
                         let is_live = Some(id) == self.live_item && on_air;
                         let is_loaded = Some(id) == self.loaded_item;
@@ -1176,7 +1177,7 @@ impl Operator {
                             Item::Custom { .. } => IconName::StickyNote,
                             Item::Countdown { .. } => IconName::Timer,
                             Item::Header { .. } => IconName::Heading,
-                            Item::Unknown => IconName::CircleAlert,
+                            Item::Unknown(_) => IconName::CircleAlert,
                         };
                         let note = (!e.note.is_empty()).then(|| {
                             let note: SharedString = e.note.clone().into();
@@ -1210,7 +1211,8 @@ impl Operator {
                                 let menu = item(menu, edit.unwrap_or("Edit"), edit.is_some(), |this, id, window, cx| {
                                     this.edit_service_item(id, window, cx)
                                 });
-                                let menu = item(menu, "Note…", true, |this, id, window, cx| this.edit_note(id, window, cx));
+                                // An unknown item is written back as it was read, so a note on it wouldn't be saved.
+                                let menu = item(menu, "Note…", !unknown, |this, id, window, cx| this.edit_note(id, window, cx));
                                 let menu = item(menu.separator(), "Move to top", ix > 0, |this, id, window, cx| {
                                     this.move_item_to(id, 0, window, cx)
                                 });
@@ -1942,7 +1944,7 @@ mod tests {
         let entry = |item: Item| Entry { id: 1, item, label: "".into(), detail: "".into(), available: true, note: String::new() };
         let header = || entry(Item::Header { title: "Word".into() });
         let custom = || entry(Item::Custom { title: String::new(), text: String::new(), theme_id: None });
-        let entries = [header(), custom(), custom(), header(), custom(), entry(Item::Unknown)];
+        let entries = [header(), custom(), custom(), header(), custom(), entry(Item::Unknown(String::new()))];
         assert_eq!(item_numbers(&entries), [None, Some(1), Some(2), None, Some(3), Some(4)]);
     }
 
