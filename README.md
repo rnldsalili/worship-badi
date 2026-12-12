@@ -50,3 +50,7 @@ The library lives in `~/Library/Application Support/worship-badi/library.db`
 | 1–9 | verse n |
 | + | add the next verse to the passage on screen |
 | ⌘F | jump to the search box |
+
+## License
+
+[MIT](LICENSE)
