@@ -23,6 +23,7 @@ cargo run --release --example video_demo -- clip.mp4
 |---|---|---|
 | Unit | `#[cfg(test)] mod tests` at the bottom of each module | Parsers, queries, migrations, font fitting, theme picking |
 | Database | `Db::open_in_memory()` in [db.rs](../../src/db.rs) tests | Each test gets its own media temp dir |
+| Translations | `i18n::tests` in [i18n.rs](../../src/i18n.rs) | Every `t!` key in every language, placeholders, no duplicates or unused keys ([i18n](i18n.md#change-safely)) |
 | Video | [tests/video.rs](../../tests/video.rs) | `harness = false` in `Cargo.toml`: AVFoundation reports status on the main thread's run loop |
 
 - The video test makes a clip with `ffmpeg`. Without it the test prints `video: skipped` and passes; say so when reporting.

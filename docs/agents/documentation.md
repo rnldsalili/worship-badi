@@ -16,6 +16,7 @@ Whoever changes a fact an agent relies on updates the affected docs in the **sam
 | Table, column, migration, settings key, media handling | [data.md](data.md) | The feature doc that owns the data |
 | `Live`, fades, font fitting, renderer, projector window, video player | [rendering.md](rendering.md) | [themes](../features/themes.md) when a theme field is involved |
 | Operator or Settings layout, key bindings, cue/live, notifications, appearance, a11y | [ui.md](ui.md) | Root `README.md` *Use* and key table |
+| User-visible text, locale files, languages, glossary | [i18n.md](i18n.md) | Every language in the same change |
 | Build, test, lint, toolchain, dependencies, project skills | [development.md](development.md) | `AGENTS.md` for mandatory rules |
 | Song parsing, arrangement, editor, footer, song usage | [songs.md](../features/songs.md) | Root `README.md` *Songs* |
 | Bible import, references, search, verse slides | [bible.md](../features/bible.md) | Root `README.md` *Bible* |

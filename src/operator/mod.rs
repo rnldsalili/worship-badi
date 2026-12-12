@@ -1370,8 +1370,12 @@ impl RenderOnce for SectionPill {
 /// A display's name in the toolbar menus: number, resolution, and whether it is the operator's.
 pub(crate) fn display_name(ix: usize, d: &Rc<dyn PlatformDisplay>, primary: Option<DisplayId>) -> String {
     let b = d.bounds();
-    let main = if Some(d.id()) == primary { " (this screen)" } else { "" };
-    format!("Display {} · {}×{}{main}", ix + 1, f32::from(b.size.width), f32::from(b.size.height))
+    let (n, size) = (ix + 1, format!("{}×{}", f32::from(b.size.width), f32::from(b.size.height)));
+    if Some(d.id()) == primary {
+        t!("Display %{n} · %{size} (this screen)", n = n, size = size).into_owned()
+    } else {
+        t!("Display %{n} · %{size}", n = n, size = size).into_owned()
+    }
 }
 
 /// What comes next: a slide of the loaded item, or the first slide of service item n.

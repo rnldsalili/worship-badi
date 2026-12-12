@@ -9,6 +9,7 @@ mod overlay;
 mod themes;
 
 use crate::db::Db;
+use crate::i18n;
 use crate::library::{Library, Prefs};
 use crate::listener::{self, DEFAULT_LOCALE, LOCALE_SETTING};
 use anyhow::Context as _;
@@ -22,6 +23,7 @@ use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{ActiveTheme, Sizable, StyledExt, Theme as UiTheme, ThemeMode, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use std::borrow::Cow;
 use std::rc::Rc;
 use themes::ThemesPage;
 
@@ -85,7 +87,7 @@ pub fn open(section: Section, cx: &mut App) {
     cx.set_global(SettingsWindow(Some(Open::Opening(section))));
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(960.), px(680.)), cx))),
-        titlebar: Some(TitlebarOptions { title: Some("Settings".into()), ..Default::default() }),
+        titlebar: Some(TitlebarOptions { title: Some(t!("Settings").into()), ..Default::default() }),
         window_min_size: Some(size(px(820.), px(560.))),
         ..Default::default()
     };
@@ -135,11 +137,11 @@ impl Appearance {
         }
     }
 
-    fn label(self) -> &'static str {
+    fn label(self) -> Cow<'static, str> {
         match self {
-            Appearance::Dark => "Dark",
-            Appearance::Light => "Light",
-            Appearance::System => "Match system",
+            Appearance::Dark => t!("Dark"),
+            Appearance::Light => t!("Light"),
+            Appearance::System => t!("Match system"),
         }
     }
 
@@ -217,7 +219,7 @@ impl SettingsView {
                 .min(0.)
                 .max(MAX_LINES as f64)
         });
-        let ccli = cx.new(|cx| InputState::new(window, cx).default_value(prefs.ccli_licence).placeholder("e.g. 1234567"));
+        let ccli = cx.new(|cx| InputState::new(window, cx).default_value(prefs.ccli_licence).placeholder(t!("e.g. 1234567")));
         let backup_keep = library::keep_input(window, cx);
         let subscriptions = vec![
             cx.subscribe_in(&backup_keep, window, |_, input, event, window, cx| {
@@ -234,6 +236,11 @@ impl SettingsView {
                 if matches!(event, InputEvent::Change) {
                     this.save_ccli(window, cx);
                 }
+            }),
+            // Text made once, made again in the new language; the rest is drawn with `t!` each time.
+            cx.observe_global_in::<i18n::Language>(window, |this, window, cx| {
+                window.set_window_title(&t!("Settings"));
+                this.ccli.update(cx, |s, cx| s.set_placeholder(t!("e.g. 1234567"), window, cx));
             }),
         ];
         cx.on_release(|_, cx| cx.set_global(SettingsWindow(None))).detach();
@@ -294,7 +301,7 @@ impl SettingsView {
                     std::fs::write(&path, csv).with_context(|| format!("can't write {}", path.display()))
                 });
                 if report(written, window, cx).is_some() {
-                    window.push_notification(Notification::success("Song usage exported"), cx);
+                    window.push_notification(Notification::success(t!("Song usage exported")), cx);
                 }
             });
         })
@@ -306,6 +313,37 @@ impl SettingsView {
             apply_appearance(Some(window), cx);
         }
         cx.notify();
+    }
+
+    fn set_language(&mut self, code: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if report(library(cx).0.set_setting(i18n::SETTING, code), window, cx).is_some() {
+            i18n::apply(cx);
+        }
+    }
+
+    /// Settings → General's app language: System (the Mac's), or one of `i18n::LANGUAGES`, each
+    /// named in itself so anyone can find their own.
+    fn render_language_picker(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let saved = library(cx).0.setting(i18n::SETTING).ok().flatten().unwrap_or_default();
+        let chosen = i18n::LANGUAGES.iter().map(|l| l.0).find(|code| *code == saved).unwrap_or_default();
+        let system: SharedString = t!("System (%{language})", language = i18n::name(i18n::system_language())).into();
+        let entity = cx.entity().downgrade();
+        Button::new("ui-language")
+            .small()
+            .outline()
+            .label(if chosen.is_empty() { system.clone() } else { i18n::name(chosen).into() })
+            .dropdown_caret(true)
+            .accessibility_label(t!("Language"))
+            .dropdown_menu(move |menu, _, _| {
+                let item = |menu: PopupMenu, label: SharedString, code: &'static str| {
+                    let entity = entity.clone();
+                    menu.item(PopupMenuItem::new(label).checked(chosen == code).on_click(move |_, window, cx| {
+                        _ = entity.update(cx, |this, cx| this.set_language(code, window, cx));
+                    }))
+                };
+                let menu = item(menu, system.clone(), "").separator();
+                i18n::LANGUAGES.iter().fold(menu, |menu, &(code, name)| item(menu, name.into(), code))
+            })
     }
 
     fn set_logo_theme(&mut self, id: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
@@ -329,9 +367,9 @@ impl SettingsView {
         Button::new("logo-theme")
             .small()
             .outline()
-            .label(logo.map_or(SharedString::from("None"), |t| t.name.clone().into()))
+            .label(logo.map_or(SharedString::from(t!("None")), |t| t.name.clone().into()))
             .dropdown_caret(true)
-            .accessibility_label("Logo theme")
+            .accessibility_label(t!("Logo theme"))
             .dropdown_menu(move |menu, _, _| {
                 let item = |menu: PopupMenu, label: SharedString, id: Option<i64>| {
                     let entity = entity.clone();
@@ -339,7 +377,7 @@ impl SettingsView {
                         _ = entity.update(cx, |this, cx| this.set_logo_theme(id, window, cx));
                     }))
                 };
-                let menu = item(menu, "None".into(), None).separator();
+                let menu = item(menu, t!("None").into(), None).separator();
                 themes.iter().fold(menu, |menu, (id, name)| item(menu, name.clone(), Some(*id)))
             })
     }
@@ -355,12 +393,12 @@ impl SettingsView {
             .outline()
             .label(listener::language_name(&saved))
             .dropdown_caret(true)
-            .accessibility_label("Sermon Listener language")
+            .accessibility_label(t!("Sermon Listener language"))
             .dropdown_menu(move |menu, _, _| {
                 // Asks the system about every language, so only when the menu opens.
                 let locales = gpui_kit::component::speech::SystemRecognizer::supported_locales();
                 if locales.is_empty() {
-                    return menu.item(PopupMenuItem::new("None on this Mac: add a dictation language").disabled(true));
+                    return menu.item(PopupMenuItem::new(t!("None on this Mac: add a dictation language")).disabled(true));
                 }
                 locales.iter().fold(menu, |menu, locale| {
                     let (tag, entity) = (locale.tag().to_string(), entity.clone());
@@ -379,6 +417,7 @@ impl SettingsView {
         let appearance = Appearance::load(cx);
         let logo_picker = self.render_logo_picker(cx);
         let listener_language = self.render_listener_language(cx);
+        let language = self.render_language_picker(cx);
         let tabs = TabBar::new("appearance")
             .segmented()
             .small()
@@ -386,7 +425,7 @@ impl SettingsView {
             .children(Appearance::ALL.map(|a| Tab::new().label(a.label())))
             .on_click(cx.listener(|this, ix: &usize, window, cx| this.set_appearance(Appearance::ALL[*ix], window, cx)));
         let muted = cx.theme().muted_foreground;
-        let section = |title: &'static str, group: Div| {
+        let section = |title: Cow<'static, str>, group: Div| {
             v_flex().gap_2().child(div().px_1().text_xs().font_semibold().text_color(muted).child(title)).child(group)
         };
         v_flex()
@@ -395,29 +434,39 @@ impl SettingsView {
             .overflow_y_scroll()
             .p_6()
             .gap_5()
-            .child(div().text_xl().font_semibold().child("General"))
+            .child(div().text_xl().font_semibold().child(t!("General")))
             .child(section(
-                "Interface",
+                t!("Interface"),
                 group(
-                    [setting_row("Appearance", "How Worship Badi's own windows look. Slides use their theme.", tabs, cx)
-                        .into_any_element()],
+                    [
+                        setting_row(t!("Appearance"), t!("How Worship Badi's own windows look. Slides use their theme."), tabs, cx)
+                            .into_any_element(),
+                        setting_row(
+                            t!("Language"),
+                            t!("For menus, buttons and messages. Songs and Bible text are never translated. Open and save \
+                                panels follow the Mac's language."),
+                            language,
+                            cx,
+                        )
+                        .into_any_element(),
+                    ],
                     cx,
                 ),
             ))
             .child(section(
-                "Song slides",
+                t!("Song slides"),
                 group(
                     [
                         setting_row(
-                            "Lines per slide",
-                            "Longer song slides are split evenly. 0 = no limit.",
-                            div().w(px(120.)).child(NumberInput::new(&self.lines).small().accessibility_label("Lines per slide")),
+                            t!("Lines per slide"),
+                            t!("Longer song slides are split evenly. 0 = no limit."),
+                            div().w(px(120.)).child(NumberInput::new(&self.lines).small().accessibility_label(t!("Lines per slide"))),
                             cx,
                         )
                         .into_any_element(),
                         setting_row(
-                            "CCLI licence number",
-                            "Shown in the copyright line on each song's first slide.",
+                            t!("CCLI licence number"),
+                            t!("Shown in the copyright line on each song's first slide."),
                             div().w(px(200.)).child(Input::new(&self.ccli).small()),
                             cx,
                         )
@@ -427,11 +476,12 @@ impl SettingsView {
                 ),
             ))
             .child(section(
-                "Output",
+                t!("Output"),
                 group(
                     [setting_row(
-                        "Logo theme",
-                        "L or Logo in the toolbar shows this theme's background, with no text. Give a theme your church's logo as its background.",
+                        t!("Logo theme"),
+                        t!("L or Logo in the toolbar shows this theme's background, with no text. Give a theme your church's \
+                            logo as its background."),
                         logo_picker,
                         cx,
                     )
@@ -439,14 +489,14 @@ impl SettingsView {
                     cx,
                 ),
             ))
-            .child(section("Overlay", div().child(self.overlay.clone())))
+            .child(section(t!("Overlay"), div().child(self.overlay.clone())))
             .child(section(
-                "Sermon Listener",
+                t!("Sermon Listener"),
                 group(
                     [setting_row(
-                        "Language",
-                        "Recognized on this Mac only: audio never leaves it and nothing is recorded. The list shows the \
-                         dictation languages installed under System Settings → Keyboard → Dictation that work offline.",
+                        t!("Language"),
+                        t!("Recognized on this Mac only: audio never leaves it and nothing is recorded. The list shows the \
+                            dictation languages installed under System Settings → Keyboard → Dictation that work offline."),
                         listener_language,
                         cx,
                     )
@@ -454,15 +504,15 @@ impl SettingsView {
                     cx,
                 ),
             ))
-            .child(section("Captions", div().child(self.captions.clone())))
+            .child(section(t!("Captions"), div().child(self.captions.clone())))
             .child(section(
-                "Song usage",
+                t!("Song usage"),
                 group(
                     [setting_row(
-                        "Song usage report",
-                        "Songs shown on the output, once per song per day, as a CSV file for your CCLI report.",
+                        t!("Song usage report"),
+                        t!("Songs shown on the output, once per song per day, as a CSV file for your CCLI report."),
                         Button::new("export-usage")
-                            .label("Export…")
+                            .label(t!("Export…"))
                             .small()
                             .outline()
                             .on_click(cx.listener(|this, _, window, cx| this.export_song_usage(window, cx))),
@@ -491,25 +541,25 @@ impl SettingsView {
             .child(
             SidebarMenu::new()
                 .child(
-                    SidebarMenuItem::new("General")
+                    SidebarMenuItem::new(t!("General"))
                         .icon(IconName::Settings)
                         .active(page == Section::General)
                         .on_click(cx.listener(|this, _, window, cx| this.show(Section::General, window, cx))),
                 )
                 .child(
-                    SidebarMenuItem::new("Library")
+                    SidebarMenuItem::new(t!("Library"))
                         .icon(IconName::Folder)
                         .active(page == Section::Library)
                         .on_click(cx.listener(|this, _, window, cx| this.show(Section::Library, window, cx))),
                 )
                 .child(
-                    SidebarMenuItem::new("Outputs")
+                    SidebarMenuItem::new(t!("Outputs"))
                         .icon(IconName::Monitor)
                         .active(page == Section::Outputs)
                         .on_click(cx.listener(|this, _, window, cx| this.show(Section::Outputs, window, cx))),
                 )
                 .child(
-                    SidebarMenuItem::new("Themes")
+                    SidebarMenuItem::new(t!("Themes"))
                         .icon(IconName::Palette)
                         .active(page == Section::Themes(None))
                         .on_click(cx.listener(|this, _, window, cx| this.show(Section::Themes(None), window, cx))),
@@ -550,7 +600,7 @@ fn group(rows: impl IntoIterator<Item = AnyElement>, cx: &App) -> Div {
         .children(rows.into_iter().enumerate().map(|(i, row)| div().when(i > 0, |d| d.border_t_1().border_color(border)).child(row)))
 }
 
-fn setting_row(title: &'static str, help: &'static str, control: impl IntoElement, cx: &App) -> Div {
+fn setting_row(title: impl Into<SharedString>, help: impl Into<SharedString>, control: impl IntoElement, cx: &App) -> Div {
     h_flex()
         .px_4()
         .py_3()
@@ -560,8 +610,8 @@ fn setting_row(title: &'static str, help: &'static str, control: impl IntoElemen
                 .flex_1()
                 .min_w_0()
                 .gap_0p5()
-                .child(div().text_sm().child(title))
-                .child(div().text_xs().text_color(cx.theme().muted_foreground).child(help)),
+                .child(div().text_sm().child(title.into()))
+                .child(div().text_xs().text_color(cx.theme().muted_foreground).child(help.into())),
         )
         .child(control)
 }

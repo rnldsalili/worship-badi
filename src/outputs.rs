@@ -5,18 +5,22 @@ use crate::layers::Layers;
 use crate::output::Live;
 use crate::theme::{Background, Theme};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::sync::Arc;
 
+// The built-in looks' names are saved in `outputs` as they are; only their display is translated
+// (`look_label`).
 /// The look every output starts with: the slides as they are.
-pub const FULL: &str = "Full";
-const LOWER_THIRD: &str = "Lower third on green";
-const TEXT_ONLY: &str = "Text only";
+pub const FULL: &str = tk!("Full");
+const LOWER_THIRD: &str = tk!("Lower third on green");
+const TEXT_ONLY: &str = tk!("Text only");
 /// The preset theme "Lower third on green" draws in, found by name: renamed or deleted, the look
 /// keeps the slide's own theme.
 const LOWER_THIRD_THEME: &str = "Lower third";
 const BUILT_IN: [&str; 3] = [FULL, LOWER_THIRD, TEXT_ONLY];
 /// OBS's chroma key presets, so the key colour matches the filter's without typing a value.
-pub const KEY_COLOURS: [(u32, &str); 3] = [(0x00ff00, "Green"), (0x0000ff, "Blue"), (0xff00ff, "Magenta")];
+/// Names are translation keys.
+pub const KEY_COLOURS: [(u32, &str); 3] = [(0x00ff00, tk!("Green")), (0x0000ff, tk!("Blue")), (0xff00ff, tk!("Magenta"))];
 
 /// Where an output shows.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,13 +81,15 @@ pub enum Backdrop {
 }
 
 impl Backdrop {
+    /// With translation keys for their names (`t!(label)` shows one).
     pub const ALL: [(Backdrop, &str); 4] = [
-        (Backdrop::Theme, "As the theme says"),
-        (Backdrop::Black, "Black"),
-        (Backdrop::Chroma, "Chroma key"),
-        (Backdrop::Transparent, "Transparent"),
+        (Backdrop::Theme, tk!("As the theme says")),
+        (Backdrop::Black, tk!("Black")),
+        (Backdrop::Chroma, tk!("Chroma key")),
+        (Backdrop::Transparent, tk!("Transparent")),
     ];
 
+    /// The name's translation key.
     pub fn label(self) -> &'static str {
         Self::ALL.iter().find(|(b, _)| *b == self).map_or("", |(_, l)| l)
     }
@@ -194,6 +200,11 @@ pub fn all_looks(own: &[Look], themes: &[Arc<Theme>]) -> Vec<Look> {
 /// Whether `name` is one of the looks the app comes with, which can't be edited.
 pub fn built_in(name: &str) -> bool {
     BUILT_IN.contains(&name)
+}
+
+/// A look's name as shown: a built-in look's in the app's language, the user's own as typed.
+pub fn look_label(name: &str) -> Cow<'_, str> {
+    if built_in(name) { t!(name) } else { name.into() }
 }
 
 /// The look called `name` in `all_looks`, else "Full".

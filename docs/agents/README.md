@@ -28,11 +28,12 @@ Do not read every doc by default. Search a symbol or path first and read its own
 | Table, column, migration, settings key, media folder, queries, full-text search (FTS5), CSV | [data.md](data.md) | `src/db.rs` |
 | What the output shows, fades, black/clear, layer order, font fitting, previews, thumbnails, projector window, projector disconnect/reconnect, video backgrounds | [rendering.md](rendering.md) | `src/output.rs`, `src/layers.rs`, `src/video.rs` |
 | Operator window, key bindings, Keyboard Shortcuts sheet (⌘/), slide list, cue/live, Settings window, notifications, appearance, accessibility | [ui.md](ui.md) | `src/operator/`, `src/settings/mod.rs` |
+| User-visible text, `t!`/`tk!`, `locales/`, translations, Language setting, glossary, add a language | [i18n.md](i18n.md) | `src/i18n.rs`, `locales/` |
 | Build, run, tests, clippy, formatting, scratch library, video test, project skills | [development.md](development.md) | `Cargo.toml`, `tests/`, `examples/` |
 | Release, app bundle, dmg, signing, entitlements, usage descriptions, notarization, bundle id, minimum macOS, app icon | [release.md](../release.md) | `scripts/bundle.sh`, `scripts/make-icon.sh`, `assets/icon/` |
 | Update context, classify docs, fix stale information | [maintain-docs skill](../../.agents/skills/maintain-docs/SKILL.md), [documentation.md](documentation.md) | `docs/agents`, `docs/features` |
 
-Cross-cutting tasks combine topics: a new setting → data + ui; a new theme field → [themes](../features/themes.md) + data + rendering; a new key → ui (its `SHORTCUTS` row) + the root `README.md` key table.
+Cross-cutting tasks combine topics: a new setting → data + ui (+ i18n for its labels); a new theme field → [themes](../features/themes.md) + data + rendering; a new key → ui (its `SHORTCUTS` row) + the root `README.md` key table.
 
 ## Feature docs
 
@@ -77,6 +78,7 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | `src/listener.rs`, `src/operator/listener.rs`, `src/settings/captions.rs` | [listener.md](../features/listener.md) |
 | `src/media.rs`, `src/operator/media.rs` | [media.md](../features/media.md) |
 | `src/songfile.rs`, `src/songimport/`, `src/backup.rs`, `src/settings/library.rs`, `src/duplicates.rs`, `src/settings/duplicates.rs` | [library-files.md](../features/library-files.md) |
+| `src/i18n.rs`, `locales/`, `build.rs`, `assets/lproj/` | [i18n.md](i18n.md) |
 | `Cargo.toml`, `rust-toolchain.toml` | [development.md](development.md) |
 | `scripts/`, `assets/icon/`, `assets/logo/` | [release.md](../release.md) |
 | `README.md` (repo root) | User-facing usage; update its key table and *Use* section when behavior changes |

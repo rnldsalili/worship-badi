@@ -113,13 +113,15 @@ pub enum Corner {
 }
 
 impl Corner {
+    /// With translation keys for their names (`t!(label)` shows one).
     pub const ALL: [(Corner, &'static str); 4] = [
-        (Corner::TopLeft, "Top left"),
-        (Corner::TopRight, "Top right"),
-        (Corner::BottomLeft, "Bottom left"),
-        (Corner::BottomRight, "Bottom right"),
+        (Corner::TopLeft, tk!("Top left")),
+        (Corner::TopRight, tk!("Top right")),
+        (Corner::BottomLeft, tk!("Bottom left")),
+        (Corner::BottomRight, tk!("Bottom right")),
     ];
 
+    /// The name's translation key.
     pub fn label(self) -> &'static str {
         Self::ALL.iter().find(|(c, _)| *c == self).map_or("", |(_, l)| l)
     }

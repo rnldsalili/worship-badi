@@ -73,16 +73,17 @@ pub fn find(songs: &[Song]) -> Vec<Group> {
             continue;
         }
         let points = if title { 40. } else if alt { 30. } else { 0. } + 60. * alike;
+        // Shown in Settings → Library → Find duplicates, so in the app's language.
         let mut why = vec![];
         if title {
-            why.push("Same title".to_string());
+            why.push(t!("Same title"));
         } else if alt {
-            why.push("Same alternate title".to_string());
+            why.push(t!("Same alternate title"));
         }
         if opening {
-            why.push(if why.is_empty() { "Same opening lines" } else { "same opening lines" }.to_string());
+            why.push(if why.is_empty() { t!("Same opening lines") } else { t!("same opening lines") });
         }
-        why.push(format!("lyrics {}% alike", (alike * 100.).round()));
+        why.push(t!("lyrics %{percent}% alike", percent = (alike * 100.).round()));
         edges.push((a, b, points.round() as u8, why.join(" · ")));
     }
     // Stable result whatever the hash order: the strongest edge first.

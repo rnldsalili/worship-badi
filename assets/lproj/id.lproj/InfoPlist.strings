@@ -1,0 +1,4 @@
+/* Machine-written translation of the Info.plist usage texts in scripts/bundle.sh: native speakers should review it
+   (docs/agents/i18n.md). Update it whenever the English there changes. */
+"NSMicrophoneUsageDescription" = "Pendengar Khotbah mendengarkan referensi Alkitab yang diucapkan pengkhotbah. Audio dikenali hanya di Mac ini; tidak ada yang direkam atau dikirim.";
+"NSSpeechRecognitionUsageDescription" = "Pendengar Khotbah mengubah khotbah menjadi teks di Mac ini untuk menemukan referensi Alkitab. Pengenalan berjalan di perangkat; tidak ada yang direkam atau dikirim.";

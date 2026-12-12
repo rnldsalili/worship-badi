@@ -102,15 +102,21 @@ pub fn read_all(paths: &[PathBuf]) -> (Vec<Song>, Vec<String>) {
 
 /// "Imported 42 songs, skipped 3 duplicates, 2 files couldn't be read: a.txt, b.xml".
 pub fn import_summary(added: usize, duplicates: usize, failed: &[String]) -> String {
-    let count = |n: usize, one: &str, many: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {many}") };
-    let mut s = format!("Imported {}", count(added, "song", "songs"));
+    let mut parts = vec![if added == 1 { t!("Imported 1 song") } else { t!("Imported %{count} songs", count = added) }];
     if duplicates > 0 {
-        s += &format!(", skipped {}", count(duplicates, "duplicate", "duplicates"));
+        parts.push(match duplicates {
+            1 => t!("skipped 1 duplicate"),
+            n => t!("skipped %{count} duplicates", count = n),
+        });
     }
     if !failed.is_empty() {
-        s += &format!(", {} couldn't be read: {}", count(failed.len(), "file", "files"), failed.join(", "));
+        let files = failed.join(", ");
+        parts.push(match failed.len() {
+            1 => t!("1 file couldn't be read: %{files}", files = files),
+            n => t!("%{count} files couldn't be read: %{files}", count = n, files = files),
+        });
     }
-    s
+    parts.join(", ")
 }
 
 /// Writes each song into `dir` as `<title>.xml` (OpenLyrics). Never replaces a file: a taken name

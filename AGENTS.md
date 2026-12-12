@@ -16,6 +16,7 @@ Start with [docs/agents/README.md](docs/agents/README.md), then load only the to
 - **Privacy:** the app sends nothing anywhere. No network calls, telemetry or update checks. Diagnostics stay in local log files ([architecture](docs/agents/architecture.md#diagnostics)).
 - **Library schema:** migrations are append-only, gated on `PRAGMA user_version`. Never edit a shipped migration; add the next one. A new `Theme` field needs a serde default, because themes are stored as JSON ([data](docs/agents/data.md)).
 - `src/video.rs` must not use `crate::` paths: `tests/video.rs` and `examples/video_demo.rs` include it with `#[path]`.
+- **User-visible text** goes through `t!` with the English text as its key and a line in every language in `locales/`; never translate user content or anything stored or parsed ([i18n](docs/agents/i18n.md)).
 - **Formatting:** there is no rustfmt config and the tree is not rustfmt-clean. Never run `cargo fmt` over the repo; match the surrounding style (lines up to about 120 columns).
 
 ## Project skills

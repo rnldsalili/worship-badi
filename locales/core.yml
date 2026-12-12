@@ -1,0 +1,244 @@
+_version: 2
+
+# Text made in src/ root modules (outputs.rs, layers.rs, db.rs, duplicates.rs, songfile.rs, operator display names).
+# Machine-written translations: native speakers should review them (docs/agents/i18n.md).
+
+"Full":
+  en: "Full"
+  fil: "Buo"
+  es: "Completo"
+  pt-BR: "Completo"
+  ko: "전체"
+  id: "Penuh"
+
+"Lower third on green":
+  en: "Lower third on green"
+  fil: "Lower third sa berde"
+  es: "Tercio inferior sobre verde"
+  pt-BR: "Terço inferior no verde"
+  ko: "하단 자막 (초록 배경)"
+  id: "Lower third di atas hijau"
+
+"Text only":
+  en: "Text only"
+  fil: "Teksto lang"
+  es: "Solo texto"
+  pt-BR: "Só texto"
+  ko: "텍스트만"
+  id: "Teks saja"
+
+"As the theme says":
+  en: "As the theme says"
+  fil: "Ayon sa tema"
+  es: "Según el tema"
+  pt-BR: "Conforme o tema"
+  ko: "테마대로"
+  id: "Sesuai tema"
+
+"Chroma key":
+  en: "Chroma key"
+  fil: "Chroma key"
+  es: "Croma"
+  pt-BR: "Chroma key"
+  ko: "크로마키"
+  id: "Chroma key"
+
+"Green":
+  en: "Green"
+  fil: "Berde"
+  es: "Verde"
+  pt-BR: "Verde"
+  ko: "초록"
+  id: "Hijau"
+
+"Blue":
+  en: "Blue"
+  fil: "Asul"
+  es: "Azul"
+  pt-BR: "Azul"
+  ko: "파랑"
+  id: "Biru"
+
+"Magenta":
+  en: "Magenta"
+  fil: "Magenta"
+  es: "Magenta"
+  pt-BR: "Magenta"
+  ko: "마젠타"
+  id: "Magenta"
+
+"author":
+  en: "author"
+  fil: "may-akda"
+  es: "autor"
+  pt-BR: "autor"
+  ko: "작가"
+  id: "penulis"
+
+"copyright":
+  en: "copyright"
+  fil: "copyright"
+  es: "derechos de autor"
+  pt-BR: "direitos autorais"
+  ko: "저작권"
+  id: "hak cipta"
+
+"CCLI number":
+  en: "CCLI number"
+  fil: "numero ng CCLI"
+  es: "número CCLI"
+  pt-BR: "número CCLI"
+  ko: "CCLI 번호"
+  id: "nomor CCLI"
+
+"key":
+  en: "key"
+  fil: "tono"
+  es: "tono"
+  pt-BR: "tom"
+  ko: "키"
+  id: "kunci nada"
+
+"tags":
+  en: "tags"
+  fil: "mga tag"
+  es: "etiquetas"
+  pt-BR: "tags"
+  ko: "태그"
+  id: "tag"
+
+"song book":
+  en: "song book"
+  fil: "aklat ng kanta"
+  es: "cancionero"
+  pt-BR: "cancioneiro"
+  ko: "곡집"
+  id: "buku lagu"
+
+"song book number":
+  en: "song book number"
+  fil: "numero sa aklat ng kanta"
+  es: "número en el cancionero"
+  pt-BR: "número no cancioneiro"
+  ko: "곡집 번호"
+  id: "nomor buku lagu"
+
+"alternate title":
+  en: "alternate title"
+  fil: "ibang pamagat"
+  es: "título alternativo"
+  pt-BR: "título alternativo"
+  ko: "다른 제목"
+  id: "judul alternatif"
+
+"notes":
+  en: "notes"
+  fil: "mga tala"
+  es: "notas"
+  pt-BR: "notas"
+  ko: "메모"
+  id: "catatan"
+
+"translation":
+  en: "translation"
+  fil: "salin"
+  es: "traducción"
+  pt-BR: "tradução"
+  ko: "번역"
+  id: "terjemahan"
+
+"tempo":
+  en: "tempo"
+  fil: "tempo"
+  es: "tempo"
+  pt-BR: "andamento"
+  ko: "템포"
+  id: "tempo"
+
+"Same title":
+  en: "Same title"
+  fil: "Parehong pamagat"
+  es: "Mismo título"
+  pt-BR: "Mesmo título"
+  ko: "같은 제목"
+  id: "Judul sama"
+
+"Same alternate title":
+  en: "Same alternate title"
+  fil: "Parehong ibang pamagat"
+  es: "Mismo título alternativo"
+  pt-BR: "Mesmo título alternativo"
+  ko: "같은 다른 제목"
+  id: "Judul alternatif sama"
+
+"Same opening lines":
+  en: "Same opening lines"
+  fil: "Parehong unang linya"
+  es: "Mismas primeras líneas"
+  pt-BR: "Mesmas linhas iniciais"
+  ko: "같은 첫 소절"
+  id: "Baris awal sama"
+
+"same opening lines":
+  en: "same opening lines"
+  fil: "parehong unang linya"
+  es: "mismas primeras líneas"
+  pt-BR: "mesmas linhas iniciais"
+  ko: "같은 첫 소절"
+  id: "baris awal sama"
+
+"lyrics %{percent}% alike":
+  en: "lyrics %{percent}% alike"
+  fil: "%{percent}% magkatulad ang liriko"
+  es: "letras %{percent}% parecidas"
+  pt-BR: "letras %{percent}% parecidas"
+  ko: "가사 %{percent}% 일치"
+  id: "lirik %{percent}% mirip"
+
+"Imported 1 song":
+  en: "Imported 1 song"
+  fil: "Na-import ang 1 kanta"
+  es: "Se importó 1 canción"
+  pt-BR: "1 música importada"
+  ko: "1곡을 가져왔습니다"
+  id: "1 lagu diimpor"
+
+"Imported %{count} songs":
+  en: "Imported %{count} songs"
+  fil: "Na-import ang %{count} kanta"
+  es: "Se importaron %{count} canciones"
+  pt-BR: "%{count} músicas importadas"
+  ko: "%{count}곡을 가져왔습니다"
+  id: "%{count} lagu diimpor"
+
+"skipped 1 duplicate":
+  en: "skipped 1 duplicate"
+  fil: "nilaktawan ang 1 duplicate"
+  es: "se omitió 1 duplicado"
+  pt-BR: "1 duplicada ignorada"
+  ko: "중복 1곡은 건너뜀"
+  id: "1 duplikat dilewati"
+
+"skipped %{count} duplicates":
+  en: "skipped %{count} duplicates"
+  fil: "nilaktawan ang %{count} duplicate"
+  es: "se omitieron %{count} duplicados"
+  pt-BR: "%{count} duplicadas ignoradas"
+  ko: "중복 %{count}곡은 건너뜀"
+  id: "%{count} duplikat dilewati"
+
+"1 file couldn't be read: %{files}":
+  en: "1 file couldn't be read: %{files}"
+  fil: "hindi mabasa ang 1 file: %{files}"
+  es: "no se pudo leer 1 archivo: %{files}"
+  pt-BR: "1 arquivo não pôde ser lido: %{files}"
+  ko: "파일 1개를 읽지 못함: %{files}"
+  id: "1 file tidak bisa dibaca: %{files}"
+
+"%{count} files couldn't be read: %{files}":
+  en: "%{count} files couldn't be read: %{files}"
+  fil: "hindi mabasa ang %{count} file: %{files}"
+  es: "no se pudieron leer %{count} archivos: %{files}"
+  pt-BR: "%{count} arquivos não puderam ser lidos: %{files}"
+  ko: "파일 %{count}개를 읽지 못함: %{files}"
+  id: "%{count} file tidak bisa dibaca: %{files}"
