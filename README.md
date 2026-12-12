@@ -34,6 +34,14 @@ The library lives in `~/Library/Application Support/worship-badi/library.db`
   shows what is live and what is next. *Clear* (Esc) hides the text and keeps the
   background; *Black* (.) fades everything to black, and stays black while you move between
   slides until you press it again.
+
+  If the projector disconnects (a loose cable, a power cycle), the output window closes at once,
+  so it never lands on your own screen, and *Black* turns on. The toolbar shows *Projector
+  disconnected*, and your place in the song or passage is kept. When the same display comes
+  back (or, if you never picked one, any display other than yours), the output reopens on it,
+  still black. Press . or *Restore* when you want the audience to see it. Picking another
+  display meanwhile opens the output there. A change of resolution, or waking the Mac, refits
+  the output to its display.
 - **Settings** (⌘,, or the gear): lines per song slide, CCLI licence number, light or dark appearance, and the themes.
   Changes show on the output straight away.
 - **Song usage**: each song shown on the output is noted once per day. *Export…* under

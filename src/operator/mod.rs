@@ -1,4 +1,5 @@
 //! The operator window: library, slide list, live control and previews.
+mod output_window;
 mod scripture;
 mod songs;
 
@@ -94,6 +95,10 @@ pub struct Operator {
     output: Option<AnyWindowHandle>,
     /// UUID of the display chosen for output, remembered in settings.
     output_display: Option<String>,
+    /// UUID of the display the borderless output covers, to notice it going away.
+    output_cover: Option<String>,
+    /// The output should be open but its display is missing: it reopens, black, when it's back.
+    output_waiting: bool,
     tab: usize,
 
     song_search: Entity<InputState>,
@@ -156,6 +161,8 @@ impl Operator {
             live: cx.new(|_| Live::default()),
             output: None,
             output_display,
+            output_cover: None,
+            output_waiting: false,
             tab: 0,
             song_search,
             songs: vec![],
@@ -188,6 +195,7 @@ impl Operator {
         this.live.update(cx, |live, _| live.theme = theme);
         this.reload_songs(cx);
         this.reload_bibles(last_bible, window, cx);
+        Self::watch_displays(window, cx);
         this
     }
 
@@ -416,6 +424,10 @@ impl Operator {
     }
 
     fn toggle_output(&mut self, _: &ToggleOutput, window: &mut Window, cx: &mut Context<Self>) {
+        // Waiting for the projector: stop waiting rather than open on the operator's screen.
+        if std::mem::take(&mut self.output_waiting) {
+            return cx.notify();
+        }
         if let Some(handle) = self.output.take()
             && handle.update(cx, |_, window, _| window.remove_window()).is_ok()
         {
@@ -453,17 +465,22 @@ impl Operator {
             }
         };
         let live = self.live.clone();
+        let sync = Self::output_sync(window, cx);
         let task = cx.open_window(options, move |window, cx| {
             if !on_operator_screen {
                 crate::output::cover_screen(window);
+                // macOS moves windows off a screen that goes away, maybe over the operator's controls.
+                window.observe_window_display(move |_, cx| cx.defer(sync.clone())).detach();
             }
             cx.new(|cx| OutputView::new(live, cx))
         });
+        let cover = (!on_operator_screen).then(|| output_window::display_uuid(&display)).flatten();
         cx.spawn_in(window, async move |this, cx| {
             let handle = task.await;
             this.update_in(cx, |this, window, cx| {
                 if let Some(handle) = this.report(handle, window, cx) {
                     this.output = Some(handle.into());
+                    this.output_cover = cover;
                 }
                 cx.notify();
             })
@@ -477,10 +494,9 @@ impl Operator {
             self.report(saved, window, cx);
         }
         self.output_display = uuid;
-        // Move an open output to the new display.
-        if let Some(handle) = self.output.take()
-            && handle.update(cx, |_, window, _| window.remove_window()).is_ok()
-        {
+        // Move an open output, or one waiting for its projector, to the new display.
+        let open = self.output.take().is_some_and(|h| h.update(cx, |_, window, _| window.remove_window()).is_ok());
+        if open || std::mem::take(&mut self.output_waiting) {
             self.open_output(window, cx);
         }
         cx.notify();
@@ -490,6 +506,7 @@ impl Operator {
 
     fn render_toolbar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let open = self.output_open(cx);
+        let waiting = self.output_waiting;
         let target = self.output_target(cx);
         let primary = cx.primary_display().map(|d| d.id());
         let display_name = move |ix: usize, d: &std::rc::Rc<dyn PlatformDisplay>| {
@@ -514,9 +531,9 @@ impl Operator {
             .child(
                 Button::new("output")
                     .small()
-                    .icon(if open { IconName::MonitorOff } else { IconName::MonitorPlay })
-                    .label(if open { "Hide output" } else { "Show output" })
-                    .when(!open, |b| b.primary())
+                    .icon(if open || waiting { IconName::MonitorOff } else { IconName::MonitorPlay })
+                    .label(if open || waiting { "Hide output" } else { "Show output" })
+                    .when(!open && !waiting, |b| b.primary())
                     .tooltip("Show or hide the projection window (⌘⇧O)")
                     .on_click(cx.listener(|this, _, window, cx| this.toggle_output(&ToggleOutput, window, cx))),
             )
@@ -567,7 +584,7 @@ impl Operator {
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_black(cx))),
             )
             .child(div().flex_1())
-            .child(status_badge(open, self.cleared, live.black, live.text.is_empty(), cx))
+            .child(status_badge(open, waiting, self.cleared, live.black, live.text.is_empty(), cx))
             .child(
                 Button::new("settings")
                     .small()
@@ -965,7 +982,11 @@ impl Operator {
                     div()
                         .text_xs()
                         .text_color(cx.theme().muted_foreground)
-                        .child("Output window is hidden. Press ⌘⇧O to show it."),
+                        .child(if self.output_waiting {
+                            "Waiting for the projector. The output comes back black when it reconnects."
+                        } else {
+                            "Output window is hidden. Press ⌘⇧O to show it."
+                        }),
                 )
             })
             .child(div().pt_2().child(heading("NEXT")))
@@ -1087,8 +1108,9 @@ fn tag(text: &'static str, bg: Hsla, fg: Hsla) -> Div {
         .child(text)
 }
 
-fn status_badge(open: bool, cleared: bool, black: bool, empty: bool, cx: &App) -> impl IntoElement {
+fn status_badge(open: bool, waiting: bool, cleared: bool, black: bool, empty: bool, cx: &App) -> impl IntoElement {
     let (color, text): (Hsla, &str) = match (open, black, cleared, empty) {
+        _ if waiting => (cx.theme().warning, "Projector disconnected"),
         (false, ..) => (cx.theme().muted_foreground, "Output hidden"),
         (true, true, ..) => (gpui_kit::black(), "Black"),
         (true, false, true, _) => (cx.theme().warning, "Cleared"),
