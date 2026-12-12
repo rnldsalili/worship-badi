@@ -149,8 +149,9 @@ pub struct Operator {
     /// Service orders (id, name), newest first, and the open one (`service` setting).
     services: Vec<(i64, String)>,
     service_id: Option<i64>,
-    /// Name field of the open service.
+    /// Name field of the open service, shown in place of its title while renaming.
     service_name: Entity<InputState>,
+    renaming: bool,
     /// The open service's items, in order.
     service: Vec<service::Entry>,
     service_scroll: ScrollHandle,
@@ -250,6 +251,7 @@ impl Operator {
             services: vec![],
             service_id: None,
             service_name,
+            renaming: false,
             service: vec![],
             service_scroll: ScrollHandle::new(),
             service_sel: None,
@@ -754,6 +756,9 @@ impl Operator {
             Some(p) => format!("{} · {p}", self.item_subtitle).into(),
             None => self.item_subtitle.clone(),
         };
+        // A song or passage from Songs or Bible, or one taken out of the service since (REMOVED).
+        let addable = self.loaded_item.is_none_or(|id| id == service::REMOVED)
+            && (self.song.is_some() || self.chapter.is_some());
         let header = (!self.item_title.is_empty()).then(|| h_flex()
             .gap_2()
             .px_3()
@@ -796,13 +801,13 @@ impl Operator {
                         .on_click(cx.listener(|this, _, window, cx| this.step_chapter(1, window, cx))),
                 )
             })
-            .when(self.loaded_item.is_none() && (self.song.is_some() || self.chapter.is_some()), |d| {
+            .when(addable, |d| {
                 d.child(
                     Button::new("add-to-service")
                         .small()
                         .ghost()
                         .icon(IconName::ListPlus)
-                        .accessibility_label("Add to service")
+                        .label("Add to service")
                         .tooltip("Add to the service, after the selected item")
                         .on_click(cx.listener(|this, _, window, cx| this.add_loaded(window, cx))),
                 )

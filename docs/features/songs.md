@@ -33,6 +33,7 @@ Lyrics → slides, the song editor and search, the copyright footer, and the son
 
 - ⌘N or *+* starts a new song; ⌘S saves; a title is required (`save_song` rejects an empty one). `id == 0` means unsaved.
 - Search matches title, author or lyrics, case-insensitive, ranked: title starts with the query, title contains it, author, lyrics only; then by title. ↑/↓ and Enter cue a song.
+- Right-click a song row for *Add to service*: added without loading it ([services](services.md#adding-items)).
 - A song's theme is `theme_id` (None = the default song theme); see [themes](themes.md).
 
 ## Footer

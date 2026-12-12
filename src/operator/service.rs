@@ -4,6 +4,7 @@ use crate::bible::Reference;
 use crate::db::ServiceItem;
 use gpui_kit::component::Disableable;
 use gpui_kit::component::button::ButtonVariant;
+use gpui_kit::base::input::Escape;
 use gpui_kit::component::input::{InputEvent, NumberInput, Textarea, TextareaState};
 use gpui_kit::component::time_field::{HourCycle, TimeField, TimeFieldState};
 use objc2::rc::Retained;
@@ -19,7 +20,7 @@ const MAX_MINUTES: u32 = 999;
 
 /// `loaded_item` / `live_item` of an item taken out of the service. Never a real id (rowids start
 /// at 1), so it can't match an item added later that reuses the old id.
-const REMOVED: i64 = 0;
+pub(super) const REMOVED: i64 = 0;
 
 /// A service row being dragged to a new place; `ix` is where it started.
 #[derive(Clone)]
@@ -117,14 +118,14 @@ impl Operator {
             self.service_sel = None;
             self.service_resume = None;
             self.loaded_item = None;
+            // The field holds the old service's name: committing it would rename this one.
+            self.renaming = false;
         }
         self.service_id = id;
         if let Some(id) = id {
             let saved = self.db.set_setting("service", &id.to_string());
             self.report(saved, window, cx);
         }
-        let name = self.service_label();
-        self.service_name.update(cx, |s, cx| s.set_value(name, window, cx));
         self.refresh_service(window, cx);
     }
 
@@ -192,8 +193,9 @@ impl Operator {
         ids
     }
 
+    /// A new service named after today's date ("Sunday, 13 December 2026", " (2)" if taken).
     fn new_service(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<i64> {
-        let id = self.report(self.db.create_service("New service"), window, cx)?;
+        let id = self.report(self.db.create_service(&unique_name(&today_label(), &self.services)), window, cx)?;
         self.reload_services(Some(id), window, cx);
         Some(id)
     }
@@ -201,37 +203,64 @@ impl Operator {
     /// New service from the menu: name it straight away.
     fn start_new_service(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.new_service(window, cx).is_some() {
-            self.service_name.update(cx, |s, cx| {
-                s.focus(window, cx);
-                s.select_all(window, cx);
-            });
+            self.start_rename(window, cx);
         }
+    }
+
+    /// Duplicate in the services menu: a copy of the open service, opened and being named.
+    fn duplicate_service(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.service_id else { return };
+        let name = unique_name(&format!("{} copy", self.service_label()), &self.services);
+        if let Some(copy) = self.report(self.db.duplicate_service(id, &name), window, cx) {
+            self.reload_services(Some(copy), window, cx);
+            self.start_rename(window, cx);
+        }
+    }
+
+    /// Swaps the service title for its name field, focused with the name selected.
+    fn start_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.service_id.is_none() {
+            return;
+        }
+        self.renaming = true;
+        let name = self.service_label();
+        self.service_name.update(cx, |s, cx| {
+            s.set_value(name, window, cx);
+            s.focus(window, cx);
+            s.select_all(window, cx);
+        });
+        cx.notify();
+    }
+
+    /// Back to the title. `commit` (Enter, leaving the field) saves the typed name, unless it is
+    /// empty; Esc keeps the old one.
+    fn finish_rename(&mut self, commit: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !std::mem::take(&mut self.renaming) {
+            return;
+        }
+        let name = self.service_name.read(cx).value().trim().to_string();
+        if let Some(id) = self.service_id.filter(|_| commit && !name.is_empty() && name != self.service_label())
+            && self.report(self.db.rename_service(id, &name), window, cx).is_some()
+            && let Some(s) = self.services.iter_mut().find(|s| s.0 == id)
+        {
+            s.1 = name;
+        }
+        cx.notify();
     }
 
     pub(super) fn on_service_name(
         &mut self,
-        input: &Entity<InputState>,
+        _: &Entity<InputState>,
         event: &InputEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(id) = self.service_id else { return };
-        let name = input.read(cx).value().trim().to_string();
         match event {
-            // An empty name isn't saved, and comes back when the field loses focus.
-            InputEvent::Change if !name.is_empty() => {
-                if self.report(self.db.rename_service(id, &name), window, cx).is_some()
-                    && let Some(s) = self.services.iter_mut().find(|s| s.0 == id)
-                {
-                    s.1 = name;
-                }
-                cx.notify();
+            InputEvent::PressEnter { .. } => {
+                self.finish_rename(true, window, cx);
+                window.focus(&self.focus, cx);
             }
-            InputEvent::Blur if name.is_empty() => {
-                let name = self.service_label();
-                input.update(cx, |s, cx| s.set_value(name, window, cx));
-            }
-            InputEvent::PressEnter { .. } => window.focus(&self.focus, cx),
+            InputEvent::Blur => self.finish_rename(true, window, cx),
             _ => {}
         }
     }
@@ -276,19 +305,32 @@ impl Operator {
         Some(id)
     }
 
+    /// Adds a song or passage from the library like `add_item`, saying where it went. Loads
+    /// nothing.
+    pub(super) fn add_to_service(&mut self, item: Item, window: &mut Window, cx: &mut Context<Self>) -> Option<i64> {
+        let id = self.add_item(item, window, cx)?;
+        let at = self.ix_of(Some(id))?;
+        let before = at.checked_sub(1).map(|ix| self.service[ix].label.to_string());
+        let added = added_message(&self.service_label(), before.as_deref(), at + 1 == self.service.len());
+        window.push_notification(Notification::success(added), cx);
+        Some(id)
+    }
+
     /// "Add to service" in the slide header: the loaded song or passage, which then counts as
-    /// loaded from the service.
+    /// loaded from the service. Also puts it back once it was taken out (REMOVED).
     pub(super) fn add_loaded(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let item = match (&self.song, &self.chapter) {
             (Some(song), _) => Item::Song { song_id: song.id, title: song.title.clone() },
             (None, Some(ch)) => passage_item(ch, &self.item_title),
             _ => return,
         };
-        if let Some(id) = self.add_item(item, window, cx) {
+        if let Some(id) = self.add_to_service(item, window, cx) {
             self.loaded_item = Some(id);
             self.service_resume = Some(id);
-            let added = format!("Added to \"{}\"", self.service_label());
-            window.push_notification(Notification::success(added), cx);
+            // A live slide belongs to the loaded item.
+            if self.live_ix.is_some() {
+                self.live_item = Some(id);
+            }
         }
     }
 
@@ -802,9 +844,10 @@ impl Operator {
             .ghost()
             .icon(IconName::ChevronDown)
             .accessibility_label("Services")
-            .tooltip("Open, add or delete a service")
+            .tooltip("Open, add, rename or delete a service")
             .dropdown_menu(move |menu, _, _| {
-                let menu = services.iter().fold(menu, |menu, (id, name)| {
+                // A long list scrolls (opening on the checked one) instead of running off the window.
+                let menu = services.iter().fold(menu.scrollable(true), |menu, (id, name)| {
                     let (entity, id) = (entity.clone(), *id);
                     menu.item(PopupMenuItem::new(name.clone()).checked(Some(id) == current).on_click(
                         move |_, window, cx| {
@@ -812,23 +855,33 @@ impl Operator {
                         },
                     ))
                 });
-                let (new, delete) = (entity.clone(), entity.clone());
-                menu.separator()
-                    .item(PopupMenuItem::new("New service").on_click(move |_, window, cx| {
-                        _ = new.update(cx, |this, cx| this.start_new_service(window, cx));
+                type Act = fn(&mut Operator, &mut Window, &mut Context<Operator>);
+                let item = |menu: PopupMenu, label: SharedString, act: Act| {
+                    let entity = entity.clone();
+                    menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                        _ = entity.update(cx, |this, cx| act(this, window, cx));
                     }))
-                    .item(PopupMenuItem::new(format!("Delete \"{name}\"…")).on_click(move |_, window, cx| {
-                        _ = delete.update(cx, |this, cx| this.confirm_delete_service(window, cx));
-                    }))
+                };
+                let menu = item(menu.separator(), "New service".into(), Self::start_new_service);
+                let menu = item(menu, "Duplicate service".into(), Self::duplicate_service);
+                let menu = item(menu, "Rename…".into(), Self::start_rename);
+                item(menu.separator(), format!("Delete \"{name}\"…").into(), Self::confirm_delete_service)
             });
         let entity = cx.entity().downgrade();
         let add = Button::new("add-item")
             .small()
             .ghost()
             .icon(IconName::Plus)
-            .accessibility_label("Add a custom slide or countdown")
-            .tooltip("Add a custom slide or countdown")
+            .accessibility_label("Add to the service")
+            .tooltip("Add a song, passage, custom slide or countdown")
             .dropdown_menu(move |menu, _, _| {
+                // Songs and passages are added from their tab (right click, or Add to service).
+                let tab = |menu: PopupMenu, label: &'static str, tab: usize| {
+                    let entity = entity.clone();
+                    menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                        _ = entity.update(cx, |this, cx| this.set_tab(tab, window, cx));
+                    }))
+                };
                 let item = |menu: PopupMenu, label: &'static str, item: Item| {
                     let entity = entity.clone();
                     menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
@@ -838,8 +891,36 @@ impl Operator {
                 let custom = Item::Custom { title: String::new(), text: String::new(), theme_id: None };
                 let countdown =
                     Item::Countdown { label: "Service starts in".into(), minutes: 5, until: None, theme_id: None };
+                let menu = tab(tab(menu, "Song…", 0), "Bible passage…", 1).separator();
                 item(item(menu, "Custom slide", custom), "Countdown", countdown)
             });
+        let title = if self.renaming {
+            div()
+                .flex_1()
+                // Esc puts the old name back (the field passes Esc on).
+                .on_action(cx.listener(|this, _: &Escape, window, cx| {
+                    this.finish_rename(false, window, cx);
+                    window.focus(&this.focus, cx);
+                }))
+                .child(Input::new(&self.service_name).small())
+                .into_any_element()
+        } else {
+            v_flex()
+                .id("service-title")
+                .flex_1()
+                .min_w_0()
+                .h_6()
+                .px_1()
+                .justify_center()
+                .tooltip(|window, cx| Tooltip::new("Double-click to rename").build(window, cx))
+                .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                    if event.click_count() > 1 {
+                        this.start_rename(window, cx);
+                    }
+                }))
+                .child(div().font_semibold().truncate().child(self.service_label()))
+                .into_any_element()
+        };
 
         let on_air = on_air(self.output_open(cx), self.live.read(cx));
         let theme = cx.theme();
@@ -863,7 +944,7 @@ impl Operator {
                 h_flex()
                     .px_2()
                     .gap_1()
-                    .child(div().flex_1().child(Input::new(&self.service_name).small()))
+                    .child(title)
                     .child(switch)
                     .child(add),
             )
@@ -1034,8 +1115,8 @@ impl Operator {
                                 .text_sm()
                                 .text_color(theme.muted_foreground)
                                 .child(
-                                    "Load a song or passage and press Add to service in the slide header, \
-                                     or add a custom slide or countdown with +.",
+                                    "Add songs, passages, custom slides and countdowns with +. Or right-click \
+                                     a song or verse, or press Add to service above its slides.",
                                 ),
                         )
                     }),
@@ -1401,6 +1482,33 @@ fn time_label(until: u32) -> String {
     time_formatter().stringFromDate(&at).to_string()
 }
 
+/// Today's date as the user's locale writes it in full, without a time ("Sunday, 13 December 2026").
+fn today_label() -> String {
+    let formatter = NSDateFormatter::new();
+    formatter.setDateStyle(NSDateFormatterStyle::FullStyle);
+    formatter.setTimeStyle(NSDateFormatterStyle::NoStyle);
+    formatter.stringFromDate(&NSDate::now()).to_string()
+}
+
+/// `name`, or `name (2)`, `name (3)`… if a service is already called that.
+fn unique_name(name: &str, services: &[(i64, String)]) -> String {
+    let taken = |n: &str| services.iter().any(|s| s.1 == n);
+    if !taken(name) {
+        return name.to_string();
+    }
+    (2..).map(|n| format!("{name} ({n})")).find(|n| !taken(n)).unwrap_or_default()
+}
+
+/// The notification for an item added to `service`: where it went, after the item `before` it.
+fn added_message(service: &str, before: Option<&str>, last: bool) -> String {
+    match (before, last) {
+        (None, true) => format!("Added to \"{service}\""),
+        (None, false) => format!("Added to the top of \"{service}\""),
+        (Some(_), true) => format!("Added to the end of \"{service}\""),
+        (Some(before), false) => format!("Added to \"{service}\" after \"{before}\""),
+    }
+}
+
 /// Whether the user's locale writes times on a 12-hour clock (its pattern has an AM/PM field).
 fn twelve_hour() -> bool {
     time_formatter().dateFormat().to_string().contains('a')
@@ -1424,8 +1532,31 @@ fn clock_text(left: Duration) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{clock_text, custom_slides, left_until, parse_minutes, reinsert, resume_after_removal, step_index};
+    use super::{
+        added_message, clock_text, custom_slides, left_until, parse_minutes, reinsert, resume_after_removal, step_index,
+        unique_name,
+    };
     use std::time::Duration;
+
+    #[test]
+    fn service_names_are_unique() {
+        let services = |names: &[&str]| names.iter().map(|n| (1, n.to_string())).collect::<Vec<_>>();
+        assert_eq!(unique_name("Sunday", &services(&[])), "Sunday");
+        assert_eq!(unique_name("Sunday", &services(&["Sunday copy", "sunday"])), "Sunday");
+        assert_eq!(unique_name("Sunday", &services(&["Sunday"])), "Sunday (2)");
+        assert_eq!(unique_name("Sunday", &services(&["Sunday (2)", "Sunday"])), "Sunday (3)");
+        // A gap is filled.
+        assert_eq!(unique_name("Sunday", &services(&["Sunday", "Sunday (3)"])), "Sunday (2)");
+        assert_eq!(unique_name("Sunday copy", &services(&["Sunday", "Sunday copy"])), "Sunday copy (2)");
+    }
+
+    #[test]
+    fn added_message_says_where_it_went() {
+        assert_eq!(added_message("Sunday", None, true), "Added to \"Sunday\"");
+        assert_eq!(added_message("Sunday", None, false), "Added to the top of \"Sunday\"");
+        assert_eq!(added_message("Sunday", Some("Oceans"), true), "Added to the end of \"Sunday\"");
+        assert_eq!(added_message("Sunday", Some("Oceans"), false), "Added to \"Sunday\" after \"Oceans\"");
+    }
 
     #[test]
     fn minutes_are_whole_and_in_range() {

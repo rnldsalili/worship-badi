@@ -58,10 +58,14 @@ The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×
   reference (`John 3:16`, `jn 3:16-18`, `ps 23`, `1 cor 13:4-`) and press Enter, or click
   a book and chapter. A verse range shares slides where it fits. Anything that isn't a
   reference searches the text (exact phrase first).
-- **Service** (⌘3): plan a service order ahead of time. The name field renames the open
-  service; the menu beside it opens another, starts a new one or deletes this one (the open
-  one is remembered). *Add to service* (the list-plus button in the slide header) adds the
-  loaded song or passage after the selected item; *+* adds a custom slide (a name shown only
+- **Service** (⌘3): plan a service order ahead of time. The service's name is its title:
+  double-click it (or choose *Rename…* in the menu beside it) to rename, Enter to keep the
+  name, Esc to go back. The menu opens another service, starts a new one (named after today's
+  date), duplicates this one (to reuse last week's order) or deletes it (the open one is
+  remembered). Add a song or passage after the selected item by right-clicking it in Songs or
+  Bible (a song, a verse in the search results, or a chapter), or press *Add to service* in
+  the slide header to add what is loaded; the notice says where it went. *+* takes you to
+  Songs or Bible to find one, or adds a custom slide (a name shown only
   in the service list, text where a blank line starts a slide, and a theme; leave the text
   empty to show only the theme's image or video) or a countdown (a caption, and either *For*
   a number of minutes or *Until* a time of day; it starts when you show it and stops at 0:00,
