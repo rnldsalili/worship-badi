@@ -121,6 +121,7 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> AnyElement {
             ),
         ))
         .child(section("Automatic backups", auto_backup_rows(keep, cx)))
+        .child(section("Inbox", inbox_rows(cx)))
         .into_any_element()
 }
 
@@ -196,6 +197,62 @@ fn choose_backup_folder(window: &mut Window, cx: &mut App) {
             });
         })
         .detach();
+}
+
+/// The inbox folder (`inbox_dir`, empty = off): new service packages and song files in it are
+/// offered in the operator's Inbox menu ([crate::inbox]).
+fn inbox_rows(cx: &App) -> Div {
+    let dir = library(cx).0.setting("inbox_dir").ok().flatten().filter(|d| !d.is_empty());
+    let folder = dir.clone().unwrap_or_else(|| "Off".into());
+    group(
+        [setting_row(
+            "Inbox folder",
+            "Service packages and song files that arrive in this folder (shared with iCloud Drive, Dropbox or \
+             Syncthing) are listed in the toolbar's Inbox to import. Files there are never changed or deleted.",
+            h_flex()
+                .gap_2()
+                .max_w(px(360.))
+                .child(div().min_w_0().text_xs().truncate().text_color(cx.theme().muted_foreground).child(folder))
+                .child(
+                    Button::new("inbox-folder")
+                        .label("Choose…")
+                        .small()
+                        .outline()
+                        .on_click(|_, window, cx| choose_inbox_folder(window, cx)),
+                )
+                .when(dir.is_some(), |row| {
+                    row.child(Button::new("inbox-off").label("Turn off").small().outline().on_click(|_, window, cx| {
+                        set_inbox_dir("", window, cx);
+                    }))
+                }),
+            cx,
+        )
+        .into_any_element()],
+        cx,
+    )
+}
+
+fn choose_inbox_folder(window: &mut Window, cx: &mut App) {
+    let paths = cx.prompt_for_paths(PathPromptOptions {
+        files: false,
+        directories: true,
+        multiple: false,
+        prompt: Some("Choose".into()),
+    });
+    window
+        .spawn(cx, async move |cx| {
+            let Ok(Ok(Some(paths))) = paths.await else { return };
+            let Some(dir) = paths.into_iter().next() else { return };
+            _ = cx.update(|window, cx| set_inbox_dir(&dir.to_string_lossy(), window, cx));
+        })
+        .detach();
+}
+
+fn set_inbox_dir(dir: &str, window: &mut Window, cx: &mut App) {
+    if report(library(cx).0.set_setting("inbox_dir", dir), window, cx).is_some() {
+        window.refresh();
+        crate::inbox::changed(cx);
+    }
 }
 
 /// Automatic backups this run: one being written, and whether a failure was already shown.

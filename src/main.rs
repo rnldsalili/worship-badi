@@ -3,10 +3,12 @@ mod bible;
 mod command_url;
 mod db;
 mod diag;
+mod inbox;
 mod layers;
 mod library;
 mod operator;
 mod output;
+mod package;
 mod settings;
 mod song;
 mod songfile;
@@ -63,6 +65,7 @@ fn main() -> anyhow::Result<()> {
         let opened = gpui_kit::open_window(options, cx, move |window, cx| {
             settings::follow_system_appearance(window);
             settings::start_auto_backups(window.window_handle(), cx);
+            inbox::start(window.window_handle(), cx);
             cx.new(|cx| operator::Operator::new(db, window, cx))
         });
         cx.spawn(async move |cx| {
