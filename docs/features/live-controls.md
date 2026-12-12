@@ -31,7 +31,7 @@ The logo screen, quick text, the output lock, the test pattern, identifying disp
 - ⌘L / toolbar *Lock* (`ToggleLock`) flips `output_locked`; not saved. While locked the toolbar button reads *Output locked* in the danger style.
 - `locked_out` is the gate: called at the start of every action that changes the audience's screen (next/previous, first/last, slide clicks, section keys, `+`, Esc, logo, quick text, test pattern, identify, show/hide output, picking the output display, restarting a countdown). It shows one replaceable warning and returns true.
 - Not gated: Black (`.`), unlocking, cueing, loading items, searching, editing, the stage display, a running countdown's ticks, and display loss/return (`sync_output`).
-- `restyle` leaves `Live` alone while locked; unlocking calls `restyle`, so edits made meanwhile reach the output then.
+- `restyle` leaves `Live` alone while locked, and Settings → Outputs changes wait too; unlocking calls `restyle` and `outputs_changed`, so edits made meanwhile reach the outputs then.
 
 ## Transitions
 
@@ -54,7 +54,8 @@ The logo screen, quick text, the output lock, the test pattern, identifying disp
 
 ## Identify displays
 
-- Display menu → *Identify displays*: one `PopUp` (non-activating panel, `focus: false`) per display, centred, made borderless, showing the number and `display_name` used by the toolbar menus. All close after 3 s.
+- Display menu → *Identify displays*: one `PopUp` (non-activating panel, `focus: false`) per display, centred, made borderless, showing the number and `display_name` used by the toolbar menus, and the names of the enabled outputs on it or opening on it next (`outputs_by_display`). All close after 3 s.
+- Black, Clear, Clear all, the logo, quick text, the test pattern and the lock change the one shared `Live`, so they reach every output, each through its look ([outputs](outputs.md#looks)); Black on a chroma or transparent look empties it to the key instead.
 
 ## Tests
 

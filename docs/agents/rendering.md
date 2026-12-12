@@ -8,7 +8,7 @@ Read when: what the output shows, fades, clear/black, font fitting, previews and
 |---|---|---|
 | On-screen state | `Live` in [output.rs](../../src/output.rs) | Text, caption, footer, slide group, theme, black, layers, media |
 | Output layers | [layers.rs](../../src/layers.rs) | Message band/ticker, corner overlay, live captions, Clear background ([live controls](../features/live-controls.md#output-layers), [captions](../features/listener.md#captions)) |
-| Projector window | `OutputView` | Observes `Live`; animates text transitions, crossfades background and the black overlay |
+| Projector window | `OutputView` | Observes its output's `Live` (the shared one through a look); animates text transitions, crossfades background and the black overlay |
 | Shared renderer | `render_slide`, `render_background`, `render_text` | Used by the output, operator preview, thumbnails and the theme editor |
 | Full-screen cover | `cover_screen` | AppKit: borderless window over the whole screen, menu bar included |
 | Video backgrounds and media videos | `video_layer`, `media_video` in [video.rs](../../src/video.rs) | AVFoundation decode, drawn with GPUI `surface`; also plays background audio |
@@ -37,18 +37,18 @@ Read when: what the output shows, fades, clear/black, font fitting, previews and
 
 ## Projector window
 
-- Target display: the saved `output_display` UUID, else the first non-primary display, else the only one.
+- Several outputs ([outputs](../features/outputs.md)), each its own `OutputView` fed the shared `Live` through its look (`feed_outputs`); never add a second drawing path for a look. Displays: `assign` (a chosen display, else a free non-operator one; the first output falls back as the single output always did).
 - On a second display it opens as a non-focused `PopUp` and `cover_screen` makes it borderless over the menu bar. On the operator's own screen it opens as a normal 960×540 window so the controls stay visible.
-- Display changes, wake from sleep and the cover window changing screen all run `sync_output` ([output_window.rs](../../src/operator/output_window.rs)); the pure `output_fix` decides. A lost display closes the cover (macOS would move it over the operator's controls), turns black on and sets `output_waiting`; its return reopens it still black. Never un-black automatically.
-- *Identify displays* opens a borderless non-activating badge on each display (`badge_window`, `borderless`) for 3 s; never give it focus.
-- The stage display is a second projection window built with the same `projection_window`; it only reads state and never shares the output's display except on the operator's own screen ([stage](../features/stage.md)).
+- Display changes, wake from sleep and the cover window changing screen all run `sync_output` ([output_window.rs](../../src/operator/output_window.rs)); the pure `output_fix` decides. Per output: a lost display closes the cover (macOS would move it over the operator's controls) and marks it waiting; its return reopens it. Only the first output turns black on loss and stays black on return. Never un-black automatically.
+- *Identify displays* opens a borderless non-activating badge on each display (`badge_window`, `borderless`) for 3 s, naming the outputs on it; never give it focus.
+- The stage display is another projection window built with the same `projection_window`; it only reads state and never shares the first output's display except on the operator's own screen (`main_output_on`, [stage](../features/stage.md)).
 - Trap: gpui-fast reports every macOS display at origin 0,0, so rearranging displays fires no event; the window's own display observer covers that case. Hardware unplug paths are unit-tested only.
 
 ## Video backgrounds
 
 - One shared player per canonical file path and **take**: take 0 (backgrounds, previews, thumbnails) is shared, muted and looping; a media-bin video gets a new take each time it goes live, so it starts over, and the output and LIVE preview share it. Black until the first frame, black if the file can't play (logged once per file).
 - Each view gets one wake-up per frame, at the video's frame rate. Players nobody has drawn for 3 s are stopped and dropped.
-- Sound: only the take `video::set_sound` names plays aloud, and only `OutputView` calls it (the live media take, none while Black or once the output closes), so previews never make sound ([media](../features/media.md#showing)). Needs the main thread (`MainThreadMarker`).
+- Sound: only the take `video::set_sound` names plays aloud, and only the one `OutputView` built with `sound` calls it (`sound_output`; the live media take, none while Black or once that output closes), so other outputs and previews never make sound ([media](../features/media.md#showing)). Needs the main thread (`MainThreadMarker`).
 - `video.rs` is compiled three times: in the app, in `tests/video.rs` and in `examples/video_demo.rs` via `#[path]`. Keep it free of `crate::` paths.
 
 ## Change safely

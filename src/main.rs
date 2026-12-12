@@ -12,6 +12,7 @@ mod listener;
 mod media;
 mod operator;
 mod output;
+mod outputs;
 mod package;
 mod settings;
 mod song;

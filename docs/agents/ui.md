@@ -20,6 +20,7 @@ Read when: the operator window, key bindings, slide list, cue and live, the Sett
 | Print dialog (⌘P), PDF hand-outs | [operator/print/](../../src/operator/print/mod.rs) | See [print](../features/print.md) |
 | Messages dialog, Clear menu, Message pill, overlay and clear-all actions | [operator/output_layers.rs](../../src/operator/output_layers.rs) | See [live controls](../features/live-controls.md#output-layers) |
 | Settings window | [settings/mod.rs](../../src/settings/mod.rs) | General page (incl. logo theme; overlay group in [settings/overlay.rs](../../src/settings/overlay.rs), captions group in [settings/captions.rs](../../src/settings/captions.rs)), song usage export, appearance |
+| Settings → Outputs page, toolbar display menu | [settings/outputs.rs](../../src/settings/outputs.rs), `render_toolbar` | See [outputs](../features/outputs.md) |
 | Settings → Library page | [settings/library.rs](../../src/settings/library.rs) | Import/export songs, back up, restore, automatic backups; see [library-files](../features/library-files.md) |
 | Theme editor | [settings/themes.rs](../../src/settings/themes.rs) | See [themes](../features/themes.md) |
 
@@ -43,7 +44,7 @@ Read when: the operator window, key bindings, slide list, cue and live, the Sett
 - **Cue vs live:** `live_ix` is what is on screen; `cue` is what the next "next" shows (set by a lookup or Enter in song search). Next/previous move from the cue, else the live slide. Loading another item resets both (`reset_position`).
 - **Service run-through:** loading a service item only cues its first slide. Next on the last slide of an item loaded from the service loads the following item cued (`at_item_end` in `step`); nothing ever goes live without a press. Detail: [services](../features/services.md#running-a-service).
 - **What's next** comes from `up_next` alone: the NEXT preview and the stage display both use it, and at a service item's end it is the following item's first slide.
-- **On air:** the LIVE preview's red border and a service row's LIVE tag both use `on_air` (output open, text or media on screen, not black). Use it for any new "live" indicator.
+- **On air:** the LIVE preview's red border and a service row's LIVE tag both use `on_air` (any output open, text or media on screen, not black). Use it for any new "live" indicator.
 - **Library tabs:** five don't fit the 270 pt minimum panel with labels, so only the selected tab shows its label; the others are icons with a tooltip and `aria_label` (`library_tab`, its arithmetic in a comment). Keep that if a tab is added or renamed.
 - `show(ix)` is the single path that puts a slide on screen; it also records song usage and ends a logo, quick text or test pattern. Route new "go live" actions through it.
 - **Output lock:** every action that changes the audience's screen starts with `if self.locked_out(window, cx) { return }`; only Black and unlocking skip it. Gate any new one the same way ([live controls](../features/live-controls.md#output-lock)).

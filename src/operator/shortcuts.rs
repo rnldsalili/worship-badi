@@ -43,7 +43,7 @@ pub(super) const SHORTCUTS: &[Shortcut] = &[
     row(LIVE, &["cmd-l"], "Lock or unlock the output", &["ToggleLock"]),
     row(LIVE, &["cmd-j"], "Messages for the audience", &["OpenMessages"]),
     row(LIVE, &["cmd-shift-c"], "Captions of the sermon on the output, on or off", &["ToggleCaptions"]),
-    row(LIVE, &["cmd-shift-o"], "Turn the output on or off", &["ToggleOutput"]),
+    row(LIVE, &["cmd-shift-o"], "Show or hide every output that is on", &["ToggleOutput"]),
     row(MOVING, &["right", "down", "space", "pagedown"], "Next slide; at an item's end, the next item", &["NextSlide"]),
     row(MOVING, &["left", "up", "pageup"], "Previous slide", &["PrevSlide"]),
     row(MOVING, &["home"], "First slide", &["FirstSlide"]),

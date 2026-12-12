@@ -45,8 +45,9 @@ impl Operator {
         self.output_locked = !self.output_locked;
         if !self.output_locked {
             window.remove_notification::<LockNotice>(cx);
-            // Theme and song edits made while locked reach the output now.
+            // Theme, song and output edits made while locked reach the output now.
             self.restyle(cx);
+            self.outputs_changed(window, cx);
         }
         cx.notify();
     }
@@ -190,23 +191,26 @@ impl Operator {
         self.set_live(Live { theme, test_pattern: true, ..Live::default() }, cx);
     }
 
-    /// Each display's number and name for 3 s, in a small window on it that never takes focus.
+    /// Each display's number and name, and the outputs it shows, for 3 s in a small window on it that
+    /// never takes focus.
     pub(super) fn identify_displays(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // The badge shows on the audience's screen too.
         if self.locked_out(window, cx) {
             return;
         }
         let primary = cx.primary_display().map(|d| d.id());
+        let names = self.outputs_by_display(cx);
         let opening: Vec<_> = cx
             .displays()
             .iter()
             .enumerate()
             .map(|(ix, d)| {
                 let label: SharedString = display_name(ix, d, primary).into();
+                let outputs: SharedString = names.get(ix).map(|n| n.join(", ")).unwrap_or_default().into();
                 let options = badge_window(d, cx);
                 cx.open_window(options, move |window, cx| {
                     borderless(window);
-                    cx.new(|_| DisplayBadge { number: ix + 1, label })
+                    cx.new(|_| DisplayBadge { number: ix + 1, label, outputs })
                 })
             })
             .collect();
@@ -283,10 +287,11 @@ impl Operator {
     }
 }
 
-/// A display's number and name, shown on it by "Identify displays".
+/// A display's number and name, and the names of the outputs on it, shown on it by "Identify displays".
 struct DisplayBadge {
     number: usize,
     label: SharedString,
+    outputs: SharedString,
 }
 
 impl Render for DisplayBadge {
@@ -302,5 +307,6 @@ impl Render for DisplayBadge {
             .text_color(cx.theme().foreground)
             .child(div().text_size(px(96.)).line_height(relative(1.)).font_bold().child(self.number.to_string()))
             .child(div().text_lg().child(self.label.clone()))
+            .when(!self.outputs.is_empty(), |d| d.child(div().text_lg().font_semibold().child(self.outputs.clone())))
     }
 }

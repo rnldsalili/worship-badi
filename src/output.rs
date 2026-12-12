@@ -55,14 +55,19 @@ pub struct OutputView {
     prev_message: Option<(Option<Arc<Message>>, Instant)>,
     /// Black overlay level when `black` last changed, and when.
     black_fade: Option<(f32, Instant)>,
+    /// No background at all, not even black: a Transparent look's clear window.
+    clear: bool,
 }
 
 /// The black overlay's fade. Text and backgrounds take their theme's `transition`.
 const FADE: Duration = Duration::from_millis(400);
 
 impl OutputView {
-    pub fn new(live: Entity<Live>, cx: &mut Context<Self>) -> Self {
-        cx.observe(&live, |this, live, cx| {
+    /// Draws `live`, which the operator feeds through this output's look ([outputs](crate::outputs)).
+    /// `sound`: this output plays a media video's sound; only one output may. `clear`: draw no
+    /// background, for a window opened transparent.
+    pub fn new(live: Entity<Live>, sound: bool, clear: bool, cx: &mut Context<Self>) -> Self {
+        cx.observe(&live, move |this, live, cx| {
             let new = live.read(cx).clone();
             if new == this.shown {
                 return;
@@ -81,16 +86,20 @@ impl OutputView {
             if text {
                 this.prev_text = Some((this.shown.clone(), now));
             }
-            crate::video::set_sound(sound(&new), cx);
+            if sound {
+                crate::video::set_sound(self::sound(&new), cx);
+            }
             this.shown = new;
             cx.notify();
         })
         .detach();
-        // Closing the output silences a media video; the previews never play sound.
-        cx.on_release(|_, cx| crate::video::set_sound(None, cx)).detach();
         let shown = live.read(cx).clone();
-        crate::video::set_sound(sound(&shown), cx);
-        Self { shown, prev_text: None, prev_bg: None, prev_message: None, black_fade: None }
+        // Closing the output silences a media video; the previews never play sound.
+        if sound {
+            cx.on_release(|_, cx| crate::video::set_sound(None, cx)).detach();
+            crate::video::set_sound(self::sound(&shown), cx);
+        }
+        Self { shown, prev_text: None, prev_bg: None, prev_message: None, black_fade: None, clear }
     }
 
     /// 0 = no black overlay, 1 = all black.
@@ -257,11 +266,13 @@ impl Render for OutputView {
         let shown_bg = backdrop(&self.shown);
         let new_bg = layer(render_backdrop(shown_bg.as_deref(), window, cx));
         let video = |t: &Option<Arc<Theme>>| t.as_ref().is_some_and(|t| t.background.is_video());
-        let root = div().size_full().relative().overflow_hidden().bg(black());
+        let root = div().size_full().relative().overflow_hidden().when(!self.clear, |d| d.bg(black()));
         // The new background fades in over the old one. GPUI's `surface` ignores opacity, so a
         // video can't fade: it goes underneath while the old background fades out instead, and
         // video to video dips through black.
         let root = match &self.prev_bg {
+            // A clear look's background never changes (`Look::apply`), so it never fades either.
+            _ if self.clear => root,
             None => root.child(new_bg),
             Some((old, _)) => {
                 let fade = ease_in_out(bg_t);

@@ -440,11 +440,7 @@ impl Operator {
         displays: &[Rc<dyn PlatformDisplay>],
         cx: &mut App,
     ) -> (Vec<(Option<String>, bool)>, Option<String>) {
-        let output_on = match &self.output_cover {
-            Some(cover) if self.output_open(cx) => Some(cover.clone()),
-            _ => self.output_display.clone().or_else(|| self.output_target(cx).as_ref().and_then(display_uuid)),
-        };
-        (screen_list(displays, cx), output_on)
+        (screen_list(displays, cx), self.main_output_on(cx))
     }
 
     /// Opens, moves or closes the stage window to match its display as displays come and go and

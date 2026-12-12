@@ -26,7 +26,7 @@ A confidence monitor for the band, singers and preacher: the slide on screen now
 
 - `stage_display` setting: a display UUID, empty or missing = Off. A per-window setting, not in `Prefs`. The stage reopens on it at launch.
 - ⌘⇧M (`ToggleStage`, `Operator` context, so it works while typing) turns it off, or on: on a display that is neither the operator's nor the output's, else the operator's.
-- `stage_screen` (pure, tested) never picks the output's display unless that is the operator's own screen, where both are plain windows. The output's display means where it covers now if open, else its chosen display, else where it would open.
+- `stage_screen` (pure, tested) never picks the output's display unless that is the operator's own screen, where both are plain windows. The output's display means the first output's ([outputs](outputs.md)): where it covers now if open, else its chosen display, else where it would open; other outputs' displays are not kept free.
 - `sync_stage` runs after every `sync_output` (display changes, wake), on the stage window's own display events, and when the output opens or changes display. A lost display closes the stage at once with a notice and reopens it on return; the output moving onto its display makes it step aside.
 - `StageWindow.handle` is `None` while opening, which stops a burst of display events opening two windows. Closing the stage's plain window turns it Off and saves that; closing from code or ⌘Q doesn't.
 

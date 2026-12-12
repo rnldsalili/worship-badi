@@ -65,7 +65,7 @@ Lyrics → slides, chords, the song editor and search, the copyright footer, and
 
 ## Song usage
 
-- `show()` records a use only when the song is saved (`id != 0`) **and** the output window is open: only what reaches the screen counts.
+- `show()` records a use only when the song is saved (`id != 0`) **and** an output window is open: only what reaches the screen counts.
 - One row per song per local day (`INSERT OR IGNORE`), so two services on one day count once. This is a marked `shortcut:` in `record_song_use`.
 - Settings → Song usage → *Export…* writes `song_usage_csv` (RFC 4180 quoting, CRLF) for the CCLI report.
 

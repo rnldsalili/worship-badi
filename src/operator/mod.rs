@@ -22,7 +22,8 @@ pub use shortcuts::ShowShortcuts;
 use crate::bible::{Book, Verse};
 use crate::db::{Db, Item, Song};
 use crate::library::{Library, Prefs};
-use crate::output::{Live, OutputView, plain_text, render_slide};
+use crate::output::{Live, plain_text, render_slide};
+use crate::outputs;
 use crate::settings::{self, Section};
 use crate::song::{SectionKind, section_kind};
 use crate::theme::{self, Theme};
@@ -144,13 +145,10 @@ pub struct Operator {
     prefs: Entity<Prefs>,
     focus: FocusHandle,
     live: Entity<Live>,
-    output: Option<AnyWindowHandle>,
-    /// UUID of the display chosen for output, remembered in settings.
-    output_display: Option<String>,
-    /// UUID of the display the borderless output covers, to notice it going away.
-    output_cover: Option<String>,
-    /// The output should be open but its display is missing: it reopens, black, when it's back.
-    output_waiting: bool,
+    /// Each output's window, by index into `Prefs.outputs` ([outputs](crate::outputs)).
+    outputs: Vec<output_window::OutputWindow>,
+    /// What each output's window was opened for: a settings change that alters it reopens it.
+    output_layout: Vec<output_window::Layout>,
     /// UUID of the display chosen for the stage display (`stage_display` setting); None = off.
     stage_display: Option<String>,
     /// The stage window, while open or opening.
@@ -262,12 +260,16 @@ impl Operator {
             this.follow_merged_songs(window, cx);
             this.reload_songs(cx);
             this.restyle(cx);
+            // Locked: outputs open, close and change look when unlocking.
+            if !this.output_locked {
+                this.outputs_changed(window, cx);
+            }
         })
         .detach();
 
         let setting = |key: &str| db.setting(key).ok().flatten();
-        let output_display = setting("output_display");
         let stage_display = setting("stage_display").filter(|uuid| !uuid.is_empty());
+        let output_layout = output_window::layout(prefs.read(cx));
         let stage_controls = stage::StageControls::new(setting("stage_layout"), setting("stage_sermon_minutes"));
         let last_bible = setting("bible").and_then(|v| v.parse().ok());
         let second_bible = setting("second_bible").and_then(|v| v.parse().ok());
@@ -279,10 +281,8 @@ impl Operator {
             prefs,
             focus,
             live: cx.new(|_| Live::default()),
-            output: None,
-            output_display,
-            output_cover: None,
-            output_waiting: false,
+            outputs: output_layout.iter().map(|_| Default::default()).collect(),
+            output_layout,
             stage_display,
             stage: None,
             stage_controls,
@@ -346,6 +346,7 @@ impl Operator {
         this.reload_songs(cx);
         this.reload_bibles(last_bible, window, cx);
         this.open_first_service(last_service, window, cx);
+        cx.observe(&this.live, |this, _, cx| this.feed_outputs(cx)).detach();
         Self::watch_displays(window, cx);
         // The stage display comes back on its display at launch.
         cx.defer_in(window, Self::sync_stage);
@@ -643,101 +644,20 @@ impl Operator {
         })
     }
 
-    // ---- output window -----------------------------------------------------------------
-
-    fn output_target(&self, cx: &App) -> Option<std::rc::Rc<dyn PlatformDisplay>> {
-        let displays = cx.displays();
-        let primary = cx.primary_display().map(|d| d.id());
-        let uuid = |d: &std::rc::Rc<dyn PlatformDisplay>| d.uuid().ok().map(|u| u.to_string());
-        displays
-            .iter()
-            .find(|d| self.output_display.is_some() && uuid(d) == self.output_display)
-            .or_else(|| displays.iter().find(|d| Some(d.id()) != primary))
-            .or(displays.first())
-            .cloned()
-    }
-
-    fn output_open(&self, cx: &mut App) -> bool {
-        self.output.is_some_and(|h| h.update(cx, |_, _, _| ()).is_ok())
-    }
-
-    fn toggle_output(&mut self, _: &ToggleOutput, window: &mut Window, cx: &mut Context<Self>) {
-        if self.locked_out(window, cx) {
-            return;
-        }
-        // Waiting for the projector: stop waiting rather than open on the operator's screen.
-        if std::mem::take(&mut self.output_waiting) {
-            return cx.notify();
-        }
-        if let Some(handle) = self.output.take()
-            && handle.update(cx, |_, window, _| window.remove_window()).is_ok()
-        {
-            return cx.notify();
-        }
-        self.open_output(window, cx);
-    }
-
-    fn open_output(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(display) = self.output_target(cx) else { return };
-        // A fullscreen cover on the operator's own screen would hide the controls.
-        let (options, covers) = output_window::projection_window(&display, "Output", cx);
-        let live = self.live.clone();
-        let sync = Self::output_sync(window, cx);
-        let task = cx.open_window(options, move |window, cx| {
-            if covers {
-                crate::output::cover_screen(window);
-                // macOS moves windows off a screen that goes away, maybe over the operator's controls.
-                window.observe_window_display(move |_, cx| cx.defer(sync.clone())).detach();
-            }
-            cx.new(|cx| OutputView::new(live, cx))
-        });
-        let cover = covers.then(|| output_window::display_uuid(&display)).flatten();
-        cx.spawn_in(window, async move |this, cx| {
-            let handle = task.await;
-            this.update_in(cx, |this, window, cx| {
-                if let Some(handle) = this.report(handle, window, cx) {
-                    this.output = Some(handle.into());
-                    this.output_cover = cover;
-                    // The stage display gives way if it was on this display.
-                    this.sync_stage(window, cx);
-                }
-                cx.notify();
-            })
-        })
-        .detach();
-    }
-
-    fn choose_display(&mut self, uuid: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        if self.locked_out(window, cx) {
-            return;
-        }
-        if let Some(uuid) = &uuid {
-            let saved = self.db.set_setting("output_display", uuid);
-            self.report(saved, window, cx);
-        }
-        self.output_display = uuid;
-        // Move an open output, or one waiting for its projector, to the new display.
-        let open = self.output.take().is_some_and(|h| h.update(cx, |_, window, _| window.remove_window()).is_ok());
-        if open || std::mem::take(&mut self.output_waiting) {
-            self.open_output(window, cx);
-        }
-        self.sync_stage(window, cx);
-        cx.notify();
-    }
-
     // ---- rendering ---------------------------------------------------------------------
 
     fn render_toolbar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let open = self.output_open(cx);
-        let waiting = self.output_waiting;
+        let waiting = self.output_waiting();
         let target = self.output_target(cx);
+        let window_first = self.prefs.read(cx).outputs.first().is_some_and(|o| o.target == outputs::Target::Window);
         let primary = cx.primary_display().map(|d| d.id());
         let display_name = move |ix: usize, d: &std::rc::Rc<dyn PlatformDisplay>| display_name(ix, d, primary);
         let displays = cx.displays();
         let target_label = target
             .as_ref()
             .and_then(|t| displays.iter().position(|d| d.id() == t.id()).map(|ix| display_name(ix, t)))
-            .unwrap_or_else(|| "No display".into());
+            .unwrap_or_else(|| if window_first { "Window" } else { "No display" }.into());
         let entity = cx.entity().downgrade();
         let live = self.live.read(cx).clone();
 
@@ -762,24 +682,26 @@ impl Operator {
                     .ghost()
                     .icon(IconName::Monitor)
                     .label(target_label)
-                    .tooltip("Display used for output")
+                    .tooltip("Where the first output shows. More outputs and looks: Settings → Outputs")
                     .dropdown_menu(move |menu, _, cx| {
                         let current = entity
                             .upgrade()
                             .and_then(|e| e.read(cx).output_target(cx))
                             .map(|d| d.id());
-                        let menu = cx.displays().iter().enumerate().fold(menu, |menu, (ix, d)| {
-                            let uuid = d.uuid().ok().map(|u| u.to_string());
+                        let pick = |menu: PopupMenu, label: String, checked: bool, target: outputs::Target| {
                             let entity = entity.clone();
-                            menu.item(
-                                PopupMenuItem::new(display_name(ix, d))
-                                    .checked(Some(d.id()) == current)
-                                    .on_click(move |_, window, cx| {
-                                        _ = entity.update(cx, |this, cx| this.choose_display(uuid.clone(), window, cx));
-                                    }),
-                            )
+                            menu.item(PopupMenuItem::new(label).checked(checked).on_click(move |_, window, cx| {
+                                _ = entity.update(cx, |this, cx| this.choose_display(target.clone(), window, cx));
+                            }))
+                        };
+                        let menu = cx.displays().iter().enumerate().fold(menu, |menu, (ix, d)| {
+                            let target = outputs::Target::Display(d.uuid().ok().map(|u| u.to_string()));
+                            pick(menu, display_name(ix, d), !window_first && Some(d.id()) == current, target)
                         });
-                        Self::display_tools(menu, &entity)
+                        let menu = pick(menu, "Window, for screen capture".into(), window_first, outputs::Target::Window);
+                        Self::display_tools(menu, &entity).separator().item(
+                            PopupMenuItem::new("Outputs and looks…").on_click(|_, _, cx| settings::open(Section::Outputs, cx)),
+                        )
                     }),
             )
             .child(self.render_stage_menu(cx))
@@ -1306,7 +1228,7 @@ impl Operator {
                     div()
                         .text_xs()
                         .text_color(cx.theme().muted_foreground)
-                        .child(if self.output_waiting {
+                        .child(if self.output_waiting() {
                             "Waiting for the projector. The output comes back black when it reconnects."
                         } else {
                             "Output window is hidden. Press ⌘⇧O to show it."
@@ -1442,7 +1364,7 @@ impl RenderOnce for SectionPill {
 }
 
 /// A display's name in the toolbar menus: number, resolution, and whether it is the operator's.
-fn display_name(ix: usize, d: &Rc<dyn PlatformDisplay>, primary: Option<DisplayId>) -> String {
+pub(crate) fn display_name(ix: usize, d: &Rc<dyn PlatformDisplay>, primary: Option<DisplayId>) -> String {
     let b = d.bounds();
     let main = if Some(d.id()) == primary { " (this screen)" } else { "" };
     format!("Display {} · {}×{}{main}", ix + 1, f32::from(b.size.width), f32::from(b.size.height))

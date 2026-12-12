@@ -1,6 +1,10 @@
-//! Keeps the output on its display while screens come and go: a loose HDMI cable or a projector
-//! power cycling mid-service. The stage display (stage.rs) opens its window the same way.
-use super::Operator;
+//! The output windows ([outputs](crate::outputs)): shown and hidden together, each over its display
+//! or in a capture window, kept on its display while screens come and go (a loose HDMI cable or a
+//! projector power cycling mid-service). The stage display (stage.rs) opens its window the same way.
+use super::{Operator, ToggleOutput};
+use crate::library::Prefs;
+use crate::output::{Live, OutputView};
+use crate::outputs::{self, Backdrop, Target};
 use gpui_kit::component::WindowExt;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::*;
@@ -20,19 +24,79 @@ enum Fix {
     Moved,
 }
 
+/// One output's window, by index into `Prefs.outputs`.
+#[derive(Default)]
+pub(super) struct OutputWindow {
+    handle: Option<AnyWindowHandle>,
+    /// UUID of the display the borderless window covers, to notice it going away.
+    cover: Option<String>,
+    /// Should be open but its display is missing: it reopens when the display is back.
+    waiting: bool,
+    /// What the window draws: the shared `Live` through the output's look. New at each opening, so a
+    /// window that finishes opening after its output changed or was hidden can tell.
+    live: Option<Entity<Live>>,
+}
+
+/// What an output's window was opened for. A settings change that alters it reopens the window;
+/// any other change (a name, a look's theme or layers) only redraws it.
+#[derive(Clone, PartialEq)]
+pub(super) struct Layout {
+    target: Target,
+    enabled: bool,
+    /// Opened transparent: a window output with a Transparent look. Over a display it would show the
+    /// desktop behind it, so there the look draws on black.
+    clear: bool,
+    /// Plays a media video's sound.
+    sound: bool,
+}
+
+pub(super) fn layout(prefs: &Prefs) -> Vec<Layout> {
+    let (looks, sound) = (prefs.all_looks(), outputs::sound_output(&prefs.outputs));
+    let each = |(i, o): (usize, &outputs::Output)| Layout {
+        target: o.target.clone(),
+        enabled: o.enabled,
+        clear: clear(o, &looks),
+        sound: sound == Some(i),
+    };
+    prefs.outputs.iter().enumerate().map(each).collect()
+}
+
+fn clear(output: &outputs::Output, looks: &[outputs::Look]) -> bool {
+    output.target == Target::Window && outputs::find(looks, &output.look).background == Backdrop::Transparent
+}
+
+/// The display each output opens on, by index into `displays` (UUID, is the operator's screen).
+/// `wanted`: per output, its chosen display (Some(None) = any), or None for a window or an output
+/// that is off. A connected chosen display is taken first, even when another output has it too.
+/// Then outputs with nothing chosen take the first display that is neither the operator's nor
+/// taken. Last, the first output whose display is missing opens wherever it can, the operator's
+/// screen included, as the single output always did; any other waits for its own display.
+fn assign(wanted: &[Option<Option<&str>>], displays: &[(Option<String>, bool)]) -> Vec<Option<usize>> {
+    let find = |uuid: &str| displays.iter().position(|(u, _)| u.as_deref() == Some(uuid));
+    let mut on: Vec<Option<usize>> = wanted.iter().map(|w| w.flatten().and_then(find)).collect();
+    let unset = (0..wanted.len()).filter(|&i| wanted[i] == Some(None));
+    let first_missing = (matches!(wanted.first(), Some(Some(Some(_)))) && on[0].is_none()).then_some(0);
+    for i in unset.chain(first_missing) {
+        let free = (0..displays.len()).find(|&ix| !displays[ix].1 && !on.contains(&Some(ix)));
+        on[i] = free.or((i == 0 && !displays.is_empty()).then_some(0));
+    }
+    on
+}
+
 /// `cover`: the UUID of the display the borderless output was opened on and of the one it is on
 /// now, while it is open. `waiting`: the output should be open but its display is missing.
-/// `chosen`: the display picked for output. `displays`: each connected display's UUID, and
-/// whether it is the operator's own screen.
+/// `chosen`: the display picked for the output. `assigned`: the display `assign` gives it now.
+/// `displays`: each connected display's UUID, and whether it is the operator's own screen.
 fn output_fix(
     cover: Option<(&str, Option<&str>)>,
     waiting: bool,
     chosen: Option<&str>,
+    assigned: Option<usize>,
     displays: &[(Option<String>, bool)],
 ) -> Option<Fix> {
     let present = |uuid: &str| displays.iter().any(|(u, _)| u.as_deref() == Some(uuid));
-    // The chosen display, or with none chosen any display but the operator's own.
-    let back = || displays.iter().any(|(u, primary)| chosen.map_or(!primary, |c| u.as_deref() == Some(c)));
+    // Back on the chosen display, or with none chosen on a free one that isn't the operator's own.
+    let back = || assigned.is_some_and(|ix| chosen.map_or(!displays[ix].1, |c| displays[ix].0.as_deref() == Some(c)));
     match cover {
         Some((opened_on, _)) if !present(opened_on) => Some(Fix::Lost),
         Some((opened_on, now_on)) if now_on != Some(opened_on) => Some(Fix::Moved),
@@ -80,6 +144,32 @@ pub(super) fn projection_window(display: &Rc<dyn PlatformDisplay>, title: &str, 
         ..Default::default()
     };
     (options, true)
+}
+
+/// Options for an output in an ordinary titled window, for screen capture: 960×540 on the operator's
+/// screen, resizable. Run `keep_aspect` once it opens.
+fn capture_window(title: &str, cx: &App) -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(960.), px(540.)), cx))),
+        titlebar: Some(TitlebarOptions { title: Some(title.to_string().into()), ..Default::default() }),
+        window_min_size: Some(size(px(320.), px(180.))),
+        focus: false,
+        ..Default::default()
+    }
+}
+
+/// Keeps a capture window's picture 16:9 as it is resized, like the slides it shows.
+#[cfg(target_os = "macos")]
+fn keep_aspect(window: &Window) {
+    use objc2_app_kit::NSView;
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let Ok(handle) = HasWindowHandle::window_handle(window) else { return };
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return };
+    // SAFETY: GPUI's AppKit handle is its live content NSView, and we are on the main thread.
+    let view: &NSView = unsafe { handle.ns_view.cast().as_ref() };
+    if let Some(ns_window) = view.window() {
+        ns_window.setContentAspectRatio(objc2_foundation::NSSize::new(16., 9.));
+    }
 }
 
 /// Options for a small badge centred on `display` that never takes focus: a non-activating
@@ -141,42 +231,57 @@ impl Operator {
         cx.on_system_wake(move |cx| sync(cx)).detach();
     }
 
-    /// Closes the output, black, when its display goes away and reopens it, still black, when
-    /// the display returns. Otherwise fits it to its display again. Then the stage display
-    /// follows, so it never lands on the output's display.
+    /// Per output: closes it when its display goes away and reopens it when the display returns;
+    /// the first output (the audience's) turns Black on both, and never off again by itself.
+    /// Otherwise fits each to its display again. Then the stage display follows, so it never lands
+    /// on the first output's display.
     fn sync_output(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let displays = screen_list(&cx.displays(), cx);
-        // Fails, and so is None, once the output window is closed.
-        let cover = self.output.zip(self.output_cover.clone()).and_then(|(handle, opened_on)| {
-            let now_on = handle.update(cx, |_, window, cx| window.display(cx)).ok()?;
-            Some((handle, opened_on, now_on.and_then(|d| display_uuid(&d))))
-        });
-        let state = cover.as_ref().map(|(_, opened_on, now_on)| (opened_on.as_str(), now_on.as_deref()));
-        match output_fix(state, self.output_waiting, self.output_display.as_deref(), &displays) {
-            Some(Fix::Lost) => {
-                self.close_output(cx);
-                self.output_waiting = true;
-                self.go_black(cx);
-                log::error!("output display disconnected");
-                let notice = Notification::warning("Projector disconnected. Output will come back black when it reconnects.");
-                window.push_notification(notice.id::<ProjectorNotice>().autohide(false), cx);
-            }
-            Some(Fix::Back) => {
-                self.output_waiting = false;
-                // Black even if Restore was pressed meanwhile: the operator decides when it shows.
-                self.go_black(cx);
-                self.open_output(window, cx);
-                let notice = Notification::info("Projector reconnected. Press . (or Restore) to show the slide.");
-                window.push_notification(notice.id::<ProjectorNotice>(), cx);
-            }
-            Some(Fix::Moved) => {
-                self.close_output(cx);
-                self.open_output(window, cx);
-            }
-            // Its display may have changed size: cover it again.
-            None => {
-                if let Some((handle, ..)) = cover {
-                    _ = handle.update(cx, |_, window, _| crate::output::cover_screen(window));
+        let assigned = self.output_displays(cx);
+        let list = self.prefs.read(cx).outputs.clone();
+        for (i, output) in list.iter().enumerate().take(self.outputs.len()) {
+            let Some(chosen) = output.display() else { continue };
+            let w = &self.outputs[i];
+            // Fails, and so is None, once the window is closed.
+            let cover = w.handle.zip(w.cover.clone()).and_then(|(handle, opened_on)| {
+                let now_on = handle.update(cx, |_, window, cx| window.display(cx)).ok()?;
+                Some((handle, opened_on, now_on.and_then(|d| display_uuid(&d))))
+            });
+            let state = cover.as_ref().map(|(_, opened_on, now_on)| (opened_on.as_str(), now_on.as_deref()));
+            let audience = i == 0;
+            match output_fix(state, w.waiting, chosen, assigned[i], &displays) {
+                Some(Fix::Lost) => {
+                    self.close_output(i, cx);
+                    self.outputs[i].waiting = true;
+                    log::error!("output display disconnected: {}", output.name);
+                    let notice = if audience {
+                        self.go_black(cx);
+                        "Projector disconnected. Output will come back black when it reconnects.".to_string()
+                    } else {
+                        format!("Display of “{}” disconnected. It comes back when the display reconnects.", output.name)
+                    };
+                    window.push_notification(Notification::warning(notice).id::<ProjectorNotice>().autohide(false), cx);
+                }
+                Some(Fix::Back) => {
+                    let notice = if audience {
+                        // Black even if Restore was pressed meanwhile: the operator decides when it shows.
+                        self.go_black(cx);
+                        "Projector reconnected. Press . (or Restore) to show the slide.".to_string()
+                    } else {
+                        format!("Display of “{}” reconnected.", output.name)
+                    };
+                    self.open_output(i, window, cx);
+                    window.push_notification(Notification::info(notice).id::<ProjectorNotice>(), cx);
+                }
+                Some(Fix::Moved) => {
+                    self.close_output(i, cx);
+                    self.open_output(i, window, cx);
+                }
+                // Its display may have changed size: cover it again.
+                None => {
+                    if let Some((handle, ..)) = cover {
+                        _ = handle.update(cx, |_, window, _| crate::output::cover_screen(window));
+                    }
                 }
             }
         }
@@ -184,8 +289,10 @@ impl Operator {
         cx.notify();
     }
 
-    fn close_output(&mut self, cx: &mut App) {
-        if let Some(handle) = self.output.take() {
+    fn close_output(&mut self, i: usize, cx: &mut App) {
+        let Some(w) = self.outputs.get_mut(i) else { return };
+        (w.live, w.cover) = (None, None);
+        if let Some(handle) = w.handle.take() {
             _ = handle.update(cx, |_, window, _| window.remove_window());
         }
     }
@@ -196,14 +303,224 @@ impl Operator {
             cx.notify();
         });
     }
+
+    /// Index into `cx.displays()` each output opens on (`assign`).
+    fn output_displays(&self, cx: &App) -> Vec<Option<usize>> {
+        let wanted: Vec<_> = self.prefs.read(cx).outputs.iter().map(|o| o.display()).collect();
+        assign(&wanted, &screen_list(&cx.displays(), cx))
+    }
+
+    /// The display the first output shows on, or opens on next; None for a window, or when it is off.
+    pub(super) fn output_target(&self, cx: &App) -> Option<Rc<dyn PlatformDisplay>> {
+        let ix = (*self.output_displays(cx).first()?)?;
+        cx.displays().get(ix).cloned()
+    }
+
+    /// UUID of the display the first output covers, or opens on next: the stage display keeps off it.
+    /// shortcut: only the first output's display is kept free of the stage, not every output's;
+    /// upgrade if churches put the stage display and another output on the same screen by mistake.
+    pub(super) fn main_output_on(&self, cx: &mut App) -> Option<String> {
+        match self.outputs.first().and_then(|w| w.cover.clone()) {
+            Some(cover) if self.window_open(0, cx) => Some(cover),
+            _ => {
+                let chosen = self.prefs.read(cx).outputs.first()?.display()?.map(String::from);
+                chosen.or_else(|| self.output_target(cx).as_ref().and_then(display_uuid))
+            }
+        }
+    }
+
+    fn window_open(&self, i: usize, cx: &mut App) -> bool {
+        self.outputs.get(i).and_then(|w| w.handle).is_some_and(|h| h.update(cx, |_, _, _| ()).is_ok())
+    }
+
+    /// Whether any output window is open.
+    pub(super) fn output_open(&self, cx: &mut App) -> bool {
+        (0..self.outputs.len()).any(|i| self.window_open(i, cx))
+    }
+
+    /// Whether any output waits for its display to come back.
+    pub(super) fn output_waiting(&self) -> bool {
+        self.outputs.iter().any(|w| w.waiting)
+    }
+
+    /// ⌘⇧O and the toolbar: hides every output while any is open or waiting for its display, else
+    /// shows every enabled one.
+    pub(super) fn toggle_output(&mut self, _: &ToggleOutput, window: &mut Window, cx: &mut Context<Self>) {
+        if self.locked_out(window, cx) {
+            return;
+        }
+        if self.output_open(cx) || self.output_waiting() {
+            for i in 0..self.outputs.len() {
+                self.close_output(i, cx);
+                self.outputs[i].waiting = false;
+            }
+        } else {
+            let enabled: Vec<bool> = self.prefs.read(cx).outputs.iter().map(|o| o.enabled).collect();
+            if !enabled.contains(&true) {
+                let notice = Notification::warning("Every output is off. Turn one on in Settings → Outputs.");
+                window.push_notification(notice, cx);
+            }
+            for (i, _) in enabled.iter().enumerate().filter(|(_, on)| **on) {
+                self.open_output(i, window, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Opens output `i` over its display, or in a capture window. With no display for it, it waits.
+    fn open_output(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let prefs = self.prefs.read(cx);
+        let Some(output) = prefs.outputs.get(i).cloned() else { return };
+        let looks = prefs.all_looks();
+        let shown = outputs::find(&looks, &output.look).apply(self.live.read(cx), &prefs.themes);
+        let sound = outputs::sound_output(&prefs.outputs) == Some(i);
+        let clear = clear(&output, &looks);
+        let (mut options, covers, cover) = match &output.target {
+            Target::Window => (capture_window(&output.name, cx), false, None),
+            Target::Display(_) => {
+                let Some(display) = self.output_displays(cx)[i].and_then(|ix| cx.displays().get(ix).cloned()) else {
+                    self.outputs[i].waiting = true;
+                    return;
+                };
+                // A fullscreen cover on the operator's own screen would hide the controls.
+                let (options, covers) = projection_window(&display, &output.name, cx);
+                (options, covers, covers.then(|| display_uuid(&display)).flatten())
+            }
+        };
+        if clear {
+            options.window_background = WindowBackgroundAppearance::Transparent;
+        }
+        let live = cx.new(|_| shown);
+        let id = live.entity_id();
+        (self.outputs[i].live, self.outputs[i].waiting) = (Some(live.clone()), false);
+        let capture = output.target == Target::Window;
+        let sync = Self::output_sync(window, cx);
+        let task = cx.open_window(options, move |window, cx| {
+            if covers {
+                crate::output::cover_screen(window);
+                // macOS moves windows off a screen that goes away, maybe over the operator's controls.
+                window.observe_window_display(move |_, cx| cx.defer(sync.clone())).detach();
+            } else if capture {
+                keep_aspect(window);
+            }
+            cx.new(|cx| OutputView::new(live, sound, clear, cx))
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let handle = task.await;
+            this.update_in(cx, |this, window, cx| {
+                let Some(handle) = this.report(handle, window, cx) else { return };
+                match this.outputs.get_mut(i).filter(|w| w.live.as_ref().map(|l| l.entity_id()) == Some(id)) {
+                    Some(w) => {
+                        (w.handle, w.cover) = (Some(handle.into()), cover);
+                        // The stage display gives way if it was on this display.
+                        this.sync_stage(window, cx);
+                    }
+                    // Hidden or changed while it opened.
+                    None => _ = handle.update(cx, |_, window, _| window.remove_window()),
+                }
+                cx.notify();
+            })
+        })
+        .detach();
+    }
+
+    /// The toolbar's display menu: where the first output shows. Saved; an open or waiting output
+    /// moves there (`outputs_changed`).
+    pub(super) fn choose_display(&mut self, target: Target, window: &mut Window, cx: &mut Context<Self>) {
+        if self.locked_out(window, cx) {
+            return;
+        }
+        let mut list = self.prefs.read(cx).outputs.clone();
+        let Some(first) = list.first_mut() else { return };
+        first.target = target;
+        let saved = self.db.set_setting("outputs", &outputs::to_setting(&list));
+        if self.report(saved, window, cx).is_some() {
+            self.prefs.update(cx, |p, cx| {
+                p.outputs = list;
+                cx.notify();
+            });
+        }
+    }
+
+    /// The outputs or looks may have changed (any `Prefs` change, and once at launch): reopens each
+    /// output whose `Layout` changed, if outputs are showing; the rest only redraw.
+    pub(super) fn outputs_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let layout = layout(self.prefs.read(cx));
+        if layout != self.output_layout {
+            let shown = self.output_open(cx) || self.output_waiting();
+            for i in 0..layout.len().max(self.outputs.len()) {
+                if layout.get(i) == self.output_layout.get(i) {
+                    continue;
+                }
+                self.close_output(i, cx);
+                match self.outputs.get_mut(i) {
+                    Some(w) => w.waiting = false,
+                    None => self.outputs.push(OutputWindow::default()),
+                }
+                if shown && layout.get(i).is_some_and(|l| l.enabled) {
+                    self.open_output(i, window, cx);
+                }
+            }
+            self.outputs.truncate(layout.len());
+            self.output_layout = layout;
+            self.sync_stage(window, cx);
+        }
+        self.feed_outputs(cx);
+    }
+
+    /// Gives each output window the shared `Live` through its look.
+    pub(super) fn feed_outputs(&mut self, cx: &mut Context<Self>) {
+        let shown: Vec<Live> = {
+            let (live, prefs) = (self.live.read(cx), self.prefs.read(cx));
+            let looks = prefs.all_looks();
+            prefs.outputs.iter().map(|o| outputs::find(&looks, &o.look).apply(live, &prefs.themes)).collect()
+        };
+        for (w, shown) in self.outputs.iter().zip(shown) {
+            if let Some(live) = &w.live {
+                live.update(cx, |live, cx| {
+                    if *live != shown {
+                        *live = shown;
+                        cx.notify();
+                    }
+                });
+            }
+        }
+    }
+
+    /// The names of the enabled outputs each display shows, or opens them on next, by index into
+    /// `cx.displays()`; for Identify displays.
+    pub(super) fn outputs_by_display(&self, cx: &mut App) -> Vec<Vec<String>> {
+        let (displays, assigned) = (cx.displays(), self.output_displays(cx));
+        let list = self.prefs.read(cx).outputs.clone();
+        let mut names = vec![vec![]; displays.len()];
+        for (i, output) in list.iter().enumerate().filter(|(_, o)| o.enabled) {
+            let handle = self.outputs.get(i).and_then(|w| w.handle);
+            let now_on = handle.and_then(|h| h.update(cx, |_, window, cx| window.display(cx)).ok().flatten());
+            let now_on = now_on.and_then(|d| displays.iter().position(|x| x.id() == d.id()));
+            if let Some(ix) = now_on.or(assigned[i]) {
+                names[ix].push(output.name.clone());
+            }
+        }
+        names
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Fix, output_fix};
+    use super::{Fix, assign};
 
     fn displays(list: &[(&str, bool)]) -> Vec<(Option<String>, bool)> {
         list.iter().map(|(u, primary)| (Some(u.to_string()), *primary)).collect()
+    }
+
+    /// `output_fix` for a single output, the way the app had it before several outputs.
+    fn output_fix(
+        cover: Option<(&str, Option<&str>)>,
+        waiting: bool,
+        chosen: Option<&str>,
+        displays: &[(Option<String>, bool)],
+    ) -> Option<Fix> {
+        super::output_fix(cover, waiting, chosen, assign(&[Some(chosen)], displays)[0], displays)
     }
 
     #[test]
@@ -236,5 +553,39 @@ mod tests {
         assert_eq!(output_fix(None, true, None, &other), Some(Fix::Back));
         // Not waiting: a display coming back opens nothing.
         assert_eq!(output_fix(None, false, None, &other), None);
+    }
+
+    #[test]
+    fn the_single_output_opens_where_it_always_did() {
+        let all = displays(&[("laptop", true), ("tv", false), ("projector", false)]);
+        assert_eq!(assign(&[Some(Some("projector"))], &all), [Some(2)]);
+        // Its display missing, or nothing chosen: the first other display, else the operator's.
+        assert_eq!(assign(&[Some(Some("gone"))], &all), [Some(1)]);
+        assert_eq!(assign(&[Some(None)], &all), [Some(1)]);
+        assert_eq!(assign(&[Some(Some("gone"))], &displays(&[("laptop", true)])), [Some(0)]);
+        assert_eq!(assign(&[Some(None)], &[]), [None]);
+        // A window, or off: no display.
+        assert_eq!(assign(&[None], &all), [None]);
+    }
+
+    #[test]
+    fn displays_are_shared_out_and_a_missing_one_waits() {
+        // Main on the projector, Overflow on the TV, Lobby on whatever is free, Stream in a window.
+        let wanted = [Some(Some("projector")), Some(Some("tv")), Some(None), None];
+        let all = displays(&[("laptop", true), ("projector", false), ("tv", false), ("lobby", false)]);
+        assert_eq!(assign(&wanted, &all), [Some(1), Some(2), Some(3), None]);
+        // The TV goes: Overflow waits for it rather than taking the lobby screen.
+        let no_tv = displays(&[("laptop", true), ("projector", false), ("lobby", false)]);
+        assert_eq!(assign(&wanted, &no_tv), [Some(1), None, Some(2), None]);
+        // The projector goes: Lobby keeps its screen; Main falls back to the operator's, as it always did.
+        let no_projector = displays(&[("laptop", true), ("tv", false), ("lobby", false)]);
+        assert_eq!(assign(&wanted, &no_projector), [Some(0), Some(1), Some(2), None]);
+        // Nothing chosen never takes a display another output chose, wherever it is in the list.
+        let first_free = [Some(None), Some(Some("projector"))];
+        assert_eq!(assign(&first_free, &displays(&[("laptop", true), ("projector", false), ("tv", false)])), [Some(2), Some(1)]);
+        // A waiting Overflow comes back only on its own display.
+        let fix = |list: &[(Option<String>, bool)]| super::output_fix(None, true, Some("tv"), assign(&wanted, list)[1], list);
+        assert_eq!(fix(&no_tv), None);
+        assert_eq!(fix(&all), Some(Fix::Back));
     }
 }

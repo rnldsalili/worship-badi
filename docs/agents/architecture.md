@@ -10,7 +10,7 @@ Read when: startup, windows, app-wide state, how a change reaches the output, lo
 | Shared state | [library.rs](../../src/library.rs) | `Library` global (`Rc<Db>` + `Entity<Prefs>`); `Prefs` = themes and app-wide settings |
 | Storage | [db.rs](../../src/db.rs) | Everything persistent; see [data.md](data.md) |
 | What is on screen | [output.rs](../../src/output.rs) | `Live` entity, `OutputView` (projector window), shared slide renderer |
-| Operator window | [operator/mod.rs](../../src/operator/mod.rs) | Library panels, slide list, cue/live control, previews, output window lifecycle |
+| Operator window | [operator/mod.rs](../../src/operator/mod.rs) | Library panels, slide list, cue/live control, previews; output windows in [output_window.rs](../../src/operator/output_window.rs) |
 | Settings window | [settings/mod.rs](../../src/settings/mod.rs) | General options, song usage export, Library page ([library-files](../features/library-files.md)), theme editor page |
 | Diagnostics | [diag.rs](../../src/diag.rs) | Panic hook and `log` backend writing local files |
 | Command URLs | [command_url.rs](../../src/command_url.rs), `on_open_urls` in [main.rs](../../src/main.rs) | `worshipbadi://` URLs from macOS, parsed and run by the operator ([operator-access](../features/operator-access.md)) |
@@ -21,14 +21,14 @@ Read when: startup, windows, app-wide state, how a change reaches the output, lo
 2. `diag::init` runs first, so even a failed `Db::open` is logged.
 3. `backup::apply_staged` swaps in a restore staged from Settings, **before** `Db::open`: nothing may open the library earlier, or a stale `-wal` could corrupt the restored file ([library-files](../features/library-files.md#backup-and-restore)).
 4. `Library` is set as a GPUI global **before any window opens**; every window and `settings::apply_appearance` read it. The operator window's build closure starts automatic backups (`settings::start_auto_backups`, first check 10 s later; [library-files](../features/library-files.md#automatic-backups)) and the inbox check (`inbox::start`, 1 s later, then every 2 minutes; [packages](../features/packages.md#inbox)).
-5. The operator owns one `Entity<Live>`. Showing a slide replaces it and notifies; the output window observes it and redraws ([rendering.md](rendering.md)).
+5. The operator owns one `Entity<Live>`. Showing a slide replaces it and notifies; the operator passes it through each output's look into that output window's own `Live`, which redraws ([outputs](../features/outputs.md)).
 6. `worshipbadi://` URLs: `on_open_urls` (registered before `run`) sends them down a channel; a task drains it into `Operator::open_url` once the operator window has opened. Only the bundled app registers the scheme.
 7. Settings and theme edits: save to the `Db` first, then update the `Prefs` entity and `cx.notify()`. The operator observes `Prefs` and restyles the loaded item and the live slide in place; it also reloads the song list, which is how a song import or a duplicate merge from Settings reaches it.
 
 ## Current contracts
 
 - Single-threaded UI: `Db` is a plain `rusqlite::Connection` behind `Rc`, used on the main thread only. Do not move it to background tasks without changing that.
-- The output window is created and dropped by the operator (`toggle_output`, and `sync_output` when its display comes or goes); only one exists. The stage display window likewise (`sync_stage`); it only reads operator state ([stage](../features/stage.md)). The Settings window is a singleton tracked by the `SettingsWindow` global.
+- Output windows are created and dropped by the operator (`toggle_output`, `sync_output` when a display comes or goes, `outputs_changed` after Settings → Outputs), one per enabled output. The stage display window likewise (`sync_stage`); it only reads operator state ([stage](../features/stage.md)). The Settings window is a singleton tracked by the `SettingsWindow` global.
 - Errors the operator should see go through the window's `report` helper (logs, then shows a notification). Errors with no user action (e.g. recording song usage) are `log::error!` only.
 
 ## Diagnostics
