@@ -93,6 +93,8 @@ pub struct Inbox {
     warned: bool,
     /// The operator window: it shows the menu and the warning.
     window: Option<AnyWindowHandle>,
+    /// What the window last drew: whether a folder is set, and the files.
+    drawn: Option<(bool, Vec<Found>)>,
 }
 
 impl Global for Inbox {}
@@ -112,7 +114,7 @@ pub fn start(window: AnyWindowHandle, cx: &mut App) {
     .detach();
 }
 
-/// Reads the folder in the background and redraws the Inbox menu. A missing or unreadable folder
+/// Reads the folder in the background and redraws the Inbox menu if it changed. A missing or unreadable folder
 /// (an unplugged drive, a sync app not running) is logged and shown once per run, never waited on.
 pub fn check(cx: &mut App) {
     let dir = folder(&cx.global::<Library>().db);
@@ -171,8 +173,15 @@ pub fn remember(file: &Found, cx: &mut App) -> Result<()> {
     Ok(())
 }
 
+/// Redraws the operator window when what its Inbox menu shows changed: most checks find nothing new.
 fn refresh(cx: &mut App) {
-    if let Some(window) = cx.default_global::<Inbox>().window {
+    let inbox = cx.default_global::<Inbox>();
+    let now = (inbox.dir.is_some(), inbox.files.clone());
+    if inbox.drawn.as_ref() == Some(&now) {
+        return;
+    }
+    inbox.drawn = Some(now);
+    if let Some(window) = inbox.window {
         _ = window.update(cx, |_, window, _| window.refresh());
     }
 }
