@@ -19,10 +19,10 @@ Service orders (set lists): the Service tab, running through items, custom slide
 
 ## Data
 
-- Tables `services` and `service_items` (migration v5); v7 adds the nullable `services.date` (`yyyy-mm-dd`, NULL = undated). An item is JSON in `data`, tagged by `kind` (`Item` with `#[serde(tag = "kind")]`); deleting a service cascades to its items.
+- Tables `services` and `service_items`; `services.date` is nullable (`yyyy-mm-dd`, NULL = undated). An item is JSON in `data`, tagged by `kind` (`Item` with `#[serde(tag = "kind")]`); deleting a service cascades to its items.
 - The row JSON is a `ServiceItem`: the item's fields flattened, plus an optional `note` (`#[serde(default)]`, omitted when empty) and `planned_minutes` (omitted when None), so neither needed a migration. Build new items with `ServiceItem::new`.
 - Trap: `ServiceItem` fields share the JSON object with the item's. Never name one like an item field: `minutes` would swallow a countdown's.
-- v12 adds the nullable `services.start` (minutes after local midnight, NULL = none). `services()` returns `ServiceRow` (id, name, date, start); *Duplicate service* copies the start.
+- `services.start` is nullable (minutes after local midnight, NULL = none). `services()` returns `ServiceRow` (id, name, date, start); *Duplicate service* copies the start.
 - Saving rewrites the service's whole item list in one transaction, keeping item ids: add, reorder, edit, remove and undo all go through that one path (`save_service` in the UI).
 - Trap: `INTEGER PRIMARY KEY` without `AUTOINCREMENT`, so a new row takes the highest id + 1 and a deleted highest id comes back. `save_service_items` writes kept ids before new rows, else a new item inserted before kept ones hits a UNIQUE error. Never hold an id of a removed item: the UI uses `REMOVED` (0) instead, and Undo restores with a new id.
 - Songs and passages are **references**, not copies: edits to the song show up. A song item keeps its title at add time so a deleted song still lists by name, as unavailable; a passage keeps its reference label.
@@ -96,7 +96,7 @@ Two separate states (`service_sel`, `service_resume` in [operator/mod.rs](../../
 ## Custom slides and countdowns
 
 - Custom slide: a name (the `title` field; only the Service list shows it, never the output), text (blank line = new slide; empty text = one background-only slide, e.g. an image announcement) and a theme (None = default song theme, shown as *Default (X)*).
-- Countdown: label (shown as the caption), `minutes` (1–999) or `until` (minutes after local midnight; None = duration mode) and a theme. `until` was added after v5 with `#[serde(default)]`, so older rows parse as duration countdowns.
+- Countdown: label (shown as the caption), `minutes` (1–999) or `until` (minutes after local midnight; None = duration mode) and a theme. `until` has `#[serde(default)]`, so rows saved before it existed parse as duration countdowns.
 - Duration suits a service that may start late; *until* suits "the service starts at 10:00". Local time comes from `platform` (as the stage clock), never std. An `until` that has passed shows 0:00: it never rolls over to tomorrow. Before it starts, slides and previews show the time left from now (`ends_at`).
 - End times: `countdown_end` is the loaded countdown's, and `countdowns` remembers each one by service item id for the session (never under `REMOVED`), so loading it again resumes it (0:00 once ended). It starts when first shown and keeps its time across Esc. *Restart* (slide header, duration countdowns only) and saving a new length or target clear it; Restart restarts the output at once when it shows that countdown.
 - The ticker (`tick_countdown`) rewrites `Live.text` once a second while `Live.countdown` matches; `fades` skips the crossfade for those ticks. `show` replaces the ticker task, so only one runs.
@@ -119,4 +119,4 @@ Two separate states (`service_sel`, `service_resume` in [operator/mod.rs](../../
 
 ## Tests
 
-`db.rs` tests cover service CRUD with every item kind, start times and planned lengths (no clash with a countdown's `minutes`), song items' choices and `Item::present`, duplicating, reordering, inserting before kept ids, unknown items, notes, headers, dates and the v5, v7 and v12 migrations; `operator/service.rs` tests cover its pure helpers (clock and minutes, stepping, numbering, removal and Undo, names, dates and their order, planned starts, pace and labels); `operator/readiness.rs` tests cover the problem finder, song items and missing lengths included; `operator/arrangements.rs` tests the choice lists; `output.rs` tests cover countdown ticks not fading. Drawing, menus, dialogs, drag and drop and the editor are untested. Start time and *Length…* dialogs and pace: not checked in the app.
+`db.rs` tests cover service CRUD with every item kind, start times and planned lengths (no clash with a countdown's `minutes`), song items' choices and `Item::present`, duplicating, reordering, inserting before kept ids, unknown items, notes, headers and dates; `operator/service.rs` tests cover its pure helpers (clock and minutes, stepping, numbering, removal and Undo, names, dates and their order, planned starts, pace and labels); `operator/readiness.rs` tests cover the problem finder, song items and missing lengths included; `operator/arrangements.rs` tests the choice lists; `output.rs` tests cover countdown ticks not fading. Drawing, menus, dialogs, drag and drop and the editor are untested. Start time and *Length…* dialogs and pace: not checked in the app.

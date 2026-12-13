@@ -64,7 +64,7 @@ pub enum Item {
     /// `title` is the song's title when it was added, shown if the song is deleted. The rest are
     /// choices for this service only (None = the song's own): one of the song's named arrangements
     /// by name (a name it no longer has plays the default order), a theme and lines per slide.
-    /// Added with schema v9: older rows have none. `hide_translation` leaves the song's translation
+    /// Rows saved before they existed have none. `hide_translation` leaves the song's translation
     /// off in this service (false = shown when the song has one; added later, written only when true).
     Song {
         song_id: i64,
@@ -98,7 +98,7 @@ pub enum Item {
     Countdown {
         label: String,
         minutes: u32,
-        // Added after v5: older rows have no `until`.
+        // Rows saved before it existed have no `until`.
         #[serde(default)]
         until: Option<u32>,
         theme_id: Option<i64>,
@@ -106,7 +106,7 @@ pub enum Item {
     /// A divider in the service list ("Worship", "Word"). Never loaded: stepping, numbering and
     /// what comes next pass over it (`is_presentable`).
     Header { title: String },
-    /// Files of the media bin (`media` table, v10) by id, in order: an image is one slide, a PDF one
+    /// Files of the media bin (`media` table) by id, in order: an image is one slide, a PDF one
     /// per page, a video one that plays with its sound, audio plays in the background. Several make
     /// a slide show. `name` is kept for when the files are deleted. `fill` crops to fill the screen
     /// instead of letterboxing; `advance` moves on every so many seconds, looping; `repeat` plays a
@@ -155,7 +155,7 @@ impl Item {
     }
 }
 
-/// A file of the media bin (`media` table, v10), copied into `media/` like theme backgrounds.
+/// A file of the media bin (`media` table), copied into `media/` like theme backgrounds.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Media {
     /// 0 = not yet saved.
@@ -182,11 +182,11 @@ pub struct ServiceItem {
     pub id: i64,
     #[serde(flatten)]
     pub item: Item,
-    /// For the operator only, never shown on the output. Added after v5: older rows have none.
+    /// For the operator only, never shown on the output. Rows saved before it existed have none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub note: String,
     /// Planned length in minutes for the run-down (None = not planned). Headers have none: a
-    /// section takes as long as its items. Added with v12's start times: not written when None.
+    /// section takes as long as its items. Not written when None.
     /// Not `minutes`: the item's fields sit beside it, and a countdown has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub planned_minutes: Option<u32>,
@@ -205,65 +205,40 @@ pub struct Db {
     media: PathBuf,
 }
 
+/// The first release's whole schema, run in a transaction with the theme seeding (see `init`).
+/// Never edited once shipped: a change is a migration after it, `MIGRATE_V2` first.
 const SCHEMA_V1: &str = "
-BEGIN;
-CREATE TABLE IF NOT EXISTS songs (
+CREATE TABLE songs (
     id INTEGER PRIMARY KEY,
     title TEXT NOT NULL,
+    alt_title TEXT NOT NULL DEFAULT '',
     author TEXT NOT NULL DEFAULT '',
-    lyrics TEXT NOT NULL
+    lyrics TEXT NOT NULL,
+    translation TEXT NOT NULL DEFAULT '',
+    arrangement TEXT NOT NULL DEFAULT '',
+    copyright TEXT NOT NULL DEFAULT '',
+    ccli TEXT NOT NULL DEFAULT '',
+    theme_id INTEGER,
+    key TEXT NOT NULL DEFAULT '',
+    tempo INTEGER NOT NULL DEFAULT 0,
+    tags TEXT NOT NULL DEFAULT '',
+    songbook TEXT NOT NULL DEFAULT '',
+    songbook_number TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    max_lines INTEGER
 );
-CREATE TABLE IF NOT EXISTS bibles (
+-- Named section orders (Short, Christmas) beside songs.arrangement, in the same syntax. Names
+-- are unique per song ignoring case; deleting a song deletes them.
+CREATE TABLE song_arrangements (
     id INTEGER PRIMARY KEY,
-    name TEXT NOT NULL UNIQUE
+    song_id INTEGER NOT NULL REFERENCES songs(id) ON DELETE CASCADE,
+    name TEXT NOT NULL COLLATE NOCASE,
+    arrangement TEXT NOT NULL,
+    UNIQUE (song_id, name)
 );
-CREATE TABLE IF NOT EXISTS books (
-    bible_id INTEGER NOT NULL REFERENCES bibles(id) ON DELETE CASCADE,
-    number INTEGER NOT NULL,
-    name TEXT NOT NULL,
-    PRIMARY KEY (bible_id, number)
-);
-CREATE TABLE IF NOT EXISTS verses (
-    bible_id INTEGER NOT NULL REFERENCES bibles(id) ON DELETE CASCADE,
-    book INTEGER NOT NULL,
-    chapter INTEGER NOT NULL,
-    verse INTEGER NOT NULL,
-    text TEXT NOT NULL,
-    PRIMARY KEY (bible_id, book, chapter, verse)
-) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS settings (
-    key TEXT PRIMARY KEY,
-    value TEXT NOT NULL
-);
-PRAGMA user_version = 1;
-COMMIT;
-";
-
-const MIGRATE_V2: &str = "
-BEGIN;
-ALTER TABLE songs ADD COLUMN arrangement TEXT NOT NULL DEFAULT '';
-ALTER TABLE songs ADD COLUMN copyright TEXT NOT NULL DEFAULT '';
-ALTER TABLE songs ADD COLUMN ccli TEXT NOT NULL DEFAULT '';
-PRAGMA user_version = 2;
-COMMIT;
-";
-
-/// Run in a transaction with the theme seeding, see `init`.
-const MIGRATE_V3: &str = "
-CREATE TABLE IF NOT EXISTS themes (
-    id INTEGER PRIMARY KEY,
-    name TEXT NOT NULL,
-    data TEXT NOT NULL
-);
-ALTER TABLE songs ADD COLUMN theme_id INTEGER;
-PRAGMA user_version = 3;
-";
-
-/// Songs shown on the output, for the CCLI report. A snapshot of the song, so deleting or
-/// editing it later keeps the history.
-const MIGRATE_V4: &str = "
-BEGIN;
-CREATE TABLE IF NOT EXISTS song_usage (
+-- Songs shown on the output, for the CCLI report. A snapshot of the song, so deleting or
+-- editing it later keeps the history.
+CREATE TABLE song_usage (
     song_id INTEGER NOT NULL,
     day TEXT NOT NULL,
     title TEXT NOT NULL,
@@ -272,120 +247,46 @@ CREATE TABLE IF NOT EXISTS song_usage (
     ccli TEXT NOT NULL,
     PRIMARY KEY (song_id, day)
 ) WITHOUT ROWID;
-PRAGMA user_version = 4;
-COMMIT;
-";
-
-/// Service orders (set lists). `position` orders a service's items.
-const MIGRATE_V5: &str = "
-BEGIN;
-CREATE TABLE IF NOT EXISTS services (
+CREATE TABLE bibles (
     id INTEGER PRIMARY KEY,
-    name TEXT NOT NULL
+    name TEXT NOT NULL UNIQUE
 );
-CREATE TABLE IF NOT EXISTS service_items (
+CREATE TABLE books (
+    bible_id INTEGER NOT NULL REFERENCES bibles(id) ON DELETE CASCADE,
+    number INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    PRIMARY KEY (bible_id, number)
+);
+CREATE TABLE verses (
+    bible_id INTEGER NOT NULL REFERENCES bibles(id) ON DELETE CASCADE,
+    book INTEGER NOT NULL,
+    chapter INTEGER NOT NULL,
+    verse INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    PRIMARY KEY (bible_id, book, chapter, verse)
+) WITHOUT ROWID;
+CREATE TABLE themes (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    data TEXT NOT NULL
+);
+-- Service orders (set lists): date is yyyy-mm-dd (NULL = undated), start is minutes after local
+-- midnight (NULL = none), position orders a service's items.
+CREATE TABLE services (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    date TEXT,
+    start INTEGER
+);
+CREATE TABLE service_items (
     id INTEGER PRIMARY KEY,
     service_id INTEGER NOT NULL REFERENCES services(id) ON DELETE CASCADE,
     position INTEGER NOT NULL,
     data TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS service_items_order ON service_items (service_id, position);
-PRAGMA user_version = 5;
-COMMIT;
-";
-
-/// Song records (key, tempo, tags, song book, alternate title, notes, lines per slide) and
-/// full-text indexes. `songs_fts` reads its text from `songs` and triggers keep it in step;
-/// `verses_fts` holds its own copy because `verses` has no rowid, and `import_bible` and
-/// `delete_bible` keep it in step.
-const MIGRATE_V6: &str = "
-BEGIN;
-ALTER TABLE songs ADD COLUMN key TEXT NOT NULL DEFAULT '';
-ALTER TABLE songs ADD COLUMN tempo INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE songs ADD COLUMN tags TEXT NOT NULL DEFAULT '';
-ALTER TABLE songs ADD COLUMN songbook TEXT NOT NULL DEFAULT '';
-ALTER TABLE songs ADD COLUMN songbook_number TEXT NOT NULL DEFAULT '';
-ALTER TABLE songs ADD COLUMN alt_title TEXT NOT NULL DEFAULT '';
-ALTER TABLE songs ADD COLUMN notes TEXT NOT NULL DEFAULT '';
-ALTER TABLE songs ADD COLUMN max_lines INTEGER;
-CREATE VIRTUAL TABLE songs_fts USING fts5(
-    title, alt_title, author, tags, songbook_number, lyrics,
-    content = 'songs', content_rowid = 'id', tokenize = 'unicode61 remove_diacritics 2'
-);
-INSERT INTO songs_fts (songs_fts) VALUES ('rebuild');
-CREATE TRIGGER songs_fts_insert AFTER INSERT ON songs BEGIN
-    INSERT INTO songs_fts (rowid, title, alt_title, author, tags, songbook_number, lyrics)
-    VALUES (new.id, new.title, new.alt_title, new.author, new.tags, new.songbook_number, new.lyrics);
-END;
-CREATE TRIGGER songs_fts_delete AFTER DELETE ON songs BEGIN
-    INSERT INTO songs_fts (songs_fts, rowid, title, alt_title, author, tags, songbook_number, lyrics)
-    VALUES ('delete', old.id, old.title, old.alt_title, old.author, old.tags, old.songbook_number, old.lyrics);
-END;
-CREATE TRIGGER songs_fts_update AFTER UPDATE OF title, alt_title, author, tags, songbook_number, lyrics ON songs BEGIN
-    INSERT INTO songs_fts (songs_fts, rowid, title, alt_title, author, tags, songbook_number, lyrics)
-    VALUES ('delete', old.id, old.title, old.alt_title, old.author, old.tags, old.songbook_number, old.lyrics);
-    INSERT INTO songs_fts (rowid, title, alt_title, author, tags, songbook_number, lyrics)
-    VALUES (new.id, new.title, new.alt_title, new.author, new.tags, new.songbook_number, new.lyrics);
-END;
-CREATE VIRTUAL TABLE verses_fts USING fts5(
-    text, bible_id UNINDEXED, book UNINDEXED, chapter UNINDEXED, verse UNINDEXED,
-    tokenize = 'unicode61 remove_diacritics 2'
-);
-INSERT INTO verses_fts (text, bible_id, book, chapter, verse) SELECT text, bible_id, book, chapter, verse FROM verses;
-PRAGMA user_version = 6;
-COMMIT;
-";
-
-/// The day a service is for, `yyyy-mm-dd`; NULL = undated.
-const MIGRATE_V7: &str = "
-BEGIN;
-ALTER TABLE services ADD COLUMN date TEXT;
-PRAGMA user_version = 7;
-COMMIT;
-";
-
-/// Song search indexes lyrics without chords: `songs_fts` gets its own copy of the text, which
-/// SQL can't strip, so the v6 triggers go and `index_song` fills it from Rust, here (run in a
-/// transaction with the reindex, see `init`) and on every song write.
-const MIGRATE_V8: &str = "
-DROP TRIGGER songs_fts_insert;
-DROP TRIGGER songs_fts_delete;
-DROP TRIGGER songs_fts_update;
-DROP TABLE songs_fts;
-CREATE VIRTUAL TABLE songs_fts USING fts5(
-    title, alt_title, author, tags, songbook_number, lyrics, tokenize = 'unicode61 remove_diacritics 2'
-);
-PRAGMA user_version = 8;
-";
-
-/// Named section orders ("Short", "Christmas") beside `songs.arrangement`, in the same syntax.
-/// Names are unique per song ignoring case; deleting a song deletes them.
-const MIGRATE_V9: &str = "
-BEGIN;
-CREATE TABLE IF NOT EXISTS song_arrangements (
-    id INTEGER PRIMARY KEY,
-    song_id INTEGER NOT NULL REFERENCES songs(id) ON DELETE CASCADE,
-    name TEXT NOT NULL COLLATE NOCASE,
-    arrangement TEXT NOT NULL,
-    UNIQUE (song_id, name)
-);
-PRAGMA user_version = 9;
-COMMIT;
-";
-
-/// A song's lyrics in a second language (`Song.translation`). Search finds its words through
-/// `index_song`; existing songs have none, so their index stays as it is.
-const MIGRATE_V10: &str = "
-BEGIN;
-ALTER TABLE songs ADD COLUMN translation TEXT NOT NULL DEFAULT '';
-PRAGMA user_version = 10;
-COMMIT;
-";
-
-/// The media bin: images, videos, audio and PDFs copied into `media/`, `file` relative to it.
-const MIGRATE_V11: &str = "
-BEGIN;
-CREATE TABLE IF NOT EXISTS media (
+CREATE INDEX service_items_order ON service_items (service_id, position);
+-- The media bin: images, videos, audio and PDFs copied into media/, file relative to it.
+CREATE TABLE media (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
     file TEXT NOT NULL,
@@ -393,16 +294,21 @@ CREATE TABLE IF NOT EXISTS media (
     duration_ms INTEGER NOT NULL DEFAULT 0,
     pages INTEGER NOT NULL DEFAULT 0
 );
-PRAGMA user_version = 11;
-COMMIT;
-";
-
-/// When a service starts, in minutes after local midnight; NULL = no start time.
-const MIGRATE_V12: &str = "
-BEGIN;
-ALTER TABLE services ADD COLUMN start INTEGER;
-PRAGMA user_version = 12;
-COMMIT;
+CREATE TABLE settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+-- Full-text indexes, each holding its own copy of the text. Nothing keeps them in step but the
+-- code: index_song (lyrics go in without chords, which SQL can't strip) and import_bible /
+-- delete_bible (verses has no rowid).
+CREATE VIRTUAL TABLE songs_fts USING fts5(
+    title, alt_title, author, tags, songbook_number, lyrics, tokenize = 'unicode61 remove_diacritics 2'
+);
+CREATE VIRTUAL TABLE verses_fts USING fts5(
+    text, bible_id UNINDEXED, book UNINDEXED, chapter UNINDEXED, verse UNINDEXED,
+    tokenize = 'unicode61 remove_diacritics 2'
+);
+PRAGMA user_version = 1;
 ";
 
 /// Settings naming the theme used by songs without their own and by Bible passages.
@@ -501,8 +407,8 @@ fn preset_themes() -> [Theme; 3] {
 }
 
 /// Puts song `id` in `songs_fts` as it now is in `songs`, with its `lyrics` and `translation`
-/// (its own, v10) without chords in the lyrics column; a deleted song leaves it. Nothing else keeps
-/// `songs_fts` in step (v8).
+/// without chords in the lyrics column; a deleted song leaves it. Nothing else keeps `songs_fts`
+/// in step.
 fn index_song(conn: &Connection, id: i64, lyrics: &str, translation: &str) -> Result<()> {
     use crate::chords::strip_lyrics;
     conn.execute("DELETE FROM songs_fts WHERE rowid = ?1", [id])?;
@@ -555,67 +461,25 @@ impl Db {
         // Returns the resulting mode ("memory" for in-memory dbs), so it must be queried.
         conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
         let version: i32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if version < 1 {
-            conn.execute_batch(SCHEMA_V1)?;
-        }
-        if version < 2 {
-            conn.execute_batch(MIGRATE_V2)?;
-        }
-        if version < 3 {
+        if version == 0 {
             let tx = conn.unchecked_transaction()?;
-            tx.execute_batch(MIGRATE_V3)?;
-            if tx.query_row("SELECT COUNT(*) FROM themes", [], |r| r.get::<_, i64>(0))? == 0 {
-                for (i, theme) in preset_themes().iter().enumerate() {
-                    tx.execute(
-                        "INSERT INTO themes (name, data) VALUES (?1, ?2)",
-                        params![theme.name, serde_json::to_string(theme)?],
-                    )?;
-                    if i == 0 {
-                        let id = tx.last_insert_rowid().to_string();
-                        for key in THEME_SETTINGS {
-                            tx.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)", [key, &id])?;
-                        }
+            tx.execute_batch(SCHEMA_V1)?;
+            for (i, theme) in preset_themes().iter().enumerate() {
+                tx.execute(
+                    "INSERT INTO themes (name, data) VALUES (?1, ?2)",
+                    params![theme.name, serde_json::to_string(theme)?],
+                )?;
+                if i == 0 {
+                    let id = tx.last_insert_rowid().to_string();
+                    for key in THEME_SETTINGS {
+                        tx.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)", [key, &id])?;
                     }
                 }
             }
             tx.commit()?;
         }
-        if version < 4 {
-            conn.execute_batch(MIGRATE_V4)?;
-        }
-        if version < 5 {
-            conn.execute_batch(MIGRATE_V5)?;
-        }
-        if version < 6 {
-            conn.execute_batch(MIGRATE_V6)?;
-        }
-        if version < 7 {
-            conn.execute_batch(MIGRATE_V7)?;
-        }
-        if version < 8 {
-            let tx = conn.unchecked_transaction()?;
-            tx.execute_batch(MIGRATE_V8)?;
-            let mut stmt = tx.prepare("SELECT id, lyrics FROM songs")?;
-            let songs: Vec<(i64, String)> =
-                stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
-            drop(stmt);
-            for (id, lyrics) in songs {
-                index_song(&tx, id, &lyrics, "")?;
-            }
-            tx.commit()?;
-        }
-        if version < 9 {
-            conn.execute_batch(MIGRATE_V9)?;
-        }
-        if version < 10 {
-            conn.execute_batch(MIGRATE_V10)?;
-        }
-        if version < 11 {
-            conn.execute_batch(MIGRATE_V11)?;
-        }
-        if version < 12 {
-            conn.execute_batch(MIGRATE_V12)?;
-        }
+        // Migrations go here in order, each `if version < n { conn.execute_batch(MIGRATE_Vn)?; }`:
+        // a new library runs them too, on top of `SCHEMA_V1`.
         Ok(Db { conn, media })
     }
 
@@ -1566,32 +1430,30 @@ mod tests {
     }
 
     #[test]
-    fn migrates_v1_in_place() -> Result<()> {
-        let path = std::env::temp_dir().join(format!("worship-badi-v1-test-{}.db", std::process::id()));
+    fn a_new_library_has_the_schema_and_preset_themes() -> Result<()> {
+        let path = std::env::temp_dir().join(format!("worship-badi-new-test-{}.db", std::process::id()));
         let _ = std::fs::remove_file(&path);
-        {
-            let conn = Connection::open(&path)?;
-            conn.execute_batch(SCHEMA_V1)?;
-            conn.execute("INSERT INTO songs (title, author, lyrics) VALUES ('Old', 'Me', 'la la')", [])?;
-            conn.execute("INSERT INTO settings (key, value) VALUES ('k', 'v')", [])?;
-        }
         let db = Db::open(&path)?;
-        let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 12);
-        let old = db.search_songs("")?.remove(0);
-        assert_eq!((old.title.as_str(), old.author.as_str(), old.lyrics.as_str()), ("Old", "Me", "la la"));
-        assert_eq!((old.arrangement, old.copyright, old.ccli), (String::new(), String::new(), String::new()));
-        assert_eq!(db.setting("k")?.as_deref(), Some("v"));
+        assert_eq!(db.schema_version()?, 1);
+        let themes = db.themes()?;
+        let names: Vec<&str> = themes.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["Default", "Lower third", "Light"]);
+        assert_eq!(themes[0], Theme { id: themes[0].id, ..Theme::default() });
+        assert_eq!(themes[1].position, VAlign::Bottom);
+        assert_eq!(themes[2].background, Background::Color(0xffffff));
+        let default = themes[0].id.to_string();
+        assert_eq!(db.setting("song_theme")?, Some(default.clone()));
+        assert_eq!(db.setting("bible_theme")?, Some(default));
+        db.save_song(&song("Kept", "la la"))?;
         drop(db);
-        // Reopening an up-to-date database is a no-op.
-        assert_eq!(Db::open(&path)?.search_songs("")?.len(), 1);
+        // Reopening is a no-op: nothing is seeded again and the songs are still there.
+        let db = Db::open(&path)?;
+        assert_eq!((db.themes()?.len(), db.search_songs("")?.len(), db.schema_version()?), (3, 1, 1));
+        assert_eq!(db.media, path.parent().unwrap().join("media"));
+        drop(db);
         for ext in ["", "-wal", "-shm"] {
             let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
         }
-
-        let db = Db::open_in_memory()?;
-        let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 12);
         Ok(())
     }
 
@@ -1800,36 +1662,6 @@ mod tests {
     }
 
     #[test]
-    fn migrates_v4_to_v5() -> Result<()> {
-        let path = std::env::temp_dir().join(format!("worship-badi-v4-test-{}.db", std::process::id()));
-        let _ = std::fs::remove_file(&path);
-        {
-            let conn = Connection::open(&path)?;
-            conn.execute_batch(SCHEMA_V1)?;
-            conn.execute_batch(MIGRATE_V2)?;
-            conn.execute_batch(&format!("BEGIN; {MIGRATE_V3} COMMIT;"))?;
-            conn.execute_batch(MIGRATE_V4)?;
-            conn.execute("INSERT INTO songs (title, lyrics, theme_id) VALUES ('Old', 'la la', 7)", [])?;
-            conn.execute("INSERT INTO settings (key, value) VALUES ('k', 'v')", [])?;
-        }
-        let db = Db::open(&path)?;
-        let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 12);
-        let old = db.search_songs("")?.remove(0);
-        assert_eq!((old.title.as_str(), old.theme_id), ("Old", Some(7)));
-        assert_eq!(db.setting("k")?.as_deref(), Some("v"));
-        assert!(db.services()?.is_empty());
-        let s = db.create_service("Sunday")?;
-        db.save_service_items(s, &[ServiceItem::new(Item::song(old.id, "Old".into()))])?;
-        assert_eq!(db.service_items(s)?.len(), 1);
-        drop(db);
-        for ext in ["", "-wal", "-shm"] {
-            let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
-        }
-        Ok(())
-    }
-
-    #[test]
     fn notes_and_headers_round_trip() -> Result<()> {
         let db = Db::open_in_memory()?;
         let s = db.create_service("Sunday")?;
@@ -1906,90 +1738,16 @@ mod tests {
     }
 
     #[test]
-    fn migrates_v11_to_v12_with_start_times() -> Result<()> {
-        let path = std::env::temp_dir().join(format!("worship-badi-v11-v12-test-{}.db", std::process::id()));
-        let _ = std::fs::remove_file(&path);
-        {
-            // A v11 library: today's schema without `services.start`.
-            let db = Db::open(&path)?;
-            db.conn.execute_batch("ALTER TABLE services DROP COLUMN start; PRAGMA user_version = 11;")?;
-            let s = db.create_service("Sunday")?;
-            db.set_service_date(s, Some("2026-12-13"))?;
-            db.save_service_items(s, &[ServiceItem::new(custom("a"))])?;
-        }
-        let db = Db::open(&path)?;
-        assert_eq!(db.schema_version()?, 12);
-        // Old services have no start time, and their items no length.
-        assert_eq!(db.services()?, vec![(1, "Sunday".into(), Some("2026-12-13".into()), None)]);
-        assert_eq!(db.service_items(1)?[0].planned_minutes, None);
-        db.set_service_start(1, Some(570))?;
-        drop(db);
-        let db = Db::open(&path)?;
-        assert_eq!((db.schema_version()?, db.services()?[0].3), (12, Some(570)));
-        drop(db);
-        for ext in ["", "-wal", "-shm"] {
-            let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn migrates_v5_to_v7() -> Result<()> {
-        let path = std::env::temp_dir().join(format!("worship-badi-v5-v7-test-{}.db", std::process::id()));
-        let _ = std::fs::remove_file(&path);
-        {
-            let conn = Connection::open(&path)?;
-            conn.execute_batch(SCHEMA_V1)?;
-            conn.execute_batch(MIGRATE_V2)?;
-            conn.execute_batch(&format!("BEGIN; {MIGRATE_V3} COMMIT;"))?;
-            conn.execute_batch(MIGRATE_V4)?;
-            conn.execute_batch(MIGRATE_V5)?;
-            conn.execute("INSERT INTO services (name) VALUES ('Old')", [])?;
-            let data = r#"{"kind":"custom","title":"Hi","text":"","theme_id":null}"#;
-            conn.execute("INSERT INTO service_items (service_id, position, data) VALUES (1, 0, ?1)", [data])?;
-        }
-        let db = Db::open(&path)?;
-        let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 12);
-        // Old services are undated, and their items load without notes.
-        assert_eq!(db.services()?, vec![(1, "Old".into(), None, None)]);
-        assert_eq!(db.service_items(1)?, vec![ServiceItem { id: 1, ..ServiceItem::new(custom("Hi")) }]);
-        db.set_service_date(1, Some("2026-12-20"))?;
-        assert_eq!(db.services()?[0].2.as_deref(), Some("2026-12-20"));
-        drop(db);
-        for ext in ["", "-wal", "-shm"] {
-            let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn migrates_v7_to_v8_and_searches_lyrics_without_chords() -> Result<()> {
-        let path = std::env::temp_dir().join(format!("worship-badi-v7-v8-test-{}.db", std::process::id()));
-        let _ = std::fs::remove_file(&path);
-        {
-            let conn = Connection::open(&path)?;
-            conn.execute_batch(SCHEMA_V1)?;
-            conn.execute_batch(MIGRATE_V2)?;
-            conn.execute_batch(&format!("BEGIN; {MIGRATE_V3} COMMIT;"))?;
-            conn.execute_batch(MIGRATE_V4)?;
-            conn.execute_batch(MIGRATE_V5)?;
-            conn.execute_batch(MIGRATE_V6)?;
-            conn.execute_batch(MIGRATE_V7)?;
-            let lyrics = "[Verse 1]\n[G]Glo[D]ry to the [C]King\n[G] [C]";
-            conn.execute("INSERT INTO songs (title, author, lyrics) VALUES ('Crowns', 'Me', ?1)", [lyrics])?;
-            // Before: the chord splits the word.
-            let found: i64 = conn.query_row("SELECT COUNT(*) FROM songs_fts WHERE songs_fts MATCH 'glory'", [], |r| r.get(0))?;
-            assert_eq!(found, 0);
-        }
-        let db = Db::open(&path)?;
-        assert_eq!(db.schema_version()?, 12);
+    fn song_search_ignores_chords() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let mut crowns = Song { author: "Me".into(), ..song("Crowns", "[Verse 1]\n[G]Glo[D]ry to the [C]King\n[G] [C]") };
+        crowns.id = db.save_song(&crowns)?;
         let find = |q: &str| -> Result<Vec<String>> { Ok(titles(db.search_songs(q)?)) };
+        // A chord inside a word doesn't split it.
         assert_eq!(find("glory king")?, ["Crowns"]);
         assert_eq!(find("me crowns")?, ["Crowns"]);
         assert!(find("ry")?.is_empty());
         // Saving, adding and deleting keep the index chord-free.
-        let mut crowns = db.search_songs("glory")?.remove(0);
         crowns.lyrics = "Ho[A]ly, [E]ho[D]ly".into();
         db.save_song(&crowns)?;
         assert_eq!(find("holy")?, ["Crowns"]);
@@ -1999,41 +1757,20 @@ mod tests {
         db.delete_song(crowns.id)?;
         assert!(find("holy")?.is_empty());
         db.conn.execute("INSERT INTO songs_fts (songs_fts) VALUES ('integrity-check')", [])?;
-        drop(db);
-        for ext in ["", "-wal", "-shm"] {
-            let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
-        }
         Ok(())
     }
 
     #[test]
-    fn migrates_v9_to_v10_and_searches_translations() -> Result<()> {
-        let path = std::env::temp_dir().join(format!("worship-badi-v9-v10-test-{}.db", std::process::id()));
-        let _ = std::fs::remove_file(&path);
-        {
-            let conn = Connection::open(&path)?;
-            conn.execute_batch(SCHEMA_V1)?;
-            conn.execute_batch(MIGRATE_V2)?;
-            conn.execute_batch(&format!("BEGIN; {MIGRATE_V3} COMMIT;"))?;
-            for migration in [MIGRATE_V4, MIGRATE_V5, MIGRATE_V6, MIGRATE_V7] {
-                conn.execute_batch(migration)?;
-            }
-            conn.execute_batch(&format!("BEGIN; {MIGRATE_V8} COMMIT;"))?;
-            conn.execute_batch(MIGRATE_V9)?;
-            conn.execute("INSERT INTO songs (title, lyrics) VALUES ('Grace', 'Amazing grace')", [])?;
-            index_song(&conn, 1, "Amazing grace", "")?;
-        }
-        let db = Db::open(&path)?;
-        assert_eq!(db.schema_version()?, 12);
+    fn song_search_finds_translations() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let mut grace = song("Grace", "Amazing grace");
+        grace.id = db.save_song(&grace)?;
         let find = |q: &str| -> Result<Vec<String>> { Ok(titles(db.search_songs(q)?)) };
-        // Still searchable as it was, with no translation yet.
         assert_eq!(find("amazing")?, ["Grace"]);
-        let mut grace = db.song(1)?.unwrap();
-        assert_eq!(grace.translation, "");
         // A translation's words are found too, its chords not in the way.
         grace.translation = "[Verse 1]\nSublime [G]gra[D]cia".into();
         db.save_song(&grace)?;
-        assert_eq!(db.song(1)?.unwrap().translation, grace.translation);
+        assert_eq!(db.song(grace.id)?.unwrap().translation, grace.translation);
         assert_eq!(find("gracia sublime")?, ["Grace"]);
         assert_eq!(find("amazing")?, ["Grace"]);
         db.add_songs(&[Song { translation: "Santo santo".into(), ..song("Holy", "Holy holy") }])?;
@@ -2041,69 +1778,6 @@ mod tests {
         db.delete_song(grace.id)?;
         assert!(find("gracia")?.is_empty());
         db.conn.execute("INSERT INTO songs_fts (songs_fts) VALUES ('integrity-check')", [])?;
-        drop(db);
-        for ext in ["", "-wal", "-shm"] {
-            let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn migrates_v7_to_v9_with_named_arrangements() -> Result<()> {
-        let path = std::env::temp_dir().join(format!("worship-badi-v7-v9-test-{}.db", std::process::id()));
-        let _ = std::fs::remove_file(&path);
-        {
-            let conn = Connection::open(&path)?;
-            conn.execute_batch(SCHEMA_V1)?;
-            conn.execute_batch(MIGRATE_V2)?;
-            conn.execute_batch(&format!("BEGIN; {MIGRATE_V3} COMMIT;"))?;
-            for migration in [MIGRATE_V4, MIGRATE_V5, MIGRATE_V6, MIGRATE_V7] {
-                conn.execute_batch(migration)?;
-            }
-            conn.execute("INSERT INTO songs (title, lyrics, arrangement) VALUES ('Old', '[V1]\nla', 'V1 V1')", [])?;
-            conn.execute("INSERT INTO services (name) VALUES ('Sunday')", [])?;
-            let data = r#"{"kind":"song","song_id":1,"title":"Old"}"#;
-            conn.execute("INSERT INTO service_items (service_id, position, data) VALUES (1, 0, ?1)", [data])?;
-        }
-        let db = Db::open(&path)?;
-        assert_eq!(db.schema_version()?, 12);
-        // Songs have no named arrangements yet, and items saved before have no choices.
-        let mut old = db.song(1)?.unwrap();
-        assert_eq!((old.arrangement.as_str(), old.arrangements.len()), ("V1 V1", 0));
-        assert_eq!(db.service_items(1)?[0].item, Item::song(1, "Old".into()));
-        old.arrangements = vec![("Short".into(), "V1".into())];
-        db.save_song(&old)?;
-        assert_eq!(db.song(1)?.unwrap().arrangements, old.arrangements);
-        drop(db);
-        assert_eq!(Db::open(&path)?.schema_version()?, 12);
-        for ext in ["", "-wal", "-shm"] {
-            let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn migrates_v10_to_v11_with_the_media_bin() -> Result<()> {
-        let path = std::env::temp_dir().join(format!("worship-badi-v10-v11-test-{}.db", std::process::id()));
-        let _ = std::fs::remove_file(&path);
-        {
-            // A v10 library: today's schema without the media table.
-            let db = Db::open(&path)?;
-            db.conn.execute_batch("DROP TABLE media; ALTER TABLE services DROP COLUMN start; PRAGMA user_version = 10;")?;
-            db.create_service("Sunday")?;
-        }
-        let db = Db::open(&path)?;
-        assert_eq!(db.schema_version()?, 12);
-        assert_eq!(db.media()?, vec![]);
-        assert_eq!(db.services()?.len(), 1);
-        let clip = Media { id: 0, name: "Clip".into(), path: "/elsewhere/clip.mp4".into(), kind: MediaKind::Video, duration_ms: 1500, pages: 0 };
-        let id = db.add_media(&clip)?;
-        assert_eq!(db.media()?, vec![Media { id, ..clip }]);
-        drop(db);
-        assert_eq!(Db::open(&path)?.schema_version()?, 12);
-        for ext in ["", "-wal", "-shm"] {
-            let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
-        }
         Ok(())
     }
 
@@ -2510,67 +2184,6 @@ mod tests {
     }
 
     #[test]
-    fn migrates_v5_to_v6_and_indexes() -> Result<()> {
-        let path = std::env::temp_dir().join(format!("worship-badi-v5-test-{}.db", std::process::id()));
-        let _ = std::fs::remove_file(&path);
-        {
-            let conn = Connection::open(&path)?;
-            conn.execute_batch(SCHEMA_V1)?;
-            conn.execute_batch(MIGRATE_V2)?;
-            conn.execute_batch(&format!("BEGIN; {MIGRATE_V3} COMMIT;"))?;
-            conn.execute_batch(MIGRATE_V4)?;
-            conn.execute_batch(MIGRATE_V5)?;
-            conn.execute(
-                "INSERT INTO songs (title, author, lyrics, ccli, theme_id) VALUES ('Old', 'Me', 'la la land', '42', 3)",
-                [],
-            )?;
-            conn.execute("INSERT INTO bibles (id, name) VALUES (1, 'KJV')", [])?;
-            conn.execute("INSERT INTO books (bible_id, number, name) VALUES (1, 43, 'John')", [])?;
-            conn.execute(
-                "INSERT INTO verses (bible_id, book, chapter, verse, text) VALUES
-                 (1, 43, 3, 16, 'For God so loved the world'), (1, 43, 10, 2, 'the world loved God')",
-                [],
-            )?;
-            conn.execute("INSERT INTO settings (key, value) VALUES ('k', 'v')", [])?;
-        }
-        let db = Db::open(&path)?;
-        assert_eq!(db.schema_version()?, 12);
-        let old = db.search_songs("land")?.remove(0);
-        let expected = Song {
-            id: old.id,
-            title: "Old".into(),
-            author: "Me".into(),
-            lyrics: "la la land".into(),
-            ccli: "42".into(),
-            theme_id: Some(3),
-            ..Default::default()
-        };
-        assert_eq!(old, expected);
-        assert_eq!(db.setting("k")?.as_deref(), Some("v"));
-        let refs = |q: &str| -> Result<Vec<(u32, u32)>> {
-            Ok(db.search_verses(1, q, 10)?.iter().map(|v| (v.chapter, v.verse)).collect())
-        };
-        // Phrase first, then Bible order (chapter 3 before 10, compared as numbers).
-        assert_eq!(refs("loved god")?, [(10, 2), (3, 16)]);
-        assert_eq!(refs("world")?, [(3, 16), (10, 2)]);
-        // The index follows writes after the upgrade.
-        db.save_song(&Song { title: "Old".into(), notes: "x".into(), ..old.clone() })?;
-        assert_eq!(db.search_songs("land")?.len(), 1);
-        db.delete_song(old.id)?;
-        assert!(db.search_songs("land")?.is_empty());
-        db.delete_bible(1)?;
-        let n: i64 = db.conn.query_row("SELECT COUNT(*) FROM verses_fts", [], |r| r.get(0))?;
-        assert_eq!(n, 0);
-        drop(db);
-        // Reopening an up-to-date library is a no-op.
-        assert_eq!(Db::open(&path)?.schema_version()?, 12);
-        for ext in ["", "-wal", "-shm"] {
-            let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
-        }
-        Ok(())
-    }
-
-    #[test]
     fn settings_upsert() -> Result<()> {
         let db = Db::open_in_memory()?;
         assert_eq!(db.setting("theme")?, None);
@@ -2596,40 +2209,6 @@ mod tests {
         std::fs::remove_dir_all(dir)?;
         Ok(())
     }
-    #[test]
-    fn migrates_v2_to_v3_and_seeds_themes() -> Result<()> {
-        let path = std::env::temp_dir().join(format!("worship-badi-v2-test-{}.db", std::process::id()));
-        let _ = std::fs::remove_file(&path);
-        {
-            let conn = Connection::open(&path)?;
-            conn.execute_batch(SCHEMA_V1)?;
-            conn.execute_batch(MIGRATE_V2)?;
-            conn.execute("INSERT INTO songs (title, lyrics, ccli) VALUES ('Old', 'la la', '42')", [])?;
-        }
-        let db = Db::open(&path)?;
-        let version: i32 = db.conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        assert_eq!(version, 12);
-        let old = db.search_songs("")?.remove(0);
-        assert_eq!((old.title.as_str(), old.ccli.as_str(), old.theme_id), ("Old", "42", None));
-        let themes = db.themes()?;
-        let names: Vec<&str> = themes.iter().map(|t| t.name.as_str()).collect();
-        assert_eq!(names, ["Default", "Lower third", "Light"]);
-        assert_eq!(themes[0], Theme { id: themes[0].id, ..Theme::default() });
-        assert_eq!(themes[1].position, VAlign::Bottom);
-        assert_eq!(themes[2].background, Background::Color(0xffffff));
-        let default = themes[0].id.to_string();
-        assert_eq!(db.setting("song_theme")?, Some(default.clone()));
-        assert_eq!(db.setting("bible_theme")?, Some(default));
-        drop(db);
-        // Reopening doesn't seed again.
-        assert_eq!(Db::open(&path)?.themes()?.len(), 3);
-        assert_eq!(Db::open(&path)?.media, path.parent().unwrap().join("media"));
-        for ext in ["", "-wal", "-shm"] {
-            let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
-        }
-        Ok(())
-    }
-
     #[test]
     fn theme_json_round_trip() -> Result<()> {
         let db = Db::open_in_memory()?;

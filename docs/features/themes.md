@@ -29,7 +29,7 @@ How slides look: the theme model, presets, which theme applies, the theme menu a
 
 ## Presets and deletion
 
-- A new library (migration v3) gets *Default*, *Lower third* and *Light*; *Default* becomes both `song_theme` and `bible_theme`.
+- A new library (seeded with `SCHEMA_V1` in `Db::init`) gets *Default*, *Lower third* and *Light*; *Default* becomes both `song_theme` and `bible_theme`.
 - Deleting a theme sends its songs back to the default song theme and moves `song_theme`/`bible_theme` to the oldest remaining theme. The last theme can't be deleted. The background file stays in `media/`.
 
 ## Editor

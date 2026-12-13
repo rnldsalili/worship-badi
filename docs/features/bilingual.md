@@ -8,7 +8,7 @@ Two languages on one slide: a song's translation under its lyrics, a passage's s
 |---|---|
 | The second-language line mark, drawing and fitting | `SECONDARY`, `plain_text`, `slide_text`, `line_ratios`, `fit_font` in [output.rs](../../src/output.rs) |
 | Pairing a song's translation, splitting pairs | `translated_slides`, `pair`, `split` in [song.rs](../../src/song.rs) |
-| Song field, column, search | `Song.translation`, `MIGRATE_V10`, `index_song` in [db.rs](../../src/db.rs) |
+| Song field, column, search | `Song.translation`, `songs.translation` in `SCHEMA_V1`, `index_song` in [db.rs](../../src/db.rs) |
 | Song editor's Translation area, slides | `SongEditor`, `song_slides` in [operator/songs.rs](../../src/operator/songs.rs) |
 | A song item's *Translation* choice | `Item::Song.hide_translation`, `Item::present` in [db.rs](../../src/db.rs); `choices`, `song_item_menu`, `song_item_badges` in [operator/arrangements.rs](../../src/operator/arrangements.rs) |
 | Bible tab picker, passage slides, caption | `second_for`, `load_passage`, `set_second_bible`, `chapter_slides`, `versions` in [operator/scripture.rs](../../src/operator/scripture.rs) |
@@ -24,9 +24,9 @@ Two languages on one slide: a song's translation under its lyrics, a passage's s
 
 ## Songs
 
-- `Song.translation` (schema v10, `songs.translation`) is a second lyrics text with the same `[Section]` markers. `translated_slides` pairs it before the arrangement: within each section (label matched ignoring case and spaces) translation line *n* goes under lyric line *n*, counting across the section's slides; the translation's blank lines and chords don't count. A section it lacks, or lines past its end, show alone; a section written out twice pairs from the start each time.
+- `Song.translation` (`songs.translation`) is a second lyrics text with the same `[Section]` markers. `translated_slides` pairs it before the arrangement: within each section (label matched ignoring case and spaces) translation line *n* goes under lyric line *n*, counting across the section's slides; the translation's blank lines and chords don't count. A section it lacks, or lines past its end, show alone; a section written out twice pairs from the start each time.
 - Lines per slide count a line and its translation as one (`split` keeps them together). `Slide.chords` stays the original's lines, so the stage's Chords layout shows the original only; on a slide without chords `stage_chords` drops the `SECONDARY` lines too.
-- Search: `index_song` puts the translation's words (chords stripped) in `songs_fts`' lyrics column. v10 only adds the column; existing rows have no translation, so their index stays valid.
+- Search: `index_song` puts the translation's words (chords stripped) in `songs_fts`' lyrics column.
 - Editor: the *Translation* switch above the lyrics adds the translation box beside them (under them while the form is under 400 pt wide), on when the song has one; hidden, its text is still saved. Its placeholder is hand-broken into short lines: textarea placeholders don't wrap. The preview shows both.
 - **Rule:** loading a song from Songs (or the palette or a URL) shows its translation when it has one. A service song item shows it too unless its *Translation* choice is *Hide the translation* (`hide_translation`, written only when true): row menu submenu, options panel and a *No translation* badge, offered only when the song has a translation ([services](services.md#song-items-own-choices)).
 
