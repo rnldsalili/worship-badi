@@ -6,7 +6,7 @@ Read when: startup, windows, app-wide state, how a change reaches the output, lo
 
 | Concern | Source | Responsibility |
 |---|---|---|
-| Startup | [main.rs](../../src/main.rs) | Library path, `diag::init`, staged restore swap, open `Db`, load `Prefs`, set the `Library` global, keys, menus, operator window |
+| Startup | [main.rs](../../src/main.rs) | Library path, `diag::init`, claim the one running copy, staged restore swap, open `Db`, load `Prefs`, set the `Library` global, keys, menus, operator window |
 | Shared state | [library.rs](../../src/library.rs) | `Library` global (`Rc<Db>` + `Entity<Prefs>`); `Prefs` = themes and app-wide settings |
 | Storage | [db.rs](../../src/db.rs) | Everything persistent; see [data.md](data.md) |
 | What is on screen | [output.rs](../../src/output.rs) | `Live` entity, `OutputView` (projector window), shared slide renderer |
@@ -14,17 +14,18 @@ Read when: startup, windows, app-wide state, how a change reaches the output, lo
 | Settings window | [settings/mod.rs](../../src/settings/mod.rs) | General options, song usage export, Library page ([library-files](../features/library-files.md)), theme editor page |
 | Diagnostics | [diag.rs](../../src/diag.rs) | Panic hook and `log` backend writing local files |
 | Operating system | [platform/](../../src/platform/mod.rs) | The only code that calls the OS: dates, times, locale, window tweaks, PDF pages, relaunch ([platform](platform.md)) |
-| Command URLs | [command_url.rs](../../src/command_url.rs), `on_open_urls` in [main.rs](../../src/main.rs) | `worshipbadi://` URLs from macOS, parsed and run by the operator ([operator-access](../features/operator-access.md)) |
+| Command URLs | [command_url.rs](../../src/command_url.rs), `on_open_urls` and `claim_instance` in [main.rs](../../src/main.rs) | `worshipbadi://` URLs from macOS, a launch argument, or a later launch on Windows, parsed and run by the operator ([operator-access](../features/operator-access.md)) |
 
 ## Flow / state
 
 1. `main` resolves the library: `WORSHIP_BADI_DB` if set, else `<local data dir>/worship-badi/library.db` (`dirs::data_local_dir`: `~/Library/Application Support/…` on macOS, Local AppData on Windows).
 2. `diag::init` runs first, so even a failed `Db::open` is logged.
-3. `backup::apply_staged` swaps in a restore staged from Settings, **before** `Db::open`: nothing may open the library earlier, or a stale `-wal` could corrupt the restored file ([library-files](../features/library-files.md#backup-and-restore)).
-4. `Library` is set as a GPUI global **before any window opens**; every window and `settings::apply_appearance` read it. `i18n::apply` then picks the interface language and sets the menu bar ([i18n](i18n.md#choosing-the-language)). The operator window's build closure starts automatic backups (`settings::start_auto_backups`, first check 10 s later; [library-files](../features/library-files.md#automatic-backups)) and the inbox check (`inbox::start`, 1 s later, then every 2 minutes; [packages](../features/packages.md#inbox)).
-5. The operator owns one `Entity<Live>`. Showing a slide replaces it and notifies; the operator passes it through each output's look into that output window's own `Live`, which redraws ([outputs](../features/outputs.md)).
-6. `worshipbadi://` URLs: `on_open_urls` (registered before `run`) sends them down a channel; a task drains it into `Operator::open_url` once the operator window has opened. Only the bundled app registers the scheme.
-7. Settings and theme edits: save to the `Db` first, then update the `Prefs` entity and `cx.notify()`. The operator observes `Prefs` and restyles the loaded item and the live slide in place; it also reloads the song list, which is how a song import or a duplicate merge from Settings reaches it.
+3. `platform::claim_instance` makes this process the library's one running copy, or hands its `worshipbadi://` arguments to the copy already running and `main` returns: two processes never open one library ([platform](platform.md#current-contracts)).
+4. `backup::apply_staged` swaps in a restore staged from Settings, **before** `Db::open`: nothing may open the library earlier, or a stale `-wal` could corrupt the restored file ([library-files](../features/library-files.md#backup-and-restore)).
+5. `Library` is set as a GPUI global **before any window opens**; every window and `settings::apply_appearance` read it. `i18n::apply` then picks the interface language and sets the menu bar ([i18n](i18n.md#choosing-the-language)). The operator window's build closure starts automatic backups (`settings::start_auto_backups`, first check 10 s later; [library-files](../features/library-files.md#automatic-backups)) and the inbox check (`inbox::start`, 1 s later, then every 2 minutes; [packages](../features/packages.md#inbox)).
+6. The operator owns one `Entity<Live>`. Showing a slide replaces it and notifies; the operator passes it through each output's look into that output window's own `Live`, which redraws ([outputs](../features/outputs.md)).
+7. `worshipbadi://` URLs: the launch's own arguments, `on_open_urls` (macOS, registered before `run`) and later launches (Windows, through `claim_instance`) all go down one channel; a task drains it into `Operator::open_url` once the operator window has opened, and an empty list activates the window. Only the bundled macOS app and the Windows installer register the scheme.
+8. Settings and theme edits: save to the `Db` first, then update the `Prefs` entity and `cx.notify()`. The operator observes `Prefs` and restyles the loaded item and the live slide in place; it also reloads the song list, which is how a song import or a duplicate merge from Settings reaches it.
 
 ## Current contracts
 

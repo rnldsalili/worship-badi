@@ -30,8 +30,8 @@ Do not read every doc by default. Search a symbol or path first and read its own
 | Operator window, key bindings, Keyboard Shortcuts sheet (⌘/), slide list, cue/live, Settings window, notifications, appearance, accessibility | [ui.md](ui.md) | `src/operator/`, `src/settings/mod.rs` |
 | User-visible text, `t!`/`tk!`, `locales/`, translations, Language setting, glossary, add a language | [i18n.md](i18n.md) | `src/i18n.rs`, `locales/` |
 | Build, run, tests, clippy, formatting, scratch library, video test, Windows cross-check, CI, project skills | [development.md](development.md) | `Cargo.toml`, `tests/`, `examples/`, `.github/workflows/` |
-| OS calls (dates, times, locale, window tweaks, PDF pages, relaunch), feature availability per OS, `cfg(target_os)`, Windows port, adding Linux | [platform.md](platform.md) | `src/platform/` |
-| Release, app bundle, dmg, signing, entitlements, usage descriptions, notarization, bundle id, minimum macOS, app icon | [release.md](../release.md) | `scripts/bundle.sh`, `scripts/make-icon.sh`, `assets/icon/` |
+| OS calls (dates, times, locale, window tweaks, PDF pages, relaunch), one running copy / single instance, named pipe, feature availability per OS, `cfg(target_os)`, Windows port, adding Linux | [platform.md](platform.md) | `src/platform/` |
+| Release, app bundle, dmg, signing, entitlements, usage descriptions, notarization, bundle id, minimum macOS, app icon, Windows installer (Inno Setup), `.exe` icon/manifest, release workflow | [release.md](../release.md) | `scripts/bundle.sh`, `scripts/make-icon.sh`, `scripts/windows/installer.iss`, `assets/icon/`, `.github/workflows/release.yml` |
 | Update context, classify docs, fix stale information | [maintain-docs skill](../../.agents/skills/maintain-docs/SKILL.md), [documentation.md](documentation.md) | `docs/agents`, `docs/features` |
 
 Cross-cutting tasks combine topics: a new setting → data + ui (+ i18n for its labels); a new theme field → [themes](../features/themes.md) + data + rendering; a new key → ui (its `SHORTCUTS` row) + the root `README.md` key table.
@@ -80,9 +80,9 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | `src/listener.rs`, `src/operator/listener.rs`, `src/settings/captions.rs` | [listener.md](../features/listener.md) |
 | `src/media.rs`, `src/operator/media.rs` | [media.md](../features/media.md) |
 | `src/songfile.rs`, `src/songimport/`, `src/backup.rs`, `src/settings/library.rs`, `src/duplicates.rs`, `src/settings/duplicates.rs` | [library-files.md](../features/library-files.md) |
-| `src/i18n.rs`, `locales/`, `build.rs`, `assets/lproj/` | [i18n.md](i18n.md) |
+| `src/i18n.rs`, `locales/`, `build.rs` (its Windows resources: [release.md](../release.md#windows)), `assets/lproj/` | [i18n.md](i18n.md) |
 | `Cargo.toml`, `rust-toolchain.toml`, `.github/workflows/` | [development.md](development.md) |
-| `scripts/`, `assets/icon/`, `assets/logo/` | [release.md](../release.md) |
+| `scripts/`, `assets/icon/`, `assets/logo/`, `.github/workflows/release.yml` | [release.md](../release.md) |
 | `README.md` (repo root) | User-facing usage; update its key table and *Use* section when behavior changes |
 
 ## Evidence and conflicts

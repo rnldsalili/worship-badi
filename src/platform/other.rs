@@ -73,6 +73,12 @@ pub fn os_version() -> String {
     std::env::consts::OS.to_string()
 }
 
+/// Always the running copy, and later launches send nothing yet.
+// shortcut: two launches can open the same library; Linux needs a Unix socket in the runtime dir, as Windows' pipe.
+pub fn claim_instance(_library: &Path, _urls: &[String], _later: futures::channel::mpsc::UnboundedSender<Vec<String>>) -> bool {
+    true
+}
+
 /// GPUI's restart: waits for this process to end and starts the binary again.
 pub fn relaunch(cx: &mut App) -> std::io::Result<()> {
     cx.restart();

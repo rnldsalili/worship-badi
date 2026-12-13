@@ -1,0 +1,44 @@
+# The Windows installer for a version tag (docs/release.md). It is uploaded as a workflow artifact
+# only: publishing a release and code signing are decided by hand. Run it by hand to try a build.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Installs the toolchain rust-toolchain.toml names.
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      # Shaders compile with the Windows SDK's fxc.exe; the C runtime links statically (.cargo/config.toml).
+      - run: cargo build --release --locked
+      - name: Version
+        id: version
+        shell: pwsh
+        run: |
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "tag $env:GITHUB_REF_NAME doesn't match version $version in Cargo.toml"
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - name: Installer
+        shell: pwsh
+        run: |
+          # Inno Setup 6.3 or later, for its Korean translation.
+          choco upgrade innosetup -y --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=${{ steps.version.outputs.version }} scripts\windows\installer.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $setup = Get-Item target\installer\*.exe
+          $mb = [math]::Round($setup.Length / 1MB, 1)
+          "$($setup.Name): $mb MB (exe: $([math]::Round((Get-Item target\release\worship-badi.exe).Length / 1MB, 1)) MB)" >> $env:GITHUB_STEP_SUMMARY
+          if ($setup.Length -gt 25MB) { "::warning::the installer is $mb MB, over the 25 MB target" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: worship-badi-${{ steps.version.outputs.version }}-windows-x64
+          path: target/installer/*.exe
+          if-no-files-found: error

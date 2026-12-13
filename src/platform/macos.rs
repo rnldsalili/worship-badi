@@ -117,6 +117,12 @@ pub fn os_version() -> String {
     format!("macOS {version}")
 }
 
+/// macOS keeps one copy of the app running and hands it `worshipbadi://` links itself (GPUI's
+/// `on_open_urls`), so this process is always the running copy.
+pub fn claim_instance(_library: &Path, _urls: &[String], _later: futures::channel::mpsc::UnboundedSender<Vec<String>>) -> bool {
+    true
+}
+
 /// Quits, and starts the app again once this process has gone. Unlike `cx.restart()`, which
 /// relaunches through `open`, this keeps `WORSHIP_BADI_DB` and needs no app bundle.
 pub fn relaunch(cx: &mut App) -> std::io::Result<()> {

@@ -8798,6 +8798,7 @@ dependencies = [
  "anyhow",
  "cosmic-text",
  "dirs 7.0.0",
+ "embed-resource",
  "futures",
  "gpui-kit",
  "image",

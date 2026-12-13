@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Packs assets/icon/icon.png (1024×1024) into assets/icon/AppIcon.icns.
-# Run it after changing the icon; the .icns is checked in so bundle.sh needs no design tools.
+# Packs assets/icon/icon.png (1024×1024) into assets/icon/AppIcon.icns (macOS) and app.ico (Windows, 16–256 px,
+# needs ImageMagick's `magick`). Run it after changing the icon; both are checked in so builds need no design tools.
 # icon.png was rendered from icon.svg with headless Chrome:
 #   chrome --headless --default-background-color=00000000 --window-size=1024,1024 \
 #          --screenshot=assets/icon/icon.png file://$PWD/assets/icon/icon.svg
@@ -15,4 +15,5 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns -o AppIcon.icns "$set_dir"
 rm -rf "$(dirname "$set_dir")"
-echo "Wrote assets/icon/AppIcon.icns"
+magick icon.png -define icon:auto-resize=256,128,64,48,32,24,16 app.ico
+echo "Wrote assets/icon/AppIcon.icns and app.ico"
