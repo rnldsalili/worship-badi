@@ -230,25 +230,38 @@ fn new_dir(parent: &Path, name: &str) -> Result<PathBuf> {
     unreachable!()
 }
 
-/// A consistent copy of the database in a new temp folder, taken on the main thread (the
-/// connection lives there); `write_zip` finishes the backup on any thread. The temp folder goes
-/// when this is dropped.
+/// A consistent copy of the database in a new temp folder; `write_zip` finishes the backup on any
+/// thread. The temp folder goes when this is dropped.
 pub struct Snapshot {
     tmp: PathBuf,
     media: PathBuf,
 }
 
 impl Snapshot {
+    /// Through the app's connection, so on the main thread (Back Up…).
     pub fn take(db: &Db) -> Result<Snapshot> {
+        Snapshot::new(db.media_dir(), |into| db.vacuum_into(into))
+    }
+
+    /// Through a short-lived read-only connection of its own to the library file `library`, so on
+    /// any thread (automatic backups): WAL lets it read beside the app's connection, and it sees
+    /// every change committed before it starts.
+    pub fn take_file(library: &Path, media: PathBuf) -> Result<Snapshot> {
+        let conn = Connection::open_with_flags(library, OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .with_context(|| format!("can't open {}", library.display()))?;
+        Snapshot::new(media, |into| crate::db::vacuum_into(&conn, into))
+    }
+
+    fn new(media: PathBuf, copy: impl FnOnce(&Path) -> Result<()>) -> Result<Snapshot> {
         use std::sync::atomic::{AtomicUsize, Ordering};
         static N: AtomicUsize = AtomicUsize::new(0);
         let n = N.fetch_add(1, Ordering::Relaxed);
         let tmp = std::env::temp_dir().join(format!("worship-badi-backup-{}-{n}", std::process::id()));
         _ = std::fs::remove_dir_all(&tmp);
-        let snapshot = Snapshot { tmp, media: db.media_dir() };
+        let snapshot = Snapshot { tmp, media };
         std::fs::create_dir_all(snapshot.root()).context("can't create a temporary folder")?;
         // Never a raw copy: the live database's latest changes may still be in its -wal file.
-        db.vacuum_into(&snapshot.root().join(DB_NAME))?;
+        copy(&snapshot.root().join(DB_NAME))?;
         Ok(snapshot)
     }
 
@@ -435,6 +448,26 @@ mod tests {
         assert_eq!(staged.search_songs("")?.len(), 1);
         // Windows won't delete a file that is open.
         drop((db, staged));
+        fs::remove_dir_all(base)?;
+        Ok(())
+    }
+
+    #[test]
+    fn snapshot_through_its_own_connection_sees_the_apps_writes() -> Result<()> {
+        let base = temp("ownconn");
+        let db = Db::open(&base.join("live/library.db"))?;
+        db.save_song(&Song { title: "Oceans".into(), lyrics: "You call me".into(), ..Song::default() })?;
+        // Still only in the -wal file: the app's connection is open and hasn't checkpointed.
+        assert!(fs::metadata(base.join("live/library.db-wal"))?.len() > 0);
+        let (library, media, backup) = (db.file().expect("a file"), db.media_dir(), base.join("backup.zip"));
+        let zip = backup.clone();
+        std::thread::spawn(move || Snapshot::take_file(&library, media)?.write_zip(&zip)).join().expect("no panic")?;
+        let unpacked = unpack(&backup, &base, db.schema_version()?)?;
+        let copy = Db::open(&unpacked.root.join(DB_NAME))?;
+        assert_eq!(copy.search_songs("oceans")?.len(), 1, "the song and its search index");
+        // The app's connection still writes while another reads.
+        db.save_song(&Song { title: "Another".into(), lyrics: "x".into(), ..Song::default() })?;
+        drop((db, copy, unpacked));
         fs::remove_dir_all(base)?;
         Ok(())
     }
@@ -643,7 +676,7 @@ mod tests {
             fs::write(folder.join(name), "x")?;
         }
         assert!(auto_backup_due(&folder)?);
-        let zip = Snapshot::take(&db)?.write_auto(&folder, 2)?;
+        let zip = Snapshot::take_file(&db.file().expect("a file"), db.media_dir())?.write_auto(&folder, 2)?;
         assert!(auto_stamp(&zip.file_name().unwrap().to_string_lossy()).is_some(), "{}", zip.display());
         assert!(!auto_backup_due(&folder)?);
         let mut left = file_names(&folder)?;

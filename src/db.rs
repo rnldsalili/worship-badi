@@ -908,9 +908,12 @@ impl Db {
 
     /// Writes a consistent copy of the whole database to `path`, which must not exist yet.
     pub fn vacuum_into(&self, path: &Path) -> Result<()> {
-        let path = path.to_str().context("backup path isn't valid UTF-8")?;
-        self.conn.execute("VACUUM INTO ?1", [path]).with_context(|| format!("can't copy the library to {path}"))?;
-        Ok(())
+        vacuum_into(&self.conn, path)
+    }
+
+    /// The library file; None for an in-memory database.
+    pub fn file(&self) -> Option<PathBuf> {
+        self.conn.path().filter(|p| !p.is_empty()).map(PathBuf::from)
     }
 
     /// Every recorded song use as CSV, oldest first.
@@ -1126,6 +1129,13 @@ impl Db {
 }
 
 /// Quoted when it holds a comma, quote or line break (RFC 4180).
+/// `Db::vacuum_into` through any connection to the library, such as a background backup's own.
+pub(crate) fn vacuum_into(conn: &Connection, path: &Path) -> Result<()> {
+    let path = path.to_str().context("backup path isn't valid UTF-8")?;
+    conn.execute("VACUUM INTO ?1", [path]).with_context(|| format!("can't copy the library to {path}"))?;
+    Ok(())
+}
+
 fn csv_field(s: &str) -> String {
     if s.contains([',', '"', '\n', '\r']) { format!("\"{}\"", s.replace('"', "\"\"")) } else { s.to_string() }
 }
