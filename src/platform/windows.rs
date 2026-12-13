@@ -44,6 +44,9 @@ pub const PRINT: bool = true;
 /// The family hand-outs print in: the UI font (it has no Hangul; Malgun Gothic fills in).
 pub const UI_FONT_FAMILY: &str = "Segoe UI";
 
+/// Keys as Ctrl+Shift+O and neutral words, not the Mac's ⌘⇧O and "this Mac".
+pub const MAC_CONVENTIONS: bool = false;
+
 // ---- language, dates and times --------------------------------------------------------------
 
 /// The user's preferred display languages as BCP 47 tags, most preferred first.

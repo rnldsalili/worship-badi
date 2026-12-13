@@ -78,7 +78,11 @@ fn main() -> anyhow::Result<()> {
         operator::bind_keys(cx);
         settings::init(cx);
         cx.on_action(|_: &Quit, cx| cx.quit());
-        cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
+        // Mac only: elsewhere the window's close button and Alt+F4 quit, and Ctrl+Q sits too near Ctrl+W and
+        // Ctrl+A to risk dropping the projector mid-service.
+        if platform::MAC_CONVENTIONS {
+            cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
+        }
         i18n::apply(cx);
 
         // The operator's toolbar is its title bar (`TitleBar` in `render_toolbar`), with the traffic lights inset.

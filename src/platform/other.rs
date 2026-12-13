@@ -15,6 +15,9 @@ pub const PRINT: bool = true;
 /// The family hand-outs print in; cosmic-text falls back through the installed fonts without it.
 pub const UI_FONT_FAMILY: &str = "Noto Sans";
 
+/// Keys as Ctrl+Shift+O and neutral words, as on Windows.
+pub const MAC_CONVENTIONS: bool = false;
+
 /// The language `LANG` names, as `locale_id` reads it.
 pub fn preferred_languages() -> Vec<String> {
     vec![locale_id()]

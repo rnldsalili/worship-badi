@@ -387,7 +387,9 @@ on GitHub Actions; see [docs/release.md](docs/release.md#windows).
 
 Help → *Keyboard Shortcuts* (⌘/) lists every key in the app, grouped, with a search field.
 Keys with ⌘, and PgUp/PgDn (clickers send them), work while you type in a field; the others
-only while nothing is being typed.
+only while nothing is being typed. On Windows (and later Linux) every ⌘ key is Ctrl, ⌥ is Alt
+(⌘⇧O is Ctrl+Shift+O), and the app shows keys that way; there is no Ctrl+Q (close the window or
+press Alt+F4), and keys for features that system lacks, such as the Sermon Listener, are absent.
 
 | Key | Action |
 | --- | --- |

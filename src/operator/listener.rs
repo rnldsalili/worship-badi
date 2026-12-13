@@ -28,16 +28,24 @@ const MAX_FAST_ENDS: u32 = 5;
 const KEEP_CHARS: usize = 2000;
 
 pub(super) fn bind_keys(cx: &mut App) {
+    // Absent where speech can't be recognized: the Listener's every entry point is hidden there.
+    if !crate::platform::SPEECH {
+        return;
+    }
     // In `Operator`, so it works while a field has focus.
     cx.bind_keys([
-        KeyBinding::new("cmd-shift-l", ToggleListening, Some("Operator")),
-        KeyBinding::new("cmd-shift-c", ToggleCaptions, Some("Operator")),
+        binding("secondary-shift-l", ToggleListening, Some("Operator"), cx),
+        binding("secondary-shift-c", ToggleCaptions, Some("Operator"), cx),
     ]);
 }
 
 /// The palette's Listener rows (`palette_groups`): English keys, which the palette translates.
-pub(super) fn palette_actions() -> [(&'static str, Option<Box<dyn Action>>); 3] {
-    [
+/// None where speech can't be recognized.
+pub(super) fn palette_actions() -> Vec<(&'static str, Option<Box<dyn Action>>)> {
+    if !crate::platform::SPEECH {
+        return vec![];
+    }
+    vec![
         (tk!("Start/stop listening (Sermon Listener)"), Some(Box::new(ToggleListening))),
         (tk!("Captions on the output (on/off)"), Some(Box::new(ToggleCaptions))),
         (tk!("Listen tab"), Some(Box::new(ShowListener))),

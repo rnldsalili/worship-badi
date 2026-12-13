@@ -64,8 +64,8 @@ impl Global for SettingsWindow {}
 /// ⌘, and the app menu's "Settings…" open the window; ⌘W closes it.
 pub fn init(cx: &mut App) {
     cx.bind_keys([
-        KeyBinding::new("cmd-,", ShowSettings, None),
-        KeyBinding::new("cmd-w", CloseSettings, Some("Settings")),
+        crate::operator::binding("secondary-,", ShowSettings, None, cx),
+        crate::operator::binding("secondary-w", CloseSettings, Some("Settings"), cx),
     ]);
     cx.on_action(|_: &ShowSettings, cx| open(Section::General, cx));
 }
@@ -444,8 +444,13 @@ impl SettingsView {
                             .into_any_element(),
                         setting_row(
                             t!("Language"),
-                            t!("For menus, buttons and messages. Songs and Bible text are never translated. Open and save \
-                                panels follow the Mac's language."),
+                            if crate::platform::MAC_CONVENTIONS {
+                                t!("For menus, buttons and messages. Songs and Bible text are never translated. Open \
+                                    and save panels follow the Mac's language.")
+                            } else {
+                                t!("For menus, buttons and messages. Songs and Bible text are never translated. Open \
+                                    and save panels follow the system's language.")
+                            },
                             language,
                             cx,
                         )
@@ -562,12 +567,18 @@ impl SettingsView {
             .collapsible(false)
             .w(px(SIDEBAR_W))
             .child(
-                SidebarMenu::new()
-                    .child(item(t!("General"), IconName::Settings, Section::General))
-                    .child(item(t!("Outputs"), IconName::Monitor, Section::Outputs))
-                    .child(item(t!("Sermon Listener"), IconName::Mic, Section::Listener))
-                    .child(item(t!("Library"), IconName::Folder, Section::Library))
-                    .child(item(t!("Themes"), IconName::Palette, Section::Themes(None))),
+                // `SidebarMenu::children` replaces the items, so one list, the Listener only where speech works.
+                SidebarMenu::new().children(
+                    [
+                        Some(item(t!("General"), IconName::Settings, Section::General)),
+                        Some(item(t!("Outputs"), IconName::Monitor, Section::Outputs)),
+                        crate::platform::SPEECH.then(|| item(t!("Sermon Listener"), IconName::Mic, Section::Listener)),
+                        Some(item(t!("Library"), IconName::Folder, Section::Library)),
+                        Some(item(t!("Themes"), IconName::Palette, Section::Themes(None))),
+                    ]
+                    .into_iter()
+                    .flatten(),
+                ),
             )
             .into_any_element()
     }

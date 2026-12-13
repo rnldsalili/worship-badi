@@ -25,6 +25,10 @@ pub const PRINT: bool = true;
 #[cfg(test)]
 pub const UI_FONT_FAMILY: &str = ".SF NS";
 
+/// Mac conventions in what the app says: keys as ⌘⇧O (Command Shift O) and Mac words (this Mac,
+/// System Settings, Preview). Off: Ctrl+Shift+O (Control Shift O) and neutral words.
+pub const MAC_CONVENTIONS: bool = true;
+
 // ---- language, dates and times --------------------------------------------------------------
 
 /// The Mac's preferred languages as BCP 47 tags, most preferred first; a language set for this

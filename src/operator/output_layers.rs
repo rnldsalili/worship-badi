@@ -13,7 +13,7 @@ actions!(operator, [OpenMessages, HideMessage, ToggleOverlay, ToggleClearBackgro
 
 pub(super) fn bind_keys(cx: &mut App) {
     cx.bind_keys([
-        KeyBinding::new("cmd-j", OpenMessages, Some("Operator")),
+        binding("secondary-j", OpenMessages, Some("Operator"), cx),
         KeyBinding::new("shift-escape", ClearAll, Some(NOT_TYPING)),
     ]);
 }
@@ -146,7 +146,10 @@ impl Operator {
             .w_5()
             .rounded_l_none()
             .accessibility_label(t!("Clear and layers"))
-            .tooltip(t!("Clear the background, message or overlay, or everything (⇧Esc)"))
+            .tooltip(t!(
+                "Clear the background, message or overlay, or everything (%{keys})",
+                keys = key_label("shift-escape")
+            ))
             .dropdown_menu(move |menu, _, _| {
                 let item = |label: &'static str, action: Box<dyn Action>| PopupMenuItem::new(t!(label)).action(action);
                 // Actions go to the operator, whose handlers run each item.

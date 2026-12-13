@@ -55,13 +55,13 @@ _version: 2
   pt-BR: "Ocultar saída"
   ko: "출력 숨기기"
   id: "Sembunyikan output"
-"Show or hide the projection window (⌘⇧O)":
-  en: "Show or hide the projection window (⌘⇧O)"
-  fil: "Ipakita o itago ang projection window (⌘⇧O)"
-  es: "Muestra u oculta la ventana de proyección (⌘⇧O)"
-  pt-BR: "Mostra ou oculta a janela de projeção (⌘⇧O)"
-  ko: "프로젝션 창 보기 또는 숨기기 (⌘⇧O)"
-  id: "Tampilkan atau sembunyikan jendela proyeksi (⌘⇧O)"
+"Show or hide the projection window (%{keys})":
+  en: "Show or hide the projection window (%{keys})"
+  fil: "Ipakita o itago ang projection window (%{keys})"
+  es: "Muestra u oculta la ventana de proyección (%{keys})"
+  pt-BR: "Mostra ou oculta a janela de projeção (%{keys})"
+  ko: "프로젝션 창 보기 또는 숨기기 (%{keys})"
+  id: "Tampilkan atau sembunyikan jendela proyeksi (%{keys})"
 "Where the first output shows. More outputs and looks: Settings → Outputs":
   en: "Where the first output shows. More outputs and looks: Settings → Outputs"
   fil: "Kung saan lumalabas ang unang output. Iba pang output at look: Mga Setting → Mga output"
@@ -90,13 +90,13 @@ _version: 2
   pt-BR: "Esmaece tudo para preto, incluindo o fundo (.)"
   ko: "배경까지 모두 검은 화면으로 전환합니다 (.)"
   id: "Pudarkan semuanya ke hitam, termasuk latar (.)"
-"Settings (⌘,)":
-  en: "Settings (⌘,)"
-  fil: "Mga Setting (⌘,)"
-  es: "Ajustes (⌘,)"
-  pt-BR: "Ajustes (⌘,)"
-  ko: "설정 (⌘,)"
-  id: "Pengaturan (⌘,)"
+"Settings (%{keys})":
+  en: "Settings (%{keys})"
+  fil: "Mga Setting (%{keys})"
+  es: "Ajustes (%{keys})"
+  pt-BR: "Ajustes (%{keys})"
+  ko: "설정 (%{keys})"
+  id: "Pengaturan (%{keys})"
 "Service":
   en: "Service"
   fil: "Serbisyo"
@@ -371,13 +371,13 @@ _version: 2
   pt-BR: "Aguardando o projetor. A saída volta em preto quando ele reconectar."
   ko: "프로젝터를 기다리는 중입니다. 다시 연결되면 출력은 검은 화면으로 돌아옵니다."
   id: "Menunggu proyektor. Output kembali hitam saat tersambung lagi."
-"Output window is hidden. Press ⌘⇧O to show it.":
-  en: "Output window is hidden. Press ⌘⇧O to show it."
-  fil: "Nakatago ang output window. Pindutin ang ⌘⇧O para ipakita."
-  es: "La ventana de salida está oculta. Pulsa ⌘⇧O para mostrarla."
-  pt-BR: "A janela de saída está oculta. Pressione ⌘⇧O para mostrá-la."
-  ko: "출력 창이 숨겨져 있습니다. ⌘⇧O를 눌러 표시하세요."
-  id: "Jendela output tersembunyi. Tekan ⌘⇧O untuk menampilkannya."
+"Output window is hidden. Press %{keys} to show it.":
+  en: "Output window is hidden. Press %{keys} to show it."
+  fil: "Nakatago ang output window. Pindutin ang %{keys} para ipakita."
+  es: "La ventana de salida está oculta. Pulsa %{keys} para mostrarla."
+  pt-BR: "A janela de saída está oculta. Pressione %{keys} para mostrá-la."
+  ko: "출력 창이 숨겨져 있습니다. %{keys}를 눌러 표시하세요."
+  id: "Jendela output tersembunyi. Tekan %{keys} untuk menampilkannya."
 "Projector disconnected":
   en: "Projector disconnected"
   fil: "Naputol ang projector"
@@ -423,13 +423,13 @@ _version: 2
 
 # Logo, quick text, lock, test pattern, identify displays (src/operator/controls.rs)
 
-"Output locked. Only Black (.) works until you unlock it (⌘L).":
-  en: "Output locked. Only Black (.) works until you unlock it (⌘L)."
-  fil: "Naka-lock ang output. Itim (.) lang ang gumagana hangga't hindi mo ito ina-unlock (⌘L)."
-  es: "Salida bloqueada. Solo Negro (.) funciona hasta que la desbloquees (⌘L)."
-  pt-BR: "Saída bloqueada. Só Preto (.) funciona até você desbloqueá-la (⌘L)."
-  ko: "출력이 잠겼습니다. 잠금을 풀 때까지(⌘L) 검은 화면(.)만 작동합니다."
-  id: "Output terkunci. Hanya Hitam (.) yang berfungsi sampai Anda membukanya (⌘L)."
+"Output locked. Only Black (.) works until you unlock it (%{keys}).":
+  en: "Output locked. Only Black (.) works until you unlock it (%{keys})."
+  fil: "Naka-lock ang output. Itim (.) lang ang gumagana hangga't hindi mo ito ina-unlock (%{keys})."
+  es: "Salida bloqueada. Solo Negro (.) funciona hasta que la desbloquees (%{keys})."
+  pt-BR: "Saída bloqueada. Só Preto (.) funciona até você desbloqueá-la (%{keys})."
+  ko: "출력이 잠겼습니다. 잠금을 풀 때까지(%{keys}) 검은 화면(.)만 작동합니다."
+  id: "Output terkunci. Hanya Hitam (.) yang berfungsi sampai Anda membukanya (%{keys})."
 "No logo theme yet. Pick one in Settings → Outputs → Logo theme.":
   en: "No logo theme yet. Pick one in Settings → Outputs → Logo theme."
   fil: "Wala pang tema ng logo. Pumili sa Mga Setting → Mga output → Tema ng logo."
@@ -472,20 +472,20 @@ _version: 2
   pt-BR: "Bloquear"
   ko: "잠금"
   id: "Kunci"
-"Unlock the output (⌘L)":
-  en: "Unlock the output (⌘L)"
-  fil: "I-unlock ang output (⌘L)"
-  es: "Desbloquear la salida (⌘L)"
-  pt-BR: "Desbloquear a saída (⌘L)"
-  ko: "출력 잠금 해제 (⌘L)"
-  id: "Buka kunci output (⌘L)"
-"Lock the output: nothing but Black changes what the audience sees (⌘L)":
-  en: "Lock the output: nothing but Black changes what the audience sees (⌘L)"
-  fil: "I-lock ang output: Itim lang ang makapagbabago sa nakikita ng mga tao (⌘L)"
-  es: "Bloquear la salida: solo Negro cambia lo que ve el público (⌘L)"
-  pt-BR: "Bloquear a saída: só Preto muda o que o público vê (⌘L)"
-  ko: "출력 잠금: 검은 화면 외에는 회중이 보는 화면을 바꿀 수 없습니다 (⌘L)"
-  id: "Kunci output: hanya Hitam yang mengubah apa yang dilihat jemaat (⌘L)"
+"Unlock the output (%{keys})":
+  en: "Unlock the output (%{keys})"
+  fil: "I-unlock ang output (%{keys})"
+  es: "Desbloquear la salida (%{keys})"
+  pt-BR: "Desbloquear a saída (%{keys})"
+  ko: "출력 잠금 해제 (%{keys})"
+  id: "Buka kunci output (%{keys})"
+"Lock the output: nothing but Black changes what the audience sees (%{keys})":
+  en: "Lock the output: nothing but Black changes what the audience sees (%{keys})"
+  fil: "I-lock ang output: Itim lang ang makapagbabago sa nakikita ng mga tao (%{keys})"
+  es: "Bloquear la salida: solo Negro cambia lo que ve el público (%{keys})"
+  pt-BR: "Bloquear a saída: só Preto muda o que o público vê (%{keys})"
+  ko: "출력 잠금: 검은 화면 외에는 회중이 보는 화면을 바꿀 수 없습니다 (%{keys})"
+  id: "Kunci output: hanya Hitam yang mengubah apa yang dilihat jemaat (%{keys})"
 "Identify displays":
   en: "Identify displays"
   fil: "Tukuyin ang mga display"
@@ -566,13 +566,13 @@ _version: 2
   pt-BR: "Limpar e camadas"
   ko: "지우기 및 레이어"
   id: "Bersihkan dan lapisan"
-"Clear the background, message or overlay, or everything (⇧Esc)":
-  en: "Clear the background, message or overlay, or everything (⇧Esc)"
-  fil: "I-clear ang background, mensahe o overlay, o lahat (⇧Esc)"
-  es: "Limpia el fondo, el mensaje o la superposición, o todo (⇧Esc)"
-  pt-BR: "Limpa o fundo, a mensagem ou a sobreposição, ou tudo (⇧Esc)"
-  ko: "배경, 메시지, 오버레이 또는 전부를 지웁니다 (⇧Esc)"
-  id: "Bersihkan latar, pesan, atau overlay, atau semuanya (⇧Esc)"
+"Clear the background, message or overlay, or everything (%{keys})":
+  en: "Clear the background, message or overlay, or everything (%{keys})"
+  fil: "I-clear ang background, mensahe o overlay, o lahat (%{keys})"
+  es: "Limpia el fondo, el mensaje o la superposición, o todo (%{keys})"
+  pt-BR: "Limpa o fundo, a mensagem ou a sobreposição, ou tudo (%{keys})"
+  ko: "배경, 메시지, 오버레이 또는 전부를 지웁니다 (%{keys})"
+  id: "Bersihkan latar, pesan, atau overlay, atau semuanya (%{keys})"
 "Clear text":
   en: "Clear text"
   fil: "I-clear ang teksto"
@@ -1237,13 +1237,13 @@ _version: 2
   pt-BR: "%{name}, %{detail}, escolhido"
   ko: "%{name}, %{detail}, 선택됨"
   id: "%{name}, %{detail}, dipilih"
-"Click to load, ⌘-click to pick for a slide show":
-  en: "Click to load, ⌘-click to pick for a slide show"
-  fil: "I-click para i-load, ⌘-click para piliin para sa slide show"
-  es: "Clic para cargar, ⌘-clic para elegir para una presentación"
-  pt-BR: "Clique para carregar, ⌘-clique para escolher para uma apresentação"
-  ko: "클릭하면 불러오고, ⌘-클릭하면 슬라이드 쇼용으로 고릅니다"
-  id: "Klik untuk memuat, ⌘-klik untuk memilih bagi slideshow"
+"Click to load, %{keys}-click to pick for a slide show":
+  en: "Click to load, %{keys}-click to pick for a slide show"
+  fil: "I-click para i-load, %{keys}-click para piliin para sa slide show"
+  es: "Clic para cargar, %{keys}-clic para elegir para una presentación"
+  pt-BR: "Clique para carregar, %{keys}-clique para escolher para uma apresentação"
+  ko: "클릭하면 불러오고, %{keys}-클릭하면 슬라이드 쇼용으로 고릅니다"
+  id: "Klik untuk memuat, %{keys}-klik untuk memilih bagi slideshow"
 "No media yet":
   en: "No media yet"
   fil: "Wala pang media"
@@ -1383,6 +1383,14 @@ _version: 2
   pt-BR: "Limpar tudo: texto, fundo, mensagem, sobreposição e legendas"
   ko: "모두 지우기: 텍스트, 배경, 메시지, 오버레이, 자막"
   id: "Bersihkan semua: teks, latar, pesan, overlay, dan subtitel"
+
+"Clear all: text, background, message and overlay":
+  en: "Clear all: text, background, message and overlay"
+  fil: "I-clear lahat: teksto, background, mensahe at overlay"
+  es: "Limpiar todo: texto, fondo, mensaje y superposición"
+  pt-BR: "Limpar tudo: texto, fundo, mensagem e sobreposição"
+  ko: "모두 지우기: 텍스트, 배경, 메시지, 오버레이"
+  id: "Bersihkan semua: teks, latar, pesan, dan overlay"
 "Fade to black; press again to bring it back":
   en: "Fade to black; press again to bring it back"
   fil: "I-fade sa itim; pindutin muli para ibalik"
@@ -1565,6 +1573,14 @@ _version: 2
   pt-BR: "Carregar o item (aba Culto) ou a referência (aba Ouvir) selecionados"
   ko: "선택한 항목(예배 탭) 또는 장절(듣기 탭) 불러오기"
   id: "Muat item (tab Ibadah) atau referensi (tab Dengar) yang dipilih"
+
+"Load the selected service item":
+  en: "Load the selected service item"
+  fil: "I-load ang napiling item ng serbisyo"
+  es: "Cargar el elemento seleccionado del culto"
+  pt-BR: "Carregar o item selecionado do culto"
+  ko: "선택한 예배 항목 불러오기"
+  id: "Muat item ibadah yang dipilih"
 "Remove the selected service item":
   en: "Remove the selected service item"
   fil: "Alisin ang napiling item ng serbisyo"
@@ -1621,13 +1637,13 @@ _version: 2
   pt-BR: "Nenhum atalho corresponde"
   ko: "일치하는 단축키가 없습니다"
   id: "Tidak ada pintasan yang cocok"
-"Search actions or keys, e.g. black or ⌘K":
-  en: "Search actions or keys, e.g. black or ⌘K"
-  fil: "Maghanap ng aksyon o key, hal. itim o ⌘K"
-  es: "Busca acciones o teclas, p. ej. negro o ⌘K"
-  pt-BR: "Busque ações ou teclas, ex.: preto ou ⌘K"
-  ko: "동작이나 키 검색, 예: 검은 화면 또는 ⌘K"
-  id: "Cari tindakan atau tombol, mis. hitam atau ⌘K"
+"Search actions or keys, e.g. black or %{keys}":
+  en: "Search actions or keys, e.g. black or %{keys}"
+  fil: "Maghanap ng aksyon o key, hal. itim o %{keys}"
+  es: "Busca acciones o teclas, p. ej. negro o %{keys}"
+  pt-BR: "Busque ações ou teclas, ex.: preto ou %{keys}"
+  ko: "동작이나 키 검색, 예: 검은 화면 또는 %{keys}"
+  id: "Cari tindakan atau tombol, mis. hitam atau %{keys}"
 "%{first}, or %{second}":
   en: "%{first}, or %{second}"
   fil: "%{first}, o %{second}"
@@ -1649,6 +1665,22 @@ _version: 2
   pt-BR: "Option"
   ko: "옵션"
   id: "Option"
+
+"Alt":
+  en: "Alt"
+  fil: "Alt"
+  es: "Alt"
+  pt-BR: "Alt"
+  ko: "알트"
+  id: "Alt"
+
+"Windows":
+  en: "Windows"
+  fil: "Windows"
+  es: "Windows"
+  pt-BR: "Windows"
+  ko: "윈도우"
+  id: "Windows"
 "Command":
   en: "Command"
   fil: "Command"
@@ -1974,20 +2006,20 @@ _version: 2
   pt-BR: "Pausar cronômetro do culto"
   ko: "예배 타이머 일시 정지"
   id: "Jeda timer ibadah"
-"Start sermon timer (⌘⇧T)":
-  en: "Start sermon timer (⌘⇧T)"
-  fil: "Simulan ang timer ng sermon (⌘⇧T)"
-  es: "Iniciar temporizador del sermón (⌘⇧T)"
-  pt-BR: "Iniciar cronômetro do sermão (⌘⇧T)"
-  ko: "설교 타이머 시작 (⌘⇧T)"
-  id: "Mulai timer khotbah (⌘⇧T)"
-"Pause sermon timer (⌘⇧T)":
-  en: "Pause sermon timer (⌘⇧T)"
-  fil: "I-pause ang timer ng sermon (⌘⇧T)"
-  es: "Pausar temporizador del sermón (⌘⇧T)"
-  pt-BR: "Pausar cronômetro do sermão (⌘⇧T)"
-  ko: "설교 타이머 일시 정지 (⌘⇧T)"
-  id: "Jeda timer khotbah (⌘⇧T)"
+"Start sermon timer (%{keys})":
+  en: "Start sermon timer (%{keys})"
+  fil: "Simulan ang timer ng sermon (%{keys})"
+  es: "Iniciar temporizador del sermón (%{keys})"
+  pt-BR: "Iniciar cronômetro do sermão (%{keys})"
+  ko: "설교 타이머 시작 (%{keys})"
+  id: "Mulai timer khotbah (%{keys})"
+"Pause sermon timer (%{keys})":
+  en: "Pause sermon timer (%{keys})"
+  fil: "I-pause ang timer ng sermon (%{keys})"
+  es: "Pausar temporizador del sermón (%{keys})"
+  pt-BR: "Pausar cronômetro do sermão (%{keys})"
+  ko: "설교 타이머 일시 정지 (%{keys})"
+  id: "Jeda timer khotbah (%{keys})"
 "Reset service timer":
   en: "Reset service timer"
   fil: "I-reset ang timer ng serbisyo"
@@ -2044,13 +2076,13 @@ _version: 2
   pt-BR: "Sermão %{time}"
   ko: "설교 %{time}"
   id: "Khotbah %{time}"
-"Timers on the stage display. Click to start or pause the sermon timer (⌘⇧T); its target is %{minutes} minutes":
-  en: "Timers on the stage display. Click to start or pause the sermon timer (⌘⇧T); its target is %{minutes} minutes"
-  fil: "Mga timer sa stage display. I-click para simulan o i-pause ang timer ng sermon (⌘⇧T); %{minutes} minuto ang target nito"
-  es: "Temporizadores en la pantalla de escenario. Haz clic para iniciar o pausar el del sermón (⌘⇧T); su objetivo es %{minutes} minutos"
-  pt-BR: "Cronômetros na tela de palco. Clique para iniciar ou pausar o do sermão (⌘⇧T); a meta é %{minutes} minutos"
-  ko: "무대 화면의 타이머입니다. 클릭하면 설교 타이머를 시작하거나 일시 정지합니다 (⌘⇧T). 목표는 %{minutes}분입니다"
-  id: "Timer di layar panggung. Klik untuk memulai atau menjeda timer khotbah (⌘⇧T); targetnya %{minutes} menit"
+"Timers on the stage display. Click to start or pause the sermon timer (%{keys}); its target is %{minutes} minutes":
+  en: "Timers on the stage display. Click to start or pause the sermon timer (%{keys}); its target is %{minutes} minutes"
+  fil: "Mga timer sa stage display. I-click para simulan o i-pause ang timer ng sermon (%{keys}); %{minutes} minuto ang target nito"
+  es: "Temporizadores en la pantalla de escenario. Haz clic para iniciar o pausar el del sermón (%{keys}); su objetivo es %{minutes} minutos"
+  pt-BR: "Cronômetros na tela de palco. Clique para iniciar ou pausar o do sermão (%{keys}); a meta é %{minutes} minutos"
+  ko: "무대 화면의 타이머입니다. 클릭하면 설교 타이머를 시작하거나 일시 정지합니다 (%{keys}). 목표는 %{minutes}분입니다"
+  id: "Timer di layar panggung. Klik untuk memulai atau menjeda timer khotbah (%{keys}); targetnya %{minutes} menit"
 "That display shows the audience output. Pick another one for the stage display.":
   en: "That display shows the audience output. Pick another one for the stage display."
   fil: "Ang display na iyon ang nagpapakita ng output para sa mga tao. Pumili ng iba para sa stage display."
@@ -2093,13 +2125,13 @@ _version: 2
   pt-BR: "Palco · aguardando"
   ko: "무대 · 대기 중"
   id: "Panggung · menunggu"
-"Stage display for the band: display, layout, timers and message (⌘⇧M)":
-  en: "Stage display for the band: display, layout, timers and message (⌘⇧M)"
-  fil: "Stage display para sa banda: display, layout, timer at mensahe (⌘⇧M)"
-  es: "Pantalla de escenario para la banda: pantalla, diseño, temporizadores y mensaje (⌘⇧M)"
-  pt-BR: "Tela de palco para a banda: tela, layout, cronômetros e mensagem (⌘⇧M)"
-  ko: "밴드용 무대 화면: 디스플레이, 레이아웃, 타이머, 메시지 (⌘⇧M)"
-  id: "Layar panggung untuk band: layar, tata letak, timer, dan pesan (⌘⇧M)"
+"Stage display for the band: display, layout, timers and message (%{keys})":
+  en: "Stage display for the band: display, layout, timers and message (%{keys})"
+  fil: "Stage display para sa banda: display, layout, timer at mensahe (%{keys})"
+  es: "Pantalla de escenario para la banda: pantalla, diseño, temporizadores y mensaje (%{keys})"
+  pt-BR: "Tela de palco para a banda: tela, layout, cronômetros e mensagem (%{keys})"
+  ko: "밴드용 무대 화면: 디스플레이, 레이아웃, 타이머, 메시지 (%{keys})"
+  id: "Layar panggung untuk band: layar, tata letak, timer, dan pesan (%{keys})"
 "%{name} · audience output":
   en: "%{name} · audience output"
   fil: "%{name} · output para sa mga tao"

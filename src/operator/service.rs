@@ -9,6 +9,7 @@ use gpui_kit::component::input::{InputEvent, NumberInput, Textarea, TextareaStat
 use gpui_kit::component::time_field::{HourCycle, TimeField, TimeFieldState};
 use gpui_kit::component::calendar::{Calendar, CalendarEvent, CalendarState, Date};
 use crate::platform::{self, DateStyle};
+use std::borrow::Cow;
 use gpui_kit::component::menu::ContextMenuExt;
 use gpui_kit::component::tooltip::Tooltip;
 use std::cell::Cell;
@@ -1185,7 +1186,7 @@ impl Operator {
                 let menu = item(menu, t!("Set date…").into(), Self::choose_date);
                 let menu = item(menu, t!("Set start time…").into(), Self::choose_start);
                 let menu = item(menu, t!("Check service…").into(), Self::check_service);
-                let menu = item(menu, t!("Print…").into(), Self::open_print);
+                let menu = if platform::PRINT { item(menu, t!("Print…").into(), Self::open_print) } else { menu };
                 let menu = item(menu.separator(), t!("Import service…").into(), Self::import_service);
                 let menu = item(menu, t!("Export service…").into(), Self::export_service);
                 item(menu.separator(), t!("Delete \"%{name}\"…", name = name).into(), Self::confirm_delete_service)
@@ -1261,10 +1262,12 @@ impl Operator {
         // What `]` loads, marked while the loaded item isn't the resume point (e.g. a song loaded
         // from Songs), so the operator sees where the service goes on.
         let up_next = self.item_at(1).filter(|_| self.loaded_item.is_none_or(|id| Some(id) != self.service_resume));
-        let tool = |id: &'static str, icon: IconName, label: &'static str, tooltip: &'static str, enabled: bool| {
-            Button::new(id).ghost().icon(icon).accessibility_label(t!(label)).tooltip(t!(tooltip)).disabled(!enabled)
+        let tool = |id: &'static str, icon: IconName, label: &'static str, tooltip: Cow<'static, str>, enabled: bool| {
+            Button::new(id).ghost().icon(icon).accessibility_label(t!(label)).tooltip(tooltip).disabled(!enabled)
         };
         let edit = selected.and_then(|ix| edit_label(&self.service[ix]));
+        let move_up = t!("Move up (%{keys})", keys = key_label("alt-up"));
+        let move_down = t!("Move down (%{keys})", keys = key_label("alt-down"));
         let sel_id = self.service_sel;
         let open = self.services.iter().find(|s| Some(s.0) == self.service_id);
         let start = open.and_then(|s| s.3);
@@ -1605,19 +1608,17 @@ impl Operator {
                         n => t!("%{count} items", count = n),
                     }))
                     .child(
-                        tool("item-up", IconName::ArrowUp, tk!("Move up"), tk!("Move up (⌥↑)"), {
-                            selected.is_some_and(|ix| ix > 0)
-                        })
+                        tool("item-up", IconName::ArrowUp, tk!("Move up"), move_up, selected.is_some_and(|ix| ix > 0))
                             .on_click(cx.listener(|this, _, window, cx| this.move_item(-1, window, cx))),
                     )
                     .child(
-                        tool("item-down", IconName::ArrowDown, tk!("Move down"), tk!("Move down (⌥↓)"), {
+                        tool("item-down", IconName::ArrowDown, tk!("Move down"), move_down, {
                             selected.is_some_and(|ix| ix + 1 < rows)
                         })
                         .on_click(cx.listener(|this, _, window, cx| this.move_item(1, window, cx))),
                     )
                     .child(
-                        tool("item-edit", IconName::Pencil, tk!("Edit"), edit.unwrap_or(tk!("Edit")), edit.is_some()).on_click(
+                        tool("item-edit", IconName::Pencil, tk!("Edit"), t!(edit.unwrap_or(tk!("Edit"))), edit.is_some()).on_click(
                             cx.listener(move |this, _, window, cx| {
                                 if let Some(id) = sel_id {
                                     this.edit_service_item(id, window, cx);
@@ -1626,7 +1627,7 @@ impl Operator {
                         ),
                     )
                     .child(
-                        tool("item-remove", IconName::X, tk!("Remove from service"), tk!("Remove from service"), {
+                        tool("item-remove", IconName::X, tk!("Remove from service"), t!("Remove from service"), {
                             selected.is_some()
                         })
                             .on_click(cx.listener(|this, _, window, cx| this.remove_item(window, cx))),
@@ -1723,7 +1724,7 @@ impl Operator {
                     .primary()
                     .icon(IconName::Save)
                     .label(t!("Save"))
-                    .tooltip(t!("Save (⌘S)"))
+                    .tooltip(t!("Save (%{keys})", keys = key_label("secondary-s")))
                     .disabled(error.is_some())
                     .on_click(cx.listener(|this, _, window, cx| this.save_item(window, cx))),
             );
