@@ -36,6 +36,13 @@ pub enum UrlCommand {
     Captions,
 }
 
+/// The command URLs among a launch's arguments: Windows starts the app with a clicked link as
+/// one. Anything else (a file, a flag, a path that isn't UTF-8) is ignored.
+pub fn urls_in_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Vec<String> {
+    let ours = |a: &String| a.split_once(':').is_some_and(|(scheme, _)| scheme.trim().eq_ignore_ascii_case("worshipbadi"));
+    args.into_iter().filter_map(|a| a.into_string().ok()).filter(ours).collect()
+}
+
 /// Reads `worshipbadi://<command>[/<argument>]`. The scheme and command ignore case, extra
 /// slashes, a query and a fragment; the argument is percent-decoded. None for anything else.
 pub fn parse_command_url(url: &str) -> Option<UrlCommand> {
@@ -96,7 +103,14 @@ fn decode(s: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{UrlCommand::*, parse_command_url as parse};
+    use super::{UrlCommand::*, parse_command_url as parse, urls_in_args};
+
+    #[test]
+    fn only_command_urls_are_taken_from_arguments() {
+        let args = ["worshipbadi://next", "--flag", r"C:\Services\Sunday.wbservice", "WorshipBadi://song/1", "http://x", "worshipbadi:"];
+        assert_eq!(urls_in_args(args.map(Into::into)), ["worshipbadi://next", "WorshipBadi://song/1", "worshipbadi:"]);
+        assert!(urls_in_args([]).is_empty());
+    }
 
     #[test]
     fn slide_and_output_commands() {

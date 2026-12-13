@@ -42,9 +42,16 @@ objc2-core-graphics = { version = "0.3.2", default-features = false, features = 
 objc2-core-text = { version = "0.3.2", default-features = false, features = ["std", "CTFont", "CTFontTraits", "CTFrame", "CTFramesetter", "CTLine", "CTStringAttributes", "objc2-core-graphics"] }
 
 # Already in the tree via GPUI's Windows backend (same version); src/platform/windows.rs formats
-# dates and times with the Win32 locale and time zone APIs and reads the OS version.
+# dates and times with the Win32 locale and time zone APIs and reads the OS version; its named pipe keeps one
+# running copy per library (Pipes, FileSystem, Security for the pipe; RemoteDesktop, WindowsAndMessaging for the handover).
 [target.'cfg(target_os = "windows")'.dependencies]
-windows = { version = "0.62.2", features = ["Wdk_System_SystemServices", "Win32_Foundation", "Win32_Globalization", "Win32_System_SystemInformation", "Win32_System_Time"] }
+windows = { version = "0.62.2", features = ["Wdk_System_SystemServices", "Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_RemoteDesktop", "Win32_System_SystemInformation", "Win32_System_Time", "Win32_UI_WindowsAndMessaging"] }
+
+# Already in the tree as GPUI's own build dependency (it embeds GPUI's Windows manifest the same way); build.rs
+# puts the icon and version info into the Windows .exe. Not target-gated: build-dependency cfgs follow the host,
+# and the Windows build is cross-checked from a Mac.
+[build-dependencies]
+embed-resource = "3.0.12"
 
 # AVFoundation reports player status on the main thread; libtest runs tests on other threads.
 [[test]]

@@ -1,6 +1,6 @@
 # Release runbook
 
-How to build, sign and ship `Worship Badi.app` and its `.dmg`. Everything is in [scripts/bundle.sh](../scripts/bundle.sh); read its header for the options.
+How to build, sign and ship `Worship Badi.app` and its `.dmg`, and the Windows installer. macOS: everything is in [scripts/bundle.sh](../scripts/bundle.sh); read its header for the options. Windows: [Windows](#windows).
 
 ## Build
 
@@ -26,6 +26,30 @@ How to build, sign and ship `Worship Badi.app` and its `.dmg`. Everything is in 
 - **No auto-update**, by design: an update must never interrupt a live service, and the app makes no network calls ([AGENTS.md](../AGENTS.md)). Users replace the app in Applications.
 - Data and logs live outside the bundle (`~/Library/Application Support/worship-badi/`), so replacing the app keeps the library.
 
+## Windows
+
+Built on GitHub only: GPUI's Windows release build compiles shaders with `fxc.exe`, which runs only on Windows, so a Mac can cross-check debug builds but not make the installer ([development](agents/development.md#windows-cross-check)).
+
+1. Bump `version` in `Cargo.toml`, commit, and push a tag `v<version>`. [release.yml](../.github/workflows/release.yml) fails when the tag and the version differ; it can also be run by hand (no tag check).
+2. On `windows-latest` it runs `cargo build --release --locked`, then Inno Setup 6 (`choco upgrade innosetup`) on [scripts/windows/installer.iss](../scripts/windows/installer.iss) with `/DAppVersion=<version>`.
+3. The installer `Worship-Badi-<version>-x64-setup.exe` is a **workflow artifact**, not a public release; the job summary gives its size and the `.exe`'s, and warns over 25 MB. Publishing is decided by hand.
+
+What the `.exe` carries:
+
+- **Resources** from [build.rs](../build.rs) (Windows targets only, through `embed-resource`): `assets/icon/app.ico` (16 to 256 px) as icon 1, which Explorer shows and GPUI loads for its windows, and version info from `Cargo.toml`. A release build fails without a resource compiler; a debug build warns.
+- **Manifest** from GPUI (`gpui-pre`'s `windows-manifest` feature): per-monitor-v2 DPI awareness, common controls 6, `asInvoker`, segment heap. An `.exe` takes one manifest, so the app adds none. Not declared: long-path awareness and the UTF-8 code page; Rust's std and SQLite use the wide Win32 APIs and std adds the `\\?\` prefix for long paths itself.
+- **No console window** (`windows_subsystem` in release), the C runtime linked statically (no VC++ redistributable), nothing downloaded at install or run time.
+
+What the installer does:
+
+- **Per user, no admin prompt** (`PrivilegesRequired=lowest`): the program goes to `%LOCALAPPDATA%\Programs\Worship Badi`, a Start-menu shortcut, an optional desktop one. Windows 10 or later, x64.
+- Registers `worshipbadi://` under `HKCU\Software\Classes` pointing at the installed `.exe` ([operator-access](features/operator-access.md)). No `.wbservice` association: the app doesn't open a package passed as an argument yet.
+- Upgrades close a running copy through the Restart Manager (`CloseApplications=force`). The `AppId` GUID in the script must never change.
+- The uninstaller removes the program, the shortcuts and the `worshipbadi` key, **never** the library, media, backups or logs in `%LOCALAPPDATA%\worship-badi`.
+- Languages: English, Spanish, Brazilian Portuguese and Korean (Inno Setup's own translations, picked from the Windows display language).
+
+To do: **code signing.** Unsigned, SmartScreen warns on first run. With a certificate, sign `worship-badi.exe` after the build and uncomment `SignTool`/`SignedUninstaller` in the script (its comment gives the `signtool` line). Unverified: the installer has never been run; the checklist is in the hand-off of the change that added it.
+
 ## App icon
 
-The source is [assets/icon/icon.svg](../assets/icon/icon.svg) (the Waveform Cross mark). After changing it, render `icon.png` at 1024×1024 with headless Chrome (the command is in [scripts/make-icon.sh](../scripts/make-icon.sh)), then run `scripts/make-icon.sh` to rebuild the checked-in `AppIcon.icns`. README logos are in `assets/logo/`.
+The source is [assets/icon/icon.svg](../assets/icon/icon.svg) (the Waveform Cross mark). After changing it, render `icon.png` at 1024×1024 with headless Chrome (the command is in [scripts/make-icon.sh](../scripts/make-icon.sh)), then run `scripts/make-icon.sh` to rebuild the checked-in `AppIcon.icns` and `app.ico` (needs ImageMagick). README logos are in `assets/logo/`.
