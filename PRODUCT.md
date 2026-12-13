@@ -1,0 +1,77 @@
+# Product
+
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+web
+
+## Stack
+
+delegated: static HTML and CSS in `site/`, no build step, hosted as Cloudflare static assets. One page needs no framework; move to a site generator when a second kind of page (user guide, changelog, translations) appears. This covers the website only. The app itself is Rust on GPUI ([AGENTS.md](AGENTS.md)).
+
+## Users
+
+Volunteer operators who run lyrics and Bible slides at a small or mid-size church (confirmed 2026-12-13). They have little training, sit at a booth during a live service, and often use a Mac that is not theirs. Their job: put the right words on the screen at the right moment, and never be the reason the room stops singing.
+
+Secondary, not confirmed as a page audience: worship leaders who plan a service at home and send it to the operator; the band and preacher who read the stage display.
+
+## Product Purpose
+
+Worship Badi is a macOS app that projects song lyrics and Bible passages to a second display. It exists so a volunteer can run a service without fearing the software. Success for the website: a visitor understands what the app does, trusts it for a live service, and downloads it.
+
+## Positioning
+
+- The app sends nothing anywhere: no network calls, no telemetry, no account, no update checks. A neighbouring product with cloud sync or licence checks cannot say this.
+- No auto-update, by design, so nothing interrupts a live service.
+- The Sermon Listener hears spoken Bible references ("John three sixteen") and queues them, with recognition on the Mac; audio and transcripts are never stored or sent.
+- A native app (Rust, GPUI), one library file, no server.
+- Free and open source under the MIT licence (confirmed 2026-12-13; the repository becomes public at launch).
+
+## Operating Context
+
+A booth at the back of a church during a live service: operator Mac, projector or TV as the audience output, optionally a stage display for the band, optionally OBS capturing a lower third for a livestream, optionally a Stream Deck. Services are planned ahead (often by someone else) and arrive as a `.wbservice` package. Existing libraries come from ProPresenter, EasyWorship, OpenLP, FreeShow, SongSelect, OpenLyrics, ChordPro, PowerPoint or Word.
+
+## Capabilities and Constraints
+
+Confirmed in the repository ([README.md](README.md), [docs/features/](docs/features/)):
+
+- Songs: section markers, arrangements, chords with transpose, a translation under each line, search across title, writers, tags and lyrics, CCLI footer and usage report.
+- Bible: import Zefania, OSIS, Beblia or OpenSong XML; type a reference (`jn 3:16-18`) or search the text; a second translation under each verse.
+- Service: a service order with songs, passages, custom slides, countdowns, headers, notes, dates, run-down timing and a readiness check.
+- Outputs: several outputs with looks (lower third, chroma key, transparent), a capture window for OBS, a stage display with five layouts and timers.
+- Live controls: logo, quick text, lock, audience messages, live captions, clear groups.
+- Media bin: images, videos, audio and PDFs as slides.
+- Print and PDF: run sheet, lyric sheets.
+- Command palette (⌘K), `worshipbadi://` URLs for Stream Deck and Shortcuts.
+- Interface in six languages: English, Filipino, Spanish, Brazilian Portuguese, Korean, Indonesian.
+- macOS 12 or later. Version 0.1.0. Not yet signed with a Developer ID, so Gatekeeper warns on first open.
+- The app ships no Bible text and no songs; the user imports their own.
+
+Undecided: the site's domain; where the `.dmg` is hosted (the site links to GitHub Releases, which needs the repository public and a first release); Windows is planned, not shipped, so the site does not promise it.
+
+## Brand Commitments
+
+- Name: Worship Badi. "Badi" is "buddy": a friendly helper beside the operator (confirmed 2026-12-13). Voice: warm and plain, never salesy.
+- Logo: the Waveform Cross mark, five rounded bars from pink `#ff6fae` to violet `#7b5cff` on a `#251c52` to `#0d0a1f` rounded square ([assets/logo/mark.svg](assets/logo/mark.svg), [assets/icon/icon.svg](assets/icon/icon.svg)).
+- Wordmark: "worshipbadi" in Space Grotesk 700, "worship" `#1a1438` and "badi" `#5b3fe0`; on dark, white and `#7b5cff`.
+- The website keeps the app's privacy stance: no analytics, no third-party requests.
+
+## Evidence on Hand
+
+- The app itself, to screenshot from a scratch library (`WORSHIP_BADI_DB`).
+- Logo and icon files in `assets/`.
+- The README's usage guide and the feature docs.
+
+Absent, never to be invented: testimonials, user counts, church names, press, benchmarks, comparisons with named competitors' prices.
+
+## Product Principles
+
+1. Nothing interrupts a live service.
+2. Nothing leaves the machine.
+3. A volunteer can run it: plain words, obvious next step.
+4. Say only what the app does today.
+
+## Accessibility & Inclusion
+
+WCAG 2.2 AA for the website: contrast, keyboard access, reduced motion honoured. Visitors include volunteers of any age on phones and older laptops.

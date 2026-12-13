@@ -32,6 +32,7 @@ Do not read every doc by default. Search a symbol or path first and read its own
 | Build, run, tests, clippy, formatting, scratch library, video test, Windows cross-check, CI, project skills | [development.md](development.md) | `Cargo.toml`, `tests/`, `examples/`, `.github/workflows/` |
 | OS calls (dates, times, locale, window tweaks, PDF pages, relaunch), one running copy / single instance, named pipe, feature availability per OS, `cfg(target_os)`, Windows port, adding Linux | [platform.md](platform.md) | `src/platform/` |
 | Release, app bundle, dmg, signing, entitlements, usage descriptions, notarization, bundle id, minimum macOS, app icon, Windows installer (Inno Setup), `.exe` icon/manifest, release workflow | [release.md](../release.md) | `scripts/bundle.sh`, `scripts/make-icon.sh`, `scripts/windows/installer.iss`, `assets/icon/`, `.github/workflows/release.yml` |
+| Landing page, website, `site/`, `PRODUCT.md`, `DESIGN.md`, impeccable | [development.md](development.md#landing-page) | `site/public/` |
 | Update context, classify docs, fix stale information | [maintain-docs skill](../../.agents/skills/maintain-docs/SKILL.md), [documentation.md](documentation.md) | `docs/agents`, `docs/features` |
 
 Cross-cutting tasks combine topics: a new setting → data + ui (+ i18n for its labels); a new theme field → [themes](../features/themes.md) + data + rendering; a new key → ui (its `SHORTCUTS` row) + the root `README.md` key table.
@@ -83,6 +84,7 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | `src/i18n.rs`, `locales/`, `build.rs` (its Windows resources: [release.md](../release.md#windows)), `assets/lproj/` | [i18n.md](i18n.md) |
 | `Cargo.toml`, `rust-toolchain.toml`, `.github/workflows/` | [development.md](development.md) |
 | `scripts/`, `assets/icon/`, `assets/logo/`, `.github/workflows/release.yml` | [release.md](../release.md) |
+| `site/`, `PRODUCT.md`, `DESIGN.md`, `.impeccable/` | [development.md](development.md#landing-page) |
 | `README.md` (repo root) | User-facing usage; update its key table and *Use* section when behavior changes |
 
 ## Evidence and conflicts

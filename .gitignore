@@ -1,2 +1,5 @@
 /target
 .claude/worktrees/
+# impeccable design skill: local consent and cache
+.impeccable/config.local.json
+.impeccable/hook.cache.json

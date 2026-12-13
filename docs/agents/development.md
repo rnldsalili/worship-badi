@@ -1,6 +1,6 @@
 # Development
 
-Read when: building, running, testing, linting, formatting, a scratch library, the video test, the Windows cross-check and CI, adding a project skill. Related: [AGENTS.md](../../AGENTS.md).
+Read when: building, running, testing, linting, formatting, a scratch library, the video test, the Windows cross-check and CI, adding a project skill, the landing page in `site/`. Related: [AGENTS.md](../../AGENTS.md).
 
 ## Commands
 
@@ -55,3 +55,14 @@ cargo xwin clippy --target x86_64-pc-windows-msvc --all-targets
 ## Project skills
 
 Rule in [AGENTS.md](../../AGENTS.md#project-skills). Current skills live in `.agents/skills/`; `.claude/skills/` holds symlinks to them.
+
+## Landing page
+
+`site/` is the project's web page: static HTML, CSS and one script in `site/public/`, with no build step and no dependencies. It is outside the crate, so the Rust gates do not cover it.
+
+- **Its claims must stay true.** The page states the minimum macOS, the install steps for an unsigned app, the languages, the import formats and the privacy promise. When the app changes one of these, change `site/public/index.html` in the same change.
+- **No third-party requests.** Fonts and images are self-hosted and the page's CSP is `default-src 'self'`: no analytics, embeds or CDN links.
+- Screenshots in `site/public/img/` come from the real app on a scratch library holding public-domain content only.
+- Design context: `PRODUCT.md` (audience, voice, what never to claim), `DESIGN.md` (the look) and `.impeccable/surfaces/` (the direction the page was built to). Design work goes through the `impeccable` skill, which is installed per machine (`npx impeccable install`) and is not committed.
+- Preview with `python3 -I -m http.server --directory site/public`; the font preload fails on `file://`.
+- Deploy is `npx wrangler deploy` from `site/` (Cloudflare static assets, `site/wrangler.jsonc`). **Not deployed yet**; deploy only when the user asks.

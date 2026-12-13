@@ -1,0 +1,3 @@
+# Not part of the site: image provenance notes written by impeccable.
+*.webp.json
+.assetsignore

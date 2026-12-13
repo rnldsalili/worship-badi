@@ -21,6 +21,7 @@ Whoever changes a fact an agent relies on updates the affected docs in the **sam
 | Song parsing, arrangement, editor, footer, song usage | [songs.md](../features/songs.md) | Root `README.md` *Songs* |
 | Bible import, references, search, verse slides | [bible.md](../features/bible.md) | Root `README.md` *Bible* |
 | Theme fields, presets, defaults, editor, backgrounds | [themes.md](../features/themes.md) | [rendering.md](rendering.md) |
+| Minimum macOS, install or signing steps, languages, import formats, privacy promise | The owning doc above | `site/public/index.html` ([landing page](development.md#landing-page)) |
 | New topic, feature doc or renamed source path | [README.md](README.md) task, feature and source tables | Incoming links |
 
 ## Update procedure

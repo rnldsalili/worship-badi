@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240">
+  <!-- Opaque grey noise centred on mid-grey: blended soft-light, it textures a colour without shifting it. -->
+  <filter id="n" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+    <feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" stitchTiles="stitch"/>
+    <feColorMatrix values=".6 .6 .6 0 -.4  .6 .6 .6 0 -.4  .6 .6 .6 0 -.4  0 0 0 0 1"/>
+  </filter>
+  <rect width="240" height="240" filter="url(#n)"/>
+</svg>
