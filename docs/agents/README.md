@@ -52,7 +52,7 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | Service order / set list, Service tab, `]`/`[`, next item at the end of an item, custom slides, announcements, countdown, section headers, item notes, service dates, check service, a song item's own arrangement/theme/lines | [services.md](../features/services.md) | [ui.md](ui.md), [data.md](data.md) |
 | Several outputs, Settings → Outputs, looks (theme override, chroma key, transparent, layers), lower third for a livestream, OBS window capture, `outputs`/`looks` settings, `output_display` migration, which output plays video sound | [outputs.md](../features/outputs.md) | [rendering.md](rendering.md), [live-controls.md](../features/live-controls.md) |
 | Logo screen (`l`), quick text (⌘T), output lock (⌘L), test pattern, identify displays, transition length and style (Fade, Cut, Slide, Zoom, Rise), audience messages / alerts / ticker (⌘J), corner overlay, clear background, clear all (⇧Esc) | [live-controls.md](../features/live-controls.md) | [rendering.md](rendering.md), [ui.md](ui.md) |
-| Print (⌘P), PDF, run sheet, lyric sheets, hand-outs, page setup, Preview, Core Text, CGPDFContext | [print.md](../features/print.md) | [ui.md](ui.md), [data.md](data.md) |
+| Print (⌘P), PDF, run sheet, lyric sheets, hand-outs, page setup, Preview, Core Text, CGPDFContext, cosmic-text, krilla, print fonts | [print.md](../features/print.md) | [ui.md](ui.md), [data.md](data.md) |
 | Service packages (`.wbservice`), export/import service, shared inbox folder, Inbox menu, `inbox_dir`, `inbox_seen` | [packages.md](../features/packages.md) | [services.md](../features/services.md), [data.md](data.md) |
 | Sermon Listener, ⌘⇧L, Listen tab, speech recognition, spoken references, microphone permission, `listener_locale`, live captions on the output, ⌘⇧C, `captions` setting | [listener.md](../features/listener.md) | [ui.md](ui.md), [bible.md](../features/bible.md) |
 | Media bin, Media tab, images/videos/audio/PDFs as slides, `media` table, media service items, letterbox/fill, slide show auto-advance, background audio, video sound, PDF pages | [media.md](../features/media.md) | [rendering.md](rendering.md), [services.md](../features/services.md) |
@@ -62,7 +62,7 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | Source | Owner doc |
 |---|---|
 | `src/main.rs`, `src/library.rs`, `src/diag.rs` | [architecture.md](architecture.md) |
-| `src/platform/`, `src/video_none.rs`, `src/operator/print/pdf_none.rs`, `.cargo/config.toml` | [platform.md](platform.md) |
+| `src/platform/`, `src/video_none.rs`, `.cargo/config.toml` | [platform.md](platform.md) |
 | `src/db.rs` | [data.md](data.md) |
 | `src/output.rs`, `src/video.rs`, `src/operator/output_window.rs`, `tests/video.rs`, `examples/video_demo.rs` | [rendering.md](rendering.md) |
 | `src/outputs.rs`, `src/settings/outputs.rs` (and the outputs half of `output_window.rs`) | [outputs.md](../features/outputs.md) |

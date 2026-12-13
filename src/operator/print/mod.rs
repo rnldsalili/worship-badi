@@ -1,12 +1,12 @@
 //! Print (⌘P): the open service's run sheet, its lyric sheets or one song's lyrics as a PDF,
 //! opened in Preview (which prints it) or saved. `layout` decides what goes where (pure), `pdf`
 //! draws it; both run off the main thread, after the Db is read here.
-// Only the PDF writer lays out pages; the stub below doesn't.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod layout;
-// Core Text on macOS; elsewhere a stub until a PDF writer lands (`platform::PRINT` is false there).
-#[cfg_attr(not(target_os = "macos"), path = "pdf_none.rs")]
+// Core Text on macOS; everywhere else cosmic-text and krilla, which tests build on macOS too.
+#[cfg_attr(not(target_os = "macos"), path = "pdf_portable.rs")]
 mod pdf;
+#[cfg(all(test, target_os = "macos"))]
+mod pdf_portable;
 
 use super::service::{date_label, item_numbers, planned_lengths, run_label, timing_label, today_iso};
 use super::songs::copyright_line;

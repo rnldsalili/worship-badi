@@ -48,14 +48,14 @@ mod tests {
     fn os_code_stays_behind_the_seam() {
         const NEEDLES: [&str; 5] = ["objc2", "windows::", "target_os", "cfg(windows", "cfg(unix"];
         // Files that are OS code by design: this module and the backends picked at their `mod`.
-        const FILES: [&str; 4] = ["src/video.rs", "src/video_none.rs", "src/operator/print/pdf.rs", "src/operator/print/pdf_none.rs"];
-        // The `mod` lines that pick those backends, print's layout (used by its PDF writer only), and
+        const FILES: [&str; 3] = ["src/video.rs", "src/video_none.rs", "src/operator/print/pdf.rs"];
+        // The `mod` lines that pick those backends, the portable PDF writer built in macOS tests, and
         // the release build's Windows subsystem (no console window).
         const LINES: [(&str, &str); 4] = [
             ("src/main.rs", r#"#![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]"#),
             ("src/main.rs", r#"#[cfg_attr(not(target_os = "macos"), path = "video_none.rs")]"#),
-            ("src/operator/print/mod.rs", r#"#[cfg_attr(not(target_os = "macos"), path = "pdf_none.rs")]"#),
-            ("src/operator/print/mod.rs", r#"#[cfg_attr(not(target_os = "macos"), allow(dead_code))]"#),
+            ("src/operator/print/mod.rs", r#"#[cfg_attr(not(target_os = "macos"), path = "pdf_portable.rs")]"#),
+            ("src/operator/print/mod.rs", r#"#[cfg(all(test, target_os = "macos"))]"#),
         ];
         let mut found = vec![];
         let mut stack = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];

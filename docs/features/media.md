@@ -42,7 +42,8 @@ Images, videos, audio and PDFs copied into the library and shown as slides: the 
 
 ## PDF pages
 
-- Pages are rendered once per PDF on a background thread by `platform::render_pdf` (macOS: Core Graphics, `CGPDFDocument`, CropBox, rotation, white page) to PNGs fitting 1920×1080 and 480×270, in `~/Library/Caches/worship-badi/pdf-pages/<name>-<hash of path, size, mtime>/`; a `pages` marker written last marks the folder complete. Until then the slide is black and windows redraw when done.
+- Pages are rendered once per PDF on a background thread by `platform::render_pdf` (macOS: Core Graphics, `CGPDFDocument`; Windows: WinRT `Windows.Data.Pdf`, each page rendered to an in-memory PNG; both CropBox, rotation, white page, a password-locked file refused) to PNGs fitting 1920×1080 and 480×270, in the cache folder (`dirs::cache_dir()`: `~/Library/Caches` on macOS, Local AppData on Windows) under `worship-badi/pdf-pages/<name>-<hash of path, size, mtime>/`; a `pages` marker written last marks the folder complete. Until then the slide is black and windows redraw when done.
+- `render_pdf` blocks on WinRT on Windows: keep it on a background thread ([platform](../agents/platform.md#current-contracts)).
 - shortcut: pages fit 1920×1080, rendered pages stay cached after the PDF is deleted (both marked in source).
 
 ## Services and packages
@@ -53,5 +54,5 @@ Images, videos, audio and PDFs copied into the library and shown as slides: the 
 
 ## Tests and verification
 
-- Unit tests: `media.rs` (kinds, clock, rendering a two-page PDF to PNGs), `db.rs` (v10→v11 upgrade, listing, renaming and `delete_media` users, item JSON), `operator/media.rs` (slide-show timing, keeping a take, picked files), `readiness.rs` (deleted and missing files), `package.rs` (media round trip, reuse, a path out of the package). `tests/video.rs` covers play-once, pause, exact seek and replay (needs `ffmpeg`).
+- Unit tests: `media.rs` (kinds, clock, rendering a two-page PDF to PNGs, the second turned a quarter; on the Windows CI job too), `db.rs` (v10→v11 upgrade, listing, renaming and `delete_media` users, item JSON), `operator/media.rs` (slide-show timing, keeping a take, picked files), `readiness.rs` (deleted and missing files), `package.rs` (media round trip, reuse, a path out of the package). `tests/video.rs` covers play-once, pause, exact seek and replay (needs `ffmpeg`).
 - Not checked in the running app: the Media tab and its five-tab bar, import and delete, thumbnails, letterbox/fill on a projector, video sound on the output, the audio panel, slide shows, the stage's name and time left.
