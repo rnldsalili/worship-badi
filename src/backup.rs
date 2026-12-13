@@ -433,6 +433,8 @@ mod tests {
         // The copy is a complete database on its own, not missing what was in the live -wal.
         let staged = Db::open(&other.join("restore-staged/library.db"))?;
         assert_eq!(staged.search_songs("")?.len(), 1);
+        // Windows won't delete a file that is open.
+        drop((db, staged));
         fs::remove_dir_all(base)?;
         Ok(())
     }
@@ -651,6 +653,7 @@ mod tests {
         want.sort();
         assert_eq!(left, want);
         assert_eq!(unpack(&zip, &base, db.schema_version()?)?.songs, 0);
+        drop(db);
         fs::remove_dir_all(base)?;
         Ok(())
     }

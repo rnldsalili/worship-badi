@@ -1,0 +1,8 @@
+# One line ending everywhere: a Windows checkout with CRLF breaks the translation drift test, which reads
+# multi-line string literals from src/, and would change what include_str! embeds.
+* text=auto eol=lf
+*.zip binary
+*.wbservice binary
+*.ico binary
+*.png binary
+*.icns binary

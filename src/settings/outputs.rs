@@ -519,9 +519,11 @@ mod tests {
     #[test]
     fn a_look_is_described_in_one_line() {
         let keyed = Look { background: Backdrop::Chroma, chroma: 0x0000ff, media: false, overlay: false, ..Look::default() };
-        assert_eq!(describe(&keyed, &[]), "Slide's own theme · Blue key · text, message, captions");
+        // Captions are a layer only where the Sermon Listener works.
+        let layers = if crate::platform::SPEECH { "text, message, captions" } else { "text, message" };
+        assert_eq!(describe(&keyed, &[]), format!("Slide's own theme · Blue key · {layers}"));
         let odd = Look { chroma: 0x123456, ..keyed };
-        assert_eq!(describe(&odd, &[]), "Slide's own theme · #123456 key · text, message, captions");
+        assert_eq!(describe(&odd, &[]), format!("Slide's own theme · #123456 key · {layers}"));
         let empty = Look { text: false, media: false, message: false, overlay: false, captions: false, ..Look::default() };
         assert_eq!(describe(&empty, &[]), "Slide's own theme · As the theme says · nothing");
     }

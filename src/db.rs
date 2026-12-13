@@ -460,14 +460,19 @@ fn media_relative(path: &Path, media: &Path) -> PathBuf {
 }
 
 /// A stored media path made absolute for the renderer: a relative one is in `media`; an absolute
-/// one that is gone (saved before paths were relative, then restored or moved) becomes the file of
-/// the same name in `media` when there is one. A missing file stays missing.
+/// one that is gone (saved before paths were relative, then restored or moved, perhaps from another
+/// OS) becomes the file of the same name in `media` when there is one. A missing file stays missing.
 fn media_absolute(path: &Path, media: &Path) -> PathBuf {
-    if path.is_relative() {
+    let text = path.to_string_lossy();
+    // Absolute on the OS that saved it: "/Users/…" read on Windows, "C:\Users\…" read on a Mac.
+    let elsewhere = (path.has_root() && !path.is_absolute())
+        || (std::path::MAIN_SEPARATOR == '/' && text.as_bytes().get(1) == Some(&b':') && text[2..].starts_with(['\\', '/']));
+    if path.is_relative() && !elsewhere {
         return media.join(path);
     }
-    match path.file_name().map(|name| media.join(name)) {
-        Some(found) if !path.exists() && found.exists() => found,
+    let name = text.rsplit(['/', '\\']).next().unwrap_or_default();
+    match media.join(name) {
+        found if !name.is_empty() && !path.exists() && found.exists() => found,
         _ => path.to_path_buf(),
     }
 }
@@ -2761,6 +2766,11 @@ mod tests {
         // An absolute path from an older library somewhere else relinks to the file of that name here.
         let old = r#"{"background":{"Image":"/Users/someone/Library/worship-badi/media/sunrise.jpg"}}"#;
         db.conn.execute("UPDATE themes SET data = ?1 WHERE id = ?2", params![old, id])?;
+        assert_eq!(db.theme(id)?.unwrap().background, Background::Image(media.join("sunrise.jpg")));
+
+        // So does one saved on Windows and read here (and the Mac path above, read on Windows).
+        let windows = r#"{"background":{"Image":"C:\\Users\\someone\\AppData\\Local\\worship-badi\\media\\sunrise.jpg"}}"#;
+        db.conn.execute("UPDATE themes SET data = ?1 WHERE id = ?2", params![windows, id])?;
         assert_eq!(db.theme(id)?.unwrap().background, Background::Image(media.join("sunrise.jpg")));
 
         // A file that is nowhere stays missing: absolute as stored, relative in the media folder.
