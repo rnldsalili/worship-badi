@@ -15,5 +15,7 @@ jobs:
       # Installs the toolchain rust-toolchain.toml names, with clippy.
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+      # tests/video.rs makes its clips with ffmpeg and skips without it.
+      - run: choco install ffmpeg -y --no-progress
       - run: cargo test
       - run: cargo clippy --all-targets -- -D warnings

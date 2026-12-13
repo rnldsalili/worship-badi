@@ -27,6 +27,7 @@ use gpui_kit::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::{CStr, c_void};
+use std::mem::ManuallyDrop;
 use std::os::windows::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
@@ -668,8 +669,10 @@ unsafe fn take<T: Interface>(hr: HRESULT, raw: *mut c_void) -> Result<T> {
 }
 
 thread_local! {
-    /// The main thread's engine factory and the Direct3D device every engine decodes on.
-    static GPU: RefCell<Option<Gpu>> = const { RefCell::new(None) };
+    /// The main thread's engine factory and the Direct3D device every engine decodes on. Never dropped:
+    /// a thread-local's destructor runs while the process exits, and releasing Direct3D there ends the
+    /// process with exit code 2170 instead of the app's own.
+    static GPU: RefCell<Option<ManuallyDrop<Gpu>>> = const { RefCell::new(None) };
 }
 
 /// The engine factory and the Direct3D 11 device engines share; made again after the device is lost.
@@ -677,10 +680,11 @@ pub(crate) fn gpu() -> Result<Gpu> {
     GPU.with_borrow_mut(|gpu| {
         // SAFETY: plain Direct3D call; Ok means the device still works.
         if let Some(gpu) = gpu.as_ref().filter(|g| unsafe { g.device.GetDeviceRemovedReason() }.is_ok()) {
-            return Ok(gpu.clone());
+            return Ok(Gpu::clone(gpu));
         }
         let made = Gpu::new()?;
-        *gpu = Some(made.clone());
+        // The lost device's is released here, while the process is still running.
+        drop(gpu.replace(ManuallyDrop::new(made.clone())).map(ManuallyDrop::into_inner));
         Ok(made)
     })
 }
