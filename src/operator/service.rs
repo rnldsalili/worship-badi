@@ -2074,14 +2074,21 @@ fn left_until(until: u32, now_secs: f64) -> Duration {
 /// Seconds since local midnight now, in the user's time zone (std has none).
 // shortcut: uses the offset now, so a target across a DST change (2-3 AM) is an hour off; fine for services.
 pub(super) fn local_secs_of_day() -> f64 {
-    let now = platform::now();
+    secs_of_day(platform::now())
+}
+
+/// Seconds from local midnight to `now` (Unix seconds).
+fn secs_of_day(now: f64) -> f64 {
     (now + platform::utc_offset(now) as f64).rem_euclid(86_400.)
 }
 
 /// `until` minutes after midnight today, as the user's locale writes a time, short style
 /// ("10:00 AM", "10:00"), like the stage clock.
 pub(super) fn time_label(until: u32) -> String {
-    let at = platform::now() + f64::from(until) * 60. - local_secs_of_day();
+    // One reading of the clock, and whole seconds: a second reading is a moment later, which put the
+    // time a hair before its minute, and Windows cuts the seconds off ("9:59 AM" for 10:00).
+    let now = platform::now();
+    let at = (now + f64::from(until) * 60. - secs_of_day(now)).round();
     platform::short_time(at, crate::i18n::formatter_locale().as_deref())
 }
 
