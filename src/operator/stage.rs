@@ -747,10 +747,13 @@ impl StageView {
             cx.observe(&op, |this, _, cx| this.refresh(cx)).detach();
             cx.observe(&live, |this, _, cx| this.refresh(cx)).detach();
         }
-        // Once a second, just after it turns: the clock, and a cleared countdown's time left.
+        // Once a second, just after it turns: the clock, and a cleared countdown's time left. Four times
+        // a second while a media time shows: a playing video wakes only the operator's preview.
         let tick = cx.spawn(async move |this, cx| {
             loop {
-                cx.background_executor().timer(until_next_second()).await;
+                let media = this.read_with(cx, |this, _| this.info.media_times.is_some()).unwrap_or(false);
+                let wait = if media { until_next_second().min(Duration::from_millis(250)) } else { until_next_second() };
+                cx.background_executor().timer(wait).await;
                 let ticked = this.update(cx, |this, cx| {
                     let clock: SharedString = time_of_day(crate::platform::now()).into();
                     if clock != this.clock {
@@ -775,7 +778,8 @@ impl StageView {
         }
     }
 
-    /// Redraws only when what it shows changed: the operator notifies at a video's frame rate.
+    /// Redraws only when what it shows changed: the operator notifies for every change of its own
+    /// (a search typed, a tab picked), most of which the stage doesn't show.
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let Some(op) = self.operator.upgrade() else { return };
         let info = op.read(cx).stage_info(cx);
