@@ -67,12 +67,12 @@ mod tests {
                     continue;
                 }
                 let text = std::fs::read_to_string(&path).unwrap();
-                let lines: Vec<&str> = text.lines().map(str::trim).collect();
-                for (ix, line) in lines.iter().enumerate() {
-                    let near_test = |i: Option<usize>| i.and_then(|i| lines.get(i)) == Some(&"#[test]");
-                    // A test that needs Unix (symlinks, permissions) may say so.
-                    let unix_test = *line == "#[cfg(unix)]" && (near_test(ix.checked_sub(1)) || near_test(Some(ix + 1)));
-                    if NEEDLES.iter().any(|n| line.contains(n)) && !unix_test && !LINES.contains(&(name.as_str(), *line)) {
+                let mut in_tests = false;
+                for (ix, line) in text.lines().map(str::trim).enumerate() {
+                    in_tests |= line == "#[cfg(test)]";
+                    // A test that needs Unix (symlinks, permissions) may say so; tests sit at the bottom of a file.
+                    let unix_test = in_tests && line == "#[cfg(unix)]";
+                    if NEEDLES.iter().any(|n| line.contains(n)) && !unix_test && !LINES.contains(&(name.as_str(), line)) {
                         found.push(format!("{name}:{}: {line}", ix + 1));
                     }
                 }

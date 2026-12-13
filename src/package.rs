@@ -1,15 +1,15 @@
 //! Service packages (`.wbservice`): a service with the songs, themes, background files, media-bin
-//! files and verse text it uses, in one zip made and read by macOS's `ditto` (as backups are), so a service
-//! planned on one Mac runs on another. Everything read from a package is untrusted: its JSON is
-//! size limited and checked, and no path may lead out of the folder it was unpacked into.
-use crate::backup::{ditto, local_time};
+//! files and verse text it uses, in one zip made and read by `backup::zip_dir` and `unzip` (as backups
+//! are), so a service planned on one computer runs on another. Everything read from a package is
+//! untrusted: its unpacked size is capped, its JSON is size limited and checked, and no path may
+//! lead out of the folder it was unpacked into.
+use crate::backup::{local_time, unzip, zip_dir};
 use crate::db::{self, Db, Item, Media, MediaKind, ServiceItem, Song};
 use crate::theme::{Background, Theme};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
-use std::ffi::OsStr;
 use std::fs::File;
 use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
@@ -26,6 +26,9 @@ const MEDIA: &str = "media";
 /// Most bytes read from each JSON file.
 const MAX_MANIFEST: u64 = 64 << 10;
 const MAX_CONTENT: u64 = 32 << 20;
+/// Most a package may unpack to, and most entries: room for a service with several long videos.
+const MAX_UNPACKED: u64 = 64 << 30;
+const MAX_ENTRIES: usize = 10_000;
 
 #[derive(Serialize, Deserialize)]
 struct Manifest {
@@ -230,8 +233,7 @@ impl Packed {
             }
         }
         let partial = path.with_extension(format!("{EXTENSION}.partial"));
-        let os = OsStr::new;
-        let zipped = ditto(&[os("-c"), os("-k"), os("--sequesterRsrc"), self.tmp.0.as_os_str(), partial.as_os_str()])
+        let zipped = zip_dir(&self.tmp.0, false, &partial)
             .and_then(|()| std::fs::rename(&partial, path).map_err(Into::into));
         if zipped.is_err() {
             _ = std::fs::remove_file(&partial);
@@ -260,10 +262,8 @@ impl Package {
 /// Unpacks the package at `path` and reads its manifest and service.
 pub fn read(path: &Path) -> Result<Package> {
     let tmp = TempDir::new("import")?;
-    let os = OsStr::new;
-    // ditto drops `..` and leading `/` from names in the zip; links are refused by `inside`.
-    // shortcut: the unpacked size isn't capped before ditto runs; read the zip's central directory first if packages come from strangers.
-    ditto(&[os("-x"), os("-k"), path.as_os_str(), tmp.0.as_os_str()])
+    // unzip refuses unsafe names, links and oversized zips; `inside` still guards every file read.
+    unzip(path, &tmp.0, MAX_UNPACKED, MAX_ENTRIES)
         .with_context(|| format!("can't open {} as a service package", path.display()))?;
     let not_package = || format!("{} isn't a Worship Badi service package", path.display());
     let manifest_json = read_json(&tmp.0, MANIFEST, MAX_MANIFEST).with_context(not_package)?;
@@ -708,7 +708,7 @@ mod tests {
         read(&path).unwrap()
     }
 
-    /// A package written by hand: `files` (path, contents) zipped with ditto.
+    /// A package written by hand: `files` (path, contents) zipped as an export is.
     fn crafted(files: &[(&str, &str)]) -> PathBuf {
         let dir = temp_file("crafted");
         for (path, contents) in files {
@@ -717,7 +717,7 @@ mod tests {
             std::fs::write(path, contents).unwrap();
         }
         let zip = dir.with_extension(EXTENSION);
-        ditto(&[OsStr::new("-c"), OsStr::new("-k"), dir.as_os_str(), zip.as_os_str()]).unwrap();
+        zip_dir(&dir, false, &zip).unwrap();
         zip
     }
 
@@ -984,21 +984,45 @@ mod tests {
             let e = import(&db, &package, "Bad").unwrap_err();
             assert!(format!("{e:#}").contains("outside"), "{path}: {e:#}");
         }
-        // A link in the package to a file outside it.
-        let zip = crafted(&[(MANIFEST, MANIFEST_V1), (CONTENT, &theme_with("hosts.jpg"))]);
-        let dir = zip.with_extension("");
-        std::fs::create_dir_all(dir.join(MEDIA)).unwrap();
-        std::os::unix::fs::symlink("/etc/hosts", dir.join(MEDIA).join("hosts.jpg")).unwrap();
-        std::fs::remove_file(&zip).unwrap();
-        ditto(&[OsStr::new("-c"), OsStr::new("-k"), dir.as_os_str(), zip.as_os_str()]).unwrap();
-        let e = import(&db, &read(&zip).unwrap(), "Bad").unwrap_err();
-        assert!(format!("{e:#}").contains("links to a file outside"), "{e:#}");
+        // A link in the zip, and a link in the unpacked folder to a file outside it.
+        let zip = crafted(&[(MANIFEST, MANIFEST_V1), (CONTENT, &theme_with("media/hosts.jpg"))]);
+        let mut writer = zip::ZipWriter::new_append(File::options().read(true).write(true).open(&zip).unwrap()).unwrap();
+        writer.add_symlink("media/hosts.jpg", "/etc/hosts", zip::write::SimpleFileOptions::default()).unwrap();
+        writer.finish().unwrap();
+        let e = read(&zip).err().expect("refused");
+        assert!(format!("{e:#}").contains("is a link"), "{e:#}");
+        #[cfg(unix)]
+        {
+            let root = zip.with_extension("").canonicalize().unwrap();
+            std::os::unix::fs::symlink("/etc/hosts", root.join("hosts.jpg")).unwrap();
+            let e = inside(&root, Path::new("hosts.jpg")).unwrap_err();
+            assert!(format!("{e:#}").contains("links to a file outside"), "{e:#}");
+        }
         // Nothing was added.
         assert!(db.services().unwrap().is_empty());
         assert_eq!(db.themes().unwrap().len(), themes);
         // Not a package at all.
         assert!(read(&crafted(&[("song.txt", "Amazing grace")])).is_err());
         assert!(read(&crafted(&[(MANIFEST, "[1, 2"), (CONTENT, "{}")])).is_err());
+    }
+
+    #[test]
+    fn reads_a_package_made_by_ditto() {
+        // `ditto -c -k --sequesterRsrc`, as earlier versions wrote packages: names not flagged
+        // UTF-8, `__MACOSX/` and `._` entries, a .DS_Store.
+        let package = read(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ditto-package.wbservice")).unwrap();
+        assert_eq!(package.name(), "Fixture");
+        let root = &package.tmp.0;
+        let file = |rel: &str| std::fs::read(inside(root, Path::new(rel)).unwrap().unwrap()).unwrap();
+        assert_eq!(file("media/Café.mp4"), "café video".as_bytes());
+        assert_eq!(file("media/찬양.png"), b"korean image");
+        assert_eq!(file("media/nested/deep.txt"), b"deep bytes");
+        let mut top: Vec<_> = std::fs::read_dir(root).unwrap().map(|e| e.unwrap().file_name()).collect();
+        top.sort();
+        assert_eq!(top, [MANIFEST, MEDIA, CONTENT]);
+        let mut media: Vec<_> = std::fs::read_dir(root.join(MEDIA)).unwrap().map(|e| e.unwrap().file_name()).collect();
+        media.sort();
+        assert_eq!(media, ["Café.mp4", "nested", "찬양.png"]);
     }
 
     #[test]

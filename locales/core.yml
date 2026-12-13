@@ -455,3 +455,19 @@ _version: 2
   pt-BR: "O carro de placa {} está com os faróis acesos"
   ko: "차량 번호 {} 차량의 전조등이 켜져 있습니다"
   id: "Mobil dengan pelat nomor {} lampunya menyala"
+
+"The file unpacks to more than %{size} or holds more than %{count} files, so it wasn't opened.":
+  en: "The file unpacks to more than %{size} or holds more than %{count} files, so it wasn't opened."
+  fil: "Lalampas sa %{size} ang file kapag binuksan o may higit sa %{count} na file ito, kaya hindi ito binuksan."
+  es: "El archivo ocupa más de %{size} al descomprimirse o contiene más de %{count} archivos, así que no se abrió."
+  pt-BR: "O arquivo ocupa mais de %{size} ao ser descompactado ou contém mais de %{count} arquivos, por isso não foi aberto."
+  ko: "압축을 풀면 %{size}를 넘거나 파일이 %{count}개를 넘어서 열지 않았습니다."
+  id: "File ini berukuran lebih dari %{size} setelah diekstrak atau berisi lebih dari %{count} file, jadi tidak dibuka."
+
+"The file holds %{name}, which is a link or leads outside it, so it wasn't opened.":
+  en: "The file holds %{name}, which is a link or leads outside it, so it wasn't opened."
+  fil: "May %{name} ang file na isang link o tumuturo palabas nito, kaya hindi ito binuksan."
+  es: "El archivo contiene %{name}, que es un enlace o apunta fuera de él, así que no se abrió."
+  pt-BR: "O arquivo contém %{name}, que é um link ou aponta para fora dele, por isso não foi aberto."
+  ko: "파일 안의 %{name} 항목이 링크이거나 파일 밖을 가리켜서 열지 않았습니다."
+  id: "File ini berisi %{name}, yang berupa tautan atau mengarah ke luar file, jadi tidak dibuka."

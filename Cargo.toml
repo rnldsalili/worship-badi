@@ -21,6 +21,9 @@ serde_json = "1.0.157"
 rust-i18n = "4.2.4"
 # Already in the tree via GPUI; the media bin saves rendered PDF pages as PNG (src/media.rs).
 image = { version = "0.25.10", default-features = false, features = ["png"] }
+# Backups, .wbservice packages and .docx/.pptx (src/backup.rs `zip_dir`/`unzip`), the same on every OS in place of
+# macOS's ditto. Deflate only, through flate2's pure-Rust zlib-rs (already in the tree via GPUI): no C, no crypto, no time.
+zip = { version = "8.6.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 # Already in the tree via GPUI; used to make the output window cover the menu bar.
 [target.'cfg(target_os = "macos")'.dependencies]

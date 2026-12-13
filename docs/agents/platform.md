@@ -33,7 +33,7 @@ Read when: code that calls the operating system (dates, times, locale, window tw
 
 ## Change safely
 
-- **Guard test** `platform::tests::os_code_stays_behind_the_seam` scans `src/` for `objc2`, `windows::`, `target_os`, `cfg(windows`, `cfg(unix` outside the allowlist written in the test (this folder, the backend siblings, the lines that pick them, print layout's dead-code allow, `#[cfg(unix)]` beside a `#[test]`). Keep the allowlist short; move the code instead.
+- **Guard test** `platform::tests::os_code_stays_behind_the_seam` scans `src/` for `objc2`, `windows::`, `target_os`, `cfg(windows`, `cfg(unix` outside the allowlist written in the test (this folder, the backend siblings, the lines that pick them, print layout's dead-code allow, `#[cfg(unix)]` below a file's `#[cfg(test)]`). Keep the allowlist short; move the code instead.
 - **A new OS call:** add the function with the same signature to `macos.rs`, `windows.rs` and `other.rs`. Trap: on macOS and Windows `other.rs` builds only in tests and nothing calls it, so a function missing there fails only the Linux build.
 - `other.rs` stays dependency-free portable Rust (it compiles in tests on every OS, `allow(dead_code)` there). Its test checks the fixed formats.
 - A backend file (`video*.rs`, `pdf*.rs`) keeps the public API of its sibling. `video.rs` must not use `crate::` paths ([AGENTS.md](../../AGENTS.md#stack-and-implementation-rules)); `tests/video.rs` and `examples/video_demo.rs` build only on macOS (an empty `main` elsewhere).
