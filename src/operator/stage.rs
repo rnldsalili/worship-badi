@@ -578,7 +578,7 @@ impl Operator {
     pub(super) fn render_stage_menu(&mut self, short: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let displays = cx.displays();
         let (screens, output_on) = self.screens(&displays, cx);
-        let primary = cx.primary_display().map(|d| d.id());
+        let primary = crate::platform::primary_display(cx).map(|d| d.id());
         let chosen = self.stage_display.clone();
         let shown = chosen.as_ref().and_then(|c| screens.iter().position(|(u, _)| u.as_ref() == Some(c)));
         let state = match (&chosen, shown.filter(|_| self.stage.is_some())) {

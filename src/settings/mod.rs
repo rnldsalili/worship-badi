@@ -92,6 +92,7 @@ pub fn open(section: Section, cx: &mut App) {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(960.), px(680.)), cx))),
         titlebar: Some(TitlebarOptions { title: Some(t!("Settings").into()), ..Default::default() }),
         window_min_size: Some(size(px(820.), px(560.))),
+        app_id: Some(crate::APP_ID.into()),
         ..Default::default()
     };
     let opened = gpui_kit::open_window(options, cx, |window, cx| {

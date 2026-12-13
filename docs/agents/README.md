@@ -13,7 +13,7 @@ Do not read every doc by default. Search a symbol or path first and read its own
 
 ## Project in six facts
 
-- A church projection operator's app: songs and Bible passages go to a second display. macOS ships; Windows is in progress behind the OS seam ([platform](platform.md)).
+- A church projection operator's app: songs and Bible passages go to a second display. macOS ships; Windows and Linux are in progress behind the OS seam ([platform](platform.md)).
 - Windows: the **operator** (library, slides, previews), one or more **outputs** (borderless on a projector, or a capture window for OBS), the optional **stage display** (for the band) and **Settings**.
 - What is on screen is one shared `Live` value; the output and every preview draw it with the same renderer.
 - One SQLite file holds songs, imported Bibles, themes, settings, song usage and the media bin's records. Background files and media-bin files (images, videos, audio, PDFs) are copied into `media/` beside it.
@@ -29,8 +29,8 @@ Do not read every doc by default. Search a symbol or path first and read its own
 | What the output shows, fades, black/clear, layer order, font fitting, previews, thumbnails, projector window, projector disconnect/reconnect, video backgrounds | [rendering.md](rendering.md) | `src/output.rs`, `src/layers.rs`, `src/video.rs` |
 | Operator window, key bindings, Keyboard Shortcuts sheet (⌘/), slide list, cue/live, Settings window, notifications, appearance, accessibility | [ui.md](ui.md) | `src/operator/`, `src/settings/mod.rs` |
 | User-visible text, `t!`/`tk!`, `locales/`, translations, Language setting, glossary, add a language | [i18n.md](i18n.md) | `src/i18n.rs`, `locales/` |
-| Build, run, tests, clippy, formatting, scratch library, video test, Windows cross-check, building on a Windows PC (toolchain, Smart App Control), CI, project skills | [development.md](development.md) | `Cargo.toml`, `tests/`, `examples/`, `.github/workflows/` |
-| OS calls (dates, times, locale, window tweaks, PDF pages, relaunch), one running copy / single instance, named pipe, feature availability per OS, `cfg(target_os)`, Windows port, adding Linux | [platform.md](platform.md) | `src/platform/` |
+| Build, run, tests, clippy, formatting, scratch library, video test, Windows cross-check, building on a Windows PC (toolchain, Smart App Control), building on Linux (packages, no GPU in a VM), CI, project skills | [development.md](development.md) | `Cargo.toml`, `tests/`, `examples/`, `.github/workflows/` |
+| OS calls (dates, times, locale, window tweaks, PDF pages, relaunch), one running copy / single instance, named pipe, Unix socket, feature availability per OS, `cfg(target_os)`, Windows port, Linux port (locale, Wayland layer shell) | [platform.md](platform.md) | `src/platform/` |
 | Release, app bundle, dmg, signing, entitlements, usage descriptions, notarization, bundle id, minimum macOS, app icon, Windows installer (Inno Setup), `.exe` icon/manifest, release workflow | [release.md](../release.md); cutting a version: [release skill](../../.agents/skills/release/SKILL.md) | `scripts/bundle.sh`, `scripts/make-icon.sh`, `scripts/windows/installer.iss`, `assets/icon/`, `.github/workflows/release.yml` |
 | Landing page, website, `site/`, `PRODUCT.md`, `DESIGN.md`, impeccable | [development.md](development.md#landing-page) | `site/public/` |
 | Update context, classify docs, fix stale information | [maintain-docs skill](../../.agents/skills/maintain-docs/SKILL.md), [documentation.md](documentation.md) | `docs/agents`, `docs/features` |

@@ -12,15 +12,20 @@ mod windows;
 #[cfg(target_os = "windows")]
 pub use self::windows::*;
 
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::*;
+
 // Compiled in tests on every OS too, so the fallback a new OS starts from keeps building.
-#[cfg(any(test, not(any(target_os = "macos", target_os = "windows"))))]
-#[cfg_attr(any(target_os = "macos", target_os = "windows"), allow(dead_code))]
+#[cfg(any(test, not(any(target_os = "macos", target_os = "windows", target_os = "linux"))))]
+#[cfg_attr(any(target_os = "macos", target_os = "windows", target_os = "linux"), allow(dead_code))]
 mod other;
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 pub use other::*;
 
-// Naming and framing for `claim_instance`; only Windows has a transport so far.
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+// Naming and framing for `claim_instance`: Windows' named pipe and Linux's Unix socket.
+#[cfg_attr(not(any(target_os = "windows", target_os = "linux")), allow(dead_code))]
 mod instance;
 
 /// How much of a date `date` writes, as the OS's styles name them.

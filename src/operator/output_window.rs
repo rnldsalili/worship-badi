@@ -111,15 +111,15 @@ pub(super) fn display_uuid(display: &Rc<dyn PlatformDisplay>) -> Option<String> 
 
 /// Each display's UUID, and whether it is the operator's own screen.
 pub(super) fn screen_list(displays: &[Rc<dyn PlatformDisplay>], cx: &App) -> Vec<(Option<String>, bool)> {
-    let primary = cx.primary_display().map(|d| d.id());
+    let primary = crate::platform::primary_display(cx).map(|d| d.id());
     displays.iter().map(|d| (display_uuid(d), Some(d.id()) == primary)).collect()
 }
 
-/// Options for a window shown on `display`: borderless over the whole screen (run
+/// Options for a window shown on `display`: borderless over the whole screen (`platform::overlay`; run
 /// `platform::cover_screen` once it opens), or on the operator's own screen a normal 960×540
 /// window titled `title`, so the controls stay visible. Also returns whether it covers the screen.
 pub(super) fn projection_window(display: &Rc<dyn PlatformDisplay>, title: &str, cx: &App) -> (WindowOptions, bool) {
-    if Some(display.id()) == cx.primary_display().map(|d| d.id()) {
+    if Some(display.id()) == crate::platform::primary_display(cx).map(|d| d.id()) {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                 Some(display.id()),
@@ -143,7 +143,7 @@ pub(super) fn projection_window(display: &Rc<dyn PlatformDisplay>, title: &str, 
         is_resizable: false,
         ..unthrottled()
     };
-    (options, true)
+    (crate::platform::overlay(options, true, cx), true)
 }
 
 /// GPUI holds a window that isn't key, and any window in Low Power Mode, to ~30 FPS. An output never
@@ -173,7 +173,7 @@ pub(super) fn badge_size() -> Size<Pixels> {
 /// Options for a small badge centred on `display` that never takes focus: a non-activating
 /// panel. Run `platform::borderless(window, badge_size())` once it opens.
 pub(super) fn badge_window(display: &Rc<dyn PlatformDisplay>, cx: &App) -> WindowOptions {
-    WindowOptions {
+    let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(Some(display.id()), badge_size(), cx))),
         titlebar: None,
         kind: WindowKind::PopUp,
@@ -182,7 +182,8 @@ pub(super) fn badge_window(display: &Rc<dyn PlatformDisplay>, cx: &App) -> Windo
         is_movable: false,
         is_resizable: false,
         ..Default::default()
-    }
+    };
+    crate::platform::overlay(options, false, cx)
 }
 
 impl Operator {

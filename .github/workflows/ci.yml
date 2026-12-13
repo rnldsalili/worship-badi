@@ -1,5 +1,5 @@
-# Windows build gate while the port is in progress (docs/agents/platform.md). macOS is checked
-# locally before every commit (AGENTS.md).
+# Windows and Linux build gates while those ports are in progress (docs/agents/platform.md). macOS is
+# checked locally before every commit (AGENTS.md).
 name: CI
 
 on:
@@ -17,5 +17,21 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       # tests/video.rs makes its clips with ffmpeg and skips without it.
       - run: choco install ffmpeg -y --no-progress
+      - run: cargo test
+      - run: cargo clippy --all-targets -- -D warnings
+
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      # Installs the toolchain rust-toolchain.toml names, with clippy.
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      # GPUI's Linux backend links ALSA, FreeType, xcb and xkbcommon (fontconfig and Wayland through pkg-config);
+      # print's tests need Noto Sans (UI_FONT_FAMILY) and a Hangul font. tests/video.rs is empty here: no ffmpeg.
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev libfontconfig-dev libfreetype-dev \
+            libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev fonts-noto-core fonts-noto-cjk
       - run: cargo test
       - run: cargo clippy --all-targets -- -D warnings

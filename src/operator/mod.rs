@@ -701,7 +701,7 @@ impl Operator {
         let waiting = self.output_waiting();
         let target = self.output_target(cx);
         let window_first = self.prefs.read(cx).outputs.first().is_some_and(|o| o.target == outputs::Target::Window);
-        let primary = cx.primary_display().map(|d| d.id());
+        let primary = crate::platform::primary_display(cx).map(|d| d.id());
         let display_name = move |ix: usize, d: &std::rc::Rc<dyn PlatformDisplay>| display_name(ix, d, primary);
         let displays = cx.displays();
         // The button shows a short name; the menu rows and the tooltip the full one.

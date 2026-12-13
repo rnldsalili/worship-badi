@@ -355,6 +355,16 @@ fn hwnd(window: &Window) -> Option<HWND> {
     Some(HWND(handle.hwnd.get() as *mut _))
 }
 
+/// The options as they are: a `PopUp` that `cover_screen` or `borderless` fixes once it opens.
+pub fn overlay(options: WindowOptions, _cover: bool, _cx: &App) -> WindowOptions {
+    options
+}
+
+/// The primary monitor, which outputs never cover by default.
+pub fn primary_display(cx: &App) -> Option<std::rc::Rc<dyn PlatformDisplay>> {
+    cx.primary_display()
+}
+
 /// Stretches an output or stage window over its whole monitor, taskbar included, above the taskbar,
 /// and keeps clicks from giving it the focus. GPUI opens it as a topmost pop-up but (checked on a
 /// 125% operator screen and a 100% projector) at the size scaled for the operator's DPI, 1536×864 of

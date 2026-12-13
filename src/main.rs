@@ -73,11 +73,16 @@ impl AssetSource for AppAssets {
     }
 }
 
+/// The app's id where the desktop asks for one (Wayland's app id, which names its `.desktop` file and lets a
+/// later launch bring the window forward); the same as the Mac bundle id.
+pub const APP_ID: &str = "org.worshipbadi.WorshipBadi";
+
 fn main() -> anyhow::Result<()> {
     // WORSHIP_BADI_DB points at another library, e.g. for testing.
     let path = match std::env::var_os("WORSHIP_BADI_DB") {
         Some(p) => p.into(),
-        // Application Support on macOS; on Windows the local AppData, not the roaming profile.
+        // Application Support on macOS; on Windows the local AppData, not the roaming profile; on Linux
+        // $XDG_DATA_HOME, else ~/.local/share.
         None => dirs::data_local_dir()
             .ok_or_else(|| anyhow::anyhow!("no data directory"))?
             .join("worship-badi/library.db"),
@@ -85,7 +90,7 @@ fn main() -> anyhow::Result<()> {
     diag::init(path.parent().unwrap_or(std::path::Path::new(".")));
     // worshipbadi:// URLs can arrive before the operator window exists: they wait in the channel.
     let (url_tx, mut url_rx) = futures::channel::mpsc::unbounded::<Vec<String>>();
-    // One running copy per library, claimed before anything opens it. Windows passes a clicked
+    // One running copy per library, claimed before anything opens it. Windows and Linux pass a clicked
     // link as an argument; when a copy already runs, it gets the link and this process ends.
     let urls = command_url::urls_in_args(std::env::args_os().skip(1));
     if !platform::claim_instance(&path, &urls, url_tx.clone()) {
@@ -125,6 +130,7 @@ fn main() -> anyhow::Result<()> {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1280.), px(800.)), cx))),
             titlebar: Some(TitlebarOptions { title: Some("Worship Badi".into()), ..TitleBar::title_bar_options() }),
             window_min_size: Some(size(px(980.), px(600.))),
+            app_id: Some(APP_ID.into()),
             ..TitleBar::window_options()
         };
         let opened = gpui_kit::open_window(options, cx, move |window, cx| {
@@ -142,7 +148,7 @@ fn main() -> anyhow::Result<()> {
             };
             while let Some(urls) = url_rx.next().await {
                 _ = window.update(cx, |_, window, cx| {
-                    // Another launch asking for the window (Windows, `platform::claim_instance`).
+                    // Another launch asking for the window (Windows and Linux, `platform::claim_instance`).
                     if urls.is_empty() {
                         window.activate_window();
                     }

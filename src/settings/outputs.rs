@@ -151,7 +151,7 @@ fn key_name(chroma: u32) -> String {
 pub fn render(cx: &mut App) -> Stateful<Div> {
     let prefs = library(cx).1.read(cx).clone();
     let looks = prefs.all_looks();
-    let primary = cx.primary_display().map(|d| d.id());
+    let primary = crate::platform::primary_display(cx).map(|d| d.id());
     let displays: Vec<(Option<String>, String)> = cx
         .displays()
         .iter()

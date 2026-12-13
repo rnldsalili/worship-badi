@@ -205,6 +205,16 @@ fn ns_window(window: &Window) -> Option<Retained<NSWindow>> {
     view.window()
 }
 
+/// The options as they are: a `PopUp` that `cover_screen` or `borderless` fixes once it opens.
+pub fn overlay(options: WindowOptions, _cover: bool, _cx: &App) -> WindowOptions {
+    options
+}
+
+/// The display with the menu bar, which outputs never cover by default.
+pub fn primary_display(cx: &App) -> Option<std::rc::Rc<dyn PlatformDisplay>> {
+    cx.primary_display()
+}
+
 /// Stretch a window over its whole screen, menu bar included. GPUI gives "borderless"
 /// windows a hidden title bar, and AppKit keeps titled windows below the menu bar.
 pub fn cover_screen(window: &Window) {

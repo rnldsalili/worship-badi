@@ -55,6 +55,14 @@ windows-core = "0.62.2"
 # (with Gdi's MonitorFromWindow, HiDpi's GetDpiForWindow and Shell's SetWindowSubclass, features GPUI already builds).
 raw-window-handle = "0.6.2"
 
+# Already in the tree via GPUI's Linux backend (same versions). src/platform/linux.rs: jiff gives the local time zone
+# (TZ, else /etc/localtime); libc reads glibc's locale data (newlocale, nl_langinfo_l) and the user id; wayland-client
+# asks the compositor once whether it has wlr-layer-shell, which outputs cover their display with.
+[target.'cfg(target_os = "linux")'.dependencies]
+jiff = "1.1.1"
+libc = "0.2.191"
+wayland-client = "0.31.15"
+
 # Print hand-outs where there is no Core Text (src/operator/print/pdf_portable.rs): cosmic-text (already in the
 # lockfile via GPUI's Linux backend) shapes and wraps with the system's fonts and their fallbacks, krilla writes the
 # PDF with the fonts embedded and subsetted. No default features: no image decoders, no network.

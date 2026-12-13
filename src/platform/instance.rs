@@ -1,6 +1,6 @@
 //! The OS-free half of "one running copy per library" (`claim_instance`): the name a running copy
-//! is reached by and what a later launch sends it. Windows uses them for its named pipe; Linux will
-//! for its socket (docs/agents/platform.md).
+//! is reached by and what a later launch sends it. Windows uses them for its named pipe, Linux for
+//! its Unix socket (docs/agents/platform.md).
 use std::path::Path;
 
 /// The most a later launch may send: its command URLs, which are short.

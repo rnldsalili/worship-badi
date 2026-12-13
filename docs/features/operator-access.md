@@ -9,7 +9,7 @@ Faster ways to reach what the operator needs: the ⌘K command palette, files dr
 | Command palette (`TogglePalette`, ⌘K) | [operator/palette.rs](../../src/operator/palette.rs) on gpui-kit's `command::Command` |
 | URL dispatch, dropped files, shared "cue a song / passage" helpers | [operator/commands.rs](../../src/operator/commands.rs) (`open_url`, `import_dropped`, `cue_song`, `cue_passage`) |
 | URL parser (pure, tested) | [command_url.rs](../../src/command_url.rs) (`parse_command_url`, `UrlCommand`) |
-| URL delivery to the operator | [main.rs](../../src/main.rs): launch arguments (`urls_in_args`), `on_open_urls` (macOS) and later launches (`platform::claim_instance`, Windows) → one channel → `Operator::open_url` once the window exists |
+| URL delivery to the operator | [main.rs](../../src/main.rs): launch arguments (`urls_in_args`), `on_open_urls` (macOS) and later launches (`platform::claim_instance`, Windows and Linux) → one channel → `Operator::open_url` once the window exists |
 | Scheme registration | macOS: `CFBundleURLTypes` in the Info.plist that [scripts/bundle.sh](../../scripts/bundle.sh) writes. Windows: `HKCU\Software\Classes\worshipbadi` from [scripts/windows/installer.iss](../../scripts/windows/installer.iss) |
 
 ## Contracts
@@ -25,6 +25,7 @@ Faster ways to reach what the operator needs: the ⌘K command palette, files dr
 - **URLs:** an unknown or malformed URL logs one error and does nothing. A well-formed one that finds nothing (no such song, item or reference) logs and shows a warning. `song/<id or title>`: an all-digit argument is an id; otherwise an exact title (ignoring case) wins over the first search match. `item/<n>` counts from 1, as the service list numbers items (headers don't count). `logo` and `lock` toggle like L and ⌘L. `message/hide`, `overlay` (toggle), `clearall` (like ⇧Esc) and `captions` (toggle, like ⌘⇧C) go through the output lock.
 - Only the bundled `.app` and the Windows installer register the scheme; a `cargo run` binary never receives clicked links, but takes one as an argument (`cargo run -- worshipbadi://next`). URLs arriving before the operator window opens (a cold launch from a URL) wait in the channel.
 - **Windows:** each clicked link starts `worship-badi.exe "<url>"`. With a copy already running on that library, the new process hands the link over the pipe and exits; the running copy runs it without taking the focus (a launch with no link brings it to the front) ([platform](../agents/platform.md#current-contracts)). Arguments that aren't `worshipbadi:` URLs are ignored, so there is no `.wbservice` file association yet.
+- **Linux:** the same through a Unix socket: `worship-badi worshipbadi://stage` hands the link to the running copy (checked under Hyprland). Nothing registers the scheme with the desktop yet, and a launch with no link only asks the compositor to raise the window (Hyprland doesn't by default).
 
 ## Change safely
 
@@ -35,5 +36,5 @@ Faster ways to reach what the operator needs: the ⌘K command palette, files dr
 
 ## Tests and verification
 
-- Unit tests: `command_url::tests` (case, slashes, query, percent-encoding, bad input, URLs among arguments), `platform::instance::tests` (pipe names, message framing), `commands::tests` (drop classification), `palette::tests` (matching, labels, search in two languages).
+- Unit tests: `command_url::tests` (case, slashes, query, percent-encoding, bad input, URLs among arguments), `platform::instance::tests` (pipe names, message framing), `platform::linux::tests` (the socket handover, stale socket, races), `commands::tests` (drop classification), `palette::tests` (matching, labels, search in two languages).
 - Unverified in the running app at the time of writing: the palette's look and keys, the drop highlight, URL delivery from the bundled app (`open worshipbadi://next`), and everything on Windows (links, the second launch, coming to the front).

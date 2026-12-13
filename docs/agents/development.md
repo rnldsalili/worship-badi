@@ -1,6 +1,6 @@
 # Development
 
-Read when: building, running, testing, linting, formatting, a scratch library, the video test, the Windows cross-check and CI, building on a Windows PC, adding a project skill, the landing page in `site/`. Related: [AGENTS.md](../../AGENTS.md).
+Read when: building, running, testing, linting, formatting, a scratch library, the video test, the Windows cross-check and CI, building on a Windows PC or on Linux, adding a project skill, the landing page in `site/`. Related: [AGENTS.md](../../AGENTS.md).
 
 ## Commands
 
@@ -29,7 +29,7 @@ cargo xwin clippy --target x86_64-pc-windows-msvc --all-targets
 
 - Debug profile only: GPUI's Windows release build needs `fxc.exe`, which only Windows has. The installer is built on GitHub ([release](../release.md#windows)).
 - `build.rs` embeds the `.exe`'s icon with Homebrew's `llvm-rc` (on the `PATH` above); without it a debug build warns and goes on.
-- [CI](../../.github/workflows/ci.yml) runs `cargo test` and `cargo clippy --all-targets -- -D warnings` on `windows-latest` (x86_64) for pushes to `main` and pull requests; macOS is gated locally. A test that needs Unix (symlinks, permissions) must carry `#[cfg(unix)]`, which the seam's guard test allows.
+- [CI](../../.github/workflows/ci.yml) runs `cargo test` and `cargo clippy --all-targets -- -D warnings` on `windows-latest` (x86_64) and `ubuntu-24.04` (x86_64) for pushes to `main` and pull requests; macOS is gated locally. The Linux job has not run yet (added 2026-12-14 without a push). A test that needs Unix (symlinks, permissions) must carry `#[cfg(unix)]`, which the seam's guard test allows.
 
 ## Building on Windows
 
@@ -40,6 +40,16 @@ The commands above work unchanged on a Windows PC (first done on Windows 11 x64,
 - **Trap: a running `worship-badi.exe` is locked**, so the next build fails to link until it quits. To try the app while building, run a copy of `target\debug\worship-badi.exe`.
 - **What only a real PC shows:** CI's runner has one display at 100% scale and no sound device. Run `cargo test` on a PC with a scaled display (the PDF test) and speakers (the video test's sound steps), and look at an output on a second display of another scale ([platform](platform.md)).
 - Git checks out the `.claude/skills/` symlinks as one-line text files unless symlinks are enabled (Developer Mode and `core.symlinks=true` before cloning); read the `.agents/skills/` copy.
+
+## Building on Linux
+
+The commands above work unchanged (first done on an aarch64 Arch Linux VM under Hyprland, 2026-12). Linux has the platform core only ([platform](platform.md)): no video or PDF slides yet.
+
+- **To build** (Debian/Ubuntu names, as CI installs them): `libasound2-dev libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev`, plus a C compiler and `pkg-config`. Arch has them in `alsa-lib fontconfig freetype2 wayland libxkbcommon libxkbcommon-x11 libxcb`.
+- **To run:** the same libraries' runtime packages, a Vulkan driver (`mesa-vulkan-drivers`, Arch `vulkan-*`) or EGL/GLES, and fonts; print's tests need Noto Sans and a Hangul font (`fonts-noto-core fonts-noto-cjk`).
+- **Trap: a VM without a Vulkan driver draws nothing.** GPUI picks the virgl GL adapter there and the window stays black (or white). Mesa's lavapipe works without installing anything: extract Arch's `vulkan-swrast` package somewhere, point `VK_ICD_FILENAMES` at its `lvp_icd.json` (with an absolute `library_path`) and hide the GL adapter with `__EGL_VENDOR_LIBRARY_FILENAMES=/nonexistent.json`.
+- **Second displays under Hyprland:** `hyprctl output create headless [NAME]` adds one (`hyprctl output remove NAME` unplugs it; the same name brings back the same display UUID); `grim -o NAME shot.png` looks at it; `hyprctl layers` lists the outputs' layer surfaces (`worship-badi-output`, `worship-badi-badge`).
+- `diag.rs` logs errors only; GPUI's adapter choice and other info lines need its level raised in a local build.
 
 ## Tests
 

@@ -207,7 +207,7 @@ impl Operator {
         if self.locked_out(window, cx) {
             return;
         }
-        let primary = cx.primary_display().map(|d| d.id());
+        let primary = crate::platform::primary_display(cx).map(|d| d.id());
         let names = self.outputs_by_display(cx);
         let opening: Vec<_> = cx
             .displays()

@@ -1,4 +1,4 @@
-//! Every OS without its own file: portable Rust only, so it builds anywhere (tests compile it on
+//! Every OS without its own file (the BSDs…): portable Rust only, so it builds anywhere (tests compile it on
 //! every OS). Print works (its PDF writer is portable), the other features are off, dates and
 //! times come in fixed formats, windows are left as GPUI opens them. A new OS starts from a copy
 //! of this file (docs/agents/platform.md).
@@ -77,7 +77,7 @@ pub fn os_version() -> String {
 }
 
 /// Always the running copy, and later launches send nothing yet.
-// shortcut: two launches can open the same library; Linux needs a Unix socket in the runtime dir, as Windows' pipe.
+// shortcut: two launches can open the same library on an OS without its own file (Windows: a pipe, Linux: a socket).
 pub fn claim_instance(_library: &Path, _urls: &[String], _later: futures::channel::mpsc::UnboundedSender<Vec<String>>) -> bool {
     true
 }
@@ -95,6 +95,16 @@ pub fn open_print_preview(_path: &Path) -> Result<bool> {
 
 pub fn speech_permitted() -> bool {
     false
+}
+
+/// The options as they are: a borderless `PopUp` on its display's bounds.
+pub fn overlay(options: WindowOptions, _cover: bool, _cx: &App) -> WindowOptions {
+    options
+}
+
+/// GPUI's primary display, which outputs never cover by default.
+pub fn primary_display(cx: &App) -> Option<std::rc::Rc<dyn PlatformDisplay>> {
+    cx.primary_display()
 }
 
 /// Windows stay as GPUI opens them: borderless on the display's bounds.
