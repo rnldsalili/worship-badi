@@ -194,8 +194,8 @@ pub fn speech_permitted() -> bool {
 // ---- one running copy -------------------------------------------------------------------
 
 /// Makes this process the library's one running copy, or hands `urls` to the copy already running.
-/// True: carry on; what later launches send arrives on `later`, an empty list first (bring the
-/// window to the front), then their URLs. False: the running copy has them (or can't be reached):
+/// True: carry on; what later launches send arrives on `later`: their URLs, or an empty list for a
+/// plain launch (bring the window to the front; a link never takes the focus mid-service). False: the running copy has them (or can't be reached):
 /// exit without touching the library, which two processes must never open.
 ///
 /// Windows starts a new process for every clicked link and launch, and GPUI never calls
@@ -267,12 +267,7 @@ fn listen(pipe: std::fs::File, later: futures::channel::mpsc::UnboundedSender<Ve
         // SAFETY: as above.
         _ = unsafe { DisconnectNamedPipe(handle) };
         match read.ok().and_then(|_| instance::decode_message(&message)) {
-            Some(urls) => {
-                _ = later.unbounded_send(Vec::new());
-                if !urls.is_empty() {
-                    _ = later.unbounded_send(urls);
-                }
-            }
+            Some(urls) => _ = later.unbounded_send(urls),
             None => log::error!("ignored what another launch sent: unreadable or over {} bytes", instance::MESSAGE_MAX),
         }
     }
