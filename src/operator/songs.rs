@@ -106,7 +106,7 @@ impl Operator {
         cx: &mut Context<Self>,
     ) {
         match event {
-            InputEvent::Change => self.reload_songs(cx),
+            InputEvent::Change => self.search_songs(cx),
             // Enter: take the highlighted (or first) song and get ready to go live.
             InputEvent::PressEnter { .. } => {
                 let song = self.song.clone().or_else(|| self.songs.first().cloned());
@@ -120,20 +120,27 @@ impl Operator {
         }
     }
 
+    /// Reads the song list, its tags and Shown dates again, after songs were added, changed or deleted.
     pub(super) fn reload_songs(&mut self, cx: &mut Context<Self>) {
-        let query = self.song_search.read(cx).value();
-        let list = &mut self.song_list;
         if let Ok(tags) = self.db.song_tags() {
             // A tag no song has any more stops filtering.
-            list.filter.retain(|f| tags.iter().any(|t| same_tag(t, f)));
-            list.tags = tags;
-        }
-        // A failing search keeps the old list; errors surface on the next action that has a window.
-        if let Ok(mut songs) = self.db.search_songs(&query) {
-            songs.retain(|s| list.filter.iter().all(|f| s.tag_list().any(|t| same_tag(t, f))));
-            self.songs = songs;
+            self.song_list.filter.retain(|f| tags.iter().any(|t| same_tag(t, f)));
+            self.song_list.tags = tags;
         }
         self.refresh_last_shown();
+        self.search_songs(cx);
+    }
+
+    /// The songs matching the search box and the chosen tags: all a keystroke or a tag chip changes.
+    fn search_songs(&mut self, cx: &mut Context<Self>) {
+        let query = self.song_search.read(cx).value();
+        let filter = &self.song_list.filter;
+        // A failing search keeps the old list; errors surface on the next action that has a window.
+        if let Ok(mut songs) = self.db.search_songs(&query) {
+            songs.retain(|s| filter.iter().all(|f| s.tag_list().any(|t| same_tag(t, f))));
+            self.songs = songs;
+        }
+        self.reset_song_rows();
         cx.notify();
     }
 
@@ -172,7 +179,7 @@ impl Operator {
             Some(ix) => _ = filter.remove(ix),
             None => filter.push(tag.to_string()),
         }
-        self.reload_songs(cx);
+        self.search_songs(cx);
     }
 
     /// Song `id` from the song list, for its row's click and menu.
