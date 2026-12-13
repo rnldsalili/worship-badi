@@ -153,12 +153,27 @@ pub fn new_take() -> u64 {
     TAKES.fetch_add(1, Ordering::Relaxed)
 }
 
+/// An `img` of `path` filling its box, the picture placed in it by `fit` alone. Draw every picture
+/// that fills a box through this.
+///
+/// Trap: GPUI gives an `img` with no aspect ratio its picture's, and taffy (0.16, `compute_leaf_layout`)
+/// lays a leaf out at least width ÷ ratio tall even when its height is set, under a block parent
+/// (GPUI's default display). A picture narrower than its box (4:3 or portrait on 16:9) so got a taller
+/// box, 1920×1440 on 1920×1080, and `fit` centred it in that: drawn from the top, cut off at the bottom.
+/// A ratio at least as wide as the box changes nothing else; this one is wider than any screen.
+pub fn picture(path: impl Into<ImageSource>, fit: ObjectFit) -> Img {
+    img(path).size_full().aspect_ratio(PICTURE_BOX_RATIO).object_fit(fit)
+}
+
+/// See `picture`: wider than any box a picture fills, so taffy never makes the box taller.
+const PICTURE_BOX_RATIO: f32 = 1000.;
+
 /// `shown` over black, letterboxed or cropped. A slide `size` wide enough for the output gets the
 /// full PDF page, a thumbnail the small one. Black while a PDF renders.
 pub fn render(shown: &Shown, size: Size<Pixels>, window: &mut Window, cx: &mut App) -> Div {
     // ObjectFit isn't Copy.
     let fit = || if shown.fill { ObjectFit::Cover } else { ObjectFit::Contain };
-    let picture = |path: PathBuf| img(path).size_full().object_fit(fit()).into_any_element();
+    let picture = |path: PathBuf| picture(path, fit()).into_any_element();
     let content = match &shown.source {
         Source::Image(path) => Some(picture(path.clone())),
         Source::Page(pdf, page) => page_image(pdf, *page, f32::from(size.width) <= THUMB.0, cx).map(picture),
@@ -340,7 +355,28 @@ fn make_thumb(path: &Path, png: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{MediaKind, clock, make_thumb, render_pages};
+    use gpui_kit::{Bounds, DevicePixels, ObjectFit, Size, point, px, size};
     use std::path::Path;
+
+    /// `picture` keeps the box the slide's own size, so the picture's place comes from `fit` alone:
+    /// letterboxed between bars, or filling and cropped evenly, centred either way. Drawing itself is
+    /// untested; this pins the arithmetic the slide's box is meant to get.
+    #[test]
+    fn a_picture_is_placed_in_the_slide_by_its_fit() {
+        let slide = Bounds { origin: point(px(0.), px(0.)), size: size(px(1920.), px(1080.)) };
+        let placed = |fit: ObjectFit, w: i32, h: i32| {
+            let b = fit.get_bounds(slide, Size { width: DevicePixels(w), height: DevicePixels(h) });
+            [b.origin.x, b.origin.y, b.size.width, b.size.height].map(f32::from)
+        };
+        // Narrower than the slide (4:3, portrait): bars at the sides; filled, cut top and bottom.
+        assert_eq!(placed(ObjectFit::Contain, 1600, 1200), [240., 0., 1440., 1080.]);
+        assert_eq!(placed(ObjectFit::Cover, 1600, 1200), [0., -180., 1920., 1440.]);
+        assert_eq!(placed(ObjectFit::Contain, 1080, 1920), [656.25, 0., 607.5, 1080.]);
+        // Wider (8:3): bars top and bottom; filled, cut at the sides. 16:9 exactly: the whole slide.
+        assert_eq!(placed(ObjectFit::Contain, 2880, 1080), [0., 180., 1920., 720.]);
+        assert_eq!(placed(ObjectFit::Cover, 2880, 1080), [-480., 0., 2880., 1080.]);
+        assert_eq!(placed(ObjectFit::Contain, 1920, 1080), [0., 0., 1920., 1080.]);
+    }
 
     #[test]
     fn kinds_by_extension() {

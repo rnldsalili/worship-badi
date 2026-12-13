@@ -972,7 +972,7 @@ fn media_thumb(m: &Media, cx: &mut App) -> AnyElement {
         }
     };
     match made {
-        Some(png) => img(png).size_full().object_fit(ObjectFit::Contain).into_any_element(),
+        Some(png) => crate::media::picture(png, ObjectFit::Contain).into_any_element(),
         None => div().into_any_element(),
     }
 }

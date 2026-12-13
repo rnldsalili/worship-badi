@@ -583,7 +583,7 @@ pub fn render_background(theme: &Theme, window: &mut Window, cx: &mut App) -> Di
     let base = div().size_full().relative().overflow_hidden();
     let media = match &theme.background {
         Background::Color(color) => return base.bg(Hsla::from(rgb(*color))),
-        Background::Image(path) => img(path.clone()).size_full().object_fit(ObjectFit::Cover).into_any_element(),
+        Background::Image(path) => media::picture(path.clone(), ObjectFit::Cover).into_any_element(),
         Background::Video(path) => crate::video::video_layer(path, window, cx),
     };
     base.bg(black())
