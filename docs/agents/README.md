@@ -30,8 +30,8 @@ Do not read every doc by default. Search a symbol or path first and read its own
 | Operator window, key bindings, Keyboard Shortcuts sheet (⌘/), slide list, cue/live, Settings window, notifications, appearance, accessibility | [ui.md](ui.md) | `src/operator/`, `src/settings/mod.rs` |
 | User-visible text, `t!`/`tk!`, `locales/`, translations, Language setting, glossary, add a language | [i18n.md](i18n.md) | `src/i18n.rs`, `locales/` |
 | Build, run, tests, clippy, formatting, scratch library, video test, Windows cross-check, CI, project skills | [development.md](development.md) | `Cargo.toml`, `tests/`, `examples/`, `.github/workflows/` |
-| OS calls (dates, times, locale, window tweaks, PDF pages, relaunch), feature availability per OS, `cfg(target_os)`, Windows port, adding Linux | [platform.md](platform.md) | `src/platform/` |
-| Release, app bundle, dmg, signing, entitlements, usage descriptions, notarization, bundle id, minimum macOS, app icon | [release.md](../release.md) | `scripts/bundle.sh`, `scripts/make-icon.sh`, `assets/icon/` |
+| OS calls (dates, times, locale, window tweaks, PDF pages, relaunch), one running copy / single instance, named pipe, feature availability per OS, `cfg(target_os)`, Windows port, adding Linux | [platform.md](platform.md) | `src/platform/` |
+| Release, app bundle, dmg, signing, entitlements, usage descriptions, notarization, bundle id, minimum macOS, app icon, Windows installer (Inno Setup), `.exe` icon/manifest, release workflow | [release.md](../release.md) | `scripts/bundle.sh`, `scripts/make-icon.sh`, `scripts/windows/installer.iss`, `assets/icon/`, `.github/workflows/release.yml` |
 | Update context, classify docs, fix stale information | [maintain-docs skill](../../.agents/skills/maintain-docs/SKILL.md), [documentation.md](documentation.md) | `docs/agents`, `docs/features` |
 
 Cross-cutting tasks combine topics: a new setting → data + ui (+ i18n for its labels); a new theme field → [themes](../features/themes.md) + data + rendering; a new key → ui (its `SHORTCUTS` row) + the root `README.md` key table.
@@ -52,7 +52,7 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | Service order / set list, Service tab, `]`/`[`, next item at the end of an item, custom slides, announcements, countdown, section headers, item notes, service dates, check service, a song item's own arrangement/theme/lines | [services.md](../features/services.md) | [ui.md](ui.md), [data.md](data.md) |
 | Several outputs, Settings → Outputs, looks (theme override, chroma key, transparent, layers), lower third for a livestream, OBS window capture, `outputs`/`looks` settings, `output_display` migration, which output plays video sound | [outputs.md](../features/outputs.md) | [rendering.md](rendering.md), [live-controls.md](../features/live-controls.md) |
 | Logo screen (`l`), quick text (⌘T), output lock (⌘L), test pattern, identify displays, transition length and style (Fade, Cut, Slide, Zoom, Rise), audience messages / alerts / ticker (⌘J), corner overlay, clear background, clear all (⇧Esc) | [live-controls.md](../features/live-controls.md) | [rendering.md](rendering.md), [ui.md](ui.md) |
-| Print (⌘P), PDF, run sheet, lyric sheets, hand-outs, page setup, Preview, Core Text, CGPDFContext | [print.md](../features/print.md) | [ui.md](ui.md), [data.md](data.md) |
+| Print (⌘P), PDF, run sheet, lyric sheets, hand-outs, page setup, Preview, Core Text, CGPDFContext, cosmic-text, krilla, print fonts | [print.md](../features/print.md) | [ui.md](ui.md), [data.md](data.md) |
 | Service packages (`.wbservice`), export/import service, shared inbox folder, Inbox menu, `inbox_dir`, `inbox_seen` | [packages.md](../features/packages.md) | [services.md](../features/services.md), [data.md](data.md) |
 | Sermon Listener, ⌘⇧L, Listen tab, speech recognition, spoken references, microphone permission, `listener_locale`, live captions on the output, ⌘⇧C, `captions` setting | [listener.md](../features/listener.md) | [ui.md](ui.md), [bible.md](../features/bible.md) |
 | Media bin, Media tab, images/videos/audio/PDFs as slides, `media` table, media service items, letterbox/fill, slide show auto-advance, background audio, video sound, PDF pages | [media.md](../features/media.md) | [rendering.md](rendering.md), [services.md](../features/services.md) |
@@ -62,7 +62,7 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | Source | Owner doc |
 |---|---|
 | `src/main.rs`, `src/library.rs`, `src/diag.rs` | [architecture.md](architecture.md) |
-| `src/platform/`, `src/video_none.rs`, `src/operator/print/pdf_none.rs`, `.cargo/config.toml` | [platform.md](platform.md) |
+| `src/platform/`, `src/video_none.rs`, `.cargo/config.toml` | [platform.md](platform.md) |
 | `src/db.rs` | [data.md](data.md) |
 | `src/output.rs`, `src/video.rs`, `src/operator/output_window.rs`, `tests/video.rs`, `examples/video_demo.rs` | [rendering.md](rendering.md) |
 | `src/outputs.rs`, `src/settings/outputs.rs` (and the outputs half of `output_window.rs`) | [outputs.md](../features/outputs.md) |
@@ -80,9 +80,9 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | `src/listener.rs`, `src/operator/listener.rs`, `src/settings/captions.rs` | [listener.md](../features/listener.md) |
 | `src/media.rs`, `src/operator/media.rs` | [media.md](../features/media.md) |
 | `src/songfile.rs`, `src/songimport/`, `src/backup.rs`, `src/settings/library.rs`, `src/duplicates.rs`, `src/settings/duplicates.rs` | [library-files.md](../features/library-files.md) |
-| `src/i18n.rs`, `locales/`, `build.rs`, `assets/lproj/` | [i18n.md](i18n.md) |
+| `src/i18n.rs`, `locales/`, `build.rs` (its Windows resources: [release.md](../release.md#windows)), `assets/lproj/` | [i18n.md](i18n.md) |
 | `Cargo.toml`, `rust-toolchain.toml`, `.github/workflows/` | [development.md](development.md) |
-| `scripts/`, `assets/icon/`, `assets/logo/` | [release.md](../release.md) |
+| `scripts/`, `assets/icon/`, `assets/logo/`, `.github/workflows/release.yml` | [release.md](../release.md) |
 | `README.md` (repo root) | User-facing usage; update its key table and *Use* section when behavior changes |
 
 ## Evidence and conflicts

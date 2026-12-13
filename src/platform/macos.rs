@@ -21,6 +21,9 @@ pub const VIDEO: bool = true;
 pub const PDF_SLIDES: bool = true;
 /// Print hand-outs as PDF (Core Text, `src/operator/print/pdf.rs`).
 pub const PRINT: bool = true;
+/// The family the portable PDF writer's tests print in; the app prints through Core Text here.
+#[cfg(test)]
+pub const UI_FONT_FAMILY: &str = ".SF NS";
 
 /// Mac conventions in what the app says: keys as ⌘⇧O (Command Shift O) and Mac words (this Mac,
 /// System Settings, Preview). Off: Ctrl+Shift+O (Control Shift O) and neutral words.
@@ -116,6 +119,12 @@ pub fn os_version() -> String {
         .and_then(|o| String::from_utf8(o.stdout).ok())
         .map_or_else(|| "unknown".into(), |v| v.trim().to_string());
     format!("macOS {version}")
+}
+
+/// macOS keeps one copy of the app running and hands it `worshipbadi://` links itself (GPUI's
+/// `on_open_urls`), so this process is always the running copy.
+pub fn claim_instance(_library: &Path, _urls: &[String], _later: futures::channel::mpsc::UnboundedSender<Vec<String>>) -> bool {
+    true
 }
 
 /// Quits, and starts the app again once this process has gone. Unlike `cx.restart()`, which

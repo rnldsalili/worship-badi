@@ -46,7 +46,10 @@ Optional environment variables:
 - `BUNDLE_ID` (default `org.worshipbadi.WorshipBadi`) and `BUILD_NUMBER` (default: the version).
 
 The icon is `assets/icon/icon.svg`; after changing it, render `icon.png` (1024×1024) and run
-`scripts/make-icon.sh` to rebuild the checked-in `AppIcon.icns`.
+`scripts/make-icon.sh` to rebuild the checked-in `AppIcon.icns` and `app.ico`.
+
+Windows (in progress): pushing a `v<version>` tag builds a per-user installer (no admin prompt)
+on GitHub Actions; see [docs/release.md](docs/release.md#windows).
 
 ## Use
 
@@ -427,8 +430,9 @@ press Alt+F4), and keys for features that system lacks, such as the Sermon Liste
 The app answers `worshipbadi://` links, so a Stream Deck, a macOS Shortcut or a script can
 drive it: in Stream Deck use a *Website* action with the URL (untick *GET request in
 background* if your version shows it), in Shortcuts an *Open URLs* action, in Terminal
-`open worshipbadi://next`. Only the app installed from `scripts/bundle.sh` (the `.app`)
-registers the scheme; `cargo run` does not receive these links.
+`open worshipbadi://next` (on Windows, `start worshipbadi://next`). Only the app installed from
+`scripts/bundle.sh` (the `.app`) or the Windows installer registers the scheme; `cargo run` does
+not receive clicked links, but takes one as an argument: `cargo run -- worshipbadi://next`.
 
 | URL | Does |
 | --- | --- |
