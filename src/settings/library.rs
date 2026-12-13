@@ -299,23 +299,27 @@ pub fn start_auto_backups(window: AnyWindowHandle, cx: &mut App) {
 fn auto_back_up(window: AnyWindowHandle, cx: &mut App) {
     let db = library(cx).0;
     let AutoBackup { on, dir, keep } = AutoBackup::load(&db);
-    let Some(dir) = dir.filter(|_| on) else { return };
-    if cx.default_global::<AutoBackupRun>().writing {
+    let (Some(dir), Some(library)) = (dir.filter(|_| on), db.file()) else { return };
+    if std::mem::replace(&mut cx.default_global::<AutoBackupRun>().writing, true) {
         return;
     }
-    // The database copy needs the connection, which lives on this thread; zipping doesn't.
-    let snapshot = match backup::auto_backup_due(&dir).and_then(|due| due.then(|| backup::Snapshot::take(&db)).transpose()) {
-        Ok(Some(snapshot)) => snapshot,
-        Ok(None) => return,
-        Err(e) => return auto_backup_failed(e, window, cx),
-    };
-    cx.global_mut::<AutoBackupRun>().writing = true;
+    let media = db.media_dir();
+    // All in the background, as the outputs share this thread: the folder may be on a slow drive,
+    // and the copy rewrites the whole database (Bibles too), through a connection of its own.
     cx.spawn(async move |cx| {
-        let written = cx.background_spawn(async move { snapshot.write_auto(&dir, keep) }).await;
+        let written = cx
+            .background_spawn(async move {
+                if !backup::auto_backup_due(&dir)? {
+                    return Ok(None);
+                }
+                backup::Snapshot::take_file(&library, media)?.write_auto(&dir, keep).map(Some)
+            })
+            .await;
         cx.update(|cx| {
             cx.global_mut::<AutoBackupRun>().writing = false;
             match written {
-                Ok(zip) => log::info!("automatic backup: wrote {}", zip.display()),
+                Ok(Some(zip)) => log::info!("automatic backup: wrote {}", zip.display()),
+                Ok(None) => {}
                 Err(e) => auto_backup_failed(e, window, cx),
             }
         });

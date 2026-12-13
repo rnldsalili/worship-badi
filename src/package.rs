@@ -1,9 +1,9 @@
 //! Service packages (`.wbservice`): a service with the songs, themes, background files, media-bin
-//! files and verse text it uses, in one zip made and read by `backup::zip_dir` and `unzip` (as backups
+//! files and verse text it uses, in one zip made and read by `backup::zip_to` and `unzip` (as backups
 //! are), so a service planned on one computer runs on another. Everything read from a package is
 //! untrusted: its unpacked size is capped, its JSON is size limited and checked, and no path may
 //! lead out of the folder it was unpacked into.
-use crate::backup::{local_time, unzip, zip_dir};
+use crate::backup::{ZipOut, add_file, add_folder, local_time, unzip, zip_to};
 use crate::db::{self, Db, Item, Media, MediaKind, ServiceItem, Song};
 use crate::theme::{Background, Theme};
 use anyhow::{Context, Result, bail};
@@ -129,10 +129,10 @@ impl Drop for TempDir {
 // ---- export ------------------------------------------------------------------------------
 
 /// A service packed into a temp folder on the main thread (the connection lives there); `write`
-/// copies its background files and zips it on any thread.
+/// zips it with its background and media files on any thread.
 pub struct Packed {
     tmp: TempDir,
-    /// Background files to copy in: where they are, and their name in `media/`.
+    /// Background and media files to zip: where they are, and their name in `media/`.
     media: Vec<(PathBuf, String)>,
 }
 
@@ -222,19 +222,29 @@ fn media_name(media: &mut Vec<(PathBuf, String)>, path: &Path) -> String {
 }
 
 impl Packed {
-    /// Copies the background files in and zips it all to `path`, which is only replaced once
-    /// complete. A background file that is gone is left out (logged); its theme still goes.
-    pub fn write(self, path: &Path) -> Result<()> {
-        let dir = self.tmp.0.join(MEDIA);
-        std::fs::create_dir_all(&dir)?;
-        for (src, name) in &self.media {
-            if let Err(e) = std::fs::copy(src, dir.join(name)) {
-                log::warn!("service package: left out {}: {e}", src.display());
-            }
-        }
+    /// Zips it all to `path`, which is only replaced once complete, the files straight from where
+    /// they are. A file that is gone is left out (logged); its theme or item still goes.
+    pub fn write(mut self, path: &Path) -> Result<()> {
+        self.media.sort_by(|a, b| a.1.cmp(&b.1));
         let partial = path.with_extension(format!("{EXTENSION}.partial"));
-        let zipped = zip_dir(&self.tmp.0, false, &partial)
-            .and_then(|()| std::fs::rename(&partial, path).map_err(Into::into));
+        // The order zipping a folder of them gave: names sorted, `media/` flat.
+        let zipped = zip_to(&partial, |writer| {
+            let json = |writer: &mut ZipOut, name: &str| {
+                let path = self.tmp.0.join(name);
+                let file = File::open(&path).with_context(|| format!("can't read {}", path.display()))?;
+                add_file(writer, file, &path, name)
+            };
+            json(writer, MANIFEST)?;
+            add_folder(writer, MEDIA)?;
+            for (src, name) in &self.media {
+                match File::open(src) {
+                    Ok(file) => add_file(writer, file, src, &format!("{MEDIA}/{name}"))?,
+                    Err(e) => log::warn!("service package: left out {}: {e}", src.display()),
+                }
+            }
+            json(writer, CONTENT)
+        })
+        .and_then(|()| std::fs::rename(&partial, path).map_err(Into::into));
         if zipped.is_err() {
             _ = std::fs::remove_file(&partial);
         }
@@ -667,6 +677,7 @@ fn is_iso_date(date: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::backup::zip_dir;
     use crate::bible::{Book, ParsedBible, Verse};
 
     fn bible(name: &str) -> ParsedBible {
@@ -911,6 +922,48 @@ mod tests {
         let content = r#"{"items":[],"media":[{"id":1,"name":"x","kind":"image","file":"../../etc/hosts"}]}"#;
         let zip = crafted(&[("manifest.json", MANIFEST_V1), ("service.json", content)]);
         assert!(import(&b, &read(&zip).unwrap(), "Bad").is_err());
+    }
+
+    #[test]
+    fn a_package_zip_keeps_its_layout() {
+        let a = Db::open_in_memory().unwrap();
+        let media = a.media_dir();
+        std::fs::create_dir_all(media.join("sub")).unwrap();
+        for name in ["dawn.jpg", "sub/dawn.jpg", "zebra.txt", "gone.png"] {
+            std::fs::write(media.join(name), name).unwrap();
+        }
+        let blue = theme(&a, "Blue", 0x0000ff, Background::Image(media.join("dawn.jpg")));
+        let add = |path: &str| {
+            let file = media.join(path);
+            a.add_media(&Media { id: 0, name: path.into(), path: file, kind: MediaKind::Image, duration_ms: 0, pages: 0 }).unwrap()
+        };
+        let ids = vec![add("zebra.txt"), add("sub/dawn.jpg"), add("gone.png")];
+        let service = a.create_service("Sunday").unwrap();
+        let custom = Item::Custom { title: "".into(), text: "Hi".into(), theme_id: Some(blue) };
+        let show = Item::Media { ids, name: "Show".into(), fill: false, advance: None, repeat: false };
+        a.save_service_items(service, &[ServiceItem::new(custom), ServiceItem::new(show)]).unwrap();
+        // A file gone by the time the package is written is left out.
+        let packed = pack(&a, service).unwrap();
+        std::fs::remove_file(media.join("gone.png")).unwrap();
+        let path = temp_file("layout.wbservice");
+        packed.write(&path).unwrap();
+        let mut archive = zip::ZipArchive::new(File::open(&path).unwrap()).unwrap();
+        let mut layout = vec![];
+        for i in 0..archive.len() {
+            let entry = archive.by_index_raw(i).unwrap();
+            layout.push((entry.name().to_owned(), entry.compression() == zip::CompressionMethod::Stored));
+        }
+        // As every earlier version wrote it: the top's names sorted, `media/` flat and sorted, a clash
+        // numbered; already-compressed kinds stored, by extension.
+        let want = [
+            ("manifest.json", false),
+            ("media/", true),
+            ("media/2-dawn.jpg", true),
+            ("media/dawn.jpg", true),
+            ("media/zebra.txt", false),
+            ("service.json", false),
+        ];
+        assert_eq!(layout, want.map(|(n, s)| (n.to_string(), s)));
     }
 
     #[test]

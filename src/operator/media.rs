@@ -699,8 +699,9 @@ impl Operator {
             Some(Item::Media { ids, .. }) => ids.clone(),
             _ => vec![],
         };
-        // Thumbnails read the cx mutably (PDF pages render on demand), so before the theme is borrowed.
+        // Thumbnails read the cx mutably (they are made on demand), so before the theme is borrowed.
         let thumbs: Vec<AnyElement> = shown.iter().map(|m| media_thumb(m, cx)).collect();
+        let none_match = shown.is_empty();
         let entity = cx.entity().downgrade();
         let theme = cx.theme();
         let empty = self.bin.files.is_empty();
@@ -860,7 +861,7 @@ impl Operator {
                             .on_click(cx.listener(|this, _, window, cx| this.choose_media_files(window, cx)));
                         d.child(super::songs::library_empty(IconName::Images, t!("No media yet"), body, vec![add], cx))
                     })
-                    .when(!empty && self.bin.files.iter().all(|m| !m.name.to_lowercase().contains(&query)), |d| {
+                    .when(!empty && none_match, |d| {
                         d.child(div().p_2().text_sm().text_color(theme.muted_foreground).child(t!("No media matches your search")))
                     }),
             )
@@ -915,24 +916,25 @@ fn page_of(m: &Shown) -> Option<&PathBuf> {
     }
 }
 
-/// A file's picture in the media list: the image, a PDF's first page, an icon for video and audio.
-// shortcut: an image's thumbnail decodes the whole picture; make small copies if a big photo library
-// uses too much memory.
+/// A file's picture in the media list: a small copy of the image, a PDF's first page (both empty
+/// until made), an icon for video and audio.
 fn media_thumb(m: &Media, cx: &mut App) -> AnyElement {
-    let picture = |path: PathBuf| img(path).size_full().object_fit(ObjectFit::Contain).into_any_element();
-    match m.kind {
-        MediaKind::Image => picture(m.path.clone()),
-        MediaKind::Pdf => match crate::media::page_image(&m.path, 1, true, cx) {
-            Some(png) => picture(png),
-            None => div().into_any_element(),
-        },
-        kind => div()
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(Icon::new(kind_icon(kind)).text_color(white().opacity(0.7)))
-            .into_any_element(),
+    let made = match m.kind {
+        MediaKind::Image => crate::media::image_thumb(&m.path, cx),
+        MediaKind::Pdf => crate::media::page_image(&m.path, 1, true, cx),
+        kind => {
+            return div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(Icon::new(kind_icon(kind)).text_color(white().opacity(0.7)))
+                .into_any_element();
+        }
+    };
+    match made {
+        Some(png) => img(png).size_full().object_fit(ObjectFit::Contain).into_any_element(),
+        None => div().into_any_element(),
     }
 }
 
