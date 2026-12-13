@@ -25,8 +25,9 @@ use std::time::{Duration, Instant};
 const IDLE: Duration = Duration::from_secs(3);
 /// How soon to look again while a file loads or a frame is late.
 const RETRY: Duration = Duration::from_millis(8);
-/// How often a view is redrawn while its video is paused or ended: no new frame is coming, but drawing
-/// it tells the idle sweep it is still shown, so it holds its frame rather than starting over. Under `IDLE`.
+/// How often a view is redrawn while its video is paused or ended, or while Black covers it (`keep`): no
+/// new frame is drawn, but drawing it tells the idle sweep it is still shown, so it holds its frame or
+/// plays on rather than starting over. Under `IDLE`.
 const KEEP_ALIVE: Duration = Duration::from_secs(1);
 
 /// The current frame of the video at `path`, scaled to cover the parent and cropped to it.
@@ -43,12 +44,20 @@ pub fn video_layer(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement
 /// showing starts over. `repeat` plays it again at its end, else it holds its last frame. It is
 /// muted unless `set_sound` names it.
 pub fn media_video(path: &Path, take: u64, repeat: bool, fit: ObjectFit, window: &mut Window, cx: &mut App) -> AnyElement {
+    let frame = current_frame(path, take, repeat, Duration::ZERO, window, cx);
     div()
         .size_full()
         .overflow_hidden()
         .bg(black())
-        .children(current_frame(path, take, repeat, window, cx).map(|frame| surface(frame).size_full().object_fit(fit)))
+        .children(frame.map(|frame| surface(frame).size_full().object_fit(fit)))
         .into_any_element()
+}
+
+/// For a view that shows `media_video(path, take, repeat, …)` but draws nothing of it now (Black covers
+/// it): its player plays on (opened if needed), so it is where it should be when the view draws it
+/// again. The view is redrawn about once a second, not at the frame rate.
+pub fn keep(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: &mut App) {
+    current_frame(path, take, repeat, KEEP_ALIVE, window, cx);
 }
 
 /// The one player allowed to make a sound: the media video the output shows, by path and take.
@@ -88,8 +97,16 @@ fn canonical(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// The newest frame of the shared player for `path` and `take`, opening it if needed.
-fn current_frame(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: &mut App) -> Option<CFRetained<CVPixelBuffer>> {
+/// The newest frame of the shared player for `path` and `take`, opening it if needed. The calling view
+/// is redrawn when the next frame is due, but no sooner than `soonest`.
+fn current_frame(
+    path: &Path,
+    take: u64,
+    repeat: bool,
+    soonest: Duration,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<CFRetained<CVPixelBuffer>> {
     let players = cx.default_global::<Players>();
     let key = players.key(path, take);
     let loud = players.sound.as_ref() == Some(&key);
@@ -108,7 +125,7 @@ fn current_frame(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: 
     }
     let frame = player.frame.clone();
     // One wake-up per view: redraws in between (other videos, other windows) don't add timers.
-    let due = Instant::now() + player.next_frame_in();
+    let due = Instant::now() + player.next_frame_in().max(soonest);
     let view = (window.window_handle().window_id(), window.current_view());
     let wake = players.wakes.get(&view).is_none_or(|&pending| due < pending);
     if wake {

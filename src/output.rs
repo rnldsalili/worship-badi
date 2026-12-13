@@ -229,6 +229,24 @@ fn backdrop(live: &Live) -> Option<Arc<Theme>> {
     (!live.layers.hide_background).then(|| live.theme.clone())
 }
 
+/// The videos `live` plays, as `video::media_video` takes them (path, take, plays again): its
+/// background's, the shared looping take 0, and its media's.
+fn videos(live: &Live) -> impl Iterator<Item = (&std::path::Path, u64, bool)> {
+    let background = match &live.theme.background {
+        Background::Video(path) if !live.layers.hide_background => Some((path.as_path(), 0, true)),
+        _ => None,
+    };
+    background.into_iter().chain(live.media.as_deref().and_then(Shown::video))
+}
+
+/// While Black covers `live`: its videos play on, silent and undrawn (`video::keep`), so they are where
+/// they should be when it lifts, rather than dropped as unseen and started over.
+fn keep_videos(live: &Live, window: &mut Window, cx: &mut App) {
+    for (path, take, repeat) in videos(live) {
+        crate::video::keep(path, take, repeat, window, cx);
+    }
+}
+
 /// `render_background` of `theme`, or plain black for None.
 fn render_backdrop(theme: Option<&Theme>, window: &mut Window, cx: &mut App) -> Div {
     match theme {
@@ -258,15 +276,22 @@ impl Render for OutputView {
         if self.black_fade.is_some_and(|(_, start)| progress(start, FADE) >= 1.0) {
             self.black_fade = None;
         }
+
+        let layer = |el: Div| el.absolute().inset_0();
+        let root = div().size_full().relative().overflow_hidden().when(!self.clear, |d| d.bg(black()));
+        // All black: nothing underneath shows, so none of it is built (and a ticker asks for no frames);
+        // its videos play on undrawn, so they are where they should be when Black lifts.
+        if self.shown.black && self.black_fade.is_none() {
+            keep_videos(&self.shown, window, cx);
+            return root.child(layer(div().bg(black())));
+        }
         if self.prev_bg.is_some() || self.prev_text.is_some() || self.prev_message.is_some() || self.black_fade.is_some() {
             window.request_animation_frame();
         }
 
-        let layer = |el: Div| el.absolute().inset_0();
         let shown_bg = backdrop(&self.shown);
         let new_bg = layer(render_backdrop(shown_bg.as_deref(), window, cx));
         let video = |t: &Option<Arc<Theme>>| t.as_ref().is_some_and(|t| t.background.is_video());
-        let root = div().size_full().relative().overflow_hidden().when(!self.clear, |d| d.bg(black()));
         // The new background fades in over the old one. GPUI's `surface` ignores opacity, so a
         // video can't fade: it goes underneath while the old background fades out instead, and
         // video to video dips through black.
@@ -320,10 +345,13 @@ const LINE_HEIGHT: f32 = 1.2;
 /// Everything is a proportion of `size`, so the operator's small previews look exactly like the
 /// output. Thumbnails and NEXT pass slides with no layers.
 pub fn render_slide(live: &Live, size: Size<Pixels>, window: &mut Window, cx: &mut App) -> Div {
-    div()
-        .size_full()
-        .relative()
-        .overflow_hidden()
+    let slide = div().size_full().relative().overflow_hidden();
+    // Black covers it all: only black is built, and its videos play on, as on the output.
+    if live.black {
+        keep_videos(live, window, cx);
+        return slide.child(div().absolute().inset_0().bg(black()));
+    }
+    slide
         .child(render_backdrop(backdrop(live).as_deref(), window, cx).absolute().inset_0())
         .children(live.media.as_ref().map(|m| media::render(m, size, window, cx).absolute().inset_0()))
         .child(render_text(live, size, window).absolute().inset_0())
@@ -335,7 +363,6 @@ pub fn render_slide(live: &Live, size: Size<Pixels>, window: &mut Window, cx: &m
             });
             d.children(overlay.into_iter().chain(message).chain(captions).map(|l| l.absolute().inset_0()))
         })
-        .when(live.black, |d| d.child(div().absolute().inset_0().bg(black())))
 }
 
 /// The theme editor's Preview: `new`'s text coming in over `old`'s, `t` of the way (0 to 1, not
@@ -667,7 +694,10 @@ pub fn render_test_pattern(size: Size<Pixels>) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use super::{Live, Moment, Pose, effect_copies, fades, fit_font, fraction, line_progress, motion, plain_text, sound, transition};
+    use super::{
+        Live, Moment, Pose, effect_copies, fades, fit_font, fraction, line_progress, motion, plain_text, sound, transition,
+        videos,
+    };
     use crate::theme::{Background, Outline, Shadow, Theme, TransitionStyle};
     use std::sync::Arc;
     use std::time::Duration;
@@ -799,6 +829,25 @@ mod tests {
         assert_eq!(sound(&video), Some((std::path::Path::new("/m/a.mp4"), 3)));
         assert_eq!(sound(&Live { black: true, ..video.clone() }), None);
         assert_eq!(sound(&Live { media: shown("/m/a.mp4", 0), ..Live::default() }), None);
+    }
+
+    #[test]
+    fn black_keeps_the_videos_underneath_as_they_are_drawn() {
+        use crate::media::{Shown, Source};
+        use std::path::Path;
+        let shown = |source, repeat, take| Some(Arc::new(Shown { name: "v".into(), source, fill: false, repeat, take }));
+        let background = Arc::new(Theme { background: Background::Video("/b/loop.mp4".into()), ..Theme::default() });
+        let live = Live { theme: background, media: shown(Source::Video("/m/a.mp4".into()), false, 3), ..Live::default() };
+        // The background's shared looping player, and the media's own take, played once as shown.
+        let all: Vec<_> = videos(&live).collect();
+        assert_eq!(all, [(Path::new("/b/loop.mp4"), 0, true), (Path::new("/m/a.mp4"), 3, false)]);
+        // Clear background hides the background's video; take 0 always loops; pictures and colours play nothing.
+        let mut cleared = live.clone();
+        cleared.layers.hide_background = true;
+        cleared.media = shown(Source::Video("/m/a.mp4".into()), false, 0);
+        assert_eq!(videos(&cleared).collect::<Vec<_>>(), [(Path::new("/m/a.mp4"), 0, true)]);
+        let picture = Live { media: shown(Source::Image("/m/p.png".into()), false, 5), ..Live::default() };
+        assert_eq!(videos(&picture).count(), 0);
     }
 
     #[test]

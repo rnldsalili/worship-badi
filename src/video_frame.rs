@@ -60,6 +60,14 @@ impl<V: Copy + PartialEq> Viewers<V> {
         }
     }
 
+    /// `view` shows the video without drawing it (Black covers it): `take` redraws it, for the keep-alive,
+    /// but no new frame does. A view that draws it too keeps its place.
+    pub fn keep(&mut self, view: V, now: Instant) {
+        if !self.0.iter().any(|(v, ..)| *v == view) {
+            self.0.push((view, u64::MAX, now));
+        }
+    }
+
     /// The views to redraw now that the video is at `frames` frames: those that drew an older frame
     /// and whose copy may refresh. They leave the list until they draw again.
     pub fn due(&mut self, frames: u64, now: Instant) -> Vec<V> {
@@ -156,5 +164,22 @@ mod tests {
         assert!(viewers.due(8, now).is_empty());
         assert_eq!(viewers.take(), ['w']);
         assert!(viewers.due(9, now + SMALL_EVERY).is_empty());
+    }
+
+    #[test]
+    fn a_view_keeping_a_video_under_black_is_redrawn_only_for_the_keep_alive() {
+        let now = Instant::now();
+        let mut viewers = Viewers::default();
+        viewers.keep('o', now);
+        assert!(viewers.due(1, now).is_empty() && viewers.due(u64::MAX - 1, now).is_empty());
+        // A view drawing it as well (a preview beside the black one) is still redrawn for new frames.
+        viewers.drew('p', 1, now, Duration::ZERO);
+        viewers.keep('p', now);
+        assert_eq!(viewers.due(2, now), ['p']);
+        assert_eq!(viewers.take(), ['o']);
+        // Black lifted: drawing it again, it is redrawn for new frames.
+        viewers.keep('o', now);
+        viewers.drew('o', 3, now, Duration::ZERO);
+        assert_eq!(viewers.due(4, now), ['o']);
     }
 }
