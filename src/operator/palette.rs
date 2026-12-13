@@ -196,7 +196,7 @@ impl Operator {
             (tk!("Black|screen"), None),
             (tk!("Logo"), None),
             (tk!("Quick text"), Some(Box::new(controls::QuickText))),
-            (shortcut("cmd-l"), Some(Box::new(controls::ToggleLock))),
+            (shortcut("secondary-l"), Some(Box::new(controls::ToggleLock))),
             (tk!("Show test pattern"), Some(Box::new(controls::ShowTestPattern))),
             (tk!("Identify displays"), Some(Box::new(controls::IdentifyDisplays))),
             (tk!("Clear"), Some(Box::new(ToggleClear))),
@@ -205,15 +205,17 @@ impl Operator {
             (tk!("Start/pause sermon timer"), Some(Box::new(ToggleSermonTimer))),
             (tk!("Next service item"), Some(Box::new(NextItem))),
             (tk!("Previous service item"), Some(Box::new(PrevItem))),
-            (shortcut("cmd-n"), Some(Box::new(NewSong))),
+            (shortcut("secondary-n"), Some(Box::new(NewSong))),
             (tk!("Open settings"), Some(Box::new(OpenSettings))),
             (tk!("Print…"), Some(Box::new(print::Print))),
-            (shortcut("cmd-1"), Some(Box::new(ShowSongs))),
-            (shortcut("cmd-2"), Some(Box::new(ShowBible))),
-            (shortcut("cmd-3"), Some(Box::new(ShowService))),
-            (shortcut("cmd-/"), Some(Box::new(shortcuts::ShowShortcuts))),
+            (shortcut("secondary-1"), Some(Box::new(ShowSongs))),
+            (shortcut("secondary-2"), Some(Box::new(ShowBible))),
+            (shortcut("secondary-3"), Some(Box::new(ShowService))),
+            (shortcut("secondary-/"), Some(Box::new(shortcuts::ShowShortcuts))),
         ];
-        let actions = actions.into_iter().chain(output_layers::palette_actions());
+        // Print only where this system can (`platform::PRINT`); elsewhere ⌘P answers with a notice.
+        let actions = actions.into_iter().filter(|(label, _)| crate::platform::PRINT || *label != tk!("Print…"));
+        let actions = actions.chain(output_layers::palette_actions());
         // Sermon Listener rows.
         let actions = actions.into_iter().chain(listener::palette_actions());
         // Black and Logo have no Action: "." and "l" are read in `on_key`, so their rows draw their own key.

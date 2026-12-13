@@ -22,6 +22,10 @@ pub const PDF_SLIDES: bool = true;
 /// Print hand-outs as PDF (Core Text, `src/operator/print/pdf.rs`).
 pub const PRINT: bool = true;
 
+/// Mac conventions in what the app says: keys as ⌘⇧O (Command Shift O) and Mac words (this Mac,
+/// System Settings, Preview). Off: Ctrl+Shift+O (Control Shift O) and neutral words.
+pub const MAC_CONVENTIONS: bool = true;
+
 // ---- language, dates and times --------------------------------------------------------------
 
 /// The Mac's preferred languages as BCP 47 tags, most preferred first; a language set for this

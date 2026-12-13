@@ -11,6 +11,9 @@ pub const VIDEO: bool = false;
 pub const PDF_SLIDES: bool = false;
 pub const PRINT: bool = false;
 
+/// Keys as Ctrl+Shift+O and neutral words, as on Windows.
+pub const MAC_CONVENTIONS: bool = false;
+
 /// The language `LANG` names, as `locale_id` reads it.
 pub fn preferred_languages() -> Vec<String> {
     vec![locale_id()]

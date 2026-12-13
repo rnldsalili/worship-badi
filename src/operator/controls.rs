@@ -13,8 +13,8 @@ struct LockNotice;
 
 pub(super) fn bind_keys(cx: &mut App) {
     cx.bind_keys([
-        KeyBinding::new("cmd-t", QuickText, Some("Operator")),
-        KeyBinding::new("cmd-l", ToggleLock, Some("Operator")),
+        binding("secondary-t", QuickText, Some("Operator"), cx),
+        binding("secondary-l", ToggleLock, Some("Operator"), cx),
     ]);
 }
 
@@ -56,7 +56,8 @@ impl Operator {
     /// operator, while the lock stops it.
     pub(super) fn locked_out(&self, window: &mut Window, cx: &mut App) -> bool {
         if self.output_locked {
-            let notice = Notification::warning(t!("Output locked. Only Black (.) works until you unlock it (⌘L)."));
+            let keys = key_label("secondary-l");
+            let notice = Notification::warning(t!("Output locked. Only Black (.) works until you unlock it (%{keys}).", keys = keys));
             window.push_notification(notice.id::<LockNotice>(), cx);
         }
         self.output_locked
@@ -260,9 +261,12 @@ impl Operator {
             .accessibility_label(t!("Lock"))
             .toggled(locked)
             .tooltip(if locked {
-                t!("Unlock the output (⌘L)")
+                t!("Unlock the output (%{keys})", keys = key_label("secondary-l"))
             } else {
-                t!("Lock the output: nothing but Black changes what the audience sees (⌘L)")
+                t!(
+                    "Lock the output: nothing but Black changes what the audience sees (%{keys})",
+                    keys = key_label("secondary-l")
+                )
             })
             .on_click(cx.listener(|this, _, window, cx| this.toggle_lock(window, cx)));
         (logo, lock)

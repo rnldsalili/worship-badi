@@ -828,14 +828,17 @@ impl Operator {
                                             div()
                                                 .text_xs()
                                                 .text_color(cx.theme().muted_foreground)
-                                                .child(t!("Click to load, ⌘-click to pick for a slide show")),
+                                                .child(t!(
+                                                    "Click to load, %{keys}-click to pick for a slide show",
+                                                    keys = secondary_label()
+                                                )),
                                         )
                                     })
                                     .build(window, cx)
                                 }
                             })
                             .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
-                                if e.modifiers().platform {
+                                if e.modifiers().secondary(cx) {
                                     match this.bin.picked.iter().position(|p| *p == id) {
                                         Some(at) => _ = this.bin.picked.remove(at),
                                         None => this.bin.picked.push(id),

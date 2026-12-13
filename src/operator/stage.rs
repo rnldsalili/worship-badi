@@ -365,12 +365,13 @@ impl Operator {
                 .item(step(tk!("Up a semitone"), (transpose + 1).min(11)))
                 .item(step(tk!("Reset"), 0))
         };
+        let sermon_keys = key_label("secondary-shift-t");
         let menu = timers.into_iter().fold(menu.separator().label(t!("Timers")), |menu, (sermon, timer)| {
             let (toggle_label, reset_label) = match (sermon, timer.since.is_some()) {
                 (false, false) => (t!("Start service timer"), t!("Reset service timer")),
                 (false, true) => (t!("Pause service timer"), t!("Reset service timer")),
-                (true, false) => (t!("Start sermon timer (⌘⇧T)"), t!("Reset sermon timer")),
-                (true, true) => (t!("Pause sermon timer (⌘⇧T)"), t!("Reset sermon timer")),
+                (true, false) => (t!("Start sermon timer (%{keys})", keys = sermon_keys), t!("Reset sermon timer")),
+                (true, true) => (t!("Pause sermon timer (%{keys})", keys = sermon_keys), t!("Reset sermon timer")),
             };
             let (toggle, reset) = (entity.clone(), entity.clone());
             menu.item(PopupMenuItem::new(toggle_label).on_click(move |_, _, cx| {
@@ -427,8 +428,9 @@ impl Operator {
                 // Tabular digits: the readout doesn't jitter as the seconds tick.
                 .font_features(FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
                 .tooltip(t!(
-                    "Timers on the stage display. Click to start or pause the sermon timer (⌘⇧T); \
+                    "Timers on the stage display. Click to start or pause the sermon timer (%{keys}); \
                      its target is %{minutes} minutes",
+                    keys = key_label("secondary-shift-t"),
                     minutes = target
                 ))
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_timer(true, cx)))
@@ -584,7 +586,8 @@ impl Operator {
             (Some(_), Some(ix)) => t!("Stage · Display %{n}", n = ix + 1),
             (Some(_), None) => t!("Stage · waiting"),
         };
-        let tip = t!("Stage display for the band: display, layout, timers and message (⌘⇧M)");
+        let keys = key_label("secondary-shift-m");
+        let tip = t!("Stage display for the band: display, layout, timers and message (%{keys})", keys = keys);
         let entity = cx.entity().downgrade();
         Button::new("stage")
             .small()

@@ -21,7 +21,7 @@ actions!(operator, [Print]);
 
 pub(super) fn bind_keys(cx: &mut App) {
     // In `Operator`, so it works while a field has focus.
-    cx.bind_keys([KeyBinding::new("cmd-p", Print, Some("Operator"))]);
+    cx.bind_keys([binding("secondary-p", Print, Some("Operator"), cx)]);
 }
 
 const RUN_SHEET: usize = 0;
@@ -131,13 +131,15 @@ impl Operator {
                     _ = this.update(cx, |this, cx| this.print(what, setup, preview, window, cx));
                 }
             };
+            // Preview is the Mac's; elsewhere the PDF opens in the system's default viewer.
+            let open_label = if platform::MAC_CONVENTIONS { t!("Open in Preview") } else { t!("Open in PDF viewer") };
             d.title(t!("Print")).w(px(480.)).child(dialog.clone()).footer(
                 h_flex()
                     .gap_2()
                     .justify_end()
                     .child(Button::new("cancel").label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
                     .child(Button::new("save-pdf").label(t!("Save PDF…")).on_click(go(false)))
-                    .child(Button::new("preview").primary().label(t!("Open in Preview")).on_click(go(true))),
+                    .child(Button::new("preview").primary().label(open_label).on_click(go(true))),
             )
         });
     }

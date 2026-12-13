@@ -25,6 +25,9 @@ pub const VIDEO: bool = false;
 pub const PDF_SLIDES: bool = false;
 pub const PRINT: bool = false;
 
+/// Keys as Ctrl+Shift+O and neutral words, not the Mac's ⌘⇧O and "this Mac".
+pub const MAC_CONVENTIONS: bool = false;
+
 // ---- language, dates and times --------------------------------------------------------------
 
 /// The user's preferred display languages as BCP 47 tags, most preferred first.

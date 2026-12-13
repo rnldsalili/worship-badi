@@ -532,7 +532,7 @@ impl Operator {
                             .ghost()
                             .icon(IconName::Plus)
                             .accessibility_label(t!("New song"))
-                            .tooltip(t!("New song (⌘N)"))
+                            .tooltip(t!("New song (%{keys})", keys = key_label("secondary-n")))
                             .on_click(cx.listener(|this, _, window, cx| this.edit_song(Song::default(), window, cx))),
                     ),
             )
@@ -821,7 +821,7 @@ impl Operator {
                     .primary()
                     .icon(IconName::Save)
                     .label(t!("Save"))
-                    .tooltip(t!("Save (⌘S)"))
+                    .tooltip(t!("Save (%{keys})", keys = key_label("secondary-s")))
                     // The pointer often rests here as the editor opens: keep the bubble off the preview.
                     .tooltip_placement(Placement::Left)
                     .on_click(cx.listener(|this, _, window, cx| this.save_song(window, cx))),

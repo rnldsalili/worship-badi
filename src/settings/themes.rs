@@ -1050,13 +1050,19 @@ impl ThemesPage {
                     Some((Media::Image, _)) => 1,
                     Some((Media::Video, _)) => 2,
                 };
+                // Where videos can't play (`platform::VIDEO`), the Video tab is greyed out and says why.
+                let video_tab = Tab::new().label(t!("Video")).disabled(!crate::platform::VIDEO);
+                let video_tab = video_tab.when(!crate::platform::VIDEO, |tab| {
+                    let tip = SharedString::from(t!("Videos can't play on this system yet."));
+                    tab.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                });
                 let tabs = TabBar::new("background-kind")
                     .segmented()
                     .small()
                     .selected_index(kind)
                     .child(Tab::new().label(t!("Colour")))
                     .child(Tab::new().label(t!("Image")))
-                    .child(Tab::new().label(t!("Video")))
+                    .child(video_tab)
                     .on_click(cx.listener(|this, ix: &usize, window, cx| this.set_background_kind(*ix, window, cx)));
                 let mut rows = vec![row(t!("Background"), content_width(tabs), cx).into_any_element()];
                 let file_row = |name: String, button: Button, cx: &mut Context<Self>| {
