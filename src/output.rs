@@ -57,6 +57,9 @@ pub struct OutputView {
     /// The background being faded out (None = Clear background's black), and when. Only set when
     /// the background changes, so stepping through slides never restarts or flickers it.
     prev_bg: Option<(Option<Arc<Theme>>, Instant)>,
+    /// The media being faded out (None = there was none), and when. Only set when the media changes,
+    /// so a change over the same picture or video never dips it.
+    prev_media: Option<(Option<Arc<Shown>>, Instant)>,
     /// The audience message being faded out (None = there was none), and when.
     prev_message: Option<(Option<Arc<Message>>, Instant)>,
     /// Black overlay level when `black` last changed, and when.
@@ -95,6 +98,9 @@ impl OutputView {
             if background {
                 this.prev_bg = Some((backdrop(&this.shown), now));
             }
+            if new.media != this.shown.media {
+                this.prev_media = Some((this.shown.media.clone(), now));
+            }
             if new.layers.message != this.shown.layers.message {
                 this.prev_message = Some((this.shown.layers.message.clone(), now));
             }
@@ -117,7 +123,16 @@ impl OutputView {
             cx.on_release(|_, cx| crate::video::set_sound(None, cx)).detach();
             crate::video::set_sound(self::sound(&shown), cx);
         }
-        Self { shown, arriving: None, leaving: vec![], prev_bg: None, prev_message: None, black_fade: None, clear }
+        Self {
+            shown,
+            arriving: None,
+            leaving: vec![],
+            prev_bg: None,
+            prev_media: None,
+            prev_message: None,
+            black_fade: None,
+            clear,
+        }
     }
 
     /// How the shown slide stands now: coming in, or in place.
@@ -366,6 +381,42 @@ fn keep_videos(live: &Live, window: &mut Window, cx: &mut App) {
     }
 }
 
+/// One layer of a media change: a picture or video, or what shows where there is none.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Sheet<'a> {
+    Media(&'a Shown),
+    /// The background, drawn again to fade over a video.
+    Backdrop,
+    Black,
+}
+
+/// What to draw, bottom first and at what opacity, for media `old` giving way to `new` `f` of the
+/// way: the new over the old. GPUI's `surface` ignores opacity, so a video can't fade: it goes
+/// underneath while what it replaces fades off it, and video to video dips through black. `bare`
+/// is what shows where there is no media and can fade: None in a clear window.
+fn media_change<'a>(
+    old: Option<&'a Shown>,
+    new: Option<&'a Shown>,
+    f: f32,
+    bare: Option<Sheet<'a>>,
+) -> Vec<(Sheet<'a>, f32)> {
+    let still = |m: Option<&'a Shown>| m.filter(|m| !m.is_video()).map(Sheet::Media);
+    let video = |m: Option<&'a Shown>| m.filter(|m| m.is_video()).map(Sheet::Media);
+    let layers = match (video(old), video(new)) {
+        (Some(_), Some(new)) => [Some((new, 1.0)), bare.map(|_| (Sheet::Black, 1.0 - f))],
+        (None, Some(new)) => [Some((new, 1.0)), still(old).or(bare).map(|s| (s, 1.0 - f))],
+        (Some(old), None) => match still(new).or(bare) {
+            Some(s) => [Some((old, 1.0)), Some((s, f))],
+            None => [None, None],
+        },
+        (None, None) => match still(new) {
+            Some(s) => [still(old).map(|o| (o, 1.0)), Some((s, f))],
+            None => [still(old).map(|o| (o, 1.0 - f)), None],
+        },
+    };
+    layers.into_iter().flatten().collect()
+}
+
 /// `render_background` of `theme`, or plain black for None.
 fn render_backdrop(theme: Option<&Theme>, window: &mut Window, cx: &mut App) -> Div {
     match theme {
@@ -384,6 +435,10 @@ impl Render for OutputView {
         let black_level = self.black_level();
         if bg_t >= 1.0 {
             self.prev_bg = None;
+        }
+        let media_t = self.prev_media.as_ref().map_or(1.0, |(_, start)| progress(*start, fade));
+        if media_t >= 1.0 {
+            self.prev_media = None;
         }
         self.leaving.retain(|l| progress(l.start, l.length) < 1.0);
         let new = self.arrival(cx.reduce_motion());
@@ -406,7 +461,8 @@ impl Render for OutputView {
             return root.child(layer(div().bg(black())));
         }
         let moving = self.arriving.is_some() || !self.leaving.is_empty();
-        if moving || self.prev_bg.is_some() || self.prev_message.is_some() || self.black_fade.is_some() {
+        let fading = self.prev_bg.is_some() || self.prev_media.is_some() || self.prev_message.is_some();
+        if moving || fading || self.black_fade.is_some() {
             window.request_animation_frame();
         }
 
@@ -432,16 +488,33 @@ impl Render for OutputView {
                 }
             }
         };
-        // Media only crossfades, with the latest change; the text moves by the incoming theme's style.
-        let last = self.leaving.last();
-        let fade = ease_in_out(last.map_or(1.0, |l| progress(l.start, l.length)));
-        let old_media = last.and_then(|l| l.live.media.as_ref());
-        root.children(old_media.map(|m| layer(media::render(m, size, window, cx)).opacity(1.0 - fade)))
-        .children(self.leaving.iter().map(|l| {
+        // Media crossfades over the background like a background, under all the text, which moves by
+        // the incoming theme's style.
+        let new_media = self.shown.media.as_deref();
+        let sheets = match &self.prev_media {
+            Some((old, _)) => {
+                let bare = match () {
+                    _ if self.clear => None,
+                    _ if video(&shown_bg) => Some(Sheet::Black),
+                    _ => Some(Sheet::Backdrop),
+                };
+                media_change(old.as_deref(), new_media, ease_in_out(media_t), bare)
+            }
+            None => new_media.map(|m| (Sheet::Media(m), 1.0)).into_iter().collect(),
+        };
+        let mut root = root;
+        for (sheet, opacity) in sheets {
+            let drawn = match sheet {
+                Sheet::Media(m) => media::render(m, size, window, cx),
+                Sheet::Backdrop => render_backdrop(shown_bg.as_deref(), window, cx),
+                Sheet::Black => div().size_full().bg(black()),
+            };
+            root = root.child(layer(drawn).opacity(opacity));
+        }
+        root.children(self.leaving.iter().map(|l| {
             let moment = Moment { gone: progress(l.start, l.length), ..l.moment };
             layer(render_text_at(&l.live, size, window, moment))
         }))
-        .children(self.shown.media.as_ref().map(|m| layer(media::render(m, size, window, cx)).opacity(fade)))
         .child(layer(render_text_at(&self.shown, size, window, new)))
         // Overlay, then the message fading in over the one it replaces, then the captions (never
         // faded: they change word by word); the test pattern hides them all.
@@ -894,7 +967,7 @@ pub fn render_test_pattern(size: Size<Pixels>) -> Div {
 mod tests {
     use super::{
         Live, Moment, OutputView, Pose, effect_copies, faded_copy, fades, fit_font, footer_room, fraction, holds,
-        line_progress, motion, plain_text, sound, transition, videos,
+        line_progress, media_change, motion, plain_text, sound, transition, videos,
     };
     use crate::theme::{Background, Outline, Shadow, Theme, TransitionStyle};
     use std::sync::Arc;
@@ -1072,6 +1145,7 @@ mod tests {
             arriving: Some((Instant::now() - Duration::from_millis(250), [0.0; 2])),
             leaving: vec![],
             prev_bg: None,
+            prev_media: None,
             prev_message: None,
             black_fade: None,
             clear: false,
@@ -1171,6 +1245,31 @@ mod tests {
         assert_eq!(sound(&video), Some((std::path::Path::new("/m/a.mp4"), 3)));
         assert_eq!(sound(&Live { black: true, ..video.clone() }), None);
         assert_eq!(sound(&Live { media: shown("/m/a.mp4", 0), ..Live::default() }), None);
+    }
+
+    #[test]
+    fn media_crossfades_and_a_video_goes_underneath() {
+        use super::Sheet::{Backdrop, Black, Media};
+        use crate::media::{Shown, Source};
+        let shown = |source| Shown { name: "m".into(), source, fill: false, repeat: false, take: 1 };
+        let (a, b) = (shown(Source::Image("/m/a.png".into())), shown(Source::Image("/m/b.png".into())));
+        let (v, w) = (shown(Source::Video("/m/v.mp4".into())), shown(Source::Video("/m/w.mp4".into())));
+        let at = |old, new, bare| media_change(old, new, 0.25, bare);
+        // Pictures: the new over the old at full, so the background never shows through; or the old fading off.
+        assert_eq!(at(Some(&a), Some(&b), Some(Backdrop)), [(Media(&a), 1.0), (Media(&b), 0.25)]);
+        assert_eq!(at(None, Some(&b), Some(Backdrop)), [(Media(&b), 0.25)]);
+        assert_eq!(at(Some(&a), None, Some(Backdrop)), [(Media(&a), 0.75)]);
+        // A video coming goes underneath what it replaces, which fades off it.
+        assert_eq!(at(Some(&a), Some(&v), Some(Backdrop)), [(Media(&v), 1.0), (Media(&a), 0.75)]);
+        assert_eq!(at(None, Some(&v), Some(Backdrop)), [(Media(&v), 1.0), (Backdrop, 0.75)]);
+        assert_eq!(at(None, Some(&v), Some(Black)), [(Media(&v), 1.0), (Black, 0.75)]);
+        // A video going stays underneath what replaces it; video to video dips through black.
+        assert_eq!(at(Some(&v), Some(&a), Some(Backdrop)), [(Media(&v), 1.0), (Media(&a), 0.25)]);
+        assert_eq!(at(Some(&v), None, Some(Backdrop)), [(Media(&v), 1.0), (Backdrop, 0.25)]);
+        assert_eq!(at(Some(&v), Some(&w), Some(Backdrop)), [(Media(&w), 1.0), (Black, 0.75)]);
+        // A clear window has nothing to fade a video with: it comes or goes at once.
+        assert_eq!(at(Some(&v), None, None), []);
+        assert_eq!(at(None, Some(&v), None), [(Media(&v), 1.0)]);
     }
 
     #[test]
