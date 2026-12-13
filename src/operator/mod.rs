@@ -720,11 +720,12 @@ impl Operator {
             let full = 24. + small(&t!("Message:"), FontWeight::MEDIUM) + 4. + text.min(160.) + 4. + hide;
             [full, full, 24. + text.min(80.) + 4. + hide, 44.]
         });
-        let badge = 30. + 18. + status_states().iter().map(|s| small(&t!(*s), FontWeight::MEDIUM)).fold(0., f32::max);
+        // Status badge at its widest: padding 16, border 2, dot 8, two gaps 12, the no-background icon 12.
+        let badge_slot = 50. + status_states().iter().map(|s| small(&t!(*s), FontWeight::MEDIUM)).fold(0., f32::max);
         let timers = if self.timers_shown() { self.timers_width.get() + 8. } else { 0. };
         let inbox = cx.try_global::<crate::inbox::Inbox>().is_some_and(|i| i.dir.is_some());
         let listen_icon = if crate::platform::SPEECH { 24. } else { 0. };
-        let fixed = 12. + 80. + 3. * 24. + 8. + 34. + 3. * 24. + 20. + 8. + 24. + listen_icon + 4. + 8. + badge + 8.
+        let fixed = 12. + 80. + 3. * 24. + 8. + 34. + 3. * 24. + 20. + 8. + 24. + listen_icon + 4. + 8. + badge_slot + 8.
             + 24. + 8.
             + label(&t!("Clear")) + label(&t!("Black")) + label(&t!("Logo"))
             + if inbox { 32. } else { 0. };
@@ -823,6 +824,7 @@ impl Operator {
             live.text.is_empty() && live.media.is_none(),
             self.logo_up(),
             live.layers.hide_background,
+            badge_slot,
             cx,
         );
 
@@ -1783,6 +1785,7 @@ fn status_badge(
     empty: bool,
     logo: bool,
     no_bg: bool,
+    slot: f32,
     cx: &App,
 ) -> impl IntoElement {
     let (color, text): (Hsla, &str) = match (open, black, cleared, empty) {
@@ -1794,14 +1797,13 @@ fn status_badge(
         (true, false, false, true) => (cx.theme().muted_foreground, tk!("Nothing on screen")),
         (true, false, false, false) => (rgb(LIVE_RED).into(), tk!("Live")),
     };
-    // Clear background shows on top of the rest, while the audience can see it: an icon in a slot kept for it,
-    // so the badge, as wide as its longest state, never changes width.
+    // Clear background shows on top of the rest, while the audience can see it: an icon after the text.
     let no_bg = no_bg && open && !waiting && !black;
     let label: SharedString = match no_bg {
         true => format!("{} · {}", t!(text), t!("no background")).into(),
         false => t!(text).into(),
     };
-    h_flex()
+    let pill = h_flex()
         .id("status-badge")
         .gap_1p5()
         .px_2()
@@ -1817,15 +1819,13 @@ fn status_badge(
         .aria_label(label.clone())
         .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
         .child(div().size_2().rounded_full().bg(color).border_1().border_color(cx.theme().muted_foreground.opacity(0.5)))
-        .child(steady_label(t!(text).into(), status_states().map(|s| t!(s).into())))
-        .child(
-            div()
-                .size_3()
-                .when(no_bg, |d| d.child(Icon::new(IconName::ImageOff).xsmall().text_color(cx.theme().warning))),
-        )
+        .child(t!(text))
+        .when(no_bg, |d| d.child(Icon::new(IconName::ImageOff).xsmall().text_color(cx.theme().warning)));
+    // The pill hugs its text, right-aligned in a slot as wide as its widest state, so nothing beside it moves.
+    h_flex().justify_end().min_w(px(slot.ceil())).child(pill)
 }
 
-/// Every text of the status badge, the longest of which sets its width.
+/// Every text of the status badge, the longest of which sets its slot's width.
 fn status_states() -> [&'static str; 7] {
     [
         tk!("Projector disconnected"),
