@@ -1,6 +1,6 @@
 # Release runbook
 
-How to build, sign and ship `Worship Badi.app` and its `.dmg`, and the Windows installer. macOS: everything is in [scripts/bundle.sh](../scripts/bundle.sh); read its header for the options. Windows: [Windows](#windows).
+How to build, sign and ship `Worship Badi.app` and its `.dmg`, and the Windows installer. macOS: everything is in [scripts/bundle.sh](../scripts/bundle.sh); read its header for the options. Windows: [Windows](#windows). Cutting and publishing a version, step by step: the [release skill](../.agents/skills/release/SKILL.md).
 
 ## Build
 
