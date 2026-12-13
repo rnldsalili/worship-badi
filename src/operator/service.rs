@@ -8,8 +8,7 @@ use gpui_kit::base::input::Escape;
 use gpui_kit::component::input::{InputEvent, NumberInput, Textarea, TextareaState};
 use gpui_kit::component::time_field::{HourCycle, TimeField, TimeFieldState};
 use gpui_kit::component::calendar::{Calendar, CalendarEvent, CalendarState, Date};
-use objc2::rc::Retained;
-use objc2_foundation::{NSDate, NSDateFormatter, NSDateFormatterStyle, NSString, NSTimeZone};
+use crate::platform::{self, DateStyle};
 use gpui_kit::component::menu::ContextMenuExt;
 use gpui_kit::component::tooltip::Tooltip;
 use std::cell::Cell;
@@ -707,7 +706,7 @@ impl Operator {
             this.load_item(&entry, window, cx);
             // Loading it again (or after Songs) keeps when it was first loaded.
             if this.loaded_at.is_none_or(|l| l.0 != entry.id) {
-                this.loaded_at = Some((entry.id, Instant::now(), local_secs_of_day(&NSDate::now())));
+                this.loaded_at = Some((entry.id, Instant::now(), local_secs_of_day()));
             }
             this.loaded_item = Some(entry.id);
             this.service_sel = Some(entry.id);
@@ -1025,7 +1024,7 @@ impl Operator {
             };
             let note = this.service.iter().find(|e| e.id == id).map_or(String::new(), |e| e.note.clone());
             // Until mode starts at the next whole hour.
-            let time = until.unwrap_or((local_secs_of_day(&NSDate::now()) as u32 / 3600 + 1) % 24 * 60);
+            let time = until.unwrap_or((local_secs_of_day() as u32 / 3600 + 1) % 24 * 60);
             let input = |value: String, placeholder: &'static str, window: &mut Window, cx: &mut Context<Self>| {
                 cx.new(|cx| InputState::new(window, cx).placeholder(t!(placeholder)).default_value(value))
             };
@@ -1949,8 +1948,8 @@ fn upcoming_instead(remembered: Option<i64>, services: &[Service], today: &str) 
 
 /// Today's date in the user's time zone (std has none), as `yyyy-mm-dd`.
 pub(super) fn today_iso() -> String {
-    let now = NSDate::now();
-    let local = now.timeIntervalSince1970() + NSTimeZone::localTimeZone().secondsFromGMTForDate(&now) as f64;
+    let now = platform::now();
+    let local = now + platform::utc_offset(now) as f64;
     iso_date((local / 86_400.).floor() as i64)
 }
 
@@ -1985,15 +1984,15 @@ fn iso_days(date: &str) -> Option<i64> {
 /// year only when it isn't `today`'s.
 pub(super) fn date_label(date: &str, today: &str) -> String {
     let Some(days) = iso_days(date) else { return date.to_string() };
-    // Noon local time, so the time zone can't move it to another day.
+    let other_year = date.get(..4) != today.get(..4);
+    platform::weekday_date(local_noon(days), other_year, crate::i18n::formatter_locale().as_deref())
+}
+
+/// Noon local time on the day `days` after 1970-01-01, in Unix seconds: a moment the time zone
+/// can't move to another day.
+pub(super) fn local_noon(days: i64) -> f64 {
     let noon = days as f64 * 86_400. + 43_200.;
-    let offset = NSTimeZone::localTimeZone().secondsFromGMTForDate(&NSDate::dateWithTimeIntervalSince1970(noon));
-    let formatter = NSDateFormatter::new();
-    // Before the template, which it localizes.
-    formatter.setLocale(Some(&crate::i18n::formatter_locale()));
-    let template = if date.get(..4) == today.get(..4) { "EEEdMMM" } else { "EEEdMMMy" };
-    formatter.setLocalizedDateFormatFromTemplate(&NSString::from_str(template));
-    formatter.stringFromDate(&NSDate::dateWithTimeIntervalSince1970(noon - offset as f64)).to_string()
+    noon - platform::utc_offset(noon) as f64
 }
 
 /// Puts `item` back at `ix`, or at the end if the list got shorter. Returns where it went.
@@ -2059,7 +2058,7 @@ fn custom_slides(text: &str) -> Vec<String> {
 pub(super) fn ends_at(item: &Item) -> Option<Instant> {
     let &Item::Countdown { minutes, until, .. } = item else { return None };
     let left = match until {
-        Some(until) => left_until(until, local_secs_of_day(&NSDate::now())),
+        Some(until) => left_until(until, local_secs_of_day()),
         None => Duration::from_secs(u64::from(minutes.min(MAX_MINUTES)) * 60),
     };
     Some(Instant::now() + left)
@@ -2071,35 +2070,23 @@ fn left_until(until: u32, now_secs: f64) -> Duration {
     Duration::from_secs_f64((f64::from(until) * 60. - now_secs).max(0.))
 }
 
-/// Seconds since local midnight at `at`, in the user's time zone (std has none).
-// shortcut: uses the offset at `at`, so a target across a DST change (2-3 AM) is an hour off; fine for services.
-pub(super) fn local_secs_of_day(at: &NSDate) -> f64 {
-    let offset = NSTimeZone::localTimeZone().secondsFromGMTForDate(at) as f64;
-    (at.timeIntervalSince1970() + offset).rem_euclid(86_400.)
+/// Seconds since local midnight now, in the user's time zone (std has none).
+// shortcut: uses the offset now, so a target across a DST change (2-3 AM) is an hour off; fine for services.
+pub(super) fn local_secs_of_day() -> f64 {
+    let now = platform::now();
+    (now + platform::utc_offset(now) as f64).rem_euclid(86_400.)
 }
 
-/// Formats times in the user's locale, short style ("10:00 AM", "10:00"), like the stage clock.
-fn time_formatter() -> Retained<NSDateFormatter> {
-    let formatter = NSDateFormatter::new();
-    formatter.setLocale(Some(&crate::i18n::formatter_locale()));
-    formatter.setDateStyle(NSDateFormatterStyle::NoStyle);
-    formatter.setTimeStyle(NSDateFormatterStyle::ShortStyle);
-    formatter
-}
-
-/// `until` minutes after midnight today, as the user's locale writes a time.
+/// `until` minutes after midnight today, as the user's locale writes a time, short style
+/// ("10:00 AM", "10:00"), like the stage clock.
 pub(super) fn time_label(until: u32) -> String {
-    let at = NSDate::dateWithTimeIntervalSinceNow(f64::from(until) * 60. - local_secs_of_day(&NSDate::now()));
-    time_formatter().stringFromDate(&at).to_string()
+    let at = platform::now() + f64::from(until) * 60. - local_secs_of_day();
+    platform::short_time(at, crate::i18n::formatter_locale().as_deref())
 }
 
 /// Today's date as the user's locale writes it in full, without a time ("Sunday, 13 December 2026").
 fn today_label() -> String {
-    let formatter = NSDateFormatter::new();
-    formatter.setLocale(Some(&crate::i18n::formatter_locale()));
-    formatter.setDateStyle(NSDateFormatterStyle::FullStyle);
-    formatter.setTimeStyle(NSDateFormatterStyle::NoStyle);
-    formatter.stringFromDate(&NSDate::now()).to_string()
+    platform::date(platform::now(), DateStyle::Full, crate::i18n::formatter_locale().as_deref())
 }
 
 /// `name`, or `name (2)`, `name (3)`… if a service is already called that.
@@ -2188,7 +2175,7 @@ pub(super) fn run_label(start: Option<u32>, total: u32) -> String {
 
 /// Whether the user's locale writes times on a 12-hour clock (its pattern has an AM/PM field).
 fn twelve_hour() -> bool {
-    time_formatter().dateFormat().to_string().contains('a')
+    platform::twelve_hour(crate::i18n::formatter_locale().as_deref())
 }
 
 /// A countdown length as typed: whole minutes, 1 to `MAX_MINUTES`.

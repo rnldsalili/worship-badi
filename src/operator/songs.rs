@@ -7,7 +7,6 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::base::input::{MoveDown, MoveUp};
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::menu::ContextMenuExt;
-use objc2_foundation::{NSDate, NSDateFormatter, NSDateFormatterStyle, NSTimeZone};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -141,15 +140,17 @@ impl Operator {
     /// Reads the song list's "last shown" dates again; `show` calls it after recording a use.
     pub(super) fn refresh_last_shown(&mut self) {
         if let Ok(days) = self.db.last_shown() {
-            let format = NSDateFormatter::new();
-            format.setLocale(Some(&crate::i18n::formatter_locale()));
-            format.setDateStyle(NSDateFormatterStyle::MediumStyle);
-            format.setTimeStyle(NSDateFormatterStyle::NoStyle);
-            // The days are UTC midnights, so read them in UTC whatever the local zone.
-            format.setTimeZone(Some(&NSTimeZone::timeZoneForSecondsFromGMT(0)));
-            let label = |secs: i64| {
-                let day = format.stringFromDate(&NSDate::dateWithTimeIntervalSince1970(secs as f64));
-                SharedString::from(t!("Shown %{day}", day = day))
+            let locale = crate::i18n::formatter_locale();
+            // Once per day, not per song: songs share Sundays, and a formatter is slow to make.
+            let mut labels = HashMap::new();
+            let mut label = |secs: i64| -> SharedString {
+                let label = labels.entry(secs).or_insert_with(|| {
+                    // The days are UTC midnights: that day's local noon has the same date.
+                    let noon = super::service::local_noon(secs.div_euclid(86_400));
+                    let day = crate::platform::date(noon, crate::platform::DateStyle::Medium, locale.as_deref());
+                    SharedString::from(t!("Shown %{day}", day = day))
+                });
+                label.clone()
             };
             self.song_list.last_shown = days.into_iter().map(|(id, secs)| (id, label(secs))).collect();
         }

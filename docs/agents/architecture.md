@@ -13,11 +13,12 @@ Read when: startup, windows, app-wide state, how a change reaches the output, lo
 | Operator window | [operator/mod.rs](../../src/operator/mod.rs) | Library panels, slide list, cue/live control, previews; output windows in [output_window.rs](../../src/operator/output_window.rs) |
 | Settings window | [settings/mod.rs](../../src/settings/mod.rs) | General options, song usage export, Library page ([library-files](../features/library-files.md)), theme editor page |
 | Diagnostics | [diag.rs](../../src/diag.rs) | Panic hook and `log` backend writing local files |
+| Operating system | [platform/](../../src/platform/mod.rs) | The only code that calls the OS: dates, times, locale, window tweaks, PDF pages, relaunch ([platform](platform.md)) |
 | Command URLs | [command_url.rs](../../src/command_url.rs), `on_open_urls` in [main.rs](../../src/main.rs) | `worshipbadi://` URLs from macOS, parsed and run by the operator ([operator-access](../features/operator-access.md)) |
 
 ## Flow / state
 
-1. `main` resolves the library: `WORSHIP_BADI_DB` if set, else `<data dir>/worship-badi/library.db` (`~/Library/Application Support/…` on macOS).
+1. `main` resolves the library: `WORSHIP_BADI_DB` if set, else `<local data dir>/worship-badi/library.db` (`dirs::data_local_dir`: `~/Library/Application Support/…` on macOS, Local AppData on Windows).
 2. `diag::init` runs first, so even a failed `Db::open` is logged.
 3. `backup::apply_staged` swaps in a restore staged from Settings, **before** `Db::open`: nothing may open the library earlier, or a stale `-wal` could corrupt the restored file ([library-files](../features/library-files.md#backup-and-restore)).
 4. `Library` is set as a GPUI global **before any window opens**; every window and `settings::apply_appearance` read it. `i18n::apply` then picks the interface language and sets the menu bar ([i18n](i18n.md#choosing-the-language)). The operator window's build closure starts automatic backups (`settings::start_auto_backups`, first check 10 s later; [library-files](../features/library-files.md#automatic-backups)) and the inbox check (`inbox::start`, 1 s later, then every 2 minutes; [packages](../features/packages.md#inbox)).
@@ -33,7 +34,7 @@ Read when: startup, windows, app-wide state, how a change reaches the output, lo
 
 ## Diagnostics
 
-- Panics append a backtrace, app version and macOS version to `crash.log`; `log::error!` (from the app and GPUI) appends to `errors.log`. Both live beside the library file.
+- Panics append a backtrace, app version and OS version (`platform::os_version`) to `crash.log`; `log::error!` (from the app and GPUI) appends to `errors.log`. Both live beside the library file.
 - A log over 1 MB at startup is renamed to `.log.old`. Only `Error` level is recorded.
 - Nothing is uploaded. Keep it that way ([AGENTS.md](../../AGENTS.md)).
 - **Speech:** the Sermon Listener's recognizer is on-device only (`requiresOnDeviceRecognition`; a language without an on-device model is refused, never sent to a server) and keeps audio and transcripts in memory only, never in logs or files ([listener](../features/listener.md#privacy-contracts)).

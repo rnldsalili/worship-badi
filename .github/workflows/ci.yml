@@ -1,0 +1,19 @@
+# Windows build gate while the port is in progress (docs/agents/platform.md). macOS is checked
+# locally before every commit (AGENTS.md).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Installs the toolchain rust-toolchain.toml names, with clippy.
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test
+      - run: cargo clippy --all-targets -- -D warnings

@@ -1,0 +1,83 @@
+//! The only place shared code reaches the operating system (docs/agents/platform.md). Each OS file
+//! defines the same names; this picks one and re-exports it. The boundary carries plain data:
+//! Unix seconds, locale tags as strings, paths, GPUI windows. Feature consts say what works here,
+//! so shared code asks `platform::VIDEO` instead of using `cfg`.
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+pub use macos::*;
+
+#[cfg(target_os = "windows")]
+mod windows;
+#[cfg(target_os = "windows")]
+pub use self::windows::*;
+
+// Compiled in tests on every OS too, so the fallback a new OS starts from keeps building.
+#[cfg(any(test, not(any(target_os = "macos", target_os = "windows"))))]
+#[cfg_attr(any(target_os = "macos", target_os = "windows"), allow(dead_code))]
+mod other;
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+pub use other::*;
+
+/// How much of a date `date` writes, as the OS's styles name them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DateStyle {
+    /// "13 Dec 2026"
+    Medium,
+    /// "13 December 2026"
+    Long,
+    /// "Sunday, 13 December 2026"
+    Full,
+}
+
+/// Now, in seconds since 1970 (UTC).
+pub fn now() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0., |d| d.as_secs_f64())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    /// OS code stays behind this module: a hit outside the allowlist means a call went around the seam.
+    #[test]
+    fn os_code_stays_behind_the_seam() {
+        const NEEDLES: [&str; 5] = ["objc2", "windows::", "target_os", "cfg(windows", "cfg(unix"];
+        // Files that are OS code by design: this module and the backends picked at their `mod`.
+        const FILES: [&str; 4] = ["src/video.rs", "src/video_none.rs", "src/operator/print/pdf.rs", "src/operator/print/pdf_none.rs"];
+        // The `mod` lines that pick those backends, and print's layout, used by its PDF writer only.
+        const LINES: [(&str, &str); 3] = [
+            ("src/main.rs", r#"#[cfg_attr(not(target_os = "macos"), path = "video_none.rs")]"#),
+            ("src/operator/print/mod.rs", r#"#[cfg_attr(not(target_os = "macos"), path = "pdf_none.rs")]"#),
+            ("src/operator/print/mod.rs", r#"#[cfg_attr(not(target_os = "macos"), allow(dead_code))]"#),
+        ];
+        let mut found = vec![];
+        let mut stack = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+                let path = entry.path();
+                let name = path.strip_prefix(env!("CARGO_MANIFEST_DIR")).unwrap().to_string_lossy().replace('\\', "/");
+                if path.is_dir() {
+                    if name != "src/platform" {
+                        stack.push(path);
+                    }
+                    continue;
+                }
+                if !name.ends_with(".rs") || FILES.contains(&name.as_str()) {
+                    continue;
+                }
+                let text = std::fs::read_to_string(&path).unwrap();
+                let lines: Vec<&str> = text.lines().map(str::trim).collect();
+                for (ix, line) in lines.iter().enumerate() {
+                    let near_test = |i: Option<usize>| i.and_then(|i| lines.get(i)) == Some(&"#[test]");
+                    // A test that needs Unix (symlinks, permissions) may say so.
+                    let unix_test = *line == "#[cfg(unix)]" && (near_test(ix.checked_sub(1)) || near_test(Some(ix + 1)));
+                    if NEEDLES.iter().any(|n| line.contains(n)) && !unix_test && !LINES.contains(&(name.as_str(), *line)) {
+                        found.push(format!("{name}:{}: {line}", ix + 1));
+                    }
+                }
+            }
+        }
+        assert!(found.is_empty(), "OS code outside src/platform/ (docs/agents/platform.md):\n{}", found.join("\n"));
+    }
+}

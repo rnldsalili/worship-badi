@@ -52,7 +52,7 @@ Song import and export, and backing up or restoring the whole library. Cross-cut
 - **Backup:** `Snapshot::take` runs `VACUUM INTO` on the main thread (never a raw copy of a WAL database); `write_zip` copies `media/` and zips with `/usr/bin/ditto`, writing `.zip.partial` then renaming.
 - **Restore** is two-phase. `unpack` extracts into `restore-unpacked/` beside the library and checks the database: a `songs` table and `user_version` no newer than the open library's `schema_version` (so new migrations need no change here). Confirming moves it to `restore-staged/` and relaunches.
 - **The swap runs in `main` before `Db::open`** (`apply_staged`): the current `library.db`, `-wal`, `-shm` and `media/` move to `before-restore-<date time>/`, then the staged files move in. Any failed rename moves everything back. Never swap under an open connection: a stale `-wal` would corrupt the restored database.
-- Relaunch is a `/bin/sh` loop that waits for this process to exit and execs the same binary, not `cx.restart()`, which goes through `open -n` and drops `WORSHIP_BADI_DB`.
+- Relaunch is `platform::relaunch`: on macOS a `/bin/sh` loop that waits for this process to exit and execs the same binary, not `cx.restart()`, which goes through `open -n` and drops `WORSHIP_BADI_DB`; on Windows GPUI's `cx.restart()`, which waits the same way and keeps the environment.
 - Theme backgrounds are stored relative to `media/`, and older absolute paths relink by file name, so a restore on another Mac or a moved library keeps its backgrounds ([themes](themes.md#model)).
 
 ## Automatic backups

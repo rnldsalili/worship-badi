@@ -115,9 +115,9 @@ pub(super) fn screen_list(displays: &[Rc<dyn PlatformDisplay>], cx: &App) -> Vec
     displays.iter().map(|d| (display_uuid(d), Some(d.id()) == primary)).collect()
 }
 
-/// Options for a window shown on `display`: borderless over the whole screen (run `cover_screen`
-/// once it opens), or on the operator's own screen a normal 960×540 window titled `title`, so
-/// the controls stay visible. Also returns whether it covers the screen.
+/// Options for a window shown on `display`: borderless over the whole screen (run
+/// `platform::cover_screen` once it opens), or on the operator's own screen a normal 960×540
+/// window titled `title`, so the controls stay visible. Also returns whether it covers the screen.
 pub(super) fn projection_window(display: &Rc<dyn PlatformDisplay>, title: &str, cx: &App) -> (WindowOptions, bool) {
     if Some(display.id()) == cx.primary_display().map(|d| d.id()) {
         let options = WindowOptions {
@@ -147,7 +147,7 @@ pub(super) fn projection_window(display: &Rc<dyn PlatformDisplay>, title: &str, 
 }
 
 /// Options for an output in an ordinary titled window, for screen capture: 960×540 on the operator's
-/// screen, resizable. Run `keep_aspect` once it opens.
+/// screen, resizable. Run `platform::keep_aspect` once it opens.
 fn capture_window(title: &str, cx: &App) -> WindowOptions {
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(960.), px(540.)), cx))),
@@ -158,50 +158,8 @@ fn capture_window(title: &str, cx: &App) -> WindowOptions {
     }
 }
 
-/// Keeps a capture window's picture 16:9 as it is resized, like the slides it shows.
-#[cfg(target_os = "macos")]
-fn keep_aspect(window: &Window) {
-    use objc2_app_kit::NSView;
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    let Ok(handle) = HasWindowHandle::window_handle(window) else { return };
-    let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return };
-    // SAFETY: GPUI's AppKit handle is its live content NSView, and we are on the main thread.
-    let view: &NSView = unsafe { handle.ns_view.cast().as_ref() };
-    if let Some(ns_window) = view.window() {
-        ns_window.setContentAspectRatio(objc2_foundation::NSSize::new(16., 9.));
-    }
-}
-
-/// GPUI stops drawing a window that is fully covered, but OBS's window capture still records it, so a
-/// capture window behind the operator's would stream a frozen slide. While it is covered, ask AppKit
-/// to draw it about 30 times a second (GPUI draws on AppKit's request even then).
-#[cfg(target_os = "macos")]
-fn keep_drawing(window: &Window, cx: &App) {
-    use objc2_app_kit::NSView;
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    window
-        .spawn(cx, async move |cx| loop {
-            cx.background_executor().timer(std::time::Duration::from_millis(33)).await;
-            let open = cx.update(|window, _| {
-                if window.visibility() == WindowVisibility::Hidden
-                    && let Ok(handle) = HasWindowHandle::window_handle(window)
-                    && let RawWindowHandle::AppKit(handle) = handle.as_raw()
-                {
-                    // SAFETY: GPUI's AppKit handle is its live content NSView, and we are on the main thread.
-                    let view: &NSView = unsafe { handle.ns_view.cast().as_ref() };
-                    view.setNeedsDisplay(true);
-                }
-            });
-            // The window closed.
-            if open.is_err() {
-                break;
-            }
-        })
-        .detach();
-}
-
 /// Options for a small badge centred on `display` that never takes focus: a non-activating
-/// panel. Run `borderless` once it opens.
+/// panel. Run `platform::borderless` once it opens.
 pub(super) fn badge_window(display: &Rc<dyn PlatformDisplay>, cx: &App) -> WindowOptions {
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(Some(display.id()), size(px(440.), px(240.)), cx))),
@@ -212,20 +170,6 @@ pub(super) fn badge_window(display: &Rc<dyn PlatformDisplay>, cx: &App) -> Windo
         is_movable: false,
         is_resizable: false,
         ..Default::default()
-    }
-}
-
-/// Drops the hidden title bar GPUI gives a window opened without one (see `cover_screen`).
-#[cfg(target_os = "macos")]
-pub(super) fn borderless(window: &Window) {
-    use objc2_app_kit::{NSView, NSWindowStyleMask};
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    let Ok(handle) = HasWindowHandle::window_handle(window) else { return };
-    let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return };
-    // SAFETY: GPUI's AppKit handle is its live content NSView, and we are on the main thread.
-    let view: &NSView = unsafe { handle.ns_view.cast().as_ref() };
-    if let Some(ns_window) = view.window() {
-        ns_window.setStyleMask(NSWindowStyleMask::Borderless);
     }
 }
 
@@ -308,7 +252,7 @@ impl Operator {
                 // Its display may have changed size: cover it again.
                 None => {
                     if let Some((handle, ..)) = cover {
-                        _ = handle.update(cx, |_, window, _| crate::output::cover_screen(window));
+                        _ = handle.update(cx, |_, window, _| crate::platform::cover_screen(window));
                     }
                 }
             }
@@ -425,12 +369,12 @@ impl Operator {
         let sync = Self::output_sync(window, cx);
         let task = cx.open_window(options, move |window, cx| {
             if covers {
-                crate::output::cover_screen(window);
+                crate::platform::cover_screen(window);
                 // macOS moves windows off a screen that goes away, maybe over the operator's controls.
                 window.observe_window_display(move |_, cx| cx.defer(sync.clone())).detach();
             } else if capture {
-                keep_aspect(window);
-                keep_drawing(window, cx);
+                crate::platform::keep_aspect(window);
+                crate::platform::keep_drawing(window, cx);
             }
             cx.new(|cx| OutputView::new(live, sound, clear, cx))
         });

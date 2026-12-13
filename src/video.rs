@@ -68,6 +68,17 @@ pub fn progress(path: &Path, take: u64, cx: &App) -> Option<(f64, f64)> {
     Some((player.position(), player.duration()?))
 }
 
+/// A video's or audio file's length in ms (0 when AVFoundation can't tell). Blocks while it reads
+/// the file: run it off the main thread.
+pub fn length_ms(path: &Path) -> Result<u64> {
+    let url = NSURL::fileURLWithPath(&NSString::from_str(path.to_str().context("path isn't UTF-8")?));
+    // SAFETY: an AVURLAsset may be read on any thread; `duration` loads synchronously, which
+    // is why this runs off the main thread.
+    let length = unsafe { AVURLAsset::URLAssetWithURL_options(&url, None).duration() };
+    let ms = length.value as f64 * 1000. / f64::from(length.timescale.max(1));
+    Ok(ms.max(0.) as u64)
+}
+
 fn key(path: &Path, take: u64) -> (PathBuf, u64) {
     (path.canonicalize().unwrap_or_else(|_| path.to_path_buf()), take)
 }
@@ -78,7 +89,7 @@ fn current_frame(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: 
     let players = cx.default_global::<Players>();
     let loud = players.sound.as_ref() == Some(&key);
     let entry = players.map.entry(key).or_insert_with_key(|(path, _)| {
-        let player = MainThreadMarker::new().context("not on the main thread").and_then(|mtm| Player::open(path, repeat, mtm));
+        let player = Player::open_here(path, repeat);
         Entry { player: player.inspect_err(|e| log_error(path, e)).ok(), drawn: Instant::now() }
     });
     entry.drawn = Instant::now();
@@ -193,6 +204,11 @@ pub(crate) struct Player {
 }
 
 impl Player {
+    /// `open` from code that runs on the main thread without a marker for it.
+    pub(crate) fn open_here(path: &Path, repeat: bool) -> Result<Self> {
+        Self::open(path, repeat, MainThreadMarker::new().context("not on the main thread")?)
+    }
+
     pub(crate) fn open(path: &Path, repeat: bool, mtm: MainThreadMarker) -> Result<Self> {
         let url = NSURL::fileURLWithPath(&NSString::from_str(path.to_str().context("path isn't UTF-8")?));
         let format = NSNumber::new_u32(kCVPixelFormatType_420YpCbCr8BiPlanarFullRange);

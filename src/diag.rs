@@ -24,7 +24,7 @@ pub fn init(dir: &Path) {
     std::panic::set_hook(Box::new(move |info| {
         let backtrace = std::backtrace::Backtrace::force_capture();
         let version = env!("CARGO_PKG_VERSION");
-        append("crash.log", &format!("=== {} · Worship Badi {version} · macOS {}\n{info}\n{backtrace}\n", now(), macos_version()));
+        append("crash.log", &format!("=== {} · Worship Badi {version} · {}\n{info}\n{backtrace}\n", now(), crate::platform::os_version()));
         default_hook(info);
     }));
     if log::set_logger(&FileLog).is_ok() {
@@ -56,15 +56,6 @@ fn append(name: &str, text: &str) {
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join(name)) {
         _ = f.write_all(text.as_bytes());
     }
-}
-
-fn macos_version() -> String {
-    std::process::Command::new("sw_vers")
-        .arg("-productVersion")
-        .output()
-        .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .map_or_else(|| "unknown".into(), |v| v.trim().to_string())
 }
 
 fn now() -> String {

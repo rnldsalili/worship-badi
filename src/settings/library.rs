@@ -478,23 +478,10 @@ fn confirm_restore(unpacked: backup::Unpacked, dir: &std::path::Path, window: &m
     });
 }
 
-/// Quits, and starts the app again once this process has gone. Unlike `cx.restart()`, which
-/// relaunches through `open`, this keeps `WORSHIP_BADI_DB` and needs no app bundle.
+/// Quits, and starts the app again once this process has gone, keeping `WORSHIP_BADI_DB`
+/// (`platform::relaunch`).
 fn relaunch(window: &mut Window, cx: &mut App) {
-    use std::os::unix::process::CommandExt as _;
-    let started = std::env::current_exe().and_then(|exe| {
-        std::process::Command::new("/bin/sh")
-            .arg("-c")
-            .arg(r#"while kill -0 "$0" 2>/dev/null; do sleep 0.1; done; exec "$1""#)
-            .arg(std::process::id().to_string())
-            .arg(exe)
-            .process_group(0)
-            .spawn()
-    });
-    match started {
-        Ok(_) => cx.quit(),
-        Err(e) => {
-            report::<()>(Err(anyhow!("can't restart: {e}. Quit and reopen Worship Badi to finish the restore.")), window, cx);
-        }
+    if let Err(e) = crate::platform::relaunch(cx) {
+        report::<()>(Err(anyhow!("can't restart: {e}. Quit and reopen Worship Badi to finish the restore.")), window, cx);
     }
 }

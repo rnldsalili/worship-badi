@@ -1,0 +1,272 @@
+//! macOS: Foundation for dates and the locale, AppKit for windows, Core Graphics for PDF pages.
+use super::DateStyle;
+use anyhow::{Context as _, Result, bail};
+use gpui_kit::*;
+use objc2::rc::Retained;
+use objc2_app_kit::{NSView, NSWindow, NSWindowStyleMask};
+use objc2_core_foundation::{CFRetained, CFURL, CGPoint, CGRect, CGSize};
+use objc2_core_graphics::{
+    CGBitmapContextCreate, CGColorSpace, CGContext, CGImageAlphaInfo, CGImageByteOrderInfo, CGPDFBox, CGPDFDocument, CGPDFPage,
+    kCGColorSpaceSRGB,
+};
+use objc2_foundation::{NSBundle, NSDate, NSDateFormatter, NSDateFormatterStyle, NSLocale, NSString, NSTimeZone};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use std::path::Path;
+
+/// On-device speech recognition (SFSpeechRecognizer) for the Sermon Listener and captions.
+pub const SPEECH: bool = true;
+/// Video backgrounds and the media bin's videos and audio (AVFoundation, `src/video.rs`).
+pub const VIDEO: bool = true;
+/// The media bin's PDFs as slides (`pdf_pages`, `render_pdf`).
+pub const PDF_SLIDES: bool = true;
+/// Print hand-outs as PDF (Core Text, `src/operator/print/pdf.rs`).
+pub const PRINT: bool = true;
+
+// ---- language, dates and times --------------------------------------------------------------
+
+/// The Mac's preferred languages as BCP 47 tags, most preferred first; a language set for this
+/// app alone in System Settings → General → Language & Region comes first.
+pub fn preferred_languages() -> Vec<String> {
+    NSLocale::preferredLanguages().iter().map(|tag| tag.to_string()).collect()
+}
+
+/// The Mac's current locale identifier ("en_PH", "en_US@rg=gbzzzz").
+pub fn locale_id() -> String {
+    NSLocale::currentLocale().localeIdentifier().to_string()
+}
+
+/// The local time zone's offset from UTC at `at` (Unix seconds), in seconds.
+pub fn utc_offset(at: f64) -> i64 {
+    NSTimeZone::localTimeZone().secondsFromGMTForDate(&NSDate::dateWithTimeIntervalSince1970(at)) as i64
+}
+
+/// The date at `at` (Unix seconds, local time zone) in `style`, without a time.
+pub fn date(at: f64, style: DateStyle, locale: Option<&str>) -> String {
+    let formatter = formatter(locale);
+    formatter.setDateStyle(match style {
+        DateStyle::Medium => NSDateFormatterStyle::MediumStyle,
+        DateStyle::Long => NSDateFormatterStyle::LongStyle,
+        DateStyle::Full => NSDateFormatterStyle::FullStyle,
+    });
+    formatter.setTimeStyle(NSDateFormatterStyle::NoStyle);
+    formatter.stringFromDate(&NSDate::dateWithTimeIntervalSince1970(at)).to_string()
+}
+
+/// The date at `at` short with its weekday ("Sun 13 Dec"), with the year when `with_year`.
+pub fn weekday_date(at: f64, with_year: bool, locale: Option<&str>) -> String {
+    // The locale goes in before the template, which it localizes.
+    let formatter = formatter(locale);
+    let template = if with_year { "EEEdMMMy" } else { "EEEdMMM" };
+    formatter.setLocalizedDateFormatFromTemplate(&NSString::from_str(template));
+    formatter.stringFromDate(&NSDate::dateWithTimeIntervalSince1970(at)).to_string()
+}
+
+/// The time of day at `at`, short style ("10:00 AM", "10:00").
+pub fn short_time(at: f64, locale: Option<&str>) -> String {
+    time_formatter(locale).stringFromDate(&NSDate::dateWithTimeIntervalSince1970(at)).to_string()
+}
+
+/// Whether `locale` writes times on a 12-hour clock (its pattern has an AM/PM field).
+pub fn twelve_hour(locale: Option<&str>) -> bool {
+    time_formatter(locale).dateFormat().to_string().contains('a')
+}
+
+/// Whether the Mac's region measures in metric (A4 paper) rather than US units (Letter).
+pub fn uses_metric() -> bool {
+    NSLocale::currentLocale().usesMetricSystem()
+}
+
+/// A language's name in the user's language ("English (United States)"), from its tag; the
+/// tag when the Mac has no name for it.
+pub fn language_name(tag: &str) -> String {
+    let name = NSLocale::currentLocale().localizedStringForLocaleIdentifier(&NSString::from_str(tag)).to_string();
+    if name.is_empty() { tag.to_string() } else { name }
+}
+
+/// A formatter in `locale`; None = the Mac's own locale, its preferences (a 24-hour clock…) included.
+fn formatter(locale: Option<&str>) -> Retained<NSDateFormatter> {
+    let formatter = NSDateFormatter::new();
+    let locale = match locale {
+        Some(id) => NSLocale::localeWithLocaleIdentifier(&NSString::from_str(id)),
+        None => NSLocale::currentLocale(),
+    };
+    formatter.setLocale(Some(&locale));
+    formatter
+}
+
+fn time_formatter(locale: Option<&str>) -> Retained<NSDateFormatter> {
+    let formatter = formatter(locale);
+    formatter.setDateStyle(NSDateFormatterStyle::NoStyle);
+    formatter.setTimeStyle(NSDateFormatterStyle::ShortStyle);
+    formatter
+}
+
+// ---- the system -------------------------------------------------------------------------
+
+/// "macOS 15.2", for crash reports.
+pub fn os_version() -> String {
+    let version = std::process::Command::new("sw_vers")
+        .arg("-productVersion")
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map_or_else(|| "unknown".into(), |v| v.trim().to_string());
+    format!("macOS {version}")
+}
+
+/// Quits, and starts the app again once this process has gone. Unlike `cx.restart()`, which
+/// relaunches through `open`, this keeps `WORSHIP_BADI_DB` and needs no app bundle.
+pub fn relaunch(cx: &mut App) -> std::io::Result<()> {
+    use std::os::unix::process::CommandExt as _;
+    std::process::Command::new("/bin/sh")
+        .arg("-c")
+        .arg(r#"while kill -0 "$0" 2>/dev/null; do sleep 0.1; done; exec "$1""#)
+        .arg(std::process::id().to_string())
+        .arg(std::env::current_exe()?)
+        .process_group(0)
+        .spawn()?;
+    cx.quit();
+    Ok(())
+}
+
+/// Opens a PDF to print in Preview, which prints it. Blocks while `open` runs: call it off the
+/// main thread. True: it is open; false would leave it to `cx.open_with_system`.
+pub fn open_print_preview(path: &Path) -> Result<bool> {
+    let open = std::process::Command::new("/usr/bin/open").args(["-a", "Preview"]).arg(path).status();
+    if !open.context("can't run open")?.success() {
+        bail!("can't open {} in Preview", path.display());
+    }
+    Ok(true)
+}
+
+/// Whether macOS lets this process ask for speech recognition: only an app with a usage
+/// description may, and `cargo run` has no Info.plist.
+pub fn speech_permitted() -> bool {
+    NSBundle::mainBundle().objectForInfoDictionaryKey(&NSString::from_str("NSSpeechRecognitionUsageDescription")).is_some()
+}
+
+// ---- windows --------------------------------------------------------------------------------
+
+/// The NSWindow behind a GPUI window.
+fn ns_window(window: &Window) -> Option<Retained<NSWindow>> {
+    let Ok(handle) = HasWindowHandle::window_handle(window) else { return None };
+    let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return None };
+    // SAFETY: GPUI's AppKit handle is its live content NSView, and we are on the main thread.
+    let view: &NSView = unsafe { handle.ns_view.cast().as_ref() };
+    view.window()
+}
+
+/// Stretch a window over its whole screen, menu bar included. GPUI gives "borderless"
+/// windows a hidden title bar, and AppKit keeps titled windows below the menu bar.
+pub fn cover_screen(window: &Window) {
+    let Some(ns_window) = ns_window(window) else { return };
+    let Some(screen) = ns_window.screen() else { return };
+    ns_window.setStyleMask(NSWindowStyleMask::Borderless);
+    ns_window.setFrame_display(screen.frame(), true);
+}
+
+/// Keeps a capture window's picture 16:9 as it is resized, like the slides it shows.
+pub fn keep_aspect(window: &Window) {
+    if let Some(ns_window) = ns_window(window) {
+        ns_window.setContentAspectRatio(objc2_foundation::NSSize::new(16., 9.));
+    }
+}
+
+/// GPUI stops drawing a window that is fully covered, but OBS's window capture still records it, so a
+/// capture window behind the operator's would stream a frozen slide. While it is covered, ask AppKit
+/// to draw it about 30 times a second (GPUI draws on AppKit's request even then).
+pub fn keep_drawing(window: &Window, cx: &App) {
+    window
+        .spawn(cx, async move |cx| loop {
+            cx.background_executor().timer(std::time::Duration::from_millis(33)).await;
+            let open = cx.update(|window, _| {
+                if window.visibility() == WindowVisibility::Hidden
+                    && let Ok(handle) = HasWindowHandle::window_handle(window)
+                    && let RawWindowHandle::AppKit(handle) = handle.as_raw()
+                {
+                    // SAFETY: GPUI's AppKit handle is its live content NSView, and we are on the main thread.
+                    let view: &NSView = unsafe { handle.ns_view.cast().as_ref() };
+                    view.setNeedsDisplay(true);
+                }
+            });
+            // The window closed.
+            if open.is_err() {
+                break;
+            }
+        })
+        .detach();
+}
+
+/// Drops the hidden title bar GPUI gives a window opened without one (see `cover_screen`).
+pub fn borderless(window: &Window) {
+    if let Some(ns_window) = ns_window(window) {
+        ns_window.setStyleMask(NSWindowStyleMask::Borderless);
+    }
+}
+
+// ---- PDF pages ------------------------------------------------------------------------------
+
+/// The number of pages of the PDF at `path`.
+pub fn pdf_pages(path: &Path) -> Result<u32> {
+    Ok(CGPDFDocument::number_of_pages(Some(&*open_pdf(path)?)) as u32)
+}
+
+/// Renders every page of the PDF at `path` as large as fits each of `fits` (px), on white paper,
+/// turned as the PDF says, and hands each to `save` with its page number (from 1) and the index
+/// of its fit. Returns the number of pages.
+pub fn render_pdf(path: &Path, fits: &[(f32, f32)], save: &mut dyn FnMut(u32, usize, image::RgbaImage) -> Result<()>) -> Result<u32> {
+    let doc = open_pdf(path)?;
+    let n = CGPDFDocument::number_of_pages(Some(&*doc));
+    if n == 0 {
+        bail!("it has no pages");
+    }
+    for number in 1..=n {
+        let page = CGPDFDocument::page(Some(&*doc), number).with_context(|| format!("no page {number}"))?;
+        for (ix, &fit) in fits.iter().enumerate() {
+            save(number as u32, ix, render_page(&page, fit)?)?;
+        }
+    }
+    Ok(n as u32)
+}
+
+fn open_pdf(path: &Path) -> Result<CFRetained<CGPDFDocument>> {
+    let url = CFURL::from_file_path(path).with_context(|| format!("bad path {}", path.display()))?;
+    let doc = CGPDFDocument::with_url(Some(&url)).with_context(|| format!("can't open {} as a PDF", path.display()))?;
+    if !CGPDFDocument::is_unlocked(Some(&doc)) {
+        bail!("{} is locked with a password", path.display());
+    }
+    Ok(doc)
+}
+
+/// `page` as large as fits `fit` (px), on white paper, turned as the PDF says.
+fn render_page(page: &CGPDFPage, fit: (f32, f32)) -> Result<image::RgbaImage> {
+    let crop = CGPDFPage::box_rect(Some(page), CGPDFBox::CropBox);
+    let turned = CGPDFPage::rotation_angle(Some(page)) % 180 != 0;
+    let (pw, ph) = if turned { (crop.size.height, crop.size.width) } else { (crop.size.width, crop.size.height) };
+    if pw <= 0. || ph <= 0. {
+        bail!("a page has no size");
+    }
+    let scale = (f64::from(fit.0) / pw).min(f64::from(fit.1) / ph);
+    let (w, h) = ((pw * scale).round().max(1.) as usize, (ph * scale).round().max(1.) as usize);
+    let mut pixels = vec![0u8; w * h * 4];
+    // SAFETY: kCGColorSpaceSRGB is an immutable static CFString.
+    let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }));
+    // RGBA bytes in memory, as `image` wants them; the page is drawn opaque, so premultiplied is plain.
+    let info = CGImageAlphaInfo::PremultipliedLast.0 | CGImageByteOrderInfo::Order32Big.0;
+    {
+        // SAFETY: `pixels` holds h rows of w * 4 bytes and outlives the context, dropped at the end
+        // of this block.
+        let cg = unsafe { CGBitmapContextCreate(pixels.as_mut_ptr().cast(), w, h, 8, w * 4, space.as_deref(), info) }
+            .context("can't make a bitmap to draw the page in")?;
+        let cg = Some(&*cg);
+        CGContext::set_rgb_fill_color(cg, 1., 1., 1., 1.);
+        CGContext::fill_rect(cg, CGRect::new(CGPoint::new(0., 0.), CGSize::new(w as f64, h as f64)));
+        // The drawing transform turns the page but never scales up, so it maps at 1:1 and the
+        // context scales.
+        CGContext::scale_ctm(cg, scale, scale);
+        let at_size = CGRect::new(CGPoint::new(0., 0.), CGSize::new(pw, ph));
+        CGContext::concat_ctm(cg, CGPDFPage::drawing_transform(Some(page), CGPDFBox::CropBox, at_size, 0, true));
+        CGContext::draw_pdf_page(cg, Some(page));
+    }
+    image::RgbaImage::from_raw(w as u32, h as u32, pixels).context("bitmap of the wrong size")
+}

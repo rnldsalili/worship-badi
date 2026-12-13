@@ -4,7 +4,6 @@ use super::service::{Entry, edit_label, item_numbers, item_theme, local_secs_of_
 use super::*;
 use crate::song::arrangement_problems;
 use crate::theme::Background;
-use objc2_foundation::NSDate;
 use std::path::Path;
 
 /// Something in a service to fix before it starts, or (a warning) worth a look.
@@ -123,7 +122,7 @@ impl Operator {
         let Some(service) = self.services.iter().find(|s| Some(s.0) == self.service_id) else { return };
         let name = service.1.clone();
         let dated_today = service.2.as_deref() == Some(today_iso().as_str());
-        let now = dated_today.then(|| (local_secs_of_day(&NSDate::now()) / 60.) as u32);
+        let now = dated_today.then(|| (local_secs_of_day() / 60.) as u32);
         let db = self.db.clone();
         let prefs = self.prefs.read(cx).clone();
         let song = |id| db.song(id).inspect_err(|e| log::error!("{e:#}")).ok().flatten();

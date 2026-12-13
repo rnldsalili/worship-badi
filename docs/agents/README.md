@@ -13,7 +13,7 @@ Do not read every doc by default. Search a symbol or path first and read its own
 
 ## Project in six facts
 
-- macOS app for a church's projection operator: songs and Bible passages go to a second display.
+- A church projection operator's app: songs and Bible passages go to a second display. macOS ships; Windows is in progress behind the OS seam ([platform](platform.md)).
 - Windows: the **operator** (library, slides, previews), one or more **outputs** (borderless on a projector, or a capture window for OBS), the optional **stage display** (for the band) and **Settings**.
 - What is on screen is one shared `Live` value; the output and every preview draw it with the same renderer.
 - One SQLite file holds songs, imported Bibles, themes, settings, song usage and the media bin's records. Background files and media-bin files (images, videos, audio, PDFs) are copied into `media/` beside it.
@@ -29,7 +29,8 @@ Do not read every doc by default. Search a symbol or path first and read its own
 | What the output shows, fades, black/clear, layer order, font fitting, previews, thumbnails, projector window, projector disconnect/reconnect, video backgrounds | [rendering.md](rendering.md) | `src/output.rs`, `src/layers.rs`, `src/video.rs` |
 | Operator window, key bindings, Keyboard Shortcuts sheet (⌘/), slide list, cue/live, Settings window, notifications, appearance, accessibility | [ui.md](ui.md) | `src/operator/`, `src/settings/mod.rs` |
 | User-visible text, `t!`/`tk!`, `locales/`, translations, Language setting, glossary, add a language | [i18n.md](i18n.md) | `src/i18n.rs`, `locales/` |
-| Build, run, tests, clippy, formatting, scratch library, video test, project skills | [development.md](development.md) | `Cargo.toml`, `tests/`, `examples/` |
+| Build, run, tests, clippy, formatting, scratch library, video test, Windows cross-check, CI, project skills | [development.md](development.md) | `Cargo.toml`, `tests/`, `examples/`, `.github/workflows/` |
+| OS calls (dates, times, locale, window tweaks, PDF pages, relaunch), feature availability per OS, `cfg(target_os)`, Windows port, adding Linux | [platform.md](platform.md) | `src/platform/` |
 | Release, app bundle, dmg, signing, entitlements, usage descriptions, notarization, bundle id, minimum macOS, app icon | [release.md](../release.md) | `scripts/bundle.sh`, `scripts/make-icon.sh`, `assets/icon/` |
 | Update context, classify docs, fix stale information | [maintain-docs skill](../../.agents/skills/maintain-docs/SKILL.md), [documentation.md](documentation.md) | `docs/agents`, `docs/features` |
 
@@ -61,6 +62,7 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | Source | Owner doc |
 |---|---|
 | `src/main.rs`, `src/library.rs`, `src/diag.rs` | [architecture.md](architecture.md) |
+| `src/platform/`, `src/video_none.rs`, `src/operator/print/pdf_none.rs`, `.cargo/config.toml` | [platform.md](platform.md) |
 | `src/db.rs` | [data.md](data.md) |
 | `src/output.rs`, `src/video.rs`, `src/operator/output_window.rs`, `tests/video.rs`, `examples/video_demo.rs` | [rendering.md](rendering.md) |
 | `src/outputs.rs`, `src/settings/outputs.rs` (and the outputs half of `output_window.rs`) | [outputs.md](../features/outputs.md) |
@@ -79,7 +81,7 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | `src/media.rs`, `src/operator/media.rs` | [media.md](../features/media.md) |
 | `src/songfile.rs`, `src/songimport/`, `src/backup.rs`, `src/settings/library.rs`, `src/duplicates.rs`, `src/settings/duplicates.rs` | [library-files.md](../features/library-files.md) |
 | `src/i18n.rs`, `locales/`, `build.rs`, `assets/lproj/` | [i18n.md](i18n.md) |
-| `Cargo.toml`, `rust-toolchain.toml` | [development.md](development.md) |
+| `Cargo.toml`, `rust-toolchain.toml`, `.github/workflows/` | [development.md](development.md) |
 | `scripts/`, `assets/icon/`, `assets/logo/` | [release.md](../release.md) |
 | `README.md` (repo root) | User-facing usage; update its key table and *Use* section when behavior changes |
 

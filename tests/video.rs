@@ -1,20 +1,25 @@
 //! Plays clips through the video background player and checks the frames GPUI would draw.
 //! `harness = false` (Cargo.toml): AVFoundation reports player status on the main thread's
 //! run loop, and libtest runs tests on other threads.
+#[cfg(target_os = "macos")]
 #[allow(dead_code)]
 #[path = "../src/video.rs"]
 mod video;
 
-use objc2::MainThreadMarker;
-use objc2_core_foundation::{CFRunLoop, kCFRunLoopDefaultMode};
-use objc2_core_video::{CVPixelBufferGetPixelFormatType, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange};
-use std::path::Path;
-use std::process::Command;
-use std::time::{Duration, Instant};
-use video::Player;
+#[cfg(target_os = "macos")]
+use {
+    objc2::MainThreadMarker,
+    objc2_core_foundation::{CFRunLoop, kCFRunLoopDefaultMode},
+    objc2_core_video::{CVPixelBufferGetPixelFormatType, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange},
+    std::path::Path,
+    std::process::Command,
+    std::time::{Duration, Instant},
+    video::Player,
+};
 
 /// Polls like a window redrawn when `next_frame_in` says, for `time`, calling `each` after
 /// every poll. Returns the number of polls.
+#[cfg(target_os = "macos")]
 fn run(player: &mut Player, time: Duration, mut each: impl FnMut(&Player) -> bool) -> anyhow::Result<u32> {
     let start = Instant::now();
     let mut polls = 0;
@@ -31,6 +36,11 @@ fn run(player: &mut Player, time: Duration, mut each: impl FnMut(&Player) -> boo
     Ok(polls)
 }
 
+// The player is AVFoundation: elsewhere there is nothing to test.
+#[cfg(not(target_os = "macos"))]
+fn main() {}
+
+#[cfg(target_os = "macos")]
 fn main() {
     let mtm = MainThreadMarker::new().expect("runs on the main thread");
     let dir = std::env::temp_dir().join(format!("worship-badi-video-{}", std::process::id()));

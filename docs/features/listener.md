@@ -23,7 +23,7 @@ While the preacher speaks, the Bible references they say ("John three sixteen", 
 
 ## Recognition
 
-- `start_listening`: reads `listener_locale` (default `en-US`), checks it against `SystemRecognizer::supported_locales()` (the on-device ones), then checks the bundle's `NSSpeechRecognitionUsageDescription`: without it (`cargo run`) macOS can't ask for permission, so it refuses with a notice.
+- `start_listening`: refuses with a notice where `platform::SPEECH` is false (Windows for good: its recognizer needs online mode; [platform](../agents/platform.md)). Then reads `listener_locale` (default `en-US`), checks it against `SystemRecognizer::supported_locales()` (the on-device ones), then `platform::speech_permitted` (the bundle's `NSSpeechRecognitionUsageDescription`): without it (`cargo run`) macOS can't ask for permission, so it refuses with a notice.
 - Contextual strings: the 66 English names, then the Bible tab's own names, at most 100 (`contextual_strings`).
 - **Chained requests.** macOS ends a request after about a minute. On `Final` or a recognizer error the next request starts at once; at a pause (1.2 s of no new text) after 50 s the running request is stopped so the next starts before macOS cuts it. A request ending within 2 s waits 0.5 s before the next; five such in a row stop listening with an error notice.
 - Permission denied or restricted (microphone or speech), no input device, or the language becoming unavailable stop listening with a notice saying where to fix it (System Settings → Privacy & Security, Sound, or Keyboard → Dictation).

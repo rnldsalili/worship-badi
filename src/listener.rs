@@ -1,7 +1,6 @@
 //! Sermon Listener detection: Bible references in what the speech recognizer heard ("John three
 //! sixteen", "First Corinthians 13:4-7") and the queue the operator loads them from. Pure and
-//! tested, except `language_name`; the speech session and the Listen tab are in
-//! `operator/listener.rs`. Nothing here is stored: the queue lives in memory for the session.
+//! tested; the speech session and the Listen tab are in `operator/listener.rs`. Nothing here is stored: the queue lives in memory for the session.
 use crate::bible::{ALIASES, Book, Reference, STANDARD_BOOKS};
 use std::ops::Range;
 use std::time::{Duration, Instant};
@@ -293,13 +292,6 @@ pub fn pick_locale(saved: Option<&str>, on_device: &[&str]) -> Result<String, St
     let wanted = saved.map(str::trim).filter(|s| !s.is_empty()).unwrap_or(DEFAULT_LOCALE).replace('_', "-");
     let found = on_device.iter().find(|tag| tag.replace('_', "-").eq_ignore_ascii_case(&wanted));
     found.map(|tag| tag.to_string()).ok_or(wanted)
-}
-
-/// A language's name in the user's language ("English (United States)"), from its tag.
-pub fn language_name(tag: &str) -> String {
-    use objc2_foundation::{NSLocale, NSString};
-    let name = NSLocale::currentLocale().localizedStringForLocaleIdentifier(&NSString::from_str(tag)).to_string();
-    if name.is_empty() { tag.to_string() } else { name }
 }
 
 /// A heard reference in the queue.

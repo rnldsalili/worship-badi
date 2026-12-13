@@ -1,7 +1,7 @@
 //! Live output controls: the logo screen (L), quick text (⌘T), the output lock (⌘L), the
 //! projector test pattern and identifying displays. Each one changes the shared `Live` like a
 //! slide does, so the output and every preview show it.
-use super::output_window::{badge_window, borderless};
+use super::output_window::badge_window;
 use super::*;
 use gpui_kit::component::input::InputEvent;
 use std::time::Duration;
@@ -217,7 +217,7 @@ impl Operator {
                 let outputs: SharedString = names.get(ix).map(|n| n.join(", ")).unwrap_or_default().into();
                 let options = badge_window(d, cx);
                 cx.open_window(options, move |window, cx| {
-                    borderless(window);
+                    crate::platform::borderless(window);
                     cx.new(|_| DisplayBadge { number: ix + 1, label, outputs })
                 })
             })
