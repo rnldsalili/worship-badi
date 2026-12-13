@@ -1179,8 +1179,9 @@ impl Render for ThemesPage {
                     .child(self.preview.clone().cached(StyleRefinement::default().size_full())),
             )
             // The sample switch sits beside the tabs, not on the preview, so it hides nothing.
-            // Below the tabs, right-aligned, when both don't fit on one line.
-            .child(h_flex().flex_wrap().justify_end().gap_x_3().gap_y_2().child(div().flex_grow(1.).child(tabs)).child(sample_tabs))
+            // Below the tabs, right-aligned, when both don't fit on one line. The tab bar hugs its tabs, so its rule
+            // ends with the last one and not at a stub short of the switch.
+            .child(h_flex().flex_wrap().justify_end().gap_x_3().gap_y_2().child(h_flex().flex_grow(1.).child(tabs)).child(sample_tabs))
             .child(
                 v_flex()
                     .id("theme-controls")
