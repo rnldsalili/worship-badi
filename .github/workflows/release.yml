@@ -1,6 +1,6 @@
-# The Windows installer and the Mac dmg for a version tag (docs/release.md). They are uploaded as
-# workflow artifacts only: publishing a release and code signing are decided by hand. Run it by hand
-# to try a build.
+# The Windows installer, the Mac dmg and the Linux packages for a version tag (docs/release.md). They are
+# uploaded as workflow artifacts only: publishing a release and code signing are decided by hand. Run it by
+# hand to try a build.
 name: Release
 
 on:
@@ -42,6 +42,55 @@ jobs:
         with:
           name: worship-badi-${{ steps.version.outputs.version }}-windows-x64
           path: target/installer/*.exe
+          if-no-files-found: error
+
+  # The .deb and the .tar.gz for each architecture (docs/release.md#linux). Built on Ubuntu 22.04, the oldest
+  # system the packages support: the binary needs the glibc it was built against (2.35) or later, and
+  # dpkg-shlibdeps writes the library versions found here into the .deb's Depends.
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            arch: x86_64
+          - runner: ubuntu-22.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      # GPUI's Linux backend links xcb and xkbcommon (ALSA, FreeType, fontconfig and Wayland through pkg-config).
+      # dpkg-dev gives dpkg-shlibdeps. GStreamer and Poppler are never linked, so they are not needed here.
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dpkg-dev libasound2-dev libfontconfig-dev libfreetype-dev \
+            libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.arch }}
+      - name: Version
+        id: version
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          if [[ $GITHUB_REF_TYPE == tag && $GITHUB_REF_NAME != "v$version" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME doesn't match version $version in Cargo.toml"
+            exit 1
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+      # cargo build --release --locked, then both packages in target/linux/; every file's time is the commit's.
+      - name: Packages
+        run: |
+          # Without it the step would pass on tee's status when the script fails.
+          set -o pipefail
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) scripts/linux/package.sh | tee package.log
+          sed -n '/^-----/,$p' package.log >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: worship-badi-${{ steps.version.outputs.version }}-linux-${{ matrix.arch }}
+          path: |
+            target/linux/*.deb
+            target/linux/*.tar.gz
           if-no-files-found: error
 
   # The universal dmg, ad hoc signed: no Developer ID certificate is stored here (docs/release.md).

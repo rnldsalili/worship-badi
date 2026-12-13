@@ -1,6 +1,6 @@
 # Release runbook
 
-How to build, sign and ship `Worship Badi.app` and its `.dmg`, and the Windows installer. macOS: everything is in [scripts/bundle.sh](../scripts/bundle.sh); read its header for the options. Windows: [Windows](#windows). Cutting and publishing a version, step by step: the [release skill](../.agents/skills/release/SKILL.md).
+How to build, sign and ship `Worship Badi.app` and its `.dmg`, the Windows installer and the Linux packages. macOS: everything is in [scripts/bundle.sh](../scripts/bundle.sh); read its header for the options. Windows: [Windows](#windows). Linux: [Linux](#linux). Cutting and publishing a version, step by step: the [release skill](../.agents/skills/release/SKILL.md).
 
 ## Build
 
@@ -54,6 +54,33 @@ What the installer does:
 
 To do: **code signing.** Unsigned, SmartScreen warns on first run, and a Windows 11 PC with Smart App Control on is expected to refuse the installer and the `.exe` outright, with no "run anyway": it blocked this repo's own unsigned build outputs on a development PC ([development](agents/development.md#building-on-windows)); the installer itself was not tried against it. With a certificate, sign `worship-badi.exe` after the build and uncomment `SignTool`/`SignedUninstaller` in the script (its comment gives the `signtool` line). Unverified: the installer has never been run; the checklist is in the hand-off of the change that added it.
 
+## Linux
+
+Two packages per architecture (x86_64 and arm64), from [scripts/linux/package.sh](../scripts/linux/package.sh) (read its header): it runs `cargo build --release --locked` and writes both into `target/linux/` for the machine's architecture, with the version from `Cargo.toml`, root-owned files, fixed modes and every time set to `SOURCE_DATE_EPOCH` (default: the last commit's), so the same binary gives byte-identical packages. It needs `dpkg-deb`, `dpkg-shlibdeps` (dpkg-dev), GNU tar and gzip. It refuses a binary that links GStreamer, GLib or Poppler, and never strips it.
+
+| File | For | Contains |
+|---|---|---|
+| `Worship-Badi-<version>-<amd64\|arm64>.deb` | Debian 12+, Ubuntu 22.04+, Mint 21+ and LMDE 6 | `/usr/bin/worship-badi`, the launcher entry, icons, metainfo, man page, `copyright`, `changelog.gz`, a lintian override |
+| `Worship-Badi-<version>-linux-<x86_64\|arm64>.tar.gz` | every other distribution (glibc 2.35+) | the binary, `install.sh`, `uninstall.sh`, `README.txt` (what the system needs), `LICENSE`, `share/` (entry, icons, metainfo) |
+
+**Desktop files** in [assets/linux/](../assets/linux/): `org.worshipbadi.WorshipBadi.desktop`, named after `APP_ID` in `main.rs` (the Wayland app id and the X11 `WM_CLASS` GPUI sets from it, so `StartupWMClass` matches), `Exec=worship-badi %u` with `MimeType=x-scheme-handler/worshipbadi;`, name and comment in the six languages (machine-written: native speakers should review); `org.worshipbadi.WorshipBadi.metainfo.xml` for software centres (`appstreamcli validate` passes from 0.15, Ubuntu 22.04's, on); `worship-badi.1`. Icons: `assets/icon/hicolor/` (below). Keep `Categories`, the summary and the description in step with `PRODUCT.md`'s claims.
+
+**The `.deb`'s dependencies** (written in `package.sh`, each with its reason):
+
+- `Depends` = what `dpkg-shlibdeps` reads from the binary on the build system (libc6, libgcc-s1, libxcb1, libxkbcommon0, libxkbcommon-x11-0 with their minimum versions), then what is loaded or run at run time: `libvulkan1`, `mesa-vulkan-drivers | vulkan-icd` (no Vulkan driver = black windows), `libwayland-client0`, `xdg-desktop-portal` and a backend with a file chooser (`-gtk | -gnome | -kde`: every open and save dialog is a portal's; `-wlr` and `-xapp` have none), `gstreamer1.0-plugins-base`, `-good`, `-libav`, `gstreamer1.0-pulseaudio | gstreamer1.0-pipewire`, `poppler-utils`, `fonts-noto-core | fonts-dejavu-core`. They are `Depends`, not `Recommends`, because Mint's and some other graphical `.deb` installers skip `Recommends`, and a desktop has most of them already.
+- `Recommends`: `gstreamer1.0-plugins-bad` (only `.aif`/`.aiff`), `gstreamer1.0-alsa`, `fonts-noto-core` (hand-outs print in Noto Sans), `fonts-noto-cjk` (Hangul), `xdg-utils` (a printed PDF opens in the viewer).
+- **Renamed packages:** `libasound2` became `libasound2t64` in Ubuntu 24.04 and Debian 13; `package.sh` rewrites it as `libasound2t64 (…) | libasound2 (…)` if the binary ever links ALSA (a release build doesn't today). Every other name exists from Debian 12 and Ubuntu 22.04 to Ubuntu 26.04.
+- No maintainer scripts: the `desktop-file-utils` and `hicolor-icon-theme` triggers register the launcher entry, the `worshipbadi` scheme (`mimeinfo.cache`) and the icon on install and drop them on removal.
+- `Maintainer` defaults to the `LICENSE` holder with a GitHub no-reply address; set `DEB_MAINTAINER` to change it.
+
+**Oldest systems:** glibc 2.35 (the build's `GLIBC_2.35` symbols, from `hypotf` on arm64) rules out Debian 11 and Mint 20; Debian 12, Ubuntu 22.04, Mint 21 and LMDE 6 are the oldest. The binary must be built on the oldest supported system, so [release.yml](../.github/workflows/release.yml)'s `linux` job runs on `ubuntu-22.04` and `ubuntu-22.04-arm`; when GitHub retires that image, build in an `ubuntu:22.04` container or raise the minimum (and say so in the README and this table). Linux Mint has no arm64 release.
+
+**The `.tar.gz`** installs per user with no root: `install.sh` copies the binary to `~/.local/bin` (`$XDG_BIN_HOME`) with `worship-badi-uninstall` beside it, and the entry (its `Exec` rewritten to the full path, quoted only when the path needs it: xdg-open's generic mode takes the first word literally), icons and metainfo to `$XDG_DATA_HOME` (`~/.local/share`), runs `update-desktop-database` there, then lists what the system lacks without failing: missing libraries (`ldd`), a Vulkan driver, a file chooser portal, GStreamer and each plugin set, Poppler's tools, Noto Sans and a Hangul font, `xdg-open`. `uninstall.sh` removes exactly those files by name and **never** `~/.local/share/worship-badi` (library, media, backups, logs). Neither uses `sudo` or the network. Upgrading = running the new `install.sh` (a running copy keeps its old file).
+
+Both packages leave the library in `$XDG_DATA_HOME/worship-badi/` (`~/.local/share/worship-badi/`); removing or purging the `.deb` never touches it.
+
+Release: the `linux` job uploads `worship-badi-<version>-linux-x86_64` and `worship-badi-<version>-linux-arm64`, each holding its `.deb` and `.tar.gz`; the job summary gives sizes, the glibc floor and the dependency fields. Checked 2026-12-14 on an arm64 machine: arm64 built in `ubuntu:22.04`; x86_64 cross-compiled there and packaged in an emulated amd64 `ubuntu:22.04`. Lintian clean on both (the override only). `apt install --no-install-recommends` into Debian 12 and 13, Ubuntu 22.04, 24.04 and 26.04 (arm64) and Mint 21.3, Mint 22.3 and LMDE 6 (amd64, emulated): dependencies resolve, every library is found, the GStreamer elements and Poppler's tools are there, entry, scheme handler and icon are registered, purge removes them. The installed app started under Xvfb in Ubuntu 22.04 (window class, link handover; its window stayed black on Xvfb with Mesa's software Vulkan, not investigated) and drew under Hyprland from the `.tar.gz`. Unverified: the workflow has never run, the x86_64 binary has never run natively (emulated on Mint 21.3 it loaded and reached GPUI's X11 client, then Mesa's software Vulkan aborted under qemu), and no real GNOME, KDE or Cinnamon desktop has installed either package.
+
 ## App icon
 
-The source is [assets/icon/icon.svg](../assets/icon/icon.svg) (the Waveform Cross mark). After changing it, render `icon.png` at 1024×1024 with headless Chrome (the command is in [scripts/make-icon.sh](../scripts/make-icon.sh)), then run `scripts/make-icon.sh` to rebuild the checked-in `AppIcon.icns` and `app.ico` (needs ImageMagick). README logos are in `assets/logo/`.
+The source is [assets/icon/icon.svg](../assets/icon/icon.svg) (the Waveform Cross mark). After changing it, render `icon.png` at 1024×1024 with headless Chrome (the command is in [scripts/make-icon.sh](../scripts/make-icon.sh)), then run `scripts/make-icon.sh` to rebuild the checked-in `AppIcon.icns` (on a Mac), `app.ico` and the Linux icons in `assets/icon/hicolor/` (16 to 512 px, named after `APP_ID`; needs ImageMagick). README logos are in `assets/logo/`.

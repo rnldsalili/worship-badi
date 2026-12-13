@@ -7,7 +7,7 @@
 
 **Worship Badi puts song lyrics and Bible verses on the projector during a church service.**
 
-It is a free app for macOS (Windows is in progress), made for volunteers: you find a song or a
+It is a free app for macOS (Windows and Linux are in progress), made for volunteers: you find a song or a
 verse, press a key, and the room sees it. It works without the internet, needs no account and
 sends nothing anywhere. Built with Rust and [GPUI](https://gpui-kit.com).
 
@@ -49,6 +49,8 @@ Worship Badi comes with no songs and no Bible text. You bring your own.
 
 ## Install
 
+### Mac
+
 1. Open `Worship Badi <version>.dmg`.
 2. Drag *Worship Badi* to *Applications*.
 
@@ -60,6 +62,25 @@ Open Anyway*.
 
 **To update:** quit the app and replace it in *Applications* with the new one. Your library and
 logs stay where they are. There is no auto-update, so nothing can interrupt a live service.
+
+### Linux
+
+Each release has two kinds of package, for 64-bit PCs (x86_64) and ARM computers (arm64):
+
+- **Debian 12, Ubuntu 22.04, Linux Mint 21, LMDE 6 or later:** open
+  `Worship-Badi-<version>-amd64.deb` (or `-arm64.deb`) with your software installer, or run
+  `sudo apt install ./Worship-Badi-<version>-amd64.deb`. It brings what the app uses: the Vulkan
+  driver, GStreamer for video and audio, Poppler's tools for PDF slides, and the file dialogs.
+  Remove it with `sudo apt remove worship-badi`.
+- **Other distributions** (glibc 2.35 or later): unpack
+  `Worship-Badi-<version>-linux-x86_64.tar.gz` (or `-arm64`) and run `./install.sh` in its folder.
+  It installs for you only, without root, and lists anything your system still lacks; its
+  `README.txt` names the packages. Remove it with `worship-badi-uninstall`.
+
+Both add Worship Badi to your app menu and make `worshipbadi://` links open it. **To update,**
+install the new package the same way. Removing the app never removes your library, media,
+backups or logs in `~/.local/share/worship-badi/`. The Sermon Listener and live captions need a
+Mac.
 
 ## Your first service
 
@@ -905,8 +926,8 @@ drive it.
 Case and a trailing `/` don't matter. Spaces are written `%20`. A link the app doesn't
 understand is noted in `errors.log` and does nothing.
 
-Only the installed app registers the scheme: the `.app` from `scripts/bundle.sh`, or the Windows
-installer. `cargo run` does not receive clicked links, but takes one as an argument:
+Only the installed app registers the scheme: the `.app` from `scripts/bundle.sh`, the Windows
+installer, or a Linux package. `cargo run` does not receive clicked links, but takes one as an argument:
 `cargo run -- worshipbadi://next`.
 
 ## Privacy and diagnostics
@@ -914,7 +935,8 @@ installer. `cargo run` does not receive clicked links, but takes one as an argum
 Worship Badi sends nothing anywhere. The Sermon Listener recognizes speech on this Mac and keeps
 no audio or text.
 
-Your library lives in `~/Library/Application Support/worship-badi/library.db`. Next to it are
+Your library lives in `~/Library/Application Support/worship-badi/library.db` (on Windows in
+`%LOCALAPPDATA%\worship-badi`, on Linux in `~/.local/share/worship-badi`). Next to it are
 two logs: crashes are written to `crash.log` and errors to `errors.log`. Attach them to a
 bug report if you like. A log over 1 MB is renamed to `.log.old` at the next launch.
 
@@ -951,10 +973,14 @@ Optional environment variables:
 | `BUILD_NUMBER` | Default: the version. |
 
 **Icon.** The icon is `assets/icon/icon.svg`. After changing it, render `icon.png` (1024×1024)
-and run `scripts/make-icon.sh` to rebuild the checked-in `AppIcon.icns` and `app.ico`.
+and run `scripts/make-icon.sh` to rebuild the checked-in `AppIcon.icns`, `app.ico` and Linux icons.
 
 **Windows (in progress).** Pushing a `v<version>` tag builds a per-user installer (no admin
 prompt) on GitHub Actions. See [docs/release.md](docs/release.md#windows).
+
+**Linux (in progress).** `scripts/linux/package.sh` builds the `.deb` and the `.tar.gz` for this
+machine's architecture in `target/linux/` (needs `dpkg-dev`); the tag builds both architectures
+on GitHub Actions. See [docs/release.md](docs/release.md#linux).
 
 ## License
 

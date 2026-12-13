@@ -2,8 +2,8 @@
 name: release
 description: >
   Cut a new Worship Badi release: pick the version, bump it, pass the gates, tag and push, wait for
-  the Release workflow, then publish a GitHub release with the Mac dmg, the Windows installer, user-facing
-  notes and SHA-256 checksums. Use when the user asks to release, ship, cut, publish or tag a new
+  the Release workflow, then publish a GitHub release with the Mac dmg, the Windows installer, the Linux
+  .deb and .tar.gz packages (x86_64 and arm64), user-facing notes and SHA-256 checksums. Use when the user asks to release, ship, cut, publish or tag a new
   version, or to finish a release whose build already ran.
 ---
 
@@ -54,8 +54,10 @@ Download into a new, empty scratch directory: `gh run download <id> -D <dir>`. R
 |---|---|---|
 | `worship-badi-macos-universal` | `Worship Badi X.Y.Z.dmg` | `Worship-Badi-X.Y.Z-macos-universal.dmg` |
 | `worship-badi-X.Y.Z-windows-x64` | `Worship-Badi-X.Y.Z-x64-setup.exe` | (same) |
+| `worship-badi-X.Y.Z-linux-x86_64` | `Worship-Badi-X.Y.Z-amd64.deb`, `Worship-Badi-X.Y.Z-linux-x86_64.tar.gz` | (same) |
+| `worship-badi-X.Y.Z-linux-arm64` | `Worship-Badi-X.Y.Z-arm64.deb`, `Worship-Badi-X.Y.Z-linux-arm64.tar.gz` | (same) |
 
-Checksums: `shasum -a 256 Worship-Badi-X.Y.Z-*`.
+Seven files. Checksums: `shasum -a 256 Worship-Badi-X.Y.Z-*` (Linux: `sha256sum`), one line per file.
 
 ## 8. Write the notes
 
@@ -63,7 +65,7 @@ Start from the last release (`gh release view <last tag> --json body -q .body`) 
 
 1. One sentence on what this version means for a worship team.
 2. `## What's changed`, grouped under bold headings (**Faster**, **Smoother output**, **New**, **Fixed**…), one plain-language bullet per change people will notice. Merge related commits; leave out refactors, docs, tests and site changes. Mark platform-only changes (`Windows:`).
-3. `## Install`: copy it from the last release, change only the version in the file names. Edit it only when signing or minimum systems changed.
+3. `## Install`: copy it from the last release, change only the version in the file names. Edit it only when signing or minimum systems changed. The first release with Linux files adds a Linux part (from the README's *Install*): the `.deb` for Debian 12+, Ubuntu 22.04+ and Mint 21+ (`sudo apt install ./Worship-Badi-X.Y.Z-amd64.deb`, or open it), the `.tar.gz` for other distributions (`./install.sh`, no root), x86_64 or arm64.
 4. `## Checksums (SHA-256)`: the `shasum` output in a code block.
 
 Write in `PRODUCT.md`'s voice (warm and plain, never salesy), and claim nothing the commits don't show.
@@ -72,11 +74,24 @@ Write in `PRODUCT.md`'s voice (warm and plain, never salesy), and claim nothing 
 
 ```bash
 gh release create vX.Y.Z --verify-tag --title "Worship Badi X.Y.Z" --notes-file <notes.md> \
-  <dir>/Worship-Badi-X.Y.Z-macos-universal.dmg <dir>/Worship-Badi-X.Y.Z-x64-setup.exe
+  <dir>/Worship-Badi-X.Y.Z-macos-universal.dmg <dir>/Worship-Badi-X.Y.Z-x64-setup.exe \
+  <dir>/Worship-Badi-X.Y.Z-amd64.deb <dir>/Worship-Badi-X.Y.Z-arm64.deb \
+  <dir>/Worship-Badi-X.Y.Z-linux-x86_64.tar.gz <dir>/Worship-Badi-X.Y.Z-linux-arm64.tar.gz
 ```
 
-Use `--draft` only when the user wants to review first. Then `gh release view vX.Y.Z` to check it is marked Latest with both assets, and give the user its URL.
+Use `--draft` only when the user wants to review first. Then `gh release view vX.Y.Z` to check it is marked Latest with all seven assets, and give the user its URL.
+
+## 10. The first release with Linux files: tell the user what the site needs
+
+The landing page still says Linux is coming soon, and it is deployed by hand, only when the user asks ([development](../../../docs/agents/development.md#landing-page)). After publishing the first release that carries the Linux files, list these changes for the user and make them only if asked:
+
+- `site/public/index.html`: the hero's `Free for Mac and Windows. Linux is coming soon.` becomes `Free for Mac, Windows and Linux.`; the `description` and `og:description` metas' `for Mac and Windows` become `for Mac, Windows and Linux`; the `og:image:alt` text's `For Mac and Windows.` follows the banner below.
+- The install section's *Download it* step adds `a .deb for Debian 12, Ubuntu 22.04 or Linux Mint 21 and later, or a .tar.gz for other Linux systems`, and *Install it* adds `On Linux, open the .deb, or run install.sh from the .tar.gz.`
+- The link-preview banner (`site/public/img/social-banner.png`, [development](../../../docs/agents/development.md#landing-page)) says "For Mac and Windows": redraw it in Penpot as "For Mac, Windows and Linux", re-export it, and update the note in `development.md`'s *Landing page* that names its text, and the line there that says the page states "Linux as coming soon".
+- `PRODUCT.md`'s systems line gains Linux with its minimums.
+
+Then deploy only when the user says so.
 
 ## Hand-off
 
-State the version and why, the gate results, the release URL, and what wasn't checked: neither build is opened or installed by this procedure, and both are unsigned. No agent doc changes for a version bump alone.
+State the version and why, the gate results, the release URL, and what wasn't checked: no build is opened or installed by this procedure, and none is signed. No agent doc changes for a version bump alone.

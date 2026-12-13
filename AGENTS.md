@@ -10,7 +10,7 @@ Start with [docs/agents/README.md](docs/agents/README.md), then load only the to
 
 ## Stack and implementation rules
 
-- Rust toolchain pinned in `rust-toolchain.toml`, edition 2024. macOS ships (AppKit, AVFoundation, Core Graphics and Core Text through `objc2` crates); Windows x86_64 is in progress; Linux is in progress (platform core, video and audio through GStreamer loaded at run time, PDF slides through Poppler's command-line tools; no packages yet).
+- Rust toolchain pinned in `rust-toolchain.toml`, edition 2024. macOS ships (AppKit, AVFoundation, Core Graphics and Core Text through `objc2` crates); Windows x86_64 is in progress; Linux is in progress (platform core, video and audio through GStreamer loaded at run time, PDF slides through Poppler's command-line tools; `.deb` and `.tar.gz` packages built by the release workflow, never published yet).
 - **OS code lives only behind the seam** in `src/platform/` (plus the video and print-PDF backend files picked at their `mod`): shared code calls `platform::…` and reads its feature consts, never `cfg(target_os)`; a guard test enforces it ([platform](docs/agents/platform.md)).
 - UI is GPUI with `gpui-kit` components. Use the kit's component (button, input, menu, notification…) before writing your own.
 - Dependencies: prefer crates already in the tree through GPUI (see the comments in `Cargo.toml`); never add a dependency for a few lines.

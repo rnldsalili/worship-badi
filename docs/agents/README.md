@@ -31,7 +31,7 @@ Do not read every doc by default. Search a symbol or path first and read its own
 | User-visible text, `t!`/`tk!`, `locales/`, translations, Language setting, glossary, add a language | [i18n.md](i18n.md) | `src/i18n.rs`, `locales/` |
 | Build, run, tests, clippy, formatting, scratch library, video test, Windows cross-check, building on a Windows PC (toolchain, Smart App Control), building on Linux (packages, no GPU in a VM), CI, project skills | [development.md](development.md) | `Cargo.toml`, `tests/`, `examples/`, `.github/workflows/` |
 | OS calls (dates, times, locale, window tweaks, PDF pages, relaunch), one running copy / single instance, named pipe, Unix socket, feature availability per OS, `cfg(target_os)`, Windows port, Linux port (locale, Wayland layer shell, GStreamer loaded at run time) | [platform.md](platform.md) | `src/platform/` |
-| Release, app bundle, dmg, signing, entitlements, usage descriptions, notarization, bundle id, minimum macOS, app icon, Windows installer (Inno Setup), `.exe` icon/manifest, release workflow | [release.md](../release.md); cutting a version: [release skill](../../.agents/skills/release/SKILL.md) | `scripts/bundle.sh`, `scripts/make-icon.sh`, `scripts/windows/installer.iss`, `assets/icon/`, `.github/workflows/release.yml` |
+| Release, app bundle, dmg, signing, entitlements, usage descriptions, notarization, bundle id, minimum macOS, app icon, Windows installer (Inno Setup), `.exe` icon/manifest, Linux packages (`.deb`, `.tar.gz`, install.sh, `.desktop` file, metainfo, Depends), release workflow | [release.md](../release.md); cutting a version: [release skill](../../.agents/skills/release/SKILL.md) | `scripts/bundle.sh`, `scripts/make-icon.sh`, `scripts/windows/installer.iss`, `scripts/linux/`, `assets/icon/`, `assets/linux/`, `.github/workflows/release.yml` |
 | Landing page, website, `site/`, `PRODUCT.md`, `DESIGN.md`, impeccable | [development.md](development.md#landing-page) | `site/public/` |
 | Update context, classify docs, fix stale information | [maintain-docs skill](../../.agents/skills/maintain-docs/SKILL.md), [documentation.md](documentation.md) | `docs/agents`, `docs/features` |
 
@@ -83,7 +83,7 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | `src/songfile.rs`, `src/songimport/`, `src/backup.rs`, `src/settings/library.rs`, `src/duplicates.rs`, `src/settings/duplicates.rs` | [library-files.md](../features/library-files.md) |
 | `src/i18n.rs`, `locales/`, `build.rs` (its Windows resources: [release.md](../release.md#windows)), `assets/lproj/` | [i18n.md](i18n.md) |
 | `Cargo.toml`, `rust-toolchain.toml`, `.github/workflows/` | [development.md](development.md) |
-| `scripts/`, `assets/icon/`, `assets/logo/`, `.github/workflows/release.yml` | [release.md](../release.md) |
+| `scripts/`, `assets/icon/`, `assets/linux/`, `assets/logo/`, `.github/workflows/release.yml` | [release.md](../release.md) |
 | `site/`, `PRODUCT.md`, `DESIGN.md`, `.impeccable/` | [development.md](development.md#landing-page) |
 | `README.md` (repo root) | User-facing usage; update its *Keys* table and *User guide* when behavior changes |
 

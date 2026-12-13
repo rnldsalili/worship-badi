@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- What software centres show for the .deb (docs/release.md#linux). The id names the .desktop file and the icon. -->
+<component type="desktop-application">
+  <id>org.worshipbadi.WorshipBadi</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Worship Badi</name>
+  <summary>Song lyrics and Bible passages on your church's screen</summary>
+  <summary xml:lang="fil">Mga liriko ng kanta at mga talata ng Bibliya sa screen ng inyong simbahan</summary>
+  <summary xml:lang="es">Letras de canciones y pasajes bíblicos en la pantalla de tu iglesia</summary>
+  <summary xml:lang="pt-BR">Letras de músicas e passagens bíblicas na tela da sua igreja</summary>
+  <summary xml:lang="ko">교회 화면에 찬양 가사와 성경 본문을 띄웁니다</summary>
+  <summary xml:lang="id">Lirik lagu dan bacaan Alkitab di layar gereja Anda</summary>
+  <description>
+    <p>
+      Worship Badi puts song lyrics and Bible passages on the projector during a service, for the volunteer
+      at the computer. Plan the service, load a song, and send each slide to the screen with one key.
+    </p>
+    <ul>
+      <li>Songs with sections, chords and arrangements, and Bibles you import yourself</li>
+      <li>Themes with image and video backgrounds, and pictures, videos, audio and PDFs as slides</li>
+      <li>A stage display for the band, and extra outputs for a lobby screen or a livestream</li>
+      <li>Imports from ProPresenter, EasyWorship, OpenLP, FreeShow, SongSelect, OpenLyrics and ChordPro</li>
+    </ul>
+    <p>
+      It sends nothing anywhere and never updates itself in the middle of a service. It comes with no songs and
+      no Bible text: you bring your own.
+    </p>
+  </description>
+  <launchable type="desktop-id">org.worshipbadi.WorshipBadi.desktop</launchable>
+  <url type="homepage">https://worship.tellbadi.com</url>
+  <url type="bugtracker">https://github.com/rnldsalili/worship-badi/issues</url>
+  <developer id="org.worshipbadi">
+    <name>Ronald Salili</name>
+  </developer>
+  <content_rating type="oars-1.1"/>
+  <provides>
+    <binary>worship-badi</binary>
+  </provides>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">980</display_length>
+  </requires>
+  <categories>
+    <category>Office</category>
+    <category>Presentation</category>
+  </categories>
+</component>

@@ -1,0 +1,23 @@
+[Desktop Entry]
+Type=Application
+Name=Worship Badi
+GenericName=Worship presentation
+GenericName[fil]=Presentasyon para sa pagsamba
+GenericName[es]=Presentación para el culto
+GenericName[pt_BR]=Apresentação para o culto
+GenericName[ko]=예배 프레젠테이션
+GenericName[id]=Presentasi ibadah
+Comment=Song lyrics and Bible passages on your church's screen
+Comment[fil]=Mga liriko ng kanta at mga talata ng Bibliya sa screen ng inyong simbahan
+Comment[es]=Letras de canciones y pasajes bíblicos en la pantalla de tu iglesia
+Comment[pt_BR]=Letras de músicas e passagens bíblicas na tela da sua igreja
+Comment[ko]=교회 화면에 찬양 가사와 성경 본문을 띄웁니다
+Comment[id]=Lirik lagu dan bacaan Alkitab di layar gereja Anda
+Keywords=lyrics;song;Bible;scripture;church;worship;projector;presentation;slides;
+Exec=worship-badi %u
+TryExec=worship-badi
+Icon=org.worshipbadi.WorshipBadi
+Terminal=false
+Categories=Office;Presentation;
+MimeType=x-scheme-handler/worshipbadi;
+StartupWMClass=org.worshipbadi.WorshipBadi

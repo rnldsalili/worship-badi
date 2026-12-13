@@ -1,0 +1,35 @@
+.\" The .deb's manual page (scripts/linux/package.sh).
+.TH WORSHIP-BADI 1 "" "Worship Badi" "User Commands"
+.SH NAME
+worship-badi \- song lyrics and Bible passages on your church's screen
+.SH SYNOPSIS
+.B worship-badi
+.RI [ worshipbadi://command ...]
+.SH DESCRIPTION
+.B worship-badi
+opens the operator window of Worship Badi, which puts song lyrics, Bible passages, pictures, videos and PDFs
+on a projector, a stage display for the band and extra outputs. It is usually started from the app menu.
+.PP
+One copy runs per library. A
+.B worshipbadi://
+link given as an argument, or opened from a browser or a Stream Deck, is passed to the copy already running,
+for example
+.B worship-badi worshipbadi://next
+shows the next slide. A launch with no link brings the running copy forward.
+.SH ENVIRONMENT
+.TP
+.B WORSHIP_BADI_DB
+The library file to use instead of
+.IR $XDG_DATA_HOME/worship-badi/library.db .
+.SH FILES
+.TP
+.I ~/.local/share/worship-badi/
+The library, its media, backups,
+.I crash.log
+and
+.IR errors.log .
+Removing the package leaves them.
+.SH PRIVACY
+Worship Badi sends nothing anywhere: no network calls, telemetry or update checks.
+.SH SEE ALSO
+https://worship.tellbadi.com

@@ -43,7 +43,7 @@ The commands above work unchanged on a Windows PC (first done on Windows 11 x64,
 
 ## Building on Linux
 
-The commands above work unchanged (first done on an aarch64 Arch Linux VM under Hyprland, 2026-12). Linux has the platform core, video and PDF slides ([platform](platform.md)); no packages yet.
+The commands above work unchanged (first done on an aarch64 Arch Linux VM under Hyprland, 2026-12). Linux has the platform core, video and PDF slides ([platform](platform.md)); its packages: [release](../release.md#linux).
 
 - **To build** (Debian/Ubuntu names, as CI installs them): `libasound2-dev libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev`, plus a C compiler and `pkg-config`. Arch has them in `alsa-lib fontconfig freetype2 wayland libxkbcommon libxkbcommon-x11 libxcb`. GStreamer is not needed to build (it is loaded at run time); the video test needs it and `ffmpeg`.
 - **To run:** the same libraries' runtime packages, a Vulkan driver (`mesa-vulkan-drivers`, Arch `vulkan-*`) or EGL/GLES, and fonts; print's tests need Noto Sans and a Hangul font (`fonts-noto-core fonts-noto-cjk`).
