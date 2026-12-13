@@ -934,8 +934,8 @@ mod tests {
         }
         let blue = theme(&a, "Blue", 0x0000ff, Background::Image(media.join("dawn.jpg")));
         let add = |path: &str| {
-            let m = Media { id: 0, name: path.into(), path: media.join(path), kind: MediaKind::Image, duration_ms: 0, pages: 0 };
-            a.add_media(&m).unwrap()
+            let file = media.join(path);
+            a.add_media(&Media { id: 0, name: path.into(), path: file, kind: MediaKind::Image, duration_ms: 0, pages: 0 }).unwrap()
         };
         let ids = vec![add("zebra.txt"), add("sub/dawn.jpg"), add("gone.png")];
         let service = a.create_service("Sunday").unwrap();

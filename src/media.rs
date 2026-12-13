@@ -355,7 +355,7 @@ mod tests {
         _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir)?;
         // 400 x 200, the left half black; EXIF says turn it a quarter clockwise (orientation 6).
-        let photo = image::RgbImage::from_fn(400, 200, |x, _| if x < 200 { [0, 0, 0].into() } else { [255, 255, 255].into() });
+        let photo = image::RgbImage::from_fn(400, 200, |x, _| image::Rgb(if x < 200 { [0; 3] } else { [255; 3] }));
         let exif = b"II\x2a\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00\x06\x00\x00\x00\x00\x00\x00\x00";
         let mut jpeg = vec![];
         let mut encoder = JpegEncoder::new(&mut jpeg);
