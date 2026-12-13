@@ -30,6 +30,7 @@ Read when: startup, windows, app-wide state, how a change reaches the output, lo
 ## Current contracts
 
 - Single-threaded UI: `Db` is a plain `rusqlite::Connection` behind `Rc`, used on the main thread only. Do not move it to background tasks without changing that.
+- **Closing the operator window quits** (macOS and Windows): the `Operator` entity's `on_release` calls `cx.quit()`, which closes every output, stage and Settings window. So nothing outside the operator window may hold a strong `Entity<Operator>`: `main`'s URL task and the stage hold a `WeakEntity`. A strong one kept a covered projector up with no window to close it from. Closing any other window never quits.
 - Output windows are created and dropped by the operator (`toggle_output`, `sync_output` when a display comes or goes, `outputs_changed` after Settings → Outputs), one per enabled output. The stage display window likewise (`sync_stage`); it only reads operator state ([stage](../features/stage.md)). The Settings window is a singleton tracked by the `SettingsWindow` global.
 - Errors the operator should see go through the window's `report` helper (logs, then shows a notification). Errors with no user action (e.g. recording song usage) are `log::error!` only.
 

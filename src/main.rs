@@ -106,7 +106,8 @@ fn main() -> anyhow::Result<()> {
         cx.spawn(async move |cx| {
             use futures::StreamExt as _;
             let (window, operator) = match opened.await {
-                Ok(opened) => opened,
+                // Weak: closing the operator window must release it, and its release quits the app.
+                Ok((window, operator)) => (window, operator.downgrade()),
                 Err(e) => return log::error!("{e:#}"),
             };
             while let Some(urls) = url_rx.next().await {
@@ -116,7 +117,7 @@ fn main() -> anyhow::Result<()> {
                         window.activate_window();
                     }
                     for url in urls {
-                        operator.update(cx, |op, cx| op.open_url(&url, window, cx));
+                        _ = operator.update(cx, |op, cx| op.open_url(&url, window, cx));
                     }
                 });
             }

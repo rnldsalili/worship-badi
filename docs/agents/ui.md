@@ -26,7 +26,7 @@ Read when: the operator window, key bindings, slide list, cue and live, the Sett
 
 ## Key bindings
 
-- Actions are declared with `actions!` and bound in `operator::bind_keys` (and each module's `bind_keys` it calls), `settings::init` and `main` (⌘Q, Mac only: elsewhere the close button and Alt+F4 quit, and Ctrl+Q is too easy to hit mid-service).
+- Actions are declared with `actions!` and bound in `operator::bind_keys` (and each module's `bind_keys` it calls), `settings::init` and `main` (⌘Q, Mac only: elsewhere the operator window's close button and Alt+F4 quit ([architecture](architecture.md#current-contracts)), and Ctrl+Q is too easy to hit mid-service).
 - **⌘ keys are written `secondary-…`** (⌘ on macOS, Ctrl on Windows and Linux) and bound with `operator::binding(keys, action, context, cx)`: `KeyBinding::new` panics on `secondary-`. The drift test fails on a `cmd-` binding (except Quit) or a `secondary-` one made with `KeyBinding::new`. No Windows clash: gpui-kit inputs use Ctrl+A/C/V/X/Z/Y/H/[/]/./arrows/Home/End there, and Ctrl+F is the input's Search exactly as ⌘F is on the Mac.
 - **Labels follow the OS:** `shortcuts::format_key` shows "⌘⇧O" / "Command Shift O" when `platform::MAC_CONVENTIONS`, else "Ctrl+Shift+O" / "Control Shift O" (Alt for Option); the sheet, its search and every tooltip use it through `key_label` ([i18n](i18n.md#writing-strings-in-code)). Palette rows with an action get their key from gpui-kit, which formats per OS itself.
 - A `SHORTCUTS` row for a feature this system may lack uses `row_if(platform::…)`: the sheet leaves it out (Listener, captions, Print, Quit), while the drift test still checks it.
