@@ -251,8 +251,13 @@ impl Operator {
                 window.push_notification(Notification::warning(message), cx);
             }
         }
+        // Shown captions redraw through `set_layers`.
         self.refresh_captions(cx);
-        cx.notify();
+        // Words heard and the queue they add to show only on the Listen tab: a word said while another
+        // tab shows changes nothing on screen.
+        if !matches!(event, SpeechEvent::Partial(_)) || self.tab == TAB {
+            cx.notify();
+        }
     }
 
     /// A request ended: its last words count, then the next request starts, unless requests keep

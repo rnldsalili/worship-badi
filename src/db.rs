@@ -203,6 +203,8 @@ pub struct Db {
     conn: rusqlite::Connection,
     /// Where imported backgrounds are copied (see `media_dir`).
     media: PathBuf,
+    /// Song writes since opening (`song_writes`).
+    song_writes: std::cell::Cell<u64>,
 }
 
 /// The first release's whole schema, run in a transaction with the theme seeding (see `init`).
@@ -480,7 +482,18 @@ impl Db {
         }
         // Migrations go here in order, each `if version < n { conn.execute_batch(MIGRATE_Vn)?; }`:
         // a new library runs them too, on top of `SCHEMA_V1`.
-        Ok(Db { conn, media })
+        Ok(Db { conn, media, song_writes: Default::default() })
+    }
+
+    /// Counts saved, deleted and merged songs and deleted themes (whose songs lose their theme)
+    /// since opening, from any window: the operator reads its song list again when it moved. A
+    /// write that rolls back (a merge's dry run) counts too; that costs one needless read.
+    pub fn song_writes(&self) -> u64 {
+        self.song_writes.get()
+    }
+
+    fn wrote_songs(&self) {
+        self.song_writes.set(self.song_writes.get() + 1);
     }
 
     /// Songs matching every word of `query` as a word prefix in the title, alternate title,
@@ -488,13 +501,19 @@ impl Db {
     /// Ranked: title starts with the query, title has every word, the other fields (lyrics left
     /// out) have every word, lyrics needed; then by title.
     pub fn search_songs(&self, query: &str) -> Result<Vec<Song>> {
+        self.search_songs_up_to(query, usize::MAX)
+    }
+
+    /// The first `limit` songs `search_songs` finds, read alone (the ⌘K palette shows a few).
+    pub fn search_songs_up_to(&self, query: &str, limit: usize) -> Result<Vec<Song>> {
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         let Some(words) = fts_prefix_query(query) else {
             if !query.trim().is_empty() {
                 return Ok(vec![]);
             }
-            let sql = format!("SELECT {SONG_COLUMNS} FROM songs ORDER BY title COLLATE NOCASE");
+            let sql = format!("SELECT {SONG_COLUMNS} FROM songs ORDER BY title COLLATE NOCASE LIMIT ?1");
             let mut stmt = self.conn.prepare(&sql)?;
-            let rows = stmt.query_map([], song_row)?;
+            let rows = stmt.query_map([limit], song_row)?;
             return self.with_arrangements(rows.collect::<rusqlite::Result<_>>()?);
         };
         let starts = format!("{}%", like_escape(&query.split_whitespace().collect::<Vec<_>>().join(" ")));
@@ -506,11 +525,12 @@ impl Db {
                  WHEN songs.id IN (SELECT rowid FROM songs_fts WHERE songs_fts MATCH ?3) THEN 1
                  WHEN songs.id IN (SELECT rowid FROM songs_fts WHERE songs_fts MATCH ?4) THEN 2
                  ELSE 3
-             END, songs.title COLLATE NOCASE"
+             END, songs.title COLLATE NOCASE
+             LIMIT ?5"
         ))?;
         let title = format!("{{title}} : ({words})");
         let fields = format!("{{title alt_title author tags songbook_number}} : ({words})");
-        let rows = stmt.query_map(params![words, starts, title, fields], song_row)?;
+        let rows = stmt.query_map(params![words, starts, title, fields, limit], song_row)?;
         self.with_arrangements(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -579,6 +599,7 @@ impl Db {
         let saved = self.write_song(song).and_then(|id| self.write_arrangements(id, &song.arrangements).map(|()| id));
         let end = if saved.is_ok() { "RELEASE save_song" } else { "ROLLBACK TO save_song; RELEASE save_song" };
         self.conn.execute_batch(end)?;
+        self.wrote_songs();
         saved
     }
 
@@ -659,6 +680,7 @@ impl Db {
         let deleted = deleted.map_err(Into::into).and_then(|_| index_song(&self.conn, id, "", ""));
         let end = if deleted.is_ok() { "RELEASE delete_song" } else { "ROLLBACK TO delete_song; RELEASE delete_song" };
         self.conn.execute_batch(end)?;
+        self.wrote_songs();
         deleted
     }
 
@@ -890,15 +912,16 @@ impl Db {
         Ok(())
     }
 
-    /// Notes that `song` was shown on the output today (local date).
+    /// Notes that `song` was shown on the output today (local date). True when that is new: its
+    /// first showing today.
     // shortcut: once per song per day, so two services on one day count as one; upgrade to a per-service count if churches ask.
-    pub fn record_song_use(&self, song: &Song) -> Result<()> {
-        self.conn.execute(
+    pub fn record_song_use(&self, song: &Song) -> Result<bool> {
+        let added = self.conn.execute(
             "INSERT OR IGNORE INTO song_usage (song_id, day, title, author, copyright, ccli)
              VALUES (?1, date('now', 'localtime'), ?2, ?3, ?4, ?5)",
             params![song.id, song.title, song.author, song.copyright, song.ccli],
         )?;
-        Ok(())
+        Ok(added == 1)
     }
 
     /// The schema version, which every migration in `init` has brought up to date.
@@ -1189,6 +1212,7 @@ impl Db {
             )?;
         }
         tx.commit()?;
+        self.wrote_songs();
         Ok(())
     }
 
@@ -1484,12 +1508,38 @@ mod tests {
     }
 
     #[test]
+    fn song_writes_count_every_change_to_songs() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let mut seen = db.song_writes();
+        let mut moved = || std::mem::replace(&mut seen, db.song_writes()) != db.song_writes();
+        let a = db.save_song(&song("A", "a"))?;
+        assert!(moved());
+        assert_eq!(db.add_songs(&[song("B", "b"), song("A", "a")])?, 1);
+        assert!(moved());
+        let b = db.search_songs("b")?[0].id;
+        db.merge_songs(a, &[b], true)?;
+        assert!(moved());
+        db.delete_song(a)?;
+        assert!(moved());
+        let theme = db.save_theme(&Theme { id: 0, name: "Spare".into(), ..Theme::default() })?;
+        db.delete_theme(theme)?;
+        assert!(moved());
+        let c = Song { id: db.save_song(&song("C", "c"))?, ..song("C", "c") };
+        assert!(moved());
+        // Reading and recording a use change no song.
+        db.search_songs("")?;
+        db.record_song_use(&c)?;
+        assert!(!moved());
+        Ok(())
+    }
+
+    #[test]
     fn song_usage_once_per_day_and_csv() -> Result<()> {
         let db = Db::open_in_memory()?;
         let title = "Holy, \"Holy\"";
         let s = Song { id: db.save_song(&song(title, ""))?, title: title.into(), ccli: "1234".into(), ..Default::default() };
-        db.record_song_use(&s)?;
-        db.record_song_use(&s)?;
+        assert!(db.record_song_use(&s)?);
+        assert!(!db.record_song_use(&s)?);
         // The history outlives the song.
         db.delete_song(s.id)?;
         let csv = db.song_usage_csv()?;
@@ -2153,6 +2203,9 @@ mod tests {
         // Several words: every one must be in the title for the title bands.
         assert_eq!(titles(db.search_songs("holy spir")?), ["Holy Spirit"]);
         assert_eq!(titles(db.search_songs("lord holy")?), ["Above"]);
+        // A limit keeps the first of the same order, blank query too.
+        assert_eq!(titles(db.search_songs_up_to("holy", 3)?), ["Holy Spirit", "holy, holy, holy", "Is He holy"]);
+        assert_eq!(titles(db.search_songs_up_to("", 2)?), titles(db.search_songs("")?)[..2]);
         Ok(())
     }
 

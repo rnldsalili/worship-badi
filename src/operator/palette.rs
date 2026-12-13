@@ -119,7 +119,7 @@ impl Operator {
         let query = query.trim();
         let songs = match query {
             "" => vec![],
-            q => self.db.search_songs(q).inspect_err(|e| log::error!("{e:#}")).unwrap_or_default(),
+            q => self.db.search_songs_up_to(q, MAX_HITS).inspect_err(|e| log::error!("{e:#}")).unwrap_or_default(),
         };
         let passages = match self.bibles.get(self.bible_ix) {
             Some(_) if query.is_empty() => vec![],
@@ -146,7 +146,7 @@ impl Operator {
         };
         if let Some(p) = &mut self.palette {
             p.query = query.to_string();
-            p.songs = songs.into_iter().take(MAX_HITS).collect();
+            p.songs = songs;
             p.passages = passages;
         }
         cx.notify();

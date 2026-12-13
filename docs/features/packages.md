@@ -49,7 +49,7 @@ A `.wbservice` file carries one service with everything it needs, so a worship l
 - Offered: `.wbservice` files and the song files `songimport::expand` takes from a folder (what Settings → Library → Import reads), directly in the folder, hidden files skipped, newest first. `fresh` drops files whose name, size and modification time (ms) are remembered.
 - Import (a package through `import_package`, remembered once imported; a song file through `settings::import_song_files`, remembered at once) or Dismiss remembers the file in `inbox_seen` (JSON, the newest 500). A file saved again with a new size or time is offered again.
 - **The app never deletes, moves or writes files in the inbox folder.** A missing or unreadable folder is logged and shown once per run (again after the setting changes).
-- The menu is rendered from the `Inbox` global; checks redraw the operator window with `window.refresh()`. It shows only while a folder is set, with a kit `Badge` counting new files.
+- The menu is rendered from the `Inbox` global; a check redraws the operator window (`window.refresh()`) only when whether a folder is set or the files offered changed (`Inbox.drawn`). It shows only while a folder is set, with a kit `Badge` counting new files.
 
 ## Tests and verification
 

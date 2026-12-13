@@ -164,7 +164,8 @@ pub struct Operator {
 
     song_search: Entity<InputState>,
     songs: Vec<Song>,
-    song_scroll: ScrollHandle,
+    /// The song list's rows, one per song in `songs` (`songs::reset_song_rows`).
+    song_rows: ListState,
     song: Option<Song>,
     editor: Option<songs::SongEditor>,
     song_list: songs::SongList,
@@ -277,10 +278,13 @@ impl Operator {
         .detach();
         cx.on_release(|_, cx| cx.quit()).detach();
         let prefs = cx.global::<Library>().prefs.clone();
-        // Settings also notifies after adding songs (an import) or merging duplicates, hence the reload.
+        // Settings also notifies after adding songs (an import), merging duplicates or deleting a theme
+        // (its songs lose it): the song list is read again only then, not on every slider tick.
         cx.observe_in(&prefs, window, |this, _, window, cx| {
             this.follow_merged_songs(window, cx);
-            this.reload_songs(cx);
+            if this.db.song_writes() != this.song_list.writes {
+                this.reload_songs(cx);
+            }
             this.restyle(cx);
             // Locked: outputs open, close and change look when unlocking.
             if !this.output_locked {
@@ -311,7 +315,8 @@ impl Operator {
             tab: 0,
             song_search,
             songs: vec![],
-            song_scroll: ScrollHandle::new(),
+            // Every row measured after each change, so Up/Down can scroll exactly to one out of view.
+            song_rows: ListState::new(0, ListAlignment::Top, px(200.)).measure_all(),
             song: None,
             editor: None,
             song_list: songs::SongList::default(),
@@ -515,13 +520,13 @@ impl Operator {
         // Only what reaches the screen counts for the CCLI report; unsaved songs have no id.
         if let Some(song) = self.song.as_ref().filter(|s| s.id != 0)
             && self.output_open(cx)
-            && let Err(e) = self.db.record_song_use(song)
         {
-            log::error!("can't record song use: {e:#}");
-        }
-        // The song list shows when each song was last shown.
-        if self.song.is_some() {
-            self.refresh_last_shown();
+            match self.db.record_song_use(song) {
+                // The song list shows when each song was last shown: new only at its first showing today.
+                Ok(true) => self.refresh_last_shown(),
+                Ok(false) => {}
+                Err(e) => log::error!("can't record song use: {e:#}"),
+            }
         }
         self.live_ix = Some(ix);
         self.live_item = self.loaded_item;

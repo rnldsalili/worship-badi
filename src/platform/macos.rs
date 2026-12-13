@@ -49,33 +49,22 @@ pub fn utc_offset(at: f64) -> i64 {
 
 /// The date at `at` (Unix seconds, local time zone) in `style`, without a time.
 pub fn date(at: f64, style: DateStyle, locale: Option<&str>) -> String {
-    let formatter = formatter(locale);
-    formatter.setDateStyle(match style {
-        DateStyle::Medium => NSDateFormatterStyle::MediumStyle,
-        DateStyle::Long => NSDateFormatterStyle::LongStyle,
-        DateStyle::Full => NSDateFormatterStyle::FullStyle,
-    });
-    formatter.setTimeStyle(NSDateFormatterStyle::NoStyle);
-    formatter.stringFromDate(&NSDate::dateWithTimeIntervalSince1970(at)).to_string()
+    formatter(Kind::Date(style), locale).stringFromDate(&NSDate::dateWithTimeIntervalSince1970(at)).to_string()
 }
 
 /// The date at `at` short with its weekday ("Sun 13 Dec"), with the year when `with_year`.
 pub fn weekday_date(at: f64, with_year: bool, locale: Option<&str>) -> String {
-    // The locale goes in before the template, which it localizes.
-    let formatter = formatter(locale);
-    let template = if with_year { "EEEdMMMy" } else { "EEEdMMM" };
-    formatter.setLocalizedDateFormatFromTemplate(&NSString::from_str(template));
-    formatter.stringFromDate(&NSDate::dateWithTimeIntervalSince1970(at)).to_string()
+    formatter(Kind::Weekday(with_year), locale).stringFromDate(&NSDate::dateWithTimeIntervalSince1970(at)).to_string()
 }
 
 /// The time of day at `at`, short style ("10:00 AM", "10:00").
 pub fn short_time(at: f64, locale: Option<&str>) -> String {
-    time_formatter(locale).stringFromDate(&NSDate::dateWithTimeIntervalSince1970(at)).to_string()
+    formatter(Kind::Time, locale).stringFromDate(&NSDate::dateWithTimeIntervalSince1970(at)).to_string()
 }
 
 /// Whether `locale` writes times on a 12-hour clock (its pattern has an AM/PM field).
 pub fn twelve_hour(locale: Option<&str>) -> bool {
-    time_formatter(locale).dateFormat().to_string().contains('a')
+    formatter(Kind::Time, locale).dateFormat().to_string().contains('a')
 }
 
 /// Whether the Mac's region measures in metric (A4 paper) rather than US units (Letter).
@@ -90,22 +79,69 @@ pub fn language_name(tag: &str) -> String {
     if name.is_empty() { tag.to_string() } else { name }
 }
 
-/// A formatter in `locale`; None = the Mac's own locale, its preferences (a 24-hour clock…) included.
-fn formatter(locale: Option<&str>) -> Retained<NSDateFormatter> {
-    let formatter = NSDateFormatter::new();
-    let locale = match locale {
-        Some(id) => NSLocale::localeWithLocaleIdentifier(&NSString::from_str(id)),
-        None => NSLocale::currentLocale(),
-    };
-    formatter.setLocale(Some(&locale));
-    formatter
+/// What a formatter writes: `date` in a style, `weekday_date` with or without the year, `short_time`.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Date(DateStyle),
+    Weekday(bool),
+    Time,
 }
 
-fn time_formatter(locale: Option<&str>) -> Retained<NSDateFormatter> {
-    let formatter = formatter(locale);
-    formatter.setDateStyle(NSDateFormatterStyle::NoStyle);
-    formatter.setTimeStyle(NSDateFormatterStyle::ShortStyle);
-    formatter
+/// A formatter made once and the Mac's locale and time zone it was made under (kept alive, so a
+/// new one is never at the same address).
+struct Cached {
+    kind: Kind,
+    locale: Option<String>,
+    mac: Retained<NSLocale>,
+    zone: Retained<NSTimeZone>,
+    formatter: Retained<NSDateFormatter>,
+}
+
+thread_local! {
+    static FORMATTERS: std::cell::RefCell<Vec<Cached>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// A formatter for `kind` in `locale`; None = the Mac's own locale, its preferences (a 24-hour
+/// clock…) included. Making one is slow and service rows and the stage clock ask often, so each is
+/// made once and reused while Foundation hands out the same current locale and default time zone
+/// it was made with: it makes new ones when the region, clock, calendar or time zone change.
+fn formatter(kind: Kind, locale: Option<&str>) -> Retained<NSDateFormatter> {
+    let (mac, zone) = (NSLocale::currentLocale(), NSTimeZone::defaultTimeZone());
+    FORMATTERS.with_borrow_mut(|cache| {
+        cache.retain(|c| std::ptr::eq(&*c.mac, &*mac) && std::ptr::eq(&*c.zone, &*zone));
+        if let Some(c) = cache.iter().find(|c| c.kind == kind && c.locale.as_deref() == locale) {
+            return c.formatter.clone();
+        }
+        // A new formatter takes the default time zone, `zone`.
+        let formatter = NSDateFormatter::new();
+        let in_locale = match locale {
+            Some(id) => NSLocale::localeWithLocaleIdentifier(&NSString::from_str(id)),
+            None => mac.clone(),
+        };
+        // The locale goes in before a template, which it localizes.
+        formatter.setLocale(Some(&in_locale));
+        match kind {
+            Kind::Date(style) => {
+                formatter.setDateStyle(match style {
+                    DateStyle::Medium => NSDateFormatterStyle::MediumStyle,
+                    DateStyle::Long => NSDateFormatterStyle::LongStyle,
+                    DateStyle::Full => NSDateFormatterStyle::FullStyle,
+                });
+                formatter.setTimeStyle(NSDateFormatterStyle::NoStyle);
+            }
+            Kind::Weekday(with_year) => {
+                let template = if with_year { "EEEdMMMy" } else { "EEEdMMM" };
+                formatter.setLocalizedDateFormatFromTemplate(&NSString::from_str(template));
+            }
+            Kind::Time => {
+                formatter.setDateStyle(NSDateFormatterStyle::NoStyle);
+                formatter.setTimeStyle(NSDateFormatterStyle::ShortStyle);
+            }
+        }
+        let locale = locale.map(str::to_string);
+        cache.push(Cached { kind, locale, mac, zone, formatter: formatter.clone() });
+        formatter
+    })
 }
 
 // ---- the system -------------------------------------------------------------------------
@@ -283,4 +319,54 @@ fn render_page(page: &CGPDFPage, fit: (f32, f32)) -> Result<image::RgbaImage> {
         CGContext::draw_pdf_page(cg, Some(page));
     }
     image::RgbaImage::from_raw(w as u32, h as u32, pixels).context("bitmap of the wrong size")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DateStyle, Kind, NSDate, NSDateFormatter, NSDateFormatterStyle, NSLocale, NSString, Retained, formatter};
+
+    /// A formatter made the way each call made one before they were cached.
+    fn fresh(locale: Option<&str>) -> Retained<NSDateFormatter> {
+        let f = NSDateFormatter::new();
+        let locale = match locale {
+            Some(id) => NSLocale::localeWithLocaleIdentifier(&NSString::from_str(id)),
+            None => NSLocale::currentLocale(),
+        };
+        f.setLocale(Some(&locale));
+        f
+    }
+
+    #[test]
+    fn cached_formatters_write_what_fresh_ones_did() {
+        let write = |f: &NSDateFormatter, at: f64| f.stringFromDate(&NSDate::dateWithTimeIntervalSince1970(at)).to_string();
+        let styles = [
+            (DateStyle::Medium, NSDateFormatterStyle::MediumStyle),
+            (DateStyle::Long, NSDateFormatterStyle::LongStyle),
+            (DateStyle::Full, NSDateFormatterStyle::FullStyle),
+        ];
+        // Twice round, kinds interleaved: a reused formatter writes what a new one did.
+        for _ in 0..2 {
+            for locale in [None, Some("es_PH"), Some("en_US"), Some("en_GB"), Some("fil_PH")] {
+                for at in [0., 1_765_620_000., 1_783_000_000.5] {
+                    for (style, ns) in styles {
+                        let f = fresh(locale);
+                        f.setDateStyle(ns);
+                        f.setTimeStyle(NSDateFormatterStyle::NoStyle);
+                        assert_eq!(super::date(at, style, locale), write(&f, at));
+                    }
+                    for (with_year, template) in [(false, "EEEdMMM"), (true, "EEEdMMMy")] {
+                        let f = fresh(locale);
+                        f.setLocalizedDateFormatFromTemplate(&NSString::from_str(template));
+                        assert_eq!(super::weekday_date(at, with_year, locale), write(&f, at));
+                    }
+                    let f = fresh(locale);
+                    f.setDateStyle(NSDateFormatterStyle::NoStyle);
+                    f.setTimeStyle(NSDateFormatterStyle::ShortStyle);
+                    assert_eq!(super::short_time(at, locale), write(&f, at));
+                    assert_eq!(super::twelve_hour(locale), f.dateFormat().to_string().contains('a'));
+                }
+                assert!(std::ptr::eq(&*formatter(Kind::Time, locale), &*formatter(Kind::Time, locale)));
+            }
+        }
+    }
 }
