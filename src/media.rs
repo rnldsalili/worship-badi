@@ -57,7 +57,17 @@ impl MediaKind {
         match self {
             MediaKind::Image => true,
             MediaKind::Video | MediaKind::Audio => crate::platform::video_plays(),
-            MediaKind::Pdf => crate::platform::PDF_SLIDES,
+            MediaKind::Pdf => crate::platform::pdf_slides(),
+        }
+    }
+
+    /// Why this system can't show or play the kind, naming what to install, where it can say
+    /// (`platform::video_missing`, `pdf_missing`); None when it can, or can't name it.
+    pub fn missing(self) -> Option<String> {
+        match self {
+            MediaKind::Image => None,
+            MediaKind::Video | MediaKind::Audio => crate::platform::video_missing(),
+            MediaKind::Pdf => crate::platform::pdf_missing(),
         }
     }
 }
@@ -448,7 +458,7 @@ mod tests {
         let pdf = dir.join("slides.pdf");
         std::fs::write(&pdf, slides_pdf())?;
         let out = dir.join("pages");
-        if !crate::platform::PDF_SLIDES {
+        if !crate::platform::pdf_slides() {
             assert!(render_pages(&pdf, &out).is_err());
             return Ok(std::fs::remove_dir_all(&dir)?);
         }

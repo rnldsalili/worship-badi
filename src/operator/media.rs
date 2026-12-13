@@ -458,8 +458,20 @@ impl Operator {
         // Refused now rather than added and never shown.
         let (files, unavailable): (Vec<_>, Vec<_>) =
             files.into_iter().partition(|p| MediaKind::of(p).is_some_and(MediaKind::available));
-        if !unavailable.is_empty() {
-            let message = t!("Not added: %{names}. They can't be shown or played on this system yet.", names = names(&unavailable));
+        // One message per reason, naming what to install where the system can say.
+        let mut refused: Vec<(Option<String>, Vec<PathBuf>)> = vec![];
+        for path in unavailable {
+            let reason = MediaKind::of(&path).and_then(MediaKind::missing);
+            match refused.iter_mut().find(|(r, _)| *r == reason) {
+                Some((_, paths)) => paths.push(path),
+                None => refused.push((reason, vec![path])),
+            }
+        }
+        for (reason, paths) in refused {
+            let message = match reason {
+                Some(reason) => t!("Not added: %{names}. %{reason}", names = names(&paths), reason = reason),
+                None => t!("Not added: %{names}. They can't be shown or played on this system yet.", names = names(&paths)),
+            };
             window.push_notification(Notification::warning(message), cx);
         }
         if files.is_empty() {
@@ -875,7 +887,13 @@ impl Operator {
                             .context_menu(menu)
                     }))
                     .when(empty, |d| {
-                        let body = t!("Add images, videos, audio or PDFs, or drop them here.");
+                        // Only the kinds this system can show or play.
+                        let body = match (MediaKind::Video.available(), MediaKind::Pdf.available()) {
+                            (true, true) => t!("Add images, videos, audio or PDFs, or drop them here."),
+                            (true, false) => t!("Add images, videos or audio, or drop them here."),
+                            (false, true) => t!("Add images or PDFs, or drop them here."),
+                            (false, false) => t!("Add images, or drop them here."),
+                        };
                         let add = Button::new("first-media")
                             .icon(IconName::Plus)
                             .label(t!("Add media…"))

@@ -1054,11 +1054,13 @@ impl ThemesPage {
                     Some((Media::Image, _)) => 1,
                     Some((Media::Video, _)) => 2,
                 };
-                // Where videos can't play (`platform::video_plays`), the Video tab is greyed out and says why.
+                // Where videos can't play (`platform::video_plays`), the Video tab is greyed out and says why,
+                // naming what to install where the system can (`platform::video_missing`).
                 let plays = crate::platform::video_plays();
                 let video_tab = Tab::new().label(t!("Video")).disabled(!plays);
                 let video_tab = video_tab.when(!plays, |tab| {
-                    let tip = SharedString::from(t!("Videos can't play on this system yet."));
+                    let tip = crate::platform::video_missing().unwrap_or_else(|| t!("Videos can't play on this system yet.").into());
+                    let tip = SharedString::from(tip);
                     tab.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                 });
                 let tabs = TabBar::new("background-kind")

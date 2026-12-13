@@ -46,6 +46,27 @@ pub fn video_plays() -> bool {
     VIDEO
 }
 
+/// Whether the media bin's PDFs work: `PDF_SLIDES`, where the backend is part of the system. Linux's own
+/// checks at run time that Poppler's tools are installed.
+#[cfg(not(target_os = "linux"))]
+pub fn pdf_slides() -> bool {
+    PDF_SLIDES
+}
+
+/// Why the media bin refuses videos and audio, naming what to install; None where nothing can be named
+/// (the media bin then says they can't play on this system yet). Linux's own names GStreamer.
+#[cfg(not(target_os = "linux"))]
+pub fn video_missing() -> Option<String> {
+    None
+}
+
+/// Why the media bin refuses PDFs, naming what to install; None where nothing can be named. Linux's
+/// own names Poppler's tools.
+#[cfg(not(target_os = "linux"))]
+pub fn pdf_missing() -> Option<String> {
+    None
+}
+
 /// Now, in seconds since 1970 (UTC).
 pub fn now() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0., |d| d.as_secs_f64())

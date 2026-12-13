@@ -1027,6 +1027,13 @@ _version: 2
   pt-BR: "Não adicionado: %{names}. Ainda não podem ser exibidos nem reproduzidos neste sistema."
   ko: "추가하지 않음: %{names}. 이 시스템에서는 아직 표시하거나 재생할 수 없습니다."
   id: "Tidak ditambahkan: %{names}. Belum dapat ditampilkan atau diputar di sistem ini."
+"Not added: %{names}. %{reason}":
+  en: "Not added: %{names}. %{reason}"
+  fil: "Hindi naidagdag: %{names}. %{reason}"
+  es: "No se agregó: %{names}. %{reason}"
+  pt-BR: "Não adicionado: %{names}. %{reason}"
+  ko: "추가하지 않음: %{names}. %{reason}"
+  id: "Tidak ditambahkan: %{names}. %{reason}"
 "Added 1 file to the media bin.":
   en: "Added 1 file to the media bin."
   fil: "Naidagdag ang 1 file sa media bin."
@@ -1258,6 +1265,27 @@ _version: 2
   pt-BR: "Adicione imagens, vídeos, áudio ou PDFs, ou solte-os aqui."
   ko: "이미지, 동영상, 오디오, PDF를 추가하거나 여기에 끌어다 놓으세요."
   id: "Tambahkan gambar, video, audio, atau PDF, atau letakkan di sini."
+"Add images, videos or audio, or drop them here.":
+  en: "Add images, videos or audio, or drop them here."
+  fil: "Magdagdag ng larawan, video o audio, o i-drop dito."
+  es: "Agrega imágenes, videos o audio, o suéltalos aquí."
+  pt-BR: "Adicione imagens, vídeos ou áudio, ou solte-os aqui."
+  ko: "이미지, 동영상, 오디오를 추가하거나 여기에 끌어다 놓으세요."
+  id: "Tambahkan gambar, video, atau audio, atau letakkan di sini."
+"Add images or PDFs, or drop them here.":
+  en: "Add images or PDFs, or drop them here."
+  fil: "Magdagdag ng larawan o PDF, o i-drop dito."
+  es: "Agrega imágenes o PDF, o suéltalos aquí."
+  pt-BR: "Adicione imagens ou PDFs, ou solte-os aqui."
+  ko: "이미지나 PDF를 추가하거나 여기에 끌어다 놓으세요."
+  id: "Tambahkan gambar atau PDF, atau letakkan di sini."
+"Add images, or drop them here.":
+  en: "Add images, or drop them here."
+  fil: "Magdagdag ng larawan, o i-drop dito."
+  es: "Agrega imágenes o suéltalas aquí."
+  pt-BR: "Adicione imagens ou solte-as aqui."
+  ko: "이미지를 추가하거나 여기에 끌어다 놓으세요."
+  id: "Tambahkan gambar, atau letakkan di sini."
 "Add media…":
   en: "Add media…"
   fil: "Magdagdag ng media…"

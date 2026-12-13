@@ -471,3 +471,18 @@ _version: 2
   pt-BR: "O arquivo contém %{name}, que é um link ou aponta para fora dele, por isso não foi aberto."
   ko: "파일 안의 %{name} 항목이 링크이거나 파일 밖을 가리켜서 열지 않았습니다."
   id: "File ini berisi %{name}, yang berupa tautan atau mengarah ke luar file, jadi tidak dibuka."
+# platform/linux.rs, platform/linux_pdf.rs: what the media bin needs installed
+"Videos and audio need GStreamer and its base plugins, which aren't installed on this system.":
+  en: "Videos and audio need GStreamer and its base plugins, which aren't installed on this system."
+  fil: "Kailangan ng mga video at audio ang GStreamer at ang mga base plugin nito, na hindi naka-install sa system na ito."
+  es: "Los videos y el audio necesitan GStreamer y sus complementos base, que no están instalados en este sistema."
+  pt-BR: "Vídeos e áudio precisam do GStreamer e de seus plugins básicos, que não estão instalados neste sistema."
+  ko: "동영상과 오디오를 재생하려면 GStreamer와 기본 플러그인이 필요하지만 이 시스템에 설치되어 있지 않습니다."
+  id: "Video dan audio memerlukan GStreamer beserta plugin dasarnya, yang tidak terpasang di sistem ini."
+"PDFs need Poppler's command-line tools (pdfinfo and pdftoppm), which aren't installed on this system.":
+  en: "PDFs need Poppler's command-line tools (pdfinfo and pdftoppm), which aren't installed on this system."
+  fil: "Kailangan ng mga PDF ang mga command-line tool ng Poppler (pdfinfo at pdftoppm), na hindi naka-install sa system na ito."
+  es: "Los PDF necesitan las herramientas de línea de comandos de Poppler (pdfinfo y pdftoppm), que no están instaladas en este sistema."
+  pt-BR: "PDFs precisam das ferramentas de linha de comando do Poppler (pdfinfo e pdftoppm), que não estão instaladas neste sistema."
+  ko: "PDF를 표시하려면 Poppler의 명령줄 도구(pdfinfo, pdftoppm)가 필요하지만 이 시스템에 설치되어 있지 않습니다."
+  id: "PDF memerlukan alat baris perintah Poppler (pdfinfo dan pdftoppm), yang tidak terpasang di sistem ini."

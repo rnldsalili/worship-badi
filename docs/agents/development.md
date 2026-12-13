@@ -43,7 +43,7 @@ The commands above work unchanged on a Windows PC (first done on Windows 11 x64,
 
 ## Building on Linux
 
-The commands above work unchanged (first done on an aarch64 Arch Linux VM under Hyprland, 2026-12). Linux has the platform core and video ([platform](platform.md)); no PDF slides yet.
+The commands above work unchanged (first done on an aarch64 Arch Linux VM under Hyprland, 2026-12). Linux has the platform core, video and PDF slides ([platform](platform.md)); no packages yet.
 
 - **To build** (Debian/Ubuntu names, as CI installs them): `libasound2-dev libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev`, plus a C compiler and `pkg-config`. Arch has them in `alsa-lib fontconfig freetype2 wayland libxkbcommon libxkbcommon-x11 libxcb`. GStreamer is not needed to build (it is loaded at run time); the video test needs it and `ffmpeg`.
 - **To run:** the same libraries' runtime packages, a Vulkan driver (`mesa-vulkan-drivers`, Arch `vulkan-*`) or EGL/GLES, and fonts; print's tests need Noto Sans and a Hangul font (`fonts-noto-core fonts-noto-cjk`).
@@ -53,6 +53,7 @@ The commands above work unchanged (first done on an aarch64 Arch Linux VM under 
   - Needed for `.aif`/`.aiff`: `gstreamer1.0-plugins-bad` · `gst-plugins-bad-libs`.
   - Recommended, for sound on a desktop: `gstreamer1.0-pulseaudio` (PulseAudio and PipeWire's Pulse server; Arch's is in `gst-plugins-good`) or `gstreamer1.0-pipewire` · `gst-plugin-pipewire`, and `gstreamer1.0-alsa` · `gst-plugins-base`. Without a working one, sound goes to a silent sink. Hardware decoding (`gstreamer1.0-vaapi`, VA in plugins-bad) is untested.
   - Simulate a system without plugins: `GST_PLUGIN_SYSTEM_PATH_1_0=<empty dir> GST_REGISTRY_1_0=<temp file>`; hide one decoder: `GST_PLUGIN_FEATURE_RANK=avdec_h265:NONE`.
+- **PDF slides:** needed for them, recommended to install: Poppler's command-line tools, `poppler-utils` · `poppler` (Arch's library package carries them). Not needed to build or start; without them the media bin refuses PDFs and says what to install. Uses only `pdfinfo -box -f -l` and `pdftoppm -cropbox -r -f -l` to stdout, options far older than any supported distribution (Ubuntu 22.04 has 22.02); checked with 26.12 only. Hide them for a test with a `PATH` that lacks them.
 - **Trap: a VM without a Vulkan driver draws nothing.** GPUI picks the virgl GL adapter there and the window stays black (or white). Mesa's lavapipe works without installing anything: extract Arch's `vulkan-swrast` package somewhere, point `VK_ICD_FILENAMES` at its `lvp_icd.json` (with an absolute `library_path`) and hide the GL adapter with `__EGL_VENDOR_LIBRARY_FILENAMES=/nonexistent.json`.
 - **Second displays under Hyprland:** `hyprctl output create headless [NAME]` adds one (`hyprctl output remove NAME` unplugs it; the same name brings back the same display UUID); `grim -o NAME shot.png` looks at it; `hyprctl layers` lists the outputs' layer surfaces (`worship-badi-output`, `worship-badi-badge`).
 - `diag.rs` logs errors only; GPUI's adapter choice and other info lines need its level raised in a local build.

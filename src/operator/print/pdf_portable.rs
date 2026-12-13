@@ -200,7 +200,7 @@ mod tests {
 
     /// Lyric sheets with each song on a new page, and a run sheet long enough for several pages, on
     /// both papers: the page count `write` returns is the one in the file, every page is that paper,
-    /// and where this system reads PDFs (`platform::PDF_SLIDES`) it opens them and finds ink on them.
+    /// and where this system reads PDFs (`platform::pdf_slides`) it opens them and finds ink on them.
     #[test]
     fn writes_lyric_and_run_sheets_on_a4_and_letter() {
         let dir = temp_dir("portable-print");
@@ -228,7 +228,7 @@ mod tests {
                 for b in boxes {
                     assert!(b.len() == 4 && (b[2] - b[0] - size.0).abs() < 0.01 && (b[3] - b[1] - size.1).abs() < 0.01, "{b:?}");
                 }
-                if crate::platform::PDF_SLIDES {
+                if crate::platform::pdf_slides() {
                     assert_eq!(crate::platform::pdf_pages(&path).unwrap(), pages as u32);
                     let mut inked = 0;
                     crate::platform::render_pdf(&path, &[(600., 800.)], &mut |_, _, image| {

@@ -1,10 +1,11 @@
 //! Linux: the locale environment variables and glibc's locale data for the language and the clock,
 //! jiff (already in the tree via GPUI) for the time zone, a Unix socket for one running copy, and
 //! wlr-layer-shell surfaces for outputs on Wayland. Video and audio play through GStreamer when it is
-//! installed (`src/video_linux.rs`); PDF slides and speech are off; print works through the portable
-//! writer (docs/agents/platform.md).
+//! installed (`src/video_linux.rs`); PDF slides through Poppler's command-line tools when they are
+//! installed (`linux_pdf.rs`); speech is off; print works through the portable writer
+//! (docs/agents/platform.md).
 use super::{DateStyle, instance};
-use anyhow::{Result, bail};
+use anyhow::Result;
 use gpui_kit::*;
 use std::io::{Read as _, Write as _};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -14,7 +15,8 @@ use std::time::Duration;
 pub const SPEECH: bool = false;
 /// Built with the GStreamer backend; whether GStreamer is installed is known only at run time: `video_plays`.
 pub const VIDEO: bool = true;
-pub const PDF_SLIDES: bool = false;
+/// Built with the Poppler-tools backend; whether they are installed is known only at run time: `pdf_slides`.
+pub const PDF_SLIDES: bool = true;
 /// Print hand-outs as PDF (cosmic-text and krilla, `src/operator/print/pdf_portable.rs`).
 pub const PRINT: bool = true;
 /// The family hand-outs print in; cosmic-text falls back through the installed fonts without it.
@@ -24,6 +26,16 @@ pub const UI_FONT_FAMILY: &str = "Noto Sans";
 pub fn video_plays() -> bool {
     VIDEO && crate::video::available()
 }
+
+/// Why the media bin refuses videos and audio here, for its message: None when they play.
+pub fn video_missing() -> Option<String> {
+    (!video_plays())
+        .then(|| t!("Videos and audio need GStreamer and its base plugins, which aren't installed on this system.").into())
+}
+
+#[path = "linux_pdf.rs"]
+mod pdf;
+pub use pdf::{pdf_missing, pdf_pages, pdf_slides, render_pdf};
 
 /// Keys as Ctrl+Shift+O and neutral words, as on Windows.
 pub const MAC_CONVENTIONS: bool = false;
@@ -802,14 +814,6 @@ pub fn keep_drawing(_window: &Window, _cx: &App) {}
 
 /// A layer-shell badge has no frame and opens at `size` (`overlay`).
 pub fn borderless(_window: &Window, _size: Size<Pixels>) {}
-
-pub fn pdf_pages(_path: &Path) -> Result<u32> {
-    bail!("PDF pages can't be read on this system")
-}
-
-pub fn render_pdf(_path: &Path, _fits: &[(f32, f32)], _save: &mut dyn FnMut(u32, usize, image::RgbaImage) -> Result<()>) -> Result<u32> {
-    bail!("PDF pages can't be drawn on this system")
-}
 
 #[cfg(test)]
 mod tests {

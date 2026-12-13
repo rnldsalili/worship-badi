@@ -30,11 +30,12 @@ jobs:
       # GPUI's Linux backend links ALSA, FreeType, xcb and xkbcommon (fontconfig and Wayland through pkg-config);
       # print's tests need Noto Sans (UI_FONT_FAMILY) and a Hangul font. tests/video.rs plays clips ffmpeg makes
       # through GStreamer (loaded at run time, never linked): base, good and libav plugins; no sound device here,
-      # so its sound steps play into GStreamer's silent sink.
+      # so its sound steps play into GStreamer's silent sink. The PDF tests run Poppler's pdfinfo and pdftoppm
+      # (poppler-utils; with CI set, they fail rather than skip without them).
       - run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libasound2-dev libfontconfig-dev libfreetype-dev \
             libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev fonts-noto-core fonts-noto-cjk \
-            ffmpeg gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
+            ffmpeg gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav poppler-utils
       - run: cargo test
       - run: cargo clippy --all-targets -- -D warnings
