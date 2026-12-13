@@ -391,8 +391,12 @@ impl Render for SlidePreview {
             let t = progress(start, transition(&self.theme));
             if t < 1.0 {
                 window.request_animation_frame();
-                let old = Live { text: "Through many dangers, toils and snares\nI have already come".into(), ..live.clone() };
-                return render_transition(&old, &live, t, size, window, cx);
+                // One group for both sides, as an item's slides share, so the text keeps one size. Only the
+                // sample is in it: it ends at the size it rests at.
+                let group: Arc<[SharedString]> = [live.text.clone()].into();
+                let text = "Through many dangers, toils and snares\nI have already come".into();
+                let old = Live { text, group: group.clone(), ..live.clone() };
+                return render_transition(&old, &Live { group, ..live }, t, size, window, cx);
             }
             self.playing = None;
         }
