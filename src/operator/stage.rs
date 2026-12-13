@@ -802,7 +802,7 @@ impl Render for StageView {
         let info = &self.info;
         let slide = |live: &Live, theme: &Arc<Theme>, height: f32, window: &mut Window| {
             let (text, group, theme) = (live.text.clone(), live.group.clone(), theme.clone());
-            let live = Live { text, group, theme, ..Live::default() };
+            let live = Live { text, group, prose: live.prose, theme, ..Live::default() };
             let area = size(viewport.width, px(height * vh));
             div().flex_none().h(area.height).child(render_text(&live, area, window))
         };

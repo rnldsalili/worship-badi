@@ -858,7 +858,7 @@ impl Operator {
         // A countdown shown earlier resumes when loaded.
         let text = self.countdowns.get(&entry.id).map_or(slide.text.clone(), |&end| clock(end).into());
         let caption = slide.caption.clone();
-        let live = Live { text, caption, footer, group, theme, ..Live::default() };
+        let live = Live { text, caption, footer, group, prose: slide.verses.is_some(), theme, ..Live::default() };
         Some((live, slide.label.clone()))
     }
 

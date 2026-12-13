@@ -28,6 +28,8 @@ pub struct Live {
     /// Every slide of the current item. The font size fits the largest of them, so it
     /// doesn't jump between slides. Empty = fit `text` alone.
     pub group: Arc<[SharedString]>,
+    /// Prose (a Bible passage): its line breaks are not the author's, so it wraps whenever that sets it bigger.
+    pub prose: bool,
     /// How it looks: text style, layout and background.
     pub theme: Arc<Theme>,
     /// Fade everything, background included, to black.
@@ -418,7 +420,7 @@ fn render_text_at(live: &Live, size: Size<Pixels>, window: &mut Window, moment: 
     let box_h = h - margin_y - bottom - caption_h - 2.0 * outline * max;
     let font = slide_font(t);
     let fit = |text: &SharedString| {
-        fit_font(&line_ratios(&cased(text, t), outline, t, 100., window), box_w, box_h, max, line_spacing)
+        fit_font(&line_ratios(&cased(text, t), outline, t, 100., window), box_w, box_h, max, line_spacing, live.prose)
     };
     let text_size = live.group.iter().map(fit).fold(fit(&live.text), f32::min);
     // The system font sets small sizes wider (about 19% at 6 px): shrink by that so the text
@@ -628,12 +630,13 @@ fn line_ratios(text: &str, extra: f32, t: &Theme, at: f32, window: &Window) -> V
 
 /// Largest font size (px, at most `max`) at which lines of the given (em width, height in lines)
 /// fit a `w` x `h` box, `line_height` ems apart. Keeps each line unwrapped when that is still
-/// readable, else lets long lines wrap.
-fn fit_font(lines: &[(f32, f32)], w: f32, h: f32, max: f32, line_height: f32) -> f32 {
+/// readable, else lets long lines wrap. `prose` keeps no line unwrapped for its own sake: it takes
+/// whichever is bigger, so a short verse doesn't stay smaller on one line than a longer one wraps.
+fn fit_font(lines: &[(f32, f32)], w: f32, h: f32, max: f32, line_height: f32, prose: bool) -> f32 {
     let n = if lines.is_empty() { 1.0 } else { lines.iter().map(|l| l.1).sum() };
     let widest = lines.iter().map(|l| l.0).fold(0.0, f32::max);
     let unwrapped = max.min(h / (n * line_height)).min(if widest > 0.0 { w / widest } else { f32::MAX });
-    if unwrapped >= max.min(h / 14.0) {
+    if !prose && unwrapped >= max.min(h / 14.0) {
         return unwrapped;
     }
     // Wrapping breaks at words, so leave 10% slack on the width.
@@ -645,7 +648,7 @@ fn fit_font(lines: &[(f32, f32)], w: f32, h: f32, max: f32, line_height: f32) ->
         }
         size *= 0.95;
     }
-    size
+    size.max(unwrapped)
 }
 
 /// A projector test pattern filling `size`, opaque: a grid of squares, circles that show the
@@ -704,19 +707,19 @@ mod tests {
 
     /// `fit_font` for lines of slide text only, of the given em widths.
     fn fit(ratios: &[f32], w: f32, h: f32, max: f32, line_height: f32) -> f32 {
-        fit_font(&ratios.iter().map(|&r| (r, 1.0)).collect::<Vec<_>>(), w, h, max, line_height)
+        fit_font(&ratios.iter().map(|&r| (r, 1.0)).collect::<Vec<_>>(), w, h, max, line_height, false)
     }
 
     #[test]
     fn second_language_lines_fit_at_their_size() {
         // Height-limited: a line and its 80% translation take 1.8 lines, not 2.
-        let pair = fit_font(&[(1.0, 1.0), (0.8, 0.8)], 1600.0, 900.0, 1000.0, 1.0);
+        let pair = fit_font(&[(1.0, 1.0), (0.8, 0.8)], 1600.0, 900.0, 1000.0, 1.0, false);
         assert!((pair - 900.0 / 1.8).abs() < 0.01, "{pair}");
         assert!(pair > fit(&[1.0, 1.0], 1600.0, 900.0, 1000.0, 1.0));
         // Width-limited by a long translation, measured at its own size (its width is already scaled).
-        assert!((fit_font(&[(4.0, 1.0), (8.0, 0.8)], 1600.0, 900.0, 1000.0, 1.0) - 200.0).abs() < 0.01);
+        assert!((fit_font(&[(4.0, 1.0), (8.0, 0.8)], 1600.0, 900.0, 1000.0, 1.0, false) - 200.0).abs() < 0.01);
         // Wrapping counts each translation row at its height too, and still fits.
-        let size = fit_font(&[(150.0, 1.0), (120.0, 0.8)], 1600.0, 900.0, 100.0, 1.2);
+        let size = fit_font(&[(150.0, 1.0), (120.0, 0.8)], 1600.0, 900.0, 100.0, 1.2, false);
         let rows = (150.0 * size / 1440.0).ceil() + (120.0 * size / 1440.0).ceil() * 0.8;
         assert!(rows * size * 1.2 <= 900.0);
         assert_eq!(plain_text("one\n\u{1f}uno"), "one\nuno");
@@ -867,6 +870,23 @@ mod tests {
         assert!(size > 900.0 / 14.0 * 0.5);
         let lines = (150.0 * size / (1600.0 * 0.9)).ceil();
         assert!(lines * size * 1.2 <= 900.0);
+    }
+
+    #[test]
+    fn prose_wraps_when_that_sets_it_bigger() {
+        let prose = |ems: f32| fit_font(&[(ems, 1.0)], 1800.0, 840.0, 100.0, 1.2, true);
+        // A 29-em verse (Philippians 2:5): just readable on one line, so lyrics would keep it there
+        // at 62 px; prose wraps to two lines at the full 100 px.
+        assert!((fit(&[29.0], 1800.0, 840.0, 100.0, 1.2) - 1800.0 / 29.0).abs() < 0.01);
+        assert_eq!(prose(29.0), 100.0);
+        // No cliff: a longer verse never sets bigger than a shorter one, and never below lyrics.
+        let mut last = f32::MAX;
+        for ems in (1..400).map(|n| n as f32 * 0.5) {
+            let size = prose(ems);
+            assert!(size <= last + 0.01, "{ems} ems: {size} > {last}");
+            assert!(size >= fit(&[ems], 1800.0, 840.0, 100.0, 1.2) - 0.01, "{ems} ems");
+            last = size;
+        }
     }
 
     #[test]

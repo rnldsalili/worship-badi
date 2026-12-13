@@ -519,6 +519,7 @@ impl Operator {
             caption: slide.caption.clone(),
             footer: if ix == 0 { self.footer.clone() } else { "".into() },
             group: self.group.clone(),
+            prose: slide.verses.is_some(),
             theme: self.theme.clone(),
             black: false,
             countdown: countdown_end,
