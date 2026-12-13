@@ -78,3 +78,9 @@ embed-resource = "3.0.12"
 [[test]]
 name = "video"
 harness = false
+
+# Smaller, faster release binary. Symbols stay (no `strip`) and panics unwind (no `panic = "abort"`): diag.rs writes
+# backtraces with function names to crash.log.
+[profile.release]
+lto = "thin"
+codegen-units = 1
