@@ -17,7 +17,7 @@ A `.wbservice` file carries one service with everything it needs, so a worship l
 
 ## Format
 
-- A zip made and read by `/usr/bin/ditto` (as backups are), files at the top: `manifest.json` (format, app version, export time), `service.json` (`Content`: name, date, start time, items, songs, themes, passages, media; item lengths ride in the item JSON) and `media/` (background and media-bin files).
+- A zip made and read by `backup::zip_dir`/`unzip` ([zip files](library-files.md#zip-files)), files at the top: `manifest.json` (format, app version, export time), `service.json` (`Content`: name, date, start time, items, songs, themes, passages, media; item lengths ride in the item JSON) and `media/` (background and media-bin files).
 - Items are the stored `ServiceItem` JSON, notes and headers included; an `Item::Unknown` row travels as its raw JSON. Songs are `Song` JSON (serde on `Song`, `#[serde(default)]`), so a field added to `Song` with a default travels with no package change.
 - Themes: every theme an item's `theme_id` (any kind, read from the JSON so new item fields come along) or a song names; `data` is `Theme` JSON whose image or video path is a file name in `media/` (`media_name` numbers clashes).
 - Media: every media-bin file a media item names (id, name, kind as text, file name in `media/`, numbered by `media_name` with the backgrounds).
@@ -38,9 +38,9 @@ A `.wbservice` file carries one service with everything it needs, so a worship l
 ## Untrusted input
 
 - `manifest.json` ≤ 64 KB, `service.json` ≤ 32 MB, read through `take`; serde rejects bad JSON. A song without a title, a theme that doesn't parse or an item without a `kind` is skipped and counted.
-- `ditto -x` flattens `..` and leading `/` in zip names but restores symlinks. So every file is reached through `inside`: the relative path must be plain names only, and its canonical path must stay in the (canonical) temp folder. A theme path like `../x` or a link out of the package fails the whole import, which rolls back.
+- `unzip` refuses the whole package for an absolute, drive-letter, backslash or `..` name, a link, more than `MAX_ENTRIES` (10,000) entries or more than `MAX_UNPACKED` (64 GB, a service with several long videos) unpacked, declared or written ([zip files](library-files.md#zip-files)).
+- Every file is still reached through `inside`: the relative path must be plain names only, and its canonical path must stay in the (canonical) temp folder. A theme path like `../x` fails the whole import, which rolls back.
 - A newer `format`, fields this version doesn't know (`unknown_fields`, top level of manifest, service, songs and themes) or an unknown item kind set `Summary.newer`: the import continues and the notice says so.
-- shortcut: the unpacked size isn't capped before `ditto` runs (a zip bomb fills the temp folder); check the zip's central directory first if packages come from strangers.
 
 ## Inbox
 
@@ -53,6 +53,6 @@ A `.wbservice` file carries one service with everything it needs, so a worship l
 
 ## Tests and verification
 
-- `package.rs` tests: media items' files (reused, copied, ids mapped, a path out of the package refused); round trip between two in-memory libraries (songs reused and added with all fields, themes reused/added/renamed, media copied, passages kept and converted, headers, notes, unknown items, a second import adding nothing), "(imported 2)" naming, a newer-format package with unknown fields and kinds, crafted packages with `../`, absolute paths and a symlink (refused, nothing added), non-packages.
+- `package.rs` tests: media items' files (reused, copied, ids mapped, a path out of the package refused); round trip between two in-memory libraries (songs reused and added with all fields, themes reused/added/renamed, media copied, passages kept and converted, headers, notes, unknown items, a second import adding nothing), "(imported 2)" naming, a newer-format package with unknown fields and kinds, crafted packages with `../` and absolute theme paths and a link in the zip (refused, nothing added), `inside` refusing a link out (Unix only), a package made by ditto (names, bytes, layout, Mac metadata skipped), non-packages.
 - `inbox.rs` tests: `fresh` over a listing and the remembered set, the 500 limit, `scan` on a temp folder (subfolders, hidden and non-song files left out, nothing changed).
 - Not run in the app: the save panel and file picker, the services menu entries, dropping a package, the Inbox menu and badge, the 2-minute check, the Settings row and the warning.
