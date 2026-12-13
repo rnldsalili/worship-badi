@@ -17,7 +17,7 @@ A `.wbservice` file carries one service with everything it needs, so a worship l
 
 ## Format
 
-- A zip made and read by `backup::zip_dir`/`unzip` ([zip files](library-files.md#zip-files)), files at the top: `manifest.json` (format, app version, export time), `service.json` (`Content`: name, date, start time, items, songs, themes, passages, media; item lengths ride in the item JSON) and `media/` (background and media-bin files).
+- A zip made and read by `backup::zip_to`/`unzip` ([zip files](library-files.md#zip-files)), files at the top: `manifest.json` (format, app version, export time), `service.json` (`Content`: name, date, start time, items, songs, themes, passages, media; item lengths ride in the item JSON) and `media/` (background and media-bin files, flat, zipped straight from where they are; `Packed::write` keeps the sorted order zipping a folder gave).
 - Items are the stored `ServiceItem` JSON, notes and headers included; an `Item::Unknown` row travels as its raw JSON. Songs are `Song` JSON (serde on `Song`, `#[serde(default)]`), so a field added to `Song` with a default travels with no package change.
 - Themes: every theme an item's `theme_id` (any kind, read from the JSON so new item fields come along) or a song names; `data` is `Theme` JSON whose image or video path is a file name in `media/` (`media_name` numbers clashes).
 - Media: every media-bin file a media item names (id, name, kind as text, file name in `media/`, numbered by `media_name` with the backgrounds).
@@ -53,6 +53,6 @@ A `.wbservice` file carries one service with everything it needs, so a worship l
 
 ## Tests and verification
 
-- `package.rs` tests: media items' files (reused, copied, ids mapped, a path out of the package refused); round trip between two in-memory libraries (songs reused and added with all fields, themes reused/added/renamed, media copied, passages kept and converted, headers, notes, unknown items, a second import adding nothing), "(imported 2)" naming, a newer-format package with unknown fields and kinds, crafted packages with `../` and absolute theme paths and a link in the zip (refused, nothing added), `inside` refusing a link out (Unix only), a package made by ditto (names, bytes, layout, Mac metadata skipped), non-packages.
+- `package.rs` tests: media items' files (reused, copied, ids mapped, a path out of the package refused); round trip between two in-memory libraries (songs reused and added with all fields, themes reused/added/renamed, media copied, passages kept and converted, headers, notes, unknown items, a second import adding nothing), "(imported 2)" naming, the exact entry list and stored/deflated choice (a clashing name numbered, a file gone by export time left out), a newer-format package with unknown fields and kinds, crafted packages with `../` and absolute theme paths and a link in the zip (refused, nothing added), `inside` refusing a link out (Unix only), a package made by ditto (names, bytes, layout, Mac metadata skipped), non-packages.
 - `inbox.rs` tests: `fresh` over a listing and the remembered set, the 500 limit, `scan` on a temp folder (subfolders, hidden and non-song files left out, nothing changed).
 - Not run in the app: the save panel and file picker, the services menu entries, dropping a package, the Inbox menu and badge, the 2-minute check, the Settings row and the warning.

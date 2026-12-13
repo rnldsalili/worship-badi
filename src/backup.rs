@@ -1,6 +1,6 @@
 //! The whole library (database and media folder) to one .zip and back. A restore is unpacked and
 //! checked next to the library, then swapped in at the next start before the database opens, so
-//! no file is ever replaced under an open connection. `zip_dir` and `unzip` here make and read
+//! no file is ever replaced under an open connection. `zip_to` and `unzip` here make and read
 //! every zip the app handles (backups, service packages, Word and PowerPoint files) with the same
 //! code on every OS, and read zips made by macOS's `ditto` (earlier versions used it).
 use crate::db::Db;
@@ -13,8 +13,9 @@ use std::path::{Path, PathBuf};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
-/// The database's name inside a backup.
+/// The database's name inside a backup, and the folder holding it and `media/`.
 const DB_NAME: &str = "library.db";
+const TOP: &str = "Worship Badi backup";
 /// In the library folder: a checked restore, waiting for the next start.
 const STAGED: &str = "restore-staged";
 /// In the library folder: a backup being unpacked and checked.
@@ -89,27 +90,59 @@ pub fn library_dir(db: &Db) -> PathBuf {
 /// Extensions of files that are compressed already: stored as they are, which is faster.
 const STORED: &[&str] = &["mp4", "m4v", "mov", "m4a", "mp3", "aac", "jpg", "jpeg", "png", "gif", "heic", "webp", "pdf", "zip"];
 
-/// Zips the folder `dir` into the new file `zip`: what is in `dir` at the top or, with
-/// `keep_parent`, inside a folder named like `dir`. Names use `/` (UTF-8, flagged when not ASCII)
-/// and every folder gets an entry, so empty ones come back.
+/// A zip being written by `zip_to`.
+pub(crate) type ZipOut = ZipWriter<BufWriter<File>>;
+
+/// Writes the new zip file `zip` with what `fill` puts in (`add_folder`, `add_file`, `add_dir`),
+/// straight from where the files are, never copied to temp first. Names use `/` (UTF-8, flagged
+/// when not ASCII); give every folder an entry, so empty ones come back.
 // shortcut: entries carry no modification time (1980-01-01; dates need the zip crate's `time`
 // feature); add one if people unzip backups by hand and miss the dates.
-pub(crate) fn zip_dir(dir: &Path, keep_parent: bool, zip: &Path) -> Result<()> {
+pub(crate) fn zip_to(zip: &Path, fill: impl FnOnce(&mut ZipOut) -> Result<()>) -> Result<()> {
     let mut writer = ZipWriter::new(BufWriter::new(File::create(zip)?));
-    let mut prefix = String::new();
-    if keep_parent {
-        prefix = dir.file_name().context("the folder has no name")?.to_string_lossy().into_owned();
-        writer.add_directory(prefix.as_str(), SimpleFileOptions::default())?;
-        prefix.push('/');
-    }
-    add_dir(&mut writer, dir, &prefix)?;
+    fill(&mut writer)?;
     let file = writer.finish()?.into_inner().map_err(|e| e.into_error())?;
     // On disk before the caller renames it into place.
     file.sync_all()?;
     Ok(())
 }
 
-fn add_dir(writer: &mut ZipWriter<BufWriter<File>>, dir: &Path, prefix: &str) -> Result<()> {
+/// Zips the folder `dir` into the new file `zip`: what is in `dir` at the top or, with
+/// `keep_parent`, inside a folder named like `dir`. Tests make zips with it.
+#[cfg(test)]
+pub(crate) fn zip_dir(dir: &Path, keep_parent: bool, zip: &Path) -> Result<()> {
+    zip_to(zip, |writer| {
+        let mut prefix = String::new();
+        if keep_parent {
+            prefix = dir.file_name().context("the folder has no name")?.to_string_lossy().into_owned();
+            add_folder(writer, &prefix)?;
+            prefix.push('/');
+        }
+        add_dir(writer, dir, &prefix)
+    })
+}
+
+/// The entry for the folder `name` (no `/` at the end).
+pub(crate) fn add_folder(writer: &mut ZipOut, name: &str) -> Result<()> {
+    Ok(writer.add_directory(name, SimpleFileOptions::default())?)
+}
+
+/// The open file `file`, read from `path`, as the entry `name`: stored when its extension says it
+/// is compressed already (`STORED`), else deflated.
+pub(crate) fn add_file(writer: &mut ZipOut, mut file: File, path: &Path, name: &str) -> Result<()> {
+    if name.contains('\\') {
+        bail!("{} has a backslash in its name; rename it and try again", path.display());
+    }
+    let ext = Path::new(name).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let method = if STORED.contains(&ext.as_str()) { CompressionMethod::Stored } else { CompressionMethod::Deflated };
+    let large = file.metadata()?.len() >= u64::from(u32::MAX);
+    writer.start_file(name, SimpleFileOptions::default().compression_method(method).large_file(large))?;
+    std::io::copy(&mut file, writer).with_context(|| format!("can't read {}", path.display()))?;
+    Ok(())
+}
+
+/// Everything in the folder `dir`, each name after `prefix`, sorted, every folder with its entry.
+pub(crate) fn add_dir(writer: &mut ZipOut, dir: &Path, prefix: &str) -> Result<()> {
     let mut entries = std::fs::read_dir(dir)
         .with_context(|| format!("can't read {}", dir.display()))?
         .collect::<std::io::Result<Vec<_>>>()?;
@@ -120,16 +153,12 @@ fn add_dir(writer: &mut ZipWriter<BufWriter<File>>, dir: &Path, prefix: &str) ->
             bail!("{} has a backslash in its name; rename it and try again", path.display());
         }
         if path.is_dir() {
-            writer.add_directory(name.as_str(), SimpleFileOptions::default())?;
+            add_folder(writer, &name)?;
             add_dir(writer, &path, &format!("{name}/"))?;
             continue;
         }
-        let mut file = File::open(&path).with_context(|| format!("can't read {}", path.display()))?;
-        let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-        let method = if STORED.contains(&ext.as_str()) { CompressionMethod::Stored } else { CompressionMethod::Deflated };
-        let large = file.metadata()?.len() >= u64::from(u32::MAX);
-        writer.start_file(name.as_str(), SimpleFileOptions::default().compression_method(method).large_file(large))?;
-        std::io::copy(&mut file, writer).with_context(|| format!("can't read {}", path.display()))?;
+        let file = File::open(&path).with_context(|| format!("can't read {}", path.display()))?;
+        add_file(writer, file, &path, &name)?;
     }
     Ok(())
 }
@@ -203,20 +232,6 @@ fn entry_parts(name: &str) -> Result<Option<Vec<&str>>> {
     Ok((!mac).then_some(parts))
 }
 
-fn copy_dir(from: &Path, to: &Path) -> Result<()> {
-    std::fs::create_dir_all(to).with_context(|| format!("can't create {}", to.display()))?;
-    for entry in std::fs::read_dir(from).with_context(|| format!("can't read {}", from.display()))? {
-        let entry = entry?;
-        let (src, dst) = (entry.path(), to.join(entry.file_name()));
-        if entry.file_type()?.is_dir() {
-            copy_dir(&src, &dst)?;
-        } else {
-            std::fs::copy(&src, &dst).with_context(|| format!("can't copy {}", src.display()))?;
-        }
-    }
-    Ok(())
-}
-
 /// Creates `parent/name`, or `name 2`, `name 3`… if taken.
 fn new_dir(parent: &Path, name: &str) -> Result<PathBuf> {
     for n in 1.. {
@@ -259,25 +274,26 @@ impl Snapshot {
         let tmp = std::env::temp_dir().join(format!("worship-badi-backup-{}-{n}", std::process::id()));
         _ = std::fs::remove_dir_all(&tmp);
         let snapshot = Snapshot { tmp, media };
-        std::fs::create_dir_all(snapshot.root()).context("can't create a temporary folder")?;
+        std::fs::create_dir_all(&snapshot.tmp).context("can't create a temporary folder")?;
         // Never a raw copy: the live database's latest changes may still be in its -wal file.
-        copy(&snapshot.root().join(DB_NAME))?;
+        copy(&snapshot.tmp.join(DB_NAME))?;
         Ok(snapshot)
     }
 
-    /// The folder that becomes the zip's top level.
-    fn root(&self) -> PathBuf {
-        self.tmp.join("Worship Badi backup")
-    }
-
-    /// Adds the media folder and zips it all into `zip`, which is only replaced once complete.
+    /// Zips the database and the media folder into `zip`, which is only replaced once complete:
+    /// all inside `TOP`, as ditto's `--keepParent` made it.
     pub fn write_zip(self, zip: &Path) -> Result<()> {
-        if self.media.is_dir() {
-            copy_dir(&self.media, &self.root().join("media"))?;
-        }
         let partial = zip.with_extension("zip.partial");
-        let zipped = zip_dir(&self.root(), true, &partial)
-            .and_then(|()| std::fs::rename(&partial, zip).map_err(Into::into));
+        let zipped = zip_to(&partial, |writer| {
+            add_folder(writer, TOP)?;
+            add_dir(writer, &self.tmp, &format!("{TOP}/"))?;
+            if self.media.is_dir() {
+                add_folder(writer, &format!("{TOP}/media"))?;
+                add_dir(writer, &self.media, &format!("{TOP}/media/"))?;
+            }
+            Ok(())
+        })
+        .and_then(|()| std::fs::rename(&partial, zip).map_err(Into::into));
         if zipped.is_err() {
             _ = std::fs::remove_file(&partial);
         }
@@ -550,6 +566,47 @@ mod tests {
         zip_dir(&src, false, &zip)?;
         unzip(&zip, &base.join("flat"), 1 << 20, 100)?;
         assert_eq!(tree(&base.join("flat")), tree(&src));
+        fs::remove_dir_all(base)?;
+        Ok(())
+    }
+
+    /// Each entry's name and whether it is stored rather than deflated, in the zip's order.
+    fn layout(zip: &Path) -> Vec<(String, bool)> {
+        let mut archive = ZipArchive::new(File::open(zip).unwrap()).unwrap();
+        let mut layout = vec![];
+        for i in 0..archive.len() {
+            let entry = archive.by_index_raw(i).unwrap();
+            layout.push((entry.name().to_owned(), entry.compression() == CompressionMethod::Stored));
+        }
+        layout
+    }
+
+    #[test]
+    fn a_backup_zip_keeps_its_layout() -> Result<()> {
+        let base = temp("layout");
+        let db = Db::open(&base.join("live/library.db"))?;
+        let media = db.media_dir();
+        fs::create_dir_all(media.join("nested/empty"))?;
+        fs::write(media.join("Dawn.JPG"), b"jpeg")?;
+        fs::write(media.join("nested/notes.txt"), "notes")?;
+        fs::write(media.join("찬양.mp4"), b"mp4")?;
+        let zip = base.join("backup.zip");
+        Snapshot::take(&db)?.write_zip(&zip)?;
+        // As every earlier version wrote it: the parent folder, then each folder's names sorted, a
+        // folder's entry before its contents; already-compressed kinds stored, by extension.
+        let want = [
+            ("", true),
+            ("library.db", false),
+            ("media/", true),
+            ("media/Dawn.JPG", true),
+            ("media/nested/", true),
+            ("media/nested/empty/", true),
+            ("media/nested/notes.txt", false),
+            ("media/찬양.mp4", true),
+        ];
+        let want: Vec<(String, bool)> = want.iter().map(|(n, s)| (format!("Worship Badi backup/{n}"), *s)).collect();
+        assert_eq!(layout(&zip), want);
+        drop(db);
         fs::remove_dir_all(base)?;
         Ok(())
     }
