@@ -18,6 +18,7 @@ mod songs;
 mod stage;
 
 pub use shortcuts::ShowShortcuts;
+pub(crate) use shortcuts::{binding, key_label, secondary_label};
 
 use crate::bible::{Book, Verse};
 use crate::db::{Db, Item, Song};
@@ -92,16 +93,16 @@ pub fn bind_keys(cx: &mut App) {
         // Clickers send PageUp/PageDown: keep them working while a search field has focus.
         KeyBinding::new("pagedown", NextSlide, Some("Operator")),
         KeyBinding::new("pageup", PrevSlide, Some("Operator")),
-        KeyBinding::new("cmd-shift-o", ToggleOutput, Some("Operator")),
-        KeyBinding::new("cmd-shift-m", ToggleStage, Some("Operator")),
-        KeyBinding::new("cmd-shift-t", ToggleSermonTimer, Some("Operator")),
-        KeyBinding::new("cmd-n", NewSong, Some("Operator")),
-        KeyBinding::new("cmd-s", SaveSong, Some("Operator")),
-        KeyBinding::new("cmd-f", FindFocus, Some("Operator")),
-        KeyBinding::new("cmd-,", OpenSettings, Some("Operator")),
-        KeyBinding::new("cmd-1", ShowSongs, Some("Operator")),
-        KeyBinding::new("cmd-2", ShowBible, Some("Operator")),
-        KeyBinding::new("cmd-3", ShowService, Some("Operator")),
+        binding("secondary-shift-o", ToggleOutput, Some("Operator"), cx),
+        binding("secondary-shift-m", ToggleStage, Some("Operator"), cx),
+        binding("secondary-shift-t", ToggleSermonTimer, Some("Operator"), cx),
+        binding("secondary-n", NewSong, Some("Operator"), cx),
+        binding("secondary-s", SaveSong, Some("Operator"), cx),
+        binding("secondary-f", FindFocus, Some("Operator"), cx),
+        binding("secondary-,", OpenSettings, Some("Operator"), cx),
+        binding("secondary-1", ShowSongs, Some("Operator"), cx),
+        binding("secondary-2", ShowBible, Some("Operator"), cx),
+        binding("secondary-3", ShowService, Some("Operator"), cx),
         KeyBinding::new("]", NextItem, Some(NOT_TYPING)),
         KeyBinding::new("[", PrevItem, Some(NOT_TYPING)),
         KeyBinding::new("alt-up", MoveItemUp, Some(NOT_TYPING)),
@@ -111,8 +112,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("backspace", RemoveItem, Some(NOT_TYPING)),
         KeyBinding::new("delete", RemoveItem, Some(NOT_TYPING)),
         // In `Operator`, so it opens while a field has focus.
-        KeyBinding::new("cmd-k", palette::TogglePalette, Some("Operator")),
-        KeyBinding::new("cmd-/", shortcuts::ShowShortcuts, Some("Operator")),
+        binding("secondary-k", palette::TogglePalette, Some("Operator"), cx),
+        binding("secondary-/", shortcuts::ShowShortcuts, Some("Operator"), cx),
     ]);
     controls::bind_keys(cx);
     print::bind_keys(cx);
@@ -705,7 +706,7 @@ impl Operator {
         let label = |text: &str| 10. + text_width(text, 0.875, FontWeight::NORMAL, window, cx);
         let widest = |texts: &[SharedString]| texts.iter().map(|t| label(t)).fold(0., f32::max);
         let small = |text: &str, weight| text_width(text, 0.75, weight, window, cx);
-        let lock_listen = label(&t!("Lock")) + label(&t!("Listen"));
+        let lock_listen = label(&t!("Lock")) + if crate::platform::SPEECH { label(&t!("Listen")) } else { 0. };
         let stage_display = label(&t!("Stage")) + widest(&display_labels);
         let output_words = widest(&[show.clone(), hide.clone()]);
         let message = self.layers(cx).message.map(|m| {
@@ -717,7 +718,9 @@ impl Operator {
         let badge = 30. + 18. + status_states().iter().map(|s| small(&t!(*s), FontWeight::MEDIUM)).fold(0., f32::max);
         let timers = if self.timers_shown() { self.timers_width.get() + 8. } else { 0. };
         let inbox = cx.try_global::<crate::inbox::Inbox>().is_some_and(|i| i.dir.is_some());
-        let fixed = 12. + 80. + 3. * 24. + 8. + 34. + 3. * 24. + 20. + 8. + 2. * 24. + 4. + 8. + badge + 8. + 24. + 8.
+        let listen_icon = if crate::platform::SPEECH { 24. } else { 0. };
+        let fixed = 12. + 80. + 3. * 24. + 8. + 34. + 3. * 24. + 20. + 8. + 24. + listen_icon + 4. + 8. + badge + 8.
+            + 24. + 8.
             + label(&t!("Clear")) + label(&t!("Black")) + label(&t!("Logo"))
             + if inbox { 32. } else { 0. };
         let need = |step: usize| {
@@ -740,7 +743,7 @@ impl Operator {
             .when(!short_3, |b| b.child(steady_label(output_label.clone(), [show, hide])))
             .accessibility_label(output_label)
             .when(!shown, |b| b.primary())
-            .tooltip(t!("Show or hide the projection window (⌘⇧O)"))
+            .tooltip(t!("Show or hide the projection window (%{keys})", keys = key_label("secondary-shift-o")))
             .on_click(cx.listener(|this, _, window, cx| this.toggle_output(&ToggleOutput, window, cx)));
         let display = Button::new("display")
             .small()
@@ -793,7 +796,8 @@ impl Operator {
             .on_click(cx.listener(|this, _, _, cx| this.toggle_black(cx)));
         let (logo, lock) = self.render_live_controls(short_1, cx);
         let (stage, clear_menu) = (self.render_stage_menu(short_2, cx), self.render_clear_menu(cx));
-        let (listen, pill) = (self.render_listen_toggle(short_1, cx), self.render_message_pill(short_2, short_3, cx));
+        let listen = crate::platform::SPEECH.then(|| self.render_listen_toggle(short_1, cx));
+        let pill = self.render_message_pill(short_2, short_3, cx);
         let (timers, inbox_menu) = (self.render_stage_timers(short_3, cx), self.render_inbox(cx));
         // The readout with its words, unseen and off the window: its width is the `timers` budget above.
         let timers_width = self.timers_width.clone();
@@ -832,7 +836,7 @@ impl Operator {
                 )
                 .child(separator())
                 // The message pill comes and goes last, so nothing moves when it does.
-                .child(toolbar_group("aux-group").child(lock).child(listen).children(pill))
+                .child(toolbar_group("aux-group").child(lock).children(listen).children(pill))
                 .child(div().flex_1())
                 .child(
                     toolbar_group("status-group")
@@ -847,7 +851,7 @@ impl Operator {
                                 .ghost()
                                 .icon(IconName::Settings)
                                 .accessibility_label(t!("Settings"))
-                                .tooltip(t!("Settings (⌘,)"))
+                                .tooltip(t!("Settings (%{keys})", keys = key_label("secondary-,")))
                                 .on_click(|_, _, cx| settings::open(Section::General, cx)),
                         ),
                 ),
@@ -855,16 +859,20 @@ impl Operator {
     }
 
     fn render_library(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Without speech recognition there is no Listen tab: tabs after it sit one place left, keeping their indices.
+        let skip = |tab: usize| !crate::platform::SPEECH && tab > listener::TAB;
         let tabs = TabBar::new("library-tabs")
             .segmented()
             .large()
-            .selected_index(self.tab)
+            .selected_index(self.tab - skip(self.tab) as usize)
             .child(library_tab(tk!("Songs"), tk!("Songs|library tab"), IconName::Music))
             .child(library_tab(tk!("Bible"), tk!("Bible"), IconName::BookOpen))
             .child(library_tab(tk!("Service"), tk!("Service"), IconName::ListOrdered))
-            .child(library_tab(tk!("Listen"), tk!("Listen"), IconName::Ear))
+            .children(crate::platform::SPEECH.then(|| library_tab(tk!("Listen"), tk!("Listen"), IconName::Ear)))
             .child(library_tab(tk!("Media|tab"), tk!("Media|tab"), IconName::Images))
-            .on_click(cx.listener(|this, ix: &usize, window, cx| this.set_tab(*ix, window, cx)));
+            .on_click(cx.listener(move |this, &ix: &usize, window, cx| {
+                this.set_tab(ix + skip(ix + 1) as usize, window, cx)
+            }));
         let body = match self.tab {
             0 => self.render_songs(cx).into_any_element(),
             1 => self.render_bible(window, cx).into_any_element(),
@@ -1456,7 +1464,7 @@ impl Operator {
                         .child(if self.output_waiting() {
                             t!("Waiting for the projector. The output comes back black when it reconnects.")
                         } else {
-                            t!("Output window is hidden. Press ⌘⇧O to show it.")
+                            t!("Output window is hidden. Press %{keys} to show it.", keys = key_label("secondary-shift-o"))
                         }),
                 )
             })

@@ -154,7 +154,11 @@ fn auto_backup_rows(keep: &Entity<InputState>, cx: &App) -> Div {
             .into_any_element(),
             setting_row(
                 t!("Backup folder"),
-                t!("An external or cloud-synced folder keeps backups safe if this Mac fails."),
+                if crate::platform::MAC_CONVENTIONS {
+                    t!("An external or cloud-synced folder keeps backups safe if this Mac fails.")
+                } else {
+                    t!("An external or cloud-synced folder keeps backups safe if this computer fails.")
+                },
                 h_flex()
                     .gap_2()
                     .max_w(px(320.))

@@ -1,6 +1,7 @@
 //! Every OS without its own file: portable Rust only, so it builds anywhere (tests compile it on
-//! every OS). Features are off, dates and times come in fixed formats, windows are left as GPUI
-//! opens them. A new OS starts from a copy of this file (docs/agents/platform.md).
+//! every OS). Print works (its PDF writer is portable), the other features are off, dates and
+//! times come in fixed formats, windows are left as GPUI opens them. A new OS starts from a copy
+//! of this file (docs/agents/platform.md).
 use super::DateStyle;
 use anyhow::{Result, bail};
 use gpui_kit::*;
@@ -9,7 +10,13 @@ use std::path::Path;
 pub const SPEECH: bool = false;
 pub const VIDEO: bool = false;
 pub const PDF_SLIDES: bool = false;
-pub const PRINT: bool = false;
+/// Print hand-outs as PDF (cosmic-text and krilla, `src/operator/print/pdf_portable.rs`).
+pub const PRINT: bool = true;
+/// The family hand-outs print in; cosmic-text falls back through the installed fonts without it.
+pub const UI_FONT_FAMILY: &str = "Noto Sans";
+
+/// Keys as Ctrl+Shift+O and neutral words, as on Windows.
+pub const MAC_CONVENTIONS: bool = false;
 
 /// The language `LANG` names, as `locale_id` reads it.
 pub fn preferred_languages() -> Vec<String> {
@@ -67,6 +74,12 @@ fn local_time(format: &str, at: f64) -> String {
 /// The OS's name, for crash reports.
 pub fn os_version() -> String {
     std::env::consts::OS.to_string()
+}
+
+/// Always the running copy, and later launches send nothing yet.
+// shortcut: two launches can open the same library; Linux needs a Unix socket in the runtime dir, as Windows' pipe.
+pub fn claim_instance(_library: &Path, _urls: &[String], _later: futures::channel::mpsc::UnboundedSender<Vec<String>>) -> bool {
+    true
 }
 
 /// GPUI's restart: waits for this process to end and starts the binary again.

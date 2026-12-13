@@ -1,6 +1,6 @@
 # Print and PDF hand-outs
 
-The run sheet, lyric sheets and one song's lyrics as a PDF, opened in Preview (which prints) or saved. Keys and dialogs: [ui.md](../agents/ui.md); settings keys: [data.md](../agents/data.md).
+The run sheet, lyric sheets and one song's lyrics as a PDF, opened in Preview on macOS (the default PDF viewer elsewhere), which prints it, or saved. Keys and dialogs: [ui.md](../agents/ui.md); settings keys: [data.md](../agents/data.md).
 
 ## Source
 
@@ -8,14 +8,15 @@ The run sheet, lyric sheets and one song's lyrics as a PDF, opened in Preview (w
 |---|---|
 | ⌘P action, Print dialog, reading the Db, background write, Preview / save panel | [operator/print/mod.rs](../../src/operator/print/mod.rs) |
 | Page setup, documents as paragraphs, item details, pagination (pure) | [operator/print/layout.rs](../../src/operator/print/layout.rs) |
-| Core Text measuring and drawing, the CGPDFContext, the footer | [operator/print/pdf.rs](../../src/operator/print/pdf.rs) (macOS); other systems build the erroring [pdf_none.rs](../../src/operator/print/pdf_none.rs) ([platform](../agents/platform.md)) |
+| Measuring and drawing, the PDF file, the footer: Core Text and a CGPDFContext on macOS | [operator/print/pdf.rs](../../src/operator/print/pdf.rs) |
+| The same on every other system: cosmic-text shapes, krilla writes ([platform](../agents/platform.md)) | [operator/print/pdf_portable.rs](../../src/operator/print/pdf_portable.rs) |
 | Entry points | `Print` bound in `print::bind_keys`; *Print…* in the services menu ([service.rs](../../src/operator/service.rs)); a row in [palette.rs](../../src/operator/palette.rs) |
 
 ## Flow
 
-- `open_print` enables each choice only when it has something to print (an open service; a service song still available; the song in the editor, else the loaded song) and preselects the edited song, else the run sheet. A muted note under the choices says why one is greyed out (no service open, no songs in it, no song loaded). Nothing at all → a warning, no dialog. Where `platform::PRINT` is false it warns that printing isn't available on this system, before anything else.
-- `print` saves the page setup, then `print_document` reads the Db **on the main thread** and builds `Para`s. Layout and drawing run in `background_spawn`: Core Text and a CGPDFContext per document are safe off the main thread. Errors go through `report`.
-- *Open in Preview* writes `<temp dir>/worship-badi-print/<title>.pdf` (overwritten each time) and opens it with `platform::open_print_preview` (macOS: `/usr/bin/open -a Preview`, in the background task); a system without its own viewer call gets `cx.open_with_system`; *Save PDF…* uses the save panel (Documents, `<title>.pdf`) and notifies where it saved.
+- `open_print` enables each choice only when it has something to print (an open service; a service song still available; the song in the editor, else the loaded song) and preselects the edited song, else the run sheet. A muted note under the choices says why one is greyed out (no service open, no songs in it, no song loaded). Nothing at all → a warning, no dialog. Where `platform::PRINT` is false (no system today) it warns that printing isn't available on this system, before anything else.
+- `print` saves the page setup, then `print_document` reads the Db **on the main thread** and builds `Para`s. Layout and drawing run in `background_spawn`: Core Text and a CGPDFContext per document are safe off the main thread, and so is the portable writer (it locks the shared font list for the document). Errors go through `report`.
+- *Open in Preview* (*Open in PDF viewer* where `platform::MAC_CONVENTIONS` is false) writes `<temp dir>/worship-badi-print/<title>.pdf` (overwritten each time) and opens it with `platform::open_print_preview` (macOS: `/usr/bin/open -a Preview`, in the background task); a system without its own viewer call gets `cx.open_with_system`; *Save PDF…* uses the save panel (Documents, `<title>.pdf`) and notifies where it saved.
 - "This song" prints the editor's current values (`SongEditor::value`), unsaved changes included.
 
 ## Documents
@@ -27,11 +28,12 @@ The run sheet, lyric sheets and one song's lyrics as a PDF, opened in Preview (w
 
 ## Layout contracts
 
-- `layout` is pure: it takes a `measure(text, style, width)` closure, so tests use a fake and `pdf` uses Core Text's `suggest_frame_size`; the same attributed string draws in a frame of that height (+1 pt slack), so measure and draw agree.
+- `layout` is pure: it takes a `measure(text, style, width)` closure, so tests use a fake and `pdf` uses Core Text's `suggest_frame_size`; the same attributed string draws in a frame of that height (+1 pt slack), so measure and draw agree. The portable writer measures and draws through one `shape` call (a cosmic-text `Buffer` wrapped at the column width), so the lines drawn are the lines measured.
 - A paragraph's gap is dropped at the top of a column; `keep` holds it in one column with the next (title + author + first verse, a verse + the copyright line) when the chain fits a column; `page` starts a page unless the page is still empty.
 - A paragraph taller than a column is split into its lines, so a stanza without blank lines still breaks. A single wrapped line taller than a column would be clipped (not handled).
 - Columns fill left then right; the footer's height is kept free above the bottom margin (`footer_height`).
 - Text is the system UI font at `Style::size`; Core Text's font fallback covers scripts it lacks (Korean, etc.). Bold and italic come from symbolic traits.
+- **Portable writer:** the family is `platform::UI_FONT_FAMILY` (Segoe UI on Windows), bold 700, italic face; cosmic-text's per-OS fallback lists find another installed font for a script it lacks (Hangul: Malgun Gothic on Windows), then any installed font; a character no font has draws the first font's missing-glyph box and never fails the print. Line height is the UI font's own (ascent + descent + line gap; 1.2 em if the family is missing), so Segoe UI sets lines looser than SF. krilla embeds each font used as a subset (a variable font at the weight shaped), text selectable. The installed fonts are read once per run (`FONTS`).
 
 ## Page setup
 
@@ -39,4 +41,8 @@ The run sheet, lyric sheets and one song's lyrics as a PDF, opened in Preview (w
 
 ## Tests
 
-`layout.rs` tests cover the page setup (locale default, saved values round trip), run sheet numbering, headers and notes, item details, lyric order and the copyright line, pagination and footers, two columns, keep-together and long-paragraph breaks, page breaks and top-of-column gaps. `pdf.rs` tests write a two-song PDF (Tagalog, accents, Korean) to a temp dir, check `%PDF` and read the page count back with `CGPDFDocument`, and check measuring. The dialog, Preview and the save panel are not covered by tests.
+`layout.rs` tests cover the page setup (locale default, saved values round trip), run sheet numbering, headers and notes, item details, lyric order and the copyright line, pagination and footers, two columns, keep-together and long-paragraph breaks, page breaks and top-of-column gaps. `pdf.rs` tests write a two-song PDF (Tagalog, accents, Korean) to a temp dir, check `%PDF` and read the page count back with `CGPDFDocument`, and check measuring.
+
+`pdf_portable.rs` tests (run on macOS and on the Windows CI job) write lyric and run sheets on A4 and Letter (page count, every MediaBox, an unassigned character), read them back through `platform::pdf_pages`/`render_pdf` where `PDF_SLIDES` is on and find ink on every page; check that accented Latin and Korean shape to real glyphs, Korean from a fallback font, and that three fonts are embedded; and that drawn lines stay inside what `measure` reserved. They need the UI family and a Hangul font installed.
+
+Not covered by tests: the dialog, Preview, the system PDF viewer and the save panel; a printed page from Windows.

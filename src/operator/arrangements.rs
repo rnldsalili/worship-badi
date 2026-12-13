@@ -233,7 +233,7 @@ impl Operator {
                     .primary()
                     .icon(IconName::Save)
                     .label(t!("Save"))
-                    .tooltip(t!("Save (⌘S)"))
+                    .tooltip(t!("Save (%{keys})", keys = key_label("secondary-s")))
                     .on_click(cx.listener(|this, _, window, cx| this.save_item(window, cx))),
             );
         let form = v_flex()

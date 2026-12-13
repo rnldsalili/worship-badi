@@ -600,21 +600,21 @@ _version: 2
   ko: "항목 %{count}개"
   id: "%{count} item"
 
-"Move up (⌥↑)":
-  en: "Move up (⌥↑)"
-  fil: "Ilipat pataas (⌥↑)"
-  es: "Subir (⌥↑)"
-  pt-BR: "Mover para cima (⌥↑)"
-  ko: "위로 이동 (⌥↑)"
-  id: "Pindahkan ke atas (⌥↑)"
+"Move up (%{keys})":
+  en: "Move up (%{keys})"
+  fil: "Ilipat pataas (%{keys})"
+  es: "Subir (%{keys})"
+  pt-BR: "Mover para cima (%{keys})"
+  ko: "위로 이동 (%{keys})"
+  id: "Pindahkan ke atas (%{keys})"
 
-"Move down (⌥↓)":
-  en: "Move down (⌥↓)"
-  fil: "Ilipat pababa (⌥↓)"
-  es: "Bajar (⌥↓)"
-  pt-BR: "Mover para baixo (⌥↓)"
-  ko: "아래로 이동 (⌥↓)"
-  id: "Pindahkan ke bawah (⌥↓)"
+"Move down (%{keys})":
+  en: "Move down (%{keys})"
+  fil: "Ilipat pababa (%{keys})"
+  es: "Bajar (%{keys})"
+  pt-BR: "Mover para baixo (%{keys})"
+  ko: "아래로 이동 (%{keys})"
+  id: "Pindahkan ke bawah (%{keys})"
 
 "Default (%{name})":
   en: "Default (%{name})"
@@ -656,13 +656,13 @@ _version: 2
   ko: "카운트다운 편집"
   id: "Edit hitung mundur"
 
-"Save (⌘S)":
-  en: "Save (⌘S)"
-  fil: "I-save (⌘S)"
-  es: "Guardar (⌘S)"
-  pt-BR: "Salvar (⌘S)"
-  ko: "저장 (⌘S)"
-  id: "Simpan (⌘S)"
+"Save (%{keys})":
+  en: "Save (%{keys})"
+  fil: "I-save (%{keys})"
+  es: "Guardar (%{keys})"
+  pt-BR: "Salvar (%{keys})"
+  ko: "저장 (%{keys})"
+  id: "Simpan (%{keys})"
 
 "Only you see it, beside the item in the service list":
   en: "Only you see it, beside the item in the service list"
@@ -1106,13 +1106,13 @@ _version: 2
   ko: "계속 편집"
   id: "Lanjutkan mengedit"
 
-"New song (⌘N)":
-  en: "New song (⌘N)"
-  fil: "Bagong kanta (⌘N)"
-  es: "Nueva canción (⌘N)"
-  pt-BR: "Nova música (⌘N)"
-  ko: "새 곡 (⌘N)"
-  id: "Lagu baru (⌘N)"
+"New song (%{keys})":
+  en: "New song (%{keys})"
+  fil: "Bagong kanta (%{keys})"
+  es: "Nueva canción (%{keys})"
+  pt-BR: "Nova música (%{keys})"
+  ko: "새 곡 (%{keys})"
+  id: "Lagu baru (%{keys})"
 
 "No songs yet":
   en: "No songs yet"
@@ -2352,6 +2352,14 @@ _version: 2
   pt-BR: "Abrir no Pré-Visualização"
   ko: "미리보기에서 열기"
   id: "Buka di Pratinjau"
+
+"Open in PDF viewer":
+  en: "Open in PDF viewer"
+  fil: "Buksan sa PDF viewer"
+  es: "Abrir en el visor de PDF"
+  pt-BR: "Abrir no visualizador de PDF"
+  ko: "PDF 뷰어에서 열기"
+  id: "Buka di penampil PDF"
 
 "There's nothing to print for that.":
   en: "There's nothing to print for that."

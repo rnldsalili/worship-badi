@@ -1,3 +1,5 @@
+// No console window behind a released Windows app; debug builds keep it for the logs.
+#![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
 #[macro_use]
 extern crate rust_i18n;
 
@@ -51,6 +53,17 @@ fn main() -> anyhow::Result<()> {
             .join("worship-badi/library.db"),
     };
     diag::init(path.parent().unwrap_or(std::path::Path::new(".")));
+    // worshipbadi:// URLs can arrive before the operator window exists: they wait in the channel.
+    let (url_tx, mut url_rx) = futures::channel::mpsc::unbounded::<Vec<String>>();
+    // One running copy per library, claimed before anything opens it. Windows passes a clicked
+    // link as an argument; when a copy already runs, it gets the link and this process ends.
+    let urls = command_url::urls_in_args(std::env::args_os().skip(1));
+    if !platform::claim_instance(&path, &urls, url_tx.clone()) {
+        return Ok(());
+    }
+    if !urls.is_empty() {
+        _ = url_tx.unbounded_send(urls);
+    }
     // A restore chosen in Settings goes in now, while nothing has the library open.
     if let Err(e) = backup::apply_staged(&path) {
         log::error!("can't restore the backup, keeping the current library: {e:#}");
@@ -59,8 +72,6 @@ fn main() -> anyhow::Result<()> {
     let db = std::rc::Rc::new(db);
     let prefs = library::Prefs::load(&db)?;
 
-    // worshipbadi:// URLs can arrive before the operator window exists: they wait in the channel.
-    let (url_tx, mut url_rx) = futures::channel::mpsc::unbounded::<Vec<String>>();
     let app = gpui_kit::application().with_assets(gpui_kit::assets::AllAssets);
     app.on_open_urls(move |urls| _ = url_tx.unbounded_send(urls));
     app.run(move |cx| {
@@ -71,7 +82,11 @@ fn main() -> anyhow::Result<()> {
         operator::bind_keys(cx);
         settings::init(cx);
         cx.on_action(|_: &Quit, cx| cx.quit());
-        cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
+        // Mac only: elsewhere the window's close button and Alt+F4 quit, and Ctrl+Q sits too near Ctrl+W and
+        // Ctrl+A to risk dropping the projector mid-service.
+        if platform::MAC_CONVENTIONS {
+            cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
+        }
         i18n::apply(cx);
 
         // The operator's toolbar is its title bar (`TitleBar` in `render_toolbar`), with the traffic lights inset.
@@ -95,9 +110,15 @@ fn main() -> anyhow::Result<()> {
                 Err(e) => return log::error!("{e:#}"),
             };
             while let Some(urls) = url_rx.next().await {
-                for url in urls {
-                    _ = window.update(cx, |_, window, cx| operator.update(cx, |op, cx| op.open_url(&url, window, cx)));
-                }
+                _ = window.update(cx, |_, window, cx| {
+                    // Another launch asking for the window (Windows, `platform::claim_instance`).
+                    if urls.is_empty() {
+                        window.activate_window();
+                    }
+                    for url in urls {
+                        operator.update(cx, |op, cx| op.open_url(&url, window, cx));
+                    }
+                });
             }
         })
         .detach();

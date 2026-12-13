@@ -134,7 +134,7 @@ fn describe(look: &Look, themes: &[std::sync::Arc<crate::theme::Theme>]) -> Stri
         (look.media, t!("media")),
         (look.message, t!("message")),
         (look.overlay, t!("overlay")),
-        (look.captions, t!("captions")),
+        (look.captions && crate::platform::SPEECH, t!("captions")),
     ]
     .into_iter()
     .filter_map(|(on, name)| on.then_some(name))
@@ -210,8 +210,11 @@ pub fn render(cx: &mut App) -> Stateful<Div> {
     super::page("outputs", t!("Outputs"))
         .child(section(
             t!("Outputs"),
-            t!("Each output shows what is live; ⌘⇧O shows or hides all that are on. The first is the audience's: it \
-                plays a video's sound and goes black if its projector disconnects."),
+            t!(
+                "Each output shows what is live; %{keys} shows or hides all that are on. The first is the audience's: \
+                 it plays a video's sound and goes black if its projector disconnects.",
+                keys = crate::operator::key_label("secondary-shift-o")
+            ),
             v_flex()
                 .gap_2()
                 .child(group(std::iter::once(output_header(cx)).chain(output_rows), cx))
@@ -490,7 +493,11 @@ fn look_row(ix: usize, l: &Look, themes: &[std::sync::Arc<crate::theme::Theme>],
                 .child(layer("look-media", t!("Media"), l.media, |l, on| l.media = on))
                 .child(layer("look-message", t!("Message"), l.message, |l, on| l.message = on))
                 .child(layer("look-overlay", t!("Overlay"), l.overlay, |l, on| l.overlay = on))
-                .child(layer("look-captions", t!("Captions"), l.captions, |l, on| l.captions = on))
+                // Captions need the Sermon Listener, which needs speech recognition.
+                .children(
+                    crate::platform::SPEECH
+                        .then(|| layer("look-captions", t!("Captions"), l.captions, |l, on| l.captions = on)),
+                )
                 .into_any_element(),
         ))
         .into_any_element()

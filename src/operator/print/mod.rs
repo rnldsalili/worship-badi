@@ -1,12 +1,12 @@
 //! Print (⌘P): the open service's run sheet, its lyric sheets or one song's lyrics as a PDF,
 //! opened in Preview (which prints it) or saved. `layout` decides what goes where (pure), `pdf`
 //! draws it; both run off the main thread, after the Db is read here.
-// Only the PDF writer lays out pages; the stub below doesn't.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod layout;
-// Core Text on macOS; elsewhere a stub until a PDF writer lands (`platform::PRINT` is false there).
-#[cfg_attr(not(target_os = "macos"), path = "pdf_none.rs")]
+// Core Text on macOS; everywhere else cosmic-text and krilla, which tests build on macOS too.
+#[cfg_attr(not(target_os = "macos"), path = "pdf_portable.rs")]
 mod pdf;
+#[cfg(all(test, target_os = "macos"))]
+mod pdf_portable;
 
 use super::service::{date_label, item_numbers, planned_lengths, run_label, timing_label, today_iso};
 use super::songs::copyright_line;
@@ -21,7 +21,7 @@ actions!(operator, [Print]);
 
 pub(super) fn bind_keys(cx: &mut App) {
     // In `Operator`, so it works while a field has focus.
-    cx.bind_keys([KeyBinding::new("cmd-p", Print, Some("Operator"))]);
+    cx.bind_keys([binding("secondary-p", Print, Some("Operator"), cx)]);
 }
 
 const RUN_SHEET: usize = 0;
@@ -131,13 +131,15 @@ impl Operator {
                     _ = this.update(cx, |this, cx| this.print(what, setup, preview, window, cx));
                 }
             };
+            // Preview is the Mac's; elsewhere the PDF opens in the system's default viewer.
+            let open_label = if platform::MAC_CONVENTIONS { t!("Open in Preview") } else { t!("Open in PDF viewer") };
             d.title(t!("Print")).w(px(480.)).child(dialog.clone()).footer(
                 h_flex()
                     .gap_2()
                     .justify_end()
                     .child(Button::new("cancel").label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
                     .child(Button::new("save-pdf").label(t!("Save PDF…")).on_click(go(false)))
-                    .child(Button::new("preview").primary().label(t!("Open in Preview")).on_click(go(true))),
+                    .child(Button::new("preview").primary().label(open_label).on_click(go(true))),
             )
         });
     }

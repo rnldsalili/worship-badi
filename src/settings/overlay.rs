@@ -122,8 +122,11 @@ impl Render for OverlayGroup {
             [
                 setting_row(
                     t!("Image"),
-                    t!("A logo or bug for a corner of the output, over the slides. Show or hide it from the \
-                        toolbar's Clear menu or ⌘K."),
+                    t!(
+                        "A logo or bug for a corner of the output, over the slides. Show or hide it from the \
+                         toolbar's Clear menu or %{keys}.",
+                        keys = crate::operator::key_label("secondary-k")
+                    ),
                     image,
                     cx,
                 )
