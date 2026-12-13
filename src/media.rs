@@ -126,6 +126,15 @@ impl Shown {
     pub fn is_video(&self) -> bool {
         matches!(self.source, Source::Video(_))
     }
+
+    /// The video it plays, as `video::media_video` takes it: path, take, and whether it plays again at
+    /// its end. Take 0 (previews, thumbnails) is the shared looping player that backgrounds use too.
+    pub fn video(&self) -> Option<(&Path, u64, bool)> {
+        match &self.source {
+            Source::Video(path) => Some((path, self.take, self.repeat || self.take == 0)),
+            _ => None,
+        }
+    }
 }
 
 /// A showing number for `Shown.take`, never 0.
@@ -143,9 +152,8 @@ pub fn render(shown: &Shown, size: Size<Pixels>, window: &mut Window, cx: &mut A
     let content = match &shown.source {
         Source::Image(path) => Some(picture(path.clone())),
         Source::Page(pdf, page) => page_image(pdf, *page, f32::from(size.width) <= THUMB.0, cx).map(picture),
-        // Take 0 (previews, thumbnails) is the shared looping player that backgrounds use too.
-        Source::Video(path) => {
-            Some(crate::video::media_video(path, shown.take, shown.repeat || shown.take == 0, fit(), window, cx))
+        Source::Video(_) => {
+            shown.video().map(|(path, take, repeat)| crate::video::media_video(path, take, repeat, fit(), window, cx))
         }
         Source::Audio(_) => None,
     };

@@ -112,7 +112,19 @@ fn main() {
     let paused_at = once.position();
     run(&mut once, Duration::from_millis(300), |_| true).unwrap();
     assert!((once.position() - paused_at).abs() < 0.05, "moved while paused: {paused_at} → {}", once.position());
+    // Paused, no frame is coming: its views are redrawn about once a second, not at the frame rate.
+    assert!(once.next_frame_in() >= Duration::from_millis(500), "paused, redrawn every {:?}", once.next_frame_in());
+    // Yet a seek while paused shows the frame it lands on as soon as the player is polled.
+    let shown = once.frame.clone().unwrap();
     once.seek(0.5);
+    let sought = Instant::now();
+    while std::ptr::eq(&**once.frame.as_ref().unwrap(), &*shown) && sought.elapsed() < Duration::from_secs(2) {
+        once.poll().unwrap();
+        // SAFETY: reads an immutable CoreFoundation constant.
+        CFRunLoop::run_in_mode(unsafe { kCFRunLoopDefaultMode }, 0.008, false);
+    }
+    assert!(!std::ptr::eq(&**once.frame.as_ref().unwrap(), &*shown), "a seek while paused showed no new frame");
+    assert!(once.paused() && (once.position() - 0.5).abs() < 0.05, "paused seek at {} s", once.position());
     once.play();
     let started = Instant::now();
     run(&mut once, Duration::from_millis(150), |_| true).unwrap();
@@ -123,6 +135,7 @@ fn main() {
     assert!(started.elapsed() < Duration::from_millis(900), "seeking to the middle didn't skip ahead");
     assert_eq!(once.position(), length);
     assert!(once.frame.is_some(), "the last frame stays up");
+    assert!(once.next_frame_in() >= Duration::from_millis(500), "ended, redrawn every {:?}", once.next_frame_in());
     // Play again after the end: from the start.
     once.play();
     run(&mut once, Duration::from_millis(300), |_| true).unwrap();

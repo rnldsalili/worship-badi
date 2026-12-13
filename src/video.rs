@@ -25,6 +25,10 @@ use std::time::{Duration, Instant};
 const IDLE: Duration = Duration::from_secs(3);
 /// How soon to look again while a file loads or a frame is late.
 const RETRY: Duration = Duration::from_millis(8);
+/// How often a view is redrawn while its video is paused or ended, or while Black covers it (`keep`): no
+/// new frame is drawn, but drawing it tells the idle sweep it is still shown, so it holds its frame or
+/// plays on rather than starting over. Under `IDLE`.
+const KEEP_ALIVE: Duration = Duration::from_secs(1);
 
 /// The current frame of the video at `path`, scaled to cover the parent and cropped to it.
 /// Redraws the calling view when each new frame is due. Every caller showing the same file
@@ -40,19 +44,27 @@ pub fn video_layer(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement
 /// showing starts over. `repeat` plays it again at its end, else it holds its last frame. It is
 /// muted unless `set_sound` names it.
 pub fn media_video(path: &Path, take: u64, repeat: bool, fit: ObjectFit, window: &mut Window, cx: &mut App) -> AnyElement {
+    let frame = current_frame(path, take, repeat, Duration::ZERO, window, cx);
     div()
         .size_full()
         .overflow_hidden()
         .bg(black())
-        .children(current_frame(path, take, repeat, window, cx).map(|frame| surface(frame).size_full().object_fit(fit)))
+        .children(frame.map(|frame| surface(frame).size_full().object_fit(fit)))
         .into_any_element()
+}
+
+/// For a view that shows `media_video(path, take, repeat, …)` but draws nothing of it now (Black covers
+/// it): its player plays on (opened if needed), so it is where it should be when the view draws it
+/// again. The view is redrawn about once a second, not at the frame rate.
+pub fn keep(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: &mut App) {
+    current_frame(path, take, repeat, KEEP_ALIVE, window, cx);
 }
 
 /// The one player allowed to make a sound: the media video the output shows, by path and take.
 /// Every other player is muted at once.
 pub fn set_sound(sound: Option<(&Path, u64)>, cx: &mut App) {
-    let sound = sound.map(|(path, take)| key(path, take));
     let players = cx.default_global::<Players>();
+    let sound = sound.map(|(path, take)| players.key(path, take));
     for (k, entry) in &mut players.map {
         if let Some(player) = &mut entry.player {
             player.set_muted(Some(k) != sound.as_ref());
@@ -64,7 +76,9 @@ pub fn set_sound(sound: Option<(&Path, u64)>, cx: &mut App) {
 /// Where the shared player of `path`'s showing `take` is, and how long the file is, in seconds.
 /// None until it has loaded, or when nobody draws it.
 pub fn progress(path: &Path, take: u64, cx: &App) -> Option<(f64, f64)> {
-    let player = cx.try_global::<Players>()?.map.get(&key(path, take))?.player.as_ref()?;
+    let players = cx.try_global::<Players>()?;
+    let path = players.canonical.get(path).cloned().unwrap_or_else(|| canonical(path));
+    let player = players.map.get(&(path, take))?.player.as_ref()?;
     Some((player.position(), player.duration()?))
 }
 
@@ -79,14 +93,22 @@ pub fn length_ms(path: &Path) -> Result<u64> {
     Ok(ms.max(0.) as u64)
 }
 
-fn key(path: &Path, take: u64) -> (PathBuf, u64) {
-    (path.canonicalize().unwrap_or_else(|_| path.to_path_buf()), take)
+fn canonical(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// The newest frame of the shared player for `path` and `take`, opening it if needed.
-fn current_frame(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: &mut App) -> Option<CFRetained<CVPixelBuffer>> {
-    let key = key(path, take);
+/// The newest frame of the shared player for `path` and `take`, opening it if needed. The calling view
+/// is redrawn when the next frame is due, but no sooner than `soonest`.
+fn current_frame(
+    path: &Path,
+    take: u64,
+    repeat: bool,
+    soonest: Duration,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<CFRetained<CVPixelBuffer>> {
     let players = cx.default_global::<Players>();
+    let key = players.key(path, take);
     let loud = players.sound.as_ref() == Some(&key);
     let entry = players.map.entry(key).or_insert_with_key(|(path, _)| {
         let player = Player::open_here(path, repeat);
@@ -103,7 +125,7 @@ fn current_frame(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: 
     }
     let frame = player.frame.clone();
     // One wake-up per view: redraws in between (other videos, other windows) don't add timers.
-    let due = Instant::now() + player.next_frame_in();
+    let due = Instant::now() + player.next_frame_in().max(soonest);
     let view = (window.window_handle().window_id(), window.current_view());
     let wake = players.wakes.get(&view).is_none_or(|&pending| due < pending);
     if wake {
@@ -167,9 +189,28 @@ struct Players {
     sweeping: bool,
     /// When each view showing a video is next redrawn.
     wakes: HashMap<(WindowId, EntityId), Instant>,
+    /// Each path asked for, canonical: views ask at the frame rate, and resolving a path reads the disk.
+    canonical: HashMap<PathBuf, PathBuf>,
 }
 
 impl Global for Players {}
+
+impl Players {
+    /// The map's key for `path`'s showing `take`: by canonical path, so two spellings of one file
+    /// share a player.
+    fn key(&mut self, path: &Path, take: u64) -> (PathBuf, u64) {
+        if let Some(canonical) = self.canonical.get(path) {
+            return (canonical.clone(), take);
+        }
+        // Themes and the media bin name a handful of files: past that, start over rather than grow.
+        if self.canonical.len() >= 64 {
+            self.canonical.clear();
+        }
+        let resolved = canonical(path);
+        self.canonical.insert(path.to_path_buf(), resolved.clone());
+        (resolved, take)
+    }
+}
 
 struct Entry {
     /// None: the file can't be played (already logged).
@@ -367,8 +408,12 @@ impl Player {
         }
     }
 
-    /// How long until a new frame can be due; a short retry while loading or if a frame is late.
+    /// How long until a new frame can be due; a short retry while loading or if a frame is late. Paused
+    /// or ended, none is coming: only the slow keep-alive.
     pub(crate) fn next_frame_in(&self) -> Duration {
+        if self.paused || self.ended {
+            return KEEP_ALIVE;
+        }
         match self.next_frame.saturating_duration_since(Instant::now()) {
             Duration::ZERO => RETRY,
             wait => wait,
@@ -436,4 +481,31 @@ fn seconds(value: i64, timescale: i32) -> f64 {
 
 fn describe(error: Option<Retained<NSError>>) -> String {
     error.map_or_else(|| "unknown error".into(), |e| e.localizedDescription().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    // tests/video.rs (harness = false) builds this with cfg(test) but drops the #[test]s. Not a glob:
+    // gpui's `test` attribute would shadow the standard one.
+    #[allow(unused_imports)]
+    use super::Players;
+
+    #[test]
+    fn two_spellings_of_a_file_share_a_player_and_few_paths_are_remembered() {
+        // macOS's temp folder is under /var, a link to /private/var.
+        let dir = std::env::temp_dir();
+        let mut players = Players::default();
+        let key = players.key(&dir, 7);
+        assert_eq!(key, (dir.canonicalize().unwrap(), 7));
+        assert_eq!(players.key(&key.0, 7), key);
+        assert_eq!(players.key(&dir.join("."), 7), key);
+        // Asked again, it is remembered; a missing file keys by its own spelling.
+        assert_eq!(players.key(&dir, 7), key);
+        let missing = dir.join("no-such-video.mp4");
+        assert_eq!(players.key(&missing, 0), (missing.clone(), 0));
+        for n in 0..200 {
+            players.key(&dir.join(format!("missing-{n}.mp4")), 0);
+        }
+        assert!(players.canonical.len() <= 64, "{} paths remembered", players.canonical.len());
+    }
 }

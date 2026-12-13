@@ -13,7 +13,8 @@
 //! apartment of its own and touches nothing else here.
 //!
 //! Frames: GPUI has no `surface` element on Windows, so a ticker asks every engine every 8 ms whether a
-//! new frame is ready and redraws only the views that drew an older one. Drawing a view copies the frame
+//! new frame is ready and redraws only the views that drew an older one (and, about once a second, those
+//! of a paused or ended video, so they keep it: `KEEP_ALIVE`). Drawing a view copies the frame
 //! at the size it is drawn (never larger than the video): `TransferVideoFrame` scales and converts it on
 //! the GPU into a BGRA texture, which is read back into a GPUI `RenderImage` (BGRA too, so the bytes go
 //! in as they are). The image it replaces is dropped from every window's atlas at once. Thumbnails and
@@ -67,6 +68,10 @@ const IDLE: Duration = Duration::from_secs(3);
 const TICK: Duration = Duration::from_millis(8);
 /// Sizes a player keeps copies at; drawing at a new one past this drops the one drawn longest ago.
 const MAX_TARGETS: usize = 6;
+/// How often the views of a player nobody drew lately are redrawn all the same: paused, ended or under
+/// Black (`keep`), no new frame redraws them, and without this the idle check would drop it and the
+/// next draw start it over.
+const KEEP_ALIVE: Duration = Duration::from_secs(1);
 
 /// The current frame of the video at `path`, scaled to cover the parent and cropped to it.
 /// Redraws the calling view when a new frame is ready. Every caller showing the same file
@@ -97,11 +102,31 @@ pub fn media_video(path: &Path, take: u64, repeat: bool, fit: ObjectFit, _window
     div().size_full().overflow_hidden().bg(black()).child(picture.size_full()).into_any_element()
 }
 
+/// For a view that shows `media_video(path, take, repeat, …)` but draws nothing of it now (Black covers
+/// it): its player plays on (opened if needed), so it is where it should be when the view draws it
+/// again. The ticker redraws the view about once a second (`KEEP_ALIVE`), never for a new frame.
+pub fn keep(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: &mut App) {
+    let view = (window.window_handle().window_id(), window.current_view());
+    let players = cx.default_global::<Players>();
+    let key = players.key(path, take);
+    let loud = players.sound.as_ref() == Some(&key);
+    let entry = players.map.entry(key).or_insert_with(|| Entry::open(path, repeat));
+    entry.drawn = Instant::now();
+    let Some(player) = &mut entry.player else { return };
+    player.repeat = repeat;
+    player.set_muted(!loud);
+    entry.viewers.keep(view, Instant::now());
+    if !std::mem::replace(&mut players.ticking, true) {
+        players.fine_timers = Some(FineTimers::new());
+        tick(cx);
+    }
+}
+
 /// The one player allowed to make a sound: the media video the output shows, by path and take.
 /// Every other player is muted at once.
 pub fn set_sound(sound: Option<(&Path, u64)>, cx: &mut App) {
-    let sound = sound.map(|(path, take)| key(path, take));
     let players = cx.default_global::<Players>();
+    let sound = sound.map(|(path, take)| players.key(path, take));
     for (k, entry) in &mut players.map {
         if let Some(player) = &mut entry.player {
             player.set_muted(Some(k) != sound.as_ref());
@@ -113,7 +138,9 @@ pub fn set_sound(sound: Option<(&Path, u64)>, cx: &mut App) {
 /// Where the shared player of `path`'s showing `take` is, and how long the file is, in seconds.
 /// None until it has loaded, or when nobody draws it.
 pub fn progress(path: &Path, take: u64, cx: &App) -> Option<(f64, f64)> {
-    let player = cx.try_global::<Players>()?.map.get(&key(path, take))?.player.as_ref()?;
+    let players = cx.try_global::<Players>()?;
+    let path = players.canonical.get(path).cloned().unwrap_or_else(|| canonical(path));
+    let player = players.map.get(&(path, take))?.player.as_ref()?;
     Some((player.position(), player.duration()?))
 }
 
@@ -142,8 +169,8 @@ pub fn length_ms(path: &Path) -> Result<u64> {
     }
 }
 
-fn key(path: &Path, take: u64) -> (PathBuf, u64) {
-    (path.canonicalize().unwrap_or_else(|_| path.to_path_buf()), take)
+fn canonical(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// What a view draws for the shared player of `path` and `take` at `bounds`: the newest frame copied
@@ -157,16 +184,12 @@ fn current_frame(
     window: &mut Window,
     cx: &mut App,
 ) -> Option<(Arc<RenderImage>, Bounds<Pixels>)> {
-    let key = key(path, take);
     let view = (window.window_handle().window_id(), window.current_view());
     let scale = window.scale_factor();
     let players = cx.default_global::<Players>();
+    let key = players.key(path, take);
     let loud = players.sound.as_ref() == Some(&key);
-    let entry = players.map.entry(key).or_insert_with(|| {
-        // The caller's path, not the key's: canonical paths on Windows start with \\?\.
-        let player = Player::open_here(path, repeat);
-        Entry { player: player.inspect_err(|e| log_error(path, e)).ok(), ..Entry::default() }
-    });
+    let entry = players.map.entry(key).or_insert_with(|| Entry::open(path, repeat));
     entry.drawn = Instant::now();
     let (mut freed, mut redraw) = (vec![], vec![]);
     let shown = entry.show(view, bounds, &fit, scale, repeat, loud, &mut freed).unwrap_or_else(|e| {
@@ -248,9 +271,28 @@ struct Players {
     ticking: bool,
     /// 1 ms timers while the ticker runs.
     fine_timers: Option<FineTimers>,
+    /// Each path asked for, canonical: views ask at the frame rate, and resolving a path reads the disk.
+    canonical: HashMap<PathBuf, PathBuf>,
 }
 
 impl Global for Players {}
+
+impl Players {
+    /// The map's key for `path`'s showing `take`: by canonical path, so two spellings of one file
+    /// share a player.
+    fn key(&mut self, path: &Path, take: u64) -> (PathBuf, u64) {
+        if let Some(canonical) = self.canonical.get(path) {
+            return (canonical.clone(), take);
+        }
+        // Themes and the media bin name a handful of files: past that, start over rather than grow.
+        if self.canonical.len() >= 64 {
+            self.canonical.clear();
+        }
+        let resolved = canonical(path);
+        self.canonical.insert(path.to_path_buf(), resolved.clone());
+        (resolved, take)
+    }
+}
 
 struct Entry {
     /// None: the file can't be played (already logged).
@@ -268,6 +310,13 @@ impl Default for Entry {
 }
 
 impl Entry {
+    /// Plays `path` (the caller's spelling, not the key's: canonical paths on Windows start with \\?\);
+    /// a file that can't be opened is logged and stays black.
+    fn open(path: &Path, repeat: bool) -> Self {
+        let player = Player::open_here(path, repeat);
+        Entry { player: player.inspect_err(|e| log_error(path, e)).ok(), ..Entry::default() }
+    }
+
     /// The image `view` draws at `bounds` and where: the copy at that size, refreshed when a newer frame
     /// is ready and the copy may refresh. Images it replaces go to `freed`. None while the file loads.
     #[allow(clippy::too_many_arguments)]
@@ -333,6 +382,10 @@ impl Entry {
             return;
         }
         redraw.extend(self.viewers.due(player.frames, Instant::now()).into_iter().map(|(_, view)| view));
+        // No new frame (paused, ended, still loading): redrawn now and then, its views keep it.
+        if self.drawn.elapsed() >= KEEP_ALIVE {
+            redraw.extend(self.viewers.take().into_iter().map(|(_, view)| view));
+        }
         self.targets.retain_mut(|t| {
             let keep = t.drawn.elapsed() < IDLE;
             if !keep {

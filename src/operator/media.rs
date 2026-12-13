@@ -17,6 +17,15 @@ pub(super) const TAB: usize = 4;
 /// Seconds between slides the options menu offers for a slide show.
 const ADVANCE: [u32; 6] = [5, 8, 10, 15, 20, 30];
 
+/// What the operator shows of the audio (`render_audio`, `media_times`): paused, ended, its position and
+/// time left as the clock reads them.
+type Readout = (bool, bool, String, Option<String>);
+
+fn readout(player: &Player) -> Readout {
+    let at = player.position();
+    (player.paused(), player.ended(), clock(at), player.duration().map(|length| clock(length - at)))
+}
+
 /// The media bin's state in the operator.
 pub(super) struct Bin {
     /// Every file in the bin, by name.
@@ -44,6 +53,8 @@ struct Audio {
     volume: Entity<SliderState>,
     /// The position slider is held: polling leaves it alone.
     seeking: bool,
+    /// What the operator last drew of it (`readout`): polling redraws only when that changes.
+    shown: Readout,
     _poll: Task<()>,
     _sliders: [Subscription; 2],
 }
@@ -364,6 +375,7 @@ impl Operator {
             position,
             volume,
             seeking: false,
+            shown: Readout::default(),
             _poll: poll,
             _sliders: sliders,
         });
@@ -382,11 +394,20 @@ impl Operator {
             cx.notify();
             return false;
         }
+        let shown = readout(&audio.player);
+        let changed = shown != audio.shown;
+        // Paused or ended, nothing moves: no redraws until it plays again, but the one when it stops.
+        if (audio.player.paused() || audio.player.ended()) && !changed {
+            return true;
+        }
         if let (false, Some(length)) = (audio.seeking, audio.player.duration().filter(|l| *l > 0.)) {
             let at = (audio.player.position() / length) as f32;
             audio.position.update(cx, |s, cx| s.set_value(at, window, cx));
         }
-        cx.notify();
+        if changed {
+            audio.shown = shown;
+            cx.notify();
+        }
         true
     }
 
