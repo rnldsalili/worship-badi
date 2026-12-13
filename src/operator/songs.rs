@@ -166,6 +166,11 @@ impl Operator {
         self.reload_songs(cx);
     }
 
+    /// Song `id` from the song list, for its row's click and menu.
+    fn listed_song(&self, id: i64) -> Option<&Song> {
+        self.songs.iter().find(|s| s.id == id)
+    }
+
     /// Up/Down in the search box walk the results.
     fn move_song(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
         if self.songs.is_empty() {
@@ -547,27 +552,38 @@ impl Operator {
                     .overflow_y_scroll()
                     .track_scroll(&self.song_scroll)
                     .children(self.songs.iter().map(|song| {
-                        let s = song.clone();
-                        let is_selected = Some(song.id) == selected;
-                        let shown = self.song_list.last_shown.get(&song.id).cloned();
-                        let item = Item::song(song.id, song.title.clone());
-                        let (entity, row_song) = (entity.clone(), song.clone());
+                        // Rows hold the id alone: a click or menu item looks the song up in the list.
+                        let id = song.id;
+                        let is_selected = Some(id) == selected;
+                        let shown = self.song_list.last_shown.get(&id).cloned();
+                        let entity = entity.clone();
                         // Add to service adds it without loading it.
                         let menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
-                            let (e1, e2, e3, item) = (entity.clone(), entity.clone(), entity.clone(), item.clone());
-                            let (edit, (id, title)) = (row_song.clone(), (row_song.id, row_song.title.clone()));
+                            let (e1, e2, e3) = (entity.clone(), entity.clone(), entity.clone());
                             menu.item(PopupMenuItem::new(t!("Add to service")).on_click(move |_, window, cx| {
-                                _ = e1.update(cx, |this, cx| this.add_to_service(item.clone(), window, cx));
+                                _ = e1.update(cx, |this, cx| {
+                                    if let Some(s) = this.listed_song(id) {
+                                        this.add_to_service(Item::song(id, s.title.clone()), window, cx);
+                                    }
+                                });
                             }))
                             .separator()
                             .item(PopupMenuItem::new(t!("Edit")).on_click(move |_, window, cx| {
-                                _ = e2.update(cx, |this, cx| this.edit_song(edit.clone(), window, cx));
+                                _ = e2.update(cx, |this, cx| {
+                                    if let Some(s) = this.listed_song(id).cloned() {
+                                        this.edit_song(s, window, cx);
+                                    }
+                                });
                             }))
                             .item(PopupMenuItem::new(t!("Delete…")).on_click(move |_, window, cx| {
-                                _ = e3.update(cx, |this, cx| this.confirm_delete(id, title.clone(), window, cx));
+                                _ = e3.update(cx, |this, cx| {
+                                    if let Some(s) = this.listed_song(id) {
+                                        this.confirm_delete(id, s.title.clone(), window, cx);
+                                    }
+                                });
                             }))
                         };
-                        list_row(v_flex().id(("song", song.id as u64)), is_selected, cx)
+                        list_row(v_flex().id(("song", id as u64)), is_selected, cx)
                             .role(Role::Button)
                             .aria_label(song.title.clone())
                             .aria_selected(is_selected)
@@ -596,7 +612,11 @@ impl Operator {
                                         .children(shown.map(|day| div().flex_none().child(day))),
                                 )
                             })
-                            .on_click(cx.listener(move |this, _, window, cx| this.select_song(s.clone(), window, cx)))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                if let Some(s) = this.listed_song(id).cloned() {
+                                    this.select_song(s, window, cx);
+                                }
+                            }))
                             .context_menu(menu)
                     }))
                     .when(self.songs.is_empty() && query_empty, |d| {
