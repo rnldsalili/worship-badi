@@ -19,6 +19,10 @@ mod other;
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub use other::*;
 
+// Naming and framing for `claim_instance`; only Windows has a transport so far.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+mod instance;
+
 /// How much of a date `date` writes, as the OS's styles name them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DateStyle {
@@ -45,8 +49,10 @@ mod tests {
         const NEEDLES: [&str; 5] = ["objc2", "windows::", "target_os", "cfg(windows", "cfg(unix"];
         // Files that are OS code by design: this module and the backends picked at their `mod`.
         const FILES: [&str; 4] = ["src/video.rs", "src/video_none.rs", "src/operator/print/pdf.rs", "src/operator/print/pdf_none.rs"];
-        // The `mod` lines that pick those backends, and print's layout, used by its PDF writer only.
-        const LINES: [(&str, &str); 3] = [
+        // The `mod` lines that pick those backends, print's layout (used by its PDF writer only), and
+        // the release build's Windows subsystem (no console window).
+        const LINES: [(&str, &str); 4] = [
+            ("src/main.rs", r#"#![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]"#),
             ("src/main.rs", r#"#[cfg_attr(not(target_os = "macos"), path = "video_none.rs")]"#),
             ("src/operator/print/mod.rs", r#"#[cfg_attr(not(target_os = "macos"), path = "pdf_none.rs")]"#),
             ("src/operator/print/mod.rs", r#"#[cfg_attr(not(target_os = "macos"), allow(dead_code))]"#),

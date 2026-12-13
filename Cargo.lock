@@ -8728,6 +8728,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "dirs 7.0.0",
+ "embed-resource",
  "futures",
  "gpui-kit",
  "image",
