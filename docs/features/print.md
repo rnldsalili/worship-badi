@@ -8,14 +8,14 @@ The run sheet, lyric sheets and one song's lyrics as a PDF, opened in Preview (w
 |---|---|
 | ⌘P action, Print dialog, reading the Db, background write, Preview / save panel | [operator/print/mod.rs](../../src/operator/print/mod.rs) |
 | Page setup, documents as paragraphs, item details, pagination (pure) | [operator/print/layout.rs](../../src/operator/print/layout.rs) |
-| Core Text measuring and drawing, the CGPDFContext, the footer | [operator/print/pdf.rs](../../src/operator/print/pdf.rs) |
+| Core Text measuring and drawing, the CGPDFContext, the footer | [operator/print/pdf.rs](../../src/operator/print/pdf.rs) (macOS); other systems build the erroring [pdf_none.rs](../../src/operator/print/pdf_none.rs) ([platform](../agents/platform.md)) |
 | Entry points | `Print` bound in `print::bind_keys`; *Print…* in the services menu ([service.rs](../../src/operator/service.rs)); a row in [palette.rs](../../src/operator/palette.rs) |
 
 ## Flow
 
-- `open_print` enables each choice only when it has something to print (an open service; a service song still available; the song in the editor, else the loaded song) and preselects the edited song, else the run sheet. A muted note under the choices says why one is greyed out (no service open, no songs in it, no song loaded). Nothing at all → a warning, no dialog.
+- `open_print` enables each choice only when it has something to print (an open service; a service song still available; the song in the editor, else the loaded song) and preselects the edited song, else the run sheet. A muted note under the choices says why one is greyed out (no service open, no songs in it, no song loaded). Nothing at all → a warning, no dialog. Where `platform::PRINT` is false it warns that printing isn't available on this system, before anything else.
 - `print` saves the page setup, then `print_document` reads the Db **on the main thread** and builds `Para`s. Layout and drawing run in `background_spawn`: Core Text and a CGPDFContext per document are safe off the main thread. Errors go through `report`.
-- *Open in Preview* writes `<temp dir>/worship-badi-print/<title>.pdf` (overwritten each time) and runs `/usr/bin/open -a Preview`; *Save PDF…* uses the save panel (Documents, `<title>.pdf`) and notifies where it saved.
+- *Open in Preview* writes `<temp dir>/worship-badi-print/<title>.pdf` (overwritten each time) and opens it with `platform::open_print_preview` (macOS: `/usr/bin/open -a Preview`, in the background task); a system without its own viewer call gets `cx.open_with_system`; *Save PDF…* uses the save panel (Documents, `<title>.pdf`) and notifies where it saved.
 - "This song" prints the editor's current values (`SongEditor::value`), unsaved changes included.
 
 ## Documents

@@ -6,7 +6,6 @@ use super::*;
 use crate::output::render_text;
 use gpui_kit::component::Disableable;
 use gpui_kit::component::input::InputEvent;
-use objc2_foundation::{NSDate, NSDateFormatter, NSDateFormatterStyle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Labels and the next slide: light grey, 8:1 on black.
@@ -37,12 +36,10 @@ fn stage_screen(chosen: Option<&str>, output_on: Option<&str>, screens: &[(Optio
     }
 }
 
-/// The time of day in the user's locale and time zone, short style ("9:41 AM", "09:41").
-pub(super) fn time_of_day(at: &NSDate) -> String {
-    let formatter = NSDateFormatter::new();
-    formatter.setDateStyle(NSDateFormatterStyle::NoStyle);
-    formatter.setTimeStyle(NSDateFormatterStyle::ShortStyle);
-    formatter.stringFromDate(at).to_string()
+/// The time of day at `at` (Unix seconds) in the user's own locale and time zone, short style
+/// ("9:41 AM", "09:41").
+pub(super) fn time_of_day(at: f64) -> String {
+    crate::platform::short_time(at, None)
 }
 
 /// Time until just after the wall clock's next whole second.
@@ -501,7 +498,7 @@ impl Operator {
             if in_place && want == Some(stage.display.as_str()) {
                 // Its display may have changed size: cover it again.
                 if let Some(handle) = stage.handle.filter(|_| stage.cover) {
-                    _ = handle.update(cx, |_, window, _| crate::output::cover_screen(window));
+                    _ = handle.update(cx, |_, window, _| crate::platform::cover_screen(window));
                 }
                 self.stage = Some(stage);
             } else {
@@ -532,7 +529,7 @@ impl Operator {
         let sync = Self::from_outside(window, cx, Self::sync_stage);
         let task = cx.open_window(options, move |window, cx| {
             if cover {
-                crate::output::cover_screen(window);
+                crate::platform::cover_screen(window);
                 window.observe_window_display(move |_, cx| cx.defer(sync.clone())).detach();
             }
             // Closing the plain window on the operator's screen turns the stage display off.
@@ -752,7 +749,7 @@ impl StageView {
             loop {
                 cx.background_executor().timer(until_next_second()).await;
                 let ticked = this.update(cx, |this, cx| {
-                    let clock: SharedString = time_of_day(&NSDate::now()).into();
+                    let clock: SharedString = time_of_day(crate::platform::now()).into();
                     if clock != this.clock {
                         this.clock = clock;
                         cx.notify();
@@ -767,7 +764,7 @@ impl StageView {
         Self {
             operator,
             info,
-            clock: time_of_day(&NSDate::now()).into(),
+            clock: time_of_day(crate::platform::now()).into(),
             now_theme: stage_theme(0xffffff, true, 24.),
             next_theme: stage_theme(DIM, false, 24.),
             large_theme: stage_theme(0xffffff, true, 45.),
@@ -956,7 +953,7 @@ impl Render for StageView {
 #[cfg(test)]
 mod tests {
     use super::{
-        NSDate, Pace, StageLayout, Stopwatch, elapsed_text, item_left_text, sermon_minutes, sermon_text, stage_screen, time_of_day,
+        Pace, StageLayout, Stopwatch, elapsed_text, item_left_text, sermon_minutes, sermon_text, stage_screen, time_of_day,
         until_next_second,
     };
     use std::time::{Duration, Instant};
@@ -1051,9 +1048,9 @@ mod tests {
 
     #[test]
     fn the_clock_reads_the_time_of_day() {
-        let now = time_of_day(&NSDate::now());
+        let now = time_of_day(crate::platform::now());
         assert!(now.chars().any(char::is_numeric), "{now}");
-        assert_ne!(now, time_of_day(&NSDate::dateWithTimeIntervalSinceNow(3600.)));
+        assert_ne!(now, time_of_day(crate::platform::now() + 3600.));
         let wait = until_next_second();
         assert!(wait.as_millis() > 0 && wait.as_millis() <= 1005, "{wait:?}");
     }

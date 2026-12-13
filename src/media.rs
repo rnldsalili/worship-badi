@@ -4,13 +4,6 @@
 use anyhow::{Context as _, Result, bail};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use objc2_av_foundation::AVURLAsset;
-use objc2_core_foundation::{CFURL, CGPoint, CGRect, CGSize};
-use objc2_core_graphics::{
-    CGBitmapContextCreate, CGColorSpace, CGContext, CGImageAlphaInfo, CGImageByteOrderInfo, CGPDFBox, CGPDFDocument, CGPDFPage,
-    kCGColorSpaceSRGB,
-};
-use objc2_foundation::{NSString, NSURL};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -57,28 +50,30 @@ impl MediaKind {
     pub fn parse(s: &str) -> Option<MediaKind> {
         MediaKind::ALL.into_iter().find(|k| k.as_str() == s)
     }
+
+    /// Whether this system can show or play the kind (`platform`'s features).
+    pub fn available(self) -> bool {
+        match self {
+            MediaKind::Image => true,
+            MediaKind::Video | MediaKind::Audio => crate::platform::VIDEO,
+            MediaKind::Pdf => crate::platform::PDF_SLIDES,
+        }
+    }
 }
 
-/// A video's or audio file's length in ms (0 when AVFoundation can't tell), and a PDF's pages.
+/// A video's or audio file's length in ms (0 when the system can't tell), and a PDF's pages.
 /// Blocks while it reads the file: run it off the main thread.
 pub fn probe(path: &Path, kind: MediaKind) -> Result<(u64, u32)> {
     match kind {
         MediaKind::Image => Ok((0, 0)),
         MediaKind::Pdf => {
-            let pages = CGPDFDocument::number_of_pages(Some(&*open_pdf(path)?));
+            let pages = crate::platform::pdf_pages(path)?;
             if pages == 0 {
                 bail!("{} has no pages", path.display());
             }
-            Ok((0, pages as u32))
+            Ok((0, pages))
         }
-        MediaKind::Video | MediaKind::Audio => {
-            let url = NSURL::fileURLWithPath(&NSString::from_str(path.to_str().context("path isn't UTF-8")?));
-            // SAFETY: an AVURLAsset may be read on any thread; `duration` loads synchronously, which
-            // is why this runs off the main thread.
-            let length = unsafe { AVURLAsset::URLAssetWithURL_options(&url, None).duration() };
-            let ms = length.value as f64 * 1000. / f64::from(length.timescale.max(1));
-            Ok((ms.max(0.) as u64, 0))
-        }
+        MediaKind::Video | MediaKind::Audio => Ok((crate::video::length_ms(path)?, 0)),
     }
 }
 
@@ -234,62 +229,10 @@ fn cached_pages(pdf: &Path) -> Result<(PathBuf, u32)> {
 /// Renders every page of `pdf` into `dir`: `<n>.png` fitting FULL and `<n>-thumb.png` fitting
 /// THUMB, on white. Returns the number of pages.
 fn render_pages(pdf: &Path, dir: &Path) -> Result<u32> {
-    let doc = open_pdf(pdf)?;
-    let n = CGPDFDocument::number_of_pages(Some(&*doc));
-    if n == 0 {
-        bail!("it has no pages");
-    }
-    std::fs::create_dir_all(dir)?;
-    for number in 1..=n {
-        let page = CGPDFDocument::page(Some(&*doc), number).with_context(|| format!("no page {number}"))?;
-        for (fit, thumb) in [(FULL, false), (THUMB, true)] {
-            let path = page_file(dir, number as u32, thumb);
-            render_page(&page, fit)?.save_with_format(&path, image::ImageFormat::Png)?;
-        }
-    }
-    Ok(n as u32)
-}
-
-fn open_pdf(path: &Path) -> Result<objc2_core_foundation::CFRetained<CGPDFDocument>> {
-    let url = CFURL::from_file_path(path).with_context(|| format!("bad path {}", path.display()))?;
-    let doc = CGPDFDocument::with_url(Some(&url)).with_context(|| format!("can't open {} as a PDF", path.display()))?;
-    if !CGPDFDocument::is_unlocked(Some(&doc)) {
-        bail!("{} is locked with a password", path.display());
-    }
-    Ok(doc)
-}
-
-/// `page` as large as fits `fit` (px), on white paper, turned as the PDF says.
-fn render_page(page: &CGPDFPage, fit: (f32, f32)) -> Result<image::RgbaImage> {
-    let crop = CGPDFPage::box_rect(Some(page), CGPDFBox::CropBox);
-    let turned = CGPDFPage::rotation_angle(Some(page)) % 180 != 0;
-    let (pw, ph) = if turned { (crop.size.height, crop.size.width) } else { (crop.size.width, crop.size.height) };
-    if pw <= 0. || ph <= 0. {
-        bail!("a page has no size");
-    }
-    let scale = (f64::from(fit.0) / pw).min(f64::from(fit.1) / ph);
-    let (w, h) = ((pw * scale).round().max(1.) as usize, (ph * scale).round().max(1.) as usize);
-    let mut pixels = vec![0u8; w * h * 4];
-    // SAFETY: kCGColorSpaceSRGB is an immutable static CFString.
-    let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }));
-    // RGBA bytes in memory, as `image` wants them; the page is drawn opaque, so premultiplied is plain.
-    let info = CGImageAlphaInfo::PremultipliedLast.0 | CGImageByteOrderInfo::Order32Big.0;
-    {
-        // SAFETY: `pixels` holds h rows of w * 4 bytes and outlives the context, dropped at the end
-        // of this block.
-        let cg = unsafe { CGBitmapContextCreate(pixels.as_mut_ptr().cast(), w, h, 8, w * 4, space.as_deref(), info) }
-            .context("can't make a bitmap to draw the page in")?;
-        let cg = Some(&*cg);
-        CGContext::set_rgb_fill_color(cg, 1., 1., 1., 1.);
-        CGContext::fill_rect(cg, CGRect::new(CGPoint::new(0., 0.), CGSize::new(w as f64, h as f64)));
-        // The drawing transform turns the page but never scales up, so it maps at 1:1 and the
-        // context scales.
-        CGContext::scale_ctm(cg, scale, scale);
-        let at_size = CGRect::new(CGPoint::new(0., 0.), CGSize::new(pw, ph));
-        CGContext::concat_ctm(cg, CGPDFPage::drawing_transform(Some(page), CGPDFBox::CropBox, at_size, 0, true));
-        CGContext::draw_pdf_page(cg, Some(page));
-    }
-    image::RgbaImage::from_raw(w as u32, h as u32, pixels).context("bitmap of the wrong size")
+    crate::platform::render_pdf(pdf, &[FULL, THUMB], &mut |number, fit, page| {
+        std::fs::create_dir_all(dir)?;
+        Ok(page.save_with_format(page_file(dir, number, fit == 1), image::ImageFormat::Png)?)
+    })
 }
 
 #[cfg(test)]
@@ -319,32 +262,44 @@ mod tests {
         assert_eq!(clock(-3.), "0:00");
     }
 
-    /// A two-page PDF made with Core Graphics, as print does, renders to both sizes, upright.
+    /// A two-page 400 x 300 pt PDF, the top half of page 1 black.
+    fn two_page_pdf() -> Vec<u8> {
+        let objects = [
+            "<</Type/Catalog/Pages 2 0 R>>",
+            "<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2/MediaBox[0 0 400 300]>>",
+            "<</Type/Page/Parent 2 0 R/Contents 5 0 R>>",
+            "<</Type/Page/Parent 2 0 R/Contents 6 0 R>>",
+            "<</Length 22>>stream\n0 g 0 150 400 150 re f\nendstream",
+            "<</Length 0>>stream\n\nendstream",
+        ];
+        let mut pdf = b"%PDF-1.4\n".to_vec();
+        let mut offsets = vec![];
+        for (ix, object) in objects.iter().enumerate() {
+            offsets.push(pdf.len());
+            pdf.extend(format!("{} 0 obj\n{object}\nendobj\n", ix + 1).bytes());
+        }
+        let (xref, size) = (pdf.len(), objects.len() + 1);
+        pdf.extend(format!("xref\n0 {size}\n0000000000 65535 f \n").bytes());
+        for offset in offsets {
+            pdf.extend(format!("{offset:010} 00000 n \n").bytes());
+        }
+        pdf.extend(format!("trailer\n<</Size {size}/Root 1 0 R>>\nstartxref\n{xref}\n%%EOF\n").bytes());
+        pdf
+    }
+
+    /// Pages render to both sizes, upright, on white paper; refused where the system can't draw PDFs.
     #[test]
     fn pdf_pages_render_to_png() -> anyhow::Result<()> {
-        use objc2_core_foundation::{CFURL, CGPoint, CGRect, CGSize};
-        use objc2_core_graphics::{CGContext, CGPDFContextBeginPage, CGPDFContextClose, CGPDFContextCreateWithURL, CGPDFContextEndPage};
         let dir = std::env::temp_dir().join(format!("worship-badi-pdf-test-{}", std::process::id()));
         _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir)?;
         let pdf = dir.join("slides.pdf");
-        let url = CFURL::from_file_path(&pdf).unwrap();
-        // A4 landscape-ish: 400 x 300 pt, the top half black on page 1.
-        let media = CGRect::new(CGPoint::new(0., 0.), CGSize::new(400., 300.));
-        // SAFETY: valid URL and box; pages begin and end in pairs.
-        let cg = unsafe { CGPDFContextCreateWithURL(Some(&url), &media, None) }.unwrap();
-        for page in 0..2 {
-            unsafe { CGPDFContextBeginPage(Some(&cg), None) };
-            if page == 0 {
-                CGContext::set_rgb_fill_color(Some(&cg), 0., 0., 0., 1.);
-                CGContext::fill_rect(Some(&cg), CGRect::new(CGPoint::new(0., 150.), CGSize::new(400., 150.)));
-            }
-            CGPDFContextEndPage(Some(&cg));
-        }
-        CGPDFContextClose(Some(&cg));
-        drop(cg);
-
+        std::fs::write(&pdf, two_page_pdf())?;
         let out = dir.join("pages");
+        if !crate::platform::PDF_SLIDES {
+            assert!(render_pages(&pdf, &out).is_err());
+            return Ok(std::fs::remove_dir_all(&dir)?);
+        }
         assert_eq!(render_pages(&pdf, &out)?, 2);
         let full = image::open(out.join("1.png"))?.to_rgba8();
         // 400 x 300 fits 1920 x 1080 at 3.6x: 1440 x 1080.

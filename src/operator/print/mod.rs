@@ -1,17 +1,21 @@
 //! Print (⌘P): the open service's run sheet, its lyric sheets or one song's lyrics as a PDF,
 //! opened in Preview (which prints it) or saved. `layout` decides what goes where (pure), `pdf`
 //! draws it; both run off the main thread, after the Db is read here.
+// Only the PDF writer lays out pages; the stub below doesn't.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod layout;
+// Core Text on macOS; elsewhere a stub until a PDF writer lands (`platform::PRINT` is false there).
+#[cfg_attr(not(target_os = "macos"), path = "pdf_none.rs")]
 mod pdf;
 
 use super::service::{date_label, item_numbers, planned_lengths, run_label, timing_label, today_iso};
 use super::songs::copyright_line;
 use super::*;
-use anyhow::{Context as _, bail};
+use anyhow::Context as _;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::radio::{Radio, RadioGroup};
 use layout::{MARGINS, PAPERS, Para, RunItem, SIZES, Setup};
-use objc2_foundation::{NSDate, NSDateFormatter, NSDateFormatterStyle, NSLocale};
+use crate::platform::{self, DateStyle};
 
 actions!(operator, [Print]);
 
@@ -101,6 +105,9 @@ impl Render for PrintDialog {
 impl Operator {
     /// ⌘P, the services menu and the palette: the Print dialog.
     pub(super) fn open_print(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !platform::PRINT {
+            return window.push_notification(Notification::warning(t!("Printing isn't available on this system yet.")), cx);
+        }
         let enabled = [
             self.service_id.is_some(),
             self.service.iter().any(|e| e.available && matches!(e.item, Item::Song { .. })),
@@ -113,7 +120,7 @@ impl Operator {
             return window.push_notification(note, cx);
         };
         let setting = |key: &str| self.db.setting(key).ok().flatten();
-        let setup = Setup::load(setting, NSLocale::currentLocale().usesMetricSystem());
+        let setup = Setup::load(setting, platform::uses_metric());
         let dialog = cx.new(|_| PrintDialog { what, setup, enabled });
         let this = cx.entity().downgrade();
         window.open_dialog(cx, move |d, _, _| {
@@ -183,21 +190,16 @@ impl Operator {
                         std::fs::create_dir_all(dir).with_context(|| format!("can't create {}", dir.display()))?;
                     }
                     pdf::write(&path, &paras, &setup, columns, &printed)?;
-                    if preview {
-                        let open = std::process::Command::new("/usr/bin/open").args(["-a", "Preview"]).arg(&path).status();
-                        if !open.context("can't run open")?.success() {
-                            bail!("can't open {} in Preview", path.display());
-                        }
-                    }
-                    Ok(path)
+                    let opened = preview && platform::open_print_preview(&path)?;
+                    Ok((path, opened))
                 })
                 .await;
-            _ = this.update_in(cx, |this, window, cx| {
-                if let Some(path) = this.report(written, window, cx)
-                    && !preview
-                {
-                    window.push_notification(Notification::success(t!("Saved %{path}", path = path.display())), cx);
+            _ = this.update_in(cx, |this, window, cx| match this.report(written, window, cx) {
+                Some((path, false)) if preview => cx.open_with_system(&path),
+                Some((path, _)) if !preview => {
+                    window.push_notification(Notification::success(t!("Saved %{path}", path = path.display())), cx)
                 }
+                _ => {}
             });
         })
         .detach();
@@ -267,9 +269,5 @@ impl Operator {
 
 /// Today as the user's locale writes it long, for the footer ("12 December 2026").
 fn printed_label() -> String {
-    let formatter = NSDateFormatter::new();
-    formatter.setLocale(Some(&crate::i18n::formatter_locale()));
-    formatter.setDateStyle(NSDateFormatterStyle::LongStyle);
-    formatter.setTimeStyle(NSDateFormatterStyle::NoStyle);
-    formatter.stringFromDate(&NSDate::now()).to_string()
+    platform::date(platform::now(), DateStyle::Long, crate::i18n::formatter_locale().as_deref())
 }

@@ -1,0 +1,118 @@
+//! Every OS without its own file: portable Rust only, so it builds anywhere (tests compile it on
+//! every OS). Features are off, dates and times come in fixed formats, windows are left as GPUI
+//! opens them. A new OS starts from a copy of this file (docs/agents/platform.md).
+use super::DateStyle;
+use anyhow::{Result, bail};
+use gpui_kit::*;
+use std::path::Path;
+
+pub const SPEECH: bool = false;
+pub const VIDEO: bool = false;
+pub const PDF_SLIDES: bool = false;
+pub const PRINT: bool = false;
+
+/// The language `LANG` names, as `locale_id` reads it.
+pub fn preferred_languages() -> Vec<String> {
+    vec![locale_id()]
+}
+
+/// `LANG`'s locale ("es_PH.UTF-8" → "es-PH"); "en" when it has none.
+pub fn locale_id() -> String {
+    let lang = std::env::var("LANG").unwrap_or_default();
+    let tag = lang.split(['.', '@']).next().unwrap_or_default().replace('_', "-");
+    if tag.is_empty() || tag == "C" || tag == "POSIX" { "en".into() } else { tag }
+}
+
+/// The local time zone's offset from UTC at `at`, through SQLite, which knows the time zone.
+pub fn utc_offset(at: f64) -> i64 {
+    local_time("%s", at).parse::<i64>().map_or(0, |local| local - at.floor() as i64)
+}
+
+/// The date at `at` as `yyyy-mm-dd`, whatever the style or locale.
+pub fn date(at: f64, _style: DateStyle, _locale: Option<&str>) -> String {
+    local_time("%Y-%m-%d", at)
+}
+
+/// The date at `at` with its weekday number ("2026-12-13"), the year always.
+pub fn weekday_date(at: f64, _with_year: bool, _locale: Option<&str>) -> String {
+    local_time("%Y-%m-%d", at)
+}
+
+/// The time of day at `at` on a 24-hour clock ("09:41").
+pub fn short_time(at: f64, _locale: Option<&str>) -> String {
+    local_time("%H:%M", at)
+}
+
+pub fn twelve_hour(_locale: Option<&str>) -> bool {
+    false
+}
+
+/// A4 paper: most of the world.
+pub fn uses_metric() -> bool {
+    true
+}
+
+/// The tag itself: there is no portable list of language names.
+pub fn language_name(tag: &str) -> String {
+    tag.to_string()
+}
+
+/// `at` in local time through SQLite's strftime (std has no time zones); empty if it fails.
+fn local_time(format: &str, at: f64) -> String {
+    rusqlite::Connection::open_in_memory()
+        .and_then(|c| c.query_row("SELECT strftime(?1, ?2, 'unixepoch', 'localtime')", (format, at), |r| r.get(0)))
+        .unwrap_or_default()
+}
+
+/// The OS's name, for crash reports.
+pub fn os_version() -> String {
+    std::env::consts::OS.to_string()
+}
+
+/// GPUI's restart: waits for this process to end and starts the binary again.
+pub fn relaunch(cx: &mut App) -> std::io::Result<()> {
+    cx.restart();
+    Ok(())
+}
+
+/// Leaves opening a printed PDF to `cx.open_with_system`.
+pub fn open_print_preview(_path: &Path) -> Result<bool> {
+    Ok(false)
+}
+
+pub fn speech_permitted() -> bool {
+    false
+}
+
+/// Windows stay as GPUI opens them: borderless on the display's bounds.
+pub fn cover_screen(_window: &Window) {}
+
+pub fn keep_aspect(_window: &Window) {}
+
+pub fn keep_drawing(_window: &Window, _cx: &App) {}
+
+pub fn borderless(_window: &Window) {}
+
+pub fn pdf_pages(_path: &Path) -> Result<u32> {
+    bail!("PDF pages can't be read on this system")
+}
+
+pub fn render_pdf(_path: &Path, _fits: &[(f32, f32)], _save: &mut dyn FnMut(u32, usize, image::RgbaImage) -> Result<()>) -> Result<u32> {
+    bail!("PDF pages can't be drawn on this system")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DateStyle, date, short_time, utc_offset};
+
+    #[test]
+    fn dates_and_times_have_fixed_formats() {
+        // 2026-12-13 12:00 UTC, moved to that wall-clock time in the test machine's zone.
+        let noon = 1_797_163_200.;
+        let offset = utc_offset(noon);
+        assert!((-12 * 3600..=14 * 3600).contains(&offset) && offset % 900 == 0, "{offset}");
+        let local = noon - offset as f64;
+        assert_eq!(date(local, DateStyle::Full, Some("es-PH")), "2026-12-13");
+        assert_eq!(short_time(local, None), "12:00");
+    }
+}

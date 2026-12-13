@@ -11,7 +11,6 @@ use crate::listener::{self, BookNames, Queue};
 use gpui_kit::component::speech::{SpeechError, SpeechEvent, SpeechState, SpeechStatus, SystemRecognizer};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::Disableable;
-use objc2_foundation::{NSBundle, NSDate, NSString};
 use std::time::Duration;
 
 actions!(operator, [ToggleListening, ShowListener, ToggleCaptions]);
@@ -72,12 +71,6 @@ pub(super) struct Listener {
     ticker: Option<Task<()>>,
 }
 
-/// Whether the app runs from its bundle: macOS lets only an app with a usage description ask for
-/// speech recognition, and `cargo run` has no Info.plist.
-fn bundled() -> bool {
-    NSBundle::mainBundle().objectForInfoDictionaryKey(&NSString::from_str("NSSpeechRecognitionUsageDescription")).is_some()
-}
-
 impl Operator {
     /// The handlers of this module's actions, on the operator's root element.
     pub(super) fn listener_actions(root: Div, cx: &mut Context<Self>) -> Div {
@@ -134,6 +127,10 @@ impl Operator {
     }
 
     fn start_listening(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !crate::platform::SPEECH {
+            let message = t!("Speech can't be recognized on this system, so the Sermon Listener and captions can't start.");
+            return window.push_notification(Notification::warning(message), cx);
+        }
         let saved = self.db.setting(listener::LOCALE_SETTING).ok().flatten();
         // Asks the system about every language: only here, never per render.
         let on_device = SystemRecognizer::supported_locales();
@@ -141,7 +138,7 @@ impl Operator {
         let locale = match listener::pick_locale(saved.as_deref(), &tags) {
             Ok(locale) => locale,
             Err(locale) => {
-                let name = listener::language_name(&locale);
+                let name = crate::platform::language_name(&locale);
                 let message = t!(
                     "%{name} can't be recognized on this Mac, and the Sermon Listener never sends audio to a server. \
                      Add it under System Settings → Keyboard → Dictation → Languages, or choose another language in \
@@ -151,7 +148,7 @@ impl Operator {
                 return window.push_notification(Notification::warning(message), cx);
             }
         };
-        if !bundled() {
+        if !crate::platform::speech_permitted() {
             let message = t!(
                 "The Sermon Listener works in the Worship Badi app only: macOS asks for speech recognition \
                  permission for an app bundle, not for a binary started with cargo run."
@@ -301,7 +298,7 @@ impl Operator {
         let now = Instant::now();
         for hit in listener::detect(&text, names) {
             if queue.is_new(&hit.reference, now) {
-                queue.push(hit.reference, listener::snippet(&text, hit.span), time_of_day(&NSDate::now()), now);
+                queue.push(hit.reference, listener::snippet(&text, hit.span), time_of_day(crate::platform::now()), now);
             }
         }
     }

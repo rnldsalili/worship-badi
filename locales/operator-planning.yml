@@ -2321,6 +2321,13 @@ _version: 2
   pt-BR: "Nada para imprimir. Abra um culto ou carregue uma música primeiro."
   ko: "인쇄할 것이 없습니다. 먼저 예배를 열거나 곡을 불러오세요."
   id: "Tidak ada yang bisa dicetak. Buka ibadah atau muat lagu terlebih dahulu."
+"Printing isn't available on this system yet.":
+  en: "Printing isn't available on this system yet."
+  fil: "Hindi pa available ang pag-print sa system na ito."
+  es: "La impresión aún no está disponible en este sistema."
+  pt-BR: "A impressão ainda não está disponível neste sistema."
+  ko: "이 시스템에서는 아직 인쇄할 수 없습니다."
+  id: "Pencetakan belum tersedia di sistem ini."
 
 "Print":
   en: "Print"

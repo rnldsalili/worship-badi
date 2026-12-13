@@ -23,11 +23,14 @@ mod operator;
 mod output;
 mod outputs;
 mod package;
+mod platform;
 mod settings;
 mod song;
 mod songfile;
 mod songimport;
 mod theme;
+// AVFoundation on macOS; elsewhere videos draw black until a backend lands (docs/agents/platform.md).
+#[cfg_attr(not(target_os = "macos"), path = "video_none.rs")]
 mod video;
 
 use gpui_kit::*;
@@ -38,7 +41,8 @@ fn main() -> anyhow::Result<()> {
     // WORSHIP_BADI_DB points at another library, e.g. for testing.
     let path = match std::env::var_os("WORSHIP_BADI_DB") {
         Some(p) => p.into(),
-        None => dirs::data_dir()
+        // Application Support on macOS; on Windows the local AppData, not the roaming profile.
+        None => dirs::data_local_dir()
             .ok_or_else(|| anyhow::anyhow!("no data directory"))?
             .join("worship-badi/library.db"),
     };

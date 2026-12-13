@@ -319,8 +319,7 @@ impl Operator {
     // ---- audio ---------------------------------------------------------------------------
 
     fn play_audio(&mut self, path: PathBuf, name: SharedString, repeat: bool, cx: &mut Context<Self>) {
-        let Some(mtm) = objc2::MainThreadMarker::new() else { return };
-        let player = match Player::open(&path, repeat, mtm) {
+        let player = match Player::open_here(&path, repeat) {
             Ok(player) => player,
             Err(e) => return log::error!("can't play {}: {e:#}", path.display()),
         };
@@ -425,10 +424,19 @@ impl Operator {
     /// video's or audio file's length and a PDF's pages there too; then records them. Files of a
     /// kind the bin doesn't take are named in a warning.
     pub(super) fn import_media_files(&mut self, paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        let names = |paths: &[PathBuf]| -> String {
+            paths.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy()).collect::<Vec<_>>().join(", ")
+        };
         let (files, other): (Vec<_>, Vec<_>) = paths.into_iter().partition(|p| MediaKind::of(p).is_some());
         if !other.is_empty() {
-            let names: Vec<String> = other.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect();
-            let message = t!("Not added: %{names}. The media bin takes images, videos, audio and PDFs.", names = names.join(", "));
+            let message = t!("Not added: %{names}. The media bin takes images, videos, audio and PDFs.", names = names(&other));
+            window.push_notification(Notification::warning(message), cx);
+        }
+        // Refused now rather than added and never shown.
+        let (files, unavailable): (Vec<_>, Vec<_>) =
+            files.into_iter().partition(|p| MediaKind::of(p).is_some_and(MediaKind::available));
+        if !unavailable.is_empty() {
+            let message = t!("Not added: %{names}. They can't be shown or played on this system yet.", names = names(&unavailable));
             window.push_notification(Notification::warning(message), cx);
         }
         if files.is_empty() {

@@ -11,7 +11,7 @@ mod themes;
 use crate::db::Db;
 use crate::i18n;
 use crate::library::{Library, Prefs};
-use crate::listener::{self, DEFAULT_LOCALE, LOCALE_SETTING};
+use crate::listener::{DEFAULT_LOCALE, LOCALE_SETTING};
 use anyhow::Context as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
@@ -403,7 +403,7 @@ impl SettingsView {
         Button::new("listener-language")
             .small()
             .outline()
-            .label(listener::language_name(&saved))
+            .label(crate::platform::language_name(&saved))
             .max_w(px(240.))
             .dropdown_caret(true)
             .accessibility_label(t!("Sermon Listener language"))

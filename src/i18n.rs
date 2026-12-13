@@ -1,6 +1,6 @@
 //! The language of the app's own text. Every string a user reads goes through rust-i18n's `t!`,
 //! keyed by its English text, with its translations in `locales/*.yml` (rules and glossary:
-//! docs/agents/i18n.md). Which language shows: the `ui_language` setting, else the Mac's.
+//! docs/agents/i18n.md). Which language shows: the `ui_language` setting, else the system's.
 use crate::library::Library;
 use gpui_kit::*;
 
@@ -12,7 +12,7 @@ macro_rules! tk {
     };
 }
 
-/// The setting holding the chosen language's code; empty or missing = the Mac's language.
+/// The setting holding the chosen language's code; empty or missing = the system's language.
 pub const SETTING: &str = "ui_language";
 
 /// Every language the app speaks, each with its name in itself. English is the source.
@@ -44,7 +44,7 @@ pub fn apply(cx: &mut App) {
     cx.refresh_windows();
 }
 
-/// The language the Mac's preferences pick, which an empty `ui_language` follows.
+/// The language the system's preferences pick, which an empty `ui_language` follows.
 pub fn system_language() -> &'static str {
     resolve("", &system_languages())
 }
@@ -73,33 +73,28 @@ fn resolve(chosen: &str, preferred: &[String]) -> &'static str {
     supported(chosen).or_else(|| preferred.iter().find_map(|tag| supported(tag))).unwrap_or("en")
 }
 
-/// The Mac's preferred languages, most preferred first; a language set for this app alone in
-/// System Settings → General → Language & Region comes first. The one platform call here: a
-/// Windows or Linux port replaces it.
+/// The system's preferred languages, most preferred first (`platform::preferred_languages`).
 fn system_languages() -> Vec<String> {
-    objc2_foundation::NSLocale::preferredLanguages().iter().map(|tag| tag.to_string()).collect()
+    crate::platform::preferred_languages()
 }
 
-/// The locale for dates and times: the app's language with the Mac's region and preferences
-/// ("es" + en_PH → es_PH), so a date reads in the interface language but keeps local conventions.
-pub fn formatter_locale() -> objc2::rc::Retained<objc2_foundation::NSLocale> {
-    use objc2_foundation::{NSLocale, NSString};
-    let mac = NSLocale::currentLocale();
-    match locale_id(&rust_i18n::locale(), &mac.localeIdentifier().to_string()) {
-        Some(id) => NSLocale::localeWithLocaleIdentifier(&NSString::from_str(&id)),
-        None => mac,
-    }
+/// The locale for dates and times, for `platform`'s date functions: the app's language with the
+/// system's region and preferences ("es" + en_PH → es_PH), so a date reads in the interface
+/// language but keeps local conventions. None: the system's own locale, its preferences included.
+pub fn formatter_locale() -> Option<String> {
+    locale_id(&rust_i18n::locale(), &crate::platform::locale_id())
 }
 
-/// The Mac's locale identifier with its language swapped for `app`'s; None when it already
+/// The system's locale identifier with its language swapped for `app`'s; None when it already
 /// speaks it, so its own settings (a 24-hour clock…) stay as they are.
-fn locale_id(app: &str, mac: &str) -> Option<String> {
-    if supported(mac) == Some(app) {
+fn locale_id(app: &str, system: &str) -> Option<String> {
+    if supported(system) == Some(app) {
         return None;
     }
     let lang = app.split('-').next().unwrap_or(app);
-    // The region and any @keywords stay: "en_PH@rg=phzzzz" → "es_PH@rg=phzzzz".
-    let rest = mac.find(['_', '@']).map_or("", |at| &mac[at..]);
+    // The region and any @keywords stay: "en_PH@rg=phzzzz" → "es_PH@rg=phzzzz"; Windows names
+    // join with '-': "en-PH" → "es-PH". A Mac script subtag stays out: "zh-Hans_CN" → "es_CN".
+    let rest = system.find(['_', '@']).or_else(|| system.find('-')).map_or("", |at| &system[at..]);
     Some(format!("{lang}{rest}"))
 }
 
@@ -131,6 +126,8 @@ mod tests {
         assert_eq!(locale_id("ko", "en"), Some("ko".into()));
         assert_eq!(locale_id("en", "en_GB"), None, "the Mac's own locale, preferences included");
         assert_eq!(locale_id("fil", "tl_PH"), None);
+        assert_eq!(locale_id("es", "en-PH"), Some("es-PH".into()), "a Windows locale name");
+        assert_eq!(locale_id("es", "zh-Hans_CN"), Some("es_CN".into()));
     }
 
     /// Tests run in English: rust-i18n's locale is one global for the process and tests run in

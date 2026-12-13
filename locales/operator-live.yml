@@ -758,6 +758,13 @@ _version: 2
   pt-BR: "O Ouvinte do sermão só funciona no app Worship Badi: o macOS pede permissão de reconhecimento de fala para um pacote de app, não para um binário iniciado com cargo run."
   ko: "설교 리스너는 Worship Badi 앱에서만 작동합니다. macOS는 cargo run으로 실행한 바이너리가 아니라 앱 번들에 음성 인식 권한을 요청합니다."
   id: "Pendengar Khotbah hanya berfungsi di aplikasi Worship Badi: macOS meminta izin pengenalan ucapan untuk bundel aplikasi, bukan untuk biner yang dijalankan dengan cargo run."
+"Speech can't be recognized on this system, so the Sermon Listener and captions can't start.":
+  en: "Speech can't be recognized on this system, so the Sermon Listener and captions can't start."
+  fil: "Hindi makikilala ang pananalita sa system na ito, kaya hindi makakapagsimula ang Tagapakinig ng Sermon at ang caption."
+  es: "Este sistema no puede reconocer la voz, así que el Oyente del sermón y los subtítulos no pueden iniciarse."
+  pt-BR: "Este sistema não reconhece fala, então o Ouvinte do sermão e as legendas não podem começar."
+  ko: "이 시스템에서는 음성을 인식할 수 없어 설교 리스너와 자막을 시작할 수 없습니다."
+  id: "Ucapan tidak dapat dikenali di sistem ini, jadi Pendengar Khotbah dan subtitel tidak dapat dimulai."
 "Worship Badi isn't allowed to listen. Allow it under System Settings → Privacy & Security → Microphone and → Speech Recognition, then press ⌘⇧L again.":
   en: "Worship Badi isn't allowed to listen. Allow it under System Settings → Privacy & Security → Microphone and → Speech Recognition, then press ⌘⇧L again."
   fil: "Hindi pinapayagang makinig ang Worship Badi. Payagan ito sa System Settings → Privacy & Security → Microphone at → Speech Recognition, saka pindutin muli ang ⌘⇧L."
@@ -1013,6 +1020,13 @@ _version: 2
   pt-BR: "Não adicionado: %{names}. A galeria de mídia aceita imagens, vídeos, áudio e PDFs."
   ko: "추가하지 않음: %{names}. 미디어 보관함에는 이미지, 동영상, 오디오, PDF만 넣을 수 있습니다."
   id: "Tidak ditambahkan: %{names}. Koleksi media menerima gambar, video, audio, dan PDF."
+"Not added: %{names}. They can't be shown or played on this system yet.":
+  en: "Not added: %{names}. They can't be shown or played on this system yet."
+  fil: "Hindi naidagdag: %{names}. Hindi pa maipapakita o mapapatugtog ang mga ito sa system na ito."
+  es: "No se agregó: %{names}. Todavía no se pueden mostrar ni reproducir en este sistema."
+  pt-BR: "Não adicionado: %{names}. Ainda não podem ser exibidos nem reproduzidos neste sistema."
+  ko: "추가하지 않음: %{names}. 이 시스템에서는 아직 표시하거나 재생할 수 없습니다."
+  id: "Tidak ditambahkan: %{names}. Belum dapat ditampilkan atau diputar di sistem ini."
 "Added 1 file to the media bin.":
   en: "Added 1 file to the media bin."
   fil: "Naidagdag ang 1 file sa media bin."

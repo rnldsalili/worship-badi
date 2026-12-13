@@ -10,8 +10,8 @@ Read when: what the output shows, fades, clear/black, font fitting, previews and
 | Output layers | [layers.rs](../../src/layers.rs) | Message band/ticker, corner overlay, live captions, Clear background ([live controls](../features/live-controls.md#output-layers), [captions](../features/listener.md#captions)) |
 | Projector window | `OutputView` | Observes its output's `Live` (the shared one through a look); animates text transitions, crossfades background and the black overlay |
 | Shared renderer | `render_slide`, `render_background`, `render_text` | Used by the output, operator preview, thumbnails and the theme editor |
-| Full-screen cover | `cover_screen` | AppKit: borderless window over the whole screen, menu bar included |
-| Video backgrounds and media videos | `video_layer`, `media_video` in [video.rs](../../src/video.rs) | AVFoundation decode, drawn with GPUI `surface`; also plays background audio |
+| Full-screen cover | `platform::cover_screen` | macOS: borderless window over the whole screen, menu bar included; a no-op elsewhere for now ([platform](platform.md)) |
+| Video backgrounds and media videos | `video_layer`, `media_video` in [video.rs](../../src/video.rs) | AVFoundation decode, drawn with GPUI `surface`; also plays background audio. Other systems build [video_none.rs](../../src/video_none.rs) (black, silent) |
 | Media-bin pictures, PDF pages, videos | `render` in [media.rs](../../src/media.rs) | [Media bin](../features/media.md) |
 
 ## Current contracts
@@ -43,7 +43,7 @@ Read when: what the output shows, fades, clear/black, font fitting, previews and
 - Display changes, wake from sleep and the cover window changing screen all run `sync_output` ([output_window.rs](../../src/operator/output_window.rs)); the pure `output_fix` decides. Per output: a lost display closes the cover (macOS would move it over the operator's controls) and marks it waiting; its return reopens it. Only the first output turns black on loss and stays black on return. Never un-black automatically.
 - *Identify displays* opens a borderless non-activating badge on each display (`badge_window`, `borderless`) for 3 s, naming the outputs on it; never give it focus.
 - The stage display is another projection window built with the same `projection_window`; it only reads state and never shares the first output's display except on the operator's own screen (`main_output_on`, [stage](../features/stage.md)).
-- Trap: gpui-fast stops drawing a fully covered window (occlusion), but a window capture (OBS) still records it. A capture window runs `keep_drawing`, asking AppKit to draw it about 30 times a second while hidden; any new window meant to be captured needs the same.
+- Trap: gpui-fast stops drawing a fully covered window (occlusion), but a window capture (OBS) still records it. A capture window runs `platform::keep_drawing`, asking AppKit to draw it about 30 times a second while hidden; any new window meant to be captured needs the same.
 - Trap: gpui-fast reports every macOS display at origin 0,0, so rearranging displays fires no event; the window's own display observer covers that case. Hardware unplug paths are unit-tested only.
 
 ## Video backgrounds

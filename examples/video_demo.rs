@@ -2,19 +2,21 @@
 //! corner that shares the same player. Every 8 s it stops drawing the video for 8 s, like a
 //! theme change: the player should stop within a few seconds and start again after.
 //! `cargo run --release --example video_demo -- clip.mp4`
+#[cfg(target_os = "macos")]
 #[allow(dead_code)]
 #[path = "../src/video.rs"]
 mod video;
 
-use gpui_kit::*;
-use std::path::PathBuf;
-use std::time::Duration;
+#[cfg(target_os = "macos")]
+use {gpui_kit::*, std::path::PathBuf, std::time::Duration};
 
+#[cfg(target_os = "macos")]
 struct Demo {
     path: PathBuf,
     hidden: bool,
 }
 
+#[cfg(target_os = "macos")]
 impl Render for Demo {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.hidden {
@@ -39,6 +41,11 @@ impl Render for Demo {
     }
 }
 
+// The player is AVFoundation: elsewhere there is nothing to show.
+#[cfg(not(target_os = "macos"))]
+fn main() {}
+
+#[cfg(target_os = "macos")]
 fn main() {
     let path = PathBuf::from(std::env::args().nth(1).expect("usage: video_demo <video file>"));
     gpui_kit::application().run(move |cx| {

@@ -6,10 +6,11 @@ Images, videos, audio and PDFs copied into the library and shown as slides: the 
 
 | Concern | Source |
 |---|---|
-| Kinds by extension, length and page probe, `Shown`/`Source`, drawing, PDF page rendering and cache | [media.rs](../../src/media.rs) (`MediaKind`, `probe`, `render`, `page_image`) |
+| Kinds by extension, length and page probe, `Shown`/`Source`, drawing, PDF page cache | [media.rs](../../src/media.rs) (`MediaKind`, `probe`, `render`, `page_image`) |
+| Reading and drawing PDF pages, per OS | `pdf_pages`, `render_pdf` in [platform/](../../src/platform/mod.rs) ([platform](../agents/platform.md)) |
 | Media tab, import, delete, slides of a media item, options menu, audio player, slide show, time left | [operator/media.rs](../../src/operator/media.rs) (`Bin`, `build_media`, `show_media`, `restart_slideshow`, `media_times`) |
 | `media` table (v11), `Item::Media`, `delete_media` | [db.rs](../../src/db.rs) |
-| Video takes and sound, play-once, seek, pause | [video.rs](../../src/video.rs) (`media_video`, `set_sound`, `progress`, `Player`) |
+| Video takes and sound, play-once, seek, pause, a file's length | [video.rs](../../src/video.rs) (`media_video`, `set_sound`, `progress`, `Player`, `length_ms`) |
 | `Live.media`, drawing order, which take has sound | [output.rs](../../src/output.rs) |
 | Service rows, loading, first slide, readiness | `entry`, `load_item`, `first_slide`, `build_custom` in [operator/service.rs](../../src/operator/service.rs); `problems` in [operator/readiness.rs](../../src/operator/readiness.rs) |
 | Packages carrying media files | `PackedMedia`, `import_media_files` in [package.rs](../../src/package.rs) |
@@ -17,7 +18,7 @@ Images, videos, audio and PDFs copied into the library and shown as slides: the 
 ## Library
 
 - Kinds: image, video, audio, PDF, by file extension (`MediaKind::of`; the list is in [media.rs](../../src/media.rs)). Other files are named in a warning.
-- Import (the tab's *+*, the empty state, or dropping files on the window) copies each file with `db::import_media` and reads a video's or audio file's length and a PDF's page count (`probe`) on a background thread, then records it (`add_media`). A copy that can't be read is removed. The tab shows "Copying N files…" meanwhile.
+- Import (the tab's *+*, the empty state, or dropping files on the window) copies each file with `db::import_media` and reads a video's or audio file's length and a PDF's page count (`probe`) on a background thread, then records it (`add_media`). A copy that can't be read is removed. A kind the system can't show or play (`MediaKind::available`: PDFs without `platform::PDF_SLIDES`, videos and audio without `platform::VIDEO`) is refused with a warning before copying. The tab shows "Copying N files…" meanwhile.
 - `media` rows store the file relative to `media/` like theme backgrounds ([data](../agents/data.md#current-contracts)); `Db::media` lists by name ignoring case and leaves out kinds this version doesn't know.
 - Delete (row menu, after a confirm) goes through `delete_media`: while a theme background is that file or a service's media item names it, nothing is deleted and a warning names them. Otherwise the row goes, and the file only if it is inside `media/`.
 - Rows: a 64×36 thumbnail in one frame for every kind (border, radius, black behind: the image, a PDF's first page, an icon for video and audio), the name (cut in the middle, so file-style names keep their end; the tooltip has it whole), the kind with length or pages. A video poster frame would need an `AVAssetImageGenerator` cache in `media.rs` beside the PDF pages; not built. Click loads the file as an item with its first slide cued; ⌘-click picks files for a slide show (*Load* / *Add to service* / clear in the bar under the list); picked rows look selected and carry a check on the thumbnail. *Rename…* in a row's menu renames the bin entry (`Db::rename_media`, the `name` column; service items keep the name they were added with). A loaded single file's subtitle is its row's detail ("Video · 10:02"); a slide show says "Media · n slides".
@@ -41,7 +42,7 @@ Images, videos, audio and PDFs copied into the library and shown as slides: the 
 
 ## PDF pages
 
-- Pages are rendered once per PDF on a background thread with Core Graphics (`CGPDFDocument`, CropBox, rotation, white page) to PNGs fitting 1920×1080 and 480×270, in `~/Library/Caches/worship-badi/pdf-pages/<name>-<hash of path, size, mtime>/`; a `pages` marker written last marks the folder complete. Until then the slide is black and windows redraw when done.
+- Pages are rendered once per PDF on a background thread by `platform::render_pdf` (macOS: Core Graphics, `CGPDFDocument`, CropBox, rotation, white page) to PNGs fitting 1920×1080 and 480×270, in `~/Library/Caches/worship-badi/pdf-pages/<name>-<hash of path, size, mtime>/`; a `pages` marker written last marks the folder complete. Until then the slide is black and windows redraw when done.
 - shortcut: pages fit 1920×1080, rendered pages stay cached after the PDF is deleted (both marked in source).
 
 ## Services and packages
