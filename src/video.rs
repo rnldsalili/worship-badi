@@ -54,8 +54,8 @@ pub fn media_video(path: &Path, take: u64, repeat: bool, fit: ObjectFit, window:
 /// The one player allowed to make a sound: the media video the output shows, by path and take.
 /// Every other player is muted at once.
 pub fn set_sound(sound: Option<(&Path, u64)>, cx: &mut App) {
-    let sound = sound.map(|(path, take)| key(path, take));
     let players = cx.default_global::<Players>();
+    let sound = sound.map(|(path, take)| players.key(path, take));
     for (k, entry) in &mut players.map {
         if let Some(player) = &mut entry.player {
             player.set_muted(Some(k) != sound.as_ref());
@@ -67,7 +67,9 @@ pub fn set_sound(sound: Option<(&Path, u64)>, cx: &mut App) {
 /// Where the shared player of `path`'s showing `take` is, and how long the file is, in seconds.
 /// None until it has loaded, or when nobody draws it.
 pub fn progress(path: &Path, take: u64, cx: &App) -> Option<(f64, f64)> {
-    let player = cx.try_global::<Players>()?.map.get(&key(path, take))?.player.as_ref()?;
+    let players = cx.try_global::<Players>()?;
+    let path = players.canonical.get(path).cloned().unwrap_or_else(|| canonical(path));
+    let player = players.map.get(&(path, take))?.player.as_ref()?;
     Some((player.position(), player.duration()?))
 }
 
@@ -82,14 +84,14 @@ pub fn length_ms(path: &Path) -> Result<u64> {
     Ok(ms.max(0.) as u64)
 }
 
-fn key(path: &Path, take: u64) -> (PathBuf, u64) {
-    (path.canonicalize().unwrap_or_else(|_| path.to_path_buf()), take)
+fn canonical(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// The newest frame of the shared player for `path` and `take`, opening it if needed.
 fn current_frame(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: &mut App) -> Option<CFRetained<CVPixelBuffer>> {
-    let key = key(path, take);
     let players = cx.default_global::<Players>();
+    let key = players.key(path, take);
     let loud = players.sound.as_ref() == Some(&key);
     let entry = players.map.entry(key).or_insert_with_key(|(path, _)| {
         let player = Player::open_here(path, repeat);
@@ -170,9 +172,28 @@ struct Players {
     sweeping: bool,
     /// When each view showing a video is next redrawn.
     wakes: HashMap<(WindowId, EntityId), Instant>,
+    /// Each path asked for, canonical: views ask at the frame rate, and resolving a path reads the disk.
+    canonical: HashMap<PathBuf, PathBuf>,
 }
 
 impl Global for Players {}
+
+impl Players {
+    /// The map's key for `path`'s showing `take`: by canonical path, so two spellings of one file
+    /// share a player.
+    fn key(&mut self, path: &Path, take: u64) -> (PathBuf, u64) {
+        if let Some(canonical) = self.canonical.get(path) {
+            return (canonical.clone(), take);
+        }
+        // Themes and the media bin name a handful of files: past that, start over rather than grow.
+        if self.canonical.len() >= 64 {
+            self.canonical.clear();
+        }
+        let resolved = canonical(path);
+        self.canonical.insert(path.to_path_buf(), resolved.clone());
+        (resolved, take)
+    }
+}
 
 struct Entry {
     /// None: the file can't be played (already logged).
@@ -443,4 +464,31 @@ fn seconds(value: i64, timescale: i32) -> f64 {
 
 fn describe(error: Option<Retained<NSError>>) -> String {
     error.map_or_else(|| "unknown error".into(), |e| e.localizedDescription().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    // tests/video.rs (harness = false) builds this with cfg(test) but drops the #[test]s. Not a glob:
+    // gpui's `test` attribute would shadow the standard one.
+    #[allow(unused_imports)]
+    use super::Players;
+
+    #[test]
+    fn two_spellings_of_a_file_share_a_player_and_few_paths_are_remembered() {
+        // macOS's temp folder is under /var, a link to /private/var.
+        let dir = std::env::temp_dir();
+        let mut players = Players::default();
+        let key = players.key(&dir, 7);
+        assert_eq!(key, (dir.canonicalize().unwrap(), 7));
+        assert_eq!(players.key(&key.0, 7), key);
+        assert_eq!(players.key(&dir.join("."), 7), key);
+        // Asked again, it is remembered; a missing file keys by its own spelling.
+        assert_eq!(players.key(&dir, 7), key);
+        let missing = dir.join("no-such-video.mp4");
+        assert_eq!(players.key(&missing, 0), (missing.clone(), 0));
+        for n in 0..200 {
+            players.key(&dir.join(format!("missing-{n}.mp4")), 0);
+        }
+        assert!(players.canonical.len() <= 64, "{} paths remembered", players.canonical.len());
+    }
 }
