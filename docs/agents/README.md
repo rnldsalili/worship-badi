@@ -85,7 +85,7 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | `Cargo.toml`, `rust-toolchain.toml`, `.github/workflows/` | [development.md](development.md) |
 | `scripts/`, `assets/icon/`, `assets/logo/`, `.github/workflows/release.yml` | [release.md](../release.md) |
 | `site/`, `PRODUCT.md`, `DESIGN.md`, `.impeccable/` | [development.md](development.md#landing-page) |
-| `README.md` (repo root) | User-facing usage; update its key table and *Use* section when behavior changes |
+| `README.md` (repo root) | User-facing usage; update its *Keys* table and *User guide* when behavior changes |
 
 ## Evidence and conflicts
 
