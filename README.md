@@ -458,6 +458,13 @@ Pick the display in the toolbar, then press ⌘⇧O. A borderless window covers 
 your own screen it opens as a normal window. With more than one output
 ([More outputs](#more-outputs)), ⌘⇧O and *Show output* show or hide all of them together.
 
+On some Linux desktops (GNOME, and any X11 session) the app can't put a window on a display
+itself, and says so when you show the output. The output then opens as a window with a bar
+across its top naming the display it is for: drag it there by the bar, then click *Fill screen*
+(or double-click it, or press F11). Esc, F11 or a double-click in it makes it a window again.
+Your keys keep driving the slides. Hiding and showing the output opens the windows afresh, so
+during a service use *Black* or *Clear* instead. The stage display works the same way.
+
 The right-hand pane shows what is live and what is next. A red dot marks *LIVE* while the
 audience sees it. Under it are *Previous* and *Next* buttons that work like the arrow keys, and
 where you are ("2 / 4").
@@ -519,7 +526,8 @@ slide thumbnails.
 The display menu also has:
 
 - *Identify displays*: each display shows its number, and the names of the outputs on it, for
-  3 seconds.
+  3 seconds. Where the app can't place windows (see [Open it](#open-it)) a notice says so
+  instead, and the display menus name each display by its size.
 - *Show test pattern*: a grid, circles, grey steps, colour bars and the safe-area edges, for
   lining up the projector. Esc or the next slide takes it away.
 
@@ -538,6 +546,10 @@ A loose cable or a power cycle is handled for you:
 3. When the same display comes back (or, if you never picked one, any display other than
    yours), the output reopens on it, still black.
 4. Press `.` or *Black* when you want the audience to see it.
+
+Where you place the output yourself ([Open it](#open-it)), it comes back as a window, still
+black: drag it onto the projector and click *Fill screen* again. On X11 the app isn't told about
+a projector unplugged, so none of this happens there.
 
 Picking another display meanwhile opens the output there. A change of resolution, or waking the
 Mac, refits the output to its display. Any other output whose display disconnects closes and
@@ -848,6 +860,7 @@ CCLI report.
 | Backspace / Delete | Service tab: remove the selected item (Undo in the notice) |
 | ⌘⇧O | show or hide every output that is on |
 | ⌘⇧M | turn the stage display on or off |
+| F11 · Esc | in an output or stage window you place yourself (some Linux desktops): fill its screen / back to a window |
 | ⌘K | command palette |
 | ⌘⇧T | start or pause the sermon timer |
 | ⌘T | quick text: show a line typed now |

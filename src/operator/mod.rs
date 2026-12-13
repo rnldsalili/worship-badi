@@ -701,6 +701,7 @@ impl Operator {
         let waiting = self.output_waiting();
         let target = self.output_target(cx);
         let window_first = self.prefs.read(cx).outputs.first().is_some_and(|o| o.target == outputs::Target::Window);
+        let by_hand = !crate::platform::places_windows(cx);
         let primary = crate::platform::primary_display(cx).map(|d| d.id());
         let display_name = move |ix: usize, d: &std::rc::Rc<dyn PlatformDisplay>| display_name(ix, d, primary);
         let displays = cx.displays();
@@ -775,8 +776,15 @@ impl Operator {
             .when(!short_2, |b| b.child(steady_label(target_label.clone(), display_labels)))
             .accessibility_label(target_label)
             .tooltip(format!(
-                "{target_full}\n{}",
-                t!("Where the first output shows. More outputs and looks: Settings → Outputs")
+                "{target_full}\n{}{}",
+                t!("Where the first output shows. More outputs and looks: Settings → Outputs"),
+                match by_hand {
+                    true => format!(
+                        "\n{}",
+                        t!("On this desktop the output opens as a window: drag it onto this display and click Fill screen.")
+                    ),
+                    false => String::new(),
+                }
             ))
             .dropdown_menu(move |menu, _, cx| {
                 let current = entity

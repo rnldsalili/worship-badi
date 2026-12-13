@@ -214,7 +214,15 @@ pub fn render(cx: &mut App) -> Stateful<Div> {
                 "Each output shows what is live; %{keys} shows or hides all that are on. The first is the audience's: \
                  it plays a video's sound and goes black if its projector disconnects.",
                 keys = crate::operator::key_label("secondary-shift-o")
-            ),
+            ) + if crate::platform::places_windows(cx) {
+                Cow::Borrowed("")
+            } else {
+                Cow::Owned(format!(
+                    " {}",
+                    t!("On this desktop an output on a display opens as a window: drag it onto its display and click \
+                        Fill screen.")
+                ))
+            },
             v_flex()
                 .gap_2()
                 .child(group(std::iter::once(output_header(cx)).chain(output_rows), cx))

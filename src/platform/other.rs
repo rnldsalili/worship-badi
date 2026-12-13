@@ -18,6 +18,9 @@ pub const UI_FONT_FAMILY: &str = "Noto Sans";
 /// Keys as Ctrl+Shift+O and neutral words, as on Windows.
 pub const MAC_CONVENTIONS: bool = false;
 
+/// Whether `places_windows` can be false here, so the shortcuts sheet lists the keys of a window placed by hand.
+pub const BY_HAND: bool = false;
+
 /// The language `LANG` names, as `locale_id` reads it.
 pub fn preferred_languages() -> Vec<String> {
     vec![locale_id()]
@@ -95,6 +98,11 @@ pub fn open_print_preview(_path: &Path) -> Result<bool> {
 
 pub fn speech_permitted() -> bool {
     false
+}
+
+/// Whether the app puts a projection window over a chosen display itself. Always here: GPUI places it.
+pub fn places_windows(_cx: &App) -> bool {
+    true
 }
 
 /// The options as they are: a borderless `PopUp` on its display's bounds.

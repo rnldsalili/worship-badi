@@ -29,6 +29,9 @@ pub const UI_FONT_FAMILY: &str = ".SF NS";
 /// System Settings, Preview). Off: Ctrl+Shift+O (Control Shift O) and neutral words.
 pub const MAC_CONVENTIONS: bool = true;
 
+/// Whether `places_windows` can be false here, so the shortcuts sheet lists the keys of a window placed by hand.
+pub const BY_HAND: bool = false;
+
 // ---- language, dates and times --------------------------------------------------------------
 
 /// The Mac's preferred languages as BCP 47 tags, most preferred first; a language set for this
@@ -203,6 +206,11 @@ fn ns_window(window: &Window) -> Option<Retained<NSWindow>> {
     // SAFETY: GPUI's AppKit handle is its live content NSView, and we are on the main thread.
     let view: &NSView = unsafe { handle.ns_view.cast().as_ref() };
     view.window()
+}
+
+/// Whether the app puts a projection window over a chosen display itself. Always here: AppKit places it.
+pub fn places_windows(_cx: &App) -> bool {
+    true
 }
 
 /// The options as they are: a `PopUp` that `cover_screen` or `borderless` fixes once it opens.

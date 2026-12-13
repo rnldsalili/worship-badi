@@ -3,6 +3,8 @@
 use crate::layers::{self, Layers, Message};
 use crate::media::{self, Shown};
 use crate::theme::{Background, CaptionPosition, HAlign, Theme, TransitionStyle, VAlign};
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::sync::Arc;
@@ -68,6 +70,8 @@ pub struct OutputView {
     black_fade: Option<(f32, Instant)>,
     /// No background at all, not even black: a Transparent look's clear window.
     clear: bool,
+    /// Where the app can't place windows, what the operator moves and fills it with.
+    by_hand: Option<ByHand>,
 }
 
 /// A slide on its way out (`OutputView::leaving`).
@@ -134,7 +138,13 @@ impl OutputView {
             prev_message: None,
             black_fade: None,
             clear,
+            by_hand: None,
         }
+    }
+
+    /// An output the operator drags onto its display and fills ([`ByHand`]).
+    pub fn placed_by_hand(self, by_hand: ByHand) -> Self {
+        Self { by_hand: Some(by_hand), ..self }
     }
 
     /// How the shown slide stands now: coming in, or in place.
@@ -429,6 +439,16 @@ fn render_backdrop(theme: Option<&Theme>, window: &mut Window, cx: &mut App) -> 
 
 impl Render for OutputView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let drawn = self.draw(window, cx);
+        match &self.by_hand {
+            Some(by_hand) => by_hand.decorate(drawn, window),
+            None => drawn.into_any_element(),
+        }
+    }
+}
+
+impl OutputView {
+    fn draw(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let size = window.viewport_size();
         // The incoming slide's theme sets the length.
         let fade = transition(&self.shown.theme);
@@ -532,6 +552,145 @@ impl Render for OutputView {
                 }))
         })
         .when(black_level > 0.0, |d| d.child(layer(div().bg(black())).opacity(black_level)))
+    }
+}
+
+/// What a projection window gets where the app can't place it (`platform::places_windows` false: GNOME,
+/// X11): it opens as an ordinary window wherever the desktop puts it, usually on the operator's screen.
+/// While windowed, a bar along its top to drag it by says where it goes, with *Fill screen*; filled, it
+/// shows nothing extra but, while it has the focus, how to leave. A double-click or F11 fills it or
+/// leaves; Esc leaves. Filling from the window hands the focus back to the operator's window. Shared by
+/// the outputs and the stage display ([rendering](../docs/agents/rendering.md#projector-window)).
+pub struct ByHand {
+    /// The display it is meant for ("Display 2 · 1280×720"), if the app knows one that isn't the
+    /// operator's own.
+    to: Option<SharedString>,
+    operator: AnyWindowHandle,
+    focus: FocusHandle,
+}
+
+impl ByHand {
+    /// `changed` runs (deferred) whenever the window fills its screen or leaves it.
+    pub fn new<V: 'static>(
+        to: Option<SharedString>,
+        operator: AnyWindowHandle,
+        changed: impl Fn(&mut App) + Clone + 'static,
+        window: &mut Window,
+        cx: &mut Context<V>,
+    ) -> Self {
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        let mut filled = window.is_fullscreen();
+        cx.observe_window_bounds(window, move |_, window, cx| {
+            if window.is_fullscreen() != filled {
+                filled = window.is_fullscreen();
+                cx.defer(changed.clone());
+                cx.notify();
+            }
+        })
+        .detach();
+        // The hint for leaving shows only while the window has the focus.
+        cx.observe_window_activation(window, |_, _, cx| cx.notify()).detach();
+        Self { to, operator, focus }
+    }
+
+    /// `drawn` with the bar (windowed) or the hint (filled and focused), and the window's keys.
+    pub fn decorate(&self, drawn: Div, window: &Window) -> AnyElement {
+        let operator = self.operator;
+        let toggle = move |window: &mut Window, cx: &mut App| {
+            let filling = !window.is_fullscreen();
+            window.toggle_fullscreen();
+            // Back to the operator's window, so its keys work and the hint never shows on the projector.
+            if filling {
+                _ = operator.update(cx, |_, window, _| window.activate_window());
+            }
+        };
+        let key = crate::operator::key_label;
+        let filled = window.is_fullscreen();
+        let bar = (!filled).then(|| {
+            let text = match &self.to {
+                Some(display) => t!(
+                    "Drag this window by this bar onto %{display}, then click Fill screen (or double-click, or \
+                     %{key}).",
+                    display = display,
+                    key = key("f11")
+                ),
+                None => t!(
+                    "Drag this window by this bar onto the projector, then click Fill screen (or double-click, or \
+                     %{key}).",
+                    key = key("f11")
+                ),
+            };
+            gpui_kit::component::h_flex()
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .gap_3()
+                .px_3()
+                .py_2()
+                .bg(gpui_kit::hsla(0., 0., 0.08, 0.9))
+                .text_color(white())
+                .text_sm()
+                .child(
+                    div()
+                        .id("move")
+                        .flex_1()
+                        .min_w_0()
+                        .cursor_move()
+                        .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                            cx.stop_propagation();
+                            window.start_window_move();
+                        })
+                        .child(text),
+                )
+                .child(
+                    gpui_kit::component::button::Button::new("fill")
+                        .small()
+                        .primary()
+                        .label(t!("Fill screen"))
+                        .on_click(move |_, window, cx| toggle(window, cx)),
+                )
+        });
+        let hint = (filled && window.is_window_active()).then(|| {
+            let text = t!("%{esc}, %{key} or a double-click: back to a window", esc = key("escape"), key = key("f11"));
+            div()
+                .absolute()
+                .bottom_4()
+                .left_0()
+                .right_0()
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .px_3()
+                        .py_1()
+                        .rounded_md()
+                        .bg(gpui_kit::hsla(0., 0., 0.08, 0.9))
+                        .text_color(white())
+                        .text_sm()
+                        .child(text),
+                )
+        });
+        div()
+            .id("placed-by-hand")
+            .track_focus(&self.focus)
+            .size_full()
+            .relative()
+            .on_key_down(move |e: &KeyDownEvent, window, cx| match e.keystroke.key.as_str() {
+                "f11" => toggle(window, cx),
+                "escape" if window.is_fullscreen() => toggle(window, cx),
+                _ => {}
+            })
+            .on_click(move |e, window, cx| {
+                if e.click_count() == 2 {
+                    toggle(window, cx);
+                }
+            })
+            .child(drawn)
+            .children(bar)
+            .children(hint)
+            .into_any_element()
     }
 }
 
@@ -1152,6 +1311,7 @@ mod tests {
             prev_message: None,
             black_fade: None,
             clear: false,
+            by_hand: None,
         };
         // "one" is replaced well into its arrival: it leaves from there, not from its place at full strength.
         let at = view.arrival(false);

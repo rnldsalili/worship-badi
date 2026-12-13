@@ -1,9 +1,9 @@
 //! The stage display: a plain, high-contrast window facing the band and singers with the slide
 //! on screen now, the next one and a clock. It only reads the operator's state, so the audience
 //! output never changes because of it.
-use super::output_window::{display_uuid, projection_window, screen_list};
+use super::output_window::{Placement, display_uuid, projection_window, screen_list};
 use super::*;
-use crate::output::render_text;
+use crate::output::{ByHand, render_text};
 use gpui_kit::component::Disableable;
 use gpui_kit::component::input::InputEvent;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -526,13 +526,25 @@ impl Operator {
 
     fn open_stage(&mut self, display: &Rc<dyn PlatformDisplay>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(uuid) = display_uuid(display) else { return };
-        let (options, cover) = projection_window(display, &t!("Stage display"), cx);
+        let (options, placement) = projection_window(display, &t!("Stage display"), cx);
+        let (cover, by_hand) = (placement == Placement::Covers, placement == Placement::ByHand);
+        // Placed by hand: the bar names the display it goes on, unless that is the operator's own.
+        let primary = crate::platform::primary_display(cx).map(|d| d.id());
+        let to = (Some(display.id()) != primary)
+            .then(|| cx.displays().iter().position(|d| d.id() == display.id()))
+            .flatten()
+            .map(|ix| SharedString::from(display_name(ix, display, primary)));
         let this = cx.entity().downgrade();
         let sync = Self::from_outside(window, cx, Self::sync_stage);
+        let operator = window.window_handle();
         let task = cx.open_window(options, move |window, cx| {
             if cover {
                 crate::platform::cover_screen(window);
-                window.observe_window_display(move |_, cx| cx.defer(sync.clone())).detach();
+                window.observe_window_display({
+                    let sync = sync.clone();
+                    move |_, cx| cx.defer(sync.clone())
+                })
+                .detach();
             }
             // Closing the plain window on the operator's screen turns the stage display off.
             let off = this.clone();
@@ -540,7 +552,13 @@ impl Operator {
                 _ = off.update(cx, |this, cx| this.stage_closed(cx));
                 true
             });
-            cx.new(|cx| StageView::new(this, cx))
+            cx.new(|cx| {
+                let mut view = StageView::new(this, cx);
+                if by_hand {
+                    view.by_hand = Some(ByHand::new(to, operator, sync, window, cx));
+                }
+                view
+            })
         });
         self.stage = Some(StageWindow { handle: None, display: uuid.clone(), cover });
         cx.spawn_in(window, async move |this, cx| {
@@ -557,7 +575,11 @@ impl Operator {
                     (None, None) => {}
                 }
                 cx.notify();
-            })
+            })?;
+            if by_hand {
+                super::output_window::give_back_focus(&this, cx).await;
+            }
+            anyhow::Ok(())
         })
         .detach();
     }
@@ -736,6 +758,8 @@ pub(super) struct StageView {
     /// The "Lyrics, large" layout's slide: as large as fits.
     large_theme: Arc<Theme>,
     _tick: Task<()>,
+    /// Where the app can't place windows, what the operator moves and fills it with.
+    by_hand: Option<crate::output::ByHand>,
 }
 
 impl StageView {
@@ -775,6 +799,7 @@ impl StageView {
             next_theme: stage_theme(DIM, false, 24.),
             large_theme: stage_theme(0xffffff, true, 45.),
             _tick: tick,
+            by_hand: None,
         }
     }
 
@@ -953,7 +978,11 @@ impl Render for StageView {
                 .children(banner)
             }
         };
-        page.children(captions)
+        let drawn = page.children(captions);
+        match &self.by_hand {
+            Some(by_hand) => by_hand.decorate(drawn, window),
+            None => drawn.into_any_element(),
+        }
     }
 }
 

@@ -43,6 +43,36 @@ Several output windows show the one shared `Live`: the audience projector, an ov
 - `outputs_changed` (every `Prefs` change and unlocking): reopens only outputs whose `Layout` (target, on/off, transparent window, sound) changed, if outputs are showing; any other change (name, look's theme or layers) only redraws. While the output lock is on it waits for unlocking.
 - A window that finishes opening after its output changed or was hidden closes itself: each opening makes a new `Entity<Live>`, compared on arrival.
 
+## Placed by hand (GNOME and X11)
+
+Where `platform::places_windows` is false (Wayland without layer shell, such as GNOME; any X11 session) the app can't put a window on a chosen display ([platform](../agents/platform.md#current-contracts)). Outputs on a display and the stage display then open as ordinary 960×540 windows wherever the desktop puts them (`Placement::ByHand`, `by_hand_window`), and the operator moves and fills them. macOS, Windows and layer-shell compositors never take this path.
+
+- **The window** (`output::ByHand`, drawn by `OutputView` and `StageView`): while windowed, a bar across its top says "Drag this window by this bar onto Display n · size…" (the display `assign` gave it, unless that is the operator's own; else "onto the projector"), with *Fill screen*. The bar starts the desktop's window move (`start_window_move`), needed on GNOME, which gives GPUI windows no frame. *Fill screen*, a double-click or F11 call `toggle_fullscreen` (the desktop fills the monitor the window is on); Esc, F11 or a double-click leave. Filled, nothing is drawn over the slide except, while the window has the focus, "Esc, F11 or a double-click: back to a window". Filling from the window gives the focus back to the operator window.
+- **Focus:** the desktop focuses a new window (Mutter activates it), so 300 ms after one opens the operator window asks for it back (`give_back_focus`); Mutter grants that only after a recent key press or click in the app.
+- **Notices:** showing outputs says what to do each time (every showing opens the windows afresh); the toolbar display tooltip and Settings → Outputs say it too. Identify displays answers with a notice instead of badges.
+- **Lost and back:** a window placed by hand never counts as moved. Its `cover` is the display it fills (`follow_fill`, run by `sync_output` when it fills or leaves), else the display it opened for unless that is the operator's. When that display goes, the window closes, the first output turns black and waits; on return it reopens as a window (not filled) with a notice to drag it back. This matters: Mutter keeps an unplugged fullscreen window fullscreen on another monitor.
+- An output with nothing chosen opens even with no free display (X11 offers one); one whose chosen display is missing waits, as elsewhere. Hiding outputs closes the windows, so showing them again means dragging again: use Black or Clear during a service.
+- X11: one display (GPUI's), so the bar says "onto the projector" and the window manager fills the monitor the window is on (EWMH). Proper monitor support needs RandR displays through shared code ([platform](../agents/platform.md#current-contracts)).
+- Checked: headless Mutter 51.2 with two virtual monitors (protocol logs: opens once, sized 960×540 with the app id; `set_fullscreen(NULL)` fills its monitor; unplug closes it; replug reopens it as a window; the stage opens once); Hyprland with by-hand forced, and Xwayland (screenshots: bar, F11 fill on the second output, hint while focused, Esc, unplug, replug). Unverified: dragging with a real pointer, GNOME Shell's top bar and focus rules, an X11 window manager other than Hyprland's, the focus hand-back after a real key press.
+
+### Manual check: GNOME with a projector
+
+1. Plug in the projector as a second, extended display. Start the app, load a song, show a slide.
+2. Press Ctrl+Shift+O. A notice says the app can't put the output on the projector itself. A 960×540 window titled with the output's name opens, probably on your screen, with a dark bar across its top naming the projector's display (number and size). Your keys should still move slides; if not, click the operator window and say so.
+3. Drag the window by the bar onto the projector. Click *Fill screen*. The projector shows only the slide, over GNOME's top bar if it is there, with no bar or hint. Keys in the operator window move slides on it.
+4. Click the projector's output once: "Esc, F11 or a double-click: back to a window" appears at its bottom. Press Esc: it is a window again. Double-click it: it fills again. Click back in the operator window: the hint goes.
+5. Ctrl+Shift+M (stage display) with a third display, or on your own screen: the stage window has the same bar and fills the same way.
+6. Unplug the projector's cable while filled. The output closes at once (it must not cover your screen), the toolbar shows black, a notice says the projector disconnected. Plug it back: the output reopens as a window, black, and a notice says to drag it onto the projector and fill it. Do that, then press `.`.
+7. Display menu → *Identify displays*: a notice instead of numbers. Settings → Outputs and the display button's tooltip mention dragging and *Fill screen*.
+8. Quit and relaunch: the output opens on your screen again when shown (GNOME doesn't remember where).
+
+### Manual check: X11 (for example Linux Mint) with a projector
+
+1. Log in to an X11 session with the projector extended. The display menu offers one display: X11 shows all monitors to the app as one.
+2. Ctrl+Shift+O: a normal window with the window manager's title bar and the app's bar ("onto the projector"). Drag it onto the projector (by either bar), click *Fill screen* or press F11: it fills the projector only, and your keys still drive the slides.
+3. Esc or double-click in it goes back to a window. Clicking *Fill screen* while it is on your own screen covers your screen: Esc or a double-click in it, or Ctrl+Shift+O from the operator, gets you out. Say if anything stays on top of the filled output (panels, other windows).
+4. Unplugging the projector is not noticed on X11 (the app sees no monitor change): report what the window manager does with the filled window.
+
 ## Sound
 
 - Video players are shared per file and take, so every output draws the same player. Only the window for `sound_output` (the first enabled output on a display, else the first enabled window) is built with `sound: true`; only it calls `video::set_sound`, on change and on release. If that output's look hides media, no output plays the sound.
@@ -54,4 +84,4 @@ User steps are in the root README (*Streaming and OBS*). Window capture of the *
 
 ## Tests
 
-`outputs.rs`: each built-in look's transformation, transparent and custom looks, `outputs` parsing with the `output_display` migration and fallbacks, `looks` parsing, `sound_output`. `output_window.rs`: single-output behaviour kept (`output_fix`, `assign`), displays shared out and a missing display waiting. `settings/outputs.rs`: free look names, look summary. `platform::windows`: the aspect lock's arithmetic. Not unit-tested: windows opening, the capture window's aspect lock on the Mac, transparency in OBS, the Settings page; check them in the running app.
+`outputs.rs`: each built-in look's transformation, transparent and custom looks, `outputs` parsing with the `output_display` migration and fallbacks, `looks` parsing, `sound_output`. `output_window.rs`: single-output behaviour kept (`output_fix`, `assign`), displays shared out and a missing display waiting. `settings/outputs.rs`: free look names, look summary. Not unit-tested: windows placed by hand (`follow_fill`, `ByHand`); see the manual checks above. `platform::windows`: the aspect lock's arithmetic. Not unit-tested: windows opening, the capture window's aspect lock on the Mac, transparency in OBS, the Settings page; check them in the running app.

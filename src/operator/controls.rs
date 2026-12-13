@@ -207,6 +207,15 @@ impl Operator {
         if self.locked_out(window, cx) {
             return;
         }
+        // A badge would open wherever the desktop puts it, not on its display.
+        if !crate::platform::places_windows(cx) {
+            let notice = t!(
+                "On this desktop the app can't show a number on each display. The display menus name each display \
+                 by its size, and an output window's bar names the display it is for."
+            );
+            window.push_notification(Notification::info(notice), cx);
+            return;
+        }
         let primary = crate::platform::primary_display(cx).map(|d| d.id());
         let names = self.outputs_by_display(cx);
         let opening: Vec<_> = cx

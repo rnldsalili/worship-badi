@@ -40,6 +40,10 @@ pub use pdf::{pdf_missing, pdf_pages, pdf_slides, render_pdf};
 /// Keys as Ctrl+Shift+O and neutral words, as on Windows.
 pub const MAC_CONVENTIONS: bool = false;
 
+/// Some desktops here (GNOME, X11) can't have their projection windows placed by the app (`places_windows`), so
+/// the shortcuts sheet lists the keys of a window placed by hand.
+pub const BY_HAND: bool = true;
+
 // ---- language and locale --------------------------------------------------------------------
 //
 // POSIX order: LC_ALL beats the category's own variable (LC_TIME, LC_MESSAGES…), which beats LANG.
@@ -727,13 +731,23 @@ pub fn speech_permitted() -> bool {
 // ---- windows --------------------------------------------------------------------------------
 //
 // Wayland lets no client place its own windows, and GPUI opens `PopUp` as an ordinary toplevel that
-// the compositor tiles wherever it likes. On compositors with wlr-layer-shell (Hyprland, sway, KDE
+// the compositor puts wherever it likes. On compositors with wlr-layer-shell (Hyprland, sway, KDE
 // Plasma, river, niri, COSMIC…) `overlay` makes outputs, the stage display and the identify badge
 // layer-shell surfaces on the overlay layer of the chosen output, which GPUI supports: a cover is
-// anchored to every edge at the display's size, above panels and bars; a
-// badge is centred at its size. Without layer shell (GNOME) they stay ordinary windows. On X11 GPUI
-// reports one display spanning every monitor, which is also the primary, so outputs open as ordinary
-// windows there.
+// anchored to every edge at the display's size, above panels and bars; a badge is centred at its size.
+//
+// Elsewhere `places_windows` is false and shared code opens them as ordinary windows the operator
+// drags onto the projector and fills (output_window.rs, `ByHand`):
+// - Without layer shell (GNOME's Mutter, checked with Mutter 51): GPUI uses `display_id` only for a
+//   layer surface, so a toplevel opens where Mutter puts it, on the operator's monitor; Mutter has no
+//   xdg-decoration, so a window without GPUI's own title bar has no frame to drag. `toggle_fullscreen`
+//   sends `set_fullscreen(NULL)`, which fills the monitor the window is on. The window's `display()`
+//   follows `wl_surface.enter` (sticky to the output it was on until it has left it entirely).
+// - X11: GPUI reports one display, the whole X screen (UUID all zeros), never reports a change of
+//   monitors, ignores `display_id`, and makes a `PopUp` override-redirect at its bounds. Placing
+//   windows per monitor would need RandR monitors offered as displays through every `cx.displays()`
+//   in shared code; not done. `toggle_fullscreen` asks the window manager (EWMH), which fills the
+//   monitor the window is on.
 
 /// Whether the Wayland compositor offers wlr-layer-shell: asked once, on a connection of our own.
 fn layer_shell() -> bool {
@@ -767,11 +781,17 @@ fn wayland_globals() -> Option<Vec<String>> {
     Some(globals.0)
 }
 
+/// Whether the app puts a projection window over a chosen display itself: on Wayland with layer shell.
+/// Elsewhere (GNOME, X11) outputs open as windows the operator moves and fills.
+pub fn places_windows(cx: &App) -> bool {
+    cx.compositor_name() == "Wayland" && layer_shell()
+}
+
 /// Makes `options` (a borderless `PopUp` on `display_id`) an overlay of its display where the
 /// compositor allows: `cover` = over the whole display, else centred at its size.
 pub fn overlay(mut options: WindowOptions, cover: bool, cx: &App) -> WindowOptions {
     use gpui_kit::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions};
-    if cx.compositor_name() != "Wayland" || !layer_shell() {
+    if !places_windows(cx) {
         return options;
     }
     options.kind = WindowKind::LayerShell(LayerShellOptions {

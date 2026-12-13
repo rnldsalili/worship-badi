@@ -3,7 +3,7 @@
 //! projector power cycling mid-service). The stage display (stage.rs) opens its window the same way.
 use super::{Operator, ToggleOutput};
 use crate::library::Prefs;
-use crate::output::{Live, OutputView};
+use crate::output::{ByHand, Live, OutputView};
 use crate::outputs::{self, Backdrop, Target};
 use gpui_kit::component::WindowExt;
 use gpui_kit::component::notification::Notification;
@@ -35,6 +35,21 @@ pub(super) struct OutputWindow {
     /// What the window draws: the shared `Live` through the output's look. New at each opening, so a
     /// window that finishes opening after its output changed or was hidden can tell.
     live: Option<Entity<Live>>,
+    /// An ordinary window the operator drags onto its display and fills (`Placement::ByHand`). Its
+    /// `cover` is the display it fills, else the one it opened for: it never counts as moved.
+    by_hand: bool,
+}
+
+/// How a projection window gets onto its display.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Placement {
+    /// Borderless over the whole display, placed by the app.
+    Covers,
+    /// A normal window on the operator's own screen, so the controls stay visible.
+    OwnScreen,
+    /// The app can't place it (`platform::places_windows`): an ordinary window, wherever the desktop
+    /// puts it, that the operator drags onto the display and fills (`ByHand`).
+    ByHand,
 }
 
 /// What an output's window was opened for. A settings change that alters it reopens the window;
@@ -117,8 +132,16 @@ pub(super) fn screen_list(displays: &[Rc<dyn PlatformDisplay>], cx: &App) -> Vec
 
 /// Options for a window shown on `display`: borderless over the whole screen (`platform::overlay`; run
 /// `platform::cover_screen` once it opens), or on the operator's own screen a normal 960×540
-/// window titled `title`, so the controls stay visible. Also returns whether it covers the screen.
-pub(super) fn projection_window(display: &Rc<dyn PlatformDisplay>, title: &str, cx: &App) -> (WindowOptions, bool) {
+/// window titled `title`, so the controls stay visible. Where the app can't place windows, a window
+/// to drag there by hand. Also returns which of these it is.
+pub(super) fn projection_window(
+    display: &Rc<dyn PlatformDisplay>,
+    title: &str,
+    cx: &App,
+) -> (WindowOptions, Placement) {
+    if !crate::platform::places_windows(cx) {
+        return (by_hand_window(title, cx), Placement::ByHand);
+    }
     if Some(display.id()) == crate::platform::primary_display(cx).map(|d| d.id()) {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
@@ -131,7 +154,7 @@ pub(super) fn projection_window(display: &Rc<dyn PlatformDisplay>, title: &str, 
             focus: false,
             ..unthrottled()
         };
-        return (options, false);
+        return (options, Placement::OwnScreen);
     }
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(display.bounds())),
@@ -143,7 +166,28 @@ pub(super) fn projection_window(display: &Rc<dyn PlatformDisplay>, title: &str, 
         is_resizable: false,
         ..unthrottled()
     };
-    (crate::platform::overlay(options, true, cx), true)
+    (crate::platform::overlay(options, true, cx), Placement::Covers)
+}
+
+/// Options for a projection window the operator places by hand: an ordinary resizable 960×540 window
+/// titled `title`, with the app id so the desktop shows it as the app's. Wrap its view in `ByHand`.
+fn by_hand_window(title: &str, cx: &App) -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(960.), px(540.)), cx))),
+        titlebar: Some(TitlebarOptions { title: Some(title.to_string().into()), ..Default::default() }),
+        app_id: Some(crate::APP_ID.into()),
+        window_min_size: Some(size(px(320.), px(180.))),
+        focus: false,
+        ..unthrottled()
+    }
+}
+
+/// The desktop gives a new window the focus, and a window placed by hand is a new ordinary window: once it
+/// has mapped, ask for the focus back for the operator's window, whose keys run the service. Granted where
+/// the compositor allows (Mutter wants a recent key press or click in the app, as when ⌘⇧O opened it).
+pub(super) async fn give_back_focus(this: &WeakEntity<Operator>, cx: &mut AsyncWindowContext) {
+    cx.background_executor().timer(std::time::Duration::from_millis(300)).await;
+    _ = this.update_in(cx, |_, window, _| window.activate_window());
 }
 
 /// GPUI holds a window that isn't key, and any window in Low Power Mode, to ~30 FPS. An output never
@@ -226,11 +270,17 @@ impl Operator {
         let list = self.prefs.read(cx).outputs.clone();
         for (i, output) in list.iter().enumerate().take(self.outputs.len()) {
             let Some(chosen) = output.display() else { continue };
+            let by_hand = self.outputs[i].by_hand;
+            if by_hand {
+                self.follow_fill(i, &displays, cx);
+            }
             let w = &self.outputs[i];
             // Fails, and so is None, once the window is closed.
             let cover = w.handle.zip(w.cover.clone()).and_then(|(handle, opened_on)| {
                 let now_on = handle.update(cx, |_, window, cx| window.display(cx)).ok()?;
-                Some((handle, opened_on, now_on.and_then(|d| display_uuid(&d))))
+                // The operator moves a window placed by hand; only its display going away counts.
+                let now_on = if by_hand { Some(opened_on.clone()) } else { now_on.and_then(|d| display_uuid(&d)) };
+                Some((handle, opened_on, now_on))
             });
             let state = cover.as_ref().map(|(_, opened_on, now_on)| (opened_on.as_str(), now_on.as_deref()));
             let audience = i == 0;
@@ -248,12 +298,23 @@ impl Operator {
                     window.push_notification(Notification::warning(notice).id::<ProjectorNotice>().autohide(false), cx);
                 }
                 Some(Fix::Back) => {
-                    let notice = if audience {
-                        // Black even if Restore was pressed meanwhile: the operator decides when it shows.
-                        self.go_black(cx);
-                        t!("Projector reconnected. Press . (or Restore) to show the slide.")
-                    } else {
-                        t!("Display of “%{name}” reconnected.", name = output.name)
+                    let by_hand_here = !crate::platform::places_windows(cx);
+                    let notice = match (audience, by_hand_here) {
+                        (true, _) => {
+                            // Black even if Restore was pressed meanwhile: the operator decides when it shows.
+                            self.go_black(cx);
+                            if by_hand_here {
+                                t!("Projector reconnected. Drag the output window onto it and click Fill screen, \
+                                    then press . (or Restore) to show the slide.")
+                            } else {
+                                t!("Projector reconnected. Press . (or Restore) to show the slide.")
+                            }
+                        }
+                        (false, true) => t!(
+                            "Display of “%{name}” reconnected. Drag its window onto it and click Fill screen.",
+                            name = output.name
+                        ),
+                        (false, false) => t!("Display of “%{name}” reconnected.", name = output.name),
                     };
                     self.open_output(i, window, cx);
                     window.push_notification(Notification::info(notice).id::<ProjectorNotice>(), cx);
@@ -274,9 +335,25 @@ impl Operator {
         cx.notify();
     }
 
+    /// A window placed by hand that fills a display now covers that one, so the output goes black and
+    /// waits if it is unplugged (the desktop would move it, filling, onto the operator's screen). Kept
+    /// while the display it covers is gone, for `output_fix` to see.
+    fn follow_fill(&mut self, i: usize, displays: &[(Option<String>, bool)], cx: &mut App) {
+        let w = &self.outputs[i];
+        let Some(handle) = w.handle else { return };
+        let present = |uuid: &str| displays.iter().any(|(u, _)| u.as_deref() == Some(uuid));
+        if w.cover.as_deref().is_some_and(|c| !present(c)) {
+            return;
+        }
+        let fills = handle.update(cx, |_, window, cx| window.is_fullscreen().then(|| window.display(cx)).flatten());
+        if let Some(on) = fills.ok().flatten().as_ref().and_then(display_uuid) {
+            self.outputs[i].cover = Some(on);
+        }
+    }
+
     fn close_output(&mut self, i: usize, cx: &mut App) {
         let Some(w) = self.outputs.get_mut(i) else { return };
-        (w.live, w.cover) = (None, None);
+        (w.live, w.cover, w.by_hand) = (None, None, false);
         if let Some(handle) = w.handle.take() {
             _ = handle.update(cx, |_, window, _| window.remove_window());
         }
@@ -348,6 +425,16 @@ impl Operator {
             for (i, _) in enabled.iter().enumerate().filter(|(_, on)| **on) {
                 self.open_output(i, window, cx);
             }
+            // Said each time: every showing opens the windows afresh, wherever the desktop puts them.
+            let list = self.prefs.read(cx).outputs.clone();
+            let on_display = list.iter().any(|o| o.enabled && o.target != Target::Window);
+            if on_display && !crate::platform::places_windows(cx) {
+                let notice = t!(
+                    "On this desktop the app can't put the output on the projector itself. Drag the output window \
+                     onto the projector by the bar at its top, then click Fill screen."
+                );
+                window.push_notification(Notification::info(notice).id::<ProjectorNotice>().autohide(false), cx);
+            }
         }
         cx.notify();
     }
@@ -360,18 +447,36 @@ impl Operator {
         let shown = outputs::find(&looks, &output.look).apply(self.live.read(cx), &prefs.themes);
         let sound = outputs::sound_output(&prefs.outputs) == Some(i);
         let clear = clear(&output, &looks);
-        let (mut options, covers, cover) = match &output.target {
-            Target::Window => (capture_window(&output.name, cx), false, None),
-            Target::Display(_) => {
-                let Some(display) = self.output_displays(cx)[i].and_then(|ix| cx.displays().get(ix).cloned()) else {
-                    self.outputs[i].waiting = true;
-                    return;
-                };
-                // A fullscreen cover on the operator's own screen would hide the controls.
-                let (options, covers) = projection_window(&display, &output.name, cx);
-                (options, covers, covers.then(|| display_uuid(&display)).flatten())
+        let (mut options, placement, cover, to) = match &output.target {
+            Target::Window => (capture_window(&output.name, cx), Placement::OwnScreen, None, None),
+            Target::Display(chosen) => {
+                let displays = cx.displays();
+                let display = self.output_displays(cx)[i].and_then(|ix| displays.get(ix).cloned().map(|d| (ix, d)));
+                match display {
+                    Some((ix, display)) => {
+                        // A fullscreen cover on the operator's own screen would hide the controls.
+                        let (options, placement) = projection_window(&display, &output.name, cx);
+                        let own = Some(display.id()) == crate::platform::primary_display(cx).map(|d| d.id());
+                        let cover = (placement == Placement::Covers || placement == Placement::ByHand && !own)
+                            .then(|| display_uuid(&display))
+                            .flatten();
+                        let primary = crate::platform::primary_display(cx).map(|d| d.id());
+                        let to = (!own).then(|| super::display_name(ix, &display, primary).into());
+                        (options, placement, cover, to)
+                    }
+                    // Placed by hand, an output with no display of its own still opens (X11 offers only one):
+                    // the operator puts it where it goes.
+                    None if chosen.is_none() && !crate::platform::places_windows(cx) => {
+                        (by_hand_window(&output.name, cx), Placement::ByHand, None, None)
+                    }
+                    None => {
+                        self.outputs[i].waiting = true;
+                        return;
+                    }
+                }
             }
         };
+        let (covers, by_hand) = (placement == Placement::Covers, placement == Placement::ByHand);
         if clear {
             options.window_background = WindowBackgroundAppearance::Transparent;
         }
@@ -380,16 +485,24 @@ impl Operator {
         (self.outputs[i].live, self.outputs[i].waiting) = (Some(live.clone()), false);
         let capture = output.target == Target::Window;
         let sync = Self::output_sync(window, cx);
+        let operator = window.window_handle();
         let task = cx.open_window(options, move |window, cx| {
             if covers {
                 crate::platform::cover_screen(window);
                 // macOS moves windows off a screen that goes away, maybe over the operator's controls.
-                window.observe_window_display(move |_, cx| cx.defer(sync.clone())).detach();
+                window.observe_window_display({
+                    let sync = sync.clone();
+                    move |_, cx| cx.defer(sync.clone())
+                })
+                .detach();
             } else if capture {
                 crate::platform::keep_aspect(window);
                 crate::platform::keep_drawing(window, cx);
             }
-            cx.new(|cx| OutputView::new(live, sound, clear, cx))
+            cx.new(|cx| {
+                let view = OutputView::new(live, sound, clear, cx);
+                if by_hand { view.placed_by_hand(ByHand::new(to, operator, sync, window, cx)) } else { view }
+            })
         });
         cx.spawn_in(window, async move |this, cx| {
             let handle = task.await;
@@ -397,7 +510,7 @@ impl Operator {
                 let Some(handle) = this.report(handle, window, cx) else { return };
                 match this.outputs.get_mut(i).filter(|w| w.live.as_ref().map(|l| l.entity_id()) == Some(id)) {
                     Some(w) => {
-                        (w.handle, w.cover) = (Some(handle.into()), cover);
+                        (w.handle, w.cover, w.by_hand) = (Some(handle.into()), cover, by_hand);
                         // A window closed by hand tells nobody: the toolbar's output state follows when it goes.
                         if let Ok(view) = handle.update(cx, |_, _, cx| cx.entity()) {
                             cx.observe_release(&view, |_, _, cx| cx.notify()).detach();
@@ -409,7 +522,11 @@ impl Operator {
                     None => _ = handle.update(cx, |_, window, _| window.remove_window()),
                 }
                 cx.notify();
-            })
+            })?;
+            if by_hand {
+                give_back_focus(&this, cx).await;
+            }
+            anyhow::Ok(())
         })
         .detach();
     }

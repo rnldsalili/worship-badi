@@ -48,6 +48,9 @@ pub const UI_FONT_FAMILY: &str = "Segoe UI";
 /// Keys as Ctrl+Shift+O and neutral words, not the Mac's ⌘⇧O and "this Mac".
 pub const MAC_CONVENTIONS: bool = false;
 
+/// Whether `places_windows` can be false here, so the shortcuts sheet lists the keys of a window placed by hand.
+pub const BY_HAND: bool = false;
+
 // ---- language, dates and times --------------------------------------------------------------
 
 /// The user's preferred display languages as BCP 47 tags, most preferred first.
@@ -353,6 +356,11 @@ fn hwnd(window: &Window) -> Option<HWND> {
     let handle = HasWindowHandle::window_handle(window).ok()?;
     let RawWindowHandle::Win32(handle) = handle.as_raw() else { return None };
     Some(HWND(handle.hwnd.get() as *mut _))
+}
+
+/// Whether the app puts a projection window over a chosen display itself. Always here: Win32 places it.
+pub fn places_windows(_cx: &App) -> bool {
+    true
 }
 
 /// The options as they are: a `PopUp` that `cover_screen` or `borderless` fixes once it opens.

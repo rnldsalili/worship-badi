@@ -1641,3 +1641,10 @@ _version: 2
   pt-BR: "Reconhecimento"
   ko: "인식"
   id: "Pengenalan"
+"On this desktop an output on a display opens as a window: drag it onto its display and click Fill screen.":
+  en: "On this desktop an output on a display opens as a window: drag it onto its display and click Fill screen."
+  fil: "Sa desktop na ito, nagbubukas bilang window ang output na nasa isang display: i-drag ito papunta sa display nito at i-click ang Punuin ang screen."
+  es: "En este escritorio una salida en una pantalla se abre como ventana: arrástrala hasta su pantalla y haz clic en Llenar la pantalla."
+  pt-BR: "Nesta área de trabalho uma saída numa tela abre como janela: arraste-a até a tela dela e clique em Preencher a tela."
+  ko: "이 데스크톱에서는 디스플레이에 표시하는 출력이 창으로 열립니다. 해당 디스플레이로 끌어 놓고 화면 채우기를 클릭하세요."
+  id: "Di desktop ini output pada sebuah layar terbuka sebagai jendela: seret ke layarnya lalu klik Penuhi layar."

@@ -82,6 +82,14 @@ pub(super) const SHORTCUTS: &[Shortcut] = &[
         &["ToggleCaptions"],
     ),
     row(LIVE, &["secondary-shift-o"], tk!("Show or hide every output that is on"), &["ToggleOutput"]),
+    // Read in `output::ByHand`, in the output or stage window itself.
+    row_if(
+        platform::BY_HAND,
+        LIVE,
+        &["f11", "escape"],
+        tk!("In an output or stage window you place yourself: fill its screen, or back to a window"),
+        &[],
+    ),
     row(MOVING, &["right", "down", "space", "pagedown"], tk!("Next slide; at an item's end, the next item"), &["NextSlide"]),
     row(MOVING, &["left", "up", "pageup"], tk!("Previous slide"), &["PrevSlide"]),
     row(MOVING, &["home"], tk!("First slide"), &["FirstSlide"]),

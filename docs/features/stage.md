@@ -28,6 +28,7 @@ A confidence monitor for the band, singers and preacher: the slide on screen now
 - ⌘⇧M (`ToggleStage`, `Operator` context, so it works while typing) turns it off, or on: on a display that is neither the operator's nor the output's, else the operator's.
 - `stage_screen` (pure, tested) never picks the output's display unless that is the operator's own screen, where both are plain windows. The output's display means the first output's ([outputs](outputs.md)): where it covers now if open, else its chosen display, else where it would open; other outputs' displays are not kept free.
 - `sync_stage` runs after every `sync_output` (display changes, wake), on the stage window's own display events, and when the output opens or changes display. A lost display closes the stage at once with a notice and reopens it on return; the output moving onto its display makes it step aside.
+- Where `platform::places_windows` is false the stage opens as a window the operator places, with the output's bar and *Fill screen* (`ByHand`, [outputs](outputs.md#placed-by-hand-gnome-and-x11)); it then never counts as moved.
 - `StageWindow.handle` is `None` while opening, which stops a burst of display events opening two windows. Closing the stage's plain window turns it Off and saves that; closing from code or ⌘Q doesn't.
 
 ## Layouts, timers and message
