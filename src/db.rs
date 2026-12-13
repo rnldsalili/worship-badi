@@ -1128,7 +1128,6 @@ impl Db {
     }
 }
 
-/// Quoted when it holds a comma, quote or line break (RFC 4180).
 /// `Db::vacuum_into` through any connection to the library, such as a background backup's own.
 pub(crate) fn vacuum_into(conn: &Connection, path: &Path) -> Result<()> {
     let path = path.to_str().context("backup path isn't valid UTF-8")?;
@@ -1136,6 +1135,7 @@ pub(crate) fn vacuum_into(conn: &Connection, path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Quoted when it holds a comma, quote or line break (RFC 4180).
 fn csv_field(s: &str) -> String {
     if s.contains([',', '"', '\n', '\r']) { format!("\"{}\"", s.replace('"', "\"\"")) } else { s.to_string() }
 }
