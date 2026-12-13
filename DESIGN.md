@@ -1,316 +1,331 @@
 ---
 name: Worship Badi website
-description: A felt banner sewn for the sanctuary wall. The look of the landing page in site/, not of the desktop app.
+description: Acetate sheets on a lit overhead projector. The look of the landing page in site/, not of the desktop app.
 colors:
-  wall: "#c7d0d4"
-  felt: "#2d2168"
-  felt-dim: "#3a2f7a"
-  night: "#0d0a1f"
-  ink: "#1d1548"
+  glass: "#fbf9f2"
+  ink: "#1b1b1f"
+  blue: "#1d3fb8"
+  blue-press: "#17338f"
+  red: "#d7332a"
+  green: "#197a41"
+  pencil: "#36457c"
   white: "#ffffff"
-  white-felt: "#f1eff7"
-  pink: "#ff6fae"
-  pink-ink: "#2d0a22"
-  gold: "#f2b233"
+  gel-cyan: "#39b8f2"
+  gel-yellow: "#ffd23f"
+  gel-pink: "#ff6fae"
   violet: "#7b5cff"
-  soft: "#e4e0f7"
-  dim: "#c3bce8"
+  tape: "#e9d9a6"
+  trace: "#f3eddd"
+  paper-edge: "#b9ae90"
+  shade: "#3b2f12"
+  ring: "#8a7b55"
+  disabled: "#5f6a94"
+  disabled-edge: "#9aa3c4"
+  screen: "#0a0a0a"
+  bubble: "#fdfdfb"
 typography:
   display:
-    fontFamily: "M PLUS Rounded 1c, Arial Rounded MT Bold, ui-rounded, sans-serif"
-    fontSize: "clamp(2.75rem, 12cqi, 7.75rem)"
-    fontWeight: 900
-    lineHeight: 1
-    letterSpacing: "-0.01em"
+    fontFamily: "Permanent Marker, Marker Felt, cursive"
+    fontSize: "clamp(1.75rem, 11.6cqi, 5.375rem)"
+    fontWeight: 400
+    lineHeight: 1.1
   headline:
-    fontFamily: "M PLUS Rounded 1c, Arial Rounded MT Bold, ui-rounded, sans-serif"
-    fontSize: "clamp(2rem, 5.6cqi, 3.75rem)"
-    fontWeight: 900
-    lineHeight: 1.04
-    letterSpacing: "0.01em"
+    fontFamily: "Permanent Marker, Marker Felt, cursive"
+    fontSize: "clamp(2.125rem, 1.4rem + 1.9vw, 3.25rem)"
+    fontWeight: 400
+    lineHeight: 1.12
   title:
-    fontFamily: "M PLUS Rounded 1c, Arial Rounded MT Bold, ui-rounded, sans-serif"
-    fontSize: "1.6rem"
-    fontWeight: 900
+    fontFamily: "Permanent Marker, Marker Felt, cursive"
+    fontSize: "clamp(1.7rem, 1.5rem + .5vw, 2rem)"
+    fontWeight: 400
     lineHeight: 1.1
   body:
     fontFamily: "Atkinson Hyperlegible Next, system-ui, sans-serif"
-    fontSize: "1.125rem"
+    fontSize: "clamp(1.125rem, 1rem + .35vw, 1.25rem)"
     fontWeight: 400
-    lineHeight: 1.6
+    lineHeight: 1.55
   lede:
     fontFamily: "Atkinson Hyperlegible Next, system-ui, sans-serif"
-    fontSize: "clamp(1.125rem, 1.9cqi, 1.3rem)"
+    fontSize: "clamp(1.1875rem, 1rem + .6vw, 1.4375rem)"
     fontWeight: 400
-    lineHeight: 1.6
+    lineHeight: 1.5
   label:
     fontFamily: "Atkinson Hyperlegible Next, system-ui, sans-serif"
-    fontSize: "1.0625rem"
+    fontSize: "1.1875rem"
     fontWeight: 700
     lineHeight: 1.2
-  fine:
-    fontFamily: "Atkinson Hyperlegible Next, system-ui, sans-serif"
-    fontSize: "0.95rem"
+  note:
+    fontFamily: "Kalam, Bradley Hand, cursive"
+    fontSize: "clamp(1.19rem, 1.1rem + .25vw, 1.3125rem)"
     fontWeight: 400
-    lineHeight: 1.6
-  tag:
-    fontFamily: "M PLUS Rounded 1c, Arial Rounded MT Bold, ui-rounded, sans-serif"
-    fontSize: "max(0.75rem, 2.6cqi)"
-    fontWeight: 900
-    lineHeight: 1.3
-    letterSpacing: "0.06em"
+    lineHeight: 1.25
+  verse:
+    fontFamily: "Kalam, Bradley Hand, cursive"
+    fontSize: "5.6cqi"
+    fontWeight: 700
+    lineHeight: 1.42
+  small:
+    fontFamily: "Atkinson Hyperlegible Next, system-ui, sans-serif"
+    fontSize: "1.0625rem"
+    fontWeight: 400
+    lineHeight: 1.5
   code:
     fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace"
     fontSize: "0.9em"
     fontWeight: 400
 rounded:
+  paper: "2px"
+  chip: "3px"
   xs: "4px"
   sm: "6px"
   md: "8px"
-  patch: "10px"
-  patch-big: "12px"
+  sheet: "10px"
+  bubble: "1.5rem"
 spacing:
-  pad: "clamp(1.25rem, 5vw, 4rem)"
-  block: "2rem"
-  gutter: "2.75rem"
-  section: "clamp(4.5rem, 11cqi, 8.5rem)"
+  pad: "clamp(1.375rem, 7.6vw, 6.875rem)"
+  section: "clamp(5rem, 10vw, 8.5rem)"
+  gutter: "3.75rem"
+  page: "90rem"
 components:
-  patch:
-    backgroundColor: "{colors.white-felt}"
-    textColor: "{colors.felt}"
-    typography: "{typography.label}"
-    rounded: "{rounded.patch}"
-    padding: "0.75rem 1.5rem"
-    height: "48px"
-  patch-small:
-    backgroundColor: "{colors.white-felt}"
-    textColor: "{colors.felt}"
-    rounded: "{rounded.md}"
-    padding: "0.5rem 0.85rem"
-    height: "44px"
-  patch-big:
-    backgroundColor: "{colors.white-felt}"
-    textColor: "{colors.felt}"
-    rounded: "{rounded.patch-big}"
-    padding: "1.1rem 2rem"
-    height: "64px"
-  patch-disabled:
-    backgroundColor: "#a79fd6"
-    textColor: "#3d3285"
-  screen-live:
-    backgroundColor: "{colors.night}"
+  button-primary:
+    backgroundColor: "{colors.blue}"
     textColor: "{colors.white}"
-    rounded: "{rounded.xs}"
-  screen-next:
-    backgroundColor: "#1a1440"
-    textColor: "#d5cff3"
-    rounded: "{rounded.xs}"
-  tag:
-    backgroundColor: "{colors.felt-dim}"
-    textColor: "{colors.soft}"
-    typography: "{typography.tag}"
-    rounded: "{rounded.xs}"
-    padding: "0.2em 0.6em"
-  tag-live:
-    backgroundColor: "{colors.pink}"
-    textColor: "{colors.pink-ink}"
-  pinned:
-    backgroundColor: "{colors.white-felt}"
+    typography: "{typography.label}"
+    rounded: "{rounded.sheet}"
+    padding: "0.75rem 1.75rem"
+    height: "3.375rem"
+  button-primary-hover:
+    backgroundColor: "{colors.blue-press}"
+    textColor: "{colors.white}"
+  button-big:
+    backgroundColor: "{colors.blue}"
+    textColor: "{colors.white}"
+    rounded: "{rounded.sheet}"
+    padding: "1rem 2.5rem"
+    height: "4.25rem"
+  button-ghost:
+    textColor: "{colors.blue}"
+    rounded: "{rounded.sheet}"
+  button-disabled:
+    textColor: "{colors.disabled}"
+    rounded: "{rounded.sheet}"
+  sheet:
+    backgroundColor: "{colors.white}"
     textColor: "{colors.ink}"
-    typography: "{typography.fine}"
+    rounded: "{rounded.sheet}"
+  tracing-paper:
+    backgroundColor: "{colors.trace}"
+    textColor: "{colors.pencil}"
+    rounded: "{rounded.paper}"
+  taped:
+    backgroundColor: "{colors.screen}"
+    rounded: "{rounded.sm}"
+  gel-field:
+    backgroundColor: "{colors.gel-yellow}"
+    textColor: "{colors.ink}"
     rounded: "{rounded.md}"
-    padding: "clamp(6px, 1cqi, 12px)"
-  gold-field:
-    backgroundColor: "{colors.gold}"
+  chip:
+    backgroundColor: "{colors.gel-yellow}"
     textColor: "{colors.ink}"
-    rounded: "{rounded.sm}"
-    padding: "clamp(2rem, 6cqi, 4rem) clamp(1.5rem, 5.5cqi, 3.75rem)"
-  piece-said:
-    backgroundColor: "{colors.white-felt}"
-    textColor: "{colors.ink}"
-    padding: "0.85rem 1.25rem"
-  piece-ref:
-    backgroundColor: "{colors.gold}"
-    textColor: "{colors.felt}"
-    rounded: "{rounded.sm}"
-    padding: "0.85rem 1.25rem"
+    typography: "{typography.code}"
+    rounded: "{rounded.chip}"
+    padding: "0.1em 0.35em"
 ---
 
 # Design System: Worship Badi website
 
-> **Scope.** This file records the landing page in `site/public/` and nothing else. The desktop app (Rust and GPUI, under `src/`) has its own look and is not covered here. Do not apply the felt look to the app. Every value below was read from the shipped `style.css`, `index.html` and `app.js`.
+> **Scope.** This file records the landing page in `site/public/` and nothing else. The desktop app (Rust and GPUI, under `src/`) has its own look and is not covered here. Do not apply the projector look to the app. Every value below was read from the shipped `style.css`, `index.html` and `app.js`. The drawn source is the Penpot page "Landing page options", boards "Option 1 — Overhead projector" (desktop and phone).
 
 ## Overview
 
-**Creative North Star: "The Felt Banner"**
+**Creative North Star: "The Overhead Projector"**
 
-The page is one length of indigo wool felt. It hangs from a wooden dowel on a pale painted wall and runs the whole height of the page. Everything on it is a piece of cut felt laid on by hand: white, pink and gold letters, white patches, a gold field, a gold fringe at the bottom. A volunteer sewed it for the room, and it shows.
+The page is the lit glass of an overhead projector, the machine that put hymn words on church walls before there were laptops. The glass is a warm white. Clear acetate sheets lie on it, each a degree or two off true. Headings are written on them in marker: blue, red and green. Smaller notes are in a quick hand. Squares of coloured gel lie across the corners and darken whatever is under them.
 
-Nothing on the cloth is glossy. Colours are flat. Each piece casts a short soft shadow straight down, as if lit from above. Lines are dashed because they are stitches. The only dark, flat surfaces are the two slide screens in the demo, because they stand for a projector and not for felt.
+The demo is the old trick itself. The verse the room can see is on the acetate. The next verse is under a sheet of tracing paper, so only the person at the projector can read it. Press Next and the paper moves down.
 
-The world refuses the dark, stage-lit product page with a glowing screenshot. The real screenshots are pinned to the cloth on white backing, square and plain, with one caption line each.
+The world refuses the dark, stage-lit product page with a glowing screenshot. The real screenshots are taped to the glass with masking tape, with one handwritten line under each.
 
 **Key Characteristics:**
-- One banner, one wall. The felt never ends in a card or a second panel.
-- Cut letters: heavy rounded capitals, each one tilted a hair off true.
-- White felt with a violet running stitch means you can press it.
-- Flat colour, felt nap, and a soft drop straight down under every piece.
-- Body copy is plain, large and readable (1.125rem on a 1.6 line).
+- One sheet of glass. Sections are not boxes; only some content sits on acetate.
+- Three hands: marker for headings, handwriting for notes, type for everything you read at length.
+- Three marker colours and no others: blue, red, green.
+- Blue marker filled in means you can press it.
+- Gels multiply. They tint what is under them and are never a text colour.
+- Sheets and screenshots are tilted between 0.35 and 2.2 degrees. Text you read at length sits straight or nearly so.
 
 ## Colors
 
-A deep indigo cloth on a cool grey wall, with three bright felts (white, pink, gold) and violet thread.
+A warm white glass, black ink, three marker colours and three gels.
 
 ### Primary
-- **Indigo Wool Felt** (`felt`, #2d2168): the banner itself. Also the text colour on white patches and on gold. It is the browser theme colour.
-- **White Felt** (`white-felt`, #f1eff7): patches, the backing of pinned screenshots, the spoken-words piece. Pure `white` (#ffffff) is for cut letters, links and slide text.
+- **Marker Blue** (`blue`, #1d3fb8): the main heading, the live verse, links, every button, the nav. 8.12:1 on the glass and 8.49:1 on a sheet. White on it is 8.55:1. **Pressed Blue** (`blue-press`, #17338f) is the hover fill.
 
 ### Secondary
-- **Marigold Felt** (`gold`, #f2b233): the second voice. One headline word, third-level headings, list terms, step numerals, the stitched arrow, the hem (10px), the fringe, the privacy field and the focus ring. 7.32:1 on the indigo.
-- **Carnation Felt** (`pink`, #ff6fae): the live colour. One headline word, the Live screen's stitch and tag, the first bar of the mark, and text selection. 5.32:1 on the indigo. Text on pink is `pink-ink` (#2d0a22).
+- **Marker Red** (`red`, #d7332a): one line of the main heading and its underline, the LIVE ring, the Songs heading, the first step numeral, the arrow, the focus ring. 4.53:1 on the glass, so it is used at 1rem bold and larger.
+- **Marker Green** (`green`, #197a41): the NEXT note, the Bible heading, the second step numeral, captions under the wide screenshot and the drawing. 5.11:1 on the glass and 4.65:1 on tracing paper.
 
 ### Tertiary
-- **Violet Thread** (`violet`, #7b5cff): the running stitch on white patches, and the last bar of the mark. It is thread, not text.
+- **Cyan Gel** (`gel-cyan`, #39b8f2 at 34%), **Yellow Gel** (`gel-yellow`, #ffd23f at 60%), **Pink Gel** (`gel-pink`, #ff6fae at 36%): film laid over the glass with `mix-blend-mode: multiply`. Yellow is also the highlighter (50% on code chips, 75% behind the Bible reference) and the selection colour.
+- **Mark Pink to Violet** (#ff6fae to `violet` #7b5cff, top to bottom): the five bars of the logo mark on its own sheet, multiplied at 85%. Used nowhere else.
 
 ### Neutral
-- **Painted Wall** (`wall`, #c7d0d4): the page background outside the banner. Nothing is set on it.
-- **Soft Lilac** (`soft`, #e4e0f7): body text on the indigo (10.66:1).
-- **Dim Lilac** (`dim`, #c3bce8): fine print, the slide counter, footer (7.64:1).
-- **Ink** (`ink`, #1d1548): body text on white felt and on gold (14.71:1 and 8.93:1).
-- **Night** (`night`, #0d0a1f): the live slide screen.
-- **Dim Felt** (`felt-dim`, #3a2f7a): the resting tag on a slide screen.
+- **Lit Glass** (`glass`, #fbf9f2): the page. It is the browser theme colour.
+- **Ink** (`ink`, #1b1b1f): body text and second-level headings. 16.3:1 on the glass, 13.08:1 on the yellow gel field.
+- **Acetate** (`white` at 88%): a sheet. Its edge is ink at 14%.
+- **Pencil** (`pencil`, #36457c): the next verse, written on the tracing paper. 7.89:1.
+- **Tracing Paper** (`trace`, #f3eddd at 93%) with a `paper-edge` (#b9ae90 at 60%) outline.
+- **Masking Tape** (`tape`, #e9d9a6 at 85%).
+- **Shade** (`shade`, #3b2f12): the one shadow colour, a warm brown at 10% to 30%.
+- **Ring** (`ring`, #8a7b55 at 10%): the Fresnel rings on the glass.
+- **Disabled** (`disabled`, #5f6a94 text, `disabled-edge` #9aa3c4 dashes): a control that cannot be pressed. 5.01:1.
+- **Screen** (`screen`, #0a0a0a): the backing colour behind a screenshot while it loads.
+- **Bubble** (`bubble`, #fdfdfb): the fill of the speech bubble's tail, matching the sheet under it.
 
 ### Named Rules
-**The Thread Rule.** Violet is thread. It stitches white patches and colours one bar of the mark. It is never text on the indigo, where it reaches only 3.15:1.
+**The Three Markers Rule.** There are three marker colours. Blue leads, red marks what is live or first, green marks what is next or second. No fourth colour writes text.
 
-**The Live Pink Rule.** Pink marks what is live. Outside the demo it appears once in the headline and once in the mark. It is never a control colour and never body text.
+**The Gel Rule.** A gel is film, not paint. It is always `mix-blend-mode: multiply`, always behind or across content, and never the colour of a letter. Text on the yellow gel is ink.
 
-**The Nap Rule.** Every felt surface carries the same noise texture (`img/felt.svg`, blended `soft-light` over the flat colour). Slide screens are not felt and carry none.
+**The Blue Means Press Rule.** A filled blue block is a button. Nothing that cannot be pressed is a filled blue block.
 
 ## Typography
 
-**Display Font:** M PLUS Rounded 1c, weight 900 only, with Arial Rounded MT Bold and `ui-rounded` as fallbacks. It is the cut felt: thick, round, and set in capitals.
-**Body Font:** Atkinson Hyperlegible Next (variable, 200 to 800), with `system-ui` as fallback. It is the written word: plain and easy to read for any age.
+**Display Font:** Permanent Marker (400 only), with Marker Felt as fallback. It is the marker: every `h1`, `h2`, `h3`, the LIVE ring, the NEXT word, the step numerals and the Bible reference in the drawing. Its lowercase letters are drawn as small capitals, so headings are written in sentence case in the HTML and nothing uses `text-transform` except the two one-word tags.
+**Hand Font:** Kalam (400 and 700), with Bradley Hand as fallback. It is the quick hand: nav links, verses, captions, fine print under a button, list terms, the counter, the footer line.
+**Body Font:** Atkinson Hyperlegible Next (variable, 200 to 800), with `system-ui` as fallback. It is the typed word: all running text and every button label.
 **Mono:** the system monospace stack at 0.9em, only inside `code` and `kbd` chips.
 
-Both web fonts are self-hosted in `fonts/`. The page loads nothing from anyone else.
+All three web fonts are self-hosted in `fonts/`. The page loads nothing from anyone else.
 
 ### Hierarchy
-- **Display** (900, clamp(2.75rem, 12cqi, 7.75rem), line-height 1, tracking -0.01em, uppercase): the one `h1`. Lines are broken by hand with `.line` spans.
-- **Headline** (900, clamp(2rem, 5.6cqi, 3.75rem), line-height 1.04, tracking 0.01em, uppercase, balanced wrap): each section's `h2`.
-- **Title** (900, 1.6rem, line-height 1.1, uppercase, gold): `h3`. Not tilted.
-- **Body** (400, 1.125rem, line-height 1.6, measure 62ch): all running text. The lede grows to 1.3rem with a 34em measure.
-- **Label** (700, 1.0625rem, line-height 1.2, sentence case): patch labels, in the body face. The big patch alone uses the display face at clamp(1.25rem, 2.3cqi, 1.5rem), in mixed case.
-- **Fine** (400, 0.95rem): fine print, captions, the counter. The footer is 1rem.
-- **Tag** (900, max(0.75rem, 2.6cqi), tracking 0.06em, uppercase): the Live and Next tags on the slide screens.
-- **Numeral** (900, 4rem, line-height 0.9, gold): the install step numbers.
+- **Display** (400, clamp(1.75rem, 11.6cqi, 5.375rem), line-height 1.1, blue): the one `h1`. It is sized in `cqi` against its sheet, and its three `.line` spans never wrap, so the longest line always fits. The last line is red with a drawn underline.
+- **Headline** (400, clamp(2.125rem, 1.4rem + 1.9vw, 3.25rem), line-height 1.12, ink, balanced wrap): each section's `h2`.
+- **Title** (400, clamp(1.7rem, 1.5rem + .5vw, 2rem), line-height 1.1): `h3`, in red, green and blue in turn.
+- **Body** (400, clamp(1.125rem, 1rem + .35vw, 1.25rem), line-height 1.55, measure 62ch): all running text. The lede is clamp(1.1875rem, 1rem + .6vw, 1.4375rem) on a 28em measure.
+- **Label** (700, 1.1875rem, line-height 1.2): button labels, in the body face. The big button is clamp(1.25rem, 1.1rem + .4vw, 1.4375rem).
+- **Small** (400, 1.0625rem, line-height 1.5): list descriptions and the footer.
+- **Note** (Kalam 400, clamp(1.19rem, 1.1rem + .25vw, 1.3125rem), line-height 1.25): fine print and captions. Never below 1.19rem.
+- **Verse** (Kalam 700, 5.6cqi of the hymn sheet, line-height 1.42): the live verse. The next verse is 5.1cqi.
+- **Numeral** (Permanent Marker, 5.25rem, line-height 1): the install step numbers.
 
 ### Named Rules
-**The Cut and Written Rule.** There are two hands. Cut letters are M PLUS Rounded 1c at 900. Written words are Atkinson Hyperlegible Next in sentence case. Body copy is never uppercase, and the display face is never used below weight 900.
+**The Three Hands Rule.** Marker for headings, handwriting for short notes, type for anything longer than two lines. Body copy is never set in the marker or the hand.
 
-**The Off True Rule.** `h1` and `h2` letters are each rotated by a value from a fixed cycle of twelve, between -1.2 and 1.4 degrees. The script (`app.js`, `data-cut`) does the cutting and keeps the full heading text for screen readers. Without the script the heading is plain straight text. Nothing smaller than `h2` is tilted.
+**The Readable Hand Rule.** Handwriting is never smaller than 1.19rem, and marker never smaller than 1rem.
 
 ## Layout
 
-The page is a single centred column: the banner. It is `calc(100% - 1.75rem)` wide up to 1160px. The dowel above it is 22px tall and up to 1260px wide, so it overhangs the cloth by 50px a side on wide screens. The body leaves 7.5rem under the banner for the fringe (54px tall, hung 64px below the hem).
+The page is one column, `page` (90rem) wide at most, with side padding `pad` (clamp(1.375rem, 7.6vw, 6.875rem)). Sections are separated by `section` (clamp(5rem, 10vw, 8.5rem)) of bare glass. There are no divider lines and no section backgrounds, except the one yellow gel field.
 
-The banner is a size container. Type and spacing scale with its width in `cqi`, not with the viewport. Its side padding is `pad` (clamp(1.25rem, 5vw, 4rem)). A dashed white stitch (3px, 28% white) runs inside the edge at clamp(8px, 1.2vw, 14px).
+Behind the top of the page the glass shows faint Fresnel rings, 130px apart, centred 29rem down and faded out by 74rem.
 
-Sections are separated by `section` (clamp(4.5rem, 11cqi, 8.5rem)) of bare cloth. There are no divider lines and no section backgrounds, except the one gold field. Grids are two or three equal columns with a 2.75rem to 3.5rem column gap and about 2rem between rows. The three feature columns use subgrid so headings, text and screenshots line up.
+- **Hero:** two columns, 860fr and 330fr. The headline sheet on the left, the mark on a smaller sheet on the right, three gels across the corners.
+- **Demo:** words and controls on the left (46fr), the hymn sheet on the right (71fr).
+- **Features:** one wide taped screenshot, then three equal columns on a subgrid so headings, text and screenshots line up, with a `gutter` (3.75rem) between them.
+- **Listener:** text and a drawing, two equal columns.
+- **Also included:** one wide sheet with a three-column list.
+- **Privacy:** the yellow gel field, two columns of items.
+- **Install:** three numbered steps (1fr, 1fr, 1.5fr), then the download button.
 
-Breakpoints are container widths of the banner:
-- **860px and below:** every grid becomes one column. Centred pieces align left.
-- **560px to 860px:** the dense list goes to two columns. Each feature sets its screenshot beside its text.
-- **420px and below:** nav patches tighten and the mark shrinks to 20cqi.
+Breakpoints are viewport widths:
+- **900px and below:** every grid becomes one column. The headline sheet and the hymn sheet run wider than the text column. The mark's sheet shrinks and overlaps the bottom right corner of the headline sheet. The list sheet loses its acetate and becomes plain text. Bottom tape is removed. Download buttons fill the width.
+- **560px to 900px:** the list goes to two columns, each feature sets its screenshot beside its text, download buttons return to their own width.
+- **420px and below:** nav links and the logo shrink.
+- **360px and below:** nav links shrink again so they stay on one row, and the mark's sheet is smaller.
 
-Touch targets are at least 44px high (small patch) and 48px by default.
+`html` and `body` clip horizontal overflow, because gels and tilted sheets reach past the column. Touch targets are at least 44px high (nav links), 54px for buttons and 68px for the big button.
 
 ## Elevation & Depth
 
-Depth is felt on felt. Every piece sits a few millimetres above the cloth and casts a short, soft, dark shadow straight down. There is no horizontal offset anywhere, no coloured shadow and no glow.
+Depth is a sheet lying on lit glass. Each sheet casts one soft warm shadow straight down. There is no glow, no coloured shadow and no hard ledge.
 
 **Shadow Vocabulary**
-- **Lift** (`--lift`: `0 2px 2px rgba(0,0,0,.26), 0 9px 16px rgba(0,0,0,.27)`): patches, slide screens, pinned screenshots, the gold field, the said and ref pieces.
-- **Lift, raised** (`0 3px 3px rgba(0,0,0,.26), 0 14px 22px rgba(0,0,0,.31)`): a patch on hover, with a 2px rise.
-- **Lift, pressed** (`0 1px 2px rgba(0,0,0,.34)`): a patch while pressed, 1px down.
-- **Cut letter** (`text-shadow: 0 .025em .012em rgba(0,0,0,.3), 0 .06em .09em rgba(0,0,0,.31)`): all cut type. On gold the second layer is lighter (`.2`).
-- **Mark** (`drop-shadow(0 3px 1px rgba(0,0,0,.22)) drop-shadow(0 8px 9px rgba(0,0,0,.27))`): the five sewn bars.
-- **Hanging** (`0 16px 28px rgba(0,0,0,.22)` on the banner, `0 6px 10px rgba(0,0,0,.22)` on the dowel): the banner on the wall.
+- **Lift** (`--lift`: `0 2px 3px rgba(59,47,18,.14), 0 22px 44px rgba(59,47,18,.16)`): acetate sheets and screenshots.
+- **Lift, small** (`--lift-small`: `0 2px 3px rgba(59,47,18,.16), 0 10px 20px rgba(59,47,18,.18)`): a button at rest.
+- **Lift, raised** (`0 3px 4px rgba(59,47,18,.18), 0 16px 26px rgba(59,47,18,.22)`): a button on hover, with a 2px rise.
+- **Lift, pressed** (`0 1px 2px rgba(59,47,18,.3)`): a button while pressed, 1px down.
+- **Paper** (`0 6px 14px rgba(59,47,18,.2)`): the tracing paper.
 
 ### Named Rules
-**The Light From Above Rule.** Every shadow has an x offset of 0 and is black at 20% to 34%. A piece that is disabled lies flat: no shadow.
+**The Flat On Glass Rule.** Every shadow has an x offset of 0 and uses the one shade colour. Gels, tape, the ghost button and a disabled button cast none.
 
-**The Laid Down Rule.** Motion is a piece being laid on the cloth. Headline letters settle from slightly large and slightly high (0.55s, 16ms apart). Slide text settles 5px (0.32s). Patches rise 2px on hover. All of it uses one ease, `cubic-bezier(.16, 1, .3, 1)`, and all of it sits behind `prefers-reduced-motion: no-preference`. Nothing travels across the cloth and nothing loops.
+**The Laid Down Rule.** Motion is a sheet being put on the glass. On load the two hero sheets settle from 1.4rem high and three times their tilt (0.8s, the second 0.14s later) and the gels fade in (0.9s after 0.3s). In the demo a verse settles 5px (0.34s) and the tracing paper slips down 0.6rem (0.5s). Buttons rise 2px on hover (0.2s). All of it uses one ease, `cubic-bezier(.16, 1, .3, 1)`, and all of it sits behind `prefers-reduced-motion: no-preference`. Nothing loops and nothing pulses.
 
 ## Shapes
 
-Corners are small and soft, like scissor-cut felt: 4px for chips, tags and screens, 6px for the gold field and the reference piece, 8px for pinned screenshots and small patches, 10px for patches, 12px for the big patch. The dowel is a full round (11px on a 22px bar). The bars of the mark are full rounds too.
+Corners are small: 2px for tracing paper, 3px for code chips, 4px for the highlighter and the focus ring, 6px for gels and screenshots, 8px for the gel field, 10px for sheets and buttons. Tape is square-cut. Two shapes are round: the LIVE ring (an ellipse, 50%) and the speech bubble (1.5rem corners with a drawn tail).
 
-Two shapes carry meaning. The spoken-words piece is a speech bubble (20px corners with one 5px corner at the bottom left). The fringe is fourteen strands of two lengths and two golds, repeated every 132px.
+Tilt is part of the shape. Each sheet, screenshot and piece of tape carries its own angle in `--rot` (or `--tilt` for tape): the headline sheet -1.4deg, the mark 2.2deg, the hymn 0.9deg, the tracing paper -2.1deg, screenshots between -1.2deg and 0.9deg, the wide list -0.35deg. Angles are halved or less at 900px and below.
 
-Lines are stitches, so they are dashed: 3px on the banner, the gold field and the slide screens, 2px on a patch (1.5px small, 3px big), always inset from the edge of the piece. The one solid line on the page is the 10px gold hem at the bottom of the banner.
+Lines are drawn by hand or not drawn at all. The red underline, the arrow and the bubble's tail are inline SVG strokes with round caps. A dashed outline means disabled.
 
 ## Components
 
-### Patches (buttons and nav links)
-White felt sewn on with violet thread. Every button and every nav link is a patch.
-- **Shape:** 10px corners, 48px minimum height, padding 0.75rem 1.5rem. A violet dashed stitch (2px) sits 5px inside the edge with 6px corners.
-- **Colour:** white felt with nap, indigo label in the body face at 700.
-- **Small:** 44px, padding 0.5rem 0.85rem, 0.95rem label, 8px corners, 1.5px stitch at 4px. Used for the four nav links and Previous.
-- **Big:** 64px, padding 1.1rem 2rem, 12px corners, 3px stitch at 7px, label in the display face. Used only for Download for Mac, once in the hero and once at the end.
-- **Hover:** rises 2px with the raised shadow. **Active:** drops 1px with the pressed shadow. Transitions are 0.2s.
-- **Disabled:** faded felt (#a79fd6) with #3d3285 text, no shadow, no movement, `not-allowed` cursor.
-- **Focus:** the global ring, 3px solid gold at 4px offset.
+### Buttons
+A block of blue marker with a typed white label. Every button on the page is one.
+- **Shape:** 10px corners, 3.375rem minimum height, padding 0.75rem 1.75rem, a 2.5px blue border, small lift.
+- **Big:** 4.25rem, padding 1rem 2.5rem. Used only for Download, once in the hero and once at the end.
+- **Ghost:** no fill and no shadow, blue label and blue border. Used for Previous. Hover tints it with blue at 8%.
+- **Hover:** rises 2px, fill goes to pressed blue, raised shadow. **Active:** drops 1px, pressed shadow.
+- **Disabled:** no fill, `disabled` text, a 2.5px dashed `disabled-edge` border, no shadow, no movement, `not-allowed` cursor.
+- **Focus:** the global ring, 3px solid red at 3px offset.
 
-### Cut heading
-An `h1` or `h2` with class `cut` and the `data-cut` attribute. White by default. Single words may be `pink` or `gold`. On the gold field the letters are indigo.
+### Acetate sheet
+`.sheet`: white at 88%, a 1.5px edge of ink at 14%, 10px corners, lift shadow, tilted by `--rot`. It holds the headline, the mark, the hymn, the drawing and the wide list. A sheet never sits inside another sheet.
 
-### Slide screens (signature component)
-The demo shows what the room sees now and what goes up next, as the app does. Each screen is a flat 16:9 rectangle with 4px corners and the lift shadow. A dashed stitch frames it 9px outside the edge: 50% white at rest, pink when live.
-- **Live:** `night` background, white text at 700, 4.15cqi of the screen's own width, centred.
-- **Next:** #1a1440 background, #d5cff3 text. When nothing is next it reads NOTHING NEXT in the display face, dim.
-- **Tag:** a small felt label at the top left. Dim felt and soft text at rest, pink with pink-ink when live.
-- **Controls:** a small Previous patch, a default Next patch, and a tabular counter in dim. Arrow keys step the slides when the demo group has focus. The live text is an `aria-live="polite"` region.
+### Hymn sheet and tracing paper (signature component)
+The demo. `.hymn` is a sheet and a size container, so all its type is in `cqi`.
+- **On the acetate:** the song name in the hand, a red LIVE ring at the top right, and the live verse in blue at 5.6cqi. The live verse is an `aria-live="polite"` region.
+- **Tracing paper** (`.cover`): wider than the sheet on both sides, `trace` fill, 2px corners, paper shadow, tilted -2.1deg. The next verse is written on it in pencil at 5.1cqi, with the green note "NEXT only you can see through the paper". After the last verse it reads "Nothing next" in green.
+- **Controls:** a ghost Previous, a Next button and a counter in the hand with tabular figures. Arrow keys step the verses when focus is inside the demo section. If a button becomes disabled while focused, focus moves to the hymn sheet.
 
-### Pinned screenshot
-A real screenshot on a white felt backing: padding clamp(6px, 1cqi, 12px), 8px corners, lift shadow, image corners 5px. One caption line below in ink at 0.95rem. No stitch, because it cannot be pressed. No tilt, glow or device frame.
+### Taped screenshot
+`.taped`: a real screenshot with 6px corners and the lift shadow, tilted, held by masking tape. The wide one has four corner strips (two at 900px and below). The small ones have one strip across the top. One caption line below in the hand. No device frame and no glow.
 
-### Gold field
-One field of gold felt for the privacy promise. 6px corners, lift shadow, an indigo dashed stitch (3px, 50%) 10px inside. Heading and item titles in indigo cut type, body in ink. It appears once.
+### Gels
+`.gel`: an absolutely placed rectangle with 6px corners in cyan, yellow or pink, multiplied over the page. Three in the hero, one behind the drawing. Decorative, `aria-hidden`, no pointer events.
 
-### Said and reference pieces
-Two felt pieces joined by a gold dashed arrow, showing speech turning into a Bible reference. The said piece is a white speech bubble in ink at 700. The reference piece is gold with indigo cut capitals. Both are 1.3rem with the lift shadow. The caption says it is a drawing, not a screenshot.
+### Yellow gel field
+`.gel-field`: the privacy section lies on one sheet of yellow gel, 8px corners, tilted -0.5deg, running 1.25rem past the column on each side. Heading in marker, item titles in bold type, all in ink. It appears once.
+
+### Said and heard drawing
+On a sheet: a speech bubble in ink (4px outline, 1.5rem corners, Kalam 700), a red drawn arrow, and the Bible reference in blue marker on a yellow highlighter stroke. The caption, in green, says it is a drawing and not a screenshot.
 
 ### Dense list
-A three-column `dl`. Terms are gold at 700 in the body face (1.125rem). Descriptions are soft at 1.0625rem. No icons, no cards.
+A three-column `dl` on one wide sheet. Terms are in the hand at 700, in blue, red and green in turn. Descriptions are body type at 1.0625rem. No icons.
+
+### Step numerals
+Install steps are numbered in marker at 5.25rem: red, green, blue.
 
 ### Code and key chips
-`code` and `kbd`: system monospace at 0.9em, white on 13% white, 4px corners, padding 0.1em 0.38em, never wrapped.
+`code` and `kbd`: system monospace at 0.9em, ink on yellow highlighter (50%), 3px corners, padding 0.1em 0.35em, never wrapped.
 
 ### Links, focus and selection
-Inline links are white with a 2px underline at 0.2em offset. The focus ring is 3px solid gold at 4px offset everywhere (12px on the demo group). Selection is pink with pink-ink text. The skip link is a white chip that drops in from the top on focus.
+Inline links are blue with a 2px underline at 0.2em offset. Nav links are in the hand at 1.5rem with no underline until hover, when a 3px red underline appears. The focus ring is 3px solid red at 3px offset everywhere (10px on the hymn sheet). Selection is yellow with ink text. The skip link is a blue chip that drops in from the top on focus.
 
 ## Do's and Don'ts
 
 ### Do:
 - **Do** keep this system on the website only. The app under `src/` has its own look.
-- **Do** make every button and nav link a patch: white felt (#f1eff7), violet dashed stitch, indigo label.
-- **Do** drop every shadow straight down (x offset 0), using `--lift` for a piece at rest.
-- **Do** put the felt nap (`img/felt.svg`, `soft-light`) on every felt surface.
-- **Do** size type and gaps in `cqi` against the banner, and switch layouts with container queries at 860px, 560px and 420px.
-- **Do** keep body text at 1.125rem or larger on a 1.6 line, in soft lilac on indigo or ink on white and gold.
-- **Do** show real screenshots pinned flat on white backing with one caption line, and label any drawing as a drawing.
+- **Do** write headings in Permanent Marker, short notes in Kalam and running text in Atkinson Hyperlegible Next.
+- **Do** keep text colours to ink, blue (#1d3fb8), red (#d7332a), green (#197a41) and pencil (#36457c).
+- **Do** make every button a filled blue block with a white typed label, or its ghost or dashed disabled form.
+- **Do** lay gels with `mix-blend-mode: multiply` and keep text on the yellow gel in ink.
+- **Do** tilt sheets, screenshots and tape with `--rot` or `--tilt`, within 2.2 degrees.
+- **Do** drop every shadow straight down in the one shade colour (rgba(59,47,18)).
+- **Do** show real screenshots taped flat with one handwritten caption, and label any drawing as a drawing.
 - **Do** gate all motion behind `prefers-reduced-motion: no-preference` and use the one ease, `cubic-bezier(.16, 1, .3, 1)`.
-- **Do** keep the gold focus ring (3px, 4px offset) on every focusable thing.
+- **Do** keep the red focus ring (3px, 3px offset) on every focusable thing.
 
 ### Don't:
-- **Don't** apply the felt look to the desktop app.
-- **Don't** use violet (#7b5cff) for text on the indigo. It is thread.
-- **Don't** use pink for controls or body text. Pink means live.
-- **Don't** add glows, coloured shadows or sideways shadows.
-- **Don't** fill a felt piece with a gradient. Felt is one flat colour. The wooden dowel is the only gradient on the page.
-- **Don't** draw solid outlines or divider rules. Lines are dashed stitches. The gold hem is the one solid line.
-- **Don't** set body copy in capitals or in the display face, and don't tilt anything smaller than an `h2`.
-- **Don't** put a white stitched patch on something that cannot be pressed.
-- **Don't** make pieces slide across the cloth, loop or pulse. A piece settles a few pixels and stops.
+- **Don't** apply the projector look to the desktop app.
+- **Don't** set body copy in the marker or the hand, or handwriting below 1.19rem.
+- **Don't** add a fourth marker colour, or use a gel colour for text.
+- **Don't** use red for small or light text. It reaches 4.53:1 on the glass.
+- **Don't** put a sheet inside a sheet. The tracing paper over the hymn is the one layered piece.
+- **Don't** add glows, coloured shadows, sideways shadows or hard ledge shadows.
+- **Don't** fill anything with a gradient except the five bars of the mark.
+- **Don't** draw divider rules or boxed sections. A dashed outline means disabled and nothing else.
+- **Don't** make anything loop, pulse or slide across the glass. A sheet settles and stops.
 - **Don't** load fonts, scripts or images from another host.

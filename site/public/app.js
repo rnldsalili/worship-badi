@@ -1,46 +1,4 @@
-// Cut-felt headings: each letter becomes its own piece, set a hair off true.
-// The heading keeps its full text for screen readers; without this script it is plain text.
-const TILT = [-1.2, 0.8, 0, 1.4, -0.6, 0.5, -1, 0, 1, -0.4, 0.7, -0.9];
-let piece = 0;
-
-function cutWords(node, into) {
-  for (const child of [...node.childNodes]) {
-    if (child.nodeType === Node.TEXT_NODE) {
-      for (const part of child.textContent.split(/(\s+)/)) {
-        if (!part) continue;
-        if (/^\s+$/.test(part)) { into.append(' '); continue; }
-        const word = document.createElement('span');
-        word.className = 'w';
-        for (const ch of part) {
-          const i = document.createElement('i');
-          i.textContent = ch;
-          i.style.setProperty('--r', `${TILT[piece % TILT.length]}deg`);
-          i.style.setProperty('--n', piece++);
-          word.append(i);
-        }
-        into.append(word);
-      }
-    } else {
-      const copy = child.cloneNode(false);
-      cutWords(child, copy);
-      into.append(copy);
-    }
-  }
-}
-
-for (const heading of document.querySelectorAll('[data-cut]')) {
-  const spoken = document.createElement('span');
-  spoken.className = 'sr-only';
-  spoken.textContent = heading.textContent.replace(/\s+/g, ' ').trim();
-  const shown = document.createElement('span');
-  shown.setAttribute('aria-hidden', 'true');
-  piece = 0;
-  cutWords(heading, shown);
-  heading.replaceChildren(spoken, shown);
-}
-document.querySelector('h1')?.classList.add('lay');
-
-// Slide demo: the live slide and the one that goes up next, stepped like the app.
+// Slide demo: the live verse on the hymn sheet and, under the tracing paper, the one that goes up next.
 const VERSES = [
   'Amazing grace, how sweet the sound,\nThat saved a wretch like me!\nI once was lost, but now am found,\nWas blind, but now I see.',
   "'Twas grace that taught my heart to fear,\nAnd grace my fears relieved;\nHow precious did that grace appear\nThe hour I first believed!",
@@ -51,6 +9,7 @@ const VERSES = [
 const demo = document.getElementById('demo');
 const live = document.getElementById('live');
 const next = document.getElementById('next');
+const cover = next.parentElement;
 const count = document.getElementById('count');
 const prev = document.getElementById('prev');
 const step = document.getElementById('step');
@@ -61,20 +20,24 @@ function show(to) {
   at = to;
   live.textContent = VERSES[at];
   next.textContent = VERSES[at + 1] ?? 'Nothing next';
-  next.parentElement.classList.toggle('empty', at + 1 === VERSES.length);
+  cover.classList.toggle('empty', at + 1 === VERSES.length);
   count.textContent = `${at + 1} / ${VERSES.length}`;
+  // A disabled button drops focus to the page, and the arrow keys would stop working: hand it to the sheet.
+  const held = document.activeElement;
   prev.disabled = at === 0;
   step.disabled = at === VERSES.length - 1;
-  for (const p of [live, next]) {
-    p.classList.remove('put');
-    void p.offsetWidth; // restart the animation
-    p.classList.add('put');
+  if (held?.disabled) demo.focus();
+  for (const piece of [live, next, cover]) {
+    piece.classList.remove('put');
+    void piece.offsetWidth; // restart the animation
+    piece.classList.add('put');
   }
 }
 
 prev.addEventListener('click', () => show(at - 1));
 step.addEventListener('click', () => show(at + 1));
-demo.addEventListener('keydown', (e) => {
+// The arrow keys work on the sheet and on its two buttons.
+demo.closest('section').addEventListener('keydown', (e) => {
   const move = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
   if (!move) return;
   e.preventDefault();

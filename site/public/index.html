@@ -4,94 +4,89 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Worship Badi: lyrics and Bible verses on your church's screen</title>
-<meta name="description" content="A free Mac app that puts song lyrics and Bible passages on your church's screen. It sends nothing anywhere and never updates in the middle of a service.">
+<meta name="description" content="A free app for Mac and Windows that puts song lyrics and Bible passages on your church's screen. It sends nothing anywhere and never updates in the middle of a service.">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'none'">
-<meta name="theme-color" content="#2d2168">
+<meta name="theme-color" content="#fbf9f2">
 <link rel="icon" href="img/mark.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="img/icon-180.png">
-<link rel="preload" href="fonts/m-plus-rounded-1c-900-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/permanent-marker-400-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to the page</a>
-<div class="dowel" aria-hidden="true"></div>
-<div class="banner">
+<div class="page">
 
 <header class="top">
-  <a class="name" href="#main">Worship Badi</a>
+  <a class="name" href="#main"><img src="img/logo-light.png" alt="Worship Badi" width="812" height="232"></a>
   <nav aria-label="Page">
-    <a class="patch small" href="#what">Features</a>
-    <a class="patch small" href="#privacy">Privacy</a>
-    <a class="patch small" href="#install">Install</a>
-    <a class="patch small" href="https://github.com/rnldsalili/worship-badi">GitHub</a>
+    <a href="#what">Features</a>
+    <a href="#privacy">Privacy</a>
+    <a href="#install">Install</a>
+    <a href="https://github.com/rnldsalili/worship-badi">GitHub</a>
   </nav>
 </header>
 
 <main id="main">
 
 <section class="hero">
-  <h1 class="cut" data-cut><span class="line">The right</span> <span class="line">words on</span> <span class="line">the screen</span> <span class="line"><span class="pink">every</span> <span class="gold">Sunday</span></span></h1>
-  <svg class="mark" viewBox="0 0 250 330" aria-hidden="true">
-    <filter id="nap" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
-      <feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" result="n"/>
-      <feColorMatrix in="n" values=".6 .6 .6 0 -.4  .6 .6 .6 0 -.4  .6 .6 .6 0 -.4  0 0 0 0 1" result="g"/>
-      <feBlend in="g" in2="SourceGraphic" mode="soft-light" result="b"/>
-      <feComposite in="b" in2="SourceGraphic" operator="in"/>
-    </filter>
-    <g filter="url(#nap)">
-      <rect x="0" y="130" width="38" height="76" rx="19" fill="#ff6fae"/>
-      <rect x="53" y="90" width="38" height="156" rx="19" fill="#e06ac4"/>
-      <rect x="106" y="0" width="38" height="330" rx="19" fill="#b565d8"/>
-      <rect x="159" y="90" width="38" height="156" rx="19" fill="#9460ee"/>
-      <rect x="212" y="130" width="38" height="76" rx="19" fill="#7b5cff"/>
-    </g>
-  </svg>
-  <div class="offer">
+  <span class="gel cyan" aria-hidden="true"></span>
+  <span class="gel yellow" aria-hidden="true"></span>
+  <div class="sheet lead">
+    <div class="lead-in"><h1><span class="line">The right words</span> <span class="line">on the screen</span> <span class="line red">every Sunday<svg class="swash" viewBox="0 0 640 24" preserveAspectRatio="none" aria-hidden="true"><path d="M4 14C120 2 300 22 636 8" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg></span></h1></div>
     <p class="lede">Worship Badi puts song lyrics and Bible passages on your church's screen. It sends nothing anywhere and never updates in the middle of a service.</p>
     <div class="get">
-      <a class="patch big" id="download" href="https://github.com/rnldsalili/worship-badi/releases/latest">Download for Mac</a>
-      <p class="fine">Free, for macOS 12 or later, under the MIT licence.</p>
+      <a class="btn big" id="download" href="https://github.com/rnldsalili/worship-badi/releases/latest">Download</a>
+      <p class="fine">Free for Mac and Windows. Linux is coming soon.</p>
     </div>
   </div>
+  <div class="sheet emblem" aria-hidden="true">
+    <svg viewBox="9.6 0 80.8 100">
+      <defs><linearGradient id="bar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff6fae"/><stop offset="1" stop-color="#7b5cff"/></linearGradient></defs>
+      <rect x="9.615" y="23.077" width="11.538" height="15.385" rx="5.769" fill="url(#bar)"/>
+      <rect x="26.923" y="15.385" width="11.538" height="30.769" rx="5.769" fill="url(#bar)"/>
+      <rect x="44.231" y="0" width="11.538" height="100" rx="5.769" fill="url(#bar)"/>
+      <rect x="61.538" y="15.385" width="11.538" height="30.769" rx="5.769" fill="url(#bar)"/>
+      <rect x="78.846" y="23.077" width="11.538" height="15.385" rx="5.769" fill="url(#bar)"/>
+    </svg>
+  </div>
+  <span class="gel pink" aria-hidden="true"></span>
 </section>
 
 <section class="try" aria-labelledby="try-h">
   <div class="words">
-    <h2 class="cut" id="try-h" data-cut><span class="line">Press Next.</span> <span class="line">The room keeps singing.</span></h2>
-    <p>You always see two things: what the room sees now, and what goes up when you press Next. Try it here with a hymn. The arrow keys work once the screen below has focus, and they are the same keys the app uses.</p>
+    <h2 id="try-h"><span class="line">Press Next.</span> <span class="line">The room keeps singing.</span></h2>
+    <p>You always see two things: what the room sees now, and what goes up when you press Next. Try it here with a hymn. The arrow keys work once the hymn sheet has focus, and they are the same keys the app uses.</p>
   </div>
-  <div class="stage" id="demo" role="group" aria-label="Slide demo: Amazing Grace" tabindex="0">
-    <div class="screen live">
-      <span class="tag">Live</span>
-      <p id="live" aria-live="polite">Amazing grace, how sweet the sound,
+  <div class="sheet hymn" id="demo" role="group" aria-label="Slide demo: Amazing Grace" tabindex="0">
+    <p class="song">Amazing Grace</p>
+    <span class="live-tag">Live</span>
+    <p class="verse" id="live" aria-live="polite">Amazing grace, how sweet the sound,
 That saved a wretch like me!
 I once was lost, but now am found,
 Was blind, but now I see.</p>
-    </div>
-    <div class="side">
-      <div class="screen next">
-        <span class="tag">Next</span>
-        <p id="next">'Twas grace that taught my heart to fear,
+    <div class="cover">
+      <p class="verse" id="next">'Twas grace that taught my heart to fear,
 And grace my fears relieved;
 How precious did that grace appear
 The hour I first believed!</p>
-      </div>
-      <div class="controls">
-        <button class="patch small" id="prev" type="button" disabled>Previous</button>
-        <button class="patch" id="step" type="button">Next</button>
-        <span class="count" id="count">1 / 5</span>
-      </div>
+      <p class="note"><b>Next</b> only you can see through the paper</p>
     </div>
+  </div>
+  <div class="controls">
+    <button class="btn ghost" id="prev" type="button" disabled>Previous</button>
+    <button class="btn" id="step" type="button">Next</button>
+    <span class="count" id="count">1 / 5</span>
   </div>
 </section>
 
 <section id="what" aria-labelledby="what-h">
-  <h2 class="cut" id="what-h" data-cut>A whole service in one window</h2>
-  <figure class="pinned wide">
+  <h2 id="what-h">A whole service in one window</h2>
+  <figure class="taped wide">
+    <span class="tape tl" aria-hidden="true"></span><span class="tape tr" aria-hidden="true"></span><span class="tape bl" aria-hidden="true"></span><span class="tape br" aria-hidden="true"></span>
     <picture>
       <source media="(max-width: 600px)" srcset="img/panel-slides.webp" width="740" height="570">
-      <img src="img/operator-service-1280.webp" srcset="img/operator-service-1280.webp 1280w, img/operator-service.webp 2560w" sizes="(min-width: 1160px) 1010px, 92vw" width="2560" height="1602" alt="Worship Badi during the song Amazing Grace. Its five verses are listed as slides and verse 2 is marked Live. On wide screens the whole window shows: the service order for Sunday Morning on the left, and the live and next slides with Previous and Next buttons on the right.">
+      <img src="img/operator-service-1280.webp" srcset="img/operator-service-1280.webp 1280w, img/operator-service.webp 2560w" sizes="(min-width: 1440px) 1100px, 80vw" width="2560" height="1602" alt="Worship Badi during the song Amazing Grace. Its five verses are listed as slides and verse 2 is marked Live. On wide screens the whole window shows: the service order for Sunday Morning on the left, and the live and next slides with Previous and Next buttons on the right.">
     </picture>
     <figcaption>Amazing Grace in the Service tab, with verse 2 live.</figcaption>
   </figure>
@@ -100,7 +95,8 @@ The hour I first believed!</p>
     <div>
       <h3>Songs</h3>
       <p>Write lyrics with <code>[Verse 1]</code> and <code>[Chorus]</code> and they become slides. Chords stay with the band and off the screen. Search finds a song by any word in it.</p>
-      <figure class="pinned">
+      <figure class="taped">
+        <span class="tape top" aria-hidden="true"></span>
         <img src="img/panel-songs.webp" width="600" height="520" loading="lazy" alt="The Songs tab with the word grace in the search box. Two hymns match: Amazing Grace and Come, Thou Fount of Every Blessing.">
         <figcaption>A search for “grace” finds two hymns.</figcaption>
       </figure>
@@ -108,7 +104,8 @@ The hour I first believed!</p>
     <div>
       <h3>Bible</h3>
       <p>Import a Bible file you already have, then type <code>jn 3:16-18</code> and press Enter. A second translation can sit under each verse.</p>
-      <figure class="pinned">
+      <figure class="taped">
+        <span class="tape top" aria-hidden="true"></span>
         <img src="img/panel-bible.webp" width="600" height="520" loading="lazy" alt="The Bible tab: the King James Version, a box to type a reference or words to find, and the 21 chapters of John with chapter 3 picked.">
         <figcaption>Type a reference, or pick the chapter.</figcaption>
       </figure>
@@ -116,7 +113,8 @@ The hour I first believed!</p>
     <div>
       <h3>Service</h3>
       <p>Plan the order during the week: songs, readings, countdowns, announcements. <em>Check service</em> lists what would go wrong before Sunday does.</p>
-      <figure class="pinned">
+      <figure class="taped">
+        <span class="tape top" aria-hidden="true"></span>
         <img src="img/panel-service.webp" width="600" height="520" loading="lazy" alt="The Service tab for Sunday Morning: a five minute countdown, then the Worship section with Holy, Holy, Holy and Amazing Grace, which is marked Live. Each item shows its start time.">
         <figcaption>Sunday's order, each item with its time.</figcaption>
       </figure>
@@ -126,65 +124,69 @@ The hour I first believed!</p>
 
 <section class="listen" aria-labelledby="listen-h">
   <div class="words">
-    <h2 class="cut" id="listen-h" data-cut>It listens for the reference</h2>
-    <p>When the preacher says a Bible reference out loud, it is waiting in your Listen tab, and one click puts the passage up. The Mac does the recognising. Audio and transcripts are never stored or sent.</p>
+    <h2 id="listen-h">It listens for the reference</h2>
+    <p>When the preacher says a Bible reference out loud, it is waiting in your Listen tab, and one click puts the passage up. This part needs a Mac, which does the recognising itself. Audio and transcripts are never stored or sent.</p>
   </div>
   <figure class="heard">
-    <div class="pieces" role="img" aria-label="The spoken words John three sixteen become the reference John 3:16.">
-      <span class="said">“John three sixteen”</span>
-      <svg viewBox="0 0 24 56" aria-hidden="true"><path d="M12 2v46M3 40l9 11 9-11" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="7 7"/></svg>
-      <span class="ref">John 3:16</span>
+    <span class="gel cyan" aria-hidden="true"></span>
+    <div class="sheet">
+      <div class="pieces" role="img" aria-label="The spoken words John three sixteen become the reference John 3:16.">
+        <span class="said">“John three sixteen”<svg class="tail" viewBox="0 0 28 22" aria-hidden="true"><path d="M25 2 3 20 11 2" stroke="currentColor" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/></svg></span>
+        <svg viewBox="0 0 44 84" aria-hidden="true"><path d="M22 4C18 30 26 50 22 74M6 58l16 20 16-20" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span class="ref">John 3:16</span>
+      </div>
+      <figcaption>A drawing, not a screenshot: what you say, and what it hears.</figcaption>
     </div>
-    <figcaption>A drawing, not a screenshot: what you say, and what it hears.</figcaption>
   </figure>
 </section>
 
 <section aria-labelledby="also-h">
-  <h2 class="cut" id="also-h" data-cut>Also sewn in</h2>
-  <dl class="also">
-    <div><dt>Stage display</dt><dd>The band sees the slide on screen, the next one, the chords and a clock.</dd></div>
-    <div><dt>Several outputs</dt><dd>A projector, a lobby TV and a lower third for OBS, each with its own look.</dd></div>
-    <div><dt>Live controls</dt><dd>Logo, black, a quick line of text, a message for the room, live captions.</dd></div>
-    <div><dt>Media</dt><dd>Images, videos, audio and PDFs as slides.</dd></div>
-    <div><dt>Print</dt><dd>Run sheets and lyric sheets as PDF.</dd></div>
-    <div><dt>Service packages</dt><dd>The worship leader plans at home and sends one file. You import it in one step.</dd></div>
-    <div><dt>Shortcuts</dt><dd>A command palette on <kbd>⌘K</kbd>, and <code>worshipbadi://</code> links for a Stream Deck.</dd></div>
-    <div><dt>Six languages</dt><dd>English, Filipino, Spanish, Brazilian Portuguese, Korean and Indonesian.</dd></div>
-    <div><dt>Your old library</dt><dd>Import songs from ProPresenter, EasyWorship, OpenLP, FreeShow, SongSelect, OpenLyrics, ChordPro, PowerPoint and Word.</dd></div>
-  </dl>
+  <h2 id="also-h">Also included</h2>
+  <div class="sheet also">
+    <dl>
+      <div><dt>Stage display</dt><dd>The band sees the slide on screen, the next one, the chords and a clock.</dd></div>
+      <div><dt>Several outputs</dt><dd>A projector, a lobby TV and a lower third for OBS, each with its own look.</dd></div>
+      <div><dt>Live controls</dt><dd>Logo, black, a quick line of text, a message for the room, and live captions on a Mac.</dd></div>
+      <div><dt>Media</dt><dd>Images, videos, audio and PDFs as slides.</dd></div>
+      <div><dt>Print</dt><dd>Run sheets and lyric sheets as PDF.</dd></div>
+      <div><dt>Service packages</dt><dd>The worship leader plans at home and sends one file. You import it in one step.</dd></div>
+      <div><dt>Shortcuts</dt><dd>A command palette on <kbd>⌘K</kbd> (<kbd>Ctrl+K</kbd> on Windows), and <code>worshipbadi://</code> links for a Stream Deck.</dd></div>
+      <div><dt>Six languages</dt><dd>English, Filipino, Spanish, Brazilian Portuguese, Korean and Indonesian.</dd></div>
+      <div><dt>Your old library</dt><dd>Import songs from ProPresenter, EasyWorship, OpenLP, FreeShow, SongSelect, OpenLyrics, ChordPro, PowerPoint and Word.</dd></div>
+    </dl>
+  </div>
 </section>
 
-<section class="gold-field" id="privacy" aria-labelledby="privacy-h">
-  <h2 class="cut" id="privacy-h" data-cut>Your library never leaves the Mac</h2>
+<section class="gel-field" id="privacy" aria-labelledby="privacy-h">
+  <h2 id="privacy-h">Your library never leaves your computer</h2>
   <ul>
     <li><strong>Offline by design</strong> The app never connects to anything, so there is no account, telemetry or licence check.</li>
     <li><strong>You choose when to update</strong> It never updates itself. Replace the app when you like, and your library stays where it is.</li>
-    <li><strong>One library file</strong> Songs, Bibles, themes and services live in one file on your Mac. Back it up like any other file.</li>
+    <li><strong>One library file</strong> Songs, Bibles, themes and services live in one file on your computer. Back it up like any other file.</li>
     <li><strong>This page is the same</strong> It has no trackers or cookies and loads nothing from anyone else.</li>
   </ul>
 </section>
 
 <section class="install" id="install" aria-labelledby="install-h">
-  <h2 class="cut" id="install-h" data-cut>Put it on your Mac</h2>
+  <h2 id="install-h">Put it on your computer</h2>
   <ol>
-    <li><span class="num" aria-hidden="true">1</span><p><strong>Download the disk image.</strong> It needs macOS 12 or later.</p></li>
-    <li><span class="num" aria-hidden="true">2</span><p><strong>Drag Worship Badi to Applications.</strong></p></li>
-    <li><span class="num" aria-hidden="true">3</span><p><strong>The first time, macOS asks before it opens.</strong> The app is not yet signed with an Apple Developer ID. Right-click it and choose Open. On newer versions of macOS, go to System Settings, then Privacy &amp; Security, and choose Open Anyway.</p></li>
+    <li><span class="num" aria-hidden="true">1</span><p><strong>Download it.</strong> A disk image for macOS 12 or later, or an installer for 64-bit Windows 10 or later.</p></li>
+    <li><span class="num" aria-hidden="true">2</span><p><strong>Install it.</strong> On a Mac, drag Worship Badi to Applications. On Windows, run the installer.</p></li>
+    <li><span class="num" aria-hidden="true">3</span><p><strong>The first time, your computer asks before it opens.</strong> The app is not signed yet. On a Mac, right-click it and choose Open, or go to System Settings, then Privacy &amp; Security, and choose Open Anyway. On Windows, choose More info, then Run anyway.</p></li>
   </ol>
   <div class="get">
-    <a class="patch big" href="https://github.com/rnldsalili/worship-badi/releases/latest">Download for Mac</a>
-    <p class="fine">To update later, quit the app and replace it in Applications. Your library stays.</p>
+    <a class="btn big" href="https://github.com/rnldsalili/worship-badi/releases/latest">Download</a>
+    <p class="fine">To update later, quit the app and install the new version over the old one. Your library stays.</p>
   </div>
 </section>
 
 </main>
 
 <footer>
+  <p class="sign">Made for the volunteer at the back of the room.</p>
   <p>Worship Badi is free and open source under the MIT licence. <a href="https://github.com/rnldsalili/worship-badi">Read the code on GitHub.</a></p>
-  <p>Made for the volunteer at the back of the room.</p>
 </footer>
 
-<div class="fringe" aria-hidden="true"></div>
 </div>
 </body>
 </html>

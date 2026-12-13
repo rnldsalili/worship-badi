@@ -2,5 +2,6 @@
   // Static site: `npx wrangler deploy` from site/ serves public/ as-is. No Worker code.
   "name": "worship-badi",
   "compatibility_date": "2026-12-01",
+  "routes": [{ "pattern": "worship.tellbadi.com", "custom_domain": true }],
   "assets": { "directory": "./public" }
 }

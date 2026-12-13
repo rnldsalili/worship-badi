@@ -1,0 +1,44 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "nested-cards",
+        "value": "*",
+        "files": [
+          "site/public/index.html"
+        ],
+        "createdAt": "2026-12-13T04:46:03.436Z",
+        "reason": "The tracing paper over the hymn sheet is the demo: one sheet of paper lying on one sheet of acetate."
+      },
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "site/public/index.html"
+        ],
+        "createdAt": "2026-12-13T04:46:03.450Z",
+        "reason": "The page is the lit glass of an overhead projector (#fbf9f2), chosen by the user from the Penpot options."
+      },
+      {
+        "rule": "dark-glow",
+        "value": "*",
+        "files": [
+          "site/public/index.html"
+        ],
+        "createdAt": "2026-12-13T04:46:03.462Z",
+        "reason": "False positive: the page is light and #3b2f12 is the one warm shadow colour, straight down, not a glow."
+      },
+      {
+        "rule": "repeating-stripes-gradient",
+        "value": "*",
+        "files": [
+          "site/public/index.html"
+        ],
+        "createdAt": "2026-12-13T04:46:03.473Z",
+        "reason": "Fresnel rings of the projector stage at 10% opacity, masked out by 74rem."
+      }
+    ]
+  }
+}
