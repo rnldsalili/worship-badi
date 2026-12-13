@@ -1,5 +1,6 @@
-# The Windows installer for a version tag (docs/release.md). It is uploaded as a workflow artifact
-# only: publishing a release and code signing are decided by hand. Run it by hand to try a build.
+# The Windows installer and the Mac dmg for a version tag (docs/release.md). They are uploaded as
+# workflow artifacts only: publishing a release and code signing are decided by hand. Run it by hand
+# to try a build.
 name: Release
 
 on:
@@ -41,4 +42,19 @@ jobs:
         with:
           name: worship-badi-${{ steps.version.outputs.version }}-windows-x64
           path: target/installer/*.exe
+          if-no-files-found: error
+
+  # The universal dmg, ad hoc signed: no Developer ID certificate is stored here (docs/release.md).
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      # Adds the two Rust targets, builds both and joins them with lipo.
+      - run: scripts/bundle.sh --universal
+      - uses: actions/upload-artifact@v4
+        with:
+          name: worship-badi-macos-universal
+          path: target/bundle/*.dmg
           if-no-files-found: error

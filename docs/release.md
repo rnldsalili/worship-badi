@@ -8,6 +8,8 @@ How to build, sign and ship `Worship Badi.app` and its `.dmg`, and the Windows i
 2. Run `scripts/bundle.sh` (this Mac's architecture) or `scripts/bundle.sh --universal` (adds the Rust targets through rustup if missing).
 3. Output goes to `target/bundle/`: `Worship Badi.app` and `Worship Badi <version>.dmg`. Both are ignored by git.
 
+For a release the dmg comes from GitHub: the `macos` job of [release.yml](../.github/workflows/release.yml) runs `scripts/bundle.sh --universal` on `macos-latest` for a `v<version>` tag (or by hand) and uploads the dmg as the workflow artifact `worship-badi-macos-universal`. It is ad hoc signed: no certificate or notary credentials are stored as repository secrets.
+
 ## Sign and notarize
 
 - Ad hoc by default: Gatekeeper warns on other Macs (right-click → Open).
