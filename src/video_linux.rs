@@ -448,6 +448,8 @@ pub(crate) struct Player {
     missing: Vec<String>,
     /// The last seek asked for segments: each pass ends with `SEGMENT_DONE`, not EOS.
     looping: std::cell::Cell<bool>,
+    /// Where it last was, or was last sent: GStreamer has no answer while a seek is under way.
+    at: std::cell::Cell<f64>,
 }
 
 /// What the streaming threads share with the player.
@@ -509,6 +511,7 @@ impl Player {
                 has_video: None,
                 missing: Vec::new(),
                 looping: std::cell::Cell::new(false),
+                at: std::cell::Cell::new(0.0),
             };
             let sink = (gst.element_factory_make)(c"appsink".as_ptr(), null());
             ensure!(!sink.is_null(), "GStreamer has no appsink: install its base plugins");
@@ -679,7 +682,11 @@ impl Player {
     pub(crate) fn position(&self) -> f64 {
         match self.length {
             Some(length) if self.ended => length,
-            _ => self.query(false).unwrap_or(0.0).max(0.0),
+            _ => {
+                let at = self.query(false).map_or(self.at.get(), |at| at.max(0.0));
+                self.at.set(at);
+                at
+            }
         }
     }
 
@@ -702,6 +709,7 @@ impl Player {
     /// A flushing seek; looping, as a segment, so the pass ends in `SEGMENT_DONE` and goes round again.
     fn seek_to(&self, to: f64) {
         self.looping.set(self.repeat);
+        self.at.set(to);
         let flags = SEEK_FLUSH | SEEK_ACCURATE | if self.repeat { SEEK_SEGMENT } else { 0 };
         // SAFETY: plain GStreamer call on a live pipeline.
         let sought = unsafe { (self.gst.element_seek_simple)(self.playbin, FORMAT_TIME, flags, (to * 1e9) as i64) };
