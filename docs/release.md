@@ -48,7 +48,7 @@ What the installer does:
 - The uninstaller removes the program, the shortcuts and the `worshipbadi` key, **never** the library, media, backups or logs in `%LOCALAPPDATA%\worship-badi`.
 - Languages: English, Spanish, Brazilian Portuguese and Korean (Inno Setup's own translations, picked from the Windows display language).
 
-To do: **code signing.** Unsigned, SmartScreen warns on first run. With a certificate, sign `worship-badi.exe` after the build and uncomment `SignTool`/`SignedUninstaller` in the script (its comment gives the `signtool` line). Unverified: the installer has never been run; the checklist is in the hand-off of the change that added it.
+To do: **code signing.** Unsigned, SmartScreen warns on first run, and a Windows 11 PC with Smart App Control on is expected to refuse the installer and the `.exe` outright, with no "run anyway": it blocked this repo's own unsigned build outputs on a development PC ([development](agents/development.md#building-on-windows)); the installer itself was not tried against it. With a certificate, sign `worship-badi.exe` after the build and uncomment `SignTool`/`SignedUninstaller` in the script (its comment gives the `signtool` line). Unverified: the installer has never been run; the checklist is in the hand-off of the change that added it.
 
 ## App icon
 

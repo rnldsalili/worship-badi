@@ -1,6 +1,6 @@
 # Development
 
-Read when: building, running, testing, linting, formatting, a scratch library, the video test, the Windows cross-check and CI, adding a project skill, the landing page in `site/`. Related: [AGENTS.md](../../AGENTS.md).
+Read when: building, running, testing, linting, formatting, a scratch library, the video test, the Windows cross-check and CI, building on a Windows PC, adding a project skill, the landing page in `site/`. Related: [AGENTS.md](../../AGENTS.md).
 
 ## Commands
 
@@ -31,6 +31,16 @@ cargo xwin clippy --target x86_64-pc-windows-msvc --all-targets
 - `build.rs` embeds the `.exe`'s icon with Homebrew's `llvm-rc` (on the `PATH` above); without it a debug build warns and goes on.
 - [CI](../../.github/workflows/ci.yml) runs `cargo test` and `cargo clippy --all-targets -- -D warnings` on `windows-latest` (x86_64) for pushes to `main` and pull requests; macOS is gated locally. A test that needs Unix (symlinks, permissions) must carry `#[cfg(unix)]`, which the seam's guard test allows.
 
+## Building on Windows
+
+The commands above work unchanged on a Windows PC (first done on Windows 11 x64, 2026-12).
+
+- **Needs:** rustup; the Visual Studio 2022 Build Tools with the *Desktop development with C++* workload (the MSVC linker, and the Windows SDK's `rc.exe` for `build.rs` and `fxc.exe` for GPUI's release shaders); `ffmpeg` on the `PATH` for the video test; Python 3 for the docs check (`python -I …`: Windows has no `python3` command).
+- **Trap: Smart App Control** (Windows 11) stops every build script and test binary with `An Application Control policy has blocked this file (os error 4551)`. It has no per-folder exception: it must be off on a build PC.
+- **Trap: a running `worship-badi.exe` is locked**, so the next build fails to link until it quits. To try the app while building, run a copy of `target\debug\worship-badi.exe`.
+- **What only a real PC shows:** CI's runner has one display at 100% scale and no sound device. Run `cargo test` on a PC with a scaled display (the PDF test) and speakers (the video test's sound steps), and look at an output on a second display of another scale ([platform](platform.md)).
+- Git checks out the `.claude/skills/` symlinks as one-line text files unless symlinks are enabled (Developer Mode and `core.symlinks=true` before cloning); read the `.agents/skills/` copy.
+
 ## Tests
 
 | Layer | Where | Notes |
@@ -41,7 +51,7 @@ cargo xwin clippy --target x86_64-pc-windows-msvc --all-targets
 | Video | [tests/video.rs](../../tests/video.rs) | `harness = false` in `Cargo.toml`: the players live on the main thread (AVFoundation's run loop; on Windows a COM STA pumping messages, like GPUI's) |
 
 - The video test makes a clip with `ffmpeg`. Without it the test prints `video: skipped` and passes; say so when reporting.
-- On Windows it drives Media Foundation: first frame, copied pixels (opaque, not black), looping, play once, pause, seek, end, replay, lengths, failing on garbage and missing files. It also prints `video: skipped` when Media Foundation or a video-capable Direct3D device is missing (Windows Server, N editions, some VMs), and plays the audio file only where a sound device exists (CI runners have none). Check CI's log for which ran.
+- On Windows it drives Media Foundation: first frame, copied pixels (opaque, not black), looping, play once, pause, seek, end, replay, lengths, failing on garbage and missing files. It also prints `video: skipped` when Media Foundation or a video-capable Direct3D device is missing (Windows Server, N editions, some VMs), and plays sound only where a sound device exists (CI runners have none: `video: audio not played here`). There it plays an audio file once (waiting for it to load first: opening the device takes up to 2 s), replays, pauses and seeks it, plays a video with sound to its end, loops audio and drops it mid-play; the tones are short and quiet, but whoever runs it hears them. Check CI's log for which ran.
 - Nothing tests drawing. For UI or output changes, run the app and look, and say in the handoff whether you did.
 
 ## Formatting and lint
