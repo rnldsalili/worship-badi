@@ -518,6 +518,7 @@ impl Operator {
             },
             caption: slide.caption.clone(),
             footer: if ix == 0 { self.footer.clone() } else { "".into() },
+            footer_room: !self.footer.is_empty(),
             group: self.group.clone(),
             prose: slide.verses.is_some(),
             theme: self.theme.clone(),

@@ -65,7 +65,7 @@ Lyrics → slides, chords, the song editor and search, the copyright footer, and
 
 ## Footer
 
-`copyright_line` builds the footer on the **first slide only**: title · author · © copyright · CCLI Song # · CCLI Licence # (the `ccli_licence` setting). It is empty when the song has neither copyright nor CCLI number.
+`copyright_line` builds the footer on the **first slide only** (every slide keeps its room, `Live.footer_room`, so the lyrics don't shift): title · author · © copyright · CCLI Song # · CCLI Licence # (the `ccli_licence` setting). It is empty when the song has neither copyright nor CCLI number.
 
 ## Song usage
 
