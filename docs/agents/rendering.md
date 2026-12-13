@@ -57,6 +57,7 @@ Read when: what the output shows, fades, clear/black, font fitting, previews and
 
 - [video_windows.rs](../../src/video_windows.rs): one `IMFMediaEngine` per player in frame-server mode on a shared Direct3D 11 device; every call on GPUI's main thread (a COM STA); its header states the thread model. Media Foundation decodes (GPU where it can), plays sound and syncs on its own threads.
 - Frames: a ticker polls every engine every 8 ms (`OnVideoStreamTick`, with 1 ms Windows timers while it runs) and redraws only views that drew an older frame. A view copies the frame at its drawn size, never larger than the video (`TransferVideoFrame` → BGRA texture → read back → `RenderImage`); the replaced image is dropped from every window's atlas (`cx.drop_image`). Copies under 640×360 refresh at about 15 fps. Pure rules and tests: [video_frame.rs](../../src/video_frame.rs).
+- Sound: audio files and videos' sound play through the same engine. Loading opens the sound device: 0.5–2 s on a real PC before `duration()` is known (a silent video loads in about 0.3 s), so time playback from the load, not from `open_here`. Mute and dropping a player (`Shutdown`) silence it within about 150 ms; a looping AAC file dips for tens of ms where it starts over. Checked on a Windows 11 PC.
 - Failures (missing file, no decoder, no Direct3D video device, device lost) log one line and draw black, as on the Mac. Trap: a failed entry stays failed for the session, even after the GPU recovers (`shortcut:` in source).
 
 ## Change safely
@@ -64,4 +65,4 @@ Read when: what the output shows, fades, clear/black, font fitting, previews and
 - A new `Live` field: set it everywhere a `Live` is built in the operator (`slide_live`, `restyle`, `toggle_clear`, `show`, `set_live`, previews) and decide whether changing it should fade text. Replacing `Live` keeps `black` and `layers` from the old value.
 - `Live.countdown` marks a running countdown; the operator rewrites `text` each second and `fades` skips the crossfade for those ticks ([services](../features/services.md#custom-slides-and-countdowns)).
 - After touching fades or fitting, run the output tests (`cargo test output`) and look at the real output window; tests cannot see visual glitches.
-- Video changes: run `cargo test --test video` (needs `ffmpeg`; see [development.md](development.md)) and the `video_demo` example. The Windows backend runs only on Windows: CI's `cargo test`, or a Windows VM.
+- Video changes: run `cargo test --test video` (needs `ffmpeg`; see [development.md](development.md)) and the `video_demo` example. The Windows backend runs only on Windows: CI's `cargo test` (no sound device, so no sound checks), or a Windows PC or VM.

@@ -254,20 +254,95 @@ fn main() {
     }
 
     // Audio files go through the same engine, without a view. Playing needs a sound device, which CI
-    // runners lack, so only the length is required here.
-    if let Some(tone) = make_clip(&dir, "tone.m4a", "sine=frequency=440", &["-c:a", "aac"]) {
+    // runners lack: there the engine fails the first file and only its length is checked. Whoever runs
+    // this hears the tones, so they are short and quiet.
+    let quiet = ["-af", "volume=0.1", "-c:a", "aac"];
+    if let Some(tone) = make_clip(&dir, "tone.m4a", "sine=frequency=440", &quiet) {
         let ms = video::length_ms(&tone).unwrap();
         assert!((900..=1100).contains(&ms), "tone length {ms} ms");
-        let mut audio = Player::open_here(&tone, false).unwrap();
-        audio.set_muted(false);
-        let played = run(&mut audio, Duration::from_secs(3), |p| !p.ended());
-        match played {
-            Ok(()) if audio.ended() => println!("video: audio played to its end"),
-            Ok(()) => panic!("a 1 s audio file never ended"),
+        match play_to_end(&tone) {
+            Ok((audio, took)) => {
+                println!("video: audio played to its end {took:?} after it loaded");
+                sound_checks(audio, &tone, &dir, &quiet);
+            }
             Err(e) => println!("video: audio not played here (no sound device?): {e:#}"),
         }
     }
 
     std::fs::remove_dir_all(&dir).unwrap();
     println!("video: ok");
+}
+
+/// Opens `path` unmuted and plays it once to its end; how long it played, from when it had loaded.
+/// Loading includes opening the sound device: 0.5 to 2 s on a real PC, longer while it is busy, so
+/// it gets its own wait, as the video's does. Errors where the engine can't play it (no sound device).
+#[cfg(target_os = "windows")]
+fn play_to_end(path: &Path) -> anyhow::Result<(Player, Duration)> {
+    let mut audio = Player::open_here(path, false)?;
+    audio.set_muted(false);
+    run(&mut audio, Duration::from_secs(5), |p| p.duration().is_none())?;
+    assert!(audio.duration().is_some(), "an audio file didn't load within 5 s");
+    let loaded = Instant::now();
+    run(&mut audio, Duration::from_secs(3), |p| !p.ended())?;
+    assert!(audio.ended(), "a 1 s audio file never ended");
+    Ok((audio, loaded.elapsed()))
+}
+
+/// Where a sound device is: an audio file played once, then again, paused and sought like a video;
+/// a video with sound; a looping audio file (background audio) dropped while it plays.
+#[cfg(target_os = "windows")]
+fn sound_checks(mut audio: Player, tone: &Path, dir: &Path, quiet: &[&str]) {
+    let length = audio.duration().unwrap();
+    assert!((length - 1.0).abs() < 0.1, "tone length {length}");
+    assert_eq!(audio.position(), length);
+    audio.play();
+    run(&mut audio, Duration::from_millis(300), |_| true).unwrap();
+    let at = audio.position();
+    assert!(!audio.ended() && at > 0.0 && at < 0.6, "audio replay at {at}");
+    audio.pause();
+    let paused_at = audio.position();
+    run(&mut audio, Duration::from_millis(300), |_| true).unwrap();
+    assert!((audio.position() - paused_at).abs() < 0.05, "audio moved while paused: {paused_at} → {}", audio.position());
+    audio.seek(0.8);
+    audio.play();
+    let started = Instant::now();
+    run(&mut audio, Duration::from_secs(3), |p| !p.ended()).unwrap();
+    assert!(audio.ended(), "audio sought to 0.8 s never ended");
+    println!("video: audio paused, sought to 0.8 s and ended {:?} after playing on", started.elapsed());
+    assert!(started.elapsed() < Duration::from_millis(700), "seeking audio didn't skip ahead");
+    assert_eq!(audio.position(), length);
+    drop(audio);
+
+    let both = "testsrc=size=320x180:rate=30[out0];sine=frequency=440[out1]";
+    let clip = make_clip(dir, "sound.mp4", both, &[&["-pix_fmt", "yuv420p"], quiet].concat()).expect("no video with sound");
+    let mut video = Player::open_here(&clip, false).unwrap();
+    video.set_muted(false);
+    run(&mut video, Duration::from_secs(5), |p| p.duration().is_none() || p.frames == 0).unwrap();
+    assert!(video.frames > 0, "no frame of a video with sound within 5 s");
+    run(&mut video, Duration::from_secs(3), |p| !p.ended()).unwrap();
+    assert!(video.ended(), "a 1 s video with sound played once never ended");
+    assert_eq!(Some(video.position()), video.duration());
+    copy(&video, (320, 180)).expect("the last frame of a video with sound stays up");
+    println!("video: a video with sound played to its end, {} frames", video.frames);
+    drop(video);
+
+    let mut background = Player::open_here(tone, true).unwrap();
+    background.set_muted(false);
+    run(&mut background, Duration::from_secs(5), |p| p.duration().is_none()).unwrap();
+    let (mut loops, mut last) = (0, 0.0);
+    run(&mut background, Duration::from_millis(2200), |p| {
+        let at = p.position();
+        loops += u32::from(at < last - 0.5);
+        last = at;
+        true
+    })
+    .unwrap();
+    assert!(loops >= 1 && !background.ended(), "looping audio: {loops} loops, ended {}", background.ended());
+    // Dropped while it plays, as when the operator stops it or the app quits. The test then exits: with
+    // code 0, not the 2170 of a Direct3D device released during process exit.
+    let dropping = Instant::now();
+    drop(background);
+    let took = dropping.elapsed();
+    println!("video: looping audio started over {loops} times in 2.2 s; dropped while playing in {took:?}");
+    assert!(took < Duration::from_millis(500), "dropping a playing player took {took:?}");
 }
