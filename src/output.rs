@@ -540,11 +540,11 @@ fn render_text_at(live: &Live, size: Size<Pixels>, window: &mut Window, moment: 
     let shown = !live.text.is_empty();
     let has_caption = shown && !live.caption.is_empty();
     let caption = || {
-        let align = t.caption_align.unwrap_or(t.align);
-        with_effects(live.caption.clone(), caption_size, t, align, h, rgb(t.caption_color).into())
+        let (align, opacity) = (t.caption_align.unwrap_or(t.align), moment.caption * moment.left());
+        with_effects(live.caption.clone(), caption_size, t, align, h, rgb(t.caption_color).into(), opacity)
             .text_size(px(caption_size))
             .line_height(relative(LINE_HEIGHT))
-            .opacity(moment.caption * moment.left())
+            .opacity(opacity)
     };
     // A caption pinned to the top or bottom takes its room from the text box.
     let (text_top, text_bottom) = match t.caption_position {
@@ -590,7 +590,7 @@ fn render_text_at(live: &Live, size: Size<Pixels>, window: &mut Window, moment: 
             .child(caption()))
         })
         .when(shown && !live.footer.is_empty(), |d| {
-            let footer_size = h * 0.027;
+            let (footer_size, opacity) = (h * 0.027, moment.footer * moment.left());
             d.child(
                 div()
                     .absolute()
@@ -600,9 +600,9 @@ fn render_text_at(live: &Live, size: Size<Pixels>, window: &mut Window, moment: 
                     .h(px(bottom))
                     .flex()
                     .items_center()
-                    .opacity(moment.footer * moment.left())
+                    .opacity(opacity)
                     .child(
-                        with_effects(live.footer.clone(), footer_size, t, HAlign::Center, h, color.opacity(0.8))
+                        with_effects(live.footer.clone(), footer_size, t, HAlign::Center, h, color.opacity(0.8), opacity)
                             .text_size(px(footer_size))
                             .line_height(relative(LINE_HEIGHT)),
                     ),
@@ -642,23 +642,25 @@ fn slide_text(text: SharedString, size: f32, t: &Theme, h: f32, color: Hsla, mom
     let size = size * whole.scale;
     let by_line = moment.by_line();
     if !text.contains(SECONDARY) && !by_line {
-        return posed(with_effects(text, size, t, t.align, h, color).text_size(px(size)).line_height(line_spacing), whole);
+        let block = with_effects(text, size, t, t.align, h, color, whole.opacity);
+        return posed(block.text_size(px(size)).line_height(line_spacing), whole);
     }
     let (second, second_color) = (size * secondary_scale(t), t.secondary_color.map_or(color, |c| rgb(c).into()));
     let lines = text.lines().count();
     let block = div().w_full().flex().flex_col().children(text.lines().enumerate().map(|(i, line)| {
         // A block of its own needs a character to keep an empty line's height.
         let line = if line.is_empty() { " " } else { line };
+        let pose = if by_line { moment.pose(i, lines) } else { whole };
         let d = match line.strip_prefix(SECONDARY) {
-            Some(rest) => with_effects(rest.to_string().into(), second, t, t.align, h, second_color)
+            Some(rest) => with_effects(rest.to_string().into(), second, t, t.align, h, second_color, pose.opacity)
                 .text_size(px(second))
                 .line_height(line_spacing)
                 .when(t.secondary_italic, |d| d.italic()),
-            None => with_effects(line.to_string().into(), size, t, t.align, h, color)
+            None => with_effects(line.to_string().into(), size, t, t.align, h, color, pose.opacity)
                 .text_size(px(size))
                 .line_height(line_spacing),
         };
-        if by_line { posed(d, moment.pose(i, lines)) } else { d }
+        if by_line { posed(d, pose) } else { d }
     }));
     if by_line { block } else { posed(block, whole) }
 }
@@ -668,8 +670,9 @@ fn cased(text: &SharedString, t: &Theme) -> SharedString {
 }
 
 /// `text` over its shadow and outline copies. GPUI has neither text-shadow nor text-stroke; the
-/// copies share the width and inherited font, so they wrap identically.
-fn with_effects(text: SharedString, size: f32, t: &Theme, align: HAlign, h: f32, color: Hsla) -> Div {
+/// copies share the width and inherited font, so they wrap identically. `opacity`: what the
+/// elements around it fade it to (`effect_copies`).
+fn with_effects(text: SharedString, size: f32, t: &Theme, align: HAlign, h: f32, color: Hsla, opacity: f32) -> Div {
     let aligned = div().relative().w_full().text_color(color);
     let aligned = match align {
         HAlign::Left => aligned.text_left(),
@@ -677,26 +680,29 @@ fn with_effects(text: SharedString, size: f32, t: &Theme, align: HAlign, h: f32,
         HAlign::Right => aligned.text_right(),
     };
     aligned
-        .children(effect_copies(t, size, h).into_iter().map(|(dx, dy, c)| {
+        .children(effect_copies(t, size, h, opacity).into_iter().map(|(dx, dy, c)| {
             div().absolute().top(px(dy)).left(px(dx)).w_full().text_color(c).child(text.clone())
         }))
         .child(text)
 }
 
 /// Offset (x, y, px) and colour of each copy drawn under text of `size` px on a screen `h` px
-/// tall: the shadow first, then the outline.
-fn effect_copies(t: &Theme, size: f32, h: f32) -> Vec<(f32, f32, Hsla)> {
+/// tall, the text being faded to `opacity`: the shadow first, then the outline.
+fn effect_copies(t: &Theme, size: f32, h: f32, opacity: f32) -> Vec<(f32, f32, Hsla)> {
     let mut copies = vec![];
+    if opacity <= 0.0 {
+        return copies;
+    }
     if let Some(s) = t.shadow {
         let (offset, blur) = (h * s.offset / 100., h * s.blur / 100.);
         let color = Hsla::from(rgb(s.color));
-        let opacity = s.opacity.clamp(0.0, 1.0);
+        let alpha = s.opacity.clamp(0.0, 1.0);
         if blur <= 0.0 {
-            copies.push((offset, offset, color.opacity(opacity)));
+            copies.push((offset, offset, color.opacity(faded_copy(alpha, 1, opacity))));
         } else {
             // Five faint copies spread over the blur: as dark as one where they all overlap,
             // fainter towards the edge.
-            let each = 1.0 - (1.0 - opacity).powf(0.2);
+            let each = faded_copy(1.0 - (1.0 - alpha).powf(0.2), 5, opacity);
             for (dx, dy) in [(0., 0.), (-1., -1.), (1., -1.), (-1., 1.), (1., 1.)] {
                 copies.push((offset + dx * blur / 2., offset + dy * blur / 2., color.opacity(each)));
             }
@@ -705,12 +711,27 @@ fn effect_copies(t: &Theme, size: f32, h: f32) -> Vec<(f32, f32, Hsla)> {
     if let Some(o) = t.outline {
         let (r, color) = (size * o.width.max(0.0) / 100., Hsla::from(rgb(o.color)));
         // Eight copies around the glyphs: cheap, and solid at the widths people use.
+        let color = color.opacity(faded_copy(1.0, 8, opacity));
         for i in 0..8 {
             let a = i as f32 * std::f32::consts::FRAC_PI_4;
             copies.push((r * a.cos(), r * a.sin(), color));
         }
     }
     copies
+}
+
+/// The colour alpha for each of `n` stacked copies of alpha `a` under text faded to `p`, which GPUI
+/// then multiplies into every copy on its own, so the stack would show through half-faded text far
+/// darker than at rest. Instead, where all overlap the stack covers its rest strength times `p²`
+/// (a little behind the text, never ahead), and a copy never drops below `a·p⁸`, so a lone copy,
+/// an outline's outer edge, catches up smoothly instead of popping back at the end. Exact at rest.
+fn faded_copy(a: f32, n: i32, p: f32) -> f32 {
+    if p >= 1.0 {
+        return a;
+    }
+    let stack = 1.0 - (1.0 - a).powi(n);
+    let each = 1.0 - (1.0 - stack * p * p).powf(1.0 / n as f32);
+    each.max(a * p.powi(8)) / p
 }
 
 /// Each line of `text`: its width in ems of the slide text, shaped in its font at `at` px, plus `extra`
@@ -806,7 +827,7 @@ pub fn render_test_pattern(size: Size<Pixels>) -> Div {
 #[cfg(test)]
 mod tests {
     use super::{
-        Live, Moment, OutputView, Pose, effect_copies, fades, fit_font, fraction, holds, line_progress, motion, plain_text, sound,
+        Live, Moment, OutputView, Pose, effect_copies, faded_copy, fades, fit_font, fraction, holds, line_progress, motion, plain_text, sound,
         transition, videos,
     };
     use crate::theme::{Background, Outline, Shadow, Theme, TransitionStyle};
@@ -1113,27 +1134,53 @@ mod tests {
     #[test]
     fn shadow_and_outline_copies() {
         let plain = Theme { shadow: None, outline: None, ..Theme::default() };
-        assert!(effect_copies(&plain, 100.0, 1000.0).is_empty());
+        assert!(effect_copies(&plain, 100.0, 1000.0, 1.0).is_empty());
 
         // Hard shadow: one copy, offset by % of screen height, at the shadow's opacity.
         let hard = Theme { shadow: Some(Shadow { offset: 0.5, opacity: 0.6, ..Shadow::default() }), ..plain.clone() };
-        let c = effect_copies(&hard, 100.0, 1000.0);
+        let c = effect_copies(&hard, 100.0, 1000.0, 1.0);
         assert_eq!(c.len(), 1);
         assert_eq!((c[0].0, c[0].1), (5.0, 5.0));
         assert!((c[0].2.a - 0.6).abs() < 1e-4);
 
         // Soft shadow: overlapping copies add up to the same opacity.
         let soft = Theme { shadow: Some(Shadow { blur: 1.0, opacity: 0.6, ..Shadow::default() }), ..plain.clone() };
-        let c = effect_copies(&soft, 100.0, 1000.0);
+        let c = effect_copies(&soft, 100.0, 1000.0, 1.0);
         assert_eq!(c.len(), 5);
         let total = 1.0 - c.iter().map(|x| 1.0 - x.2.a).product::<f32>();
         assert!((total - 0.6).abs() < 1e-3, "{total}");
 
         // Outline: eight copies at width % of the text size.
         let outlined = Theme { outline: Some(Outline { color: 0xff0000, width: 5.0 }), ..plain };
-        let c = effect_copies(&outlined, 200.0, 1000.0);
+        let c = effect_copies(&outlined, 200.0, 1000.0, 1.0);
         assert_eq!(c.len(), 8);
         assert!(c.iter().all(|(x, y, _)| ((x * x + y * y).sqrt() - 10.0).abs() < 1e-3));
+    }
+
+    #[test]
+    fn faded_copies_cover_what_the_rest_stack_would() {
+        // (rest alpha, copies): a hard shadow, a soft one's five, an outline's eight.
+        let soft = 1.0 - (1.0f32 - 0.6).powf(0.2);
+        for (a, n) in [(0.6, 1), (soft, 5), (1.0, 8)] {
+            let rest = 1.0 - (1.0 - a).powi(n);
+            assert_eq!(faded_copy(a, n, 1.0), a, "unchanged at rest");
+            // Where all overlap, the stack under half-faded text covers its rest strength at p²
+            // (GPUI multiplies p into each copy), never more than the text itself.
+            for p in [0.1, 0.3, 0.5] {
+                let each = faded_copy(a, n, p) * p;
+                let stack = 1.0 - (1.0 - each).powi(n);
+                assert!((stack - rest * p * p).abs() < 1e-4, "{a} x{n} at {p}: {stack}");
+            }
+            // A colour alpha, rising with the text, and a lone copy close to its rest alpha at the end.
+            let alphas: Vec<f32> = (1..=100).map(|i| faded_copy(a, n, i as f32 / 100.0)).collect();
+            assert!(alphas.iter().all(|&x| (0.0..=1.0).contains(&x)), "{a} x{n}");
+            assert!(alphas.windows(2).all(|w| w[0] <= w[1] + 1e-6), "{a} x{n}");
+            assert!(faded_copy(a, n, 0.998) * 0.998 > a * 0.98, "{a} x{n}");
+        }
+        // The old way, at 15%: eight outline copies already summed to 73% under 15% text.
+        assert!(1.0 - (1.0 - faded_copy(1.0, 8, 0.15) * 0.15).powi(8) < 0.03);
+        let outlined = Theme { outline: Some(Outline::default()), shadow: None, ..Theme::default() };
+        assert!(effect_copies(&outlined, 100.0, 1000.0, 0.0).is_empty());
     }
 
     #[test]
