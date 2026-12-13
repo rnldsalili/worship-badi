@@ -1,5 +1,5 @@
 //! PowerPoint `.pptx` and Word `.docx`: text only, one song per file. Both are zip files, which
-//! `/usr/bin/ditto` unpacks into a temp folder.
+//! `backup::unzip` unpacks into a temp folder.
 use super::{attr, reference, slide_lines, temp_dir};
 use crate::db::Song;
 use crate::songfile::lyrics;
@@ -8,7 +8,10 @@ use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+
+/// Most a file may unpack to, and most entries: its images unpack too.
+const MAX_UNPACKED: u64 = 1 << 30;
+const MAX_ENTRIES: usize = 10_000;
 
 /// A Word document reads like a text file (title line, headings, blank paragraphs between
 /// slides); a presentation gives a slide per slide, titled by the file name.
@@ -22,10 +25,7 @@ pub fn parse(name: &str, bytes: &[u8]) -> Result<Song> {
 fn unpacked(name: &str, bytes: &[u8], dir: &Path) -> Result<Song> {
     let (zip, out) = (dir.join("in.zip"), dir.join("out"));
     std::fs::write(&zip, bytes)?;
-    let unzipped = Command::new("/usr/bin/ditto").arg("-x").arg("-k").arg(&zip).arg(&out).stderr(Stdio::null()).status();
-    if !unzipped.context("can't run ditto")?.success() {
-        bail!("not a readable zip file");
-    }
+    crate::backup::unzip(&zip, &out, MAX_UNPACKED, MAX_ENTRIES).context("not a readable zip file")?;
     if let Ok(xml) = std::fs::read_to_string(out.join("word/document.xml")) {
         let stem = Path::new(name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         return crate::songfile::parse(&format!("{stem}.txt"), paragraphs(&xml).as_bytes());
@@ -107,12 +107,8 @@ fn paragraphs(xml: &str) -> String {
 mod tests {
     use super::*;
 
-    /// Zips `parts` (path, XML) with ditto into a file called `name` and parses it; None without ditto.
-    fn office_file(name: &str, parts: &[(&str, &str)]) -> Option<Result<Song>> {
-        if !Path::new("/usr/bin/ditto").exists() {
-            eprintln!("office: skipped (no /usr/bin/ditto)");
-            return None;
-        }
+    /// Zips `parts` (path, XML) into a file called `name` and parses it.
+    fn office_file(name: &str, parts: &[(&str, &str)]) -> Result<Song> {
         let dir = temp_dir("office-test").unwrap();
         for (path, xml) in parts {
             let path = dir.join("src").join(path);
@@ -120,10 +116,10 @@ mod tests {
             std::fs::write(path, xml).unwrap();
         }
         let file = dir.join(name);
-        assert!(Command::new("/usr/bin/ditto").arg("-c").arg("-k").arg(dir.join("src")).arg(&file).status().unwrap().success());
+        crate::backup::zip_dir(&dir.join("src"), false, &file).unwrap();
         let song = crate::songfile::parse(name, &std::fs::read(&file).unwrap());
         std::fs::remove_dir_all(dir).unwrap();
-        Some(song)
+        song
     }
 
     #[test]
@@ -148,8 +144,7 @@ mod tests {
             ("ppt/slides/slide1.xml", second.as_str()),
             ("ppt/slides/slide2.xml", first.as_str()),
         ];
-        let Some(song) = office_file("Grace.pptx", &parts) else { return };
-        let s = song.unwrap();
+        let s = office_file("Grace.pptx", &parts).unwrap();
         assert_eq!(s.title, "Grace");
         assert_eq!(s.lyrics, "[Verse 1]\nAmazing grace\nhow sweet & true\n\nthe sound");
     }
@@ -166,12 +161,10 @@ mod tests {
             <w:p><mc:AlternateContent><mc:Choice><w:r><w:t>My chains</w:t></w:r></mc:Choice>
             <mc:Fallback><w:r><w:t>My chains</w:t></w:r></mc:Fallback></mc:AlternateContent></w:p>
             </w:body></w:document>"#;
-        let Some(song) = office_file("grace.docx", &[("word/document.xml", doc)]) else { return };
-        let s = song.unwrap();
+        let s = office_file("grace.docx", &[("word/document.xml", doc)]).unwrap();
         assert_eq!(s.title, "Amazing Grace");
         assert_eq!(s.lyrics, "[Verse 1]\nAmazing grace\nhow sweet\n\n[Chorus]\nMy chains");
         // A zip that is neither is refused.
-        let other = office_file("x.pptx", &[("hello.txt", "hi")]).unwrap();
-        assert!(other.is_err());
+        assert!(office_file("x.pptx", &[("hello.txt", "hi")]).is_err());
     }
 }

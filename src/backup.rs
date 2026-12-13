@@ -1,13 +1,17 @@
 //! The whole library (database and media folder) to one .zip and back. A restore is unpacked and
 //! checked next to the library, then swapped in at the next start before the database opens, so
-//! no file is ever replaced under an open connection. Zips are made and read by macOS's `ditto`.
+//! no file is ever replaced under an open connection. `zip_dir` and `unzip` here make and read
+//! every zip the app handles (backups, service packages, Word and PowerPoint files) with the same
+//! code on every OS, and read zips made by macOS's `ditto` (earlier versions used it).
 use crate::db::Db;
 use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OpenFlags};
 use std::ffi::OsStr;
-use std::io::ErrorKind;
+use std::fs::File;
+use std::io::{BufReader, BufWriter, ErrorKind, Read as _};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 /// The database's name inside a backup.
 const DB_NAME: &str = "library.db";
@@ -15,6 +19,10 @@ const DB_NAME: &str = "library.db";
 const STAGED: &str = "restore-staged";
 /// In the library folder: a backup being unpacked and checked.
 const UNPACKED: &str = "restore-unpacked";
+/// Most a backup may unpack to, and most entries: far beyond a church's media bin, short of
+/// what a forged zip could claim.
+const MAX_BACKUP_BYTES: u64 = 1 << 40;
+const MAX_BACKUP_ENTRIES: usize = 200_000;
 
 /// "Worship Badi backup 2026-12-12.zip", dated today.
 pub fn default_name() -> String {
@@ -78,12 +86,121 @@ pub fn library_dir(db: &Db) -> PathBuf {
     db.media_dir().parent().map(Path::to_path_buf).unwrap_or_default()
 }
 
-pub(crate) fn ditto(args: &[&OsStr]) -> Result<()> {
-    let out = Command::new("/usr/bin/ditto").args(args).output().context("can't run ditto")?;
-    if !out.status.success() {
-        bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
+/// Extensions of files that are compressed already: stored as they are, which is faster.
+const STORED: &[&str] = &["mp4", "m4v", "mov", "m4a", "mp3", "aac", "jpg", "jpeg", "png", "gif", "heic", "webp", "pdf", "zip"];
+
+/// Zips the folder `dir` into the new file `zip`: what is in `dir` at the top or, with
+/// `keep_parent`, inside a folder named like `dir`. Names use `/` (UTF-8, flagged when not ASCII)
+/// and every folder gets an entry, so empty ones come back.
+// shortcut: entries carry no modification time (1980-01-01; dates need the zip crate's `time`
+// feature); add one if people unzip backups by hand and miss the dates.
+pub(crate) fn zip_dir(dir: &Path, keep_parent: bool, zip: &Path) -> Result<()> {
+    let mut writer = ZipWriter::new(BufWriter::new(File::create(zip)?));
+    let mut prefix = String::new();
+    if keep_parent {
+        prefix = dir.file_name().context("the folder has no name")?.to_string_lossy().into_owned();
+        writer.add_directory(prefix.as_str(), SimpleFileOptions::default())?;
+        prefix.push('/');
+    }
+    add_dir(&mut writer, dir, &prefix)?;
+    let file = writer.finish()?.into_inner().map_err(|e| e.into_error())?;
+    // On disk before the caller renames it into place.
+    file.sync_all()?;
+    Ok(())
+}
+
+fn add_dir(writer: &mut ZipWriter<BufWriter<File>>, dir: &Path, prefix: &str) -> Result<()> {
+    let mut entries = std::fs::read_dir(dir)
+        .with_context(|| format!("can't read {}", dir.display()))?
+        .collect::<std::io::Result<Vec<_>>>()?;
+    entries.sort_by_key(|e| e.file_name());
+    for entry in entries {
+        let (path, name) = (entry.path(), format!("{prefix}{}", entry.file_name().to_string_lossy()));
+        if name.contains('\\') {
+            bail!("{} has a backslash in its name; rename it and try again", path.display());
+        }
+        if path.is_dir() {
+            writer.add_directory(name.as_str(), SimpleFileOptions::default())?;
+            add_dir(writer, &path, &format!("{name}/"))?;
+            continue;
+        }
+        let mut file = File::open(&path).with_context(|| format!("can't read {}", path.display()))?;
+        let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let method = if STORED.contains(&ext.as_str()) { CompressionMethod::Stored } else { CompressionMethod::Deflated };
+        let large = file.metadata()?.len() >= u64::from(u32::MAX);
+        writer.start_file(name.as_str(), SimpleFileOptions::default().compression_method(method).large_file(large))?;
+        std::io::copy(&mut file, writer).with_context(|| format!("can't read {}", path.display()))?;
     }
     Ok(())
+}
+
+/// Unpacks the zip file `zip` into the folder `into`, made if missing; the caller deletes `into`
+/// on an error. Names are read as UTF-8 first (ditto doesn't flag them), then as the zip
+/// standard's CP437; macOS's `__MACOSX/`, `.DS_Store` and `._` files are skipped. The zip may come
+/// from anyone: a name that could land outside `into` or a link refuses it, and so do more than
+/// `max_entries` entries or `max_bytes` unpacked, declared or actually written.
+pub(crate) fn unzip(zip: &Path, into: &Path, max_bytes: u64, max_entries: usize) -> Result<()> {
+    let mut archive = ZipArchive::new(BufReader::new(File::open(zip)?))?;
+    let too_big = || {
+        let size = format!("{} GB", max_bytes.div_ceil(1 << 30));
+        anyhow::anyhow!(t!("The file unpacks to more than %{size} or holds more than %{count} files, so it wasn't opened.",
+            size = size, count = max_entries).into_owned())
+    };
+    if archive.len() > max_entries {
+        return Err(too_big());
+    }
+    // Every name and the declared total are checked before anything is written.
+    let mut declared = 0u64;
+    let mut paths = Vec::with_capacity(archive.len());
+    for i in 0..archive.len() {
+        let entry = archive.by_index_raw(i)?;
+        let name = std::str::from_utf8(entry.name_raw()).map_or_else(|_| entry.name().to_owned(), str::to_owned);
+        let parts = entry_parts(&name)?;
+        if entry.is_symlink() {
+            return Err(refused(&name));
+        }
+        declared = declared.saturating_add(entry.size());
+        paths.push(parts.map(|parts| (parts.iter().fold(into.to_path_buf(), |p, part| p.join(part)), entry.is_dir())));
+    }
+    if declared > max_bytes {
+        return Err(too_big());
+    }
+    std::fs::create_dir_all(into).with_context(|| format!("can't create {}", into.display()))?;
+    let mut left = max_bytes;
+    for (i, path) in paths.into_iter().enumerate() {
+        let Some((path, is_dir)) = path else { continue };
+        if is_dir {
+            std::fs::create_dir_all(&path).with_context(|| format!("can't create {}", path.display()))?;
+            continue;
+        }
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).with_context(|| format!("can't create {}", parent.display()))?;
+        }
+        let mut out = File::create(&path).with_context(|| format!("can't write {}", path.display()))?;
+        // A header can lie about the size: never write past what is left.
+        let written = std::io::copy(&mut archive.by_index(i)?.take(left.saturating_add(1)), &mut out)
+            .with_context(|| format!("can't write {}", path.display()))?;
+        left = left.checked_sub(written).ok_or_else(too_big)?;
+    }
+    Ok(())
+}
+
+fn refused(name: &str) -> anyhow::Error {
+    anyhow::anyhow!(t!("The file holds %{name}, which is a link or leads outside it, so it wasn't opened.", name = name).into_owned())
+}
+
+/// The folder and file names of the zip entry `name`, or None for macOS metadata to skip. An
+/// error for a name that is absolute, has a drive letter, a backslash or a `.`/`..` part.
+fn entry_parts(name: &str) -> Result<Option<Vec<&str>>> {
+    let parts: Vec<&str> = name.strip_suffix('/').unwrap_or(name).split('/').collect();
+    let first = parts[0].as_bytes();
+    let drive = first.len() >= 2 && first[0].is_ascii_alphabetic() && first[1] == b':';
+    if drive || name.contains('\\') || parts.iter().any(|p| p.is_empty() || *p == "." || *p == "..") {
+        return Err(refused(name));
+    }
+    let last = parts[parts.len() - 1];
+    let mac = parts[0] == "__MACOSX" || last == ".DS_Store" || last.starts_with("._");
+    Ok((!mac).then_some(parts))
 }
 
 fn copy_dir(from: &Path, to: &Path) -> Result<()> {
@@ -145,8 +262,8 @@ impl Snapshot {
         if self.media.is_dir() {
             copy_dir(&self.media, &self.root().join("media"))?;
         }
-        let (root, partial, os) = (self.root(), zip.with_extension("zip.partial"), OsStr::new);
-        let zipped = ditto(&[os("-c"), os("-k"), os("--sequesterRsrc"), os("--keepParent"), root.as_os_str(), partial.as_os_str()])
+        let partial = zip.with_extension("zip.partial");
+        let zipped = zip_dir(&self.root(), true, &partial)
             .and_then(|()| std::fs::rename(&partial, zip).map_err(Into::into));
         if zipped.is_err() {
             _ = std::fs::remove_file(&partial);
@@ -190,7 +307,7 @@ pub fn unpack(zip: &Path, library_dir: &Path, max_version: i32) -> Result<Unpack
     let dir = library_dir.join(UNPACKED);
     _ = std::fs::remove_dir_all(&dir);
     let mut unpacked = Unpacked { root: dir.clone(), dir, songs: 0 };
-    ditto(&[OsStr::new("-x"), OsStr::new("-k"), zip.as_os_str(), unpacked.dir.as_os_str()])
+    unzip(zip, &unpacked.dir, MAX_BACKUP_BYTES, MAX_BACKUP_ENTRIES)
         .with_context(|| format!("can't open {} as a zip file", zip.display()))?;
     unpacked.root = find_db(&unpacked.dir).context("This isn't a Worship Badi backup: there's no library.db in it.")?;
     unpacked.songs = check(&unpacked.root.join(DB_NAME), max_version)?;
@@ -290,8 +407,8 @@ mod tests {
 
     /// Zips `folder` the way a backup is zipped.
     fn zip(folder: &Path) -> PathBuf {
-        let (zip, os) = (folder.with_extension("zip"), OsStr::new);
-        ditto(&[os("-c"), os("-k"), os("--keepParent"), folder.as_os_str(), zip.as_os_str()]).unwrap();
+        let zip = folder.with_extension("zip");
+        zip_dir(folder, true, &zip).unwrap();
         zip
     }
 
@@ -357,6 +474,132 @@ mod tests {
         assert!(!base.join(UNPACKED).exists());
         fs::remove_dir_all(base)?;
         Ok(())
+    }
+
+    /// Every file and folder under `dir`, relative with `/`, and each file's bytes.
+    fn tree(dir: &Path) -> Vec<(String, Option<Vec<u8>>)> {
+        let mut out = vec![];
+        for entry in fs::read_dir(dir).unwrap().flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if entry.path().is_dir() {
+                out.push((format!("{name}/"), None));
+                out.extend(tree(&entry.path()).into_iter().map(|(n, b)| (format!("{name}/{n}"), b)));
+            } else {
+                out.push((name, Some(fs::read(entry.path()).unwrap())));
+            }
+        }
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn zip_round_trip_keeps_names_bytes_and_empty_folders() -> Result<()> {
+        let base = temp("ziptrip");
+        let src = base.join("Worship Badi backup");
+        fs::create_dir_all(src.join("media/nested/deeper"))?;
+        fs::create_dir_all(src.join("empty"))?;
+        fs::write(src.join("library.db"), "db ".repeat(1000))?;
+        fs::write(src.join("media/Café.jpg"), b"\xff\xd8 jpeg")?;
+        fs::write(src.join("media/찬양.mp4"), vec![7u8; 100_000])?;
+        fs::write(src.join("media/nested/deeper/notes.txt"), "deep")?;
+        fs::write(src.join("media/nested/empty.txt"), "")?;
+        let zip = base.join("out.zip");
+        zip_dir(&src, true, &zip)?;
+        // Flagged UTF-8: any reader gets the names back, not CP437.
+        let archive = ZipArchive::new(File::open(&zip)?)?;
+        let names: Vec<&str> = archive.file_names().collect();
+        assert!(names.contains(&"Worship Badi backup/media/찬양.mp4") && names.contains(&"Worship Badi backup/"), "{names:?}");
+        unzip(&zip, &base.join("out"), 1 << 20, 100)?;
+        assert_eq!(tree(&base.join("out/Worship Badi backup")), tree(&src));
+        // Without the parent folder, the contents are at the top.
+        zip_dir(&src, false, &zip)?;
+        unzip(&zip, &base.join("flat"), 1 << 20, 100)?;
+        assert_eq!(tree(&base.join("flat")), tree(&src));
+        fs::remove_dir_all(base)?;
+        Ok(())
+    }
+
+    #[test]
+    fn restores_a_backup_made_by_ditto() -> Result<()> {
+        // `ditto -c -k --sequesterRsrc --keepParent`, as earlier versions wrote backups: names not
+        // flagged UTF-8, `__MACOSX/` and `._` entries (an extended attribute), a .DS_Store.
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ditto-backup.zip");
+        let base = temp("ditto");
+        let unpacked = unpack(&fixture, &base, 1)?;
+        assert_eq!(unpacked.songs, 1);
+        let want = [
+            ("library.db".to_string(), Some(fs::read(unpacked.root.join(DB_NAME))?)),
+            ("media/".into(), None),
+            ("media/Café.jpg".into(), Some(b"caf\xc3\xa9 bytes".to_vec())),
+            ("media/nested/".into(), None),
+            ("media/nested/deep.txt".into(), Some(b"deep bytes".to_vec())),
+            ("media/찬양.png".into(), Some(b"korean bytes".to_vec())),
+        ];
+        assert_eq!(tree(&unpacked.root), want);
+        assert_eq!(tree(&unpacked.dir).len(), want.len() + 1, "only the backup's folder at the top");
+        drop(unpacked);
+        fs::remove_dir_all(base)?;
+        Ok(())
+    }
+
+    /// A zip holding one entry per (name, contents); None contents makes a link to /etc/hosts.
+    fn crafted(path: &Path, entries: &[(&str, Option<&[u8]>)]) {
+        use std::io::Write;
+        let mut writer = ZipWriter::new(File::create(path).unwrap());
+        for (name, contents) in entries {
+            match contents {
+                Some(bytes) => {
+                    writer.start_file(*name, SimpleFileOptions::default()).unwrap();
+                    writer.write_all(bytes).unwrap();
+                }
+                None => writer.add_symlink(*name, "/etc/hosts", SimpleFileOptions::default()).unwrap(),
+            }
+        }
+        writer.finish().unwrap();
+    }
+
+    #[test]
+    fn unzip_refuses_unsafe_names_and_links() {
+        let base = temp("unsafe");
+        let zip = base.join("bad.zip");
+        for name in ["../evil.txt", "a/../../evil.txt", "/etc/evil", "C:/evil.txt", "c:evil.txt", "a\\..\\evil.txt", "a//b", "./a"] {
+            crafted(&zip, &[("ok.txt", Some(b"fine")), (name, Some(b"evil"))]);
+            let e = unzip(&zip, &base.join("out"), 1 << 20, 100).err().unwrap_or_else(|| panic!("{name} accepted"));
+            assert!(e.to_string().contains("leads outside"), "{name}: {e:#}");
+            // Checked before anything is written.
+            assert!(!base.join("out").exists(), "{name}");
+        }
+        crafted(&zip, &[("ok.txt", Some(b"fine")), ("media/hosts.jpg", None)]);
+        let e = unzip(&zip, &base.join("out"), 1 << 20, 100).unwrap_err();
+        assert!(e.to_string().contains("is a link"), "{e:#}");
+        // Names that only look odd are fine; Mac metadata is skipped.
+        crafted(&zip, &[("a..b/c.txt", Some(b"1")), ("__MACOSX/._c.txt", Some(b"2")), ("a..b/.DS_Store", Some(b"3"))]);
+        unzip(&zip, &base.join("out"), 1 << 20, 100).unwrap();
+        assert_eq!(tree(&base.join("out")), [("a..b/".to_string(), None), ("a..b/c.txt".into(), Some(b"1".to_vec()))]);
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn unzip_caps_size_and_entries() {
+        let base = temp("cap");
+        let zip = base.join("big.zip");
+        crafted(&zip, &[("a.txt", Some(&[0u8; 600])), ("b.txt", Some(&[0u8; 600]))]);
+        let out = base.join("out");
+        for (bytes, entries) in [(1000, 10), (2000, 1)] {
+            let e = unzip(&zip, &out, bytes, entries).unwrap_err();
+            assert!(e.to_string().contains("unpacks to more than"), "{e:#}");
+            assert!(!out.exists());
+        }
+        unzip(&zip, &out, 1200, 2).unwrap();
+        // A header that lies: the central directory says 1 byte, the data unpacks to 600.
+        let mut bytes = fs::read(&zip).unwrap();
+        let central = bytes.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+        bytes[central + 24..central + 28].copy_from_slice(&1u32.to_le_bytes());
+        fs::write(&zip, bytes).unwrap();
+        fs::remove_dir_all(&out).unwrap();
+        let e = unzip(&zip, &out, 1000, 10).unwrap_err();
+        assert!(format!("{e:#}").contains("unpacks to more than"), "{e:#}");
+        fs::remove_dir_all(base).unwrap();
     }
 
     fn names(names: &[&str]) -> Vec<String> {
@@ -446,6 +689,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn startup_swap_rolls_back() -> Result<()> {
         use std::os::unix::fs::PermissionsExt;
         let dir = library_with_staged_restore("rollback");
