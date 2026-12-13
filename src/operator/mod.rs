@@ -252,6 +252,10 @@ pub struct Operator {
     bin: media::Bin,
     /// Width of the toolbar's timer readout with its words, measured as drawn; the toolbar's budget.
     timers_width: Rc<Cell<f32>>,
+    /// The library and centre panes' sizes, which the centre header reads to fit its buttons.
+    pane_sizes: Entity<ResizableState>,
+    /// The toolbar row, library, centre and preview, each drawn in a view of its own.
+    panes: Panes,
 }
 
 impl Operator {
@@ -301,12 +305,21 @@ impl Operator {
         let second_bible = setting("second_bible").and_then(|v| v.parse().ok());
         let thumbnails = setting("slide_view").as_deref() == Some("thumbnails");
         let last_service = setting("service").and_then(|v| v.parse().ok());
+        let live = cx.new(|_| Live::default());
+        let operator = cx.entity();
+        let mut pane = |kind| cx.new(|cx| Pane::new(kind, &operator, &live, &prefs, cx));
+        let panes = Panes {
+            toolbar: pane(PaneKind::Toolbar),
+            library: pane(PaneKind::Library),
+            center: pane(PaneKind::Center),
+            preview: pane(PaneKind::Preview),
+        };
 
         let mut this = Self {
             db,
             prefs,
             focus,
-            live: cx.new(|_| Live::default()),
+            live,
             outputs: output_layout.iter().map(|_| Default::default()).collect(),
             output_layout,
             stage_display,
@@ -366,6 +379,8 @@ impl Operator {
             listener: Default::default(),
             bin: media::Bin::new(window, cx),
             timers_width: Rc::default(),
+            pane_sizes: cx.new(|_| ResizableState::default()),
+            panes,
         };
         // Before the service: its media items are available when their files are in the bin.
         this.reload_media(window, cx);
@@ -826,41 +841,39 @@ impl Operator {
             cx,
         );
 
-        TitleBar::new().child(
-            h_flex()
-                .flex_1()
-                .gap_1()
-                .pr_2()
-                .child(toolbar_group("output-group").child(output).child(display).child(stage))
-                .child(separator())
-                .child(
-                    toolbar_group("panic-group")
-                        .child(h_flex().child(clear).child(clear_menu))
-                        .child(black_button)
-                        .child(logo),
-                )
-                .child(separator())
-                // The message pill comes and goes last, so nothing moves when it does.
-                .child(toolbar_group("aux-group").child(lock).children(listen).children(pill))
-                .child(div().flex_1())
-                .child(
-                    toolbar_group("status-group")
-                        .gap_2()
-                        .children(measure)
-                        .children(timers)
-                        .children(inbox_menu)
-                        .child(badge)
-                        .child(
-                            Button::new("settings")
-                                .small()
-                                .ghost()
-                                .icon(IconName::Settings)
-                                .accessibility_label(t!("Settings"))
-                                .tooltip(t!("Settings (%{keys})", keys = key_label("secondary-,")))
-                                .on_click(|_, _, cx| settings::open(Section::General, cx)),
-                        ),
-                ),
-        )
+        h_flex()
+            .flex_1()
+            .gap_1()
+            .pr_2()
+            .child(toolbar_group("output-group").child(output).child(display).child(stage))
+            .child(separator())
+            .child(
+                toolbar_group("panic-group")
+                    .child(h_flex().child(clear).child(clear_menu))
+                    .child(black_button)
+                    .child(logo),
+            )
+            .child(separator())
+            // The message pill comes and goes last, so nothing moves when it does.
+            .child(toolbar_group("aux-group").child(lock).children(listen).children(pill))
+            .child(div().flex_1())
+            .child(
+                toolbar_group("status-group")
+                    .gap_2()
+                    .children(measure)
+                    .children(timers)
+                    .children(inbox_menu)
+                    .child(badge)
+                    .child(
+                        Button::new("settings")
+                            .small()
+                            .ghost()
+                            .icon(IconName::Settings)
+                            .accessibility_label(t!("Settings"))
+                            .tooltip(t!("Settings (%{keys})", keys = key_label("secondary-,")))
+                            .on_click(|_, _, cx| settings::open(Section::General, cx)),
+                    ),
+            )
     }
 
     fn render_library(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -932,7 +945,7 @@ impl Operator {
             (self.song.is_some() || edit_item.is_some(), 24. + label(&t!("Edit"))),
             (matches!(self.custom, Some(Item::Countdown { until: None, .. })), 24.),
         ];
-        let library = Self::panes(window, cx).read(cx).sizes().first().map_or(300., |w| f32::from(*w));
+        let library = self.pane_sizes.read(cx).sizes().first().map_or(300., |w| f32::from(*w));
         let pane = f32::from(window.viewport_size().width) - PREVIEW_W - library;
         let need = 24. + 120. + buttons.iter().filter(|b| b.0).map(|b| b.1 + 8.).sum::<f32>();
         let compact = pane < need;
@@ -1489,11 +1502,6 @@ impl Operator {
             .children(audio)
     }
 
-    /// The library and centre panes' sizes, which the centre header reads to fit its buttons.
-    fn panes(window: &mut Window, cx: &mut App) -> Entity<ResizableState> {
-        window.use_keyed_state("panes-state", cx, |_, _| ResizableState::default())
-    }
-
     /// Previous and Next under the NEXT preview, through `step` like the keys, and where the live slide is.
     fn render_transport(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let empty = self.slides.is_empty();
@@ -1582,7 +1590,9 @@ impl Render for Operator {
             .map(|d| Self::listener_actions(d, cx))
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .child(self.render_toolbar(window, cx))
+            // The title bar stays outside the cache: a reused view doesn't replay the window-control
+            // areas (drag, minimize, close) it sets on Windows.
+            .child(TitleBar::new().child(cached_pane(&self.panes.toolbar, window)))
             .child(
                 h_flex()
                     .flex_1()
@@ -1590,14 +1600,14 @@ impl Render for Operator {
                     .child(
                         div().flex_1().min_w_0().h_full().child(
                             h_resizable("panes")
-                                .with_state(&Self::panes(window, cx))
+                                .with_state(&self.pane_sizes)
                                 .child(
                                     resizable_panel()
                                         .size(px(300.))
                                         .size_range(px(270.)..px(480.))
-                                        .child(self.render_library(window, cx)),
+                                        .child(cached_pane(&self.panes.library, window)),
                                 )
-                                .child(resizable_panel().child(self.render_center(window, cx))),
+                                .child(resizable_panel().child(cached_pane(&self.panes.center, window))),
                         ),
                     )
                     .child(
@@ -1607,7 +1617,7 @@ impl Render for Operator {
                             .h_full()
                             .border_l_1()
                             .border_color(cx.theme().border)
-                            .child(self.render_preview(window, cx)),
+                            .child(self.panes.preview.clone()),
                     ),
             )
             // Tints the window while files from Finder hover over it.
@@ -1616,6 +1626,77 @@ impl Render for Operator {
             }))
             .children(self.render_palette(cx))
     }
+}
+
+// ---- panes -----------------------------------------------------------------------------
+
+/// Which part of the operator window a `Pane` draws.
+#[derive(Clone, Copy)]
+enum PaneKind {
+    Toolbar,
+    Library,
+    Center,
+    Preview,
+}
+
+struct Panes {
+    toolbar: Entity<Pane>,
+    library: Entity<Pane>,
+    center: Entity<Pane>,
+    preview: Entity<Pane>,
+}
+
+/// A part of the operator window in a view of its own, drawn by the operator's render function for
+/// it. A playing video or a ticker redraws the view that drew it: the preview, not the operator.
+/// The other panes are drawn `cached_pane`, reused until the operator, the live slide or the prefs
+/// notify (or the window refreshes, or a pane's own bounds change), so a state they show must
+/// notify one of those when it changes.
+struct Pane {
+    kind: PaneKind,
+    operator: WeakEntity<Operator>,
+    _watch: [Subscription; 3],
+}
+
+impl Pane {
+    fn new(
+        kind: PaneKind,
+        operator: &Entity<Operator>,
+        live: &Entity<Live>,
+        prefs: &Entity<Prefs>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let _watch = [
+            cx.observe(operator, |_, _, cx| cx.notify()),
+            cx.observe(live, |_, _, cx| cx.notify()),
+            cx.observe(prefs, |_, _, cx| cx.notify()),
+        ];
+        Self { kind, operator: operator.downgrade(), _watch }
+    }
+}
+
+impl Render for Pane {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let kind = self.kind;
+        let Some(operator) = self.operator.upgrade() else { return div().into_any_element() };
+        // Each pane sits in a box laid out like the one it filled before it had a view: the title
+        // bar's row, a resizable panel.
+        operator.update(cx, |this, cx| match kind {
+            PaneKind::Toolbar => h_flex().size_full().child(this.render_toolbar(window, cx)).into_any_element(),
+            PaneKind::Library => div().flex().size_full().child(this.render_library(window, cx)).into_any_element(),
+            PaneKind::Center => div().flex().size_full().child(this.render_center(window, cx)).into_any_element(),
+            PaneKind::Preview => this.render_preview(window, cx).into_any_element(),
+        })
+    }
+}
+
+/// `pane`, reused from the last frame while nothing it shows changed. Drawn afresh every frame
+/// while assistive technology is on: GPUI builds the accessibility tree while prepainting, which a
+/// reused view skips, so its controls would drop out of the tree.
+fn cached_pane(pane: &Entity<Pane>, window: &Window) -> AnyElement {
+    if window.is_a11y_active() {
+        return pane.clone().into_any_element();
+    }
+    pane.clone().cached(StyleRefinement::default().size_full()).into_any_element()
 }
 
 // ---- small shared pieces ---------------------------------------------------------------

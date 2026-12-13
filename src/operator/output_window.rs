@@ -390,6 +390,10 @@ impl Operator {
                 match this.outputs.get_mut(i).filter(|w| w.live.as_ref().map(|l| l.entity_id()) == Some(id)) {
                     Some(w) => {
                         (w.handle, w.cover) = (Some(handle.into()), cover);
+                        // A window closed by hand tells nobody: the toolbar's output state follows when it goes.
+                        if let Ok(view) = handle.update(cx, |_, _, cx| cx.entity()) {
+                            cx.observe_release(&view, |_, _, cx| cx.notify()).detach();
+                        }
                         // The stage display gives way if it was on this display.
                         this.sync_stage(window, cx);
                     }
