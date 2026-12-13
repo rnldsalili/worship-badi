@@ -65,7 +65,7 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | `src/main.rs`, `src/library.rs`, `src/diag.rs` | [architecture.md](architecture.md) |
 | `src/platform/`, `src/video_none.rs`, `.cargo/config.toml` | [platform.md](platform.md) |
 | `src/db.rs` | [data.md](data.md) |
-| `src/output.rs`, `src/video.rs`, `src/operator/output_window.rs`, `tests/video.rs`, `examples/video_demo.rs` | [rendering.md](rendering.md) |
+| `src/output.rs`, `src/video.rs`, `src/video_windows.rs`, `src/video_frame.rs`, `src/operator/output_window.rs`, `tests/video.rs`, `examples/video_demo.rs` | [rendering.md](rendering.md) |
 | `src/outputs.rs`, `src/settings/outputs.rs` (and the outputs half of `output_window.rs`) | [outputs.md](../features/outputs.md) |
 | `src/operator/mod.rs`, `src/operator/shortcuts.rs`, `src/settings/mod.rs` | [ui.md](ui.md) |
 | `src/song.rs`, `src/chords.rs`, `src/operator/songs.rs` | [songs.md](../features/songs.md) |

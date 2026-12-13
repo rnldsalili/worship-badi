@@ -375,7 +375,9 @@ impl Operator {
         let Some(audio) = &mut self.bin.audio else { return false };
         if let Err(e) = audio.player.poll() {
             log::error!("can't play {}: {e:#}", audio.path.display());
-            window.push_notification(Notification::error(t!("Can't play “%{name}”", name = audio.name)), cx);
+            // The reason is the system's: on Windows it says what to do (convert the file, install codecs).
+            let message = t!("Can't play “%{name}”: %{error}", name = audio.name, error = format!("{e:#}"));
+            window.push_notification(Notification::error(message), cx);
             self.bin.audio = None;
             cx.notify();
             return false;

@@ -44,9 +44,13 @@ objc2-core-text = { version = "0.3.2", default-features = false, features = ["st
 # Already in the tree via GPUI's Windows backend (same version); src/platform/windows.rs formats
 # dates and times with the Win32 locale and time zone APIs and reads the OS version; its named pipe keeps one
 # running copy per library (Pipes, FileSystem, Security for the pipe; RemoteDesktop, WindowsAndMessaging for the handover).
+# src/video_windows.rs plays video with Media Foundation and Direct3D 11 (mfplat.dll is loaded at run time, not
+# linked); tests/video.rs pumps window messages.
 [target.'cfg(target_os = "windows")'.dependencies]
 # Data_Pdf, Storage_Streams and UI: the media bin's PDF pages through Windows.Data.Pdf (render_pdf).
-windows = { version = "0.62.2", features = ["Wdk_System_SystemServices", "Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_RemoteDesktop", "Win32_System_SystemInformation", "Win32_System_Time", "Win32_UI_WindowsAndMessaging", "Data_Pdf", "Storage_Streams", "UI"] }
+windows = { version = "0.62.2", features = ["Wdk_System_SystemServices", "Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_RemoteDesktop", "Win32_System_SystemInformation", "Win32_System_Time", "Win32_UI_WindowsAndMessaging", "Data_Pdf", "Storage_Streams", "UI", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D10", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Media", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_UI_Shell_PropertiesSystem"] }
+# The `implement` macro (src/video_windows.rs's media engine callback) names this crate.
+windows-core = "0.62.2"
 
 # Print hand-outs where there is no Core Text (src/operator/print/pdf_portable.rs): cosmic-text (already in the
 # lockfile via GPUI's Linux backend) shapes and wraps with the system's fonts and their fallbacks, krilla writes the
@@ -66,7 +70,8 @@ krilla = { version = "0.8.2", default-features = false }
 [build-dependencies]
 embed-resource = "3.0.12"
 
-# AVFoundation reports player status on the main thread; libtest runs tests on other threads.
+# The players live on the main thread (AVFoundation reports status on its run loop; Media Foundation's
+# engine lives in GPUI's single-threaded apartment); libtest runs tests on other threads.
 [[test]]
 name = "video"
 harness = false

@@ -1,5 +1,5 @@
 //! Windows: the Win32 locale and time zone APIs for dates and times, Windows.Data.Pdf for PDF
-//! pages. Windows are left as GPUI opens them, and video waits for its Windows backend.
+//! pages. Windows are left as GPUI opens them; video is src/video_windows.rs.
 use super::{DateStyle, instance};
 use anyhow::{Context as _, Result, anyhow, bail};
 use gpui_kit::*;
@@ -35,8 +35,9 @@ use windows::core::{HRESULT, HSTRING, PCWSTR, PWSTR};
 
 /// Off for good: Windows' speech recognizer needs online mode, and the app sends nothing anywhere.
 pub const SPEECH: bool = false;
-// shortcut: off until the Media Foundation video backend lands.
-pub const VIDEO: bool = false;
+/// Media Foundation plays videos and audio (src/video_windows.rs). Windows N editions without the Media
+/// Feature Pack lack it: the media bin then refuses each file when it can't read its length.
+pub const VIDEO: bool = true;
 /// The media bin's PDFs as slides (Windows.Data.Pdf: `pdf_pages`, `render_pdf`).
 pub const PDF_SLIDES: bool = true;
 /// Print hand-outs as PDF (cosmic-text and krilla, `src/operator/print/pdf_portable.rs`).
