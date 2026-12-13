@@ -1841,9 +1841,15 @@ fn text_width(text: &str, size: f32, weight: FontWeight, window: &Window, cx: &A
 }
 
 /// A run of toolbar controls. Their clicks stop here, so a quick second press never reaches the title
-/// bar's double-click (zoom); the gaps between groups still move and zoom the window.
+/// bar's double-click (zoom); the gaps between groups still move and zoom the window. A press a control took
+/// (a Button prevents the default) stops here too: on Windows the title bar is the system's caption, and a
+/// press that reaches it starts the system's window move, which swallows the release and with it the click.
 fn toolbar_group(id: &'static str) -> Stateful<Div> {
-    h_flex().id(id).gap_1().on_click(|_, _, cx| cx.stop_propagation())
+    h_flex().id(id).gap_1().on_click(|_, _, cx| cx.stop_propagation()).on_mouse_down(MouseButton::Left, |_, window, cx| {
+        if window.default_prevented() {
+            cx.stop_propagation();
+        }
+    })
 }
 
 /// A toolbar toggle's look: ghost while off, filled while on, so its label and width never change. The kit's
