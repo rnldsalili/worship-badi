@@ -8,7 +8,7 @@ Read when: what the output shows, fades, clear/black, font fitting, previews and
 |---|---|---|
 | On-screen state | `Live` in [output.rs](../../src/output.rs) | Text, caption, footer, slide group, theme, black, layers, media |
 | Output layers | [layers.rs](../../src/layers.rs) | Message band/ticker, corner overlay, live captions, Clear background ([live controls](../features/live-controls.md#output-layers), [captions](../features/listener.md#captions)) |
-| Projector window | `OutputView` | Observes its output's `Live` (the shared one through a look); animates text transitions, crossfades background and the black overlay |
+| Projector window | `OutputView` | Observes its output's `Live` (the shared one through a look); animates text transitions (several slides may be leaving at once), crossfades background and the black overlay |
 | Shared renderer | `render_slide`, `render_background`, `render_text` | Used by the output, operator preview, thumbnails and the theme editor |
 | Full-screen cover | `platform::cover_screen` | macOS: borderless window over the whole screen, menu bar included; a no-op elsewhere for now ([platform](platform.md)) |
 | Video backgrounds and media videos | `video_layer`, `media_video` in [video.rs](../../src/video.rs) | AVFoundation decode, drawn with GPUI `surface`; also plays background audio. Windows builds [video_windows.rs](../../src/video_windows.rs) (Media Foundation, frames as images); other systems [video_none.rs](../../src/video_none.rs) (black, silent) |

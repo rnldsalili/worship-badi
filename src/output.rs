@@ -46,8 +46,11 @@ pub struct Live {
 
 pub struct OutputView {
     shown: Live,
-    /// The text being faded out, and when the fade started.
-    prev_text: Option<(Live, Instant)>,
+    /// When `shown` started coming in (None = it is in place), and how strong its caption and footer
+    /// already were (`Moment::arriving`).
+    arriving: Option<(Instant, [f32; 2])>,
+    /// Slides on their way out, oldest first, each from where it had got to and on its own clock.
+    leaving: Vec<Leaving>,
     /// The background being faded out (None = Clear background's black), and when. Only set when
     /// the background changes, so stepping through slides never restarts or flickers it.
     prev_bg: Option<(Option<Arc<Theme>>, Instant)>,
@@ -58,6 +61,18 @@ pub struct OutputView {
     /// No background at all, not even black: a Transparent look's clear window.
     clear: bool,
 }
+
+/// A slide on its way out (`OutputView::leaving`).
+struct Leaving {
+    live: Live,
+    /// How it stood when it was replaced; its `gone` runs from `start` over `length`.
+    moment: Moment,
+    start: Instant,
+    length: Duration,
+}
+
+/// At most this many slides leave at once. Stepping faster drops the oldest, by then all but gone.
+const LEAVING: usize = 3;
 
 /// The black overlay's fade. Text and backgrounds take their theme's `transition`.
 const FADE: Duration = Duration::from_millis(400);
@@ -84,7 +99,7 @@ impl OutputView {
                 this.black_fade = Some((this.black_level(), now));
             }
             if text {
-                this.prev_text = Some((this.shown.clone(), now));
+                this.hand_over(&new, now, cx.reduce_motion());
             }
             if sound {
                 crate::video::set_sound(self::sound(&new), cx);
@@ -99,7 +114,32 @@ impl OutputView {
             cx.on_release(|_, cx| crate::video::set_sound(None, cx)).detach();
             crate::video::set_sound(self::sound(&shown), cx);
         }
-        Self { shown, prev_text: None, prev_bg: None, prev_message: None, black_fade: None, clear }
+        Self { shown, arriving: None, leaving: vec![], prev_bg: None, prev_message: None, black_fade: None, clear }
+    }
+
+    /// How the shown slide stands now: coming in, or in place.
+    fn arrival(&self, reduce_motion: bool) -> Moment {
+        let style = motion(self.shown.theme.transition_style, reduce_motion);
+        match self.arriving {
+            Some((start, from)) => Moment::arriving(style, progress(start, transition(&self.shown.theme)), from),
+            None => Moment { style, ..Moment::REST },
+        }
+    }
+
+    /// `new`'s text replaces the shown slide's: that one leaves from where it had got to, in `new`'s
+    /// style and length, and a caption or footer `new` holds carries on at the strength it had.
+    fn hand_over(&mut self, new: &Live, now: Instant, reduce_motion: bool) {
+        let at = self.arrival(reduce_motion);
+        let (held, strength) = (holds(&self.shown, new), [at.caption, at.footer]);
+        // A held caption or footer goes on in `new` as it was; the leaving slide no longer draws it.
+        let [caption, footer] = [0, 1].map(|i| if held[i] { 0.0 } else { strength[i] });
+        let out = motion(new.theme.transition_style, reduce_motion);
+        if self.leaving.len() == LEAVING {
+            self.leaving.remove(0);
+        }
+        let moment = Moment { out, gone: 0.0, caption, footer, ..at };
+        self.leaving.push(Leaving { live: self.shown.clone(), moment, start: now, length: transition(&new.theme) });
+        self.arriving = Some((now, [0, 1].map(|i| if held[i] { strength[i] } else { 0.0 })));
     }
 
     /// 0 = no black overlay, 1 = all black.
@@ -328,14 +368,15 @@ impl Render for OutputView {
         // The incoming slide's theme sets the length.
         let fade = transition(&self.shown.theme);
         let bg_t = self.prev_bg.as_ref().map_or(1.0, |(_, start)| progress(*start, fade));
-        let text_t = self.prev_text.as_ref().map_or(1.0, |(_, start)| progress(*start, fade));
         let message_t = self.prev_message.as_ref().map_or(1.0, |(_, start)| progress(*start, FADE));
         let black_level = self.black_level();
         if bg_t >= 1.0 {
             self.prev_bg = None;
         }
-        if text_t >= 1.0 {
-            self.prev_text = None;
+        self.leaving.retain(|l| progress(l.start, l.length) < 1.0);
+        let new = self.arrival(cx.reduce_motion());
+        if new.t >= 1.0 {
+            self.arriving = None;
         }
         if message_t >= 1.0 {
             self.prev_message = None;
@@ -352,7 +393,8 @@ impl Render for OutputView {
             keep_videos(&self.shown, window, cx);
             return root.child(layer(div().bg(black())));
         }
-        if self.prev_bg.is_some() || self.prev_text.is_some() || self.prev_message.is_some() || self.black_fade.is_some() {
+        let moving = self.arriving.is_some() || !self.leaving.is_empty();
+        if moving || self.prev_bg.is_some() || self.prev_message.is_some() || self.black_fade.is_some() {
             window.request_animation_frame();
         }
 
@@ -378,16 +420,15 @@ impl Render for OutputView {
                 }
             }
         };
-        // Media only crossfades; the text moves by the incoming theme's style.
-        let fade = ease_in_out(text_t);
-        let style = motion(self.shown.theme.transition_style, cx.reduce_motion());
-        let held = self.prev_text.as_ref().map_or([false; 2], |(old, _)| holds(old, &self.shown));
-        let new = Moment::arriving(style, text_t, held.map(f32::from));
-        let old = Moment { out: style, gone: text_t, caption: f32::from(!held[0]), footer: f32::from(!held[1]), ..Moment::REST };
-        root.when_some(self.prev_text.as_ref(), |d, (prev, _)| {
-            d.children(prev.media.as_ref().map(|m| layer(media::render(m, size, window, cx)).opacity(1.0 - fade)))
-                .child(layer(render_text_at(prev, size, window, old)))
-        })
+        // Media only crossfades, with the latest change; the text moves by the incoming theme's style.
+        let last = self.leaving.last();
+        let fade = ease_in_out(last.map_or(1.0, |l| progress(l.start, l.length)));
+        let old_media = last.and_then(|l| l.live.media.as_ref());
+        root.children(old_media.map(|m| layer(media::render(m, size, window, cx)).opacity(1.0 - fade)))
+        .children(self.leaving.iter().map(|l| {
+            let moment = Moment { gone: progress(l.start, l.length), ..l.moment };
+            layer(render_text_at(&l.live, size, window, moment))
+        }))
         .children(self.shown.media.as_ref().map(|m| layer(media::render(m, size, window, cx)).opacity(fade)))
         .child(layer(render_text_at(&self.shown, size, window, new)))
         // Overlay, then the message fading in over the one it replaces, then the captions (never
@@ -765,7 +806,7 @@ pub fn render_test_pattern(size: Size<Pixels>) -> Div {
 #[cfg(test)]
 mod tests {
     use super::{
-        Live, Moment, Pose, effect_copies, fades, fit_font, fraction, holds, line_progress, motion, plain_text, sound,
+        Live, Moment, OutputView, Pose, effect_copies, fades, fit_font, fraction, holds, line_progress, motion, plain_text, sound,
         transition, videos,
     };
     use crate::theme::{Background, Outline, Shadow, Theme, TransitionStyle};
@@ -896,6 +937,53 @@ mod tests {
         // Held, it starts at full strength coming in, and the old slide's copy is not drawn.
         let held = Moment::arriving(TransitionStyle::Fade, 0.0, [1.0, 0.0]);
         assert_eq!((held.caption, held.footer), (1.0, 0.0));
+    }
+
+    #[test]
+    fn an_interrupted_slide_leaves_from_where_it_got() {
+        use TransitionStyle::*;
+        for style in [Fade, Slide, Zoom, Rise] {
+            // Replaced 60% of the way in: it starts leaving exactly as it stood, line by line.
+            let coming = Moment::arriving(style, 0.6, [0.0; 2]);
+            let going = |gone| Moment { out: style, gone, ..coming };
+            assert_eq!([0, 1, 2].map(|line| going(0.0).pose(line, 3)), [0, 1, 2].map(|line| coming.pose(line, 3)));
+            // Then fades from there, never brighter, and is gone by `LEAVE`.
+            let opacity = |gone| going(gone).pose(0, 3).opacity;
+            assert!(opacity(0.2) < opacity(0.0) && opacity(0.4) < opacity(0.2), "{style:?}");
+            assert_eq!(opacity(0.5), 0.0, "{style:?}");
+        }
+    }
+
+    #[test]
+    fn rapid_stepping_never_piles_up() {
+        use std::time::Instant;
+        let theme = Arc::new(Theme { transition_style: TransitionStyle::Slide, ..Theme::default() });
+        let slide = |text: &str| Live { text: text.into(), theme: theme.clone(), ..Live::default() };
+        let mut view = OutputView {
+            shown: slide("one"),
+            arriving: Some((Instant::now() - Duration::from_millis(250), [0.0; 2])),
+            leaving: vec![],
+            prev_bg: None,
+            prev_message: None,
+            black_fade: None,
+            clear: false,
+        };
+        // "one" is replaced well into its arrival: it leaves from there, not from its place at full strength.
+        let at = view.arrival(false);
+        view.hand_over(&slide("two"), Instant::now(), false);
+        view.shown = slide("two");
+        let left = view.leaving[0].moment;
+        assert!(left.t > 0.6 && left.t < 0.7 && left.t <= at.t + 0.01, "{left:?}");
+        assert_eq!((left.gone, left.out), (0.0, TransitionStyle::Slide));
+        // Four more presses at once: the slides already leaving keep leaving, at most `LEAVING` of them.
+        for text in ["three", "four", "five", "six"] {
+            view.hand_over(&slide(text), Instant::now(), false);
+            view.shown = slide(text);
+        }
+        assert_eq!(view.leaving.len(), 3);
+        assert_eq!(view.leaving.iter().map(|l| l.live.text.as_ref()).collect::<Vec<_>>(), ["three", "four", "five"]);
+        // Those had barely started coming in, so they leave nearly invisible.
+        assert!(view.leaving.iter().all(|l| l.moment.pose(0, 1).opacity < 0.01));
     }
 
     #[test]
