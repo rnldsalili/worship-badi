@@ -54,6 +54,7 @@ Read when: tables, columns, migrations, settings keys, media files, queries, the
 - New column or table: add `MIGRATE_V<n+1>` (`BEGIN; …; PRAGMA user_version = n+1; COMMIT;`) and `if version < n+1` in `Db::init`, where a new library runs it too, on top of `SCHEMA_V1`. Add a test that upgrades an older library in place: open a new one, undo the change by hand (`ALTER TABLE … DROP COLUMN …; PRAGMA user_version = n`), reopen, and check the data.
 - Data seeded or rewritten by a migration (like the preset themes with `SCHEMA_V1`) must run in the same transaction as the schema change.
 - `in_transaction` wraps several calls in one transaction; inside it, never call a method that opens its own (`add_songs`, `save_service_items`, `import_bible`, `delete_theme`, `merge_songs`…): SQLite refuses a nested `BEGIN`. `save_song` and `delete_song` use savepoints, so they nest.
+- A new `Db` method that changes songs without going through `save_song` or `delete_song` must call `wrote_songs`, or the operator's song list misses the change when Settings makes it ([architecture](architecture.md#flow--state)).
 - Tests use `Db::open_in_memory()` (test-only; gives each test its own temp media dir). Keep new queries covered there.
 - Stage display keys (`stage_display`, `stage_layout`, `stage_sermon_minutes`) are read by the operator, not `Prefs`; values and defaults in [stage](../features/stage.md#layouts-timers-and-message).
 - Dropping or renaming a settings key strands users' saved values; read the old key as a fallback or leave it.

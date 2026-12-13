@@ -203,6 +203,8 @@ pub struct Db {
     conn: rusqlite::Connection,
     /// Where imported backgrounds are copied (see `media_dir`).
     media: PathBuf,
+    /// Song writes since opening (`song_writes`).
+    song_writes: std::cell::Cell<u64>,
 }
 
 /// The first release's whole schema, run in a transaction with the theme seeding (see `init`).
@@ -480,7 +482,18 @@ impl Db {
         }
         // Migrations go here in order, each `if version < n { conn.execute_batch(MIGRATE_Vn)?; }`:
         // a new library runs them too, on top of `SCHEMA_V1`.
-        Ok(Db { conn, media })
+        Ok(Db { conn, media, song_writes: Default::default() })
+    }
+
+    /// Counts saved, deleted and merged songs and deleted themes (whose songs lose their theme)
+    /// since opening, from any window: the operator reads its song list again when it moved. A
+    /// write that rolls back (a merge's dry run) counts too; that costs one needless read.
+    pub fn song_writes(&self) -> u64 {
+        self.song_writes.get()
+    }
+
+    fn wrote_songs(&self) {
+        self.song_writes.set(self.song_writes.get() + 1);
     }
 
     /// Songs matching every word of `query` as a word prefix in the title, alternate title,
@@ -579,6 +592,7 @@ impl Db {
         let saved = self.write_song(song).and_then(|id| self.write_arrangements(id, &song.arrangements).map(|()| id));
         let end = if saved.is_ok() { "RELEASE save_song" } else { "ROLLBACK TO save_song; RELEASE save_song" };
         self.conn.execute_batch(end)?;
+        self.wrote_songs();
         saved
     }
 
@@ -659,6 +673,7 @@ impl Db {
         let deleted = deleted.map_err(Into::into).and_then(|_| index_song(&self.conn, id, "", ""));
         let end = if deleted.is_ok() { "RELEASE delete_song" } else { "ROLLBACK TO delete_song; RELEASE delete_song" };
         self.conn.execute_batch(end)?;
+        self.wrote_songs();
         deleted
     }
 
@@ -1179,6 +1194,7 @@ impl Db {
             )?;
         }
         tx.commit()?;
+        self.wrote_songs();
         Ok(())
     }
 
@@ -1470,6 +1486,32 @@ mod tests {
         assert_eq!(db.add_songs(&batch)?, 2);
         assert_eq!(titles(db.search_songs("")?), ["Amazing Grace", "Oceans", "Oceans"]);
         assert_eq!(db.add_songs(&batch)?, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn song_writes_count_every_change_to_songs() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let mut seen = db.song_writes();
+        let mut moved = || std::mem::replace(&mut seen, db.song_writes()) != db.song_writes();
+        let a = db.save_song(&song("A", "a"))?;
+        assert!(moved());
+        assert_eq!(db.add_songs(&[song("B", "b"), song("A", "a")])?, 1);
+        assert!(moved());
+        let b = db.search_songs("b")?[0].id;
+        db.merge_songs(a, &[b], true)?;
+        assert!(moved());
+        db.delete_song(a)?;
+        assert!(moved());
+        let theme = db.save_theme(&Theme { id: 0, name: "Spare".into(), ..Theme::default() })?;
+        db.delete_theme(theme)?;
+        assert!(moved());
+        let c = Song { id: db.save_song(&song("C", "c"))?, ..song("C", "c") };
+        assert!(moved());
+        // Reading and recording a use change no song.
+        db.search_songs("")?;
+        db.record_song_use(&c)?;
+        assert!(!moved());
         Ok(())
     }
 

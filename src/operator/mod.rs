@@ -278,10 +278,13 @@ impl Operator {
         .detach();
         cx.on_release(|_, cx| cx.quit()).detach();
         let prefs = cx.global::<Library>().prefs.clone();
-        // Settings also notifies after adding songs (an import) or merging duplicates, hence the reload.
+        // Settings also notifies after adding songs (an import), merging duplicates or deleting a theme
+        // (its songs lose it): the song list is read again only then, not on every slider tick.
         cx.observe_in(&prefs, window, |this, _, window, cx| {
             this.follow_merged_songs(window, cx);
-            this.reload_songs(cx);
+            if this.db.song_writes() != this.song_list.writes {
+                this.reload_songs(cx);
+            }
             this.restyle(cx);
             // Locked: outputs open, close and change look when unlocking.
             if !this.output_locked {

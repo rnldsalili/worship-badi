@@ -22,6 +22,8 @@ pub(super) struct SongList {
     filter: Vec<String>,
     /// When each song last reached the output, by song id: "Shown 7 Dec 2026" in the user's locale.
     last_shown: HashMap<i64, SharedString>,
+    /// `Db::song_writes` when the list was last read.
+    pub(super) writes: u64,
 }
 
 pub(super) struct SongEditor {
@@ -122,6 +124,7 @@ impl Operator {
 
     /// Reads the song list, its tags and Shown dates again, after songs were added, changed or deleted.
     pub(super) fn reload_songs(&mut self, cx: &mut Context<Self>) {
+        self.song_list.writes = self.db.song_writes();
         if let Ok(tags) = self.db.song_tags() {
             // A tag no song has any more stops filtering.
             self.song_list.filter.retain(|f| tags.iter().any(|t| same_tag(t, f)));
