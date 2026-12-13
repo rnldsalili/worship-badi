@@ -454,6 +454,15 @@ fn main() {
     assert!(started.elapsed() < Duration::from_millis(900), "seeking to the middle didn't skip ahead");
     assert_eq!(once.position(), length);
     copy(&once, (320, 180)).expect("the last frame stays up");
+    // A seek after the end waits there, paused; `play` goes on from it to the end again.
+    once.seek(0.3);
+    run(&mut once, Duration::from_millis(300), |_| true).unwrap();
+    assert!(once.paused() && !once.ended(), "a seek after the end: paused {}, ended {}", once.paused(), once.ended());
+    assert!((once.position() - 0.3).abs() < 0.05, "a seek after the end played on, to {} s", once.position());
+    once.play();
+    run(&mut once, Duration::from_secs(3), |p| !p.ended()).unwrap();
+    assert!(once.ended(), "played on after a seek from the end, it never ended again");
+    println!("video: a seek after the end waited paused at 0.3 s, then played to the end again");
     // Play again after the end: from the start.
     once.play();
     run(&mut once, Duration::from_millis(300), |_| true).unwrap();
@@ -473,6 +482,7 @@ fn main() {
         println!("video: {} fails: {:?}", bad.display(), failed.as_ref().map_err(|e| format!("{e:#}")));
         assert!(failed.is_err(), "{} should fail", bad.display());
     }
+    loop_transport_stream(&dir);
     no_network(&dir);
     fewer_plugins(&dir, &clip);
 
@@ -526,6 +536,29 @@ fn loop_with_sound(dir: &Path, quiet: &[&str]) {
     video.repeat = false;
     run(&mut video, Duration::from_secs(3), |p| !p.ended()).unwrap();
     assert!(video.ended(), "a looping video told to stop never ended");
+}
+
+/// A looping MPEG transport stream (here named `.mp4`; GStreamer goes by the content) keeps going round: its
+/// second pass ends in EOS, not `SEGMENT_DONE`, which once left it on its last frame for good. 3 s long:
+/// GStreamer finds no duration in a shorter one.
+#[cfg(target_os = "linux")]
+fn loop_transport_stream(dir: &Path) {
+    let args = ["-t", "3", "-pix_fmt", "yuv420p", "-f", "mpegts"];
+    let Some(clip) = make_clip(dir, "loop-ts.mp4", "testsrc=size=320x180:rate=30", &args) else { return };
+    let mut video = Player::open_here(&clip, true).unwrap();
+    // Its demuxer is in GStreamer's "bad" plugins, which not every system has.
+    if let Err(e) = run(&mut video, Duration::from_secs(5), |p| p.duration().is_none() || p.frames == 0) {
+        return println!("video: a looping transport stream wasn't checked: {e:#}");
+    }
+    let (mut loops, mut at) = (0, video.position());
+    run(&mut video, Duration::from_millis(10_500), |p| {
+        loops += u32::from(p.position() < at - 0.5);
+        at = p.position();
+        true
+    })
+    .unwrap();
+    println!("video: a looping transport stream started over {loops} times in 10.5 s");
+    assert!(loops >= 3 && !video.ended(), "looping transport stream: {loops} loops, ended {}", video.ended());
 }
 
 /// A file that names something on a network (an HLS playlist dressed as an MP4) fails without any

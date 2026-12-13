@@ -461,6 +461,8 @@ struct Shared {
     repeat: AtomicBool,
     /// The pipeline, whose own `SEGMENT_DONE` starts the next pass.
     playbin: std::sync::atomic::AtomicPtr<c_void>,
+    /// `next_pass` failed: `poll` starts the pass instead.
+    stalled: AtomicBool,
 }
 
 impl Player {
@@ -480,6 +482,7 @@ impl Player {
             frames: AtomicU64::new(0),
             repeat: AtomicBool::new(repeat),
             playbin: Default::default(),
+            stalled: AtomicBool::new(false),
         });
         // SAFETY: plain GStreamer calls with valid arguments, each property given the type it is
         // declared with. The callbacks get a strong reference to `shared` each, released by the destroy
@@ -585,8 +588,10 @@ impl Player {
                         self.missing.push(what);
                     }
                     MESSAGE_ASYNC_DONE => loaded = true,
-                    // Played to its end with repeat on: started over by `segment_done` when looping, else here.
-                    MESSAGE_EOS | MESSAGE_SEGMENT_DONE if self.repeat => {
+                    // Played to its end with repeat on. A looping pass ends in `SEGMENT_DONE`, which `segment_done`
+                    // has already answered; EOS all the same (MPEG-TS ends its second pass so) starts over here.
+                    MESSAGE_EOS if self.repeat => self.seek_to(0.0),
+                    MESSAGE_SEGMENT_DONE if self.repeat => {
                         if !self.looping.get() {
                             self.seek_to(0.0);
                         }
@@ -600,6 +605,10 @@ impl Player {
         if let Some((kind, error, debug)) = failed {
             log::debug!("video: {error} ({debug})");
             bail!(self.describe(kind, &error));
+        }
+        // `next_pass` couldn't start the next pass: start over from here instead of stopping for good.
+        if self.shared.stalled.swap(false, Ordering::AcqRel) && self.repeat {
+            self.seek_to(0.0);
         }
         if self.length.is_none() {
             if loaded {
@@ -680,8 +689,13 @@ impl Player {
     }
 
     /// Jumps to `to` seconds into the file: exactly, not to the nearest key frame.
-    pub(crate) fn seek(&self, to: f64) {
+    /// After the end of a file played once it waits there, paused, for `play`: the pipeline is still playing at
+    /// its end and would play on from `to` while `ended` said otherwise.
+    pub(crate) fn seek(&mut self, to: f64) {
         let Some(length) = self.length else { return };
+        if std::mem::take(&mut self.ended) {
+            self.pause();
+        }
         self.seek_to(to.clamp(0.0, length));
     }
 
@@ -905,6 +919,7 @@ unsafe extern "C" fn next_pass(playbin: *mut c_void, data: *mut c_void) {
     // SAFETY: plain GStreamer call on the live pipeline it was handed.
     if unsafe { (shared.gst.element_seek_simple)(playbin, FORMAT_TIME, SEEK_SEGMENT, 0) } == 0 {
         log::error!("video: can't start the next pass");
+        shared.stalled.store(true, Ordering::Release);
     }
 }
 
@@ -1043,7 +1058,7 @@ const STREAM_ERROR_CODEC_NOT_FOUND: c_int = 6;
 const DISCOVERER_OK: c_int = 0;
 const DISCOVERER_TIMEOUT: c_int = 3;
 const DISCOVERER_MISSING_PLUGINS: c_int = 5;
-const URI_SRC: c_int = 1;
+const URI_SRC: c_int = 2;
 const RANK_NONE: c_uint = 0;
 const FACTORY_TYPE_ANY: u64 = (1 << 49) - 1;
 
@@ -1255,10 +1270,12 @@ impl Gst {
 }
 
 /// Gives every element that could fetch something over a network rank none, so autoplugging never picks
-/// it and no URI can make one: sources for any URI but `file`, streaming (adaptive) demuxers, which fetch
-/// the segments a playlist names, and libav's demuxers, some of which open URLs through FFmpeg (GStreamer's
-/// own demuxers read every format the media bin takes). In this process only; the registry on disk is
-/// untouched.
+/// it. What keeps a local file from reaching out is the demuxers: streaming (adaptive) ones, which fetch the
+/// segments a playlist names, anything GStreamer classes as `Network` (SDP, RTP), and libav's, some of which
+/// open URLs through FFmpeg (GStreamer's own demuxers read every format the media bin takes). Sources for any
+/// URI but `file` lose their rank too, as a second line only: rank doesn't stop GStreamer making a source for
+/// a URI it is handed, and players are only ever handed `file://`. In this process only; the registry on disk
+/// is untouched.
 unsafe fn lock_out_network(gst: &Gst, gstreamer: Ptr) -> Result<()> {
     // SAFETY: each symbol cast to the signature its header declares.
     let (list_elements, list_free, get_metadata, uri_type, uri_protocols, set_rank) = unsafe {
@@ -1283,7 +1300,7 @@ unsafe fn lock_out_network(gst: &Gst, gstreamer: Ptr) -> Result<()> {
             let name = take_string(gst, (gst.object_get_name)(factory));
             let network_source =
                 uri_type(factory) == URI_SRC && c_strings(uri_protocols(factory)).iter().any(|p| p != "file");
-            if network_source || klass.contains("Adaptive") || name.starts_with("avdemux_") {
+            if network_source || klass.contains("Adaptive") || klass.contains("Network") || name.starts_with("avdemux_") {
                 set_rank(factory, RANK_NONE);
                 locked.push(name);
             }

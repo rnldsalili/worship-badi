@@ -125,6 +125,9 @@ fn main() -> anyhow::Result<()> {
             cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
         }
         i18n::apply(cx);
+        // Where the player is loaded at run time (Linux's GStreamer, which may first scan its plugins for
+        // seconds after a system upgrade), load it now, off the main thread, not when the first video draws.
+        cx.background_spawn(async { _ = platform::video_plays() }).detach();
 
         // The operator's toolbar is its title bar (`TitleBar` in `render_toolbar`), with the traffic lights inset.
         use gpui_kit::component::TitleBar;
