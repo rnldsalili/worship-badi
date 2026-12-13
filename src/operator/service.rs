@@ -820,7 +820,7 @@ impl Operator {
                 let song = entry.item.present(self.db.song(*song_id).ok().flatten()?);
                 let slides = songs::song_slides(&song, prefs.max_lines);
                 let group = slides.iter().map(|s| s.text.clone()).collect();
-                let footer = songs::copyright_line(&song, &prefs.ccli_licence).into();
+                let footer: SharedString = songs::copyright_line(&song, &prefs.ccli_licence).into();
                 (slides, 0, group, footer, theme::pick(&prefs.themes, &[song.theme_id, prefs.song_theme]))
             }
             &Item::Passage { bible_id, book, chapter, verse_start, verse_end, second_bible_id, .. } if entry.available => {
@@ -854,11 +854,11 @@ impl Operator {
             Item::Passage { .. } | Item::Header { .. } | Item::Unknown(_) => return None,
         };
         let slide = slides.get(ix)?;
-        let footer = if ix == 0 { footer } else { "".into() };
+        let (footer_room, footer) = (!footer.is_empty(), if ix == 0 { footer } else { "".into() });
         // A countdown shown earlier resumes when loaded.
         let text = self.countdowns.get(&entry.id).map_or(slide.text.clone(), |&end| clock(end).into());
         let caption = slide.caption.clone();
-        let live = Live { text, caption, footer, group, theme, ..Live::default() };
+        let live = Live { text, caption, footer, footer_room, group, theme, ..Live::default() };
         Some((live, slide.label.clone()))
     }
 

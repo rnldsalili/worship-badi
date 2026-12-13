@@ -757,6 +757,7 @@ impl Operator {
                 let live = Live {
                     text: s.text.clone(),
                     footer: if ix == 0 { footer.clone() } else { "".into() },
+                    footer_room: !footer.is_empty(),
                     group: group.clone(),
                     theme: slide_theme.clone(),
                     ..Live::default()

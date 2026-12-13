@@ -25,6 +25,9 @@ pub struct Live {
     pub caption: SharedString,
     /// Small copyright line at the bottom of the screen.
     pub footer: SharedString,
+    /// The item has a footer: this slide keeps its room even when only the first slide draws it, so
+    /// the text stays put between slides.
+    pub footer_room: bool,
     /// Every slide of the current item. The font size fits the largest of them, so it
     /// doesn't jump between slides. Empty = fit `text` alone.
     pub group: Arc<[SharedString]>,
@@ -297,7 +300,7 @@ fn holds(old: &Live, new: &Live) -> [bool; 2] {
         && !old.test_pattern
         && !new.test_pattern
         && old.theme == new.theme
-        && old.footer.is_empty() == new.footer.is_empty();
+        && footer_room(old) == footer_room(new);
     // A caption next to the text moves with the text's height, unless the text keeps to that edge.
     let placed = match t.caption_position {
         CaptionPosition::Top | CaptionPosition::Bottom => true,
@@ -306,6 +309,11 @@ fn holds(old: &Live, new: &Live) -> [bool; 2] {
     };
     let kept = |a: &SharedString, b: &SharedString| same && !b.is_empty() && a == b;
     [placed && kept(&old.caption, &new.caption), kept(&old.footer, &new.footer)]
+}
+
+/// Whether the text box leaves room at the bottom for a footer.
+fn footer_room(live: &Live) -> bool {
+    live.footer_room || !live.footer.is_empty()
 }
 
 /// How far line `line` of `lines` has risen at `t`: each starts a small stagger after the one above
@@ -522,7 +530,7 @@ fn render_text_at(live: &Live, size: Size<Pixels>, window: &mut Window, moment: 
     let t = &*live.theme;
     let (w, h) = (f32::from(size.width), f32::from(size.height));
     let (margin_x, margin_y) = (w * t.margin_x / 100., h * t.margin_y / 100.);
-    let bottom = if live.footer.is_empty() { margin_y } else { margin_y.max(h * 0.10) };
+    let bottom = if footer_room(live) { margin_y.max(h * 0.10) } else { margin_y };
     let caption_size = h * t.caption_size / 100.;
     let caption_h = if live.caption.is_empty() { 0.0 } else { caption_size * (LINE_HEIGHT + 0.6) };
     let line_spacing = t.line_spacing.max(0.5);
@@ -885,8 +893,8 @@ pub fn render_test_pattern(size: Size<Pixels>) -> Div {
 #[cfg(test)]
 mod tests {
     use super::{
-        Live, Moment, OutputView, Pose, effect_copies, faded_copy, fades, fit_font, fraction, holds, line_progress, motion,
-        plain_text, sound, transition, videos,
+        Live, Moment, OutputView, Pose, effect_copies, faded_copy, fades, fit_font, footer_room, fraction, holds,
+        line_progress, motion, plain_text, sound, transition, videos,
     };
     use crate::theme::{Background, Outline, Shadow, Theme, TransitionStyle};
     use std::sync::Arc;
@@ -1016,6 +1024,27 @@ mod tests {
         // Held, it starts at full strength coming in, and the old slide's copy is not drawn.
         let held = Moment::arriving(TransitionStyle::Fade, 0.0, [1.0, 0.0]);
         assert_eq!((held.caption, held.footer), (1.0, 0.0));
+    }
+
+    #[test]
+    fn every_slide_of_an_item_keeps_the_footer_room() {
+        use crate::theme::CaptionPosition;
+        let pinned = Arc::new(Theme { caption_position: CaptionPosition::Bottom, ..Theme::default() });
+        // As the operator, service, song and arrangement cards build an item's slides.
+        let slides: Vec<Live> = (0..3)
+            .map(|ix| Live {
+                text: format!("slide {ix}").into(),
+                caption: "Jn 3:16".into(),
+                footer: if ix == 0 { "(c) 1779".into() } else { "".into() },
+                footer_room: true,
+                theme: pinned.clone(),
+                ..Live::default()
+            })
+            .collect();
+        assert!(slides.iter().all(footer_room));
+        assert!(!footer_room(&Live { footer_room: false, ..slides[1].clone() }));
+        // So the pinned caption stays put from the slide with the footer to the next.
+        assert_eq!(holds(&slides[0], &slides[1]), [true, false]);
     }
 
     #[test]
