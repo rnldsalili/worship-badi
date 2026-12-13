@@ -191,7 +191,7 @@ const ZOOM_OUT: f32 = 1.04;
 const ZOOM_STEPS: f32 = 200.0;
 /// The old text is gone by this share of the length; the new text starts coming in at `ARRIVE`.
 /// Old text leaves at once and fast, new text settles in after it: never both strongly visible.
-const LEAVE: f32 = 0.5;
+const LEAVE: f32 = 0.4;
 const ARRIVE: f32 = 0.25;
 
 /// A slide partway through a text transition (`fades` decides whether there is one; this says how
@@ -948,7 +948,7 @@ mod tests {
     #[test]
     fn each_style_poses_the_text() {
         use TransitionStyle::*;
-        // The new text is a third of its way in at ½ (it starts at ¼); the old one is gone by ½.
+        // The new text is a third of its way in at ½ (it starts at ¼); the old one is gone by 0.4.
         let fade_in = [(0.0, 0.0, 1.0), (0.7037, 0.0, 1.0), (1.0, 0.0, 1.0)];
         let fade_out = [(1.0, 0.0, 1.0), (0.0, 0.0, 1.0), (0.0, 0.0, 1.0)];
         for style in [Fade, Cut] {
@@ -978,14 +978,14 @@ mod tests {
             for i in 0..=1000 {
                 let t = i as f32 / 1000.0;
                 let (new, old) = (Moment::arriving(style, t, [0.0; 2]).pose(0, 1), leaving(style, t).pose(0, 1));
-                assert!(new.opacity.min(old.opacity) <= 0.17, "{style:?} at {t}: {new:?} {old:?}");
+                assert!(new.opacity.min(old.opacity) <= 0.1, "{style:?} at {t}: {new:?} {old:?}");
                 // Each only ever goes one way.
                 assert!(new.opacity >= last.0 && old.opacity <= last.1, "{style:?} at {t}");
                 last = (new.opacity, old.opacity);
             }
         }
-        // The old text is gone halfway; the new one hasn't started a quarter in.
-        assert_eq!(leaving(Fade, 0.5).fade(), 0.0);
+        // The old text is gone 40% in; the new one hasn't started a quarter in.
+        assert_eq!(leaving(Fade, 0.4).fade(), 0.0);
         assert_eq!(Moment::arriving(Fade, 0.25, [0.0; 2]).fade(), 0.0);
     }
 
@@ -1028,8 +1028,8 @@ mod tests {
             assert_eq!([0, 1, 2].map(|line| going(0.0).pose(line, 3)), [0, 1, 2].map(|line| coming.pose(line, 3)));
             // Then fades from there, never brighter, and is gone by `LEAVE`.
             let opacity = |gone| going(gone).pose(0, 3).opacity;
-            assert!(opacity(0.2) < opacity(0.0) && opacity(0.4) < opacity(0.2), "{style:?}");
-            assert_eq!(opacity(0.5), 0.0, "{style:?}");
+            assert!(opacity(0.1) < opacity(0.0) && opacity(0.3) < opacity(0.1), "{style:?}");
+            assert_eq!(opacity(0.4), 0.0, "{style:?}");
         }
     }
 
