@@ -1,6 +1,7 @@
 //! Every OS without its own file: portable Rust only, so it builds anywhere (tests compile it on
-//! every OS). Features are off, dates and times come in fixed formats, windows are left as GPUI
-//! opens them. A new OS starts from a copy of this file (docs/agents/platform.md).
+//! every OS). Print works (its PDF writer is portable), the other features are off, dates and
+//! times come in fixed formats, windows are left as GPUI opens them. A new OS starts from a copy
+//! of this file (docs/agents/platform.md).
 use super::DateStyle;
 use anyhow::{Result, bail};
 use gpui_kit::*;
@@ -9,7 +10,10 @@ use std::path::Path;
 pub const SPEECH: bool = false;
 pub const VIDEO: bool = false;
 pub const PDF_SLIDES: bool = false;
-pub const PRINT: bool = false;
+/// Print hand-outs as PDF (cosmic-text and krilla, `src/operator/print/pdf_portable.rs`).
+pub const PRINT: bool = true;
+/// The family hand-outs print in; cosmic-text falls back through the installed fonts without it.
+pub const UI_FONT_FAMILY: &str = "Noto Sans";
 
 /// The language `LANG` names, as `locale_id` reads it.
 pub fn preferred_languages() -> Vec<String> {

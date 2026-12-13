@@ -44,7 +44,20 @@ objc2-core-text = { version = "0.3.2", default-features = false, features = ["st
 # Already in the tree via GPUI's Windows backend (same version); src/platform/windows.rs formats
 # dates and times with the Win32 locale and time zone APIs and reads the OS version.
 [target.'cfg(target_os = "windows")'.dependencies]
-windows = { version = "0.62.2", features = ["Wdk_System_SystemServices", "Win32_Foundation", "Win32_Globalization", "Win32_System_SystemInformation", "Win32_System_Time"] }
+# Data_Pdf, Storage_Streams and UI: the media bin's PDF pages through Windows.Data.Pdf (render_pdf).
+windows = { version = "0.62.2", features = ["Wdk_System_SystemServices", "Win32_Foundation", "Win32_Globalization", "Win32_System_SystemInformation", "Win32_System_Time", "Data_Pdf", "Storage_Streams", "UI"] }
+
+# Print hand-outs where there is no Core Text (src/operator/print/pdf_portable.rs): cosmic-text (already in the
+# lockfile via GPUI's Linux backend) shapes and wraps with the system's fonts and their fallbacks, krilla writes the
+# PDF with the fonts embedded and subsetted. No default features: no image decoders, no network.
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+cosmic-text = { version = "0.19.0", default-features = false, features = ["std"] }
+krilla = { version = "0.8.2", default-features = false }
+
+# The same writer, built in tests on macOS too (print/mod.rs).
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+cosmic-text = { version = "0.19.0", default-features = false, features = ["std"] }
+krilla = { version = "0.8.2", default-features = false }
 
 # AVFoundation reports player status on the main thread; libtest runs tests on other threads.
 [[test]]

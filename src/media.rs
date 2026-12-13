@@ -262,15 +262,16 @@ mod tests {
         assert_eq!(clock(-3.), "0:00");
     }
 
-    /// A two-page 400 x 300 pt PDF, the top half of page 1 black.
+    /// A two-page 400 x 300 pt PDF, the top half of page 1 black; page 2 turned a quarter clockwise,
+    /// its left half black.
     fn two_page_pdf() -> Vec<u8> {
         let objects = [
             "<</Type/Catalog/Pages 2 0 R>>",
             "<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2/MediaBox[0 0 400 300]>>",
             "<</Type/Page/Parent 2 0 R/Contents 5 0 R>>",
-            "<</Type/Page/Parent 2 0 R/Contents 6 0 R>>",
+            "<</Type/Page/Parent 2 0 R/Contents 6 0 R/Rotate 90>>",
             "<</Length 22>>stream\n0 g 0 150 400 150 re f\nendstream",
-            "<</Length 0>>stream\n\nendstream",
+            "<</Length 20>>stream\n0 g 0 0 200 300 re f\nendstream",
         ];
         let mut pdf = b"%PDF-1.4\n".to_vec();
         let mut offsets = vec![];
@@ -287,7 +288,8 @@ mod tests {
         pdf
     }
 
-    /// Pages render to both sizes, upright, on white paper; refused where the system can't draw PDFs.
+    /// Pages render to both sizes, upright, turned as the PDF says, on white paper; refused where the
+    /// system can't draw PDFs. Runs on the Windows CI job too.
     #[test]
     fn pdf_pages_render_to_png() -> anyhow::Result<()> {
         let dir = std::env::temp_dir().join(format!("worship-badi-pdf-test-{}", std::process::id()));
@@ -306,7 +308,12 @@ mod tests {
         assert_eq!(full.dimensions(), (1440, 1080));
         assert_eq!(full.get_pixel(720, 10).0, [0, 0, 0, 255], "top half black");
         assert_eq!(full.get_pixel(720, 1070).0, [255, 255, 255, 255], "bottom half white paper");
-        assert_eq!(image::open(out.join("2-thumb.png"))?.to_rgba8().dimensions(), (360, 270));
+        assert_eq!(image::open(out.join("1-thumb.png"))?.to_rgba8().dimensions(), (360, 270));
+        // Turned: 300 x 400 fits 480 x 270 at 0.675x, and the black left half is now on top.
+        let turned = image::open(out.join("2-thumb.png"))?.to_rgba8();
+        assert!(turned.height() == 270 && (202..=203).contains(&turned.width()), "{:?}", turned.dimensions());
+        assert_eq!(turned.get_pixel(100, 10).0, [0, 0, 0, 255], "top half black");
+        assert_eq!(turned.get_pixel(100, 260).0, [255, 255, 255, 255], "bottom half white paper");
         assert!(render_pages(&dir.join("missing.pdf"), &out).is_err());
         std::fs::remove_dir_all(&dir)?;
         Ok(())

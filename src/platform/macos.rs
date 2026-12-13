@@ -21,6 +21,9 @@ pub const VIDEO: bool = true;
 pub const PDF_SLIDES: bool = true;
 /// Print hand-outs as PDF (Core Text, `src/operator/print/pdf.rs`).
 pub const PRINT: bool = true;
+/// The family the portable PDF writer's tests print in; the app prints through Core Text here.
+#[cfg(test)]
+pub const UI_FONT_FAMILY: &str = ".SF NS";
 
 // ---- language, dates and times --------------------------------------------------------------
 
