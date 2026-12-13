@@ -56,7 +56,7 @@ impl MediaKind {
     pub fn available(self) -> bool {
         match self {
             MediaKind::Image => true,
-            MediaKind::Video | MediaKind::Audio => crate::platform::VIDEO,
+            MediaKind::Video | MediaKind::Audio => crate::platform::video_plays(),
             MediaKind::Pdf => crate::platform::PDF_SLIDES,
         }
     }

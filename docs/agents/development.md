@@ -43,10 +43,16 @@ The commands above work unchanged on a Windows PC (first done on Windows 11 x64,
 
 ## Building on Linux
 
-The commands above work unchanged (first done on an aarch64 Arch Linux VM under Hyprland, 2026-12). Linux has the platform core only ([platform](platform.md)): no video or PDF slides yet.
+The commands above work unchanged (first done on an aarch64 Arch Linux VM under Hyprland, 2026-12). Linux has the platform core and video ([platform](platform.md)); no PDF slides yet.
 
-- **To build** (Debian/Ubuntu names, as CI installs them): `libasound2-dev libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev`, plus a C compiler and `pkg-config`. Arch has them in `alsa-lib fontconfig freetype2 wayland libxkbcommon libxkbcommon-x11 libxcb`.
+- **To build** (Debian/Ubuntu names, as CI installs them): `libasound2-dev libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev`, plus a C compiler and `pkg-config`. Arch has them in `alsa-lib fontconfig freetype2 wayland libxkbcommon libxkbcommon-x11 libxcb`. GStreamer is not needed to build (it is loaded at run time); the video test needs it and `ffmpeg`.
 - **To run:** the same libraries' runtime packages, a Vulkan driver (`mesa-vulkan-drivers`, Arch `vulkan-*`) or EGL/GLES, and fonts; print's tests need Noto Sans and a Hangul font (`fonts-noto-core fonts-noto-cjk`).
+- **Video and audio** (GStreamer 1.20 or later assumed; checked with 1.28). Without these the app still runs: videos and audio are refused or draw black, and the log says why. Debian/Ubuntu · Arch:
+  - Needed for any: `gstreamer1.0-plugins-base` (pulls `libgstreamer1.0-0`, `libgstreamer-plugins-base1.0-0`: playbin, appsink, discoverer) · `gstreamer gst-plugins-base-libs`; `gstreamer1.0-plugins-good` · `gst-plugins-good` (the sound sink chooser, MP4/MOV, MP3, WAV, ADTS).
+  - Needed for H.264, HEVC and ProRes video and AAC sound (most `.mp4`, `.mov`, `.m4v`, `.m4a`, `.aac`): `gstreamer1.0-libav` · `gst-libav`. Without it only MP3 and WAV play.
+  - Needed for `.aif`/`.aiff`: `gstreamer1.0-plugins-bad` · `gst-plugins-bad-libs`.
+  - Recommended, for sound on a desktop: `gstreamer1.0-pulseaudio` (PulseAudio and PipeWire's Pulse server; Arch's is in `gst-plugins-good`) or `gstreamer1.0-pipewire` · `gst-plugin-pipewire`, and `gstreamer1.0-alsa` · `gst-plugins-base`. Without a working one, sound goes to a silent sink. Hardware decoding (`gstreamer1.0-vaapi`, VA in plugins-bad) is untested.
+  - Simulate a system without plugins: `GST_PLUGIN_SYSTEM_PATH_1_0=<empty dir> GST_REGISTRY_1_0=<temp file>`; hide one decoder: `GST_PLUGIN_FEATURE_RANK=avdec_h265:NONE`.
 - **Trap: a VM without a Vulkan driver draws nothing.** GPUI picks the virgl GL adapter there and the window stays black (or white). Mesa's lavapipe works without installing anything: extract Arch's `vulkan-swrast` package somewhere, point `VK_ICD_FILENAMES` at its `lvp_icd.json` (with an absolute `library_path`) and hide the GL adapter with `__EGL_VENDOR_LIBRARY_FILENAMES=/nonexistent.json`.
 - **Second displays under Hyprland:** `hyprctl output create headless [NAME]` adds one (`hyprctl output remove NAME` unplugs it; the same name brings back the same display UUID); `grim -o NAME shot.png` looks at it; `hyprctl layers` lists the outputs' layer surfaces (`worship-badi-output`, `worship-badi-badge`).
 - `diag.rs` logs errors only; GPUI's adapter choice and other info lines need its level raised in a local build.
@@ -58,10 +64,11 @@ The commands above work unchanged (first done on an aarch64 Arch Linux VM under 
 | Unit | `#[cfg(test)] mod tests` at the bottom of each module | Parsers, queries, migrations, font fitting, theme picking |
 | Database | `Db::open_in_memory()` in [db.rs](../../src/db.rs) tests | Each test gets its own media temp dir |
 | Translations | `i18n::tests` in [i18n.rs](../../src/i18n.rs) | Every `t!` key in every language, placeholders, no duplicates or unused keys ([i18n](i18n.md#change-safely)) |
-| Video | [tests/video.rs](../../tests/video.rs) | `harness = false` in `Cargo.toml`: the players live on the main thread (AVFoundation's run loop; on Windows a COM STA pumping messages, like GPUI's) |
+| Video | [tests/video.rs](../../tests/video.rs) | `harness = false` in `Cargo.toml`: the players live on the main thread (AVFoundation's run loop; on Windows a COM STA pumping messages, like GPUI's; on Linux it only polls) |
 
 - The video test makes a clip with `ffmpeg`. Without it the test prints `video: skipped` and passes; say so when reporting.
 - On Windows it drives Media Foundation: first frame, copied pixels (opaque, not black), looping, play once, pause, seek, end, replay, lengths, failing on garbage and missing files. It also prints `video: skipped` when Media Foundation or a video-capable Direct3D device is missing (Windows Server, N editions, some VMs), and plays sound only where a sound device exists (CI runners have none: `video: audio not played here`). There it plays an audio file once (waiting for it to load first: opening the device takes up to 2 s), replays, pauses and seeks it, plays a video with sound to its end, loops audio and drops it mid-play; the tones are short and quiet, but whoever runs it hears them. Check CI's log for which ran.
+- On Linux it drives GStreamer through the same steps (copies at three sizes), always with sound (into a silent sink where there is no device), plus a looping video with sound, an HLS playlist that must connect nowhere, and two reruns of itself with fewer plugins (base and MP4 only: no decoder; none: no GStreamer). It prints `video: skipped` without GStreamer's base plugins. It takes about 25 s.
 - Nothing tests drawing. For UI or output changes, run the app and look, and say in the handoff whether you did.
 
 ## Formatting and lint

@@ -10,13 +10,13 @@ Start with [docs/agents/README.md](docs/agents/README.md), then load only the to
 
 ## Stack and implementation rules
 
-- Rust toolchain pinned in `rust-toolchain.toml`, edition 2024. macOS ships (AppKit, AVFoundation, Core Graphics and Core Text through `objc2` crates); Windows x86_64 is in progress; Linux is in progress (platform core only: no video, PDF slides or packages yet).
+- Rust toolchain pinned in `rust-toolchain.toml`, edition 2024. macOS ships (AppKit, AVFoundation, Core Graphics and Core Text through `objc2` crates); Windows x86_64 is in progress; Linux is in progress (platform core, and video and audio through GStreamer loaded at run time; no PDF slides or packages yet).
 - **OS code lives only behind the seam** in `src/platform/` (plus the video and print-PDF backend files picked at their `mod`): shared code calls `platform::…` and reads its feature consts, never `cfg(target_os)`; a guard test enforces it ([platform](docs/agents/platform.md)).
 - UI is GPUI with `gpui-kit` components. Use the kit's component (button, input, menu, notification…) before writing your own.
 - Dependencies: prefer crates already in the tree through GPUI (see the comments in `Cargo.toml`); never add a dependency for a few lines.
 - **Privacy:** the app sends nothing anywhere. No network calls, telemetry or update checks. Diagnostics stay in local log files ([architecture](docs/agents/architecture.md#diagnostics)).
 - **Library schema:** migrations are append-only, gated on `PRAGMA user_version`. Never edit a shipped migration; add the next one. A new `Theme` field needs a serde default, because themes are stored as JSON ([data](docs/agents/data.md)).
-- `src/video.rs`, `src/video_windows.rs` and `src/video_frame.rs` must not use `crate::` paths: `tests/video.rs` and `examples/video_demo.rs` include them with `#[path]`.
+- `src/video.rs`, `src/video_windows.rs`, `src/video_linux.rs` and `src/video_frame.rs` must not use `crate::` paths: `tests/video.rs` and `examples/video_demo.rs` include them with `#[path]`.
 - **User-visible text** goes through `t!` with the English text as its key and a line in every language in `locales/`; never translate user content or anything stored or parsed ([i18n](docs/agents/i18n.md)).
 - **Formatting:** there is no rustfmt config and the tree is not rustfmt-clean. Never run `cargo fmt` over the repo; match the surrounding style (lines up to about 120 columns).
 

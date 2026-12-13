@@ -11,7 +11,7 @@ Read when: what the output shows, fades, clear/black, font fitting, previews and
 | Projector window | `OutputView` | Observes its output's `Live` (the shared one through a look); animates text transitions (several slides may be leaving at once), crossfades background, media and the black overlay |
 | Shared renderer | `render_slide`, `render_background`, `render_text` | Used by the output, operator preview, thumbnails and the theme editor |
 | Full-screen cover | `platform::cover_screen` | macOS: borderless window over the whole screen, menu bar included; Windows: a subclass; Linux: `platform::overlay` makes it a layer-shell surface before it opens ([platform](platform.md)) |
-| Video backgrounds and media videos | `video_layer`, `media_video` in [video.rs](../../src/video.rs) | AVFoundation decode, drawn with GPUI `surface`; also plays background audio. Windows builds [video_windows.rs](../../src/video_windows.rs) (Media Foundation, frames as images); other systems [video_none.rs](../../src/video_none.rs) (black, silent) |
+| Video backgrounds and media videos | `video_layer`, `media_video` in [video.rs](../../src/video.rs) | AVFoundation decode, drawn with GPUI `surface`; also plays background audio. Windows builds [video_windows.rs](../../src/video_windows.rs) (Media Foundation, frames as images); Linux [video_linux.rs](../../src/video_linux.rs) (GStreamer, frames as images); other systems [video_none.rs](../../src/video_none.rs) (black, silent) |
 | Media-bin pictures, PDF pages, videos | `render` in [media.rs](../../src/media.rs) | [Media bin](../features/media.md) |
 
 ## Current contracts
@@ -55,7 +55,7 @@ Read when: what the output shows, fades, clear/black, font fitting, previews and
 - Each view gets one wake-up per frame, at the video's frame rate (the view that drew it: in the operator a `Pane`, never the whole window); a paused or ended video, or one kept under Black (`video::keep`), only one a second (`KEEP_ALIVE`). Players nobody has drawn or kept for 3 s are stopped and dropped, so a view still showing one must keep drawing it at least that often, or the next draw starts it over.
 - Players are keyed by canonical path, remembered per path asked for (`Players::key`; forgotten past 64), so two spellings of a file share one player without resolving the path every draw.
 - Sound: only the take `video::set_sound` names plays aloud, and only the one `OutputView` built with `sound` calls it (`sound_output`; the live media take, none while Black or once that output closes), so other outputs and previews never make sound ([media](../features/media.md#showing)). Needs the main thread (`MainThreadMarker`).
-- The backend is compiled three times: in the app, in `tests/video.rs` and in `examples/video_demo.rs` via `#[path]`. Keep `video.rs`, `video_windows.rs` and `video_frame.rs` free of `crate::` paths.
+- The backend is compiled three times: in the app, in `tests/video.rs` and in `examples/video_demo.rs` via `#[path]`. Keep `video.rs`, `video_windows.rs`, `video_linux.rs` and `video_frame.rs` free of `crate::` paths.
 
 ### Windows backend
 
@@ -64,9 +64,17 @@ Read when: what the output shows, fades, clear/black, font fitting, previews and
 - Sound: audio files and videos' sound play through the same engine. Loading opens the sound device: 0.5–2 s on a real PC before `duration()` is known (a silent video loads in about 0.3 s), so time playback from the load, not from `open_here`. Mute and dropping a player (`Shutdown`) silence it within about 150 ms; a looping AAC file dips for tens of ms where it starts over. Checked on a Windows 11 PC.
 - Failures (missing file, no decoder, no Direct3D video device, device lost) log one line and draw black, as on the Mac. Trap: a failed entry stays failed for the session, even after the GPU recovers (`shortcut:` in source).
 
+### Linux backend
+
+- [video_linux.rs](../../src/video_linux.rs): one `playbin` per player, its video sink an `appsink` taking BGRA at the video's size, sound through `autoaudiosink` (a silent fake sink without a sound device). Take 0 decodes no sound at all. GStreamer and GLib are loaded at run time (`gst()`; [platform](platform.md#current-contracts)); the header states the thread model.
+- Frames: the Windows ticker, `Viewers` and copy sizes ([video_frame.rs](../../src/video_frame.rs)); the appsink's callbacks only keep the newest sample. A view copies it on the CPU: as is at the video's size, else `shrink` (up to 4×4 samples per pixel). 1080p is converted to BGRA on the CPU on every core (`element_setup`).
+- Looping is a segment seek restarted from the bus's sync handler (`segment_done`). **Trap: never use playbin's `about-to-finish`**: with a file that has video and sound it deadlocked GStreamer 1.28 at the end of the first pass, and the main thread with it (in `query_position`). **Trap: keep the system clock** (`pipeline_use_clock`): on the sound card's clock, the picture of a looping file with sound stalled 75–150 ms at each wrap.
+- **No network:** loading gives rank none to every URI source but `file`, every adaptive (HLS, DASH) demuxer and libav's demuxers (`lock_out_network`); players only get `file://` URIs. `tests/video.rs` checks an HLS playlist named `.mp4` connects nowhere.
+- Failures: a missing plugin is named (from GStreamer's missing-plugin messages) and fails at load, in about 10 ms; `length_ms` (a `GstDiscoverer`) fails the same way, so the media bin refuses the file at import. A file that hasn't loaded in 10 s fails. Checked on the aarch64 VM with software rendering only: smoothness and CPU on real hardware are unverified.
+
 ## Change safely
 
 - A new `Live` field: set it everywhere a `Live` is built in the operator (`slide_live`, `restyle`, `toggle_clear`, `show`, `set_live`, previews) and decide whether changing it should fade text. Replacing `Live` keeps `black` and `layers` from the old value.
 - `Live.countdown` marks a running countdown; the operator rewrites `text` each second and `fades` skips the crossfade for those ticks ([services](../features/services.md#custom-slides-and-countdowns)).
 - After touching fades or fitting, run the output tests (`cargo test output`) and look at the real output window; tests cannot see visual glitches.
-- Video changes: run `cargo test --test video` (needs `ffmpeg`; see [development.md](development.md)) and the `video_demo` example. The Windows backend runs only on Windows: CI's `cargo test` (no sound device, so no sound checks), or a Windows PC or VM.
+- Video changes: run `cargo test --test video` (needs `ffmpeg`; see [development.md](development.md)) and the `video_demo` example. The Windows backend runs only on Windows: CI's `cargo test` (no sound device, so no sound checks), or a Windows PC or VM; the Linux one on Linux (CI's job runs its sound checks against GStreamer's silent sink).

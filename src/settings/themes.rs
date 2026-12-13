@@ -1054,9 +1054,10 @@ impl ThemesPage {
                     Some((Media::Image, _)) => 1,
                     Some((Media::Video, _)) => 2,
                 };
-                // Where videos can't play (`platform::VIDEO`), the Video tab is greyed out and says why.
-                let video_tab = Tab::new().label(t!("Video")).disabled(!crate::platform::VIDEO);
-                let video_tab = video_tab.when(!crate::platform::VIDEO, |tab| {
+                // Where videos can't play (`platform::video_plays`), the Video tab is greyed out and says why.
+                let plays = crate::platform::video_plays();
+                let video_tab = Tab::new().label(t!("Video")).disabled(!plays);
+                let video_tab = video_tab.when(!plays, |tab| {
                     let tip = SharedString::from(t!("Videos can't play on this system yet."));
                     tab.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                 });

@@ -30,7 +30,7 @@ Do not read every doc by default. Search a symbol or path first and read its own
 | Operator window, key bindings, Keyboard Shortcuts sheet (⌘/), slide list, cue/live, Settings window, notifications, appearance, accessibility | [ui.md](ui.md) | `src/operator/`, `src/settings/mod.rs` |
 | User-visible text, `t!`/`tk!`, `locales/`, translations, Language setting, glossary, add a language | [i18n.md](i18n.md) | `src/i18n.rs`, `locales/` |
 | Build, run, tests, clippy, formatting, scratch library, video test, Windows cross-check, building on a Windows PC (toolchain, Smart App Control), building on Linux (packages, no GPU in a VM), CI, project skills | [development.md](development.md) | `Cargo.toml`, `tests/`, `examples/`, `.github/workflows/` |
-| OS calls (dates, times, locale, window tweaks, PDF pages, relaunch), one running copy / single instance, named pipe, Unix socket, feature availability per OS, `cfg(target_os)`, Windows port, Linux port (locale, Wayland layer shell) | [platform.md](platform.md) | `src/platform/` |
+| OS calls (dates, times, locale, window tweaks, PDF pages, relaunch), one running copy / single instance, named pipe, Unix socket, feature availability per OS, `cfg(target_os)`, Windows port, Linux port (locale, Wayland layer shell, GStreamer loaded at run time) | [platform.md](platform.md) | `src/platform/` |
 | Release, app bundle, dmg, signing, entitlements, usage descriptions, notarization, bundle id, minimum macOS, app icon, Windows installer (Inno Setup), `.exe` icon/manifest, release workflow | [release.md](../release.md); cutting a version: [release skill](../../.agents/skills/release/SKILL.md) | `scripts/bundle.sh`, `scripts/make-icon.sh`, `scripts/windows/installer.iss`, `assets/icon/`, `.github/workflows/release.yml` |
 | Landing page, website, `site/`, `PRODUCT.md`, `DESIGN.md`, impeccable | [development.md](development.md#landing-page) | `site/public/` |
 | Update context, classify docs, fix stale information | [maintain-docs skill](../../.agents/skills/maintain-docs/SKILL.md), [documentation.md](documentation.md) | `docs/agents`, `docs/features` |
@@ -65,7 +65,7 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | `src/main.rs`, `src/library.rs`, `src/diag.rs` | [architecture.md](architecture.md) |
 | `src/platform/`, `src/video_none.rs`, `.cargo/config.toml` | [platform.md](platform.md) |
 | `src/db.rs` | [data.md](data.md) |
-| `src/output.rs`, `src/video.rs`, `src/video_windows.rs`, `src/video_frame.rs`, `src/operator/output_window.rs`, `tests/video.rs`, `examples/video_demo.rs` | [rendering.md](rendering.md) |
+| `src/output.rs`, `src/video.rs`, `src/video_windows.rs`, `src/video_linux.rs`, `src/video_frame.rs`, `src/operator/output_window.rs`, `tests/video.rs`, `examples/video_demo.rs` | [rendering.md](rendering.md) |
 | `src/outputs.rs`, `src/settings/outputs.rs` (and the outputs half of `output_window.rs`) | [outputs.md](../features/outputs.md) |
 | `src/operator/mod.rs`, `src/operator/shortcuts.rs`, `src/settings/mod.rs` | [ui.md](ui.md) |
 | `src/song.rs`, `src/chords.rs`, `src/operator/songs.rs` | [songs.md](../features/songs.md) |

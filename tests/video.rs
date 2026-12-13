@@ -1,7 +1,8 @@
 //! Plays clips through the video background player and checks the frames GPUI would draw.
 //! `harness = false` (Cargo.toml): the players live on the main thread, as in the app (libtest runs
 //! tests on other threads). On macOS AVFoundation reports player status on its run loop; on Windows
-//! the thread is a COM single-threaded apartment pumping messages, like GPUI's main thread.
+//! the thread is a COM single-threaded apartment pumping messages, like GPUI's main thread; on Linux
+//! GStreamer needs neither, and the thread only polls.
 #[cfg(target_os = "macos")]
 #[allow(dead_code)]
 #[path = "../src/video.rs"]
@@ -10,6 +11,10 @@ mod video;
 #[allow(dead_code)]
 #[path = "../src/video_windows.rs"]
 mod video;
+#[cfg(target_os = "linux")]
+#[allow(dead_code)]
+#[path = "../src/video_linux.rs"]
+mod video;
 
 #[cfg(target_os = "macos")]
 use {
@@ -17,7 +22,7 @@ use {
     objc2_core_foundation::{CFRunLoop, kCFRunLoopDefaultMode},
     objc2_core_video::{CVPixelBufferGetPixelFormatType, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange},
 };
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 use {
     std::path::{Path, PathBuf},
     std::process::Command,
@@ -27,7 +32,7 @@ use {
 
 /// Makes a 1 s clip in a new temp folder with ffmpeg, from `input` (a lavfi source) and `output_args`;
 /// None, after saying so, without ffmpeg.
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 fn make_clip(dir: &Path, name: &str, input: &str, output_args: &[&str]) -> Option<PathBuf> {
     std::fs::create_dir_all(dir).unwrap();
     let clip = dir.join(name);
@@ -44,7 +49,7 @@ fn make_clip(dir: &Path, name: &str, input: &str, output_args: &[&str]) -> Optio
     Some(clip)
 }
 
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 fn temp_dir() -> PathBuf {
     std::env::temp_dir().join(format!("worship-badi-video-{}", std::process::id()))
 }
@@ -68,8 +73,8 @@ fn run(player: &mut Player, time: Duration, mut each: impl FnMut(&Player) -> boo
     Ok(polls)
 }
 
-// The players are AVFoundation and Media Foundation: elsewhere there is nothing to test.
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+// The players are AVFoundation, Media Foundation and GStreamer: elsewhere there is nothing to test.
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 fn main() {}
 
 #[cfg(target_os = "macos")]
@@ -289,7 +294,7 @@ fn main() {
 /// Opens `path` unmuted and plays it once to its end; how long it played, from when it had loaded.
 /// Loading includes opening the sound device: 0.5 to 2 s on a real PC, longer while it is busy, so
 /// it gets its own wait, as the video's does. Errors where the engine can't play it (no sound device).
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 fn play_to_end(path: &Path) -> anyhow::Result<(Player, Duration)> {
     let mut audio = Player::open_here(path, false)?;
     audio.set_muted(false);
@@ -303,7 +308,7 @@ fn play_to_end(path: &Path) -> anyhow::Result<(Player, Duration)> {
 
 /// Where a sound device is: an audio file played once, then again, paused and sought like a video;
 /// a video with sound; a looping audio file (background audio) dropped while it plays.
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 fn sound_checks(mut audio: Player, tone: &Path, dir: &Path, quiet: &[&str]) {
     let length = audio.duration().unwrap();
     assert!((length - 1.0).abs() < 0.1, "tone length {length}");
@@ -358,4 +363,255 @@ fn sound_checks(mut audio: Player, tone: &Path, dir: &Path, quiet: &[&str]) {
     let took = dropping.elapsed();
     println!("video: looping audio started over {loops} times in 2.2 s; dropped while playing in {took:?}");
     assert!(took < Duration::from_millis(500), "dropping a playing player took {took:?}");
+}
+
+/// Polls every 8 ms, as the app's ticker does, for `time`, calling `each` after every poll.
+#[cfg(target_os = "linux")]
+fn run(player: &mut Player, time: Duration, mut each: impl FnMut(&Player) -> bool) -> anyhow::Result<()> {
+    let start = Instant::now();
+    while start.elapsed() < time {
+        player.poll()?;
+        if !each(player) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(8));
+    }
+    Ok(())
+}
+
+/// The frame `player` shows, copied at `size` the way a view would.
+#[cfg(target_os = "linux")]
+fn copy(player: &Player, size: (u32, u32)) -> anyhow::Result<Vec<u8>> {
+    player.copy(size)
+}
+
+#[cfg(target_os = "linux")]
+fn main() {
+    // A run of this binary as a system with fewer GStreamer plugins (see `fewer_plugins`).
+    if let Some(case) = std::env::args().nth(1).and_then(|a| a.strip_prefix("--fewer-plugins=").map(str::to_string)) {
+        return fewer_plugins_child(&case);
+    }
+    // A system without GStreamer, or without its base plugins, starts without video.
+    if let Err(e) = video::gst() {
+        println!("video: skipped, GStreamer can't play video here: {e:#}");
+        return;
+    }
+    let dir = temp_dir();
+    let Some(clip) = make_clip(&dir, "clip.mp4", "testsrc=size=320x180:rate=30", &["-pix_fmt", "yuv420p"]) else { return };
+
+    // A first frame arrives and copies, opaque and not black, at the sizes it is drawn.
+    let mut player = Player::open_here(&clip, true).unwrap();
+    let opened = Instant::now();
+    run(&mut player, Duration::from_secs(5), |p| p.frames == 0).unwrap();
+    assert!(player.frames > 0, "no frame within 5 s");
+    println!("video: first frame after {:?}", opened.elapsed());
+    for size in [(320, 180), (160, 90), (64, 36)] {
+        let pixels = copy(&player, size).unwrap();
+        assert_eq!(pixels.len(), (size.0 * size.1 * 4) as usize);
+        let pixels = pixels.as_chunks::<4>().0;
+        assert!(pixels.iter().all(|px| px[3] == 255), "a see-through pixel at {size:?}");
+        assert!(pixels.iter().any(|px| px[..3] != [0, 0, 0]), "a black frame at {size:?}");
+    }
+
+    // The 1 s clip keeps playing through two loops without a visible stall.
+    let (first, mut longest, mut last, mut changed) = (player.frames, Duration::ZERO, player.frames, Instant::now());
+    run(&mut player, Duration::from_millis(2500), |p| {
+        if p.frames != last {
+            longest = longest.max(changed.elapsed());
+            (last, changed) = (p.frames, Instant::now());
+        }
+        true
+    })
+    .unwrap();
+    let frames = player.frames - first;
+    println!("video: {frames} new frames in 2.5 s, longest gap {longest:?}");
+    assert!(frames >= 60, "only {frames} new frames in 2.5 s at 30 fps");
+    assert!(longest < Duration::from_millis(150), "stalled {longest:?}");
+    drop(player);
+
+    // Media-bin videos: played once, they end on their last frame and report where they are.
+    let mut once = Player::open_here(&clip, false).unwrap();
+    run(&mut once, Duration::from_secs(5), |p| p.duration().is_none() || p.frames == 0).unwrap();
+    let length = once.duration().expect("no length within 5 s");
+    assert!((length - 1.0).abs() < 0.1, "length {length}");
+    once.pause();
+    let paused_at = once.position();
+    run(&mut once, Duration::from_millis(300), |_| true).unwrap();
+    assert!((once.position() - paused_at).abs() < 0.05, "moved while paused: {paused_at} → {}", once.position());
+    // Yet a seek while paused shows the frame it lands on as soon as the player is polled.
+    let shown = once.frames;
+    once.seek(0.5);
+    run(&mut once, Duration::from_secs(2), |p| p.frames == shown).unwrap();
+    assert!(once.frames > shown, "a seek while paused showed no new frame");
+    assert!(once.paused() && (once.position() - 0.5).abs() < 0.05, "paused seek at {} s", once.position());
+    once.play();
+    let started = Instant::now();
+    run(&mut once, Duration::from_millis(150), |_| true).unwrap();
+    assert!(once.ended() || once.position() >= 0.5, "didn't seek: at {} s", once.position());
+    run(&mut once, Duration::from_secs(3), |p| !p.ended()).unwrap();
+    assert!(once.ended(), "a 1 s clip played once never ended");
+    println!("video: played once to its end {:?} after seeking to 0.5 s", started.elapsed());
+    assert!(started.elapsed() < Duration::from_millis(900), "seeking to the middle didn't skip ahead");
+    assert_eq!(once.position(), length);
+    copy(&once, (320, 180)).expect("the last frame stays up");
+    // Play again after the end: from the start.
+    once.play();
+    run(&mut once, Duration::from_millis(300), |_| true).unwrap();
+    assert!(!once.ended() && once.position() < 0.5, "replay at {}", once.position());
+    drop(once);
+
+    // Lengths for the media bin; files that can't be played fail instead of staying black forever.
+    let ms = video::length_ms(&clip).unwrap();
+    assert!((900..=1100).contains(&ms), "length {ms} ms");
+    let garbage = dir.join("garbage.mp4");
+    std::fs::write(&garbage, "not a video").unwrap();
+    for bad in [garbage.as_path(), Path::new("/nonexistent/clip.mp4")] {
+        let length = video::length_ms(bad);
+        println!("video: the length of {} fails: {:?}", bad.display(), length.as_ref().map_err(|e| format!("{e:#}")));
+        assert!(length.is_err(), "{} has a length", bad.display());
+        let failed = Player::open_here(bad, true).and_then(|mut p| run(&mut p, Duration::from_secs(5), |_| true));
+        println!("video: {} fails: {:?}", bad.display(), failed.as_ref().map_err(|e| format!("{e:#}")));
+        assert!(failed.is_err(), "{} should fail", bad.display());
+    }
+    no_network(&dir);
+    fewer_plugins(&dir, &clip);
+
+    // Audio files go through the same pipeline, without a view. Without a sound device GStreamer plays
+    // into a silent sink, timed like a real one, so these run on CI too. Whoever runs this hears the
+    // tones, so they are short and quiet.
+    let quiet = ["-af", "volume=0.1", "-c:a", "aac"];
+    if let Some(tone) = make_clip(&dir, "tone.m4a", "sine=frequency=440", &quiet) {
+        let ms = video::length_ms(&tone).unwrap();
+        assert!((900..=1100).contains(&ms), "tone length {ms} ms");
+        match play_to_end(&tone) {
+            Ok((audio, took)) => {
+                println!("video: audio played to its end {took:?} after it loaded");
+                sound_checks(audio, &tone, &dir, &quiet);
+            }
+            Err(e) => println!("video: audio not played here (no sound device?): {e:#}"),
+        }
+    }
+    loop_with_sound(&dir, &quiet);
+
+    std::fs::remove_dir_all(&dir).unwrap();
+    println!("video: ok");
+}
+
+/// A media-bin video with sound, played again at its end: it goes round without stalling (playbin's
+/// gapless switch deadlocked on exactly this) and with its sound on.
+#[cfg(target_os = "linux")]
+fn loop_with_sound(dir: &Path, quiet: &[&str]) {
+    let both = "testsrc=size=320x180:rate=30[out0];sine=frequency=440[out1]";
+    let Some(clip) = make_clip(dir, "loop-sound.mp4", both, &[&["-pix_fmt", "yuv420p"], quiet].concat()) else { return };
+    let mut video = Player::open_here(&clip, true).unwrap();
+    video.set_muted(false);
+    run(&mut video, Duration::from_secs(5), |p| p.duration().is_none() || p.frames == 0).unwrap();
+    let (first, mut loops, mut at, mut longest, mut last, mut changed) =
+        (video.frames, 0, video.position(), Duration::ZERO, video.frames, Instant::now());
+    run(&mut video, Duration::from_millis(3300), |p| {
+        loops += u32::from(p.position() < at - 0.5);
+        at = p.position();
+        if p.frames != last {
+            longest = longest.max(changed.elapsed());
+            (last, changed) = (p.frames, Instant::now());
+        }
+        true
+    })
+    .unwrap();
+    let frames = video.frames - first;
+    println!("video: a looping video with sound started over {loops} times, {frames} new frames in 3.3 s, longest gap {longest:?}");
+    assert!(loops >= 2 && !video.ended(), "looping video with sound: {loops} loops, ended {}", video.ended());
+    assert!(frames >= 80 && longest < Duration::from_millis(150), "{frames} frames, stalled {longest:?}");
+    // Played once from here on: it ends at the end of this pass.
+    video.repeat = false;
+    run(&mut video, Duration::from_secs(3), |p| !p.ended()).unwrap();
+    assert!(video.ended(), "a looping video told to stop never ended");
+}
+
+/// A file that names something on a network (an HLS playlist dressed as an MP4) fails without any
+/// connection being made: the players only read local files.
+#[cfg(target_os = "linux")]
+fn no_network(dir: &Path) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let playlist = dir.join("playlist.mp4");
+    let segment = format!("http://127.0.0.1:{port}/segment.ts");
+    let text = format!("#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1.0,\n{segment}\n#EXTINF:1.0,\n{segment}\n#EXT-X-ENDLIST\n");
+    std::fs::write(&playlist, text).unwrap();
+    assert!(video::length_ms(&playlist).is_err(), "a playlist has a length");
+    let failed = Player::open_here(&playlist, false).and_then(|mut p| run(&mut p, Duration::from_secs(3), |_| true));
+    println!("video: a playlist fails: {:?}", failed.as_ref().map_err(|e| format!("{e:#}")));
+    assert!(failed.is_err(), "a playlist naming a server played");
+    std::thread::sleep(Duration::from_millis(200));
+    match listener.accept() {
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => println!("video: nothing connected to the network"),
+        other => panic!("a player connected to the network: {other:?}"),
+    }
+}
+
+/// The plugin folder of this system's GStreamer: the one holding its core elements.
+#[cfg(target_os = "linux")]
+fn plugin_dir() -> Option<PathBuf> {
+    ["/usr/lib/gstreamer-1.0", "/usr/lib64/gstreamer-1.0", "/usr/lib/x86_64-linux-gnu/gstreamer-1.0", "/usr/lib/aarch64-linux-gnu/gstreamer-1.0"]
+        .into_iter()
+        .map(PathBuf::from)
+        .find(|dir| dir.join("libgstcoreelements.so").exists())
+}
+
+/// This binary run again as a system with fewer plugins: only GStreamer's base and the MP4 demuxer, so
+/// no H.264 or AAC decoder (as a distribution without libav), and none at all.
+#[cfg(target_os = "linux")]
+fn fewer_plugins(dir: &Path, clip: &Path) {
+    let Some(system) = plugin_dir() else { return println!("video: plugin checks skipped, no GStreamer plugin folder found") };
+    let base = dir.join("base-plugins");
+    std::fs::create_dir_all(&base).unwrap();
+    let keep = ["coreelements", "playback", "app", "typefindfunctions", "videoconvertscale", "audioconvert", "audioresample", "volume", "autodetect", "isomp4", "pbtypes"];
+    for name in keep {
+        let file = format!("libgst{name}.so");
+        if system.join(&file).exists() {
+            std::os::unix::fs::symlink(system.join(&file), base.join(&file)).unwrap();
+        }
+    }
+    let tone = make_clip(dir, "tone-nolibav.m4a", "sine=frequency=440", &["-af", "volume=0.1", "-c:a", "aac"]).unwrap();
+    for (case, plugins) in [("no-decoder", base.as_path()), ("none", dir.join("no-plugins").as_path())] {
+        std::fs::create_dir_all(plugins).unwrap();
+        let output = Command::new(std::env::current_exe().unwrap())
+            .arg(format!("--fewer-plugins={case}"))
+            .args([clip, &tone])
+            .env("GST_PLUGIN_SYSTEM_PATH_1_0", plugins)
+            .env("GST_PLUGIN_PATH_1_0", "")
+            .env("GST_PLUGIN_PATH", "")
+            .env("GST_REGISTRY_1_0", dir.join(format!("registry-{case}.bin")))
+            .output()
+            .unwrap();
+        print!("{}", String::from_utf8_lossy(&output.stdout));
+        assert!(output.status.success(), "{case}: {}", String::from_utf8_lossy(&output.stderr));
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn fewer_plugins_child(case: &str) {
+    let args = std::env::args().skip(2).map(PathBuf::from).collect::<Vec<_>>();
+    let (clip, tone) = (&args[0], &args[1]);
+    if case == "none" {
+        let error = video::gst().err().expect("GStreamer loads without its plugins");
+        println!("video: without plugins: {error:#}");
+        assert!(format!("{error:#}").contains("plugins are missing"), "{error:#}");
+        assert!(Player::open_here(clip, false).is_err() && video::length_ms(clip).is_err());
+        return;
+    }
+    video::gst().unwrap();
+    for file in [clip, tone] {
+        let length = video::length_ms(file).expect_err("a file without a decoder has a length");
+        println!("video: without libav, the length of {} fails: {length:#}", file.file_name().unwrap().display());
+        assert!(format!("{length:#}").contains("no decoder"), "{length:#}");
+        // Played anyway (from a service package), it fails promptly with the same reason.
+        let started = Instant::now();
+        let mut player = Player::open_here(file, false).unwrap();
+        let error = run(&mut player, Duration::from_secs(5), |_| true).expect_err("a file without a decoder played");
+        assert!(format!("{error:#}").contains("no decoder"), "{error:#}");
+        println!("video: without libav, {} fails after {:?}: {error:#}", file.file_name().unwrap().display(), started.elapsed());
+        assert!(started.elapsed() < Duration::from_secs(3), "failing took {:?}", started.elapsed());
+    }
 }

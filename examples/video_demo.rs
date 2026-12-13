@@ -10,17 +10,21 @@ mod video;
 #[allow(dead_code)]
 #[path = "../src/video_windows.rs"]
 mod video;
+#[cfg(target_os = "linux")]
+#[allow(dead_code)]
+#[path = "../src/video_linux.rs"]
+mod video;
 
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 use {gpui_kit::*, std::path::PathBuf, std::time::Duration};
 
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 struct Demo {
     path: PathBuf,
     hidden: bool,
 }
 
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 impl Render for Demo {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.hidden {
@@ -45,11 +49,11 @@ impl Render for Demo {
     }
 }
 
-// The players are AVFoundation and Media Foundation: elsewhere there is nothing to show.
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+// The players are AVFoundation, Media Foundation and GStreamer: elsewhere there is nothing to show.
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 fn main() {}
 
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 fn main() {
     let path = PathBuf::from(std::env::args().nth(1).expect("usage: video_demo <video file>"));
     gpui_kit::application().run(move |cx| {

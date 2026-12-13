@@ -1,7 +1,8 @@
 //! Linux: the locale environment variables and glibc's locale data for the language and the clock,
 //! jiff (already in the tree via GPUI) for the time zone, a Unix socket for one running copy, and
-//! wlr-layer-shell surfaces for outputs on Wayland. Video, PDF slides and speech are off; print
-//! works through the portable writer (docs/agents/platform.md).
+//! wlr-layer-shell surfaces for outputs on Wayland. Video and audio play through GStreamer when it is
+//! installed (`src/video_linux.rs`); PDF slides and speech are off; print works through the portable
+//! writer (docs/agents/platform.md).
 use super::{DateStyle, instance};
 use anyhow::{Result, bail};
 use gpui_kit::*;
@@ -11,12 +12,18 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub const SPEECH: bool = false;
-pub const VIDEO: bool = false;
+/// Built with the GStreamer backend; whether GStreamer is installed is known only at run time: `video_plays`.
+pub const VIDEO: bool = true;
 pub const PDF_SLIDES: bool = false;
 /// Print hand-outs as PDF (cosmic-text and krilla, `src/operator/print/pdf_portable.rs`).
 pub const PRINT: bool = true;
 /// The family hand-outs print in; cosmic-text falls back through the installed fonts without it.
 pub const UI_FONT_FAMILY: &str = "Noto Sans";
+
+/// Whether videos and audio play: GStreamer and its base plugins load (once, on the first call).
+pub fn video_plays() -> bool {
+    VIDEO && crate::video::available()
+}
 
 /// Keys as Ctrl+Shift+O and neutral words, as on Windows.
 pub const MAC_CONVENTIONS: bool = false;

@@ -56,8 +56,9 @@ windows-core = "0.62.2"
 raw-window-handle = "0.6.2"
 
 # Already in the tree via GPUI's Linux backend (same versions). src/platform/linux.rs: jiff gives the local time zone
-# (TZ, else /etc/localtime); libc reads glibc's locale data (newlocale, nl_langinfo_l) and the user id; wayland-client
-# asks the compositor once whether it has wlr-layer-shell, which outputs cover their display with.
+# (TZ, else /etc/localtime); libc reads glibc's locale data (newlocale, nl_langinfo_l) and the user id, and loads
+# GStreamer at run time for src/video_linux.rs (dlopen, so a system without it still starts); wayland-client asks the
+# compositor once whether it has wlr-layer-shell, which outputs cover their display with.
 [target.'cfg(target_os = "linux")'.dependencies]
 jiff = "1.1.1"
 libc = "0.2.191"

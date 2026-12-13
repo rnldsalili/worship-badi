@@ -1,0 +1,1366 @@
+//! `video.rs` for Linux (picked in main.rs): videos and audio played by GStreamer's `playbin`. Muted,
+//! looping backgrounds, and media-bin videos played once per showing ("take"), whose sound only the
+//! output turns on; the same `Player` plays the media bin's audio files, without a view. Same public API
+//! as the macOS `video.rs`.
+//!
+//! GStreamer is loaded at run time (`dlopen`), never linked: a system without it, or without the plugins
+//! a file needs, still starts the app. Then `available` is false (videos and audio are refused, as where
+//! `platform::VIDEO` is false) or that file fails with the reason. Loading also lowers every network
+//! source and streaming demuxer to rank none, so nothing a file names can make GStreamer fetch a URI:
+//! the players only ever open the local file they are given (`lock_out_network`).
+//!
+//! Pipeline: `playbin` on a `file://` URI, its video sink an `appsink` asking for BGRA at the video's
+//! size, its audio sink the system's default (`autoaudiosink`: PipeWire, PulseAudio or ALSA, a silent
+//! fake sink without a sound device). Backgrounds (take 0, never heard) leave audio out altogether.
+//! Looping is a segment seek: at the end of each pass GStreamer posts `SEGMENT_DONE` instead of EOS, and the
+//! bus's sync handler asks for the start again, without a flush, from GStreamer's own thread, so the next
+//! pass follows on without a gap. (Not `about-to-finish`, playbin's gapless switch: with a file that has
+//! both video and sound it deadlocks at the end, every time, with GStreamer 1.28.) Mute and volume are
+//! `playbin`'s.
+//!
+//! Threads: GStreamer decodes and plays on its own threads. The appsink's callbacks run on one of them
+//! and only store the newest sample and count it; everything else, including reading the bus (errors,
+//! the end, missing plugins, loading), runs on GPUI's main thread when it polls. `length_ms` runs on a
+//! background thread with a `GstDiscoverer` of its own.
+//!
+//! Frames: as on Windows, a ticker polls every player every 8 ms and redraws only the views that drew
+//! an older frame (and, about once a second, those of a paused or ended video: `KEEP_ALIVE`). A view
+//! copies the newest frame at the size it is drawn, never larger than the video, into a GPUI
+//! `RenderImage` (BGRA, so the bytes go in as they are): the video's own frame, or a box-filtered
+//! smaller copy for previews and thumbnails, which refresh at about 15 frames a second
+//! ([video_frame.rs](video_frame.rs)). No `crate::` paths: `tests/video.rs` and
+//! `examples/video_demo.rs` include this file with `#[path]`.
+use anyhow::{Context as _, Result, anyhow, bail, ensure};
+use gpui_kit::*;
+use std::collections::HashMap;
+use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_void};
+use std::path::{Path, PathBuf};
+use std::ptr::{null, null_mut};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+#[path = "video_frame.rs"]
+mod frame;
+use frame::{Viewers, copy_size, pack_rows, refresh_every};
+
+/// Players nobody has drawn for this long are stopped and dropped; so are copies at a size nobody drew.
+const IDLE: Duration = Duration::from_secs(3);
+/// How often every player is asked for a new frame: under half a 60 fps frame.
+const TICK: Duration = Duration::from_millis(8);
+/// Sizes a player keeps copies at; drawing at a new one past this drops the one drawn longest ago.
+const MAX_TARGETS: usize = 6;
+/// How often the views of a player nobody drew lately are redrawn all the same: paused, ended or under
+/// Black (`keep`), no new frame redraws them, and without this the idle check would drop it and the
+/// next draw start it over.
+const KEEP_ALIVE: Duration = Duration::from_secs(1);
+/// A file that hasn't loaded by then fails, rather than leaving its player waiting forever.
+const LOAD_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long `length_ms` may read a file.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
+const NOT_MEDIA: &str = "it isn't a video or audio file this system can read";
+/// Said whenever a file needs a plugin this system lacks.
+const NO_DECODER: &str = "this system has no decoder for it";
+const INSTALL: &str =
+    "install GStreamer's good, bad and libav plugins; with those, convert it to an MP4 with H.264 video and AAC audio";
+
+/// The current frame of the video at `path`, scaled to cover the parent and cropped to it.
+/// Redraws the calling view when a new frame is ready. Every caller showing the same file
+/// shares one player, so the output and the operator's previews show the same frame.
+/// Black until the first frame is decoded, and black if the file can't be played.
+/// Players nobody has drawn for a few seconds are stopped and dropped.
+pub fn video_layer(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement {
+    media_video(path, 0, true, ObjectFit::Cover, window, cx)
+}
+
+/// `video_layer` for one showing of a media-bin video: `take` names the showing (0 = the shared,
+/// muted background player), so the output and the LIVE preview share its player while a new
+/// showing starts over. `repeat` plays it again at its end, else it holds its last frame. It is
+/// muted unless `set_sound` names it.
+pub fn media_video(path: &Path, take: u64, repeat: bool, fit: ObjectFit, _window: &mut Window, _cx: &mut App) -> AnyElement {
+    let path = path.to_path_buf();
+    // The frame is copied once layout knows the size it is drawn at.
+    let picture = canvas(
+        move |bounds, window, cx| current_frame(&path, take, repeat, bounds, fit, window, cx),
+        |bounds, frame, window, _| {
+            if let Some((image, at)) = frame
+                && let Err(e) = window.paint_image(bounds, at, Corners::default(), image, 0, false)
+            {
+                log::error!("can't draw a video frame: {e:#}");
+            }
+        },
+    );
+    div().size_full().overflow_hidden().bg(black()).child(picture.size_full()).into_any_element()
+}
+
+/// For a view that shows `media_video(path, take, repeat, …)` but draws nothing of it now (Black covers
+/// it): its player plays on (opened if needed), so it is where it should be when the view draws it
+/// again. The ticker redraws the view about once a second (`KEEP_ALIVE`), never for a new frame.
+pub fn keep(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: &mut App) {
+    let view = (window.window_handle().window_id(), window.current_view());
+    let players = cx.default_global::<Players>();
+    let key = players.key(path, take);
+    let loud = players.sound.as_ref() == Some(&key);
+    let entry = players.map.entry(key).or_insert_with(|| Entry::open(path, take, repeat));
+    entry.drawn = Instant::now();
+    let Some(player) = &mut entry.player else { return };
+    player.repeat = repeat;
+    player.set_muted(!loud);
+    entry.viewers.keep(view, Instant::now());
+    if !std::mem::replace(&mut players.ticking, true) {
+        tick(cx);
+    }
+}
+
+/// The one player allowed to make a sound: the media video the output shows, by path and take.
+/// Every other player is muted at once.
+pub fn set_sound(sound: Option<(&Path, u64)>, cx: &mut App) {
+    let players = cx.default_global::<Players>();
+    let sound = sound.map(|(path, take)| players.key(path, take));
+    for (k, entry) in &mut players.map {
+        if let Some(player) = &mut entry.player {
+            player.set_muted(Some(k) != sound.as_ref());
+        }
+    }
+    players.sound = sound;
+}
+
+/// Where the shared player of `path`'s showing `take` is, and how long the file is, in seconds.
+/// None until it has loaded, or when nobody draws it.
+pub fn progress(path: &Path, take: u64, cx: &App) -> Option<(f64, f64)> {
+    let players = cx.try_global::<Players>()?;
+    let path = players.canonical.get(path).cloned().unwrap_or_else(|| canonical(path));
+    let player = players.map.get(&(path, take))?.player.as_ref()?;
+    Some((player.position(), player.duration()?))
+}
+
+/// A video's or audio file's length in ms (0 when the file doesn't say). Errors when GStreamer is
+/// missing, or can't read the file or has no decoder for part of it, so the media bin refuses it at
+/// once. Blocks while it reads the file: run it off the main thread.
+pub fn length_ms(path: &Path) -> Result<u64> {
+    let gst = gst()?;
+    let uri = file_uri(gst, path)?;
+    let mut error = null_mut();
+    // SAFETY: plain GStreamer calls with valid arguments; the discoverer and its result are unreffed
+    // before returning, and the error is freed by `take_error`.
+    unsafe {
+        let discoverer = (gst.discoverer_new)(PROBE_TIMEOUT.as_nanos() as u64, &mut error);
+        if discoverer.is_null() {
+            bail!("GStreamer can't read files: {}", take_error(gst, error));
+        }
+        let info = (gst.discoverer_discover_uri)(discoverer, uri.as_ptr(), &mut error);
+        (gst.object_unref)(discoverer);
+        let kind = classify(gst, error);
+        let reason = take_error(gst, error);
+        if info.is_null() {
+            bail!("GStreamer can't read the file: {reason}");
+        }
+        let result = (gst.discoverer_info_get_result)(info);
+        let length = (gst.discoverer_info_get_duration)(info);
+        let missing = c_strings((gst.discoverer_info_get_missing_elements_installer_details)(info))
+            .iter()
+            // "gstreamer|1.0|app|H.265 (Main Profile) decoder|decoder-video/x-h265, …": the 4th field.
+            .filter_map(|detail| detail.split('|').nth(3).map(str::to_string))
+            .collect::<Vec<_>>();
+        (gst.object_unref)(info);
+        match result {
+            DISCOVERER_OK => Ok(if length == u64::MAX { 0 } else { length / 1_000_000 }),
+            DISCOVERER_MISSING_PLUGINS => bail!("{NO_DECODER} ({}): {INSTALL}", missing.join(", ")),
+            DISCOVERER_TIMEOUT => bail!("reading the file took too long"),
+            _ if kind == Failure::NotFound || !path.exists() => bail!("the file is missing"),
+            _ if kind == Failure::NotMedia => bail!("{NOT_MEDIA}"),
+            _ => bail!("GStreamer can't read the file: {reason}"),
+        }
+    }
+}
+
+/// Whether GStreamer and its base plugins load here: false where `length_ms` and every player fail at
+/// once. Loads them on the first call (tens of milliseconds; longer the first time GStreamer runs on
+/// this system, while it builds its plugin registry), so call it from where a short wait is fine.
+pub fn available() -> bool {
+    gst().is_ok()
+}
+
+fn canonical(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// What a view draws for the shared player of `path` and `take` at `bounds`: the newest frame copied
+/// at that size, and where it goes. Opens the player if needed and starts the ticker.
+fn current_frame(
+    path: &Path,
+    take: u64,
+    repeat: bool,
+    bounds: Bounds<Pixels>,
+    fit: ObjectFit,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<(Arc<RenderImage>, Bounds<Pixels>)> {
+    let view = (window.window_handle().window_id(), window.current_view());
+    let scale = window.scale_factor();
+    let players = cx.default_global::<Players>();
+    let key = players.key(path, take);
+    let loud = players.sound.as_ref() == Some(&key);
+    let entry = players.map.entry(key).or_insert_with(|| Entry::open(path, take, repeat));
+    entry.drawn = Instant::now();
+    let (mut freed, mut redraw) = (vec![], vec![]);
+    let shown = entry.show(view, bounds, &fit, scale, repeat, loud, &mut freed).unwrap_or_else(|e| {
+        log_error(path, &e);
+        let (images, views) = entry.fail();
+        freed.extend(images);
+        redraw = views;
+        None
+    });
+    let start = entry.player.is_some() && !std::mem::replace(&mut players.ticking, true);
+    for image in freed {
+        cx.drop_image(image, Some(window));
+    }
+    for view in redraw {
+        cx.notify(view);
+    }
+    if start {
+        tick(cx);
+    }
+    shown
+}
+
+/// While any player lives: every `TICK`, polls each player, redraws the views due a newer frame and
+/// drops players and copies nobody drew for `IDLE`. Stops when no player is left.
+fn tick(cx: &mut App) {
+    cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor().timer(TICK).await;
+            let ticking = cx.update(|cx| {
+                let players = cx.global_mut::<Players>();
+                let (mut freed, mut redraw) = (vec![], vec![]);
+                players.map.retain(|(path, _), entry| {
+                    // Failed entries stay, so each bad file is logged once.
+                    if entry.player.is_some() && entry.drawn.elapsed() >= IDLE {
+                        freed.extend(entry.targets.drain(..).filter_map(|t| t.image));
+                        return false;
+                    }
+                    entry.tick(path, &mut freed, &mut redraw);
+                    true
+                });
+                players.ticking = players.map.values().any(|e| e.player.is_some());
+                let ticking = players.ticking;
+                for image in freed {
+                    cx.drop_image(image, None);
+                }
+                for view in redraw {
+                    cx.notify(view);
+                }
+                ticking
+            });
+            if !ticking {
+                break;
+            }
+        }
+    })
+    .detach();
+}
+
+fn log_error(path: &Path, e: &anyhow::Error) {
+    log::error!("can't play video {}: {e:#}", path.display());
+}
+
+type ViewId = (WindowId, EntityId);
+
+#[derive(Default)]
+struct Players {
+    /// By canonical path and take (0 = backgrounds).
+    map: HashMap<(PathBuf, u64), Entry>,
+    /// The player `set_sound` let make a sound.
+    sound: Option<(PathBuf, u64)>,
+    ticking: bool,
+    /// Each path asked for, canonical: views ask at the frame rate, and resolving a path reads the disk.
+    canonical: HashMap<PathBuf, PathBuf>,
+}
+
+impl Global for Players {}
+
+impl Players {
+    /// The map's key for `path`'s showing `take`: by canonical path, so two spellings of one file
+    /// share a player.
+    fn key(&mut self, path: &Path, take: u64) -> (PathBuf, u64) {
+        if let Some(canonical) = self.canonical.get(path) {
+            return (canonical.clone(), take);
+        }
+        // Themes and the media bin name a handful of files: past that, start over rather than grow.
+        if self.canonical.len() >= 64 {
+            self.canonical.clear();
+        }
+        let resolved = canonical(path);
+        self.canonical.insert(path.to_path_buf(), resolved.clone());
+        (resolved, take)
+    }
+}
+
+struct Entry {
+    /// None: the file can't be played (already logged).
+    player: Option<Player>,
+    drawn: Instant,
+    /// The sizes the video is drawn at, each with its newest copy.
+    targets: Vec<Target>,
+    viewers: Viewers<ViewId>,
+}
+
+impl Default for Entry {
+    fn default() -> Self {
+        Entry { player: None, drawn: Instant::now(), targets: Vec::new(), viewers: Viewers::default() }
+    }
+}
+
+impl Entry {
+    /// Plays `path`; a file that can't be opened is logged and stays black. Take 0 (backgrounds,
+    /// previews, thumbnails) is never heard, so it decodes no sound at all.
+    fn open(path: &Path, take: u64, repeat: bool) -> Self {
+        let player = Player::open(path, repeat, take != 0);
+        Entry { player: player.inspect_err(|e| log_error(path, e)).ok(), ..Entry::default() }
+    }
+
+    /// The image `view` draws at `bounds` and where: the copy at that size, refreshed when a newer frame
+    /// is ready and the copy may refresh. Images it replaces go to `freed`. None while the file loads.
+    #[allow(clippy::too_many_arguments)]
+    fn show(
+        &mut self,
+        view: ViewId,
+        bounds: Bounds<Pixels>,
+        fit: &ObjectFit,
+        scale: f32,
+        repeat: bool,
+        loud: bool,
+        freed: &mut Vec<Arc<RenderImage>>,
+    ) -> Result<Option<(Arc<RenderImage>, Bounds<Pixels>)>> {
+        let Some(player) = &mut self.player else { return Ok(None) };
+        player.repeat = repeat;
+        player.set_muted(!loud);
+        let Some((width, height)) = player.video_size()? else {
+            // Still loading: redrawn once the first frame is ready.
+            self.viewers.drew(view, 0, Instant::now(), Duration::ZERO);
+            return Ok(None);
+        };
+        if bounds.size.width <= px(0.) || bounds.size.height <= px(0.) {
+            return Ok(None);
+        }
+        let at = fit.get_bounds(bounds, size(DevicePixels(width as i32), DevicePixels(height as i32)));
+        let copy = copy_size((width, height), (f32::from(at.size.width) * scale, f32::from(at.size.height) * scale));
+        let ix = match self.targets.iter().position(|t| t.size == copy) {
+            Some(ix) => ix,
+            None => {
+                if self.targets.len() >= MAX_TARGETS
+                    && let Some(oldest) = (0..self.targets.len()).min_by_key(|&i| self.targets[i].drawn)
+                {
+                    freed.extend(self.targets.swap_remove(oldest).image);
+                }
+                self.targets.push(Target::new(copy));
+                self.targets.len() - 1
+            }
+        };
+        let target = &mut self.targets[ix];
+        let now = Instant::now();
+        target.drawn = now;
+        let every = refresh_every(copy);
+        // A new copy's first frame comes at once; after that, small copies wait their turn.
+        if player.frames > target.frame && (target.image.is_none() || now.duration_since(target.made) >= every) {
+            let pixels = player.copy(copy)?;
+            let frame = image::RgbaImage::from_raw(copy.0, copy.1, pixels).context("a frame of the wrong size")?;
+            freed.extend(target.image.replace(Arc::new(RenderImage::new([image::Frame::new(frame)]))));
+            (target.frame, target.made) = (player.frames, now);
+        }
+        self.viewers.drew(view, target.frame, now, every);
+        Ok(target.image.clone().map(|image| (image, at)))
+    }
+
+    /// The ticker's part: polls the player, then asks for the views due a newer frame to be redrawn and
+    /// lets go of copies nobody drew lately.
+    fn tick(&mut self, path: &Path, freed: &mut Vec<Arc<RenderImage>>, redraw: &mut Vec<EntityId>) {
+        let Some(player) = &mut self.player else { return };
+        if let Err(e) = player.poll() {
+            log_error(path, &e);
+            let (images, views) = self.fail();
+            freed.extend(images);
+            redraw.extend(views);
+            return;
+        }
+        redraw.extend(self.viewers.due(player.frames, Instant::now()).into_iter().map(|(_, view)| view));
+        // No new frame (paused, ended, still loading): redrawn now and then, its views keep it.
+        if self.drawn.elapsed() >= KEEP_ALIVE {
+            redraw.extend(self.viewers.take().into_iter().map(|(_, view)| view));
+        }
+        self.targets.retain_mut(|t| {
+            let keep = t.drawn.elapsed() < IDLE;
+            if !keep {
+                freed.extend(t.image.take());
+            }
+            keep
+        });
+    }
+
+    /// Gives up on the file: no player, no copies; the views that drew it redraw black.
+    fn fail(&mut self) -> (Vec<Arc<RenderImage>>, Vec<EntityId>) {
+        self.player = None;
+        let images = self.targets.drain(..).filter_map(|t| t.image).collect();
+        (images, self.viewers.take().into_iter().map(|(_, view)| view).collect())
+    }
+}
+
+/// One size a video is drawn at, with the image of its newest copy.
+struct Target {
+    size: (u32, u32),
+    image: Option<Arc<RenderImage>>,
+    /// The player's frame the image shows (0: none yet).
+    frame: u64,
+    made: Instant,
+    drawn: Instant,
+}
+
+impl Target {
+    fn new(size: (u32, u32)) -> Self {
+        Target { size, image: None, frame: 0, made: Instant::now(), drawn: Instant::now() }
+    }
+}
+
+/// A `playbin` playing one file, muted until told otherwise. Looping, each pass asks for the next before it
+/// ends (`segment_done`); played once, it holds its last frame at the end.
+pub(crate) struct Player {
+    gst: &'static Gst,
+    playbin: *mut c_void,
+    bus: *mut c_void,
+    /// What the streaming threads hand over.
+    shared: Arc<Shared>,
+    /// Plays again from the start at the end.
+    pub(crate) repeat: bool,
+    muted: bool,
+    paused: bool,
+    /// The file's length in seconds, once loaded.
+    length: Option<f64>,
+    /// Played once to its end: it holds there until `play`.
+    ended: bool,
+    /// New frames the video has had so far.
+    pub(crate) frames: u64,
+    /// The newest frame.
+    frame: Option<Sample>,
+    opened: Instant,
+    /// Whether a video stream plays, once loaded.
+    has_video: Option<bool>,
+    /// What the file needs that this system lacks, as GStreamer names it ("H.265 (Main Profile) decoder").
+    missing: Vec<String>,
+    /// The last seek asked for segments: each pass ends with `SEGMENT_DONE`, not EOS.
+    looping: std::cell::Cell<bool>,
+}
+
+/// What the streaming threads share with the player.
+struct Shared {
+    gst: &'static Gst,
+    /// The newest sample the appsink was given, until the main thread takes it.
+    sample: Mutex<Option<Sample>>,
+    /// Samples given so far.
+    frames: AtomicU64,
+    /// Start a pass again at its end.
+    repeat: AtomicBool,
+    /// The pipeline, whose own `SEGMENT_DONE` starts the next pass.
+    playbin: std::sync::atomic::AtomicPtr<c_void>,
+}
+
+impl Player {
+    /// Opens `path` and starts it playing, muted, with its sound. Call it on the main thread, where it
+    /// is polled.
+    pub(crate) fn open_here(path: &Path, repeat: bool) -> Result<Self> {
+        Self::open(path, repeat, true)
+    }
+
+    /// `open_here`; without `sound`, no sound is decoded or played, whatever `set_muted` says.
+    fn open(path: &Path, repeat: bool, sound: bool) -> Result<Self> {
+        let gst = gst()?;
+        let uri = file_uri(gst, path)?;
+        let shared = Arc::new(Shared {
+            gst,
+            sample: Mutex::new(None),
+            frames: AtomicU64::new(0),
+            repeat: AtomicBool::new(repeat),
+            playbin: Default::default(),
+        });
+        // SAFETY: plain GStreamer calls with valid arguments, each property given the type it is
+        // declared with. The callbacks get a strong reference to `shared` each, released by the destroy
+        // notifications when the elements go.
+        unsafe {
+            let playbin = (gst.element_factory_make)(c"playbin".as_ptr(), null());
+            ensure!(!playbin.is_null(), "GStreamer has no playbin: install its base plugins");
+            (gst.object_ref_sink)(playbin);
+            shared.playbin.store(playbin, Ordering::Release);
+            // Made first, so a player that fails below is stopped and freed by `drop`.
+            let mut player = Player {
+                gst,
+                playbin,
+                bus: (gst.element_get_bus)(playbin),
+                shared: shared.clone(),
+                repeat,
+                muted: true,
+                paused: false,
+                length: None,
+                ended: false,
+                frames: 0,
+                frame: None,
+                opened: Instant::now(),
+                has_video: None,
+                missing: Vec::new(),
+                looping: std::cell::Cell::new(false),
+            };
+            let sink = (gst.element_factory_make)(c"appsink".as_ptr(), null());
+            ensure!(!sink.is_null(), "GStreamer has no appsink: install its base plugins");
+            let caps = (gst.caps_from_string)(c"video/x-raw,format=BGRA,pixel-aspect-ratio=1/1".as_ptr());
+            (gst.object_set)(sink, c"caps".as_ptr(), caps, null::<c_char>());
+            (gst.mini_object_unref)(caps);
+            // Frames are taken as they are due; keep no extra reference to the last one.
+            (gst.object_set)(sink, c"enable-last-sample".as_ptr(), 0 as c_int, null::<c_char>());
+            let callbacks = AppSinkCallbacks {
+                eos: null(),
+                new_preroll: Some(new_preroll),
+                new_sample: Some(new_sample),
+                new_event: null(),
+                propose_allocation: null(),
+                reserved: [null_mut(); 2],
+            };
+            let data = Arc::into_raw(shared.clone()).cast_mut().cast();
+            (gst.app_sink_set_callbacks)(sink, &callbacks, data, Some(release_shared));
+            let flags = PLAY_FLAG_VIDEO | PLAY_FLAG_SOFT_VOLUME | PLAY_FLAG_DEINTERLACE | if sound { PLAY_FLAG_AUDIO } else { 0 };
+            (gst.object_set)(playbin, c"flags".as_ptr(), flags, null::<c_char>());
+            (gst.object_set)(playbin, c"video-sink".as_ptr(), sink, null::<c_char>());
+            (gst.object_set)(playbin, c"mute".as_ptr(), 1 as c_int, null::<c_char>());
+            (gst.object_set)(playbin, c"uri".as_ptr(), uri.as_ptr(), null::<c_char>());
+            // The system's clock, not the sound card's: the sound card's stops for a moment where a looping
+            // file with sound starts over (its decoder drains), and the picture, timed by it, stalled 75–150 ms.
+            let clock = (gst.system_clock_obtain)();
+            (gst.pipeline_use_clock)(playbin, clock);
+            (gst.object_unref)(clock);
+            if !player.bus.is_null() {
+                let data = Arc::into_raw(shared.clone()).cast_mut().cast();
+                (gst.bus_set_sync_handler)(player.bus, Some(segment_done), data, Some(release_shared));
+            }
+            let handler = element_setup as unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void);
+            (gst.signal_connect_data)(playbin, c"element-setup".as_ptr(), handler as *const c_void, null_mut(), None, 0);
+            // Loads in the background, paused: `poll` notices when it has (and then, looping, starts the
+            // first pass as a segment and plays), or why not.
+            if (gst.element_set_state)(playbin, STATE_PAUSED) == STATE_CHANGE_FAILURE {
+                player.poll()?;
+                bail!("GStreamer can't play the file");
+            }
+            Ok(player)
+        }
+    }
+
+    /// Takes the newest frame, and notices loading, the end and failure. Errors if the file can't be
+    /// played.
+    pub(crate) fn poll(&mut self) -> Result<()> {
+        let gst = self.gst;
+        self.shared.repeat.store(self.repeat, Ordering::Relaxed);
+        let mut failed = None;
+        let mut loaded = false;
+        // SAFETY: plain GStreamer calls; each message is read while held and unreffed after.
+        unsafe {
+            let wanted =
+                MESSAGE_EOS | MESSAGE_SEGMENT_DONE | MESSAGE_ERROR | MESSAGE_WARNING | MESSAGE_ELEMENT | MESSAGE_ASYNC_DONE;
+            loop {
+                let message = (gst.bus_pop_filtered)(self.bus, wanted);
+                if message.is_null() {
+                    break;
+                }
+                match (*message.cast::<Message>()).kind {
+                    MESSAGE_ERROR if failed.is_none() => {
+                        let (mut error, mut debug) = (null_mut(), null_mut());
+                        (gst.message_parse_error)(message, &mut error, &mut debug);
+                        let debug = take_string(gst, debug);
+                        failed = Some((classify(gst, error), take_error(gst, error), debug));
+                    }
+                    MESSAGE_WARNING => {
+                        let (mut error, mut debug) = (null_mut(), null_mut());
+                        (gst.message_parse_warning)(message, &mut error, &mut debug);
+                        let debug = take_string(gst, debug);
+                        log::warn!("video: {} ({debug})", take_error(gst, error));
+                    }
+                    MESSAGE_ELEMENT if (gst.is_missing_plugin_message)(message) != 0 => {
+                        let what = take_string(gst, (gst.missing_plugin_message_get_description)(message));
+                        log::warn!("video: GStreamer is missing {what}");
+                        self.missing.push(what);
+                    }
+                    MESSAGE_ASYNC_DONE => loaded = true,
+                    // Played to its end with repeat on: started over by `segment_done` when looping, else here.
+                    MESSAGE_EOS | MESSAGE_SEGMENT_DONE if self.repeat => {
+                        if !self.looping.get() {
+                            self.seek_to(0.0);
+                        }
+                    }
+                    MESSAGE_EOS | MESSAGE_SEGMENT_DONE => self.ended = true,
+                    _ => {}
+                }
+                (gst.mini_object_unref)(message);
+            }
+        }
+        if let Some((kind, error, debug)) = failed {
+            log::debug!("video: {error} ({debug})");
+            bail!(self.describe(kind, &error));
+        }
+        if self.length.is_none() {
+            if loaded {
+                let length = self.query(true).filter(|l| *l > 0.0);
+                self.length = Some(length.context("the file has no duration")?);
+                let mut videos: c_int = 0;
+                // SAFETY: `n-video` is a gint property, read into a gint.
+                unsafe { (gst.object_get)(self.playbin, c"n-video".as_ptr(), &mut videos as *mut c_int, null::<c_char>()) };
+                self.has_video = Some(videos > 0);
+                if self.repeat {
+                    self.seek_to(0.0);
+                }
+                if !self.paused {
+                    self.set_state(STATE_PLAYING);
+                }
+            } else if self.opened.elapsed() >= LOAD_TIMEOUT {
+                bail!("it didn't load within {} s", LOAD_TIMEOUT.as_secs());
+            }
+        }
+        let frames = self.shared.frames.load(Ordering::Acquire);
+        if frames != self.frames
+            && let Some(sample) = self.shared.sample.lock().unwrap_or_else(|e| e.into_inner()).take()
+        {
+            self.frame = Some(sample);
+            self.frames = frames;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn set_muted(&mut self, muted: bool) {
+        if muted != self.muted {
+            self.muted = muted;
+            // SAFETY: `mute` is a gboolean property.
+            unsafe { (self.gst.object_set)(self.playbin, c"mute".as_ptr(), c_int::from(muted), null::<c_char>()) };
+        }
+    }
+
+    /// 0 (silent) to 1 (the file's own level).
+    pub(crate) fn set_volume(&self, volume: f32) {
+        let volume = f64::from(volume.clamp(0.0, 1.0));
+        // SAFETY: `volume` is a gdouble property.
+        unsafe { (self.gst.object_set)(self.playbin, c"volume".as_ptr(), volume, null::<c_char>()) };
+    }
+
+    pub(crate) fn paused(&self) -> bool {
+        self.paused
+    }
+
+    pub(crate) fn ended(&self) -> bool {
+        self.ended
+    }
+
+    pub(crate) fn pause(&mut self) {
+        self.paused = true;
+        self.set_state(STATE_PAUSED);
+    }
+
+    /// Plays on; at the end of a file played once, from the start again.
+    pub(crate) fn play(&mut self) {
+        self.paused = false;
+        if std::mem::take(&mut self.ended) {
+            self.seek_to(0.0);
+        }
+        self.set_state(STATE_PLAYING);
+    }
+
+    /// Seconds into the file; its length once it has played to the end.
+    pub(crate) fn position(&self) -> f64 {
+        match self.length {
+            Some(length) if self.ended => length,
+            _ => self.query(false).unwrap_or(0.0).max(0.0),
+        }
+    }
+
+    /// The file's length in seconds, once loaded.
+    pub(crate) fn duration(&self) -> Option<f64> {
+        self.length
+    }
+
+    /// Jumps to `to` seconds into the file: exactly, not to the nearest key frame.
+    pub(crate) fn seek(&self, to: f64) {
+        let Some(length) = self.length else { return };
+        self.seek_to(to.clamp(0.0, length));
+    }
+
+    /// A flushing seek; looping, as a segment, so the pass ends in `SEGMENT_DONE` and goes round again.
+    fn seek_to(&self, to: f64) {
+        self.looping.set(self.repeat);
+        let flags = SEEK_FLUSH | SEEK_ACCURATE | if self.repeat { SEEK_SEGMENT } else { 0 };
+        // SAFETY: plain GStreamer call on a live pipeline.
+        let sought = unsafe { (self.gst.element_seek_simple)(self.playbin, FORMAT_TIME, flags, (to * 1e9) as i64) };
+        if sought == 0 {
+            log::error!("video: can't seek to {to} s");
+        }
+    }
+
+    fn set_state(&self, state: c_int) {
+        // SAFETY: plain GStreamer call on a live pipeline.
+        if unsafe { (self.gst.element_set_state)(self.playbin, state) } == STATE_CHANGE_FAILURE {
+            log::error!("video: can't change to state {state}");
+        }
+    }
+
+    /// The position (or, with `length`, the duration) in seconds, when GStreamer knows it.
+    fn query(&self, length: bool) -> Option<f64> {
+        let mut ns = -1i64;
+        let query = if length { self.gst.element_query_duration } else { self.gst.element_query_position };
+        // SAFETY: plain GStreamer call; `ns` is live.
+        let known = unsafe { query(self.playbin, FORMAT_TIME, &mut ns) } != 0;
+        (known && ns >= 0).then(|| ns as f64 / 1e9)
+    }
+
+    /// The video's size in pixels once the file has loaded and its first frame is in; None until then.
+    /// Errors if the file has no video this system can decode.
+    fn video_size(&self) -> Result<Option<(u32, u32)>> {
+        if self.has_video == Some(false) {
+            match self.missing.is_empty() {
+                true => bail!("it has no video"),
+                false => bail!("{NO_DECODER} ({}): {INSTALL}", self.missing.join(", ")),
+            }
+        }
+        Ok(self.frame.as_ref().and_then(|frame| frame.size(self.gst)))
+    }
+
+    /// The newest frame at `size`, BGRA, rows packed: the video's own pixels at its size, else a
+    /// smaller copy.
+    pub(crate) fn copy(&self, size: (u32, u32)) -> Result<Vec<u8>> {
+        let frame = self.frame.as_ref().context("no frame yet")?;
+        let video = frame.size(self.gst).context("a frame without a size")?;
+        frame.read(self.gst, |bytes| {
+            let (width, height) = (video.0 as usize, video.1 as usize);
+            let pitch = bytes.len() / height;
+            ensure!(pitch >= width * 4, "a frame of {} bytes for {width}×{height}", bytes.len());
+            Ok(if size == video { pack_rows(bytes, pitch, width * 4, height) } else { shrink(bytes, pitch, video, size) })
+        })
+    }
+
+    /// The error to report for a GStreamer error, with what this system lacks where that is known.
+    fn describe(&self, kind: Failure, error: &str) -> String {
+        if !self.missing.is_empty() || kind == Failure::NoPlugin {
+            let missing = if self.missing.is_empty() { error.to_string() } else { self.missing.join(", ") };
+            return format!("{NO_DECODER} ({missing}): {INSTALL}");
+        }
+        match kind {
+            Failure::NotFound => "the file is missing".into(),
+            Failure::NotMedia => NOT_MEDIA.into(),
+            _ => error.to_string(),
+        }
+    }
+}
+
+impl Drop for Player {
+    fn drop(&mut self) {
+        // SAFETY: stops the streaming threads before the pipeline is freed; nothing uses it after.
+        unsafe {
+            (self.gst.element_set_state)(self.playbin, STATE_NULL);
+            if !self.bus.is_null() {
+                (self.gst.object_unref)(self.bus);
+            }
+            (self.gst.object_unref)(self.playbin);
+        }
+    }
+}
+
+/// The newest sample at the video's size in `to`, each pixel the average of up to 4×4 pixels spread
+/// over the area it covers: smooth enough for a preview, and it reads at most 16 pixels per pixel made.
+fn shrink(bytes: &[u8], pitch: usize, from: (u32, u32), to: (u32, u32)) -> Vec<u8> {
+    // The source pixels (at most 4) sampled for each output pixel along one axis.
+    let samples = |from: u32, to: u32| -> Vec<Vec<usize>> {
+        (0..to as usize)
+            .map(|i| {
+                let start = i * from as usize / to as usize;
+                let end = ((i + 1) * from as usize / to as usize).max(start + 1).min(from as usize);
+                let n = (end - start).min(4);
+                (0..n).map(|k| start + k * (end - start) / n).collect()
+            })
+            .collect()
+    };
+    let (xs, ys) = (samples(from.0, to.0), samples(from.1, to.1));
+    let mut out = Vec::with_capacity(to.0 as usize * to.1 as usize * 4);
+    for rows in &ys {
+        for cols in &xs {
+            let mut sum = [0u32; 4];
+            for &y in rows {
+                for &x in cols {
+                    let px = &bytes[y * pitch + x * 4..][..4];
+                    sum.iter_mut().zip(px).for_each(|(s, &b)| *s += u32::from(b));
+                }
+            }
+            let n = (rows.len() * cols.len()) as u32;
+            out.extend(sum.map(|s| ((s + n / 2) / n) as u8));
+        }
+    }
+    out
+}
+
+// ---- GStreamer, loaded at run time ------------------------------------------------------------
+
+/// A held `GstSample`: a decoded frame and its caps. GStreamer's reference counting is thread-safe.
+struct Sample(*mut c_void);
+
+// SAFETY: a GstSample is immutable once made and reference-counted atomically.
+unsafe impl Send for Sample {}
+
+impl Sample {
+    /// The frame's width and height, from its caps.
+    fn size(&self, gst: &Gst) -> Option<(u32, u32)> {
+        let (mut width, mut height) = (0, 0);
+        // SAFETY: the caps and structure are borrowed from the sample, which this holds.
+        unsafe {
+            let caps = (gst.sample_get_caps)(self.0);
+            let structure = if caps.is_null() { null_mut() } else { (gst.caps_get_structure)(caps, 0) };
+            if structure.is_null()
+                || (gst.structure_get_int)(structure, c"width".as_ptr(), &mut width) == 0
+                || (gst.structure_get_int)(structure, c"height".as_ptr(), &mut height) == 0
+            {
+                return None;
+            }
+        }
+        (width > 0 && height > 0).then_some((width as u32, height as u32))
+    }
+
+    /// `read` called with the frame's bytes, mapped for reading.
+    fn read<T>(&self, gst: &Gst, read: impl FnOnce(&[u8]) -> Result<T>) -> Result<T> {
+        // SAFETY: the buffer is borrowed from the sample, which this holds; the mapping is read only
+        // within its size and unmapped before returning.
+        unsafe {
+            let buffer = (gst.sample_get_buffer)(self.0);
+            ensure!(!buffer.is_null(), "a frame without pixels");
+            let mut map = std::mem::zeroed::<MapInfo>();
+            ensure!((gst.buffer_map)(buffer, &mut map, MAP_READ) != 0, "can't read a frame");
+            let read = match map.data.is_null() {
+                true => Err(anyhow!("a frame without pixels")),
+                false => read(std::slice::from_raw_parts(map.data, map.size)),
+            };
+            (gst.buffer_unmap)(buffer, &mut map);
+            read
+        }
+    }
+}
+
+impl Drop for Sample {
+    fn drop(&mut self) {
+        if let Some(gst) = GST.get().and_then(|g| g.as_ref().ok()) {
+            // SAFETY: releases the reference this holds.
+            unsafe { (gst.mini_object_unref)(self.0) };
+        }
+    }
+}
+
+/// The appsink's new frame while playing (streaming thread): kept as the newest, and counted.
+unsafe extern "C" fn new_sample(sink: *mut c_void, data: *mut c_void) -> c_int {
+    // SAFETY: `data` is the `Shared` the player handed the appsink, alive until the destroy notification.
+    let shared = unsafe { &*data.cast::<Shared>() };
+    // SAFETY: called by the appsink with itself, which has a sample to pull.
+    shared.store(unsafe { (shared.gst.app_sink_pull_sample)(sink) });
+    FLOW_OK
+}
+
+/// The appsink's frame on loading, and after a seek while paused (streaming thread).
+unsafe extern "C" fn new_preroll(sink: *mut c_void, data: *mut c_void) -> c_int {
+    // SAFETY: as in `new_sample`.
+    let shared = unsafe { &*data.cast::<Shared>() };
+    // SAFETY: called by the appsink with itself, which has a preroll sample to pull.
+    shared.store(unsafe { (shared.gst.app_sink_pull_preroll)(sink) });
+    FLOW_OK
+}
+
+impl Shared {
+    fn store(&self, sample: *mut c_void) {
+        if sample.is_null() {
+            return;
+        }
+        // The old sample, if the main thread never took it, is released here, outside the lock.
+        let old = self.sample.lock().unwrap_or_else(|e| e.into_inner()).replace(Sample(sample));
+        self.frames.fetch_add(1, Ordering::Release);
+        drop(old);
+    }
+}
+
+/// Every message, on the thread that posts it: the pipeline's own `SEGMENT_DONE` (a looping pass has been
+/// read to its end) asks for the start again at once, without a flush, so playback runs on without a gap.
+/// The seek can't be made on a streaming thread, so GStreamer makes it on one of its own.
+unsafe extern "C" fn segment_done(_bus: *mut c_void, message: *mut c_void, data: *mut c_void) -> c_int {
+    // SAFETY: `data` is the `Shared` given with the handler, alive until it is released; `message` is live.
+    let (shared, message) = unsafe { (&*data.cast::<Shared>(), &*message.cast::<Message>()) };
+    let playbin = shared.playbin.load(Ordering::Acquire);
+    if message.kind == MESSAGE_SEGMENT_DONE && message.src == playbin && shared.repeat.load(Ordering::Relaxed) {
+        // SAFETY: one more reference to `shared` for the call, released by `release_shared` after it. GStreamer
+        // holds the pipeline until then.
+        unsafe {
+            Arc::increment_strong_count(data.cast::<Shared>().cast_const());
+            (shared.gst.element_call_async)(playbin, Some(next_pass), data, Some(release_shared));
+        }
+    }
+    BUS_PASS
+}
+
+/// Starts the next pass of a looping player (one of GStreamer's threads).
+unsafe extern "C" fn next_pass(playbin: *mut c_void, data: *mut c_void) {
+    // SAFETY: as in `segment_done`.
+    let shared = unsafe { &*data.cast::<Shared>() };
+    // SAFETY: plain GStreamer call on the live pipeline it was handed.
+    if unsafe { (shared.gst.element_seek_simple)(playbin, FORMAT_TIME, SEEK_SEGMENT, 0) } == 0 {
+        log::error!("video: can't start the next pass");
+    }
+}
+
+/// Every element `playbin` makes (streaming or main thread): its colour converter converts on every core,
+/// not one, since a frame at the video's size is converted to BGRA on the CPU.
+unsafe extern "C" fn element_setup(_playbin: *mut c_void, element: *mut c_void, _data: *mut c_void) {
+    let Some(gst) = GST.get().and_then(|g| g.as_ref().ok()) else { return };
+    // SAFETY: plain GStreamer calls on the element being set up; the name is freed by `take_string`.
+    unsafe {
+        let factory = (gst.element_get_factory)(element);
+        if factory.is_null() {
+            return;
+        }
+        let name = take_string(gst, (gst.object_get_name)(factory));
+        if name.starts_with("videoconvert") {
+            (gst.object_set)(element, c"n-threads".as_ptr(), 0 as c_uint, null::<c_char>());
+        }
+    }
+}
+
+/// Releases a `Shared` reference handed to GStreamer (appsink callbacks).
+unsafe extern "C" fn release_shared(data: *mut c_void) {
+    // SAFETY: made by `Arc::into_raw` in `Player::open`, released once.
+    drop(unsafe { Arc::from_raw(data.cast::<Shared>().cast_const()) });
+}
+
+/// The kinds of GStreamer error this reports in its own words.
+#[derive(Clone, Copy, PartialEq)]
+enum Failure {
+    NotFound,
+    NotMedia,
+    NoPlugin,
+    Other,
+}
+
+/// What kind of failure a GError is (borrowed, not freed).
+fn classify(gst: &Gst, error: *mut GError) -> Failure {
+    if error.is_null() {
+        return Failure::Other;
+    }
+    // SAFETY: a live GError; the quark functions take no arguments.
+    let (domain, code) = unsafe { ((*error).domain, (*error).code) };
+    // SAFETY: as above.
+    let (core, resource, stream) = unsafe { ((gst.core_error_quark)(), (gst.resource_error_quark)(), (gst.stream_error_quark)()) };
+    match (domain, code) {
+        (d, RESOURCE_ERROR_NOT_FOUND) if d == resource => Failure::NotFound,
+        (d, STREAM_ERROR_TYPE_NOT_FOUND) if d == stream => Failure::NotMedia,
+        (d, STREAM_ERROR_CODEC_NOT_FOUND) if d == stream => Failure::NoPlugin,
+        (d, CORE_ERROR_MISSING_PLUGIN) if d == core => Failure::NoPlugin,
+        _ => Failure::Other,
+    }
+}
+
+/// A GError's message, freeing it; "" for none.
+fn take_error(gst: &Gst, error: *mut GError) -> String {
+    if error.is_null() {
+        return String::new();
+    }
+    // SAFETY: a live GError, freed once here.
+    unsafe {
+        let message = (*error).message;
+        let text = if message.is_null() { String::new() } else { CStr::from_ptr(message).to_string_lossy().into_owned() };
+        (gst.error_free)(error);
+        text
+    }
+}
+
+/// A string GLib allocated, freeing it; "" for none.
+fn take_string(gst: &Gst, string: *mut c_char) -> String {
+    if string.is_null() {
+        return String::new();
+    }
+    // SAFETY: a NUL-terminated string from GLib's allocator, freed once here.
+    unsafe {
+        let text = CStr::from_ptr(string).to_string_lossy().into_owned();
+        (gst.free)(string.cast());
+        text
+    }
+}
+
+/// A NULL-terminated array of strings (borrowed).
+fn c_strings(array: *const *const c_char) -> Vec<String> {
+    let mut strings = vec![];
+    if array.is_null() {
+        return strings;
+    }
+    // SAFETY: a NULL-terminated array of NUL-terminated strings.
+    unsafe {
+        let mut at = array;
+        while !(*at).is_null() {
+            strings.push(CStr::from_ptr(*at).to_string_lossy().into_owned());
+            at = at.add(1);
+        }
+    }
+    strings
+}
+
+/// `path` as a `file://` URI, made absolute: the only kind of URI a player is ever given.
+fn file_uri(gst: &Gst, path: &Path) -> Result<CString> {
+    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let path = CString::new(path.as_os_str().as_encoded_bytes()).context("a path with a NUL in it")?;
+    let mut error = null_mut();
+    // SAFETY: plain GStreamer call; the result is freed by `take_string`.
+    let uri = take_string(gst, unsafe { (gst.filename_to_uri)(path.as_ptr(), &mut error) });
+    let reason = take_error(gst, error);
+    ensure!(uri.starts_with("file://"), "can't name the file for GStreamer: {reason}");
+    Ok(CString::new(uri)?)
+}
+
+// GStreamer 1.x's stable ABI: the values and layouts its headers declare.
+const STATE_NULL: c_int = 1;
+const STATE_PAUSED: c_int = 3;
+const STATE_PLAYING: c_int = 4;
+const STATE_CHANGE_FAILURE: c_int = 0;
+const FORMAT_TIME: c_int = 3;
+const SEEK_FLUSH: c_int = 1 << 0;
+const SEEK_ACCURATE: c_int = 1 << 1;
+const SEEK_SEGMENT: c_int = 1 << 3;
+const BUS_PASS: c_int = 1;
+const MAP_READ: c_int = 1;
+const FLOW_OK: c_int = 0;
+const MESSAGE_EOS: c_uint = 1 << 0;
+const MESSAGE_ERROR: c_uint = 1 << 1;
+const MESSAGE_WARNING: c_uint = 1 << 2;
+const MESSAGE_ELEMENT: c_uint = 1 << 15;
+const MESSAGE_SEGMENT_DONE: c_uint = 1 << 17;
+const MESSAGE_ASYNC_DONE: c_uint = 1 << 21;
+const PLAY_FLAG_VIDEO: c_uint = 1 << 0;
+const PLAY_FLAG_AUDIO: c_uint = 1 << 1;
+const PLAY_FLAG_SOFT_VOLUME: c_uint = 1 << 4;
+const PLAY_FLAG_DEINTERLACE: c_uint = 1 << 9;
+const CORE_ERROR_MISSING_PLUGIN: c_int = 12;
+const RESOURCE_ERROR_NOT_FOUND: c_int = 3;
+const STREAM_ERROR_TYPE_NOT_FOUND: c_int = 4;
+const STREAM_ERROR_CODEC_NOT_FOUND: c_int = 6;
+const DISCOVERER_OK: c_int = 0;
+const DISCOVERER_TIMEOUT: c_int = 3;
+const DISCOVERER_MISSING_PLUGINS: c_int = 5;
+const URI_SRC: c_int = 1;
+const RANK_NONE: c_uint = 0;
+const FACTORY_TYPE_ANY: u64 = (1 << 49) - 1;
+
+#[repr(C)]
+struct GError {
+    domain: u32,
+    code: c_int,
+    message: *mut c_char,
+}
+
+#[repr(C)]
+struct GList {
+    data: *mut c_void,
+    next: *mut GList,
+    prev: *mut GList,
+}
+
+/// The start of a GstMessage: its GstMiniObject, its type, when, and the object that posted it.
+#[repr(C)]
+struct Message {
+    mini_object: [usize; 8],
+    kind: c_uint,
+    timestamp: u64,
+    src: *mut c_void,
+}
+
+#[repr(C)]
+struct MapInfo {
+    memory: *mut c_void,
+    flags: c_int,
+    data: *const u8,
+    size: usize,
+    maxsize: usize,
+    user_data: [*mut c_void; 4],
+    reserved: [*mut c_void; 4],
+}
+
+type FlowCallback = unsafe extern "C" fn(*mut c_void, *mut c_void) -> c_int;
+
+#[repr(C)]
+struct AppSinkCallbacks {
+    eos: *const c_void,
+    new_preroll: Option<FlowCallback>,
+    new_sample: Option<FlowCallback>,
+    new_event: *const c_void,
+    propose_allocation: *const c_void,
+    reserved: [*mut c_void; 2],
+}
+
+type Ptr = *mut c_void;
+
+/// The GLib and GStreamer functions used, found in their libraries at run time.
+pub(crate) struct Gst {
+    free: unsafe extern "C" fn(Ptr),
+    error_free: unsafe extern "C" fn(*mut GError),
+    object_set: unsafe extern "C" fn(Ptr, *const c_char, ...),
+    object_get: unsafe extern "C" fn(Ptr, *const c_char, ...),
+    signal_connect_data:
+        unsafe extern "C" fn(Ptr, *const c_char, *const c_void, Ptr, Option<unsafe extern "C" fn(Ptr, Ptr)>, c_int) -> u64,
+    object_ref_sink: unsafe extern "C" fn(Ptr) -> Ptr,
+    object_unref: unsafe extern "C" fn(Ptr),
+    object_get_name: unsafe extern "C" fn(Ptr) -> *mut c_char,
+    mini_object_unref: unsafe extern "C" fn(Ptr),
+    element_factory_make: unsafe extern "C" fn(*const c_char, *const c_char) -> Ptr,
+    element_get_factory: unsafe extern "C" fn(Ptr) -> Ptr,
+    element_set_state: unsafe extern "C" fn(Ptr, c_int) -> c_int,
+    element_get_bus: unsafe extern "C" fn(Ptr) -> Ptr,
+    element_query_position: unsafe extern "C" fn(Ptr, c_int, *mut i64) -> c_int,
+    element_query_duration: unsafe extern "C" fn(Ptr, c_int, *mut i64) -> c_int,
+    element_seek_simple: unsafe extern "C" fn(Ptr, c_int, c_int, i64) -> c_int,
+    bus_pop_filtered: unsafe extern "C" fn(Ptr, c_uint) -> Ptr,
+    system_clock_obtain: unsafe extern "C" fn() -> Ptr,
+    pipeline_use_clock: unsafe extern "C" fn(Ptr, Ptr),
+    bus_set_sync_handler:
+        unsafe extern "C" fn(Ptr, Option<unsafe extern "C" fn(Ptr, Ptr, Ptr) -> c_int>, Ptr, Option<unsafe extern "C" fn(Ptr)>),
+    element_call_async:
+        unsafe extern "C" fn(Ptr, Option<unsafe extern "C" fn(Ptr, Ptr)>, Ptr, Option<unsafe extern "C" fn(Ptr)>),
+    message_parse_error: unsafe extern "C" fn(Ptr, *mut *mut GError, *mut *mut c_char),
+    message_parse_warning: unsafe extern "C" fn(Ptr, *mut *mut GError, *mut *mut c_char),
+    caps_from_string: unsafe extern "C" fn(*const c_char) -> Ptr,
+    caps_get_structure: unsafe extern "C" fn(Ptr, c_uint) -> Ptr,
+    structure_get_int: unsafe extern "C" fn(Ptr, *const c_char, *mut c_int) -> c_int,
+    sample_get_buffer: unsafe extern "C" fn(Ptr) -> Ptr,
+    sample_get_caps: unsafe extern "C" fn(Ptr) -> Ptr,
+    buffer_map: unsafe extern "C" fn(Ptr, *mut MapInfo, c_int) -> c_int,
+    buffer_unmap: unsafe extern "C" fn(Ptr, *mut MapInfo),
+    filename_to_uri: unsafe extern "C" fn(*const c_char, *mut *mut GError) -> *mut c_char,
+    core_error_quark: unsafe extern "C" fn() -> u32,
+    resource_error_quark: unsafe extern "C" fn() -> u32,
+    stream_error_quark: unsafe extern "C" fn() -> u32,
+    app_sink_set_callbacks: unsafe extern "C" fn(Ptr, *const AppSinkCallbacks, Ptr, Option<unsafe extern "C" fn(Ptr)>),
+    app_sink_pull_sample: unsafe extern "C" fn(Ptr) -> Ptr,
+    app_sink_pull_preroll: unsafe extern "C" fn(Ptr) -> Ptr,
+    is_missing_plugin_message: unsafe extern "C" fn(Ptr) -> c_int,
+    missing_plugin_message_get_description: unsafe extern "C" fn(Ptr) -> *mut c_char,
+    discoverer_new: unsafe extern "C" fn(u64, *mut *mut GError) -> Ptr,
+    discoverer_discover_uri: unsafe extern "C" fn(Ptr, *const c_char, *mut *mut GError) -> Ptr,
+    discoverer_info_get_result: unsafe extern "C" fn(Ptr) -> c_int,
+    discoverer_info_get_duration: unsafe extern "C" fn(Ptr) -> u64,
+    discoverer_info_get_missing_elements_installer_details: unsafe extern "C" fn(Ptr) -> *const *const c_char,
+}
+
+static GST: OnceLock<Result<Gst, String>> = OnceLock::new();
+
+/// GStreamer, loaded and started once for the whole process (and never unloaded). Errors when this
+/// system lacks it or its base plugins; the reason is logged once.
+pub(crate) fn gst() -> Result<&'static Gst> {
+    GST.get_or_init(|| {
+        let started = Instant::now();
+        let loaded = Gst::load().map_err(|e| format!("{e:#}"));
+        match &loaded {
+            Ok(_) => log::info!("video: GStreamer loaded in {:?}", started.elapsed()),
+            Err(e) => log::warn!("video: videos and audio can't play: {e}"),
+        }
+        loaded
+    })
+    .as_ref()
+    .map_err(|e| anyhow!("{e}"))
+}
+
+impl Gst {
+    fn load() -> Result<Self> {
+        let missing = "GStreamer is missing on this system: install GStreamer with its base, good and libav plugins";
+        let [glib, gobject, gstreamer, app, pbutils] = [
+            c"libglib-2.0.so.0",
+            c"libgobject-2.0.so.0",
+            c"libgstreamer-1.0.so.0",
+            c"libgstapp-1.0.so.0",
+            c"libgstpbutils-1.0.so.0",
+        ]
+        .map(open);
+        let (glib, gobject, gstreamer) = (glib.context(missing)?, gobject.context(missing)?, gstreamer.context(missing)?);
+        let base = "GStreamer's base plugin libraries are missing on this system";
+        let (app, pbutils) = (app.context(base)?, pbutils.context(base)?);
+        // SAFETY: each symbol is cast to the signature its GLib or GStreamer header declares; the
+        // libraries are never closed, so the pointers stay valid.
+        unsafe {
+            let gst = Gst {
+                free: find(glib, c"g_free")?,
+                error_free: find(glib, c"g_error_free")?,
+                object_set: find(gobject, c"g_object_set")?,
+                object_get: find(gobject, c"g_object_get")?,
+                signal_connect_data: find(gobject, c"g_signal_connect_data")?,
+                object_ref_sink: find(gstreamer, c"gst_object_ref_sink")?,
+                object_unref: find(gstreamer, c"gst_object_unref")?,
+                object_get_name: find(gstreamer, c"gst_object_get_name")?,
+                mini_object_unref: find(gstreamer, c"gst_mini_object_unref")?,
+                element_factory_make: find(gstreamer, c"gst_element_factory_make")?,
+                element_get_factory: find(gstreamer, c"gst_element_get_factory")?,
+                element_set_state: find(gstreamer, c"gst_element_set_state")?,
+                element_get_bus: find(gstreamer, c"gst_element_get_bus")?,
+                element_query_position: find(gstreamer, c"gst_element_query_position")?,
+                element_query_duration: find(gstreamer, c"gst_element_query_duration")?,
+                element_seek_simple: find(gstreamer, c"gst_element_seek_simple")?,
+                bus_pop_filtered: find(gstreamer, c"gst_bus_pop_filtered")?,
+                system_clock_obtain: find(gstreamer, c"gst_system_clock_obtain")?,
+                pipeline_use_clock: find(gstreamer, c"gst_pipeline_use_clock")?,
+                bus_set_sync_handler: find(gstreamer, c"gst_bus_set_sync_handler")?,
+                // Deprecated in 1.28 for gst_object_call_async, which older systems lack.
+                element_call_async: find(gstreamer, c"gst_element_call_async")?,
+                message_parse_error: find(gstreamer, c"gst_message_parse_error")?,
+                message_parse_warning: find(gstreamer, c"gst_message_parse_warning")?,
+                caps_from_string: find(gstreamer, c"gst_caps_from_string")?,
+                caps_get_structure: find(gstreamer, c"gst_caps_get_structure")?,
+                structure_get_int: find(gstreamer, c"gst_structure_get_int")?,
+                sample_get_buffer: find(gstreamer, c"gst_sample_get_buffer")?,
+                sample_get_caps: find(gstreamer, c"gst_sample_get_caps")?,
+                buffer_map: find(gstreamer, c"gst_buffer_map")?,
+                buffer_unmap: find(gstreamer, c"gst_buffer_unmap")?,
+                filename_to_uri: find(gstreamer, c"gst_filename_to_uri")?,
+                core_error_quark: find(gstreamer, c"gst_core_error_quark")?,
+                resource_error_quark: find(gstreamer, c"gst_resource_error_quark")?,
+                stream_error_quark: find(gstreamer, c"gst_stream_error_quark")?,
+                app_sink_set_callbacks: find(app, c"gst_app_sink_set_callbacks")?,
+                app_sink_pull_sample: find(app, c"gst_app_sink_pull_sample")?,
+                app_sink_pull_preroll: find(app, c"gst_app_sink_pull_preroll")?,
+                is_missing_plugin_message: find(pbutils, c"gst_is_missing_plugin_message")?,
+                missing_plugin_message_get_description: find(pbutils, c"gst_missing_plugin_message_get_description")?,
+                discoverer_new: find(pbutils, c"gst_discoverer_new")?,
+                discoverer_discover_uri: find(pbutils, c"gst_discoverer_discover_uri")?,
+                discoverer_info_get_result: find(pbutils, c"gst_discoverer_info_get_result")?,
+                discoverer_info_get_duration: find(pbutils, c"gst_discoverer_info_get_duration")?,
+                discoverer_info_get_missing_elements_installer_details: find(
+                    pbutils,
+                    c"gst_discoverer_info_get_missing_elements_installer_details",
+                )?,
+            };
+            // GStreamer's own crash handler would hide the app's.
+            let segtrap: unsafe extern "C" fn(c_int) = find(gstreamer, c"gst_segtrap_set_enabled")?;
+            segtrap(0);
+            let init: unsafe extern "C" fn(*mut c_int, *mut c_void, *mut *mut GError) -> c_int =
+                find(gstreamer, c"gst_init_check")?;
+            let mut error = null_mut();
+            if init(null_mut(), null_mut(), &mut error) == 0 {
+                bail!("GStreamer didn't start: {}", take_error(&gst, error));
+            }
+            let pb_init: unsafe extern "C" fn() = find(pbutils, c"gst_pb_utils_init")?;
+            pb_init();
+            let factory_find: unsafe extern "C" fn(*const c_char) -> Ptr = find(gstreamer, c"gst_element_factory_find")?;
+            for (name, plugins) in [(c"playbin", "base"), (c"appsink", "base"), (c"autoaudiosink", "good")] {
+                let factory = factory_find(name.as_ptr());
+                ensure!(!factory.is_null(), "GStreamer's {plugins} plugins are missing on this system (no {name:?})");
+                (gst.object_unref)(factory);
+            }
+            lock_out_network(&gst, gstreamer)?;
+            Ok(gst)
+        }
+    }
+}
+
+/// Gives every element that could fetch something over a network rank none, so autoplugging never picks
+/// it and no URI can make one: sources for any URI but `file`, streaming (adaptive) demuxers, which fetch
+/// the segments a playlist names, and libav's demuxers, some of which open URLs through FFmpeg (GStreamer's
+/// own demuxers read every format the media bin takes). In this process only; the registry on disk is
+/// untouched.
+unsafe fn lock_out_network(gst: &Gst, gstreamer: Ptr) -> Result<()> {
+    // SAFETY: each symbol cast to the signature its header declares.
+    let (list_elements, list_free, get_metadata, uri_type, uri_protocols, set_rank) = unsafe {
+        (
+            find::<unsafe extern "C" fn(u64, c_uint) -> *mut GList>(gstreamer, c"gst_element_factory_list_get_elements")?,
+            find::<unsafe extern "C" fn(*mut GList)>(gstreamer, c"gst_plugin_feature_list_free")?,
+            find::<unsafe extern "C" fn(Ptr, *const c_char) -> *const c_char>(gstreamer, c"gst_element_factory_get_metadata")?,
+            find::<unsafe extern "C" fn(Ptr) -> c_int>(gstreamer, c"gst_element_factory_get_uri_type")?,
+            find::<unsafe extern "C" fn(Ptr) -> *const *const c_char>(gstreamer, c"gst_element_factory_get_uri_protocols")?,
+            find::<unsafe extern "C" fn(Ptr, c_uint)>(gstreamer, c"gst_plugin_feature_set_rank")?,
+        )
+    };
+    let mut locked = vec![];
+    // SAFETY: walks the list GStreamer returns, each node holding a factory reference, freed after.
+    unsafe {
+        let list = list_elements(FACTORY_TYPE_ANY, RANK_NONE);
+        let mut node = list;
+        while !node.is_null() {
+            let factory = (*node).data;
+            let klass = get_metadata(factory, c"klass".as_ptr());
+            let klass = if klass.is_null() { "" } else { CStr::from_ptr(klass).to_str().unwrap_or("") };
+            let name = take_string(gst, (gst.object_get_name)(factory));
+            let network_source =
+                uri_type(factory) == URI_SRC && c_strings(uri_protocols(factory)).iter().any(|p| p != "file");
+            if network_source || klass.contains("Adaptive") || name.starts_with("avdemux_") {
+                set_rank(factory, RANK_NONE);
+                locked.push(name);
+            }
+            node = (*node).next;
+        }
+        list_free(list);
+    }
+    log::debug!("video: kept from autoplugging: {}", locked.join(" "));
+    Ok(())
+}
+
+/// A shared library, opened for good; None when this system lacks it.
+fn open(name: &CStr) -> Option<Ptr> {
+    // SAFETY: dlopen with a NUL-terminated name; the handle is never closed.
+    let lib = unsafe { libc::dlopen(name.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
+    if lib.is_null() {
+        // SAFETY: dlerror returns the last error as a NUL-terminated string, or null.
+        let error = unsafe { libc::dlerror() };
+        let error = if error.is_null() { "not found".into() } else { unsafe { CStr::from_ptr(error) }.to_string_lossy() };
+        log::debug!("video: can't load {name:?}: {error}");
+        return None;
+    }
+    Some(lib)
+}
+
+/// The function `name` in `lib`, as a `T` (a function pointer type).
+unsafe fn find<T: Copy>(lib: Ptr, name: &CStr) -> Result<T> {
+    const { assert!(size_of::<T>() == size_of::<Ptr>()) };
+    // SAFETY: dlsym with a live handle and a NUL-terminated name.
+    let symbol = unsafe { libc::dlsym(lib, name.as_ptr()) };
+    ensure!(!symbol.is_null(), "GStreamer is too old or broken: it has no {name:?}");
+    // SAFETY: the caller names the function's real signature as `T`, a pointer-sized function pointer.
+    Ok(unsafe { std::mem::transmute_copy::<Ptr, T>(&symbol) })
+}
+
+#[cfg(test)]
+mod tests {
+    // tests/video.rs (harness = false) builds this with cfg(test) but drops the #[test]s. Not a glob:
+    // gpui's `test` attribute would shadow the standard one.
+    #[allow(unused_imports)]
+    use super::{Players, shrink};
+
+    #[test]
+    fn two_spellings_of_a_file_share_a_player_and_few_paths_are_remembered() {
+        let dir = std::env::temp_dir();
+        let mut players = Players::default();
+        let key = players.key(&dir, 7);
+        assert_eq!(key, (dir.canonicalize().unwrap(), 7));
+        assert_eq!(players.key(&dir.join("."), 7), key);
+        let missing = dir.join("no-such-video.mp4");
+        assert_eq!(players.key(&missing, 0), (missing.clone(), 0));
+        for n in 0..200 {
+            players.key(&dir.join(format!("missing-{n}.mp4")), 0);
+        }
+        assert!(players.canonical.len() <= 64, "{} paths remembered", players.canonical.len());
+    }
+
+    #[test]
+    fn a_smaller_copy_averages_the_pixels_it_covers() {
+        // 4×2 BGRA, rows padded to 20 bytes: a white and a black 2×2 square side by side.
+        let (w, b) = ([255u8, 255, 255, 255], [0u8, 0, 0, 255]);
+        let row = [w, w, b, b].concat();
+        let bytes = [&row[..], &[9; 4], &row[..], &[9; 4]].concat();
+        assert_eq!(shrink(&bytes, 20, (4, 2), (2, 1)), [w, b].concat());
+        // Halfway between: grey, still opaque.
+        assert_eq!(shrink(&bytes, 20, (4, 2), (1, 1)), [128, 128, 128, 255]);
+        // Never reads past the frame, even for a copy of a single row or column.
+        assert_eq!(shrink(&bytes, 20, (4, 2), (4, 1)).len(), 16);
+        assert_eq!(shrink(&bytes, 20, (4, 2), (1, 2)).len(), 8);
+    }
+
+    #[test]
+    fn a_big_shrink_samples_at_most_four_by_four_pixels_per_pixel() {
+        // A 1920×1080 frame in 64×36: every pixel made from a spread of the 30×30 it covers.
+        let bytes = vec![200u8; 1920 * 1080 * 4];
+        let small = shrink(&bytes, 1920 * 4, (1920, 1080), (64, 36));
+        assert_eq!(small.len(), 64 * 36 * 4);
+        assert!(small.iter().all(|&b| b == 200));
+    }
+}

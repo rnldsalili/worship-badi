@@ -31,12 +31,14 @@ mod song;
 mod songfile;
 mod songimport;
 mod theme;
-// AVFoundation on macOS, Media Foundation on Windows; elsewhere videos draw black (docs/agents/platform.md).
+// AVFoundation on macOS, Media Foundation on Windows, GStreamer on Linux; elsewhere videos draw black
+// (docs/agents/platform.md).
 #[cfg_attr(target_os = "windows", path = "video_windows.rs")]
-#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), path = "video_none.rs")]
+#[cfg_attr(target_os = "linux", path = "video_linux.rs")]
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows", target_os = "linux")), path = "video_none.rs")]
 mod video;
-// The Windows backend's arithmetic, tested on every system (on Windows inside video_windows.rs).
-#[cfg(all(test, not(target_os = "windows")))]
+// The Windows and Linux backends' arithmetic, tested on every system (there inside the backend).
+#[cfg(all(test, not(any(target_os = "windows", target_os = "linux"))))]
 mod video_frame;
 
 use gpui_kit::*;

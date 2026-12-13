@@ -39,6 +39,13 @@ pub enum DateStyle {
     Full,
 }
 
+/// Whether videos and audio play here: `VIDEO`, where the backend is part of the system. Linux's own
+/// checks at run time that GStreamer is installed.
+#[cfg(not(target_os = "linux"))]
+pub fn video_plays() -> bool {
+    VIDEO
+}
+
 /// Now, in seconds since 1970 (UTC).
 pub fn now() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0., |d| d.as_secs_f64())
@@ -53,14 +60,16 @@ mod tests {
     fn os_code_stays_behind_the_seam() {
         const NEEDLES: [&str; 5] = ["objc2", "windows::", "target_os", "cfg(windows", "cfg(unix"];
         // Files that are OS code by design: this module and the backends picked at their `mod`.
-        const FILES: [&str; 4] = ["src/video.rs", "src/video_windows.rs", "src/video_none.rs", "src/operator/print/pdf.rs"];
+        const FILES: [&str; 5] =
+            ["src/video.rs", "src/video_windows.rs", "src/video_linux.rs", "src/video_none.rs", "src/operator/print/pdf.rs"];
         // The `mod` lines that pick those backends, the tests of the Windows video arithmetic and the
         // portable PDF writer built in macOS tests, and the release build's Windows subsystem (no console window).
-        const LINES: [(&str, &str); 6] = [
+        const LINES: [(&str, &str); 7] = [
             ("src/main.rs", r#"#![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]"#),
             ("src/main.rs", r#"#[cfg_attr(target_os = "windows", path = "video_windows.rs")]"#),
-            ("src/main.rs", r#"#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), path = "video_none.rs")]"#),
-            ("src/main.rs", r#"#[cfg(all(test, not(target_os = "windows")))]"#),
+            ("src/main.rs", r#"#[cfg_attr(target_os = "linux", path = "video_linux.rs")]"#),
+            ("src/main.rs", r#"#[cfg_attr(not(any(target_os = "macos", target_os = "windows", target_os = "linux")), path = "video_none.rs")]"#),
+            ("src/main.rs", r#"#[cfg(all(test, not(any(target_os = "windows", target_os = "linux"))))]"#),
             ("src/operator/print/mod.rs", r#"#[cfg_attr(not(target_os = "macos"), path = "pdf_portable.rs")]"#),
             ("src/operator/print/mod.rs", r#"#[cfg(all(test, target_os = "macos"))]"#),
         ];
