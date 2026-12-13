@@ -186,6 +186,9 @@ const RISE: f32 = 0.03;
 /// The text size Zoom starts at, and the old text's size as it leaves, as shares of its own.
 const ZOOM: f32 = 0.92;
 const ZOOM_OUT: f32 = 1.04;
+/// Zoom's sizes keep to a grid of this many steps per size, so a zoom draws at most 25 sizes
+/// (0.92 to 1.04 in 0.5% steps), the same ones every time: glyphs are rasterised once per fitted size.
+const ZOOM_STEPS: f32 = 200.0;
 /// The old text is gone by this share of the length; the new text starts coming in at `ARRIVE`.
 /// Old text leaves at once and fast, new text settles in after it: never both strongly visible.
 const LEAVE: f32 = 0.5;
@@ -275,7 +278,8 @@ impl Moment {
             TransitionStyle::Zoom => (0.0, 1.0 + (ZOOM_OUT - 1.0) * u),
             _ => (0.0, 1.0),
         };
-        Pose { opacity: arrival.opacity * self.left(), rise: arrival.rise + rise, scale: arrival.scale * scale }
+        let scale = (arrival.scale * scale * ZOOM_STEPS).round() / ZOOM_STEPS;
+        Pose { opacity: arrival.opacity * self.left(), rise: arrival.rise + rise, scale }
     }
 }
 
@@ -480,7 +484,8 @@ pub fn render_slide(live: &Live, size: Size<Pixels>, window: &mut Window, cx: &m
 pub fn render_transition(old: &Live, new: &Live, t: f32, size: Size<Pixels>, window: &mut Window, cx: &mut App) -> Div {
     let style = motion(new.theme.transition_style, cx.reduce_motion());
     let held = holds(old, new);
-    let leaving = Moment { out: style, gone: t, caption: f32::from(!held[0]), footer: f32::from(!held[1]), ..Moment::REST };
+    let [caption, footer] = held.map(|held| f32::from(!held));
+    let leaving = Moment { out: style, gone: t, caption, footer, ..Moment::REST };
     div()
         .size_full()
         .relative()
@@ -576,7 +581,10 @@ fn render_text_at(live: &Live, size: Size<Pixels>, window: &mut Window, moment: 
                 .when(has_caption && t.caption_position == CaptionPosition::AboveText, |d| {
                     d.child(caption().mb(px(caption_size * 0.6)))
                 })
-                .when(shown, |d| d.child(slide_text(cased(&live.text, t), text_size, t, h, color, moment)))
+                .when(shown, |d| {
+                    let area = (w - 2.0 * margin_x, h);
+                    d.child(slide_text(cased(&live.text, t), text_size, t, area, color, moment, window))
+                })
                 .when(has_caption && t.caption_position == CaptionPosition::BelowText, |d| {
                     d.child(caption().mt(px(caption_size * 0.6)))
                 }),
@@ -631,21 +639,54 @@ fn secondary_scale(t: &Theme) -> f32 {
     (t.secondary_size / 100.).max(0.1)
 }
 
-/// The slide text at `size` px, posed by `moment`: one block, or a block per line when there are
-/// second-language lines (they take their own size, colour and style under the line they
-/// translate) or while Rise brings the lines in one by one.
-fn slide_text(text: SharedString, size: f32, t: &Theme, h: f32, color: Hsla, moment: Moment) -> Div {
+/// The slide text at `size` px in a box `width` px wide on a screen `h` px tall, posed by `moment`:
+/// one block, or a block per line when there are second-language lines (they take their own size,
+/// colour and style under the line they translate), while Rise brings the lines in one by one, or
+/// while Zoom scales them.
+fn slide_text(
+    text: SharedString,
+    size: f32,
+    t: &Theme,
+    (width, h): (f32, f32),
+    color: Hsla,
+    moment: Moment,
+    window: &Window,
+) -> Div {
     let line_spacing = relative(t.line_spacing.max(0.5));
     let posed = |d: Div, p: Pose| d.relative().top(px(p.rise * h)).opacity(p.opacity);
     let whole = moment.pose(0, 1);
-    // Zoom scales the text size, every line alike; the box stays where it is.
-    let size = size * whole.scale;
     let by_line = moment.by_line();
+    let (second, second_color) = (size * secondary_scale(t), t.secondary_color.map_or(color, |c| rgb(c).into()));
+    if whole.scale != 1.0 && !by_line {
+        // GPUI can't scale glyphs, so Zoom draws a size on its grid. Each line keeps its place at
+        // rest, wrapped where it wraps at rest, in a box of the rest height: no re-wrapping, no wobble.
+        let at = |is_second: bool| if is_second { second } else { size };
+        let rest = |is_second: bool| f32::from(window.pixel_snap(px(at(is_second) * t.line_spacing.max(0.5))));
+        let rows: Vec<(SharedString, bool)> = text
+            .lines()
+            .flat_map(|line| {
+                let (body, is_second) = line.strip_prefix(SECONDARY).map_or((line, false), |rest| (rest, true));
+                let font = if is_second { secondary_font(t) } else { slide_font(t) };
+                wrapped(body, &font, at(is_second), width, window).into_iter().map(move |piece| (piece, is_second))
+            })
+            .collect();
+        let height: f32 = rows.iter().map(|row| rest(row.1)).sum();
+        let scale = whole.scale;
+        let block = div().w_full().h(px(height)).flex().flex_col().justify_center().items_center();
+        return posed(
+            block.children(rows.into_iter().map(|(piece, is_second)| {
+                let (size, color) = (at(is_second) * scale, if is_second { second_color } else { color });
+                let line = with_effects(piece, size, t, t.align, h, color, whole.opacity).text_size(px(size));
+                let line = line.line_height(line_spacing).when(is_second && t.secondary_italic, |d| d.italic());
+                div().flex_none().w(relative(scale)).h(px(rest(is_second) * scale)).whitespace_nowrap().child(line)
+            })),
+            whole,
+        );
+    }
     if !text.contains(SECONDARY) && !by_line {
         let block = with_effects(text, size, t, t.align, h, color, whole.opacity);
         return posed(block.text_size(px(size)).line_height(line_spacing), whole);
     }
-    let (second, second_color) = (size * secondary_scale(t), t.secondary_color.map_or(color, |c| rgb(c).into()));
     let lines = text.lines().count();
     let block = div().w_full().flex().flex_col().children(text.lines().enumerate().map(|(i, line)| {
         // A block of its own needs a character to keep an empty line's height.
@@ -663,6 +704,23 @@ fn slide_text(text: SharedString, size: f32, t: &Theme, h: f32, color: Hsla, mom
         if by_line { posed(d, pose) } else { d }
     }));
     if by_line { block } else { posed(block, whole) }
+}
+
+/// `line` cut where GPUI wraps it at `size` px in `width` px. Each piece keeps the space before the
+/// break, as GPUI measures it, so it aligns as it does wrapped.
+fn wrapped(line: &str, font: &Font, size: f32, width: f32, window: &Window) -> Vec<SharedString> {
+    if line.is_empty() {
+        // A row of its own needs a character to keep an empty line's height.
+        return vec![" ".into()];
+    }
+    let (font, color) = (font.clone(), white());
+    let run = TextRun { len: line.len(), font, color, background_color: None, underline: None, strikethrough: None };
+    let shaped = window.text_system().shape_text(line.to_string().into(), px(size), &[run], Some(px(width)), None);
+    let breaks: Vec<usize> = shaped.ok().and_then(|lines| lines.into_iter().next()).map_or(vec![], |l| {
+        l.wrap_boundaries().iter().map(|b| l.unwrapped_layout.runs[b.run_ix].glyphs[b.glyph_ix].index).collect()
+    });
+    let starts = std::iter::once(0).chain(breaks.iter().copied());
+    starts.zip(breaks.iter().copied().chain([line.len()])).map(|(from, to)| line[from..to].to_string().into()).collect()
 }
 
 fn cased(text: &SharedString, t: &Theme) -> SharedString {
@@ -827,8 +885,8 @@ pub fn render_test_pattern(size: Size<Pixels>) -> Div {
 #[cfg(test)]
 mod tests {
     use super::{
-        Live, Moment, OutputView, Pose, effect_copies, faded_copy, fades, fit_font, fraction, holds, line_progress, motion, plain_text, sound,
-        transition, videos,
+        Live, Moment, OutputView, Pose, effect_copies, faded_copy, fades, fit_font, fraction, holds, line_progress, motion,
+        plain_text, sound, transition, videos,
     };
     use crate::theme::{Background, Outline, Shadow, Theme, TransitionStyle};
     use std::sync::Arc;
@@ -899,8 +957,8 @@ mod tests {
         // Slide: in from below, out above.
         assert_eq!(poses(Slide, true), [(0.0, 0.06, 1.0), (0.7037, 0.0178, 1.0), (1.0, 0.0, 1.0)]);
         assert_eq!(poses(Slide, false), [(1.0, 0.0, 1.0), (0.0, -0.06, 1.0), (0.0, -0.06, 1.0)]);
-        // Zoom: grows into place; the old text grows a little as it goes.
-        assert_eq!(poses(Zoom, true), [(0.0, 0.0, 0.92), (0.7037, 0.0, 0.9763), (1.0, 0.0, 1.0)]);
+        // Zoom: grows into place (sizes on a 0.5% grid); the old text grows a little as it goes.
+        assert_eq!(poses(Zoom, true), [(0.0, 0.0, 0.92), (0.7037, 0.0, 0.975), (1.0, 0.0, 1.0)]);
         assert_eq!(poses(Zoom, false), [(1.0, 0.0, 1.0), (0.0, 0.0, 1.04), (0.0, 0.0, 1.04)]);
         // Rise, one line: rises a little; the old text just fades.
         assert_eq!(poses(Rise, true), [(0.0, 0.03, 1.0), (0.7037, 0.0089, 1.0), (1.0, 0.0, 1.0)]);
@@ -1005,6 +1063,27 @@ mod tests {
         assert_eq!(view.leaving.iter().map(|l| l.live.text.as_ref()).collect::<Vec<_>>(), ["three", "four", "five"]);
         // Those had barely started coming in, so they leave nearly invisible.
         assert!(view.leaving.iter().all(|l| l.moment.pose(0, 1).opacity < 0.01));
+    }
+
+    #[test]
+    fn zoom_draws_few_sizes() {
+        use TransitionStyle::*;
+        // Coming in, going out, and replaced partway in then going out: every size on one grid.
+        let mut scales = std::collections::BTreeSet::new();
+        for i in 0..=400 {
+            let t = i as f32 / 400.0;
+            for interrupted in [0.3, 0.6, 1.0] {
+                let coming = Moment::arriving(Zoom, interrupted, [0.0; 2]);
+                scales.insert((Moment::arriving(Zoom, t, [0.0; 2]).pose(0, 1).scale * 200.0).round() as i32);
+                scales.insert((Moment { out: Zoom, gone: t, ..coming }.pose(0, 1).scale * 200.0).round() as i32);
+            }
+        }
+        // 0.92 to 1.04 in 0.5% steps: at most 25, rest included.
+        assert!(scales.len() <= 25 && scales.iter().all(|s| (184..=208).contains(s)), "{scales:?}");
+        for i in 0..=100 {
+            let scale = Moment::arriving(Zoom, i as f32 / 100.0, [0.0; 2]).pose(0, 1).scale;
+            assert_eq!(scale, (scale * 200.0).round() / 200.0);
+        }
     }
 
     #[test]
