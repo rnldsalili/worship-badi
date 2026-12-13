@@ -1,11 +1,12 @@
 //! The media bin's files: what kind each is, its length or pages, how it is drawn on the output
-//! (`Live.media`), and PDF pages rendered to PNG once and cached. Storage is in `db.rs`; the
+//! (`Live.media`), and PDF pages and image thumbnails rendered to PNG once and cached. Storage is in `db.rs`; the
 //! operator's Media tab, audio player and slide shows in `operator/media.rs`.
 use anyhow::{Context as _, Result, bail};
+use image::ImageDecoder as _;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -206,17 +207,22 @@ fn page_file(dir: &Path, page: u32, thumb: bool) -> PathBuf {
     dir.join(if thumb { format!("{page}-thumb.png") } else { format!("{page}.png") })
 }
 
-/// The PDF's rendered pages: its cache folder, keyed by the file's path, size and modification
-/// time, and the number of pages. Renders them the first time.
-// shortcut: rendered pages stay cached after the PDF is deleted; prune the folder by age if it grows.
-fn cached_pages(pdf: &Path) -> Result<(PathBuf, u32)> {
+/// `<cache>/worship-badi/<folder>/<stem>-<hash>` for what is made from `file`, keyed by its path,
+/// size and modification time, so a changed file is made again.
+// shortcut: what is made stays cached after the file is deleted; prune the folders by age if they grow.
+fn cache_path(file: &Path, folder: &str) -> Result<PathBuf> {
     use std::hash::{DefaultHasher, Hash, Hasher};
-    let meta = std::fs::metadata(pdf).with_context(|| format!("can't read {}", pdf.display()))?;
+    let meta = std::fs::metadata(file).with_context(|| format!("can't read {}", file.display()))?;
     let mut hash = DefaultHasher::new();
-    (pdf, meta.len(), meta.modified().ok()).hash(&mut hash);
-    let stem = pdf.file_stem().map_or_else(|| "pdf".into(), |s| s.to_string_lossy());
-    let root = dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("worship-badi").join("pdf-pages");
-    let dir = root.join(format!("{stem}-{:016x}", hash.finish()));
+    (file, meta.len(), meta.modified().ok()).hash(&mut hash);
+    let stem = file.file_stem().map_or_else(|| "media".into(), |s| s.to_string_lossy());
+    let root = dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("worship-badi").join(folder);
+    Ok(root.join(format!("{stem}-{:016x}", hash.finish())))
+}
+
+/// The PDF's rendered pages: its cache folder and the number of pages. Renders them the first time.
+fn cached_pages(pdf: &Path) -> Result<(PathBuf, u32)> {
+    let dir = cache_path(pdf, "pdf-pages")?;
     if let Some(n) = std::fs::read_to_string(dir.join("pages")).ok().and_then(|n| n.trim().parse().ok()) {
         return Ok((dir, n));
     }
@@ -235,9 +241,87 @@ fn render_pages(pdf: &Path, dir: &Path) -> Result<u32> {
     })
 }
 
+// ---- image thumbnails -----------------------------------------------------------------------
+
+/// The media list's thumbnails fit this (px): twice its 64×36 frame, so sharp on a Retina screen.
+// shortcut: 2x; make them bigger if a 3x Windows display shows them soft.
+const IMAGE_THUMB: (u32, u32) = (128, 72);
+
+/// Image thumbnails by path: Some once made (or the picture itself when it can't be), None while
+/// waiting; and the paths waiting, made one at a time.
+#[derive(Default)]
+struct Thumbs {
+    made: HashMap<PathBuf, Option<PathBuf>>,
+    waiting: VecDeque<PathBuf>,
+}
+
+impl Global for Thumbs {}
+
+/// A small PNG of the image at `path` for the media list, so it never decodes every photo at full
+/// size. None until it is made (off the main thread, once: it is cached on disk), then every window
+/// redraws. When it can't be made (logged once), the picture itself, as before thumbnails.
+pub fn image_thumb(path: &Path, cx: &mut App) -> Option<PathBuf> {
+    let thumbs = cx.default_global::<Thumbs>();
+    if let Some(made) = thumbs.made.get(path) {
+        return made.clone();
+    }
+    thumbs.made.insert(path.to_path_buf(), None);
+    thumbs.waiting.push_back(path.to_path_buf());
+    // One at a time, by the one task the first request starts: a bin of phone photos would
+    // otherwise decode them all at once, each tens of MB.
+    if thumbs.waiting.len() > 1 {
+        return None;
+    }
+    cx.spawn(async move |cx| {
+        while let Some(path) = cx.update(|cx| cx.global::<Thumbs>().waiting.front().cloned()) {
+            let src = path.clone();
+            let made = cx.background_spawn(async move { cached_thumb(&src) }).await;
+            cx.update(|cx| {
+                let made = made.unwrap_or_else(|e| {
+                    log::warn!("can't make a thumbnail of {}, showing the picture itself: {e:#}", path.display());
+                    path.clone()
+                });
+                let thumbs = cx.global_mut::<Thumbs>();
+                thumbs.waiting.pop_front();
+                thumbs.made.insert(path, Some(made));
+                cx.refresh_windows();
+            });
+        }
+    })
+    .detach();
+    None
+}
+
+/// The image's thumbnail, made the first time: a PNG fitting `IMAGE_THUMB`, turned as its EXIF
+/// orientation says (GPUI shows the picture that way too), in the cache folder.
+fn cached_thumb(path: &Path) -> Result<PathBuf> {
+    let mut png = cache_path(path, "image-thumbs")?.into_os_string();
+    png.push("-thumb.png");
+    let png = PathBuf::from(png);
+    if !png.is_file() {
+        make_thumb(path, &png)?;
+    }
+    Ok(png)
+}
+
+fn make_thumb(path: &Path, png: &Path) -> Result<()> {
+    let mut decoder = image::ImageReader::open(path)?.with_guessed_format()?.into_decoder()?;
+    let orientation = decoder.orientation()?;
+    let mut picture = image::DynamicImage::from_decoder(decoder)?;
+    picture.apply_orientation(orientation);
+    let thumb = picture.thumbnail(IMAGE_THUMB.0, IMAGE_THUMB.1).into_rgba8();
+    if let Some(dir) = png.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    // Renamed into place once whole, so one cut short is made again.
+    let partial = png.with_extension("partial");
+    thumb.save_with_format(&partial, image::ImageFormat::Png)?;
+    Ok(std::fs::rename(&partial, png)?)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{MediaKind, clock, render_pages};
+    use super::{MediaKind, clock, make_thumb, render_pages};
     use std::path::Path;
 
     #[test]
@@ -260,6 +344,37 @@ mod tests {
         assert_eq!(clock(65.4), "1:05");
         assert_eq!(clock(3725.), "1:02:05");
         assert_eq!(clock(-3.), "0:00");
+    }
+
+    /// A thumbnail fits 128 x 72, turned as the photo's EXIF orientation says; a file that isn't a
+    /// picture is an error, so the list falls back to the file itself.
+    #[test]
+    fn image_thumbnails_are_small_and_upright() -> anyhow::Result<()> {
+        use image::{ImageEncoder, codecs::jpeg::JpegEncoder};
+        let dir = std::env::temp_dir().join(format!("worship-badi-thumb-test-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir)?;
+        // 400 x 200, the left half black; EXIF says turn it a quarter clockwise (orientation 6).
+        let photo = image::RgbImage::from_fn(400, 200, |x, _| if x < 200 { [0, 0, 0].into() } else { [255, 255, 255].into() });
+        let exif = b"II\x2a\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00\x06\x00\x00\x00\x00\x00\x00\x00";
+        let mut jpeg = vec![];
+        let mut encoder = JpegEncoder::new(&mut jpeg);
+        encoder.set_exif_metadata(exif.to_vec())?;
+        encoder.write_image(&photo, 400, 200, image::ExtendedColorType::Rgb8)?;
+        std::fs::write(dir.join("photo.jpg"), jpeg)?;
+        let png = dir.join("photo-thumb.png");
+        make_thumb(&dir.join("photo.jpg"), &png)?;
+        // Upright it is 200 x 400 with the black half on top: 36 x 72.
+        let thumb = image::open(&png)?.to_rgba8();
+        assert_eq!(thumb.dimensions(), (36, 72));
+        assert!(thumb.get_pixel(18, 10).0[0] < 40, "top half black");
+        assert!(thumb.get_pixel(18, 62).0[0] > 215, "bottom half white");
+        assert!(!dir.join("photo-thumb.partial").exists());
+        std::fs::write(dir.join("not.jpg"), "not a picture")?;
+        assert!(make_thumb(&dir.join("not.jpg"), &dir.join("not-thumb.png")).is_err());
+        assert!(make_thumb(&dir.join("missing.jpg"), &dir.join("missing-thumb.png")).is_err());
+        std::fs::remove_dir_all(&dir)?;
+        Ok(())
     }
 
     /// A four-page 400 x 300 pt PDF: the top half of page 1 black; page 2 turned a quarter clockwise,

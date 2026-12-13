@@ -6,7 +6,7 @@ Images, videos, audio and PDFs copied into the library and shown as slides: the 
 
 | Concern | Source |
 |---|---|
-| Kinds by extension, length and page probe, `Shown`/`Source`, drawing, PDF page cache | [media.rs](../../src/media.rs) (`MediaKind`, `probe`, `render`, `page_image`) |
+| Kinds by extension, length and page probe, `Shown`/`Source`, drawing, PDF page and image thumbnail caches | [media.rs](../../src/media.rs) (`MediaKind`, `probe`, `render`, `page_image`, `image_thumb`) |
 | Reading and drawing PDF pages, per OS | `pdf_pages`, `render_pdf` in [platform/](../../src/platform/mod.rs) ([platform](../agents/platform.md)) |
 | Media tab, import, delete, slides of a media item, options menu, audio player, slide show, time left | [operator/media.rs](../../src/operator/media.rs) (`Bin`, `build_media`, `show_media`, `restart_slideshow`, `media_times`) |
 | `media` table (v11), `Item::Media`, `delete_media` | [db.rs](../../src/db.rs) |
@@ -22,7 +22,7 @@ Images, videos, audio and PDFs copied into the library and shown as slides: the 
 - Windows reads only the container at import, so a video it has no decoder for (HEVC without the Store extension, ProRes) is added and then plays black, with the fix in the log.
 - `media` rows store the file relative to `media/` like theme backgrounds ([data](../agents/data.md#current-contracts)); `Db::media` lists by name ignoring case and leaves out kinds this version doesn't know.
 - Delete (row menu, after a confirm) goes through `delete_media`: while a theme background is that file or a service's media item names it, nothing is deleted and a warning names them. Otherwise the row goes, and the file only if it is inside `media/`.
-- Rows: a 64×36 thumbnail in one frame for every kind (border, radius, black behind: the image, a PDF's first page, an icon for video and audio), the name (cut in the middle, so file-style names keep their end; the tooltip has it whole), the kind with length or pages. A video poster frame would need an `AVAssetImageGenerator` cache in `media.rs` beside the PDF pages; not built. Click loads the file as an item with its first slide cued; ⌘-click picks files for a slide show (*Load* / *Add to service* / clear in the bar under the list); picked rows look selected and carry a check on the thumbnail. *Rename…* in a row's menu renames the bin entry (`Db::rename_media`, the `name` column; service items keep the name they were added with). A loaded single file's subtitle is its row's detail ("Video · 10:02"); a slide show says "Media · n slides".
+- Rows: a 64×36 thumbnail in one frame for every kind (border, radius, black behind: a small copy of the image ([image thumbnails](#image-thumbnails)), a PDF's first page, an icon for video and audio), the name (cut in the middle, so file-style names keep their end; the tooltip has it whole), the kind with length or pages. A video poster frame would need an `AVAssetImageGenerator` cache in `media.rs` beside the PDF pages; not built. Click loads the file as an item with its first slide cued; ⌘-click picks files for a slide show (*Load* / *Add to service* / clear in the bar under the list); picked rows look selected and carry a check on the thumbnail. *Rename…* in a row's menu renames the bin entry (`Db::rename_media`, the `name` column; service items keep the name they were added with). A loaded single file's subtitle is its row's detail ("Video · 10:02"); a slide show says "Media · n slides".
 
 ## Media items
 
@@ -47,6 +47,12 @@ Images, videos, audio and PDFs copied into the library and shown as slides: the 
 - `render_pdf` blocks on WinRT on Windows: keep it on a background thread ([platform](../agents/platform.md#current-contracts)).
 - shortcut: pages fit 1920×1080, rendered pages stay cached after the PDF is deleted (both marked in source).
 
+## Image thumbnails
+
+- **The media list never shows an image file itself**: `image_thumb` gives a PNG fitting 128×72 (2× the frame, sharp on Retina), made once off the main thread (the `image` crate's decoders, turned by EXIF orientation as GPUI turns the full picture) and cached like PDF pages under `worship-badi/image-thumbs/<name>-<hash>-thumb.png`. GPUI keeps every decoded image for the session, so full-size photos here cost tens of MB each. The output, previews and slide thumbnails still draw the file.
+- One made at a time, in request order (a `Thumbs` global queue); the frame is empty until then and windows redraw as each lands. A file it can't decode (HEIC, which the `image` crate can't read) is logged once and the list shows the file itself, as before.
+- shortcut: 2×, so slightly soft on a 3× display (marked in source).
+
 ## Services and packages
 
 - Service rows: *Images* icon, detail "Image", "Video · 3:20", "PDF · 12 pages", "Slide show · 4 files". The palette, `]`/`[` and `worshipbadi://item/<n>` treat it like any item.
@@ -55,5 +61,5 @@ Images, videos, audio and PDFs copied into the library and shown as slides: the 
 
 ## Tests and verification
 
-- Unit tests: `media.rs` (kinds, clock, rendering a four-page PDF to PNGs at exact sizes: plain, turned a quarter, cropped, cropped and turned; refusing one locked with a password; on the Windows CI job too, and passed on a Windows 11 PC at 125% scale), `db.rs` (v10→v11 upgrade, listing, renaming and `delete_media` users, item JSON), `operator/media.rs` (slide-show timing, keeping a take, picked files), `readiness.rs` (deleted and missing files), `package.rs` (media round trip, reuse, a path out of the package). `tests/video.rs` covers play-once, pause, exact seek and replay (needs `ffmpeg`); on Windows also copied frames, lengths and, with a sound device, audio files (replay, pause, seek, loop, drop) and a video with sound.
+- Unit tests: `media.rs` (kinds, clock, an image thumbnail's size and EXIF turn and an undecodable file refused, rendering a four-page PDF to PNGs at exact sizes: plain, turned a quarter, cropped, cropped and turned; refusing one locked with a password; on the Windows CI job too, and passed on a Windows 11 PC at 125% scale), `db.rs` (v10→v11 upgrade, listing, renaming and `delete_media` users, item JSON), `operator/media.rs` (slide-show timing, keeping a take, picked files), `readiness.rs` (deleted and missing files), `package.rs` (media round trip, reuse, a path out of the package). `tests/video.rs` covers play-once, pause, exact seek and replay (needs `ffmpeg`); on Windows also copied frames, lengths and, with a sound device, audio files (replay, pause, seek, loop, drop) and a video with sound.
 - Not checked in the running app: the Media tab and its five-tab bar, import and delete, thumbnails, letterbox/fill on a projector, video sound on the output, the audio panel, slide shows, the stage's name and time left.
