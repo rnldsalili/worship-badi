@@ -43,6 +43,36 @@ use gpui_kit::*;
 
 actions!(app, [Quit]);
 
+// The icons the app names that gpui-kit's default set (`Assets`, all its components use) lacks. A
+// missing icon draws nothing and logs nothing; the test below fails for an `IconName` variant named in
+// src/ that neither has, so add it here.
+gpui_kit::assets::icon_assets!(
+    ExtraIcons,
+    [
+        BookMarked, Ear, FileUp, Film, Heading, Image, ImageOff, Images, Languages, LayoutGrid, List, ListOrdered,
+        ListPlus, Lock, LockOpen, Megaphone, MessageSquareText, Monitor, MonitorOff, MonitorPlay, MonitorSpeaker,
+        Music, Pencil, Presentation, Save, StickyNote, Timer, TimerReset, Trash, Volume2, X,
+    ]
+);
+
+/// gpui-kit's default icons and `ExtraIcons`, in place of its whole catalog (1,830 icons, ~60 used).
+struct AppAssets;
+
+impl AssetSource for AppAssets {
+    fn load(&self, path: &str) -> Result<Option<std::borrow::Cow<'static, [u8]>>> {
+        match ExtraIcons.load(path)? {
+            Some(icon) => Ok(Some(icon)),
+            None => gpui_kit::assets::Assets.load(path),
+        }
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
+        let mut paths = gpui_kit::assets::Assets.list(path)?;
+        paths.extend(ExtraIcons.list(path)?);
+        Ok(paths)
+    }
+}
+
 fn main() -> anyhow::Result<()> {
     // WORSHIP_BADI_DB points at another library, e.g. for testing.
     let path = match std::env::var_os("WORSHIP_BADI_DB") {
@@ -72,7 +102,7 @@ fn main() -> anyhow::Result<()> {
     let db = std::rc::Rc::new(db);
     let prefs = library::Prefs::load(&db)?;
 
-    let app = gpui_kit::application().with_assets(gpui_kit::assets::AllAssets);
+    let app = gpui_kit::application().with_assets(AppAssets);
     app.on_open_urls(move |urls| _ = url_tx.unbounded_send(urls));
     app.run(move |cx| {
         gpui_kit::init(cx);
@@ -139,4 +169,43 @@ fn menus() -> Vec<Menu> {
         // The operator handles it: greyed out while another window is in front.
         Menu::new(t!("Help")).items([MenuItem::action(t!("Keyboard Shortcuts"), operator::ShowShortcuts)]),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AppAssets, ExtraIcons};
+    use gpui_kit::AssetSource as _;
+    use gpui_kit::assets::IconName;
+    use std::collections::HashSet;
+    use std::path::Path;
+
+    fn sources(dir: &Path, text: &mut String) {
+        for path in std::fs::read_dir(dir).unwrap().flatten().map(|e| e.path()) {
+            if path.is_dir() {
+                sources(&path, text);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                text.push_str(&std::fs::read_to_string(&path).unwrap());
+            }
+        }
+    }
+
+    /// Every icon src/ names loads from `AppAssets`, and every one in `ExtraIcons` is named.
+    #[test]
+    fn every_icon_the_app_names_is_embedded() {
+        let mut text = String::new();
+        sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut text);
+        fn word(s: &str) -> Option<&str> {
+            s.split(|c: char| !c.is_ascii_alphanumeric()).next()
+        }
+        let named: HashSet<&str> = text.split("IconName::").skip(1).filter_map(word).collect();
+        let used: Vec<IconName> = IconName::ALL.iter().copied().filter(|i| named.contains(&*format!("{i:?}"))).collect();
+        assert!(used.len() > 40, "the scan found {used:?}");
+        for icon in &used {
+            let loaded = AppAssets.load(&icon.path());
+            assert!(matches!(loaded, Ok(Some(_))), "IconName::{icon:?} isn't embedded: add it to ExtraIcons in main.rs");
+        }
+        for path in ExtraIcons.list("").unwrap() {
+            assert!(used.iter().any(|i| i.path() == path), "{path} is in ExtraIcons but src/ never names it");
+        }
+    }
 }
