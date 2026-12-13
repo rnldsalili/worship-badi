@@ -501,13 +501,19 @@ impl Db {
     /// Ranked: title starts with the query, title has every word, the other fields (lyrics left
     /// out) have every word, lyrics needed; then by title.
     pub fn search_songs(&self, query: &str) -> Result<Vec<Song>> {
+        self.search_songs_up_to(query, usize::MAX)
+    }
+
+    /// The first `limit` songs `search_songs` finds, read alone (the ⌘K palette shows a few).
+    pub fn search_songs_up_to(&self, query: &str, limit: usize) -> Result<Vec<Song>> {
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         let Some(words) = fts_prefix_query(query) else {
             if !query.trim().is_empty() {
                 return Ok(vec![]);
             }
-            let sql = format!("SELECT {SONG_COLUMNS} FROM songs ORDER BY title COLLATE NOCASE");
+            let sql = format!("SELECT {SONG_COLUMNS} FROM songs ORDER BY title COLLATE NOCASE LIMIT ?1");
             let mut stmt = self.conn.prepare(&sql)?;
-            let rows = stmt.query_map([], song_row)?;
+            let rows = stmt.query_map([limit], song_row)?;
             return self.with_arrangements(rows.collect::<rusqlite::Result<_>>()?);
         };
         let starts = format!("{}%", like_escape(&query.split_whitespace().collect::<Vec<_>>().join(" ")));
@@ -519,11 +525,12 @@ impl Db {
                  WHEN songs.id IN (SELECT rowid FROM songs_fts WHERE songs_fts MATCH ?3) THEN 1
                  WHEN songs.id IN (SELECT rowid FROM songs_fts WHERE songs_fts MATCH ?4) THEN 2
                  ELSE 3
-             END, songs.title COLLATE NOCASE"
+             END, songs.title COLLATE NOCASE
+             LIMIT ?5"
         ))?;
         let title = format!("{{title}} : ({words})");
         let fields = format!("{{title alt_title author tags songbook_number}} : ({words})");
-        let rows = stmt.query_map(params![words, starts, title, fields], song_row)?;
+        let rows = stmt.query_map(params![words, starts, title, fields, limit], song_row)?;
         self.with_arrangements(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -2186,6 +2193,9 @@ mod tests {
         // Several words: every one must be in the title for the title bands.
         assert_eq!(titles(db.search_songs("holy spir")?), ["Holy Spirit"]);
         assert_eq!(titles(db.search_songs("lord holy")?), ["Above"]);
+        // A limit keeps the first of the same order, blank query too.
+        assert_eq!(titles(db.search_songs_up_to("holy", 3)?), ["Holy Spirit", "holy, holy, holy", "Is He holy"]);
+        assert_eq!(titles(db.search_songs_up_to("", 2)?), titles(db.search_songs("")?)[..2]);
         Ok(())
     }
 
