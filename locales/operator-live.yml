@@ -1006,13 +1006,13 @@ _version: 2
   pt-BR: "Mídia · %{count} slides"
   ko: "미디어 · 슬라이드 %{count}개"
   id: "Media · %{count} slide"
-"Can't play “%{name}”":
-  en: "Can't play “%{name}”"
-  fil: "Hindi ma-play ang “%{name}”"
-  es: "No se puede reproducir «%{name}»"
-  pt-BR: "Não foi possível tocar “%{name}”"
-  ko: "“%{name}”을(를) 재생할 수 없습니다"
-  id: "Tidak dapat memutar “%{name}”"
+"Can't play “%{name}”: %{error}":
+  en: "Can't play “%{name}”: %{error}"
+  fil: "Hindi ma-play ang “%{name}”: %{error}"
+  es: "No se puede reproducir «%{name}»: %{error}"
+  pt-BR: "Não foi possível tocar “%{name}”: %{error}"
+  ko: "“%{name}”을(를) 재생할 수 없습니다: %{error}"
+  id: "Tidak dapat memutar “%{name}”: %{error}"
 "Not added: %{names}. The media bin takes images, videos, audio and PDFs.":
   en: "Not added: %{names}. The media bin takes images, videos, audio and PDFs."
   fil: "Hindi naidagdag: %{names}. Larawan, video, audio at PDF lang ang tinatanggap ng media bin."

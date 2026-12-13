@@ -1,5 +1,5 @@
 //! Windows: the Win32 locale and time zone APIs for dates and times. Windows are left as GPUI
-//! opens them, and video, PDF slides and print wait for their Windows backends.
+//! opens them, and PDF slides and print wait for their Windows backends; video is src/video_windows.rs.
 use super::DateStyle;
 use anyhow::{Result, bail};
 use gpui_kit::*;
@@ -20,8 +20,10 @@ use windows::core::{PCWSTR, PWSTR};
 
 /// Off for good: Windows' speech recognizer needs online mode, and the app sends nothing anywhere.
 pub const SPEECH: bool = false;
-// shortcut: off until the Windows backends land (Media Foundation video, Windows.Data.Pdf pages, a PDF writer for print).
-pub const VIDEO: bool = false;
+/// Media Foundation plays videos and audio (src/video_windows.rs). Windows N editions without the Media
+/// Feature Pack lack it: the media bin then refuses each file when it can't read its length.
+pub const VIDEO: bool = true;
+// shortcut: off until the Windows backends land (Windows.Data.Pdf pages, a PDF writer for print).
 pub const PDF_SLIDES: bool = false;
 pub const PRINT: bool = false;
 

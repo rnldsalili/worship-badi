@@ -11,7 +11,7 @@ Read when: what the output shows, fades, clear/black, font fitting, previews and
 | Projector window | `OutputView` | Observes its output's `Live` (the shared one through a look); animates text transitions, crossfades background and the black overlay |
 | Shared renderer | `render_slide`, `render_background`, `render_text` | Used by the output, operator preview, thumbnails and the theme editor |
 | Full-screen cover | `platform::cover_screen` | macOS: borderless window over the whole screen, menu bar included; a no-op elsewhere for now ([platform](platform.md)) |
-| Video backgrounds and media videos | `video_layer`, `media_video` in [video.rs](../../src/video.rs) | AVFoundation decode, drawn with GPUI `surface`; also plays background audio. Other systems build [video_none.rs](../../src/video_none.rs) (black, silent) |
+| Video backgrounds and media videos | `video_layer`, `media_video` in [video.rs](../../src/video.rs) | AVFoundation decode, drawn with GPUI `surface`; also plays background audio. Windows builds [video_windows.rs](../../src/video_windows.rs) (Media Foundation, frames as images); other systems [video_none.rs](../../src/video_none.rs) (black, silent) |
 | Media-bin pictures, PDF pages, videos | `render` in [media.rs](../../src/media.rs) | [Media bin](../features/media.md) |
 
 ## Current contracts
@@ -27,7 +27,7 @@ Read when: what the output shows, fades, clear/black, font fitting, previews and
 - `fades` decides *whether* text and background change; `Moment::pose` decides *how* the slide text looks partway (the theme's `transition_style`: offset, opacity, text-size scale, Rise per line via `line_progress`). Only the slide text moves; caption, footer, media, background and output layers only fade. Detail: [live controls](../features/live-controls.md#transitions).
 - Reduce Motion never moves anything but keeps fades: `motion` turns moving styles into Fade; black and message fades play too.
 - Only `OutputView` animates. Every preview (LIVE, NEXT, thumbnails, stage, editor cards) draws the end state through `render_slide`/`render_text`; the theme editor plays a transition only on *Preview* (`render_transition`). Keep any new preview at the end state.
-- GPUI's `surface` ignores opacity: a video can't fade in. A new video goes underneath while the old background fades out; video to video dips through black.
+- GPUI's `surface` ignores opacity: on macOS a video can't fade in. A new video goes underneath while the old background fades out; video to video dips through black. Windows frames are images and do fade; the logic is the same.
 
 ## Output layers
 
@@ -51,11 +51,17 @@ Read when: what the output shows, fades, clear/black, font fitting, previews and
 - One shared player per canonical file path and **take**: take 0 (backgrounds, previews, thumbnails) is shared, muted and looping; a media-bin video gets a new take each time it goes live, so it starts over, and the output and LIVE preview share it. Black until the first frame, black if the file can't play (logged once per file).
 - Each view gets one wake-up per frame, at the video's frame rate. Players nobody has drawn for 3 s are stopped and dropped.
 - Sound: only the take `video::set_sound` names plays aloud, and only the one `OutputView` built with `sound` calls it (`sound_output`; the live media take, none while Black or once that output closes), so other outputs and previews never make sound ([media](../features/media.md#showing)). Needs the main thread (`MainThreadMarker`).
-- `video.rs` is compiled three times: in the app, in `tests/video.rs` and in `examples/video_demo.rs` via `#[path]`. Keep it free of `crate::` paths.
+- The backend is compiled three times: in the app, in `tests/video.rs` and in `examples/video_demo.rs` via `#[path]`. Keep `video.rs`, `video_windows.rs` and `video_frame.rs` free of `crate::` paths.
+
+### Windows backend
+
+- [video_windows.rs](../../src/video_windows.rs): one `IMFMediaEngine` per player in frame-server mode on a shared Direct3D 11 device; every call on GPUI's main thread (a COM STA); its header states the thread model. Media Foundation decodes (GPU where it can), plays sound and syncs on its own threads.
+- Frames: a ticker polls every engine every 8 ms (`OnVideoStreamTick`, with 1 ms Windows timers while it runs) and redraws only views that drew an older frame. A view copies the frame at its drawn size, never larger than the video (`TransferVideoFrame` → BGRA texture → read back → `RenderImage`); the replaced image is dropped from every window's atlas (`cx.drop_image`). Copies under 640×360 refresh at about 15 fps. Pure rules and tests: [video_frame.rs](../../src/video_frame.rs).
+- Failures (missing file, no decoder, no Direct3D video device, device lost) log one line and draw black, as on the Mac. Trap: a failed entry stays failed for the session, even after the GPU recovers (`shortcut:` in source).
 
 ## Change safely
 
 - A new `Live` field: set it everywhere a `Live` is built in the operator (`slide_live`, `restyle`, `toggle_clear`, `show`, `set_live`, previews) and decide whether changing it should fade text. Replacing `Live` keeps `black` and `layers` from the old value.
 - `Live.countdown` marks a running countdown; the operator rewrites `text` each second and `fades` skips the crossfade for those ticks ([services](../features/services.md#custom-slides-and-countdowns)).
 - After touching fades or fitting, run the output tests (`cargo test output`) and look at the real output window; tests cannot see visual glitches.
-- Video changes: run `cargo test --test video` (needs `ffmpeg`; see [development.md](development.md)) and the `video_demo` example.
+- Video changes: run `cargo test --test video` (needs `ffmpeg`; see [development.md](development.md)) and the `video_demo` example. The Windows backend runs only on Windows: CI's `cargo test`, or a Windows VM.

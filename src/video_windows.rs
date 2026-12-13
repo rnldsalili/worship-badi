@@ -1,0 +1,798 @@
+//! `video.rs` for Windows (picked in main.rs): videos and audio played by Media Foundation's media
+//! engine (`IMFMediaEngine`) in frame-server mode. Muted, looping backgrounds, and media-bin videos
+//! played once per showing ("take"), whose sound only the output turns on; the same `Player` plays the
+//! media bin's audio files, without a view. Same public API as the macOS `video.rs`.
+//!
+//! Threads: every call into Media Foundation and Direct3D below runs on GPUI's main thread, a COM
+//! single-threaded apartment (GPUI calls `OleInitialize` before any window opens). Media Foundation
+//! decodes (on the GPU when the driver can), plays the sound and keeps it in sync with the picture on
+//! its own worker threads, sharing the Direct3D device through a DXGI device manager, which is why the
+//! device is multithread-protected. The engine's one callback, `EventNotify`, arrives on one of those
+//! threads and does nothing: the main thread asks the engine for its state (`GetError`, `IsEnded`,
+//! `OnVideoStreamTick`) when it polls. `length_ms` runs on a background thread in a COM multithreaded
+//! apartment of its own and touches nothing else here.
+//!
+//! Frames: GPUI has no `surface` element on Windows, so a ticker asks every engine every 8 ms whether a
+//! new frame is ready and redraws only the views that drew an older one. Drawing a view copies the frame
+//! at the size it is drawn (never larger than the video): `TransferVideoFrame` scales and converts it on
+//! the GPU into a BGRA texture, which is read back into a GPUI `RenderImage` (BGRA too, so the bytes go
+//! in as they are). The image it replaces is dropped from every window's atlas at once. Thumbnails and
+//! NEXT copy small and refresh at about 15 frames a second ([video_frame.rs](video_frame.rs)).
+//!
+//! Media Foundation's DLL is loaded at run time: Windows N editions without the Media Feature Pack
+//! have none, and a static import would stop the whole app from starting. No `crate::` paths:
+//! `tests/video.rs` and `examples/video_demo.rs` include this file with `#[path]`.
+use anyhow::{Context as _, Result, anyhow, bail, ensure};
+use gpui_kit::*;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::ffi::{CStr, c_void};
+use std::os::windows::ffi::OsStrExt as _;
+use std::path::{Path, PathBuf};
+use std::ptr::null_mut;
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
+use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, HMODULE, RECT, S_OK};
+use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
+use windows::Win32::Graphics::Direct3D10::ID3D10Multithread;
+use windows::Win32::Graphics::Direct3D11::{
+    D3D11_BIND_RENDER_TARGET, D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+    D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
+    D3D11_USAGE_STAGING, D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
+};
+use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
+use windows::Win32::Media::MediaFoundation::{
+    CLSID_MFMediaEngineClassFactory, IMFAttributes, IMFDXGIDeviceManager, IMFMediaEngine, IMFMediaEngineClassFactory,
+    IMFMediaEngineNotify, IMFMediaEngineNotify_Impl, IMFMediaError, IMFMediaSource, IMFSourceResolver,
+    MF_MEDIA_ENGINE_CALLBACK, MF_MEDIA_ENGINE_DXGI_MANAGER, MF_MEDIA_ENGINE_ERR, MF_MEDIA_ENGINE_ERR_ABORTED, MF_MEDIA_ENGINE_ERR_DECODE,
+    MF_MEDIA_ENGINE_ERR_ENCRYPTED, MF_MEDIA_ENGINE_ERR_NETWORK, MF_MEDIA_ENGINE_ERR_SRC_NOT_SUPPORTED,
+    MF_MEDIA_ENGINE_READY_HAVE_METADATA, MF_MEDIA_ENGINE_VIDEO_OUTPUT_FORMAT, MF_OBJECT_INVALID, MF_PD_DURATION,
+    MF_RESOLUTION_MEDIASOURCE, MF_VERSION, MFARGB, MFSTARTUP_LITE,
+};
+use windows::Win32::Media::{TIMERR_NOERROR, timeBeginPeriod, timeEndPeriod};
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+};
+use windows::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
+use windows::core::{BSTR, HRESULT, HSTRING, Interface, PCSTR, implement, w};
+
+#[path = "video_frame.rs"]
+mod frame;
+use frame::{Viewers, copy_size, pack_rows, refresh_every};
+
+/// Players nobody has drawn for this long are stopped and dropped; so are copies at a size nobody drew.
+const IDLE: Duration = Duration::from_secs(3);
+/// How often every engine is asked for a new frame: under half a 60 fps frame.
+const TICK: Duration = Duration::from_millis(8);
+/// Sizes a player keeps copies at; drawing at a new one past this drops the one drawn longest ago.
+const MAX_TARGETS: usize = 6;
+
+/// The current frame of the video at `path`, scaled to cover the parent and cropped to it.
+/// Redraws the calling view when a new frame is ready. Every caller showing the same file
+/// shares one player, so the output and the operator's previews show the same frame.
+/// Black until the first frame is decoded, and black if the file can't be played.
+/// Players nobody has drawn for a few seconds are stopped and dropped.
+pub fn video_layer(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement {
+    media_video(path, 0, true, ObjectFit::Cover, window, cx)
+}
+
+/// `video_layer` for one showing of a media-bin video: `take` names the showing (0 = the shared,
+/// muted background player), so the output and the LIVE preview share its player while a new
+/// showing starts over. `repeat` plays it again at its end, else it holds its last frame. It is
+/// muted unless `set_sound` names it.
+pub fn media_video(path: &Path, take: u64, repeat: bool, fit: ObjectFit, _window: &mut Window, _cx: &mut App) -> AnyElement {
+    let path = path.to_path_buf();
+    // The frame is copied once layout knows the size it is drawn at.
+    let picture = canvas(
+        move |bounds, window, cx| current_frame(&path, take, repeat, bounds, fit, window, cx),
+        |bounds, frame, window, _| {
+            if let Some((image, at)) = frame
+                && let Err(e) = window.paint_image(bounds, at, Corners::default(), image, 0, false)
+            {
+                log::error!("can't draw a video frame: {e:#}");
+            }
+        },
+    );
+    div().size_full().overflow_hidden().bg(black()).child(picture.size_full()).into_any_element()
+}
+
+/// The one player allowed to make a sound: the media video the output shows, by path and take.
+/// Every other player is muted at once.
+pub fn set_sound(sound: Option<(&Path, u64)>, cx: &mut App) {
+    let sound = sound.map(|(path, take)| key(path, take));
+    let players = cx.default_global::<Players>();
+    for (k, entry) in &mut players.map {
+        if let Some(player) = &mut entry.player {
+            player.set_muted(Some(k) != sound.as_ref());
+        }
+    }
+    players.sound = sound;
+}
+
+/// Where the shared player of `path`'s showing `take` is, and how long the file is, in seconds.
+/// None until it has loaded, or when nobody draws it.
+pub fn progress(path: &Path, take: u64, cx: &App) -> Option<(f64, f64)> {
+    let player = cx.try_global::<Players>()?.map.get(&key(path, take))?.player.as_ref()?;
+    Some((player.position(), player.duration()?))
+}
+
+/// A video's or audio file's length in ms (0 when the file doesn't say). Errors when Media Foundation
+/// is missing or can't read the file. Blocks while it reads the file: run it off the main thread.
+pub fn length_ms(path: &Path) -> Result<u64> {
+    let _com = Com::multithreaded();
+    let mf = mf()?;
+    let mut raw = null_mut();
+    // SAFETY: the resolver writes one interface pointer into `raw`; `take` checks it before owning it.
+    let resolver: IMFSourceResolver = unsafe { take((mf.create_source_resolver)(&mut raw), raw)? };
+    let (mut kind, mut object) = (MF_OBJECT_INVALID, None);
+    // SAFETY: plain Media Foundation calls with valid arguments; the source is shut down before it goes.
+    unsafe {
+        let flags = MF_RESOLUTION_MEDIASOURCE.0 as u32;
+        resolver
+            .CreateObjectFromURL(&HSTRING::from(path.as_os_str()), flags, None, &mut kind, &mut object)
+            .context("Media Foundation can't read the file")?;
+        let source: IMFMediaSource = object.context("Media Foundation opened nothing")?.cast()?;
+        // In 100 ns units; a file that doesn't say is 0, as on the Mac.
+        let length = source.CreatePresentationDescriptor().map(|pd| pd.GetUINT64(&MF_PD_DURATION).unwrap_or(0) / 10_000);
+        if let Err(e) = source.Shutdown() {
+            log::error!("can't close {} after reading its length: {e}", path.display());
+        }
+        Ok(length?)
+    }
+}
+
+fn key(path: &Path, take: u64) -> (PathBuf, u64) {
+    (path.canonicalize().unwrap_or_else(|_| path.to_path_buf()), take)
+}
+
+/// What a view draws for the shared player of `path` and `take` at `bounds`: the newest frame copied
+/// at that size, and where it goes. Opens the player if needed and starts the ticker.
+fn current_frame(
+    path: &Path,
+    take: u64,
+    repeat: bool,
+    bounds: Bounds<Pixels>,
+    fit: ObjectFit,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<(Arc<RenderImage>, Bounds<Pixels>)> {
+    let key = key(path, take);
+    let view = (window.window_handle().window_id(), window.current_view());
+    let scale = window.scale_factor();
+    let players = cx.default_global::<Players>();
+    let loud = players.sound.as_ref() == Some(&key);
+    let entry = players.map.entry(key).or_insert_with(|| {
+        // The caller's path, not the key's: canonical paths on Windows start with \\?\.
+        let player = Player::open_here(path, repeat);
+        Entry { player: player.inspect_err(|e| log_error(path, e)).ok(), ..Entry::default() }
+    });
+    entry.drawn = Instant::now();
+    let (mut freed, mut redraw) = (vec![], vec![]);
+    let shown = entry.show(view, bounds, &fit, scale, repeat, loud, &mut freed).unwrap_or_else(|e| {
+        log_error(path, &e);
+        let (images, views) = entry.fail();
+        freed.extend(images);
+        redraw = views;
+        None
+    });
+    let start = entry.player.is_some() && !std::mem::replace(&mut players.ticking, true);
+    if start {
+        players.fine_timers = Some(FineTimers::new());
+    }
+    for image in freed {
+        cx.drop_image(image, Some(window));
+    }
+    for view in redraw {
+        cx.notify(view);
+    }
+    if start {
+        tick(cx);
+    }
+    shown
+}
+
+/// While any player lives: every `TICK`, polls each engine, redraws the views due a newer frame and
+/// drops players and copies nobody drew for `IDLE`. Stops when no player is left.
+fn tick(cx: &mut App) {
+    cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor().timer(TICK).await;
+            let ticking = cx.update(|cx| {
+                let players = cx.global_mut::<Players>();
+                let (mut freed, mut redraw) = (vec![], vec![]);
+                players.map.retain(|(path, _), entry| {
+                    // Failed entries stay, so each bad file is logged once.
+                    // shortcut: a video that failed on a lost GPU stays black until restart even after a new
+                    // device is made (gpu()); drop failed entries on device loss if VM or field reports show it.
+                    if entry.player.is_some() && entry.drawn.elapsed() >= IDLE {
+                        freed.extend(entry.targets.drain(..).filter_map(|t| t.image));
+                        return false;
+                    }
+                    entry.tick(path, &mut freed, &mut redraw);
+                    true
+                });
+                players.ticking = players.map.values().any(|e| e.player.is_some());
+                if !players.ticking {
+                    players.fine_timers = None;
+                }
+                let ticking = players.ticking;
+                for image in freed {
+                    cx.drop_image(image, None);
+                }
+                for view in redraw {
+                    cx.notify(view);
+                }
+                ticking
+            });
+            if !ticking {
+                break;
+            }
+        }
+    })
+    .detach();
+}
+
+fn log_error(path: &Path, e: &anyhow::Error) {
+    log::error!("can't play video {}: {e:#}", path.display());
+}
+
+type ViewId = (WindowId, EntityId);
+
+#[derive(Default)]
+struct Players {
+    /// By canonical path and take (0 = backgrounds).
+    map: HashMap<(PathBuf, u64), Entry>,
+    /// The player `set_sound` let make a sound.
+    sound: Option<(PathBuf, u64)>,
+    ticking: bool,
+    /// 1 ms timers while the ticker runs.
+    fine_timers: Option<FineTimers>,
+}
+
+impl Global for Players {}
+
+struct Entry {
+    /// None: the file can't be played (already logged).
+    player: Option<Player>,
+    drawn: Instant,
+    /// The sizes the video is drawn at, each with its newest copy.
+    targets: Vec<Target>,
+    viewers: Viewers<ViewId>,
+}
+
+impl Default for Entry {
+    fn default() -> Self {
+        Entry { player: None, drawn: Instant::now(), targets: Vec::new(), viewers: Viewers::default() }
+    }
+}
+
+impl Entry {
+    /// The image `view` draws at `bounds` and where: the copy at that size, refreshed when a newer frame
+    /// is ready and the copy may refresh. Images it replaces go to `freed`. None while the file loads.
+    #[allow(clippy::too_many_arguments)]
+    fn show(
+        &mut self,
+        view: ViewId,
+        bounds: Bounds<Pixels>,
+        fit: &ObjectFit,
+        scale: f32,
+        repeat: bool,
+        loud: bool,
+        freed: &mut Vec<Arc<RenderImage>>,
+    ) -> Result<Option<(Arc<RenderImage>, Bounds<Pixels>)>> {
+        let Some(player) = &mut self.player else { return Ok(None) };
+        player.repeat = repeat;
+        player.set_muted(!loud);
+        let Some((width, height)) = player.video_size()? else {
+            // Still loading: redrawn once the first frame is ready.
+            self.viewers.drew(view, 0, Instant::now(), Duration::ZERO);
+            return Ok(None);
+        };
+        if bounds.size.width <= px(0.) || bounds.size.height <= px(0.) {
+            return Ok(None);
+        }
+        let at = fit.get_bounds(bounds, size(DevicePixels(width as i32), DevicePixels(height as i32)));
+        let copy = copy_size((width, height), (f32::from(at.size.width) * scale, f32::from(at.size.height) * scale));
+        let ix = match self.targets.iter().position(|t| t.size == copy) {
+            Some(ix) => ix,
+            None => {
+                if self.targets.len() >= MAX_TARGETS
+                    && let Some(oldest) = (0..self.targets.len()).min_by_key(|&i| self.targets[i].drawn)
+                {
+                    freed.extend(self.targets.swap_remove(oldest).image);
+                }
+                self.targets.push(Target::new(player, copy)?);
+                self.targets.len() - 1
+            }
+        };
+        let target = &mut self.targets[ix];
+        let now = Instant::now();
+        target.drawn = now;
+        let every = refresh_every(copy);
+        // A new copy's first frame comes at once; after that, small copies wait their turn.
+        if player.frames > target.frame && (target.image.is_none() || now.duration_since(target.made) >= every) {
+            let pixels = target.read(player)?;
+            let frame = image::RgbaImage::from_raw(copy.0, copy.1, pixels).context("a frame of the wrong size")?;
+            freed.extend(target.image.replace(Arc::new(RenderImage::new([image::Frame::new(frame)]))));
+            (target.frame, target.made) = (player.frames, now);
+        }
+        self.viewers.drew(view, target.frame, now, every);
+        Ok(target.image.clone().map(|image| (image, at)))
+    }
+
+    /// The ticker's part: polls the engine, then asks for the views due a newer frame to be redrawn and
+    /// lets go of copies nobody drew lately.
+    fn tick(&mut self, path: &Path, freed: &mut Vec<Arc<RenderImage>>, redraw: &mut Vec<EntityId>) {
+        let Some(player) = &mut self.player else { return };
+        if let Err(e) = player.poll() {
+            log_error(path, &e);
+            let (images, views) = self.fail();
+            freed.extend(images);
+            redraw.extend(views);
+            return;
+        }
+        redraw.extend(self.viewers.due(player.frames, Instant::now()).into_iter().map(|(_, view)| view));
+        self.targets.retain_mut(|t| {
+            let keep = t.drawn.elapsed() < IDLE;
+            if !keep {
+                freed.extend(t.image.take());
+            }
+            keep
+        });
+    }
+
+    /// Gives up on the file: no player, no copies; the views that drew it redraw black.
+    fn fail(&mut self) -> (Vec<Arc<RenderImage>>, Vec<EntityId>) {
+        self.player = None;
+        let images = self.targets.drain(..).filter_map(|t| t.image).collect();
+        (images, self.viewers.take().into_iter().map(|(_, view)| view).collect())
+    }
+}
+
+/// One size a video is drawn at: the GPU texture the engine scales its frame into, the CPU-readable
+/// copy of it, and the image made from that.
+pub(crate) struct Target {
+    size: (u32, u32),
+    gpu: ID3D11Texture2D,
+    cpu: ID3D11Texture2D,
+    image: Option<Arc<RenderImage>>,
+    /// The player's frame the image shows (0: none yet).
+    frame: u64,
+    made: Instant,
+    drawn: Instant,
+}
+
+impl Target {
+    pub(crate) fn new(player: &Player, size: (u32, u32)) -> Result<Self> {
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: size.0,
+            Height: size.1,
+            MipLevels: 1,
+            ArraySize: 1,
+            // GPUI's image atlas is BGRA too: the bytes go in as they come out.
+            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            Usage: D3D11_USAGE_DEFAULT,
+            // TransferVideoFrame draws into a render target.
+            BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
+            CPUAccessFlags: 0,
+            MiscFlags: 0,
+        };
+        let cpu_read = D3D11_CPU_ACCESS_READ.0 as u32;
+        let readable = D3D11_TEXTURE2D_DESC { Usage: D3D11_USAGE_STAGING, BindFlags: 0, CPUAccessFlags: cpu_read, ..desc };
+        let (mut gpu, mut cpu) = (None, None);
+        // SAFETY: valid descriptions, on the device the engine uses.
+        unsafe {
+            player.device.CreateTexture2D(&desc, None, Some(&mut gpu)).context("no texture for a video frame")?;
+            player.device.CreateTexture2D(&readable, None, Some(&mut cpu)).context("no texture for a video frame")?;
+        }
+        let (gpu, cpu) = (gpu.context("no texture for a video frame")?, cpu.context("no texture for a video frame")?);
+        Ok(Target { size, gpu, cpu, image: None, frame: 0, made: Instant::now(), drawn: Instant::now() })
+    }
+
+    /// The engine's current frame at this size, BGRA, rows packed.
+    pub(crate) fn read(&self, player: &Player) -> Result<Vec<u8>> {
+        let (width, height) = (self.size.0 as usize, self.size.1 as usize);
+        let rect = RECT { left: 0, top: 0, right: self.size.0 as i32, bottom: self.size.1 as i32 };
+        // Opaque black, should the engine letterbox a video whose pixels aren't square.
+        let border = MFARGB { rgbBlue: 0, rgbGreen: 0, rgbRed: 0, rgbAlpha: 255 };
+        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+        // SAFETY: both textures were made on the engine's device at this size; the mapping is read
+        // within its row pitch and unmapped before returning.
+        unsafe {
+            player.engine.TransferVideoFrame(&self.gpu, None, &rect, Some(&border)).context("can't copy the frame")?;
+            player.context.CopyResource(&self.cpu, &self.gpu);
+            // Waits for the GPU to finish the copy: a millisecond or two at 1080p.
+            player.context.Map(&self.cpu, 0, D3D11_MAP_READ, 0, Some(&mut mapped)).context("can't read the frame")?;
+            let (pitch, row) = (mapped.RowPitch as usize, width * 4);
+            let pixels = (!mapped.pData.is_null() && pitch >= row).then(|| {
+                let bytes = std::slice::from_raw_parts(mapped.pData.cast::<u8>(), pitch * (height - 1) + row);
+                pack_rows(bytes, pitch, row, height)
+            });
+            player.context.Unmap(&self.cpu, 0);
+            pixels.context("the frame's texture mapped oddly")
+        }
+    }
+}
+
+/// A media engine playing one file, muted until told otherwise. Looping, the engine starts over at
+/// the end itself; played once, it holds its last frame at the end.
+pub(crate) struct Player {
+    engine: IMFMediaEngine,
+    device: ID3D11Device,
+    context: ID3D11DeviceContext,
+    /// Plays again from the start at the end.
+    pub(crate) repeat: bool,
+    /// What the engine was last told to do at the end.
+    looping: bool,
+    muted: bool,
+    paused: bool,
+    /// The file's length in seconds, once loaded.
+    length: Option<f64>,
+    /// Played once to its end: it holds there until `play`.
+    ended: bool,
+    /// New frames the engine has reported so far.
+    pub(crate) frames: u64,
+}
+
+impl Player {
+    /// Opens `path` and starts it playing, muted. Call it on the main thread: its engine is used there.
+    pub(crate) fn open_here(path: &Path, repeat: bool) -> Result<Self> {
+        let gpu = gpu()?;
+        let url = BSTR::from_wide(&path.as_os_str().encode_wide().collect::<Vec<_>>());
+        // SAFETY: plain Media Foundation call with valid arguments.
+        let engine = unsafe { gpu.engine()? };
+        // Made first, so an engine that fails below is shut down by `drop`.
+        let player = Player {
+            engine,
+            device: gpu.device,
+            context: gpu.context,
+            repeat,
+            looping: repeat,
+            muted: true,
+            paused: false,
+            length: None,
+            ended: false,
+            frames: 0,
+        };
+        // SAFETY: plain Media Foundation calls with valid arguments, on the thread that made the engine.
+        unsafe {
+            // Muted before anything loads, so nothing is heard.
+            player.engine.SetMuted(true)?;
+            player.engine.SetLoop(repeat)?;
+            // A plain file path: the engine's source resolver takes it as a file: URL. Loads in the background.
+            player.engine.SetSource(&url)?;
+            player.engine.Play()?;
+        }
+        Ok(player)
+    }
+
+    /// Counts a new frame if the engine has one, and notices loading, the end and failure. Errors if the
+    /// file can't be played.
+    pub(crate) fn poll(&mut self) -> Result<()> {
+        // SAFETY: plain Media Foundation calls, on the thread that made the engine.
+        unsafe {
+            // Ok means there is an error to report.
+            if let Ok(error) = self.engine.GetError() {
+                bail!(describe(&error));
+            }
+            if self.length.is_none() && self.engine.GetReadyState() >= MF_MEDIA_ENGINE_READY_HAVE_METADATA.0 as u16 {
+                let length = self.engine.GetDuration();
+                ensure!(length.is_finite() && length > 0.0, "the file has no duration");
+                self.length = Some(length);
+            }
+            if self.repeat != self.looping {
+                self.engine.SetLoop(self.repeat)?;
+                self.looping = self.repeat;
+            }
+            // Mid-seek the engine may still report the end it is leaving.
+            if !self.repeat && !self.ended && self.engine.IsEnded().as_bool() && !self.engine.IsSeeking().as_bool() {
+                self.ended = true;
+            }
+            // S_OK: a new frame is ready; S_FALSE: none (also for audio). The generated wrapper turns both
+            // into Ok, so the vtable is called directly.
+            let mut pts = 0i64;
+            let tick = (Interface::vtable(&self.engine).OnVideoStreamTick)(Interface::as_raw(&self.engine), &mut pts);
+            if tick == S_OK {
+                self.frames += 1;
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn set_muted(&mut self, muted: bool) {
+        if muted != self.muted {
+            self.muted = muted;
+            // SAFETY: plain Media Foundation call, on the thread that made the engine.
+            check("SetMuted", unsafe { self.engine.SetMuted(muted) });
+        }
+    }
+
+    /// 0 (silent) to 1 (the file's own level).
+    pub(crate) fn set_volume(&self, volume: f32) {
+        // SAFETY: plain Media Foundation call, on the thread that made the engine.
+        check("SetVolume", unsafe { self.engine.SetVolume(f64::from(volume.clamp(0.0, 1.0))) });
+    }
+
+    pub(crate) fn paused(&self) -> bool {
+        self.paused
+    }
+
+    pub(crate) fn ended(&self) -> bool {
+        self.ended
+    }
+
+    pub(crate) fn pause(&mut self) {
+        self.paused = true;
+        // SAFETY: plain Media Foundation call, on the thread that made the engine.
+        check("Pause", unsafe { self.engine.Pause() });
+    }
+
+    /// Plays on; at the end of a file played once, from the start again.
+    pub(crate) fn play(&mut self) {
+        self.paused = false;
+        // SAFETY: plain Media Foundation calls, on the thread that made the engine.
+        unsafe {
+            if std::mem::take(&mut self.ended) {
+                check("SetCurrentTime", self.engine.SetCurrentTime(0.0));
+            }
+            check("Play", self.engine.Play());
+        }
+    }
+
+    /// Seconds into the file; its length once it has played to the end.
+    pub(crate) fn position(&self) -> f64 {
+        match self.length {
+            Some(length) if self.ended => length,
+            // SAFETY: plain Media Foundation call, on the thread that made the engine.
+            _ => unsafe { self.engine.GetCurrentTime() }.max(0.0),
+        }
+    }
+
+    /// The file's length in seconds, once loaded.
+    pub(crate) fn duration(&self) -> Option<f64> {
+        self.length
+    }
+
+    /// Jumps to `to` seconds into the file: exactly, not to the nearest key frame (the engine's normal
+    /// seek mode; `SetCurrentTimeEx` with the approximate mode would be the fast one).
+    pub(crate) fn seek(&self, to: f64) {
+        let Some(length) = self.length else { return };
+        // SAFETY: plain Media Foundation call, on the thread that made the engine.
+        check("SetCurrentTime", unsafe { self.engine.SetCurrentTime(to.clamp(0.0, length)) });
+    }
+
+    /// The video's size in pixels once the file has loaded; None until then. Errors if the file has no
+    /// video this system can decode.
+    fn video_size(&self) -> Result<Option<(u32, u32)>> {
+        if self.length.is_none() {
+            return Ok(None);
+        }
+        let (mut width, mut height) = (0u32, 0u32);
+        // SAFETY: plain Media Foundation calls, on the thread that made the engine; both pointers are live.
+        unsafe {
+            let no_video = "no video this system can decode: convert it to an MP4 with H.264 video";
+            ensure!(self.engine.HasVideo().as_bool(), no_video);
+            self.engine.GetNativeVideoSize(Some(&mut width), Some(&mut height))?;
+        }
+        Ok((width > 0 && height > 0).then_some((width, height)))
+    }
+}
+
+impl Drop for Player {
+    fn drop(&mut self) {
+        // SAFETY: plain Media Foundation call, on the thread that made the engine; it is not used after.
+        check("Shutdown", unsafe { self.engine.Shutdown() });
+    }
+}
+
+/// Logs a failed engine call that has no caller to report to.
+fn check(call: &str, result: windows::core::Result<()>) {
+    if let Err(e) = result {
+        log::error!("video: {call} failed: {e}");
+    }
+}
+
+/// The engine's error as a log line, saying what to do where that is known.
+fn describe(error: &IMFMediaError) -> String {
+    // SAFETY: plain Media Foundation calls. The extended code is the call's own HRESULT.
+    let (code, hr) = unsafe { (error.GetErrorCode(), error.GetExtendedErrorCode().err().map_or(S_OK, |e| e.code())) };
+    let what = match MF_MEDIA_ENGINE_ERR(i32::from(code)) {
+        _ if hr == ERROR_FILE_NOT_FOUND.to_hresult() || hr == ERROR_PATH_NOT_FOUND.to_hresult() => "the file is missing",
+        MF_MEDIA_ENGINE_ERR_SRC_NOT_SUPPORTED | MF_MEDIA_ENGINE_ERR_DECODE => {
+            "this system has no decoder for it: convert it to an MP4 with H.264 video and AAC audio"
+        }
+        MF_MEDIA_ENGINE_ERR_NETWORK => "it can't be read",
+        MF_MEDIA_ENGINE_ERR_ENCRYPTED => "it is copy-protected",
+        MF_MEDIA_ENGINE_ERR_ABORTED => "loading it stopped",
+        _ => "Media Foundation failed",
+    };
+    format!("{what} (media engine error {code}, {})", windows::core::Error::from_hresult(hr))
+}
+
+/// The three Media Foundation functions used, from mfplat.dll loaded at run time (see the top), with
+/// the signatures the Windows SDK's mfapi.h declares.
+pub(crate) struct Mf {
+    create_attributes: CreateAttributes,
+    create_dxgi_device_manager: CreateDxgiDeviceManager,
+    create_source_resolver: CreateSourceResolver,
+}
+
+type Proc = unsafe extern "system" fn() -> isize;
+type Startup = unsafe extern "system" fn(u32, u32) -> HRESULT;
+type CreateAttributes = unsafe extern "system" fn(*mut *mut c_void, u32) -> HRESULT;
+type CreateDxgiDeviceManager = unsafe extern "system" fn(*mut u32, *mut *mut c_void) -> HRESULT;
+type CreateSourceResolver = unsafe extern "system" fn(*mut *mut c_void) -> HRESULT;
+
+/// Media Foundation, loaded and started once for the whole process (and never shut down). Errors
+/// when this Windows has none.
+pub(crate) fn mf() -> Result<&'static Mf> {
+    static MF: OnceLock<Result<Mf, String>> = OnceLock::new();
+    MF.get_or_init(|| Mf::load().map_err(|e| format!("{e:#}"))).as_ref().map_err(|e| anyhow!("{e}"))
+}
+
+impl Mf {
+    fn load() -> Result<Self> {
+        // SAFETY: mfplat.dll is loaded from System32 and never unloaded, so the function pointers stay
+        // valid; each is cast to the signature its Windows SDK header declares.
+        unsafe {
+            let dll = LoadLibraryExW(w!("mfplat.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32)
+                .context("Media Foundation is missing: on Windows N editions, install the Media Feature Pack")?;
+            let startup = std::mem::transmute::<Proc, Startup>(find(dll, c"MFStartup")?);
+            // LITE: no sockets; the engine only ever reads local files.
+            startup(MF_VERSION, MFSTARTUP_LITE).ok().context("Media Foundation didn't start")?;
+            Ok(Mf {
+                create_attributes: std::mem::transmute::<Proc, CreateAttributes>(find(dll, c"MFCreateAttributes")?),
+                create_dxgi_device_manager: std::mem::transmute::<Proc, CreateDxgiDeviceManager>(find(
+                    dll,
+                    c"MFCreateDXGIDeviceManager",
+                )?),
+                create_source_resolver: std::mem::transmute::<Proc, CreateSourceResolver>(find(dll, c"MFCreateSourceResolver")?),
+            })
+        }
+    }
+}
+
+/// A function exported by `dll`.
+unsafe fn find(dll: HMODULE, name: &CStr) -> Result<Proc> {
+    // SAFETY: `name` is NUL-terminated and `dll` is loaded.
+    unsafe { GetProcAddress(dll, PCSTR(name.as_ptr().cast())) }.with_context(|| format!("mfplat.dll has no {name:?}"))
+}
+
+/// The interface a Media Foundation function wrote into `raw`, once its HRESULT says it succeeded.
+unsafe fn take<T: Interface>(hr: HRESULT, raw: *mut c_void) -> Result<T> {
+    hr.ok()?;
+    ensure!(!raw.is_null(), "Media Foundation returned nothing");
+    // SAFETY: a non-null interface pointer the function handed over, with its reference.
+    Ok(unsafe { T::from_raw(raw) })
+}
+
+thread_local! {
+    /// The main thread's engine factory and the Direct3D device every engine decodes on.
+    static GPU: RefCell<Option<Gpu>> = const { RefCell::new(None) };
+}
+
+/// The engine factory and the Direct3D 11 device engines share; made again after the device is lost.
+pub(crate) fn gpu() -> Result<Gpu> {
+    GPU.with_borrow_mut(|gpu| {
+        // SAFETY: plain Direct3D call; Ok means the device still works.
+        if let Some(gpu) = gpu.as_ref().filter(|g| unsafe { g.device.GetDeviceRemovedReason() }.is_ok()) {
+            return Ok(gpu.clone());
+        }
+        let made = Gpu::new()?;
+        *gpu = Some(made.clone());
+        Ok(made)
+    })
+}
+
+#[derive(Clone)]
+pub(crate) struct Gpu {
+    factory: IMFMediaEngineClassFactory,
+    manager: IMFDXGIDeviceManager,
+    device: ID3D11Device,
+    context: ID3D11DeviceContext,
+}
+
+impl Gpu {
+    fn new() -> Result<Self> {
+        let mf = mf()?;
+        let (device, context) = device()?;
+        let (mut token, mut raw) = (0u32, null_mut());
+        // SAFETY: plain Direct3D and Media Foundation calls with valid arguments, on a thread where COM is
+        // initialized (GPUI's main thread).
+        unsafe {
+            // Media Foundation's threads use the device too.
+            _ = device.cast::<ID3D10Multithread>()?.SetMultithreadProtected(true);
+            let manager: IMFDXGIDeviceManager = take((mf.create_dxgi_device_manager)(&mut token, &mut raw), raw)?;
+            manager.ResetDevice(&device, token)?;
+            let factory = CoCreateInstance(&CLSID_MFMediaEngineClassFactory, None, CLSCTX_INPROC_SERVER)
+                .context("no media engine on this system")?;
+            Ok(Gpu { factory, manager, device, context })
+        }
+    }
+
+    /// A new engine in frame-server mode: frames are copied out with `TransferVideoFrame`, not shown in a
+    /// window of its own.
+    unsafe fn engine(&self) -> Result<IMFMediaEngine> {
+        let mut raw = null_mut();
+        // SAFETY: plain Media Foundation calls with valid arguments.
+        unsafe {
+            let attributes: IMFAttributes = take((mf()?.create_attributes)(&mut raw, 3), raw)?;
+            let notify: IMFMediaEngineNotify = Notify.into();
+            attributes.SetUnknown(&MF_MEDIA_ENGINE_CALLBACK, &notify)?;
+            attributes.SetUnknown(&MF_MEDIA_ENGINE_DXGI_MANAGER, &self.manager)?;
+            attributes.SetUINT32(&MF_MEDIA_ENGINE_VIDEO_OUTPUT_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM.0 as u32)?;
+            Ok(self.factory.CreateInstance(0, &attributes)?)
+        }
+    }
+}
+
+/// A Direct3D 11 device that can decode and process video: the GPU's, else Windows' software one
+/// (WARP), as in a VM without a video driver.
+fn device() -> Result<(ID3D11Device, ID3D11DeviceContext)> {
+    let flags = D3D11_CREATE_DEVICE_VIDEO_SUPPORT | D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+    let mut errors = vec![];
+    for driver in [D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP] {
+        let (mut device, mut context) = (None, None);
+        let (out, version) = ((Some(&mut device as *mut _), Some(&mut context as *mut _)), D3D11_SDK_VERSION);
+        // SAFETY: valid arguments; the out-pointers are live.
+        let made = unsafe { D3D11CreateDevice(None, driver, HMODULE::default(), flags, None, version, out.0, None, out.1) };
+        match (made, device, context) {
+            (Ok(()), Some(device), Some(context)) => return Ok((device, context)),
+            (Err(e), ..) => errors.push(e.to_string()),
+            _ => errors.push("no device".into()),
+        }
+    }
+    bail!("no Direct3D 11 device with video support ({})", errors.join("; "))
+}
+
+/// The engine's required callback. Its events come on Media Foundation's threads; the main thread
+/// reads the same state from the engine when it polls, so this ignores them.
+#[implement(IMFMediaEngineNotify)]
+struct Notify;
+
+impl IMFMediaEngineNotify_Impl for Notify_Impl {
+    fn EventNotify(&self, _event: u32, _param1: usize, _param2: u32) -> windows::core::Result<()> {
+        Ok(())
+    }
+}
+
+/// COM on a background thread for as long as this lives; `length_ms` runs on GPUI's thread pool.
+struct Com(bool);
+
+impl Com {
+    fn multithreaded() -> Self {
+        // SAFETY: balanced by CoUninitialize on drop when it succeeds. S_FALSE (already initialized here)
+        // counts too; RPC_E_CHANGED_MODE (a single-threaded apartment already) leaves COM usable as is.
+        Com(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok())
+    }
+}
+
+impl Drop for Com {
+    fn drop(&mut self) {
+        if self.0 {
+            // SAFETY: balances the CoInitializeEx above, on the same thread.
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
+/// Windows' timers tick every 15.6 ms unless a process asks for finer: 1 ms while the ticker runs, so
+/// frames aren't late by most of a tick.
+struct FineTimers(bool);
+
+impl FineTimers {
+    fn new() -> Self {
+        // SAFETY: balanced by timeEndPeriod on drop when it succeeds.
+        FineTimers(unsafe { timeBeginPeriod(1) } == TIMERR_NOERROR)
+    }
+}
+
+impl Drop for FineTimers {
+    fn drop(&mut self) {
+        if self.0 {
+            // SAFETY: balances the timeBeginPeriod above.
+            unsafe { timeEndPeriod(1) };
+        }
+    }
+}

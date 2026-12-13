@@ -44,10 +44,13 @@ mod tests {
     fn os_code_stays_behind_the_seam() {
         const NEEDLES: [&str; 5] = ["objc2", "windows::", "target_os", "cfg(windows", "cfg(unix"];
         // Files that are OS code by design: this module and the backends picked at their `mod`.
-        const FILES: [&str; 4] = ["src/video.rs", "src/video_none.rs", "src/operator/print/pdf.rs", "src/operator/print/pdf_none.rs"];
+        const FILES: [&str; 5] =
+            ["src/video.rs", "src/video_windows.rs", "src/video_none.rs", "src/operator/print/pdf.rs", "src/operator/print/pdf_none.rs"];
         // The `mod` lines that pick those backends, and print's layout, used by its PDF writer only.
-        const LINES: [(&str, &str); 3] = [
-            ("src/main.rs", r#"#[cfg_attr(not(target_os = "macos"), path = "video_none.rs")]"#),
+        const LINES: [(&str, &str); 5] = [
+            ("src/main.rs", r#"#[cfg_attr(target_os = "windows", path = "video_windows.rs")]"#),
+            ("src/main.rs", r#"#[cfg(all(test, not(target_os = "windows")))]"#),
+            ("src/main.rs", r#"#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), path = "video_none.rs")]"#),
             ("src/operator/print/mod.rs", r#"#[cfg_attr(not(target_os = "macos"), path = "pdf_none.rs")]"#),
             ("src/operator/print/mod.rs", r#"#[cfg_attr(not(target_os = "macos"), allow(dead_code))]"#),
         ];
