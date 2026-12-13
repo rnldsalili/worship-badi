@@ -129,7 +129,7 @@ pub(super) fn projection_window(display: &Rc<dyn PlatformDisplay>, title: &str, 
             titlebar: Some(TitlebarOptions { title: Some(title.to_string().into()), ..Default::default() }),
             display_id: Some(display.id()),
             focus: false,
-            ..Default::default()
+            ..unthrottled()
         };
         return (options, false);
     }
@@ -141,9 +141,16 @@ pub(super) fn projection_window(display: &Rc<dyn PlatformDisplay>, title: &str, 
         focus: false,
         is_movable: false,
         is_resizable: false,
-        ..Default::default()
+        ..unthrottled()
     };
     (options, true)
+}
+
+/// GPUI holds a window that isn't key, and any window in Low Power Mode, to ~30 FPS. An output never
+/// is key (the operator keeps focus), so fades, tickers and videos would play at 30: draw at the
+/// display's rate instead. Idle outputs still draw nothing; the thermal limit stays.
+fn unthrottled() -> WindowOptions {
+    WindowOptions { inactive_frame_interval: None, low_power_frame_interval: None, ..Default::default() }
 }
 
 /// Options for an output in an ordinary titled window, for screen capture: 960×540 on the operator's
@@ -154,7 +161,7 @@ fn capture_window(title: &str, cx: &App) -> WindowOptions {
         titlebar: Some(TitlebarOptions { title: Some(title.to_string().into()), ..Default::default() }),
         window_min_size: Some(size(px(320.), px(180.))),
         focus: false,
-        ..Default::default()
+        ..unthrottled()
     }
 }
 
