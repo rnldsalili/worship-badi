@@ -905,15 +905,16 @@ impl Db {
         Ok(())
     }
 
-    /// Notes that `song` was shown on the output today (local date).
+    /// Notes that `song` was shown on the output today (local date). True when that is new: its
+    /// first showing today.
     // shortcut: once per song per day, so two services on one day count as one; upgrade to a per-service count if churches ask.
-    pub fn record_song_use(&self, song: &Song) -> Result<()> {
-        self.conn.execute(
+    pub fn record_song_use(&self, song: &Song) -> Result<bool> {
+        let added = self.conn.execute(
             "INSERT OR IGNORE INTO song_usage (song_id, day, title, author, copyright, ccli)
              VALUES (?1, date('now', 'localtime'), ?2, ?3, ?4, ?5)",
             params![song.id, song.title, song.author, song.copyright, song.ccli],
         )?;
-        Ok(())
+        Ok(added == 1)
     }
 
     /// The schema version, which every migration in `init` has brought up to date.
@@ -1520,8 +1521,8 @@ mod tests {
         let db = Db::open_in_memory()?;
         let title = "Holy, \"Holy\"";
         let s = Song { id: db.save_song(&song(title, ""))?, title: title.into(), ccli: "1234".into(), ..Default::default() };
-        db.record_song_use(&s)?;
-        db.record_song_use(&s)?;
+        assert!(db.record_song_use(&s)?);
+        assert!(!db.record_song_use(&s)?);
         // The history outlives the song.
         db.delete_song(s.id)?;
         let csv = db.song_usage_csv()?;

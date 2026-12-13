@@ -520,13 +520,13 @@ impl Operator {
         // Only what reaches the screen counts for the CCLI report; unsaved songs have no id.
         if let Some(song) = self.song.as_ref().filter(|s| s.id != 0)
             && self.output_open(cx)
-            && let Err(e) = self.db.record_song_use(song)
         {
-            log::error!("can't record song use: {e:#}");
-        }
-        // The song list shows when each song was last shown.
-        if self.song.is_some() {
-            self.refresh_last_shown();
+            match self.db.record_song_use(song) {
+                // The song list shows when each song was last shown: new only at its first showing today.
+                Ok(true) => self.refresh_last_shown(),
+                Ok(false) => {}
+                Err(e) => log::error!("can't record song use: {e:#}"),
+            }
         }
         self.live_ix = Some(ix);
         self.live_item = self.loaded_item;
