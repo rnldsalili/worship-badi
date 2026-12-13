@@ -25,6 +25,9 @@ use std::time::{Duration, Instant};
 const IDLE: Duration = Duration::from_secs(3);
 /// How soon to look again while a file loads or a frame is late.
 const RETRY: Duration = Duration::from_millis(8);
+/// How often a view is redrawn while its video is paused or ended: no new frame is coming, but drawing
+/// it tells the idle sweep it is still shown, so it holds its frame rather than starting over. Under `IDLE`.
+const KEEP_ALIVE: Duration = Duration::from_secs(1);
 
 /// The current frame of the video at `path`, scaled to cover the parent and cropped to it.
 /// Redraws the calling view when each new frame is due. Every caller showing the same file
@@ -367,8 +370,12 @@ impl Player {
         }
     }
 
-    /// How long until a new frame can be due; a short retry while loading or if a frame is late.
+    /// How long until a new frame can be due; a short retry while loading or if a frame is late. Paused
+    /// or ended, none is coming: only the slow keep-alive.
     pub(crate) fn next_frame_in(&self) -> Duration {
+        if self.paused || self.ended {
+            return KEEP_ALIVE;
+        }
         match self.next_frame.saturating_duration_since(Instant::now()) {
             Duration::ZERO => RETRY,
             wait => wait,
