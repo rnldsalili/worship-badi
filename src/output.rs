@@ -143,17 +143,28 @@ fn motion(style: TransitionStyle, reduce_motion: bool) -> TransitionStyle {
 /// How far Slide moves the text, and Rise each line, as shares of the screen height.
 const SLIDE: f32 = 0.06;
 const RISE: f32 = 0.03;
-/// The text size Zoom starts at, as a share of its own.
+/// The text size Zoom starts at, and the old text's size as it leaves, as shares of its own.
 const ZOOM: f32 = 0.92;
+const ZOOM_OUT: f32 = 1.04;
+/// The old text is gone by this share of the length; the new text starts coming in at `ARRIVE`.
+/// Old text leaves at once and fast, new text settles in after it: never both strongly visible.
+const LEAVE: f32 = 0.5;
+const ARRIVE: f32 = 0.25;
 
-/// A text transition partway (`fades` decides whether there is one; this says how it looks): the
-/// style, which side is drawn, and how far it has got, 0 to 1 (not eased).
+/// A slide partway through a text transition (`fades` decides whether there is one; this says how
+/// it looks): how far it has come in and how far it has gone out, each 0 to 1 of its transition
+/// (not eased). A slide that is replaced before it is fully in leaves from where it got to.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Moment {
+    /// The style it came in with (its own theme's), and how far it got.
     style: TransitionStyle,
-    /// The slide coming in, else the one going out.
-    incoming: bool,
     t: f32,
+    /// The style it goes out in (the next slide's), and how far it has gone: 0 = it stays.
+    out: TransitionStyle,
+    gone: f32,
+    /// How strong its caption and footer are before `gone` takes them away.
+    caption: f32,
+    footer: f32,
 }
 
 /// Where slide text is drawn: opacity, offset below its place (share of screen height; negative =
@@ -167,34 +178,90 @@ struct Pose {
 
 impl Moment {
     /// Text at rest, as every preview draws it.
-    const REST: Moment = Moment { style: TransitionStyle::Fade, incoming: true, t: 1.0 };
+    const REST: Moment =
+        Moment { style: TransitionStyle::Fade, t: 1.0, out: TransitionStyle::Fade, gone: 0.0, caption: 1.0, footer: 1.0 };
 
-    /// The caption, footer and test pattern only crossfade, whatever the style.
+    /// A slide coming in `t` of the way in `style`. `from`: how strong its caption and footer already
+    /// were (1 = the slide before had the same one in the same place, `holds`), so they never dip.
+    fn arriving(style: TransitionStyle, t: f32, from: [f32; 2]) -> Moment {
+        let come = settle(Moment { t, ..Moment::REST }.came());
+        let [caption, footer] = from.map(|f| f + (1.0 - f) * come);
+        Moment { style, t, caption, footer, ..Moment::REST }
+    }
+
+    /// How far it has come in, 0 to 1 (not eased): it starts once the old text is mostly gone.
+    fn came(self) -> f32 {
+        ((self.t - ARRIVE) / (1.0 - ARRIVE)).clamp(0.0, 1.0)
+    }
+
+    /// How far it has gone out, 0 to 1 (not eased): done by `LEAVE`.
+    fn went(self) -> f32 {
+        (self.gone / LEAVE).min(1.0)
+    }
+
+    /// What going out leaves of its opacity: it drops at once, then tails off.
+    fn left(self) -> f32 {
+        (1.0 - self.went()).powi(2)
+    }
+
+    /// The test pattern only fades, whatever the style.
     fn fade(self) -> f32 {
-        let e = ease_in_out(self.t);
-        if self.incoming { e } else { 1.0 - e }
+        settle(self.came()) * self.left()
     }
 
     /// Rise draws each line on its own while it plays.
     fn by_line(self) -> bool {
-        self.style == TransitionStyle::Rise && self.incoming && self.t < 1.0
+        self.style == TransitionStyle::Rise && self.t < 1.0
     }
 
-    /// Line `line` of `lines` of slide text (the whole block for every style but Rise: 0 of 1).
+    /// Line `line` of `lines` of slide text (the whole block for every style but Rise: 0 of 1): how
+    /// far it came in, then how far it has gone out.
     fn pose(self, line: usize, lines: usize) -> Pose {
-        let e = ease_in_out(self.t);
-        let fade = Pose { opacity: self.fade(), rise: 0.0, scale: 1.0 };
-        match self.style {
-            TransitionStyle::Slide if self.incoming => Pose { rise: SLIDE * (1.0 - e), ..fade },
-            TransitionStyle::Slide => Pose { rise: -SLIDE * e, ..fade },
-            TransitionStyle::Zoom if self.incoming => Pose { scale: ZOOM + (1.0 - ZOOM) * e, ..fade },
-            TransitionStyle::Rise if self.incoming => {
-                let e = ease_in_out(line_progress(self.t, line, lines));
+        let e = settle(self.came());
+        let fade = Pose { opacity: e, rise: 0.0, scale: 1.0 };
+        let arrival = match self.style {
+            TransitionStyle::Slide => Pose { rise: SLIDE * (1.0 - e), ..fade },
+            TransitionStyle::Zoom => Pose { scale: ZOOM + (1.0 - ZOOM) * e, ..fade },
+            TransitionStyle::Rise => {
+                let e = settle(line_progress(self.came(), line, lines));
                 Pose { opacity: e, rise: RISE * (1.0 - e), scale: 1.0 }
             }
             _ => fade,
-        }
+        };
+        // Leaving speeds up as it goes, so it is barely moving while it is still clearly visible.
+        let u = self.went().powi(2);
+        let (rise, scale) = match self.out {
+            TransitionStyle::Slide => (-SLIDE * u, 1.0),
+            TransitionStyle::Zoom => (0.0, 1.0 + (ZOOM_OUT - 1.0) * u),
+            _ => (0.0, 1.0),
+        };
+        Pose { opacity: arrival.opacity * self.left(), rise: arrival.rise + rise, scale: arrival.scale * scale }
     }
+}
+
+/// Easing for text coming in: fast, then settling gently.
+fn settle(x: f32) -> f32 {
+    1.0 - (1.0 - x).powi(3)
+}
+
+/// Which of the caption and footer `new` takes over from `old` unchanged, in the same place and
+/// style: they stay at full strength rather than fading against themselves.
+fn holds(old: &Live, new: &Live) -> [bool; 2] {
+    let t = &new.theme;
+    let same = !old.text.is_empty()
+        && !new.text.is_empty()
+        && !old.test_pattern
+        && !new.test_pattern
+        && old.theme == new.theme
+        && old.footer.is_empty() == new.footer.is_empty();
+    // A caption next to the text moves with the text's height, unless the text keeps to that edge.
+    let placed = match t.caption_position {
+        CaptionPosition::Top | CaptionPosition::Bottom => true,
+        CaptionPosition::AboveText => t.position == VAlign::Top,
+        CaptionPosition::BelowText => t.position == VAlign::Bottom,
+    };
+    let kept = |a: &SharedString, b: &SharedString| same && !b.is_empty() && a == b;
+    [placed && kept(&old.caption, &new.caption), kept(&old.footer, &new.footer)]
 }
 
 /// How far line `line` of `lines` has risen at `t`: each starts a small stagger after the one above
@@ -314,13 +381,15 @@ impl Render for OutputView {
         // Media only crossfades; the text moves by the incoming theme's style.
         let fade = ease_in_out(text_t);
         let style = motion(self.shown.theme.transition_style, cx.reduce_motion());
-        let at = |incoming| Moment { style, incoming, t: text_t };
-        root.when_some(self.prev_text.as_ref(), |d, (old, _)| {
-            d.children(old.media.as_ref().map(|m| layer(media::render(m, size, window, cx)).opacity(1.0 - fade)))
-                .child(layer(render_text_at(old, size, window, at(false))))
+        let held = self.prev_text.as_ref().map_or([false; 2], |(old, _)| holds(old, &self.shown));
+        let new = Moment::arriving(style, text_t, held.map(f32::from));
+        let old = Moment { out: style, gone: text_t, caption: f32::from(!held[0]), footer: f32::from(!held[1]), ..Moment::REST };
+        root.when_some(self.prev_text.as_ref(), |d, (prev, _)| {
+            d.children(prev.media.as_ref().map(|m| layer(media::render(m, size, window, cx)).opacity(1.0 - fade)))
+                .child(layer(render_text_at(prev, size, window, old)))
         })
         .children(self.shown.media.as_ref().map(|m| layer(media::render(m, size, window, cx)).opacity(fade)))
-        .child(layer(render_text_at(&self.shown, size, window, at(true))))
+        .child(layer(render_text_at(&self.shown, size, window, new)))
         // Overlay, then the message fading in over the one it replaces, then the captions (never
         // faded: they change word by word); the test pattern hides them all.
         .when(!self.shown.test_pattern, |d| {
@@ -369,14 +438,15 @@ pub fn render_slide(live: &Live, size: Size<Pixels>, window: &mut Window, cx: &m
 /// eased), on `new`'s background. Slides with no layers or media, like the editor's samples.
 pub fn render_transition(old: &Live, new: &Live, t: f32, size: Size<Pixels>, window: &mut Window, cx: &mut App) -> Div {
     let style = motion(new.theme.transition_style, cx.reduce_motion());
-    let at = |incoming| Moment { style, incoming, t };
+    let held = holds(old, new);
+    let leaving = Moment { out: style, gone: t, caption: f32::from(!held[0]), footer: f32::from(!held[1]), ..Moment::REST };
     div()
         .size_full()
         .relative()
         .overflow_hidden()
         .child(render_backdrop(backdrop(new).as_deref(), window, cx).absolute().inset_0())
-        .child(render_text_at(old, size, window, at(false)).absolute().inset_0())
-        .child(render_text_at(new, size, window, at(true)).absolute().inset_0())
+        .child(render_text_at(old, size, window, leaving).absolute().inset_0())
+        .child(render_text_at(new, size, window, Moment::arriving(style, t, held.map(f32::from))).absolute().inset_0())
 }
 
 /// The theme's background colour, image or video (scaled to cover, cropped) and its dim.
@@ -433,7 +503,7 @@ fn render_text_at(live: &Live, size: Size<Pixels>, window: &mut Window, moment: 
         with_effects(live.caption.clone(), caption_size, t, align, h, rgb(t.caption_color).into())
             .text_size(px(caption_size))
             .line_height(relative(LINE_HEIGHT))
-            .opacity(moment.fade())
+            .opacity(moment.caption * moment.left())
     };
     // A caption pinned to the top or bottom takes its room from the text box.
     let (text_top, text_bottom) = match t.caption_position {
@@ -489,7 +559,7 @@ fn render_text_at(live: &Live, size: Size<Pixels>, window: &mut Window, moment: 
                     .h(px(bottom))
                     .flex()
                     .items_center()
-                    .opacity(moment.fade())
+                    .opacity(moment.footer * moment.left())
                     .child(
                         with_effects(live.footer.clone(), footer_size, t, HAlign::Center, h, color.opacity(0.8))
                             .text_size(px(footer_size))
@@ -695,8 +765,8 @@ pub fn render_test_pattern(size: Size<Pixels>) -> Div {
 #[cfg(test)]
 mod tests {
     use super::{
-        Live, Moment, Pose, effect_copies, fades, fit_font, fraction, line_progress, motion, plain_text, sound, transition,
-        videos,
+        Live, Moment, Pose, effect_copies, fades, fit_font, fraction, holds, line_progress, motion, plain_text, sound,
+        transition, videos,
     };
     use crate::theme::{Background, Outline, Shadow, Theme, TransitionStyle};
     use std::sync::Arc;
@@ -741,10 +811,16 @@ mod tests {
         assert_eq!(fades(&slide("one"), &slide("two")), (true, false));
     }
 
+    /// A slide fully in, going out `t` of the way in `style`.
+    fn leaving(style: TransitionStyle, t: f32) -> Moment {
+        Moment { out: style, gone: t, ..Moment::REST }
+    }
+
     /// (opacity, rise, scale) of the whole slide text at 0, ½ and 1, coming in or going out.
     fn poses(style: TransitionStyle, incoming: bool) -> [(f32, f32, f32); 3] {
         [0.0, 0.5, 1.0].map(|t| {
-            let Pose { opacity, rise, scale } = Moment { style, incoming, t }.pose(0, 1);
+            let moment = if incoming { Moment::arriving(style, t, [0.0; 2]) } else { leaving(style, t) };
+            let Pose { opacity, rise, scale } = moment.pose(0, 1);
             ((opacity * 1e4).round() / 1e4, (rise * 1e4).round() / 1e4, (scale * 1e4).round() / 1e4)
         })
     }
@@ -752,25 +828,74 @@ mod tests {
     #[test]
     fn each_style_poses_the_text() {
         use TransitionStyle::*;
-        let fade_in = [(0.0, 0.0, 1.0), (0.5, 0.0, 1.0), (1.0, 0.0, 1.0)];
-        let fade_out = [(1.0, 0.0, 1.0), (0.5, 0.0, 1.0), (0.0, 0.0, 1.0)];
+        // The new text is a third of its way in at ½ (it starts at ¼); the old one is gone by ½.
+        let fade_in = [(0.0, 0.0, 1.0), (0.7037, 0.0, 1.0), (1.0, 0.0, 1.0)];
+        let fade_out = [(1.0, 0.0, 1.0), (0.0, 0.0, 1.0), (0.0, 0.0, 1.0)];
         for style in [Fade, Cut] {
             assert_eq!((poses(style, true), poses(style, false)), (fade_in, fade_out), "{style:?}");
         }
         // Slide: in from below, out above.
-        assert_eq!(poses(Slide, true), [(0.0, 0.06, 1.0), (0.5, 0.03, 1.0), (1.0, 0.0, 1.0)]);
-        assert_eq!(poses(Slide, false), [(1.0, 0.0, 1.0), (0.5, -0.03, 1.0), (0.0, -0.06, 1.0)]);
-        // Zoom: grows into place; the old text just fades.
-        assert_eq!(poses(Zoom, true), [(0.0, 0.0, 0.92), (0.5, 0.0, 0.96), (1.0, 0.0, 1.0)]);
-        assert_eq!(poses(Zoom, false), fade_out);
+        assert_eq!(poses(Slide, true), [(0.0, 0.06, 1.0), (0.7037, 0.0178, 1.0), (1.0, 0.0, 1.0)]);
+        assert_eq!(poses(Slide, false), [(1.0, 0.0, 1.0), (0.0, -0.06, 1.0), (0.0, -0.06, 1.0)]);
+        // Zoom: grows into place; the old text grows a little as it goes.
+        assert_eq!(poses(Zoom, true), [(0.0, 0.0, 0.92), (0.7037, 0.0, 0.9763), (1.0, 0.0, 1.0)]);
+        assert_eq!(poses(Zoom, false), [(1.0, 0.0, 1.0), (0.0, 0.0, 1.04), (0.0, 0.0, 1.04)]);
         // Rise, one line: rises a little; the old text just fades.
-        assert_eq!(poses(Rise, true), [(0.0, 0.03, 1.0), (0.5, 0.015, 1.0), (1.0, 0.0, 1.0)]);
+        assert_eq!(poses(Rise, true), [(0.0, 0.03, 1.0), (0.7037, 0.0089, 1.0), (1.0, 0.0, 1.0)]);
         assert_eq!(poses(Rise, false), fade_out);
-        // Only an incoming Rise that is still playing splits the lines; at rest nothing is posed.
-        assert!(Moment { style: Rise, incoming: true, t: 0.5 }.by_line());
-        assert!(!Moment { style: Rise, incoming: true, t: 1.0 }.by_line());
-        assert!(!Moment { style: Rise, incoming: false, t: 0.5 }.by_line());
+        // Only a Rise that is still coming in splits the lines; at rest nothing is posed.
+        assert!(Moment::arriving(Rise, 0.5, [0.0; 2]).by_line());
+        assert!(!Moment::arriving(Rise, 1.0, [0.0; 2]).by_line());
+        assert!(!leaving(Rise, 0.5).by_line());
         assert_eq!(Moment::REST.pose(0, 1), Pose { opacity: 1.0, rise: 0.0, scale: 1.0 });
+    }
+
+    #[test]
+    fn old_and_new_text_are_never_both_strong() {
+        use TransitionStyle::*;
+        for style in [Fade, Slide, Zoom, Rise] {
+            let mut last = (0.0, 1.0);
+            for i in 0..=1000 {
+                let t = i as f32 / 1000.0;
+                let (new, old) = (Moment::arriving(style, t, [0.0; 2]).pose(0, 1), leaving(style, t).pose(0, 1));
+                assert!(new.opacity.min(old.opacity) <= 0.17, "{style:?} at {t}: {new:?} {old:?}");
+                // Each only ever goes one way.
+                assert!(new.opacity >= last.0 && old.opacity <= last.1, "{style:?} at {t}");
+                last = (new.opacity, old.opacity);
+            }
+        }
+        // The old text is gone halfway; the new one hasn't started a quarter in.
+        assert_eq!(leaving(Fade, 0.5).fade(), 0.0);
+        assert_eq!(Moment::arriving(Fade, 0.25, [0.0; 2]).fade(), 0.0);
+    }
+
+    #[test]
+    fn unchanged_caption_and_footer_hold() {
+        use crate::theme::{CaptionPosition, VAlign};
+        let pinned = Arc::new(Theme { caption_position: CaptionPosition::Bottom, ..Theme::default() });
+        let slide = |text: &str, caption: &str, footer: &str, theme: &Arc<Theme>| Live {
+            text: text.into(),
+            caption: caption.into(),
+            footer: footer.into(),
+            theme: theme.clone(),
+            ..Live::default()
+        };
+        // The same reference pinned to the bottom, over the next part of a verse, stays put.
+        assert_eq!(holds(&slide("a", "Jn 3:16", "", &pinned), &slide("b", "Jn 3:16", "", &pinned)), [true, false]);
+        assert_eq!(holds(&slide("a", "Jn 3:16", "", &pinned), &slide("b", "Jn 3:17", "", &pinned)), [false, false]);
+        // Under the text it moves with the text's height, unless the text keeps to the bottom.
+        let below = Arc::new(Theme::default());
+        assert_eq!(holds(&slide("a", "Jn 3:16", "", &below), &slide("b", "Jn 3:16", "", &below)), [false, false]);
+        let low = Arc::new(Theme { position: VAlign::Bottom, ..Theme::default() });
+        assert_eq!(holds(&slide("a", "Jn 3:16", "", &low), &slide("b", "Jn 3:16", "", &low)), [true, false]);
+        // The same footer stays; another theme, a cleared slide or the footer going away fade as before.
+        assert_eq!(holds(&slide("a", "", "(c) 1779", &below), &slide("b", "", "(c) 1779", &below)), [false, true]);
+        assert_eq!(holds(&slide("a", "", "(c) 1779", &below), &slide("b", "", "(c) 1779", &low)), [false, false]);
+        assert_eq!(holds(&slide("a", "", "(c) 1779", &below), &slide("", "", "(c) 1779", &below)), [false, false]);
+        assert_eq!(holds(&slide("a", "Jn 3:16", "(c)", &pinned), &slide("b", "Jn 3:16", "", &pinned)), [false, false]);
+        // Held, it starts at full strength coming in, and the old slide's copy is not drawn.
+        let held = Moment::arriving(TransitionStyle::Fade, 0.0, [1.0, 0.0]);
+        assert_eq!((held.caption, held.footer), (1.0, 0.0));
     }
 
     #[test]
@@ -791,7 +916,7 @@ mod tests {
         // Lines further down are never ahead.
         let t = 0.4;
         assert!((1..6).all(|line| line_progress(t, line, 6) <= line_progress(t, line - 1, 6)));
-        let line = |line| Moment { style: TransitionStyle::Rise, incoming: true, t: 0.2 }.pose(line, 4);
+        let line = |line| Moment::arriving(TransitionStyle::Rise, 0.4, [0.0; 2]).pose(line, 4);
         assert!(line(0).opacity > line(1).opacity && line(1).rise > line(0).rise);
     }
 
