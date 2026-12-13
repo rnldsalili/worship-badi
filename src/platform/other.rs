@@ -104,7 +104,8 @@ pub fn keep_aspect(_window: &Window) {}
 
 pub fn keep_drawing(_window: &Window, _cx: &App) {}
 
-pub fn borderless(_window: &Window) {}
+/// Leaves the badge as GPUI opens it; `size` is its wanted logical size.
+pub fn borderless(_window: &Window, _size: Size<Pixels>) {}
 
 pub fn pdf_pages(_path: &Path) -> Result<u32> {
     bail!("PDF pages can't be read on this system")

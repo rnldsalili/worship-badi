@@ -1,5 +1,5 @@
 //! Windows: the Win32 locale and time zone APIs for dates and times, Windows.Data.Pdf for PDF
-//! pages. Windows are left as GPUI opens them; video is src/video_windows.rs.
+//! pages. Outputs and capture windows are fixed up through window subclasses; video is src/video_windows.rs.
 use super::{DateStyle, instance};
 use anyhow::{Context as _, Result, anyhow, bail};
 use gpui_kit::*;
@@ -321,19 +321,206 @@ fn send_to_running(name: &str, urls: &[String]) -> std::io::Result<()> {
 }
 
 // ---- windows --------------------------------------------------------------------------------
+//
+// GPUI owns each window's procedure. Where a window needs an answer GPUI doesn't give, a comctl32
+// subclass (`SetWindowSubclass`) sees the message first and hands every other one on unchanged;
+// GPUI's procedure is never replaced. Rejected: replacing GWLP_WNDPROC (GPUI's state hangs off
+// it), and snapping the size after GPUI's resize callback (the window would jump while dragged).
 
-/// Leaves the output as GPUI opens it: borderless on the display's bounds.
-// shortcut: no-op; in a Windows VM check that the output covers the whole screen, taskbar included, and stays on top of it.
-pub fn cover_screen(_window: &Window) {}
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+};
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GWL_STYLE, GetClientRect, GetWindowLongPtrW, GetWindowRect, HWND_TOPMOST, MA_NOACTIVATE, PostMessageW,
+    RemovePropW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos,
+    WM_APP, WM_MOUSEACTIVATE, WM_NCDESTROY, WM_SIZING, WMSZ_BOTTOM, WMSZ_TOP, WMSZ_TOPLEFT, WMSZ_TOPRIGHT,
+    WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
+};
 
-// shortcut: no-op; in a Windows VM check whether a capture window can be resized off 16:9 (slides then letterbox inside it).
-pub fn keep_aspect(_window: &Window) {}
+/// Subclass ids, one per tweak, and the messages `cover_screen` and `borderless` post to themselves.
+const COVER: usize = 1;
+const ASPECT: usize = 2;
+const BADGE: usize = 3;
+const WM_COVER: u32 = WM_APP + 0x57;
+const WM_FIT: u32 = WM_APP + 0x58;
 
-// shortcut: no-op; in a Windows VM check that OBS window capture keeps moving while the capture window is fully covered.
+/// The HWND behind a GPUI window.
+fn hwnd(window: &Window) -> Option<HWND> {
+    let handle = HasWindowHandle::window_handle(window).ok()?;
+    let RawWindowHandle::Win32(handle) = handle.as_raw() else { return None };
+    Some(HWND(handle.hwnd.get() as *mut _))
+}
+
+/// Stretches an output or stage window over its whole monitor, taskbar included, above the taskbar,
+/// and keeps clicks from giving it the focus. GPUI opens it as a topmost pop-up but (checked on a
+/// 125% operator screen and a 100% projector) at the size scaled for the operator's DPI, 1536×864 of
+/// 1920×1080, with a caption-style frame and its NonRudeHWND mark, which keeps the taskbar above it.
+/// The work is posted: a resize while GPUI builds or updates the window is lost on GPUI's side.
+pub fn cover_screen(window: &Window) {
+    let Some(hwnd) = hwnd(window) else { return };
+    // SAFETY: a live window of this thread; the subclass is removed on WM_NCDESTROY.
+    unsafe {
+        _ = SetWindowSubclass(hwnd, Some(cover_proc), COVER, 0);
+        if let Err(e) = PostMessageW(Some(hwnd), WM_COVER, WPARAM(0), LPARAM(0)) {
+            log::error!("can't cover the screen: {e}");
+        }
+    }
+}
+
+unsafe extern "system" fn cover_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, id: usize, _: usize) -> LRESULT {
+    match msg {
+        WM_COVER => {
+            cover(hwnd);
+            LRESULT(0)
+        }
+        // A non-activating panel like the Mac's: a click on the projector leaves the operator's focus alone.
+        WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+        _ => {
+            if msg == WM_NCDESTROY {
+                // SAFETY: our own subclass on the window being destroyed.
+                _ = unsafe { RemoveWindowSubclass(hwnd, Some(cover_proc), id) };
+            }
+            // SAFETY: hands the message on to GPUI's procedure.
+            unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+        }
+    }
+}
+
+/// Frameless, unmarked and topmost over the monitor the window is on (GPUI opened it there).
+fn cover(hwnd: HWND) {
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    // SAFETY: a live window of this thread; `info` is a sized MONITORINFO.
+    unsafe {
+        if !GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut info).as_bool() {
+            return;
+        }
+        // Without a caption or frame GPUI's WM_NCCALCSIZE leaves no border: the picture is the whole window.
+        let frame = (WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX).0 as isize;
+        SetWindowLongPtrW(hwnd, GWL_STYLE, GetWindowLongPtrW(hwnd, GWL_STYLE) & !frame);
+        // Unmarked, a window over a whole monitor counts as fullscreen and the taskbar steps aside.
+        _ = RemovePropW(hwnd, windows::core::w!("NonRudeHWND"));
+        let r = info.rcMonitor;
+        let flags = SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_NOOWNERZORDER;
+        if let Err(e) = SetWindowPos(hwnd, Some(HWND_TOPMOST), r.left, r.top, r.right - r.left, r.bottom - r.top, flags) {
+            log::error!("can't cover the screen: {e}");
+        }
+    }
+}
+
+/// Keeps a capture window's picture 16:9 while it is resized by its edges (WM_SIZING). Maximized it
+/// fills the screen, and the slides letterbox inside it.
+pub fn keep_aspect(window: &Window) {
+    if let Some(hwnd) = hwnd(window) {
+        // SAFETY: a live window of this thread; the subclass is removed on WM_NCDESTROY.
+        _ = unsafe { SetWindowSubclass(hwnd, Some(aspect_proc), ASPECT, 0) };
+    }
+}
+
+unsafe extern "system" fn aspect_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, id: usize, _: usize) -> LRESULT {
+    if msg == WM_SIZING {
+        let (mut outer, mut client) = (RECT::default(), RECT::default());
+        // SAFETY: a live window; WM_SIZING's lparam is the RECT being dragged, ours to change.
+        unsafe {
+            if GetWindowRect(hwnd, &mut outer).is_ok() && GetClientRect(hwnd, &mut client).is_ok() {
+                let frame = (outer.right - outer.left - client.right, outer.bottom - outer.top - client.bottom);
+                let drag = &mut *(lparam.0 as *mut RECT);
+                *drag = aspect_rect(wparam.0 as u32, *drag, frame);
+                return LRESULT(1);
+            }
+        }
+    }
+    if msg == WM_NCDESTROY {
+        // SAFETY: our own subclass on the window being destroyed.
+        _ = unsafe { RemoveWindowSubclass(hwnd, Some(aspect_proc), id) };
+    }
+    // SAFETY: hands the message on to GPUI's procedure.
+    unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+}
+
+/// The window rect `drag` (being dragged by `edge`, a WMSZ_ value) changed so its client area, the
+/// rect less `frame` (width, height), is 16:9: a top or bottom edge sets the width, anything else
+/// the height, on the side being dragged.
+fn aspect_rect(edge: u32, mut drag: RECT, frame: (i32, i32)) -> RECT {
+    let (width, height) = (drag.right - drag.left - frame.0, drag.bottom - drag.top - frame.1);
+    let fit = |n: i32, num: i32, den: i32| (n as f32 * num as f32 / den as f32).round() as i32;
+    match edge {
+        WMSZ_TOP | WMSZ_BOTTOM => drag.right = drag.left + frame.0 + fit(height, 16, 9),
+        WMSZ_TOPLEFT | WMSZ_TOPRIGHT => drag.top = drag.bottom - frame.1 - fit(width, 9, 16),
+        _ => drag.bottom = drag.top + frame.1 + fit(width, 9, 16),
+    }
+    drag
+}
+
+/// Nothing to do: GPUI's Windows backend reports a covered window as visible (Windows has no
+/// occlusion event) and keeps presenting its frames. Checked by PrintWindow (PW_RENDERFULLCONTENT,
+/// what window capture reads) of a capture window fully under the operator's: each slide change
+/// and the frames of its fade arrived. OBS itself was not run.
 pub fn keep_drawing(_window: &Window, _cx: &App) {}
 
-// shortcut: no-op; in a Windows VM check that the identify-display badge opens with no title bar.
-pub fn borderless(_window: &Window) {}
+/// Sizes a badge to `size` (logical px of its own monitor) and centres it there. GPUI already hides a
+/// pop-up's caption (WM_NCCALCSIZE) and its Windows 11 border, so it has no title bar or frame. But on
+/// a monitor of another scale than the operator's GPUI sizes it for the operator's DPI (350×191 for
+/// 440×240 at 100% beside 125%), and Windows keeps only its left edge. Posted, like `cover_screen`;
+/// a badge already right (the operator's monitor) is left alone.
+pub fn borderless(window: &Window, size: Size<Pixels>) {
+    let Some(hwnd) = hwnd(window) else { return };
+    let (width, height) = (f32::from(size.width).round() as usize, f32::from(size.height).round() as isize);
+    // SAFETY: a live window of this thread; the subclass is removed on WM_NCDESTROY.
+    unsafe {
+        _ = SetWindowSubclass(hwnd, Some(badge_proc), BADGE, 0);
+        if let Err(e) = PostMessageW(Some(hwnd), WM_FIT, WPARAM(width), LPARAM(height)) {
+            log::error!("can't size the badge: {e}");
+        }
+    }
+}
+
+unsafe extern "system" fn badge_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, id: usize, _: usize) -> LRESULT {
+    if msg == WM_FIT {
+        fit_centred(hwnd, wparam.0 as i32, lparam.0 as i32);
+        return LRESULT(0);
+    }
+    if msg == WM_NCDESTROY {
+        // SAFETY: our own subclass on the window being destroyed.
+        _ = unsafe { RemoveWindowSubclass(hwnd, Some(badge_proc), id) };
+    }
+    // SAFETY: hands the message on to GPUI's procedure.
+    unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+}
+
+/// Gives the window a client area of `width`×`height` logical px at its monitor's DPI, centred on that
+/// monitor, keeping its frame (the sides and bottom GPUI's WM_NCCALCSIZE leaves). No-op when it already is.
+fn fit_centred(hwnd: HWND, width: i32, height: i32) {
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let (mut outer, mut client, mut origin) = (RECT::default(), RECT::default(), POINT::default());
+    // SAFETY: a live window of this thread; the out-pointers are live locals.
+    unsafe {
+        if !GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut info).as_bool()
+            || GetWindowRect(hwnd, &mut outer).is_err()
+            || GetClientRect(hwnd, &mut client).is_err()
+            || !ClientToScreen(hwnd, &mut origin).as_bool()
+        {
+            return;
+        }
+        let dpi = GetDpiForWindow(hwnd) as i32;
+        let (w, h) = ((width * dpi + 48) / 96, (height * dpi + 48) / 96);
+        let m = info.rcMonitor;
+        let (left, top) = (m.left + (m.right - m.left - w) / 2, m.top + (m.bottom - m.top - h) / 2);
+        if (client.right - w).abs() <= 1 && (client.bottom - h).abs() <= 1 && (origin.x - left).abs() <= 1 && (origin.y - top).abs() <= 1 {
+            return;
+        }
+        // The frame around the client area, per side.
+        let (frame_left, frame_top) = (origin.x - outer.left, origin.y - outer.top);
+        let (frame_w, frame_h) = (outer.right - outer.left - client.right, outer.bottom - outer.top - client.bottom);
+        let flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+        if let Err(e) = SetWindowPos(hwnd, None, left - frame_left, top - frame_top, w + frame_w, h + frame_h, flags) {
+            log::error!("can't size the badge: {e}");
+        }
+    }
+}
 
 // ---- PDF pages ------------------------------------------------------------------------------
 //
@@ -344,8 +531,10 @@ pub fn borderless(_window: &Window) {}
 // single-threaded apartment (OLE) that must not block on WinRT, and package import probes PDFs
 // there, so `pdf_pages` opens the file on a thread of its own; `render_pdf` only ever runs on a
 // background thread (`media::cached_pages`).
-// Unverified until run on Windows: the error code for a password, that `Size` is the crop box turned
-// by `Rotation`, that rendering at both destination sizes keeps the page unstretched.
+// Checked on Windows 11 with hand-written PDFs (`media` tests): a file with a user password fails to
+// load with ERROR_WRONG_PASSWORD; `Size` is the crop box in DIPs (a 400 pt side is 533.3), turned by
+// `Rotation`; the bitmap is exactly the destination width and height, stretched if their ratio isn't
+// the page's, times the system DPI's scale (the PNG says 120 dpi at 125%), so `render_page` checks it.
 
 /// The number of pages of the PDF at `path`. Blocks: call it off the main thread when you can.
 pub fn pdf_pages(path: &Path) -> Result<u32> {
@@ -362,10 +551,11 @@ pub fn render_pdf(path: &Path, fits: &[(f32, f32)], save: &mut dyn FnMut(u32, us
     if n == 0 {
         bail!("it has no pages");
     }
+    let mut zoom = 1.;
     for index in 0..n {
         let page = doc.GetPage(index).with_context(|| format!("no page {}", index + 1))?;
         for (ix, &fit) in fits.iter().enumerate() {
-            save(index + 1, ix, render_page(&page, fit)?)?;
+            save(index + 1, ix, render_page(&page, fit, &mut zoom)?)?;
         }
     }
     Ok(n)
@@ -383,18 +573,41 @@ fn open_pdf(path: &Path) -> Result<PdfDocument> {
     })
 }
 
-/// `page` as large as fits `fit` (px), on white paper, turned as the PDF says.
-fn render_page(page: &PdfPage, fit: (f32, f32)) -> Result<image::RgbaImage> {
-    // In DIPs, from the crop box, turned by the page's rotation.
+/// `page` as large as fits `fit` (px), on white paper, turned as the PDF says. `zoom` is how many
+/// pixels the renderer draws per pixel asked for, learnt from the bitmaps it hands back (1 to start).
+fn render_page(page: &PdfPage, fit: (f32, f32), zoom: &mut f64) -> Result<image::RgbaImage> {
+    // In DIPs (1/96 in), from the crop box, turned by the page's rotation.
     let size = page.Size()?;
     let (pw, ph) = (f64::from(size.Width), f64::from(size.Height));
     if pw <= 0. || ph <= 0. {
         bail!("a page has no size");
     }
     let scale = (f64::from(fit.0) / pw).min(f64::from(fit.1) / ph);
+    let (w, h) = ((pw * scale).round().max(1.) as u32, (ph * scale).round().max(1.) as u32);
+    // The destination size is in DIPs too: the renderer multiplies it by the system DPI's scale
+    // (1.25 at 125%, whatever the thread's DPI awareness), so ask for less and check what came back.
+    let ask = |zoom: f64| ((f64::from(w) / zoom).round().max(1.) as u32, (f64::from(h) / zoom).round().max(1.) as u32);
+    let (mut aw, mut ah) = ask(*zoom);
+    let mut bitmap = render_at(page, aw, ah)?;
+    // More than rounding's pixel off: the scale is new (the first page). Measured on the longer side.
+    if bitmap.width().abs_diff(w) > 1 || bitmap.height().abs_diff(h) > 1 {
+        let (got, asked) = if aw >= ah { (bitmap.width(), aw) } else { (bitmap.height(), ah) };
+        *zoom = f64::from(got) / f64::from(asked);
+        (aw, ah) = ask(*zoom);
+        bitmap = render_at(page, aw, ah)?;
+    }
+    // A scale that doesn't divide the size leaves it a pixel off: never stretched more than that.
+    if bitmap.dimensions() != (w, h) {
+        bitmap = image::imageops::resize(&bitmap, w, h, image::imageops::FilterType::Triangle);
+    }
+    Ok(bitmap)
+}
+
+/// `page` rendered at `w` x `h` DIPs, stretched to that, on white paper.
+fn render_at(page: &PdfPage, w: u32, h: u32) -> Result<image::RgbaImage> {
     let options = PdfPageRenderOptions::new()?;
-    options.SetDestinationWidth((pw * scale).round().max(1.) as u32)?;
-    options.SetDestinationHeight((ph * scale).round().max(1.) as u32)?;
+    options.SetDestinationWidth(w)?;
+    options.SetDestinationHeight(h)?;
     options.SetBackgroundColor(Color { A: 255, R: 255, G: 255, B: 255 })?;
     // The PDF's own colours, even under a high-contrast theme.
     options.SetIsIgnoringHighContrast(true)?;
@@ -407,4 +620,34 @@ fn render_page(page: &PdfPage, fit: (f32, f32)) -> Result<image::RgbaImage> {
     let mut png = vec![0u8; len as usize];
     reader.ReadBytes(&mut png)?;
     Ok(image::load_from_memory_with_format(&png, image::ImageFormat::Png)?.into_rgba8())
+}
+
+#[cfg(test)]
+mod tests {
+    // Named imports, not `super::*`: gpui_kit's glob would bring a `test` attribute over the standard one.
+    use super::aspect_rect;
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::UI::WindowsAndMessaging::{WMSZ_BOTTOM, WMSZ_BOTTOMRIGHT, WMSZ_LEFT, WMSZ_RIGHT, WMSZ_TOPLEFT};
+
+    fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
+        RECT { left, top, right, bottom }
+    }
+
+    #[test]
+    fn dragged_capture_window_keeps_16_9() {
+        // A 16-px frame around the sides and bottom, 39 px of caption: (16, 47).
+        let frame = (16, 47);
+        let size = |r: RECT| (r.right - r.left - frame.0, r.bottom - r.top - frame.1);
+        // Wider by the right edge or a corner: taller below, the top stays.
+        let r = aspect_rect(WMSZ_RIGHT, rect(100, 100, 100 + 1600 + 16, 100 + 500), frame);
+        assert_eq!((r.top, size(r)), (100, (1600, 900)));
+        assert_eq!(size(aspect_rect(WMSZ_BOTTOMRIGHT, rect(0, 0, 976, 100), frame)), (960, 540));
+        assert_eq!(aspect_rect(WMSZ_LEFT, rect(-50, 0, 926, 100), frame).left, -50);
+        // Taller by the bottom edge: wider to the right.
+        let r = aspect_rect(WMSZ_BOTTOM, rect(10, 20, 30, 20 + 720 + 47), frame);
+        assert_eq!((r.left, size(r)), (10, (1280, 720)));
+        // By a top corner: the top moves, the bottom stays.
+        let r = aspect_rect(WMSZ_TOPLEFT, rect(0, 0, 640 + 16, 1000), frame);
+        assert_eq!((r.bottom, size(r)), (1000, (640, 360)));
+    }
 }

@@ -17,7 +17,7 @@ Several output windows show the one shared `Live`: the audience projector, an ov
 
 - `Prefs.outputs` (`outputs` setting, JSON list) and `Prefs.looks` (`looks` setting, the user's own looks). Both are settings keys, no migration.
 - **Migration:** a library without `outputs` (or with an unreadable or empty one) reads as one output, "Main", on the display the older `output_display` setting names (`parse_outputs`). Nothing writes `output_display` any more; it is only read for that fallback.
-- `Target::Display(uuid)`, `None` = any free display; `Target::Window` = an ordinary titled, resizable window, 960×540 content kept at 16:9 (`capture_window`, `platform::keep_aspect`). It keeps drawing while covered by other windows (`platform::keep_drawing`), so OBS never streams a frozen slide. Both are macOS-only so far ([platform](../agents/platform.md)).
+- `Target::Display(uuid)`, `None` = any free display; `Target::Window` = an ordinary titled, resizable window, 960×540 content kept at 16:9 (`capture_window`, `platform::keep_aspect`). It keeps drawing while covered by other windows (`platform::keep_drawing`), so OBS never streams a frozen slide. macOS needs code for both; on Windows the aspect lock is a subclass and GPUI already keeps drawing covered windows ([platform](../agents/platform.md#current-contracts)).
 - Outputs name their look; an unknown name is *Full*. Looks are unique by name: `parse_looks` drops a nameless look or one named like a built-in or an earlier look, and renaming a look rewrites the outputs that use it; deleting one moves them to *Full*. One malformed look makes the whole `looks` value unreadable (no looks) rather than guessed.
 - The first output is the audience output from before: it can be turned off but not removed, the toolbar's display menu sets its target, and only it turns Black when its display goes. That button shows a short name (*Display n*, *Window*, *No display*); its menu rows and tooltip use the full `display_name`.
 
@@ -50,8 +50,8 @@ Several output windows show the one shared `Live`: the audience projector, an ov
 
 ## OBS
 
-User steps are in the root README (*Streaming and OBS*). Window capture of the **Window** output plus a Chroma Key filter (key colour type matching the look's colour), or no filter with a Transparent look. The app sends nothing over any network: OBS reads the window from macOS.
+User steps are in the root README (*Streaming and OBS*). Window capture of the **Window** output plus a Chroma Key filter (key colour type matching the look's colour), or no filter with a Transparent look. The app sends nothing over any network: OBS reads the window from the OS. On Windows OBS was not run; a covered capture window was checked through `PrintWindow` instead.
 
 ## Tests
 
-`outputs.rs`: each built-in look's transformation, transparent and custom looks, `outputs` parsing with the `output_display` migration and fallbacks, `looks` parsing, `sound_output`. `output_window.rs`: single-output behaviour kept (`output_fix`, `assign`), displays shared out and a missing display waiting. `settings/outputs.rs`: free look names, look summary. Not unit-tested: windows opening, the capture window's aspect lock, transparency in OBS, the Settings page; check them in the running app.
+`outputs.rs`: each built-in look's transformation, transparent and custom looks, `outputs` parsing with the `output_display` migration and fallbacks, `looks` parsing, `sound_output`. `output_window.rs`: single-output behaviour kept (`output_fix`, `assign`), displays shared out and a missing display waiting. `settings/outputs.rs`: free look names, look summary. `platform::windows`: the aspect lock's arithmetic. Not unit-tested: windows opening, the capture window's aspect lock on the Mac, transparency in OBS, the Settings page; check them in the running app.

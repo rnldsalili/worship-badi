@@ -262,17 +262,43 @@ mod tests {
         assert_eq!(clock(-3.), "0:00");
     }
 
-    /// A two-page 400 x 300 pt PDF, the top half of page 1 black; page 2 turned a quarter clockwise,
-    /// its left half black.
-    fn two_page_pdf() -> Vec<u8> {
-        let objects = [
-            "<</Type/Catalog/Pages 2 0 R>>",
-            "<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2/MediaBox[0 0 400 300]>>",
-            "<</Type/Page/Parent 2 0 R/Contents 5 0 R>>",
-            "<</Type/Page/Parent 2 0 R/Contents 6 0 R/Rotate 90>>",
-            "<</Length 22>>stream\n0 g 0 150 400 150 re f\nendstream",
-            "<</Length 20>>stream\n0 g 0 0 200 300 re f\nendstream",
-        ];
+    /// A four-page 400 x 300 pt PDF: the top half of page 1 black; page 2 turned a quarter clockwise,
+    /// its left half black; page 3 cropped to its right 300 x 300, the left half black; page 4
+    /// cropped to its bottom 400 x 200 and turned a quarter clockwise, the top half black.
+    fn slides_pdf() -> Vec<u8> {
+        pdf(
+            &[
+                "<</Type/Catalog/Pages 2 0 R>>",
+                "<</Type/Pages/Kids[3 0 R 4 0 R 7 0 R 8 0 R]/Count 4/MediaBox[0 0 400 300]>>",
+                "<</Type/Page/Parent 2 0 R/Contents 5 0 R>>",
+                "<</Type/Page/Parent 2 0 R/Contents 6 0 R/Rotate 90>>",
+                "<</Length 22>>stream\n0 g 0 150 400 150 re f\nendstream",
+                "<</Length 20>>stream\n0 g 0 0 200 300 re f\nendstream",
+                "<</Type/Page/Parent 2 0 R/Contents 6 0 R/CropBox[100 0 400 300]>>",
+                "<</Type/Page/Parent 2 0 R/Contents 5 0 R/CropBox[0 0 400 200]/Rotate 90>>",
+            ],
+            "",
+        )
+    }
+
+    /// A one-page PDF locked with the user password "secret" (40-bit RC4, standard security handler
+    /// revision 2; /O and /U worked out for owner password "owner", /P -4 and this /ID).
+    fn locked_pdf() -> Vec<u8> {
+        pdf(
+            &[
+                "<</Type/Catalog/Pages 2 0 R>>",
+                "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 400 300]>>",
+                "<</Type/Page/Parent 2 0 R>>",
+                "<</Filter/Standard/V 1/R 2/P -4\
+                 /O<92FE0F4454AD4C9644693F33C07CB54F587DCE1E2682FE9ECEA6107A1EF630DD>\
+                 /U<902D6C0D6B77ADEF97CA1C71E49308C613B917B2AD6EF711A0CB410737994360>>>",
+            ],
+            "/Encrypt 4 0 R/ID[<30313233343536373839616263646566><30313233343536373839616263646566>]",
+        )
+    }
+
+    /// A PDF of `objects`, numbered from 1 (the first is the catalog), `trailer` added to its trailer.
+    fn pdf(objects: &[&str], trailer: &str) -> Vec<u8> {
         let mut pdf = b"%PDF-1.4\n".to_vec();
         let mut offsets = vec![];
         for (ix, object) in objects.iter().enumerate() {
@@ -284,25 +310,26 @@ mod tests {
         for offset in offsets {
             pdf.extend(format!("{offset:010} 00000 n \n").bytes());
         }
-        pdf.extend(format!("trailer\n<</Size {size}/Root 1 0 R>>\nstartxref\n{xref}\n%%EOF\n").bytes());
+        pdf.extend(format!("trailer\n<</Size {size}/Root 1 0 R{trailer}>>\nstartxref\n{xref}\n%%EOF\n").bytes());
         pdf
     }
 
-    /// Pages render to both sizes, upright, turned as the PDF says, on white paper; refused where the
-    /// system can't draw PDFs. Runs on the Windows CI job too.
+    /// Pages render to both sizes, upright, cropped and turned as the PDF says, on white paper, at
+    /// exactly the size asked for whatever the display's scale; a locked PDF is refused; all refused
+    /// where the system can't draw PDFs. Runs on the Windows CI job too.
     #[test]
     fn pdf_pages_render_to_png() -> anyhow::Result<()> {
         let dir = std::env::temp_dir().join(format!("worship-badi-pdf-test-{}", std::process::id()));
         _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir)?;
         let pdf = dir.join("slides.pdf");
-        std::fs::write(&pdf, two_page_pdf())?;
+        std::fs::write(&pdf, slides_pdf())?;
         let out = dir.join("pages");
         if !crate::platform::PDF_SLIDES {
             assert!(render_pages(&pdf, &out).is_err());
             return Ok(std::fs::remove_dir_all(&dir)?);
         }
-        assert_eq!(render_pages(&pdf, &out)?, 2);
+        assert_eq!(render_pages(&pdf, &out)?, 4);
         let full = image::open(out.join("1.png"))?.to_rgba8();
         // 400 x 300 fits 1920 x 1080 at 3.6x: 1440 x 1080.
         assert_eq!(full.dimensions(), (1440, 1080));
@@ -314,6 +341,22 @@ mod tests {
         assert!(turned.height() == 270 && (202..=203).contains(&turned.width()), "{:?}", turned.dimensions());
         assert_eq!(turned.get_pixel(100, 10).0, [0, 0, 0, 255], "top half black");
         assert_eq!(turned.get_pixel(100, 260).0, [255, 255, 255, 255], "bottom half white paper");
+        // The crop box: 300 x 300 fits 1080 x 1080, its left third black.
+        let cropped = image::open(out.join("3.png"))?.to_rgba8();
+        assert_eq!(cropped.dimensions(), (1080, 1080));
+        assert_eq!(cropped.get_pixel(300, 540).0, [0, 0, 0, 255], "left third black");
+        assert_eq!(cropped.get_pixel(420, 540).0, [255, 255, 255, 255], "the rest white paper");
+        // Cropped to 400 x 200 then turned: 200 x 400 fits at 2.7x, 540 x 1080; the top quarter of
+        // the crop box, black, is now on the right.
+        let both = image::open(out.join("4.png"))?.to_rgba8();
+        assert_eq!(both.dimensions(), (540, 1080));
+        assert_eq!(both.get_pixel(500, 540).0, [0, 0, 0, 255], "right quarter black");
+        assert_eq!(both.get_pixel(360, 540).0, [255, 255, 255, 255], "the rest white paper");
+        assert_eq!(image::open(out.join("4-thumb.png"))?.to_rgba8().dimensions(), (135, 270));
+        let locked = dir.join("locked.pdf");
+        std::fs::write(&locked, locked_pdf())?;
+        let refused = render_pages(&locked, &dir.join("locked")).expect_err("a locked PDF renders");
+        assert!(format!("{refused:#}").contains("password"), "{refused:#}");
         assert!(render_pages(&dir.join("missing.pdf"), &out).is_err());
         std::fs::remove_dir_all(&dir)?;
         Ok(())

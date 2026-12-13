@@ -158,11 +158,16 @@ fn capture_window(title: &str, cx: &App) -> WindowOptions {
     }
 }
 
+/// The identify-displays badge's size, logical px of its display.
+pub(super) fn badge_size() -> Size<Pixels> {
+    size(px(440.), px(240.))
+}
+
 /// Options for a small badge centred on `display` that never takes focus: a non-activating
-/// panel. Run `platform::borderless` once it opens.
+/// panel. Run `platform::borderless(window, badge_size())` once it opens.
 pub(super) fn badge_window(display: &Rc<dyn PlatformDisplay>, cx: &App) -> WindowOptions {
     WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(Some(display.id()), size(px(440.), px(240.)), cx))),
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(Some(display.id()), badge_size(), cx))),
         titlebar: None,
         kind: WindowKind::PopUp,
         display_id: Some(display.id()),

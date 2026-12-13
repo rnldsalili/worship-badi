@@ -210,8 +210,9 @@ pub fn keep_drawing(window: &Window, cx: &App) {
         .detach();
 }
 
-/// Drops the hidden title bar GPUI gives a window opened without one (see `cover_screen`).
-pub fn borderless(window: &Window) {
+/// Drops the hidden title bar GPUI gives a window opened without one (see `cover_screen`). `size` is
+/// the badge's wanted logical size, which AppKit already gives it.
+pub fn borderless(window: &Window, _size: Size<Pixels>) {
     if let Some(ns_window) = ns_window(window) {
         ns_window.setStyleMask(NSWindowStyleMask::Borderless);
     }
