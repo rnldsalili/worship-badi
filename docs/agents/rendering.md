@@ -35,7 +35,7 @@ Read when: what the output shows, fades, clear/black, font fitting, previews and
 - Fully black (Black on and its fade done; in `render_slide` whenever `live.black`), only the black layer is built: no text fitting, no ticker frames. Its videos are kept, not drawn (`keep_videos` → `video::keep`), so a playing video is at the right place when Black lifts. During the fades everything is drawn as usual. Anything new drawn under Black must not need a draw to stay correct.
 - `fades` ignores `layers` for the text: a message, overlay or caption change never crossfades the slide (captions change word by word and always cut; `captions_never_crossfade`). `hide_background` counts as a background change. The message fades on its own (`prev_message`, `FADE`); the overlay cuts. Under Reduce Motion a ticker stands still, wrapped to two lines.
 - Consumers: the output and the LIVE preview draw `Live.layers`. Thumbnails, NEXT, the song editor's cards, the theme editor and the stage's slides build `Live` without layers, so they show slides, not output state. Keep it that way for any new preview.
-- Sizes are shares of the target size (message text % of height, overlay height and margin % of height), so the LIVE preview matches. A ticker asks for animation frames while drawn, in the operator window too.
+- Sizes are shares of the target size (message text % of height, overlay height and margin % of height), so the LIVE preview matches. A ticker asks for animation frames while drawn, in the operator window too, where they redraw only the preview pane ([ui](ui.md#current-contracts)).
 
 ## Projector window
 
@@ -50,7 +50,7 @@ Read when: what the output shows, fades, clear/black, font fitting, previews and
 ## Video backgrounds
 
 - One shared player per canonical file path and **take**: take 0 (backgrounds, previews, thumbnails) is shared, muted and looping; a media-bin video gets a new take each time it goes live, so it starts over, and the output and LIVE preview share it. Black until the first frame, black if the file can't play (logged once per file).
-- Each view gets one wake-up per frame, at the video's frame rate; a paused or ended video, or one kept under Black (`video::keep`), only one a second (`KEEP_ALIVE`). Players nobody has drawn or kept for 3 s are stopped and dropped, so a view still showing one must keep drawing it at least that often, or the next draw starts it over.
+- Each view gets one wake-up per frame, at the video's frame rate (the view that drew it: in the operator a `Pane`, never the whole window); a paused or ended video, or one kept under Black (`video::keep`), only one a second (`KEEP_ALIVE`). Players nobody has drawn or kept for 3 s are stopped and dropped, so a view still showing one must keep drawing it at least that often, or the next draw starts it over.
 - Players are keyed by canonical path, remembered per path asked for (`Players::key`; forgotten past 64), so two spellings of a file share one player without resolving the path every draw.
 - Sound: only the take `video::set_sound` names plays aloud, and only the one `OutputView` built with `sound` calls it (`sound_output`; the live media take, none while Black or once that output closes), so other outputs and previews never make sound ([media](../features/media.md#showing)). Needs the main thread (`MainThreadMarker`).
 - The backend is compiled three times: in the app, in `tests/video.rs` and in `examples/video_demo.rs` via `#[path]`. Keep `video.rs`, `video_windows.rs` and `video_frame.rs` free of `crate::` paths.

@@ -20,7 +20,7 @@ A confidence monitor for the band, singers and preacher: the slide on screen now
 - An audience message on screen shows as one amber line, *On screen: …*, in the header (`StageInfo.on_screen`; not while black or the test pattern hides it). The stage never draws the message band or the overlay. Live captions draw over the layout's bottom (or top) only when Settings → Sermon Listener → Captions → *Stage display* is on (`StageInfo.captions`, off by default; [listener](listener.md#captions)).
 - Text is drawn with `render_text` and a fixed high-contrast stage theme, so it gets the output's font fitting without theme backgrounds or video. A media slide (now or next) shows its file's name instead (`stage_info`), and the header shows a media video's or audio's time left and a slide show's next slide (`StageInfo.media_times`, [media](media.md#showing)).
 - Timers and the message live in `Operator.stage_controls` and reach the stage through `StageInfo`, like everything else; they never touch `Live`.
-- `StageView` redraws only when its gathered state changes (the operator notifies at a video's frame rate while a video preview shows); a one-second timer drives the clock. The clock uses `platform::short_time` with the system's own locale (`None`; short style) because std has no local time zone.
+- `StageView` redraws only when its gathered state changes (the operator notifies for every change of its own, most of which the stage doesn't show); a one-second timer drives the clock, every 250 ms while a media time shows (a playing video wakes only the operator's preview, so it never reaches the stage). The clock uses `platform::short_time` with the system's own locale (`None`; short style) because std has no local time zone.
 
 ## Display choice and lifecycle
 
