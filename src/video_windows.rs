@@ -13,7 +13,8 @@
 //! apartment of its own and touches nothing else here.
 //!
 //! Frames: GPUI has no `surface` element on Windows, so a ticker asks every engine every 8 ms whether a
-//! new frame is ready and redraws only the views that drew an older one. Drawing a view copies the frame
+//! new frame is ready and redraws only the views that drew an older one (and, about once a second, those
+//! of a paused or ended video, so they keep it: `KEEP_ALIVE`). Drawing a view copies the frame
 //! at the size it is drawn (never larger than the video): `TransferVideoFrame` scales and converts it on
 //! the GPU into a BGRA texture, which is read back into a GPUI `RenderImage` (BGRA too, so the bytes go
 //! in as they are). The image it replaces is dropped from every window's atlas at once. Thumbnails and
@@ -67,6 +68,9 @@ const IDLE: Duration = Duration::from_secs(3);
 const TICK: Duration = Duration::from_millis(8);
 /// Sizes a player keeps copies at; drawing at a new one past this drops the one drawn longest ago.
 const MAX_TARGETS: usize = 6;
+/// How often the views of a player nobody drew lately are redrawn all the same: paused or ended, no new
+/// frame redraws them, and without this the idle check would drop it and the next draw start it over.
+const KEEP_ALIVE: Duration = Duration::from_secs(1);
 
 /// The current frame of the video at `path`, scaled to cover the parent and cropped to it.
 /// Redraws the calling view when a new frame is ready. Every caller showing the same file
@@ -354,6 +358,10 @@ impl Entry {
             return;
         }
         redraw.extend(self.viewers.due(player.frames, Instant::now()).into_iter().map(|(_, view)| view));
+        // No new frame (paused, ended, still loading): redrawn now and then, its views keep it.
+        if self.drawn.elapsed() >= KEEP_ALIVE {
+            redraw.extend(self.viewers.take().into_iter().map(|(_, view)| view));
+        }
         self.targets.retain_mut(|t| {
             let keep = t.drawn.elapsed() < IDLE;
             if !keep {
