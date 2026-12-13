@@ -137,6 +137,14 @@ impl Operator {
         cx.notify();
     }
 
+    /// The song list's rows changed (other songs, or a "last shown" line come or gone): measured
+    /// again, kept scrolled to the same row.
+    fn reset_song_rows(&self) {
+        let top = self.song_rows.logical_scroll_top();
+        self.song_rows.reset(self.songs.len());
+        self.song_rows.scroll_to(top);
+    }
+
     /// Reads the song list's "last shown" dates again; `show` calls it after recording a use.
     pub(super) fn refresh_last_shown(&mut self) {
         if let Ok(days) = self.db.last_shown() {
@@ -154,6 +162,7 @@ impl Operator {
             };
             self.song_list.last_shown = days.into_iter().map(|(id, secs)| (id, label(secs))).collect();
         }
+        self.reset_song_rows();
     }
 
     /// Lists only songs with `tag` too, or no longer filters by it.
@@ -181,7 +190,7 @@ impl Operator {
             Some(ix) => (ix as isize + delta).clamp(0, self.songs.len() as isize - 1) as usize,
             None => 0,
         };
-        self.song_scroll.scroll_to_item(ix);
+        self.song_rows.scroll_to_reveal_item(ix);
         self.select_song(self.songs[ix].clone(), window, cx);
     }
 
@@ -501,9 +510,7 @@ impl Operator {
     // ---- rendering ---------------------------------------------------------------------
 
     pub(super) fn render_songs(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let selected = self.song.as_ref().map(|s| s.id);
         let query_empty = self.song_search.read(cx).value().trim().is_empty();
-        let entity = cx.entity().downgrade();
         let tag_chips = (!self.song_list.tags.is_empty()).then(|| self.render_tag_chips(cx));
         let theme = cx.theme();
         v_flex()
@@ -542,7 +549,8 @@ impl Operator {
                     ),
             )
             .children(tag_chips)
-            .child(
+            .child(if self.songs.is_empty() {
+                // The empty states: no songs yet, or none matching.
                 v_flex()
                     .id("song-list")
                     .flex_1()
@@ -550,75 +558,6 @@ impl Operator {
                     .px_2()
                     .py_1()
                     .overflow_y_scroll()
-                    .track_scroll(&self.song_scroll)
-                    .children(self.songs.iter().map(|song| {
-                        // Rows hold the id alone: a click or menu item looks the song up in the list.
-                        let id = song.id;
-                        let is_selected = Some(id) == selected;
-                        let shown = self.song_list.last_shown.get(&id).cloned();
-                        let entity = entity.clone();
-                        // Add to service adds it without loading it.
-                        let menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
-                            let (e1, e2, e3) = (entity.clone(), entity.clone(), entity.clone());
-                            menu.item(PopupMenuItem::new(t!("Add to service")).on_click(move |_, window, cx| {
-                                _ = e1.update(cx, |this, cx| {
-                                    if let Some(s) = this.listed_song(id) {
-                                        this.add_to_service(Item::song(id, s.title.clone()), window, cx);
-                                    }
-                                });
-                            }))
-                            .separator()
-                            .item(PopupMenuItem::new(t!("Edit")).on_click(move |_, window, cx| {
-                                _ = e2.update(cx, |this, cx| {
-                                    if let Some(s) = this.listed_song(id).cloned() {
-                                        this.edit_song(s, window, cx);
-                                    }
-                                });
-                            }))
-                            .item(PopupMenuItem::new(t!("Delete…")).on_click(move |_, window, cx| {
-                                _ = e3.update(cx, |this, cx| {
-                                    if let Some(s) = this.listed_song(id) {
-                                        this.confirm_delete(id, s.title.clone(), window, cx);
-                                    }
-                                });
-                            }))
-                        };
-                        list_row(v_flex().id(("song", id as u64)), is_selected, cx)
-                            .role(Role::Button)
-                            .aria_label(song.title.clone())
-                            .aria_selected(is_selected)
-                            .child(
-                                h_flex()
-                                    .gap_2()
-                                    .child(div().flex_1().min_w_0().text_sm().truncate().child(song.title.clone()))
-                                    .when(!song.key.is_empty(), |d| {
-                                        d.child(
-                                            div()
-                                                .flex_none()
-                                                .text_xs()
-                                                .font_medium()
-                                                .text_color(theme.muted_foreground)
-                                                .child(song.key.clone()),
-                                        )
-                                    }),
-                            )
-                            .when(!song.author.is_empty() || shown.is_some(), |d| {
-                                d.child(
-                                    h_flex()
-                                        .gap_2()
-                                        .text_xs()
-                                        .text_color(theme.muted_foreground)
-                                        .child(div().flex_1().min_w_0().truncate().child(song.author.clone()))
-                                        .children(shown.map(|day| div().flex_none().child(day))),
-                                )
-                            })
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                if let Some(s) = this.listed_song(id).cloned() {
-                                    this.select_song(s, window, cx);
-                                }
-                            }))
-                            .context_menu(menu)
-                    }))
                     .when(self.songs.is_empty() && query_empty, |d| {
                         let actions = vec![
                             Button::new("first-song")
@@ -640,8 +579,17 @@ impl Operator {
                                 .text_color(theme.muted_foreground)
                                 .child(t!("No songs match your search")),
                         )
-                    }),
-            )
+                    })
+                    .into_any_element()
+            } else {
+                // Only the rows in view are built; the rest are measured once per change (`reset_song_rows`).
+                list(self.song_rows.clone(), cx.processor(|this, ix, _, cx| this.render_song_row(ix, cx)))
+                    .flex_1()
+                    .min_h_0()
+                    .px_2()
+                    .py_1()
+                    .into_any_element()
+            })
             .child({
                 let count: SharedString = match self.songs.len() {
                     0 => t!("0 songs"),
@@ -663,6 +611,80 @@ impl Operator {
                     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                     .child(count)
             })
+    }
+
+    /// Row `ix` of the song list.
+    fn render_song_row(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        let Some(song) = self.songs.get(ix) else { return div().into_any_element() };
+        // Rows hold the id alone: a click or menu item looks the song up in the list.
+        let id = song.id;
+        let is_selected = self.song.as_ref().is_some_and(|s| s.id == id);
+        let shown = self.song_list.last_shown.get(&id).cloned();
+        let entity = cx.entity().downgrade();
+        let theme = cx.theme();
+        // Add to service adds it without loading it.
+        let menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
+            let (e1, e2, e3) = (entity.clone(), entity.clone(), entity.clone());
+            menu.item(PopupMenuItem::new(t!("Add to service")).on_click(move |_, window, cx| {
+                _ = e1.update(cx, |this, cx| {
+                    if let Some(s) = this.listed_song(id) {
+                        this.add_to_service(Item::song(id, s.title.clone()), window, cx);
+                    }
+                });
+            }))
+            .separator()
+            .item(PopupMenuItem::new(t!("Edit")).on_click(move |_, window, cx| {
+                _ = e2.update(cx, |this, cx| {
+                    if let Some(s) = this.listed_song(id).cloned() {
+                        this.edit_song(s, window, cx);
+                    }
+                });
+            }))
+            .item(PopupMenuItem::new(t!("Delete…")).on_click(move |_, window, cx| {
+                _ = e3.update(cx, |this, cx| {
+                    if let Some(s) = this.listed_song(id) {
+                        this.confirm_delete(id, s.title.clone(), window, cx);
+                    }
+                });
+            }))
+        };
+        // A list item is laid out on its own, not stretched like a child of a column: as wide as the list.
+        list_row(v_flex().id(("song", id as u64)).w_full(), is_selected, cx)
+            .role(Role::Button)
+            .aria_label(song.title.clone())
+            .aria_selected(is_selected)
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(div().flex_1().min_w_0().text_sm().truncate().child(song.title.clone()))
+                    .when(!song.key.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .flex_none()
+                                .text_xs()
+                                .font_medium()
+                                .text_color(theme.muted_foreground)
+                                .child(song.key.clone()),
+                        )
+                    }),
+            )
+            .when(!song.author.is_empty() || shown.is_some(), |d| {
+                d.child(
+                    h_flex()
+                        .gap_2()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(div().flex_1().min_w_0().truncate().child(song.author.clone()))
+                        .children(shown.map(|day| div().flex_none().child(day))),
+                )
+            })
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if let Some(s) = this.listed_song(id).cloned() {
+                    this.select_song(s, window, cx);
+                }
+            }))
+            .context_menu(menu)
+            .into_any_element()
     }
 
     /// One chip per tag; songs must have every chosen tag.

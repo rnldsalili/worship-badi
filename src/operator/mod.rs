@@ -164,7 +164,8 @@ pub struct Operator {
 
     song_search: Entity<InputState>,
     songs: Vec<Song>,
-    song_scroll: ScrollHandle,
+    /// The song list's rows, one per song in `songs` (`songs::reset_song_rows`).
+    song_rows: ListState,
     song: Option<Song>,
     editor: Option<songs::SongEditor>,
     song_list: songs::SongList,
@@ -311,7 +312,8 @@ impl Operator {
             tab: 0,
             song_search,
             songs: vec![],
-            song_scroll: ScrollHandle::new(),
+            // Every row measured after each change, so Up/Down can scroll exactly to one out of view.
+            song_rows: ListState::new(0, ListAlignment::Top, px(200.)).measure_all(),
             song: None,
             editor: None,
             song_list: songs::SongList::default(),
