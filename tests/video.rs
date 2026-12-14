@@ -146,6 +146,16 @@ fn main() {
     run(&mut once, Duration::from_millis(300), |_| true).unwrap();
     assert!(!once.ended() && once.position() < 0.5, "replay at {}", once.position());
 
+    // A cued media video: opened paused, it still shows its first frame soon, and stays there.
+    let mut cued = Player::open(&clip, false, mtm).unwrap();
+    cued.pause();
+    let opened = Instant::now();
+    run(&mut cued, Duration::from_secs(5), |p| p.frame.is_none()).unwrap();
+    assert!(cued.frame.is_some(), "opened paused, no first frame within 5 s");
+    assert!(opened.elapsed() < Duration::from_secs(2), "opened paused, first frame after {:?}", opened.elapsed());
+    run(&mut cued, Duration::from_millis(300), |_| true).unwrap();
+    assert!(cued.paused() && cued.position() < 0.05, "a cued video moved to {} s", cued.position());
+
     // Files that can't be played fail instead of staying black forever.
     let garbage = dir.join("garbage.mp4");
     std::fs::write(&garbage, "not a video").unwrap();

@@ -88,6 +88,39 @@ impl<V: Copy + PartialEq> Viewers<V> {
     }
 }
 
+/// A looping background no view has drawn for this long, only kept (Black or media covers it), is paused.
+pub const HOLD: Duration = Duration::from_millis(500);
+
+/// Pausing a looping background (take 0, silent) that views only keep, and playing it on from there
+/// when one draws it again: under Black or a picture nothing decodes it.
+pub struct Hold {
+    /// When a view last drew it.
+    seen: Instant,
+    /// Paused by this, not by anyone else.
+    held: bool,
+}
+
+impl Default for Hold {
+    fn default() -> Self {
+        Hold { seen: Instant::now(), held: false }
+    }
+}
+
+impl Hold {
+    /// A view drew it: true when it was held, so it plays on.
+    pub fn drawn(&mut self, now: Instant) -> bool {
+        self.seen = now;
+        std::mem::take(&mut self.held)
+    }
+
+    /// A view kept it: true when it should be paused now, being a `background` nobody drew for `HOLD`.
+    pub fn kept(&mut self, now: Instant, background: bool) -> bool {
+        let pause = background && !self.held && now.saturating_duration_since(self.seen) >= HOLD;
+        self.held |= pause;
+        pause
+    }
+}
+
 #[cfg(test)]
 mod tests {
     // tests/video.rs (harness = false) builds this with cfg(test) but drops the #[test]s.
@@ -181,5 +214,21 @@ mod tests {
         viewers.keep('o', now);
         viewers.drew('o', 3, now, Duration::ZERO);
         assert_eq!(viewers.due(4, now), ['o']);
+    }
+
+    #[test]
+    fn a_kept_background_pauses_until_drawn_again() {
+        let now = Instant::now();
+        let mut hold = Hold { seen: now, held: false };
+        // Drawn a moment ago (a preview beside the black output): it plays on.
+        assert!(!hold.kept(now + HOLD / 2, true));
+        // Nobody drew it for HOLD: paused once, not again.
+        assert!(hold.kept(now + HOLD, true));
+        assert!(!hold.kept(now + HOLD * 3, true));
+        // Drawn again: it plays on, once.
+        assert!(hold.drawn(now + HOLD * 4));
+        assert!(!hold.drawn(now + HOLD * 4));
+        // A media video, or one with sound, is never paused by this.
+        assert!(!hold.kept(now + HOLD * 10, false));
     }
 }

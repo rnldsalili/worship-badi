@@ -17,6 +17,9 @@ pub fn media_video(_path: &Path, _take: u64, _repeat: bool, _fit: ObjectFit, _wi
 /// Nothing plays, so there is nothing to keep playing under Black.
 pub fn keep(_path: &Path, _take: u64, _repeat: bool, _window: &mut Window, _cx: &mut App) {}
 
+/// Nothing plays, so nothing starts.
+pub fn start(_path: &Path, _take: u64, _repeat: bool, _cx: &mut App) {}
+
 pub fn set_sound(_sound: Option<(&Path, u64)>, _cx: &mut App) {}
 
 /// Nothing plays, so nothing has progress.

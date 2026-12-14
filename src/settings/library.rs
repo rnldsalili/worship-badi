@@ -379,29 +379,39 @@ pub fn import_songs(window: &mut Window, cx: &mut App) {
 /// Adds the songs in `paths` to the library, skipping songs it already has, and reports in
 /// `window`: the import above, and files dropped on the operator window.
 pub fn import_song_files(paths: Vec<std::path::PathBuf>, window: &mut Window, cx: &mut App) {
-    let file = library(cx).0.file();
-    window
-        .spawn(cx, async move |cx| {
-            // Read and written off this thread, through a connection of its own: the outputs draw on this one.
-            let (added, found, failed) = cx
-                .background_spawn(async move {
-                    let (found, failed) = songfile::read_all(&paths);
-                    let file = file.context("the library isn't a file");
-                    (file.and_then(|f| Db::open(&f)?.add_songs(&found)), found.len(), failed)
-                })
-                .await;
-            _ = cx.update(|window, cx| {
+    let (file, handle) = (library(cx).0.file(), window.window_handle());
+    // On the app, not the window: Settings may close before the songs are written, and the operator must still hear.
+    cx.spawn(async move |cx| {
+        // Read and written off this thread, through a connection of its own: the outputs draw on this one.
+        let (added, found, failed) = cx
+            .background_spawn(async move {
+                let (found, failed) = songfile::read_all(&paths);
+                let file = file.context("the library isn't a file");
+                (file.and_then(|f| Db::open(&f)?.add_songs(&found)), found.len(), failed)
+            })
+            .await;
+        if added.is_ok() {
+            cx.update(|cx| {
                 let (db, prefs) = library(cx);
-                let Some(added) = report(added, window, cx) else { return };
                 db.wrote_songs();
                 // The operator reloads its song list whenever the prefs change.
                 prefs.update(cx, |_, cx| cx.notify());
-                let summary = songfile::import_summary(added, found - added, &failed);
-                let notification = if failed.is_empty() { Notification::success(summary) } else { Notification::warning(summary) };
-                window.push_notification(notification, cx);
             });
-        })
-        .detach();
+        }
+        let notification = match added {
+            Ok(added) => {
+                let summary = songfile::import_summary(added, found - added, &failed);
+                if failed.is_empty() { Notification::success(summary) } else { Notification::warning(summary) }
+            }
+            Err(e) => {
+                log::error!("{e:#}");
+                Notification::error(format!("{e:#}"))
+            }
+        };
+        // Gone with its window, if that closed meanwhile; the songs are in either way.
+        _ = handle.update(cx, |_, window, cx| window.push_notification(notification, cx));
+    })
+    .detach();
 }
 
 /// Writes every song into a chosen folder, as ChordPro or else OpenLyrics.

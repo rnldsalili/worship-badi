@@ -17,6 +17,8 @@ pub const SPEECH: bool = false;
 pub const VIDEO: bool = true;
 /// Built with the Poppler-tools backend; whether they are installed is known only at run time: `pdf_slides`.
 pub const PDF_SLIDES: bool = true;
+/// HEIC pictures in the media bin: the `image` crate can't read them, and this system's decoder isn't used.
+pub const HEIC: bool = false;
 /// Print hand-outs as PDF (cosmic-text and krilla, `src/operator/print/pdf_portable.rs`).
 pub const PRINT: bool = true;
 /// The family hand-outs print in; cosmic-text falls back through the installed fonts without it.
@@ -874,6 +876,11 @@ pub fn keep_drawing<T: 'static>(
 
 /// A layer-shell badge has no frame and opens at `size` (`overlay`).
 pub fn borderless(_window: &Window, _size: Size<Pixels>) {}
+
+/// Pictures the `image` crate can't read: none here (`HEIC`).
+pub fn read_picture(path: &Path) -> Result<image::RgbaImage> {
+    anyhow::bail!("{} isn't a picture this system can read", path.display())
+}
 
 #[cfg(test)]
 mod tests {

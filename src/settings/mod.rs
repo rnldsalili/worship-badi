@@ -115,14 +115,28 @@ fn hold(what: Unsaved, window: &mut Window, cx: &mut App) {
     held.pause = Some(pause);
 }
 
-/// Writes what drags held back, as `Prefs` has it now; returns the first error.
+/// Writes what drags held back, as `Prefs` has it now; returns the first error. What failed stays
+/// held, so the next release, pause or close tries it again.
 fn write_held(cx: &mut App) -> anyhow::Result<()> {
-    let Some(held) = cx.try_global::<Held>().filter(|h| !h.unsaved.is_empty()) else { return Ok(()) };
-    let unsaved = held.unsaved.clone();
-    cx.global_mut::<Held>().unsaved.clear();
+    if cx.try_global::<Held>().is_none_or(|h| h.unsaved.is_empty()) {
+        return Ok(());
+    }
+    let unsaved = std::mem::take(&mut cx.global_mut::<Held>().unsaved);
     let (db, prefs) = library(cx);
-    let p = prefs.read(cx);
+    let (failed, result) = write_unsaved(&db, prefs.read(cx), unsaved);
+    let held = cx.global_mut::<Held>();
+    for what in failed {
+        if !held.unsaved.contains(&what) {
+            held.unsaved.push(what);
+        }
+    }
+    result
+}
+
+/// Writes each of `unsaved` from `p` to `db`; gives back the ones that failed and the first error.
+fn write_unsaved(db: &Db, p: &Prefs, unsaved: Vec<Unsaved>) -> (Vec<Unsaved>, anyhow::Result<()>) {
     let mut result = Ok(());
+    let mut failed = Vec::new();
     for what in unsaved {
         let written = match what {
             // A theme deleted since has nothing to write.
@@ -130,9 +144,12 @@ fn write_held(cx: &mut App) -> anyhow::Result<()> {
             Unsaved::Overlay => db.set_setting("overlay", &p.overlay.to_setting()),
             Unsaved::Captions => db.set_setting("captions", &serde_json::to_string(&p.captions).unwrap_or_default()),
         };
-        result = result.and(written);
+        if let Err(e) = written {
+            failed.push(what);
+            result = result.and(Err(e));
+        }
     }
-    result
+    (failed, result)
 }
 
 /// The Settings window, once it has opened and while it is open.
@@ -771,7 +788,31 @@ fn setting_row(title: impl Into<SharedString>, help: impl Into<SharedString>, co
 
 #[cfg(test)]
 mod tests {
-    use super::{Appearance, parse_lines};
+    use super::{Appearance, Unsaved, parse_lines, write_unsaved};
+    use crate::db::Db;
+    use crate::library::Prefs;
+
+    #[test]
+    fn a_held_write_skips_a_deleted_theme_and_keeps_what_failed() -> anyhow::Result<()> {
+        let path = std::env::temp_dir().join(format!("worship-badi-held-test-{}.db", std::process::id()));
+        let db = Db::open(&path)?;
+        let mut p = Prefs::load(&db)?;
+        let id = p.themes[0].id;
+        std::sync::Arc::make_mut(&mut p.themes[0]).name = "Dragged".into();
+        let (failed, result) = write_unsaved(&db, &p, vec![Unsaved::Theme(-1), Unsaved::Theme(id), Unsaved::Overlay]);
+        assert!(failed.is_empty() && result.is_ok());
+        assert_eq!(Prefs::load(&db)?.themes.iter().find(|t| t.id == id).map(|t| t.name.as_str()), Some("Dragged"));
+
+        // A connection that can't write: every item fails and is given back, the deleted theme still skipped.
+        let read_only = Db::open_read_only(&path)?;
+        let (failed, result) = write_unsaved(&read_only, &p, vec![Unsaved::Theme(-1), Unsaved::Theme(id), Unsaved::Captions]);
+        assert!(failed == [Unsaved::Theme(id), Unsaved::Captions] && result.is_err());
+        drop((read_only, db));
+        for end in ["", "-wal", "-shm"] {
+            _ = std::fs::remove_file(format!("{}{end}", path.display()));
+        }
+        Ok(())
+    }
 
     #[test]
     fn lines_per_slide_input() {
