@@ -266,18 +266,21 @@ fn set_inbox_dir(dir: &str, window: &mut Window, cx: &mut App) {
     }
 }
 
-/// Automatic backups this run: one being written, and whether a failure was already shown.
+/// Automatic backups this run: one being written, and whether a failure, or a zip in the folder that
+/// can't be read, was already shown.
 #[derive(Default)]
 struct AutoBackupRun {
     writing: bool,
     warned: bool,
+    told_unreadable: bool,
 }
 
 impl Global for AutoBackupRun {}
 
 /// Redraws the page and backs up now if one is due, showing a failure again.
 fn auto_backup_changed(window: &mut Window, cx: &mut App) {
-    cx.default_global::<AutoBackupRun>().warned = false;
+    let run = cx.default_global::<AutoBackupRun>();
+    (run.warned, run.told_unreadable) = (false, false);
     window.refresh();
     auto_back_up(window.window_handle(), cx);
 }
@@ -322,13 +325,29 @@ fn auto_back_up(window: AnyWindowHandle, cx: &mut App) {
         cx.update(|cx| {
             cx.global_mut::<AutoBackupRun>().writing = false;
             match written {
-                Ok(Some(zip)) => log::info!("automatic backup: wrote {}", zip.display()),
+                Ok(Some(written)) => {
+                    log::info!("automatic backup: wrote {}", written.zip.display());
+                    if let Some(file) = written.unreadable {
+                        auto_backup_unreadable(&file, window, cx);
+                    }
+                }
                 Ok(None) => {}
                 Err(e) => auto_backup_failed(e, window, cx),
             }
         });
     })
     .detach();
+}
+
+/// A zip in the backup folder that can't be read: no media file there is deleted while it may list
+/// any, so the shared media folder no longer shrinks. Shown once a run, like a failure.
+fn auto_backup_unreadable(file: &str, window: AnyWindowHandle, cx: &mut App) {
+    if std::mem::replace(&mut cx.default_global::<AutoBackupRun>().told_unreadable, true) {
+        return;
+    }
+    let message = t!("Worship Badi can't read %{file} in the automatic backup folder, so no old media file there is deleted. \
+        Move it out of the folder if it isn't a backup.", file = file);
+    _ = window.update(cx, |_, window, cx| window.push_notification(Notification::warning(message), cx));
 }
 
 fn auto_backup_failed(e: anyhow::Error, window: AnyWindowHandle, cx: &mut App) {

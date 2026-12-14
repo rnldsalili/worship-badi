@@ -406,11 +406,16 @@ fn media_list(zip: &Path) -> Result<Option<MediaList>> {
 
 /// Every zip in `dir` and its media list, whatever its name: an automatic backup the operator renamed
 /// to keep it, or a copy (" copy.zip", a sync app's conflict copy), needs its media as much. An
-/// error unless the whole folder could be listed.
+/// error unless the whole folder could be listed. "._" files are left out: the companions macOS
+/// writes beside a file on exFAT, FAT and some shares end in ".zip" too, and are no zips.
 fn zip_lists(dir: &Path) -> Result<Vec<(PathBuf, Result<Option<MediaList>>)>> {
     let entries = std::fs::read_dir(dir).and_then(|e| e.collect::<std::io::Result<Vec<_>>>());
     let entries = entries.with_context(|| format!("can't open the backup folder {}", dir.display()))?;
-    let zips = entries.into_iter().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")));
+    let zip = |e: &std::fs::DirEntry| {
+        let path = e.path();
+        !e.file_name().to_string_lossy().starts_with("._") && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+    };
+    let zips = entries.into_iter().filter(zip).map(|e| e.path());
     Ok(zips.map(|zip| { let list = media_list(&zip); (zip, list) }).collect())
 }
 
@@ -456,20 +461,27 @@ fn reuse(object: &Path, len: u64) -> bool {
 
 /// Deletes the files in `dir`'s `MIRROR` that no zip there lists, once they are older than
 /// `MIRROR_GRACE`; nothing if the folder can't be listed in full or a zip can't be read, as it may
-/// list any. Only ever deletes names `mirror_file` gives.
-fn prune_mirror(dir: &Path) {
+/// list any. Only ever deletes names `mirror_file` gives. Returns the name of a zip that couldn't
+/// be read: the operator should know, as no media file goes until it is fixed or moved away.
+fn prune_mirror(dir: &Path) -> Option<String> {
     let lists = match zip_lists(dir) {
         Ok(lists) => lists,
-        Err(e) => return log::warn!("automatic backup: {e:#}, so no media file was deleted"),
+        Err(e) => {
+            log::warn!("automatic backup: {e:#}, so no media file was deleted");
+            return None;
+        }
     };
     let mut listed = HashSet::new();
     for (zip, list) in lists {
         match list {
             Ok(list) => listed.extend(list.into_iter().flat_map(|l| l.files).map(|f| f.object)),
-            Err(e) => return log::warn!("automatic backup: can't read {} ({e:#}), so no media file was deleted", zip.display()),
+            Err(e) => {
+                log::warn!("automatic backup: can't read {} ({e:#}), so no media file was deleted", zip.display());
+                return Some(zip.file_name().unwrap_or_default().to_string_lossy().into_owned());
+            }
         }
     }
-    let Ok(entries) = std::fs::read_dir(dir.join(MIRROR)) else { return };
+    let Ok(entries) = std::fs::read_dir(dir.join(MIRROR)) else { return None };
     // An entry that can't be read is only not deleted; so is one whose age can't be read.
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -480,7 +492,7 @@ fn prune_mirror(dir: &Path) {
         if let Err(e) = std::fs::remove_file(entry.path()) {
             log::warn!("automatic backup: can't delete the media file {name} no backup uses: {e}");
         }
-    }
+    }    None
 }
 
 /// Fills the folder `into` from a media list, the files copied from `mirror`, so that it holds what
@@ -598,8 +610,8 @@ impl Snapshot {
     /// Writes an automatic backup into the folder `dir`: the database and a list of the media
     /// folder, whose files are copied into `MIRROR` there unless an earlier backup copied them
     /// already. Then deletes its automatic backups beyond the newest `keep`, and the mirrored files
-    /// no backup left lists. Returns the new file.
-    pub fn write_auto(self, dir: &Path, keep: usize) -> Result<PathBuf> {
+    /// no backup left lists.
+    pub fn write_auto(self, dir: &Path, keep: usize) -> Result<Written> {
         // First too: what a run killed halfway copied (no backup lists it) goes once past its grace period.
         prune_mirror(dir);
         let zip = dir.join(format!("{AUTO_PREFIX}{}.zip", local_time(AUTO_STAMP)));
@@ -620,8 +632,8 @@ impl Snapshot {
                 log::warn!("automatic backup: can't delete the old backup {name}: {e}");
             }
         }
-        prune_mirror(dir);
-        Ok(zip)
+        let unreadable = prune_mirror(dir);
+        Ok(Written { zip, unreadable })
     }
 
     /// The media folder listed, each file copied into `dir`'s `MIRROR` unless a backup there lists
@@ -675,6 +687,13 @@ impl Drop for Snapshot {
     fn drop(&mut self) {
         _ = std::fs::remove_dir_all(&self.tmp);
     }
+}
+
+/// An automatic backup written.
+pub struct Written {
+    pub zip: PathBuf,
+    /// A zip in the folder that couldn't be read, so no media file there was deleted.
+    pub unreadable: Option<String>,
 }
 
 /// A backup unpacked into the library folder and checked, waiting for the user to confirm.
@@ -1130,7 +1149,7 @@ mod tests {
             fs::write(folder.join(name), "x")?;
         }
         assert!(auto_backup_due(&folder)?);
-        let zip = Snapshot::take_file(&db.file().expect("a file"), db.media_dir())?.write_auto(&folder, 2)?;
+        let zip = Snapshot::take_file(&db.file().expect("a file"), db.media_dir())?.write_auto(&folder, 2)?.zip;
         assert!(auto_stamp(&zip.file_name().unwrap().to_string_lossy()).is_some(), "{}", zip.display());
         assert!(!auto_backup_due(&folder)?);
         let mut left = file_names(&folder)?;
@@ -1163,7 +1182,7 @@ mod tests {
 
     /// Writes an automatic backup into `folder` and names it as made at `stamp`.
     fn auto_at(db: &Db, folder: &Path, stamp: &str) -> PathBuf {
-        let zip = snapshot(db).write_auto(folder, 2).unwrap();
+        let zip = snapshot(db).write_auto(folder, 2).unwrap().zip;
         let named = folder.join(format!("{AUTO_PREFIX}{stamp}.zip"));
         fs::rename(&zip, &named).unwrap();
         named
@@ -1190,7 +1209,7 @@ mod tests {
         let db = library_with_media(&base)?;
         let folder = base.join("backups");
         fs::create_dir_all(&folder)?;
-        let auto = snapshot(&db).write_auto(&folder, 10)?;
+        let auto = snapshot(&db).write_auto(&folder, 10)?.zip;
         // Back Up… stays one self-contained file.
         let full = base.join("full.zip");
         Snapshot::take(&db)?.write_zip(&full)?;
@@ -1233,7 +1252,7 @@ mod tests {
         // As earlier versions wrote them.
         let old = folder.join(format!("{AUTO_PREFIX}2020-01-01 0900.zip"));
         snapshot(&db).write_zip(&old)?;
-        let new = snapshot(&db).write_auto(&folder, 10)?;
+        let new = snapshot(&db).write_auto(&folder, 10)?.zip;
         fs::remove_dir_all(folder.join(MIRROR))?;
         let unpacked = unpack(&old, &base, db.schema_version()?)?;
         assert_eq!(fs::read(unpacked.root.join("media/Dawn.JPG"))?, b"jpeg");
@@ -1278,7 +1297,7 @@ mod tests {
         fs::write(&first, first_bytes)?;
 
         // Keep 2: the first backup goes, and with it Dawn, which only it listed.
-        let third = snapshot(&db).write_auto(&folder, 2)?;
+        let third = snapshot(&db).write_auto(&folder, 2)?.zip;
         let mut want: Vec<String> = with_dawn.iter().filter(|n| media_list(&third).unwrap().unwrap().files.iter().any(|f| &f.object == *n)).cloned().collect();
         want.extend(dusk);
         want.extend(["0123456789abcdef".to_string(), "notes.txt".into()]);
@@ -1383,7 +1402,7 @@ mod tests {
         }
         let folder = base.join("backups");
         fs::create_dir_all(&folder)?;
-        let (full, auto) = (base.join("full.zip"), snapshot(&db).write_auto(&folder, 2)?);
+        let (full, auto) = (base.join("full.zip"), snapshot(&db).write_auto(&folder, 2)?.zip);
         Snapshot::take(&db)?.write_zip(&full)?;
         let mut want = tree(&db.media_dir());
         want.retain(|(name, _)| name != ".DS_Store");
@@ -1404,7 +1423,7 @@ mod tests {
         let old = auto_at(&db, &folder, "2020-01-01 0900");
         let before = mirrored(&folder);
         age_mirror(&folder);
-        let new = snapshot(&db).write_auto(&folder, 2)?;
+        let new = snapshot(&db).write_auto(&folder, 2)?.zip;
         assert_eq!(mirrored(&folder), before, "nothing copied again");
         // Another computer sharing the folder sees the old backup gone and the new one not synced yet.
         let (old_bytes, new_bytes) = (fs::read(&old)?, fs::read(&new)?);
@@ -1426,6 +1445,32 @@ mod tests {
         let folder = base.join("Backup drive/backups");
         assert!(snapshot(&db).write_auto(&folder, 2).is_err());
         assert!(!base.join("Backup drive").exists());
+        drop(db);
+        Ok(())
+    }
+
+    #[test]
+    fn a_mac_companion_file_doesnt_stop_pruning_and_a_damaged_zip_is_named() -> Result<()> {
+        let base = temp("companion");
+        let db = library_with_media(&base)?;
+        let folder = base.join("backups");
+        fs::create_dir_all(&folder)?;
+        snapshot(&db).write_auto(&folder, 2)?;
+        let left = || fs::write(folder.join(MIRROR).join("0123456789abcdef"), "no backup lists it");
+        // What macOS writes beside a file on an exFAT drive or some shares: not a zip.
+        fs::write(folder.join(format!("._{AUTO_PREFIX}2020-01-01 0900.zip")), b"\x00\x05\x16\x07AppleDouble")?;
+        left()?;
+        age_mirror(&folder);
+        let written = snapshot(&db).write_auto(&folder, 2)?;
+        assert!(!mirrored(&folder).contains(&"0123456789abcdef".to_string()));
+        assert_eq!(written.unreadable, None);
+        // Any other zip that can't be read (half synced, say) still stops it, and is named.
+        fs::write(folder.join("Before Christmas.zip"), "half synced")?;
+        left()?;
+        age_mirror(&folder);
+        let written = snapshot(&db).write_auto(&folder, 2)?;
+        assert!(mirrored(&folder).contains(&"0123456789abcdef".to_string()));
+        assert_eq!(written.unreadable.as_deref(), Some("Before Christmas.zip"));
         drop(db);
         Ok(())
     }
@@ -1519,7 +1564,7 @@ mod tests {
         assert_eq!(mirrored(&folder), before);
 
         // The next run that works: the last one still restores, and only what a backup lists is kept.
-        let next = snapshot(&db).write_auto(&folder, 2)?;
+        let next = snapshot(&db).write_auto(&folder, 2)?.zip;
         assert_eq!(fs::read(unpack(&next, &base, db.schema_version()?)?.root.join("media/a new one.jpg"))?, b"new");
         assert_eq!(fs::read(unpack(&last, &base, db.schema_version()?)?.root.join("media/Dawn.JPG"))?, b"jpeg");
         assert_eq!(mirrored(&folder), listed(&folder));

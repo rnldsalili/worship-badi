@@ -899,6 +899,14 @@ _version: 2
   ko: "옆의 \"%{folder}\" 폴더에서 미디어 파일 %{count}개가 없거나 손상되어 복원되지 않습니다: %{files}."
   id: "%{count} file media di folder \"%{folder}\" di sebelahnya hilang atau rusak, jadi tidak akan kembali: %{files}."
 
+"Worship Badi can't read %{file} in the automatic backup folder, so no old media file there is deleted. Move it out of the folder if it isn't a backup.":
+  en: "Worship Badi can't read %{file} in the automatic backup folder, so no old media file there is deleted. Move it out of the folder if it isn't a backup."
+  fil: "Hindi mabasa ng Worship Badi ang %{file} sa folder ng awtomatikong backup, kaya walang lumang media file doon na binubura. Ilipat ito palabas ng folder kung hindi ito backup."
+  es: "Worship Badi no puede leer %{file} en la carpeta de copias automáticas, así que no se borra allí ningún archivo multimedia antiguo. Sácalo de la carpeta si no es una copia."
+  pt-BR: "O Worship Badi não consegue ler %{file} na pasta de backups automáticos, então nenhuma mídia antiga é apagada ali. Tire-o da pasta se não for um backup."
+  ko: "Worship Badi가 자동 백업 폴더의 %{file} 파일을 읽을 수 없어 그곳의 오래된 미디어 파일을 지우지 않습니다. 백업이 아니라면 폴더 밖으로 옮기세요."
+  id: "Worship Badi tidak bisa membaca %{file} di folder cadangan otomatis, jadi tidak ada file media lama di sana yang dihapus. Pindahkan keluar dari folder jika itu bukan cadangan."
+
 "Restore this backup?":
   en: "Restore this backup?"
   fil: "I-restore ang backup na ito?"

@@ -780,6 +780,6 @@ fn perf_backup_auto() {
     std::fs::create_dir_all(&folder).unwrap();
     let snapshot = || Snapshot::take_file(&path, db.media_dir()).unwrap();
     snapshot().write_auto(&folder, 10).unwrap();
-    let zip = measure("backup_auto_media_100mb", "ms", snapshot, |s| s.write_auto(&folder, 10).unwrap());
+    let zip = measure("backup_auto_media_100mb", "ms", snapshot, |s| s.write_auto(&folder, 10).unwrap().zip);
     assert!(zip.is_file());
 }
