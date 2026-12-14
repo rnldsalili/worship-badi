@@ -3,6 +3,7 @@
 //! other way, to the main thread and back with its answer. The main thread waits for this thread only when stopping
 //! it, which takes a moment since nothing here blocks.
 use super::command::{self, Answer, Command, Refusal};
+use super::search;
 use super::guard::{Denied, Guard};
 use super::http::{self, EVENTS_HEAD, PING, Parse, Reply};
 use futures::channel::mpsc::UnboundedSender;
@@ -15,8 +16,9 @@ use smol::{LocalExecutor, Timer};
 use std::cell::{Cell, RefCell};
 use std::future::Future;
 use std::net::IpAddr;
+use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
@@ -62,9 +64,11 @@ pub struct Server {
 
 impl Server {
     /// Serves on `listener` from a thread of its own. Phones sign in with `pin`; their commands go to `asks`, and
-    /// every change of the number of event streams open is sent on `counts`.
+    /// every change of the number of event streams open is sent on `counts`. Their searches read `library` on a
+    /// connection of the thread's own; without one (a library in memory) they go to `asks` too.
     pub fn start(
         listener: std::net::TcpListener,
+        library: Option<PathBuf>,
         pin: String,
         counts: UnboundedSender<Counts>,
         asks: UnboundedSender<Asked>,
@@ -75,7 +79,12 @@ impl Server {
         let shared = streams.clone();
         let thread = std::thread::Builder::new().name("remote".into()).spawn(move || {
             let guard = Guard::new(pin);
-            let hub = Hub { latest: vec![], clients: vec![], open: 0, streams: shared, counts, guard, asks };
+            let reader = library.and_then(|file| {
+                let db = crate::db::Db::open_read_only(&file);
+                db.inspect_err(|e| log::error!("the remote can't read the library itself: {e:#}")).ok()
+            });
+            let reader = reader.map(|db| Arc::new(Mutex::new(db)));
+            let hub = Hub { latest: vec![], clients: vec![], open: 0, streams: shared, counts, guard, asks, reader };
             let executor = LocalExecutor::new();
             smol::block_on(executor.run(run(&executor, listener, commands, Rc::new(RefCell::new(hub)))));
         })?;
@@ -155,6 +164,8 @@ struct Hub {
     counts: UnboundedSender<Counts>,
     guard: Guard,
     asks: UnboundedSender<Asked>,
+    /// The library, read-only, for the phones' searches; behind a lock since each runs on a blocking thread.
+    reader: Option<Arc<Mutex<crate::db::Db>>>,
 }
 
 impl Hub {
@@ -334,6 +345,12 @@ async fn phone_command(
         Some(command) => command,
         None => return http::json(400, r#"{"ok":false,"error":"bad"}"#),
     };
+    // Off this thread too, so the screens' streams don't wait while a phone searches.
+    let reader = hub.borrow().reader.clone().filter(|_| command.searches());
+    if let Some(reader) = reader {
+        let answer = smol::unblock(move || search::run(&reader.lock().unwrap_or_else(PoisonError::into_inner), &command));
+        return http::json(200, &command::answer_json(&answer.await));
+    }
     let (answer, answered) = oneshot::channel();
     let asked = Asked { command, at: Instant::now(), answer };
     if hub.borrow().asks.unbounded_send(asked).is_err() {
@@ -407,9 +424,14 @@ pub(crate) mod tests {
 
     /// A server on this computer only, with PIN `PIN`, the stream counts it reports and the commands phones send.
     pub(crate) fn serve() -> (Server, UnboundedReceiver<Counts>, UnboundedReceiver<Asked>) {
+        serve_library(None)
+    }
+
+    /// `serve`, its phones' searches reading `library`.
+    pub(crate) fn serve_library(library: Option<std::path::PathBuf>) -> (Server, UnboundedReceiver<Counts>, UnboundedReceiver<Asked>) {
         let (tell, counts) = futures::channel::mpsc::unbounded();
         let (ask, asks) = futures::channel::mpsc::unbounded();
-        (Server::start(super::super::bind(&[0], true).unwrap(), PIN.into(), tell, ask).unwrap(), counts, asks)
+        (Server::start(super::super::bind(&[0], true).unwrap(), library, PIN.into(), tell, ask).unwrap(), counts, asks)
     }
 
     fn open(server: &Server) -> TcpStream {
@@ -625,5 +647,26 @@ pub(crate) mod tests {
         let blocked = post(server.port(), "111111", r#"{"cmd":"hello"}"#);
         assert!(blocked.starts_with("HTTP/1.1 429 ") && blocked.contains(r#""error":"blocked","wait":60}"#), "{blocked}");
         assert!(post(server.port(), PIN, r#"{"cmd":"hello"}"#).starts_with("HTTP/1.1 429 "));
+    }
+
+    /// With a library file, a phone's search is answered on the server's side, never by the main thread. Without
+    /// one, it goes to the main thread like any command.
+    #[test]
+    fn a_phones_search_is_answered_without_the_main_thread() {
+        let dir = std::env::temp_dir().join(format!("worship-badi-remote-reader-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&dir);
+        let db = crate::db::Db::open(&dir.join("library.db")).unwrap();
+        let bible = crate::remote::search::tests::fill(&db);
+        let (server, _, mut asks) = serve_library(db.file());
+        let found = post(server.port(), PIN, &format!(r#"{{"cmd":"find_verses","bible":{bible},"text":"jn 3:16"}}"#));
+        assert!(found.starts_with("HTTP/1.1 200 ") && found.contains(r#""label":"John 3:16""#), "{found}");
+        let songs = post(server.port(), PIN, r#"{"cmd":"find_songs","text":"grace"}"#);
+        assert!(songs.contains(r#""title":"Amazing Grace""#), "{songs}");
+        assert!(asks.try_recv().is_err(), "a search reached the main thread");
+        let (in_memory, _, mut asks) = serve();
+        assert!(post(in_memory.port(), PIN, r#"{"cmd":"find_songs","text":""}"#).contains(r#""error":"busy""#));
+        assert!(asks.try_recv().is_ok_and(|asked| asked.command.searches()));
+        drop((server, in_memory, db));
+        _ = std::fs::remove_dir_all(&dir);
     }
 }

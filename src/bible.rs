@@ -63,6 +63,19 @@ pub const BOOK_ABBREVIATIONS: [&str; 66] = [
     "Heb", "Jas", "1 Pet", "2 Pet", "1 Jn", "2 Jn", "3 Jn", "Jude", "Rev",
 ];
 
+/// "John 3", "John 3:16", "John 3:16–18", "John 3:16 to the end": how the operator and the phone name a reference.
+pub fn reference_label(book: &str, r: &Reference) -> String {
+    match (r.verse_start, r.verse_end) {
+        (None, _) => format!("{book} {}", r.chapter),
+        (Some(s), None) => format!("{book} {}:{s}", r.chapter),
+        (Some(s), Some(e)) if s == e => format!("{book} {}:{s}", r.chapter),
+        (Some(s), Some(u32::MAX)) => {
+            t!("%{book} %{chapter}:%{verse} to the end", book = book, chapter = r.chapter, verse = s).into()
+        }
+        (Some(s), Some(e)) => format!("{book} {}:{s}–{e}", r.chapter),
+    }
+}
+
 /// The book the user is most likely typing, for inline completion: "1 the" -> 1 Thessalonians.
 /// Always the book `parse_reference` would pick for the same input.
 pub fn suggest_book<'a>(input: &str, books: &'a [Book]) -> Option<&'a Book> {

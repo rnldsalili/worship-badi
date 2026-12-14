@@ -1,0 +1,227 @@
+//! The Bible and Songs tabs' searches ([command](super::command) `books`, `find_verses`, `find_songs`): reads of the
+//! library with the operator's own queries, shaped small for a phone. The server's thread runs them on a read-only
+//! connection of its own (`Db::open_read_only`), so a phone typing never waits for the main thread nor holds it up;
+//! a library without a file (tests) answers them on the main thread instead.
+use super::command::{Answer, Command, Refusal};
+use crate::bible;
+use crate::db::Db;
+use serde_json::{Value, json};
+
+/// The most verses and songs one answer lists: a phone's screen shows fewer.
+pub const MAX_HITS: usize = 30;
+/// Shorter text doesn't search the verses (as in the ⌘K palette): "jo" would match thousands.
+const MIN_VERSE_QUERY: usize = 3;
+/// A verse or a song's first line is cut after this many characters.
+const MAX_TEXT: usize = 240;
+
+/// The answer to a search command; any other command answers nothing.
+pub fn run(db: &Db, command: &Command) -> Answer {
+    let found = match command {
+        Command::Books { bible } => books(db, *bible),
+        Command::FindVerses { bible, text } => verses(db, *bible, text.trim()),
+        Command::FindSongs { text } => songs(db, text.trim()),
+        _ => return Ok(None),
+    };
+    found.map(Some).map_err(|e| {
+        log::error!("a phone's search: {e:#}");
+        Refusal::Busy
+    })
+}
+
+/// `[[number, name, chapters]…]` in Bible order.
+fn books(db: &Db, bible: i64) -> anyhow::Result<Value> {
+    let books = db.books(bible)?;
+    let mut out = Vec::with_capacity(books.len());
+    for book in books {
+        out.push(json!([book.number, book.name, db.chapter_count(bible, book.number)?]));
+    }
+    Ok(Value::Array(out))
+}
+
+/// A reference: `{"reference": {label, book, chapter, start, end, count, verses: [[n, text]…]}}`, `count` the
+/// chapter's last verse (0: no such chapter). A book's start is one too (`jo` is John 1, as `suggest_book` reads
+/// it), so the label is the hint as the phone types. Else words: `{"verses": [{label, book, chapter, verse,
+/// text}…]}`, the exact phrase first, as in the operator's Bible tab.
+fn verses(db: &Db, bible: i64, text: &str) -> anyhow::Result<Value> {
+    let books = db.books(bible)?;
+    let name = |number: u32| books.iter().find(|b| b.number == number).map_or("", |b| b.name.as_str());
+    if let Some(r) = bible::parse_reference(text, &books) {
+        let chapter = db.verses(bible, r.book, r.chapter)?;
+        let first = r.verse_start.unwrap_or(0);
+        let last = r.verse_end.or(r.verse_start).unwrap_or(u32::MAX);
+        let shown: Vec<Value> = chapter
+            .iter()
+            .filter(|v| (first..=last).contains(&v.verse))
+            .take(MAX_HITS)
+            .map(|v| json!([v.verse, cut(&v.text)]))
+            .collect();
+        return Ok(json!({ "reference": {
+            "label": bible::reference_label(name(r.book), &r),
+            "book": r.book,
+            "chapter": r.chapter,
+            "start": r.verse_start,
+            "end": r.verse_end,
+            "count": chapter.last().map_or(0, |v| v.verse),
+            "verses": shown,
+        }}));
+    }
+    let hits = match text.chars().count() {
+        n if n < MIN_VERSE_QUERY => vec![],
+        _ => db.search_verses(bible, text, MAX_HITS)?,
+    };
+    let hits: Vec<Value> = hits
+        .iter()
+        .map(|v| {
+            json!({
+                "label": format!("{} {}:{}", name(v.book), v.chapter, v.verse),
+                "book": v.book,
+                "chapter": v.chapter,
+                "verse": v.verse,
+                "text": cut(&v.text),
+            })
+        })
+        .collect();
+    Ok(json!({ "verses": hits }))
+}
+
+/// `[{id, title, author, line}…]`: `line` the song's first sung line.
+fn songs(db: &Db, text: &str) -> anyhow::Result<Value> {
+    let songs = db.search_songs_up_to(text, MAX_HITS)?;
+    let rows = songs.iter().map(|song| {
+        let line = song.lyrics.lines().map(str::trim).find(|line| {
+            !line.is_empty() && !crate::chords::is_section(line) && !crate::chords::is_chord_line(line)
+        });
+        let line = line.map_or(String::new(), |line| cut(&crate::chords::strip(line)));
+        json!({ "id": song.id, "title": song.title, "author": song.author, "line": line })
+    });
+    Ok(Value::Array(rows.collect()))
+}
+
+fn cut(text: &str) -> String {
+    match text.char_indices().nth(MAX_TEXT) {
+        Some((at, _)) => format!("{}…", text[..at].trim_end()),
+        None => text.to_string(),
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::{Command, run};
+    use crate::db::{Db, Song};
+    use serde_json::{Value, json};
+
+    /// "QAV": John 3:16–18 and Psalms 23:1–2.
+    pub(crate) const BIBLE: &str = r#"<?xml version="1.0" encoding="utf-8"?><XMLBIBLE biblename="QAV">
+        <BIBLEBOOK bnumber="19" bname="Psalms"><CHAPTER cnumber="23">
+            <VERS vnumber="1">The Lord is my shepherd; I shall not want.</VERS>
+            <VERS vnumber="2">He maketh me to lie down in green pastures.</VERS></CHAPTER></BIBLEBOOK>
+        <BIBLEBOOK bnumber="43" bname="John"><CHAPTER cnumber="1"><VERS vnumber="1">In the beginning was the Word.</VERS></CHAPTER>
+        <CHAPTER cnumber="3">
+            <VERS vnumber="16">For God so loved the world, that he gave his only begotten Son.</VERS>
+            <VERS vnumber="17">For God sent not his Son into the world to condemn the world.</VERS>
+            <VERS vnumber="18">He that believeth on him is not condemned.</VERS></CHAPTER></BIBLEBOOK>
+    </XMLBIBLE>"#;
+
+    /// The Bible above and two songs, in `db`; the Bible's id.
+    pub(crate) fn fill(db: &Db) -> i64 {
+        let song = |title: &str, author: &str, lyrics: &str| Song {
+            title: title.into(),
+            author: author.into(),
+            lyrics: lyrics.into(),
+            ..Song::default()
+        };
+        db.add_songs(&[
+            song("Amazing Grace", "John Newton", "[Verse 1]\n[G]Amazing grace how [C]sweet the sound\nThat saved a wretch"),
+            song("Lantern Road", "", "[Chorus]\n[G] [C] [D]\nWalk the lantern road"),
+        ])
+        .unwrap();
+        db.import_bible(&crate::bible::parse_bible(BIBLE.as_bytes(), "").unwrap()).unwrap()
+    }
+
+    fn data(db: &Db, command: Command) -> Value {
+        run(db, &command).unwrap().unwrap()
+    }
+
+    #[test]
+    fn a_reference_answers_its_verses() {
+        let db = Db::open_in_memory().unwrap();
+        let bible = fill(&db);
+        let found = data(&db, Command::FindVerses { bible, text: " jn 3 16-17 ".into() });
+        assert_eq!(
+            found,
+            json!({ "reference": {
+                "label": "John 3:16–17", "book": 43, "chapter": 3, "start": 16, "end": 17, "count": 18,
+                "verses": [
+                    [16, "For God so loved the world, that he gave his only begotten Son."],
+                    [17, "For God sent not his Son into the world to condemn the world."],
+                ],
+            }})
+        );
+        let chapter = data(&db, Command::FindVerses { bible, text: "ps 23".into() });
+        assert_eq!(chapter["reference"]["label"], "Psalms 23");
+        assert_eq!(chapter["reference"]["verses"].as_array().unwrap().len(), 2);
+        let missing = data(&db, Command::FindVerses { bible, text: "jn 9".into() });
+        assert_eq!((&missing["reference"]["count"], &missing["reference"]["verses"]), (&json!(0), &json!([])));
+    }
+
+    #[test]
+    fn words_search_the_verses() {
+        let db = Db::open_in_memory().unwrap();
+        let bible = fill(&db);
+        let found = data(&db, Command::FindVerses { bible, text: "the world".into() });
+        let labels: Vec<&str> = found["verses"].as_array().unwrap().iter().map(|v| v["label"].as_str().unwrap()).collect();
+        assert_eq!(labels, ["John 3:16", "John 3:17"]);
+        assert_eq!(found["verses"][0]["verse"], 16);
+        // A book's start names the book; too short to search; no hits.
+        assert_eq!(data(&db, Command::FindVerses { bible, text: "jo".into() })["reference"]["label"], "John 1");
+        assert_eq!(data(&db, Command::FindVerses { bible, text: "go".into() }), json!({ "verses": [] }));
+        assert_eq!(data(&db, Command::FindVerses { bible, text: "zebra".into() }), json!({ "verses": [] }));
+        assert_eq!(data(&db, Command::Books { bible }), json!([[19, "Psalms", 23], [43, "John", 3]]));
+    }
+
+    #[test]
+    fn songs_answer_title_author_and_first_line() {
+        let db = Db::open_in_memory().unwrap();
+        fill(&db);
+        let found = data(&db, Command::FindSongs { text: "grace".into() });
+        let id = db.search_songs("grace").unwrap()[0].id;
+        assert_eq!(
+            found,
+            json!([{ "id": id, "title": "Amazing Grace", "author": "John Newton", "line": "Amazing grace how sweet the sound" }])
+        );
+        // Empty: the first songs, so the tab is never blank; a chord line is no first line.
+        let all = data(&db, Command::FindSongs { text: " ".into() });
+        assert_eq!(all.as_array().unwrap().len(), 2);
+        assert_eq!(all[1]["line"], "Walk the lantern road");
+        assert_eq!(data(&db, Command::FindSongs { text: "zebra".into() }), json!([]));
+        assert_eq!(run(&db, &Command::Next), Ok(None));
+    }
+
+    /// The server's own connection reads what the main one wrote, and answers alike.
+    #[test]
+    fn the_read_only_connection_answers_as_the_library_does() {
+        let dir = std::env::temp_dir().join(format!("worship-badi-remote-search-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&dir);
+        let db = Db::open(&dir.join("library.db")).unwrap();
+        let bible = fill(&db);
+        let reader = Db::open_read_only(&db.file().unwrap()).unwrap();
+        let commands = [
+            Command::FindVerses { bible, text: "jn 3:16".into() },
+            Command::FindVerses { bible, text: "for god".into() },
+            Command::FindSongs { text: "".into() },
+            Command::Books { bible },
+        ];
+        for command in commands {
+            assert_eq!(run(&reader, &command), run(&db, &command), "{command:?}");
+        }
+        // It sees a change at once, and can't write.
+        db.add_songs(&[Song { title: "Doxology".into(), ..Song::default() }]).unwrap();
+        assert_eq!(data(&reader, Command::FindSongs { text: "doxo".into() })[0]["title"], "Doxology");
+        assert!(reader.set_setting("bible", "1").is_err());
+        // Closed after the library, it still folds the WAL back in: the file alone has everything.
+        drop(db);
+        drop(reader);
+        assert!(!dir.join("library.db-wal").exists());
+        _ = std::fs::remove_dir_all(&dir);
+    }
+}

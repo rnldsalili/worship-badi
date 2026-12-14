@@ -3,7 +3,7 @@ use crate::bible::{Book, ParsedBible, Verse};
 pub use crate::media::MediaKind;
 use crate::theme::{Background, Theme, VAlign};
 use anyhow::{Context, Result, bail};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -463,6 +463,17 @@ impl Db {
             std::fs::create_dir_all(dir)?;
         }
         Self::init(Connection::open(path)?, dir.join("media"))
+    }
+
+    /// A second connection to the library file that only reads, for another thread (the phone remote's searches):
+    /// no migrations and no writes, and WAL lets it read beside the main one. The same queries as `Db` itself.
+    /// `query_only`, not a read-only open: closed last, a read-only connection can't fold the WAL back into the file,
+    /// and `library.db` copied by hand after quitting would miss the latest changes.
+    pub fn open_read_only(path: &Path) -> Result<Db> {
+        let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+        conn.pragma_update(None, "query_only", true)?;
+        let media = path.parent().unwrap_or(Path::new("")).join("media");
+        Ok(Db { conn, media, song_writes: Default::default() })
     }
 
     #[cfg(test)]

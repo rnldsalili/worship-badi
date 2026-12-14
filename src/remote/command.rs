@@ -40,11 +40,34 @@ pub enum Command {
     Undo { removal: u32 },
 
     // ---- Bible and Songs tabs
+    /// Translation `bible`'s books with their chapter counts, for the picker: `[[number, name, chapters]…]`.
+    Books { bible: i64 },
+    /// A reference (`jn 3:16`) or words to find in translation `bible` ([search](super::search)).
+    FindVerses { bible: i64, text: String },
+    /// Songs for a search; an empty one lists the first songs.
+    FindSongs { text: String },
+    /// A passage of translation `bible`, still the Bible tab's: loaded cued, shown, or added to the service.
+    Passage { bible: i64, book: u32, chapter: u32, start: Option<u32>, end: Option<u32>, to: To },
+    /// Library song `id`: loaded cued, shown, or added to the service. Never edited.
+    Song { id: i64, to: To },
+    /// Grows the passage on screen by one verse, as the `+` key does.
+    MoreVerse,
+    /// Makes translation `bible` the Bible tab's, on the computer too.
+    Translation { bible: i64 },
 
     // ---- Tools tab: the operator's own commands so far
     HideMessage,
     Overlay,
     Captions,
+}
+
+/// What a song or passage from the phone's search is for. Show loads it and puts it on screen in one step.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum To {
+    Load,
+    Show,
+    Add,
 }
 
 /// Reads a command's body; None for anything that isn't one (it is answered 400).
@@ -82,7 +105,16 @@ impl Command {
     /// while locked; loading an item only cues it.
     pub fn shows(&self) -> bool {
         use Command::*;
-        matches!(self, Next | Previous | First | Last | Clear | Logo | ClearAll | Slide { .. } | HideMessage | Overlay | Captions)
+        matches!(
+            self,
+            Next | Previous | First | Last | Clear | Logo | ClearAll | Slide { .. } | HideMessage | Overlay | Captions
+                | Passage { to: To::Show, .. } | Song { to: To::Show, .. } | MoreVerse
+        )
+    }
+
+    /// Only reads the library: the server's thread answers it on a connection of its own ([search](super::search)).
+    pub fn searches(&self) -> bool {
+        matches!(self, Command::Books { .. } | Command::FindVerses { .. } | Command::FindSongs { .. })
     }
 }
 
@@ -117,7 +149,7 @@ pub fn answer_json(answer: &Answer) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Command::*, Refusal, answer_json, parse};
+    use super::{Command::*, Refusal, To, answer_json, parse};
     use crate::command_url::parse_command_url;
     use serde_json::json;
 
@@ -144,6 +176,20 @@ mod tests {
             (r#"{"cmd":"hide_message"}"#, HideMessage),
             (r#"{"cmd":"overlay"}"#, Overlay),
             (r#" {"extra":true, "cmd":"captions"} "#, Captions),
+            (r#"{"cmd":"books","bible":2}"#, Books { bible: 2 }),
+            (r#"{"cmd":"find_verses","bible":2,"text":"jn 3 16"}"#, FindVerses { bible: 2, text: "jn 3 16".into() }),
+            (r#"{"cmd":"find_songs","text":""}"#, FindSongs { text: "".into() }),
+            (
+                r#"{"cmd":"passage","bible":2,"book":43,"chapter":3,"start":16,"end":18,"to":"show"}"#,
+                Passage { bible: 2, book: 43, chapter: 3, start: Some(16), end: Some(18), to: To::Show },
+            ),
+            (
+                r#"{"cmd":"passage","bible":2,"book":19,"chapter":23,"start":null,"to":"add"}"#,
+                Passage { bible: 2, book: 19, chapter: 23, start: None, end: None, to: To::Add },
+            ),
+            (r#"{"cmd":"song","id":5,"to":"load"}"#, Song { id: 5, to: To::Load }),
+            (r#"{"cmd":"more_verse"}"#, MoreVerse),
+            (r#"{"cmd":"translation","bible":3}"#, Translation { bible: 3 }),
         ];
         for (body, command) in cases {
             assert_eq!(parse(body.as_bytes()), Some(command), "{body}");
@@ -158,6 +204,10 @@ mod tests {
             r#"{"cmd":"slide","index":1}"#, r#"{"cmd":"load","id":"4","version":7}"#, r#"{"cmd":"move","id":4,"by":2,"version":7}"#,
             r#"{"cmd":"move","id":4,"by":0,"version":7}"#, r#"{"cmd":"remove","id":4}"#, r#"{"cmd":"undo","removal":4294967296}"#,
             "{\"cmd\":\"next\"\u{0}}", r#"{"cmd":"next"} {"cmd":"next"}"#,
+            r#"{"cmd":"find_verses","text":"jn 3:16"}"#, r#"{"cmd":"find_songs"}"#, r#"{"cmd":"song","id":5}"#,
+            r#"{"cmd":"song","id":5,"to":"edit"}"#, r#"{"cmd":"song","id":5,"to":"Show"}"#,
+            r#"{"cmd":"passage","bible":1,"book":43,"chapter":-3,"to":"load"}"#, r#"{"cmd":"books"}"#,
+            r#"{"cmd":"translation","bible":"KJV"}"#, r#"{"cmd":"save_song","id":5}"#,
         ];
         for body in bad {
             assert_eq!(parse(body.as_bytes()), None, "{body}");
@@ -182,7 +232,19 @@ mod tests {
         for command in [Next, Previous, First, Last, Clear, Logo, ClearAll, Slide { index: 0, token: 0 }, HideMessage, Overlay, Captions] {
             assert!(command.shows(), "{command:?}");
         }
+        let passage = |to| Passage { bible: 1, book: 43, chapter: 3, start: Some(16), end: None, to };
+        for command in [passage(To::Show), Song { id: 1, to: To::Show }, MoreVerse] {
+            assert!(command.shows(), "{command:?}");
+        }
         for command in [Hello, Black, NextItem, PreviousItem, Load { id: 1, version: 1 }, Remove { id: 1, version: 1 }, Undo { removal: 1 }] {
+            assert!(!command.shows(), "{command:?}");
+        }
+        // Loading cues, adding changes the service, a search or the translation changes nothing on screen.
+        let quiet = [
+            passage(To::Load), passage(To::Add), Song { id: 1, to: To::Load }, Song { id: 1, to: To::Add },
+            Translation { bible: 1 }, Books { bible: 1 }, FindVerses { bible: 1, text: "x".into() }, FindSongs { text: "x".into() },
+        ];
+        for command in quiet {
             assert!(!command.shows(), "{command:?}");
         }
     }
@@ -194,10 +256,20 @@ mod tests {
         for cmd in ["output", "stage", "lock", "song", "bible", "item"] {
             assert_eq!(parse(format!(r#"{{"cmd":"{cmd}"}}"#).as_bytes()), None, "{cmd}");
         }
-        for line in ["slide/3", "load/4", "move/4", "remove/4", "undo/1", "hello", "slide", "remove", "undo"] {
+        let lines = ["slide/3", "load/4", "move/4", "remove/4", "undo/1", "hello", "slide", "remove", "undo"];
+        let library = ["books/1", "find_verses/jn 3", "find_songs/grace", "passage/43", "more_verse", "translation/2"];
+        for line in lines.into_iter().chain(library) {
             assert_eq!(parse_command_url(&format!("worshipbadi://{line}")), None, "{line}");
         }
         assert!(parse(br#"{"cmd":"slide","index":1,"token":1}"#).unwrap().url().is_none());
+        let remote_only = [
+            r#"{"cmd":"books","bible":1}"#, r#"{"cmd":"find_verses","bible":1,"text":"jn 3"}"#, r#"{"cmd":"find_songs","text":"x"}"#,
+            r#"{"cmd":"passage","bible":1,"book":43,"chapter":3,"to":"show"}"#, r#"{"cmd":"song","id":1,"to":"show"}"#,
+            r#"{"cmd":"more_verse"}"#, r#"{"cmd":"translation","bible":1}"#,
+        ];
+        for body in remote_only {
+            assert!(parse(body.as_bytes()).unwrap().url().is_none(), "{body}");
+        }
         assert_eq!(parse(br#"{"cmd":"next"}"#).unwrap().url(), parse_command_url("worshipbadi://next"));
     }
 

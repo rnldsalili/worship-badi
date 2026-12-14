@@ -709,3 +709,28 @@ fn perf_remote_tap() {
     assert_eq!(name, "stage");
     assert!(data.contains(&format!("\"Slide {n}\"")), "{data}");
 }
+
+/// A phone's search as the Bible and Songs tabs send it, keystroke to answer on this computer (loopback): the POST
+/// read and its PIN checked, then the query on the server's own read-only connection of a library file, off the main
+/// thread ([search](crate::remote::search)), and the answer read whole.
+#[test]
+#[ignore]
+fn perf_remote_search() {
+    use crate::remote::server_tests;
+    calibrate("remote_search");
+    let dir = TempDir::new("remote-search");
+    let library = file_library(&dir.0);
+    let bible = library.db.bibles().unwrap()[0].0;
+    let (server, _counts, _asks) = server_tests::serve_library(Some(library.path.clone()));
+    let ask = |name, body: String| bench(name, "us", || server_tests::post(server.port(), server_tests::PIN, &body));
+    let verses = |text: &str| format!(r#"{{"cmd":"find_verses","bible":{bible},"text":"{text}"}}"#);
+    let found = ask("remote_search_reference", verses("jn 3:16-18"));
+    assert!(found.contains(r#""label":"John 3:16–18""#), "{found}");
+    let found = ask("remote_search_verses_31102", verses("lord"));
+    assert_eq!(found.matches(r#""label":"#).count(), crate::remote::search::MAX_HITS, "{found}");
+    let found = ask("remote_search_songs_3000", r#"{"cmd":"find_songs","text":"gra"}"#.into());
+    assert_eq!(found.matches(r#""id":"#).count(), crate::remote::search::MAX_HITS, "{found}");
+    let found = ask("remote_search_books", format!(r#"{{"cmd":"books","bible":{bible}}}"#));
+    assert!(found.contains(r#""data":[[1,"#), "{found}");
+    drop(server);
+}

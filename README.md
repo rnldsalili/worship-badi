@@ -739,6 +739,18 @@ on stage. It uses the phone's web browser; there is nothing to install.
 - **Service** lists the service. Tap an item to load it (nothing shows until *Next*). *Change
   order* gives arrows to move items and × to remove one; *Undo* brings it back. The computer shows
   what a phone changed.
+- **Bible** finds a passage: type a reference such as `jn 3:16`, `ps 23` or `1 cor 13:4-` (no
+  colon needed: `jn 3 16` works too), or words such as `the lord is my shepherd`. Or tap *Books*,
+  then a book, a chapter and a verse. Each result has three buttons: *Load* gets it ready on the
+  computer (the next *Next* shows it), *Show* puts it on screen at once, and *Add* puts it at the
+  end of the service. While a passage is up, *+ verse* adds the next verse to the screen and *All
+  verses* opens its verses on the Live tab. The translation's name at the top switches the
+  translation, on the computer too.
+- Passages you used stay at the top of the Bible tab on that phone. Tap the star to pin one, so a
+  preacher can line up the sermon's verses beforehand without changing anything on the computer.
+- **Songs** searches the song library (an empty search lists the songs). Tap a song for *Load*,
+  *Show* (its first slide on screen) and *Add* (to the end of the service); after *Load* or *Show*
+  the Live tab opens, so you can tap straight to the chorus.
 - The phone can't edit songs, themes or settings, and when you lock the output (⌘L) its slide
   buttons grey out and do nothing. If a song or slide has unsaved edits, the computer asks about
   them first and the phone says so.

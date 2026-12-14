@@ -295,14 +295,15 @@ impl Operator {
         cx.notify();
     }
 
-    /// A passage of the Bible tab's translation (and second translation) for the service: one
-    /// verse, or the whole chapter.
-    fn passage(&self, book: u32, chapter: u32, verse: Option<u32>) -> Option<Item> {
+    /// A passage of the Bible tab's translation (and second translation) for the service: verses
+    /// (one, a range, to the chapter's end), or the whole chapter.
+    pub(super) fn passage(&self, r: &Reference) -> Option<Item> {
         let &(bible_id, _) = self.bibles.get(self.bible_ix)?;
-        let place = format!("{} {chapter}", self.book_name(book));
-        let label = verse.map_or(place.clone(), |v| format!("{place}:{v}"));
+        let label = super::palette::reference_label(self.book_name(r.book), r);
         let second_bible_id = self.second_for(bible_id);
-        Some(Item::Passage { bible_id, book, chapter, verse_start: verse, verse_end: verse, label, second_bible_id })
+        let (book, chapter, verse_start) = (r.book, r.chapter, r.verse_start);
+        let verse_end = r.verse_end.or(verse_start);
+        Some(Item::Passage { bible_id, book, chapter, verse_start, verse_end, label, second_bible_id })
     }
 
     fn open_verse(&mut self, v: &Verse, window: &mut Window, cx: &mut Context<Self>) {
@@ -566,7 +567,7 @@ fn add_menu(
         let entity = entity.clone();
         menu.item(PopupMenuItem::new(t!("Add to service")).on_click(move |_, window, cx| {
             _ = entity.update(cx, |this, cx| {
-                if let Some(item) = this.passage(book, chapter, verse) {
+                if let Some(item) = this.passage(&Reference { book, chapter, verse_start: verse, verse_end: None }) {
                     this.add_to_service(item, window, cx);
                 }
             });

@@ -3,6 +3,7 @@
 //! keeps the slide keys off (`NOT_TYPING`). Nothing in it shows a slide: loading only cues.
 use super::*;
 use crate::bible::{self, Reference};
+pub(super) use crate::bible::reference_label;
 use gpui_kit::component::IndexPath;
 use gpui_kit::component::label::Label;
 use gpui_kit::component::command::{Command, CommandGroup, CommandItem, CommandState};
@@ -53,18 +54,6 @@ fn label_matches(query: &str, label: &str, locale: &str) -> bool {
 /// A key's description in the shortcuts sheet, so the palette and the sheet name it alike.
 fn shortcut(key: &str) -> &'static str {
     shortcuts::SHORTCUTS.iter().find(|s| s.keys.contains(&key)).map_or("", |s| s.what)
-}
-
-/// "John 3", "John 3:16", "John 3:16–18", "John 3:16 to the end".
-pub(super) fn reference_label(book: &str, r: &Reference) -> String {
-    match (r.verse_start, r.verse_end) {
-        (None, _) => format!("{book} {}", r.chapter),
-        (Some(s), None) => format!("{book} {}:{s}", r.chapter),
-        (Some(s), Some(u32::MAX)) => {
-            t!("%{book} %{chapter}:%{verse} to the end", book = book, chapter = r.chapter, verse = s).into()
-        }
-        (Some(s), Some(e)) => format!("{book} {}:{s}–{e}", r.chapter),
-    }
 }
 
 /// First `max` characters of `text`, with an ellipsis when cut.
@@ -311,6 +300,7 @@ mod tests {
         assert_eq!(reference_label("John", &r(None, None)), "John 3");
         assert_eq!(reference_label("John", &r(Some(16), None)), "John 3:16");
         assert_eq!(reference_label("John", &r(Some(16), Some(18))), "John 3:16–18");
+        assert_eq!(reference_label("John", &r(Some(16), Some(16))), "John 3:16");
         assert_eq!(reference_label("John", &r(Some(16), Some(u32::MAX))), "John 3:16 to the end");
         assert_eq!(excerpt("For God so loved", 7), "For God…");
         assert_eq!(excerpt("Jesus wept", 70), "Jesus wept");

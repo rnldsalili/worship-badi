@@ -5,6 +5,7 @@
 pub mod command;
 pub mod guard;
 pub mod http;
+pub mod search;
 mod server;
 pub mod wire;
 

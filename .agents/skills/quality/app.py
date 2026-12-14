@@ -1269,10 +1269,87 @@ def s_remote_phone(t: Run) -> None:
         t.expect(live_ix=None, text=VERSE[2], locked=True)
 
 
+def s_remote_bible(t: Run) -> None:
+    """The phone's Bible tab (docs/features/remote.md): a typed reference and words are found, Show puts the verse on
+    screen in one step, + verse grows it, Add puts the passage at the end of a service, and the lock refuses Show."""
+    t.start('bible,remote')
+    address = remote_address(t)
+    ok = lambda body: phone(address, body)
+    with phone_stream(address) as signed_in:
+        bible = until(t, events(signed_in), 'bible', lambda b: b['id'] is not None)['id']
+    t.step = 'reference'
+    status, answer = ok({'cmd': 'find_verses', 'bible': bible, 'text': 'jn 3 16'})
+    found = answer.get('data', {}).get('reference') or {}
+    t.check(status == 200 and found.get('label') == 'John 3:16' and found.get('count') == 17, f'{status} {answer}')
+    t.step = 'words'
+    status, answer = ok({'cmd': 'find_verses', 'bible': bible, 'text': 'shepherd'})
+    hits = [v['label'] for v in answer.get('data', {}).get('verses', [])]
+    t.check(hits == ['Psalms 23:1'], f'{status} {answer}')
+    t.step = 'show'
+    passage = {'cmd': 'passage', 'bible': bible, 'book': 43, 'chapter': 3, 'start': 16, 'end': None}
+    t.check(ok({**passage, 'to': 'show'}) == (200, {'ok': True}), 'show was refused')
+    t.app.wait({'item_title': 'John 3', 'live_ix': 0, 'caption': 'John 3:16 (QAV)', 'text': VERSES[2][3][16]})
+    t.step = 'more verse'
+    t.check(ok({'cmd': 'more_verse'}) == (200, {'ok': True}), '+ verse was refused')
+    t.app.wait({'caption': 'John 3:16–17 (QAV)'})
+    t.step = 'add'
+    status, answer = ok({**passage, 'start': 1, 'book': 19, 'chapter': 23, 'end': 2, 'to': 'add'})
+    t.check(status == 200 and answer.get('ok') is True and 'service' in answer.get('data', {}), f'{status} {answer}')
+    t.app.wait({'service_items': 1})
+    t.expect(item_title='John 3', caption='John 3:16–17 (QAV)')
+    t.step = 'locked'
+    t.do('lock', locked=True)
+    status, answer = ok({**passage, 'book': 19, 'chapter': 23, 'start': 1, 'to': 'show'})
+    t.check(answer == {'ok': False, 'error': 'locked'}, f'show while locked got {status} {answer}')
+    t.check(ok({**passage, 'book': 19, 'chapter': 23, 'start': 1, 'to': 'load'}) == (200, {'ok': True}), 'load was refused')
+    t.app.wait({'item_title': 'Psalms 23', 'cue_ix': 0})
+    t.expect(caption='John 3:16–17 (QAV)', locked=True)
+    status, answer = ok({**passage, 'bible': bible + 1, 'to': 'load'})
+    t.check(answer == {'ok': False, 'error': 'stale'}, f'another translation got {status} {answer}')
+
+
+def s_remote_songs(t: Run) -> None:
+    """The phone's Songs tab (docs/features/remote.md): an empty search lists the songs, a word finds one, Load cues
+    it for the phone's Next, Show puts the first slide on screen in one step, Add appends it, and the lock refuses Show."""
+    t.start('songs,remote')
+    address = remote_address(t)
+    ok = lambda body: phone(address, body)
+    t.step = 'search'
+    status, answer = ok({'cmd': 'find_songs', 'text': ''})
+    titles = [s['title'] for s in answer.get('data', [])]
+    t.check(titles == ['Amazing Grace', 'Doxology', 'Lantern Road'], f'{status} {answer}')
+    status, answer = ok({'cmd': 'find_songs', 'text': 'lantern'})
+    songs = answer.get('data', [])
+    t.check([s['title'] for s in songs] == ['Lantern Road'] and songs[0]['line'] == 'The lantern road runs to the sea',
+            f'{status} {answer}')
+    ids = {s['title']: s['id'] for s in ok({'cmd': 'find_songs', 'text': ''})[1]['data']}
+    t.step = 'load, then next'
+    t.check(ok({'cmd': 'song', 'id': ids['Lantern Road'], 'to': 'load'}) == (200, {'ok': True}), 'load was refused')
+    t.app.wait({'item_title': 'Lantern Road', 'cue_ix': 0, 'live_ix': None})
+    t.check(ok({'cmd': 'next'}) == (200, {'ok': True}), 'next was refused')
+    t.app.wait({'live_ix': 0, 'text': 'The lantern road runs to the sea'})
+    t.step = 'show'
+    t.check(ok({'cmd': 'song', 'id': ids['Amazing Grace'], 'to': 'show'}) == (200, {'ok': True}), 'show was refused')
+    t.app.wait({'item_title': 'Amazing Grace', 'live_ix': 0, 'text': VERSE[0]})
+    t.step = 'add'
+    status, answer = ok({'cmd': 'song', 'id': ids['Doxology'], 'to': 'add'})
+    t.check(status == 200 and answer.get('ok') is True, f'{status} {answer}')
+    t.app.wait({'service_items': 1})
+    t.expect(item_title='Amazing Grace', live_ix=0)
+    status, answer = ok({'cmd': 'song', 'id': 99999, 'to': 'load'})
+    t.check(answer == {'ok': False, 'error': 'not_found'}, f'a gone song got {status} {answer}')
+    t.step = 'locked'
+    t.do('lock', locked=True)
+    status, answer = ok({'cmd': 'song', 'id': ids['Doxology'], 'to': 'show'})
+    t.check(answer == {'ok': False, 'error': 'locked'}, f'show while locked got {status} {answer}')
+    t.expect(item_title='Amazing Grace', live_ix=0, text=VERSE[0])
+
+
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
     s_song_slides, s_slide_keys, s_black_clear, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
     s_output_window, s_stage_display, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
-    s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_package_import, s_restart, s_bad_command, s_quit_clean,
+    s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_package_import,
+    s_restart, s_bad_command, s_quit_clean,
 )}
 
 

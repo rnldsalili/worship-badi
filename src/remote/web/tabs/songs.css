@@ -1,1 +1,19 @@
-/* The songs tab's styles (docs/features/remote.md). */
+/* The Songs tab: the found songs; the one tapped opens its three buttons. The field and the buttons: bible.css. */
+.song-list { padding-bottom: 12px; }
+.song { margin-bottom: 6px; border-radius: 12px; background: var(--panel); border: 2px solid transparent; }
+.song.open { border-color: var(--accent); padding: 0 10px 10px; }
+.song.open .actions { margin-top: 2px; }
+.song-names {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 12px;
+  text-align: left;
+  background: none;
+}
+.song.open .song-names { padding: 8px 2px; }
+.song-title { max-width: 100%; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.song-detail { max-width: 100%; margin-top: 2px; color: var(--dim); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

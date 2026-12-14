@@ -563,7 +563,7 @@ impl Operator {
 
     /// Adds `item` after the selected one (or at the end), making a service first if there is
     /// none, and selects it. Returns its id.
-    fn add_item(&mut self, item: ServiceItem, window: &mut Window, cx: &mut Context<Self>) -> Option<i64> {
+    pub(super) fn add_item(&mut self, item: ServiceItem, window: &mut Window, cx: &mut Context<Self>) -> Option<i64> {
         if self.service_id.is_none() {
             self.new_service(window, cx)?;
         }

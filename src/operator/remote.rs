@@ -3,7 +3,7 @@
 //! only when it changes and only while one is connected, and runs what a signed-in phone asks (`remote_command`).
 use super::*;
 use crate::command_url::UrlCommand;
-use crate::remote::command::{Answer, Command, Refusal};
+use crate::remote::command::{Answer, Command, Refusal, To};
 use crate::remote::{self, Asked, Counts, Server, Status, wire};
 use futures::StreamExt as _;
 
@@ -61,7 +61,7 @@ impl Operator {
                 let (tell, counts) = futures::channel::mpsc::unbounded();
                 let (ask, asks) = futures::channel::mpsc::unbounded();
                 let started = remote::bind(&remote::ports(port, qa), qa)
-                    .and_then(|listener| Server::start(listener, pin.clone(), tell, ask).map_err(|e| e.to_string()));
+                    .and_then(|listener| Server::start(listener, self.db.file(), pin.clone(), tell, ask).map_err(|e| e.to_string()));
                 match started {
                     Ok(server) => {
                         let port = server.port();
@@ -164,10 +164,75 @@ impl Operator {
                 }
             }
             // ---- Bible and Songs tabs
+            // Here only for a library without a file (tests): else the server's thread answers them itself.
+            Books { .. } | FindVerses { .. } | FindSongs { .. } => return remote::search::run(&self.db, &command),
+            Passage { bible, book, chapter, start, end, to } => {
+                // The phone has the new translation from its stream.
+                if self.bibles.get(self.bible_ix).map(|b| b.0) != Some(bible) {
+                    return Err(Refusal::Stale);
+                }
+                let r = crate::bible::Reference { book, chapter, verse_start: start, verse_end: end };
+                if to == To::Add {
+                    let item = self.passage(&r).ok_or(Refusal::NotFound)?;
+                    return self.phone_adds(item, window, cx);
+                }
+                self.cue_passage(r, window, cx);
+                if self.remote.asking == Some(true) {
+                    return Ok(None);
+                }
+                let loaded = self.chapter.as_ref().is_some_and(|c| (c.bible, c.book, c.chapter) == (bible, book, chapter));
+                if !loaded {
+                    return Err(Refusal::NotFound);
+                }
+                if let Some(cue) = self.cue.filter(|_| to == To::Show) {
+                    self.show(cue, cx);
+                }
+            }
+            Song { id, to } => {
+                let song = self.db.song(id).inspect_err(|e| log::error!("a phone's song: {e:#}")).ok().flatten();
+                let song = song.ok_or(Refusal::NotFound)?;
+                if to == To::Add {
+                    return self.phone_adds(Item::song(song.id, song.title.clone()), window, cx);
+                }
+                self.cue_song(song, window, cx);
+                // Behind the unsaved-edits prompt it only loads, once the operator answers: never shown later.
+                if to == To::Show && self.remote.asking == Some(false) && !self.slides.is_empty() {
+                    self.show(0, cx);
+                }
+            }
+            MoreVerse => {
+                let on_verse = self.live_ix.and_then(|ix| self.slides.get(ix)).is_some_and(|s| s.verses.is_some());
+                if self.chapter.is_none() || !on_verse {
+                    return Err(Refusal::NotFound);
+                }
+                self.extend_passage(cx);
+            }
+            Translation { bible } => {
+                // As the translation menu does, so the Bible tab follows.
+                self.bible_ix = self.bibles.iter().position(|b| b.0 == bible).ok_or(Refusal::NotFound)?;
+                self.reload_bibles(None, window, cx);
+            }
 
             // ---- Tools tab
         }
         Ok(None)
+    }
+
+    /// A phone's Add: at the end of the open service (one is made if none is open, as the operator's own Add does),
+    /// the operator's selection kept, and a notification on the computer. Answers the service's name.
+    fn phone_adds(&mut self, item: Item, window: &mut Window, cx: &mut Context<Self>) -> Answer {
+        let name = match &item {
+            Item::Song { title, .. } => title.clone(),
+            Item::Passage { label, .. } => label.clone(),
+            _ => String::new(),
+        };
+        let selected = self.service_sel.take();
+        let added = self.add_item(crate::db::ServiceItem::new(item), window, cx);
+        self.service_sel = selected;
+        added.ok_or(Refusal::NotFound)?;
+        let note = Notification::info(t!("A phone added \"%{name}\"", name = name)).id::<PhoneMoved>();
+        window.push_notification(note, cx);
+        Ok(Some(serde_json::json!({ "service": self.service_label() })))
     }
 
     /// The index of item `id` of the list a phone saw at `version`: refused if the list changed since.
@@ -188,9 +253,22 @@ impl Operator {
             ("live", serde_json::to_string(&live)),
             ("service", serde_json::to_string(&self.service_wire())),
             // ---- Bible and Songs tabs
+            ("bible", serde_json::to_string(&self.bible_wire())),
 
             // ---- Tools tab
         ]
+    }
+
+    /// The Bible and Songs tabs' `bible` event: the translations and the Bible tab's (`id`, null with none), the
+    /// loaded passage's name (null when no passage is loaded) and whether + verse can grow the one on screen.
+    fn bible_wire(&self) -> serde_json::Value {
+        let on_verse = self.live_ix.and_then(|ix| self.slides.get(ix)).is_some_and(|s| s.verses.is_some());
+        serde_json::json!({
+            "id": self.bibles.get(self.bible_ix).map(|b| b.0),
+            "bibles": self.bibles,
+            "passage": self.chapter.as_ref().map(|_| self.item_title.to_string()),
+            "more": self.chapter.is_some() && on_verse,
+        })
     }
 
     /// The loaded item's slides as a phone lists them: each one's label and its first words, second-language
