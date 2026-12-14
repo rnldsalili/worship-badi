@@ -170,8 +170,8 @@ fn main() {
     println!("video: ok");
 }
 
-/// Polls every 8 ms, as the app's ticker does, for `time`, calling `each` after every poll, while
-/// handling the thread's window messages as GPUI's main loop would.
+/// Polls every 8 ms (about each frame of a 120 Hz display; the app polls on its windows' frames) for
+/// `time`, calling `each` after every poll, while handling the thread's window messages as GPUI's main loop would.
 #[cfg(target_os = "windows")]
 fn run(player: &mut Player, time: Duration, mut each: impl FnMut(&Player) -> bool) -> anyhow::Result<()> {
     use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, MSG, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, QS_ALLINPUT};
@@ -375,7 +375,7 @@ fn sound_checks(mut audio: Player, tone: &Path, dir: &Path, quiet: &[&str]) {
     assert!(took < Duration::from_millis(500), "dropping a playing player took {took:?}");
 }
 
-/// Polls every 8 ms, as the app's ticker does, for `time`, calling `each` after every poll.
+/// Polls every 8 ms (about each frame of a 120 Hz display, as the app polls on its frames) for `time`, calling `each` after every poll.
 #[cfg(target_os = "linux")]
 fn run(player: &mut Player, time: Duration, mut each: impl FnMut(&Player) -> bool) -> anyhow::Result<()> {
     let start = Instant::now();

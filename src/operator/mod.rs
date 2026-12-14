@@ -123,6 +123,9 @@ pub fn bind_keys(cx: &mut App) {
     listener::bind_keys(cx);
 }
 
+/// Tabular digits: a readout doesn't jitter as its numbers change.
+static TABULAR: std::sync::LazyLock<FontFeatures> = std::sync::LazyLock::new(|| FontFeatures(Arc::new(vec![("tnum".into(), 1)])));
+
 // Broadcast tally: red is on air, green is next. Both carry white bold text at 4.5:1 or more.
 const LIVE_RED: u32 = 0xdc2626;
 const CUE_GREEN: u32 = 0x15803d;
@@ -181,8 +184,10 @@ pub struct Operator {
     books: Vec<Book>,
     reference: Entity<InputState>,
     chapter: Option<scripture::Chapter>,
-    /// Book whose chapter grid is open in the picker.
-    browse_book: Option<u32>,
+    /// Book whose chapter grid is open in the picker, and its number of chapters.
+    browse_book: Option<(u32, u32)>,
+    /// What Enter does with the reference typed (`refresh_hint`).
+    reference_hint: SharedString,
     verse_hits: Vec<Verse>,
 
     /// Service orders (id, name, date), coming up first (`order_services`), and the open one
@@ -260,6 +265,8 @@ pub struct Operator {
     pane_sizes: Entity<ResizableState>,
     /// The toolbar row, library, centre and preview, each drawn in a view of its own.
     panes: Panes,
+    /// `output_aspect`, until the displays or the prefs change.
+    aspect: Cell<Option<f32>>,
 }
 
 impl Operator {
@@ -282,13 +289,25 @@ impl Operator {
             // Service row labels and the song list's "last shown" dates are made when read, not drawn.
             this.refresh_service(window, cx);
             this.refresh_last_shown();
+            this.refresh_hint(cx);
         })
         .detach();
-        cx.on_release(|_, cx| cx.quit()).detach();
+        // A song use noted just before quitting is still written.
+        cx.on_release(|this, cx| {
+            this.record_song_uses(cx);
+            cx.quit()
+        })
+        .detach();
+        cx.on_app_quit(|this, cx| {
+            this.record_song_uses(cx);
+            async {}
+        })
+        .detach();
         let prefs = cx.global::<Library>().prefs.clone();
         // Settings also notifies after adding songs (an import), merging duplicates or deleting a theme
         // (its songs lose it): the song list is read again only then, not on every slider tick.
         cx.observe_in(&prefs, window, |this, _, window, cx| {
+            this.aspect.set(None);
             this.follow_merged_songs(window, cx);
             if this.db.song_writes() != this.song_list.writes {
                 this.reload_songs(cx);
@@ -346,6 +365,7 @@ impl Operator {
             reference,
             chapter: None,
             browse_book: None,
+            reference_hint: "".into(),
             verse_hits: vec![],
             services: vec![],
             service_id: None,
@@ -387,6 +407,7 @@ impl Operator {
             timers_width: Rc::default(),
             pane_sizes: cx.new(|_| ResizableState::default()),
             panes,
+            aspect: Cell::default(),
         };
         // Before the service: its media items are available when their files are in the bin.
         this.reload_media(window, cx);
@@ -394,10 +415,13 @@ impl Operator {
         let theme = this.theme.clone();
         this.live.update(cx, |live, _| live.theme = theme);
         this.reload_songs(cx);
-        this.reload_bibles(last_bible, window, cx);
+        // The service is read once, by `open_first_service`.
+        this.load_bibles(last_bible, window, cx);
         this.open_first_service(last_service, window, cx);
         cx.observe(&this.live, |this, _, cx| this.feed_outputs(cx)).detach();
         Self::watch_displays(window, cx);
+        let operator = cx.entity().downgrade();
+        cx.observe_displays(move |_, cx| _ = operator.update(cx, |this, _| this.aspect.set(None))).detach();
         // The stage display comes back on its display at launch, and the server if it is on.
         cx.defer_in(window, Self::sync_stage);
         cx.defer_in(window, |this, window, cx| this.sync_remote(window, cx));
@@ -433,8 +457,9 @@ impl Operator {
     fn build_slides(&mut self, cx: &App) {
         self.bin.slides.clear();
         let prefs = self.prefs.read(cx);
-        if let Some(song) = self.song.clone() {
+        if let Some(song) = self.song.take() {
             self.build_song(&song, prefs);
+            self.song = Some(song);
         } else if self.chapter.is_some() {
             self.build_chapter(prefs);
         } else if let Some(item) = self.custom.clone() {
@@ -538,18 +563,8 @@ impl Operator {
     fn show(&mut self, ix: usize, cx: &mut Context<Self>) {
         self.start_countdown();
         let Some(live) = self.slide_live(ix) else { return };
+        let was = (self.cleared, self.over.is_some(), self.live_item);
         let live = self.show_media(ix, live, cx);
-        // Only what reaches the screen counts for the CCLI report; unsaved songs have no id.
-        if let Some(song) = self.song.as_ref().filter(|s| s.id != 0)
-            && self.output_open(cx)
-        {
-            match self.db.record_song_use(song) {
-                // The song list shows when each song was last shown: new only at its first showing today.
-                Ok(true) => self.refresh_last_shown(),
-                Ok(false) => {}
-                Err(e) => log::error!("can't record song use: {e:#}"),
-            }
-        }
         self.live_ix = Some(ix);
         self.live_item = self.loaded_item;
         self.cue = None;
@@ -563,8 +578,27 @@ impl Operator {
         if let Some(end) = countdown {
             self.tick_countdown(end, cx);
         }
+        // After the slide: the output's frame doesn't wait for the song usage report.
+        self.note_song_use(cx);
         self.scroll_target = Some(ix);
-        cx.notify();
+        // `Live`'s change redraws the preview, the stage, the phones, and the toolbar and library if they show
+        // what changed of it. Of the rest, the toolbar shows Clear and the logo, the library which service item
+        // is live. A media item's audio and slide show are in more places: all of it then.
+        if !self.bin.slides.is_empty() {
+            return cx.notify();
+        }
+        let panes = &self.panes;
+        let toolbar = (was.0, was.1) != (self.cleared, self.over.is_some());
+        let library = was.2 != self.live_item;
+        self.redraw([Some(&panes.center), toolbar.then_some(&panes.toolbar), library.then_some(&panes.library)], cx);
+    }
+
+    /// Redraws only these panes, for a change the others don't show (a plain `cx.notify()` redraws them all, and
+    /// the stage and the phones look again). Every state a pane draws must reach it through one or the other.
+    fn redraw<const N: usize>(&self, panes: [Option<&Entity<Pane>>; N], cx: &mut App) {
+        for pane in panes.into_iter().flatten() {
+            pane.update(cx, |_, cx| cx.notify());
+        }
     }
 
     /// Where next/previous moves from: the cue, else the live slide. Next past the end of a
@@ -590,7 +624,12 @@ impl Operator {
     /// slide Next goes to, or at the end of a service item the following item's first slide
     /// (Next loads it, one more press shows it).
     fn up_next(&self, cx: &App) -> (Live, SharedString) {
-        self.next_slide(cx).unwrap_or_else(|| (Live { theme: self.theme.clone(), ..Live::default() }, "".into()))
+        self.next_slide(cx).unwrap_or_else(|| self.nothing_next())
+    }
+
+    /// `up_next` when Next has nothing to go to: the item's background.
+    fn nothing_next(&self) -> (Live, SharedString) {
+        (Live { theme: self.theme.clone(), ..Live::default() }, "".into())
     }
 
     /// `up_next`, or None when Next has nothing to go to.
@@ -1070,7 +1109,7 @@ impl Operator {
             .children(media_options)
             .children(theme_menu)
             .child(view_toggle)
-            .when_some(self.song.clone(), |d, song| {
+            .when(self.song.is_some(), |d| {
                 d.child(
                     Button::new("edit")
                         .small()
@@ -1079,7 +1118,11 @@ impl Operator {
                         .when(!compact, |b| b.label(t!("Edit")))
                         .accessibility_label(t!("Edit song"))
                         .tooltip(t!("Edit song"))
-                        .on_click(cx.listener(move |this, _, window, cx| this.edit_song(song.clone(), window, cx))),
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            if let Some(song) = this.song.clone() {
+                                this.edit_song(song, window, cx);
+                            }
+                        })),
                 )
             })
             .when_some(edit_item, |d, id| {
@@ -1426,19 +1469,25 @@ impl Operator {
             }))
     }
 
-    /// Width / height of the output display, so previews and thumbnails match it.
+    /// Width / height of the output display, so previews and thumbnails match it. Kept until the displays or
+    /// the prefs change: a video's frames redraw the preview.
     fn output_aspect(&self, cx: &App) -> f32 {
-        self.output_target(cx).map_or(16. / 9., |d| {
-            let b = d.bounds();
-            f32::from(b.size.width) / f32::from(b.size.height).max(1.)
-        })
+        let aspect = self.aspect.get().unwrap_or_else(|| {
+            self.output_target(cx).map_or(16. / 9., |d| {
+                let b = d.bounds();
+                f32::from(b.size.width) / f32::from(b.size.height).max(1.)
+            })
+        });
+        self.aspect.set(Some(aspect));
+        aspect
     }
 
     fn render_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let preview = size(px(320.), px(320. / self.output_aspect(cx)));
         let live = self.live.read(cx).clone();
-        let (next, _) = self.up_next(cx);
-        let nothing_next = self.next_slide(cx).is_none();
+        let next = self.next_slide(cx);
+        let nothing_next = next.is_none();
+        let (next, _) = next.unwrap_or_else(|| self.nothing_next());
         let open = self.output_open(cx);
         let live_slide = render_slide(&live, preview, window, cx);
         let next_slide = render_slide(&next, preview, window, cx);
@@ -1553,7 +1602,7 @@ impl Operator {
                     .text_right()
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
-                    .font_features(FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
+                    .font_features(TABULAR.clone())
                     .child(position),
             )
     }
@@ -1636,7 +1685,7 @@ impl Render for Operator {
                             .h_full()
                             .border_l_1()
                             .border_color(cx.theme().border)
-                            .child(self.panes.preview.clone()),
+                            .child(cached_pane(&self.panes.preview, window)),
                     ),
             )
             // Tints the window while files from Finder hover over it.
@@ -1673,7 +1722,33 @@ struct Panes {
 struct Pane {
     kind: PaneKind,
     operator: WeakEntity<Operator>,
+    /// What it drew last of `Live` (`shown_of_live`).
+    live: Option<LiveShown>,
     _watch: [Subscription; 3],
+}
+
+/// What the toolbar (status badge, Black, Clear menu, message pill, Listen) and the library (a service row's LIVE
+/// tag) show of `Live`: a slide change within an item or a caption word changes none of it.
+#[derive(PartialEq)]
+struct LiveShown {
+    black: bool,
+    blank: bool,
+    hide_background: bool,
+    message: Option<SharedString>,
+    overlay: bool,
+    captions: bool,
+}
+
+/// What pane `kind` shows of `live`: None for the centre, which shows none of it. The preview shows all of it.
+fn shown_of_live(kind: PaneKind, live: &Live) -> Option<LiveShown> {
+    matches!(kind, PaneKind::Toolbar | PaneKind::Library).then(|| LiveShown {
+        black: live.black,
+        blank: live.text.is_empty() && live.media.is_none(),
+        hide_background: live.layers.hide_background,
+        message: live.layers.message.as_ref().map(|m| m.text.clone()),
+        overlay: live.layers.overlay.is_some(),
+        captions: live.layers.captions.is_some(),
+    })
 }
 
 impl Pane {
@@ -1686,10 +1761,16 @@ impl Pane {
     ) -> Self {
         let _watch = [
             cx.observe(operator, |_, _, cx| cx.notify()),
-            cx.observe(live, |_, _, cx| cx.notify()),
+            cx.observe(live, |this, live, cx| {
+                let shown = shown_of_live(this.kind, live.read(cx));
+                if matches!(this.kind, PaneKind::Preview) || shown != this.live {
+                    this.live = shown;
+                    cx.notify();
+                }
+            }),
             cx.observe(prefs, |_, _, cx| cx.notify()),
         ];
-        Self { kind, operator: operator.downgrade(), _watch }
+        Self { kind, operator: operator.downgrade(), live: shown_of_live(kind, live.read(cx)), _watch }
     }
 }
 

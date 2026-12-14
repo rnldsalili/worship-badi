@@ -266,18 +266,21 @@ fn set_inbox_dir(dir: &str, window: &mut Window, cx: &mut App) {
     }
 }
 
-/// Automatic backups this run: one being written, and whether a failure was already shown.
+/// Automatic backups this run: one being written, and whether a failure, or a zip in the folder that
+/// can't be read, was already shown.
 #[derive(Default)]
 struct AutoBackupRun {
     writing: bool,
     warned: bool,
+    told_unreadable: bool,
 }
 
 impl Global for AutoBackupRun {}
 
 /// Redraws the page and backs up now if one is due, showing a failure again.
 fn auto_backup_changed(window: &mut Window, cx: &mut App) {
-    cx.default_global::<AutoBackupRun>().warned = false;
+    let run = cx.default_global::<AutoBackupRun>();
+    (run.warned, run.told_unreadable) = (false, false);
     window.refresh();
     auto_back_up(window.window_handle(), cx);
 }
@@ -322,13 +325,29 @@ fn auto_back_up(window: AnyWindowHandle, cx: &mut App) {
         cx.update(|cx| {
             cx.global_mut::<AutoBackupRun>().writing = false;
             match written {
-                Ok(Some(zip)) => log::info!("automatic backup: wrote {}", zip.display()),
+                Ok(Some(written)) => {
+                    log::info!("automatic backup: wrote {}", written.zip.display());
+                    if let Some(file) = written.unreadable {
+                        auto_backup_unreadable(&file, window, cx);
+                    }
+                }
                 Ok(None) => {}
                 Err(e) => auto_backup_failed(e, window, cx),
             }
         });
     })
     .detach();
+}
+
+/// A zip in the backup folder that can't be read: no media file there is deleted while it may list
+/// any, so the shared media folder no longer shrinks. Shown once a run, like a failure.
+fn auto_backup_unreadable(file: &str, window: AnyWindowHandle, cx: &mut App) {
+    if std::mem::replace(&mut cx.default_global::<AutoBackupRun>().told_unreadable, true) {
+        return;
+    }
+    let message = t!("Worship Badi can't read %{file} in the automatic backup folder, so no old media file there is deleted. \
+        Move it out of the folder if it isn't a backup.", file = file);
+    _ = window.update(cx, |_, window, cx| window.push_notification(Notification::warning(message), cx));
 }
 
 fn auto_backup_failed(e: anyhow::Error, window: AnyWindowHandle, cx: &mut App) {
@@ -360,15 +379,24 @@ pub fn import_songs(window: &mut Window, cx: &mut App) {
 /// Adds the songs in `paths` to the library, skipping songs it already has, and reports in
 /// `window`: the import above, and files dropped on the operator window.
 pub fn import_song_files(paths: Vec<std::path::PathBuf>, window: &mut Window, cx: &mut App) {
+    let file = library(cx).0.file();
     window
         .spawn(cx, async move |cx| {
-            let (found, failed) = cx.background_spawn(async move { songfile::read_all(&paths) }).await;
+            // Read and written off this thread, through a connection of its own: the outputs draw on this one.
+            let (added, found, failed) = cx
+                .background_spawn(async move {
+                    let (found, failed) = songfile::read_all(&paths);
+                    let file = file.context("the library isn't a file");
+                    (file.and_then(|f| Db::open(&f)?.add_songs(&found)), found.len(), failed)
+                })
+                .await;
             _ = cx.update(|window, cx| {
                 let (db, prefs) = library(cx);
-                let Some(added) = report(db.add_songs(&found), window, cx) else { return };
+                let Some(added) = report(added, window, cx) else { return };
+                db.wrote_songs();
                 // The operator reloads its song list whenever the prefs change.
                 prefs.update(cx, |_, cx| cx.notify());
-                let summary = songfile::import_summary(added, found.len() - added, &failed);
+                let summary = songfile::import_summary(added, found - added, &failed);
                 let notification = if failed.is_empty() { Notification::success(summary) } else { Notification::warning(summary) };
                 window.push_notification(notification, cx);
             });
@@ -485,6 +513,20 @@ fn confirm_restore(unpacked: backup::Unpacked, dir: &std::path::Path, window: &m
             count = unpacked.songs,
             folder = dir.display()
         )
+    };
+    // An automatic backup whose media folder lacks some files: the rest comes back, these are named first.
+    let lost = &unpacked.missing;
+    let mut files = lost.iter().take(5).map(String::as_str).collect::<Vec<_>>().join(", ");
+    if lost.len() > 5 {
+        files.push_str(", …");
+    }
+    let folder = backup::MIRROR;
+    let description = match lost.len() {
+        0 => description.into_owned(),
+        1 => format!("{} {description}", t!("1 media file in the \"%{folder}\" folder beside it is missing or damaged, so it \
+            won't come back: %{files}.", folder = folder, files = files)),
+        n => format!("{} {description}", t!("%{count} media files in the \"%{folder}\" folder beside it are missing or \
+            damaged, so they won't come back: %{files}.", count = n, folder = folder, files = files)),
     };
     // Taken by Restore; dropping it otherwise deletes the unpacked copy.
     let unpacked = Rc::new(Cell::new(Some(unpacked)));

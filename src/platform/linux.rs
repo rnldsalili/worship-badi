@@ -24,6 +24,16 @@ pub const PRINT: bool = true;
 /// The family hand-outs print in; cosmic-text falls back through the installed fonts without it.
 pub const UI_FONT_FAMILY: &str = "Noto Sans";
 
+/// `UI_FONT_FAMILY`'s regular, bold, italic and bold italic files, from the first of the folders distributions put
+/// them in that has the regular one: a print reads only these until it needs a glyph they lack. Empty when none has.
+pub fn print_font_files() -> Vec<std::path::PathBuf> {
+    let dirs =
+        ["/usr/share/fonts/truetype/noto", "/usr/share/fonts/noto", "/usr/share/fonts/google-noto", "/usr/share/fonts/opentype/noto"];
+    let faces = ["NotoSans-Regular.ttf", "NotoSans-Bold.ttf", "NotoSans-Italic.ttf", "NotoSans-BoldItalic.ttf"];
+    let Some(dir) = dirs.iter().map(std::path::Path::new).find(|d| d.join(faces[0]).is_file()) else { return vec![] };
+    faces.map(|f| dir.join(f)).into_iter().filter(|p| p.is_file()).collect()
+}
+
 /// Whether videos and audio play: GStreamer and its base plugins load (once, on the first call).
 pub fn video_plays() -> bool {
     VIDEO && crate::video::available()
@@ -844,7 +854,25 @@ pub fn cover_screen(_window: &Window) {}
 pub fn keep_aspect(_window: &Window) {}
 
 /// GPUI draws when the compositor asks, which it may stop doing while the window is hidden.
-pub fn keep_drawing(_window: &Window, _cx: &App) {}
+/// Would keep the display awake while an output shows; does nothing yet. The session's idle inhibit needs either a
+/// D-Bus client of the app's own (GPUI's portal call inhibits only suspend, not the screen blanking) or Wayland's
+/// idle-inhibit protocol on GPUI's own connection and surface, neither of which the app has.
+/// shortcut: a static slide may blank the projector on Linux; upgrade once the app talks D-Bus (the portal's Idle flag).
+pub struct DisplayAwake;
+
+impl DisplayAwake {
+    pub fn new() -> Self {
+        DisplayAwake
+    }
+}
+
+pub fn keep_drawing<T: 'static>(
+    _window: &Window,
+    _cx: &mut App,
+    _source: &Entity<T>,
+    _busy: impl Fn(&T, std::time::Duration, &App) -> bool + 'static,
+) {
+}
 
 /// A layer-shell badge has no frame and opens at `size` (`overlay`).
 pub fn borderless(_window: &Window, _size: Size<Pixels>) {}

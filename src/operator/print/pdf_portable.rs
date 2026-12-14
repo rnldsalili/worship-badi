@@ -18,21 +18,53 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
-/// The installed fonts, read once: reading them takes a while, so only the first print waits.
-static FONTS: LazyLock<Mutex<FontSystem>> = LazyLock::new(|| Mutex::new(FontSystem::new()));
+/// The fonts read so far, and whether they are all the installed ones. At first only the UI family's files
+/// (`platform::print_font_files`); every installed font (up to a second to read) the first time a print needs a
+/// glyph those lack, or when they aren't found.
+static FONTS: LazyLock<Mutex<(FontSystem, bool)>> = LazyLock::new(|| {
+    let mut db = cosmic_text::fontdb::Database::new();
+    for file in crate::platform::print_font_files() {
+        if let Err(e) = db.load_font_file(&file) {
+            log::warn!("can't read the font {}: {e}", file.display());
+        }
+    }
+    let all = db.is_empty();
+    if all {
+        db.load_system_fonts();
+    }
+    Mutex::new((FontSystem::new_with_locale_and_db(crate::platform::locale_id(), db), all))
+});
 
 /// Grey text, as `pdf.rs` draws it (40% of white).
 const GREY: u8 = 102;
 
-/// Shapes and draws text at one body size. Measuring and drawing both go through `shape`, so the
-/// lines drawn are the lines measured.
+/// Shapes and draws text at one body size. Drawing draws the lines `measure` shaped, so the lines
+/// drawn are the lines measured.
 struct Typesetter {
-    fonts: RefCell<MutexGuard<'static, FontSystem>>,
+    fonts: RefCell<MutexGuard<'static, (FontSystem, bool)>>,
     base: f64,
     /// Each style's line height in points.
     heights: Vec<(Style, f32)>,
     /// krilla's copy of each font a glyph came from, by face and weight (a variable font's instance).
     embedded: RefCell<HashMap<(ID, u16), Option<Font>>>,
+}
+
+/// Each style's line height: the UI font's own spacing (ascent, descent, line gap), as Core Text spaces lines;
+/// 1.2 em without it.
+fn heights(fonts: &mut FontSystem, base: f64) -> Vec<(Style, f32)> {
+    Style::ALL
+        .into_iter()
+        .map(|style| {
+            let a = attrs(style);
+            let query = Query { families: &[a.family], weight: a.weight, stretch: Stretch::Normal, style: a.style };
+            let id = fonts.db().query(&query);
+            let em = id.and_then(|id| fonts.get_font(id, a.weight)).map(|font| {
+                let m = font.metrics();
+                (m.ascent - m.descent + m.leading) / f32::from(m.units_per_em)
+            });
+            (style, em.unwrap_or(1.2) * style.size(base) as f32)
+        })
+        .collect()
 }
 
 fn attrs(style: Style) -> Attrs<'static> {
@@ -44,21 +76,28 @@ fn attrs(style: Style) -> Attrs<'static> {
 impl Typesetter {
     fn new(base: f64) -> Typesetter {
         let mut fonts = FONTS.lock().unwrap_or_else(PoisonError::into_inner);
-        // The UI font's own spacing (ascent, descent, line gap), as Core Text spaces lines; 1.2 em without it.
-        let heights = Style::ALL
-            .into_iter()
-            .map(|style| {
-                let a = attrs(style);
-                let query = Query { families: &[a.family], weight: a.weight, stretch: Stretch::Normal, style: a.style };
-                let id = fonts.db().query(&query);
-                let em = id.and_then(|id| fonts.get_font(id, a.weight)).map(|font| {
-                    let m = font.metrics();
-                    (m.ascent - m.descent + m.leading) / f32::from(m.units_per_em)
-                });
-                (style, em.unwrap_or(1.2) * style.size(base) as f32)
-            })
-            .collect();
+        let heights = heights(&mut fonts.0, base);
         Typesetter { fonts: RefCell::new(fonts), base, heights, embedded: RefCell::default() }
+    }
+
+    /// Whether a glyph of `pages` (their footers too) is missing from the fonts read.
+    fn missing(&self, pages: &[Page<Buffer>]) -> bool {
+        let missing = |b: &Buffer| b.layout_runs().any(|run| run.glyphs.iter().any(|g| g.glyph_id == 0));
+        let footer = pages.first().map(|p| [&p.footer.0, &p.footer.1]).into_iter().flatten();
+        pages.iter().flat_map(|p| &p.items).any(|p| missing(&p.shaped))
+            || footer.map(|text| self.shape(text, Style::Small, None)).any(|b| missing(&b))
+    }
+
+    /// Reads every installed font, unless they are read already; true when it did.
+    fn read_all_fonts(&mut self) -> bool {
+        let fonts = &mut *self.fonts.borrow_mut();
+        if fonts.1 {
+            return false;
+        }
+        fonts.0.db_mut().load_system_fonts();
+        fonts.1 = true;
+        self.heights = heights(&mut fonts.0, self.base);
+        true
     }
 
     /// `text` shaped and wrapped at `width` (unwrapped without one).
@@ -67,14 +106,14 @@ impl Typesetter {
         let mut buffer = Buffer::new_empty(Metrics::new(style.size(self.base) as f32, height));
         buffer.set_size(width, None);
         buffer.set_text(text, &attrs(style), Shaping::Advanced, None);
-        buffer.shape_until_scroll(&mut self.fonts.borrow_mut(), false);
+        buffer.shape_until_scroll(&mut self.fonts.borrow_mut().0, false);
         buffer
     }
 
-    /// Height of `text` wrapped at `width`, rounded up to a whole point.
-    fn measure(&self, text: &str, style: Style, width: f64) -> f64 {
+    /// Height of `text` wrapped at `width`, rounded up to a whole point, and its lines to draw.
+    fn measure(&self, text: &str, style: Style, width: f64) -> (f64, Buffer) {
         let lines = self.shape(text, style, Some(width as f32));
-        f64::from(lines.layout_runs().map(|run| run.line_height).sum::<f32>()).ceil()
+        (f64::from(lines.layout_runs().map(|run| run.line_height).sum::<f32>()).ceil(), lines)
     }
 
     /// Width of one line of `text`.
@@ -87,7 +126,7 @@ impl Typesetter {
         let mut embedded = self.embedded.borrow_mut();
         let font = embedded.entry((id, weight.0)).or_insert_with(|| {
             let fonts = self.fonts.borrow();
-            let face = fonts.db().face(id)?;
+            let face = fonts.0.db().face(id)?;
             // cosmic-text has already mapped the file of every font it shaped with.
             let data: krilla::Data = match &face.source {
                 Source::Binary(data) | Source::SharedFile(_, data) => data.clone().into(),
@@ -104,8 +143,8 @@ impl Typesetter {
     }
 
     /// Draws `p` (krilla's page space counts down from the top, as `layout` does).
-    fn draw(&self, surface: &mut Surface, p: &Placed) {
-        let lines = self.shape(&p.text, p.style, Some(p.w as f32));
+    fn draw(&self, surface: &mut Surface, p: &Placed<Buffer>) {
+        let lines = &p.shaped;
         let size = p.style.size(self.base) as f32;
         let paint = if p.style.grey() { luma::Color::new(GREY) } else { luma::Color::black() };
         surface.set_fill(Some(Fill { paint: paint.into(), ..Fill::default() }));
@@ -133,9 +172,15 @@ impl Typesetter {
 /// Lays out `paras` on `setup`'s pages in `columns` columns and writes them to `path` as a PDF,
 /// replacing it. Returns the number of pages.
 pub(crate) fn write(path: &Path, paras: &[Para], setup: &Setup, columns: usize, printed: &str) -> Result<usize> {
-    let ts = Typesetter::new(setup.base());
-    let pages = layout::layout(paras, setup, columns, printed, &|text, style, width| ts.measure(text, style, width));
+    let mut ts = Typesetter::new(setup.base());
+    let mut pages = layout::layout(paras, setup, columns, printed, &|text, style, width| ts.measure(text, style, width));
+    // Another script than the UI font's: every installed font, once a run, and the layout again.
+    if ts.missing(&pages) && ts.read_all_fonts() {
+        pages = layout::layout(paras, setup, columns, printed, &|text, style, width| ts.measure(text, style, width));
+    }
     let (page_w, page_h) = setup.page();
+    // The footer's height is the same on every page.
+    let footer_h = ts.measure("Page", Style::Small, page_w).0;
     let mut doc = Document::new();
     for page in &pages {
         let settings = PageSettings::from_wh(page_w as f32, page_h as f32).context("a page has no size")?;
@@ -144,7 +189,7 @@ pub(crate) fn write(path: &Path, paras: &[Para], setup: &Setup, columns: usize, 
         for p in &page.items {
             ts.draw(&mut surface, p);
         }
-        draw_footer(&ts, &mut surface, page, setup);
+        draw_footer(&ts, &mut surface, page, setup, footer_h);
         surface.finish();
         pdf_page.finish();
     }
@@ -154,17 +199,19 @@ pub(crate) fn write(path: &Path, paras: &[Para], setup: &Setup, columns: usize, 
 }
 
 /// The footer, in the space `layout` keeps above the bottom margin: left and right aligned.
-fn draw_footer(ts: &Typesetter, surface: &mut Surface, page: &Page, setup: &Setup) {
+fn draw_footer(ts: &Typesetter, surface: &mut Surface, page: &Page<Buffer>, setup: &Setup, h: f64) {
     let (page_w, page_h) = setup.page();
     let margin = layout::MARGINS[setup.margin].2;
-    let h = ts.measure("Page", Style::Small, page_w);
     let y = page_h - margin - h;
     let (left, right) = &page.footer;
     let right_w = ts.width(right, Style::Small).ceil() + 1.;
     let left_w = page_w - 2. * margin - right_w;
-    ts.draw(surface, &Placed { text: left.clone(), style: Style::Small, x: margin, y, w: left_w, h });
-    let x = page_w - margin - right_w;
-    ts.draw(surface, &Placed { text: right.clone(), style: Style::Small, x, y, w: right_w, h });
+    let placed = |text: &String, x, w: f64| {
+        let shaped = ts.shape(text, Style::Small, Some(w as f32));
+        Placed { text: text.clone(), style: Style::Small, x, y, w, h, shaped }
+    };
+    ts.draw(surface, &placed(left, margin, left_w));
+    ts.draw(surface, &placed(right, page_w - margin - right_w, right_w));
 }
 
 #[cfg(test)]
@@ -271,14 +318,13 @@ mod tests {
     #[test]
     fn measure_and_draw_agree() {
         let ts = Typesetter::new(12.);
-        let one = ts.measure("Amazing grace", Style::Body, 400.);
+        let one = ts.measure("Amazing grace", Style::Body, 400.).0;
         assert!(one > 10. && one < 30., "{one}");
-        assert!(ts.measure("Amazing grace how sweet the sound", Style::Body, 60.) > 2. * one);
-        assert!(ts.measure("a\nb", Style::Body, 400.) > one * 1.5);
+        assert!(ts.measure("Amazing grace how sweet the sound", Style::Body, 60.).0 > 2. * one);
+        assert!(ts.measure("a\nb", Style::Body, 400.).0 > one * 1.5);
         let texts = ["Amazing grace how sweet the sound that saved a wretch like me", "찬양하라 내 영혼아 찬양하라", "Supercalifragilistic"];
         for (text, width) in texts.iter().flat_map(|t| [(t, 60.), (t, 150.), (t, 400.)]) {
-            let h = ts.measure(text, Style::Body, width);
-            let lines = ts.shape(text, Style::Body, Some(width as f32));
+            let (h, lines) = ts.measure(text, Style::Body, width);
             let mut bottom = 0f32;
             for run in lines.layout_runs() {
                 assert!(run.line_w <= width as f32 + 0.01, "{text:?} at {width}: {} wide", run.line_w);

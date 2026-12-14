@@ -117,4 +117,4 @@ Traps there:
 5. `shot` for each window: `grim` copies the screen, so the window must be visible (a Hyprland session), else ImageMagick `import` by window id (X11).
 6. `e2e`, then `measure`: `usage` reads `/proc` (wake-ups: the threads' context switches); a failed `start` leaves no app running (`selftest` covers a stand-in).
 
-`measure`'s capture-window transition comes from a background app: GPUI draws it at 30 FPS (13 draws in 400 ms, longest gap 36 ms). The display output in front on a 120 Hz MacBook drew 41 frames in a 400 ms fade, 10 ms apart.
+`measure`'s capture-window transition comes from a background app: `keep_drawing` pumps it at the display's rate (45 draws in 400 ms on a 120 Hz MacBook screen, longest gap 11 ms; 13 and 36 ms before 2026-12-15). The display output in front on a 120 Hz MacBook drew 41 frames in a 400 ms fade, 10 ms apart.

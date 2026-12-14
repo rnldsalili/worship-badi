@@ -917,7 +917,8 @@ using it.
   `Worship Badi backup <date time>.zip` and hold the library; backgrounds and media files are
   copied once into a `Worship Badi backup media` folder beside them, which every automatic backup
   shares, so a big video is stored once, not once a day. Restore an automatic backup from that
-  folder, with the media folder beside it. *Keep the last* (10 by default) deletes older automatic
+  folder, with the media folder beside it; if some media files are missing or damaged there, the
+  restore names them before you confirm and brings back everything else. *Keep the last* (10 by default) deletes older automatic
   backups in that folder, and media files no backup there uses (one you renamed or copied to keep
   counts); nothing else there is touched. If
   the folder is missing (say, an unplugged drive) you get one warning and the app carries on.

@@ -72,6 +72,67 @@ pub fn init(cx: &mut App) {
         crate::operator::binding("secondary-w", CloseSettings, Some("Settings"), cx),
     ]);
     cx.on_action(|_: &ShowSettings, cx| open(Section::General, cx));
+    cx.on_app_quit(|cx| {
+        if let Err(e) = write_held(cx) {
+            log::error!("{e:#}");
+        }
+        async {}
+    })
+    .detach();
+}
+
+/// A setting a drag has changed in `Prefs` but not yet in the library.
+#[derive(Clone, Copy, PartialEq)]
+enum Unsaved {
+    Theme(i64),
+    Overlay,
+    Captions,
+}
+
+/// What drags hold back, so a drag is one commit and not one per mouse move. Written when the drag
+/// ends (`SliderEvent::Release`), pauses for `HOLD_PAUSE`, Settings closes or the app quits.
+#[derive(Default)]
+struct Held {
+    unsaved: Vec<Unsaved>,
+    pause: Option<Task<()>>,
+}
+
+impl Global for Held {}
+
+/// A colour picker has no release event: its drag is written after this pause.
+const HOLD_PAUSE: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// Marks `what` as changed in `Prefs` only, and (re)starts the pause that writes it.
+fn hold(what: Unsaved, window: &mut Window, cx: &mut App) {
+    let pause = window.spawn(cx, async move |cx| {
+        cx.background_executor().timer(HOLD_PAUSE).await;
+        _ = cx.update(|window, cx| report(write_held(cx), window, cx));
+    });
+    let held = cx.default_global::<Held>();
+    if !held.unsaved.contains(&what) {
+        held.unsaved.push(what);
+    }
+    held.pause = Some(pause);
+}
+
+/// Writes what drags held back, as `Prefs` has it now; returns the first error.
+fn write_held(cx: &mut App) -> anyhow::Result<()> {
+    let Some(held) = cx.try_global::<Held>().filter(|h| !h.unsaved.is_empty()) else { return Ok(()) };
+    let unsaved = held.unsaved.clone();
+    cx.global_mut::<Held>().unsaved.clear();
+    let (db, prefs) = library(cx);
+    let p = prefs.read(cx);
+    let mut result = Ok(());
+    for what in unsaved {
+        let written = match what {
+            // A theme deleted since has nothing to write.
+            Unsaved::Theme(id) => p.themes.iter().find(|t| t.id == id).map_or(Ok(()), |t| db.save_theme(t).map(drop)),
+            Unsaved::Overlay => db.set_setting("overlay", &p.overlay.to_setting()),
+            Unsaved::Captions => db.set_setting("captions", &serde_json::to_string(&p.captions).unwrap_or_default()),
+        };
+        result = result.and(written);
+    }
+    result
 }
 
 /// The Settings window, once it has opened and while it is open.
@@ -226,11 +287,17 @@ pub struct SettingsView {
     backup_keep: Entity<InputState>,
     /// Settings → Remote → Advanced: the port, empty = automatic.
     remote_port: Entity<InputState>,
-    themes: Entity<ThemesPage>,
-    /// Settings → Outputs → Overlay.
-    overlay: Entity<overlay::OverlayGroup>,
-    /// Settings → Sermon Listener → Captions.
-    captions: Entity<captions::CaptionsGroup>,
+    /// Settings → Themes, made when first shown (it reads every font and makes about 45 controls).
+    themes: Option<Entity<ThemesPage>>,
+    /// Settings → Outputs → Overlay, made when first shown.
+    overlay: Option<Entity<overlay::OverlayGroup>>,
+    /// Settings → Sermon Listener → Captions, made when first shown.
+    captions: Option<Entity<captions::CaptionsGroup>>,
+    /// The `appearance`, `i18n::SETTING` and `LOCALE_SETTING` settings, read once, not at every render;
+    /// only this window changes them.
+    appearance: Appearance,
+    ui_language: String,
+    listener_locale: String,
     /// Made on first render, when the view's own handle exists.
     _subscriptions: Vec<Subscription>,
 }
@@ -280,7 +347,13 @@ impl SettingsView {
                 this.remote_port.update(cx, |s, cx| s.set_placeholder(t!("Automatic"), window, cx));
             }),
         ];
-        cx.on_release(|_, cx| cx.set_global(SettingsWindow(None))).detach();
+        cx.on_release(|_, cx| {
+            cx.set_global(SettingsWindow(None));
+            if let Err(e) = write_held(cx) {
+                log::error!("{e:#}");
+            }
+        })
+        .detach();
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         // A dialog or menu that closes can take the focus with it; ⌘W needs a focused window.
@@ -292,9 +365,13 @@ impl SettingsView {
             ccli,
             backup_keep,
             remote_port,
-            themes: cx.new(|cx| ThemesPage::new(window, cx)),
-            overlay: cx.new(|cx| overlay::OverlayGroup::new(window, cx)),
-            captions: cx.new(|cx| captions::CaptionsGroup::new(window, cx)),
+            themes: None,
+            overlay: None,
+            captions: None,
+            appearance: Appearance::load(cx),
+            ui_language: library(cx).0.setting(i18n::SETTING).ok().flatten().unwrap_or_default(),
+            listener_locale: library(cx).0.setting(LOCALE_SETTING).ok().flatten().filter(|s| !s.is_empty())
+                .unwrap_or_else(|| DEFAULT_LOCALE.to_string()),
             _subscriptions: subscriptions,
         };
         this.show(section, window, cx);
@@ -303,8 +380,18 @@ impl SettingsView {
 
     fn show(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
         self.page = if matches!(section, Section::Themes(_)) { Section::Themes(None) } else { section };
-        if let Section::Themes(Some(id)) = section {
-            self.themes.update(cx, |page, cx| page.select(Some(id), window, cx));
+        match section {
+            Section::Themes(id) => {
+                let themes = self.themes.get_or_insert_with(|| cx.new(|cx| ThemesPage::new(window, cx)));
+                if id.is_some() {
+                    themes.update(cx, |page, cx| page.select(id, window, cx));
+                }
+            }
+            Section::Outputs if self.overlay.is_none() => self.overlay = Some(cx.new(|cx| overlay::OverlayGroup::new(window, cx))),
+            Section::Listener if self.captions.is_none() => {
+                self.captions = Some(cx.new(|cx| captions::CaptionsGroup::new(window, cx)));
+            }
+            _ => {}
         }
         cx.notify();
     }
@@ -355,6 +442,7 @@ impl SettingsView {
 
     fn set_appearance(&mut self, appearance: Appearance, window: &mut Window, cx: &mut Context<Self>) {
         if report(library(cx).0.set_setting("appearance", appearance.key()), window, cx).is_some() {
+            self.appearance = appearance;
             apply_appearance(Some(window), cx);
         }
         cx.notify();
@@ -362,6 +450,7 @@ impl SettingsView {
 
     fn set_language(&mut self, code: &str, window: &mut Window, cx: &mut Context<Self>) {
         if report(library(cx).0.set_setting(i18n::SETTING, code), window, cx).is_some() {
+            self.ui_language = code.to_string();
             i18n::apply(cx);
         }
     }
@@ -369,8 +458,7 @@ impl SettingsView {
     /// Settings → General's app language: System (the Mac's), or one of `i18n::LANGUAGES`, each
     /// named in itself so anyone can find their own.
     fn render_language_picker(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let saved = library(cx).0.setting(i18n::SETTING).ok().flatten().unwrap_or_default();
-        let chosen = i18n::LANGUAGES.iter().map(|l| l.0).find(|code| *code == saved).unwrap_or_default();
+        let chosen = i18n::LANGUAGES.iter().map(|l| l.0).find(|code| *code == self.ui_language).unwrap_or_default();
         let system: SharedString = t!("System (%{language})", language = i18n::name(i18n::system_language())).into();
         let entity = cx.entity().downgrade();
         Button::new("ui-language")
@@ -432,8 +520,7 @@ impl SettingsView {
     /// Settings → Sermon Listener's language: only languages this Mac recognizes on the
     /// device, so audio never leaves it.
     fn render_listener_language(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let saved = library(cx).0.setting(LOCALE_SETTING).ok().flatten().filter(|s| !s.is_empty());
-        let saved = saved.unwrap_or_else(|| DEFAULT_LOCALE.to_string());
+        let saved = self.listener_locale.clone();
         let entity = cx.entity().downgrade();
         Button::new("listener-language")
             .small()
@@ -452,8 +539,10 @@ impl SettingsView {
                     let (tag, entity) = (locale.tag().to_string(), entity.clone());
                     let checked = tag.replace('_', "-").eq_ignore_ascii_case(&saved);
                     menu.item(PopupMenuItem::new(locale.name().clone()).checked(checked).on_click(move |_, window, cx| {
-                        _ = entity.update(cx, |_, cx| {
-                            report(library(cx).0.set_setting(LOCALE_SETTING, &tag), window, cx);
+                        _ = entity.update(cx, |this, cx| {
+                            if report(library(cx).0.set_setting(LOCALE_SETTING, &tag), window, cx).is_some() {
+                                this.listener_locale = tag.clone();
+                            }
                             cx.notify();
                         });
                     }))
@@ -462,7 +551,7 @@ impl SettingsView {
     }
 
     fn render_general(&self, cx: &mut Context<Self>) -> AnyElement {
-        let appearance = Appearance::load(cx);
+        let appearance = self.appearance;
         let language = self.render_language_picker(cx);
         let tabs = TabBar::new("appearance")
             .segmented()
@@ -537,7 +626,7 @@ impl SettingsView {
         );
         outputs::render(cx)
             .child(section(t!("Logo"), logo, cx))
-            .child(section(t!("Overlay"), div().child(self.overlay.clone()), cx))
+            .child(section(t!("Overlay"), div().children(self.overlay.clone()), cx))
             .into_any_element()
     }
 
@@ -559,7 +648,7 @@ impl SettingsView {
                 ),
                 cx,
             ))
-            .child(section(t!("Captions"), div().child(self.captions.clone()), cx))
+            .child(section(t!("Captions"), div().children(self.captions.clone()), cx))
             .into_any_element()
     }
 
@@ -628,7 +717,7 @@ impl Render for SettingsView {
             Section::Listener => self.render_listener(cx),
             Section::Library => self.render_library(cx),
             Section::Remote => remote::render(&self.remote_port, cx),
-            Section::Themes(_) => self.themes.clone().into_any_element(),
+            Section::Themes(_) => self.themes.clone().map_or_else(|| div().into_any_element(), |t| t.into_any_element()),
         };
         h_flex()
             .key_context("Settings")

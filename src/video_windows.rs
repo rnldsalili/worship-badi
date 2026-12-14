@@ -12,9 +12,11 @@
 //! `OnVideoStreamTick`) when it polls. `length_ms` runs on a background thread in a COM multithreaded
 //! apartment of its own and touches nothing else here.
 //!
-//! Frames: GPUI has no `surface` element on Windows, so a ticker asks every engine every 8 ms whether a
-//! new frame is ready and redraws only the views that drew an older one (and, about once a second, those
-//! of a paused or ended video, so they keep it: `KEEP_ALIVE`). Drawing a view copies the frame
+//! Frames: GPUI has no `surface` element on Windows. Each window that draws a video asks every engine
+//! on each of its own frames (`watch`; GPUI's vsync thread repaints every window each vblank) whether a
+//! new frame is ready, and redraws only the views that drew an older one. A slow ticker drops idle
+//! players and, about once a second, redraws the views of a paused or ended video, so they keep it
+//! (`KEEP_ALIVE`). Drawing a view copies the frame
 //! at the size it is drawn (never larger than the video): `TransferVideoFrame` scales and converts it on
 //! the GPU into a BGRA texture, which is read back into a GPUI `RenderImage` (BGRA too, so the bytes go
 //! in as they are). The image it replaces is dropped from every window's atlas at once. Thumbnails and
@@ -46,12 +48,12 @@ use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SA
 use windows::Win32::Media::MediaFoundation::{
     CLSID_MFMediaEngineClassFactory, IMFAttributes, IMFDXGIDeviceManager, IMFMediaEngine, IMFMediaEngineClassFactory,
     IMFMediaEngineNotify, IMFMediaEngineNotify_Impl, IMFMediaError, IMFMediaSource, IMFSourceResolver,
-    MF_MEDIA_ENGINE_CALLBACK, MF_MEDIA_ENGINE_DXGI_MANAGER, MF_MEDIA_ENGINE_ERR, MF_MEDIA_ENGINE_ERR_ABORTED, MF_MEDIA_ENGINE_ERR_DECODE,
+    MF_MEDIA_ENGINE_CALLBACK, MF_MEDIA_ENGINE_CREATEFLAGS, MF_MEDIA_ENGINE_DXGI_MANAGER, MF_MEDIA_ENGINE_ERR,
+    MF_MEDIA_ENGINE_FORCEMUTE, MF_MEDIA_ENGINE_ERR_ABORTED, MF_MEDIA_ENGINE_ERR_DECODE,
     MF_MEDIA_ENGINE_ERR_ENCRYPTED, MF_MEDIA_ENGINE_ERR_NETWORK, MF_MEDIA_ENGINE_ERR_SRC_NOT_SUPPORTED,
     MF_MEDIA_ENGINE_READY_HAVE_METADATA, MF_MEDIA_ENGINE_VIDEO_OUTPUT_FORMAT, MF_OBJECT_INVALID, MF_PD_DURATION,
     MF_RESOLUTION_MEDIASOURCE, MF_VERSION, MFARGB, MFSTARTUP_LITE,
 };
-use windows::Win32::Media::{TIMERR_NOERROR, timeBeginPeriod, timeEndPeriod};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
 };
@@ -64,8 +66,6 @@ use frame::{Hold, Viewers, copy_size, pack_rows, refresh_every};
 
 /// Players nobody has drawn for this long are stopped and dropped; so are copies at a size nobody drew.
 const IDLE: Duration = Duration::from_secs(3);
-/// How often every engine is asked for a new frame: under half a 60 fps frame.
-const TICK: Duration = Duration::from_millis(8);
 /// Sizes a player keeps copies at; drawing at a new one past this drops the one drawn longest ago.
 const MAX_TARGETS: usize = 6;
 /// How often the views of a player nobody drew lately are redrawn all the same: paused, ended or under
@@ -122,7 +122,6 @@ pub fn keep(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: &mut 
     }
     entry.viewers.keep(view, Instant::now());
     if !std::mem::replace(&mut players.ticking, true) {
-        players.fine_timers = Some(FineTimers::new());
         tick(cx);
     }
 }
@@ -137,7 +136,6 @@ pub fn start(path: &Path, take: u64, repeat: bool, cx: &mut App) {
     let Some(player) = &mut entry.player else { return };
     player.play();
     if !std::mem::replace(&mut players.ticking, true) {
-        players.fine_timers = Some(FineTimers::new());
         tick(cx);
     }
 }
@@ -194,7 +192,7 @@ fn canonical(path: &Path) -> PathBuf {
 }
 
 /// What a view draws for the shared player of `path` and `take` at `bounds`: the newest frame copied
-/// at that size, and where it goes. Opens the player if needed and starts the ticker.
+/// at that size, and where it goes. Opens the player if needed, starts the ticker and watches the window.
 fn current_frame(
     path: &Path,
     take: u64,
@@ -225,9 +223,7 @@ fn current_frame(
         None
     });
     let start = entry.player.is_some() && !std::mem::replace(&mut players.ticking, true);
-    if start {
-        players.fine_timers = Some(FineTimers::new());
-    }
+    watch(window, cx);
     for image in freed {
         cx.drop_image(image, Some(window));
     }
@@ -240,14 +236,17 @@ fn current_frame(
     shown
 }
 
-/// While any player lives: every `TICK`, polls each engine, redraws the views due a newer frame and
-/// drops players and copies nobody drew for `IDLE`. Stops when no player is left.
+/// While any player lives: every half `KEEP_ALIVE`, polls each engine (for a window that is not drawn,
+/// such as a minimized one), redraws the views it keeps alive and drops players and copies nobody drew
+/// for `IDLE`. Stops when no player is left.
 fn tick(cx: &mut App) {
     cx.spawn(async move |cx| {
         loop {
-            cx.background_executor().timer(TICK).await;
+            cx.background_executor().timer(KEEP_ALIVE / 2).await;
             let ticking = cx.update(|cx| {
+                let open: Vec<WindowId> = cx.windows().iter().map(|w| w.window_id()).collect();
                 let players = cx.global_mut::<Players>();
+                players.watched.retain(|w| open.contains(w));
                 let (mut freed, mut redraw) = (vec![], vec![]);
                 players.map.retain(|(path, _), entry| {
                     // Failed entries stay, so each bad file is logged once.
@@ -257,13 +256,11 @@ fn tick(cx: &mut App) {
                         freed.extend(entry.targets.drain(..).filter_map(|t| t.image));
                         return false;
                     }
-                    entry.tick(path, &mut freed, &mut redraw);
+                    entry.poll(path, &mut freed, &mut redraw);
+                    entry.sweep(&mut freed, &mut redraw);
                     true
                 });
                 players.ticking = players.map.values().any(|e| e.player.is_some());
-                if !players.ticking {
-                    players.fine_timers = None;
-                }
                 let ticking = players.ticking;
                 for image in freed {
                     cx.drop_image(image, None);
@@ -281,6 +278,36 @@ fn tick(cx: &mut App) {
     .detach();
 }
 
+/// Polls every engine on `window`'s next frame, and on each after it while any player lives, redrawing the
+/// views due a newer frame: new frames are picked up at the display's rate, with no timer of their own.
+fn watch(window: &Window, cx: &mut App) {
+    let id = window.window_handle().window_id();
+    let players = cx.default_global::<Players>();
+    if !players.watched.contains(&id) {
+        players.watched.push(id);
+        window.on_next_frame(on_frame);
+    }
+}
+
+fn on_frame(window: &mut Window, cx: &mut App) {
+    let id = window.window_handle().window_id();
+    let players = cx.global_mut::<Players>();
+    players.watched.retain(|&w| w != id);
+    let (mut freed, mut redraw) = (vec![], vec![]);
+    for ((path, _), entry) in &mut players.map {
+        entry.poll(path, &mut freed, &mut redraw);
+    }
+    if players.map.values().any(|e| e.player.is_some()) {
+        watch(window, cx);
+    }
+    for image in freed {
+        cx.drop_image(image, None);
+    }
+    for view in redraw {
+        cx.notify(view);
+    }
+}
+
 fn log_error(path: &Path, e: &anyhow::Error) {
     log::error!("can't play video {}: {e:#}", path.display());
 }
@@ -294,8 +321,8 @@ struct Players {
     /// The player `set_sound` let make a sound.
     sound: Option<(PathBuf, u64)>,
     ticking: bool,
-    /// 1 ms timers while the ticker runs.
-    fine_timers: Option<FineTimers>,
+    /// The windows whose next frame polls the engines (`watch`).
+    watched: Vec<WindowId>,
     /// Each path asked for, canonical: views ask at the frame rate, and resolving a path reads the disk.
     canonical: HashMap<PathBuf, PathBuf>,
 }
@@ -337,9 +364,10 @@ impl Default for Entry {
 
 impl Entry {
     /// Plays `path` (the caller's spelling, not the key's: canonical paths on Windows start with \\?\);
-    /// a file that can't be opened is logged and stays black.
+    /// a file that can't be opened is logged and stays black. Take 0 is never heard (`set_sound` names a media-bin take).
     fn open(path: &Path, take: u64, repeat: bool) -> Self {
-        let mut player = Player::open_here(path, repeat).inspect_err(|e| log_error(path, e)).ok();
+        let player = if take == 0 { Player::open_silent(path, repeat) } else { Player::open_here(path, repeat) };
+        let mut player = player.inspect_err(|e| log_error(path, e)).ok();
         // A media take waits on its first frame (for NEXT) until `start`.
         if take != 0
             && let Some(player) = &mut player
@@ -402,9 +430,8 @@ impl Entry {
         Ok(target.image.clone().map(|image| (image, at)))
     }
 
-    /// The ticker's part: polls the engine, then asks for the views due a newer frame to be redrawn and
-    /// lets go of copies nobody drew lately.
-    fn tick(&mut self, path: &Path, freed: &mut Vec<Arc<RenderImage>>, redraw: &mut Vec<EntityId>) {
+    /// Polls the engine, then asks for the views due a newer frame to be redrawn.
+    fn poll(&mut self, path: &Path, freed: &mut Vec<Arc<RenderImage>>, redraw: &mut Vec<EntityId>) {
         let Some(player) = &mut self.player else { return };
         if let Err(e) = player.poll() {
             log_error(path, &e);
@@ -414,6 +441,14 @@ impl Entry {
             return;
         }
         redraw.extend(self.viewers.due(player.frames, Instant::now()).into_iter().map(|(_, view)| view));
+    }
+
+    /// The ticker's part: redraws the views of a video nobody drew for `KEEP_ALIVE` and lets go of copies
+    /// nobody drew for `IDLE`.
+    fn sweep(&mut self, freed: &mut Vec<Arc<RenderImage>>, redraw: &mut Vec<EntityId>) {
+        if self.player.is_none() {
+            return;
+        }
         // No new frame (paused, ended, still loading): redrawn now and then, its views keep it.
         if self.drawn.elapsed() >= KEEP_ALIVE {
             redraw.extend(self.viewers.take().into_iter().map(|(_, view)| view));
@@ -524,10 +559,20 @@ pub(crate) struct Player {
 impl Player {
     /// Opens `path` and starts it playing, muted. Call it on the main thread: its engine is used there.
     pub(crate) fn open_here(path: &Path, repeat: bool) -> Result<Self> {
+        Self::open_with(path, repeat, MF_MEDIA_ENGINE_CREATEFLAGS(0))
+    }
+
+    /// `open_here` for a player nobody will hear (take 0): the engine renders no sound and opens no sound device,
+    /// whatever `set_muted` says.
+    pub(crate) fn open_silent(path: &Path, repeat: bool) -> Result<Self> {
+        Self::open_with(path, repeat, MF_MEDIA_ENGINE_FORCEMUTE)
+    }
+
+    fn open_with(path: &Path, repeat: bool, flags: MF_MEDIA_ENGINE_CREATEFLAGS) -> Result<Self> {
         let gpu = gpu()?;
         let url = BSTR::from_wide(&path.as_os_str().encode_wide().collect::<Vec<_>>());
         // SAFETY: plain Media Foundation call with valid arguments.
-        let engine = unsafe { gpu.engine()? };
+        let engine = unsafe { gpu.engine(flags)? };
         // Made first, so an engine that fails below is shut down by `drop`.
         let player = Player {
             engine,
@@ -802,7 +847,7 @@ impl Gpu {
 
     /// A new engine in frame-server mode: frames are copied out with `TransferVideoFrame`, not shown in a
     /// window of its own.
-    unsafe fn engine(&self) -> Result<IMFMediaEngine> {
+    unsafe fn engine(&self, flags: MF_MEDIA_ENGINE_CREATEFLAGS) -> Result<IMFMediaEngine> {
         let mut raw = null_mut();
         // SAFETY: plain Media Foundation calls with valid arguments.
         unsafe {
@@ -811,7 +856,7 @@ impl Gpu {
             attributes.SetUnknown(&MF_MEDIA_ENGINE_CALLBACK, &notify)?;
             attributes.SetUnknown(&MF_MEDIA_ENGINE_DXGI_MANAGER, &self.manager)?;
             attributes.SetUINT32(&MF_MEDIA_ENGINE_VIDEO_OUTPUT_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM.0 as u32)?;
-            Ok(self.factory.CreateInstance(0, &attributes)?)
+            Ok(self.factory.CreateInstance(flags.0 as u32, &attributes)?)
         }
     }
 }
@@ -866,22 +911,3 @@ impl Drop for Com {
     }
 }
 
-/// Windows' timers tick every 15.6 ms unless a process asks for finer: 1 ms while the ticker runs, so
-/// frames aren't late by most of a tick.
-struct FineTimers(bool);
-
-impl FineTimers {
-    fn new() -> Self {
-        // SAFETY: balanced by timeEndPeriod on drop when it succeeds.
-        FineTimers(unsafe { timeBeginPeriod(1) } == TIMERR_NOERROR)
-    }
-}
-
-impl Drop for FineTimers {
-    fn drop(&mut self) {
-        if self.0 {
-            // SAFETY: balances the timeBeginPeriod above.
-            unsafe { timeEndPeriod(1) };
-        }
-    }
-}

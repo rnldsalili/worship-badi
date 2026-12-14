@@ -202,6 +202,11 @@ impl StageControls {
         }
     }
 
+    /// A timer counts: the toolbar's readout ticks.
+    fn running(&self) -> bool {
+        self.service.since.is_some() || self.sermon.since.is_some()
+    }
+
     /// The service timer's text and the sermon timer's text and pace, once started.
     fn readouts(&self, now: Instant) -> (Option<SharedString>, Option<(SharedString, Pace)>) {
         let service = self.service.shown(now).map(|e| elapsed_text(e).into());
@@ -234,14 +239,15 @@ impl Operator {
         let controls = &mut self.stage_controls;
         let timer = if sermon { &mut controls.sermon } else { &mut controls.service };
         timer.toggle(Instant::now());
-        if controls.service.since.is_some() || controls.sermon.since.is_some() {
-            // Replaced rather than kept, so only one runs; it ends once no timer runs.
+        if controls.running() {
+            // Replaced rather than kept, so only one runs; it ends once no timer runs. Only the toolbar shows the
+            // seconds: the stage display ticks itself, and phones count from the start time.
             controls.tick = Some(cx.spawn(async move |this, cx| {
                 loop {
                     cx.background_executor().timer(until_next_second()).await;
                     let running = this.update(cx, |this, cx| {
-                        cx.notify();
-                        this.stage_controls.service.since.is_some() || this.stage_controls.sermon.since.is_some()
+                        this.redraw([Some(&this.panes.toolbar)], cx);
+                        this.stage_controls.running()
                     });
                     if !matches!(running, Ok(true)) {
                         break;
@@ -264,6 +270,9 @@ impl Operator {
     pub(super) fn reset_timer(&mut self, sermon: bool, cx: &mut Context<Self>) {
         let controls = &mut self.stage_controls;
         *(if sermon { &mut controls.sermon } else { &mut controls.service }) = Stopwatch::default();
+        if !controls.running() {
+            controls.tick = None;
+        }
         cx.notify();
     }
 
@@ -434,7 +443,7 @@ impl Operator {
                 .icon(IconName::Timer)
                 .label(label)
                 // Tabular digits: the readout doesn't jitter as the seconds tick.
-                .font_features(FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
+                .font_features(TABULAR.clone())
                 .tooltip(t!(
                     "Timers on the stage display. Click to start or pause the sermon timer (%{keys}); \
                      its target is %{minutes} minutes",
@@ -874,13 +883,32 @@ pub(super) struct StageView {
     operator: WeakEntity<Operator>,
     info: StageInfo,
     clock: SharedString,
-    now_theme: Arc<Theme>,
-    next_theme: Arc<Theme>,
-    /// The "Lyrics, large" layout's slide: as large as fits.
-    large_theme: Arc<Theme>,
+    /// The words, in a view of their own: a clock or timer tick and a message's flash redraw the rest.
+    slides: Entity<StageSlides>,
+    /// How often it looks again (`tick_every`), and the task that does.
+    every: Duration,
     _tick: Task<()>,
+    /// A look is queued for the end of this turn: the operator and `Live` both notify for one slide change.
+    due: bool,
     /// Where the app can't place windows, what the operator moves and fills it with.
     by_hand: Option<crate::output::ByHand>,
+}
+
+/// How often the stage looks again: four times a second while a media time shows, each second while a timer, a
+/// countdown or an item's time left shows, else each minute for the clock (hours and minutes).
+fn tick_every(info: &StageInfo) -> Duration {
+    let seconds = info.service_timer.is_some() || info.sermon_timer.is_some() || info.countdown.is_some();
+    match () {
+        _ if info.media_times.is_some() => Duration::from_millis(250),
+        _ if seconds || info.item_left.is_some() => Duration::from_secs(1),
+        _ => Duration::from_secs(60),
+    }
+}
+
+/// Time until just after the wall clock's next whole minute.
+fn until_next_minute() -> Duration {
+    let into = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    Duration::from_secs(59 - into.as_secs() % 60) + until_next_second()
 }
 
 impl StageView {
@@ -889,15 +917,38 @@ impl StageView {
         if let Some(op) = operator.upgrade() {
             info = op.read(cx).stage_info(cx);
             let live = op.read(cx).live.clone();
-            cx.observe(&op, |this, _, cx| this.refresh(cx)).detach();
-            cx.observe(&live, |this, _, cx| this.refresh(cx)).detach();
+            cx.observe(&op, |this, _, cx| this.refresh_soon(cx)).detach();
+            cx.observe(&live, |this, _, cx| this.refresh_soon(cx)).detach();
         }
-        // Once a second, just after it turns: the clock, and a cleared countdown's time left. Four times
-        // a second while a media time shows: a playing video wakes only the operator's preview.
-        let tick = cx.spawn(async move |this, cx| {
+        let every = tick_every(&info);
+        let slides = cx.new(|_| StageSlides {
+            shown: Slides::of(&info),
+            now_theme: stage_theme(0xffffff, true, 24.),
+            next_theme: stage_theme(DIM, false, 24.),
+            large_theme: stage_theme(0xffffff, true, 45.),
+        });
+        Self {
+            operator,
+            info,
+            clock: time_of_day(crate::platform::now()).into(),
+            slides,
+            every,
+            _tick: Self::tick(every, cx),
+            due: false,
+            by_hand: None,
+        }
+    }
+
+    /// Looks again every `every`, just after the second (or minute) turns: the clock, timers, and a cleared
+    /// countdown's time left. A playing video wakes only the operator's preview.
+    fn tick(every: Duration, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
             loop {
-                let media = this.read_with(cx, |this, _| this.info.media_times.is_some()).unwrap_or(false);
-                let wait = if media { until_next_second().min(Duration::from_millis(250)) } else { until_next_second() };
+                let wait = match every.as_secs() {
+                    60 => until_next_minute(),
+                    1 => until_next_second(),
+                    _ => until_next_second().min(every),
+                };
                 cx.background_executor().timer(wait).await;
                 let ticked = this.update(cx, |this, cx| {
                     let clock: SharedString = time_of_day(crate::platform::now()).into();
@@ -911,17 +962,21 @@ impl StageView {
                     break;
                 }
             }
-        });
-        Self {
-            operator,
-            info,
-            clock: time_of_day(crate::platform::now()).into(),
-            now_theme: stage_theme(0xffffff, true, 24.),
-            next_theme: stage_theme(DIM, false, 24.),
-            large_theme: stage_theme(0xffffff, true, 45.),
-            _tick: tick,
-            by_hand: None,
+        })
+    }
+
+    /// `refresh` once at the end of this turn, however many notifies asked for it.
+    fn refresh_soon(&mut self, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.due, true) {
+            return;
         }
+        let view = cx.entity().downgrade();
+        cx.defer(move |cx| {
+            _ = view.update(cx, |this, cx| {
+                this.due = false;
+                this.refresh(cx);
+            });
+        });
     }
 
     /// Redraws only when what it shows changed: the operator notifies for every change of its own
@@ -929,10 +984,22 @@ impl StageView {
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let Some(op) = self.operator.upgrade() else { return };
         let info = op.read(cx).stage_info(cx);
-        if info != self.info {
-            self.info = info;
-            cx.notify();
+        if info == self.info {
+            return;
         }
+        let slides = Slides::of(&info);
+        self.slides.update(cx, |this, cx| {
+            if this.shown != slides {
+                this.shown = slides;
+                cx.notify();
+            }
+        });
+        let every = tick_every(&info);
+        if every != self.every {
+            (self.every, self._tick) = (every, Self::tick(every, cx));
+        }
+        self.info = info;
+        cx.notify();
     }
 }
 
@@ -947,26 +1014,14 @@ impl Render for StageView {
         // Sizes are shares of the window's height, so it reads the same on any screen.
         let vh = f32::from(viewport.height) / 100.;
         let info = &self.info;
-        let slide = |live: &Live, theme: &Arc<Theme>, height: f32, window: &mut Window| {
-            let (text, group, theme) = (live.text.clone(), live.group.clone(), theme.clone());
-            let live = Live { text, group, prose: live.prose, theme, ..Live::default() };
-            let area = size(viewport.width, px(height * vh));
-            div().flex_none().h(area.height).child(render_text(&live, area, window))
-        };
         let now_line = joined([&info.title, &info.section]);
         let badge = badge(info).map(|badge| match badge {
             "black" => (t!("BLACK"), rgb(0x525252), white()),
             "logo" => (t!("LOGO"), rgb(0x2563eb), white()),
             _ => (t!("CLEARED"), rgb(0xfbbf24), black()),
         });
-        let pace_color = |pace: Pace| match pace {
-            Pace::OnTime => white(),
-            Pace::Closing => rgb(AMBER).into(),
-            Pace::Over => rgb(RED).into(),
-        };
         let (timer, clock) = (info.layout == StageLayout::Timer, self.clock.clone());
-        let bar = |height: f32| h_flex().flex_none().h(px(height * vh)).px(px(2. * vh)).gap(px(2. * vh));
-        let header = bar(8.)
+        let header = bar(8., vh)
             // The pulpit's Timer layout leaves the words out.
             .child(div().flex_1().min_w_0().truncate().text_color(white()).when(!timer, |d| d.child(now_line)))
             .when_some(badge, |d, (text, bg, fg)| {
@@ -997,7 +1052,7 @@ impl Render for StageView {
             .when(!timer, |d| d.child(div().font_weight(FontWeight::BOLD).text_color(white()).child(clock.clone())));
         // Shown large, flashing between amber and white for its first seconds (steady with Reduce
         // Motion, which `with_animation` honours by drawing the end state).
-        let message_h = if info.message.is_some() { 14. } else { 0. };
+        let message_h = if info.message.is_some() { MESSAGE_H } else { 0. };
         let banner = info.message.clone().map(|(text, n)| {
             div()
                 .flex_none()
@@ -1011,21 +1066,11 @@ impl Render for StageView {
                 .text_size(px(5.5 * vh))
                 .font_weight(FontWeight::BOLD)
                 .child(div().text_center().line_clamp(2).child(text))
-                .with_animation(("stage-message", n), Animation::new(FLASH), |d, delta| {
+                .with_animation(("stage-message", n), Animation::new(FLASH).with_max_fps(30.), |d, delta| {
                     // Three on-off cycles, ending steady amber.
                     if (delta * 6.).ceil() as u32 % 2 == 1 { d.bg(white()) } else { d.bg(rgb(AMBER)) }
                 })
         });
-        let next_bar = |d: Div| {
-            d.border_t_1()
-                .border_color(rgb(0x404040))
-                .text_size(px(3. * vh))
-                .child(div().flex_none().font_weight(FontWeight::BOLD).child(t!("NEXT")))
-                .child(div().flex_1().min_w_0().truncate().child(info.next_section.clone()))
-                .when(!info.next_item.is_empty(), |d| {
-                    d.child(div().min_w_0().truncate().child(t!("Then: %{item}", item = info.next_item)))
-                })
-        };
         let page = v_flex()
             .size_full()
             .relative()
@@ -1034,43 +1079,7 @@ impl Render for StageView {
             .text_size(px(3.6 * vh))
             .text_color(rgb(DIM))
             .child(header);
-        // The words end the side margin (2 vh) above the bottom edge, out of the last slide's height.
-        let edge = || div().flex_none().h(px(2. * vh));
         let page = match info.layout {
-            StageLayout::Lyrics => page
-                .children(banner)
-                .child(slide(&info.now, &self.now_theme, 60. - message_h, window))
-                .child(next_bar(bar(6.)))
-                .child(slide(&info.next, &self.next_theme, 24., window))
-                .child(edge()),
-            StageLayout::Large => page
-                .children(banner)
-                .child(slide(&info.now, &self.large_theme, 90. - message_h, window))
-                .child(edge()),
-            StageLayout::Chords => {
-                // Slides without chords (a passage, a custom slide) look as in the Lyrics layout.
-                let chart = |text: &SharedString, live: &Live, now: bool, height: f32, window: &mut Window| {
-                    let (theme, color, max) =
-                        if now { (&self.now_theme, 0xffffff, 9.) } else { (&self.next_theme, DIM, 6.) };
-                    if !crate::chords::has_chords(text) {
-                        return slide(live, theme, height, window);
-                    }
-                    chord_chart::chord_chart(text, size(viewport.width, px(height * vh)), max * vh, color, now)
-                };
-                page.children(banner)
-                    .child(chart(&info.now_chords, &info.now, true, 60. - message_h, window))
-                    .child(next_bar(bar(6.)))
-                    .child(chart(&info.next_chords, &info.next, false, 24., window))
-                    .child(edge())
-            }
-            StageLayout::NextUp => {
-                let half = (84. - message_h) / 2.;
-                page.children(banner)
-                    .child(slide(&info.now, &self.now_theme, half, window))
-                    .child(next_bar(bar(6.)))
-                    .child(slide(&info.next, &self.next_theme, half, window))
-                    .child(edge())
-            }
             StageLayout::Timer => {
                 let readout = |label: &'static str, text: SharedString, color: Hsla| {
                     v_flex()
@@ -1095,6 +1104,9 @@ impl Render for StageView {
                 )
                 .children(banner)
             }
+            // Drawn fresh while assistive technology is on: a reused view drops out of its tree (`cached_pane`).
+            _ if window.is_a11y_active() => page.children(banner).child(self.slides.clone()),
+            _ => page.children(banner).child(self.slides.clone().cached(StyleRefinement::default().w_full().flex_1())),
         };
         let drawn = page.children(captions);
         match &self.by_hand {
@@ -1104,13 +1116,143 @@ impl Render for StageView {
     }
 }
 
+/// The stage message's height, in hundredths of the window's height.
+const MESSAGE_H: f32 = 14.;
+
+/// A stage row `height` hundredths of the window's height (`vh` points each) tall.
+fn bar(height: f32, vh: f32) -> Div {
+    h_flex().flex_none().h(px(height * vh)).px(px(2. * vh)).gap(px(2. * vh))
+}
+
+fn pace_color(pace: Pace) -> Hsla {
+    match pace {
+        Pace::OnTime => white(),
+        Pace::Closing => rgb(AMBER).into(),
+        Pace::Over => rgb(RED).into(),
+    }
+}
+
+/// What the stage's words show: the slides now and next with their chords, and the NEXT bar's labels.
+#[derive(Clone, Default, PartialEq)]
+struct Slides {
+    layout: StageLayout,
+    now: Live,
+    next: Live,
+    now_chords: SharedString,
+    next_chords: SharedString,
+    next_section: SharedString,
+    next_item: SharedString,
+    /// A stage message takes its share of the height.
+    message: bool,
+}
+
+impl Slides {
+    fn of(info: &StageInfo) -> Self {
+        Self {
+            layout: info.layout,
+            now: info.now.clone(),
+            next: info.next.clone(),
+            now_chords: info.now_chords.clone(),
+            next_chords: info.next_chords.clone(),
+            next_section: info.next_section.clone(),
+            next_item: info.next_item.clone(),
+            message: info.message.is_some(),
+        }
+    }
+}
+
+/// The stage's words under its header, laid out again only when they change.
+struct StageSlides {
+    shown: Slides,
+    now_theme: Arc<Theme>,
+    next_theme: Arc<Theme>,
+    /// The "Lyrics, large" layout's slide: as large as fits.
+    large_theme: Arc<Theme>,
+}
+
+impl Render for StageSlides {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let viewport = window.viewport_size();
+        let vh = f32::from(viewport.height) / 100.;
+        let info = &self.shown;
+        let message_h = if info.message { MESSAGE_H } else { 0. };
+        let slide = |live: &Live, theme: &Arc<Theme>, height: f32, window: &mut Window| {
+            let (text, group, theme) = (live.text.clone(), live.group.clone(), theme.clone());
+            let live = Live { text, group, prose: live.prose, theme, ..Live::default() };
+            let area = size(viewport.width, px(height * vh));
+            div().flex_none().h(area.height).child(render_text(&live, area, window))
+        };
+        let next_bar = |d: Div| {
+            d.border_t_1()
+                .border_color(rgb(0x404040))
+                .text_size(px(3. * vh))
+                .child(div().flex_none().font_weight(FontWeight::BOLD).child(t!("NEXT")))
+                .child(div().flex_1().min_w_0().truncate().child(info.next_section.clone()))
+                .when(!info.next_item.is_empty(), |d| {
+                    d.child(div().min_w_0().truncate().child(t!("Then: %{item}", item = info.next_item)))
+                })
+        };
+        // The words end the side margin (2 vh) above the bottom edge, out of the last slide's height.
+        let edge = || div().flex_none().h(px(2. * vh));
+        let page = v_flex().size_full();
+        match info.layout {
+            StageLayout::Lyrics => page
+                .child(slide(&info.now, &self.now_theme, 60. - message_h, window))
+                .child(next_bar(bar(6., vh)))
+                .child(slide(&info.next, &self.next_theme, 24., window))
+                .child(edge()),
+            StageLayout::Large => {
+                page.child(slide(&info.now, &self.large_theme, 90. - message_h, window)).child(edge())
+            }
+            StageLayout::Chords => {
+                // Slides without chords (a passage, a custom slide) look as in the Lyrics layout.
+                let chart = |text: &SharedString, live: &Live, now: bool, height: f32, window: &mut Window| {
+                    let (theme, color, max) =
+                        if now { (&self.now_theme, 0xffffff, 9.) } else { (&self.next_theme, DIM, 6.) };
+                    if !crate::chords::has_chords(text) {
+                        return slide(live, theme, height, window);
+                    }
+                    chord_chart::chord_chart(text, size(viewport.width, px(height * vh)), max * vh, color, now)
+                };
+                page.child(chart(&info.now_chords, &info.now, true, 60. - message_h, window))
+                    .child(next_bar(bar(6., vh)))
+                    .child(chart(&info.next_chords, &info.next, false, 24., window))
+                    .child(edge())
+            }
+            StageLayout::NextUp => {
+                let half = (84. - message_h) / 2.;
+                page.child(slide(&info.now, &self.now_theme, half, window))
+                    .child(next_bar(bar(6., vh)))
+                    .child(slide(&info.next, &self.next_theme, half, window))
+                    .child(edge())
+            }
+            // Drawn by the stage view itself: clock and timers.
+            StageLayout::Timer => page,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        Pace, StageLayout, Stopwatch, elapsed_text, item_left_text, sermon_minutes, sermon_text, stage_screen, time_of_day,
-        until_next_second,
+        Pace, StageInfo, StageLayout, Stopwatch, elapsed_text, item_left_text, sermon_minutes, sermon_text, stage_screen,
+        tick_every, time_of_day, until_next_minute, until_next_second,
     };
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn the_stage_wakes_each_minute_with_only_the_clock() {
+        let info = StageInfo::default();
+        assert_eq!(tick_every(&info), secs(60));
+        let timer = StageInfo { sermon_timer: Some(("1:00".into(), Pace::OnTime)), ..StageInfo::default() };
+        assert_eq!(tick_every(&timer), secs(1));
+        let left = StageInfo { item_left: Some(("1:00 left".into(), Pace::OnTime)), ..StageInfo::default() };
+        assert_eq!(tick_every(&left), secs(1));
+        let media = StageInfo { media_times: Some("0:12".into()), ..timer };
+        assert_eq!(tick_every(&media), Duration::from_millis(250));
+        let wait = until_next_minute();
+        assert!(wait > Duration::from_millis(5) && wait <= secs(61), "{wait:?}");
+    }
 
     const fn secs(s: u64) -> Duration {
         Duration::from_secs(s)

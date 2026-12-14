@@ -17,6 +17,11 @@ pub const PRINT: bool = true;
 /// The family hand-outs print in; cosmic-text falls back through the installed fonts without it.
 pub const UI_FONT_FAMILY: &str = "Noto Sans";
 
+/// No known place for `UI_FONT_FAMILY`'s files: a print reads every installed font.
+pub fn print_font_files() -> Vec<std::path::PathBuf> {
+    vec![]
+}
+
 /// Keys as Ctrl+Shift+O and neutral words, as on Windows.
 pub const MAC_CONVENTIONS: bool = false;
 
@@ -133,7 +138,22 @@ pub fn cover_screen(_window: &Window) {}
 
 pub fn keep_aspect(_window: &Window) {}
 
-pub fn keep_drawing(_window: &Window, _cx: &App) {}
+/// Would keep the display awake while an output shows; nothing here knows how.
+pub struct DisplayAwake;
+
+impl DisplayAwake {
+    pub fn new() -> Self {
+        DisplayAwake
+    }
+}
+
+pub fn keep_drawing<T: 'static>(
+    _window: &Window,
+    _cx: &mut App,
+    _source: &Entity<T>,
+    _busy: impl Fn(&T, std::time::Duration, &App) -> bool + 'static,
+) {
+}
 
 /// Leaves the badge as GPUI opens it; `size` is its wanted logical size.
 pub fn borderless(_window: &Window, _size: Size<Pixels>) {}
