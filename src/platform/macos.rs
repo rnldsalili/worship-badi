@@ -32,6 +32,15 @@ pub const MAC_CONVENTIONS: bool = true;
 /// Whether `places_windows` can be false here, so the shortcuts sheet lists the keys of a window placed by hand.
 pub const BY_HAND: bool = false;
 
+/// Whether `std::fs::copy` of a file with this metadata gives an ordinary file the app can rename and delete
+/// (`db::import_media`'s fast copy); else it copies the bytes alone.
+pub fn copies_plainly(meta: &std::fs::Metadata) -> bool {
+    use std::os::macos::fs::MetadataExt;
+    // The copy carries the BSD flags: a Finder lock (`uchg`, also a FAT stick's read-only bit) would lock it, and
+    // `hidden` would hide it. Only UF_COMPRESSED and UF_TRACKED, which change neither, are ordinary.
+    meta.st_flags() & !(0x20 | 0x40) == 0
+}
+
 // ---- language, dates and times --------------------------------------------------------------
 
 /// The Mac's preferred languages as BCP 47 tags, most preferred first; a language set for this

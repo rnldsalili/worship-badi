@@ -1408,7 +1408,9 @@ pub fn import_media(dir: &Path, src: &Path) -> Result<PathBuf> {
     use std::io::ErrorKind;
     let stem = src.file_stem().map_or("media".into(), |s| s.to_string_lossy());
     let ext = src.extension().map_or(String::new(), |e| format!(".{}", e.to_string_lossy()));
-    drop(std::fs::File::open(src).with_context(|| format!("can't open {}", src.display()))?);
+    let mut from = std::fs::File::open(src).with_context(|| format!("can't open {}", src.display()))?;
+    // A locked or hidden file would make a locked or hidden copy (`fs::copy` carries such flags): bytes alone for it.
+    let fast = from.metadata().is_ok_and(|m| crate::platform::copies_plainly(&m));
     for n in 1.. {
         let name = if n == 1 { format!("{stem}{ext}") } else { format!("{stem}-{n}{ext}") };
         let path = dir.join(&name);
@@ -1420,12 +1422,25 @@ pub fn import_media(dir: &Path, src: &Path) -> Result<PathBuf> {
         }
         // `fs::copy` (a clone on APFS, a kernel copy elsewhere) into a new name beside it, as only a new name gets
         // a clone, then over the claimed name. With the claimed file's permissions, not a read-only source's.
-        let tmp = dir.join(format!(".{name}.import"));
-        let copied = std::fs::copy(src, &tmp)
-            .and_then(|_| std::fs::set_permissions(&tmp, std::fs::metadata(&path)?.permissions()))
-            .and_then(|()| std::fs::rename(&tmp, &path));
+        if fast {
+            let tmp = dir.join(format!(".{name}.import"));
+            let copied = std::fs::copy(src, &tmp)
+                .and_then(|_| std::fs::set_permissions(&tmp, std::fs::metadata(&path)?.permissions()))
+                .and_then(|()| std::fs::rename(&tmp, &path));
+            match copied {
+                Ok(()) => return Ok(path),
+                Err(e) => {
+                    log::warn!("can't copy {} fast, copying it byte by byte: {e}", src.display());
+                    let _ = std::fs::remove_file(&tmp);
+                }
+            }
+        }
+        let copied = std::fs::OpenOptions::new()
+            .write(true)
+            .truncate(true)
+            .open(&path)
+            .and_then(|mut to| std::io::copy(&mut from, &mut to));
         if let Err(e) = copied {
-            let _ = std::fs::remove_file(&tmp);
             let _ = std::fs::remove_file(&path);
             return Err(e).with_context(|| format!("can't copy {}", src.display()));
         }
@@ -2542,6 +2557,39 @@ mod tests {
         db.save_song(&s)?;
         assert_eq!(db.search_songs("")?, vec![s]);
         Ok(())
+    }
+
+    #[test]
+    fn import_media_takes_a_locked_file() -> Result<()> {
+        // A Mac's Finder lock (`uchg`), which a FAT stick's read-only bit also reads as; `chflags` is the Mac's.
+        if !crate::platform::MAC_CONVENTIONS {
+            return Ok(());
+        }
+        let chflags = |flag: &str, path: &Path| std::process::Command::new("chflags").arg(flag).arg(path).status();
+        let db = Db::open_in_memory()?;
+        let src_dir = std::env::temp_dir().join(format!("worship-badi-locked-{}", std::process::id()));
+        std::fs::create_dir_all(&src_dir)?;
+        let src = src_dir.join("locked.mp4");
+        std::fs::write(&src, b"frames")?;
+        assert!(chflags("uchg", &src)?.success());
+        let imported = (|| -> Result<()> {
+            let copy = import_media(&db.media_dir(), &src)?;
+            assert_eq!(std::fs::read(&copy)?, b"frames");
+            assert!(!std::fs::metadata(&copy)?.permissions().readonly());
+            // Nothing beside it, and an ordinary file the library can rename and delete.
+            assert_eq!(std::fs::read_dir(db.media_dir())?.count(), 1);
+            let moved = copy.with_file_name("moved.mp4");
+            std::fs::rename(&copy, &moved)?;
+            std::fs::remove_file(&moved)?;
+            Ok(())
+        })();
+        // Unlocked whatever happened, so the folders can go.
+        for entry in std::fs::read_dir(db.media_dir())?.chain(std::fs::read_dir(&src_dir)?) {
+            chflags("nouchg", &entry?.path())?;
+        }
+        std::fs::remove_dir_all(db.media_dir())?;
+        std::fs::remove_dir_all(src_dir)?;
+        imported
     }
 
     #[test]

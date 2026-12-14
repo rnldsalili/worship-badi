@@ -51,6 +51,14 @@ pub const MAC_CONVENTIONS: bool = false;
 /// Whether `places_windows` can be false here, so the shortcuts sheet lists the keys of a window placed by hand.
 pub const BY_HAND: bool = false;
 
+/// Whether `std::fs::copy` of a file with this metadata gives an ordinary file the app can rename and delete
+/// (`db::import_media`'s fast copy); else it copies the bytes alone.
+pub fn copies_plainly(meta: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    // The copy carries the attributes: FILE_ATTRIBUTE_HIDDEN and _SYSTEM. Read-only is reset after it.
+    meta.file_attributes() & (0x2 | 0x4) == 0
+}
+
 // ---- language, dates and times --------------------------------------------------------------
 
 /// The user's preferred display languages as BCP 47 tags, most preferred first.
