@@ -895,9 +895,11 @@ pub(super) struct StageView {
 }
 
 /// How often the stage looks again: four times a second while a media time shows, each second while a timer, a
-/// countdown or an item's time left shows, else each minute for the clock (hours and minutes).
+/// countdown or an item's time left shows (or a live video, whose time left comes once its player knows its
+/// length), else each minute for the clock (hours and minutes).
 fn tick_every(info: &StageInfo) -> Duration {
-    let seconds = info.service_timer.is_some() || info.sermon_timer.is_some() || info.countdown.is_some();
+    let video = info.now.media.as_ref().is_some_and(|m| m.sound().is_some());
+    let seconds = info.service_timer.is_some() || info.sermon_timer.is_some() || info.countdown.is_some() || video;
     match () {
         _ if info.media_times.is_some() => Duration::from_millis(250),
         _ if seconds || info.item_left.is_some() => Duration::from_secs(1),
@@ -1238,6 +1240,9 @@ mod tests {
         Pace, StageInfo, StageLayout, Stopwatch, elapsed_text, item_left_text, sermon_minutes, sermon_text, stage_screen,
         tick_every, time_of_day, until_next_minute, until_next_second,
     };
+    use crate::media::{Shown, Source};
+    use crate::output::Live;
+    use std::sync::Arc;
     use std::time::{Duration, Instant};
 
     #[test]
@@ -1250,6 +1255,10 @@ mod tests {
         assert_eq!(tick_every(&left), secs(1));
         let media = StageInfo { media_times: Some("0:12".into()), ..timer };
         assert_eq!(tick_every(&media), Duration::from_millis(250));
+        // A live video before its player reports a length: its time left comes within a second.
+        let video = Shown { name: "clip".into(), source: Source::Video("clip.mp4".into()), fill: true, repeat: false, take: 1 };
+        let playing = StageInfo { now: Live { media: Some(Arc::new(video)), ..Live::default() }, ..StageInfo::default() };
+        assert_eq!(tick_every(&playing), secs(1));
         let wait = until_next_minute();
         assert!(wait > Duration::from_millis(5) && wait <= secs(61), "{wait:?}");
     }
