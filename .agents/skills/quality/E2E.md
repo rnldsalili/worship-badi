@@ -38,6 +38,8 @@ Every command but the last three takes `--session NAME`, so several apps can run
 | `window` | The output is an ordinary window titled *QA Output*, so `output` opens one without a second display |
 | `display` | The output follows a display, titled *QA Output*: on the only display a 960×540 window |
 | `video` | A looping test clip (needs `ffmpeg`) as the song theme's background; not in `all` |
+| `short_video` | `video` with a half-second clip; not in `all` |
+| `lobby` | Two capture windows in one place: *QA Second* (Full look), then *QA Output* over it with a look that shows no media; not in `all` |
 | `grid` | Slides as a grid of thumbnails (`slide_view`); not in `all` |
 | `logo` | A logo theme, so `logo` has something to show |
 | `overlay` | A corner overlay image, so `overlay` has something to show |

@@ -89,8 +89,9 @@ impl<V: Copy + PartialEq> Viewers<V> {
     }
 }
 
-/// A looping background no view has drawn for this long, only kept (Black or media covers it), is paused.
-pub const HOLD: Duration = Duration::from_millis(500);
+/// A looping background no view has drawn for this long, only kept (Black or media covers it), is paused. Longer
+/// than the once-a-second redraw of a macOS output's video layer (`KEEP_ALIVE`), which still draws it.
+pub const HOLD: Duration = Duration::from_millis(1500);
 
 /// Pausing a looping background (take 0, silent) that views only keep, and playing it on from there
 /// when one draws it again: under Black or a picture nothing decodes it.
