@@ -110,7 +110,7 @@ fn current_frame(
     let players = cx.default_global::<Players>();
     let key = players.key(path, take);
     let loud = players.sound.as_ref() == Some(&key);
-    let entry = players.map.entry(key).or_insert_with_key(|(path, _)| {
+    let entry = players.map.entry(key.clone()).or_insert_with_key(|(path, _)| {
         let player = Player::open_here(path, repeat);
         Entry { player: player.inspect_err(|e| log_error(path, e)).ok(), drawn: Instant::now() }
     });
@@ -124,21 +124,48 @@ fn current_frame(
         return None;
     }
     let frame = player.frame.clone();
-    // One wake-up per view: redraws in between (other videos, other windows) don't add timers.
-    let due = Instant::now() + player.next_frame_in().max(soonest);
     let view = (window.window_handle().window_id(), window.current_view());
-    let wake = players.wakes.get(&view).is_none_or(|&pending| due < pending);
-    if wake {
-        players.wakes.insert(view, due);
+    // Drawn and playing: the window's own frames look for the next video frame (`watch`), so it is drawn at the
+    // refresh it is due at, and the view wakes once per video frame with no timer in between.
+    let watched = soonest.is_zero() && !player.paused && !player.ended;
+    let wait = player.next_frame_in().max(soonest);
+    let frames = player.frames;
+    let watch_key = (view, key);
+    if watched {
+        if players.watching.insert(watch_key.clone(), frames).is_none() {
+            watch(watch_key, window);
+        }
+    } else {
+        players.watching.remove(&watch_key);
+        // One wake-up per view: redraws in between (other videos, other windows) don't add timers.
+        let due = Instant::now() + wait;
+        if players.wakes.get(&view).is_none_or(|&pending| due < pending) {
+            players.wakes.insert(view, due);
+            wake_at(view, due, cx);
+        }
     }
-    let sweep = !std::mem::replace(&mut players.sweeping, true);
-    if wake {
-        wake_at(view, due, cx);
-    }
-    if sweep {
+    let players = cx.global_mut::<Players>();
+    if !std::mem::replace(&mut players.sweeping, true) {
         sweep_idle(cx);
     }
     frame
+}
+
+/// On each of the view's window frames, looks for a new frame of the player it showed, and redraws the view when there
+/// is one (or the player paused, ended, failed or went).
+fn watch(watched: (ViewId, PlayerKey), window: &Window) {
+    window.on_next_frame(move |window, cx| {
+        let players = cx.global_mut::<Players>();
+        let Some(&seen) = players.watching.get(&watched) else { return };
+        let player = players.map.get_mut(&watched.1).and_then(|e| e.player.as_mut());
+        let waiting = player.is_some_and(|p| p.poll().is_ok() && p.frames == seen && !p.paused && !p.ended);
+        if waiting {
+            watch(watched, window);
+        } else {
+            players.watching.remove(&watched);
+            cx.notify(watched.0.1);
+        }
+    });
 }
 
 /// Redraws `view` at `due`, unless an earlier wake-up has replaced this one.
@@ -180,6 +207,10 @@ fn sweep_idle(cx: &mut App) {
     .detach();
 }
 
+type ViewId = (WindowId, EntityId);
+/// Canonical path and take (0 = backgrounds).
+type PlayerKey = (PathBuf, u64);
+
 #[derive(Default)]
 struct Players {
     /// By canonical path and take (0 = backgrounds).
@@ -187,8 +218,10 @@ struct Players {
     /// The player `set_sound` let make a sound.
     sound: Option<(PathBuf, u64)>,
     sweeping: bool,
-    /// When each view showing a video is next redrawn.
+    /// When each view showing a paused, ended or kept video is next redrawn.
     wakes: HashMap<(WindowId, EntityId), Instant>,
+    /// Views showing a playing video, by view and player, each with the player's frame count when it last drew (`watch`).
+    watching: HashMap<(ViewId, PlayerKey), u64>,
     /// Each path asked for, canonical: views ask at the frame rate, and resolving a path reads the disk.
     canonical: HashMap<PathBuf, PathBuf>,
 }
@@ -230,6 +263,8 @@ pub(crate) struct Player {
     mtm: MainThreadMarker,
     /// The newest frame, kept so every window draws the same one.
     pub(crate) frame: Option<CFRetained<CVPixelBuffer>>,
+    /// Frames taken so far.
+    frames: u64,
     /// When the frame after it is due.
     next_frame: Instant,
     /// Seconds per frame, once the video's frame rate is known.
@@ -277,6 +312,7 @@ impl Player {
             attributes,
             mtm,
             frame: None,
+            frames: 0,
             next_frame: Instant::now(),
             period: None,
             repeat,
@@ -331,6 +367,7 @@ impl Player {
                 && let Some(frame) = output.copyPixelBufferForItemTime_itemTimeForDisplay(time, &mut shown)
             {
                 self.frame = Some(frame.into());
+                self.frames += 1;
                 // The next frame is due one period after this one was; timed from the video's
                 // clock, so late redraws don't add up.
                 let period = self.frame_period(&item);
