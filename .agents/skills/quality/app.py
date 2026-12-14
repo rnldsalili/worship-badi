@@ -1407,10 +1407,79 @@ def s_remote_tools(t: Run) -> None:
         t.expect(message=None, overlay=False, locked=True)
 
 
+def s_remote_themes(t: Run) -> None:
+    """A phone chooses themes (docs/features/remote-tabs.md#themes): the theme for songs and for Bible passages restyle
+    the live slide; a service song item's own theme is saved with the service and never with the song; a song from
+    the library or a passage has no item theme; the output lock and an unknown theme are refused."""
+    t.start('songs,bible,service,remote')
+    address = remote_address(t)
+    ok = lambda body: phone(address, body)
+    with phone_stream(address) as signed_in:
+        latest = {}
+
+        def kept(stream):
+            # The newest of each event: an event comes only when it changed, so one waited for may be the one before.
+            for name, data in stream:
+                latest[name] = json.loads(data)
+                yield name, data
+        stream = kept(events(signed_in))
+        service = until(t, stream, 'service', lambda s: len([r for r in s['rows'] if r['number']]) == 4)
+        rows = {row['title']: row['id'] for row in service['rows']}
+        themes = until(t, stream, 'themes', lambda s: len(s['themes']) == 3)
+        named = {name: id for id, name in themes['themes']}
+        t.step = 'theme for songs'
+        t.check(themes['item'] is None and themes['song'] == themes['bible'] == named['Default'], f'{themes}')
+        t.do('song/Amazing Grace', 'next', item_title='Amazing Grace', live_ix=0, theme_name='Default')
+        t.check(ok({'cmd': 'song_theme', 'theme': named['Light']}) == (200, {'ok': True}), 'the song theme was refused')
+        t.app.wait({'theme_name': 'Light'})
+        until(t, stream, 'themes', lambda s: s['song'] == named['Light'])
+        status, answer = ok({'cmd': 'song_theme', 'theme': 999999})
+        t.check(answer == {'ok': False, 'error': 'not_found'}, f'an unknown theme got {status} {answer}')
+        # A library song has no item to choose for.
+        status, answer = ok({'cmd': 'item_theme', 'id': rows['Amazing Grace'], 'version': service['version'], 'theme': None})
+        t.check(answer == {'ok': False, 'error': 'stale'}, f'a library song\'s item theme got {status} {answer}')
+        t.expect(theme_name='Light')
+        t.step = 'the song item\'s theme'
+        t.do('item/1', 'next', item_title='Amazing Grace', live_ix=0, theme_name='Light')
+        themes = until(t, stream, 'themes', lambda s: (s['item'] or {}).get('id') == rows['Amazing Grace'])
+        t.check(themes['item']['theme'] is None and themes['item']['own'] == "The song's theme", f'{themes["item"]}')
+        body = {'cmd': 'item_theme', 'id': rows['Amazing Grace'], 'version': service['version'], 'theme': named['Lower third']}
+        t.check(ok(body) == (200, {'ok': True}), 'the item theme was refused')
+        t.app.wait({'theme_name': 'Lower third'})
+        until(t, stream, 'themes', lambda s: (s['item'] or {}).get('theme') == named['Lower third'])
+        # Saved with the service: loaded again it has it; the library song still follows the theme for songs.
+        t.do('item/3', item_title='Welcome')
+        t.do('item/1', 'next', item_title='Amazing Grace', live_ix=0, theme_name='Lower third')
+        t.do('song/Amazing Grace', 'next', item_title='Amazing Grace', live_ix=0, theme_name='Light')
+        t.step = 'a custom slide\'s theme'
+        t.do('item/3', 'next', item_title='Welcome', live_ix=0, theme_name='Light')
+        themes = until(t, stream, 'themes', lambda s: (s['item'] or {}).get('id') == rows['Welcome'])
+        t.check(themes['item']['own'] == 'Default (Light)', f'{themes["item"]}')
+        body = {'cmd': 'item_theme', 'id': rows['Welcome'], 'version': latest['service']['version'], 'theme': named['Default']}
+        t.check(ok(body) == (200, {'ok': True}), 'the custom slide\'s theme was refused')
+        t.app.wait({'theme_name': 'Default'})
+        t.step = 'theme for Bible passages'
+        t.do('bible/jn 3:16', 'next', item_title='John 3', live_ix=0, theme_name='Default')
+        until(t, stream, 'themes', lambda s: s['item'] is None)
+        status, answer = ok({'cmd': 'item_theme', 'id': rows['Welcome'], 'version': latest['service']['version'], 'theme': None})
+        t.check(answer == {'ok': False, 'error': 'stale'}, f'an item theme with a passage loaded got {status} {answer}')
+        t.expect(theme_name='Default')
+        t.check(ok({'cmd': 'bible_theme', 'theme': named['Lower third']}) == (200, {'ok': True}), 'the Bible theme was refused')
+        t.app.wait({'theme_name': 'Lower third'})
+        until(t, stream, 'themes', lambda s: s['bible'] == named['Lower third'])
+        t.step = 'locked'
+        t.do('lock', locked=True)
+        for body in ({'cmd': 'bible_theme', 'theme': named['Light']}, {'cmd': 'song_theme', 'theme': named['Default']}):
+            status, answer = ok(body)
+            t.check(answer == {'ok': False, 'error': 'locked'}, f'{body} while locked got {status} {answer}')
+        t.expect(theme_name='Lower third', locked=True)
+
+
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
     s_song_slides, s_slide_keys, s_black_clear, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
     s_output_window, s_stage_display, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
+    s_remote_themes,
     s_package_import, s_restart, s_bad_command, s_quit_clean,
 )}
 

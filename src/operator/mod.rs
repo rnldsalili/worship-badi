@@ -499,14 +499,10 @@ impl Operator {
             }
         } else if self.custom.is_some() {
             self.choose_item_theme(id, window, cx);
-        } else if let Some(id) = id
-            && self.report(self.db.set_setting("bible_theme", &id.to_string()), window, cx).is_some()
-        {
+        } else if let Some(id) = id {
             // The prefs observer restyles.
-            self.prefs.update(cx, |prefs, cx| {
-                prefs.bible_theme = Some(id);
-                cx.notify();
-            });
+            let used = crate::library::use_theme(&self.db, &self.prefs, "bible_theme", id, cx);
+            self.report(used, window, cx);
         }
     }
 

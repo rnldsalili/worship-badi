@@ -1,7 +1,8 @@
 /* The Tools tab: the sermon and service timers (start, pause, reset; they tick here from the `stage` event, no
    message per second), the message to the stage (typed, a preset, Clear), the saved audience messages (tap to show,
-   Hide) and the overlay and captions. Draws `stage` (timers, the stage message) and `tools` (the rest). What the
-   audience sees is marked data-shows: the output lock refuses it; timers and the stage message work while locked. */
+   Hide), the overlay and captions, and which theme the loaded service item, songs and Bible passages use. Draws `stage`
+   (timers, the stage message), `tools` and `themes`. What the audience sees is marked data-shows: the output lock
+   refuses it; timers and the stage message work while locked. */
 (function () {
   'use strict';
   var R = window.Remote, t = R.t, el = R.el;
@@ -79,8 +80,18 @@
     screen.appendChild(row);
     screen.appendChild(nodes.overlayNote = el('p', 'tools-note', t('No overlay image yet. Choose one in Settings → Outputs → Overlay.')));
 
+    var looks = section(scroll, t('Themes'));
+    nodes.item = picker(looks, t('This item'), function (theme) {
+      var service = R.state.service;
+      return { cmd: 'item_theme', id: R.state.themes.item.id, version: service ? service.version : 0, theme: theme };
+    });
+    nodes.songs = picker(looks, t('Songs'), function (theme) { return { cmd: 'song_theme', theme: theme }; });
+    nodes.bible = picker(looks, t('Bible passages'), function (theme) { return { cmd: 'bible_theme', theme: theme }; });
+
     R.on('stage', drawStage);
     R.on('tools', drawTools);
+    R.on('themes', drawThemes);
+    R.on('live', drawThemes);
   }
 
   /* ---- timers -------------------------------------------------------------------------------- */
@@ -290,5 +301,68 @@
         R.setText(state, on ? t('On') : t('Off'));
       }
     };
+  }
+
+  /* ---- themes -------------------------------------------------------------------------------- */
+
+  /* A row with the phone's own picker. `body(theme)` is the command for a choice (null = the item's own default). */
+  function picker(box, word, body) {
+    var row = el('label', 'theme-row');
+    var names = el('span', 'names');
+    names.appendChild(el('span', 'theme-name', word));
+    var detail = el('span', 'detail');
+    names.appendChild(detail);
+    row.appendChild(names);
+    var wrap = el('span', 'theme-pick');
+    var select = el('select');
+    select.setAttribute('data-shows', '');
+    wrap.appendChild(select);
+    row.appendChild(wrap);
+    box.appendChild(row);
+    // `busy` while the phone's picker is open: events leave it alone, and what changed meanwhile shows once it closes.
+    // A choice ends it too, as Android keeps the focus on a select after one.
+    var p = { row: row, detail: detail, select: select, options: '', busy: false };
+    select.addEventListener('focus', function () { p.busy = true; });
+    select.addEventListener('blur', function () {
+      p.busy = false;
+      drawThemes();
+    });
+    select.addEventListener('change', function () {
+      p.busy = false;
+      var theme = select.value === '' ? null : Number(select.value);
+      R.send(body(theme), function (answer) { if (!answer.ok) drawThemes(); });
+    });
+    return p;
+  }
+
+  /* The pickers from the newest `themes`; one being used is left alone. */
+  function drawThemes() {
+    var next = R.state.themes;
+    if (!next) return;
+    var item = next.item;
+    R.show(nodes.item.row, !!item);
+    if (item) {
+      R.setText(nodes.item.detail, item.title);
+      fill(nodes.item, [['', item.own]].concat(next.themes), item.theme === null ? '' : item.theme);
+    }
+    fill(nodes.songs, next.themes, next.song);
+    fill(nodes.bible, next.themes, next.bible);
+  }
+
+  function fill(p, choices, current) {
+    var select = p.select;
+    select.disabled = R.locked();
+    if (p.busy) return;
+    var json = JSON.stringify(choices);
+    if (json !== p.options) {
+      p.options = json;
+      while (select.lastChild) select.removeChild(select.lastChild);
+      choices.forEach(function (choice) {
+        var option = el('option', '', choice[1]);
+        option.value = String(choice[0]);
+        select.appendChild(option);
+      });
+    }
+    select.value = String(current);
   }
 })();

@@ -115,11 +115,12 @@ impl Operator {
         self.song.is_some() && matches!(self.song_item, Some(Item::Song { theme_id: Some(_), .. }))
     }
 
-    /// The theme menu on a song whose service item chose a theme: the item gets the new one.
+    /// The theme menu on a song whose service item chose a theme, or a phone: the item gets the new one (None = the
+    /// song's own). The song itself is never saved.
     pub(super) fn choose_song_item_theme(&mut self, id: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(mut item) = self.song_item.clone() else { return };
         let Item::Song { theme_id, .. } = &mut item else { return };
-        *theme_id = id.or(*theme_id);
+        *theme_id = id;
         // Taken out of the service since (REMOVED): there is no item left to save.
         if let Some(loaded) = self.loaded_item {
             self.update_item(loaded, |it| it.item = item.clone(), window, cx);

@@ -39,6 +39,20 @@ pub struct Prefs {
     pub remote_pin: String,
 }
 
+/// Makes theme `id` the one for songs (`key` `song_theme`) or for Bible passages (`bible_theme`): saved, then
+/// `Prefs` follows, whose observer restyles the output. Settings → Themes, the theme menu and a phone share it.
+pub fn use_theme(db: &Db, prefs: &Entity<Prefs>, key: &str, id: i64, cx: &mut App) -> Result<()> {
+    db.set_setting(key, &id.to_string())?;
+    prefs.update(cx, |p, cx| {
+        match key {
+            "song_theme" => p.song_theme = Some(id),
+            _ => p.bible_theme = Some(id),
+        }
+        cx.notify();
+    });
+    Ok(())
+}
+
 impl Prefs {
     pub fn load(db: &Db) -> Result<Prefs> {
         let setting = |key| db.setting(key).ok().flatten();

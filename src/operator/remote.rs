@@ -226,8 +226,64 @@ impl Operator {
                 let style = crate::layers::MessageStyle::parse(self.setting("message_style").as_deref());
                 self.show_message(text, style, window, cx);
             }
+            ItemTheme { id, version, theme } => {
+                self.phone_entry(id, version)?;
+                // Another item is loaded now, or one with no theme of its own: the phone has the new state.
+                self.phone_item_theme().filter(|&(loaded, _)| loaded == id).ok_or(Refusal::Stale)?;
+                let name = match theme {
+                    Some(theme) => self.theme_name(theme, cx)?,
+                    None => self.own_theme_label(cx),
+                };
+                // The item's own choice, as the computer's theme menu and item editor make it: never the song's.
+                if self.song.is_some() {
+                    self.choose_song_item_theme(theme, window, cx);
+                } else {
+                    self.choose_item_theme(theme, window, cx);
+                }
+                let item = self.item_title.to_string();
+                let note = t!("A phone set the theme for \"%{item}\" to \"%{theme}\"", item = item, theme = name);
+                window.push_notification(Notification::info(note).id::<PhoneMoved>(), cx);
+            }
+            SongTheme { theme } => return self.phone_uses_theme("song_theme", theme, window, cx),
+            BibleTheme { theme } => return self.phone_uses_theme("bible_theme", theme, window, cx),
         }
         Ok(None)
+    }
+
+    /// A phone's theme for songs or Bible passages, saved as Settings → Themes saves it.
+    fn phone_uses_theme(&mut self, key: &str, id: i64, window: &mut Window, cx: &mut Context<Self>) -> Answer {
+        let name = self.theme_name(id, cx)?;
+        let used = crate::library::use_theme(&self.db, &self.prefs, key, id, cx);
+        self.report(used, window, cx).ok_or(Refusal::NotFound)?;
+        let note = match key {
+            "song_theme" => t!("A phone set the theme for songs to \"%{theme}\"", theme = name),
+            _ => t!("A phone set the theme for Bible passages to \"%{theme}\"", theme = name),
+        };
+        window.push_notification(Notification::info(note).id::<PhoneMoved>(), cx);
+        Ok(None)
+    }
+
+    /// Theme `id`'s name; `not_found` if it was deleted.
+    fn theme_name(&self, id: i64, cx: &App) -> Result<String, Refusal> {
+        let themes = &self.prefs.read(cx).themes;
+        themes.iter().find(|t| t.id == id).map(|t| t.name.clone()).ok_or(Refusal::NotFound)
+    }
+
+    /// The loaded service item a phone may choose a theme for, and its choice: a song item (the song itself is
+    /// never changed) or a custom slide or countdown. None for a passage, media, a song loaded from Songs or an item
+    /// taken out of the service.
+    fn phone_item_theme(&self) -> Option<(i64, Option<i64>)> {
+        let id = self.loaded_item.filter(|&id| id != service::REMOVED)?;
+        Some((id, own_theme(self.song.is_some(), self.song_item.as_ref(), self.custom.as_ref())?))
+    }
+
+    /// What the loaded item's "no theme of its own" is called, as the item editor and the theme menu call it.
+    fn own_theme_label(&self, cx: &App) -> String {
+        if self.song.is_some() {
+            return t!("The song's theme").into_owned();
+        }
+        let prefs = self.prefs.read(cx);
+        t!("Default (%{theme})", theme = theme::pick(&prefs.themes, &[prefs.song_theme]).name).into_owned()
     }
 
     /// A phone's Add: at the end of the open service (one is made if none is open, as the operator's own Add does),
@@ -269,6 +325,7 @@ impl Operator {
 
             // ---- Tools tab
             ("tools", serde_json::to_string(&self.tools_wire(cx))),
+            ("themes", serde_json::to_string(&self.themes_wire(cx))),
         ]
     }
 
@@ -297,6 +354,24 @@ impl Operator {
             captions: crate::platform::SPEECH.then_some(layers.captions.is_some()),
             presets: super::stage::MESSAGE_PRESETS.iter().map(|&p| t!(p).into_owned()).collect(),
             max_text: crate::remote::command::MAX_TEXT,
+        }
+    }
+
+    /// The Tools tab's themes: every theme, the ones for songs and Bible passages, and the loaded service item's own
+    /// choice when it can have one (a theme deleted since counts as none).
+    fn themes_wire(&self, cx: &App) -> wire::Themes {
+        let prefs = self.prefs.read(cx);
+        let item = self.phone_item_theme().map(|(id, theme)| wire::ItemTheme {
+            id,
+            title: self.item_title.to_string(),
+            theme: theme.filter(|&id| prefs.themes.iter().any(|t| t.id == id)),
+            own: self.own_theme_label(cx),
+        });
+        wire::Themes {
+            themes: prefs.themes.iter().map(|t| (t.id, t.name.clone())).collect(),
+            song: theme::pick(&prefs.themes, &[prefs.song_theme]).id,
+            bible: theme::pick(&prefs.themes, &[prefs.bible_theme]).id,
+            item,
         }
     }
 
@@ -344,6 +419,16 @@ impl Operator {
         });
         let loaded = self.loaded_item.filter(|&id| id != service::REMOVED);
         wire::Service::new(self.service_id, self.service_label(), loaded, rows.collect())
+    }
+}
+
+/// The loaded item's own theme choice, if it may have one: a song loaded from the service (its item's, not the
+/// song's), a custom slide or a countdown. A song from Songs has no service item; a passage or media none at all.
+fn own_theme(song: bool, song_item: Option<&Item>, custom: Option<&Item>) -> Option<Option<i64>> {
+    match (song, song_item, custom) {
+        (true, Some(Item::Song { theme_id, .. }), _) => Some(*theme_id),
+        (false, _, Some(item @ (Item::Custom { .. } | Item::Countdown { .. }))) => Some(service::item_theme(item)),
+        _ => None,
     }
 }
 
@@ -498,7 +583,28 @@ impl Operator {
 
 #[cfg(test)]
 mod tests {
+    use crate::db::Item;
     use crate::remote::server_tests::{PIN, next_event, serve, stream, stream_at};
+
+    /// Only a song item, a custom slide or a countdown offers a phone a theme of its own.
+    #[test]
+    fn only_a_service_song_custom_slide_or_countdown_has_its_own_theme() {
+        let mut song = Item::song(1, "Joy".into());
+        if let Item::Song { theme_id, .. } = &mut song {
+            *theme_id = Some(3);
+        }
+        assert_eq!(super::own_theme(true, Some(&song), None), Some(Some(3)));
+        assert_eq!(super::own_theme(true, Some(&Item::song(1, "Joy".into())), None), Some(None));
+        let custom = Item::Custom { title: "Welcome".into(), text: "Hi".into(), theme_id: Some(2) };
+        assert_eq!(super::own_theme(false, None, Some(&custom)), Some(Some(2)));
+        let countdown = Item::Countdown { label: "Soon".into(), minutes: 5, until: None, theme_id: None };
+        assert_eq!(super::own_theme(false, None, Some(&countdown)), Some(None));
+        // A song from Songs, a passage (nothing loaded as a song or item), media.
+        assert_eq!(super::own_theme(true, None, None), None);
+        assert_eq!(super::own_theme(false, None, None), None);
+        let media = Item::Media { ids: vec![1], name: "Sunrise".into(), fill: false, advance: None, repeat: false };
+        assert_eq!(super::own_theme(false, None, Some(&media)), None);
+    }
 
     /// The feed's half that needs no window: what it publishes reaches a screen as one `stage` event.
     #[test]
@@ -519,7 +625,7 @@ mod tests {
         let (server, _counts, _asks) = serve();
         let mut screen = stream(server.port());
         let mut phone = stream_at(server.port(), &format!("/events?pin={PIN}"));
-        for name in ["slides", "live", "service", "tools"] {
+        for name in ["slides", "live", "service", "tools", "themes"] {
             server.publish(name, "{}".into());
             assert_eq!(next_event(&mut phone).0, name);
         }

@@ -74,6 +74,13 @@ pub enum Command {
         #[serde(default)]
         value: String,
     },
+    /// The loaded service item `id`'s own theme, while the list is still at `version`: a song item's (None = the
+    /// song's theme; the song is never changed) or a custom slide's or countdown's (None = the theme for songs).
+    ItemTheme { id: i64, version: u32, theme: Option<i64> },
+    /// The theme for songs (`song_theme`), as *Use for songs* in Settings → Themes.
+    SongTheme { theme: i64 },
+    /// The theme for Bible passages (`bible_theme`).
+    BibleTheme { theme: i64 },
 }
 
 /// The stage display's two timers.
@@ -132,13 +139,15 @@ impl Command {
     }
 
     /// It changes what the audience sees, so the output lock (⌘L) refuses it, as it refuses the keys. Black works
-    /// while locked; loading an item only cues it; timers and the stage message are for the stage display only.
+    /// while locked; loading an item only cues it; timers and the stage message are for the stage display only. A
+    /// theme restyles the live slide at once: locked too, though the computer's own theme menu isn't.
     pub fn shows(&self) -> bool {
         use Command::*;
         matches!(
             self,
             Next | Previous | First | Last | Clear | Logo | ClearAll | Slide { .. } | HideMessage | Overlay | Captions
                 | ShowMessage { .. } | Passage { to: To::Show, .. } | Song { to: To::Show, .. } | MoreVerse
+                | ItemTheme { .. } | SongTheme { .. } | BibleTheme { .. }
         )
     }
 
@@ -227,6 +236,10 @@ mod tests {
             (r#"{"cmd":"stage_message","text":""}"#, StageMessage { text: "".into() }),
             (r#"{"cmd":"show_message","name":"Nursery","value":"12"}"#, ShowMessage { name: "Nursery".into(), value: "12".into() }),
             (r#"{"cmd":"show_message","name":"Doors"}"#, ShowMessage { name: "Doors".into(), value: "".into() }),
+            (r#"{"cmd":"item_theme","id":4,"version":7,"theme":2}"#, ItemTheme { id: 4, version: 7, theme: Some(2) }),
+            (r#"{"cmd":"item_theme","id":4,"version":7,"theme":null}"#, ItemTheme { id: 4, version: 7, theme: None }),
+            (r#"{"cmd":"song_theme","theme":2}"#, SongTheme { theme: 2 }),
+            (r#"{"cmd":"bible_theme","theme":3}"#, BibleTheme { theme: 3 }),
         ];
         for (body, command) in cases {
             assert_eq!(parse(body.as_bytes()), Some(command), "{body}");
@@ -250,6 +263,10 @@ mod tests {
             r#"{"cmd":"stage_message"}"#, r#"{"cmd":"stage_message","text":null}"#, r#"{"cmd":"stage_message","text":"a\nb"}"#,
             r#"{"cmd":"stage_message","text":"a\u0007"}"#, r#"{"cmd":"show_message","value":"1"}"#,
             r#"{"cmd":"show_message","name":"Nursery","value":"1\r2"}"#, r#"{"cmd":"toggle_timer","timer":"sermon"}"#,
+            r#"{"cmd":"item_theme","id":4,"theme":2}"#, r#"{"cmd":"item_theme","version":7,"theme":2}"#,
+            r#"{"cmd":"item_theme","id":4,"version":7,"theme":"Light"}"#, r#"{"cmd":"song_theme"}"#,
+            r#"{"cmd":"song_theme","theme":null}"#, r#"{"cmd":"bible_theme","theme":"2"}"#, r#"{"cmd":"theme","theme":2}"#,
+            r#"{"cmd":"save_theme","theme":2}"#,
         ];
         for body in bad {
             assert_eq!(parse(body.as_bytes()), None, "{body}");
@@ -290,7 +307,8 @@ mod tests {
             assert!(command.shows(), "{command:?}");
         }
         let passage = |to| Passage { bible: 1, book: 43, chapter: 3, start: Some(16), end: None, to };
-        for command in [passage(To::Show), Song { id: 1, to: To::Show }, MoreVerse] {
+        let themes = [ItemTheme { id: 1, version: 1, theme: None }, SongTheme { theme: 1 }, BibleTheme { theme: 1 }];
+        for command in [passage(To::Show), Song { id: 1, to: To::Show }, MoreVerse].into_iter().chain(themes) {
             assert!(command.shows(), "{command:?}");
         }
         // The band's and the preacher's: the stage display only, which the lock never covers.
@@ -327,7 +345,7 @@ mod tests {
             "slide/3", "load/4", "move/4", "remove/4", "undo/1", "hello", "slide", "remove", "undo", "start_timer/sermon",
             "pause_timer/sermon", "reset_timer/service", "timer", "timer/sermon", "stage_message/Hi", "stage/message/Hi",
             "show_message/Nursery", "message/Nursery", "message/show", "books/1", "find_verses/jn 3", "find_songs/grace",
-            "passage/43", "more_verse", "translation/2",
+            "passage/43", "more_verse", "translation/2", "item_theme/4", "song_theme/2", "bible_theme/2", "theme/2",
         ] {
             assert_eq!(parse_command_url(&format!("worshipbadi://{line}")), None, "{line}");
         }
@@ -345,6 +363,9 @@ mod tests {
             r#"{"cmd":"song","id":1,"to":"show"}"#,
             r#"{"cmd":"more_verse"}"#,
             r#"{"cmd":"translation","bible":1}"#,
+            r#"{"cmd":"item_theme","id":1,"version":1,"theme":null}"#,
+            r#"{"cmd":"song_theme","theme":1}"#,
+            r#"{"cmd":"bible_theme","theme":1}"#,
         ] {
             assert!(parse(body.as_bytes()).unwrap().url().is_none(), "{body}");
         }

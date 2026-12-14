@@ -131,6 +131,30 @@ pub struct Tools {
     pub max_text: usize,
 }
 
+/// `themes`, for signed-in phones only: what the Tools tab's theme pickers offer. A phone only chooses among these.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Themes {
+    /// Every theme as (id, name), in the computer's order.
+    pub themes: Vec<(i64, String)>,
+    /// The theme for songs and the one for Bible passages, as they apply.
+    pub song: i64,
+    pub bible: i64,
+    /// The loaded service item, when it can have a theme of its own (a song item, a custom slide or countdown).
+    pub item: Option<ItemTheme>,
+}
+
+/// The loaded service item's own theme.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct ItemTheme {
+    /// Its id in the service (`Row::id`).
+    pub id: i64,
+    pub title: String,
+    /// Its own theme; None follows what `own` names.
+    pub theme: Option<i64>,
+    /// What no theme of its own is called: "The song's theme", "Default (Light)".
+    pub own: String,
+}
+
 /// `slides`, for signed-in phones only: the loaded item's slides, sent when they change rather than at each slide.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Slides {
@@ -210,7 +234,7 @@ pub fn steady(sent: &Stage, next: &mut Stage) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Captions, ChordLine, Clock, Slide, Stage, Tools, Watch, steady};
+    use super::{Captions, ChordLine, Clock, ItemTheme, Slide, Stage, Themes, Tools, Watch, steady};
     use serde_json::json;
 
     #[test]
@@ -253,6 +277,23 @@ mod tests {
         assert_eq!(value["badge"], "cleared");
         // One line: an event's data may not hold a line break.
         assert!(!serde_json::to_string(&stage).unwrap().contains('\n'));
+    }
+
+    /// The theme pickers' state: (id, name) pairs, the two that apply, the loaded item's choice or null.
+    #[test]
+    fn the_themes_event_is_the_pickers_state() {
+        let item = ItemTheme { id: 9, title: "Joy".into(), theme: None, own: "The song's theme".into() };
+        let themes = Themes { themes: vec![(1, "Default".into()), (3, "Light".into())], song: 1, bible: 3, item: Some(item) };
+        assert_eq!(
+            serde_json::to_value(&themes).unwrap(),
+            json!({
+                "themes": [[1, "Default"], [3, "Light"]],
+                "song": 1,
+                "bible": 3,
+                "item": {"id": 9, "title": "Joy", "theme": null, "own": "The song's theme"}
+            })
+        );
+        assert_eq!(serde_json::to_value(Themes { item: None, ..themes }).unwrap()["item"], json!(null));
     }
 
     #[test]

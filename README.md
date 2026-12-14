@@ -757,9 +757,13 @@ on stage. It uses the phone's web browser; there is nothing to install.
   *Send*, or tap a ready-made one such as *Wrap up*; *Clear* takes it down. *Message to the
   audience* lists the messages saved on the computer (⌘J): tap one to show it, fill in the blank
   first if it has one (a child's number), and *Hide message* takes it down. *On the screen* turns
-  the overlay and, on a Mac, captions on and off.
-- The phone can't edit songs, themes or settings, and when you lock the output (⌘L) everything
-  the audience would see greys out and does nothing; timers and stage messages still work. If a
+  the overlay and, on a Mac, captions on and off. *Themes* picks which theme the loaded service
+  item uses (a song item, custom slide or countdown, only in this service), and the theme for
+  songs and for Bible passages.
+- The phone can choose among the themes you already have, but it can't change how a theme looks,
+  edit songs (a song's own theme included) or change any other setting. When you lock the output
+  (⌘L) everything the audience would see greys out and does nothing, the theme pickers too;
+  timers and stage messages still work. If a
   song or slide has unsaved edits, the computer asks about them first and the phone says so.
 - The phone must be on the same Wi-Fi as the computer. If it says *Can't reach the computer*,
   check that first.

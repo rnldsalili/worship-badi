@@ -569,16 +569,7 @@ impl ThemesPage {
 
     fn use_for(&mut self, key: &str, id: i64, window: &mut Window, cx: &mut Context<Self>) {
         let (db, prefs) = library(cx);
-        if report(db.set_setting(key, &id.to_string()), window, cx).is_none() {
-            return;
-        }
-        prefs.update(cx, |p, cx| {
-            match key {
-                "song_theme" => p.song_theme = Some(id),
-                _ => p.bible_theme = Some(id),
-            }
-            cx.notify();
-        });
+        report(crate::library::use_theme(&db, &prefs, key, id, cx), window, cx);
     }
 
     fn rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
