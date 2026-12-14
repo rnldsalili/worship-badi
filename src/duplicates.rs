@@ -27,7 +27,6 @@ const MAX_BUCKET: usize = 100;
 pub fn find(songs: &[Song]) -> Vec<Group> {
     let mut titles: HashMap<String, Vec<(usize, bool)>> = HashMap::new();
     let mut openings: HashMap<String, Vec<usize>> = HashMap::new();
-    let words: Vec<Vec<String>> = songs.iter().map(|s| lyric_words(&s.lyrics)).collect();
     for (ix, song) in songs.iter().enumerate() {
         let title = normalize_title(&song.title);
         let alts = song.alt_title.split(';').map(normalize_title).filter(|a| !a.is_empty() && *a != title);
@@ -35,8 +34,8 @@ pub fn find(songs: &[Song]) -> Vec<Group> {
         for (key, alt) in own.chain(alts.map(|a| (a, true))) {
             titles.entry(key).or_default().push((ix, alt));
         }
-        if words[ix].len() >= OPENING_WORDS {
-            openings.entry(words[ix][..OPENING_WORDS].join(" ")).or_default().push(ix);
+        if let Some(key) = opening(&song.lyrics) {
+            openings.entry(key).or_default().push(ix);
         }
     }
     // Candidate pairs (low index first) and how they matched: (same title, same alt title, same opening).
@@ -60,13 +59,17 @@ pub fn find(songs: &[Song]) -> Vec<Group> {
         }
     }
 
+    // All the words only of songs in a pair: most songs are in none.
+    let words: HashMap<usize, Vec<String>> =
+        pairs.keys().flat_map(|&(a, b)| [a, b]).map(|ix| (ix, lyric_words(&songs[ix].lyrics))).collect();
     let mut bigrams: HashMap<usize, HashSet<(&str, &str)>> = HashMap::new();
     let mut parent: Vec<usize> = (0..songs.len()).collect();
     let mut best: HashMap<usize, (u8, String)> = HashMap::new();
     let mut edges = vec![];
     for (&(a, b), &(title, alt, opening)) in &pairs {
         for ix in [a, b] {
-            bigrams.entry(ix).or_insert_with(|| words[ix].windows(2).map(|w| (w[0].as_str(), w[1].as_str())).collect());
+            let pairs_of = || words[&ix].windows(2).map(|w| (w[0].as_str(), w[1].as_str())).collect();
+            bigrams.entry(ix).or_insert_with(pairs_of);
         }
         let alike = jaccard(&bigrams[&a], &bigrams[&b]);
         if !title && !alt && !(opening && alike >= LYRICS_ALIKE) {
@@ -157,8 +160,20 @@ pub fn normalize_title(title: &str) -> String {
 /// The lyrics' words as compared: no chords, chord-only lines or `[Section]` markers, accents
 /// folded, lower case, punctuation dropped.
 fn lyric_words(lyrics: &str) -> Vec<String> {
-    let text = crate::chords::strip_lyrics(lyrics);
-    text.lines().filter(|l| !crate::chords::is_section(l)).flat_map(fold_words).collect()
+    lyric_lines(lyrics).flat_map(|l| fold_words(&l)).collect()
+}
+
+/// The first `OPENING_WORDS` of `lyric_words` joined, read no further; None for shorter lyrics.
+fn opening(lyrics: &str) -> Option<String> {
+    let words: Vec<String> = lyric_lines(lyrics).flat_map(|l| fold_words(&l)).take(OPENING_WORDS).collect();
+    (words.len() == OPENING_WORDS).then(|| words.join(" "))
+}
+
+/// The lines of `chords::strip_lyrics` without its `[Section]` markers, one at a time (a line that is a marker once
+/// its chords are gone too).
+fn lyric_lines(lyrics: &str) -> impl Iterator<Item = std::borrow::Cow<'_, str>> {
+    use crate::chords::{is_chord_line, is_section, strip};
+    lyrics.lines().filter(|l| !is_section(l) && !is_chord_line(l)).map(strip).filter(|l| !is_section(l))
 }
 
 /// Lower-case words of letters and digits, accents folded; an apostrophe joins (`don't` -> `dont`).
@@ -182,6 +197,9 @@ fn fold_words(s: &str) -> Vec<String> {
 // shortcut: Latin-1 and common Latin Extended-A letters only (no Unicode decomposition crate in the
 // tree); upgrade if songs in Vietnamese or another script with stacked marks need matching.
 fn fold(c: char) -> char {
+    if c.is_ascii() {
+        return c;
+    }
     const FOLDS: [(&str, char); 13] = [
         ("àáâãäåāăą", 'a'),
         ("çćĉċč", 'c'),
@@ -242,8 +260,11 @@ mod tests {
 
     #[test]
     fn lyrics_ignore_chords_and_sections() {
-        let words = lyric_words("[Verse 1]\n[G]Amazing [C]grace, how\n[G] [D]\nsweet");
-        assert_eq!(words, ["amazing", "grace", "how", "sweet"]);
+        let words = lyric_words("[Verse 1]\n[G]Amazing [C]grace, how\n[G] [D]\nsweet\n[G][Chorus]\nend");
+        assert_eq!(words, ["amazing", "grace", "how", "sweet", "end"]);
+        let opened = opening("[V1]\none two three\n[C] [G]\nfour five six seven eight nine");
+        assert_eq!(opened.as_deref(), Some("one two three four five six seven eight"));
+        assert_eq!(opening("one two three four five six seven"), None);
     }
 
     const GRACE: &str = "[Verse 1]\nAmazing grace how sweet the sound\nThat saved a wretch like me\n\
