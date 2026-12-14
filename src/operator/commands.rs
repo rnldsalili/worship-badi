@@ -190,6 +190,9 @@ impl Operator {
         state.item = entry(self.loaded_item).and_then(|ix| numbers[ix]);
         state.slides = self.slides.len();
         (state.cue_ix, state.live_ix) = (self.cue, self.live_ix);
+        state.live_row_shown = self.live_ix.filter(|_| !self.thumbnails).and_then(|ix| {
+            Some(!self.slide_rows.item_is_above_viewport(ix)? && !self.slide_rows.item_is_below_viewport(ix)?)
+        });
         state.live_item = entry(self.live_item).and_then(|ix| numbers[ix]);
         state.live_item_title = entry(self.live_item).map(|ix| self.service[ix].label.to_string());
         state.service_items = numbers.iter().flatten().count();

@@ -209,7 +209,7 @@ impl Operator {
     fn show_problem(&mut self, id: i64, edit: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ix) = self.service.iter().position(|e| e.id == id) else { return };
         self.service_sel = Some(id);
-        self.service_scroll.scroll_to_item(ix);
+        self.service_reveal = Some(ix);
         if edit {
             self.edit_service_item(id, window, cx);
         }

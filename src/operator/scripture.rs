@@ -182,6 +182,7 @@ impl Operator {
             );
         }
         self.verse_hits = hits;
+        self.hit_rows.reset(self.verse_hits.len());
         self.browse_book = None;
         cx.notify();
     }
@@ -540,9 +541,12 @@ impl Operator {
     fn render_verse_hits(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let count = self.verse_hits.len();
+        if self.hit_rows.item_count() != count {
+            self.hit_rows.reset(count);
+        }
         v_flex()
+            .size_full()
             .p_2()
-            .gap_1()
             .child(
                 h_flex()
                     .justify_between()
@@ -566,28 +570,36 @@ impl Operator {
                             })),
                     ),
             )
-            .children(self.verse_hits.iter().enumerate().map(|(ix, v)| {
-                let verse = v.clone();
-                let reference = format!("{} {}:{}", self.book_name(v.book), v.chapter, v.verse);
-                // The hit whose verse the loaded chapter starts at, as clicking it does.
-                let is_open = self.chapter.as_ref().is_some_and(|c| {
-                    (c.book, c.chapter) == (v.book, v.chapter)
-                        && c.merged.as_ref().and_then(|m| c.verses.get(m.start)).is_some_and(|o| o.verse == v.verse)
-                });
-                super::songs::list_row(v_flex().id(("hit", ix)), is_open, cx)
-                    .role(Role::Button)
-                    .aria_label(reference.clone())
-                    .aria_selected(is_open)
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_semibold()
-                            .child(reference),
-                    )
-                    .child(div().text_xs().text_color(theme.muted_foreground).line_clamp(2).text_ellipsis().child(v.text.clone()))
-                    .on_click(cx.listener(move |this, _, window, cx| this.open_verse(&verse, window, cx)))
-                    .context_menu(add_menu(cx.entity().downgrade(), v.book, v.chapter, Some(v.verse)))
-            }))
+            // Only the rows in view are built.
+            .child(list(self.hit_rows.clone(), cx.processor(|this, ix, _, cx| this.render_verse_hit(ix, cx))).flex_1())
+    }
+
+    /// Row `ix` of the verse search's results.
+    fn render_verse_hit(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        let Some(v) = self.verse_hits.get(ix) else { return div().into_any_element() };
+        let theme = cx.theme();
+        let verse = v.clone();
+        let reference = format!("{} {}:{}", self.book_name(v.book), v.chapter, v.verse);
+        // The hit whose verse the loaded chapter starts at, as clicking it does.
+        let is_open = self.chapter.as_ref().is_some_and(|c| {
+            (c.book, c.chapter) == (v.book, v.chapter)
+                && c.merged.as_ref().and_then(|m| c.verses.get(m.start)).is_some_and(|o| o.verse == v.verse)
+        });
+        let row = super::songs::list_row(v_flex().id(("hit", ix)), is_open, cx)
+            .role(Role::Button)
+            .aria_label(reference.clone())
+            .aria_selected(is_open)
+            .child(
+                div()
+                    .text_xs()
+                    .font_semibold()
+                    .child(reference),
+            )
+            .child(div().text_xs().text_color(theme.muted_foreground).line_clamp(2).text_ellipsis().child(v.text.clone()))
+            .on_click(cx.listener(move |this, _, window, cx| this.open_verse(&verse, window, cx)))
+            .context_menu(add_menu(cx.entity().downgrade(), v.book, v.chapter, Some(v.verse)));
+        // A list row is laid out on its own: as wide as the list, the column's gap as its padding.
+        div().w_full().pt_1().child(row).into_any_element()
     }
 }
 
