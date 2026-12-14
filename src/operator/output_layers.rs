@@ -44,11 +44,12 @@ impl Operator {
     }
 
     pub(super) fn set_layers(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut layers::Layers)) {
+        // Only `Live` notifies: the panes take what they show of it (`shown_of_live`), so a caption word redraws
+        // the preview, not every pane.
         self.live.update(cx, |live, cx| {
             f(&mut live.layers);
             cx.notify();
         });
-        cx.notify();
     }
 
     /// Puts `text` up as the audience message, over whatever is on screen, until hidden (or for

@@ -2079,7 +2079,35 @@ fn grid_layout(width: f32) -> (usize, f32) {
 
 #[cfg(test)]
 mod tests {
-    use super::{GRID_GAP, MIN_THUMB, Next, SlideItem, grid_layout, next_target, section_parts};
+    use super::{
+        GRID_GAP, Live, MIN_THUMB, Next, PaneKind, SlideItem, grid_layout, next_target, section_parts, shown_of_live,
+    };
+    use crate::layers::{Captions, Layers};
+    use std::sync::Arc;
+
+    #[test]
+    fn panes_redraw_for_the_live_state_they_show() {
+        let slide = Live { text: "one".into(), ..Live::default() };
+        let words = |heard: &str| {
+            let current = heard.to_string().into();
+            let captions = Captions { previous: "".into(), current, style: Default::default() };
+            Live { layers: Layers { captions: Some(Arc::new(captions)), ..Layers::default() }, ..slide.clone() }
+        };
+        for kind in [PaneKind::Toolbar, PaneKind::Library] {
+            let shown = |live: &Live| shown_of_live(kind, live);
+            // A slide change and a caption's new word change nothing the toolbar's buttons or the library's live
+            // tag show.
+            assert!(shown(&slide) == shown(&Live { text: "two".into(), ..slide.clone() }));
+            assert!(shown(&words("a")) == shown(&words("a b")));
+            // Black, a blank screen and captions coming on do.
+            assert!(shown(&slide) != shown(&Live { black: true, ..slide.clone() }));
+            assert!(shown(&slide) != shown(&Live { text: "".into(), ..slide.clone() }));
+            assert!(shown(&slide) != shown(&words("a")));
+        }
+        // The centre shows none of it; the preview all of it, so it redraws for every change.
+        assert!(shown_of_live(PaneKind::Center, &slide).is_none());
+        assert!(shown_of_live(PaneKind::Preview, &slide).is_none());
+    }
 
     #[test]
     fn next_follows_the_cue_then_the_live_slide() {
