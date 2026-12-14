@@ -35,6 +35,7 @@ const PER_ADDRESS: usize = 10;
 /// stream, its taps' connection, kept `IDLE_TRUSTED`) and 3 while its page loads: 9 phones and one loading fit, as
 /// before connections were kept.
 const PER_TRUSTED: usize = 24;
+const _: () = assert!(PER_TRUSTED >= 9 * 2 + 3);
 /// Connections from addresses not signed in that are still sending their request's head.
 const MAX_READING: usize = 16;
 /// Connections being answered 503 at once; past it one is closed with nothing said.
@@ -1167,7 +1168,6 @@ pub(crate) mod tests {
         let mut admission = Admission::default();
         let let_in = (0..PER_TRUSTED + 1).filter(|_| admission.admit(ip, true)).count();
         assert_eq!(let_in, PER_TRUSTED);
-        assert!(PER_TRUSTED >= 9 * 2 + 3);
         let mut admission = Admission::default();
         assert_eq!((0..PER_TRUSTED).filter(|_| admission.admit(ip, false)).count(), PER_ADDRESS);
     }
