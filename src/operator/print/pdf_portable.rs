@@ -24,8 +24,8 @@ static FONTS: LazyLock<Mutex<FontSystem>> = LazyLock::new(|| Mutex::new(FontSyst
 /// Grey text, as `pdf.rs` draws it (40% of white).
 const GREY: u8 = 102;
 
-/// Shapes and draws text at one body size. Measuring and drawing both go through `shape`, so the
-/// lines drawn are the lines measured.
+/// Shapes and draws text at one body size. Drawing draws the lines `measure` shaped, so the lines
+/// drawn are the lines measured.
 struct Typesetter {
     fonts: RefCell<MutexGuard<'static, FontSystem>>,
     base: f64,
@@ -71,10 +71,10 @@ impl Typesetter {
         buffer
     }
 
-    /// Height of `text` wrapped at `width`, rounded up to a whole point.
-    fn measure(&self, text: &str, style: Style, width: f64) -> f64 {
+    /// Height of `text` wrapped at `width`, rounded up to a whole point, and its lines to draw.
+    fn measure(&self, text: &str, style: Style, width: f64) -> (f64, Buffer) {
         let lines = self.shape(text, style, Some(width as f32));
-        f64::from(lines.layout_runs().map(|run| run.line_height).sum::<f32>()).ceil()
+        (f64::from(lines.layout_runs().map(|run| run.line_height).sum::<f32>()).ceil(), lines)
     }
 
     /// Width of one line of `text`.
@@ -104,8 +104,8 @@ impl Typesetter {
     }
 
     /// Draws `p` (krilla's page space counts down from the top, as `layout` does).
-    fn draw(&self, surface: &mut Surface, p: &Placed) {
-        let lines = self.shape(&p.text, p.style, Some(p.w as f32));
+    fn draw(&self, surface: &mut Surface, p: &Placed<Buffer>) {
+        let lines = &p.shaped;
         let size = p.style.size(self.base) as f32;
         let paint = if p.style.grey() { luma::Color::new(GREY) } else { luma::Color::black() };
         surface.set_fill(Some(Fill { paint: paint.into(), ..Fill::default() }));
@@ -136,6 +136,8 @@ pub(crate) fn write(path: &Path, paras: &[Para], setup: &Setup, columns: usize, 
     let ts = Typesetter::new(setup.base());
     let pages = layout::layout(paras, setup, columns, printed, &|text, style, width| ts.measure(text, style, width));
     let (page_w, page_h) = setup.page();
+    // The footer's height is the same on every page.
+    let footer_h = ts.measure("Page", Style::Small, page_w).0;
     let mut doc = Document::new();
     for page in &pages {
         let settings = PageSettings::from_wh(page_w as f32, page_h as f32).context("a page has no size")?;
@@ -144,7 +146,7 @@ pub(crate) fn write(path: &Path, paras: &[Para], setup: &Setup, columns: usize, 
         for p in &page.items {
             ts.draw(&mut surface, p);
         }
-        draw_footer(&ts, &mut surface, page, setup);
+        draw_footer(&ts, &mut surface, page, setup, footer_h);
         surface.finish();
         pdf_page.finish();
     }
@@ -154,17 +156,19 @@ pub(crate) fn write(path: &Path, paras: &[Para], setup: &Setup, columns: usize, 
 }
 
 /// The footer, in the space `layout` keeps above the bottom margin: left and right aligned.
-fn draw_footer(ts: &Typesetter, surface: &mut Surface, page: &Page, setup: &Setup) {
+fn draw_footer(ts: &Typesetter, surface: &mut Surface, page: &Page<Buffer>, setup: &Setup, h: f64) {
     let (page_w, page_h) = setup.page();
     let margin = layout::MARGINS[setup.margin].2;
-    let h = ts.measure("Page", Style::Small, page_w);
     let y = page_h - margin - h;
     let (left, right) = &page.footer;
     let right_w = ts.width(right, Style::Small).ceil() + 1.;
     let left_w = page_w - 2. * margin - right_w;
-    ts.draw(surface, &Placed { text: left.clone(), style: Style::Small, x: margin, y, w: left_w, h });
-    let x = page_w - margin - right_w;
-    ts.draw(surface, &Placed { text: right.clone(), style: Style::Small, x, y, w: right_w, h });
+    let placed = |text: &String, x, w: f64| {
+        let shaped = ts.shape(text, Style::Small, Some(w as f32));
+        Placed { text: text.clone(), style: Style::Small, x, y, w, h, shaped }
+    };
+    ts.draw(surface, &placed(left, margin, left_w));
+    ts.draw(surface, &placed(right, page_w - margin - right_w, right_w));
 }
 
 #[cfg(test)]
@@ -271,14 +275,13 @@ mod tests {
     #[test]
     fn measure_and_draw_agree() {
         let ts = Typesetter::new(12.);
-        let one = ts.measure("Amazing grace", Style::Body, 400.);
+        let one = ts.measure("Amazing grace", Style::Body, 400.).0;
         assert!(one > 10. && one < 30., "{one}");
-        assert!(ts.measure("Amazing grace how sweet the sound", Style::Body, 60.) > 2. * one);
-        assert!(ts.measure("a\nb", Style::Body, 400.) > one * 1.5);
+        assert!(ts.measure("Amazing grace how sweet the sound", Style::Body, 60.).0 > 2. * one);
+        assert!(ts.measure("a\nb", Style::Body, 400.).0 > one * 1.5);
         let texts = ["Amazing grace how sweet the sound that saved a wretch like me", "찬양하라 내 영혼아 찬양하라", "Supercalifragilistic"];
         for (text, width) in texts.iter().flat_map(|t| [(t, 60.), (t, 150.), (t, 400.)]) {
-            let h = ts.measure(text, Style::Body, width);
-            let lines = ts.shape(text, Style::Body, Some(width as f32));
+            let (h, lines) = ts.measure(text, Style::Body, width);
             let mut bottom = 0f32;
             for run in lines.layout_runs() {
                 assert!(run.line_w <= width as f32 + 0.01, "{text:?} at {width}: {} wide", run.line_w);

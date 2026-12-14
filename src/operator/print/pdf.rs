@@ -54,18 +54,24 @@ impl Typesetter {
             .expect("attributed string")
     }
 
-    /// Height of `text` wrapped at `width`, rounded up to a whole point.
-    fn measure(&self, text: &str, style: Style, width: f64) -> f64 {
+    /// Height of `text` wrapped at `width`, rounded up to a whole point, and its framesetter to draw it with.
+    fn measure(&self, text: &str, style: Style, width: f64) -> (f64, Setter) {
+        let setter = self.setter(text, style);
         // SAFETY: the whole string (an empty range), no frame attributes, no fit range wanted.
         let size = unsafe {
-            CTFramesetter::with_attributed_string(&self.text(text, style)).suggest_frame_size_with_constraints(
+            setter.suggest_frame_size_with_constraints(
                 CFRange { location: 0, length: 0 },
                 None,
                 CGSize { width, height: f64::MAX },
                 std::ptr::null_mut(),
             )
         };
-        size.height.ceil()
+        (size.height.ceil(), setter)
+    }
+
+    fn setter(&self, text: &str, style: Style) -> Setter {
+        // SAFETY: a valid attributed string.
+        unsafe { CTFramesetter::with_attributed_string(&self.text(text, style)) }
     }
 
     /// Width of one line of `text`.
@@ -78,17 +84,19 @@ impl Typesetter {
     }
 
     /// Draws `p` on a page `page_h` tall (PDF space counts up from the bottom).
-    fn draw(&self, cx: &CGContext, p: &Placed, page_h: f64) {
+    fn draw(&self, cx: &CGContext, p: &Placed<Setter>, page_h: f64) {
         // One point of slack, so rounding never drops the last line.
         let rect = CGRect::new(CGPoint::new(p.x, page_h - p.y - p.h - 1.), CGSize::new(p.w, p.h + 1.));
         // SAFETY: a valid rect and no transform; the frame covers the whole string.
         unsafe {
             let path = CGPath::with_rect(rect, std::ptr::null());
-            let setter = CTFramesetter::with_attributed_string(&self.text(&p.text, p.style));
-            setter.frame(CFRange { location: 0, length: 0 }, &path, None).draw(cx);
+            p.shaped.frame(CFRange { location: 0, length: 0 }, &path, None).draw(cx);
         }
     }
 }
+
+/// A paragraph's text set by Core Text: measured, then drawn.
+type Setter = CFRetained<CTFramesetter>;
 
 /// Lays out `paras` on `setup`'s pages in `columns` columns and writes them to `path` as a PDF,
 /// replacing it. Returns the number of pages.
@@ -102,6 +110,8 @@ pub(crate) fn write(path: &Path, paras: &[Para], setup: &Setup, columns: usize, 
     let Some(cx) = (unsafe { CGPDFContextCreateWithURL(Some(&url), &media, None) }) else {
         bail!("can't write {}", path.display())
     };
+    // The footer's height is the same on every page.
+    let footer_h = ts.measure("Page", Style::Small, page_w).0;
     for page in &pages {
         // SAFETY: no page info: every page uses the media box.
         unsafe { CGPDFContextBeginPage(Some(&cx), None) };
@@ -109,7 +119,7 @@ pub(crate) fn write(path: &Path, paras: &[Para], setup: &Setup, columns: usize, 
         for p in &page.items {
             ts.draw(&cx, p, page_h);
         }
-        draw_footer(&ts, &cx, page, setup);
+        draw_footer(&ts, &cx, page, setup, footer_h);
         CGPDFContextEndPage(Some(&cx));
     }
     CGPDFContextClose(Some(&cx));
@@ -117,17 +127,19 @@ pub(crate) fn write(path: &Path, paras: &[Para], setup: &Setup, columns: usize, 
 }
 
 /// The footer, in the space `layout` keeps above the bottom margin: left and right aligned.
-fn draw_footer(ts: &Typesetter, cx: &CGContext, page: &Page, setup: &Setup) {
+fn draw_footer(ts: &Typesetter, cx: &CGContext, page: &Page<Setter>, setup: &Setup, h: f64) {
     let (page_w, page_h) = setup.page();
     let margin = layout::MARGINS[setup.margin].2;
-    let h = ts.measure("Page", Style::Small, page_w);
     let y = page_h - margin - h;
     let (left, right) = &page.footer;
     let right_w = ts.width(right, Style::Small).ceil() + 1.;
     let left_w = page_w - 2. * margin - right_w;
-    ts.draw(cx, &Placed { text: left.clone(), style: Style::Small, x: margin, y, w: left_w, h }, page_h);
-    let x = page_w - margin - right_w;
-    ts.draw(cx, &Placed { text: right.clone(), style: Style::Small, x, y, w: right_w, h }, page_h);
+    let placed = |text: &String, x, w| {
+        let shaped = ts.setter(text, Style::Small);
+        Placed { text: text.clone(), style: Style::Small, x, y, w, h, shaped }
+    };
+    ts.draw(cx, &placed(left, margin, left_w), page_h);
+    ts.draw(cx, &placed(right, page_w - margin - right_w, right_w), page_h);
 }
 
 #[cfg(test)]
@@ -159,9 +171,9 @@ mod tests {
     #[test]
     fn measures_wrapped_text_taller() {
         let ts = Typesetter::new(12.);
-        let one = ts.measure("Amazing grace", Style::Body, 400.);
+        let one = ts.measure("Amazing grace", Style::Body, 400.).0;
         assert!(one > 10. && one < 30., "{one}");
-        assert!(ts.measure("Amazing grace how sweet the sound", Style::Body, 60.) > 2. * one);
-        assert!(ts.measure("a\nb", Style::Body, 400.) > one * 1.5);
+        assert!(ts.measure("Amazing grace how sweet the sound", Style::Body, 60.).0 > 2. * one);
+        assert!(ts.measure("a\nb", Style::Body, 400.).0 > one * 1.5);
     }
 }

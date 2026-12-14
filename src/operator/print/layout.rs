@@ -126,20 +126,22 @@ fn para(text: impl Into<String>, style: Style, gap: f64, keep: bool) -> Para {
     Para { text: text.into(), style, gap, keep, page: false }
 }
 
-/// A paragraph placed on a page: `y` is its top, from the page's top edge, in points.
+/// A paragraph placed on a page: `y` is its top, from the page's top edge, in points. `shaped` is what
+/// `layout`'s `measure` made of it, for drawing it without shaping it again.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Placed {
+pub(crate) struct Placed<T = ()> {
     pub text: String,
     pub style: Style,
     pub x: f64,
     pub y: f64,
     pub w: f64,
     pub h: f64,
+    pub shaped: T,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Page {
-    pub items: Vec<Placed>,
+pub(crate) struct Page<T = ()> {
+    pub items: Vec<Placed<T>>,
     /// Footer: "Printed <date>" on the left, "Page n of m" on the right.
     pub footer: (String, String),
 }
@@ -230,14 +232,14 @@ pub(crate) fn lyric_sheets(songs: &[(Song, String)], new_page: bool) -> Vec<Para
 }
 
 /// Lays `paras` out on pages of `setup` in `columns` columns. `measure(text, style, width)` is a
-/// paragraph's height in points; `printed` goes in every page's footer.
-pub(crate) fn layout(
+/// paragraph's height in points and the text shaped (kept in its `Placed`); `printed` goes in every page's footer.
+pub(crate) fn layout<T>(
     paras: &[Para],
     setup: &Setup,
     columns: usize,
     printed: &str,
-    measure: &dyn Fn(&str, Style, f64) -> f64,
-) -> Vec<Page> {
+    measure: &dyn Fn(&str, Style, f64) -> (f64, T),
+) -> Vec<Page<T>> {
     let (page_w, page_h) = setup.page();
     let (margin, base) = (MARGINS[setup.margin].2, setup.base());
     let columns = columns.max(1);
@@ -246,11 +248,12 @@ pub(crate) fn layout(
     let (top, bottom) = (margin, page_h - margin - footer_height(base));
 
     // A paragraph taller than a whole column is split into its lines, so it can break.
-    let mut blocks: Vec<(Para, f64)> = vec![];
+    let (mut blocks, mut shaped): (Vec<(Para, f64)>, Vec<T>) = (vec![], vec![]);
     for p in paras {
-        let h = measure(&p.text, p.style, col_w);
+        let (h, whole) = measure(&p.text, p.style, col_w);
         if h <= bottom - top || !p.text.contains('\n') {
             blocks.push((p.clone(), h));
+            shaped.push(whole);
             continue;
         }
         let lines: Vec<&str> = p.text.lines().collect();
@@ -262,13 +265,15 @@ pub(crate) fn layout(
                 page: p.page && i == 0,
                 ..p.clone()
             };
-            blocks.push((piece.clone(), measure(&piece.text, piece.style, col_w)));
+            let (h, line) = measure(&piece.text, piece.style, col_w);
+            blocks.push((piece, h));
+            shaped.push(line);
         }
     }
 
-    let mut pages: Vec<Vec<Placed>> = vec![vec![]];
+    let mut pages: Vec<Vec<Placed<T>>> = vec![vec![]];
     let (mut col, mut y) = (0, top);
-    for (ix, (p, h)) in blocks.iter().enumerate() {
+    for (ix, ((p, h), shaped)) in blocks.iter().zip(shaped).enumerate() {
         if p.page && !pages.last().is_some_and(|pg| pg.is_empty()) {
             pages.push(vec![]);
             (col, y) = (0, top);
@@ -296,7 +301,7 @@ pub(crate) fn layout(
         }
         let at = y + gap(y, p);
         let x = margin + col as f64 * (col_w + col_gap);
-        let placed = Placed { text: p.text.clone(), style: p.style, x, y: at, w: col_w, h: *h };
+        let placed = Placed { text: p.text.clone(), style: p.style, x, y: at, w: col_w, h: *h, shaped };
         pages.last_mut().expect("starts with a page").push(placed);
         y = at + h;
     }
@@ -324,8 +329,8 @@ mod tests {
     const SETUP: Setup = Setup { paper: 0, margin: 1, size: 1, columns: 1, new_page: false };
 
     /// Every line (and every wrapped 80 characters) is 20 pt tall.
-    fn measure(text: &str, _: Style, _: f64) -> f64 {
-        text.lines().map(|l| l.chars().count().div_ceil(80).max(1)).sum::<usize>() as f64 * 20.
+    fn measure(text: &str, _: Style, _: f64) -> (f64, ()) {
+        (text.lines().map(|l| l.chars().count().div_ceil(80).max(1)).sum::<usize>() as f64 * 20., ())
     }
 
     fn texts(page: &Page) -> Vec<&str> {
