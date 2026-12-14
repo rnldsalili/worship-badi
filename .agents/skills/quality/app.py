@@ -1050,6 +1050,14 @@ def s_stage_display(t: Run) -> None:
     t.do('stage', wait={'stage_open': False})
 
 
+def s_welcome_search(t: Run) -> None:
+    """A new library: a letter typed in Search songs redraws the centre, which leaves its welcome."""
+    t.start()
+    before = t.do('key/secondary-f', tab='songs', songs=0)
+    after = t.do('type/a')
+    t.check(after['renders']['center'] > before['renders']['center'], 'the centre kept its welcome')
+
+
 def s_settings_window(t: Run) -> None:
     """Settings opens and closes by key, and takes the keys while it is the key window."""
     t.start()
@@ -1573,7 +1581,7 @@ def s_remote_themes(t: Run) -> None:
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
     s_song_slides, s_slide_keys, s_black_clear, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
-    s_output_window, s_display_output, s_stage_display, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
+    s_output_window, s_display_output, s_stage_display, s_welcome_search, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,
     s_package_import, s_restart, s_bad_command, s_quit_clean,

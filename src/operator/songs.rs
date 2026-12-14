@@ -130,11 +130,11 @@ impl Operator {
     ) {
         match event {
             InputEvent::Change => {
-                // The song list changes, and the centre only when its welcome comes or goes.
-                let welcome = |this: &Self, cx: &App| (this.songs.is_empty(), this.song_search.read(cx).value().is_empty());
-                let before = welcome(self, cx);
+                // The song list changes, and the centre when the list is or was empty: its welcome needs an empty
+                // list and search, and the input already holds the new text here, so the old search is gone.
+                let was_empty = self.songs.is_empty();
                 self.find_songs(cx);
-                let center = welcome(self, cx) != before;
+                let center = was_empty || self.songs.is_empty();
                 self.redraw([Some(&self.panes.library), center.then_some(&self.panes.center)], cx);
             }
             // Enter: take the highlighted (or first) song and get ready to go live.
