@@ -72,6 +72,67 @@ pub fn init(cx: &mut App) {
         crate::operator::binding("secondary-w", CloseSettings, Some("Settings"), cx),
     ]);
     cx.on_action(|_: &ShowSettings, cx| open(Section::General, cx));
+    cx.on_app_quit(|cx| {
+        if let Err(e) = write_held(cx) {
+            log::error!("{e:#}");
+        }
+        async {}
+    })
+    .detach();
+}
+
+/// A setting a drag has changed in `Prefs` but not yet in the library.
+#[derive(Clone, Copy, PartialEq)]
+enum Unsaved {
+    Theme(i64),
+    Overlay,
+    Captions,
+}
+
+/// What drags hold back, so a drag is one commit and not one per mouse move. Written when the drag
+/// ends (`SliderEvent::Release`), pauses for `HOLD_PAUSE`, Settings closes or the app quits.
+#[derive(Default)]
+struct Held {
+    unsaved: Vec<Unsaved>,
+    pause: Option<Task<()>>,
+}
+
+impl Global for Held {}
+
+/// A colour picker has no release event: its drag is written after this pause.
+const HOLD_PAUSE: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// Marks `what` as changed in `Prefs` only, and (re)starts the pause that writes it.
+fn hold(what: Unsaved, window: &mut Window, cx: &mut App) {
+    let pause = window.spawn(cx, async move |cx| {
+        cx.background_executor().timer(HOLD_PAUSE).await;
+        _ = cx.update(|window, cx| report(write_held(cx), window, cx));
+    });
+    let held = cx.default_global::<Held>();
+    if !held.unsaved.contains(&what) {
+        held.unsaved.push(what);
+    }
+    held.pause = Some(pause);
+}
+
+/// Writes what drags held back, as `Prefs` has it now; returns the first error.
+fn write_held(cx: &mut App) -> anyhow::Result<()> {
+    let Some(held) = cx.try_global::<Held>().filter(|h| !h.unsaved.is_empty()) else { return Ok(()) };
+    let unsaved = held.unsaved.clone();
+    cx.global_mut::<Held>().unsaved.clear();
+    let (db, prefs) = library(cx);
+    let p = prefs.read(cx);
+    let mut result = Ok(());
+    for what in unsaved {
+        let written = match what {
+            // A theme deleted since has nothing to write.
+            Unsaved::Theme(id) => p.themes.iter().find(|t| t.id == id).map_or(Ok(()), |t| db.save_theme(t).map(drop)),
+            Unsaved::Overlay => db.set_setting("overlay", &p.overlay.to_setting()),
+            Unsaved::Captions => db.set_setting("captions", &serde_json::to_string(&p.captions).unwrap_or_default()),
+        };
+        result = result.and(written);
+    }
+    result
 }
 
 /// The Settings window, once it has opened and while it is open.
@@ -280,7 +341,13 @@ impl SettingsView {
                 this.remote_port.update(cx, |s, cx| s.set_placeholder(t!("Automatic"), window, cx));
             }),
         ];
-        cx.on_release(|_, cx| cx.set_global(SettingsWindow(None))).detach();
+        cx.on_release(|_, cx| {
+            cx.set_global(SettingsWindow(None));
+            if let Err(e) = write_held(cx) {
+                log::error!("{e:#}");
+            }
+        })
+        .detach();
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         // A dialog or menu that closes can take the focus with it; ⌘W needs a focused window.

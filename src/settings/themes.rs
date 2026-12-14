@@ -447,10 +447,9 @@ impl ThemesPage {
             .collect();
         for (knob, slider) in &sliders {
             let knob = *knob;
-            subscriptions.push(cx.subscribe_in(slider, window, move |this, _, event, window, cx| {
-                if let SliderEvent::Change(v) = event {
-                    this.edit(window, cx, |t| knob.set(t, v.start()));
-                }
+            subscriptions.push(cx.subscribe_in(slider, window, move |this, _, event, window, cx| match event {
+                SliderEvent::Change(v) => this.drag(window, cx, |t| knob.set(t, v.start())),
+                SliderEvent::Release(_) => _ = report(super::write_held(cx), window, cx),
             }));
         }
 
@@ -460,7 +459,7 @@ impl ThemesPage {
             subscriptions.push(cx.subscribe_in(picker, window, move |this, _, event, window, cx| {
                 let ColorPickerEvent::Change(Some(color)) = event else { return };
                 let rgb = to_rgb(*color);
-                this.edit(window, cx, |t| paint.set(t, rgb));
+                this.drag(window, cx, |t| paint.set(t, rgb));
             }));
         }
 
@@ -533,14 +532,28 @@ impl ThemesPage {
         self.font.update(cx, |s, cx| s.set_selected_value(&font, window, cx));
     }
 
-    /// Applies `change` to the selected theme, keeps it in range and saves it.
-    fn edit(&mut self, window: &mut Window, cx: &mut Context<Self>, change: impl FnOnce(&mut Theme)) {
-        let Some(old) = self.theme(cx) else { return };
+    /// The selected theme with `change` applied and kept in range; None when that changes nothing.
+    fn changed(&self, cx: &App, change: impl FnOnce(&mut Theme)) -> Option<Theme> {
+        let old = self.theme(cx)?;
         let mut theme = (*old).clone();
         change(&mut theme);
         clamp(&mut theme);
-        if theme != *old {
+        (theme != *old).then_some(theme)
+    }
+
+    /// Applies `change` to the selected theme and saves it.
+    fn edit(&mut self, window: &mut Window, cx: &mut Context<Self>, change: impl FnOnce(&mut Theme)) {
+        if let Some(theme) = self.changed(cx, change) {
             save(theme, window, cx);
+        }
+    }
+
+    /// `edit` for a slider or colour picker moving: `Prefs` (and so every preview) follows at once, the library
+    /// once the drag ends or pauses.
+    fn drag(&mut self, window: &mut Window, cx: &mut Context<Self>, change: impl FnOnce(&mut Theme)) {
+        if let Some(theme) = self.changed(cx, change) {
+            super::hold(super::Unsaved::Theme(theme.id), window, cx);
+            share(Arc::new(theme), cx);
         }
     }
 
@@ -1202,18 +1215,21 @@ impl Render for ThemesPage {
 
 /// Saves `theme` (new when its id is 0) and shares it through `Prefs`. Returns its id.
 fn save(theme: Theme, window: &mut Window, cx: &mut App) -> Option<i64> {
-    let (db, prefs) = library(cx);
-    let id = report(db.save_theme(&theme), window, cx)?;
-    let theme = Arc::new(Theme { id, ..theme });
-    prefs.update(cx, |p, cx| {
-        match p.themes.iter_mut().find(|t| t.id == id) {
+    let id = report(library(cx).0.save_theme(&theme), window, cx)?;
+    share(Arc::new(Theme { id, ..theme }), cx);
+    Some(id)
+}
+
+/// Puts `theme` in `Prefs`, for the operator and every preview.
+fn share(theme: Arc<Theme>, cx: &mut App) {
+    library(cx).1.update(cx, |p, cx| {
+        match p.themes.iter_mut().find(|t| t.id == theme.id) {
             Some(t) => *t = theme,
             // New themes have the highest id, so pushing keeps `Db::themes` order.
             None => p.themes.push(theme),
         }
         cx.notify();
     });
-    Some(id)
 }
 
 fn row(label: impl Into<SharedString>, control: impl IntoElement, cx: &App) -> Div {
