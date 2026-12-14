@@ -176,7 +176,7 @@ pub fn render(shown: &Shown, size: Size<Pixels>, window: &mut Window, cx: &mut A
     let picture = |path: PathBuf| picture(path, fit()).into_any_element();
     let content = match &shown.source {
         Source::Image(path) => Some(picture(path.clone())),
-        Source::Page(pdf, page) => page_image(pdf, *page, f32::from(size.width) <= THUMB.0, cx).map(picture),
+        Source::Page(pdf, page) => page_image(pdf, *page, f32::from(size.width) <= THUMB.0, window, cx).map(picture),
         Source::Video(_) => {
             shown.video().map(|(path, take, repeat)| crate::video::media_video(path, take, repeat, fit(), window, cx))
         }
@@ -199,23 +199,28 @@ struct Pages(HashMap<PathBuf, Pdf>);
 impl Global for Pages {}
 
 enum Pdf {
-    Rendering,
+    /// The views that asked for a page meanwhile, redrawn when they are done.
+    Rendering(Vec<EntityId>),
     /// The cache folder and the number of pages.
     Done(PathBuf, u32),
     Failed,
 }
 
 /// The PNG of page `page` (from 1) of the PDF at `pdf`, the small one for a thumbnail. None until
-/// its pages are rendered (off the main thread, once: they are cached on disk), then every window
-/// redraws; None for good when the PDF can't be read (logged).
-pub fn page_image(pdf: &Path, page: u32, thumb: bool, cx: &mut App) -> Option<PathBuf> {
+/// its pages are rendered (off the main thread, once: they are cached on disk), then the views that
+/// asked redraw; None for good when the PDF can't be read (logged).
+pub fn page_image(pdf: &Path, page: u32, thumb: bool, window: &Window, cx: &mut App) -> Option<PathBuf> {
     let pages = cx.default_global::<Pages>();
-    match pages.0.get(pdf) {
+    match pages.0.get_mut(pdf) {
         Some(Pdf::Done(dir, n)) => return (1..=*n).contains(&page).then(|| page_file(dir, page, thumb)),
-        Some(_) => return None,
+        Some(Pdf::Rendering(views)) => {
+            wait(views, window);
+            return None;
+        }
+        Some(Pdf::Failed) => return None,
         None => {}
     }
-    pages.0.insert(pdf.to_path_buf(), Pdf::Rendering);
+    pages.0.insert(pdf.to_path_buf(), Pdf::Rendering(vec![window.current_view()]));
     let path = pdf.to_path_buf();
     cx.spawn(async move |cx| {
         let src = path.clone();
@@ -228,12 +233,22 @@ pub fn page_image(pdf: &Path, page: u32, thumb: bool, cx: &mut App) -> Option<Pa
                     Pdf::Failed
                 }
             };
-            cx.global_mut::<Pages>().0.insert(path, state);
-            cx.refresh_windows();
+            if let Some(Pdf::Rendering(views)) = cx.global_mut::<Pages>().0.insert(path, state) {
+                views.into_iter().for_each(|view| cx.notify(view));
+            }
         });
     })
     .detach();
     None
+}
+
+/// Notes the view drawing now among `views` waiting for something made off the main thread, to
+/// redraw it (and no other) when that lands.
+fn wait(views: &mut Vec<EntityId>, window: &Window) {
+    let view = window.current_view();
+    if !views.contains(&view) {
+        views.push(view);
+    }
 }
 
 fn page_file(dir: &Path, page: u32, thumb: bool) -> PathBuf {
@@ -281,22 +296,29 @@ fn render_pages(pdf: &Path, dir: &Path) -> Result<u32> {
 const IMAGE_THUMB: (u32, u32) = (128, 72);
 
 /// Image thumbnails by path: Some once made (or the picture itself when it can't be), None while
-/// waiting; and the paths waiting, made one at a time.
+/// waiting; the paths waiting, made one at a time; and the views that asked meanwhile.
 #[derive(Default)]
 struct Thumbs {
     made: HashMap<PathBuf, Option<PathBuf>>,
     waiting: VecDeque<PathBuf>,
+    views: Vec<EntityId>,
 }
 
 impl Global for Thumbs {}
 
 /// A small PNG of the image at `path` for the media list, so it never decodes every photo at full
-/// size. None until it is made (off the main thread, once: it is cached on disk), then every window
-/// redraws. When it can't be made (logged once), the picture itself, as before thumbnails.
-pub fn image_thumb(path: &Path, cx: &mut App) -> Option<PathBuf> {
+/// size. None until it is made (off the main thread, once: it is cached on disk), then the views that
+/// asked redraw, not every window. When it can't be made (logged once), the picture itself, as before
+/// thumbnails.
+pub fn image_thumb(path: &Path, window: &Window, cx: &mut App) -> Option<PathBuf> {
     let thumbs = cx.default_global::<Thumbs>();
-    if let Some(made) = thumbs.made.get(path) {
-        return made.clone();
+    match thumbs.made.get(path) {
+        Some(Some(made)) => return Some(made.clone()),
+        Some(None) => {
+            wait(&mut thumbs.views, window);
+            return None;
+        }
+        None => wait(&mut thumbs.views, window),
     }
     thumbs.made.insert(path.to_path_buf(), None);
     thumbs.waiting.push_back(path.to_path_buf());
@@ -317,7 +339,9 @@ pub fn image_thumb(path: &Path, cx: &mut App) -> Option<PathBuf> {
                 let thumbs = cx.global_mut::<Thumbs>();
                 thumbs.waiting.pop_front();
                 thumbs.made.insert(path, Some(made));
-                cx.refresh_windows();
+                // Each lands on its own: the list fills as they come. Redraws within a frame coalesce.
+                let views = if thumbs.waiting.is_empty() { std::mem::take(&mut thumbs.views) } else { thumbs.views.clone() };
+                views.into_iter().for_each(|view| cx.notify(view));
             });
         }
     })

@@ -865,12 +865,12 @@ impl Operator {
     }
 
     /// One row of the Media list: the file at `ix` in `files`, its thumbnail, name and kind, menu and clicks.
-    fn render_media_row(&mut self, ix: usize, picked_item: Option<&Item>, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render_media_row(&mut self, ix: usize, picked_item: Option<&Item>, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(m) = self.bin.files.get(ix).cloned() else { return div().into_any_element() };
         let m = &m;
         let is_loaded = matches!(&self.custom, Some(Item::Media { ids, .. }) if ids.contains(&m.id));
         // Thumbnails read the cx mutably (they are made on demand), so before the theme is borrowed.
-        let thumb = media_thumb(m, cx);
+        let thumb = media_thumb(m, window, cx);
         let theme = cx.theme();
         let id = m.id;
         let is_picked = self.bin.picked.contains(&id);
@@ -993,10 +993,10 @@ fn page_of(m: &Shown) -> Option<&PathBuf> {
 
 /// A file's picture in the media list: a small copy of the image, a PDF's first page (both empty
 /// until made), an icon for video and audio.
-fn media_thumb(m: &Media, cx: &mut App) -> AnyElement {
+fn media_thumb(m: &Media, window: &Window, cx: &mut App) -> AnyElement {
     let made = match m.kind {
-        MediaKind::Image => crate::media::image_thumb(&m.path, cx),
-        MediaKind::Pdf => crate::media::page_image(&m.path, 1, true, cx),
+        MediaKind::Image => crate::media::image_thumb(&m.path, window, cx),
+        MediaKind::Pdf => crate::media::page_image(&m.path, 1, true, window, cx),
         kind => {
             return div()
                 .size_full()
