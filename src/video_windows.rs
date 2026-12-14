@@ -46,7 +46,8 @@ use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SA
 use windows::Win32::Media::MediaFoundation::{
     CLSID_MFMediaEngineClassFactory, IMFAttributes, IMFDXGIDeviceManager, IMFMediaEngine, IMFMediaEngineClassFactory,
     IMFMediaEngineNotify, IMFMediaEngineNotify_Impl, IMFMediaError, IMFMediaSource, IMFSourceResolver,
-    MF_MEDIA_ENGINE_CALLBACK, MF_MEDIA_ENGINE_DXGI_MANAGER, MF_MEDIA_ENGINE_ERR, MF_MEDIA_ENGINE_ERR_ABORTED, MF_MEDIA_ENGINE_ERR_DECODE,
+    MF_MEDIA_ENGINE_CALLBACK, MF_MEDIA_ENGINE_CREATEFLAGS, MF_MEDIA_ENGINE_DXGI_MANAGER, MF_MEDIA_ENGINE_ERR,
+    MF_MEDIA_ENGINE_FORCEMUTE, MF_MEDIA_ENGINE_ERR_ABORTED, MF_MEDIA_ENGINE_ERR_DECODE,
     MF_MEDIA_ENGINE_ERR_ENCRYPTED, MF_MEDIA_ENGINE_ERR_NETWORK, MF_MEDIA_ENGINE_ERR_SRC_NOT_SUPPORTED,
     MF_MEDIA_ENGINE_READY_HAVE_METADATA, MF_MEDIA_ENGINE_VIDEO_OUTPUT_FORMAT, MF_OBJECT_INVALID, MF_PD_DURATION,
     MF_RESOLUTION_MEDIASOURCE, MF_VERSION, MFARGB, MFSTARTUP_LITE,
@@ -110,7 +111,7 @@ pub fn keep(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: &mut 
     let players = cx.default_global::<Players>();
     let key = players.key(path, take);
     let loud = players.sound.as_ref() == Some(&key);
-    let entry = players.map.entry(key).or_insert_with(|| Entry::open(path, repeat));
+    let entry = players.map.entry(key).or_insert_with(|| Entry::open(path, take, repeat));
     entry.drawn = Instant::now();
     let Some(player) = &mut entry.player else { return };
     player.repeat = repeat;
@@ -189,7 +190,7 @@ fn current_frame(
     let players = cx.default_global::<Players>();
     let key = players.key(path, take);
     let loud = players.sound.as_ref() == Some(&key);
-    let entry = players.map.entry(key).or_insert_with(|| Entry::open(path, repeat));
+    let entry = players.map.entry(key).or_insert_with(|| Entry::open(path, take, repeat));
     entry.drawn = Instant::now();
     let (mut freed, mut redraw) = (vec![], vec![]);
     let shown = entry.show(view, bounds, &fit, scale, repeat, loud, &mut freed).unwrap_or_else(|e| {
@@ -311,9 +312,9 @@ impl Default for Entry {
 
 impl Entry {
     /// Plays `path` (the caller's spelling, not the key's: canonical paths on Windows start with \\?\);
-    /// a file that can't be opened is logged and stays black.
-    fn open(path: &Path, repeat: bool) -> Self {
-        let player = Player::open_here(path, repeat);
+    /// a file that can't be opened is logged and stays black. Take 0 is never heard (`set_sound` names a media-bin take).
+    fn open(path: &Path, take: u64, repeat: bool) -> Self {
+        let player = if take == 0 { Player::open_silent(path, repeat) } else { Player::open_here(path, repeat) };
         Entry { player: player.inspect_err(|e| log_error(path, e)).ok(), ..Entry::default() }
     }
 
@@ -492,10 +493,20 @@ pub(crate) struct Player {
 impl Player {
     /// Opens `path` and starts it playing, muted. Call it on the main thread: its engine is used there.
     pub(crate) fn open_here(path: &Path, repeat: bool) -> Result<Self> {
+        Self::open_with(path, repeat, MF_MEDIA_ENGINE_CREATEFLAGS(0))
+    }
+
+    /// `open_here` for a player nobody will hear (take 0): the engine renders no sound and opens no sound device,
+    /// whatever `set_muted` says.
+    pub(crate) fn open_silent(path: &Path, repeat: bool) -> Result<Self> {
+        Self::open_with(path, repeat, MF_MEDIA_ENGINE_FORCEMUTE)
+    }
+
+    fn open_with(path: &Path, repeat: bool, flags: MF_MEDIA_ENGINE_CREATEFLAGS) -> Result<Self> {
         let gpu = gpu()?;
         let url = BSTR::from_wide(&path.as_os_str().encode_wide().collect::<Vec<_>>());
         // SAFETY: plain Media Foundation call with valid arguments.
-        let engine = unsafe { gpu.engine()? };
+        let engine = unsafe { gpu.engine(flags)? };
         // Made first, so an engine that fails below is shut down by `drop`.
         let player = Player {
             engine,
@@ -770,7 +781,7 @@ impl Gpu {
 
     /// A new engine in frame-server mode: frames are copied out with `TransferVideoFrame`, not shown in a
     /// window of its own.
-    unsafe fn engine(&self) -> Result<IMFMediaEngine> {
+    unsafe fn engine(&self, flags: MF_MEDIA_ENGINE_CREATEFLAGS) -> Result<IMFMediaEngine> {
         let mut raw = null_mut();
         // SAFETY: plain Media Foundation calls with valid arguments.
         unsafe {
@@ -779,7 +790,7 @@ impl Gpu {
             attributes.SetUnknown(&MF_MEDIA_ENGINE_CALLBACK, &notify)?;
             attributes.SetUnknown(&MF_MEDIA_ENGINE_DXGI_MANAGER, &self.manager)?;
             attributes.SetUINT32(&MF_MEDIA_ENGINE_VIDEO_OUTPUT_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM.0 as u32)?;
-            Ok(self.factory.CreateInstance(0, &attributes)?)
+            Ok(self.factory.CreateInstance(flags.0 as u32, &attributes)?)
         }
     }
 }
