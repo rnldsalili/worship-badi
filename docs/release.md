@@ -8,7 +8,7 @@ How to build, sign and ship `Worship Badi.app` and its `.dmg`, the Windows insta
 2. Run `scripts/bundle.sh` (this Mac's architecture) or `scripts/bundle.sh --universal` (adds the Rust targets through rustup if missing).
 3. Output goes to `target/bundle/`: `Worship Badi.app` and `Worship Badi <version>.dmg`. Both are ignored by git.
 
-`[profile.release]` in `Cargo.toml` sets thin LTO and one codegen unit (the arm64 binary went from 44.9 to 36.3 MB; a full release build took 2.5 min on an M-series Mac, a rebuild after an app change about 1 min instead of 15 s). **Never add `strip` or `panic = "abort"`:** `diag.rs` writes panics with backtraces, function names included, to `crash.log` ([architecture](agents/architecture.md#diagnostics)).
+`[profile.release]` in `Cargo.toml` sets fat LTO and one codegen unit, and `opt-level = "s"` for the crates the app runs rarely or never (listed there with why). On the arm64 binary: no LTO 44.9 MB, thin 36.6 MB, fat 32.1 MB, with the size-optimized crates 32.0 MB; benchmarks unchanged within noise. A full release build went from 4.0 to 5.9 min on an M5 with other builds running (thin LTO had been 2.5 min on a quiet machine); every rebuild redoes the whole-program LTO. **Never add `strip` or `panic = "abort"`:** `diag.rs` writes panics with backtraces, function names included, to `crash.log` ([architecture](agents/architecture.md#diagnostics)).
 
 For a release the dmg comes from GitHub: the `macos` job of [release.yml](../.github/workflows/release.yml) runs `scripts/bundle.sh --universal` on `macos-latest` for a `v<version>` tag (or by hand) and uploads the dmg as the workflow artifact `worship-badi-macos-universal`. It is ad hoc signed: no certificate or notary credentials are stored as repository secrets.
 

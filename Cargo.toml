@@ -98,5 +98,21 @@ harness = false
 # Smaller, faster release binary. Symbols stay (no `strip`) and panics unwind (no `panic = "abort"`): diag.rs writes
 # backtraces with function names to crash.log.
 [profile.release]
-lto = "thin"
+lto = "fat"
 codegen-units = 1
+
+# Code the app runs rarely or never, optimized for size (docs/release.md): image formats the app never accepts
+# (EXR, TIFF, WebP), the input's Markdown, HTML and LSP code, the regex engines (SVG text and input patterns only)
+# and the SVG parsers icons go through once.
+[profile.release.package]
+exr.opt-level = "s"
+tiff.opt-level = "s"
+image-webp.opt-level = "s"
+markdown.opt-level = "s"
+html5ever.opt-level = "s"
+regex-automata.opt-level = "s"
+regex-syntax.opt-level = "s"
+aho-corasick.opt-level = "s"
+lsp-types.opt-level = "s"
+roxmltree.opt-level = "s"
+svgtypes.opt-level = "s"
