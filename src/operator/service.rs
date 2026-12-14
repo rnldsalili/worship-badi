@@ -1116,10 +1116,11 @@ impl Operator {
                 song,
             };
             // Keep the preview beside the editor in step with typing.
-            cx.observe(&editor.title, |_, _, cx| cx.notify()).detach();
-            cx.observe(&editor.text, |_, _, cx| cx.notify()).detach();
-            cx.observe(&editor.minutes, |_, _, cx| cx.notify()).detach();
-            cx.observe(&editor.time, |_, _, cx| cx.notify()).detach();
+            this.preview_follows(&editor.title, cx);
+            this.preview_follows(&editor.text, cx);
+            this.preview_follows(&editor.minutes, cx);
+            // A time field has no cursor to blink.
+            cx.observe(&editor.time, |this, _, cx| this.redraw([Some(&this.panes.center)], cx)).detach();
             let field = if editor.song.is_some() { &editor.note } else { &editor.title };
             field.update(cx, |s, cx| s.focus(window, cx));
             this.editor = None;

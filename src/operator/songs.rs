@@ -103,6 +103,27 @@ pub(super) struct SongEditor {
     show_translation: bool,
     /// The editor's width at the last paint: the preview cards shrink so the form keeps room.
     width: Rc<Cell<Pixels>>,
+    /// The preview's slides and the order problems, and what they were parsed from (`editor_preview`).
+    preview: Option<EditorPreview>,
+}
+
+struct EditorPreview {
+    of: PreviewOf,
+    slides: Rc<[SlideItem]>,
+    problems: Rc<[String]>,
+}
+
+/// What the editor's preview is parsed from: a draw parses again only when it changed.
+#[derive(PartialEq)]
+struct PreviewOf {
+    lyrics: String,
+    translation: String,
+    arrangement: String,
+    arrangements: Vec<(String, String)>,
+    /// The order the preview plays: the one being edited.
+    order: String,
+    max_lines: Option<u32>,
+    default_lines: usize,
 }
 
 /// What *Clean up* did: its note for the operator, the lyrics before and after, and the fields it
@@ -448,12 +469,13 @@ impl Operator {
                 tab: 0,
                 show_translation: !song.translation.trim().is_empty(),
                 width: Rc::new(Cell::new(px(f32::MAX))),
+                preview: None,
                 original: song.clone(),
             };
             // Keep the preview beside the editor in step with typing.
-            cx.observe(&editor.lyrics, |_, _, cx| cx.notify()).detach();
-            cx.observe(&editor.translation, |_, _, cx| cx.notify()).detach();
-            cx.observe(&editor.arrangement, |_, _, cx| cx.notify()).detach();
+            this.preview_follows(&editor.lyrics, cx);
+            this.preview_follows(&editor.translation, cx);
+            this.preview_follows(&editor.arrangement, cx);
             // A new song starts at its title, a saved one at its lyrics.
             if song.id == 0 {
                 editor.title.update(cx, |s, cx| s.focus(window, cx));
@@ -866,22 +888,59 @@ impl Operator {
             .into_any_element()
     }
 
+    /// The song editor's preview slides and order problems for what its fields hold now, parsed only when that
+    /// changed since the last draw.
+    fn editor_preview(&mut self, song: &Song, cx: &App) -> (Rc<[SlideItem]>, Rc<[String]>) {
+        let default_lines = self.prefs.read(cx).max_lines;
+        let Some(ed) = &mut self.editor else { return (Rc::new([]), Rc::new([])) };
+        let of = PreviewOf {
+            lyrics: song.lyrics.clone(),
+            translation: song.translation.clone(),
+            arrangement: song.arrangement.clone(),
+            arrangements: song.arrangements.clone(),
+            // The preview plays the order being edited.
+            order: ed.arrangement.read(cx).value().to_string(),
+            max_lines: song.max_lines,
+            default_lines,
+        };
+        match &ed.preview {
+            Some(p) if p.of == of => (p.slides.clone(), p.problems.clone()),
+            _ => {
+                let preview = Song { arrangement: of.order.clone(), ..song.clone() };
+                let slides: Rc<[SlideItem]> = song_slides(&preview, default_lines).into();
+                let mut problems = song::arrangement_problems(&song.lyrics, &song.arrangement);
+                // Each named order is checked too, under its name.
+                for (name, order) in &song.arrangements {
+                    let named = song::arrangement_problems(&song.lyrics, order).into_iter().map(|p| format!("{name}: {p}"));
+                    problems.extend(named);
+                }
+                let problems: Rc<[String]> = problems.into();
+                ed.preview = Some(EditorPreview { of, slides: slides.clone(), problems: problems.clone() });
+                (slides, problems)
+            }
+        }
+    }
+
+    /// Redraws the centre, where the editors and their previews are, when `input`'s text changes: not at each
+    /// blink of its cursor, which notifies too.
+    pub(super) fn preview_follows<T: EventEmitter<InputEvent>>(&self, input: &Entity<T>, cx: &mut Context<Self>) {
+        cx.subscribe(input, |this, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.redraw([Some(&this.panes.center)], cx);
+            }
+        })
+        .detach();
+    }
+
     pub(super) fn render_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let Some(song) = self.editor.as_ref().map(|ed| ed.value(cx)) else { return div() };
+        let (slides, problems) = self.editor_preview(&song, cx);
         let Some(ed) = &self.editor else { return div() };
-        let song = ed.value(cx);
         let prefs = self.prefs.read(cx).clone();
-        // The preview plays the order being edited.
-        let order = ed.arrangement.read(cx).value().to_string();
-        let slides = song_slides(&Song { arrangement: order, ..song.clone() }, prefs.max_lines);
         let lines_default = t!("Default (%{name})", name = lines_label(prefs.max_lines as u32)).into_owned();
         // Typing after Clean up ends its Revert.
         let cleaned_note: Option<SharedString> =
             ed.cleaned.as_ref().filter(|c| c.after == song.lyrics).map(|c| c.note.clone());
-        let mut problems = song::arrangement_problems(&song.lyrics, &song.arrangement);
-        // Each named order is checked too, under its name.
-        for (name, order) in &song.arrangements {
-            problems.extend(song::arrangement_problems(&song.lyrics, order).into_iter().map(|p| format!("{name}: {p}")));
-        }
 
         // Preview cards look like the output: the chosen theme, one font size, copyright first. They
         // shrink from 220 pt to 120 pt in a narrow window, past padding, gap and 240 pt of form.
@@ -1198,15 +1257,15 @@ impl Operator {
                         n => t!("PREVIEW · %{count} slides", count = n),
                     }),
             )
-            .children(problems.into_iter().map(|p| {
+            .children(problems.iter().map(|p| {
                 h_flex()
                     .gap_1()
                     .text_xs()
                     .text_color(theme.warning)
                     .child(Icon::new(IconName::CircleAlert).xsmall())
-                    .child(p)
+                    .child(p.clone())
             }))
-            .children(slides.into_iter().zip(renders).map(|(s, render)| {
+            .children(slides.iter().zip(renders).map(|(s, render)| {
                 let (kind, _) = section_kind(&s.label);
                 v_flex()
                     .items_start()
