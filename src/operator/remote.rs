@@ -24,6 +24,33 @@ pub(super) struct RemoteServer {
     /// Removals from phones, by the number their answer gave, for Undo on the phone.
     undos: Vec<(u32, service::Undo)>,
     removals: u32,
+    /// The phones' `slides` and `service` as last made, with what they were made from (`kept_slides`).
+    kept: std::cell::RefCell<Kept>,
+}
+
+/// The two phone events that grow with the item and the service, kept with the inputs they were made from: a refresh
+/// that changed neither (a slide shown, a key typed, the clock) makes neither again. The inputs are compared by
+/// content, never by address.
+#[derive(Default)]
+pub(super) struct Kept {
+    slides: Option<(SlidesFrom, u32, Rc<str>)>,
+    service: Option<(ServiceFrom, u32, Rc<str>)>,
+}
+
+/// What `slides` is made from: the title, the subtitle and each slide's label and text.
+type SlidesFrom = (SharedString, SharedString, Vec<(SharedString, SharedString)>);
+/// A service row as `service` shows it: id, title, detail, kind and availability (its number follows from the kinds).
+type RowFrom = (i64, SharedString, SharedString, std::mem::Discriminant<Item>, bool);
+/// What `service` is made from: the service, its name, the loaded item and the rows.
+type ServiceFrom = (Option<i64>, String, Option<i64>, Vec<RowFrom>);
+
+fn row_from(e: &service::Entry) -> RowFrom {
+    (e.id, e.label.clone(), e.detail.clone(), std::mem::discriminant(&e.item), e.available)
+}
+
+/// `value` as JSON; an error (none is expected) is logged and sent as nothing.
+fn json(name: &str, value: &impl serde::Serialize) -> Rc<str> {
+    serde_json::to_string(value).inspect_err(|e| log::error!("can't send {name}: {e}")).unwrap_or_default().into()
 }
 
 impl Operator {
@@ -138,7 +165,7 @@ impl Operator {
                 }
             }
             Slide { index, token } => {
-                if token != self.slides_wire().token || index >= self.slides.len() {
+                if token != self.kept_slides().0 || index >= self.slides.len() {
                     return Err(Refusal::Stale);
                 }
                 self.show(index, cx);
@@ -313,7 +340,7 @@ impl Operator {
 
     /// The index of item `id` of the list a phone saw at `version`: refused if the list changed since.
     fn phone_entry(&self, id: i64, version: u32) -> Result<usize, Refusal> {
-        if self.service_wire().version != version {
+        if self.kept_service().0 != version {
             return Err(Refusal::Stale);
         }
         self.service.iter().position(|e| e.id == id).ok_or(Refusal::NotFound)
@@ -321,20 +348,62 @@ impl Operator {
 
     /// The phones' own events, each sent when its JSON changed: (name, JSON). `slides` comes before `live`, so a
     /// phone has the slides a position is about. A tab with state of its own adds its line under its heading.
-    fn phone_events(&self, cx: &App) -> Vec<(&'static str, serde_json::Result<String>)> {
-        let slides = self.slides_wire();
-        let live = wire::Live { token: slides.token, live: self.live_ix, cue: self.cue, locked: self.output_locked };
+    fn phone_events(&self, cx: &App) -> Vec<(&'static str, Rc<str>)> {
+        let (token, slides) = self.kept_slides();
+        let live = wire::Live { token, live: self.live_ix, cue: self.cue, locked: self.output_locked };
         vec![
-            ("slides", serde_json::to_string(&slides)),
-            ("live", serde_json::to_string(&live)),
-            ("service", serde_json::to_string(&self.service_wire())),
+            ("slides", slides),
+            ("live", json("live", &live)),
+            ("service", self.kept_service().1),
             // ---- Bible and Songs tabs
-            ("bible", serde_json::to_string(&self.bible_wire())),
+            ("bible", json("bible", &self.bible_wire())),
 
             // ---- Tools tab
-            ("tools", serde_json::to_string(&self.tools_wire(cx))),
-            ("themes", serde_json::to_string(&self.themes_wire(cx))),
+            ("tools", json("tools", &self.tools_wire(cx))),
+            ("themes", json("themes", &self.themes_wire(cx))),
         ]
+    }
+
+    /// `slides`' token and JSON, made again only when what it is made from changed (`Kept`).
+    fn kept_slides(&self) -> (u32, Rc<str>) {
+        let (title, subtitle) = (&self.item_title, &self.item_subtitle);
+        let mut kept = self.remote.kept.borrow_mut();
+        let same = kept.slides.as_ref().is_some_and(|((was_title, was_subtitle, slides), _, _)| {
+            was_title == title
+                && was_subtitle == subtitle
+                && slides.len() == self.slides.len()
+                && slides.iter().zip(&self.slides).all(|((label, text), s)| *label == s.label && *text == s.text)
+        });
+        if !same {
+            let wire = slides_wire(title, subtitle, &self.slides);
+            let from = self.slides.iter().map(|s| (s.label.clone(), s.text.clone())).collect();
+            kept.slides = Some(((title.clone(), subtitle.clone(), from), wire.token, json("slides", &wire)));
+        }
+        let (_, token, kept) = kept.slides.as_ref().expect("made above");
+        // Every debug run (the e2e scenarios) checks that nothing they are made from was left out.
+        debug_assert_eq!(**kept, *json("slides", &slides_wire(title, subtitle, &self.slides)));
+        (*token, kept.clone())
+    }
+
+    /// `service`'s version and JSON, made again only when what it is made from changed (`Kept`).
+    fn kept_service(&self) -> (u32, Rc<str>) {
+        let (id, name, loaded) = (self.service_id, self.service_label(), self.loaded_item.filter(|&id| id != service::REMOVED));
+        let mut kept = self.remote.kept.borrow_mut();
+        let same = kept.service.as_ref().is_some_and(|((was_id, was_name, was_loaded, rows), _, _)| {
+            *was_id == id
+                && *was_name == name
+                && *was_loaded == loaded
+                && rows.len() == self.service.len()
+                && rows.iter().zip(&self.service).all(|(row, e)| *row == row_from(e))
+        });
+        if !same {
+            let wire = service_wire(id, name.clone(), loaded, &self.service);
+            let rows = self.service.iter().map(row_from).collect();
+            kept.service = Some(((id, name.clone(), loaded, rows), wire.version, json("service", &wire)));
+        }
+        let (_, version, kept) = kept.service.as_ref().expect("made above");
+        debug_assert_eq!(**kept, *json("service", &service_wire(id, name, loaded, &self.service)));
+        (*version, kept.clone())
     }
 
     /// The Bible and Songs tabs' `bible` event: the translations and the Bible tab's (`id`, null with none), the
@@ -391,47 +460,46 @@ impl Operator {
             item,
         }
     }
+}
 
-    /// The loaded item's slides as a phone lists them: each one's label and its first words, second-language
-    /// lines left out.
-    fn slides_wire(&self) -> wire::Slides {
-        let short = |text: &str| {
-            let text: String = text
-                .lines()
-                .filter(|line| !line.starts_with(crate::output::SECONDARY))
-                .collect::<Vec<_>>()
-                .join("\n");
-            match text.char_indices().nth(160) {
-                Some((at, _)) => format!("{}…", text[..at].trim_end()),
-                None => text,
-            }
-        };
-        let slides = self.slides.iter().map(|s| (s.label.to_string(), short(&s.text))).collect();
-        wire::Slides::new(self.item_title.to_string(), self.item_subtitle.to_string(), slides)
-    }
+/// The loaded item's slides as a phone lists them: each one's label and its first words, second-language lines left
+/// out.
+fn slides_wire(title: &SharedString, subtitle: &SharedString, slides: &[SlideItem]) -> wire::Slides {
+    let short = |text: &str| {
+        let text: String = text
+            .lines()
+            .filter(|line| !line.starts_with(crate::output::SECONDARY))
+            .collect::<Vec<_>>()
+            .join("\n");
+        match text.char_indices().nth(160) {
+            Some((at, _)) => format!("{}…", text[..at].trim_end()),
+            None => text,
+        }
+    };
+    let slides = slides.iter().map(|s| (s.label.to_string(), short(&s.text))).collect();
+    wire::Slides::new(title.to_string(), subtitle.to_string(), slides)
+}
 
-    /// The open service as a phone lists it.
-    fn service_wire(&self) -> wire::Service {
-        let numbers = service::item_numbers(&self.service);
-        let rows = self.service.iter().zip(numbers).map(|(e, number)| wire::Row {
-            id: e.id,
-            number,
-            title: e.label.to_string(),
-            detail: e.detail.to_string(),
-            kind: match e.item {
-                Item::Song { .. } => "song",
-                Item::Passage { .. } => "passage",
-                Item::Custom { .. } => "custom",
-                Item::Countdown { .. } => "countdown",
-                Item::Media { .. } => "media",
-                Item::Header { .. } => "header",
-                Item::Unknown(_) => "unknown",
-            },
-            available: e.available,
-        });
-        let loaded = self.loaded_item.filter(|&id| id != service::REMOVED);
-        wire::Service::new(self.service_id, self.service_label(), loaded, rows.collect())
-    }
+/// The open service as a phone lists it.
+fn service_wire(id: Option<i64>, name: String, loaded: Option<i64>, entries: &[service::Entry]) -> wire::Service {
+    let numbers = service::item_numbers(entries);
+    let rows = entries.iter().zip(numbers).map(|(e, number)| wire::Row {
+        id: e.id,
+        number,
+        title: e.label.to_string(),
+        detail: e.detail.to_string(),
+        kind: match e.item {
+            Item::Song { .. } => "song",
+            Item::Passage { .. } => "passage",
+            Item::Custom { .. } => "custom",
+            Item::Countdown { .. } => "countdown",
+            Item::Media { .. } => "media",
+            Item::Header { .. } => "header",
+            Item::Unknown(_) => "unknown",
+        },
+        available: e.available,
+    });
+    wire::Service::new(id, name, loaded, rows.collect())
 }
 
 /// The loaded item's own theme choice, if it may have one: a song loaded from the service (its item's, not the
@@ -459,9 +527,11 @@ pub(super) struct RemoteFeed {
     /// The stage as last sent, its `now` left 0.
     sent: Option<wire::Stage>,
     /// The phones' events as last sent.
-    sent_phone: Vec<(&'static str, String)>,
+    sent_phone: Vec<(&'static str, Rc<str>)>,
     /// The once-a-second look, while a screen or phone is connected.
     tick: Option<Task<()>>,
+    /// A refresh is due at the end of this effect cycle (`soon`).
+    due: bool,
     _subscriptions: [Subscription; 2],
     _counts: Task<()>,
     /// Runs the phones' commands (`answer_phones`).
@@ -479,7 +549,7 @@ impl RemoteFeed {
         cx: &mut Context<Self>,
     ) -> Self {
         let subscriptions =
-            [cx.observe(operator, |this, _, cx| this.refresh(cx)), cx.observe(live, |this, _, cx| this.refresh(cx))];
+            [cx.observe(operator, |this, _, cx| this.soon(cx)), cx.observe(live, |this, _, cx| this.soon(cx))];
         let counts = cx.spawn(async move |this, cx| {
             while let Some(counts) = counts.next().await {
                 if this.update(cx, |this, cx| this.counted(counts, cx)).is_err() {
@@ -495,10 +565,26 @@ impl RemoteFeed {
             sent: None,
             sent_phone: vec![],
             tick: None,
+            due: false,
             _subscriptions: subscriptions,
             _counts: counts,
             _answers: answers,
         }
+    }
+
+    /// A refresh at the end of this effect cycle, once however many notified: showing a slide notifies both the
+    /// operator and `Live`.
+    fn soon(&mut self, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.due, true) {
+            return;
+        }
+        let feed = cx.entity().downgrade();
+        cx.defer(move |cx| {
+            _ = feed.update(cx, |feed, cx| {
+                feed.due = false;
+                feed.refresh(cx);
+            });
+        });
     }
 
     /// A new PIN from Settings: every phone signs in again.
@@ -565,19 +651,15 @@ impl RemoteFeed {
             return;
         }
         for (name, json) in operator.phone_events(cx) {
-            let json = match json {
-                Ok(json) => json,
-                Err(e) => {
-                    log::error!("can't send {name}: {e}");
-                    continue;
-                }
-            };
+            if json.is_empty() {
+                continue;
+            }
             match self.sent_phone.iter_mut().find(|(n, _)| *n == name) {
                 Some((_, sent)) if *sent == json => continue,
                 Some((_, sent)) => *sent = json.clone(),
                 None => self.sent_phone.push((name, json.clone())),
             }
-            server.publish(name, json);
+            server.publish(name, json.to_string());
         }
     }
 }
@@ -616,6 +698,44 @@ mod tests {
         assert_eq!(super::own_theme(false, None, None), None);
         let media = Item::Media { ids: vec![1], name: "Sunrise".into(), fill: false, advance: None, repeat: false };
         assert_eq!(super::own_theme(false, None, Some(&media)), None);
+    }
+
+    /// `slides` and `service` as the phones get them, byte for byte (the kept copies are checked against these in
+    /// every debug run).
+    #[test]
+    fn the_slides_and_service_events_are_as_before() {
+        let slide = |label: &'static str, text: &str| super::SlideItem {
+            label: label.into(),
+            text: text.to_string().into(),
+            caption: "".into(),
+            verses: None,
+            chords: "".into(),
+        };
+        let long = "word ".repeat(40);
+        let slides = [slide("Verse 1", "Amazing grace\n\u{1f}Sublime gracia\nhow sweet"), slide("", &long)];
+        let wire = super::slides_wire(&"Amazing Grace".into(), &"John Newton".into(), &slides);
+        let json = super::json("slides", &wire);
+        assert_eq!(
+            &*json,
+            r#"{"token":2464479230,"title":"Amazing Grace","subtitle":"John Newton","slides":[["Verse 1","Amazing grace\nhow sweet"],["","word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word…"]]}"#
+        );
+        let entry = |id, label: &'static str, item| super::service::Entry {
+            id,
+            item,
+            label: label.into(),
+            detail: "".into(),
+            available: true,
+            note: String::new(),
+            arrangements: vec![],
+            translated: false,
+            planned_minutes: None,
+        };
+        let rows = [entry(1, "Worship", Item::Header { title: "Worship".into() }), entry(2, "Joy", Item::song(4, "Joy".into()))];
+        let json = super::json("service", &super::service_wire(Some(3), "Sunday".into(), Some(2), &rows));
+        assert_eq!(
+            &*json,
+            r#"{"version":2600508668,"name":"Sunday","loaded":2,"rows":[{"id":1,"number":null,"title":"Worship","detail":"","kind":"header","available":true},{"id":2,"number":1,"title":"Joy","detail":"","kind":"song","available":true}]}"#
+        );
     }
 
     /// The feed's half that needs no window: what it publishes reaches a screen as one `stage` event.
