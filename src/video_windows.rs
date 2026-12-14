@@ -76,6 +76,11 @@ const MAX_TARGETS: usize = 6;
 /// next draw start it over.
 const KEEP_ALIVE: Duration = Duration::from_secs(1);
 
+/// `video_layer`: frames are drawn in the app here; macOS plays an output's background on an OS layer.
+pub fn video_plane(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement {
+    video_layer(path, window, cx)
+}
+
 /// The current frame of the video at `path`, scaled to cover the parent and cropped to it.
 /// Redraws the calling view when a new frame is ready. Every caller showing the same file
 /// shares one player, so the output and the operator's previews show the same frame.

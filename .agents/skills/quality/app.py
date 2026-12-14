@@ -994,6 +994,34 @@ def s_video_stills(t: Run) -> None:
     t.check(10 <= drawn['preview'] <= 40, f'the LIVE preview did not play at about 15 fps (30 frames in 2 s): {drawn}')
 
 
+def s_video_background(t: Run) -> None:
+    """A video background under the slide text, Black over it and a background change (Clear background) on an
+    output (docs/agents/rendering.md, video backgrounds): on macOS the video plays on a layer under the output's text
+    (`video::video_plane`), so the output draws about once a second, not per video frame, before, under and after
+    Black and after the background goes and comes back. Elsewhere the output draws its frames, which is not checked."""
+    app = t.start('window,songs,video')
+    t.do('output', wait={'outputs_open': 1})
+    t.do('song/Amazing Grace', 'next', text=VERSE[0], black=False)
+
+    def draws(what: str) -> None:
+        time.sleep(1.0)  # past the fade
+        before = app.state()['output_renders']
+        time.sleep(3.0)
+        n = app.state()['output_renders'] - before
+        t.check(n > 0, f'{what}: the output stopped drawing, so its player would be dropped')
+        if sys.platform == 'darwin':
+            t.check(n <= 8, f'{what}: the output drew {n} times in 3 s: the video is drawn per frame, not on its layer')
+
+    draws('a video background under text')
+    t.do('black', black=True)
+    draws('Black over the video')
+    t.do('black', black=False, text=VERSE[0])
+    draws('the video after Black')
+    t.do('action/operator::ToggleClearBackground', hide_background=True)
+    t.do('action/operator::ToggleClearBackground', hide_background=False)
+    draws('the video background back after Clear background')
+
+
 def s_song_use(t: Run) -> None:
     """A song's slide on an open output is recorded for the CCLI report (docs/features/songs.md): a moment after
     the slide, once a day, and at quit when the app quits at once."""
@@ -1715,7 +1743,7 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_video_background, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,

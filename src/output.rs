@@ -589,19 +589,19 @@ impl OutputView {
 
         let shown_bg = backdrop(&self.shown);
         let video = |t: &Option<Arc<Theme>>| t.as_ref().is_some_and(|t| t.background.is_video());
-        // The new background fades in over the old one. GPUI's `surface` ignores opacity, so a
-        // video can't fade: it goes underneath while the old background fades out instead, and
-        // video to video dips through black.
+        // The new background fades in over the old one. A video ignores opacity (GPUI's `surface`, or
+        // the layer under the window, `video::video_plane`), so it can't fade: it goes underneath
+        // while the old background fades out instead, and video to video dips through black.
         let root = match &self.prev_bg {
             // A clear look's background never changes (`Look::apply`), so it never fades either.
             _ if self.clear => root,
             // Media at rest hides the background, fading or not; while it comes or goes, it shows.
-            _ if self.prev_media.is_none() && under_media(&self.shown, Motion::Full, window, cx) => root,
-            None => root.child(layer(render_backdrop(shown_bg.as_deref(), Motion::Full, window, cx))),
+            _ if self.prev_media.is_none() && under_media(&self.shown, Motion::Plane, window, cx) => root,
+            None => root.child(layer(render_backdrop(shown_bg.as_deref(), Motion::Plane, window, cx))),
             Some((old, _)) => {
-                let new_bg = layer(render_backdrop(shown_bg.as_deref(), Motion::Full, window, cx));
+                let new_bg = layer(render_backdrop(shown_bg.as_deref(), Motion::Plane, window, cx));
                 let fade = ease_in_out(bg_t);
-                let old_bg = layer(render_backdrop(old.as_deref(), Motion::Full, window, cx));
+                let old_bg = layer(render_backdrop(old.as_deref(), Motion::Plane, window, cx));
                 if !video(&shown_bg) {
                     root.child(old_bg).child(new_bg.opacity(fade))
                 } else if !video(old) {
@@ -628,8 +628,8 @@ impl OutputView {
         let mut root = root;
         for (sheet, opacity) in sheets {
             let drawn = match sheet {
-                Sheet::Media(m) => media::render(m, size, Motion::Full, window, cx),
-                Sheet::Backdrop => render_backdrop(shown_bg.as_deref(), Motion::Full, window, cx),
+                Sheet::Media(m) => media::render(m, size, Motion::Plane, window, cx),
+                Sheet::Backdrop => render_backdrop(shown_bg.as_deref(), Motion::Plane, window, cx),
                 Sheet::Black => div().size_full().bg(black()),
             };
             root = root.child(layer(drawn).opacity(opacity));
@@ -832,8 +832,10 @@ const LINE_HEIGHT: f32 = 1.2;
 /// How a slide draws its videos.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Motion {
-    /// They play: outputs, the stage display, editors.
+    /// They play: the stage display, editors.
     Full,
+    /// They play, a background on the OS's own layer where there is one (`video::video_plane`): the output.
+    Plane,
     /// They play at about 15 frames a second (`PREVIEW_EVERY`): the operator's LIVE preview.
     Preview,
     /// Each shows its first frame (`media::poster`), but a media video's own take, cued paused on its first frame so
@@ -849,7 +851,7 @@ const PREVIEW_EVERY: Duration = Duration::from_millis(66);
 impl Motion {
     /// Its videos play (or are kept playing under Black or media).
     fn plays(self) -> bool {
-        matches!(self, Motion::Full | Motion::Preview)
+        matches!(self, Motion::Full | Motion::Plane | Motion::Preview)
     }
 
     /// How often a playing video is redrawn at most.
@@ -920,6 +922,7 @@ pub fn render_background(theme: &Theme, motion: Motion, window: &mut Window, cx:
         Background::Image(path) => media::picture(path.clone(), ObjectFit::Cover).into_any_element(),
         Background::Video(path) if motion.still(0) => media::poster(path, ObjectFit::Cover, window, cx),
         Background::Video(path) if motion == Motion::Full => crate::video::video_layer(path, window, cx),
+        Background::Video(path) if motion == Motion::Plane => crate::video::video_plane(path, window, cx),
         Background::Video(path) => crate::video::media_video(path, 0, true, ObjectFit::Cover, motion.every(), window, cx),
     };
     base.bg(black())
@@ -1967,6 +1970,7 @@ mod tests {
     fn only_outputs_and_live_play_videos_and_thumbnails_open_no_player() {
         // Outputs, the stage and editors play at the video's rate; the LIVE preview at about 15 fps.
         assert!(Motion::Full.plays() && Motion::Full.every().is_zero() && !Motion::Full.still(0));
+        assert!(Motion::Plane.plays() && Motion::Plane.every().is_zero() && !Motion::Plane.still(0) && !Motion::Plane.still(7));
         assert!(Motion::Preview.plays() && Motion::Preview.every() >= Duration::from_millis(60) && !Motion::Preview.still(0));
         // Thumbnails show a still of every video, a media video's own take too; nothing under them is kept playing.
         assert!(!Motion::Still.plays() && Motion::Still.still(0) && Motion::Still.still(7));

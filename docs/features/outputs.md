@@ -75,6 +75,14 @@ Where `platform::places_windows` is false (Wayland without layer shell, such as 
 3. Esc or double-click in it goes back to a window. Clicking *Fill screen* while it is on your own screen covers your screen: Esc or a double-click in it, or Ctrl+Shift+O from the operator, gets you out. Say if anything stays on top of the filled output (panels, other windows).
 4. Unplugging the projector is not noticed on X11 (the app sees no monitor change): report what the window manager does with the filled window.
 
+## Video layer
+
+macOS only.
+
+- An `OutputView` draws a theme's looping video (take 0) with `Motion::Plane`: `video_plane` ([video.rs](../../src/video.rs)) shows an `AVPlayerLayer` on the shared player through GPUI's public `NativeView` (a view beneath GPUI's, seen through a hole in its Metal layer), one per window and file, dropped by the idle sweep. The window server composites each frame, so window capture and `screencapture -l` see the video, covered too; the output redraws once a second (`KEEP_ALIVE`) to keep the player (approved change, 2026-12-15; before, about 33 draws a second).
+- What GPUI paints after it covers it: dim, text, Black, the fades (the old background drawn over the new). Element opacity never reaches it, so video to video still dips through black. Elsewhere `video_plane` is `video_layer`; media videos, the stage and previews keep drawing frames (a played-once video must hold its last frame).
+- Checked on a Mac with a 1080p projector and a capture window (2026-12-15): text, Black and Clear background fades frame for frame as before, a resize, close and reopen, no black frame across loop wraps (about 100 captures); the `video_background` e2e scenario. Not checked: unplugging, a display move, a transparent look over video in OBS.
+
 ## Sound
 
 - Video players are shared per file and take, so every output draws the same player. Only the window for `sound_output` (the first enabled output on a display, else the first enabled window) is built with `sound: true`; only it calls `video::set_sound`, on change and on release. If that output's look hides media, no output plays the sound.
