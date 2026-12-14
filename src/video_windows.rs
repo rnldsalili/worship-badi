@@ -22,7 +22,7 @@
 //! in as they are). The image it replaces is dropped from every window's atlas at once. Thumbnails and
 //! NEXT copy small and refresh at about 15 frames a second ([video_frame.rs](video_frame.rs)).
 //!
-//! Media Foundation's DLL is loaded at run time: Windows N editions without the Media Feature Pack
+//! Media Foundation's DLLs are loaded at run time: Windows N editions without the Media Feature Pack
 //! have none, and a static import would stop the whole app from starting. No `crate::` paths:
 //! `tests/video.rs` and `examples/video_demo.rs` include this file with `#[path]`.
 use anyhow::{Context as _, Result, anyhow, bail, ensure};
@@ -47,18 +47,21 @@ use windows::Win32::Graphics::Direct3D11::{
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
 use windows::Win32::Media::MediaFoundation::{
     CLSID_MFMediaEngineClassFactory, IMFAttributes, IMFDXGIDeviceManager, IMFMediaEngine, IMFMediaEngineClassFactory,
-    IMFMediaEngineNotify, IMFMediaEngineNotify_Impl, IMFMediaError, IMFMediaSource, IMFSourceResolver,
-    MF_MEDIA_ENGINE_CALLBACK, MF_MEDIA_ENGINE_CREATEFLAGS, MF_MEDIA_ENGINE_DXGI_MANAGER, MF_MEDIA_ENGINE_ERR,
+    IMFMediaEngineNotify, IMFMediaEngineNotify_Impl, IMFMediaError, IMFMediaSource, IMFMediaType, IMFSourceReader,
+    IMFSourceResolver, MF_MEDIA_ENGINE_CALLBACK, MF_MEDIA_ENGINE_CREATEFLAGS, MF_MEDIA_ENGINE_DXGI_MANAGER, MF_MEDIA_ENGINE_ERR,
     MF_MEDIA_ENGINE_FORCEMUTE, MF_MEDIA_ENGINE_ERR_ABORTED, MF_MEDIA_ENGINE_ERR_DECODE,
     MF_MEDIA_ENGINE_ERR_ENCRYPTED, MF_MEDIA_ENGINE_ERR_NETWORK, MF_MEDIA_ENGINE_ERR_SRC_NOT_SUPPORTED,
     MF_MEDIA_ENGINE_READY_HAVE_METADATA, MF_MEDIA_ENGINE_VIDEO_OUTPUT_FORMAT, MF_OBJECT_INVALID, MF_PD_DURATION,
-    MF_RESOLUTION_MEDIASOURCE, MF_VERSION, MFARGB, MFSTARTUP_LITE,
+    MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_MINIMUM_DISPLAY_APERTURE, MF_MT_PIXEL_ASPECT_RATIO,
+    MF_MT_SUBTYPE, MF_RESOLUTION_MEDIASOURCE, MF_SOURCE_READER_ALL_STREAMS, MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING,
+    MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_SOURCE_READERF_ENDOFSTREAM, MF_SOURCE_READERF_ERROR, MF_VERSION, MFARGB,
+    MFMediaType_Video, MFSTARTUP_LITE, MFVideoArea, MFVideoFormat_RGB32,
 };
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
 };
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
-use windows::core::{BSTR, HRESULT, HSTRING, Interface, PCSTR, implement, w};
+use windows::core::{BSTR, HRESULT, HSTRING, Interface, PCSTR, PCWSTR, implement, w};
 
 #[path = "video_frame.rs"]
 mod frame;
@@ -72,6 +75,11 @@ const MAX_TARGETS: usize = 6;
 /// Black (`keep`), no new frame redraws them, and without this the idle check would drop it and the
 /// next draw start it over.
 const KEEP_ALIVE: Duration = Duration::from_secs(1);
+
+/// `video_layer`: frames are drawn in the app here; macOS plays an output's background on an OS layer.
+pub fn video_plane(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement {
+    video_layer(path, window, cx)
+}
 
 /// The current frame of the video at `path`, scaled to cover the parent and cropped to it.
 /// Redraws the calling view when a new frame is ready. Every caller showing the same file
@@ -111,10 +119,76 @@ pub fn media_video(
     div().size_full().overflow_hidden().bg(black()).child(picture.size_full()).into_any_element()
 }
 
-/// No stills are made here yet: thumbnails and NEXT play the video, as before (`media::poster`).
-// shortcut: no still on this system; make one from the first frame to stop thumbnails opening a player.
-pub fn poster(_path: &Path, _fit: (u32, u32)) -> Result<image::RgbaImage> {
-    bail!("stills of videos aren't made on this system yet")
+/// The video's first frame, as large as fits `fit` (px), its shape kept: the still thumbnails and NEXT show. Read
+/// by a source reader of its own, which decodes and converts it on the CPU: no engine, no Direct3D, no sound. Like
+/// `length_ms`, in a COM multithreaded apartment of its own. Blocks while it decodes: run it off the main thread.
+pub fn poster(path: &Path, fit: (u32, u32)) -> Result<image::RgbaImage> {
+    let _com = Com::multithreaded();
+    let mf = mf()?;
+    let video = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
+    let mut raw = null_mut();
+    // SAFETY: plain Media Foundation calls with valid arguments; each create function writes one interface pointer
+    // into `raw`, which `take` checks before owning it. The buffer is read within its locked length, then unlocked.
+    let (mut pixels, (width, height), kind) = unsafe {
+        let attributes: IMFAttributes = take((mf.create_attributes)(&mut raw, 1), raw)?;
+        // Lets the reader convert the decoder's frames to RGB32.
+        attributes.SetUINT32(&MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, 1)?;
+        let url = HSTRING::from(path.as_os_str());
+        let reader: IMFSourceReader = take((mf.create_source_reader)(PCWSTR(url.as_ptr()), attributes.as_raw(), &mut raw), raw)
+            .context("Media Foundation can't read the file")?;
+        reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false)?;
+        reader.SetStreamSelection(video, true).context("it has no video")?;
+        let rgb: IMFMediaType = take((mf.create_media_type)(&mut raw), raw)?;
+        rgb.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
+        rgb.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32)?;
+        reader.SetCurrentMediaType(video, None, &rgb).context("this system has no decoder for its video")?;
+        let mut sample = None;
+        while sample.is_none() {
+            let mut flags = 0;
+            reader.ReadSample(video, 0, None, Some(&mut flags), None, Some(&mut sample)).context("can't decode its first frame")?;
+            ensure!(flags & MF_SOURCE_READERF_ERROR.0 as u32 == 0, "can't decode its first frame");
+            ensure!(sample.is_some() || flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 == 0, "it has no frame");
+        }
+        let kind = reader.GetCurrentMediaType(video)?;
+        let size = kind.GetUINT64(&MF_MT_FRAME_SIZE)?;
+        let (width, height) = ((size >> 32) as usize, (size & 0xffff_ffff) as usize);
+        // Negative: the rows go bottom-up.
+        let stride = kind.GetUINT32(&MF_MT_DEFAULT_STRIDE).map_or(width as i32 * 4, |s| s as i32);
+        let pitch = stride.unsigned_abs() as usize;
+        let buffer = sample.context("it has no frame")?.ConvertToContiguousBuffer()?;
+        let (mut data, mut length) = (null_mut(), 0);
+        buffer.Lock(&mut data, None, Some(&mut length))?;
+        let bytes = std::slice::from_raw_parts(data, length as usize);
+        let read = (pitch >= width * 4 && bytes.len() >= pitch * height).then(|| {
+            let rows = (0..height).map(|y| if stride < 0 { height - 1 - y } else { y });
+            rows.flat_map(|y| &bytes[y * pitch..][..width * 4]).copied().collect::<Vec<u8>>()
+        });
+        _ = buffer.Unlock();
+        let pixels = read.with_context(|| format!("a frame of {length} bytes for {width}×{height}"))?;
+        (pixels, (width as u32, height as u32), kind)
+    };
+    // BGRX to RGBA; the X byte is undefined.
+    pixels.as_chunks_mut::<4>().0.iter_mut().for_each(|px| (px[0], px[2], px[3]) = (px[2], px[0], 255));
+    let mut still = image::RgbaImage::from_raw(width, height, pixels).context("a frame of the wrong size")?;
+    // The picture without the rows a decoder pads it with (1080p H.264 is decoded 1088 rows high).
+    let mut area = MFVideoArea::default();
+    // SAFETY: MFVideoArea is plain data, the blob's own layout; GetBlob writes at most its size.
+    let blob = unsafe { std::slice::from_raw_parts_mut((&raw mut area).cast::<u8>(), size_of::<MFVideoArea>()) };
+    // SAFETY: plain Media Foundation call; `blob` is live.
+    if unsafe { kind.GetBlob(&MF_MT_MINIMUM_DISPLAY_APERTURE, blob, None) }.is_ok() {
+        let (x, y) = (area.OffsetX.value.max(0) as u32, area.OffsetY.value.max(0) as u32);
+        let (w, h) = (area.Area.cx.max(0) as u32, area.Area.cy.max(0) as u32);
+        if w > 0 && h > 0 && x + w <= width && y + h <= height && (w, h) != (width, height) {
+            still = image::imageops::crop_imm(&still, x, y, w, h).to_image();
+        }
+    }
+    // Its shape on screen: pixels that aren't square (some DVD and DV video) widen or narrow it.
+    // SAFETY: plain Media Foundation call.
+    let ratio = unsafe { kind.GetUINT64(&MF_MT_PIXEL_ASPECT_RATIO) }.map_or((1, 1), |r| ((r >> 32).max(1), (r & 0xffff_ffff).max(1)));
+    let shown = (f64::from(still.width()) * ratio.0 as f64 / ratio.1 as f64, f64::from(still.height()));
+    let scale = (f64::from(fit.0) / shown.0).min(f64::from(fit.1) / shown.1).min(1.0);
+    let to = ((shown.0 * scale).round().max(1.0) as u32, (shown.1 * scale).round().max(1.0) as u32);
+    Ok(if to == still.dimensions() { still } else { image::imageops::resize(&still, to.0, to.1, image::imageops::FilterType::Triangle) })
 }
 
 /// For a view that shows `media_video(path, take, repeat, …)` but draws nothing of it now (Black covers
@@ -760,12 +834,14 @@ fn describe(error: &IMFMediaError) -> String {
     format!("{what} (media engine error {code}, {})", windows::core::Error::from_hresult(hr))
 }
 
-/// The three Media Foundation functions used, from mfplat.dll loaded at run time (see the top), with
-/// the signatures the Windows SDK's mfapi.h declares.
+/// The Media Foundation functions used, from mfplat.dll and mfreadwrite.dll loaded at run time (see the top), with
+/// the signatures the Windows SDK's mfapi.h and mfreadwrite.h declare.
 pub(crate) struct Mf {
     create_attributes: CreateAttributes,
     create_dxgi_device_manager: CreateDxgiDeviceManager,
     create_source_resolver: CreateSourceResolver,
+    create_media_type: CreateMediaType,
+    create_source_reader: CreateSourceReader,
 }
 
 type Proc = unsafe extern "system" fn() -> isize;
@@ -773,6 +849,8 @@ type Startup = unsafe extern "system" fn(u32, u32) -> HRESULT;
 type CreateAttributes = unsafe extern "system" fn(*mut *mut c_void, u32) -> HRESULT;
 type CreateDxgiDeviceManager = unsafe extern "system" fn(*mut u32, *mut *mut c_void) -> HRESULT;
 type CreateSourceResolver = unsafe extern "system" fn(*mut *mut c_void) -> HRESULT;
+type CreateMediaType = unsafe extern "system" fn(*mut *mut c_void) -> HRESULT;
+type CreateSourceReader = unsafe extern "system" fn(PCWSTR, *mut c_void, *mut *mut c_void) -> HRESULT;
 
 /// Media Foundation, loaded and started once for the whole process (and never shut down). Errors
 /// when this Windows has none.
@@ -783,11 +861,12 @@ pub(crate) fn mf() -> Result<&'static Mf> {
 
 impl Mf {
     fn load() -> Result<Self> {
-        // SAFETY: mfplat.dll is loaded from System32 and never unloaded, so the function pointers stay
+        // SAFETY: both DLLs are loaded from System32 and never unloaded, so the function pointers stay
         // valid; each is cast to the signature its Windows SDK header declares.
         unsafe {
-            let dll = LoadLibraryExW(w!("mfplat.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32)
-                .context("Media Foundation is missing: on Windows N editions, install the Media Feature Pack")?;
+            let missing = "Media Foundation is missing: on Windows N editions, install the Media Feature Pack";
+            let dll = LoadLibraryExW(w!("mfplat.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).context(missing)?;
+            let readwrite = LoadLibraryExW(w!("mfreadwrite.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).context(missing)?;
             let startup = std::mem::transmute::<Proc, Startup>(find(dll, c"MFStartup")?);
             // LITE: no sockets; the engine only ever reads local files.
             startup(MF_VERSION, MFSTARTUP_LITE).ok().context("Media Foundation didn't start")?;
@@ -798,6 +877,11 @@ impl Mf {
                     c"MFCreateDXGIDeviceManager",
                 )?),
                 create_source_resolver: std::mem::transmute::<Proc, CreateSourceResolver>(find(dll, c"MFCreateSourceResolver")?),
+                create_media_type: std::mem::transmute::<Proc, CreateMediaType>(find(dll, c"MFCreateMediaType")?),
+                create_source_reader: std::mem::transmute::<Proc, CreateSourceReader>(find(
+                    readwrite,
+                    c"MFCreateSourceReaderFromURL",
+                )?),
             })
         }
     }
@@ -806,7 +890,7 @@ impl Mf {
 /// A function exported by `dll`.
 unsafe fn find(dll: HMODULE, name: &CStr) -> Result<Proc> {
     // SAFETY: `name` is NUL-terminated and `dll` is loaded.
-    unsafe { GetProcAddress(dll, PCSTR(name.as_ptr().cast())) }.with_context(|| format!("mfplat.dll has no {name:?}"))
+    unsafe { GetProcAddress(dll, PCSTR(name.as_ptr().cast())) }.with_context(|| format!("Media Foundation has no {name:?}"))
 }
 
 /// The interface a Media Foundation function wrote into `raw`, once its HRESULT says it succeeded.

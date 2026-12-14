@@ -231,7 +231,7 @@ pub struct Db {
 
 /// The `user_version` this version leaves a library at: 1, plus one per migration. A library at a
 /// higher one was saved by a newer version and is refused (`NewerLibrary`).
-pub const SCHEMA_VERSION: i32 = 1;
+pub const SCHEMA_VERSION: i32 = 3;
 
 /// The library's schema is newer than `SCHEMA_VERSION`: opening it is refused before anything is written.
 #[derive(Debug)]
@@ -351,6 +351,57 @@ CREATE VIRTUAL TABLE verses_fts USING fts5(
 PRAGMA user_version = 1;
 ";
 
+/// The song index without its own copy of the text: search reads only its rowids (song ids), and `index_song` deletes
+/// by rowid (`contentless_delete`). Prefix indexes for one and two letters, the search box's first keystrokes, where a
+/// prefix query otherwise merges every word starting with them. Its tokens are copied from the old index, so it finds
+/// exactly what that found. Only rows of songs that exist: a row left over in a damaged index would sit under the next
+/// new song's id, and `index_song` does not delete before indexing a new song.
+const MIGRATE_V2: &str = "
+ALTER TABLE songs_fts RENAME TO songs_fts_v1;
+CREATE VIRTUAL TABLE songs_fts USING fts5(
+    title, alt_title, author, tags, songbook_number, lyrics, content = '', contentless_delete = 1, prefix = '1 2',
+    tokenize = 'unicode61 remove_diacritics 2'
+);
+INSERT INTO songs_fts (rowid, title, alt_title, author, tags, songbook_number, lyrics)
+    SELECT rowid, title, alt_title, author, tags, songbook_number, lyrics FROM songs_fts_v1
+    WHERE rowid IN (SELECT id FROM songs);
+DROP TABLE songs_fts_v1;
+PRAGMA user_version = 2;
+";
+
+/// The verse index without its own copy of the text (search reads it from `verses`) and without per-verse sizes
+/// (nothing ranks by them), its rowid the verse's reference (`VERSE_ROWID`, `VERSE_INDEXED`, spelled out here
+/// because a shipped migration never changes), so a Bible's rows are one rowid range in Bible order.
+const MIGRATE_V3: &str = "
+DROP TABLE verses_fts;
+CREATE VIRTUAL TABLE verses_fts USING fts5(
+    text, content = '', columnsize = 0, tokenize = 'unicode61 remove_diacritics 2'
+);
+INSERT INTO verses_fts (rowid, text)
+    SELECT (bible_id << 30) | (book << 20) | (chapter << 10) | verse, text FROM verses
+    WHERE bible_id < 8589934592 AND book < 1024 AND chapter < 1024 AND verse < 1024
+    ORDER BY bible_id, book, chapter, verse;
+PRAGMA user_version = 3;
+";
+
+/// The migrations after `SCHEMA_V1`, in order: (the `user_version` each leaves, its SQL).
+const MIGRATIONS: [(i32, &str); 2] = [(2, MIGRATE_V2), (3, MIGRATE_V3)];
+
+/// A verse's `verses_fts` rowid, from a `verses` row: its Bible in the top 33 bits, then 10 bits each for book,
+/// chapter and verse, so one Bible's rows are one rowid range (`verse_rowids`) in Bible order. Not wider: FTS5 finds
+/// a phrase four times slower when consecutive rowids are far apart (14 bits each measured 85 µs against 21).
+const VERSE_ROWID: &str = "(bible_id << 30) | (book << 20) | (chapter << 10) | verse";
+
+/// The `verses` rows that have a `verses_fts` row: those whose numbers fit `VERSE_ROWID` (every real Bible's). The
+/// others can be read but not searched. Indexing and deleting both filter by it: the index has no text of its own,
+/// and FTS5 does not promise what deleting a row it never had does.
+const VERSE_INDEXED: &str = "bible_id < 8589934592 AND book < 1024 AND chapter < 1024 AND verse < 1024";
+
+/// The first and last `verses_fts` rowid Bible `bible` can have; None for an id too large to have any.
+fn verse_rowids(bible: i64) -> Option<(i64, i64)> {
+    (0..1 << 33).contains(&bible).then_some((bible << 30, (bible << 30) | ((1 << 30) - 1)))
+}
+
 /// Settings naming the theme used by songs without their own and by Bible passages.
 const THEME_SETTINGS: [&str; 2] = ["song_theme", "bible_theme"];
 
@@ -461,11 +512,14 @@ fn preset_themes() -> [Theme; 3] {
 }
 
 /// Puts song `id` in `songs_fts` as `song` was just written to `songs` (its title trimmed), with its `lyrics` and
-/// `translation` without chords in the lyrics column; None (a deleted song) leaves it. Nothing else keeps
-/// `songs_fts` in step.
-fn index_song(conn: &Connection, id: i64, song: Option<&Song>) -> Result<()> {
+/// `translation` without chords in the lyrics column; None (a deleted song) leaves it. `new`: the song was never
+/// indexed, so there is nothing to delete first (a delete still writes a tombstone). Nothing else keeps `songs_fts`
+/// in step.
+fn index_song(conn: &Connection, id: i64, song: Option<&Song>, new: bool) -> Result<()> {
     use crate::chords::strip_lyrics;
-    conn.prepare_cached("DELETE FROM songs_fts WHERE rowid = ?1")?.execute([id])?;
+    if !new {
+        conn.prepare_cached("DELETE FROM songs_fts WHERE rowid = ?1")?.execute([id])?;
+    }
     let Some(song) = song else { return Ok(()) };
     let words = format!("{}\n{}", strip_lyrics(&song.lyrics), strip_lyrics(&song.translation));
     // VALUES, not `INSERT … SELECT` from `songs`: that opens a statement savepoint, and FTS5 writes its pending index
@@ -483,6 +537,19 @@ fn index_song(conn: &Connection, id: i64, song: Option<&Song>) -> Result<()> {
         song.songbook_number,
         words.trim_end()
     ])?;
+    Ok(())
+}
+
+/// Takes Bible `bible`'s verses out of `verses_fts`, before they leave `verses`: a contentless index deletes a row by
+/// being given the text it indexed, which `verses` still holds. Its cost is the Bible's own size, not the library's.
+fn unindex_bible(conn: &Connection, bible: i64) -> Result<()> {
+    conn.execute(
+        &format!(
+            "INSERT INTO verses_fts (verses_fts, rowid, text) SELECT 'delete', {VERSE_ROWID}, text FROM verses
+             WHERE bible_id = ?1 AND {VERSE_INDEXED}"
+        ),
+        [bible],
+    )?;
     Ok(())
 }
 
@@ -523,6 +590,38 @@ fn tune(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// A new library: `SCHEMA_V1` and the preset themes in one transaction, at `user_version` 1.
+fn create_v1(conn: &Connection) -> Result<()> {
+    let tx = write_tx(conn)?;
+    tx.execute_batch(SCHEMA_V1)?;
+    for (i, theme) in preset_themes().iter().enumerate() {
+        tx.execute(
+            "INSERT INTO themes (name, data) VALUES (?1, ?2)",
+            params![theme.name, serde_json::to_string(theme)?],
+        )?;
+        if i == 0 {
+            let id = tx.last_insert_rowid().to_string();
+            for key in THEME_SETTINGS {
+                tx.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)", [key, &id])?;
+            }
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+/// Runs migration `sql`, which ends by setting `user_version` to `to`, in one transaction: all or nothing. Skipped
+/// when another connection to the file got there first (both read the old version before either wrote).
+fn migrate(conn: &Connection, to: i32, sql: &str) -> Result<()> {
+    let tx = write_tx(conn)?;
+    let version: i32 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    if version < to {
+        tx.execute_batch(sql)?;
+        tx.commit()?;
+    }
+    Ok(())
+}
+
 impl Db {
     pub fn open(path: &Path) -> Result<Db> {
         let dir = path.parent().unwrap_or(Path::new(""));
@@ -539,6 +638,11 @@ impl Db {
     pub fn open_read_only(path: &Path) -> Result<Db> {
         let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
         conn.pragma_update(None, "query_only", true)?;
+        // It runs no migrations, so its queries fit only a library at this version (the app opens it after `open`).
+        let version: i32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if version != SCHEMA_VERSION {
+            bail!("the library's schema version {version} is not this app's {SCHEMA_VERSION}");
+        }
         tune(&conn)?;
         let media = path.parent().unwrap_or(Path::new("")).join("media");
         Ok(Db { conn, media, song_writes: Default::default() })
@@ -548,6 +652,22 @@ impl Db {
     #[cfg(test)]
     pub(crate) fn conn(&self) -> &Connection {
         &self.conn
+    }
+
+    /// The library file at `path` created as this tree creates it, but left at `version` (1 to `SCHEMA_VERSION`):
+    /// `SCHEMA_V1`, then the migrations up to it, opened without the later ones. For tests of the migrations.
+    #[cfg(test)]
+    pub(crate) fn open_at_version(path: &Path, version: i32) -> Result<Db> {
+        std::fs::create_dir_all(path.parent().unwrap_or(Path::new("")))?;
+        let conn = Connection::open(path)?;
+        conn.pragma_update(None, "foreign_keys", true)?;
+        tune(&conn)?;
+        create_v1(&conn)?;
+        for (to, sql) in MIGRATIONS.into_iter().filter(|&(to, _)| to <= version) {
+            migrate(&conn, to, sql)?;
+        }
+        let media = path.parent().unwrap_or(Path::new("")).join("media");
+        Ok(Db { conn, media, song_writes: Default::default() })
     }
 
     #[cfg(test)]
@@ -577,24 +697,14 @@ impl Db {
         }
         tune(&conn)?;
         if version == 0 {
-            let tx = write_tx(&conn)?;
-            tx.execute_batch(SCHEMA_V1)?;
-            for (i, theme) in preset_themes().iter().enumerate() {
-                tx.execute(
-                    "INSERT INTO themes (name, data) VALUES (?1, ?2)",
-                    params![theme.name, serde_json::to_string(theme)?],
-                )?;
-                if i == 0 {
-                    let id = tx.last_insert_rowid().to_string();
-                    for key in THEME_SETTINGS {
-                        tx.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)", [key, &id])?;
-                    }
-                }
-            }
-            tx.commit()?;
+            create_v1(&conn)?;
         }
-        // Migrations go here in order, each `if version < n { conn.execute_batch(MIGRATE_Vn)?; }`, and
-        // `SCHEMA_VERSION` becomes the last n: a new library runs them too, on top of `SCHEMA_V1`.
+        // A new library runs them too, on top of `SCHEMA_V1`; `SCHEMA_VERSION` is the last one's number.
+        for (to, sql) in MIGRATIONS {
+            if version < to {
+                migrate(&conn, to, sql)?;
+            }
+        }
         Ok(Db { conn, media, song_writes: Default::default() })
     }
 
@@ -804,7 +914,7 @@ impl Db {
                 )?
                 .execute(&fields[..16])?;
             let id = self.conn.last_insert_rowid();
-            index_song(&self.conn, id, Some(song))?;
+            index_song(&self.conn, id, Some(song), true)?;
             return Ok(id);
         }
         let n = self.conn.execute(
@@ -816,7 +926,7 @@ impl Db {
         if n == 0 {
             bail!("song {id} not found");
         }
-        index_song(&self.conn, id, Some(song))?;
+        index_song(&self.conn, id, Some(song), false)?;
         Ok(id)
     }
 
@@ -824,7 +934,7 @@ impl Db {
         // A savepoint, not a transaction: `merge_songs` deletes inside its own.
         self.conn.execute_batch("SAVEPOINT delete_song")?;
         let deleted = self.conn.execute("DELETE FROM songs WHERE id = ?1", [id]);
-        let deleted = deleted.map_err(Into::into).and_then(|_| index_song(&self.conn, id, None));
+        let deleted = deleted.map_err(Into::into).and_then(|_| index_song(&self.conn, id, None, false));
         let end = if deleted.is_ok() { "RELEASE delete_song" } else { "ROLLBACK TO delete_song; RELEASE delete_song" };
         self.conn.execute_batch(end)?;
         self.wrote_songs();
@@ -957,9 +1067,8 @@ impl Db {
         let tx = write_tx(&self.conn)?;
         let old: Option<i64> =
             tx.query_row("SELECT id FROM bibles WHERE name = ?1", [&bible.name], |r| r.get(0)).optional()?;
-        // Only then: `bible_id` isn't indexed, so this scans every installed Bible's index.
         if let Some(old) = old {
-            tx.execute("DELETE FROM verses_fts WHERE bible_id = ?1", [old])?;
+            unindex_bible(&tx, old)?;
             tx.execute("DELETE FROM bibles WHERE id = ?1", [old])?;
         }
         tx.execute("INSERT INTO bibles (name) VALUES (?1)", [&bible.name])?;
@@ -976,10 +1085,12 @@ impl Db {
                 stmt.execute(params![id, v.book, v.chapter, v.verse, v.text])?;
             }
         }
-        // In Bible order, so rowids are too: `search_verses` reads them in that order.
+        // In rowid order, which FTS5 writes fastest (the primary key's order: no sort).
         tx.execute(
-            "INSERT INTO verses_fts (text, bible_id, book, chapter, verse)
-             SELECT text, bible_id, book, chapter, verse FROM verses WHERE bible_id = ?1 ORDER BY book, chapter, verse",
+            &format!(
+                "INSERT INTO verses_fts (rowid, text) SELECT {VERSE_ROWID}, text FROM verses
+                 WHERE bible_id = ?1 AND {VERSE_INDEXED} ORDER BY book, chapter, verse"
+            ),
             [id],
         )?;
         tx.commit()?;
@@ -995,7 +1106,7 @@ impl Db {
 
     pub fn delete_bible(&self, id: i64) -> Result<()> {
         let tx = write_tx(&self.conn)?;
-        tx.execute("DELETE FROM verses_fts WHERE bible_id = ?1", [id])?;
+        unindex_bible(&tx, id)?;
         tx.execute("DELETE FROM bibles WHERE id = ?1", [id])?;
         tx.commit()?;
         Ok(())
@@ -1039,24 +1150,28 @@ impl Db {
     pub fn search_verses(&self, bible: i64, query: &str, limit: usize) -> Result<Vec<Verse>> {
         let Some(words) = fts_prefix_query(query) else { return Ok(vec![]) };
         let phrase = format!("\"{}\"", query.split_whitespace().collect::<Vec<_>>().join(" ").replace('"', "\"\""));
+        let Some((low, high)) = verse_rowids(bible) else { return Ok(vec![]) };
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-        // In rowid order, which is Bible order (`import_bible` indexes a Bible's verses in order), so SQLite stops at
-        // the limit instead of sorting every match: the verses with the phrase, then the others.
+        // The Bible's rowid range, in rowid order, which is Bible order, so SQLite stops at the limit instead of
+        // sorting every match: the verses with the phrase, then the others. The text is read from `verses` by its
+        // reference, decoded from the rowid (`VERSE_ROWID`).
         let mut stmt = self.conn.prepare_cached(
-            "SELECT rowid, book, chapter, verse, text FROM verses_fts WHERE verses_fts MATCH ?1 AND bible_id = ?2
-             ORDER BY rowid LIMIT ?3",
+            "SELECT f.rowid, v.book, v.chapter, v.verse, v.text FROM verses_fts f JOIN verses v
+               ON v.bible_id = ?2 AND v.book = ((f.rowid >> 20) & 1023) AND v.chapter = ((f.rowid >> 10) & 1023)
+               AND v.verse = (f.rowid & 1023)
+             WHERE verses_fts MATCH ?1 AND f.rowid BETWEEN ?4 AND ?5 ORDER BY f.rowid LIMIT ?3",
         )?;
         let verse = |r: &rusqlite::Row| {
             Ok((r.get::<_, i64>(0)?, Verse { book: r.get(1)?, chapter: r.get(2)?, verse: r.get(3)?, text: r.get(4)? }))
         };
         // A verse with the phrase has every word too: the phrase's tokens are the words' tokens in a row.
         let first: Vec<(i64, Verse)> =
-            stmt.query_map(params![phrase, bible, limit], verse)?.collect::<rusqlite::Result<_>>()?;
+            stmt.query_map(params![phrase, bible, limit, low, high], verse)?.collect::<rusqlite::Result<_>>()?;
         let taken: std::collections::HashSet<i64> = first.iter().map(|v| v.0).collect();
         let mut found: Vec<Verse> = first.into_iter().map(|v| v.1).collect();
         if (found.len() as i64) < limit {
             // `limit` rows hold every one still missing, whichever phrase verses come among them.
-            for row in stmt.query_map(params![words, bible, limit], verse)? {
+            for row in stmt.query_map(params![words, bible, limit, low, high], verse)? {
                 let (rowid, verse) = row?;
                 if found.len() as i64 == limit {
                     break;
@@ -1645,7 +1760,12 @@ mod tests {
         let n: i64 = db.conn.query_row("SELECT COUNT(*) FROM verses", [], |r| r.get(0))?;
         assert_eq!(n, 2 * 3 * 4 + 2 * 2 * 3);
         // Replacing a translation replaces its search index too.
-        let indexed = || -> Result<i64> { Ok(db.conn.query_row("SELECT COUNT(*) FROM verses_fts", [], |r| r.get(0))?) };
+        // Every verse has one of the three words; the index can't be counted without a query.
+        let indexed = || -> Result<i64> {
+            let sql = "SELECT COUNT(*) FROM verses_fts WHERE verses_fts MATCH 'old OR new OR asv'";
+            db.conn.execute("INSERT INTO verses_fts (verses_fts) VALUES ('integrity-check')", [])?;
+            Ok(db.conn.query_row(sql, [], |r| r.get(0))?)
+        };
         assert_eq!(indexed()?, n);
         assert!(db.search_verses(kjv, "old", 10)?.is_empty());
         assert_eq!(db.search_verses(kjv, "new", 1000)?.len(), 2 * 3 * 4);
@@ -1665,6 +1785,31 @@ mod tests {
         assert!(db.verses(kjv, 2, 3)?.is_empty());
         let n: i64 = db.conn.query_row("SELECT COUNT(*) FROM books", [], |r| r.get(0))?;
         assert_eq!(n, 2);
+        Ok(())
+    }
+
+    /// A verse whose numbers don't fit its index rowid is read but not searched, and replacing or deleting its Bible
+    /// leaves the index sound.
+    #[test]
+    fn verses_with_numbers_too_large_are_read_but_not_searched() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let mut odd = bible("Odd", 1, 2, "word");
+        // Packed, it would be chapter 2's verse 1.
+        odd.verses.push(Verse { book: 1, chapter: 1, verse: (1 << 10) + 1, text: "word huge verse".into() });
+        odd.verses.push(Verse { book: 1, chapter: 5000, verse: 1, text: "word huge chapter".into() });
+        let other = db.import_bible(&bible("Other", 1, 2, "word"))?;
+        let id = db.import_bible(&odd)?;
+        assert_eq!(db.verses(id, 1, 1)?.last().map(|v| v.verse), Some((1 << 10) + 1));
+        assert_eq!(db.verses(id, 1, 5000)?.len(), 1);
+        assert_eq!(db.search_verses(id, "word", 100)?.len(), 4);
+        assert!(db.search_verses(id, "huge", 100)?.is_empty());
+        let id = db.import_bible(&odd)?;
+        assert_eq!(db.search_verses(id, "word", 100)?.len(), 4, "replaced");
+        db.delete_bible(id)?;
+        db.conn.execute("INSERT INTO verses_fts (verses_fts) VALUES ('integrity-check')", [])?;
+        assert_eq!(db.search_verses(other, "word", 100)?.len(), 4);
+        assert!(db.search_verses(1 << 33, "word", 100)?.is_empty());
+        assert!(db.search_verses((1 << 33) - 1, "word", 100)?.is_empty(), "the largest id's range does not overflow");
         Ok(())
     }
 
@@ -2599,6 +2744,80 @@ mod tests {
         db.set_setting("theme", "dark")?;
         db.set_setting("theme", "light")?;
         assert_eq!(db.setting("theme")?.as_deref(), Some("light"));
+        Ok(())
+    }
+
+    /// Each migration that fails part way leaves the library as it was at the version before it, and it runs again
+    /// at the next open.
+    #[test]
+    fn a_failed_migration_leaves_the_library_as_it_was() -> Result<()> {
+        let dir = crate::package::TempDir::new("db-test-failed-migration")?;
+        let schema = |db: &Db| -> Result<(i32, Vec<String>)> {
+            let mut stmt = db.conn.prepare("SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY name")?;
+            let sql = stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            Ok((db.schema_version()?, sql))
+        };
+        for (to, sql) in MIGRATIONS {
+            let path = dir.join(format!("v{}.db", to - 1));
+            let db = Db::open_at_version(&path, to - 1)?;
+            db.save_song(&song("Amazing Grace", "how sweet the sound"))?;
+            let before = schema(&db)?;
+            assert!(migrate(&db.conn, to, &format!("{sql}\nSELECT no_such_function();")).is_err());
+            assert_eq!(schema(&db)?, before, "migration {to}");
+            drop(db);
+            let db = Db::open(&path)?;
+            assert_eq!(titles(db.search_songs("grace")?), ["Amazing Grace"]);
+        }
+        Ok(())
+    }
+
+    /// A row the old song index kept for a song that is gone does not come through the migration: the next new song
+    /// takes that id and would be found by the gone song's words.
+    #[test]
+    fn a_migration_drops_index_rows_of_songs_that_are_gone() -> Result<()> {
+        let dir = crate::package::TempDir::new("db-test-leftover-index-row")?;
+        let path = dir.join("library.db");
+        let old = Db::open_at_version(&path, 1)?;
+        let id = old.save_song(&song("Amazing Grace", "how sweet the sound"))?;
+        old.conn.execute("INSERT INTO songs_fts (rowid, title, lyrics) VALUES (?1, 'Ghost', 'phantom words')", [id + 1])?;
+        drop(old);
+        let db = Db::open(&path)?;
+        assert_eq!(db.save_song(&song("Holy Holy", "lord god almighty"))?, id + 1);
+        assert!(db.search_songs("phantom")?.is_empty());
+        assert_eq!(titles(db.search_songs("almighty")?), ["Holy Holy"]);
+        Ok(())
+    }
+
+    /// A backup and a service package made from a library at the first schema restore and import into this version:
+    /// the restored library migrates when the app opens it at its next start.
+    #[test]
+    fn old_backups_restore_and_old_packages_import() -> Result<()> {
+        use crate::backup::{Snapshot, apply_staged, unpack};
+        let dir = crate::package::TempDir::new("db-test-old-backup")?;
+        let old = Db::open_at_version(&dir.join("old/library.db"), 1)?;
+        let id = old.save_song(&song("Old Hymn", "[G]grace upon grace"))?;
+        let service = old.create_service("Sunday")?;
+        old.save_service_items(service, &[ServiceItem::new(Item::song(id, "Old Hymn".into()))])?;
+        let zip = dir.join("backup.zip");
+        Snapshot::take(&old)?.write_zip(&zip)?;
+        let package = dir.join("Sunday.wbservice");
+        crate::package::pack(&old, service)?.write(&package)?;
+        drop(old);
+
+        let live = dir.join("live/library.db");
+        let db = Db::open(&live)?;
+        let unpacked = unpack(&zip, &dir.join("live"), db.schema_version()?)?;
+        assert_eq!(unpacked.songs, 1);
+        unpacked.stage()?;
+        drop(db);
+        assert!(apply_staged(&live)?.is_some());
+        let db = Db::open(&live)?;
+        assert_eq!((db.schema_version()?, titles(db.search_songs("grac")?)), (SCHEMA_VERSION, vec!["Old Hymn".into()]));
+
+        let new = Db::open(&dir.join("new/library.db"))?;
+        crate::package::import(&new, &crate::package::read(&package)?, "Sunday")?;
+        assert_eq!(titles(new.search_songs("old hymn")?), ["Old Hymn"]);
+        drop((db, new));
         Ok(())
     }
 

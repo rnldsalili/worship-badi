@@ -379,8 +379,10 @@ impl Operator {
             tab: 0,
             song_search,
             songs: vec![],
-            // Every row measured after each change, so Up/Down can scroll exactly to one out of view.
-            song_rows: ListState::new(0, ListAlignment::Top, px(200.)).measure_all(),
+            // Only rows in view and 200 pt past it are measured: measuring 3,000 after each search took a 40-60 ms
+            // frame. Up/Down's next row is always in that overdraw, so it is revealed from its real height; the rest
+            // count as a two-line row, the tallest there is, so a reveal from far off errs toward showing the row.
+            song_rows: ListState::new(0, ListAlignment::Top, px(200.)).with_uniform_item_height(px(songs::SONG_ROW_H)),
             song: None,
             editor: None,
             song_list: songs::SongList::default(),

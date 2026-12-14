@@ -48,6 +48,57 @@ pub fn video_layer(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement
     media_video(path, 0, true, ObjectFit::Cover, Duration::ZERO, window, cx)
 }
 
+/// `video_layer` for an output: the video plays on a Core Animation layer (`AVPlayerLayer`) under the window's GPUI
+/// content, shown through GPUI's `NativeView`, so a video frame costs the app no draw and the window server composites
+/// it (window capture included). What is painted after it covers it; element opacity does not reach it. One per window
+/// and file, kept while both are (hidden under Black); the view is redrawn about once a second, which keeps the player.
+/// A covered window (a capture window under another app's, say OBS's) draws it as `video_layer` does: the window
+/// server then updates the layer only now and then (grabs held one frame 0.2–0.5 s), and the capture would stutter.
+pub fn video_plane(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement {
+    if window.visibility() == WindowVisibility::Hidden {
+        return video_layer(path, window, cx);
+    }
+    let none = || div().size_full().bg(black()).into_any_element();
+    // Drawn (which polls the player) at least twice a loop: a short clip's two queued copies would run out between
+    // draws, and the layer show black.
+    let every = progress(path, 0, cx)
+        .and_then(|(_, length)| Duration::try_from_secs_f64(length / 2.).ok())
+        .map_or(KEEP_ALIVE, |half| half.clamp(Duration::from_millis(50), KEEP_ALIVE));
+    current_frame(path, 0, true, every, true, window, cx);
+    let players = cx.global_mut::<Players>();
+    let key = (window.window_handle().window_id(), players.key(path, 0));
+    let Some(player) = players.map.get(&key.1).and_then(|e| e.player.as_ref()).map(|p| p.player.clone()) else {
+        return none();
+    };
+    // A player dropped and opened again (the idle sweep) needs a new layer.
+    if let Some(plane) = players.planes.get(&key).filter(|p| std::ptr::eq(&*p.player, &*player)) {
+        return plane.view.clone().into_any_element();
+    }
+    // SAFETY: AppKit and AVFoundation calls on the main thread (AVPlayerLayer isn't in the enabled bindings); the
+    // NSView is new and in no hierarchy, as `NativeView::new` asks. A layer-hosting view: its layer is set first.
+    let made = unsafe {
+        let view: Retained<AnyObject> = msg_send![objc2::class!(NSView), new];
+        let layer: Retained<AnyObject> = msg_send![objc2::class!(AVPlayerLayer), playerLayerWithPlayer: &*player];
+        // The value of AVLayerVideoGravityResizeAspectFill: cover and crop, as `ObjectFit::Cover`.
+        let _: () = msg_send![&*layer, setVideoGravity: ns_string!("AVLayerVideoGravityResizeAspectFill")];
+        let _: () = msg_send![&*view, setLayer: &*layer];
+        let _: () = msg_send![&*view, setWantsLayer: true];
+        NativeView::new(std::ptr::NonNull::from(&*view).cast(), window, cx)
+    };
+    let view = match made {
+        Ok(view) => view,
+        Err(e) => {
+            log::error!("can't show video {}: {e:#}", path.display());
+            return none();
+        }
+    };
+    // What shows until the layer has a frame, and where it lags a resize.
+    view.set_background(black(), cx);
+    let plane = Plane { view: view.clone(), player };
+    cx.global_mut::<Players>().planes.insert(key, plane);
+    view.into_any_element()
+}
+
 /// `video_layer` for one showing of a media-bin video: `take` names the showing (0 = the shared,
 /// muted background player), so the output and the LIVE preview share its player while a new
 /// showing starts over. `repeat` plays it again at its end, else it holds its last frame. It is
@@ -281,10 +332,18 @@ fn sweep_idle(cx: &mut App) {
         loop {
             cx.background_executor().timer(IDLE).await;
             let done = cx.update(|cx| {
+                let open: Vec<WindowId> = cx.windows().iter().map(|w| w.window_id()).collect();
                 let players = cx.global_mut::<Players>();
                 // Failed entries stay, so each bad file is logged once.
                 players.map.retain(|_, e| e.player.is_none() || e.drawn.elapsed() < IDLE);
                 players.shown.retain(|_, at| at.elapsed() < IDLE);
+                // A layer stays while its window and player do, hidden under Black or a picture, so it shows the
+                // held frame at once when the background comes back.
+                let Players { map, planes, .. } = players;
+                planes.retain(|(window, key), plane| {
+                    let player = map.get(key).and_then(|e| e.player.as_ref());
+                    open.contains(window) && player.is_some_and(|p| std::ptr::eq(&*p.player, &*plane.player))
+                });
                 players.sweeping = players.map.values().any(|e| e.player.is_some());
                 !players.sweeping
             });
@@ -315,6 +374,15 @@ struct Players {
     canonical: HashMap<PathBuf, PathBuf>,
     /// When each window last drew or kept a video (`frames_wanted`).
     shown: HashMap<WindowId, Instant>,
+    /// The video layers shown under windows' content (`video_plane`), by window and player.
+    planes: HashMap<(WindowId, PlayerKey), Plane>,
+}
+
+/// A player's video layer in one window.
+struct Plane {
+    view: NativeView,
+    /// The player it shows (the layer holds it too).
+    player: Retained<AVQueuePlayer>,
 }
 
 impl Global for Players {}
@@ -671,6 +739,12 @@ mod tests {
     // gpui's `test` attribute would shadow the standard one.
     #[allow(unused_imports)]
     use super::Players;
+
+    #[test]
+    fn a_layer_drawn_once_a_second_is_never_held() {
+        // A macOS output draws its video layer every KEEP_ALIVE; a view keeping the player between must not pause it.
+        assert!(super::frame::HOLD >= super::KEEP_ALIVE + std::time::Duration::from_millis(250));
+    }
 
     #[test]
     fn two_spellings_of_a_file_share_a_player_and_few_paths_are_remembered() {

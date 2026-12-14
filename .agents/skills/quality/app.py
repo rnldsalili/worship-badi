@@ -166,20 +166,20 @@ def usage(pid: int) -> tuple[float, float, float | None]:
 
 def windows(pid: int) -> list[dict]:
     """The app's windows as {id, title, x, y, w, h}, on macOS also `hidden` (why it may not be drawn, or
-    None); raises QaError saying what is missing."""
+    None; a display output floats over the others); raises QaError saying what is missing."""
     if sys.platform == 'darwin':
         script = (
             "ObjC.import('CoreGraphics');"
-            'const list = on => ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(on, 0))).filter(w => w.kCGWindowLayer == 0);'
+            'const list = (on, all) => ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(on, 0))).filter(w => all || w.kCGWindowLayer == 0);'
             # On screen, front to back: the name of another app's window in front of all of `b`, if any.
             'const front = list(1), box = w => w.kCGWindowBounds;'
             'const over = (a, b) => a.X <= b.X && a.Y <= b.Y && a.X + a.Width >= b.X + b.Width && a.Y + a.Height >= b.Y + b.Height;'
-            f'const cover = w => {{ const i = front.findIndex(o => o.kCGWindowNumber == w.kCGWindowNumber);'
+            f'const cover = w => {{ if (w.kCGWindowLayer) return null; const i = front.findIndex(o => o.kCGWindowNumber == w.kCGWindowNumber);'
             f' const c = front.slice(0, i < 0 ? 0 : i).find(o => o.kCGWindowOwnerPID != {pid} && over(box(o), box(w)));'
             ' return i < 0 ? "not on screen" : c ? "covered by " + c.kCGWindowOwnerName : null; };'
-            f'JSON.stringify(list(0).filter(w => w.kCGWindowOwnerPID == {pid}).map(w => ('
+            f'JSON.stringify(list(0, true).filter(w => w.kCGWindowOwnerPID == {pid}).map(w => ('
             '{id: w.kCGWindowNumber, title: w.kCGWindowName === undefined ? null : w.kCGWindowName,'
-            ' x: box(w).X, y: box(w).Y, w: box(w).Width, h: box(w).Height, hidden: cover(w)})))'
+            ' x: box(w).X, y: box(w).Y, w: box(w).Width, h: box(w).Height, hidden: cover(w), layer: w.kCGWindowLayer})))'
         )
         found = json.loads(run(['osascript', '-l', 'JavaScript', '-e', script]))
         # macOS hides other apps' window titles from a process without the permission.
@@ -401,6 +401,8 @@ def new_lines(path: Path, mark: int) -> list[str]:
 def pick_window(found: list[dict], which: str, title: str | None = None) -> dict:
     wanted = title or TITLES[which]
     exact = [w for w in found if w['title'] == wanted] or [w for w in found if wanted.lower() in (w['title'] or '').lower()]
+    if not exact and which == 'output' and not title:  # macOS lists a display output (it floats) with no title
+        exact = [w for w in found if w.get('layer')]
     if not exact:
         titles = ', '.join(repr(w['title']) for w in found) or 'none'
         raise QaError(f'no window titled {wanted!r} (is it open? `state {which}s_open`…); the app\'s windows: {titles}')
@@ -814,13 +816,13 @@ def seed_overlay(app: App) -> None:
     (media / 'QA Overlay.png').write_bytes(png(32, 32, (255, 255, 255)))
 
 
-def seed_video(app: App) -> None:
-    """A looping 1280×720 30 fps test clip (ffmpeg's testsrc, made as tests/video.rs makes its clips) as the default
+def seed_video(app: App, seconds: float = 5) -> None:
+    """A looping 1280×720 30 fps test clip (`seconds` long) (ffmpeg's testsrc, made as tests/video.rs makes its clips) as the default
     song theme's background."""
     media = app.dir / 'media'
     media.mkdir(parents=True, exist_ok=True)
     try:
-        run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=1280x720:rate=30', '-t', '5',
+        run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=1280x720:rate=30', '-t', str(seconds),
              '-pix_fmt', 'yuv420p', str(media / 'QA Video.mp4')], timeout=60)
     except QaError as e:
         raise QaError(f'the video seed needs ffmpeg: {e}') from None
@@ -838,6 +840,12 @@ SEEDS: dict = {
     'window': ({'outputs': WINDOW_OUTPUT}, None),
     'display': ({'outputs': DISPLAY_OUTPUT}, None),
     'video': (seed_video, None),
+    'short_video': (lambda app: seed_video(app, 0.5), None),
+    # Two capture windows in one place: QA Second (Full), then the output with a look that shows no media (a lobby
+    # screen), opened last so it covers QA Second.
+    'lobby': ({'outputs': json.dumps([{'name': 'QA Second', 'target': 'window', 'enabled': True, 'look': 'Full'},
+                                      {'name': TITLES['output'], 'target': 'window', 'enabled': True, 'look': 'Lobby'}]),
+               'looks': json.dumps([{'name': 'Lobby', 'media': False}])}, None),
     'songs': (None, seed_songs),
     'bible': (None, seed_bible),
     'service': (None, seed_service),
@@ -994,6 +1002,126 @@ def s_video_stills(t: Run) -> None:
     drawn = counted(before, app.state())
     t.check(drawn['center'] == 0, f'the grid redrew for the video: {drawn}')
     t.check(10 <= drawn['preview'] <= 40, f'the LIVE preview did not play at about 15 fps (30 frames in 2 s): {drawn}')
+
+
+def grab(app: App, name: str) -> list[bytes]:
+    """The output window shrunk to 64×36, as rows of pixels from the top (macOS: `screencapture` through `shot`, then
+    `sips`, whose BMP gives each pixel 3 or 4 bytes, rows bottom-up unless its height is negative)."""
+    png, _ = app.shot('output', out=HOME / 'shots' / f'{name}.png')
+    bmp = png.with_suffix('.bmp')
+    run(['sips', '-s', 'format', 'bmp', '-z', '36', '64', str(png), '--out', str(bmp)])
+    data = bmp.read_bytes()
+    start, bpp = int.from_bytes(data[10:14], 'little'), data[28] // 8
+    height = int.from_bytes(data[22:26], 'little', signed=True)
+    width = 64 * bpp + (-64 * bpp) % 4
+    rows = [data[start + r * width:][:64 * bpp] for r in range(36)]
+    return rows if height < 0 else rows[::-1]
+
+
+def playing(t: Run, what: str, wait: float = 0.3) -> None:
+    """The output shows the video and it moves: the top of the picture (above the slide text) isn't black, and two
+    grabs `wait` apart differ. macOS only (`sips`); elsewhere nothing is checked."""
+    if sys.platform != 'darwin':
+        return
+    first = grab(t.app, 'video-1')
+    time.sleep(wait)
+    second = grab(t.app, 'video-2')
+    top = b''.join(first[2:8])  # under a capture window's title bar, above the text
+    t.check(sum(top) / len(top) > 30, f'{what}: the output is black above the text, not the video')
+    a, b = b''.join(first), b''.join(second)
+    moved = sum(abs(x - y) for x, y in zip(a, b)) / len(a)
+    t.check(moved > 0.1, f'{what}: two grabs {wait:g} s apart are the same (mean change {moved:.2f}): the video stands still')
+
+
+def smooth(t: Run, what: str, grabs: int = 30) -> None:
+    """The output's video never stands still: back-to-back grabs (about 0.2 s apart) all differ. macOS only."""
+    if sys.platform != 'darwin':
+        return
+    last = b''.join(grab(t.app, 'smooth-0'))
+    for i in range(1, grabs + 1):
+        now = b''.join(grab(t.app, f'smooth-{i % 2}'))
+        moved = sum(abs(x - y) for x, y in zip(last, now)) / len(now)
+        t.check(moved > 0.1, f'{what}, grab {i}: the same picture as the grab before (mean change {moved:.2f})')
+        last = now
+
+
+def s_video_background(t: Run) -> None:
+    """A video background under the slide text, Black over it and a background change (Clear background) on an
+    output (docs/agents/rendering.md, video backgrounds): it shows and moves (macOS: grabs of the window), and on
+    macOS it plays on a layer under the output's text (`video::video_plane`), so the output draws about once a second,
+    not per video frame (unless another app covers it: `video_covered`). Elsewhere the draws are not checked. In front."""
+    app = t.start('window,songs,video', front=True)
+    t.do('output', wait={'outputs_open': 1})
+    t.do('song/Amazing Grace', 'next', text=VERSE[0], black=False)
+
+    def draws(what: str) -> None:
+        time.sleep(1.0)  # past the fade
+        before = app.state()['output_renders']
+        time.sleep(3.0)
+        n = app.state()['output_renders'] - before
+        t.check(n > 0, f'{what}: the output stopped drawing, so its player would be dropped')
+        # Covered by another app's window after all, it draws per frame on purpose (`video_covered`).
+        if sys.platform == 'darwin' and not pick_window(windows(app.pid), 'output')['hidden']:
+            t.check(n <= 8, f'{what}: the output drew {n} times in 3 s: the video is drawn per frame, not on its layer')
+
+    draws('a video background under text')
+    playing(t, 'a video background under text')
+    t.do('black', black=True)
+    draws('Black over the video')
+    time.sleep(6.0)  # Black held past the idle sweep (3 s, twice)
+    t.do('black', black=False, text=VERSE[0])
+    time.sleep(0.45)  # Black's fade (400 ms)
+    playing(t, 'the video as Black lifts')
+    draws('the video after Black')
+    t.do('action/operator::ToggleClearBackground', hide_background=True)
+    time.sleep(6.0)
+    t.do('action/operator::ToggleClearBackground', hide_background=False)
+    draws('the video background back after Clear background')
+    playing(t, 'the video background back after Clear background')
+
+
+def s_video_under_media(t: Run) -> None:
+    """A lobby output (its look shows no media) keeps playing the video background while a picture is live on
+    another output (QA Second, under it), which only keeps the player: it must not pause it between its own draws (`Hold`)."""
+    t.start('lobby,service,video', front=True)
+    t.do('output', wait={'outputs_open': 2})
+    t.do('item/4', 'next', live_item_title='QA Picture', text='')
+    time.sleep(2.0)
+    playing(t, 'the lobby output under a live picture')
+    smooth(t, 'the lobby output under a live picture')
+
+
+def s_video_covered(t: Run) -> None:
+    """A capture window covered, with the rest of the app, by another app's windows (OBS in front) plays its video
+    background smoothly, as window capture records it: macOS draws it in the app there, not on a layer the window
+    server then updates only now and then (`video::video_plane`). Grabs about 0.2 s apart all differ. Checked only
+    when another app's window covers it (the app starts behind whoever works on the machine)."""
+    if sys.platform != 'darwin':
+        return
+    app = t.start('window,songs,video')
+    t.do('output', wait={'outputs_open': 1})
+    t.do('song/Amazing Grace', 'next', text=VERSE[0])
+    time.sleep(1.0)
+    if (pick_window(windows(app.pid), 'output').get('hidden') or '').startswith('covered'):
+        smooth(t, 'the covered output')
+
+
+def s_video_short_loop(t: Run) -> None:
+    """A half-second looping background on an output that shows (a display output, over everything) while the
+    operator, minimised, draws no LIVE preview: the output polls its player often enough to keep the two queued copies
+    coming (`video::video_plane`), so its layer never runs dry and shows black. Checked only so (minimising takes the
+    Accessibility permission for System Events)."""
+    if sys.platform != 'darwin':
+        return
+    app = t.start('display,songs,short_video')
+    t.do('output', wait={'outputs_open': 1})
+    t.do('song/Amazing Grace', 'next', text=VERSE[0])
+    minimise = (f'tell application "System Events" to set value of attribute "AXMinimized" of (first window whose name '
+                f'is "{TITLES["operator"]}") of (first process whose unix id is {app.pid}) to true')
+    minimised = subprocess.run(['osascript', '-e', minimise], capture_output=True).returncode == 0
+    time.sleep(1.5)
+    if minimised and not pick_window(windows(app.pid), 'output')['hidden']:
+        smooth(t, 'a half-second loop')
 
 
 def s_song_use(t: Run) -> None:
@@ -1717,7 +1845,7 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,

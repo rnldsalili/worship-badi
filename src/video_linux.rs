@@ -66,6 +66,11 @@ const NO_DECODER: &str = "this system has no decoder for it";
 const INSTALL: &str =
     "install GStreamer's good, bad and libav plugins; with those, convert it to an MP4 with H.264 video and AAC audio";
 
+/// `video_layer`: frames are drawn in the app here; macOS plays an output's background on an OS layer.
+pub fn video_plane(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement {
+    video_layer(path, window, cx)
+}
+
 /// The current frame of the video at `path`, scaled to cover the parent and cropped to it.
 /// Redraws the calling view when a new frame is ready. Every caller showing the same file
 /// shares one player, so the output and the operator's previews show the same frame.
@@ -104,10 +109,25 @@ pub fn media_video(
     div().size_full().overflow_hidden().bg(black()).child(picture.size_full()).into_any_element()
 }
 
-/// No stills are made here yet: thumbnails and NEXT play the video, as before (`media::poster`).
-// shortcut: no still on this system; make one from the first frame to stop thumbnails opening a player.
-pub fn poster(_path: &Path, _fit: (u32, u32)) -> Result<image::RgbaImage> {
-    bail!("stills of videos aren't made on this system yet")
+/// The video's first frame, as large as fits `fit` (px), its shape kept: the still thumbnails and NEXT show. A
+/// player of its own, never heard, opened paused on its first frame and closed on return. Blocks while it decodes:
+/// run it off the main thread.
+pub fn poster(path: &Path, fit: (u32, u32)) -> Result<image::RgbaImage> {
+    let mut player = Player::open(path, false, false)?;
+    player.pause();
+    let opened = Instant::now();
+    let size = loop {
+        player.poll()?;
+        if let Some(size) = player.video_size()? {
+            break size;
+        }
+        ensure!(opened.elapsed() < LOAD_TIMEOUT, "no first frame within {} s", LOAD_TIMEOUT.as_secs());
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    let mut pixels = player.copy(size)?;
+    pixels.as_chunks_mut::<4>().0.iter_mut().for_each(|px| px.swap(0, 2));
+    let still = image::RgbaImage::from_raw(size.0, size.1, pixels).context("a frame of the wrong size")?;
+    Ok(if size.0 <= fit.0 && size.1 <= fit.1 { still } else { image::DynamicImage::from(still).thumbnail(fit.0, fit.1).into_rgba8() })
 }
 
 /// For a view that shows `media_video(path, take, repeat, …)` but draws nothing of it now (Black covers
