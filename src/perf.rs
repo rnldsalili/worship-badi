@@ -923,3 +923,109 @@ fn verse_search_finds_as_before() {
     assert!(db.search_verses(second, "the", 200).unwrap().len() == 200);
     assert!(db.search_verses(first, "the lord", usize::MAX).unwrap().len() > 200);
 }
+
+/// Songs that test the tokenizer and the query quoting beside the generated ones.
+fn odd_songs() -> Vec<Song> {
+    let song = |title: &str, lyrics: &str, author: &str, tags: &str, number: &str, translation: &str| Song {
+        title: title.into(),
+        lyrics: lyrics.into(),
+        author: author.into(),
+        tags: tags.into(),
+        songbook_number: number.into(),
+        translation: translation.into(),
+        ..Song::default()
+    };
+    vec![
+        song("Glory Train", "[G]glo[D]ry to the [C]king\nlord have mercy", "", "Gospel", "", ""),
+        song("Jésus est le rocher", "Ô Jésus, mon Sauveur", "Hélène Côté", "French", "", "Jesus is the rock"),
+        song("Χριστός ανέστη", "Χριστός ανέστη εκ νεκρών", "", "Easter", "", ""),
+        song("Blessed 100%", "it_is well with my soul", "O'Neil", "Hymn, Classic", "100", ""),
+        song("\"Grace\" alone", "grace OR love NEAR(this) -minus title:grace ^start", "", "", "7a", ""),
+        song("Straße der Gnade", "Größer ist die Liebe", "", "German", "", ""),
+        song("   Spaced   title  ", "word* AND (paren)", "", "", "", "Translation line ö"),
+    ]
+}
+
+/// What a user may type in the song search: blank, letters, prefixes, words, a lyric phrase, tags, punctuation,
+/// non-ASCII, quotes and FTS operators taken as text.
+const TYPED_SONG_QUERIES: [&str; 38] = [
+    "", "   ", "g", "G", "gr", "gra", "grace", "riv", "great is your mercy", "carry me home", "glory", "glo", "king",
+    "gospel", "hymn", "classic", "100%", "100", "it_is", "o_e", "%", "jesus", "JÉSUS", "ô", "Χριστός", "χρι", "strasse",
+    "straße", "größer", "\"grace\"", "\"", "grace OR love", "NEAR(this)", "title:grace", "-minus", "^start", "word*",
+    "(paren) AND",
+];
+
+/// Every row of every table but the search indexes, as text: a migration must leave them as they were.
+fn library_content(db: &Db) -> Vec<String> {
+    let conn = db.conn();
+    let mut stmt = conn
+        .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE '%fts%' ORDER BY name")
+        .unwrap();
+    let tables: Vec<String> = stmt.query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+    let mut rows = vec![];
+    for table in tables {
+        let mut stmt = conn.prepare(&format!("SELECT * FROM {table}")).unwrap();
+        let n = stmt.column_count();
+        let mut read = stmt.query([]).unwrap();
+        while let Some(r) = read.next().unwrap() {
+            let values: Vec<rusqlite::types::Value> = (0..n).map(|i| r.get(i).unwrap()).collect();
+            rows.push(format!("{table} {values:?}"));
+        }
+    }
+    rows.sort();
+    rows
+}
+
+fn song_ids(db: &Db) -> Vec<Vec<i64>> {
+    let ids = |q: &&str| db.search_song_heads(q, usize::MAX).unwrap().into_iter().map(|h| h.id).collect();
+    TYPED_SONG_QUERIES.iter().map(ids).collect()
+}
+
+fn song_index_is_sound(db: &Db) {
+    db.conn().execute("INSERT INTO songs_fts (songs_fts) VALUES ('integrity-check')", []).unwrap();
+}
+
+/// A library left at each earlier schema version by this tree finds the same songs, in the same order, after the
+/// migrations as before them, with every other row as it was; and edits made after them search as in a library
+/// that was always new. The second connections (an import's, a search's) open it too.
+#[test]
+fn migrated_libraries_search_as_before() {
+    let dir = TempDir::new("migrate");
+    let songs: Vec<Song> = SONGS.iter().cloned().chain(odd_songs()).collect();
+    // The same edits on any library: one edited (with chords), one deleted, two merged, one added.
+    let edit = |db: &Db| {
+        let mut s = db.song(5).unwrap().unwrap();
+        s.title = "Renamed [D]river".into();
+        s.lyrics = "[A]brand new [E]words".into();
+        db.save_song(&s).unwrap();
+        db.delete_song(6).unwrap();
+        db.merge_songs(7, &[8], true).unwrap();
+        db.save_song(&Song { title: "Zebra crossing".into(), lyrics: "gracefully".into(), ..Song::default() }).unwrap();
+    };
+    let new = Db::open(&dir.0.join("new.db")).unwrap();
+    new.add_songs(&songs).unwrap();
+    edit(&new);
+    for version in 1..crate::db::SCHEMA_VERSION {
+        let path = dir.0.join(format!("v{version}.db"));
+        let old = Db::open_at_version(&path, version).unwrap();
+        assert_eq!(old.add_songs(&songs).unwrap(), songs.len());
+        let (ids, content) = (song_ids(&old), library_content(&old));
+        assert!(ids.iter().filter(|ids| !ids.is_empty()).count() > 30, "the queries find something");
+        // A search connection refuses a library it has no queries for; the app opens it only after `open`.
+        assert!(Db::open_read_only(&path).is_err());
+        drop(old);
+
+        let db = Db::open(&path).unwrap();
+        assert_eq!(db.schema_version().unwrap(), crate::db::SCHEMA_VERSION);
+        assert_eq!(song_ids(&db), ids, "from version {version}");
+        assert_eq!(library_content(&db), content, "from version {version}");
+        song_index_is_sound(&db);
+        let (import, search) = (Db::open(&path).unwrap(), Db::open_read_only(&path).unwrap());
+        assert_eq!((song_ids(&import), song_ids(&search)), (ids.clone(), ids));
+        drop((import, search));
+
+        edit(&db);
+        assert_eq!(song_ids(&db), song_ids(&new), "edited after migrating from version {version}");
+        song_index_is_sound(&db);
+    }
+}

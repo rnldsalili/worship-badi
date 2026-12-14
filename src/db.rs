@@ -231,7 +231,7 @@ pub struct Db {
 
 /// The `user_version` this version leaves a library at: 1, plus one per migration. A library at a
 /// higher one was saved by a newer version and is refused (`NewerLibrary`).
-pub const SCHEMA_VERSION: i32 = 1;
+pub const SCHEMA_VERSION: i32 = 2;
 
 /// The library's schema is newer than `SCHEMA_VERSION`: opening it is refused before anything is written.
 #[derive(Debug)]
@@ -351,6 +351,25 @@ CREATE VIRTUAL TABLE verses_fts USING fts5(
 PRAGMA user_version = 1;
 ";
 
+/// The song index without its own copy of the text: search reads only its rowids (song ids), and `index_song` deletes
+/// by rowid (`contentless_delete`). Prefix indexes for one and two letters, the search box's first keystrokes, where a
+/// prefix query otherwise merges every word starting with them. Its tokens are copied from the old index, so it finds
+/// exactly what that found.
+const MIGRATE_V2: &str = "
+ALTER TABLE songs_fts RENAME TO songs_fts_v1;
+CREATE VIRTUAL TABLE songs_fts USING fts5(
+    title, alt_title, author, tags, songbook_number, lyrics, content = '', contentless_delete = 1, prefix = '1 2',
+    tokenize = 'unicode61 remove_diacritics 2'
+);
+INSERT INTO songs_fts (rowid, title, alt_title, author, tags, songbook_number, lyrics)
+    SELECT rowid, title, alt_title, author, tags, songbook_number, lyrics FROM songs_fts_v1;
+DROP TABLE songs_fts_v1;
+PRAGMA user_version = 2;
+";
+
+/// The migrations after `SCHEMA_V1`, in order: (the `user_version` each leaves, its SQL).
+const MIGRATIONS: [(i32, &str); 1] = [(2, MIGRATE_V2)];
+
 /// Settings naming the theme used by songs without their own and by Bible passages.
 const THEME_SETTINGS: [&str; 2] = ["song_theme", "bible_theme"];
 
@@ -461,11 +480,14 @@ fn preset_themes() -> [Theme; 3] {
 }
 
 /// Puts song `id` in `songs_fts` as `song` was just written to `songs` (its title trimmed), with its `lyrics` and
-/// `translation` without chords in the lyrics column; None (a deleted song) leaves it. Nothing else keeps
-/// `songs_fts` in step.
-fn index_song(conn: &Connection, id: i64, song: Option<&Song>) -> Result<()> {
+/// `translation` without chords in the lyrics column; None (a deleted song) leaves it. `new`: the song was never
+/// indexed, so there is nothing to delete first (a delete still writes a tombstone). Nothing else keeps `songs_fts`
+/// in step.
+fn index_song(conn: &Connection, id: i64, song: Option<&Song>, new: bool) -> Result<()> {
     use crate::chords::strip_lyrics;
-    conn.prepare_cached("DELETE FROM songs_fts WHERE rowid = ?1")?.execute([id])?;
+    if !new {
+        conn.prepare_cached("DELETE FROM songs_fts WHERE rowid = ?1")?.execute([id])?;
+    }
     let Some(song) = song else { return Ok(()) };
     let words = format!("{}\n{}", strip_lyrics(&song.lyrics), strip_lyrics(&song.translation));
     // VALUES, not `INSERT … SELECT` from `songs`: that opens a statement savepoint, and FTS5 writes its pending index
@@ -523,6 +545,38 @@ fn tune(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// A new library: `SCHEMA_V1` and the preset themes in one transaction, at `user_version` 1.
+fn create_v1(conn: &Connection) -> Result<()> {
+    let tx = write_tx(conn)?;
+    tx.execute_batch(SCHEMA_V1)?;
+    for (i, theme) in preset_themes().iter().enumerate() {
+        tx.execute(
+            "INSERT INTO themes (name, data) VALUES (?1, ?2)",
+            params![theme.name, serde_json::to_string(theme)?],
+        )?;
+        if i == 0 {
+            let id = tx.last_insert_rowid().to_string();
+            for key in THEME_SETTINGS {
+                tx.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)", [key, &id])?;
+            }
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+/// Runs migration `sql`, which ends by setting `user_version` to `to`, in one transaction: all or nothing. Skipped
+/// when another connection to the file got there first (both read the old version before either wrote).
+fn migrate(conn: &Connection, to: i32, sql: &str) -> Result<()> {
+    let tx = write_tx(conn)?;
+    let version: i32 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    if version < to {
+        tx.execute_batch(sql)?;
+        tx.commit()?;
+    }
+    Ok(())
+}
+
 impl Db {
     pub fn open(path: &Path) -> Result<Db> {
         let dir = path.parent().unwrap_or(Path::new(""));
@@ -539,6 +593,11 @@ impl Db {
     pub fn open_read_only(path: &Path) -> Result<Db> {
         let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
         conn.pragma_update(None, "query_only", true)?;
+        // It runs no migrations, so its queries fit only a library at this version (the app opens it after `open`).
+        let version: i32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if version != SCHEMA_VERSION {
+            bail!("the library's schema version {version} is not this app's {SCHEMA_VERSION}");
+        }
         tune(&conn)?;
         let media = path.parent().unwrap_or(Path::new("")).join("media");
         Ok(Db { conn, media, song_writes: Default::default() })
@@ -548,6 +607,22 @@ impl Db {
     #[cfg(test)]
     pub(crate) fn conn(&self) -> &Connection {
         &self.conn
+    }
+
+    /// The library file at `path` created as this tree creates it, but left at `version` (1 to `SCHEMA_VERSION`):
+    /// `SCHEMA_V1`, then the migrations up to it, opened without the later ones. For tests of the migrations.
+    #[cfg(test)]
+    pub(crate) fn open_at_version(path: &Path, version: i32) -> Result<Db> {
+        std::fs::create_dir_all(path.parent().unwrap_or(Path::new("")))?;
+        let conn = Connection::open(path)?;
+        conn.pragma_update(None, "foreign_keys", true)?;
+        tune(&conn)?;
+        create_v1(&conn)?;
+        for (to, sql) in MIGRATIONS.into_iter().filter(|&(to, _)| to <= version) {
+            migrate(&conn, to, sql)?;
+        }
+        let media = path.parent().unwrap_or(Path::new("")).join("media");
+        Ok(Db { conn, media, song_writes: Default::default() })
     }
 
     #[cfg(test)]
@@ -577,24 +652,14 @@ impl Db {
         }
         tune(&conn)?;
         if version == 0 {
-            let tx = write_tx(&conn)?;
-            tx.execute_batch(SCHEMA_V1)?;
-            for (i, theme) in preset_themes().iter().enumerate() {
-                tx.execute(
-                    "INSERT INTO themes (name, data) VALUES (?1, ?2)",
-                    params![theme.name, serde_json::to_string(theme)?],
-                )?;
-                if i == 0 {
-                    let id = tx.last_insert_rowid().to_string();
-                    for key in THEME_SETTINGS {
-                        tx.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)", [key, &id])?;
-                    }
-                }
-            }
-            tx.commit()?;
+            create_v1(&conn)?;
         }
-        // Migrations go here in order, each `if version < n { conn.execute_batch(MIGRATE_Vn)?; }`, and
-        // `SCHEMA_VERSION` becomes the last n: a new library runs them too, on top of `SCHEMA_V1`.
+        // A new library runs them too, on top of `SCHEMA_V1`; `SCHEMA_VERSION` is the last one's number.
+        for (to, sql) in MIGRATIONS {
+            if version < to {
+                migrate(&conn, to, sql)?;
+            }
+        }
         Ok(Db { conn, media, song_writes: Default::default() })
     }
 
@@ -804,7 +869,7 @@ impl Db {
                 )?
                 .execute(&fields[..16])?;
             let id = self.conn.last_insert_rowid();
-            index_song(&self.conn, id, Some(song))?;
+            index_song(&self.conn, id, Some(song), true)?;
             return Ok(id);
         }
         let n = self.conn.execute(
@@ -816,7 +881,7 @@ impl Db {
         if n == 0 {
             bail!("song {id} not found");
         }
-        index_song(&self.conn, id, Some(song))?;
+        index_song(&self.conn, id, Some(song), false)?;
         Ok(id)
     }
 
@@ -824,7 +889,7 @@ impl Db {
         // A savepoint, not a transaction: `merge_songs` deletes inside its own.
         self.conn.execute_batch("SAVEPOINT delete_song")?;
         let deleted = self.conn.execute("DELETE FROM songs WHERE id = ?1", [id]);
-        let deleted = deleted.map_err(Into::into).and_then(|_| index_song(&self.conn, id, None));
+        let deleted = deleted.map_err(Into::into).and_then(|_| index_song(&self.conn, id, None, false));
         let end = if deleted.is_ok() { "RELEASE delete_song" } else { "ROLLBACK TO delete_song; RELEASE delete_song" };
         self.conn.execute_batch(end)?;
         self.wrote_songs();
@@ -2599,6 +2664,63 @@ mod tests {
         db.set_setting("theme", "dark")?;
         db.set_setting("theme", "light")?;
         assert_eq!(db.setting("theme")?.as_deref(), Some("light"));
+        Ok(())
+    }
+
+    /// Each migration that fails part way leaves the library as it was at the version before it, and it runs again
+    /// at the next open.
+    #[test]
+    fn a_failed_migration_leaves_the_library_as_it_was() -> Result<()> {
+        let dir = crate::package::TempDir::new("db-test-failed-migration")?;
+        let schema = |db: &Db| -> Result<(i32, Vec<String>)> {
+            let mut stmt = db.conn.prepare("SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY name")?;
+            let sql = stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            Ok((db.schema_version()?, sql))
+        };
+        for (to, sql) in MIGRATIONS {
+            let path = dir.join(format!("v{}.db", to - 1));
+            let db = Db::open_at_version(&path, to - 1)?;
+            db.save_song(&song("Amazing Grace", "how sweet the sound"))?;
+            let before = schema(&db)?;
+            assert!(migrate(&db.conn, to, &format!("{sql}\nSELECT no_such_function();")).is_err());
+            assert_eq!(schema(&db)?, before, "migration {to}");
+            drop(db);
+            let db = Db::open(&path)?;
+            assert_eq!(titles(db.search_songs("grace")?), ["Amazing Grace"]);
+        }
+        Ok(())
+    }
+
+    /// A backup and a service package made from a library at the first schema restore and import into this version:
+    /// the restored library migrates when the app opens it at its next start.
+    #[test]
+    fn old_backups_restore_and_old_packages_import() -> Result<()> {
+        use crate::backup::{Snapshot, apply_staged, unpack};
+        let dir = crate::package::TempDir::new("db-test-old-backup")?;
+        let old = Db::open_at_version(&dir.join("old/library.db"), 1)?;
+        let id = old.save_song(&song("Old Hymn", "[G]grace upon grace"))?;
+        let service = old.create_service("Sunday")?;
+        old.save_service_items(service, &[ServiceItem::new(Item::song(id, "Old Hymn".into()))])?;
+        let zip = dir.join("backup.zip");
+        Snapshot::take(&old)?.write_zip(&zip)?;
+        let package = dir.join("Sunday.wbservice");
+        crate::package::pack(&old, service)?.write(&package)?;
+        drop(old);
+
+        let live = dir.join("live/library.db");
+        let db = Db::open(&live)?;
+        let unpacked = unpack(&zip, &dir.join("live"), db.schema_version()?)?;
+        assert_eq!(unpacked.songs, 1);
+        unpacked.stage()?;
+        drop(db);
+        assert!(apply_staged(&live)?.is_some());
+        let db = Db::open(&live)?;
+        assert_eq!((db.schema_version()?, titles(db.search_songs("grac")?)), (SCHEMA_VERSION, vec!["Old Hymn".into()]));
+
+        let new = Db::open(&dir.join("new/library.db"))?;
+        crate::package::import(&new, &crate::package::read(&package)?, "Sunday")?;
+        assert_eq!(titles(new.search_songs("old hymn")?), ["Old Hymn"]);
+        drop((db, new));
         Ok(())
     }
 
