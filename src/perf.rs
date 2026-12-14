@@ -762,6 +762,7 @@ fn perf_data() {
     assert_eq!(ids.len(), 15);
     let read = bench("service_song_reads_15", "us", || ids.iter().filter(|&&id| db.song(id).unwrap().is_some()).count());
     assert_eq!(read, 15);
+    assert_eq!(bench("service_songs_batch_15", "us", || db.songs(&ids).unwrap()).len(), 15);
     assert!(bench("song_tags_3000", "us", || db.song_tags().unwrap()).len() == TAGS.len());
     let bible = db.bibles().unwrap()[0].0;
     let chapters = bench("bible_chapter_counts_66", "us", || {

@@ -622,6 +622,17 @@ impl Db {
         Ok(self.with_arrangements(song.into_iter().collect())?.pop())
     }
 
+    /// The songs with these ids that still exist, by id, in two statements however many there are (a service's).
+    #[cfg_attr(not(test), expect(dead_code, reason = "for refresh_service, which reads them one by one today"))]
+    pub fn songs(&self, ids: &[i64]) -> Result<std::collections::HashMap<i64, Song>> {
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT {SONG_COLUMNS} FROM songs WHERE id IN (SELECT value FROM json_each(?1))"
+        ))?;
+        let rows = stmt.query_map([serde_json::to_string(ids)?], song_row)?;
+        let songs = self.with_arrangements(rows.collect::<rusqlite::Result<_>>()?)?;
+        Ok(songs.into_iter().map(|s| (s.id, s)).collect())
+    }
+
     /// Every song tag once (first spelling wins, case ignored), sorted.
     pub fn song_tags(&self) -> Result<Vec<String>> {
         let mut stmt = self.conn.prepare("SELECT tags FROM songs WHERE tags != ''")?;
@@ -1580,6 +1591,21 @@ mod tests {
         assert_eq!(db.add_songs(&batch)?, 2);
         assert_eq!(titles(db.search_songs("")?), ["Amazing Grace", "Oceans", "Oceans"]);
         assert_eq!(db.add_songs(&batch)?, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn songs_by_id_read_as_one_by_one() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let named = vec![("Short".into(), "V1 C".into()), ("Long".into(), "V1 C C".into())];
+        let a = db.save_song(&Song { arrangements: named, translation: "Gracia".into(), ..song("A", "a") })?;
+        let b = db.save_song(&song("B", "b"))?;
+        let found = db.songs(&[b, a, 999, a])?;
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[&a], db.song(a)?.unwrap());
+        assert_eq!(found[&b], db.song(b)?.unwrap());
+        assert_eq!(found[&a].arrangements.len(), 2);
+        assert!(db.songs(&[])?.is_empty());
         Ok(())
     }
 
