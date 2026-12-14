@@ -63,18 +63,17 @@ pub fn expand(paths: &[PathBuf]) -> Vec<PathBuf> {
     out
 }
 
+/// A song file by its extension, never opened; any other file may be a song database under any
+/// name, which is sniffed once per run while its size and date stay (the inbox asks every two
+/// minutes, and a read can make a sync app download a file it keeps only in the cloud).
 fn wanted(path: &Path) -> bool {
     let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
-    if name.starts_with('.') || !path.is_file() {
+    let Ok(meta) = std::fs::metadata(path) else { return false };
+    if name.starts_with('.') || !meta.is_file() {
         return false;
     }
-    match databases::kind(path) {
-        Some(kind) => kind.has_songs(),
-        None => {
-            let ext = extension(&name);
-            ext.is_empty() || EXTENSIONS.contains(&ext.as_str())
-        }
-    }
+    let ext = extension(&name);
+    EXTENSIONS.contains(&ext.as_str()) || databases::kind_of_file(path, &meta).map_or(ext.is_empty(), databases::Kind::has_songs)
 }
 
 /// A dropped path for the song import that isn't text: a folder, an SQLite file (a song database,
@@ -166,6 +165,28 @@ mod tests {
         // Dropped: folders and databases go to the import; text files are told apart by the drop's own check.
         assert!(takes(&dir) && takes(&dir.join("Songs.db")) && takes(&dir.join("SongWords.db")));
         assert!(!takes(&dir.join("photo.jpg")) && !takes(&dir.join("b.txt")));
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_file_is_sniffed_once_while_its_size_and_date_stay() -> Result<()> {
+        let dir = temp_dir("sniff")?;
+        let db = dir.join("library.bak");
+        databases::tests::easyworship(&dir, true)?;
+        std::fs::rename(dir.join("Songs.db"), &db)?;
+        assert!(wanted(&db), "a song database under any name");
+        // The same size and date but other bytes: still the answer remembered, so the file wasn't opened.
+        let (len, modified) = (std::fs::metadata(&db)?.len(), std::fs::metadata(&db)?.modified()?);
+        std::fs::write(&db, vec![b'x'; len as usize])?;
+        std::fs::File::options().write(true).open(&db)?.set_modified(modified)?;
+        assert!(wanted(&db));
+        // A new date: sniffed again.
+        std::fs::File::options().write(true).open(&db)?.set_modified(modified + std::time::Duration::from_secs(1))?;
+        assert!(!wanted(&db));
+        // Song files go by their extension.
+        std::fs::write(dir.join("song.txt"), "Title\n\nline")?;
+        assert!(wanted(&dir.join("song.txt")) && !wanted(&dir.join("missing.txt")));
         std::fs::remove_dir_all(dir)?;
         Ok(())
     }
