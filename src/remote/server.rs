@@ -46,7 +46,7 @@ const IDLE_TRUSTED: Duration = Duration::from_secs(60);
 const MAX_REQUESTS: usize = 100;
 /// A screen that takes longer than this to take what was sent is dropped (its page reconnects).
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
-/// A ping this often keeps a quiet stream open and the page's watchdog fed.
+/// A ping this often keeps a quiet stream open and the page's watchdog fed: one timer for every stream (`ping`).
 const KEEPALIVE: Duration = Duration::from_secs(10);
 /// A phone's command the main thread hasn't answered by then is answered `busy`, and not run later.
 pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(2);
@@ -103,9 +103,12 @@ impl Server {
             });
             let reader = reader.map(|db| Arc::new(Mutex::new(db)));
             let admission = Admission::default();
-            let hub = Hub { latest: vec![], clients: vec![], admission, refusing: 0, streams: shared, counts, guard, asks, reader };
+            let (first, firsts) = smol::channel::bounded(1);
+            let hub = Hub { latest: vec![], clients: vec![], first, admission, refusing: 0, streams: shared, counts, guard, asks, reader };
+            let hub = Rc::new(RefCell::new(hub));
             let executor = LocalExecutor::new();
-            smol::block_on(executor.run(run(&executor, listener, commands, Rc::new(RefCell::new(hub)))));
+            executor.spawn(ping(hub.clone(), firsts)).detach();
+            smol::block_on(executor.run(run(&executor, listener, commands, hub)));
         })?;
         Ok(Server { control, thread: Some(thread), port, streams })
     }
@@ -178,6 +181,8 @@ struct Hub {
     /// since the operator then stops sending and it would go stale.
     latest: Slots,
     clients: Vec<Rc<Client>>,
+    /// Rung when a stream opens, so the pings start again (`ping`).
+    first: Sender<()>,
     /// Connections open, streams or not.
     admission: Admission,
     /// Connections being answered 503.
@@ -281,6 +286,22 @@ async fn run(
             }
             // Out of file handles and the like: don't spin.
             Next::Connection(Err(_)) => _ = Timer::after(Duration::from_millis(100)).await,
+        }
+    }
+}
+
+/// Puts a ping in every stream every `KEEPALIVE`, while any is open: one timer for all, rather than one per stream
+/// woken for each of its events.
+async fn ping(hub: Rc<RefCell<Hub>>, first: Receiver<()>) {
+    let bytes: Rc<[u8]> = PING.into();
+    loop {
+        if hub.borrow().clients.is_empty() && first.recv().await.is_err() {
+            return;
+        }
+        Timer::after(KEEPALIVE).await;
+        for client in &hub.borrow().clients {
+            put(&mut client.pending.borrow_mut(), "ping", &bytes);
+            _ = client.bell.try_send(());
         }
     }
 }
@@ -514,10 +535,14 @@ async fn events(stream: TcpStream, hub: &Rc<RefCell<Hub>>, from: IpAddr, phone: 
         let mut hub = hub.borrow_mut();
         hub.clients.push(client.clone());
         hub.counted();
+        _ = hub.first.try_send(());
     }
     let mut out = EVENTS_HEAD.to_vec();
     // Handles to one socket: a read waits for the page to hang up while a write sends.
     let (mut writer, mut reader) = (stream.clone(), stream);
+    let mut scratch = [0u8; 256];
+    // A page sends nothing on its stream: reading only notices that it hung up. Made once, for the whole stream.
+    let mut gone = std::pin::pin!(async { while matches!(reader.read(&mut scratch).await, Ok(n) if n > 0) {} });
     while !client.ended.get() {
         for (_, bytes) in client.pending.borrow_mut().drain(..) {
             out.extend_from_slice(&bytes);
@@ -526,27 +551,9 @@ async fn events(stream: TcpStream, hub: &Rc<RefCell<Hub>>, from: IpAddr, phone: 
             break;
         }
         out.clear();
-        enum Wake {
-            News,
-            Ping,
-            Gone,
-        }
-        let mut scratch = [0u8; 256];
-        // A page sends nothing on its stream: reading only notices that it hung up.
-        let heard = async {
-            match reader.read(&mut scratch).await {
-                Ok(0) | Err(_) => Wake::Gone,
-                Ok(_) => Wake::News,
-            }
-        };
-        let ping = async {
-            Timer::after(KEEPALIVE).await;
-            Wake::Ping
-        };
-        match async { rung.recv().await.map_or(Wake::Gone, |()| Wake::News) }.or(ping).or(heard).await {
-            Wake::News => {}
-            Wake::Ping => out.extend_from_slice(PING),
-            Wake::Gone => break,
+        let news = async { rung.recv().await.is_ok() };
+        if !news.or(async { gone.as_mut().await; false }).await {
+            break;
         }
     }
     let mut hub = hub.borrow_mut();
@@ -782,6 +789,21 @@ pub(crate) mod tests {
         }
         write!(reader.get_mut(), "{}\r\n{wrong}", command_head(PIN, wrong)).unwrap();
         assert!(answer(&mut reader).starts_with("HTTP/1.1 429 "));
+    }
+
+    /// Quiet streams get a ping every `KEEPALIVE`, all from one timer.
+    #[test]
+    fn quiet_streams_are_pinged() {
+        let (server, _, _) = serve();
+        let mut streams = [stream(server.port()), stream(server.port())];
+        for stream in &mut streams {
+            stream.get_ref().set_read_timeout(Some(super::KEEPALIVE + Duration::from_secs(2))).unwrap();
+        }
+        let started = std::time::Instant::now();
+        for stream in &mut streams {
+            assert_eq!(next_event(stream), ("ping".into(), "1".into()));
+        }
+        assert!(started.elapsed() < super::KEEPALIVE + Duration::from_secs(1));
     }
 
     #[test]
