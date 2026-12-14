@@ -231,7 +231,7 @@ pub struct Db {
 
 /// The `user_version` this version leaves a library at: 1, plus one per migration. A library at a
 /// higher one was saved by a newer version and is refused (`NewerLibrary`).
-pub const SCHEMA_VERSION: i32 = 2;
+pub const SCHEMA_VERSION: i32 = 3;
 
 /// The library's schema is newer than `SCHEMA_VERSION`: opening it is refused before anything is written.
 #[derive(Debug)]
@@ -367,8 +367,38 @@ DROP TABLE songs_fts_v1;
 PRAGMA user_version = 2;
 ";
 
+/// The verse index without its own copy of the text (search reads it from `verses`) and without per-verse sizes
+/// (nothing ranks by them), its rowid the verse's reference (`VERSE_ROWID`, `VERSE_INDEXED`, spelled out here
+/// because a shipped migration never changes), so a Bible's rows are one rowid range in Bible order.
+const MIGRATE_V3: &str = "
+DROP TABLE verses_fts;
+CREATE VIRTUAL TABLE verses_fts USING fts5(
+    text, content = '', columnsize = 0, tokenize = 'unicode61 remove_diacritics 2'
+);
+INSERT INTO verses_fts (rowid, text)
+    SELECT (bible_id << 30) | (book << 20) | (chapter << 10) | verse, text FROM verses
+    WHERE bible_id < 8589934592 AND book < 1024 AND chapter < 1024 AND verse < 1024
+    ORDER BY bible_id, book, chapter, verse;
+PRAGMA user_version = 3;
+";
+
 /// The migrations after `SCHEMA_V1`, in order: (the `user_version` each leaves, its SQL).
-const MIGRATIONS: [(i32, &str); 1] = [(2, MIGRATE_V2)];
+const MIGRATIONS: [(i32, &str); 2] = [(2, MIGRATE_V2), (3, MIGRATE_V3)];
+
+/// A verse's `verses_fts` rowid, from a `verses` row: its Bible in the top 33 bits, then 10 bits each for book,
+/// chapter and verse, so one Bible's rows are one rowid range (`verse_rowids`) in Bible order. Not wider: FTS5 finds
+/// a phrase four times slower when consecutive rowids are far apart (14 bits each measured 85 µs against 21).
+const VERSE_ROWID: &str = "(bible_id << 30) | (book << 20) | (chapter << 10) | verse";
+
+/// The `verses` rows that have a `verses_fts` row: those whose numbers fit `VERSE_ROWID` (every real Bible's). The
+/// others can be read but not searched. Indexing and deleting both filter by it: the index has no text of its own,
+/// and FTS5 does not promise what deleting a row it never had does.
+const VERSE_INDEXED: &str = "bible_id < 8589934592 AND book < 1024 AND chapter < 1024 AND verse < 1024";
+
+/// The first and last `verses_fts` rowid Bible `bible` can have; None for an id too large to have any.
+fn verse_rowids(bible: i64) -> Option<(i64, i64)> {
+    (0..1 << 33).contains(&bible).then(|| (bible << 30, ((bible + 1) << 30) - 1))
+}
 
 /// Settings naming the theme used by songs without their own and by Bible passages.
 const THEME_SETTINGS: [&str; 2] = ["song_theme", "bible_theme"];
@@ -505,6 +535,19 @@ fn index_song(conn: &Connection, id: i64, song: Option<&Song>, new: bool) -> Res
         song.songbook_number,
         words.trim_end()
     ])?;
+    Ok(())
+}
+
+/// Takes Bible `bible`'s verses out of `verses_fts`, before they leave `verses`: a contentless index deletes a row by
+/// being given the text it indexed, which `verses` still holds. Its cost is the Bible's own size, not the library's.
+fn unindex_bible(conn: &Connection, bible: i64) -> Result<()> {
+    conn.execute(
+        &format!(
+            "INSERT INTO verses_fts (verses_fts, rowid, text) SELECT 'delete', {VERSE_ROWID}, text FROM verses
+             WHERE bible_id = ?1 AND {VERSE_INDEXED}"
+        ),
+        [bible],
+    )?;
     Ok(())
 }
 
@@ -1022,9 +1065,8 @@ impl Db {
         let tx = write_tx(&self.conn)?;
         let old: Option<i64> =
             tx.query_row("SELECT id FROM bibles WHERE name = ?1", [&bible.name], |r| r.get(0)).optional()?;
-        // Only then: `bible_id` isn't indexed, so this scans every installed Bible's index.
         if let Some(old) = old {
-            tx.execute("DELETE FROM verses_fts WHERE bible_id = ?1", [old])?;
+            unindex_bible(&tx, old)?;
             tx.execute("DELETE FROM bibles WHERE id = ?1", [old])?;
         }
         tx.execute("INSERT INTO bibles (name) VALUES (?1)", [&bible.name])?;
@@ -1041,10 +1083,12 @@ impl Db {
                 stmt.execute(params![id, v.book, v.chapter, v.verse, v.text])?;
             }
         }
-        // In Bible order, so rowids are too: `search_verses` reads them in that order.
+        // In rowid order, which FTS5 writes fastest (the primary key's order: no sort).
         tx.execute(
-            "INSERT INTO verses_fts (text, bible_id, book, chapter, verse)
-             SELECT text, bible_id, book, chapter, verse FROM verses WHERE bible_id = ?1 ORDER BY book, chapter, verse",
+            &format!(
+                "INSERT INTO verses_fts (rowid, text) SELECT {VERSE_ROWID}, text FROM verses
+                 WHERE bible_id = ?1 AND {VERSE_INDEXED} ORDER BY book, chapter, verse"
+            ),
             [id],
         )?;
         tx.commit()?;
@@ -1060,7 +1104,7 @@ impl Db {
 
     pub fn delete_bible(&self, id: i64) -> Result<()> {
         let tx = write_tx(&self.conn)?;
-        tx.execute("DELETE FROM verses_fts WHERE bible_id = ?1", [id])?;
+        unindex_bible(&tx, id)?;
         tx.execute("DELETE FROM bibles WHERE id = ?1", [id])?;
         tx.commit()?;
         Ok(())
@@ -1104,24 +1148,28 @@ impl Db {
     pub fn search_verses(&self, bible: i64, query: &str, limit: usize) -> Result<Vec<Verse>> {
         let Some(words) = fts_prefix_query(query) else { return Ok(vec![]) };
         let phrase = format!("\"{}\"", query.split_whitespace().collect::<Vec<_>>().join(" ").replace('"', "\"\""));
+        let Some((low, high)) = verse_rowids(bible) else { return Ok(vec![]) };
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-        // In rowid order, which is Bible order (`import_bible` indexes a Bible's verses in order), so SQLite stops at
-        // the limit instead of sorting every match: the verses with the phrase, then the others.
+        // The Bible's rowid range, in rowid order, which is Bible order, so SQLite stops at the limit instead of
+        // sorting every match: the verses with the phrase, then the others. The text is read from `verses` by its
+        // reference, decoded from the rowid (`VERSE_ROWID`).
         let mut stmt = self.conn.prepare_cached(
-            "SELECT rowid, book, chapter, verse, text FROM verses_fts WHERE verses_fts MATCH ?1 AND bible_id = ?2
-             ORDER BY rowid LIMIT ?3",
+            "SELECT f.rowid, v.book, v.chapter, v.verse, v.text FROM verses_fts f JOIN verses v
+               ON v.bible_id = ?2 AND v.book = ((f.rowid >> 20) & 1023) AND v.chapter = ((f.rowid >> 10) & 1023)
+               AND v.verse = (f.rowid & 1023)
+             WHERE verses_fts MATCH ?1 AND f.rowid BETWEEN ?4 AND ?5 ORDER BY f.rowid LIMIT ?3",
         )?;
         let verse = |r: &rusqlite::Row| {
             Ok((r.get::<_, i64>(0)?, Verse { book: r.get(1)?, chapter: r.get(2)?, verse: r.get(3)?, text: r.get(4)? }))
         };
         // A verse with the phrase has every word too: the phrase's tokens are the words' tokens in a row.
         let first: Vec<(i64, Verse)> =
-            stmt.query_map(params![phrase, bible, limit], verse)?.collect::<rusqlite::Result<_>>()?;
+            stmt.query_map(params![phrase, bible, limit, low, high], verse)?.collect::<rusqlite::Result<_>>()?;
         let taken: std::collections::HashSet<i64> = first.iter().map(|v| v.0).collect();
         let mut found: Vec<Verse> = first.into_iter().map(|v| v.1).collect();
         if (found.len() as i64) < limit {
             // `limit` rows hold every one still missing, whichever phrase verses come among them.
-            for row in stmt.query_map(params![words, bible, limit], verse)? {
+            for row in stmt.query_map(params![words, bible, limit, low, high], verse)? {
                 let (rowid, verse) = row?;
                 if found.len() as i64 == limit {
                     break;
@@ -1710,7 +1758,12 @@ mod tests {
         let n: i64 = db.conn.query_row("SELECT COUNT(*) FROM verses", [], |r| r.get(0))?;
         assert_eq!(n, 2 * 3 * 4 + 2 * 2 * 3);
         // Replacing a translation replaces its search index too.
-        let indexed = || -> Result<i64> { Ok(db.conn.query_row("SELECT COUNT(*) FROM verses_fts", [], |r| r.get(0))?) };
+        // Every verse has one of the three words; the index can't be counted without a query.
+        let indexed = || -> Result<i64> {
+            let sql = "SELECT COUNT(*) FROM verses_fts WHERE verses_fts MATCH 'old OR new OR asv'";
+            db.conn.execute("INSERT INTO verses_fts (verses_fts) VALUES ('integrity-check')", [])?;
+            Ok(db.conn.query_row(sql, [], |r| r.get(0))?)
+        };
         assert_eq!(indexed()?, n);
         assert!(db.search_verses(kjv, "old", 10)?.is_empty());
         assert_eq!(db.search_verses(kjv, "new", 1000)?.len(), 2 * 3 * 4);
@@ -1730,6 +1783,30 @@ mod tests {
         assert!(db.verses(kjv, 2, 3)?.is_empty());
         let n: i64 = db.conn.query_row("SELECT COUNT(*) FROM books", [], |r| r.get(0))?;
         assert_eq!(n, 2);
+        Ok(())
+    }
+
+    /// A verse whose numbers don't fit its index rowid is read but not searched, and replacing or deleting its Bible
+    /// leaves the index sound.
+    #[test]
+    fn verses_with_numbers_too_large_are_read_but_not_searched() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let mut odd = bible("Odd", 1, 2, "word");
+        // Packed, it would be chapter 2's verse 1.
+        odd.verses.push(Verse { book: 1, chapter: 1, verse: (1 << 10) + 1, text: "word huge verse".into() });
+        odd.verses.push(Verse { book: 1, chapter: 5000, verse: 1, text: "word huge chapter".into() });
+        let other = db.import_bible(&bible("Other", 1, 2, "word"))?;
+        let id = db.import_bible(&odd)?;
+        assert_eq!(db.verses(id, 1, 1)?.last().map(|v| v.verse), Some((1 << 10) + 1));
+        assert_eq!(db.verses(id, 1, 5000)?.len(), 1);
+        assert_eq!(db.search_verses(id, "word", 100)?.len(), 4);
+        assert!(db.search_verses(id, "huge", 100)?.is_empty());
+        let id = db.import_bible(&odd)?;
+        assert_eq!(db.search_verses(id, "word", 100)?.len(), 4, "replaced");
+        db.delete_bible(id)?;
+        db.conn.execute("INSERT INTO verses_fts (verses_fts) VALUES ('integrity-check')", [])?;
+        assert_eq!(db.search_verses(other, "word", 100)?.len(), 4);
+        assert!(db.search_verses(1 << 33, "word", 100)?.is_empty());
         Ok(())
     }
 
