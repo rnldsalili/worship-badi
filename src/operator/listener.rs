@@ -8,7 +8,10 @@ use super::*;
 use crate::bible::STANDARD_BOOKS;
 use crate::layers::Captions;
 use crate::listener::{self, BookNames, Queue, Transcript};
-use gpui_kit::component::speech::{SpeechError, SpeechEvent, SpeechState, SpeechStatus, SystemRecognizer};
+use cpal::traits::{DeviceTrait as _, HostTrait as _, StreamTrait as _};
+use cpal::{FromSample, Sample as _, SampleFormat, SizedSample, StreamConfig};
+use gpui_kit::component::speech::{AudioFormat, AudioInput, AudioSink, SpeechError, SpeechEvent, SpeechState};
+use gpui_kit::component::speech::{SpeechStatus, SystemRecognizer};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::Disableable;
 use std::time::Duration;
@@ -168,7 +171,7 @@ impl Operator {
         let language = on_device.iter().find(|l| *l.tag() == locale).map_or_else(|| locale.clone(), |l| l.name().to_string());
         // shortcut: hints are the Bible tab's names at start; a translation switched mid-sermon keeps them until a restart.
         let recognizer = SystemRecognizer::new().locale(locale).expected_phrases(listener::contextual_strings(&self.books));
-        let speech = cx.new(|cx| SpeechState::new(cx).recognizer(recognizer).stop_timeout(Duration::from_secs(1)));
+        let speech = cx.new(|cx| SpeechState::new(cx).recognizer(recognizer).input(Microphone).stop_timeout(Duration::from_secs(1)));
         let events = cx.subscribe_in(&speech, window, Self::on_speech);
         let l = &mut self.listener;
         l.speech = Some((speech.clone(), events));
@@ -519,5 +522,208 @@ impl Operator {
                             }))
                     })),
             )
+    }
+}
+
+/// Audio gathered on the audio thread before it wakes the main thread, where gpui-kit's recognizer takes it.
+const BATCH: Duration = Duration::from_millis(100);
+
+/// The default input device, as gpui-kit's own `Microphone` captures it (same device, mixdown, resampling and
+/// errors), but mixed, resampled and gathered into `BATCH`es on the audio thread: about 10 main-thread wake-ups a
+/// second where the kit's took about 100 (one per ~10 ms Core Audio buffer), for a whole sermon.
+struct Microphone;
+
+impl AudioInput for Microphone {
+    fn start(&self, format: AudioFormat, sink: AudioSink, cx: &mut App) -> Result<Subscription, SpeechError> {
+        if crate::platform::microphone_denied() {
+            return Err(SpeechError::PermissionDenied);
+        }
+        let device = cpal::default_host().default_input_device().ok_or(SpeechError::NoInputDevice)?;
+        let supported = device.default_input_config().map_err(SpeechError::input)?;
+        let sample_format = supported.sample_format();
+        let config: StreamConfig = supported.into();
+        let batcher = Batcher::new(config.sample_rate.0, config.channels, format);
+        let (tx, rx) = smol::channel::unbounded();
+        let stream = match sample_format {
+            SampleFormat::F32 => input_stream::<f32>(&device, &config, batcher, tx),
+            SampleFormat::I16 => input_stream::<i16>(&device, &config, batcher, tx),
+            SampleFormat::U16 => input_stream::<u16>(&device, &config, batcher, tx),
+            SampleFormat::I32 => input_stream::<i32>(&device, &config, batcher, tx),
+            other => return Err(SpeechError::input(anyhow::anyhow!("unsupported sample format {other}"))),
+        }?;
+        stream.play().map_err(SpeechError::input)?;
+        let task = cx.spawn(async move |cx| {
+            while let Ok(capture) = rx.recv().await {
+                cx.update(|cx| match capture {
+                    Ok(samples) => sink.push(samples, cx),
+                    Err(message) => sink.error(SpeechError::input(anyhow::anyhow!(message)), cx),
+                });
+            }
+        });
+        Ok(Subscription::new(move || drop((stream, task))))
+    }
+}
+
+/// Opens `device`'s input stream; its callback, on the audio thread, hands `batcher` each buffer and sends what
+/// it gives back. A stream error is sent at once.
+fn input_stream<T>(
+    device: &cpal::Device,
+    config: &StreamConfig,
+    mut batcher: Batcher,
+    tx: smol::channel::Sender<Result<Vec<i16>, String>>,
+) -> Result<cpal::Stream, SpeechError>
+where
+    T: SizedSample,
+    f32: FromSample<T>,
+{
+    let errors = tx.clone();
+    let data = move |data: &[T], _: &cpal::InputCallbackInfo| {
+        if let Some(batch) = batcher.push(data) {
+            _ = tx.try_send(Ok(batch));
+        }
+    };
+    let error = move |error: cpal::StreamError| _ = errors.try_send(Err(error.to_string()));
+    device.build_input_stream(config, data, error, None).map_err(|error| match error {
+        cpal::BuildStreamError::DeviceNotAvailable => SpeechError::NoInputDevice,
+        error => SpeechError::input(error),
+    })
+}
+
+/// Mixes the device's frames down to mono, converts them to the recognizer's format and gathers a `BATCH`.
+/// Its buffers are reused, so the audio thread allocates once per batch.
+struct Batcher {
+    channels: usize,
+    mono: Vec<f32>,
+    converter: Converter,
+    batch: Vec<i16>,
+    /// Samples in a `BATCH` of the recognizer's format.
+    size: usize,
+}
+
+impl Batcher {
+    fn new(source_rate: u32, channels: u16, format: AudioFormat) -> Self {
+        let size = (format.sample_rate() as u128 * BATCH.as_millis() / 1000) as usize * format.channels().max(1) as usize;
+        let converter = Converter::new(source_rate, format);
+        Self { channels: channels.max(1) as usize, mono: Vec::new(), converter, batch: Vec::with_capacity(size * 2), size }
+    }
+
+    /// Takes one buffer of interleaved frames; returns a batch once one is full.
+    fn push<T>(&mut self, data: &[T]) -> Option<Vec<i16>>
+    where
+        T: SizedSample,
+        f32: FromSample<T>,
+    {
+        self.mono.clear();
+        let frame = |frame: &[T]| frame.iter().map(|&x| f32::from_sample(x)).sum::<f32>() / frame.len() as f32;
+        self.mono.extend(data.chunks(self.channels).map(frame));
+        self.converter.convert(&mut self.mono, &mut self.batch);
+        (self.batch.len() >= self.size).then(|| std::mem::replace(&mut self.batch, Vec::with_capacity(self.size * 2)))
+    }
+}
+
+/// gpui-kit's `Converter` (gpui-component `speech/microphone.rs`, private there), unchanged but for filtering in
+/// place and appending to the caller's buffer: mono `f32` at the device rate to interleaved `i16` in the
+/// recognizer's format, carrying state across buffers.
+struct Converter {
+    /// Source samples per output sample.
+    step: f64,
+    /// Position of the next output sample, in source samples, where 0 is the last sample of the previous buffer.
+    position: f64,
+    previous: f32,
+    low_pass: Option<LowPass>,
+    channels: usize,
+}
+
+impl Converter {
+    fn new(source_rate: u32, format: AudioFormat) -> Self {
+        let target_rate = format.sample_rate().max(1);
+        let source_rate = source_rate.max(1);
+        Self {
+            step: source_rate as f64 / target_rate as f64,
+            position: 1.,
+            previous: 0.,
+            // Downsampling folds everything above the new Nyquist rate back into speech's band: filter it first.
+            low_pass: (source_rate > target_rate).then(|| LowPass::new(target_rate as f32 * 0.45, source_rate as f32)),
+            channels: format.channels().max(1) as usize,
+        }
+    }
+
+    fn convert(&mut self, input: &mut [f32], output: &mut Vec<i16>) {
+        if input.is_empty() {
+            return;
+        }
+        if let Some(low_pass) = self.low_pass.as_mut() {
+            input.iter_mut().for_each(|x| *x = low_pass.process(*x));
+        }
+        let input = &*input;
+        let previous = self.previous;
+        let sample = |ix: usize| if ix == 0 { previous } else { input[ix - 1] };
+        let last = input.len();
+        let len = last as f64;
+        while self.position <= len {
+            let ix = self.position.floor() as usize;
+            let frac = (self.position - ix as f64) as f32;
+            let value = sample(ix) * (1. - frac) + sample((ix + 1).min(last)) * frac;
+            output.extend(std::iter::repeat_n((value.clamp(-1., 1.) * i16::MAX as f32) as i16, self.channels));
+            self.position += self.step;
+        }
+        self.position -= len;
+        self.previous = input[last - 1];
+    }
+}
+
+/// Two cascaded one-pole low-pass filters, 12 dB per octave.
+struct LowPass {
+    alpha: f32,
+    stages: [f32; 2],
+}
+
+impl LowPass {
+    fn new(cutoff: f32, sample_rate: f32) -> Self {
+        Self { alpha: 1. - (-std::f32::consts::TAU * cutoff / sample_rate).exp(), stages: [0.; 2] }
+    }
+
+    fn process(&mut self, mut x: f32) -> f32 {
+        for stage in &mut self.stages {
+            *stage += self.alpha * (x - *stage);
+            x = *stage;
+        }
+        x
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // Not `super::*`: GPUI's `test` attribute would shadow the standard one.
+    use super::{AudioFormat, Batcher, Converter};
+
+    fn convert(converter: &mut Converter, input: &[f32]) -> Vec<i16> {
+        let mut output = Vec::new();
+        converter.convert(&mut input.to_vec(), &mut output);
+        output
+    }
+
+    // The kit's own converter tests, with its expected samples.
+    #[test]
+    fn converter_matches_the_kits() {
+        let mut converter = Converter::new(16_000, AudioFormat::new(16_000, 2));
+        assert_eq!(convert(&mut converter, &[0., 0.5, -0.5]), [0, 0, 16383, 16383, -16383, -16383]);
+        let mut converter = Converter::new(48_000, AudioFormat::default());
+        assert_eq!((0..10).map(|_| convert(&mut converter, &[0.; 480]).len()).sum::<usize>(), 1_600);
+        let mut converter = Converter::new(8_000, AudioFormat::default());
+        assert_eq!((0..10).map(|_| convert(&mut converter, &[0.; 80]).len()).sum::<usize>(), 1_599);
+    }
+
+    /// A second of 48 kHz stereo in 10 ms buffers comes out as 10 batches of 100 ms, the same samples the kit's
+    /// path made by mixing each buffer down and converting what had queued on the main thread.
+    #[test]
+    fn batches_hold_the_kits_samples() {
+        let frames: Vec<f32> = (0..96_000).map(|i| ((i / 2) as f32 * 0.05).sin() * if i % 2 == 0 { 0.9 } else { 0.3 }).collect();
+        let mut batcher = Batcher::new(48_000, 2, AudioFormat::default());
+        let batches: Vec<Vec<i16>> = frames.chunks(960).filter_map(|buffer| batcher.push(buffer)).collect();
+        assert_eq!(batches.iter().map(Vec::len).collect::<Vec<_>>(), [1_600; 10]);
+        let mono: Vec<f32> = frames.chunks(2).map(|f| (f[0] + f[1]) / 2.).collect();
+        let old = convert(&mut Converter::new(48_000, AudioFormat::default()), &mono);
+        assert_eq!(batches.concat(), old);
     }
 }
