@@ -180,6 +180,11 @@ pub fn render(shown: &Shown, size: Size<Pixels>, window: &mut Window, cx: &mut A
         Source::Image(path) => Some(picture(path.clone())),
         Source::Page(pdf, page) => {
             let thumb = f32::from(size.width) <= THUMB.0;
+            // The next page decoded now at this size, so a key press shows it at once.
+            if !thumb && let Some(next) = page_image(pdf, page + 1, false, window, cx) {
+                let px = (f32::from(size.width) * window.scale_factor(), f32::from(size.height) * window.scale_factor());
+                picture_at(&next, px, shown.fill, None, cx);
+            }
             page_image(pdf, *page, thumb, window, cx).map(picture)
         }
         Source::Video(_) => {
