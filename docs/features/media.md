@@ -58,14 +58,14 @@ Images, videos, audio and PDFs copied into the library and shown as slides: the 
 
 ## Image thumbnails
 
-- **The media list never shows an image file itself**: `image_thumb` gives a PNG fitting 128×72 (2× the frame, sharp on Retina), made once off the main thread (the `image` crate's decoders, turned by EXIF orientation as GPUI turns the full picture) and cached like PDF pages under `worship-badi/image-thumbs/<name>-<hash>-thumb.png`. GPUI keeps every image an `img` decoded for the session; these are a few KB each.
+- **The media list never shows an image file itself**: `image_thumb` gives a PNG fitting 128×72 (2× the frame, sharp on Retina), made once off the main thread (the `image` crate's decoders, turned by EXIF orientation as GPUI turns the full picture) and cached like PDF pages under `worship-badi/image-thumbs/<name>-<hash>-thumb.png`. Each is a few KB (an `img` stays decoded all session).
 - One made at a time, in request order (a `Thumbs` global queue); the frame is empty until then and only the views that asked (the library pane) redraw as each lands, never every window. HEIC goes through the system too (above). A file it can't decode is logged once and the list shows the file itself.
 - shortcut: 2×, so slightly soft on a 3× display (marked in source).
 
 ## Video stills
 
 - **Only LIVE and the outputs play** (approved change, 2026-12-15): thumbnails and NEXT show a video's first frame (`media::poster`), so a video theme never redraws the grid and no player opens for a thumbnail.
-- Made once per file off the main thread (`video::poster`, fitting 960×540; on Windows compiled, never run), through the `Thumbs` queue, to `worship-badi/video-stills/<name>-<hash>.png`, drawn through the picture cache. Black until it lands; a new path gets its own still. Deleting a bin file forgets its still (`media::forget`).
+- Made once per file off the main thread (`video::poster`, fitting 960×540; on Windows compiled, never run), through the `Thumbs` queue, to `worship-badi/video-stills/<name>-<hash>.png`, drawn through the picture cache. Black until it lands; a new path gets its own still. Upright, unlike LIVE ([trap](outputs.md#video-layer)). Deleting a bin file forgets its still (`media::forget`).
 - No still (not a video, no decoder): it plays instead, one log line per file.
 - Trap: a clip that fades in from black has a black still.
 
