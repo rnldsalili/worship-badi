@@ -354,7 +354,8 @@ PRAGMA user_version = 1;
 /// The song index without its own copy of the text: search reads only its rowids (song ids), and `index_song` deletes
 /// by rowid (`contentless_delete`). Prefix indexes for one and two letters, the search box's first keystrokes, where a
 /// prefix query otherwise merges every word starting with them. Its tokens are copied from the old index, so it finds
-/// exactly what that found.
+/// exactly what that found. Only rows of songs that exist: a row left over in a damaged index would sit under the next
+/// new song's id, and `index_song` does not delete before indexing a new song.
 const MIGRATE_V2: &str = "
 ALTER TABLE songs_fts RENAME TO songs_fts_v1;
 CREATE VIRTUAL TABLE songs_fts USING fts5(
@@ -362,7 +363,8 @@ CREATE VIRTUAL TABLE songs_fts USING fts5(
     tokenize = 'unicode61 remove_diacritics 2'
 );
 INSERT INTO songs_fts (rowid, title, alt_title, author, tags, songbook_number, lyrics)
-    SELECT rowid, title, alt_title, author, tags, songbook_number, lyrics FROM songs_fts_v1;
+    SELECT rowid, title, alt_title, author, tags, songbook_number, lyrics FROM songs_fts_v1
+    WHERE rowid IN (SELECT id FROM songs);
 DROP TABLE songs_fts_v1;
 PRAGMA user_version = 2;
 ";
@@ -397,7 +399,7 @@ const VERSE_INDEXED: &str = "bible_id < 8589934592 AND book < 1024 AND chapter <
 
 /// The first and last `verses_fts` rowid Bible `bible` can have; None for an id too large to have any.
 fn verse_rowids(bible: i64) -> Option<(i64, i64)> {
-    (0..1 << 33).contains(&bible).then(|| (bible << 30, ((bible + 1) << 30) - 1))
+    (0..1 << 33).contains(&bible).then_some((bible << 30, (bible << 30) | ((1 << 30) - 1)))
 }
 
 /// Settings naming the theme used by songs without their own and by Bible passages.
@@ -1807,6 +1809,7 @@ mod tests {
         db.conn.execute("INSERT INTO verses_fts (verses_fts) VALUES ('integrity-check')", [])?;
         assert_eq!(db.search_verses(other, "word", 100)?.len(), 4);
         assert!(db.search_verses(1 << 33, "word", 100)?.is_empty());
+        assert!(db.search_verses((1 << 33) - 1, "word", 100)?.is_empty(), "the largest id's range does not overflow");
         Ok(())
     }
 
@@ -2765,6 +2768,23 @@ mod tests {
             let db = Db::open(&path)?;
             assert_eq!(titles(db.search_songs("grace")?), ["Amazing Grace"]);
         }
+        Ok(())
+    }
+
+    /// A row the old song index kept for a song that is gone does not come through the migration: the next new song
+    /// takes that id and would be found by the gone song's words.
+    #[test]
+    fn a_migration_drops_index_rows_of_songs_that_are_gone() -> Result<()> {
+        let dir = crate::package::TempDir::new("db-test-leftover-index-row")?;
+        let path = dir.join("library.db");
+        let old = Db::open_at_version(&path, 1)?;
+        let id = old.save_song(&song("Amazing Grace", "how sweet the sound"))?;
+        old.conn.execute("INSERT INTO songs_fts (rowid, title, lyrics) VALUES (?1, 'Ghost', 'phantom words')", [id + 1])?;
+        drop(old);
+        let db = Db::open(&path)?;
+        assert_eq!(db.save_song(&song("Holy Holy", "lord god almighty"))?, id + 1);
+        assert!(db.search_songs("phantom")?.is_empty());
+        assert_eq!(titles(db.search_songs("almighty")?), ["Holy Holy"]);
         Ok(())
     }
 
