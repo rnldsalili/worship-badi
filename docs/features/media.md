@@ -17,7 +17,7 @@ Images, videos, audio and PDFs copied into the library and shown as slides: the 
 
 ## Library
 
-- Kinds: image, video, audio, PDF, by file extension (`MediaKind::of`; the list is in [media.rs](../../src/media.rs)). Other files are named in a warning.
+- Kinds: image, video, audio, PDF, by file extension (`MediaKind::of`; the list is in [media.rs](../../src/media.rs)). Other files are named in a warning. `.heic` is a picture only where `platform::HEIC` (macOS): the `image` crate can't read it, so `open_upright` hands a format it doesn't know to `platform::read_picture` (ImageIO). Before 2026-12-15 the bin took `.heic` everywhere and drew it black (GPUI's `img` can't read it either); elsewhere it is now named in the warning like any other file.
 - Import (the tab's *+*, the empty state, or dropping files on the window) copies each file with `db::import_media` and reads a video's or audio file's length and a PDF's page count (`probe`) on a background thread, then records it (`add_media`). A copy that can't be read is removed and the error shown: on Windows N without the Media Feature Pack every video and audio file, with that fix named; on Linux a file GStreamer has no plugin for, with the plugin named. A kind the system can't show or play (`MediaKind::available`: PDFs without `platform::pdf_slides()`, false on Linux without Poppler's `pdfinfo` and `pdftoppm`; videos and audio without `platform::video_plays()`, false on Linux without GStreamer) is refused with a warning before copying, one per reason: "Not added: names. " and `MediaKind::missing`'s sentence naming what to install (Linux), else "They can't be shown or played on this system yet." The empty state lists only the kinds available. The tab shows "Copying N files…" meanwhile.
 - Windows reads only the container at import, so a video it has no decoder for (HEVC without the Store extension, ProRes) is added and then plays black, with the fix in the log. Linux decodes the whole file at import (`GstDiscoverer`), so it refuses one instead.
 - `media` rows store the file relative to `media/` like theme backgrounds ([data](../agents/data.md#current-contracts)); `Db::media` lists by name ignoring case and leaves out kinds this version doesn't know.
@@ -58,7 +58,7 @@ Images, videos, audio and PDFs copied into the library and shown as slides: the 
 ## Image thumbnails
 
 - **The media list never shows an image file itself**: `image_thumb` gives a PNG fitting 128×72 (2× the frame, sharp on Retina), made once off the main thread (the `image` crate's decoders, turned by EXIF orientation as GPUI turns the full picture) and cached like PDF pages under `worship-badi/image-thumbs/<name>-<hash>-thumb.png`. GPUI keeps every image an `img` decoded for the session; these are a few KB each.
-- One made at a time, in request order (a `Thumbs` global queue); the frame is empty until then and only the views that asked (the library pane) redraw as each lands, never every window. A file it can't decode (HEIC, which the `image` crate can't read) is logged once and the list shows the file itself, as before.
+- One made at a time, in request order (a `Thumbs` global queue); the frame is empty until then and only the views that asked (the library pane) redraw as each lands, never every window. HEIC goes through the system too (above). A file it can't decode is logged once and the list shows the file itself.
 - shortcut: 2×, so slightly soft on a 3× display (marked in source).
 
 ## Services and packages

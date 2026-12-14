@@ -4,10 +4,10 @@ use anyhow::{Context as _, Result, bail};
 use gpui_kit::*;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSView, NSWindow, NSWindowStyleMask};
-use objc2_core_foundation::{CFRetained, CFURL, CGPoint, CGRect, CGSize};
+use objc2_core_foundation::{CFRetained, CFString, CFType, CFURL, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
-    CGBitmapContextCreate, CGColorSpace, CGContext, CGImageAlphaInfo, CGImageByteOrderInfo, CGPDFBox, CGPDFDocument, CGPDFPage,
-    kCGColorSpaceSRGB,
+    CGBitmapContextCreate, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo, CGImageByteOrderInfo, CGPDFBox, CGPDFDocument,
+    CGPDFPage, kCGColorSpaceSRGB,
 };
 use objc2_foundation::{NSBundle, NSDate, NSDateFormatter, NSDateFormatterStyle, NSLocale, NSString, NSTimeZone};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -21,6 +21,8 @@ pub const VIDEO: bool = true;
 pub const PDF_SLIDES: bool = true;
 /// Print hand-outs as PDF (Core Text, `src/operator/print/pdf.rs`).
 pub const PRINT: bool = true;
+/// HEIC pictures in the media bin, which the `image` crate can't read (`read_picture`, ImageIO).
+pub const HEIC: bool = true;
 /// The family the portable PDF writer's tests print in; the app prints through Core Text here.
 #[cfg(test)]
 pub const UI_FONT_FAMILY: &str = ".SF NS";
@@ -328,6 +330,58 @@ fn open_pdf(path: &Path) -> Result<CFRetained<CGPDFDocument>> {
     Ok(doc)
 }
 
+// ---- pictures ImageIO reads ------------------------------------------------------------------
+
+#[link(name = "ImageIO", kind = "framework")]
+unsafe extern "C" {
+    fn CGImageSourceCreateWithURL(url: &CFURL, options: *const std::ffi::c_void) -> *mut CFType;
+    fn CGImageSourceCreateThumbnailAtIndex(source: &CFType, index: usize, options: *const std::ffi::c_void) -> *mut CGImage;
+    static kCGImageSourceCreateThumbnailFromImageAlways: &'static CFString;
+    static kCGImageSourceCreateThumbnailWithTransform: &'static CFString;
+}
+
+/// The picture at `path` read by ImageIO (HEIC, and every other kind macOS reads) at its own size,
+/// turned as its orientation says. Blocks while it decodes: run it off the main thread.
+pub fn read_picture(path: &Path) -> Result<image::RgbaImage> {
+    use objc2_foundation::{NSDictionary, NSNumber};
+    let url = CFURL::from_file_path(path).with_context(|| format!("bad path {}", path.display()))?;
+    let yes = NSNumber::new_bool(true);
+    // SAFETY: the keys are immutable static CFStrings, toll-free bridged to NSString; a source and
+    // image ImageIO creates are returned retained (the Create rule), so CFRetained releases them.
+    let image = unsafe {
+        let keys = [kCGImageSourceCreateThumbnailFromImageAlways, kCGImageSourceCreateThumbnailWithTransform]
+            .map(|key| &*(key as *const CFString).cast::<NSString>());
+        // A "thumbnail" with no size limit is the whole picture, turned upright.
+        let options = NSDictionary::from_slices(&keys, &[&*yes, &*yes]);
+        let options = Retained::as_ptr(&options).cast();
+        let source = std::ptr::NonNull::new(CGImageSourceCreateWithURL(&url, std::ptr::null()))
+            .with_context(|| format!("can't open {}", path.display()))?;
+        let source = CFRetained::from_raw(source);
+        let image = std::ptr::NonNull::new(CGImageSourceCreateThumbnailAtIndex(&source, 0, options))
+            .with_context(|| format!("{} isn't a picture macOS can read", path.display()))?;
+        CFRetained::from_raw(image)
+    };
+    let (w, h) = (CGImage::width(Some(&image)), CGImage::height(Some(&image)));
+    bitmap(w, h, |cg| CGContext::draw_image(Some(cg), CGRect::new(CGPoint::new(0., 0.), CGSize::new(w as f64, h as f64)), Some(&image)))
+}
+
+/// A `w` × `h` RGBA bitmap `draw` draws in, sRGB.
+fn bitmap(w: usize, h: usize, draw: impl FnOnce(&CGContext)) -> Result<image::RgbaImage> {
+    let mut pixels = vec![0u8; w * h * 4];
+    // SAFETY: kCGColorSpaceSRGB is an immutable static CFString.
+    let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }));
+    // RGBA bytes in memory, as `image` wants them; premultiplied, which is plain for what is opaque.
+    let info = CGImageAlphaInfo::PremultipliedLast.0 | CGImageByteOrderInfo::Order32Big.0;
+    {
+        // SAFETY: `pixels` holds h rows of w * 4 bytes and outlives the context, dropped at the end
+        // of this block.
+        let cg = unsafe { CGBitmapContextCreate(pixels.as_mut_ptr().cast(), w, h, 8, w * 4, space.as_deref(), info) }
+            .context("can't make a bitmap to draw in")?;
+        draw(&cg);
+    }
+    image::RgbaImage::from_raw(w as u32, h as u32, pixels).context("bitmap of the wrong size")
+}
+
 /// `page` as large as fits `fit` (px), on white paper, turned as the PDF says.
 fn render_page(page: &CGPDFPage, fit: (f32, f32)) -> Result<image::RgbaImage> {
     let crop = CGPDFPage::box_rect(Some(page), CGPDFBox::CropBox);
@@ -338,17 +392,8 @@ fn render_page(page: &CGPDFPage, fit: (f32, f32)) -> Result<image::RgbaImage> {
     }
     let scale = (f64::from(fit.0) / pw).min(f64::from(fit.1) / ph);
     let (w, h) = ((pw * scale).round().max(1.) as usize, (ph * scale).round().max(1.) as usize);
-    let mut pixels = vec![0u8; w * h * 4];
-    // SAFETY: kCGColorSpaceSRGB is an immutable static CFString.
-    let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }));
-    // RGBA bytes in memory, as `image` wants them; the page is drawn opaque, so premultiplied is plain.
-    let info = CGImageAlphaInfo::PremultipliedLast.0 | CGImageByteOrderInfo::Order32Big.0;
-    {
-        // SAFETY: `pixels` holds h rows of w * 4 bytes and outlives the context, dropped at the end
-        // of this block.
-        let cg = unsafe { CGBitmapContextCreate(pixels.as_mut_ptr().cast(), w, h, 8, w * 4, space.as_deref(), info) }
-            .context("can't make a bitmap to draw the page in")?;
-        let cg = Some(&*cg);
+    bitmap(w, h, |cg| {
+        let cg = Some(cg);
         CGContext::set_rgb_fill_color(cg, 1., 1., 1., 1.);
         CGContext::fill_rect(cg, CGRect::new(CGPoint::new(0., 0.), CGSize::new(w as f64, h as f64)));
         // The drawing transform turns the page but never scales up, so it maps at 1:1 and the
@@ -357,8 +402,7 @@ fn render_page(page: &CGPDFPage, fit: (f32, f32)) -> Result<image::RgbaImage> {
         let at_size = CGRect::new(CGPoint::new(0., 0.), CGSize::new(pw, ph));
         CGContext::concat_ctm(cg, CGPDFPage::drawing_transform(Some(page), CGPDFBox::CropBox, at_size, 0, true));
         CGContext::draw_pdf_page(cg, Some(page));
-    }
-    image::RgbaImage::from_raw(w as u32, h as u32, pixels).context("bitmap of the wrong size")
+    })
 }
 
 #[cfg(test)]

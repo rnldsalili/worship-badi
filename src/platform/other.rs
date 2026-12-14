@@ -10,6 +10,8 @@ use std::path::Path;
 pub const SPEECH: bool = false;
 pub const VIDEO: bool = false;
 pub const PDF_SLIDES: bool = false;
+/// HEIC pictures in the media bin: the `image` crate can't read them, and this system's decoder isn't used.
+pub const HEIC: bool = false;
 /// Print hand-outs as PDF (cosmic-text and krilla, `src/operator/print/pdf_portable.rs`).
 pub const PRINT: bool = true;
 /// The family hand-outs print in; cosmic-text falls back through the installed fonts without it.
@@ -142,6 +144,11 @@ pub fn pdf_pages(_path: &Path) -> Result<u32> {
 
 pub fn render_pdf(_path: &Path, _fits: &[(f32, f32)], _save: &mut dyn FnMut(u32, usize, image::RgbaImage) -> Result<()>) -> Result<u32> {
     bail!("PDF pages can't be drawn on this system")
+}
+
+/// Pictures the `image` crate can't read: none here (`HEIC`).
+pub fn read_picture(path: &Path) -> Result<image::RgbaImage> {
+    anyhow::bail!("{} isn't a picture this system can read", path.display())
 }
 
 #[cfg(test)]

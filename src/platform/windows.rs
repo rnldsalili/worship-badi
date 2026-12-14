@@ -40,6 +40,8 @@ pub const SPEECH: bool = false;
 pub const VIDEO: bool = true;
 /// The media bin's PDFs as slides (Windows.Data.Pdf: `pdf_pages`, `render_pdf`).
 pub const PDF_SLIDES: bool = true;
+/// HEIC pictures in the media bin: the `image` crate can't read them, and this system's decoder isn't used.
+pub const HEIC: bool = false;
 /// Print hand-outs as PDF (cosmic-text and krilla, `src/operator/print/pdf_portable.rs`).
 pub const PRINT: bool = true;
 /// The family hand-outs print in: the UI font (it has no Hangul; Malgun Gothic fills in).
@@ -651,6 +653,11 @@ fn render_at(page: &PdfPage, w: u32, h: u32) -> Result<image::RgbaImage> {
     let mut png = vec![0u8; len as usize];
     reader.ReadBytes(&mut png)?;
     Ok(image::load_from_memory_with_format(&png, image::ImageFormat::Png)?.into_rgba8())
+}
+
+/// Pictures the `image` crate can't read: none here (`HEIC`).
+pub fn read_picture(path: &Path) -> Result<image::RgbaImage> {
+    anyhow::bail!("{} isn't a picture this system can read", path.display())
 }
 
 #[cfg(test)]

@@ -25,8 +25,9 @@ impl MediaKind {
 
     fn extensions(self) -> &'static [&'static str] {
         match self {
-            // As the theme editor takes for backgrounds.
-            MediaKind::Image => &["jpg", "jpeg", "png", "heic", "gif"],
+            // HEIC only where the system reads it (`platform::read_picture`).
+            MediaKind::Image if crate::platform::HEIC => &["jpg", "jpeg", "png", "heic", "gif"],
+            MediaKind::Image => &["jpg", "jpeg", "png", "gif"],
             MediaKind::Video => &["mp4", "mov", "m4v"],
             MediaKind::Audio => &["mp3", "m4a", "aac", "wav", "aif", "aiff"],
             MediaKind::Pdf => &["pdf"],
@@ -382,9 +383,14 @@ fn scaled_picture(path: &Path, px: (f32, f32), cover: bool) -> Result<(image::Rg
     Ok((pixels, size))
 }
 
-/// The picture at `path` decoded, turned as its EXIF orientation says (as GPUI turns an `img`).
+/// The picture at `path` decoded, turned as its EXIF orientation says (as GPUI turns an `img`). A kind
+/// the `image` crate doesn't know (HEIC) the system reads, where it can (`platform::read_picture`).
 fn open_upright(path: &Path) -> Result<image::DynamicImage> {
-    let mut decoder = image::ImageReader::open(path)?.with_guessed_format()?.into_decoder()?;
+    let reader = image::ImageReader::open(path)?.with_guessed_format()?;
+    if reader.format().is_none() {
+        return Ok(crate::platform::read_picture(path)?.into());
+    }
+    let mut decoder = reader.into_decoder()?;
     let orientation = decoder.orientation()?;
     let mut picture = image::DynamicImage::from_decoder(decoder)?;
     picture.apply_orientation(orientation);
@@ -675,6 +681,36 @@ mod tests {
             assert_eq!(MediaKind::parse(kind.as_str()), Some(kind));
         }
         assert_eq!(MediaKind::parse("hologram"), None);
+        // Offered only where the system can show it.
+        assert_eq!(MediaKind::of(Path::new("IMG_0001.HEIC")), crate::platform::HEIC.then_some(MediaKind::Image));
+    }
+
+    /// Where the system reads HEIC (macOS: ImageIO), a HEIC photo decodes like any picture: upright, at
+    /// the size its box needs. `sips` makes one from a PNG.
+    #[test]
+    fn heic_pictures_decode_where_the_system_reads_them() -> anyhow::Result<()> {
+        if !crate::platform::HEIC {
+            return Ok(());
+        }
+        let dir = std::env::temp_dir().join(format!("worship-badi-heic-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir)?;
+        let png = dir.join("photo.png");
+        image::RgbaImage::from_fn(600, 300, |x, _| image::Rgba(if x < 300 { [255, 0, 0, 255] } else { [0, 0, 255, 255] })).save(&png)?;
+        let heic = dir.join("photo.heic");
+        let made = std::process::Command::new("sips").args(["-s", "format", "heic"]).arg(&png).arg("--out").arg(&heic).output()?;
+        assert!(made.status.success() && heic.is_file(), "{made:?}");
+        // A 200 x 200 box needs it 200 wide: the first step, 256 x 128, as BGRA: red on the left, blue on the right.
+        let (pixels, size) = scaled_picture(&heic, (200., 200.), false)?;
+        assert_eq!((pixels.dimensions(), size), ((256, 128), (600, 300)));
+        let [b, _, r, a] = pixels.get_pixel(40, 64).0;
+        assert!(r > 200 && b < 60 && a == 255, "left {:?}", pixels.get_pixel(40, 64));
+        let [b, _, r, _] = pixels.get_pixel(216, 64).0;
+        assert!(b > 200 && r < 60, "right {:?}", pixels.get_pixel(216, 64));
+        // The list's thumbnail too.
+        make_thumb(&heic, &dir.join("thumb.png"))?;
+        assert_eq!(image::open(dir.join("thumb.png"))?.to_rgba8().dimensions(), (128, 64));
+        std::fs::remove_dir_all(&dir)?;
+        Ok(())
     }
 
     #[test]
