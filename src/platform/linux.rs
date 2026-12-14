@@ -44,6 +44,13 @@ pub const MAC_CONVENTIONS: bool = false;
 /// the shortcuts sheet lists the keys of a window placed by hand.
 pub const BY_HAND: bool = true;
 
+/// Whether `std::fs::copy` of a file with this metadata gives an ordinary file the app can rename and delete
+/// (`db::import_media`'s fast copy); else it copies the bytes alone.
+pub fn copies_plainly(_meta: &std::fs::Metadata) -> bool {
+    // It carries the permissions alone (reset after it), not `chattr` flags.
+    true
+}
+
 // ---- language and locale --------------------------------------------------------------------
 //
 // POSIX order: LC_ALL beats the category's own variable (LC_TIME, LC_MESSAGES…), which beats LANG.

@@ -21,6 +21,12 @@ pub const MAC_CONVENTIONS: bool = false;
 /// Whether `places_windows` can be false here, so the shortcuts sheet lists the keys of a window placed by hand.
 pub const BY_HAND: bool = false;
 
+/// Whether `std::fs::copy` of a file with this metadata gives an ordinary file the app can rename and delete
+/// (`db::import_media`'s fast copy); else it copies the bytes alone.
+pub fn copies_plainly(_meta: &std::fs::Metadata) -> bool {
+    true
+}
+
 /// The language `LANG` names, as `locale_id` reads it.
 pub fn preferred_languages() -> Vec<String> {
     vec![locale_id()]
