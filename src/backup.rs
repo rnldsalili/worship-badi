@@ -285,17 +285,29 @@ fn refused(name: &str) -> anyhow::Error {
 }
 
 /// The folder and file names of the zip entry `name`, or None for macOS metadata to skip. An
-/// error for a name that is absolute, has a backslash, or a part that is `.`, `..` or starts with a
-/// drive letter: on Windows, joining "D:" or "D:x" to a folder replaces it, wherever it comes.
+/// error for a name that is absolute, has a backslash, or a part that is `.`, `..` or, joined to a
+/// folder on this OS, replaces it (`replaces_folder`).
 fn entry_parts(name: &str) -> Result<Option<Vec<&str>>> {
     let parts: Vec<&str> = name.strip_suffix('/').unwrap_or(name).split('/').collect();
-    let drive = |p: &str| p.len() >= 2 && p.as_bytes()[0].is_ascii_alphabetic() && p.as_bytes()[1] == b':';
-    if name.contains('\\') || parts.iter().any(|&p| p.is_empty() || p == "." || p == ".." || drive(p)) {
+    if name.contains('\\') || parts.iter().any(|&p| p.is_empty() || p == "." || p == ".." || replaces_folder(p)) {
         return Err(refused(name));
     }
     let last = parts[parts.len() - 1];
     let mac = parts[0] == "__MACOSX" || last == ".DS_Store" || last.starts_with("._");
     Ok((!mac).then_some(parts))
+}
+
+/// Whether the name part `part` is a drive on Windows ("D:", "D:x"), where joining it to a folder
+/// replaces the folder. Elsewhere it is a file name: a Mac's "A/V loop" is "A:V loop" on disk.
+fn windows_drive(part: &str) -> bool {
+    part.len() >= 2 && part.as_bytes()[0].is_ascii_alphabetic() && part.as_bytes()[1] == b':'
+}
+
+/// Whether joining `part` to a folder on this OS replaces the folder: a Windows drive there, and
+/// whatever else this OS reads as a path prefix.
+fn replaces_folder(part: &str) -> bool {
+    let windows = std::path::MAIN_SEPARATOR == '\\';
+    (windows && windows_drive(part)) || matches!(Path::new(part).components().next(), Some(std::path::Component::Prefix(_)))
 }
 
 /// Creates `parent/name`, or `name 2`, `name 3`… if taken.
@@ -1009,9 +1021,15 @@ mod tests {
     fn unzip_refuses_unsafe_names_and_links() {
         let base = temp("unsafe");
         let zip = base.join("bad.zip");
-        // On Windows, joining "D:" or "D:x" replaces the folder: refused wherever it is in the name.
-        let names = ["../evil.txt", "a/../../evil.txt", "/etc/evil", "C:/evil.txt", "c:evil.txt", "a/C:/evil.txt", "a/d:evil.txt",
-            "a\\..\\evil.txt", "a//b", "./a"];
+        // On Windows, joining "D:" or "D:x" replaces the folder: refused there wherever it is in the
+        // name. Elsewhere it is a file name (`a_name_with_a_colon_backs_up_and_restores_where_it_can_exist`).
+        let windows = std::path::MAIN_SEPARATOR == '\\';
+        for (part, name) in [("C:", "C:/evil.txt"), ("c:evil.txt", "c:evil.txt"), ("C:", "a/C:/evil.txt"), ("d:evil.txt", "a/d:evil.txt")] {
+            assert!(windows_drive(part), "{part}");
+            assert_eq!(entry_parts(name).is_err(), windows, "{name}");
+        }
+        assert!(!windows_drive("ab:c") && !windows_drive("1:x") && !windows_drive("c"));
+        let names = ["../evil.txt", "a/../../evil.txt", "/etc/evil", "a\\..\\evil.txt", "a//b", "./a"];
         for name in names {
             assert!(entry_parts(name).is_err(), "{name}");
             crafted(&zip, &[("ok.txt", Some(b"fine")), (name, Some(b"evil"))]);
@@ -1320,6 +1338,29 @@ mod tests {
     }
 
     #[test]
+    fn a_name_with_a_colon_backs_up_and_restores_where_it_can_exist() -> Result<()> {
+        let base = temp("colon");
+        let db = library_with_media(&base)?;
+        // "A/V loop.mp4" in the Mac's Finder is "A:V loop.mp4" on disk; Windows has no such file.
+        if !matches!(Path::new("A:V loop.mp4").components().next(), Some(std::path::Component::Prefix(_))) {
+            fs::write(db.media_dir().join("nested/A:V loop.mp4"), b"loop")?;
+            fs::create_dir_all(db.media_dir().join("c:"))?;
+        }
+        let folder = base.join("backups");
+        fs::create_dir_all(&folder)?;
+        let (full, auto) = (base.join("full.zip"), snapshot(&db).write_auto(&folder, 2)?);
+        Snapshot::take(&db)?.write_zip(&full)?;
+        let mut want = tree(&db.media_dir());
+        want.retain(|(name, _)| name != ".DS_Store");
+        for zip in [full, auto] {
+            let unpacked = unpack(&zip, &base, db.schema_version()?)?;
+            assert!(tree(&unpacked.root.join("media")) == want, "{}", zip.display());
+        }
+        drop(db);
+        Ok(())
+    }
+
+    #[test]
     fn a_reused_copy_is_kept_while_its_new_backup_is_on_the_way() -> Result<()> {
         let base = temp("reused");
         let db = library_with_media(&base)?;
@@ -1459,8 +1500,10 @@ mod tests {
         fs::create_dir_all(folder.join(MIRROR))?;
         fs::write(folder.join(MIRROR).join("0123456789abcdef"), "x")?;
         let db = Db::open(&base.join("live/library.db"))?;
-        let bad = [("../evil.txt", "0123456789abcdef"), ("C:/evil.txt", "0123456789abcdef"), ("a/D:evil.txt", "0123456789abcdef"),
-            ("ok.txt", "../../etc/hosts"), ("ok.txt", "0123456789ABCDEF")];
+        let mut bad = vec![("../evil.txt", "0123456789abcdef"), ("ok.txt", "../../etc/hosts"), ("ok.txt", "0123456789ABCDEF")];
+        if std::path::MAIN_SEPARATOR == '\\' {
+            bad.extend([("C:/evil.txt", "0123456789abcdef"), ("a/D:evil.txt", "0123456789abcdef")]);
+        }
         for (path, object) in bad {
             let list = MediaList { folders: vec![], files: vec![Mirrored { path: path.into(), size: 1, modified: None, object: object.into(), crc: None }] };
             let zip = folder.join(format!("{AUTO_PREFIX}2020-01-01 0900.zip"));
