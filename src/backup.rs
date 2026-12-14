@@ -155,8 +155,9 @@ pub(crate) fn add_folder(writer: &mut ZipOut, name: &str) -> Result<()> {
 }
 
 /// The open file `file`, read from `path`, as the entry `name`: stored when its extension says it
-/// is compressed already (`STORED`), else deflated at level 1: zip's default 6 took 3.5 times as long on the
-/// benchmark's library.db (221 against 63 ms) for a file 30% smaller (8.4 against 12.0 MB).
+/// is compressed already (`STORED`), else deflated at level 2: on the benchmark's library.db, zip's default 6
+/// took twice as long (219 against 106 ms) for a file 7% smaller (8.44 against 9.11 MB); level 1 was 65 ms
+/// but 42% bigger.
 pub(crate) fn add_file(writer: &mut ZipOut, mut file: File, path: &Path, name: &str) -> Result<()> {
     if name.contains('\\') {
         bail!("{} has a backslash in its name; rename it and try again", path.display());
@@ -165,7 +166,7 @@ pub(crate) fn add_file(writer: &mut ZipOut, mut file: File, path: &Path, name: &
     let options = match STORED.contains(&ext.as_str()) {
         true => SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
         // zip refuses a level on a stored entry.
-        false => SimpleFileOptions::default().compression_method(CompressionMethod::Deflated).compression_level(Some(1)),
+        false => SimpleFileOptions::default().compression_method(CompressionMethod::Deflated).compression_level(Some(2)),
     };
     let len = file.metadata()?.len();
     writer.start_file(name, options.large_file(len >= u64::from(u32::MAX)))?;
@@ -520,7 +521,7 @@ impl Snapshot {
             add_dir(writer, &self.tmp, &format!("{TOP}/"))?;
             if let Some(list) = list {
                 let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
-                writer.start_file(format!("{TOP}/{MEDIA_LIST}"), options.compression_level(Some(1)))?;
+                writer.start_file(format!("{TOP}/{MEDIA_LIST}"), options.compression_level(Some(2)))?;
                 writer.write_all(&serde_json::to_vec(list)?)?;
             } else if self.media.is_dir() {
                 add_folder(writer, &format!("{TOP}/media"))?;
