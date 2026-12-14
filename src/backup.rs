@@ -622,8 +622,11 @@ impl Snapshot {
         };
         if let Err(e) = written.and_then(|list| self.zip_with(&zip, list.as_ref())) {
             // No backup lists them, and the next try copies them again under new names: a full disk would fill up.
-            for object in created {
-                _ = std::fs::remove_file(dir.join(MIRROR).join(object));
+            // Unless the zip is there: a share may report a rename that took effect as failed.
+            if !zip.exists() {
+                for object in created {
+                    _ = std::fs::remove_file(dir.join(MIRROR).join(object));
+                }
             }
             return Err(e);
         }
@@ -1471,6 +1474,23 @@ mod tests {
         let written = snapshot(&db).write_auto(&folder, 2)?;
         assert!(mirrored(&folder).contains(&"0123456789abcdef".to_string()));
         assert_eq!(written.unreadable.as_deref(), Some("Before Christmas.zip"));
+        drop(db);
+        Ok(())
+    }
+
+    #[test]
+    fn a_failure_after_the_zip_is_in_place_keeps_the_copies_it_lists() -> Result<()> {
+        let base = temp("rename");
+        let db = library_with_media(&base)?;
+        let folder = base.join("backups");
+        fs::create_dir_all(&folder)?;
+        // Something is at the zip's name when its rename reports an error: as when a share renamed it,
+        // then reported a failure. A folder stands in for it here.
+        for shift in ["+0 minutes", "+1 minute"] {
+            fs::create_dir_all(folder.join(format!("{AUTO_PREFIX}{}.zip", local_time_at(AUTO_STAMP, shift))).join("x"))?;
+        }
+        assert!(snapshot(&db).write_auto(&folder, 2).is_err());
+        assert_eq!(mirrored(&folder).len(), 4, "the copies stay; pruning clears them once nothing lists them");
         drop(db);
         Ok(())
     }
