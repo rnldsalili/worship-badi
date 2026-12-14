@@ -255,10 +255,12 @@ impl Operator {
         }
         // Shown captions redraw through `set_layers`.
         self.refresh_captions(cx);
-        // Words heard and the queue they add to show only on the Listen tab: a word said while another
-        // tab shows changes nothing on screen.
-        if !matches!(event, SpeechEvent::Partial(_)) || self.tab == TAB {
-            cx.notify();
+        // Words heard and the queue they add to show only on the Listen tab, in the library: a word said
+        // while another tab shows changes nothing on screen.
+        match event {
+            SpeechEvent::Partial(_) if self.tab == TAB => self.redraw([Some(&self.panes.library)], cx),
+            SpeechEvent::Partial(_) => {}
+            _ => cx.notify(),
         }
     }
 
