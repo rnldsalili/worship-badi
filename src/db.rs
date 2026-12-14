@@ -1408,17 +1408,24 @@ pub fn import_media(dir: &Path, src: &Path) -> Result<PathBuf> {
     use std::io::ErrorKind;
     let stem = src.file_stem().map_or("media".into(), |s| s.to_string_lossy());
     let ext = src.extension().map_or(String::new(), |e| format!(".{}", e.to_string_lossy()));
-    let mut from = std::fs::File::open(src).with_context(|| format!("can't open {}", src.display()))?;
+    drop(std::fs::File::open(src).with_context(|| format!("can't open {}", src.display()))?);
     for n in 1.. {
         let name = if n == 1 { format!("{stem}{ext}") } else { format!("{stem}-{n}{ext}") };
-        let path = dir.join(name);
+        let path = dir.join(&name);
         // create_new claims the name atomically, so two imports never share a file.
-        let mut to = match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(f) => f,
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(_) => {}
             Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e).with_context(|| format!("can't write {}", path.display())),
-        };
-        if let Err(e) = std::io::copy(&mut from, &mut to) {
+        }
+        // `fs::copy` (a clone on APFS, a kernel copy elsewhere) into a new name beside it, as only a new name gets
+        // a clone, then over the claimed name. With the claimed file's permissions, not a read-only source's.
+        let tmp = dir.join(format!(".{name}.import"));
+        let copied = std::fs::copy(src, &tmp)
+            .and_then(|_| std::fs::set_permissions(&tmp, std::fs::metadata(&path)?.permissions()))
+            .and_then(|()| std::fs::rename(&tmp, &path));
+        if let Err(e) = copied {
+            let _ = std::fs::remove_file(&tmp);
             let _ = std::fs::remove_file(&path);
             return Err(e).with_context(|| format!("can't copy {}", src.display()));
         }
@@ -2556,6 +2563,17 @@ mod tests {
         assert_eq!(a.file_name().unwrap(), "sunrise.JPG");
         assert_eq!(b.file_name().unwrap(), "sunrise-2.JPG");
         assert!(import_media(&db.media_dir(), &src_dir.join("missing.png")).is_err());
+        // A read-only source gives a copy the library can change and delete; nothing else is left in the folder.
+        let mut read_only = std::fs::metadata(&src)?.permissions();
+        read_only.set_readonly(true);
+        std::fs::set_permissions(&src, read_only)?;
+        let c = import_media(&db.media_dir(), &src)?;
+        assert!(!std::fs::metadata(&c)?.permissions().readonly());
+        assert_eq!(std::fs::read_dir(db.media_dir())?.count(), 3);
+        let mut writable = std::fs::metadata(&src)?.permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        writable.set_readonly(false);
+        std::fs::set_permissions(&src, writable)?;
 
         std::fs::remove_dir_all(db.media_dir())?;
         std::fs::remove_dir_all(src_dir)?;
