@@ -56,6 +56,10 @@ State answers "what is live, cued, open"; a picture costs far more tokens. Take 
 
 The app starts **behind** your user's windows and never takes their keyboard. macOS stops drawing a window that another app's window covers: output and stage windows still drew when tried, the operator and Settings windows did not, and `shot` then warns that the picture may be stale. For those, `start --front` (the app comes to the front once, at launch, and takes the keyboard): nothing can bring it forward later.
 
+## Read a FAIL line
+
+`song_slides: step \`last\`: live_ix: expected 2, is 0; scratch …; log …` means: scenario `s_song_slides` in [app.py](app.py) sent the line `last` and the state then had `live_ix` 0. Read that function for the steps before it, then the command's arm in `Operator::run_command` ([commands.rs](../../../src/operator/commands.rs)) or the key's binding. `at the end:` means the app's exit code or a new `errors.log` line. The scratch folder is kept: `state.json`, `app.log` and `errors.log` are in it. Rerun one with `e2e --only song_slides`.
+
 ## Add a scenario
 
 In [app.py](app.py): write `def s_<name>(t: Run)` with a one-line docstring and add it to `SCENARIOS`. `t.start('songs,window')` gives a fresh app; `t.do('line', …, wait={…}, field=value, …)` sends, waits and asserts the fields; `t.expect(field=value)` asserts without sending; `t.check(ok, 'what is wrong')` for anything else; `t.expected_log = ['piece of the line']` for an `errors.log` line the scenario causes on purpose (any other new line fails it). Assert after every step, on state only. The runner stops the app and checks exit code 0. Run it alone with `e2e --only <name>`.

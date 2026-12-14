@@ -41,6 +41,7 @@ QA_DIR = TARGET / 'qa'
 ENV = dict(os.environ, CARGO_TERM_COLOR='never')
 SCHEMA = 1
 BASELINE_RECORDS = 5  # the baseline is the per-metric median of this many latest records
+PERF_RUNS = 3  # a flagged or busy benchmark run is repeated up to this many times in all, keeping each fastest time
 
 # The comparison tolerances: the one table to tune.
 TOLERANCE = {
@@ -443,6 +444,12 @@ def median(xs: list[float]) -> float:
     return s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
 
 
+def fastest(a: dict, b: dict) -> dict:
+    """Two runs' metrics as one: of a PERF metric ([median, min, unit]) the run with the lower min, since another
+    process can only add time. Anything else stays a's."""
+    return {k: b[k] if isinstance(v, list) and isinstance(b.get(k), list) and b[k][1] < v[1] else v for k, v in a.items()}
+
+
 def step_of(name: str) -> str:
     """Which step makes a metric, so a step that didn't run doesn't report its metrics as gone."""
     head = re.split(r'[._]', name)[0]
@@ -766,9 +773,17 @@ def run_suite(args, suite: str, steps: list[str]) -> int:
     path = records_file(mid)
     n, base = baseline(load_records(path), suite)
     cmp = compare(res['metrics'], base, ran) if n else None
-    res['compare'] = dict(cmp, records=n) if cmp else None
+    runs = 1
+    # Noise flags a different benchmark each run; a real regression is there every time. So run again before believing one.
+    while cmp and 'perf' in steps and runs < PERF_RUNS and res['gates'].get('bench') == 'pass' and (
+            cmp['busy'] or any(c['kind'] == 'time' for c in cmp['regressed'])):
+        res['metrics'] = fastest(res['metrics'], suite_bench()['metrics'])
+        cmp, runs = compare(res['metrics'], base, ran), runs + 1
+    res['compare'] = dict(cmp, records=n, perf_runs=runs) if cmp else None
     if cmp:
-        lines.append(f'vs baseline (median of {n} record{"s" * (n > 1)}): {counts(cmp)}')
+        thin = f', thin until {BASELINE_RECORDS}' if n < BASELINE_RECORDS else ''
+        again = f'; perf run {runs} times, fastest kept' if runs > 1 else ''
+        lines.append(f'vs baseline (median of {n} record{"s" * (n > 1)}{thin}{again}): {counts(cmp)}')
         lines += change_lines(cmp)
     elif not args.record:
         lines.append(f'baseline: none yet for {suite} on {mid}; create it: qa.py {suite} --record on a clean tree, '
@@ -874,6 +889,9 @@ def cmd_history(args) -> int:
     mid = this_machine()
     records = load_records(records_file(mid))
     rows = [r for r in records if args.metric in r['metrics']][-args.n:]
+    for last in filter(None, map(load_last, SUITES)):  # the run in question is usually not recorded yet
+        if args.metric in last.get('metrics', {}) and all(r['time'] != last.get('time') for r in records):
+            rows.append(dict(last, commit='local run'))
     if not rows:
         known = sorted({k for r in records for k in r['metrics']})
         close = difflib.get_close_matches(args.metric, known, n=5, cutoff=0.4)
@@ -1006,6 +1024,8 @@ def test_comparison_rules() -> None:
     assert verdicts({'app_startup_ms': 130}, [{'app_startup_ms': 120}], ran={'app'}) == {}  # +8%: its tolerance is 20%
     assert verdicts({}, [{'app_startup_ms': 120}], ran={'perf'}) == {}  # bench --only perf: the app step didn't run
     assert verdicts({'package_write': us(900)}, [{'package_write': us(400)}]) == {}  # informational
+    assert fastest({'t': [9, 8, 'us'], 'u': [5, 4, 'us'], 'n': 3}, {'t': [7, 6, 'us'], 'u': [6, 5, 'us'], 'n': 9}) == \
+        {'t': [7, 6, 'us'], 'u': [5, 4, 'us'], 'n': 3}
     assert change('t', 'time', 400.0, 530.0, us(530))['text'] == 't 400us -> 530us (+32.5%)'
     assert change('src.unwrap', 'ratchet', 120, 122, 122)['text'] == 'src.unwrap 120 -> 122 (+2)'
 

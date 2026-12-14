@@ -29,7 +29,7 @@ python3 -I .agents/skills/quality/qa.py check
 
 Flags: `--json` prints one JSON object and nothing else; `--record` (check, bench, e2e) appends the run to the records; `--strict` makes a regression fail the run.
 
-To try a change in the running app yourself (start it, send commands, read what changed, take a screenshot), to read an e2e `FAIL` line or to add a scenario: [E2E.md](E2E.md). Which suite: `check` before every handoff; `e2e` when behavior an operator sees changed; `bench` when the change could cost time, memory or size.
+To try a change in the running app yourself (start it, send commands, read what changed, take a screenshot), to read an e2e `FAIL` line or to add a scenario: [E2E.md](E2E.md). Which suite: `check` before every handoff; `e2e` when behavior an operator sees changed; `bench` when the change could cost time, memory or size: `bench --only perf` for logic (parsing, queries, import, backup), `--only app` for startup, windows and drawing.
 
 ## Read the verdict
 
@@ -46,8 +46,8 @@ Act on the printed lines (failing test with its assertion, `lint file:line`, doc
 
 ## On a regression
 
-1. Rerun once (`bench --only perf` or `--only app`): a regression counts only if it shows every time.
-2. Still flagged: `history <metric>` shows when it moved.
+1. A flagged benchmark was already run up to 3 times with each fastest time kept (`perf run 3 times`), so it is rarely noise unless the baseline is `thin` or other builds are running. An `app_` measurement is not repeated: rerun `bench --only app` once.
+2. A benchmark's name is a string in [src/perf.rs](../../../src/perf.rs): find it there to see which function it times. `history <metric>` shows when it moved (its last line is your unrecorded run).
 3. Find the change (check out the suspect commits, `bench` each, read the flagged line) or report the metric, its history and the commit range.
 
 Counts (`unsafe`, unwrap, expect, `shortcut:`, duplicate crates, untested files) regress on any increase: remove what you added, or state why it is needed in the handoff.
