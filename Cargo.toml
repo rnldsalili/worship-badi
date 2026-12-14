@@ -9,6 +9,9 @@ anyhow = "1.0.105"
 dirs = "7.0.0"
 # `speech`: on-device SFSpeechRecognizer for the Sermon Listener (src/listener.rs); audio never leaves the Mac.
 gpui-kit = { version = "0.13.0", features = ["speech"] }
+# Already in the tree via gpui-kit's `speech` (same version): the Sermon Listener's microphone gathers 100 ms of audio on
+# Core Audio's thread before waking the main thread (src/operator/listener.rs `Microphone`).
+cpal = "0.15.3"
 # Already in the tree via GPUI; its channel carries worshipbadi:// URLs to the operator (main.rs).
 futures = { version = "0.3.34", default-features = false, features = ["std"] }
 # Already in the tree via GPUI; diag.rs installs the logger GPUI reports errors through.
@@ -44,7 +47,7 @@ raw-window-handle = "0.6.2"
 # Video backgrounds (src/video.rs): AVFoundation decodes, GPUI draws the CVPixelBuffers.
 # NSDateFormatter gives the stage display's clock the user's locale and time zone.
 objc2 = "0.6.5"
-objc2-av-foundation = { version = "0.3.2", default-features = false, features = ["std", "AVAsset", "AVAsynchronousKeyValueLoading", "AVPlayer", "AVPlayerItem", "AVPlayerItemOutput", "block2", "objc2-core-media", "objc2-core-video"] }
+objc2-av-foundation = { version = "0.3.2", default-features = false, features = ["std", "AVAsset", "AVAsynchronousKeyValueLoading", "AVCaptureDevice", "AVMediaFormat", "AVPlayer", "AVPlayerItem", "AVPlayerItemOutput", "block2", "objc2-core-media", "objc2-core-video"] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "block2", "CFDate", "CFRunLoop"] }
 # Already in the tree via objc2-av-foundation: a window tweak waits for the next run loop turn (src/platform/macos.rs `later`).
 block2 = "0.6.2"

@@ -752,6 +752,10 @@ pub fn speech_permitted() -> bool {
     false
 }
 
+pub fn microphone_denied() -> bool {
+    false
+}
+
 // ---- windows --------------------------------------------------------------------------------
 //
 // Wayland lets no client place its own windows, and GPUI opens `PopUp` as an ordinary toplevel that

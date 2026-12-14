@@ -118,6 +118,10 @@ pub fn speech_permitted() -> bool {
     false
 }
 
+pub fn microphone_denied() -> bool {
+    false
+}
+
 /// Whether the app puts a projection window over a chosen display itself. Always here: GPUI places it.
 pub fn places_windows(_cx: &App) -> bool {
     true
