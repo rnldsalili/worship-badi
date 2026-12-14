@@ -49,3 +49,9 @@
 .slide.cue .tag { color: var(--cue); }
 .slide.live { border-color: var(--live); border-style: solid; background: var(--live-bg); }
 .slide.live .tag { color: var(--live); }
+/* A phone on its side: the slides take the right half at full height, the rest stacks on the left. */
+@media (orientation: landscape) and (max-height: 500px) {
+  #pane-live { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto auto auto 1fr; gap: 0 12px; }
+  #pane-live > * { grid-column: 1; }
+  #pane-live .slides { grid-column: 2; grid-row: 1 / -1; }
+}

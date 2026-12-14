@@ -508,10 +508,6 @@
   Remote.on('live', banner);
 
   document.addEventListener('DOMContentLoaded', function () {
-    // shortcut: hidden from sight here (a script may set styles under the page's CSP) until remote.css has a
-    // `.visually-hidden` rule; move it there then.
-    $('signin-say').style.cssText = 'position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;' +
-      'overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap';
     buildKeypad();
     var go = function (id, command) {
       var button = $(id);

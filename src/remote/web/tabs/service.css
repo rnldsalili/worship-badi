@@ -17,6 +17,8 @@
   border: 2px solid transparent;
 }
 div.item { box-sizing: border-box; }
+/* Under Change order the arrows take the room: a title wraps rather than being cut to a few letters. */
+div.item .title { white-space: normal; overflow-wrap: anywhere; }
 .item .number { flex: none; min-width: 1.6em; color: var(--dim); font-weight: 700; text-align: right; }
 .item .names { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .item .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -42,3 +44,8 @@ div.item { box-sizing: border-box; }
 .divider .title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tools { flex: none; display: flex; gap: 6px; }
 .tools .icon { width: 48px; padding: 0; font-size: 22px; background: var(--raised); }
+/* A small phone: the rows' gaps tighten for the arrows. */
+@media (max-width: 380px) {
+  .item { gap: 8px; padding: 8px; }
+  .tools { gap: 4px; }
+}

@@ -1,7 +1,7 @@
-/* The phone remote: portrait and high-contrast, for a thumb in a dim room or a bright one. Every target is at least
-   48 px; a press looks pressed at once (.down, set on touch-down, and :active); nothing selects, zooms or highlights
-   by accident. The tabs' own styles are in tabs/. Every colour is a property here: dark, or light when the phone
-   asks for it (the block after this one). */
+/* The phone remote: high-contrast, for a thumb in a dim room or a bright one. Every target is at least 48 px; a press
+   looks pressed at once (.down, set on touch-down, and :active); nothing selects, zooms or highlights by accident.
+   The tabs' own styles are in tabs/; other screen sizes at the end. Every colour is a property here: dark, or light
+   when the phone asks for it (the block after this one). */
 :root {
   color-scheme: dark light;
   --bg: #0a0a0a;
@@ -10,6 +10,10 @@
   --text: #f5f5f5;
   --dim: #a3a3a3;
   --accent: #7b5cff;
+  /* Filled buttons: a shade deeper than the accent, so white words on it reach 4.5:1. */
+  --fill: #7454ff;
+  /* Field and PIN-box edges, 3:1 against what is around them; --line is only for dividers. */
+  --edge: #6b6b6b;
   --live: #ff6fae;
   --cue: #fbbf24;
   --danger: #f87171;
@@ -44,6 +48,8 @@
     --text: #0a0a0a;
     --dim: #4d4d4d;
     --accent: #5235d4;
+    --fill: #5235d4;
+    --edge: #808080;
     --live: #b0125a;
     --cue: #8f4205;
     --danger: #c01818;
@@ -98,6 +104,17 @@ button:focus { outline: none; }
 button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 /* What changes the screen, while the operator has locked the output. */
 body.locked [data-shows] { opacity: .3; filter: none; transform: none; }
+/* While the computer can't be reached every press is refused: what needs it greys as the lock does. A list row
+   stays readable (its words are what is on the page); the banner says why. */
+body.offline #app [data-shows], body.offline #panes button, body.offline #panes select, body.offline #go button {
+  opacity: .3; filter: none; transform: none;
+}
+body.offline #panes button:is(.slide, .item, .song-names, .message-pick, .hit, .row, .recent-name) { opacity: .6; }
+/* For screen readers only. */
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+  overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+}
 
 /* ---- sign-in ----------------------------------------------------------------------------------- */
 #signin {
@@ -116,7 +133,7 @@ body.locked [data-shows] { opacity: .3; filter: none; transform: none; }
   width: 44px; height: 56px;
   display: flex; align-items: center; justify-content: center;
   font-size: 30px; font-weight: 700;
-  border: 2px solid var(--line);
+  border: 2px solid var(--edge);
   border-radius: 10px;
   background: var(--panel);
 }
@@ -157,6 +174,7 @@ body.waiting #keypad .key { opacity: .3; }
   min-height: 52px;
   border-radius: 0;
   background: none;
+  padding: 0 6px;
   color: var(--dim);
   font-weight: 600;
   border-bottom: 3px solid transparent;
@@ -177,7 +195,7 @@ body.waiting #keypad .key { opacity: .3; }
 .pane .scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 .empty { color: var(--dim); text-align: center; padding: 24px 12px; margin: 0; }
 .small { min-height: 48px; font-size: 15px; font-weight: 600; }
-.small.on { background: var(--accent); color: var(--on-strong); }
+.small.on { background: var(--fill); color: var(--on-accent); }
 .control { flex: 1; font-weight: 600; }
 .control.on { background: var(--text); color: var(--bg); }
 .tag { font-size: 12px; font-weight: 800; letter-spacing: .04em; }
@@ -192,7 +210,7 @@ body.waiting #keypad .key { opacity: .3; }
 }
 #go .big { height: var(--go); font-size: 24px; font-weight: 700; }
 #previous { flex: 1; }
-#next { flex: 2; background: var(--accent); color: var(--on-accent); }
+#next { flex: 2; background: var(--fill); color: var(--on-accent); }
 
 #toast {
   position: fixed;
@@ -212,3 +230,47 @@ body.waiting #keypad .key { opacity: .3; }
 }
 #toast-text { flex: 1; }
 #toast-action { background: var(--toast-action-bg); color: var(--toast-action-text); }
+
+/* ---- other screens ----------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  #boxes.shake { animation: none; }
+  button:active, button.down { transform: none; }
+}
+/* A small phone: five tabs fit in every language (a two-word label wraps), and the six boxes fit. */
+@media (max-width: 380px) {
+  #tabs .tab { padding: 0 4px; font-size: 14px; line-height: 1.15; }
+  #boxes { gap: 6px; }
+  #boxes i { width: 38px; }
+}
+/* A short screen: the keypad fits without scrolling. */
+@media (max-height: 600px) {
+  :root { --go: 72px; }
+  #signin { padding-top: calc(var(--top) + 12px); }
+  #signin-icon { width: 48px; height: 48px; margin-bottom: 8px; }
+  #signin-title { font-size: 22px; margin-bottom: 14px; }
+  #signin-hint { margin-top: 12px; }
+  #keypad { gap: 8px; }
+  #keypad .key { height: 56px; }
+}
+/* A phone on its side: the keypad beside the boxes, and Previous/Next a column on the right, so the lists keep the
+   height. */
+@media (orientation: landscape) and (max-height: 500px) {
+  #signin { flex-direction: row; align-items: center; gap: 24px; }
+  #keypad { flex: 1; }
+  #app { display: grid; grid-template-columns: 1fr 22%; grid-template-rows: auto 1fr; }
+  #top { grid-column: 1 / 3; }
+  #tabs .tab { min-height: 44px; }
+  .pane { padding: 8px 12px 0 calc(var(--left) + 12px); }
+  #go {
+    flex-direction: column;
+    padding: 10px calc(var(--right) + 12px) calc(var(--bottom) + 10px) 10px;
+    border-top: 0;
+    border-left: 1px solid var(--line);
+  }
+  #go .big { height: auto; }
+  #toast { right: calc(22% + 12px); bottom: calc(var(--bottom) + 12px); }
+}
+/* A tablet: a phone's column, centred, not rows as wide as the screen. */
+@media (min-width: 700px) and (min-height: 501px) {
+  #app, #toast { max-width: 640px; margin: 0 auto; }
+}

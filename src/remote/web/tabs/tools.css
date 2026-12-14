@@ -17,7 +17,7 @@
 .timer-target:empty { display: none; }
 /* Small and out of the way: under the time, never beside Start. */
 .reset { min-height: 48px; margin-left: -14px; padding: 0 14px; background: none; color: var(--dim); font-size: 15px; font-weight: 600; }
-.go { flex: none; align-self: center; width: 116px; height: 72px; font-size: 22px; font-weight: 700; background: var(--accent); color: var(--on-accent); }
+.go { flex: none; align-self: center; width: 116px; height: 72px; font-size: 22px; font-weight: 700; background: var(--fill); color: var(--on-accent); }
 .timer.running .go { background: var(--text); color: var(--bg); }
 
 .stage-now { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; padding: 10px 10px 10px 14px; border-radius: 14px; background: var(--panel); }
@@ -30,7 +30,7 @@
   min-width: 0;
   min-height: 48px;
   padding: 0 12px;
-  border: 2px solid var(--line);
+  border: 2px solid var(--edge);
   border-radius: 12px;
   background: var(--bg);
   color: var(--text);
@@ -84,7 +84,7 @@
   width: 100%;
   min-height: 48px;
   padding: 0 34px 0 12px;
-  border: 2px solid var(--line);
+  border: 2px solid var(--edge);
   border-radius: 12px;
   background: var(--bg);
   color: var(--text);
@@ -96,3 +96,10 @@
 }
 .theme-pick select:focus { outline: none; border-color: var(--accent); }
 .theme-pick select:disabled { opacity: .3; }
+/* A small phone: a picker under its name, at full width, so a theme's name isn't cut; the stage field's hint fits. */
+@media (max-width: 380px) {
+  .theme-row { flex-wrap: wrap; gap: 4px 12px; padding: 10px 6px 6px 14px; }
+  .theme-row .names { flex-basis: 100%; }
+  .theme-pick { width: calc(100% - 8px); }
+  .stage-field { padding: 0 10px; font-size: 16px; }
+}
