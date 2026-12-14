@@ -469,7 +469,17 @@ pub(crate) fn fts_prefix_query(query: &str) -> Option<String> {
 
 /// Settings every connection to the library gets: sorts (the whole song list's) in memory, not through a temp file,
 /// with a 16 MB page cache to hold them.
+/// A transaction holding the write lock from its start (`BEGIN IMMEDIATE`). A deferred one that reads before it writes
+/// fails at once with "database is locked" when another connection (an import on another thread) wrote meanwhile;
+/// this one waits for that write instead, up to `tune`'s busy timeout.
+fn write_tx(conn: &Connection) -> rusqlite::Result<rusqlite::Transaction<'_>> {
+    rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
+}
+
 fn tune(conn: &Connection) -> Result<()> {
+    // How long a write waits for another connection's (rusqlite's default, said here): an import writes for well under
+    // a second.
+    conn.busy_timeout(std::time::Duration::from_secs(5))?;
     conn.pragma_update(None, "temp_store", "MEMORY")?;
     conn.pragma_update(None, "cache_size", -16384)?;
     // The hot statements are `prepare_cached`; more of them than the default 16.
@@ -529,7 +539,7 @@ impl Db {
         }
         tune(&conn)?;
         if version == 0 {
-            let tx = conn.unchecked_transaction()?;
+            let tx = write_tx(&conn)?;
             tx.execute_batch(SCHEMA_V1)?;
             for (i, theme) in preset_themes().iter().enumerate() {
                 tx.execute(
@@ -774,7 +784,7 @@ impl Db {
     /// `keep` lacks by name are copied, its empty fields are filled from the removed songs in order,
     /// then the removed songs are deleted.
     pub fn merge_songs(&self, keep: i64, remove: &[i64], apply: bool) -> Result<MergeReport> {
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = write_tx(&self.conn)?;
         let mut kept = self.song(keep)?.context("the song to keep no longer exists")?;
         let mut report = MergeReport::default();
         let remove: Vec<i64> = remove.iter().copied().filter(|&id| id != keep).collect();
@@ -865,7 +875,7 @@ impl Db {
     /// how many were added.
     pub fn add_songs(&self, songs: &[Song]) -> Result<usize> {
         let key = song_key;
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = write_tx(&self.conn)?;
         let mut seen = std::collections::HashSet::new();
         {
             let mut stmt = tx.prepare("SELECT title, lyrics FROM songs")?;
@@ -891,7 +901,7 @@ impl Db {
 
     /// Replaces any bible with the same name. Returns its id.
     pub fn import_bible(&self, bible: &ParsedBible) -> Result<i64> {
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = write_tx(&self.conn)?;
         tx.execute("DELETE FROM verses_fts WHERE bible_id IN (SELECT id FROM bibles WHERE name = ?1)", [&bible.name])?;
         tx.execute("DELETE FROM bibles WHERE name = ?1", [&bible.name])?;
         tx.execute("INSERT INTO bibles (name) VALUES (?1)", [&bible.name])?;
@@ -926,7 +936,7 @@ impl Db {
     }
 
     pub fn delete_bible(&self, id: i64) -> Result<()> {
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = write_tx(&self.conn)?;
         tx.execute("DELETE FROM verses_fts WHERE bible_id = ?1", [id])?;
         tx.execute("DELETE FROM bibles WHERE id = ?1", [id])?;
         tx.commit()?;
@@ -1109,7 +1119,7 @@ impl Db {
     /// A new service called `name` with copies of service `id`'s items (new ids, same order), in
     /// one transaction. Returns the new service's id.
     pub fn duplicate_service(&self, id: i64, name: &str) -> Result<i64> {
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = write_tx(&self.conn)?;
         if tx.query_row("SELECT COUNT(*) FROM services WHERE id = ?1", [id], |r| r.get::<_, i64>(0))? == 0 {
             bail!("service {id} not found");
         }
@@ -1147,7 +1157,7 @@ impl Db {
     /// Makes `items`, in this order, the service's whole list: new items (id 0) are added, items
     /// left out are removed. Returns each item's id.
     pub fn save_service_items(&self, service: i64, items: &[ServiceItem]) -> Result<Vec<i64>> {
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = write_tx(&self.conn)?;
         if tx.query_row("SELECT COUNT(*) FROM services WHERE id = ?1", [service], |r| r.get::<_, i64>(0))? == 0 {
             bail!("service {service} not found");
         }
@@ -1257,7 +1267,7 @@ impl Db {
     /// Runs `f` in one transaction, committed only when it returns Ok. `f` must not call a method
     /// that opens its own transaction (`add_songs`, `save_service_items`, `import_bible`…).
     pub fn in_transaction<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = write_tx(&self.conn)?;
         let value = f()?;
         tx.commit()?;
         Ok(value)
@@ -1320,7 +1330,7 @@ impl Db {
     /// Songs using it go back to the default song theme, and the default song or Bible theme
     /// moves to the oldest remaining theme. The last theme can't be deleted.
     pub fn delete_theme(&self, id: i64) -> Result<()> {
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = write_tx(&self.conn)?;
         let other: Option<i64> = tx
             .query_row("SELECT id FROM themes WHERE id != ?1 ORDER BY id LIMIT 1", [id], |r| r.get(0))
             .optional()?;
@@ -2522,6 +2532,39 @@ mod tests {
         std::fs::remove_dir_all(dir)?;
         Ok(())
     }
+    #[test]
+    fn a_write_waits_for_an_import_on_another_connection() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("worship-badi-two-writers-{}", std::process::id()));
+        let path = dir.join("library.db");
+        let db = Db::open(&path)?;
+        let keep = db.save_song(&song("Keep", "a"))?;
+        let gone = db.save_song(&song("Gone", "b"))?;
+        // An import's connection holds the write lock a while, as a Bible import does on its thread.
+        let (locked, unlock) = (std::sync::mpsc::channel(), std::sync::mpsc::channel::<()>());
+        let import = std::thread::spawn(move || -> Result<()> {
+            let other = Db::open(&path)?;
+            let tx = write_tx(&other.conn)?;
+            tx.execute("INSERT INTO settings (key, value) VALUES ('import', 'x')", [])?;
+            locked.0.send(())?;
+            unlock.1.recv()?;
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            tx.commit()?;
+            Ok(())
+        });
+        locked.1.recv()?;
+        unlock.0.send(())?;
+        // Reads, then writes: deferred, it failed with "database is locked" once the import committed.
+        let started = std::time::Instant::now();
+        db.merge_songs(keep, &[gone], true)?;
+        assert!(started.elapsed() >= std::time::Duration::from_millis(50));
+        import.join().expect("the import thread")?;
+        assert_eq!(db.setting("import")?.as_deref(), Some("x"));
+        assert!(db.song(gone)?.is_none());
+        drop(db);
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+
     #[test]
     fn theme_json_round_trip() -> Result<()> {
         let db = Db::open_in_memory()?;
