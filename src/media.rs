@@ -198,45 +198,63 @@ struct Pages(HashMap<PathBuf, Pdf>);
 
 impl Global for Pages {}
 
-enum Pdf {
-    /// The views that asked for a page meanwhile, redrawn when they are done.
-    Rendering(Vec<EntityId>),
-    /// The cache folder and the number of pages.
-    Done(PathBuf, u32),
-    Failed,
+/// A PDF's pages, shown as each lands: they render in order, so pages 1 to `done` are on disk.
+#[derive(Default)]
+struct Pdf {
+    /// The cache folder, once known.
+    dir: Option<PathBuf>,
+    done: u32,
+    /// Every page is on disk, or the PDF can't be read (logged): no more come.
+    finished: bool,
+    /// The views that asked for a page not there yet, redrawn as pages land.
+    views: Vec<EntityId>,
 }
 
 /// The PNG of page `page` (from 1) of the PDF at `pdf`, the small one for a thumbnail. None until
-/// its pages are rendered (off the main thread, once: they are cached on disk), then the views that
-/// asked redraw; None for good when the PDF can't be read (logged).
+/// that page is rendered (off the main thread, once: they are cached on disk; each page shows as it
+/// lands, so the first in about one page's time), then the views that asked redraw; None for good
+/// when the PDF can't be read (logged).
 pub fn page_image(pdf: &Path, page: u32, thumb: bool, window: &Window, cx: &mut App) -> Option<PathBuf> {
     let pages = cx.default_global::<Pages>();
-    match pages.0.get_mut(pdf) {
-        Some(Pdf::Done(dir, n)) => return (1..=*n).contains(&page).then(|| page_file(dir, page, thumb)),
-        Some(Pdf::Rendering(views)) => {
-            wait(views, window);
-            return None;
+    if let Some(p) = pages.0.get_mut(pdf) {
+        if let Some(dir) = p.dir.as_ref().filter(|_| (1..=p.done).contains(&page)) {
+            return Some(page_file(dir, page, thumb));
         }
-        Some(Pdf::Failed) => return None,
-        None => {}
+        if !p.finished {
+            wait(&mut p.views, window);
+        }
+        return None;
     }
-    pages.0.insert(pdf.to_path_buf(), Pdf::Rendering(vec![window.current_view()]));
+    pages.0.insert(pdf.to_path_buf(), Pdf { views: vec![window.current_view()], ..Pdf::default() });
+    let (landed, mut lands) = futures::channel::mpsc::unbounded();
+    let src = pdf.to_path_buf();
+    cx.background_spawn(async move {
+        let rendered = cached_pages(&src, &mut |dir, done| _ = landed.unbounded_send((dir.to_path_buf(), done)));
+        if let Err(e) = rendered {
+            log::error!("can't show PDF {}: {e:#}", src.display());
+        }
+    })
+    .detach();
     let path = pdf.to_path_buf();
     cx.spawn(async move |cx| {
-        let src = path.clone();
-        let rendered = cx.background_spawn(async move { cached_pages(&src) }).await;
-        cx.update(|cx| {
-            let state = match rendered {
-                Ok((dir, n)) => Pdf::Done(dir, n),
-                Err(e) => {
-                    log::error!("can't show PDF {}: {e:#}", path.display());
-                    Pdf::Failed
+        use futures::StreamExt as _;
+        // Pages as they land, then the end (all done, or failed) when the render drops its sender.
+        loop {
+            let page = lands.next().await;
+            let finished = page.is_none();
+            cx.update(|cx| {
+                let Some(p) = cx.global_mut::<Pages>().0.get_mut(&path) else { return };
+                if let Some((dir, done)) = page {
+                    (p.dir, p.done) = (Some(dir), done);
                 }
-            };
-            if let Some(Pdf::Rendering(views)) = cx.global_mut::<Pages>().0.insert(path, state) {
+                p.finished = finished;
+                let views = if finished { std::mem::take(&mut p.views) } else { p.views.clone() };
                 views.into_iter().for_each(|view| cx.notify(view));
+            });
+            if finished {
+                break;
             }
-        });
+        }
     })
     .detach();
     None
@@ -268,24 +286,31 @@ fn cache_path(file: &Path, folder: &str) -> Result<PathBuf> {
     Ok(root.join(format!("{stem}-{:016x}", hash.finish())))
 }
 
-/// The PDF's rendered pages: its cache folder and the number of pages. Renders them the first time.
-fn cached_pages(pdf: &Path) -> Result<(PathBuf, u32)> {
+/// Renders the PDF's pages the first time, else finds them in the cache, telling `landed` the cache
+/// folder and how many pages are there as they land.
+fn cached_pages(pdf: &Path, landed: &mut dyn FnMut(&Path, u32)) -> Result<()> {
     let dir = cache_path(pdf, "pdf-pages")?;
     if let Some(n) = std::fs::read_to_string(dir.join("pages")).ok().and_then(|n| n.trim().parse().ok()) {
-        return Ok((dir, n));
+        landed(&dir, n);
+        return Ok(());
     }
-    let n = render_pages(pdf, &dir)?;
+    let n = render_pages(pdf, &dir, &mut |page| landed(&dir, page))?;
     // Written last: a render cut short is done again.
     std::fs::write(dir.join("pages"), n.to_string())?;
-    Ok((dir, n))
+    Ok(())
 }
 
-/// Renders every page of `pdf` into `dir`: `<n>.png` fitting FULL and `<n>-thumb.png` fitting
-/// THUMB, on white. Returns the number of pages.
-fn render_pages(pdf: &Path, dir: &Path) -> Result<u32> {
-    crate::platform::render_pdf(pdf, &[FULL, THUMB], &mut |number, fit, page| {
+/// Renders every page of `pdf` into `dir`, once each: `<n>.png` fitting FULL, on white, and
+/// `<n>-thumb.png` fitting THUMB made from it. Tells `landed` each page number as both are written,
+/// in order. Returns the number of pages.
+fn render_pages(pdf: &Path, dir: &Path, landed: &mut dyn FnMut(u32)) -> Result<u32> {
+    crate::platform::render_pdf(pdf, &[FULL], &mut |number, _, page| {
         std::fs::create_dir_all(dir)?;
-        Ok(page.save_with_format(page_file(dir, number, fit == 1), image::ImageFormat::Png)?)
+        let page = image::DynamicImage::from(page);
+        page.save_with_format(page_file(dir, number, false), image::ImageFormat::Png)?;
+        page.thumbnail(THUMB.0 as u32, THUMB.1 as u32).save_with_format(page_file(dir, number, true), image::ImageFormat::Png)?;
+        landed(number);
+        Ok(())
     })
 }
 
@@ -378,7 +403,7 @@ pub(crate) fn make_thumb(path: &Path, png: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{MediaKind, clock, make_thumb, render_pages};
+    use super::{MediaKind, clock, make_thumb, page_file, render_pages};
     use gpui_kit::{Bounds, DevicePixels, ObjectFit, Size, point, px, size};
     use std::path::Path;
 
@@ -518,11 +543,18 @@ mod tests {
         let pdf = dir.join("slides.pdf");
         std::fs::write(&pdf, slides_pdf())?;
         let out = dir.join("pages");
+        let none = &mut |_| {};
         if !crate::platform::pdf_slides() {
-            assert!(render_pages(&pdf, &out).is_err());
+            assert!(render_pages(&pdf, &out, none).is_err());
             return Ok(std::fs::remove_dir_all(&dir)?);
         }
-        assert_eq!(render_pages(&pdf, &out)?, 4);
+        // Each page lands once, in order, both sizes written by then.
+        let mut landed = vec![];
+        let count = render_pages(&pdf, &out, &mut |page| {
+            assert!(page_file(&out, page, false).is_file() && page_file(&out, page, true).is_file());
+            landed.push(page);
+        })?;
+        assert_eq!((count, landed), (4, vec![1, 2, 3, 4]));
         let full = image::open(out.join("1.png"))?.to_rgba8();
         // 400 x 300 fits 1920 x 1080 at 3.6x: 1440 x 1080.
         assert_eq!(full.dimensions(), (1440, 1080));
@@ -548,9 +580,9 @@ mod tests {
         assert_eq!(image::open(out.join("4-thumb.png"))?.to_rgba8().dimensions(), (135, 270));
         let locked = dir.join("locked.pdf");
         std::fs::write(&locked, locked_pdf())?;
-        let refused = render_pages(&locked, &dir.join("locked")).expect_err("a locked PDF renders");
+        let refused = render_pages(&locked, &dir.join("locked"), none).expect_err("a locked PDF renders");
         assert!(format!("{refused:#}").contains("password"), "{refused:#}");
-        assert!(render_pages(&dir.join("missing.pdf"), &out).is_err());
+        assert!(render_pages(&dir.join("missing.pdf"), &out, none).is_err());
         std::fs::remove_dir_all(&dir)?;
         Ok(())
     }
