@@ -756,12 +756,12 @@ fn perf_package_video() {
     pack(&db, service).unwrap().write(&file).unwrap();
     let package = read(&file).unwrap();
     let here = || Here::of(&db).unwrap();
-    drop(bench("package_prepare_video_200mb", "ms", || prepare(&package, &here()).unwrap()));
+    drop(bench("package_prepare_video_200mb", "ms", || prepare(&package, here()).unwrap()));
     let (_, summary) = measure(
         "package_import_video_200mb_main",
         "ms",
-        || prepare(&package, &here()).unwrap(),
-        |prepared| import_prepared(&db, &package, prepared, "Imported").unwrap(),
+        || prepare(&package, here()).unwrap(),
+        |prepared| import_prepared(&db, &package, prepared, "Imported").unwrap().unwrap(),
     );
     assert_eq!((summary.themes_reused, summary.media), (1, 0));
 }
