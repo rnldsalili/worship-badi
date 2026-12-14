@@ -66,7 +66,7 @@ const FLASH: Duration = Duration::from_secs(3);
 /// Sermon lengths offered in the Stage menu, in minutes.
 const SERMON_LENGTHS: [u32; 10] = [10, 15, 20, 25, 30, 35, 40, 45, 50, 60];
 /// Sent in the language showing: the app's words, not the operator's.
-const MESSAGE_PRESETS: [&str; 5] =
+pub(super) const MESSAGE_PRESETS: [&str; 5] =
     [tk!("Repeat chorus"), tk!("One more time"), tk!("Wrap up"), tk!("5 minutes"), tk!("2 minutes")];
 
 /// What the stage display shows, picked in the Stage menu (`stage_layout` setting).
@@ -252,15 +252,23 @@ impl Operator {
         cx.notify();
     }
 
+    /// Starts (`run`) or pauses a timer for a phone: nothing when it is so already.
+    pub(super) fn run_timer(&mut self, sermon: bool, run: bool, cx: &mut Context<Self>) {
+        let controls = &self.stage_controls;
+        if (if sermon { controls.sermon } else { controls.service }).since.is_some() != run {
+            self.toggle_timer(sermon, cx);
+        }
+    }
+
     /// Stops a timer and sets it back to zero.
-    fn reset_timer(&mut self, sermon: bool, cx: &mut Context<Self>) {
+    pub(super) fn reset_timer(&mut self, sermon: bool, cx: &mut Context<Self>) {
         let controls = &mut self.stage_controls;
         *(if sermon { &mut controls.sermon } else { &mut controls.service }) = Stopwatch::default();
         cx.notify();
     }
 
     /// Shows a message on the stage display only, until cleared. Empty text clears it.
-    fn send_stage_message(&mut self, text: &str, cx: &mut Context<Self>) {
+    pub(super) fn send_stage_message(&mut self, text: &str, cx: &mut Context<Self>) {
         let text = text.trim();
         let controls = &mut self.stage_controls;
         controls.sent += 1;
@@ -715,6 +723,18 @@ impl Operator {
 }
 
 impl Operator {
+    /// The QA channel's `sermon_timer`, `service_timer` and `stage_message` ([qa](crate::qa)).
+    pub(super) fn qa_stage(&self, state: &mut crate::qa::State) {
+        let controls = &self.stage_controls;
+        let watch = |w: &Stopwatch| match (w.since, w.banked.is_zero()) {
+            (Some(_), _) => Some("running"),
+            (None, false) => Some("paused"),
+            (None, true) => None,
+        };
+        (state.sermon_timer, state.service_timer) = (watch(&controls.sermon), watch(&controls.service));
+        state.stage_message = controls.message.as_ref().map(|(text, _)| text.to_string());
+    }
+
     /// What a wireless stage screen draws ([remote](crate::remote)): `stage_info`, the wired stage's own gathering, so
     /// the two never drift, with its times as points on the operator's clock for the page to tick, the Chords
     /// layout's lines split and the time of day as this computer writes it.

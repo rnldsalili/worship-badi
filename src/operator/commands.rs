@@ -200,6 +200,7 @@ impl Operator {
         (state.overlay, state.hide_background, state.captions) =
             (layers.overlay.is_some(), layers.hide_background, layers.captions.is_some());
         Self::qa_remote(state, cx);
+        self.qa_stage(state);
     }
 
     /// The stage display's window, else the first open output's, for the QA channel's `window/` command.

@@ -1269,10 +1269,72 @@ def s_remote_phone(t: Run) -> None:
         t.expect(live_ix=None, text=VERSE[2], locked=True)
 
 
+def s_remote_tools(t: Run) -> None:
+    """A phone's Tools tab (docs/features/remote.md#tools-tab): it starts and pauses the sermon timer as ⌘⇧T does,
+    sends and clears the stage message, shows a saved audience message with its {} filled and hides it; the output
+    lock refuses the audience message and leaves the timers and the stage message alone."""
+    t.start('remote')
+    address = remote_address(t)
+    ok = lambda body: phone(address, body)
+    with phone_stream(address) as signed_in:
+        stream = events(signed_in)
+        tools = until(t, stream, 'tools')
+        t.check(tools['message'] is None and tools['overlay'] is False and tools['max_text'] == 100, f'{tools}')
+        t.step = 'start the sermon timer'
+        t.check(ok({'cmd': 'start_timer', 'timer': 'sermon'}) == (200, {'ok': True}), 'start was refused')
+        t.app.wait({'sermon_timer': 'running', 'service_timer': None})
+        until(t, stream, 'stage', lambda s: 'from' in (s['sermon'] or {}))
+        # Started already: a second phone's Start changes nothing.
+        t.check(ok({'cmd': 'start_timer', 'timer': 'sermon'}) == (200, {'ok': True}), 'a second start was refused')
+        t.expect(sermon_timer='running')
+        t.step = 'pause it'
+        t.check(ok({'cmd': 'pause_timer', 'timer': 'sermon'}) == (200, {'ok': True}), 'pause was refused')
+        t.app.wait({'sermon_timer': 'paused'})
+        until(t, stream, 'stage', lambda s: 'ms' in (s['sermon'] or {}))
+        t.step = 'reset it'
+        t.check(ok({'cmd': 'reset_timer', 'timer': 'sermon'}) == (200, {'ok': True}), 'reset was refused')
+        t.app.wait({'sermon_timer': None})
+        until(t, stream, 'stage', lambda s: s['sermon'] is None)
+        t.step = 'stage message'
+        t.check(ok({'cmd': 'stage_message', 'text': ' Wrap up '}) == (200, {'ok': True}), 'the message was refused')
+        t.app.wait({'stage_message': 'Wrap up'})
+        until(t, stream, 'stage', lambda s: (s['message'] or [''])[0] == 'Wrap up')
+        status, answer = ok({'cmd': 'stage_message', 'text': 'x' * 101})
+        t.check(status == 400, f'a 101-character message got {status} {answer}')
+        t.expect(stage_message='Wrap up')
+        t.check(ok({'cmd': 'stage_message', 'text': ''}) == (200, {'ok': True}), 'Clear was refused')
+        t.app.wait({'stage_message': None})
+        until(t, stream, 'stage', lambda s: s['message'] is None)
+        t.step = 'audience message'
+        name, text = next((m for m in tools['messages'] if '{}' in m[1]), (None, None))
+        t.check(name is not None, f'no saved message with a fill-in: {tools["messages"]}')
+        status, answer = ok({'cmd': 'show_message', 'name': name})
+        t.check(answer == {'ok': False, 'error': 'stale'}, f'an unfilled message got {status} {answer}')
+        status, answer = ok({'cmd': 'show_message', 'name': 'No such message', 'value': '1'})
+        t.check(answer == {'ok': False, 'error': 'not_found'}, f'an unknown message got {status} {answer}')
+        t.expect(message=None)
+        shown = text.replace('{}', '12', 1)
+        t.check(ok({'cmd': 'show_message', 'name': name, 'value': '12'}) == (200, {'ok': True}), 'show was refused')
+        t.app.wait({'message': shown})
+        until(t, stream, 'tools', lambda s: s['message'] == shown)
+        t.check(ok({'cmd': 'hide_message'}) == (200, {'ok': True}), 'hide was refused')
+        t.app.wait({'message': None})
+        until(t, stream, 'tools', lambda s: s['message'] is None)
+        t.step = 'locked'
+        t.do('lock', locked=True)
+        status, answer = ok({'cmd': 'show_message', 'name': name, 'value': '7'})
+        t.check(answer == {'ok': False, 'error': 'locked'}, f'a message while locked got {status} {answer}')
+        t.check(ok({'cmd': 'overlay'})[1] == {'ok': False, 'error': 'locked'}, 'overlay ran while locked')
+        t.check(ok({'cmd': 'start_timer', 'timer': 'service'}) == (200, {'ok': True}), 'a timer was refused while locked')
+        t.check(ok({'cmd': 'stage_message', 'text': 'Locked'}) == (200, {'ok': True}), 'the stage was refused while locked')
+        t.app.wait({'service_timer': 'running', 'stage_message': 'Locked'})
+        t.expect(message=None, overlay=False, locked=True)
+
+
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
     s_song_slides, s_slide_keys, s_black_clear, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
     s_output_window, s_stage_display, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
-    s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_package_import, s_restart, s_bad_command, s_quit_clean,
+    s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_tools, s_package_import, s_restart, s_bad_command, s_quit_clean,
 )}
 
 

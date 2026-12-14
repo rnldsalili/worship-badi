@@ -739,9 +739,16 @@ on stage. It uses the phone's web browser; there is nothing to install.
 - **Service** lists the service. Tap an item to load it (nothing shows until *Next*). *Change
   order* gives arrows to move items and × to remove one; *Undo* brings it back. The computer shows
   what a phone changed.
-- The phone can't edit songs, themes or settings, and when you lock the output (⌘L) its slide
-  buttons grey out and do nothing. If a song or slide has unsaved edits, the computer asks about
-  them first and the phone says so.
+- **Tools** has the sermon and service timers (*Start*, *Pause*, and a small *Reset* under the
+  time); they are the same timers as the computer's *Stage* menu, so the stage display follows.
+  *Message to the stage* sends a short note only the band and preacher see: type it and tap
+  *Send*, or tap a ready-made one such as *Wrap up*; *Clear* takes it down. *Message to the
+  audience* lists the messages saved on the computer (⌘J): tap one to show it, fill in the blank
+  first if it has one (a child's number), and *Hide message* takes it down. *On the screen* turns
+  the overlay and, on a Mac, captions on and off.
+- The phone can't edit songs, themes or settings, and when you lock the output (⌘L) everything
+  the audience would see greys out and does nothing; timers and stage messages still work. If a
+  song or slide has unsaved edits, the computer asks about them first and the phone says so.
 - The phone must be on the same Wi-Fi as the computer. If it says *Can't reach the computer*,
   check that first.
 - *New PIN* in *Settings → Remote* signs every phone out; they then scan the new code or type the

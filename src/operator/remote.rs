@@ -3,7 +3,7 @@
 //! only when it changes and only while one is connected, and runs what a signed-in phone asks (`remote_command`).
 use super::*;
 use crate::command_url::UrlCommand;
-use crate::remote::command::{Answer, Command, Refusal};
+use crate::remote::command::{Answer, Command, Refusal, Timer};
 use crate::remote::{self, Asked, Counts, Server, Status, wire};
 use futures::StreamExt as _;
 
@@ -166,6 +166,18 @@ impl Operator {
             // ---- Bible and Songs tabs
 
             // ---- Tools tab
+            StartTimer { timer } => self.run_timer(timer == Timer::Sermon, true, cx),
+            PauseTimer { timer } => self.run_timer(timer == Timer::Sermon, false, cx),
+            ResetTimer { timer } => self.reset_timer(timer == Timer::Sermon, cx),
+            StageMessage { text } => self.send_stage_message(&text, cx),
+            ShowMessage { name, value } => {
+                let saved = crate::layers::parse_saved(self.setting("messages").as_deref());
+                let saved = saved.into_iter().find(|s| s.name == name).ok_or(Refusal::NotFound)?;
+                // Its text gained a `{}` since the phone saw it.
+                let text = crate::layers::fill(&saved.text, &value).ok_or(Refusal::Stale)?;
+                let style = crate::layers::MessageStyle::parse(self.setting("message_style").as_deref());
+                self.show_message(text, style, window, cx);
+            }
         }
         Ok(None)
     }
@@ -180,7 +192,7 @@ impl Operator {
 
     /// The phones' own events, each sent when its JSON changed: (name, JSON). `slides` comes before `live`, so a
     /// phone has the slides a position is about. A tab with state of its own adds its line under its heading.
-    fn phone_events(&self, _cx: &App) -> Vec<(&'static str, serde_json::Result<String>)> {
+    fn phone_events(&self, cx: &App) -> Vec<(&'static str, serde_json::Result<String>)> {
         let slides = self.slides_wire();
         let live = wire::Live { token: slides.token, live: self.live_ix, cue: self.cue, locked: self.output_locked };
         vec![
@@ -190,7 +202,29 @@ impl Operator {
             // ---- Bible and Songs tabs
 
             // ---- Tools tab
+            ("tools", serde_json::to_string(&self.tools_wire(cx))),
         ]
+    }
+
+    /// What the Tools tab shows besides the stage: the saved audience messages (read from the library each time: a
+    /// phone is connected, and the ⌘J dialog writes them straight to it), what is up on the output, the presets.
+    fn tools_wire(&self, cx: &App) -> wire::Tools {
+        let layers = self.layers(cx);
+        let saved = crate::layers::parse_saved(self.setting("messages").as_deref());
+        wire::Tools {
+            messages: saved.into_iter().map(|s| (s.name, s.text)).collect(),
+            message: layers.message.as_ref().map(|m| m.text.to_string()),
+            overlay: layers.overlay.is_some(),
+            overlay_ready: self.prefs.read(cx).overlay.has_image(),
+            captions: crate::platform::SPEECH.then_some(layers.captions.is_some()),
+            presets: super::stage::MESSAGE_PRESETS.iter().map(|&p| t!(p).into_owned()).collect(),
+            max_text: crate::remote::command::MAX_TEXT,
+        }
+    }
+
+    /// A setting as stored, None when unset or unreadable (logged).
+    fn setting(&self, key: &str) -> Option<String> {
+        self.db.setting(key).inspect_err(|e| log::error!("{e:#}")).ok().flatten()
     }
 
     /// The loaded item's slides as a phone lists them: each one's label and its first words, second-language
@@ -407,7 +441,7 @@ mod tests {
         let (server, _counts, _asks) = serve();
         let mut screen = stream(server.port());
         let mut phone = stream_at(server.port(), &format!("/events?pin={PIN}"));
-        for name in ["slides", "live", "service"] {
+        for name in ["slides", "live", "service", "tools"] {
             server.publish(name, "{}".into());
             assert_eq!(next_event(&mut phone).0, name);
         }
