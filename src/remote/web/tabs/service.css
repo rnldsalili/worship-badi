@@ -41,4 +41,4 @@ div.item { box-sizing: border-box; }
 }
 .divider .title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tools { flex: none; display: flex; gap: 6px; }
-.tools .icon { width: 48px; padding: 0; font-size: 22px; background: #262626; }
+.tools .icon { width: 48px; padding: 0; font-size: 22px; background: var(--raised); }
