@@ -281,7 +281,7 @@ impl Operator {
     }
 
     /// The song list's rows changed (other songs, or a "last shown" line come or gone): measured
-    /// again, kept scrolled to the same row.
+    /// again as they come into view, kept scrolled to the same row.
     fn reset_song_rows(&self) {
         let top = self.song_rows.logical_scroll_top();
         self.song_rows.reset(self.songs.len());
@@ -771,7 +771,7 @@ impl Operator {
                     })
                     .into_any_element()
             } else {
-                // Only the rows in view are built; the rest are measured once per change (`reset_song_rows`).
+                // Only the rows in view are built and measured; the rest count as `SONG_ROW_H` (`reset_song_rows`).
                 list(self.song_rows.clone(), cx.processor(|this, ix, _, cx| this.render_song_row(ix, cx)))
                     .flex_1()
                     .min_h_0()
@@ -1337,6 +1337,10 @@ pub(super) fn library_empty(
         .mx_auto()
         .when(has_actions, |d| d.child(h_flex().mt_2().gap_2().flex_wrap().justify_center().children(buttons)))
 }
+
+/// A song row's height with its second line (author, Shown date), the tallest it gets: the song list's estimate for
+/// rows it has not measured (`Operator::song_rows`). Rows never wrap, so it changes only with their style.
+pub(super) const SONG_ROW_H: f32 = 52.;
 
 /// A row of a library list (Songs, Bible results, Service, Listen, Media): selected is a primary
 /// outline over a faint fill (`list_active` alone is barely visible in light appearance). Every row
