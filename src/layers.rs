@@ -264,13 +264,55 @@ pub fn wrap(text: &str, max: f32, space: f32, width: impl Fn(&str) -> f32) -> Ve
     lines
 }
 
+/// A text wrapped by `wrap`, kept so the next draw costs nothing while it stays the same, and only
+/// its last lines while it grows at its end, as a request's text does word by word.
+#[derive(Default)]
+struct Wrapped {
+    text: SharedString,
+    lines: Vec<String>,
+}
+
+impl Wrapped {
+    /// `wrap(text, max, space, width)`, the lines `wrap` would give. Greedy breaks before the last
+    /// two lines can't move when words are added (the last word may have been half heard), so a
+    /// text that starts with the one wrapped last keeps those lines and wraps the rest.
+    fn wrap(&mut self, text: &SharedString, max: f32, space: f32, width: impl Fn(&str) -> f32) -> &[String] {
+        if *text != self.text {
+            let kept = if text.starts_with(self.text.as_str()) { self.lines.len().saturating_sub(2) } else { 0 };
+            self.lines.truncate(kept);
+            // Lines join their words with one space; words never hold one.
+            let words: usize = self.lines.iter().map(|l| l.split(' ').count()).sum();
+            let rest: Vec<&str> = text.split_whitespace().skip(words).collect();
+            self.lines.extend(wrap(&rest.join(" "), max, space, width));
+            self.text = text.clone();
+        }
+        &self.lines
+    }
+}
+
+thread_local! {
+    /// Each request's text wrapped (previous, current), per line width in ems: the output, the
+    /// LIVE preview and the stage may each have their own. Captions keep to one font, measured in
+    /// ems, so the width is all that differs between them.
+    static CAPTION_LINES: std::cell::RefCell<std::collections::HashMap<u32, [Wrapped; 2]>> = Default::default();
+}
+
 /// The caption lines on screen: each request's text wrapped on its own, then the last
 /// `style.lines`. When the recognizer chains, the running request's text becomes the previous one
-/// unchanged, so the lines stay exactly where they were: no jump, no blank.
-pub fn caption_lines(c: &Captions, max: f32, space: f32, width: impl Fn(&str) -> f32) -> Vec<String> {
-    let mut lines = wrap(&c.previous, max, space, &width);
-    lines.extend(wrap(&c.current, max, space, &width));
-    lines.split_off(lines.len().saturating_sub(c.style.lines.into()))
+/// unchanged, so the lines stay exactly where they were: no jump, no blank. Wrapped from what an
+/// earlier draw wrapped where it can be (`Wrapped`).
+fn caption_lines(c: &Captions, max: f32, space: f32, width: impl Fn(&str) -> f32) -> Vec<String> {
+    CAPTION_LINES.with_borrow_mut(|kept| {
+        if kept.len() >= 8 && !kept.contains_key(&max.to_bits()) {
+            kept.clear();
+        }
+        let [previous, current] = kept.entry(max.to_bits()).or_default();
+        let current = current.wrap(&c.current, max, space, &width);
+        let previous = previous.wrap(&c.previous, max, space, &width);
+        let mut lines: Vec<String> = previous.iter().chain(current).rev().take(c.style.lines.into()).cloned().collect();
+        lines.reverse();
+        lines
+    })
 }
 
 /// Gap between the captions and the screen's edge, % of the screen height.
@@ -569,6 +611,50 @@ mod tests {
         c.style.lines = 3;
         assert_eq!(caption_lines(&c, 12.0, 1.0, chars), ["world that", "he gave his", "only"]);
         assert!(caption_lines(&captions("", ""), 12.0, 1.0, chars).is_empty());
+    }
+
+    #[test]
+    fn kept_lines_are_the_lines() {
+        use super::Wrapped;
+        let speech = "for God so loved the world that he gave his only begotten Son that whosoever believeth";
+        let measured = std::cell::Cell::new(0);
+        let width = |t: &str| {
+            measured.set(measured.get() + 1);
+            chars(t)
+        };
+        // Word by word, each word heard half first, a revision, then a new request.
+        let mut said: Vec<String> = vec![];
+        for (i, word) in speech.split(' ').enumerate() {
+            let before = said.last().map_or(String::new(), |s| s.clone() + " ");
+            said.push(before.clone() + &word[..word.len().div_ceil(2)]);
+            said.push(before + word);
+            if i == 9 {
+                said.push("for God so loved the world, that he gave".into());
+            }
+        }
+        for max in [12.0, 30.0] {
+            let mut kept = Wrapped::default();
+            for text in &said {
+                let text: gpui_kit::SharedString = text.clone().into();
+                measured.set(0);
+                let whole = wrap(&text, max, 1.0, chars);
+                assert_eq!(kept.wrap(&text, max, 1.0, width), whole, "{text:?} in {max}");
+                // Growing at its end, only words of its last lines are measured again (the revision: all).
+                let tail: usize = whole.iter().rev().take(3).map(|l| l.split(' ').count()).sum();
+                assert!(measured.get() <= tail || text.contains(','), "{text:?}: {} measured", measured.get());
+                assert_eq!(kept.wrap(&text, max, 1.0, width), wrap(&text, max, 1.0, chars));
+            }
+        }
+        // As shown: the same lines as wrapping both requests whole, every time.
+        for lines in [1, 3] {
+            for (previous, current) in [("", "and so we come"), ("earlier words here and more", "and so we come to the end"), ("x y", "")] {
+                let mut c = captions(previous, current);
+                c.style.lines = lines;
+                let mut whole = wrap(previous, 12.0, 1.0, chars);
+                whole.extend(wrap(current, 12.0, 1.0, chars));
+                assert_eq!(caption_lines(&c, 12.0, 1.0, chars), whole.split_off(whole.len().saturating_sub(lines.into())));
+            }
+        }
     }
 
     #[test]
