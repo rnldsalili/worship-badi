@@ -369,7 +369,8 @@ impl Operator {
         let window = self.bin.window;
         let poll = cx.spawn(async move |this, cx| {
             loop {
-                cx.background_executor().timer(Duration::from_millis(250)).await;
+                // The readout shows whole seconds: looking more often would find nothing new to draw.
+                cx.background_executor().timer(Duration::from_secs(1)).await;
                 let polled = cx.update_window(window, |_, window, cx| {
                     this.update(cx, |this, cx| this.poll_audio(window, cx))
                 });
@@ -394,7 +395,8 @@ impl Operator {
         cx.notify();
     }
 
-    /// Keeps the audio playing and its position slider moving. False once it has stopped.
+    /// Keeps the audio playing, and its readout and position slider moving when the readout's second
+    /// changes, redrawing only the preview pane. False once it has stopped.
     fn poll_audio(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(audio) = &mut self.bin.audio else { return false };
         if let Err(e) = audio.player.poll() {
@@ -412,14 +414,16 @@ impl Operator {
         if (audio.player.paused() || audio.player.ended()) && !changed {
             return true;
         }
+        if !changed {
+            return true;
+        }
         if let (false, Some(length)) = (audio.seeking, audio.player.duration().filter(|l| *l > 0.)) {
             let at = (audio.player.position() / length) as f32;
             audio.position.update(cx, |s, cx| s.set_value(at, window, cx));
         }
-        if changed {
-            audio.shown = shown;
-            cx.notify();
-        }
+        audio.shown = shown;
+        // Only the preview pane shows it (the player, the time left under LIVE); the stage ticks on its own.
+        self.panes.preview.update(cx, |_, cx| cx.notify());
         true
     }
 
