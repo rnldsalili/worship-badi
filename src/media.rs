@@ -222,7 +222,7 @@ struct Picture {
     size: Option<(u32, u32)>,
     /// Decoded copies (BGRA, as GPUI draws them) and when each was last drawn (`Pictures.clock`).
     copies: Vec<(Arc<RenderImage>, u64)>,
-    /// The longest side being decoded (`u32::MAX` while its size is unknown).
+    /// The longest side asked of the decode in progress (`ask`).
     loading: Option<u32>,
     /// The views waiting for a copy, redrawn when one lands.
     views: Vec<EntityId>,
@@ -290,35 +290,61 @@ fn picture_at(path: &Path, px: (f32, f32), cover: bool, window: Option<&Window>,
         return None;
     }
     let need = picture.size.map(|size| needed(size, px, cover));
-    let sharp = need.and_then(|need| {
-        let copies = picture.copies.iter_mut().filter(|(image, _)| longest(image) >= need);
-        copies.min_by_key(|(image, _)| longest(image))
-    });
-    if let Some((image, used)) = sharp {
-        *used = now;
-        return Some(image.clone());
+    let drawn = picture.copy_for(need, now);
+    if let Some((image, true)) = drawn {
+        return Some(image);
     }
     if let Some(window) = window {
         wait(&mut picture.views, window);
     }
-    let target = need.zip(picture.size).map(|(need, size)| stepped(need, size.0.max(size.1)));
-    if picture.loading.is_none_or(|loading| target.is_some_and(|target| loading < target)) {
-        picture.loading = Some(target.unwrap_or(u32::MAX));
-        decode_picture(path.to_path_buf(), px, cover, cx);
+    // Its own size not known yet, the box's longest side stands in.
+    let target = match picture.size.zip(need) {
+        Some((size, need)) => stepped(need, size.0.max(size.1)),
+        None => stepped(px.0.max(px.1).ceil() as u32, u32::MAX),
+    };
+    if picture.ask(target) {
+        decode_picture(path.to_path_buf(), px, cover, target, cx);
     }
-    let picture = cx.global_mut::<Pictures>().files.get_mut(path)?;
-    let (image, used) = picture.copies.iter_mut().max_by_key(|(image, _)| longest(image))?;
-    *used = now;
-    Some(image.clone())
+    drawn.map(|(image, _)| image)
+}
+
+impl Picture {
+    /// The copy to draw for `need` (its longest side, None while the picture's size is unknown), marked
+    /// drawn at `now`, and whether it is sharp: the smallest at least `need`, else the biggest.
+    fn copy_for(&mut self, need: Option<u32>, now: u64) -> Option<(Arc<RenderImage>, bool)> {
+        let sides = || self.copies.iter().map(|(image, _)| longest(image)).enumerate();
+        let sharp = need.and_then(|need| sides().filter(|&(_, side)| side >= need).min_by_key(|&(_, side)| side));
+        let (ix, _) = sharp.or_else(|| sides().max_by_key(|&(_, side)| side))?;
+        let (image, used) = &mut self.copies[ix];
+        *used = now;
+        Some((image.clone(), sharp.is_some()))
+    }
+
+    /// Whether to decode a copy `target` long: not while that size or a bigger one is being decoded.
+    /// True marks it as being decoded.
+    fn ask(&mut self, target: u32) -> bool {
+        let ask = self.loading.is_none_or(|loading| loading < target);
+        if ask {
+            self.loading = Some(target);
+        }
+        ask
+    }
+
+    /// The decode asked for `target` landed: none is in progress, unless a bigger one was asked for since.
+    fn landed(&mut self, target: u32) {
+        if self.loading == Some(target) {
+            self.loading = None;
+        }
+    }
 }
 
 /// Two decodes at a time: a grid of phone photos would otherwise decode them all at once, each
 /// tens of MB before it is scaled down.
 static DECODING: smol::lock::Semaphore = smol::lock::Semaphore::new(2);
 
-/// Decodes the picture at `path` off the main thread at the size a `px` box needs, keeps the copy
-/// and redraws the views that waited for it.
-fn decode_picture(path: PathBuf, px: (f32, f32), cover: bool, cx: &mut App) {
+/// Decodes the picture at `path` off the main thread at the size a `px` box needs (`target` long, as
+/// `ask` marked it), keeps the copy and redraws the views that waited for it.
+fn decode_picture(path: PathBuf, px: (f32, f32), cover: bool, target: u32, cx: &mut App) {
     cx.spawn(async move |cx| {
         let turn = DECODING.acquire().await;
         let src = path.clone();
@@ -327,7 +353,7 @@ fn decode_picture(path: PathBuf, px: (f32, f32), cover: bool, cx: &mut App) {
         cx.update(|cx| {
             let pictures = cx.global_mut::<Pictures>();
             let Some(picture) = pictures.files.get_mut(&path) else { return };
-            picture.loading = None;
+            picture.landed(target);
             match decoded {
                 Ok((pixels, size)) => {
                     picture.size = Some(size);
@@ -612,7 +638,8 @@ pub(crate) fn make_thumb(path: &Path, png: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{MediaKind, clock, make_thumb, needed, page_file, render_pages, scaled_picture, stepped};
+    use super::{MediaKind, Picture, RenderImage, clock, longest, make_thumb, needed, page_file, render_pages, scaled_picture, stepped};
+    use std::sync::Arc;
     use gpui_kit::{Bounds, DevicePixels, ObjectFit, Size, point, px, size};
     use std::path::Path;
 
@@ -649,6 +676,35 @@ mod tests {
         assert_eq!(needed((800, 600), (3840., 2160.), true), 800);
         assert_eq!((stepped(1440, 4032), stepped(1920, 4032), stepped(1, 4032)), (1536, 2048, 256));
         assert_eq!((stepped(700, 800), stepped(790, 800)), (768, 800));
+    }
+
+    /// A copy `side` px long (wide, a quarter as tall).
+    fn copy(side: u32) -> Arc<RenderImage> {
+        Arc::new(RenderImage::new([image::Frame::new(image::RgbaImage::new(side, side / 4))]))
+    }
+
+    #[test]
+    fn the_smallest_sharp_copy_is_drawn_else_the_biggest() {
+        let mut picture = Picture { copies: vec![(copy(512), 0), (copy(2048), 0), (copy(1280), 0)], ..Picture::default() };
+        let side = |drawn: Option<(Arc<RenderImage>, bool)>| drawn.map(|(image, sharp)| (longest(&image), sharp));
+        assert_eq!(side(picture.copy_for(Some(1000), 7)), Some((1280, true)));
+        assert_eq!(picture.copies[2].1, 7, "the copy drawn is marked drawn");
+        assert_eq!(side(picture.copy_for(Some(3000), 8)), Some((2048, false)));
+        assert_eq!(side(picture.copy_for(None, 9)), Some((2048, false)));
+        assert_eq!(side(Picture::default().copy_for(Some(10), 1)), None);
+    }
+
+    /// NEXT asks 1280, Go asks 2048: the 1280 landing first must not let the output ask 2048 again.
+    #[test]
+    fn one_size_is_never_decoded_twice() {
+        let mut picture = Picture::default();
+        assert!(picture.ask(1280));
+        assert!(!picture.ask(1280) && !picture.ask(512), "that size or a smaller one is on its way");
+        assert!(picture.ask(2048));
+        picture.landed(1280);
+        assert!(!picture.ask(2048), "2048 is still on its way");
+        picture.landed(2048);
+        assert!(picture.ask(2048), "landed: a new ask decodes again");
     }
 
     /// The decoded copy is upright-sized for its box and in GPUI's BGRA order.
