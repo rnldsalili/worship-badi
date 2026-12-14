@@ -1107,7 +1107,8 @@ mod tests {
         let video = a.media_dir().join("loop.mp4");
         std::fs::write(&video, b"the same background every week").unwrap();
         let looped = theme(&a, "Loop", 0xffffff, Background::Video(video.clone()));
-        let clip = a.add_media(&Media { id: 0, name: "Loop".into(), path: video, kind: MediaKind::Video, duration_ms: 0, pages: 0 });
+        // As a picture: the import probes a video, and GStreamer (Linux) refuses these bytes as one.
+        let clip = a.add_media(&Media { id: 0, name: "Loop".into(), path: video, kind: MediaKind::Image, duration_ms: 0, pages: 0 });
         let service = a.create_service("Sunday").unwrap();
         let welcome = Item::Custom { title: "".into(), text: "Welcome".into(), theme_id: Some(looped) };
         let show = Item::Media { ids: vec![clip.unwrap()], name: "Loop".into(), fill: true, advance: None, repeat: true };
