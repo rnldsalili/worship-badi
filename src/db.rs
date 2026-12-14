@@ -1218,17 +1218,24 @@ pub fn song_key(title: &str, lyrics: &str) -> (String, String) {
 
 /// Service packages (`package.rs`): one transaction around many calls.
 impl Db {
-    /// Every song's `song_key` with its id, read unsorted, for matching a package's songs; of songs with one key
-    /// the oldest.
+    /// Every song's `song_key` with its id, for matching a package's songs. Of songs with one key, the one a list in
+    /// `search_songs("")` order (title `COLLATE NOCASE`, then id) has last, as package import always took; read
+    /// unsorted, comparing titles as NOCASE does.
     pub fn song_keys(&self) -> Result<std::collections::HashMap<(String, String), i64>> {
-        let mut keys = std::collections::HashMap::new();
+        // NOCASE: bytes with ASCII letters folded, so "Élan" sorts before "élan".
+        let nocase = |t: &str| t.bytes().map(|b| b.to_ascii_lowercase()).collect::<Vec<u8>>();
+        let mut keys: std::collections::HashMap<(String, String), (Vec<u8>, i64)> = std::collections::HashMap::new();
+        // In id order, so of titles alike under NOCASE the later wins.
         let mut stmt = self.conn.prepare("SELECT id, title, lyrics FROM songs ORDER BY id")?;
         let mut rows = stmt.query([])?;
         while let Some(r) = rows.next()? {
-            let key = song_key(r.get_ref(1)?.as_str()?, r.get_ref(2)?.as_str()?);
-            keys.entry(key).or_insert(r.get(0)?);
+            let title = r.get_ref(1)?.as_str()?;
+            let (key, sort) = (song_key(title, r.get_ref(2)?.as_str()?), nocase(title));
+            if keys.get(&key).is_none_or(|kept| kept.0 <= sort) {
+                keys.insert(key, (sort, r.get(0)?));
+            }
         }
-        Ok(keys)
+        Ok(keys.into_iter().map(|(key, (_, id))| (key, id)).collect())
     }
 
     /// Runs `f` in one transaction, committed only when it returns Ok. `f` must not call a method
@@ -1630,15 +1637,36 @@ mod tests {
     }
 
     #[test]
-    fn song_keys_match_songs_ignoring_case() -> Result<()> {
+    fn song_keys_pick_as_the_sorted_list_did() -> Result<()> {
+        // Package import's map was the whole library in title order (`search_songs("")`), the last song of a key
+        // winning: compared here on spellings that sort apart and alike, in big enough a library that the sort spilled
+        // to a file under the settings before `tune` (temp_store file, 2 MB cache), and under `tune`'s.
         let db = Db::open_in_memory()?;
-        let a = db.save_song(&song("Amazing Grace", "How sweet"))?;
-        db.save_song(&song("AMAZING GRACE ", " how sweet"))?;
-        let b = db.save_song(&song("Oceans", "You call me"))?;
+        let filler = "a long line of words to fill the lyrics up\n".repeat(50);
+        for n in 0..3000 {
+            db.save_song(&song(&format!("Filler {}", (n * 7919) % 3000), &filler))?;
+        }
+        let spellings = ["Oceans", "OCEANS", "oceans", "Élan", "élan", "ÉLAN", "élan "];
+        for round in 0..3 {
+            for (n, title) in spellings.iter().enumerate() {
+                let lyrics = if title.trim().to_lowercase() == "oceans" { "You call me" } else { "Vite" };
+                db.save_song(&song(title, &format!("{lyrics}{}", " ".repeat((n + round) % 2))))?;
+            }
+        }
+        // The newest of its key, but "É" sorts before "é" (NOCASE folds ASCII only): the last "élan" still wins.
+        let newest = db.save_song(&song("ÉLAN", "Vite"))?;
+        let sorted = || -> Result<std::collections::HashMap<(String, String), i64>> {
+            Ok(db.search_songs("")?.into_iter().map(|s| (song_key(&s.title, &s.lyrics), s.id)).collect())
+        };
+        db.conn.pragma_update(None, "temp_store", "DEFAULT")?;
+        db.conn.pragma_update(None, "cache_size", -2000)?;
+        let before = sorted()?;
+        tune(&db.conn)?;
+        assert_eq!(sorted()?, before);
         let keys = db.song_keys()?;
-        assert_eq!(keys.len(), 2);
-        assert_eq!(keys[&song_key("amazing grace", "how sweet")], a);
-        assert_eq!(keys[&song_key("Oceans", "You call me")], b);
+        assert_eq!(keys.len(), 3002);
+        assert_ne!(before[&song_key("élan", "vite")], newest);
+        assert_eq!(keys, before);
         Ok(())
     }
 
