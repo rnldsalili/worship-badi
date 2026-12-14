@@ -4,3 +4,9 @@ rustflags = ["-C", "target-feature=+crt-static"]
 
 [target.aarch64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
+
+# The bundled SQLite (rusqlite's `bundled`) without its memory statistics: they take a global mutex and update
+# counters on every allocation, and the app never reads them. Every cargo command here reads this file, so local,
+# CI and release builds on all three systems get the same SQLite (docs/release.md#build).
+[env]
+LIBSQLITE3_FLAGS = "SQLITE_DEFAULT_MEMSTATUS=0"
