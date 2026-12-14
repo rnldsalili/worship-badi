@@ -472,6 +472,8 @@ pub(crate) fn fts_prefix_query(query: &str) -> Option<String> {
 fn tune(conn: &Connection) -> Result<()> {
     conn.pragma_update(None, "temp_store", "MEMORY")?;
     conn.pragma_update(None, "cache_size", -16384)?;
+    // The hot statements are `prepare_cached`; more of them than the default 16.
+    conn.set_prepared_statement_cache_capacity(32);
     Ok(())
 }
 
@@ -569,12 +571,12 @@ impl Db {
                 return Ok(vec![]);
             }
             let sql = format!("SELECT {SONG_COLUMNS} FROM songs ORDER BY title COLLATE NOCASE LIMIT ?1");
-            let mut stmt = self.conn.prepare(&sql)?;
+            let mut stmt = self.conn.prepare_cached(&sql)?;
             let rows = stmt.query_map([limit], song_row)?;
             return self.with_arrangements(rows.collect::<rusqlite::Result<_>>()?);
         };
         let starts = format!("{}%", like_escape(&query.split_whitespace().collect::<Vec<_>>().join(" ")));
-        let mut stmt = self.conn.prepare(&format!(
+        let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT {SONG_COLUMNS} FROM songs_fts JOIN songs ON songs.id = songs_fts.rowid
              WHERE songs_fts MATCH ?1
              ORDER BY CASE
@@ -596,16 +598,14 @@ impl Db {
         if songs.is_empty() {
             return Ok(songs);
         }
-        // One song (`song`) reads only its own; a list reads them all at once.
-        let one = match songs.as_slice() {
-            [s] => Some(s.id),
-            _ => None,
-        };
+        // Seeks the songs' own rows in the (song_id, name) index, however many arrangements the library has.
+        let ids = serde_json::to_string(&songs.iter().map(|s| s.id).collect::<Vec<_>>())?;
         let mut stmt = self.conn.prepare_cached(
-            "SELECT song_id, name, arrangement FROM song_arrangements WHERE ?1 IS NULL OR song_id = ?1 ORDER BY id",
+            "SELECT song_id, name, arrangement FROM song_arrangements
+             WHERE song_id IN (SELECT value FROM json_each(?1)) ORDER BY id",
         )?;
         let mut named: std::collections::HashMap<i64, Vec<(String, String)>> = std::collections::HashMap::new();
-        for row in stmt.query_map([one], |r| Ok((r.get::<_, i64>(0)?, (r.get(1)?, r.get(2)?))))? {
+        for row in stmt.query_map([ids], |r| Ok((r.get::<_, i64>(0)?, (r.get(1)?, r.get(2)?))))? {
             let (id, arrangement) = row?;
             named.entry(id).or_default().push(arrangement);
         }
@@ -617,10 +617,8 @@ impl Db {
 
     /// The song with this id, if it still exists.
     pub fn song(&self, id: i64) -> Result<Option<Song>> {
-        let song = self
-            .conn
-            .query_row(&format!("SELECT {SONG_COLUMNS} FROM songs WHERE id = ?1"), [id], song_row)
-            .optional()?;
+        let mut stmt = self.conn.prepare_cached(&format!("SELECT {SONG_COLUMNS} FROM songs WHERE id = ?1"))?;
+        let song = stmt.query_row([id], song_row).optional()?;
         Ok(self.with_arrangements(song.into_iter().collect())?.pop())
     }
 
@@ -628,16 +626,16 @@ impl Db {
     pub fn song_tags(&self) -> Result<Vec<String>> {
         let mut stmt = self.conn.prepare("SELECT tags FROM songs WHERE tags != ''")?;
         let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
-        let mut tags: Vec<String> = Vec::new();
+        let (mut tags, mut seen) = (Vec::new(), std::collections::HashSet::new());
         for row in rows {
             let song = Song { tags: row?, ..Song::default() };
             for tag in song.tag_list() {
-                if !tags.iter().any(|t| t.to_lowercase() == tag.to_lowercase()) {
+                if seen.insert(tag.to_lowercase()) {
                     tags.push(tag.to_string());
                 }
             }
         }
-        tags.sort_by_key(|t| t.to_lowercase());
+        tags.sort_by_cached_key(|t| t.to_lowercase());
         Ok(tags)
     }
 
@@ -909,21 +907,19 @@ impl Db {
     }
 
     pub fn books(&self, bible: i64) -> Result<Vec<Book>> {
-        let mut stmt = self.conn.prepare("SELECT number, name FROM books WHERE bible_id = ?1 ORDER BY number")?;
+        let mut stmt = self.conn.prepare_cached("SELECT number, name FROM books WHERE bible_id = ?1 ORDER BY number")?;
         let rows = stmt.query_map([bible], |r| Ok(Book { number: r.get(0)?, name: r.get(1)? }))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn chapter_count(&self, bible: i64, book: u32) -> Result<u32> {
-        Ok(self.conn.query_row(
-            "SELECT COALESCE(MAX(chapter), 0) FROM verses WHERE bible_id = ?1 AND book = ?2",
-            params![bible, book],
-            |r| r.get(0),
-        )?)
+        let mut stmt =
+            self.conn.prepare_cached("SELECT COALESCE(MAX(chapter), 0) FROM verses WHERE bible_id = ?1 AND book = ?2")?;
+        Ok(stmt.query_row(params![bible, book], |r| r.get(0))?)
     }
 
     pub fn verses(&self, bible: i64, book: u32, chapter: u32) -> Result<Vec<Verse>> {
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.conn.prepare_cached(
             "SELECT verse, text FROM verses WHERE bible_id = ?1 AND book = ?2 AND chapter = ?3 ORDER BY verse",
         )?;
         let rows = stmt.query_map(params![bible, book, chapter], |r| {
@@ -947,9 +943,9 @@ impl Db {
         let verse = |r: &rusqlite::Row| {
             Ok((r.get::<_, i64>(0)?, Verse { book: r.get(1)?, chapter: r.get(2)?, verse: r.get(3)?, text: r.get(4)? }))
         };
-        let with_phrase = format!("({words}) AND {phrase}");
+        // A verse with the phrase has every word too: the phrase's tokens are the words' tokens in a row.
         let first: Vec<(i64, Verse)> =
-            stmt.query_map(params![with_phrase, bible, limit], verse)?.collect::<rusqlite::Result<_>>()?;
+            stmt.query_map(params![phrase, bible, limit], verse)?.collect::<rusqlite::Result<_>>()?;
         let taken: std::collections::HashSet<i64> = first.iter().map(|v| v.0).collect();
         let mut found: Vec<Verse> = first.into_iter().map(|v| v.1).collect();
         if (found.len() as i64) < limit {
@@ -979,18 +975,15 @@ impl Db {
     }
 
     pub fn setting(&self, key: &str) -> Result<Option<String>> {
-        Ok(self
-            .conn
-            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0))
-            .optional()?)
+        let mut stmt = self.conn.prepare_cached("SELECT value FROM settings WHERE key = ?1")?;
+        Ok(stmt.query_row([key], |r| r.get(0)).optional()?)
     }
 
     pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
-        self.conn.execute(
-            "INSERT INTO settings (key, value) VALUES (?1, ?2)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            [key, value],
+        let mut stmt = self.conn.prepare_cached(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         )?;
+        stmt.execute([key, value])?;
         Ok(())
     }
 
@@ -998,11 +991,11 @@ impl Db {
     /// first showing today.
     // shortcut: once per song per day, so two services on one day count as one; upgrade to a per-service count if churches ask.
     pub fn record_song_use(&self, song: &Song) -> Result<bool> {
-        let added = self.conn.execute(
+        let mut stmt = self.conn.prepare_cached(
             "INSERT OR IGNORE INTO song_usage (song_id, day, title, author, copyright, ccli)
              VALUES (?1, date('now', 'localtime'), ?2, ?3, ?4, ?5)",
-            params![song.id, song.title, song.author, song.copyright, song.ccli],
         )?;
+        let added = stmt.execute(params![song.id, song.title, song.author, song.copyright, song.ccli])?;
         Ok(added == 1)
     }
 
@@ -1114,7 +1107,7 @@ impl Db {
     /// The service's items in order.
     pub fn service_items(&self, service: i64) -> Result<Vec<ServiceItem>> {
         let mut stmt =
-            self.conn.prepare("SELECT id, data FROM service_items WHERE service_id = ?1 ORDER BY position")?;
+            self.conn.prepare_cached("SELECT id, data FROM service_items WHERE service_id = ?1 ORDER BY position")?;
         let rows = stmt.query_map([service], |r| {
             let data: String = r.get(1)?;
             // An unknown kind keeps its whole row, note included, and has no note of its own.
