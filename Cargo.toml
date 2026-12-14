@@ -31,6 +31,9 @@ qrcodegen = "1.8.0"
 # Backups, .wbservice packages and .docx/.pptx (src/backup.rs `zip_to`/`unzip`), the same on every OS in place of
 # macOS's ditto. Deflate only, through flate2's pure-Rust zlib-rs (already in the tree via GPUI): no C, no crypto, no time.
 zip = { version = "8.6.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+# Already in the tree via zip and flate2: the check that an automatic backup's mirrored media comes back unchanged
+# (src/backup.rs `restore_media`).
+crc32fast = "1.5.6"
 
 # Already in the tree via GPUI; used to make the output window cover the menu bar.
 [target.'cfg(target_os = "macos")'.dependencies]

@@ -341,6 +341,20 @@ struct Mirrored {
     modified: Option<u64>,
     /// Its name in `MIRROR`.
     object: String,
+    /// The CRC-32 of the bytes copied, as a zip keeps for each file; None in lists made before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    crc: Option<u32>,
+}
+
+/// Reads through `R`, keeping the CRC-32 of what passed.
+struct Crc<R>(R, crc32fast::Hasher);
+
+impl<R: Read> Read for Crc<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.0.read(buf)?;
+        self.1.update(&buf[..n]);
+        Ok(n)
+    }
 }
 
 /// A name `mirror_file` gives: 16 lowercase hex digits, safe on any file system.
@@ -378,9 +392,9 @@ fn zip_lists(dir: &Path) -> Result<Vec<(PathBuf, Result<Option<MediaList>>)>> {
 }
 
 /// Copies the open file `file` (at `path`, `len` bytes when listed) into the folder `mirror` under
-/// a new name, written in full and synced before it gets that name. Returns the name and the
-/// bytes copied.
-fn mirror_file(file: &mut impl Read, path: &Path, mirror: &Path, len: u64) -> Result<(String, u64)> {
+/// a new name, written in full and synced before it gets that name. Returns the name, the bytes
+/// copied and their CRC-32.
+fn mirror_file(file: &mut impl Read, path: &Path, mirror: &Path, len: u64) -> Result<(String, u64, u32)> {
     use std::hash::{BuildHasher, Hasher};
     let (object, partial, mut out) = loop {
         // 64 random bits: two computers sharing the folder never pick the same name.
@@ -395,13 +409,15 @@ fn mirror_file(file: &mut impl Read, path: &Path, mirror: &Path, len: u64) -> Re
             Err(e) => return Err(e).with_context(|| format!("can't write {}", partial.display())),
         }
     };
-    let copied = copy(file, &mut out, len)
+    let mut from = Crc(file, crc32fast::Hasher::new());
+    let copied = copy(&mut from, &mut out, len)
         .and_then(|n| out.sync_all().map(|()| n))
         .and_then(|n| std::fs::rename(&partial, mirror.join(&object)).map(|()| n));
     if copied.is_err() {
         _ = std::fs::remove_file(&partial);
     }
-    Ok((object, copied.with_context(|| format!("can't copy {} to {}", path.display(), mirror.display()))?))
+    let size = copied.with_context(|| format!("can't copy {} to {}", path.display(), mirror.display()))?;
+    Ok((object, size, from.1.finalize()))
 }
 
 /// Whether the mirrored file `object` is whole (`len` bytes), then dated now: another computer
@@ -467,15 +483,16 @@ fn restore_media(list: &MediaList, mirror: &Path, into: &Path) -> Result<()> {
             anyhow::anyhow!(t!("This automatic backup keeps its media in the \"%{folder}\" folder beside it, and %{file} \
                 isn't there. Restore it from its backup folder.", folder = MIRROR, file = file.path).into_owned())
         };
-        let mut from = File::open(mirror.join(&file.object)).map_err(|_| missing())?;
+        let from = File::open(mirror.join(&file.object)).map_err(|_| missing())?;
         if let Some(parent) = to.parent() {
             std::fs::create_dir_all(parent).with_context(|| format!("can't create {}", parent.display()))?;
         }
         let mut out = File::create(&to).with_context(|| format!("can't write {}", to.display()))?;
-        let written = copy(&mut (&mut from).take(file.size.saturating_add(1)), &mut out, file.size)
-            .with_context(|| format!("can't write {}", to.display()))?;
-        if written != file.size {
-            return Err(missing());
+        let mut from = Crc(from.take(file.size.saturating_add(1)), crc32fast::Hasher::new());
+        let written = copy(&mut from, &mut out, file.size).with_context(|| format!("can't write {}", to.display()))?;
+        if written != file.size || file.crc.is_some_and(|crc| crc != from.1.finalize()) {
+            return Err(anyhow::anyhow!(t!("%{file} in the \"%{folder}\" folder beside this automatic backup is damaged, so the \
+                backup wasn't restored.", file = file.path, folder = MIRROR).into_owned()));
         }
     }
     Ok(())
@@ -586,7 +603,7 @@ impl Snapshot {
         for (_, list) in zip_lists(dir)? {
             for f in list.ok().flatten().map(|l| l.files).unwrap_or_default() {
                 if let Some(modified) = f.modified {
-                    known.insert((f.path, f.size, modified), f.object);
+                    known.insert((f.path, f.size, modified), (f.object, f.crc));
                 }
             }
         }
@@ -601,16 +618,17 @@ impl Snapshot {
             let modified = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64);
             let copied = modified
                 .and_then(|m| known.get(&(name.clone(), meta.len(), m)))
-                .filter(|object| reuse(&mirror.join(object), meta.len()));
-            let (object, size) = match copied {
-                Some(object) => (object.clone(), meta.len()),
+                .filter(|(object, _)| reuse(&mirror.join(object), meta.len()));
+            // A reused one keeps the CRC the backup that copied it recorded.
+            let (object, size, crc) = match copied {
+                Some((object, crc)) => (object.clone(), meta.len(), *crc),
                 None => {
-                    let (object, size) = mirror_file(&mut file, path, &mirror, meta.len())?;
+                    let (object, size, crc) = mirror_file(&mut file, path, &mirror, meta.len())?;
                     created.push(object.clone());
-                    (object, size)
+                    (object, size, Some(crc))
                 }
             };
-            list.files.push(Mirrored { path: name, size, modified, object });
+            list.files.push(Mirrored { path: name, size, modified, object, crc });
             Ok(())
         })?;
         Ok(list)
@@ -1271,6 +1289,49 @@ mod tests {
     }
 
     #[test]
+    fn a_mirrored_file_restores_only_as_it_was_copied() -> Result<()> {
+        let base = temp("versions");
+        let db = library_with_media(&base)?;
+        let media = db.media_dir();
+        let folder = base.join("backups");
+        fs::create_dir_all(&folder)?;
+        let first = auto_at(&db, &folder, "2020-01-01 0900");
+        // Changed at the same path: one bigger, one the same size.
+        fs::write(media.join("Dawn.JPG"), b"jpeg, edited")?;
+        fs::write(media.join("nested/notes.txt"), "NOTES")?;
+        let later = std::time::SystemTime::now() + Duration::from_secs(60);
+        File::options().write(true).open(media.join("nested/notes.txt"))?.set_modified(later)?;
+        let second = auto_at(&db, &folder, "2020-01-02 0900");
+        let restored = |zip: &Path| unpack(zip, &base, db.schema_version().unwrap());
+        let read = |zip: &Path, name: &str| fs::read(restored(zip).unwrap().root.join("media").join(name)).unwrap();
+        assert_eq!((read(&first, "Dawn.JPG"), read(&first, "nested/notes.txt")), (b"jpeg".to_vec(), b"notes".to_vec()));
+        assert_eq!((read(&second, "Dawn.JPG"), read(&second, "nested/notes.txt")), (b"jpeg, edited".to_vec(), b"NOTES".to_vec()));
+
+        let object = |zip: &Path, path: &str| {
+            let list = media_list(zip).unwrap().unwrap();
+            folder.join(MIRROR).join(&list.files.iter().find(|f| f.path == path).unwrap().object)
+        };
+        // Cut short, or the same size with other bytes: refused, never restored wrong.
+        for (path, bytes) in [("Dawn.JPG", &b"jpeg, edi"[..]), ("nested/notes.txt", b"NOTEZ")] {
+            let good = fs::read(object(&second, path))?;
+            fs::write(object(&second, path), bytes)?;
+            let e = restored(&second).err().expect("refused");
+            assert!(e.to_string().contains("is damaged"), "{path}: {e:#}");
+            assert!(!base.join(UNPACKED).exists());
+            fs::write(object(&second, path), good)?;
+        }
+        // A list from before checksums were kept is still restored.
+        let mut list = media_list(&second)?.unwrap();
+        assert!(list.files.iter().all(|f| f.crc.is_some()));
+        list.files.iter_mut().for_each(|f| f.crc = None);
+        snapshot(&db).zip_with(&second, Some(&list))?;
+        assert_eq!(read(&second, "Dawn.JPG"), b"jpeg, edited");
+        drop(db);
+        fs::remove_dir_all(base)?;
+        Ok(())
+    }
+
+    #[test]
     fn a_reused_copy_is_kept_while_its_new_backup_is_on_the_way() -> Result<()> {
         let base = temp("reused");
         let db = library_with_media(&base)?;
@@ -1404,7 +1465,7 @@ mod tests {
         let bad = [("../evil.txt", "0123456789abcdef"), ("C:/evil.txt", "0123456789abcdef"), ("a/D:evil.txt", "0123456789abcdef"),
             ("ok.txt", "../../etc/hosts"), ("ok.txt", "0123456789ABCDEF")];
         for (path, object) in bad {
-            let list = MediaList { folders: vec![], files: vec![Mirrored { path: path.into(), size: 1, modified: None, object: object.into() }] };
+            let list = MediaList { folders: vec![], files: vec![Mirrored { path: path.into(), size: 1, modified: None, object: object.into(), crc: None }] };
             let zip = folder.join(format!("{AUTO_PREFIX}2020-01-01 0900.zip"));
             snapshot(&db).zip_with(&zip, Some(&list))?;
             let e = unpack(&zip, &base, db.schema_version()?).err().expect("refused");
