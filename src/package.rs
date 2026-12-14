@@ -661,11 +661,13 @@ fn prepare_media_files(prepared: &mut Prepared, root: &Path, packed: &[PackedMed
             continue;
         }
         let path = db::import_media(&here.media_dir, &file)?;
-        copied.push(path.clone());
         let Ok((duration_ms, pages)) = crate::media::probe(&path, kind) else {
+            // Nothing will list it.
+            _ = std::fs::remove_file(&path);
             summary.skipped += 1;
             continue;
         };
+        copied.push(path.clone());
         let name = if p.name.trim().is_empty() { "Media".into() } else { p.name.clone() };
         ids.insert(p.id, -(new_media.len() as i64) - 1);
         new_media.push(Media { id: 0, name, path, kind, duration_ms, pages });
@@ -1028,6 +1030,21 @@ mod tests {
         assert_eq!((summary.media, listing(&b)), (2, 2));
         let ids: Vec<i64> = b.media().unwrap().iter().map(|m| m.id).collect();
         assert_eq!(b.service_items(id).unwrap()[0].item, show(ids));
+    }
+
+    #[test]
+    fn a_file_that_cant_be_read_leaves_no_copy() {
+        let a = Db::open_in_memory().unwrap();
+        let path = a.media_dir().join("order of service.pdf");
+        std::fs::write(&path, b"not a pdf").unwrap();
+        let pdf = a.add_media(&Media { id: 0, name: "Order".into(), path, kind: MediaKind::Pdf, duration_ms: 0, pages: 1 }).unwrap();
+        let service = a.create_service("Sunday").unwrap();
+        let show = Item::Media { ids: vec![pdf], name: "Order".into(), fill: true, advance: None, repeat: false };
+        a.save_service_items(service, &[ServiceItem::new(show)]).unwrap();
+        let b = Db::open_in_memory().unwrap();
+        let (_, summary) = import(&b, &round_trip(&a, service), "Sunday").unwrap();
+        assert_eq!((summary.media, summary.skipped), (0, 1));
+        assert_eq!(std::fs::read_dir(b.media_dir()).map_or(0, |d| d.count()), 0, "no orphan in the media folder");
     }
 
     #[test]
