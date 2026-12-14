@@ -52,7 +52,12 @@ pub fn video_layer(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement
 /// content, shown through GPUI's `NativeView`, so a video frame costs the app no draw and the window server composites
 /// it (window capture included). What is painted after it covers it; element opacity does not reach it. One per window
 /// and file, kept while both are (hidden under Black); the view is redrawn about once a second, which keeps the player.
+/// A covered window (a capture window under another app's, say OBS's) draws it as `video_layer` does: the window
+/// server then updates the layer only now and then (grabs held one frame 0.2–0.5 s), and the capture would stutter.
 pub fn video_plane(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement {
+    if window.visibility() == WindowVisibility::Hidden {
+        return video_layer(path, window, cx);
+    }
     let none = || div().size_full().bg(black()).into_any_element();
     current_frame(path, 0, true, KEEP_ALIVE, true, window, cx);
     let players = cx.global_mut::<Players>();

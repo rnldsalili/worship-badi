@@ -328,6 +328,8 @@ pub fn keep_drawing<T: 'static>(
         }
     })
     .detach();
+    // Opened already covered: no visibility change will say so.
+    _ = kick.unbounded_send(());
     // Covered while something moves.
     window
         .observe_window_visibility(move |visibility, _, _| {

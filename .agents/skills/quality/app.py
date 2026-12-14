@@ -1044,8 +1044,8 @@ def s_video_background(t: Run) -> None:
     """A video background under the slide text, Black over it and a background change (Clear background) on an
     output (docs/agents/rendering.md, video backgrounds): it shows and moves (macOS: grabs of the window), and on
     macOS it plays on a layer under the output's text (`video::video_plane`), so the output draws about once a second,
-    not per video frame. Elsewhere the draws are not checked."""
-    app = t.start('window,songs,video')
+    not per video frame. Elsewhere the draws are not checked. In front, so nothing covers the output (`video_covered`)."""
+    app = t.start('window,songs,video', front=True)
     t.do('output', wait={'outputs_open': 1})
     t.do('song/Amazing Grace', 'next', text=VERSE[0], black=False)
 
@@ -1083,6 +1083,21 @@ def s_video_under_media(t: Run) -> None:
     time.sleep(2.0)
     playing(t, 'the lobby output under a live picture')
     smooth(t, 'the lobby output under a live picture')
+
+
+def s_video_covered(t: Run) -> None:
+    """A capture window covered, with the rest of the app, by another app's windows (OBS in front) plays its video
+    background smoothly, as window capture records it: macOS draws it in the app there, not on a layer the window
+    server then updates only now and then (`video::video_plane`). Grabs about 0.2 s apart all differ. Checked only
+    when another app's window covers it (the app starts behind whoever works on the machine)."""
+    if sys.platform != 'darwin':
+        return
+    app = t.start('window,songs,video')
+    t.do('output', wait={'outputs_open': 1})
+    t.do('song/Amazing Grace', 'next', text=VERSE[0])
+    time.sleep(1.0)
+    if (pick_window(windows(app.pid), 'output').get('hidden') or '').startswith('covered'):
+        smooth(t, 'the covered output')
 
 
 def s_song_use(t: Run) -> None:
@@ -1806,7 +1821,7 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_video_background, s_video_under_media, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_video_background, s_video_under_media, s_video_covered, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,
