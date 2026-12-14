@@ -8802,6 +8802,7 @@ name = "worship-badi"
 version = "0.1.2"
 dependencies = [
  "anyhow",
+ "ashpd",
  "block2 0.6.2",
  "cosmic-text",
  "crc32fast",

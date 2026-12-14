@@ -853,19 +853,49 @@ pub fn cover_screen(_window: &Window) {}
 /// Neither Wayland nor GPUI's X11 windows take an aspect ratio; the capture window resizes freely.
 pub fn keep_aspect(_window: &Window) {}
 
-/// GPUI draws when the compositor asks, which it may stop doing while the window is hidden.
-/// Would keep the display awake while an output shows; does nothing yet. The session's idle inhibit needs either a
-/// D-Bus client of the app's own (GPUI's portal call inhibits only suspend, not the screen blanking) or Wayland's
-/// idle-inhibit protocol on GPUI's own connection and surface, neither of which the app has.
-/// shortcut: a static slide may blank the projector on Linux; upgrade once the app talks D-Bus (the portal's Idle flag).
-pub struct DisplayAwake;
+/// Keeps the display from blanking or locking while it lives (an output shows the service, and a slide can stand
+/// still for a whole sermon): the desktop portal's Inhibit with its Idle flag (GPUI's own portal call asks only for
+/// Suspend), over the session's D-Bus, a local socket, on a thread of its own; dropped, it closes the request. GNOME's
+/// and KDE's portals take it; where the portal has no Inhibit (wlroots' alone) it logs why and the display blanks as
+/// before. Compiled, never run (2026-12-15).
+pub struct DisplayAwake {
+    /// Dropped, it ends the thread's wait.
+    _done: smol::channel::Sender<()>,
+}
 
 impl DisplayAwake {
     pub fn new() -> Self {
-        DisplayAwake
+        let (done, until) = smol::channel::bounded::<()>(1);
+        let started = std::thread::Builder::new().name("display awake".into()).spawn(move || {
+            smol::block_on(async {
+                match inhibit_idle().await {
+                    Ok(request) => {
+                        _ = until.recv().await;
+                        if let Err(e) = request.close().await {
+                            log::warn!("can't let the display sleep again: {e}");
+                        }
+                    }
+                    Err(e) => log::warn!("can't keep the display awake: {e}"),
+                }
+            })
+        });
+        if let Err(e) = started {
+            log::warn!("can't keep the display awake: {e}");
+        }
+        DisplayAwake { _done: done }
     }
 }
 
+async fn inhibit_idle() -> Result<ashpd::desktop::Request<()>, ashpd::Error> {
+    use ashpd::desktop::inhibit::{InhibitFlags, InhibitOptions, InhibitProxy};
+    let proxy = InhibitProxy::new().await?;
+    let options = InhibitOptions::default().set_reason("An output is showing");
+    let request = proxy.inhibit(None, InhibitFlags::Idle.into(), options).await?;
+    request.response()?;
+    Ok(request)
+}
+
+/// GPUI draws when the compositor asks, which it may stop doing while the window is hidden.
 pub fn keep_drawing<T: 'static>(
     _window: &Window,
     _cx: &mut App,
