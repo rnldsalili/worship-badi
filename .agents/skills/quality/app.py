@@ -1016,10 +1016,28 @@ def s_output_window(t: Run) -> None:
     t.do('song/Amazing Grace', 'next', text=VERSE[0])
     t.step = 'the output draws'
     app._poll(lambda s: s['output_renders'] > 0, 5, 'output_renders stayed 0: the output window never drew')
+    # Behind the user's windows on macOS: drawn only because `keep_drawing` pumps it on a change.
+    before = app.state()['output_renders']
+    t.do('next', text=VERSE[1])
+    t.step = 'the covered output draws the change'
+    app._poll(lambda s: s['output_renders'] > before, 5, 'the capture window did not draw the next slide')
     t.do('window/output', key_window='output')
     t.do('window/operator', key_window='operator')
-    t.do('key/secondary-shift-o', wait={'outputs_open': 0}, text=VERSE[0])
+    t.do('key/secondary-shift-o', wait={'outputs_open': 0}, text=VERSE[1])
     t.do('window/output', allow_bad=True, bad=1, key_window='operator')
+
+
+def s_display_output(t: Run) -> None:
+    """An output that follows a display opens, draws, closes and opens again with no errors.log line: on a second
+    display it covers it borderless (`platform::cover_screen`), else it is a 960×540 window."""
+    app = t.start('display,songs')
+    t.do('song/Amazing Grace', 'next', text=VERSE[0])
+    t.do('output', wait={'outputs_open': 1})
+    t.step = 'the output draws'
+    app._poll(lambda s: s['output_renders'] > 0, 5, 'output_renders stayed 0: the output window never drew')
+    t.do('output', wait={'outputs_open': 0})
+    t.do('output', wait={'outputs_open': 1})
+    t.do('next', text=VERSE[1])
 
 
 def s_stage_display(t: Run) -> None:
@@ -1555,7 +1573,7 @@ def s_remote_themes(t: Run) -> None:
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
     s_song_slides, s_slide_keys, s_black_clear, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
-    s_output_window, s_stage_display, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
+    s_output_window, s_display_output, s_stage_display, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,
     s_package_import, s_restart, s_bad_command, s_quit_clean,
@@ -1693,12 +1711,6 @@ def suite_app(release: bool = True) -> dict:
 
         def ended(app: App, what: str) -> None:
             result = app.stop()
-            # A known app bug, not a measurement's: a display output's window closing (by `output` or at quit) logs
-            # GPUI's "handling resize/move for window …: RefCell already borrowed" on macOS. Noted, not failed.
-            known = [line for line in result['log_lines'] if re.search(r'handling (resize|move) for window .*RefCell already borrowed', line)]
-            if known:
-                notes.append(f'{what}: {len(known)} known errors.log line(s): a display output closing')
-            result['log_lines'] = [line for line in result['log_lines'] if line not in known]
             if result['exit_code'] != 0 or result['killed'] or result['log_lines']:
                 failures.append(f'app: {what} ended with {result}; scratch {short(app.dir)}')
 

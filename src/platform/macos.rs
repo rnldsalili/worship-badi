@@ -4,14 +4,22 @@ use anyhow::{Context as _, Result, bail};
 use gpui_kit::*;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSView, NSWindow, NSWindowStyleMask};
-use objc2_core_foundation::{CFRetained, CFURL, CGPoint, CGRect, CGSize};
+use objc2_core_foundation::{CFRetained, CFRunLoop, CFType, CFURL, CGPoint, CGRect, CGSize, kCFRunLoopCommonModes};
 use objc2_core_graphics::{
     CGBitmapContextCreate, CGColorSpace, CGContext, CGImageAlphaInfo, CGImageByteOrderInfo, CGPDFBox, CGPDFDocument, CGPDFPage,
     kCGColorSpaceSRGB,
 };
-use objc2_foundation::{NSBundle, NSDate, NSDateFormatter, NSDateFormatterStyle, NSLocale, NSString, NSTimeZone};
+use objc2::runtime::{NSObjectProtocol, ProtocolObject};
+use objc2_foundation::{
+    NSActivityOptions, NSBundle, NSDate, NSDateFormatter, NSDateFormatterStyle, NSLocale, NSProcessInfo, NSString, NSTimeZone,
+    ns_string,
+};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use futures::StreamExt as _;
+use std::cell::Cell;
 use std::path::Path;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 /// On-device speech recognition (SFSpeechRecognizer) for the Sermon Listener and captions.
 pub const SPEECH: bool = true;
@@ -245,13 +253,27 @@ pub fn primary_display(cx: &App) -> Option<std::rc::Rc<dyn PlatformDisplay>> {
     cx.primary_display()
 }
 
+/// Runs `f` on the main thread's next run loop turn, outside GPUI's update. A new style mask makes AppKit tell the
+/// window at once that it resized and moved, and GPUI can't take that inside an update (callers are in one): it
+/// logged "RefCell already borrowed" and missed the resize.
+fn later(ns_window: Retained<NSWindow>, f: impl Fn(&NSWindow) + 'static) {
+    let block = block2::RcBlock::new(move || f(&ns_window));
+    let main = CFRunLoop::main().expect("a main run loop");
+    // SAFETY: the main run loop runs the block on the main thread, where the NSWindow lives; common modes, so it
+    // also runs during a live resize. Waking it makes it run without waiting for the next event.
+    unsafe { main.perform_block(kCFRunLoopCommonModes.map(|m| m as &CFType), Some(&block)) };
+    main.wake_up();
+}
+
 /// Stretch a window over its whole screen, menu bar included. GPUI gives "borderless"
-/// windows a hidden title bar, and AppKit keeps titled windows below the menu bar.
+/// windows a hidden title bar, and AppKit keeps titled windows below the menu bar. Done on the next run loop turn.
 pub fn cover_screen(window: &Window) {
     let Some(ns_window) = ns_window(window) else { return };
-    let Some(screen) = ns_window.screen() else { return };
-    ns_window.setStyleMask(NSWindowStyleMask::Borderless);
-    ns_window.setFrame_display(screen.frame(), true);
+    later(ns_window, |ns_window| {
+        let Some(screen) = ns_window.screen() else { return };
+        ns_window.setStyleMask(NSWindowStyleMask::Borderless);
+        ns_window.setFrame_display(screen.frame(), true);
+    });
 }
 
 /// Keeps a capture window's picture 16:9 as it is resized, like the slides it shows.
@@ -261,36 +283,93 @@ pub fn keep_aspect(window: &Window) {
     }
 }
 
-/// GPUI stops drawing a window that is fully covered, but OBS's window capture still records it, so a
-/// capture window behind the operator's would stream a frozen slide. While it is covered, ask AppKit
-/// to draw it about 30 times a second (GPUI draws on AppKit's request even then).
-pub fn keep_drawing(window: &Window, cx: &App) {
+/// GPUI stops drawing a window that is fully covered, but OBS's window capture still records it, so a capture window
+/// behind the operator's would stream a frozen slide. While it is covered, ask AppKit to draw it (GPUI draws on its
+/// request even then): once for each change of `source`, then at the display's rate while
+/// `busy(source, time since it changed)` says it may still move or a video plays in it, and once a second while a
+/// video is only kept or paused in it (so its player stays). Otherwise, as when it shows, nothing wakes for it.
+pub fn keep_drawing<T: 'static>(
+    window: &Window,
+    cx: &mut App,
+    source: &Entity<T>,
+    busy: impl Fn(&T, Duration, &App) -> bool + 'static,
+) {
+    let (kick, mut kicks) = futures::channel::mpsc::unbounded::<()>();
+    let changed = Rc::new(Cell::new(Instant::now()));
+    cx.observe(source, {
+        let (kick, changed) = (kick.clone(), changed.clone());
+        move |_, _| {
+            changed.set(Instant::now());
+            _ = kick.unbounded_send(());
+        }
+    })
+    .detach();
+    // Covered while something moves.
     window
-        .spawn(cx, async move |cx| loop {
-            cx.background_executor().timer(std::time::Duration::from_millis(33)).await;
-            let open = cx.update(|window, _| {
-                if window.visibility() == WindowVisibility::Hidden
-                    && let Ok(handle) = HasWindowHandle::window_handle(window)
-                    && let RawWindowHandle::AppKit(handle) = handle.as_raw()
-                {
-                    // SAFETY: GPUI's AppKit handle is its live content NSView, and we are on the main thread.
-                    let view: &NSView = unsafe { handle.ns_view.cast().as_ref() };
-                    view.setNeedsDisplay(true);
-                }
-            });
-            // The window closed.
-            if open.is_err() {
-                break;
+        .observe_window_visibility(move |visibility, _, _| {
+            if visibility == WindowVisibility::Hidden {
+                _ = kick.unbounded_send(());
             }
         })
         .detach();
+    let (source, id) = (source.downgrade(), window.window_handle().window_id());
+    window
+        .spawn(cx, async move |cx| {
+            while kicks.next().await.is_some() {
+                loop {
+                    while kicks.try_recv().is_ok() {}
+                    let wait = cx.update(|window, cx| {
+                        if window.visibility() != WindowVisibility::Hidden {
+                            return None;
+                        }
+                        if let Ok(handle) = HasWindowHandle::window_handle(window)
+                            && let RawWindowHandle::AppKit(handle) = handle.as_raw()
+                        {
+                            // SAFETY: GPUI's AppKit handle is its live content NSView, and we are on the main thread.
+                            let view: &NSView = unsafe { handle.ns_view.cast().as_ref() };
+                            view.setNeedsDisplay(true);
+                        }
+                        let refresh = window.refresh_interval(cx).unwrap_or(Duration::from_micros(16_667));
+                        if source.upgrade().is_some_and(|source| busy(source.read(cx), changed.get().elapsed(), cx)) {
+                            return Some(refresh);
+                        }
+                        crate::video::frames_wanted(id, cx).map(|every| every.max(refresh))
+                    });
+                    match wait {
+                        Ok(Some(wait)) => cx.background_executor().timer(wait).await,
+                        Ok(None) => break,
+                        // The window closed.
+                        Err(_) => return,
+                    }
+                }
+            }
+        })
+        .detach();
+}
+
+/// Keeps the displays awake, and the Mac from idle sleep, while it lives: an output shows the service, and a slide
+/// can stand still for a whole sermon. Ended when dropped, and by macOS when the app quits.
+pub struct DisplayAwake(Retained<ProtocolObject<dyn NSObjectProtocol>>);
+
+impl DisplayAwake {
+    pub fn new() -> Self {
+        let options = NSActivityOptions::IdleDisplaySleepDisabled | NSActivityOptions::IdleSystemSleepDisabled;
+        DisplayAwake(NSProcessInfo::processInfo().beginActivityWithOptions_reason(options, ns_string!("An output is showing")))
+    }
+}
+
+impl Drop for DisplayAwake {
+    fn drop(&mut self) {
+        // SAFETY: the activity `new` began, ended once.
+        unsafe { NSProcessInfo::processInfo().endActivity(&self.0) };
+    }
 }
 
 /// Drops the hidden title bar GPUI gives a window opened without one (see `cover_screen`). `size` is
 /// the badge's wanted logical size, which AppKit already gives it.
 pub fn borderless(window: &Window, _size: Size<Pixels>) {
     if let Some(ns_window) = ns_window(window) {
-        ns_window.setStyleMask(NSWindowStyleMask::Borderless);
+        later(ns_window, |ns_window| ns_window.setStyleMask(NSWindowStyleMask::Borderless));
     }
 }
 

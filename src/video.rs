@@ -73,6 +73,17 @@ pub fn set_sound(sound: Option<(&Path, u64)>, cx: &mut App) {
     players.sound = sound;
 }
 
+/// How often a covered window must be drawn for the videos it shows (`platform::keep_drawing`): at every refresh
+/// while one plays in it, about once a second while one was drawn or kept in it lately (so its player stays), else
+/// None.
+pub fn frames_wanted(window: WindowId, cx: &App) -> Option<Duration> {
+    let players = cx.try_global::<Players>()?;
+    if players.watching.keys().any(|((w, _), _)| *w == window) {
+        return Some(Duration::ZERO);
+    }
+    players.shown.get(&window).filter(|at| at.elapsed() < IDLE).map(|_| KEEP_ALIVE)
+}
+
 /// Where the shared player of `path`'s showing `take` is, and how long the file is, in seconds.
 /// None until it has loaded, or when nobody draws it.
 pub fn progress(path: &Path, take: u64, cx: &App) -> Option<(f64, f64)> {
@@ -110,8 +121,9 @@ fn current_frame(
     let players = cx.default_global::<Players>();
     let key = players.key(path, take);
     let loud = players.sound.as_ref() == Some(&key);
-    let entry = players.map.entry(key).or_insert_with_key(|(path, _)| {
-        let player = Player::open_here(path, repeat);
+    let entry = players.map.entry(key.clone()).or_insert_with_key(|(path, _)| {
+        // Take 0 is never heard (`set_sound` names a media-bin take).
+        let player = if take == 0 { Player::open_silent(path, repeat) } else { Player::open_here(path, repeat) };
         Entry { player: player.inspect_err(|e| log_error(path, e)).ok(), drawn: Instant::now() }
     });
     entry.drawn = Instant::now();
@@ -124,21 +136,49 @@ fn current_frame(
         return None;
     }
     let frame = player.frame.clone();
-    // One wake-up per view: redraws in between (other videos, other windows) don't add timers.
-    let due = Instant::now() + player.next_frame_in().max(soonest);
     let view = (window.window_handle().window_id(), window.current_view());
-    let wake = players.wakes.get(&view).is_none_or(|&pending| due < pending);
-    if wake {
-        players.wakes.insert(view, due);
+    players.shown.insert(view.0, Instant::now());
+    // Drawn and playing: the window's own frames look for the next video frame (`watch`), so it is drawn at the
+    // refresh it is due at, and the view wakes once per video frame with no timer in between.
+    let watched = soonest.is_zero() && !player.paused && !player.ended;
+    let wait = player.next_frame_in().max(soonest);
+    let frames = player.frames;
+    let watch_key = (view, key);
+    if watched {
+        if players.watching.insert(watch_key.clone(), frames).is_none() {
+            watch(watch_key, window);
+        }
+    } else {
+        players.watching.remove(&watch_key);
+        // One wake-up per view: redraws in between (other videos, other windows) don't add timers.
+        let due = Instant::now() + wait;
+        if players.wakes.get(&view).is_none_or(|&pending| due < pending) {
+            players.wakes.insert(view, due);
+            wake_at(view, due, cx);
+        }
     }
-    let sweep = !std::mem::replace(&mut players.sweeping, true);
-    if wake {
-        wake_at(view, due, cx);
-    }
-    if sweep {
+    let players = cx.global_mut::<Players>();
+    if !std::mem::replace(&mut players.sweeping, true) {
         sweep_idle(cx);
     }
     frame
+}
+
+/// On each of the view's window frames, looks for a new frame of the player it showed, and redraws the view when there
+/// is one (or the player paused, ended, failed or went).
+fn watch(watched: (ViewId, PlayerKey), window: &Window) {
+    window.on_next_frame(move |window, cx| {
+        let players = cx.global_mut::<Players>();
+        let Some(&seen) = players.watching.get(&watched) else { return };
+        let player = players.map.get_mut(&watched.1).and_then(|e| e.player.as_mut());
+        let waiting = player.is_some_and(|p| p.poll().is_ok() && p.frames == seen && !p.paused && !p.ended);
+        if waiting {
+            watch(watched, window);
+        } else {
+            players.watching.remove(&watched);
+            cx.notify(watched.0.1);
+        }
+    });
 }
 
 /// Redraws `view` at `due`, unless an earlier wake-up has replaced this one.
@@ -169,6 +209,7 @@ fn sweep_idle(cx: &mut App) {
                 let players = cx.global_mut::<Players>();
                 // Failed entries stay, so each bad file is logged once.
                 players.map.retain(|_, e| e.player.is_none() || e.drawn.elapsed() < IDLE);
+                players.shown.retain(|_, at| at.elapsed() < IDLE);
                 players.sweeping = players.map.values().any(|e| e.player.is_some());
                 !players.sweeping
             });
@@ -180,6 +221,10 @@ fn sweep_idle(cx: &mut App) {
     .detach();
 }
 
+type ViewId = (WindowId, EntityId);
+/// Canonical path and take (0 = backgrounds).
+type PlayerKey = (PathBuf, u64);
+
 #[derive(Default)]
 struct Players {
     /// By canonical path and take (0 = backgrounds).
@@ -187,10 +232,14 @@ struct Players {
     /// The player `set_sound` let make a sound.
     sound: Option<(PathBuf, u64)>,
     sweeping: bool,
-    /// When each view showing a video is next redrawn.
+    /// When each view showing a paused, ended or kept video is next redrawn.
     wakes: HashMap<(WindowId, EntityId), Instant>,
+    /// Views showing a playing video, by view and player, each with the player's frame count when it last drew (`watch`).
+    watching: HashMap<(ViewId, PlayerKey), u64>,
     /// Each path asked for, canonical: views ask at the frame rate, and resolving a path reads the disk.
     canonical: HashMap<PathBuf, PathBuf>,
+    /// When each window last drew or kept a video (`frames_wanted`).
+    shown: HashMap<WindowId, Instant>,
 }
 
 impl Global for Players {}
@@ -224,12 +273,16 @@ struct Entry {
 pub(crate) struct Player {
     asset: Retained<AVURLAsset>,
     player: Retained<AVQueuePlayer>,
-    /// The player's queue, each item with its own video output.
-    queue: Vec<(Retained<AVPlayerItem>, Retained<AVPlayerItemVideoOutput>)>,
+    /// The player's queue, each item with its own video output, and whether its sound is dealt with (`sound`).
+    queue: Vec<(Retained<AVPlayerItem>, Retained<AVPlayerItemVideoOutput>, bool)>,
+    /// May be heard. Without it, each item's sound tracks are turned off once it is ready, so they aren't decoded.
+    sound: bool,
     attributes: Retained<NSDictionary<NSString, AnyObject>>,
     mtm: MainThreadMarker,
     /// The newest frame, kept so every window draws the same one.
     pub(crate) frame: Option<CFRetained<CVPixelBuffer>>,
+    /// Frames taken so far.
+    frames: u64,
     /// When the frame after it is due.
     next_frame: Instant,
     /// Seconds per frame, once the video's frame rate is known.
@@ -248,6 +301,13 @@ impl Player {
     /// `open` from code that runs on the main thread without a marker for it.
     pub(crate) fn open_here(path: &Path, repeat: bool) -> Result<Self> {
         Self::open(path, repeat, MainThreadMarker::new().context("not on the main thread")?)
+    }
+
+    /// `open_here` for a player nobody will hear (take 0): its sound is never decoded, whatever `set_muted` says.
+    pub(crate) fn open_silent(path: &Path, repeat: bool) -> Result<Self> {
+        let mut player = Self::open_here(path, repeat)?;
+        player.sound = false;
+        Ok(player)
     }
 
     pub(crate) fn open(path: &Path, repeat: bool, mtm: MainThreadMarker) -> Result<Self> {
@@ -274,9 +334,11 @@ impl Player {
             asset,
             player,
             queue: Vec::new(),
+            sound: true,
             attributes,
             mtm,
             frame: None,
+            frames: 0,
             next_frame: Instant::now(),
             period: None,
             repeat,
@@ -297,8 +359,8 @@ impl Player {
             }
             let items = self.player.items();
             let before = self.queue.len();
-            self.queue.retain(|(item, _)| items.iter().any(|i| i == *item));
-            if let Some((item, _)) = self.queue.iter().find(|(item, _)| item.status() == AVPlayerItemStatus::Failed) {
+            self.queue.retain(|(item, ..)| items.iter().any(|i| i == *item));
+            if let Some((item, ..)) = self.queue.iter().find(|(item, ..)| item.status() == AVPlayerItemStatus::Failed) {
                 bail!(describe(item.error()));
             }
             // Played once and gone: done, holding the last frame.
@@ -318,19 +380,25 @@ impl Player {
                     );
                     item.addOutput(&output);
                     self.player.insertItem_afterItem(&item, None);
-                    self.queue.push((item, output));
+                    self.queue.push((item, output, self.sound));
                 }
                 if !self.paused {
                     self.player.play();
                 }
             }
-            let (item, output) = self.queue[0].clone();
+            // An item's tracks are known once it is ready, before it plays (the second copy is ready well before).
+            for (item, _, done) in self.queue.iter_mut().filter(|(item, _, done)| !done && item.status() == AVPlayerItemStatus::ReadyToPlay) {
+                silence(item);
+                *done = true;
+            }
+            let (item, output, _) = self.queue[0].clone();
             let time = item.currentTime();
             let mut shown = time;
             if output.hasNewPixelBufferForItemTime(time)
                 && let Some(frame) = output.copyPixelBufferForItemTime_itemTimeForDisplay(time, &mut shown)
             {
                 self.frame = Some(frame.into());
+                self.frames += 1;
                 // The next frame is due one period after this one was; timed from the video's
                 // clock, so late redraws don't add up.
                 let period = self.frame_period(&item);
@@ -380,7 +448,7 @@ impl Player {
     /// Seconds into the file; its length once it has played to the end.
     pub(crate) fn position(&self) -> f64 {
         match self.queue.first() {
-            Some((item, _)) => {
+            Some((item, ..)) => {
                 // SAFETY: plain AVFoundation call, on the main thread.
                 let time = unsafe { item.currentTime() };
                 seconds(time.value, time.timescale)
@@ -470,6 +538,26 @@ impl Drop for Player {
         unsafe {
             self.player.pause();
             self.player.removeAllItems();
+        }
+    }
+}
+
+/// Turns off an item's sound tracks, so they aren't decoded or played.
+///
+/// # Safety
+/// On the main thread, with the item ready (its tracks loaded).
+unsafe fn silence(item: &AVPlayerItem) {
+    // SAFETY: -[AVPlayerItem tracks] holds AVPlayerItemTracks (`enabled` is a BOOL property), each with an
+    // AVAssetTrack whose mediaType is an NSString; none of these are in the enabled bindings.
+    unsafe {
+        let tracks: Retained<NSArray<AnyObject>> = msg_send![item, tracks];
+        for track in tracks.iter() {
+            let asset: Option<Retained<AnyObject>> = msg_send![&*track, assetTrack];
+            let kind: Option<Retained<NSString>> = asset.and_then(|asset| msg_send![&*asset, mediaType]);
+            // AVMediaTypeAudio.
+            if kind.is_some_and(|kind| &*kind == ns_string!("soun")) {
+                let _: () = msg_send![&*track, setEnabled: false];
+            }
         }
     }
 }

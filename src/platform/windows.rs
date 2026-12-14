@@ -7,6 +7,7 @@ use std::io::{Read as _, Write as _};
 use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _};
 use std::path::Path;
 use windows::Data::Pdf::{PdfDocument, PdfPage, PdfPageRenderOptions};
+use windows::Graphics::Imaging::BitmapEncoder;
 use windows::Storage::StorageFile;
 use windows::Storage::Streams::{DataReader, InMemoryRandomAccessStream};
 use windows::UI::Color;
@@ -24,6 +25,7 @@ use windows::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeServerProcessId, PIPE_READMODE_BYTE,
     PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT, WaitNamedPipeW,
 };
+use windows::Win32::System::Power::{ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState};
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
 use windows::Win32::System::Time::{
@@ -490,7 +492,33 @@ fn aspect_rect(edge: u32, mut drag: RECT, frame: (i32, i32)) -> RECT {
 /// occlusion event) and keeps presenting its frames. Checked by PrintWindow (PW_RENDERFULLCONTENT,
 /// what window capture reads) of a capture window fully under the operator's: each slide change
 /// and the frames of its fade arrived. OBS itself was not run.
-pub fn keep_drawing(_window: &Window, _cx: &App) {}
+pub fn keep_drawing<T: 'static>(
+    _window: &Window,
+    _cx: &mut App,
+    _source: &Entity<T>,
+    _busy: impl Fn(&T, std::time::Duration, &App) -> bool + 'static,
+) {
+}
+
+/// Keeps the displays awake, and the PC from idle sleep, while it lives: an output shows the service, and a slide can
+/// stand still for a whole sermon. Made and dropped on the main thread, whose execution state it sets; Windows clears
+/// it when the app quits.
+pub struct DisplayAwake;
+
+impl DisplayAwake {
+    pub fn new() -> Self {
+        // SAFETY: plain Win32 call; ES_CONTINUOUS holds the state until the next call on this thread.
+        unsafe { SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED) };
+        DisplayAwake
+    }
+}
+
+impl Drop for DisplayAwake {
+    fn drop(&mut self) {
+        // SAFETY: plain Win32 call; back to the system's own timers.
+        unsafe { SetThreadExecutionState(ES_CONTINUOUS) };
+    }
+}
 
 /// Sizes a badge to `size` (logical px of its own monitor) and centres it there. GPUI already hides a
 /// pop-up's caption (WM_NCCALCSIZE) and its Windows 11 border, so it has no title bar or frame. But on
@@ -642,15 +670,16 @@ fn render_at(page: &PdfPage, w: u32, h: u32) -> Result<image::RgbaImage> {
     options.SetBackgroundColor(Color { A: 255, R: 255, G: 255, B: 255 })?;
     // The PDF's own colours, even under a high-contrast theme.
     options.SetIsIgnoringHighContrast(true)?;
-    // Rendered as a PNG (the default encoder) into memory, then decoded.
+    // Rendered as a BMP into memory, then read: the default PNG cost a deflate and an inflate a page.
+    options.SetBitmapEncoderId(BitmapEncoder::BmpEncoderId()?)?;
     let stream = InMemoryRandomAccessStream::new()?;
     page.RenderWithOptionsToStreamAsync(&stream, &options)?.join()?;
     let len = u32::try_from(stream.Size()?).context("page image too large")?;
     let reader = DataReader::CreateDataReader(&stream.GetInputStreamAt(0)?)?;
     reader.LoadAsync(len)?.join()?;
-    let mut png = vec![0u8; len as usize];
-    reader.ReadBytes(&mut png)?;
-    Ok(image::load_from_memory_with_format(&png, image::ImageFormat::Png)?.into_rgba8())
+    let mut bmp = vec![0u8; len as usize];
+    reader.ReadBytes(&mut bmp)?;
+    Ok(image::load_from_memory_with_format(&bmp, image::ImageFormat::Bmp)?.into_rgba8())
 }
 
 #[cfg(test)]
