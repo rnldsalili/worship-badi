@@ -1,0 +1,33 @@
+
+running 312 tests
+....................... 23/312
+chords::tests::stripping_chords --- FAILED
+....................................................................................... 111/312
+....................................................................................... 198/312
+....................................................................................... 285/312
+...........................
+failures:
+
+---- chords::tests::stripping_chords stdout ----
+
+thread 'chords::tests::stripping_chords' (20000020) panicked at src/chords.rs:289:9:
+assertion `left == right` failed
+  left: "glory to God"
+ right: "glory to Gods"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    chords::tests::stripping_chords
+
+test result: FAILED. 311 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.73s
+
+error: test failed, to rerun pass `--bin worship-badi`
+video: first 420f frame after 120.554542ms
+video: 74 new frames in 2.5 s from 77 polls, longest gap 49.390042ms
+video: played once to its end 516.154708ms after seeking to 0.5 s
+video: /tmp/worship-badi-video-25914/garbage.mp4 fails: Err("Cannot Open")
+video: /nonexistent/clip.mp4 fails: Err("The operation could not be completed")
+video: ok
+error: 1 target failed:
+    `--bin worship-badi`

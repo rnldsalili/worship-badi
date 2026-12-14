@@ -1,0 +1,14 @@
+
+running 312 tests
+....................................................................................... 87/312
+....................................................................................... 174/312
+....................................................................................... 261/312
+...................................................
+test result: ok. 312 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.58s
+
+video: first 420f frame after 120.821959ms
+video: 74 new frames in 2.5 s from 78 polls, longest gap 60.284583ms
+video: played once to its end 520.819458ms after seeking to 0.5 s
+video: /tmp/worship-badi-video-24270/garbage.mp4 fails: Err("Cannot Open")
+video: /nonexistent/clip.mp4 fails: Err("The operation could not be completed")
+video: ok
