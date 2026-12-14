@@ -1,15 +1,15 @@
 # Agent context index
 
-Purpose: retrieve the smallest useful project context before working. This summarizes **repository behavior**; source and tests win when they disagree. Checked against source on 2026-12-12. Follow [AGENTS.md](../../AGENTS.md) for mandatory work rules.
+Purpose: the smallest useful context before working. It summarizes **repository behavior**: source and tests win. Checked against source on 2026-12-12; work rules: [AGENTS.md](../../AGENTS.md).
 
 ## Loading order
 
 1. Read `AGENTS.md`, then this index.
-2. Pick one or two topics from the task table. Follow source links only for the flow being changed.
+2. Pick one or two topics from the task table; follow source links only for the flow being changed.
 3. When the task names a feature in [Feature docs](#feature-docs), load that one file.
-4. Verify the relevant definitions and tests in the checkout before editing. Update affected docs with the change; see [documentation.md](documentation.md).
+4. Verify definitions and tests before editing; update affected docs with the change ([documentation.md](documentation.md)).
 
-Do not read every doc by default. Search a symbol or path first and read its owning section.
+Don't read every doc: search a symbol or path, then read its owning section.
 
 ## Project in six facts
 
@@ -29,17 +29,18 @@ Do not read every doc by default. Search a symbol or path first and read its own
 | What the output shows, fades, black/clear, layer order, font fitting, previews, thumbnails, projector window, projector disconnect/reconnect, video backgrounds | [rendering.md](rendering.md) | `src/output.rs`, `src/layers.rs`, `src/video.rs` |
 | Operator window, key bindings, Keyboard Shortcuts sheet (⌘/), slide list, cue/live, Settings window, notifications, appearance, accessibility | [ui.md](ui.md) | `src/operator/`, `src/settings/mod.rs` |
 | User-visible text, `t!`/`tk!`, `locales/`, translations, Language setting, glossary, add a language | [i18n.md](i18n.md) | `src/i18n.rs`, `locales/` |
-| Build, run, tests, clippy, formatting, scratch library, video test, Windows cross-check, building on a Windows PC (toolchain, Smart App Control), building on Linux (packages, no GPU in a VM), CI, project skills | [development.md](development.md) | `Cargo.toml`, `tests/`, `examples/`, `.github/workflows/` |
+| Build, run, tests, clippy, formatting, scratch library, video test, Windows cross-check, building on Windows (toolchain, Smart App Control) or Linux (packages, no GPU in a VM), CI, project skills | [development.md](development.md) | `Cargo.toml`, `tests/`, `examples/`, `.github/workflows/` |
 | OS calls (dates, times, locale, window tweaks, PDF pages, relaunch), one running copy / single instance, named pipe, Unix socket, feature availability per OS, `cfg(target_os)`, Windows port, Linux port (locale, Wayland layer shell, GStreamer loaded at run time) | [platform.md](platform.md) | `src/platform/` |
-| Release, app bundle, dmg, signing, entitlements, usage descriptions, notarization, bundle id, minimum macOS, app icon, Windows installer (Inno Setup), `.exe` icon/manifest, Linux packages (`.deb`, `.tar.gz`, install.sh, `.desktop` file, metainfo, Depends), release workflow | [release.md](../release.md); cutting a version: [release skill](../../.agents/skills/release/SKILL.md) | `scripts/bundle.sh`, `scripts/make-icon.sh`, `scripts/windows/installer.iss`, `scripts/linux/`, `assets/icon/`, `assets/linux/`, `.github/workflows/release.yml` |
+| Release, app bundle, dmg, signing, entitlements, usage descriptions, notarization, bundle id, minimum macOS, app icon, Windows installer (Inno Setup), `.exe` icon/manifest, Linux packages (`.deb`, `.tar.gz`, install.sh, `.desktop` file, metainfo, Depends), release workflow | [release.md](../release.md); cutting a version: [release skill](../../.agents/skills/release/SKILL.md) | `scripts/`, `assets/icon/`, `assets/linux/`, `.github/workflows/release.yml` |
+| Quality, gates, benchmark, performance, regression, records, end-to-end / e2e, drive or run the app in a test, `WORSHIP_BADI_QA` | [quality skill](../../.agents/skills/quality/SKILL.md), [development.md](development.md#tests) | `src/qa.rs`, `src/perf.rs` |
 | Landing page, website, `site/`, `PRODUCT.md`, `DESIGN.md`, impeccable | [development.md](development.md#landing-page) | `site/public/` |
 | Update context, classify docs, fix stale information | [maintain-docs skill](../../.agents/skills/maintain-docs/SKILL.md), [documentation.md](documentation.md) | `docs/agents`, `docs/features` |
 
-Cross-cutting tasks combine topics: a new setting → data + ui (+ i18n for its labels); a new theme field → [themes](../features/themes.md) + data + rendering; a new key → ui (its `SHORTCUTS` row) + the root `README.md` key table.
+Cross-cutting tasks: a new setting → data + ui (+ i18n for its labels); a new theme field → [themes](../features/themes.md) + data + rendering; a new key → ui (its `SHORTCUTS` row) + the root `README.md` key table.
 
 ## Feature docs
 
-Feature docs hold one feature's detail across parsing, storage and UI. Topics keep only its cross-cutting rules and link here.
+One feature's detail across parsing, storage and UI; topics keep only its cross-cutting rules.
 
 | Feature / keywords | Load | Usually also |
 |---|---|---|
@@ -83,6 +84,7 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 | `src/songfile.rs`, `src/songimport/`, `src/backup.rs`, `src/settings/library.rs`, `src/duplicates.rs`, `src/settings/duplicates.rs` | [library-files.md](../features/library-files.md) |
 | `src/i18n.rs`, `locales/`, `build.rs` (its Windows resources: [release.md](../release.md#windows)), `assets/lproj/` | [i18n.md](i18n.md) |
 | `Cargo.toml`, `rust-toolchain.toml`, `.github/workflows/` | [development.md](development.md) |
+| `src/qa.rs`, `src/perf.rs`, `.agents/skills/quality/` | [quality skill](../../.agents/skills/quality/SKILL.md) |
 | `scripts/`, `assets/icon/`, `assets/linux/`, `assets/logo/`, `.github/workflows/release.yml` | [release.md](../release.md) |
 | `site/`, `PRODUCT.md`, `DESIGN.md`, `.impeccable/` | [development.md](development.md#landing-page) |
 | `README.md` (repo root) | User-facing usage; update its *Keys* table and *User guide* when behavior changes |
@@ -91,9 +93,9 @@ Feature docs hold one feature's detail across parsing, storage and UI. Topics ke
 
 | Material | Use it for | Constraint |
 |---|---|---|
-| User instruction and `AGENTS.md` | Required behavior and work rules | Follow task-specific direction; do not silently weaken policy |
+| User instruction and `AGENTS.md` | Required behavior and work rules | Follow the task's direction; never silently weaken policy |
 | Current source + tests | What the checkout implements | A passing test is not proof the app looks right on a projector |
 | `docs/agents`, `docs/features` | Fast map, invariants, traps | Fix stale summaries when found |
 | Root `README.md` | What users are told | Must match behavior; it is not an agent rulebook |
 
-Exact field, key and enum lists belong to source definitions. These docs explain ownership, relationships and traps so you can find those definitions fast.
+Exact field, key and enum lists live in source; these docs give ownership, relationships and traps to find them fast.

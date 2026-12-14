@@ -29,7 +29,7 @@ Semver, pre-1.0: **patch** when the commits are `fix`, `perf`, `docs`, `style` o
 
 ## 4. Gates
 
-`cargo clippy --all-targets` (zero warnings) and `cargo test` (the unit tests, then `tests/video.rs`, which prints `video: ok` and has no `test result` line). Never tag over a failed gate.
+`python3 -I .agents/skills/quality/qa.py check`: `cargo test` (the unit tests, then `tests/video.rs`; a `video SKIP` line means it did not run, which is not a pass), `cargo clippy --all-targets -- -D warnings`, the docs check and the no-network check, ending in one `QA check: PASS` or `FAIL` line ([quality](../quality/SKILL.md)). Never tag over a failed gate.
 
 ## 5. Commit, tag, push
 

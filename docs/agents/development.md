@@ -1,6 +1,6 @@
 # Development
 
-Read when: building, running, testing, linting, formatting, a scratch library, the video test, the Windows cross-check and CI, building on a Windows PC or on Linux, adding a project skill, the landing page in `site/`. Related: [AGENTS.md](../../AGENTS.md).
+Read when: building, running, testing, linting, formatting, the quality gates, benchmarks and end-to-end tests, a scratch library, the video test, the Windows cross-check and CI, building on a Windows PC or on Linux, adding a project skill, the landing page in `site/`. Related: [AGENTS.md](../../AGENTS.md).
 
 ## Commands
 
@@ -8,10 +8,13 @@ Read when: building, running, testing, linting, formatting, a scratch library, t
 cargo run --release                          # the app
 WORSHIP_BADI_DB=/tmp/wb/library.db cargo run # a scratch library (logs and media/ go beside it)
 cargo test                                   # unit tests + the video integration test
-cargo clippy --all-targets                   # must report zero warnings
+cargo clippy --all-targets -- -D warnings    # zero warnings, as CI runs it
 cargo run --release --example video_demo -- clip.mp4
+python3 -I .agents/skills/quality/qa.py check  # every gate: tests, clippy, docs check, no network crates
+python3 -I .agents/skills/quality/qa.py e2e    # scenarios in the real app; `bench`: timings, memory, size
 ```
 
+- `qa.py`'s commands, verdicts, records and regressions: the [quality skill](../../.agents/skills/quality/SKILL.md). It prints a few lines ending in one verdict; full logs go to `target/qa/`.
 - The toolchain in `rust-toolchain.toml` is installed by rustup on first build.
 - Use `WORSHIP_BADI_DB` whenever you need to try something in the app without touching the real library.
 - The Sermon Listener needs speech and microphone permission, which macOS grants only to the bundled app: try it from `scripts/bundle.sh`'s `target/bundle/Worship Badi.app`; under `cargo run` it refuses with a notice ([listener](../features/listener.md#recognition)). gpui-kit's `speech` feature brings `cpal`, `objc2-speech` and `objc2-avf-audio`; no test opens the microphone.
@@ -29,7 +32,7 @@ cargo xwin clippy --target x86_64-pc-windows-msvc --all-targets
 
 - Debug profile only: GPUI's Windows release build needs `fxc.exe`, which only Windows has. The installer is built on GitHub ([release](../release.md#windows)).
 - `build.rs` embeds the `.exe`'s icon with Homebrew's `llvm-rc` (on the `PATH` above); without it a debug build warns and goes on.
-- [CI](../../.github/workflows/ci.yml) runs `cargo test` and `cargo clippy --all-targets -- -D warnings` on `windows-latest` (x86_64) and `ubuntu-24.04` (x86_64) for pushes to `main` and pull requests; macOS is gated locally. The Linux job has not run yet (added 2026-12-14 without a push). A test that needs Unix (symlinks, permissions) must carry `#[cfg(unix)]`, which the seam's guard test allows.
+- [CI](../../.github/workflows/ci.yml) runs `cargo test` and `cargo clippy --all-targets -- -D warnings` on `windows-latest` (x86_64) and `ubuntu-24.04` (x86_64) for pushes to `main` and pull requests; macOS is gated locally (`qa.py check`). The Linux job has not run yet (added 2026-12-14 without a push). A test that needs Unix (symlinks, permissions) must carry `#[cfg(unix)]`, which the seam's guard test allows.
 
 ## Building on Windows
 
@@ -66,16 +69,19 @@ The commands above work unchanged (first done on an aarch64 Arch Linux VM under 
 | Database | `Db::open_in_memory()` in [db.rs](../../src/db.rs) tests | Each test gets its own media temp dir |
 | Translations | `i18n::tests` in [i18n.rs](../../src/i18n.rs) | Every `t!` key in every language, placeholders, no duplicates or unused keys ([i18n](i18n.md#change-safely)) |
 | Video | [tests/video.rs](../../tests/video.rs) | `harness = false` in `Cargo.toml`: the players live on the main thread (AVFoundation's run loop; on Windows a COM STA pumping messages, like GPUI's; on Linux it only polls) |
+| Benchmarks | [perf.rs](../../src/perf.rs) (`#[cfg(test)] mod perf`) | `#[ignore]` `perf_` tests on generated data, never run by a plain `cargo test`; `qa.py bench` runs them in release and compares with this machine's records. Renaming a metric or changing a generator starts its history over |
+| End to end | [app.py](../../.agents/skills/quality/app.py) over the QA channel ([qa.rs](../../src/qa.rs)) | `qa.py e2e`: scripted scenarios in the real app on scratch libraries, asserting on its `state.json` ([E2E.md](../../.agents/skills/quality/E2E.md)) |
 
 - The video test makes a clip with `ffmpeg`. Without it the test prints `video: skipped` and passes; say so when reporting.
 - On Windows it drives Media Foundation: first frame, copied pixels (opaque, not black), looping, play once, pause, seek, end, replay, lengths, failing on garbage and missing files. It also prints `video: skipped` when Media Foundation or a video-capable Direct3D device is missing (Windows Server, N editions, some VMs), and plays sound only where a sound device exists (CI runners have none: `video: audio not played here`). There it plays an audio file once (waiting for it to load first: opening the device takes up to 2 s), replays, pauses and seeks it, plays a video with sound to its end, loops audio and drops it mid-play; the tones are short and quiet, but whoever runs it hears them. Check CI's log for which ran.
 - On Linux it drives GStreamer through the same steps (copies at three sizes), always with sound (into a silent sink where there is no device), plus a looping video with sound, an HLS playlist that must connect nowhere, and two reruns of itself with fewer plugins (base and MP4 only: no decoder; none: no GStreamer). It prints `video: skipped` without GStreamer's base plugins. It takes about 25 s.
-- Nothing tests drawing. For UI or output changes, run the app and look, and say in the handoff whether you did.
+- No test asserts pixels. For UI or output changes, drive the app (`app.py start`, `send`, `state`, `shot`: [E2E.md](../../.agents/skills/quality/E2E.md)) and read what is live, take a screenshot only for layout or looks, and say in the handoff whether you did.
+- `WORSHIP_BADI_QA=<folder>` turns the QA channel on ([qa.rs](../../src/qa.rs)'s module comment is the protocol); `app.py` sets it with a scratch library. The framework (`qa.py`, `app.py`, the channel) is verified on macOS only; E2E.md lists the first checks on Windows and Linux.
 
 ## Formatting and lint
 
 - **Do not run `cargo fmt`.** There is no rustfmt config and the code is hand-formatted at about 120 columns; rustfmt would rewrite nearly every file. Format only the lines you touch, like the code around them.
-- Clippy with default lints must stay at zero warnings, tests and examples included (`--all-targets`).
+- Clippy with default lints must stay at zero warnings, tests and examples included (`--all-targets`). Run it with `-- -D warnings`: without it clippy exits 0 on warnings, and only CI failed on them.
 
 ## Logs while debugging
 
@@ -83,7 +89,7 @@ The commands above work unchanged (first done on an aarch64 Arch Linux VM under 
 
 ## Project skills
 
-Rule in [AGENTS.md](../../AGENTS.md#project-skills). Current skills live in `.agents/skills/`; `.claude/skills/` holds symlinks to them.
+Rule in [AGENTS.md](../../AGENTS.md#project-skills). Current skills live in `.agents/skills/`; `.claude/skills/` holds symlinks to them. `quality` keeps its records (`records/<machine-id>.jsonl`, one per machine) in git and its scratch output in `target/qa/`.
 
 ## Landing page
 

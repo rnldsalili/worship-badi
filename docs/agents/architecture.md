@@ -14,6 +14,7 @@ Read when: startup, windows, app-wide state, how a change reaches the output, lo
 | Settings window | [settings/mod.rs](../../src/settings/mod.rs) | General options, song usage export, Library page ([library-files](../features/library-files.md)), theme editor page |
 | Diagnostics | [diag.rs](../../src/diag.rs) | Panic hook and `log` backend writing local files |
 | Operating system | [platform/](../../src/platform/mod.rs) | The only code that calls the OS: dates, times, locale, window tweaks, PDF pages, relaunch ([platform](platform.md)) |
+| QA channel | [qa.rs](../../src/qa.rs) | Off unless `WORSHIP_BADI_QA` names a folder: a test driver's command lines in, the app's state out ([driver](../../.agents/skills/quality/E2E.md)) |
 | Command URLs | [command_url.rs](../../src/command_url.rs), `on_open_urls` and `claim_instance` in [main.rs](../../src/main.rs) | `worshipbadi://` URLs from macOS, a launch argument, or a later launch on Windows or Linux, parsed and run by the operator ([operator-access](../features/operator-access.md)) |
 
 ## Flow / state
@@ -25,7 +26,8 @@ Read when: startup, windows, app-wide state, how a change reaches the output, lo
 5. `Library` is set as a GPUI global **before any window opens**; every window and `settings::apply_appearance` read it. `i18n::apply` then picks the interface language and sets the menu bar ([i18n](i18n.md#choosing-the-language)). The operator window's build closure starts automatic backups (`settings::start_auto_backups`, first check 10 s later; [library-files](../features/library-files.md#automatic-backups)) and the inbox check (`inbox::start`, 1 s later, then every 2 minutes; [packages](../features/packages.md#inbox)).
 6. The operator owns one `Entity<Live>`. Showing a slide replaces it and notifies; the operator passes it through each output's look into that output window's own `Live`, which redraws ([outputs](../features/outputs.md)).
 7. `worshipbadi://` URLs: the launch's own arguments, `on_open_urls` (macOS, registered before `run`) and later launches (Windows and Linux, through `claim_instance`) all go down one channel; a task drains it into `Operator::open_url` once the operator window has opened, and an empty list activates the window. Only the bundled macOS app and the Windows installer register the scheme (Linux: not yet).
-8. Settings and theme edits: save to the `Db` first, then update the `Prefs` entity and `cx.notify()`. The operator observes `Prefs` and restyles the loaded item and the live slide in place. It reloads the song list only when `Db::song_writes` moved (any `save_song`, `delete_song` or `delete_theme`, from any window), which is how a song import or a duplicate merge from Settings reaches it; a slider tick does not.
+8. **QA channel:** `qa::from_env()` runs first in `main`; with a channel, `Qa::start` starts it in the operator window's build closure and its lines go through `Operator::run_command`, as URLs do. A driven app skips `cx.activate(true)` at launch, so it never takes its user's keyboard, unless `WORSHIP_BADI_QA_FRONT` is set. Unset, nothing runs. The state comes from `Operator::qa_state`; a new field goes in `qa::State`, the table at the top of `qa.rs` and `state_keys_are_the_protocol`, since the driver reads those names.
+9. Settings and theme edits: save to the `Db` first, then update the `Prefs` entity and `cx.notify()`. The operator observes `Prefs` and restyles the loaded item and the live slide in place. It reloads the song list only when `Db::song_writes` moved (any `save_song`, `delete_song` or `delete_theme`, from any window), which is how a song import or a duplicate merge from Settings reaches it; a slider tick does not.
 
 ## Current contracts
 
@@ -38,7 +40,7 @@ Read when: startup, windows, app-wide state, how a change reaches the output, lo
 
 - Panics append a backtrace, app version and OS version (`platform::os_version`) to `crash.log`; `log::error!` (from the app and GPUI) appends to `errors.log`. Both live beside the library file.
 - A log over 1 MB at startup is renamed to `.log.old`. Only `Error` level is recorded.
-- Nothing is uploaded. Keep it that way ([AGENTS.md](../../AGENTS.md)).
+- Nothing is uploaded. Keep it that way ([AGENTS.md](../../AGENTS.md)). `qa.py check` fails when an HTTP/TLS crate would be built for macOS, Windows or Linux; today such crates are in `Cargo.lock` only for wasm32, through `gpui-kit-assets`. The QA channel reads and writes local files only.
 - **Speech:** the Sermon Listener's recognizer is on-device only (`requiresOnDeviceRecognition`; a language without an on-device model is refused, never sent to a server) and keeps audio and transcripts in memory only, never in logs or files ([listener](../features/listener.md#privacy-contracts)).
 
 ## Change safely
