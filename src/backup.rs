@@ -284,12 +284,12 @@ fn refused(name: &str) -> anyhow::Error {
 }
 
 /// The folder and file names of the zip entry `name`, or None for macOS metadata to skip. An
-/// error for a name that is absolute, has a drive letter, a backslash or a `.`/`..` part.
+/// error for a name that is absolute, has a backslash, or a part that is `.`, `..` or starts with a
+/// drive letter: on Windows, joining "D:" or "D:x" to a folder replaces it, wherever it comes.
 fn entry_parts(name: &str) -> Result<Option<Vec<&str>>> {
     let parts: Vec<&str> = name.strip_suffix('/').unwrap_or(name).split('/').collect();
-    let first = parts[0].as_bytes();
-    let drive = first.len() >= 2 && first[0].is_ascii_alphabetic() && first[1] == b':';
-    if drive || name.contains('\\') || parts.iter().any(|p| p.is_empty() || *p == "." || *p == "..") {
+    let drive = |p: &str| p.len() >= 2 && p.as_bytes()[0].is_ascii_alphabetic() && p.as_bytes()[1] == b':';
+    if name.contains('\\') || parts.iter().any(|&p| p.is_empty() || p == "." || p == ".." || drive(p)) {
         return Err(refused(name));
     }
     let last = parts[parts.len() - 1];
@@ -984,7 +984,11 @@ mod tests {
     fn unzip_refuses_unsafe_names_and_links() {
         let base = temp("unsafe");
         let zip = base.join("bad.zip");
-        for name in ["../evil.txt", "a/../../evil.txt", "/etc/evil", "C:/evil.txt", "c:evil.txt", "a\\..\\evil.txt", "a//b", "./a"] {
+        // On Windows, joining "D:" or "D:x" replaces the folder: refused wherever it is in the name.
+        let names = ["../evil.txt", "a/../../evil.txt", "/etc/evil", "C:/evil.txt", "c:evil.txt", "a/C:/evil.txt", "a/d:evil.txt",
+            "a\\..\\evil.txt", "a//b", "./a"];
+        for name in names {
+            assert!(entry_parts(name).is_err(), "{name}");
             crafted(&zip, &[("ok.txt", Some(b"fine")), (name, Some(b"evil"))]);
             let e = unzip(&zip, &base.join("out"), 1 << 20, 100).err().unwrap_or_else(|| panic!("{name} accepted"));
             assert!(e.to_string().contains("leads outside"), "{name}: {e:#}");
@@ -1362,7 +1366,9 @@ mod tests {
         fs::create_dir_all(folder.join(MIRROR))?;
         fs::write(folder.join(MIRROR).join("0123456789abcdef"), "x")?;
         let db = Db::open(&base.join("live/library.db"))?;
-        for (path, object) in [("../evil.txt", "0123456789abcdef"), ("ok.txt", "../../etc/hosts"), ("ok.txt", "0123456789ABCDEF")] {
+        let bad = [("../evil.txt", "0123456789abcdef"), ("C:/evil.txt", "0123456789abcdef"), ("a/D:evil.txt", "0123456789abcdef"),
+            ("ok.txt", "../../etc/hosts"), ("ok.txt", "0123456789ABCDEF")];
+        for (path, object) in bad {
             let list = MediaList { folders: vec![], files: vec![Mirrored { path: path.into(), size: 1, modified: None, object: object.into() }] };
             let zip = folder.join(format!("{AUTO_PREFIX}2020-01-01 0900.zip"));
             snapshot(&db).zip_with(&zip, Some(&list))?;
