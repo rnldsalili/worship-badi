@@ -77,6 +77,8 @@ pub struct OutputView {
     by_hand: Option<ByHand>,
     /// The text, message and captions as views of their own, made at the first draw.
     parts: Option<Parts>,
+    /// The `Live` entity that feeds this output, which names it in `Cued`.
+    feed: EntityId,
 }
 
 /// Parts of an output that GPUI draws again only when the output notifies them (a change they show)
@@ -91,14 +93,41 @@ struct Parts {
 impl Parts {
     fn new(cx: &mut Context<OutputView>) -> Self {
         let view = cx.weak_entity();
-        let mut part = |kind| cx.new(|_| Part { kind, view: view.clone() });
-        Self { text: part(PartKind::Text), message: part(PartKind::Message), captions: part(PartKind::Captions) }
+        let mut part = |kind| cx.new(|_| Part { kind, view: view.clone(), drawn: None });
+        let (text, message, captions) = (part(PartKind::Text), part(PartKind::Message), part(PartKind::Captions));
+        let parts = Self { text, message, captions };
+        // A new cue is laid out unseen (`Part::render`), so Go finds its lines shaped and its glyphs drawn.
+        let text = parts.text.downgrade();
+        cx.observe_global::<Cued>(move |_, cx| _ = text.update(cx, |_, cx| cx.notify())).detach();
+        parts
     }
 }
 
 struct Part {
     kind: PartKind,
     view: WeakEntity<OutputView>,
+    /// The text part's slide as it drew it last: the cue is laid out only once that is on screen.
+    drawn: Option<SharedString>,
+}
+
+/// What Go shows next (`cue`): as the operator's NEXT shows it, and through each output's look.
+struct Cued {
+    next: Option<Live>,
+    /// By the `Live` entity that feeds the output (`OutputView::feed`).
+    outputs: Vec<(EntityId, Live)>,
+}
+
+impl Global for Cued {}
+
+/// `next` is what Go shows next (None: nothing); `outputs` makes it as each output draws it, by the `Live` entity
+/// feeding that output. Each output lays that text out unseen once it is at rest, so the first frame of Go finds
+/// its lines shaped and its glyphs drawn instead of making them, which cost a slide never shown before 5 to 15 ms.
+pub fn cue(next: Option<&Live>, outputs: impl FnOnce(&Live, &App) -> Vec<(EntityId, Live)>, cx: &mut App) {
+    if cx.try_global::<Cued>().map_or(next.is_none(), |c| c.next.as_ref() == next) {
+        return;
+    }
+    let outputs = next.map_or_else(Vec::new, |next| outputs(next, cx));
+    cx.set_global(Cued { next: next.cloned(), outputs });
 }
 
 #[derive(Clone, Copy)]
@@ -176,7 +205,7 @@ impl OutputView {
             cx.notify();
         })
         .detach();
-        let shown = live.read(cx).clone();
+        let (shown, feed) = (live.read(cx).clone(), live.entity_id());
         let view = cx.entity_id();
         media::on_air(view, shown.media.clone(), cx);
         cx.on_release(move |_, cx| media::output_closed(view, cx)).detach();
@@ -197,6 +226,7 @@ impl OutputView {
             clear,
             by_hand: None,
             parts: None,
+            feed,
         }
     }
 
@@ -662,11 +692,22 @@ impl Render for Part {
                     window.request_animation_frame();
                 }
                 let new = this.arrival(cx.reduce_motion());
-                root.children(this.leaving.iter().map(|l| {
-                    let moment = Moment { gone: progress(l.start, l.length), ..l.moment };
-                    layer(render_text_at(&l.live, size, window, moment))
-                }))
-                .child(layer(render_text_at(&this.shown, size, window, new)))
+                let at_rest = this.arriving.is_none() && this.leaving.is_empty();
+                let settled = self.drawn.as_ref() == Some(&this.shown.text);
+                if !settled {
+                    // One more frame lays out the cue once this slide is up (with a fade, the fade's last).
+                    self.drawn = Some(this.shown.text.clone());
+                    window.request_animation_frame();
+                }
+                // Not in the frame that brings a slide in: that one is to be quick.
+                let cued = cx.try_global::<Cued>().and_then(|c| c.outputs.iter().find(|(feed, _)| *feed == this.feed));
+                let warm = cued.map(|(_, c)| c).filter(|c| at_rest && settled && c.text != this.shown.text);
+                root.children(warm.map(|c| layer(render_text_at(c, size, window, Moment::REST)).opacity(0.)))
+                    .children(this.leaving.iter().map(|l| {
+                        let moment = Moment { gone: progress(l.start, l.length), ..l.moment };
+                        layer(render_text_at(&l.live, size, window, moment))
+                    }))
+                    .child(layer(render_text_at(&this.shown, size, window, new)))
             }
             PartKind::Message => {
                 let t = this.prev_message.as_ref().map_or(1.0, |(_, start)| progress(*start, FADE));
@@ -1570,6 +1611,7 @@ mod tests {
             clear: false,
             by_hand: None,
             parts: None,
+            feed: gpui_kit::EntityId::from(0),
         };
         // "one" is replaced well into its arrival: it leaves from there, not from its place at full strength.
         let at = view.arrival(false);

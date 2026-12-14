@@ -1571,6 +1571,7 @@ impl Operator {
         // What Go shows next (a cue, a loaded item's first slide, the next item's): its picture is
         // decoded for the outputs now, so it goes up sharp in the first frame.
         crate::media::warm(next.media.as_deref(), cx);
+        self.cue_outputs((!nothing_next).then_some(&next), cx);
         let open = self.output_open(cx);
         let live_slide = render_slide_as(&live, preview, Motion::Preview, window, cx);
         let next_slide = render_slide_as(&next, preview, Motion::Next, window, cx);
