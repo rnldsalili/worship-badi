@@ -392,8 +392,7 @@ pub fn render_message(m: &Message, size: Size<Pixels>, window: &mut Window, cx: 
         .text_size(px(text_size))
         .line_height(relative(1.25));
     let band = if m.style.ticker && !cx.reduce_motion() {
-        let line: SharedString = m.text.split_whitespace().collect::<Vec<_>>().join(" ").into();
-        let text_w = text_width(&line, text_size, window);
+        let (line, text_w) = ticker_line(&m.text, text_size, window);
         let x = ticker_x(m.since.elapsed().as_secs_f32(), w * m.style.speed / 100., w, text_w);
         window.request_animation_frame();
         band.h(px(text_size * 1.25 + 2. * pad))
@@ -443,6 +442,30 @@ pub fn render_captions(c: &Captions, message: Option<&Message>, size: Size<Pixel
             div().px(px(pad)).bg(black().opacity(c.style.opacity)).whitespace_nowrap().child(line)
         }));
     div().size_full().relative().child(column)
+}
+
+/// The ticker's text on one line and its width at `size` px, worked out once rather than every frame.
+fn ticker_line(text: &SharedString, size: f32, window: &Window) -> (SharedString, f32) {
+    type Line = (SharedString, u32, SharedString, f32);
+    thread_local! {
+        /// The last few, as (text, size, line, width): an output and the LIVE preview each have one.
+        static LINES: std::cell::RefCell<Vec<Line>> = const { std::cell::RefCell::new(vec![]) };
+    }
+    let found = |lines: &Vec<Line>| {
+        lines.iter().find(|l| l.0 == *text && l.1 == size.to_bits()).map(|l| (l.2.clone(), l.3))
+    };
+    if let Some(hit) = LINES.with_borrow(found) {
+        return hit;
+    }
+    let line: SharedString = text.split_whitespace().collect::<Vec<_>>().join(" ").into();
+    let width = text_width(&line, size, window);
+    LINES.with_borrow_mut(|lines| {
+        if lines.len() == 4 {
+            lines.remove(0);
+        }
+        lines.push((text.clone(), size.to_bits(), line.clone(), width));
+    });
+    (line, width)
 }
 
 /// Width in px of `text` on one line, `size` px tall, in the band's font.
