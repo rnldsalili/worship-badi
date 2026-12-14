@@ -565,7 +565,7 @@ mod tests {
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "theme_id", "theme_name", "media", "message",
             "overlay", "hide_background", "captions", "outputs", "outputs_open", "stage_open", "settings_open",
-            "remote_url", "remote_screens", "remote_phones", "output_renders", "transition_frames", "transition_ms",
+            "remote_url", "remote_screens", "remote_phones", "sermon_timer", "service_timer", "stage_message", "output_renders", "transition_frames", "transition_ms",
             "transition_max_gap_ms",
         ];
         expected.sort_unstable();
