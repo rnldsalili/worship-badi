@@ -210,6 +210,9 @@ pub fn parse(buf: &[u8]) -> Parse<'_> {
             });
         } else if name.eq_ignore_ascii_case("content-type") {
             request.json = value.split(';').next().is_some_and(|t| t.trim().eq_ignore_ascii_case("application/json"));
+        } else if name.eq_ignore_ascii_case("transfer-encoding") {
+            // No page sends one; where its body ends is how requests get smuggled.
+            return Parse::Bad(400);
         } else if name.eq_ignore_ascii_case("content-length") {
             // Digits only, once: a sign, a space or a second length is how requests get smuggled.
             let digits = !value.is_empty() && value.len() <= 9 && value.bytes().all(|b| b.is_ascii_digit());
@@ -261,9 +264,9 @@ pub fn reply(parsed: Parse) -> Reply {
         _ => return Reply::Bytes(status_only(405)),
     }
     let page = |page: fn(&Pages) -> &Page| {
-        let pages = pages();
+        let pages = pages(&rust_i18n::locale());
         let page = page(&pages);
-        Reply::Bytes(file("text/html; charset=utf-8", &page.html, page.gz.as_deref(), page.tag, &request))
+        Reply::Bytes(file("text/html; charset=utf-8", &page.html, page.gz.as_deref(), page.tag, &request, false))
     };
     match path {
         "/" => page(|p| &p.chooser),
@@ -279,7 +282,7 @@ pub fn reply(parsed: Parse) -> Reply {
             page(|p| &p.remote)
         }
         path => match FILES.iter().position(|f| f.0 == path) {
-            Some(ix) => Reply::Bytes(file(FILES[ix].1, FILES[ix].2, gzipped(ix), TAGS[ix], &request)),
+            Some(ix) => Reply::Bytes(file(FILES[ix].1, FILES[ix].2, gzipped(ix), TAGS[ix], &request, true)),
             None => Reply::Bytes(status_only(404)),
         },
     }
@@ -318,17 +321,21 @@ fn gzip(bytes: &[u8]) -> Option<Vec<u8>> {
     out.finish().ok()
 }
 
-/// The pages in the language showing now: filled in at its first request, then kept for the run (one set per
-/// language used, so a few at most).
-fn pages() -> Arc<Pages> {
+/// The pages in `lang` (the language showing now): filled in at its first request, then kept for the run (one set
+/// per language used, so a few at most). Everything is made in `lang`, never the locale read again, which the main
+/// thread may have changed meanwhile: what is kept under a language is in it.
+fn pages(lang: &str) -> Arc<Pages> {
     static PAGES: Mutex<Vec<(String, Arc<Pages>)>> = Mutex::new(vec![]);
-    let lang = rust_i18n::locale().to_string();
     let mut cache = PAGES.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some((_, pages)) = cache.iter().find(|(l, _)| *l == lang) {
+    if let Some((_, pages)) = cache.iter().find(|(l, _)| l == lang) {
         return pages.clone();
     }
-    let pages = Arc::new(Pages { chooser: Page::new(chooser_page()), stage: Page::new(stage_page()), remote: Page::new(remote_page()) });
-    cache.push((lang, pages.clone()));
+    let pages = Arc::new(Pages {
+        chooser: Page::new(chooser_page(lang)),
+        stage: Page::new(stage_page(lang)),
+        remote: Page::new(remote_page(lang)),
+    });
+    cache.push((lang.to_string(), pages.clone()));
     pages
 }
 
@@ -367,20 +374,20 @@ pub fn event(name: &str, data: &str) -> Vec<u8> {
 }
 
 /// The stage page with the language and the words it needs (`PAGE_WORDS`).
-fn stage_page() -> String {
-    let words = PAGE_WORDS.iter().map(|&key| (key.to_string(), t!(key).into_owned().into())).collect();
-    fill(STAGE_HTML, &t!("Stage display"), words)
+fn stage_page(lang: &str) -> String {
+    let words = PAGE_WORDS.iter().map(|&key| (key.to_string(), t!(key, locale = lang).into_owned().into())).collect();
+    fill(STAGE_HTML, &t!("Stage display", locale = lang), words, lang)
 }
 
 /// The phone remote with its words: every `t('…')` in its scripts, so a tab's new words need no line here.
-fn remote_page() -> String {
+fn remote_page(lang: &str) -> String {
     static WORDS: OnceLock<Vec<String>> = OnceLock::new();
     let words = WORDS
         .get_or_init(remote_words)
         .iter()
-        .map(|key| (key.clone(), t!(key.as_str()).into_owned().into()))
+        .map(|key| (key.clone(), t!(key.as_str(), locale = lang).into_owned().into()))
         .collect();
-    fill(REMOTE_HTML, &t!("Remote"), words)
+    fill(REMOTE_HTML, &t!("Remote", locale = lang), words, lang)
 }
 
 /// The keys the phone remote's scripts look up: `remote.js` and the tabs'.
@@ -421,21 +428,20 @@ pub fn script_words(js: &str) -> Vec<String> {
 }
 
 /// `/`: which page this device is for. Opened on TVs, so no script but the arrow keys'.
-fn chooser_page() -> String {
-    fill(CHOOSER_HTML, "Worship Badi", serde_json::Map::new())
-        .replace("{{stage}}", &escape(&t!("Stage screen")))
-        .replace("{{stage_help}}", &escape(&t!("The words and timers for the band and the preacher")))
-        .replace("{{remote}}", &escape(&t!("Remote")))
-        .replace("{{remote_help}}", &escape(&t!("Run the slides from this phone")))
+fn chooser_page(lang: &str) -> String {
+    fill(CHOOSER_HTML, "Worship Badi", serde_json::Map::new(), lang)
+        .replace("{{stage}}", &escape(&t!("Stage screen", locale = lang)))
+        .replace("{{stage_help}}", &escape(&t!("The words and timers for the band and the preacher", locale = lang)))
+        .replace("{{remote}}", &escape(&t!("Remote", locale = lang)))
+        .replace("{{remote_help}}", &escape(&t!("Run the slides from this phone", locale = lang)))
 }
 
 /// A page with its language, title and `words` (in a JSON `<script>` its script reads).
-fn fill(html: &str, title: &str, words: serde_json::Map<String, serde_json::Value>) -> String {
-    let lang = rust_i18n::locale().to_string();
+fn fill(html: &str, title: &str, words: serde_json::Map<String, serde_json::Value>, lang: &str) -> String {
     let config = serde_json::json!({ "v": VERSION, "lang": lang, "t": words });
     // Inside <script type="application/json">: no `</script>` may end it early.
     let config = config.to_string().replace('<', "\\u003c");
-    let html = html.replace("{{lang}}", &lang).replace("{{title}}", &escape(title)).replace("{{config}}", &config);
+    let html = html.replace("{{lang}}", lang).replace("{{title}}", &escape(title)).replace("{{config}}", &config);
     html.replace("{{v}}", &VERSION.to_string())
 }
 
@@ -471,18 +477,18 @@ fn reason(status: u16) -> &'static str {
     }
 }
 
-/// A file, gzipped when the browser takes it, or 304 when the browser's copy is the same. A file asked for with
-/// this build's `?v=` (the pages name theirs so) is kept by the browser for good: a new build is a new address.
-/// Anything else, the pages above all, is `no-cache`: the browser asks each time, so an update of the app is never
+/// A file, gzipped when the browser takes it, or 304 when the browser's copy is the same. A `versioned` file (a
+/// script, style or picture, not a page) asked for with this build's `?v=` (the pages name theirs so) is kept by the
+/// browser for good: a new build is a new address. Anything else, the pages above all, is `no-cache`: the browser asks each time, so an update of the app is never
 /// hidden behind an old copy, and the ETag keeps asking cheap.
-fn file(kind: &str, body: &[u8], gz: Option<&[u8]>, tag: u64, request: &Request) -> Answer {
+fn file(kind: &str, body: &[u8], gz: Option<&[u8]>, tag: u64, request: &Request, versioned: bool) -> Answer {
     let (body, tag, coding) = match gz.filter(|_| request.gzip) {
         Some(gz) => (gz, format!("\"{tag:016x}g\""), "Content-Encoding: gzip\r\n"),
         None => (body, format!("\"{tag:016x}\""), ""),
     };
     let vary = if gz.is_some() { "Vary: Accept-Encoding\r\n" } else { "" };
     let version = VERSION.to_string();
-    let cache = match request.query_version == Some(version.as_str()) {
+    let cache = match versioned && request.query_version == Some(version.as_str()) {
         true => "max-age=31536000, immutable",
         false => "no-cache",
     };
@@ -681,7 +687,8 @@ Content-Length: 15\r\n\r\n{\"cmd\":\"next\"}";
         assert_eq!(post(&format!("{json}Content-Length: 15\r\n")), Reply::Command { pin: None, length: 15 });
         // A form a page on another site could send without asking: refused before its PIN is looked at.
         assert!(text(post("Content-Type: text/plain\r\nX-Pin: 1\r\nContent-Length: 15\r\n")).starts_with("HTTP/1.1 415 "));
-        assert!(text(post(&format!("{json}X-Pin: 1\r\nTransfer-Encoding: chunked\r\n"))).starts_with("HTTP/1.1 411 "));
+        assert!(text(post(&format!("{json}X-Pin: 1\r\n"))).starts_with("HTTP/1.1 411 "));
+        assert!(text(post(&format!("{json}X-Pin: 1\r\nTransfer-Encoding: chunked\r\n"))).starts_with("HTTP/1.1 400 "));
         let big = format!("{json}X-Pin: 1\r\nContent-Length: {}\r\n", MAX_BODY + 1);
         assert!(text(post(&big)).starts_with("HTTP/1.1 413 "));
         assert_eq!(post(&format!("{json}Content-Length: {MAX_BODY}\r\n")), Reply::Command { pin: None, length: MAX_BODY });
@@ -704,7 +711,13 @@ Content-Length: 15\r\n\r\n{\"cmd\":\"next\"}";
     /// Filled in and hashed once per language, not at each request.
     #[test]
     fn a_page_is_made_once() {
-        assert!(std::sync::Arc::ptr_eq(&super::pages(), &super::pages()));
+        let pages = super::pages(&rust_i18n::locale());
+        assert!(std::sync::Arc::ptr_eq(&pages, &super::pages(&rust_i18n::locale())));
+        // Made in the language it is kept under, whatever the locale showing (tests run in English).
+        let spanish = super::pages("es");
+        let page = String::from_utf8_lossy(&spanish.remote.html).into_owned();
+        assert!(page.contains(r#"lang="es""#) && page.contains("Bloqueado por el operador") && page.contains(r#""lang":"es""#));
+        assert!(!String::from_utf8_lossy(&pages.remote.html).contains("Bloqueado por el operador"));
         assert_eq!(super::TAGS[0], super::fnv(super::FILES[0].2, 0xcbf2_9ce4_8422_2325));
     }
 
@@ -720,7 +733,8 @@ Content-Length: 15\r\n\r\n{\"cmd\":\"next\"}";
         };
         let (head, _) = with(&format!("/remote.js?v={VERSION}"), "");
         assert!(head.contains("Cache-Control: max-age=31536000, immutable\r\n"), "{head}");
-        for old in ["/remote.js?v=1", "/remote.js"] {
+        // A page is never kept: its address stays the same across builds, whatever its query says.
+        for old in ["/remote.js?v=1", "/remote.js", &format!("/stage?v={VERSION}"), &format!("/remote?v={VERSION}")] {
             assert!(with(old, "").0.contains("Cache-Control: no-cache\r\n"), "{old}");
         }
         let gzip = "Accept-Encoding: gzip, deflate, br\r\n";

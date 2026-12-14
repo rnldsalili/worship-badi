@@ -31,6 +31,11 @@ const MAX_CONNECTIONS: usize = 64;
 const RESERVED: usize = 16;
 /// One address's connections at once: a page load's parallel requests (a browser opens 6) and a couple of streams.
 const PER_ADDRESS: usize = 10;
+/// The same for an address signed in, which may be several phones behind one router. Chromium holds 2 per phone (its
+/// stream, its taps' connection, kept `IDLE_TRUSTED`) and 3 while its page loads: 9 phones and one loading fit, as
+/// before connections were kept.
+const PER_TRUSTED: usize = 24;
+const _: () = assert!(PER_TRUSTED >= 9 * 2 + 3);
 /// Connections from addresses not signed in that are still sending their request's head.
 const MAX_READING: usize = 16;
 /// Connections being answered 503 at once; past it one is closed with nothing said.
@@ -40,14 +45,16 @@ const READ_TIMEOUT: Duration = Duration::from_secs(5);
 /// A connection kept open after an answer waits this long for the next request's head: long enough for a page's files
 /// one after another, not to hold a connection for a device that isn't signed in.
 const IDLE: Duration = if cfg!(test) { Duration::from_millis(300) } else { Duration::from_secs(5) };
-/// The same for an address signed in (`Hub::trusted`): a phone's taps a minute apart each find the connection open.
+/// The same for a connection that carried a command from an address signed in (`Hub::trusted`): a phone's taps a
+/// minute apart each find the connection open. Its page loads' connections keep `IDLE`, so they don't fill
+/// `PER_ADDRESS` for a minute.
 const IDLE_TRUSTED: Duration = Duration::from_secs(60);
 /// Requests on one connection; the last answer closes it.
 const MAX_REQUESTS: usize = 100;
 /// A screen that takes longer than this to take what was sent is dropped (its page reconnects).
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 /// A ping this often keeps a quiet stream open and the page's watchdog fed: one timer for every stream (`ping`).
-const KEEPALIVE: Duration = Duration::from_secs(10);
+const KEEPALIVE: Duration = if cfg!(test) { Duration::from_secs(1) } else { Duration::from_secs(10) };
 /// A phone's command the main thread hasn't answered by then is answered `busy`, and not run later.
 pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -337,7 +344,7 @@ impl Admission {
     fn admit(&mut self, from: IpAddr, trusted: bool) -> bool {
         let mine = self.by_address.get(&from).copied().unwrap_or(0);
         let shared = trusted || (self.untrusted < MAX_CONNECTIONS - RESERVED && self.reading < MAX_READING);
-        if self.open >= MAX_CONNECTIONS || mine >= PER_ADDRESS || !shared {
+        if self.open >= MAX_CONNECTIONS || mine >= if trusted { PER_TRUSTED } else { PER_ADDRESS } || !shared {
             return false;
         }
         self.open += 1;
@@ -418,19 +425,18 @@ async fn within<T>(limit: Duration, future: impl Future<Output = T>) -> Option<T
     .await
 }
 
-/// Answers requests one after another, kept open between them for `IDLE` (`IDLE_TRUSTED` once the address is signed
-/// in), at most `MAX_REQUESTS`; an event stream keeps it for good. Requests sent ahead (pipelined) wait in `buf`.
+/// Answers requests one after another, kept open between them for `IDLE` (`IDLE_TRUSTED` once it has carried a
+/// command and the address is signed in: a phone's taps, not its page loads), at most `MAX_REQUESTS`; an event stream
+/// keeps it for good. Requests sent ahead (pipelined) wait in `buf`.
 async fn connection(mut stream: TcpStream, from: IpAddr, open: Open) {
     let hub = &open.hub;
     // Each event is one small write: send it now, not after the next one.
     _ = stream.set_nodelay(true);
     let mut buf = Vec::with_capacity(1024);
+    let mut taps = false;
+    let idle = |taps: bool| if taps && hub.borrow().trusted(from) { IDLE_TRUSTED } else { IDLE };
     for served in 1..=MAX_REQUESTS {
-        let wait = match served {
-            1 => READ_TIMEOUT,
-            _ if hub.borrow().trusted(from) => IDLE_TRUSTED,
-            _ => IDLE,
-        };
+        let wait = if served == 1 { READ_TIMEOUT } else { idle(taps) };
         let Some(Some((reply, close))) = within(wait, request(&mut stream, &mut buf)).await else { return };
         open.headed();
         let answer = match reply {
@@ -440,11 +446,14 @@ async fn connection(mut stream: TcpStream, from: IpAddr, open: Open) {
                 true => None,
                 false => Some(http::json(401, r#"{"ok":false,"error":"key"}"#)),
             },
-            Reply::Command { pin, length } => Some(phone_command(&mut stream, from, hub, pin, length, &mut buf).await),
+            Reply::Command { pin, length } => {
+                taps = true;
+                Some(phone_command(&mut stream, from, hub, pin, length, &mut buf).await)
+            }
             Reply::Bytes(answer) => Some(answer),
         };
         let Some(answer) = answer else { return events(stream, hub, from, true).await };
-        let keep = (served < MAX_REQUESTS && !answer.close && !close).then(|| if hub.borrow().trusted(from) { IDLE_TRUSTED } else { IDLE });
+        let keep = (served < MAX_REQUESTS && !answer.close && !close).then(|| idle(taps));
         if !matches!(within(WRITE_TIMEOUT, stream.write_all(&answer.bytes(keep))).await, Some(Ok(()))) {
             return;
         }
@@ -470,8 +479,10 @@ async fn request(stream: &mut TcpStream, buf: &mut Vec<u8>) -> Option<(Reply, bo
         match http::parse(buf) {
             Parse::Partial => {}
             Parse::Done(request) => {
-                let (head, close) = (request.head, request.close);
+                let (head, close, body) = (request.head, request.close, request.length.is_some_and(|n| n > 0));
                 let reply = http::reply(Parse::Done(request));
+                // A body only a command reads: after any other, the next request can't be found.
+                let close = close || body && !matches!(reply, Reply::Command { .. });
                 buf.drain(..head);
                 return Some((reply, close));
             }
@@ -577,7 +588,9 @@ async fn events(stream: TcpStream, hub: &Rc<RefCell<Hub>>, from: IpAddr, phone: 
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use super::{Admission, Asked, Counts, IDLE, MAX_CONNECTIONS, MAX_READING, MAX_REQUESTS, PER_ADDRESS, RESERVED, Server};
+    use super::{
+        Admission, Asked, Counts, IDLE, MAX_CONNECTIONS, MAX_READING, MAX_REQUESTS, PER_ADDRESS, PER_TRUSTED, RESERVED, Server,
+    };
     use futures::StreamExt as _;
     use futures::channel::mpsc::UnboundedReceiver;
     use std::io::{BufRead as _, BufReader, Read as _, Write as _};
@@ -679,8 +692,17 @@ pub(crate) mod tests {
         stream_at(port, &format!("/events?key={}", key(port)))
     }
 
-    /// The next event's name and data.
+    /// The next event's name and data, pings left out (`KEEPALIVE` is short under test).
     pub(crate) fn next_event(reader: &mut BufReader<TcpStream>) -> (String, String) {
+        loop {
+            let event = next_event_or_ping(reader);
+            if event.0 != "ping" {
+                return event;
+            }
+        }
+    }
+
+    fn next_event_or_ping(reader: &mut BufReader<TcpStream>) -> (String, String) {
         let (mut name, mut data, mut line) = (String::new(), String::new(), String::new());
         loop {
             line.clear();
@@ -697,13 +719,15 @@ pub(crate) mod tests {
         }
     }
 
-    /// The server closed `stream` with nothing more said: an end, or a reset, but not the read timing out.
+    /// The server closed `stream` with nothing more said (a stream's pings aside): an end, or a reset, but not the
+    /// read timing out.
     fn closed(stream: &mut TcpStream) {
         let mut rest = vec![];
         if let Err(error) = stream.read_to_end(&mut rest) {
             assert_eq!(error.kind(), std::io::ErrorKind::ConnectionReset, "{error}");
         }
-        assert!(rest.is_empty(), "{}", String::from_utf8_lossy(&rest));
+        let rest = String::from_utf8_lossy(&rest).replace(std::str::from_utf8(super::http::PING).unwrap(), "");
+        assert!(rest.is_empty(), "{rest}");
     }
 
     fn count(counts: &mut UnboundedReceiver<Counts>) -> Counts {
@@ -789,6 +813,121 @@ pub(crate) mod tests {
         assert!(started.elapsed() < IDLE + Duration::from_secs(1));
     }
 
+    /// Signing in keeps a minute only the connection that carries the phone's taps: the address's page loads, on
+    /// other connections, close after `IDLE` as before, so phones behind one address don't fill its share.
+    #[test]
+    fn only_a_connection_with_commands_is_kept_a_minute() {
+        let (server, _, _) = serve();
+        let mut taps = BufReader::new(open(&server));
+        write!(taps.get_mut(), "{}\r\n{{\"cmd\":\"hello\"}}", command_head(PIN, r#"{"cmd":"hello"}"#)).unwrap();
+        assert!(answer(&mut taps).contains("Keep-Alive: timeout=60\r\n"));
+        let mut files = BufReader::new(open(&server));
+        files.get_mut().write_all(b"GET /stage.css HTTP/1.1\r\n\r\n").unwrap();
+        let idle = format!("Keep-Alive: timeout={}\r\n", IDLE.as_secs());
+        let got = answer(&mut files);
+        assert!(got.contains(&idle), "{got}");
+        let started = std::time::Instant::now();
+        closed(files.get_mut());
+        assert!(started.elapsed() < IDLE + Duration::from_secs(1), "{:?}", started.elapsed());
+    }
+
+    /// A body nothing reads ends the connection with the first answer, so what it holds is never taken for a
+    /// second request: on a stream with a wrong key, with `Transfer-Encoding` (refused), or a command with both.
+    #[test]
+    fn a_body_left_unread_closes_the_connection() {
+        let (server, _, _) = serve();
+        let next = "GET /stage.css HTTP/1.1\r\n\r\n";
+        let cases = [
+            format!("GET /events?key=wrong HTTP/1.1\r\nContent-Length: {}\r\n\r\n{next}", next.len()),
+            format!("GET /stage.js HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n{next}"),
+            format!("{}Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n{next}", command_head(PIN, "0\r\n\r\n")),
+        ];
+        for case in cases {
+            let mut stream = open(&server);
+            stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            stream.write_all(case.as_bytes()).unwrap();
+            let mut all = vec![];
+            _ = stream.read_to_end(&mut all);
+            let all = String::from_utf8_lossy(&all);
+            assert!(all.matches("HTTP/1.1 ").count() == 1 && all.contains("Connection: close\r\n"), "{case}\n{all}");
+        }
+    }
+
+    /// The wait itself, not only its header: a signed-in phone's taps find their connection open past `IDLE`; a
+    /// command with a wrong PIN, from an address not signed in, doesn't.
+    #[test]
+    fn taps_find_their_connection_open_past_the_short_wait() {
+        let (server, _, _) = serve();
+        let hello = r#"{"cmd":"hello"}"#;
+        let mut taps = BufReader::new(open(&server));
+        write!(taps.get_mut(), "{}\r\n{hello}", command_head(PIN, hello)).unwrap();
+        assert!(answer(&mut taps).contains(r#""key":"#));
+        std::thread::sleep(IDLE + Duration::from_millis(300));
+        write!(taps.get_mut(), "{}\r\n{hello}", command_head(PIN, hello)).unwrap();
+        assert!(answer(&mut taps).contains(r#""key":"#), "past IDLE");
+        let (server, _, _) = serve();
+        let mut wrong = BufReader::new(open(&server));
+        write!(wrong.get_mut(), "{}\r\n{hello}", command_head("111111", hello)).unwrap();
+        assert!(answer(&mut wrong).starts_with("HTTP/1.1 401 "));
+        let started = std::time::Instant::now();
+        closed(wrong.get_mut());
+        assert!(started.elapsed() < IDLE + Duration::from_secs(1), "{:?}", started.elapsed());
+    }
+
+    /// Chromium signs in and opens the phone's stream on one connection: kept connections become streams.
+    #[test]
+    fn a_kept_connection_becomes_an_event_stream() {
+        let (server, mut counts, _) = serve();
+        let hello = r#"{"cmd":"hello"}"#;
+        let mut phone = BufReader::new(open(&server));
+        write!(phone.get_mut(), "GET /remote.css HTTP/1.1\r\n\r\n{}\r\n{hello}", command_head(PIN, hello)).unwrap();
+        answer(&mut phone);
+        let signed = answer(&mut phone);
+        let key = signed.split(r#""key":""#).nth(1).and_then(|k| k.split('"').next()).unwrap_or_else(|| panic!("{signed}"));
+        write!(phone.get_mut(), "GET /events?key={key} HTTP/1.1\r\n\r\n").unwrap();
+        let mut line = String::new();
+        while line != "retry: 2000\n" {
+            line.clear();
+            assert!(phone.read_line(&mut line).unwrap() > 0, "the stream ended before its first line");
+        }
+        assert_eq!(count(&mut counts), Counts { screens: 0, phones: 1 });
+        server.publish("service", "{\"n\":1}".into());
+        assert_eq!(next_event(&mut phone), ("service".into(), "{\"n\":1}".into()));
+        // A screen's too.
+        let mut screen = BufReader::new(open(&server));
+        screen.get_mut().write_all(b"GET /stage.css HTTP/1.1\r\n\r\nGET /events HTTP/1.1\r\n\r\n").unwrap();
+        answer(&mut screen);
+        assert_eq!(count(&mut counts), Counts { screens: 1, phones: 1 });
+        server.publish("stage", "{\"n\":2}".into());
+        assert_eq!(next_event(&mut screen), ("stage".into(), "{\"n\":2}".into()));
+    }
+
+    /// The PIN is checked per request: changed between two commands on one connection, the second is told so, and
+    /// the new PIN works on it at once.
+    #[test]
+    fn a_new_pin_between_two_commands_on_one_connection() {
+        let (server, _, _) = serve();
+        let hello = r#"{"cmd":"hello"}"#;
+        let mut taps = BufReader::new(open(&server));
+        write!(taps.get_mut(), "{}\r\n{hello}", command_head(PIN, hello)).unwrap();
+        let first = answer(&mut taps);
+        assert!(first.starts_with("HTTP/1.1 200 "), "{first}");
+        server.set_pin("654321".into());
+        // The server thread takes the new PIN between its other work: wait until it has.
+        let started = std::time::Instant::now();
+        let changed = loop {
+            write!(taps.get_mut(), "{}\r\n{hello}", command_head(PIN, hello)).unwrap();
+            let next = answer(&mut taps);
+            if !next.starts_with("HTTP/1.1 200 ") || started.elapsed() > Duration::from_secs(2) {
+                break next;
+            }
+        };
+        assert!(changed.starts_with("HTTP/1.1 401 ") && changed.contains(r#""error":"changed""#), "{changed}");
+        write!(taps.get_mut(), "{}\r\n{hello}", command_head("654321", hello)).unwrap();
+        let again = answer(&mut taps);
+        assert!(again.starts_with("HTTP/1.1 200 ") && !again.contains(first.split(r#""key":"#).nth(1).unwrap()), "{again}");
+    }
+
     /// Wrong PINs on one kept connection count as on new ones: the fifth blocks it, the right one too.
     #[test]
     fn wrong_pins_on_one_connection_hold_it_back_too() {
@@ -815,7 +954,7 @@ pub(crate) mod tests {
         }
         let started = std::time::Instant::now();
         for stream in &mut streams {
-            assert_eq!(next_event(stream), ("ping".into(), "1".into()));
+            assert_eq!(next_event_or_ping(stream), ("ping".into(), "1".into()));
         }
         assert!(started.elapsed() < super::KEEPALIVE + Duration::from_secs(1));
     }
@@ -1019,6 +1158,18 @@ pub(crate) mod tests {
         assert!(post(server.port(), PIN, r#"{"cmd":"next"}"#).starts_with("HTTP/1.1 200 "));
         main.join().unwrap();
         drop(stalled);
+    }
+
+    /// Phones behind one router share an address: once it is signed in, 9 phones (2 connections each) and a page
+    /// loading (3) fit, as before connections were kept; a PIN-less address keeps `PER_ADDRESS`.
+    #[test]
+    fn nine_phones_fit_behind_one_signed_in_address() {
+        let ip = std::net::IpAddr::from([192, 168, 1, 7]);
+        let mut admission = Admission::default();
+        let let_in = (0..PER_TRUSTED + 1).filter(|_| admission.admit(ip, true)).count();
+        assert_eq!(let_in, PER_TRUSTED);
+        let mut admission = Admission::default();
+        assert_eq!((0..PER_TRUSTED).filter(|_| admission.admit(ip, false)).count(), PER_ADDRESS);
     }
 
     /// The limits by address and kind, with addresses no loopback test can make.
