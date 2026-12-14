@@ -443,7 +443,7 @@ impl Operator {
                 .icon(IconName::Timer)
                 .label(label)
                 // Tabular digits: the readout doesn't jitter as the seconds tick.
-                .font_features(FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
+                .font_features(TABULAR.clone())
                 .tooltip(t!(
                     "Timers on the stage display. Click to start or pause the sermon timer (%{keys}); \
                      its target is %{minutes} minutes",

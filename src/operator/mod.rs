@@ -123,6 +123,9 @@ pub fn bind_keys(cx: &mut App) {
     listener::bind_keys(cx);
 }
 
+/// Tabular digits: a readout doesn't jitter as its numbers change.
+static TABULAR: std::sync::LazyLock<FontFeatures> = std::sync::LazyLock::new(|| FontFeatures(Arc::new(vec![("tnum".into(), 1)])));
+
 // Broadcast tally: red is on air, green is next. Both carry white bold text at 4.5:1 or more.
 const LIVE_RED: u32 = 0xdc2626;
 const CUE_GREEN: u32 = 0x15803d;
@@ -260,6 +263,8 @@ pub struct Operator {
     pane_sizes: Entity<ResizableState>,
     /// The toolbar row, library, centre and preview, each drawn in a view of its own.
     panes: Panes,
+    /// `output_aspect`, until the displays or the prefs change.
+    aspect: Cell<Option<f32>>,
 }
 
 impl Operator {
@@ -299,6 +304,7 @@ impl Operator {
         // Settings also notifies after adding songs (an import), merging duplicates or deleting a theme
         // (its songs lose it): the song list is read again only then, not on every slider tick.
         cx.observe_in(&prefs, window, |this, _, window, cx| {
+            this.aspect.set(None);
             this.follow_merged_songs(window, cx);
             if this.db.song_writes() != this.song_list.writes {
                 this.reload_songs(cx);
@@ -397,6 +403,7 @@ impl Operator {
             timers_width: Rc::default(),
             pane_sizes: cx.new(|_| ResizableState::default()),
             panes,
+            aspect: Cell::default(),
         };
         // Before the service: its media items are available when their files are in the bin.
         this.reload_media(window, cx);
@@ -408,6 +415,8 @@ impl Operator {
         this.open_first_service(last_service, window, cx);
         cx.observe(&this.live, |this, _, cx| this.feed_outputs(cx)).detach();
         Self::watch_displays(window, cx);
+        let operator = cx.entity().downgrade();
+        cx.observe_displays(move |_, cx| _ = operator.update(cx, |this, _| this.aspect.set(None))).detach();
         // The stage display comes back on its display at launch, and the server if it is on.
         cx.defer_in(window, Self::sync_stage);
         cx.defer_in(window, |this, window, cx| this.sync_remote(window, cx));
@@ -609,7 +618,12 @@ impl Operator {
     /// slide Next goes to, or at the end of a service item the following item's first slide
     /// (Next loads it, one more press shows it).
     fn up_next(&self, cx: &App) -> (Live, SharedString) {
-        self.next_slide(cx).unwrap_or_else(|| (Live { theme: self.theme.clone(), ..Live::default() }, "".into()))
+        self.next_slide(cx).unwrap_or_else(|| self.nothing_next())
+    }
+
+    /// `up_next` when Next has nothing to go to: the item's background.
+    fn nothing_next(&self) -> (Live, SharedString) {
+        (Live { theme: self.theme.clone(), ..Live::default() }, "".into())
     }
 
     /// `up_next`, or None when Next has nothing to go to.
@@ -1445,19 +1459,25 @@ impl Operator {
             }))
     }
 
-    /// Width / height of the output display, so previews and thumbnails match it.
+    /// Width / height of the output display, so previews and thumbnails match it. Kept until the displays or
+    /// the prefs change: a video's frames redraw the preview.
     fn output_aspect(&self, cx: &App) -> f32 {
-        self.output_target(cx).map_or(16. / 9., |d| {
-            let b = d.bounds();
-            f32::from(b.size.width) / f32::from(b.size.height).max(1.)
-        })
+        let aspect = self.aspect.get().unwrap_or_else(|| {
+            self.output_target(cx).map_or(16. / 9., |d| {
+                let b = d.bounds();
+                f32::from(b.size.width) / f32::from(b.size.height).max(1.)
+            })
+        });
+        self.aspect.set(Some(aspect));
+        aspect
     }
 
     fn render_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let preview = size(px(320.), px(320. / self.output_aspect(cx)));
         let live = self.live.read(cx).clone();
-        let (next, _) = self.up_next(cx);
-        let nothing_next = self.next_slide(cx).is_none();
+        let next = self.next_slide(cx);
+        let nothing_next = next.is_none();
+        let (next, _) = next.unwrap_or_else(|| self.nothing_next());
         let open = self.output_open(cx);
         let live_slide = render_slide(&live, preview, window, cx);
         let next_slide = render_slide(&next, preview, window, cx);
@@ -1572,7 +1592,7 @@ impl Operator {
                     .text_right()
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
-                    .font_features(FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
+                    .font_features(TABULAR.clone())
                     .child(position),
             )
     }
@@ -1655,7 +1675,7 @@ impl Render for Operator {
                             .h_full()
                             .border_l_1()
                             .border_color(cx.theme().border)
-                            .child(self.panes.preview.clone()),
+                            .child(cached_pane(&self.panes.preview, window)),
                     ),
             )
             // Tints the window while files from Finder hover over it.
