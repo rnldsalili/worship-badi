@@ -567,7 +567,8 @@ impl Db {
         self.song_writes.get()
     }
 
-    fn wrote_songs(&self) {
+    /// Counts a song write, also one made through another connection (an import on another thread).
+    pub fn wrote_songs(&self) {
         self.song_writes.set(self.song_writes.get() + 1);
     }
 
