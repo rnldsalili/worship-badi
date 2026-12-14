@@ -766,26 +766,13 @@ fn render_text_at(live: &Live, size: Size<Pixels>, window: &mut Window, moment: 
     }
     let t = &*live.theme;
     let (w, h) = (f32::from(size.width), f32::from(size.height));
-    let (margin_x, margin_y) = (w * t.margin_x / 100., h * t.margin_y / 100.);
-    let bottom = if footer_room(live) { margin_y.max(h * 0.10) } else { margin_y };
-    let caption_size = h * t.caption_size / 100.;
-    let caption_h = if live.caption.is_empty() { 0.0 } else { caption_size * (LINE_HEIGHT + 0.6) };
-    let line_spacing = t.line_spacing.max(0.5);
-    let max = h * t.max_text_size / 100.;
-    // Outline copies stick out this many ems on every side.
-    let outline = t.outline.map_or(0.0, |o| o.width.max(0.0) / 100.);
-    // 4% slack under the box width absorbs shaping/rounding differences.
-    let box_w = (w - 2.0 * margin_x) * 0.96;
-    let box_h = h - margin_y - bottom - caption_h - 2.0 * outline * max;
+    let Room { margin_x, margin_y, bottom, caption_size, caption_h } = room(live, w, h);
     let font = slide_font(t);
-    let fit = |text: &SharedString| {
-        fit_font(&line_ratios(&cased(text, t), outline, t, 100., window), box_w, box_h, max, line_spacing, live.prose)
-    };
-    let text_size = live.group.iter().map(fit).fold(fit(&live.text), f32::min);
-    // The system font sets small sizes wider (about 19% at 6 px): shrink by that so the text
-    // takes the same share of the box as at 100 px, and wraps alike in the output and every preview.
-    let widest = |at| line_ratios(&cased(&live.text, t), 0., t, at, window).into_iter().map(|l| l.0).fold(0., f32::max);
-    let text_size = text_size / (widest(text_size) / widest(100.)).max(1.0);
+    let text_size = fitted(live, (w, h), |line: &str, font: &Font, at: f32| {
+        let (font, color) = (font.clone(), white());
+        let run = TextRun { len: line.len(), font, color, background_color: None, underline: None, strikethrough: None };
+        f32::from(window.text_system().shape_line(line.to_string().into(), px(at), &[run], None).width)
+    });
     let color = Hsla::from(rgb(t.text_color));
     let shown = !live.text.is_empty();
     let has_caption = shown && !live.caption.is_empty();
@@ -861,6 +848,105 @@ fn render_text_at(live: &Live, size: Size<Pixels>, window: &mut Window, moment: 
                     ),
             )
         })
+}
+
+/// Where the slide text's box sits on a screen `w`×`h` px, in px: side and top margins, the room
+/// at the bottom (a footer's included), and the caption's size and the height it takes.
+struct Room {
+    margin_x: f32,
+    margin_y: f32,
+    bottom: f32,
+    caption_size: f32,
+    caption_h: f32,
+}
+
+fn room(live: &Live, w: f32, h: f32) -> Room {
+    let t = &live.theme;
+    let (margin_x, margin_y) = (w * t.margin_x / 100., h * t.margin_y / 100.);
+    let bottom = if footer_room(live) { margin_y.max(h * 0.10) } else { margin_y };
+    let caption_size = h * t.caption_size / 100.;
+    let caption_h = if live.caption.is_empty() { 0.0 } else { caption_size * (LINE_HEIGHT + 0.6) };
+    Room { margin_x, margin_y, bottom, caption_size, caption_h }
+}
+
+/// The slide text's size in px on a `w`×`h` screen (`fit_text`), worked out once app-wide: every
+/// window draws on the main thread and the size depends only on `FitKey`, so a repeated frame,
+/// another output or a preview of the same slide costs one lookup. `width` as for `fit_text`.
+fn fitted(live: &Live, (w, h): (f32, f32), width: impl Fn(&str, &Font, f32) -> f32) -> f32 {
+    let key = FitKey {
+        text: live.text.clone(),
+        group: live.group.clone(),
+        theme: live.theme.clone(),
+        prose: live.prose,
+        footer_room: footer_room(live),
+        caption: !live.caption.is_empty(),
+        size: (w.to_bits(), h.to_bits()),
+    };
+    if let Some(size) = FITS.with_borrow(|fits| fits.get(&key).copied()) {
+        return size;
+    }
+    let size = fit_text(live, (w, h), width);
+    FITS.with_borrow_mut(|fits| {
+        // A theme edit makes a new key at every slider step: forget them all now and then.
+        if fits.len() >= FITS_KEPT {
+            fits.clear();
+        }
+        fits.insert(key, size);
+    });
+    size
+}
+
+thread_local! {
+    static FITS: std::cell::RefCell<std::collections::HashMap<FitKey, f32>> = Default::default();
+}
+const FITS_KEPT: usize = 256;
+
+/// All `fit_text` reads: the slide and its group, the whole theme (fonts, sizes, margins, outline,
+/// case), whether a caption and a footer take room, prose, and the screen size.
+#[derive(PartialEq)]
+struct FitKey {
+    text: SharedString,
+    group: Arc<[SharedString]>,
+    theme: Arc<Theme>,
+    prose: bool,
+    footer_room: bool,
+    caption: bool,
+    size: (u32, u32),
+}
+
+// A theme holding NaN never equals itself: its slides just miss and are fitted again.
+impl Eq for FitKey {}
+
+impl std::hash::Hash for FitKey {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        (&self.text, self.group.len(), self.theme.id, self.size).hash(state);
+    }
+}
+
+/// The size the slide text is set at on a `w`×`h` screen: the largest at which every slide of
+/// the group fits the text box (`fit_font`), then shrunk by how much wider the shown slide sets
+/// at that size than at 100 px. `width`: a line's width in px in a font at a size.
+fn fit_text(live: &Live, (w, h): (f32, f32), width: impl Fn(&str, &Font, f32) -> f32) -> f32 {
+    let t = &*live.theme;
+    let Room { margin_x, margin_y, bottom, caption_h, .. } = room(live, w, h);
+    let max = h * t.max_text_size / 100.;
+    // Outline copies stick out this many ems on every side.
+    let outline = t.outline.map_or(0.0, |o| o.width.max(0.0) / 100.);
+    // 4% slack under the box width absorbs shaping/rounding differences.
+    let box_w = (w - 2.0 * margin_x) * 0.96;
+    let box_h = h - margin_y - bottom - caption_h - 2.0 * outline * max;
+    let fonts = [slide_font(t), secondary_font(t)];
+    let ratios = |text: &SharedString, at: f32| line_ratios(&cased(text, t), t, &fonts, at, &width);
+    let fit = |ratios: Vec<(f32, f32)>| {
+        let lines: Vec<_> = ratios.into_iter().map(|(r, scale)| (r + 2.0 * outline * scale, scale)).collect();
+        fit_font(&lines, box_w, box_h, max, t.line_spacing.max(0.5), live.prose)
+    };
+    let shown = ratios(&live.text, 100.);
+    let size = live.group.iter().map(|text| fit(ratios(text, 100.))).fold(fit(shown.clone()), f32::min);
+    // The system font sets small sizes wider (about 19% at 6 px): shrink by that so the text
+    // takes the same share of the box as at 100 px, and wraps alike in the output and every preview.
+    let widest = |ratios: &[(f32, f32)]| ratios.iter().map(|l| l.0).fold(0., f32::max);
+    size / (widest(&ratios(&live.text, size)) / widest(&shown)).max(1.0)
 }
 
 /// The font slide text is drawn and measured in.
@@ -1037,26 +1123,17 @@ fn faded_copy(a: f32, n: i32, p: f32) -> f32 {
     each.max(a * p.powi(8)) / p
 }
 
-/// Each line of `text`: its width in ems of the slide text, shaped in its font at `at` px, plus `extra`
-/// ems on each side, and its height in slide-text lines. A second-language line is smaller and in its style.
-fn line_ratios(text: &str, extra: f32, t: &Theme, at: f32, window: &Window) -> Vec<(f32, f32)> {
-    let (primary, second) = (slide_font(t), secondary_font(t));
+/// Each line of `text`: its width in ems of the slide text, measured (`width`) in its font of
+/// `fonts` (slide text, second language) at `at` px, and its height in slide-text lines. A
+/// second-language line is smaller and in its style.
+fn line_ratios(text: &str, t: &Theme, fonts: &[Font; 2], at: f32, width: impl Fn(&str, &Font, f32) -> f32) -> Vec<(f32, f32)> {
     text.lines()
         .map(|line| {
             let (line, font, scale) = match line.strip_prefix(SECONDARY) {
-                Some(rest) => (rest, &second, secondary_scale(t)),
-                None => (line, &primary, 1.0),
+                Some(rest) => (rest, &fonts[1], secondary_scale(t)),
+                None => (line, &fonts[0], 1.0),
             };
-            let run = TextRun {
-                len: line.len(),
-                font: font.clone(),
-                color: white(),
-                background_color: None,
-                underline: None,
-                strikethrough: None,
-            };
-            let shaped = window.text_system().shape_line(line.to_string().into(), px(at), &[run], None);
-            ((f32::from(shaped.width) / at + 2.0 * extra) * scale, scale)
+            (width(line, font, at) / at * scale, scale)
         })
         .collect()
 }
@@ -1455,6 +1532,71 @@ mod tests {
         assert_eq!(videos(&cleared).collect::<Vec<_>>(), [(Path::new("/m/a.mp4"), 0, true)]);
         let picture = Live { media: shown(Source::Image("/m/p.png".into()), false, 5), ..Live::default() };
         assert_eq!(videos(&picture).count(), 0);
+    }
+
+    #[test]
+    fn a_remembered_fit_is_the_fit() {
+        use crate::theme::Outline;
+        use gpui_kit::{Font, FontStyle, FontWeight};
+        use std::cell::Cell;
+        let measured = Cell::new(0);
+        // A stand-in for the text system: wider in bold, italic, capitals, a longer family name,
+        // and (as Core Text) at small sizes.
+        let width = |line: &str, font: &Font, at: f32| {
+            measured.set(measured.get() + 1);
+            let style = 1.0
+                + 0.1 * f32::from(font.weight == FontWeight::BOLD)
+                + 0.05 * f32::from(font.style == FontStyle::Italic)
+                + 0.01 * font.family.len() as f32;
+            line.chars().map(|c| if c.is_uppercase() { 0.7 } else { 0.5 }).sum::<f32>() * at * style * (1.0 + 2.0 / at)
+        };
+        let theme = Theme { bold: false, ..Theme::default() };
+        let group: Arc<[_]> = ["Amazing grace how sweet the sound\nThat saved a wretch like me".into(), "short".into()].into();
+        // Set by its width, by its height (eight short lines), and with a long translation.
+        let wide = Live { text: "I once was lost but now am found".into(), group, theme: Arc::new(theme.clone()), ..Live::default() };
+        let tall = Live { text: "a b\n".repeat(8).into(), group: Arc::from([]), ..wide.clone() };
+        let second = Live { text: "a\n\u{1f}a translation that is much longer than its line".into(), ..tall.clone() };
+        let themed = |live: &Live, t: Theme| Live { theme: Arc::new(t), ..live.clone() };
+        let captioned = Live { caption: "John 3:16".into(), ..tall.clone() };
+        // Each a slide, then the same slide with one thing `fit_text` reads changed.
+        let changes = [
+            (wide.clone(), Live { text: "Was blind but now I see".into(), ..wide.clone() }),
+            (wide.clone(), Live { group: Arc::from(["one long line of a hymn that goes on and on and on".into()]), ..wide.clone() }),
+            (Live { text: "one line, longer than lyrics would wrap, as a verse is".into(), ..wide.clone() },
+             Live { text: "one line, longer than lyrics would wrap, as a verse is".into(), prose: true, ..wide.clone() }),
+            (tall.clone(), Live { footer_room: true, ..tall.clone() }),
+            (tall.clone(), Live { footer: "(c) 1779".into(), ..tall.clone() }),
+            (tall.clone(), captioned.clone()),
+            (captioned.clone(), themed(&captioned, Theme { caption_size: 9.0, ..theme.clone() })),
+            (wide.clone(), themed(&wide, Theme { font_family: "Georgia".into(), ..theme.clone() })),
+            (wide.clone(), themed(&wide, Theme { bold: true, ..theme.clone() })),
+            (wide.clone(), themed(&wide, Theme { italic: true, ..theme.clone() })),
+            (wide.clone(), themed(&wide, Theme { uppercase: true, ..theme.clone() })),
+            (wide.clone(), themed(&wide, Theme { margin_x: 20.0, ..theme.clone() })),
+            (wide.clone(), themed(&wide, Theme { outline: Some(Outline { width: 20.0, ..Outline::default() }), ..theme.clone() })),
+            (wide.clone(), themed(&wide, Theme { max_text_size: 3.0, ..theme.clone() })),
+            (tall.clone(), themed(&tall, Theme { line_spacing: 2.0, ..theme.clone() })),
+            (tall.clone(), themed(&tall, Theme { margin_y: 30.0, ..theme.clone() })),
+            (second.clone(), themed(&second, Theme { secondary_size: 40.0, ..theme.clone() })),
+            (second.clone(), themed(&second, Theme { secondary_italic: false, ..theme.clone() })),
+        ];
+        let screens = [(1920.0, 1080.0), (1024.0, 768.0), (320.0, 180.0)];
+        let fits = |live: &Live| screens.map(|screen| super::fitted(live, screen, width));
+        // Twice round, each slide and screen in turn: the second time every size is remembered.
+        for round in 0..2 {
+            for live in changes.iter().flat_map(|(a, b)| [a, b]) {
+                for screen in screens {
+                    let before = measured.get();
+                    let size = super::fitted(live, screen, width);
+                    assert!(round == 0 || measured.get() == before, "{:?} at {screen:?} was measured again", live.text);
+                    assert_eq!(size, super::fit_text(live, screen, width), "{:?} at {screen:?}", live.text);
+                }
+            }
+        }
+        // Each change sets the slide at another size, so a key that missed one would have been caught.
+        for (i, (a, b)) in changes.iter().enumerate() {
+            assert_ne!(fits(a), fits(b), "change {i} fits alike");
+        }
     }
 
     #[test]
