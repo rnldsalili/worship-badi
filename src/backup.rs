@@ -410,9 +410,10 @@ fn mirror_file(file: &mut impl Read, path: &Path, mirror: &Path, len: u64) -> Re
         }
     };
     let mut from = Crc(file, crc32fast::Hasher::new());
-    let copied = copy(&mut from, &mut out, len)
-        .and_then(|n| out.sync_all().map(|()| n))
-        .and_then(|n| std::fs::rename(&partial, mirror.join(&object)).map(|()| n));
+    let copied = copy(&mut from, &mut out, len).and_then(|n| out.sync_all().map(|()| n));
+    // Closed before the rename: some SMB servers refuse to rename a file that is open.
+    drop(out);
+    let copied = copied.and_then(|n| std::fs::rename(&partial, mirror.join(&object)).map(|()| n));
     if copied.is_err() {
         _ = std::fs::remove_file(&partial);
     }
@@ -597,7 +598,11 @@ impl Snapshot {
     /// Each file copied is added to `created` as it is.
     fn mirror(&self, dir: &Path, created: &mut Vec<String>) -> Result<MediaList> {
         let mirror = dir.join(MIRROR);
-        std::fs::create_dir_all(&mirror).with_context(|| format!("can't create {}", mirror.display()))?;
+        // Not create_dir_all: the backup folder on a drive that was unplugged isn't made again on the system disk.
+        match std::fs::create_dir(&mirror) {
+            Err(e) if e.kind() != ErrorKind::AlreadyExists => Err(e).with_context(|| format!("can't create {}", mirror.display()))?,
+            _ => {}
+        }
         let mut known = HashMap::new();
         // One that can't be read only means its files are copied again.
         for (_, list) in zip_lists(dir)? {
@@ -1351,6 +1356,19 @@ mod tests {
         fs::write(&new, new_bytes)?;
         assert_eq!(fs::read(unpack(&new, &base, db.schema_version()?)?.root.join("media/Dawn.JPG"))?, b"jpeg");
         drop((db, old_bytes));
+        fs::remove_dir_all(base)?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_backup_folder_that_went_away_is_not_made_again() -> Result<()> {
+        let base = temp("gone");
+        let db = library_with_media(&base)?;
+        // A drive that was unplugged: making the folder again would back up to the system disk.
+        let folder = base.join("Backup drive/backups");
+        assert!(snapshot(&db).write_auto(&folder, 2).is_err());
+        assert!(!base.join("Backup drive").exists());
+        drop(db);
         fs::remove_dir_all(base)?;
         Ok(())
     }
