@@ -152,7 +152,16 @@ impl Drop for Server {
 /// Events every stream gets, the stage display's included. Every other event is for signed-in phones only, so a
 /// new kind of event is private unless it is named here.
 pub fn public(name: &str) -> bool {
-    name == "stage"
+    matches!(name, "stage" | "clock" | "captions")
+}
+
+/// Whether event `name` goes to a phone's stream (`phone`) or a screen's: a screen gets the public ones, a phone
+/// every one but what only the stage page draws (no caption at speech rate wakes a phone's radio).
+fn wants(phone: bool, name: &str) -> bool {
+    match phone {
+        true => !matches!(name, "clock" | "captions"),
+        false => public(name),
+    }
 }
 
 /// Each event's newest bytes, by name.
@@ -199,7 +208,7 @@ impl Hub {
     fn publish(&mut self, name: &'static str, data: &str) {
         let bytes: Rc<[u8]> = http::event(name, data).into();
         put(&mut self.latest, name, &bytes);
-        for client in self.clients.iter().filter(|c| c.phone || public(name)) {
+        for client in self.clients.iter().filter(|c| wants(c.phone, name)) {
             put(&mut client.pending.borrow_mut(), name, &bytes);
             _ = client.bell.try_send(());
         }
@@ -534,7 +543,7 @@ async fn phone_command(
 /// An event stream until the device goes or stops taking what is sent, or its phone is signed out.
 async fn events(stream: TcpStream, hub: &Rc<RefCell<Hub>>, from: IpAddr, phone: bool) {
     let (bell, rung) = smol::channel::bounded(1);
-    let pending = hub.borrow().latest.iter().filter(|(name, _)| phone || public(name)).cloned().collect();
+    let pending = hub.borrow().latest.iter().filter(|(name, _)| wants(phone, name)).cloned().collect();
     let client = Rc::new(Client { from, pending: RefCell::new(pending), bell, phone, ended: Cell::new(false) });
     {
         let mut hub = hub.borrow_mut();
@@ -881,6 +890,16 @@ pub(crate) mod tests {
         server.publish("stage", "{\"n\":4}".into());
         assert_eq!(next_event(&mut later), ("stage".into(), "{\"n\":2}".into()));
         assert_eq!(next_event(&mut later), ("stage".into(), "{\"n\":4}".into()));
+        // The clock and captions are the screens' alone.
+        server.publish("clock", "\"9:41\"".into());
+        server.publish("captions", "null".into());
+        server.publish("live", "{\"n\":5}".into());
+        assert_eq!(next_event(&mut later), ("clock".into(), "\"9:41\"".into()));
+        assert_eq!(next_event(&mut later), ("captions".into(), "null".into()));
+        // The phone's next ones: no clock or captions among them.
+        for want in ["live", "stage", "live"] {
+            assert_eq!(next_event(&mut phone).0, want);
+        }
         // A new PIN signs the phone out; the screens stay.
         server.set_pin("654321".into());
         assert_eq!(count(&mut counts), Counts { screens: 2, phones: 0 });

@@ -106,16 +106,13 @@
     show($('transpose'), next.layout === 'chords' && next.transpose !== 0);
     setText($('transpose'), t('Transpose %{steps}', { steps: (next.transpose > 0 ? '+' : '') + next.transpose }));
     show($('clock'), next.layout !== 'timer');
-    setText($('clock'), next.clock);
-    setText($('big-clock'), next.clock);
     widths = '';
     setText($('next-label'), t('NEXT'));
     setText($('next-section'), next.next_section);
     show($('next-then'), !!next.next_item);
     setText($('next-then'), t('Then: %{item}', { item: next.next_item }));
     drawBanner(next.message);
-    drawCaptions(next.captions);
-    // Banner and captions change the slides' room: fit after them.
+    // The banner changes the slides' room: fit after it.
     drawSlides();
     placeFull();
     tick();
@@ -134,6 +131,14 @@
     }
   }
 
+  /* The time of day, its own `clock` event: the operator's computer writes it, once a minute. */
+  function drawClock(text) {
+    setText($('clock'), text);
+    setText($('big-clock'), text);
+    if (stage && stage.layout === 'timer') fitWidths();
+  }
+
+  /* Live captions, their own `captions` event (null when off): a word redraws only them. */
   function drawCaptions(captions) {
     var box = $('captions');
     show(box, !!captions);
@@ -434,6 +439,14 @@
       try { next = JSON.parse(event.data); } catch (e) { return; }
       heardNow(next.now);
       draw(next);
+    });
+    me.addEventListener('clock', function (event) {
+      heard();
+      try { drawClock(JSON.parse(event.data)); } catch (e) { /* a broken message: the next one draws */ }
+    });
+    me.addEventListener('captions', function (event) {
+      heard();
+      try { drawCaptions(JSON.parse(event.data)); } catch (e) { /* a broken message: the next one draws */ }
     });
     me.addEventListener('error', function () {
       if (me !== source) return;

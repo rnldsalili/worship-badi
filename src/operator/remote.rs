@@ -48,6 +48,19 @@ fn row_from(e: &service::Entry) -> RowFrom {
     (e.id, e.label.clone(), e.detail.clone(), std::mem::discriminant(&e.item), e.available)
 }
 
+/// Publishes event `name` unless it is what `sent` says was sent last (or empty, an error).
+fn send(sent: &mut Vec<(&'static str, Rc<str>)>, server: &Server, name: &'static str, json: Rc<str>) {
+    if json.is_empty() {
+        return;
+    }
+    match sent.iter_mut().find(|(n, _)| *n == name) {
+        Some((_, was)) if *was == json => return,
+        Some((_, was)) => *was = json.clone(),
+        None => sent.push((name, json.clone())),
+    }
+    server.publish(name, json.to_string());
+}
+
 /// `value` as JSON; an error (none is expected) is logged and sent as nothing.
 fn json(name: &str, value: &impl serde::Serialize) -> Rc<str> {
     serde_json::to_string(value).inspect_err(|e| log::error!("can't send {name}: {e}")).unwrap_or_default().into()
@@ -528,6 +541,8 @@ pub(super) struct RemoteFeed {
     sent: Option<wire::Stage>,
     /// The phones' events as last sent.
     sent_phone: Vec<(&'static str, Rc<str>)>,
+    /// `clock` and `captions` as last sent.
+    sent_screens: Vec<(&'static str, Rc<str>)>,
     /// The once-a-second look, while a screen or phone is connected.
     tick: Option<Task<()>>,
     /// A refresh is due at the end of this effect cycle (`soon`).
@@ -564,6 +579,7 @@ impl RemoteFeed {
             pin,
             sent: None,
             sent_phone: vec![],
+            sent_screens: vec![],
             tick: None,
             due: false,
             _subscriptions: subscriptions,
@@ -607,6 +623,7 @@ impl RemoteFeed {
         }
         if counts.screens + counts.phones == 0 {
             (self.tick, self.sent) = (None, None);
+            self.sent_screens.clear();
             return;
         }
         if self.tick.is_none() {
@@ -632,6 +649,9 @@ impl RemoteFeed {
         let Some(operator) = self.operator.upgrade() else { return };
         let operator = operator.read(cx);
         let mut stage = operator.stage_wire(cx);
+        // The time of day and the captions go as events of their own: a minute or a word doesn't send the slides.
+        let clock = json("clock", &std::mem::take(&mut stage.clock));
+        let captions = json("captions", &stage.captions.take());
         let changed = match &self.sent {
             Some(sent) => {
                 wire::steady(sent, &mut stage);
@@ -647,19 +667,13 @@ impl RemoteFeed {
                 Err(e) => log::error!("can't send the stage: {e}"),
             }
         }
+        send(&mut self.sent_screens, server, "clock", clock);
+        send(&mut self.sent_screens, server, "captions", captions);
         if phones == 0 {
             return;
         }
         for (name, json) in operator.phone_events(cx) {
-            if json.is_empty() {
-                continue;
-            }
-            match self.sent_phone.iter_mut().find(|(n, _)| *n == name) {
-                Some((_, sent)) if *sent == json => continue,
-                Some((_, sent)) => *sent = json.clone(),
-                None => self.sent_phone.push((name, json.clone())),
-            }
-            server.publish(name, json.to_string());
+            send(&mut self.sent_phone, server, name, json);
         }
     }
 }
@@ -748,7 +762,8 @@ mod tests {
         let (name, data) = next_event(&mut screen);
         assert_eq!(name, "stage");
         let back: serde_json::Value = serde_json::from_str(&data).unwrap();
-        assert_eq!((back["layout"].as_str(), back["clock"].as_str()), (Some("lyrics"), Some("9:41")));
+        // The clock goes as an event of its own.
+        assert_eq!((back["layout"].as_str(), back.get("clock")), (Some("lyrics"), None));
     }
 
     /// The phones' events as `phone_events` names them reach a signed-in phone and never a screen.
