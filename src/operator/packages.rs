@@ -60,10 +60,11 @@ impl Operator {
         cx: &mut Context<Self>,
     ) {
         let Some(mut here) = self.report(package::Here::of(&self.db), window, cx) else { return };
+        let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         cx.spawn_in(window, async move |this, cx| {
             let read = cx.background_spawn(async move { package::read(&path) }).await;
             let Ok(Some(mut package)) = this.update_in(cx, |this, window, cx| this.report(read, window, cx)) else { return };
-            loop {
+            for tries in 1.. {
                 // Its files compared with the library's and copied in, off this thread: a video can be big.
                 let (prepared, back) = cx.background_spawn(async move { (package::prepare(&package, here), package) }).await;
                 package = back;
@@ -100,7 +101,14 @@ impl Operator {
                     None
                 });
                 match again {
-                    Ok(Some(fresh)) => here = fresh,
+                    Ok(Some(fresh)) if tries < 5 => here = fresh,
+                    // A backstop: a library that changes under every try.
+                    Ok(Some(_)) => {
+                        let message = t!("The library kept changing while %{file} was imported, so it wasn't. Import it again.",
+                            file = file);
+                        _ = this.update_in(cx, |_, window, cx| window.push_notification(Notification::error(message), cx));
+                        break;
+                    }
                     _ => break,
                 }
             }

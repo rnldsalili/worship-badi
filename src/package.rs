@@ -404,16 +404,25 @@ impl Summary {
 }
 
 /// The library's themes, media bin and media folder, read on the main thread for `prepare`.
-#[derive(PartialEq)]
 pub struct Here {
     themes: Vec<Theme>,
     media: Vec<Media>,
     media_dir: PathBuf,
+    /// The rows as stored, what two `Here`s compare: `themes` and `media` resolve a path that is
+    /// gone to a file of the same name in the media folder, which the import's own copy may be.
+    stored: String,
 }
 
 impl Here {
     pub fn of(db: &Db) -> Result<Here> {
-        Ok(Here { themes: db.themes()?, media: db.media()?, media_dir: db.media_dir() })
+        let stored = db.themes_and_media_stored()?;
+        Ok(Here { themes: db.themes()?, media: db.media()?, media_dir: db.media_dir(), stored })
+    }
+}
+
+impl PartialEq for Here {
+    fn eq(&self, other: &Here) -> bool {
+        self.stored == other.stored
     }
 }
 
@@ -1079,6 +1088,27 @@ mod tests {
         let (_, summary) = import(&b, &round_trip(&a, service), "Sunday").unwrap();
         assert_eq!((summary.media, summary.skipped), (0, 1));
         assert_eq!(std::fs::read_dir(b.media_dir()).map_or(0, |d| d.count()), 0, "no orphan in the media folder");
+    }
+
+    #[test]
+    fn a_background_found_again_by_the_import_doesnt_make_it_start_over() {
+        // Here, a theme saved before paths were relative: its video is gone from where it was, and
+        // no media/loop.mp4 stands in for it yet.
+        let b = library();
+        theme(&b, "Old loop", 0xffffff, Background::Video(PathBuf::from("/Users/old/Movies/loop.mp4")));
+        // The package brings a loop.mp4, which its copy into media/ makes the old theme find.
+        let a = library();
+        let video = a.media_dir().join("loop.mp4");
+        std::fs::write(&video, b"a new loop").unwrap();
+        let looped = theme(&a, "Loop", 0xffffff, Background::Video(video));
+        let service = a.create_service("Sunday").unwrap();
+        let welcome = Item::Custom { title: "".into(), text: "Welcome".into(), theme_id: Some(looped) };
+        a.save_service_items(service, &[ServiceItem::new(welcome)]).unwrap();
+        let package = round_trip(&a, service);
+        let prepared = prepare(&package, Here::of(&b).unwrap()).unwrap();
+        let (_, summary) = import_prepared(&b, &package, prepared, "Sunday").unwrap().expect("imported the first time");
+        assert_eq!((summary.themes_added, summary.media), (1, 1));
+        assert_eq!(std::fs::read(b.media_dir().join("loop.mp4")).unwrap(), b"a new loop");
     }
 
     #[test]

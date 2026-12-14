@@ -923,6 +923,14 @@ impl Db {
         Ok(rows.map(|t| t.map(|t| self.resolve_media(t))).collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The themes and media bin as stored, as one text: the same while neither changed, whichever
+    /// of their files exist (`themes` and `media` resolve paths through what is on disk).
+    pub fn themes_and_media_stored(&self) -> Result<String> {
+        let sql = "SELECT (SELECT json_group_array(json_array(id, name, data)) FROM (SELECT * FROM themes ORDER BY id))
+            || (SELECT json_group_array(json_array(id, name, file, kind, duration_ms, pages)) FROM (SELECT * FROM media ORDER BY id))";
+        Ok(self.conn.query_row(sql, [], |r| r.get(0))?)
+    }
+
     fn resolve_media(&self, theme: Theme) -> Theme {
         Theme { background: map_media(&theme.background, |p| media_absolute(p, &self.media)), ..theme }
     }
