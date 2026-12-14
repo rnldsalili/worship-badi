@@ -11,6 +11,9 @@ use gpui_kit::component::{ActiveTheme, Sizable, StyledExt, WindowExt, h_flex, v_
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use qrcodegen::{QrCode, QrCodeEcc};
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 /// Turns the server on or off; the operator starts or stops it as `Prefs` changes.
 pub fn set_on(on: bool, window: &mut Window, cx: &mut App) {
@@ -74,6 +77,20 @@ pub fn new_pin(window: &mut Window, cx: &mut App) {
     });
 }
 
+/// This computer's address on its network (`remote::lan_ip`), asked of the system at most every 3 s: the page and
+/// the dialog are drawn far more often, and a new network shows at a draw after that.
+fn address() -> Option<String> {
+    thread_local! {
+        static ASKED: RefCell<Option<(Instant, Option<String>)>> = const { RefCell::new(None) };
+    }
+    ASKED.with_borrow_mut(|asked| {
+        if asked.as_ref().is_none_or(|(at, _)| at.elapsed() > Duration::from_secs(3)) {
+            *asked = Some((Instant::now(), remote::lan_ip()));
+        }
+        asked.as_ref().and_then(|(_, ip)| ip.clone())
+    })
+}
+
 fn status(cx: &App) -> Status {
     cx.try_global::<Status>().cloned().unwrap_or_default()
 }
@@ -115,7 +132,7 @@ pub fn render(port: &Entity<InputState>, cx: &mut App) -> AnyElement {
         .into_any_element(),
     ];
     if on {
-        let help: SharedString = match (&status.error, status.port.and_then(|port| Some((remote::lan_ip()?, port)))) {
+        let help: SharedString = match (&status.error, status.port.and_then(|port| Some((address()?, port)))) {
             (Some(error), _) => error.clone().into(),
             (None, Some((ip, port))) => format!("http://{} · {}", remote::typed(&ip, port), devices_text(&status)).into(),
             (None, None) => t!("This computer isn't on a network. Connect it to the Wi-Fi first.").into(),
@@ -178,7 +195,7 @@ pub fn open_connect_dialog(window: &mut Window, cx: &mut App) {
         let status = status(cx);
         let muted = cx.theme().muted_foreground;
         let pin = library(cx).1.read(cx).remote_pin.clone();
-        let body = match (&status.error, status.port, remote::lan_ip()) {
+        let body = match (&status.error, status.port, address()) {
             (Some(error), _, _) => div().text_color(cx.theme().danger).child(error.clone()),
             (None, Some(port), Some(ip)) => {
                 let typed = remote::typed(&ip, port);
@@ -239,9 +256,22 @@ pub fn open_connect_dialog(window: &mut Window, cx: &mut App) {
 }
 
 /// `text` as a QR code `side` pt wide at most: dark squares on white with the quiet zone round them, in both
-/// appearances, each square a whole number of points so it stays sharp.
+/// appearances, each square a whole number of points so it stays sharp. The dialog's two codes are made once each
+/// and kept while their text (address, port, PIN) stays the same.
 fn qr(text: &str, side: f32) -> AnyElement {
-    let Ok(code) = QrCode::encode_text(text, QrCodeEcc::Medium) else { return div().into_any_element() };
+    thread_local! {
+        static CODES: RefCell<Vec<(String, Rc<QrCode>)>> = const { RefCell::new(vec![]) };
+    }
+    let code = CODES.with_borrow_mut(|codes| {
+        if let Some((_, code)) = codes.iter().find(|(t, _)| t == text) {
+            return Some(code.clone());
+        }
+        let code = Rc::new(QrCode::encode_text(text, QrCodeEcc::Medium).ok()?);
+        codes.insert(0, (text.to_string(), code.clone()));
+        codes.truncate(2);
+        Some(code)
+    });
+    let Some(code) = code else { return div().into_any_element() };
     let (n, quiet) = (code.size(), 4);
     let module = (side / (n + 2 * quiet) as f32).floor().max(1.);
     let full = module * (n + 2 * quiet) as f32;

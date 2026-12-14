@@ -92,6 +92,9 @@ body {
   -webkit-box-flex: 1; -webkit-flex: 1 1 0; flex: 1 1 0;
   min-height: 0;
   overflow: hidden;
+  /* Its size comes from the page, never from its text: each size `fit` tries lays out this box alone, not the
+     page. Old browsers ignore it. */
+  contain: strict;
 }
 #next { color: #a3a3a3; }
 #now { color: #fff; font-weight: 700; }

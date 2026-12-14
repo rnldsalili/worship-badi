@@ -1183,9 +1183,12 @@ def s_remote_stage(t: Run) -> None:
     lines = lambda verse: [[line, False] for line in verse.split('\n')]
     with socket.create_connection((host, int(port)), timeout=10) as screen:
         screen.sendall(b'GET /events HTTP/1.1\r\nHost: tv\r\nAccept: text/event-stream\r\n\r\n')
-        stream = (json.loads(data) for name, data in events(screen) if name == 'stage')
+        # The time of day and the captions come as events of their own, never inside `stage`.
+        seen = {}
+        stream = (json.loads(data) for name, data in events(screen) if seen.setdefault(name, data) and name == 'stage')
         t.step = 'first stage event'
         first = next(stream)
+        t.check('clock' not in first and 'captions' not in first, f'the stage carried {sorted(first)}')
         t.check(first['now_slide']['lines'] == lines(VERSE[0]), f'it showed {first["now_slide"]["lines"]}')
         t.check(first['title'] == 'Amazing Grace · Verse 1', f'its title was {first["title"]!r}')
         t.app.wait({'remote_screens': 1})
@@ -1193,6 +1196,7 @@ def s_remote_stage(t: Run) -> None:
         t.step = 'stage event after next'
         after = next(stream)
         t.check(after['now_slide']['lines'] == lines(VERSE[1]), f'it showed {after["now_slide"]["lines"]}')
+        t.check(':' in json.loads(seen.get('clock', '""')) and seen.get('captions') == 'null', f'clock and captions: {seen}')
     t.step = 'screen gone'
     t.app.wait({'remote_screens': 0})
 

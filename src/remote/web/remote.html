@@ -13,20 +13,15 @@
 <meta name="format-detection" content="telephone=no">
 <meta name="referrer" content="no-referrer">
 <title>{{title}}</title>
-<link rel="icon" href="/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/icon-256.png">
-<link rel="manifest" href="/remote.webmanifest">
-<link rel="stylesheet" href="/remote.css">
-<link rel="stylesheet" href="/tabs/live.css">
-<link rel="stylesheet" href="/tabs/service.css">
-<link rel="stylesheet" href="/tabs/bible.css">
-<link rel="stylesheet" href="/tabs/songs.css">
-<link rel="stylesheet" href="/tabs/tools.css">
+<link rel="icon" href="/icon.svg?v={{v}}" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-256.png?v={{v}}">
+<link rel="manifest" href="/remote.webmanifest?v={{v}}">
+<link rel="stylesheet" href="/remote.css?v={{v}}">
 </head>
 <body>
 <div id="signin" hidden>
   <div id="signin-top">
-    <img id="signin-icon" src="/icon.svg" alt="">
+    <img id="signin-icon" src="/icon.svg?v={{v}}" alt="">
     <h1 id="signin-title"></h1>
     <div id="boxes" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
     <p id="signin-hint"></p>
@@ -47,11 +42,6 @@
 </div>
 <div id="toast" role="status" hidden><span id="toast-text"></span><button id="toast-action" type="button" hidden></button></div>
 <script type="application/json" id="config">{{config}}</script>
-<script src="/remote.js"></script>
-<script src="/tabs/live.js"></script>
-<script src="/tabs/service.js"></script>
-<script src="/tabs/bible.js"></script>
-<script src="/tabs/songs.js"></script>
-<script src="/tabs/tools.js"></script>
+<script src="/remote.js?v={{v}}"></script>
 </body>
 </html>

@@ -169,12 +169,21 @@ pub type Answer = Result<Option<serde_json::Value>, Refusal>;
 
 /// The answer's JSON: `{"ok":true}`, `{"ok":true,"data":…}` or `{"ok":false,"error":"locked"}`.
 pub fn answer_json(answer: &Answer) -> String {
-    let value = match answer {
-        Ok(None) => serde_json::json!({ "ok": true }),
-        Ok(Some(data)) => serde_json::json!({ "ok": true, "data": data }),
-        Err(refusal) => serde_json::json!({ "ok": false, "error": refusal }),
+    #[derive(serde::Serialize)]
+    struct Json<'a, T: serde::Serialize> {
+        ok: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        data: Option<&'a serde_json::Value>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<T>,
+    }
+    // Borrowed, not copied into a new tree first: a search's answer is the bulk of it.
+    let json = match answer {
+        Ok(None) => return r#"{"ok":true}"#.into(),
+        Ok(data) => serde_json::to_string(&Json::<Refusal> { ok: true, data: data.as_ref(), error: None }),
+        Err(refusal) => serde_json::to_string(&Json { ok: false, data: None, error: Some(refusal) }),
     };
-    value.to_string()
+    json.unwrap_or_else(|_| r#"{"ok":false,"error":"bad"}"#.into())
 }
 
 #[cfg(test)]

@@ -35,9 +35,13 @@ pub struct Stage {
     /// The band's transpose, shown in the Chords layout.
     pub transpose: i32,
     /// The time of day as the operator's computer writes it ("9:41 AM"): a TV with a wrong clock shows the right time.
+    /// Sent as its own `clock` event (a JSON string), so a new minute doesn't send the slides again.
+    #[serde(skip)]
     pub clock: String,
     /// The stage message and its number: a new number flashes again.
     pub message: Option<(String, usize)>,
+    /// Sent as its own `captions` event (null when off), as each word comes.
+    #[serde(skip)]
     pub captions: Option<Captions>,
     /// The interface language and the pages' build: a page made for others reloads.
     pub lang: String,
@@ -271,6 +275,10 @@ mod tests {
         assert_eq!((&value["service"], &value["sermon"]), (&json!({"from": 1000}), &json!({"ms": 61000})));
         assert_eq!(value["message"], json!(["Wrap up", 2]));
         assert_eq!(value["badge"], "cleared");
+        // Their own events: a word or a minute doesn't send the slides again.
+        assert!(value.get("captions").is_none() && value.get("clock").is_none(), "{value}");
+        let captions = serde_json::to_value(&stage.captions).unwrap();
+        assert_eq!((&captions["text"], &captions["lines"], &captions["top"]), (&json!("and so"), &json!(2), &json!(false)));
         // One line: an event's data may not hold a line break.
         assert!(!serde_json::to_string(&stage).unwrap().contains('\n'));
     }
