@@ -883,6 +883,30 @@ _version: 2
   ko: "현재 라이브러리를 백업(%{count}곡)으로 바꿉니다. 현재 라이브러리는 %{folder}의 \"before-restore\" 폴더에 보관됩니다. 마무리하려면 Worship Badi가 다시 시작됩니다."
   id: "Ini mengganti pustaka Anda saat ini dengan cadangan (%{count} lagu). Pustaka saat ini disimpan di folder \"before-restore\" di %{folder}. Worship Badi akan dimulai ulang untuk menyelesaikan."
 
+"1 media file in the \"%{folder}\" folder beside it is missing or damaged, so it won't come back: %{files}.":
+  en: "1 media file in the \"%{folder}\" folder beside it is missing or damaged, so it won't come back: %{files}."
+  fil: "May 1 media file sa folder na \"%{folder}\" sa tabi nito na nawawala o sira, kaya hindi ito maibabalik: %{files}."
+  es: "Falta o está dañado 1 archivo multimedia de la carpeta \"%{folder}\" junto a ella, así que no volverá: %{files}."
+  pt-BR: "1 arquivo de mídia da pasta \"%{folder}\" ao lado dele está faltando ou danificado, então não voltará: %{files}."
+  ko: "옆의 \"%{folder}\" 폴더에서 미디어 파일 1개가 없거나 손상되어 복원되지 않습니다: %{files}."
+  id: "1 file media di folder \"%{folder}\" di sebelahnya hilang atau rusak, jadi tidak akan kembali: %{files}."
+
+"%{count} media files in the \"%{folder}\" folder beside it are missing or damaged, so they won't come back: %{files}.":
+  en: "%{count} media files in the \"%{folder}\" folder beside it are missing or damaged, so they won't come back: %{files}."
+  fil: "May %{count} media file sa folder na \"%{folder}\" sa tabi nito na nawawala o sira, kaya hindi sila maibabalik: %{files}."
+  es: "Faltan o están dañados %{count} archivos multimedia de la carpeta \"%{folder}\" junto a ella, así que no volverán: %{files}."
+  pt-BR: "%{count} arquivos de mídia da pasta \"%{folder}\" ao lado dele estão faltando ou danificados, então não voltarão: %{files}."
+  ko: "옆의 \"%{folder}\" 폴더에서 미디어 파일 %{count}개가 없거나 손상되어 복원되지 않습니다: %{files}."
+  id: "%{count} file media di folder \"%{folder}\" di sebelahnya hilang atau rusak, jadi tidak akan kembali: %{files}."
+
+"Worship Badi can't read %{file} in the automatic backup folder, so no old media file there is deleted. Move it out of the folder if it isn't a backup.":
+  en: "Worship Badi can't read %{file} in the automatic backup folder, so no old media file there is deleted. Move it out of the folder if it isn't a backup."
+  fil: "Hindi mabasa ng Worship Badi ang %{file} sa folder ng awtomatikong backup, kaya walang lumang media file doon na binubura. Ilipat ito palabas ng folder kung hindi ito backup."
+  es: "Worship Badi no puede leer %{file} en la carpeta de copias automáticas, así que no se borra allí ningún archivo multimedia antiguo. Sácalo de la carpeta si no es una copia."
+  pt-BR: "O Worship Badi não consegue ler %{file} na pasta de backups automáticos, então nenhuma mídia antiga é apagada ali. Tire-o da pasta se não for um backup."
+  ko: "Worship Badi가 자동 백업 폴더의 %{file} 파일을 읽을 수 없어 그곳의 오래된 미디어 파일을 지우지 않습니다. 백업이 아니라면 폴더 밖으로 옮기세요."
+  id: "Worship Badi tidak bisa membaca %{file} di folder cadangan otomatis, jadi tidak ada file media lama di sana yang dihapus. Pindahkan keluar dari folder jika itu bukan cadangan."
+
 "Restore this backup?":
   en: "Restore this backup?"
   fil: "I-restore ang backup na ito?"

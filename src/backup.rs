@@ -285,17 +285,29 @@ fn refused(name: &str) -> anyhow::Error {
 }
 
 /// The folder and file names of the zip entry `name`, or None for macOS metadata to skip. An
-/// error for a name that is absolute, has a backslash, or a part that is `.`, `..` or starts with a
-/// drive letter: on Windows, joining "D:" or "D:x" to a folder replaces it, wherever it comes.
+/// error for a name that is absolute, has a backslash, or a part that is `.`, `..` or, joined to a
+/// folder on this OS, replaces it (`replaces_folder`).
 fn entry_parts(name: &str) -> Result<Option<Vec<&str>>> {
     let parts: Vec<&str> = name.strip_suffix('/').unwrap_or(name).split('/').collect();
-    let drive = |p: &str| p.len() >= 2 && p.as_bytes()[0].is_ascii_alphabetic() && p.as_bytes()[1] == b':';
-    if name.contains('\\') || parts.iter().any(|&p| p.is_empty() || p == "." || p == ".." || drive(p)) {
+    if name.contains('\\') || parts.iter().any(|&p| p.is_empty() || p == "." || p == ".." || replaces_folder(p)) {
         return Err(refused(name));
     }
     let last = parts[parts.len() - 1];
     let mac = parts[0] == "__MACOSX" || last == ".DS_Store" || last.starts_with("._");
     Ok((!mac).then_some(parts))
+}
+
+/// Whether the name part `part` is a drive on Windows ("D:", "D:x"), where joining it to a folder
+/// replaces the folder. Elsewhere it is a file name: a Mac's "A/V loop" is "A:V loop" on disk.
+fn windows_drive(part: &str) -> bool {
+    part.len() >= 2 && part.as_bytes()[0].is_ascii_alphabetic() && part.as_bytes()[1] == b':'
+}
+
+/// Whether joining `part` to a folder on this OS replaces the folder: a Windows drive there, and
+/// whatever else this OS reads as a path prefix.
+fn replaces_folder(part: &str) -> bool {
+    let windows = std::path::MAIN_SEPARATOR == '\\';
+    (windows && windows_drive(part)) || matches!(Path::new(part).components().next(), Some(std::path::Component::Prefix(_)))
 }
 
 /// Creates `parent/name`, or `name 2`, `name 3`… if taken.
@@ -314,7 +326,7 @@ fn new_dir(parent: &Path, name: &str) -> Result<PathBuf> {
 /// In an automatic backup's folder: each media file once, under a name of its own (`is_object`),
 /// shared by every automatic backup whose `MEDIA_LIST` names it. Back Up… and automatic backups
 /// before it hold their media themselves.
-const MIRROR: &str = "Worship Badi backup media";
+pub const MIRROR: &str = "Worship Badi backup media";
 /// In an automatic backup, beside library.db in place of `media/`.
 const MEDIA_LIST: &str = "media.json";
 /// Most a media list may be: 200,000 files at well under 300 bytes each.
@@ -347,12 +359,23 @@ struct Mirrored {
 }
 
 /// Reads through `R`, keeping the CRC-32 of what passed.
-struct Crc<R>(R, crc32fast::Hasher);
+struct Crc<R> {
+    from: R,
+    hasher: crc32fast::Hasher,
+    /// Whether reading failed: a copy's error from its source, not its destination.
+    failed: bool,
+}
+
+impl<R> Crc<R> {
+    fn new(from: R) -> Crc<R> {
+        Crc { from, hasher: crc32fast::Hasher::new(), failed: false }
+    }
+}
 
 impl<R: Read> Read for Crc<R> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let n = self.0.read(buf)?;
-        self.1.update(&buf[..n]);
+        let n = self.from.read(buf).inspect_err(|e| self.failed |= e.kind() != ErrorKind::Interrupted)?;
+        self.hasher.update(&buf[..n]);
         Ok(n)
     }
 }
@@ -383,11 +406,16 @@ fn media_list(zip: &Path) -> Result<Option<MediaList>> {
 
 /// Every zip in `dir` and its media list, whatever its name: an automatic backup the operator renamed
 /// to keep it, or a copy (" copy.zip", a sync app's conflict copy), needs its media as much. An
-/// error unless the whole folder could be listed.
+/// error unless the whole folder could be listed. "._" files are left out: the companions macOS
+/// writes beside a file on exFAT, FAT and some shares end in ".zip" too, and are no zips.
 fn zip_lists(dir: &Path) -> Result<Vec<(PathBuf, Result<Option<MediaList>>)>> {
     let entries = std::fs::read_dir(dir).and_then(|e| e.collect::<std::io::Result<Vec<_>>>());
     let entries = entries.with_context(|| format!("can't open the backup folder {}", dir.display()))?;
-    let zips = entries.into_iter().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")));
+    let zip = |e: &std::fs::DirEntry| {
+        let path = e.path();
+        !e.file_name().to_string_lossy().starts_with("._") && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+    };
+    let zips = entries.into_iter().filter(zip).map(|e| e.path());
     Ok(zips.map(|zip| { let list = media_list(&zip); (zip, list) }).collect())
 }
 
@@ -409,7 +437,7 @@ fn mirror_file(file: &mut impl Read, path: &Path, mirror: &Path, len: u64) -> Re
             Err(e) => return Err(e).with_context(|| format!("can't write {}", partial.display())),
         }
     };
-    let mut from = Crc(file, crc32fast::Hasher::new());
+    let mut from = Crc::new(file);
     let copied = copy(&mut from, &mut out, len).and_then(|n| out.sync_all().map(|()| n));
     // Closed before the rename: some SMB servers refuse to rename a file that is open.
     drop(out);
@@ -418,7 +446,7 @@ fn mirror_file(file: &mut impl Read, path: &Path, mirror: &Path, len: u64) -> Re
         _ = std::fs::remove_file(&partial);
     }
     let size = copied.with_context(|| format!("can't copy {} to {}", path.display(), mirror.display()))?;
-    Ok((object, size, from.1.finalize()))
+    Ok((object, size, from.hasher.finalize()))
 }
 
 /// Whether the mirrored file `object` is whole (`len` bytes), then dated now: another computer
@@ -433,20 +461,27 @@ fn reuse(object: &Path, len: u64) -> bool {
 
 /// Deletes the files in `dir`'s `MIRROR` that no zip there lists, once they are older than
 /// `MIRROR_GRACE`; nothing if the folder can't be listed in full or a zip can't be read, as it may
-/// list any. Only ever deletes names `mirror_file` gives.
-fn prune_mirror(dir: &Path) {
+/// list any. Only ever deletes names `mirror_file` gives. Returns the name of a zip that couldn't
+/// be read: the operator should know, as no media file goes until it is fixed or moved away.
+fn prune_mirror(dir: &Path) -> Option<String> {
     let lists = match zip_lists(dir) {
         Ok(lists) => lists,
-        Err(e) => return log::warn!("automatic backup: {e:#}, so no media file was deleted"),
+        Err(e) => {
+            log::warn!("automatic backup: {e:#}, so no media file was deleted");
+            return None;
+        }
     };
     let mut listed = HashSet::new();
     for (zip, list) in lists {
         match list {
             Ok(list) => listed.extend(list.into_iter().flat_map(|l| l.files).map(|f| f.object)),
-            Err(e) => return log::warn!("automatic backup: can't read {} ({e:#}), so no media file was deleted", zip.display()),
+            Err(e) => {
+                log::warn!("automatic backup: can't read {} ({e:#}), so no media file was deleted", zip.display());
+                return Some(zip.file_name().unwrap_or_default().to_string_lossy().into_owned());
+            }
         }
     }
-    let Ok(entries) = std::fs::read_dir(dir.join(MIRROR)) else { return };
+    let Ok(entries) = std::fs::read_dir(dir.join(MIRROR)) else { return None };
     // An entry that can't be read is only not deleted; so is one whose age can't be read.
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -457,12 +492,14 @@ fn prune_mirror(dir: &Path) {
         if let Err(e) = std::fs::remove_file(entry.path()) {
             log::warn!("automatic backup: can't delete the media file {name} no backup uses: {e}");
         }
-    }
+    }    None
 }
 
 /// Fills the folder `into` from a media list, the files copied from `mirror`, so that it holds what
 /// unzipping a full backup's `media/` would: the same names checked and skipped, the same caps.
-fn restore_media(list: &MediaList, mirror: &Path, into: &Path) -> Result<()> {
+/// Returns the files left out because their copy is missing, can't be read, or isn't the bytes
+/// listed (never restored wrong): the operator sees them before confirming.
+fn restore_media(list: &MediaList, mirror: &Path, into: &Path) -> Result<Vec<String>> {
     let total = list.files.iter().fold(0u64, |n, f| n.saturating_add(f.size));
     if list.folders.len() + list.files.len() > MAX_BACKUP_ENTRIES || total > MAX_BACKUP_BYTES {
         return Err(too_big(MAX_BACKUP_BYTES, MAX_BACKUP_ENTRIES));
@@ -478,25 +515,31 @@ fn restore_media(list: &MediaList, mirror: &Path, into: &Path) -> Result<()> {
     for folder in folders.into_iter().flatten() {
         std::fs::create_dir_all(&folder).with_context(|| format!("can't create {}", folder.display()))?;
     }
+    let mut lost = vec![];
     for (to, file) in files {
         let Some(to) = to else { continue };
-        let missing = || {
-            anyhow::anyhow!(t!("This automatic backup keeps its media in the \"%{folder}\" folder beside it, and %{file} \
-                isn't there. Restore it from its backup folder.", folder = MIRROR, file = file.path).into_owned())
+        let Ok(from) = File::open(mirror.join(&file.object)) else {
+            lost.push(file.path.clone());
+            continue;
         };
-        let from = File::open(mirror.join(&file.object)).map_err(|_| missing())?;
         if let Some(parent) = to.parent() {
             std::fs::create_dir_all(parent).with_context(|| format!("can't create {}", parent.display()))?;
         }
         let mut out = File::create(&to).with_context(|| format!("can't write {}", to.display()))?;
-        let mut from = Crc(from.take(file.size.saturating_add(1)), crc32fast::Hasher::new());
-        let written = copy(&mut from, &mut out, file.size).with_context(|| format!("can't write {}", to.display()))?;
-        if written != file.size || file.crc.is_some_and(|crc| crc != from.1.finalize()) {
-            return Err(anyhow::anyhow!(t!("%{file} in the \"%{folder}\" folder beside this automatic backup is damaged, so the \
-                backup wasn't restored.", file = file.path, folder = MIRROR).into_owned()));
+        let mut from = Crc::new(from.take(file.size.saturating_add(1)));
+        let whole = match copy(&mut from, &mut out, file.size) {
+            Ok(written) => written == file.size && file.crc.is_none_or(|crc| crc == from.hasher.clone().finalize()),
+            Err(_) if from.failed => false,
+            // Writing failed (a full disk): the restore as a whole did.
+            Err(e) => return Err(e).with_context(|| format!("can't write {}", to.display())),
+        };
+        if !whole {
+            drop(out);
+            std::fs::remove_file(&to).with_context(|| format!("can't delete {}", to.display()))?;
+            lost.push(file.path.clone());
         }
     }
-    Ok(())
+    Ok(lost)
 }
 
 /// A consistent copy of the database in a new temp folder; `write_zip` finishes the backup on any
@@ -567,8 +610,8 @@ impl Snapshot {
     /// Writes an automatic backup into the folder `dir`: the database and a list of the media
     /// folder, whose files are copied into `MIRROR` there unless an earlier backup copied them
     /// already. Then deletes its automatic backups beyond the newest `keep`, and the mirrored files
-    /// no backup left lists. Returns the new file.
-    pub fn write_auto(self, dir: &Path, keep: usize) -> Result<PathBuf> {
+    /// no backup left lists.
+    pub fn write_auto(self, dir: &Path, keep: usize) -> Result<Written> {
         // First too: what a run killed halfway copied (no backup lists it) goes once past its grace period.
         prune_mirror(dir);
         let zip = dir.join(format!("{AUTO_PREFIX}{}.zip", local_time(AUTO_STAMP)));
@@ -579,18 +622,27 @@ impl Snapshot {
         };
         if let Err(e) = written.and_then(|list| self.zip_with(&zip, list.as_ref())) {
             // No backup lists them, and the next try copies them again under new names: a full disk would fill up.
-            for object in created {
-                _ = std::fs::remove_file(dir.join(MIRROR).join(object));
+            // Unless the zip is there: a share may report a rename that took effect as failed.
+            if !zip.exists() {
+                for object in created {
+                    _ = std::fs::remove_file(dir.join(MIRROR).join(object));
+                }
             }
             return Err(e);
         }
-        for name in auto_prune(&file_names(dir)?, keep) {
-            if let Err(e) = std::fs::remove_file(dir.join(name)) {
-                log::warn!("automatic backup: can't delete the old backup {name}: {e}");
+        // The backup is written whatever happens from here.
+        match file_names(dir) {
+            Ok(names) => {
+                for name in auto_prune(&names, keep) {
+                    if let Err(e) = std::fs::remove_file(dir.join(name)) {
+                        log::warn!("automatic backup: can't delete the old backup {name}: {e}");
+                    }
+                }
             }
+            Err(e) => log::warn!("automatic backup: {e:#}, so no old backup was deleted"),
         }
-        prune_mirror(dir);
-        Ok(zip)
+        let unreadable = prune_mirror(dir);
+        Ok(Written { zip, unreadable })
     }
 
     /// The media folder listed, each file copied into `dir`'s `MIRROR` unless a backup there lists
@@ -646,6 +698,13 @@ impl Drop for Snapshot {
     }
 }
 
+/// An automatic backup written.
+pub struct Written {
+    pub zip: PathBuf,
+    /// A zip in the folder that couldn't be read, so no media file there was deleted.
+    pub unreadable: Option<String>,
+}
+
 /// A backup unpacked into the library folder and checked, waiting for the user to confirm.
 /// Dropping it deletes the unpacked copy.
 pub struct Unpacked {
@@ -654,6 +713,9 @@ pub struct Unpacked {
     root: PathBuf,
     /// Songs in the backup.
     pub songs: i64,
+    /// An automatic backup's media files that are missing or damaged in its media folder, left out
+    /// (`restore_media`); none for a full backup.
+    pub missing: Vec<String>,
 }
 
 /// Unpacks `zip` into the library folder `library_dir` and checks it holds a library this
@@ -662,7 +724,7 @@ pub fn unpack(zip: &Path, library_dir: &Path, max_version: i32) -> Result<Unpack
     // A folder of its own ("restore-unpacked 2" while another is there): a cancelled restore's copy
     // is deleted on another thread, maybe after this one unpacked.
     let dir = new_dir(library_dir, UNPACKED)?;
-    let mut unpacked = Unpacked { root: dir.clone(), dir, songs: 0 };
+    let mut unpacked = Unpacked { root: dir.clone(), dir, songs: 0, missing: vec![] };
     unzip(zip, &unpacked.dir, MAX_BACKUP_BYTES, MAX_BACKUP_ENTRIES)
         .with_context(|| format!("can't open {} as a zip file", zip.display()))?;
     unpacked.root = find_db(&unpacked.dir).context("This isn't a Worship Badi backup: there's no library.db in it.")?;
@@ -672,7 +734,7 @@ pub fn unpack(zip: &Path, library_dir: &Path, max_version: i32) -> Result<Unpack
     if list_file.is_file() {
         let list = read_list(File::open(&list_file)?).context("This backup's media list is damaged.")?;
         let mirror = zip.parent().unwrap_or(Path::new("")).join(MIRROR);
-        restore_media(&list, &mirror, &unpacked.root.join("media"))?;
+        unpacked.missing = restore_media(&list, &mirror, &unpacked.root.join("media"))?;
         std::fs::remove_file(&list_file)?;
     }
     Ok(unpacked)
@@ -1009,9 +1071,15 @@ mod tests {
     fn unzip_refuses_unsafe_names_and_links() {
         let base = temp("unsafe");
         let zip = base.join("bad.zip");
-        // On Windows, joining "D:" or "D:x" replaces the folder: refused wherever it is in the name.
-        let names = ["../evil.txt", "a/../../evil.txt", "/etc/evil", "C:/evil.txt", "c:evil.txt", "a/C:/evil.txt", "a/d:evil.txt",
-            "a\\..\\evil.txt", "a//b", "./a"];
+        // On Windows, joining "D:" or "D:x" replaces the folder: refused there wherever it is in the
+        // name. Elsewhere it is a file name (`a_name_with_a_colon_backs_up_and_restores_where_it_can_exist`).
+        let windows = std::path::MAIN_SEPARATOR == '\\';
+        for (part, name) in [("C:", "C:/evil.txt"), ("c:evil.txt", "c:evil.txt"), ("C:", "a/C:/evil.txt"), ("d:evil.txt", "a/d:evil.txt")] {
+            assert!(windows_drive(part), "{part}");
+            assert_eq!(entry_parts(name).is_err(), windows, "{name}");
+        }
+        assert!(!windows_drive("ab:c") && !windows_drive("1:x") && !windows_drive("c"));
+        let names = ["../evil.txt", "a/../../evil.txt", "/etc/evil", "a\\..\\evil.txt", "a//b", "./a"];
         for name in names {
             assert!(entry_parts(name).is_err(), "{name}");
             crafted(&zip, &[("ok.txt", Some(b"fine")), (name, Some(b"evil"))]);
@@ -1090,7 +1158,7 @@ mod tests {
             fs::write(folder.join(name), "x")?;
         }
         assert!(auto_backup_due(&folder)?);
-        let zip = Snapshot::take_file(&db.file().expect("a file"), db.media_dir())?.write_auto(&folder, 2)?;
+        let zip = Snapshot::take_file(&db.file().expect("a file"), db.media_dir())?.write_auto(&folder, 2)?.zip;
         assert!(auto_stamp(&zip.file_name().unwrap().to_string_lossy()).is_some(), "{}", zip.display());
         assert!(!auto_backup_due(&folder)?);
         let mut left = file_names(&folder)?;
@@ -1123,7 +1191,7 @@ mod tests {
 
     /// Writes an automatic backup into `folder` and names it as made at `stamp`.
     fn auto_at(db: &Db, folder: &Path, stamp: &str) -> PathBuf {
-        let zip = snapshot(db).write_auto(folder, 2).unwrap();
+        let zip = snapshot(db).write_auto(folder, 2).unwrap().zip;
         let named = folder.join(format!("{AUTO_PREFIX}{stamp}.zip"));
         fs::rename(&zip, &named).unwrap();
         named
@@ -1150,7 +1218,7 @@ mod tests {
         let db = library_with_media(&base)?;
         let folder = base.join("backups");
         fs::create_dir_all(&folder)?;
-        let auto = snapshot(&db).write_auto(&folder, 10)?;
+        let auto = snapshot(&db).write_auto(&folder, 10)?.zip;
         // Back Up… stays one self-contained file.
         let full = base.join("full.zip");
         Snapshot::take(&db)?.write_zip(&full)?;
@@ -1193,16 +1261,18 @@ mod tests {
         // As earlier versions wrote them.
         let old = folder.join(format!("{AUTO_PREFIX}2020-01-01 0900.zip"));
         snapshot(&db).write_zip(&old)?;
-        let new = snapshot(&db).write_auto(&folder, 10)?;
+        let new = snapshot(&db).write_auto(&folder, 10)?.zip;
         fs::remove_dir_all(folder.join(MIRROR))?;
         let unpacked = unpack(&old, &base, db.schema_version()?)?;
         assert_eq!(fs::read(unpacked.root.join("media/Dawn.JPG"))?, b"jpeg");
         drop(unpacked);
-        // A new one without its media folder is refused, not restored without its media.
-        let e = unpack(&new, &base, db.schema_version()?).err().expect("refused");
-        assert!(e.to_string().contains("Worship Badi backup media"), "{e:#}");
-        assert!(!base.join(UNPACKED).exists());
-        drop(db);
+        // A new one without its media folder: the database and folders, every file named as missing.
+        let unpacked = unpack(&new, &base, db.schema_version()?)?;
+        assert_eq!(unpacked.songs, 1);
+        assert_eq!(unpacked.missing, ["Dawn.JPG", "nested/notes.txt", "찬양.mp4"]);
+        let names: Vec<String> = tree(&unpacked.root).into_iter().map(|(n, _)| n).collect();
+        assert_eq!(names, ["library.db", "media/", "media/nested/", "media/nested/empty/"]);
+        drop((db, unpacked));
         Ok(())
     }
 
@@ -1236,7 +1306,7 @@ mod tests {
         fs::write(&first, first_bytes)?;
 
         // Keep 2: the first backup goes, and with it Dawn, which only it listed.
-        let third = snapshot(&db).write_auto(&folder, 2)?;
+        let third = snapshot(&db).write_auto(&folder, 2)?.zip;
         let mut want: Vec<String> = with_dawn.iter().filter(|n| media_list(&third).unwrap().unwrap().files.iter().any(|f| &f.object == *n)).cloned().collect();
         want.extend(dusk);
         want.extend(["0123456789abcdef".to_string(), "notes.txt".into()]);
@@ -1300,21 +1370,55 @@ mod tests {
             let list = media_list(zip).unwrap().unwrap();
             folder.join(MIRROR).join(&list.files.iter().find(|f| f.path == path).unwrap().object)
         };
-        // Cut short, or the same size with other bytes: refused, never restored wrong.
+        // Cut short, or the same size with other bytes: left out and named, never restored wrong;
+        // the rest comes back.
         for (path, bytes) in [("Dawn.JPG", &b"jpeg, edi"[..]), ("nested/notes.txt", b"NOTEZ")] {
             let good = fs::read(object(&second, path))?;
             fs::write(object(&second, path), bytes)?;
-            let e = restored(&second).err().expect("refused");
-            assert!(e.to_string().contains("is damaged"), "{path}: {e:#}");
-            assert!(!base.join(UNPACKED).exists());
+            let unpacked = restored(&second)?;
+            assert_eq!(unpacked.missing, [path]);
+            assert!(!unpacked.root.join("media").join(path).exists(), "{path}");
+            assert_eq!(fs::read(unpacked.root.join("media/찬양.mp4"))?, vec![7u8; 100_000]);
+            drop(unpacked);
             fs::write(object(&second, path), good)?;
         }
+        // One that can't be read (a folder in its place opens, then fails to read on a Mac).
+        let (dawn, good) = (object(&second, "Dawn.JPG"), fs::read(object(&second, "Dawn.JPG"))?);
+        fs::remove_file(&dawn)?;
+        fs::create_dir(&dawn)?;
+        assert_eq!(restored(&second)?.missing, ["Dawn.JPG"]);
+        fs::remove_dir(&dawn)?;
+        fs::write(&dawn, good)?;
+        assert!(restored(&second)?.missing.is_empty());
         // A list from before checksums were kept is still restored.
         let mut list = media_list(&second)?.unwrap();
         assert!(list.files.iter().all(|f| f.crc.is_some()));
         list.files.iter_mut().for_each(|f| f.crc = None);
         snapshot(&db).zip_with(&second, Some(&list))?;
         assert_eq!(read(&second, "Dawn.JPG"), b"jpeg, edited");
+        drop(db);
+        Ok(())
+    }
+
+    #[test]
+    fn a_name_with_a_colon_backs_up_and_restores_where_it_can_exist() -> Result<()> {
+        let base = temp("colon");
+        let db = library_with_media(&base)?;
+        // "A/V loop.mp4" in the Mac's Finder is "A:V loop.mp4" on disk; Windows has no such file.
+        if !matches!(Path::new("A:V loop.mp4").components().next(), Some(std::path::Component::Prefix(_))) {
+            fs::write(db.media_dir().join("nested/A:V loop.mp4"), b"loop")?;
+            fs::create_dir_all(db.media_dir().join("c:"))?;
+        }
+        let folder = base.join("backups");
+        fs::create_dir_all(&folder)?;
+        let (full, auto) = (base.join("full.zip"), snapshot(&db).write_auto(&folder, 2)?.zip);
+        Snapshot::take(&db)?.write_zip(&full)?;
+        let mut want = tree(&db.media_dir());
+        want.retain(|(name, _)| name != ".DS_Store");
+        for zip in [full, auto] {
+            let unpacked = unpack(&zip, &base, db.schema_version()?)?;
+            assert!(tree(&unpacked.root.join("media")) == want, "{}", zip.display());
+        }
         drop(db);
         Ok(())
     }
@@ -1328,7 +1432,7 @@ mod tests {
         let old = auto_at(&db, &folder, "2020-01-01 0900");
         let before = mirrored(&folder);
         age_mirror(&folder);
-        let new = snapshot(&db).write_auto(&folder, 2)?;
+        let new = snapshot(&db).write_auto(&folder, 2)?.zip;
         assert_eq!(mirrored(&folder), before, "nothing copied again");
         // Another computer sharing the folder sees the old backup gone and the new one not synced yet.
         let (old_bytes, new_bytes) = (fs::read(&old)?, fs::read(&new)?);
@@ -1355,6 +1459,66 @@ mod tests {
     }
 
     #[test]
+    fn a_mac_companion_file_doesnt_stop_pruning_and_a_damaged_zip_is_named() -> Result<()> {
+        let base = temp("companion");
+        let db = library_with_media(&base)?;
+        let folder = base.join("backups");
+        fs::create_dir_all(&folder)?;
+        snapshot(&db).write_auto(&folder, 2)?;
+        let left = || fs::write(folder.join(MIRROR).join("0123456789abcdef"), "no backup lists it");
+        // What macOS writes beside a file on an exFAT drive or some shares: not a zip.
+        fs::write(folder.join(format!("._{AUTO_PREFIX}2020-01-01 0900.zip")), b"\x00\x05\x16\x07AppleDouble")?;
+        left()?;
+        age_mirror(&folder);
+        let written = snapshot(&db).write_auto(&folder, 2)?;
+        assert!(!mirrored(&folder).contains(&"0123456789abcdef".to_string()));
+        assert_eq!(written.unreadable, None);
+        // Any other zip that can't be read (half synced, say) still stops it, and is named.
+        fs::write(folder.join("Before Christmas.zip"), "half synced")?;
+        left()?;
+        age_mirror(&folder);
+        let written = snapshot(&db).write_auto(&folder, 2)?;
+        assert!(mirrored(&folder).contains(&"0123456789abcdef".to_string()));
+        assert_eq!(written.unreadable.as_deref(), Some("Before Christmas.zip"));
+        drop(db);
+        Ok(())
+    }
+
+    #[test]
+    fn a_failure_after_the_zip_is_in_place_keeps_the_copies_it_lists() -> Result<()> {
+        let base = temp("rename");
+        let db = library_with_media(&base)?;
+        let folder = base.join("backups");
+        fs::create_dir_all(&folder)?;
+        // Something is at the zip's name when its rename reports an error: as when a share renamed it,
+        // then reported a failure. A folder stands in for it here.
+        for shift in ["+0 minutes", "+1 minute"] {
+            fs::create_dir_all(folder.join(format!("{AUTO_PREFIX}{}.zip", local_time_at(AUTO_STAMP, shift))).join("x"))?;
+        }
+        assert!(snapshot(&db).write_auto(&folder, 2).is_err());
+        assert_eq!(mirrored(&folder).len(), 4, "the copies stay; pruning clears them once nothing lists them");
+        drop(db);
+        Ok(())
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_backup_written_is_reported_written_when_old_ones_cant_be_listed() -> Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let base = temp("written");
+        let db = library_with_media(&base)?;
+        let folder = base.join("backups");
+        fs::create_dir_all(&folder)?;
+        // A folder this user may write into but not list; no media, so nothing needs listing first.
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o300))?;
+        let written = Snapshot::take_file(&db.file().expect("a file"), base.join("no media"))?.write_auto(&folder, 2);
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o755))?;
+        assert!(written?.zip.is_file());
+        drop(db);
+        Ok(())
+    }
+
+    #[test]
     #[cfg(unix)]
     fn a_backup_folder_that_cant_be_listed_loses_no_media() -> Result<()> {
         use std::os::unix::fs::PermissionsExt;
@@ -1375,6 +1539,7 @@ mod tests {
     }
 
     /// Every object the zips in `folder` list, sorted.
+    #[cfg(unix)]
     fn listed(folder: &Path) -> Vec<String> {
         let lists = zip_lists(folder).unwrap().into_iter().filter_map(|(_, l)| l.unwrap());
         let mut objects: Vec<String> = lists.flat_map(|l| l.files).map(|f| f.object).collect();
@@ -1443,7 +1608,7 @@ mod tests {
         assert_eq!(mirrored(&folder), before);
 
         // The next run that works: the last one still restores, and only what a backup lists is kept.
-        let next = snapshot(&db).write_auto(&folder, 2)?;
+        let next = snapshot(&db).write_auto(&folder, 2)?.zip;
         assert_eq!(fs::read(unpack(&next, &base, db.schema_version()?)?.root.join("media/a new one.jpg"))?, b"new");
         assert_eq!(fs::read(unpack(&last, &base, db.schema_version()?)?.root.join("media/Dawn.JPG"))?, b"jpeg");
         assert_eq!(mirrored(&folder), listed(&folder));
@@ -1459,8 +1624,10 @@ mod tests {
         fs::create_dir_all(folder.join(MIRROR))?;
         fs::write(folder.join(MIRROR).join("0123456789abcdef"), "x")?;
         let db = Db::open(&base.join("live/library.db"))?;
-        let bad = [("../evil.txt", "0123456789abcdef"), ("C:/evil.txt", "0123456789abcdef"), ("a/D:evil.txt", "0123456789abcdef"),
-            ("ok.txt", "../../etc/hosts"), ("ok.txt", "0123456789ABCDEF")];
+        let mut bad = vec![("../evil.txt", "0123456789abcdef"), ("ok.txt", "../../etc/hosts"), ("ok.txt", "0123456789ABCDEF")];
+        if std::path::MAIN_SEPARATOR == '\\' {
+            bad.extend([("C:/evil.txt", "0123456789abcdef"), ("a/D:evil.txt", "0123456789abcdef")]);
+        }
         for (path, object) in bad {
             let list = MediaList { folders: vec![], files: vec![Mirrored { path: path.into(), size: 1, modified: None, object: object.into(), crc: None }] };
             let zip = folder.join(format!("{AUTO_PREFIX}2020-01-01 0900.zip"));

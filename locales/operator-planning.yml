@@ -1844,6 +1844,14 @@ _version: 2
   ko: "\"%{name}\"을(를) %{path}(으)로 내보냈습니다"
   id: "\"%{name}\" diekspor ke %{path}"
 
+"The library kept changing while %{file} was imported, so it wasn't. Import it again.":
+  en: "The library kept changing while %{file} was imported, so it wasn't. Import it again."
+  fil: "Patuloy na nagbago ang library habang ini-import ang %{file}, kaya hindi ito na-import. I-import itong muli."
+  es: "La biblioteca siguió cambiando mientras se importaba %{file}, así que no se importó. Impórtalo de nuevo."
+  pt-BR: "A biblioteca continuou mudando enquanto %{file} era importado, então ele não foi importado. Importe-o de novo."
+  ko: "%{file}을(를) 가져오는 동안 라이브러리가 계속 바뀌어 가져오지 못했습니다. 다시 가져오세요."
+  id: "Pustaka terus berubah saat %{file} diimpor, jadi tidak diimpor. Impor lagi."
+
 "Imported service":
   en: "Imported service"
   fil: "Na-import na serbisyo"
