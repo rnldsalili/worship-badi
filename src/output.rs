@@ -378,11 +378,28 @@ fn backdrop(live: &Live) -> Option<Arc<Theme>> {
 /// The videos `live` plays, as `video::media_video` takes them (path, take, plays again): its
 /// background's, the shared looping take 0, and its media's.
 fn videos(live: &Live) -> impl Iterator<Item = (&std::path::Path, u64, bool)> {
-    let background = match &live.theme.background {
+    background_video(live).into_iter().chain(live.media.as_deref().and_then(Shown::video))
+}
+
+fn background_video(live: &Live) -> Option<(&std::path::Path, u64, bool)> {
+    match &live.theme.background {
         Background::Video(path) if !live.layers.hide_background => Some((path.as_path(), 0, true)),
         _ => None,
-    };
-    background.into_iter().chain(live.media.as_deref().and_then(Shown::video))
+    }
+}
+
+/// Whether `live`'s media covers its background: `media::render` fills the whole frame, opaque
+/// (black round a letterboxed picture, black while a PDF page renders), so the background isn't
+/// built. Its video plays on undrawn (`video::keep`), as under Black, so it is where it should be
+/// when the media goes.
+fn under_media(live: &Live, window: &mut Window, cx: &mut App) -> bool {
+    if live.media.is_none() {
+        return false;
+    }
+    if let Some((path, take, repeat)) = background_video(live) {
+        crate::video::keep(path, take, repeat, window, cx);
+    }
+    true
 }
 
 /// While Black covers `live`: its videos play on, silent and undrawn (`video::keep`), so they are where
@@ -492,7 +509,6 @@ impl OutputView {
         crate::qa::frame(animating, cx);
 
         let shown_bg = backdrop(&self.shown);
-        let new_bg = layer(render_backdrop(shown_bg.as_deref(), window, cx));
         let video = |t: &Option<Arc<Theme>>| t.as_ref().is_some_and(|t| t.background.is_video());
         // The new background fades in over the old one. GPUI's `surface` ignores opacity, so a
         // video can't fade: it goes underneath while the old background fades out instead, and
@@ -500,8 +516,11 @@ impl OutputView {
         let root = match &self.prev_bg {
             // A clear look's background never changes (`Look::apply`), so it never fades either.
             _ if self.clear => root,
-            None => root.child(new_bg),
+            // Media at rest hides the background, fading or not; while it comes or goes, it shows.
+            _ if self.prev_media.is_none() && under_media(&self.shown, window, cx) => root,
+            None => root.child(layer(render_backdrop(shown_bg.as_deref(), window, cx))),
             Some((old, _)) => {
+                let new_bg = layer(render_backdrop(shown_bg.as_deref(), window, cx));
                 let fade = ease_in_out(bg_t);
                 let old_bg = layer(render_backdrop(old.as_deref(), window, cx));
                 if !video(&shown_bg) {
@@ -711,7 +730,9 @@ pub fn render_slide(live: &Live, size: Size<Pixels>, window: &mut Window, cx: &m
         return slide.child(div().absolute().inset_0().bg(black()));
     }
     slide
-        .child(render_backdrop(backdrop(live).as_deref(), window, cx).absolute().inset_0())
+        .when(!under_media(live, window, cx), |d| {
+            d.child(render_backdrop(backdrop(live).as_deref(), window, cx).absolute().inset_0())
+        })
         .children(live.media.as_ref().map(|m| media::render(m, size, window, cx).absolute().inset_0()))
         .child(render_text(live, size, window).absolute().inset_0())
         .when(!live.test_pattern, |d| {
