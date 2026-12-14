@@ -555,4 +555,128 @@ mod tests {
         expected.sort_unstable();
         assert_eq!(keys, expected);
     }
+
+    /// Names each `UrlCommand`. The match is exhaustive, so a new variant doesn't compile until it is listed here.
+    macro_rules! url_commands {
+        ($($variant:pat => $name:literal),* $(,)?) => {
+            const URL_COMMANDS: &[&str] = &[$($name),*];
+            fn url_command(command: &UrlCommand) -> &'static str {
+                use UrlCommand::*;
+                match command { $($variant => $name),* }
+            }
+        };
+    }
+    url_commands! {
+        Next => "next", Previous => "previous", First => "first", Last => "last", Clear => "clear", Black => "black",
+        Output => "output", Stage => "stage", Logo => "logo", Lock => "lock", NextItem => "item/next",
+        PreviousItem => "item/previous", Item(_) => "item/<n>", Song(_) => "song/<title>", Bible(_) => "bible/<reference>",
+        HideMessage => "message/hide", Overlay => "overlay", ClearAll => "clearall", Captions => "captions",
+    }
+
+    /// A Python string literal at the start of `s` (`'…'` or `"…"`, escapes left as written): its text, then the rest.
+    fn literal(s: &str) -> Option<(&str, &str)> {
+        let quote = s.chars().next().filter(|c| matches!(c, '\'' | '"'))?;
+        let mut escaped = false;
+        for (i, c) in s.char_indices().skip(1) {
+            match c {
+                _ if escaped => escaped = false,
+                '\\' => escaped = true,
+                _ if c == quote => return Some((&s[1..i], &s[i + 1..])),
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// A call's arguments, `s` starting just after its `(`.
+    fn arguments(start: &str) -> &str {
+        let (mut s, mut depth) = (start, 0);
+        loop {
+            if let Some((_, rest)) = literal(s) {
+                s = rest;
+                continue;
+            }
+            let Some(c) = s.chars().next() else { return start };
+            match c {
+                '(' | '[' | '{' => depth += 1,
+                ')' | ']' | '}' if depth == 0 => return &start[..start.len() - s.len()],
+                ')' | ']' | '}' => depth -= 1,
+                _ => {}
+            }
+            s = &s[c.len_utf8()..];
+        }
+    }
+
+    /// The lines app.py's e2e scenarios send: the leading string arguments of each `t.do(…)` in a function that
+    /// `SCENARIOS` lists, but not from a call with `allow_bad=True` (lines meant to be refused).
+    fn scenario_lines(app: &str) -> Vec<String> {
+        let listed: String = app
+            .lines()
+            .skip_while(|line| !line.starts_with("SCENARIOS"))
+            .take_while(|line| !line.trim().is_empty())
+            .collect();
+        let is_listed = |name: &str| listed.split(|c: char| !c.is_alphanumeric() && c != '_').any(|word| word == name);
+        let (mut body, mut inside) = (String::new(), false);
+        for line in app.lines() {
+            if let Some(def) = line.strip_prefix("def ") {
+                inside = def.starts_with("s_") && is_listed(def.split('(').next().unwrap_or_default());
+            } else if line.starts_with(|c: char| !c.is_whitespace()) {
+                inside = false;
+            } else if inside {
+                body.extend([line, "\n"]);
+            }
+        }
+        let mut lines = vec![];
+        for (at, _) in body.match_indices("t.do(") {
+            let args = arguments(&body[at + "t.do(".len()..]);
+            if args.split_whitespace().collect::<String>().contains("allow_bad=True") {
+                continue;
+            }
+            let mut rest = args.trim_start();
+            while let Some((line, after)) = literal(rest) {
+                let after = after.trim_start();
+                if !(after.is_empty() || after.starts_with(',')) {
+                    break;
+                }
+                lines.push(line.to_string());
+                rest = after.trim_start_matches(',').trim_start();
+            }
+        }
+        lines
+    }
+
+    #[test]
+    fn scenario_lines_are_the_sent_ones() {
+        let app = "def helper(t):\n    t.do('black')\n\n\
+            def s_one(t: Run) -> None:\n    t.start('bible')\n    t.do('song/A', \"song/Don't\", key_window='output')\n\
+            \x20   t.do(\n        'next',\n        wait={'overlay': True},\n    )\n    t.do('next/1', allow_bad=True)\n\
+            \x20   t.do(f'song/{x}', 'last')\n\n\
+            def s_unlisted(t: Run) -> None:\n    t.do('first')\n\n\
+            SCENARIOS = {fn.__name__[2:]: fn for fn in (\n    s_one,\n)}\n";
+        assert_eq!(scenario_lines(app), ["song/A", "song/Don't", "next"]);
+    }
+
+    /// A new URL command can't ship undriven: an e2e scenario in the quality skill's app.py sends it (E2E.md, Add a
+    /// scenario), or `UNDRIVEN` names it with the reason the channel can't.
+    #[test]
+    fn every_url_command_has_an_e2e_scenario() {
+        const UNDRIVEN: [&str; 1] = ["captions"]; // the listener needs the microphone and the bundled app
+        let app = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(".agents/skills/quality/app.py");
+        let app = std::fs::read_to_string(app).unwrap();
+        let sent: std::collections::HashSet<&str> = scenario_lines(&app)
+            .iter()
+            .filter_map(|line| match parse(line)? {
+                Command::Url(command) => Some(url_command(&command)),
+                _ => None,
+            })
+            .collect();
+        assert!(UNDRIVEN.iter().all(|name| URL_COMMANDS.contains(name)), "{UNDRIVEN:?}");
+        for name in URL_COMMANDS {
+            if UNDRIVEN.contains(name) {
+                assert!(!sent.contains(name), "a scenario sends `{name}` now: take it out of UNDRIVEN");
+            } else {
+                assert!(sent.contains(name), "no e2e scenario sends `{name}`: add one to .agents/skills/quality/app.py");
+            }
+        }
+    }
 }
