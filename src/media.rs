@@ -217,6 +217,10 @@ struct Pictures {
     clock: u64,
     /// What each output shows (`on_air`).
     on_air: HashMap<EntityId, Arc<Shown>>,
+    /// Each output's size in device pixels, as last drawn (`output_drawn`).
+    outputs: HashMap<EntityId, (f32, f32)>,
+    /// The picture file Go shows next (`warm`).
+    cued: Option<PathBuf>,
 }
 
 impl Global for Pictures {}
@@ -261,7 +265,7 @@ fn stepped(need: u32, own: u32) -> u32 {
 /// larger display) decodes a bigger copy, drawing the smaller one until it lands. Nothing is drawn
 /// until the first copy lands. A GIF goes through GPUI's `img`, which plays it.
 pub fn picture_file(path: PathBuf, fit: ObjectFit) -> AnyElement {
-    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("gif")) {
+    if is_gif(&path) {
         return picture(path, fit).into_any_element();
     }
     let cover = matches!(fit, ObjectFit::Cover);
@@ -335,6 +339,12 @@ impl Picture {
         Some((image.clone(), sharp.is_some()))
     }
 
+    /// Whether a copy sharp enough for a `px` box is here, or none ever will be (it can't be decoded).
+    fn ready(&self, px: (f32, f32), cover: bool) -> bool {
+        let sharp = |size| self.copies.iter().any(|(image, _)| longest(image) >= needed(size, px, cover));
+        self.failed || self.size.is_some_and(sharp)
+    }
+
     /// Whether to decode a copy `target` long: not while that size or a bigger one is being decoded.
     /// True marks it as being decoded.
     fn ask(&mut self, target: u32) -> bool {
@@ -392,8 +402,8 @@ fn decode_picture(path: PathBuf, px: (f32, f32), cover: bool, target: u32, queue
     .detach();
 }
 
-/// What output `view` shows now (None: nothing, or it closed). Its picture's copies are never dropped:
-/// a still output doesn't draw again, so they would look unused.
+/// What output `view` shows now (None: nothing). Its picture's copies are never dropped: a still
+/// output doesn't draw again, so they would look unused.
 pub fn on_air(view: EntityId, media: Option<Arc<Shown>>, cx: &mut App) {
     let on_air = &mut cx.default_global::<Pictures>().on_air;
     match media {
@@ -402,19 +412,64 @@ pub fn on_air(view: EntityId, media: Option<Arc<Shown>>, cx: &mut App) {
     };
 }
 
+/// Output `view` drew at `px` device pixels: `warm` decodes for the largest.
+pub fn output_drawn(view: EntityId, px: (f32, f32), cx: &mut App) {
+    cx.default_global::<Pictures>().outputs.insert(view, px);
+}
+
+/// Output `view` closed.
+pub fn output_closed(view: EntityId, cx: &mut App) {
+    let pictures = cx.default_global::<Pictures>();
+    pictures.on_air.remove(&view);
+    pictures.outputs.remove(&view);
+}
+
+/// `shown` is what Go shows next (None: nothing): its picture is decoded now at the largest output's
+/// size, not waiting for a turn, and kept while it is cued, so Go draws it sharp in the first frame.
+pub fn warm(shown: Option<&Shown>, cx: &mut App) {
+    let path = shown.and_then(|shown| picture_path(shown, cx));
+    let pictures = cx.default_global::<Pictures>();
+    if pictures.cued != path {
+        pictures.cued.clone_from(&path);
+    }
+    let largest = pictures.outputs.values().copied().max_by(|a, b| (a.0 * a.1).total_cmp(&(b.0 * b.1)));
+    if let (Some(path), Some(px), Some(shown)) = (path, largest, shown) {
+        picture_at(&path, px, shown.fill, None, false, cx);
+    }
+}
+
+/// Whether `shown` can be drawn sharp at `px` device pixels now. Only a picture (or a PDF page on
+/// disk) can wait for a copy; one that can't be decoded is ready, as it never will be.
+pub fn ready(shown: &Shown, px: (f32, f32), cx: &App) -> bool {
+    let Some(path) = picture_path(shown, cx) else { return true };
+    let picture = cx.try_global::<Pictures>().and_then(|pictures| pictures.files.get(&path));
+    picture.is_some_and(|picture| picture.ready(px, shown.fill))
+}
+
+/// The file `shown` draws through the picture cache: a picture (not a GIF, which `img` plays) or a
+/// PDF page already on disk.
+fn picture_path(shown: &Shown, cx: &App) -> Option<PathBuf> {
+    match &shown.source {
+        Source::Image(path) if !is_gif(path) => Some(path.clone()),
+        Source::Page(pdf, page) => {
+            let pdf = cx.try_global::<Pages>()?.0.get(pdf)?;
+            pdf.dir.as_ref().filter(|_| (1..=pdf.done).contains(page)).map(|dir| page_file(dir, *page, false))
+        }
+        _ => None,
+    }
+}
+
+fn is_gif(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("gif"))
+}
+
 /// Drops the copies drawn longest ago, from the cache and every window's atlas, until the rest fit
-/// `PICTURE_BUDGET`, sparing what the outputs show. The copy just decoded is the newest, so it stays.
+/// `PICTURE_BUDGET`, sparing what the outputs show and what is cued. The copy just decoded is the
+/// newest, so it stays.
 fn evict_pictures(cx: &mut App) {
-    let pages = cx.try_global::<Pages>();
-    let kept: HashSet<PathBuf> = cx.global::<Pictures>()
-        .on_air
-        .values()
-        .filter_map(|shown| match &shown.source {
-            Source::Image(path) => Some(path.clone()),
-            Source::Page(pdf, page) => Some(page_file(pages?.0.get(pdf)?.dir.as_ref()?, *page, false)),
-            _ => None,
-        })
-        .collect();
+    let pictures = cx.global::<Pictures>();
+    let on_air = pictures.on_air.values().filter_map(|shown| picture_path(shown, cx));
+    let kept: HashSet<PathBuf> = on_air.chain(pictures.cued.clone()).collect();
     for image in cx.global_mut::<Pictures>().evict(PICTURE_BUDGET, &kept) {
         cx.drop_image(image, None);
     }
@@ -758,6 +813,24 @@ mod tests {
         // Only what is on air left, over the budget: kept all the same.
         assert!(pictures.evict(0, &HashSet::from([PathBuf::from("a.jpg")])).len() == 2);
         assert_eq!(pictures.files[Path::new("a.jpg")].copies.len(), 1);
+    }
+
+    /// The output holds the old slide until the new picture is ready: a copy sharp for its box, or never.
+    #[test]
+    fn a_picture_is_ready_once_a_sharp_copy_is_here() {
+        // A 4032 x 3024 photo letterboxed on a 1080p output needs 1440.
+        let photo = |copies: Vec<u32>| Picture {
+            size: Some((4032, 3024)),
+            copies: copies.into_iter().map(|side| (copy(side), 0)).collect(),
+            ..Picture::default()
+        };
+        let output = (1920., 1080.);
+        assert!(!Picture::default().ready(output, false), "nothing decoded yet");
+        assert!(!photo(vec![]).ready(output, false));
+        assert!(!photo(vec![768]).ready(output, false), "the grid's copy is soft on the output");
+        assert!(photo(vec![768, 1536]).ready(output, false));
+        assert!(!photo(vec![1536]).ready(output, true), "filling the output needs 1920");
+        assert!(Picture { failed: true, ..Picture::default() }.ready(output, false), "never decodes: don't wait");
     }
 
     /// NEXT asks 1280, Go asks 2048: the 1280 landing first must not let the output ask 2048 again.
