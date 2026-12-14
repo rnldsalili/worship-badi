@@ -284,7 +284,17 @@ impl Operator {
             this.refresh_last_shown();
         })
         .detach();
-        cx.on_release(|_, cx| cx.quit()).detach();
+        // A song use noted just before quitting is still written.
+        cx.on_release(|this, cx| {
+            this.record_song_uses(cx);
+            cx.quit()
+        })
+        .detach();
+        cx.on_app_quit(|this, cx| {
+            this.record_song_uses(cx);
+            async {}
+        })
+        .detach();
         let prefs = cx.global::<Library>().prefs.clone();
         // Settings also notifies after adding songs (an import), merging duplicates or deleting a theme
         // (its songs lose it): the song list is read again only then, not on every slider tick.
@@ -539,17 +549,6 @@ impl Operator {
         self.start_countdown();
         let Some(live) = self.slide_live(ix) else { return };
         let live = self.show_media(ix, live, cx);
-        // Only what reaches the screen counts for the CCLI report; unsaved songs have no id.
-        if let Some(song) = self.song.as_ref().filter(|s| s.id != 0)
-            && self.output_open(cx)
-        {
-            match self.db.record_song_use(song) {
-                // The song list shows when each song was last shown: new only at its first showing today.
-                Ok(true) => self.refresh_last_shown(),
-                Ok(false) => {}
-                Err(e) => log::error!("can't record song use: {e:#}"),
-            }
-        }
         self.live_ix = Some(ix);
         self.live_item = self.loaded_item;
         self.cue = None;
@@ -563,6 +562,8 @@ impl Operator {
         if let Some(end) = countdown {
             self.tick_countdown(end, cx);
         }
+        // After the slide: the output's frame doesn't wait for the song usage report.
+        self.note_song_use(cx);
         self.scroll_target = Some(ix);
         cx.notify();
     }

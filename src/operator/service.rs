@@ -1980,9 +1980,13 @@ fn upcoming_instead(remembered: Option<i64>, services: &[Service], today: &str) 
 
 /// Today's date in the user's time zone (std has none), as `yyyy-mm-dd`.
 pub(super) fn today_iso() -> String {
+    iso_date(local_day())
+}
+
+/// Today in the user's time zone, as days after 1970-01-01.
+pub(super) fn local_day() -> i64 {
     let now = platform::now();
-    let local = now + platform::utc_offset(now) as f64;
-    iso_date((local / 86_400.).floor() as i64)
+    ((now + platform::utc_offset(now) as f64) / 86_400.).floor() as i64
 }
 
 /// The Gregorian `yyyy-mm-dd` of `days` after 1970-01-01, whatever calendar the user's locale

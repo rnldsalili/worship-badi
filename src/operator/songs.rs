@@ -24,6 +24,27 @@ pub(super) struct SongList {
     last_shown: HashMap<i64, SharedString>,
     /// `Db::song_writes` when the list was last read.
     pub(super) writes: u64,
+    /// Songs whose use is recorded today, so a slide of one costs no write.
+    shown_today: ShownToday,
+    /// Uses `show` noted, written once the slide reached the output (`record_song_uses`).
+    uses: Vec<Song>,
+}
+
+/// The songs recorded as shown on one local day (days after 1970-01-01).
+#[derive(Default)]
+struct ShownToday {
+    day: i64,
+    ids: std::collections::HashSet<i64>,
+}
+
+impl ShownToday {
+    /// True the first time song `id` is shown on `day`: a new day starts over.
+    fn first(&mut self, day: i64, id: i64) -> bool {
+        if day != self.day {
+            (self.day, self.ids) = (day, Default::default());
+        }
+        self.ids.insert(id)
+    }
 }
 
 pub(super) struct SongEditor {
@@ -155,24 +176,59 @@ impl Operator {
         self.song_rows.scroll_to(top);
     }
 
-    /// Reads the song list's "last shown" dates again; `show` calls it after recording a use.
+    /// Reads the song list's "last shown" dates again.
     pub(super) fn refresh_last_shown(&mut self) {
         if let Ok(days) = self.db.last_shown() {
             let locale = crate::i18n::formatter_locale();
             // Once per day, not per song: songs share Sundays, and a formatter is slow to make.
             let mut labels = HashMap::new();
-            let mut label = |secs: i64| -> SharedString {
-                let label = labels.entry(secs).or_insert_with(|| {
-                    // The days are UTC midnights: that day's local noon has the same date.
-                    let noon = super::service::local_noon(secs.div_euclid(86_400));
-                    let day = crate::platform::date(noon, crate::platform::DateStyle::Medium, locale.as_deref());
-                    SharedString::from(t!("Shown %{day}", day = day))
-                });
-                label.clone()
-            };
+            let mut label =
+                |secs: i64| labels.entry(secs).or_insert_with(|| shown_label(secs, locale.as_deref())).clone();
             self.song_list.last_shown = days.into_iter().map(|(id, secs)| (id, label(secs))).collect();
         }
         self.reset_song_rows();
+    }
+
+    /// `show` put a slide of the loaded song on the output: its use is written on a later turn, after the
+    /// output's frame, and only at its first showing today.
+    pub(super) fn note_song_use(&mut self, cx: &mut Context<Self>) {
+        // Only what reaches the screen counts for the CCLI report; unsaved songs have no id.
+        let Some(song) = self.song.as_ref().filter(|s| s.id != 0) else { return };
+        if !self.output_open(cx) || !self.song_list.shown_today.first(service::local_day(), song.id) {
+            return;
+        }
+        self.song_list.uses.push(song.clone());
+        if self.song_list.uses.len() == 1 {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(std::time::Duration::from_millis(100)).await;
+                _ = this.update(cx, |this, cx| this.record_song_uses(cx));
+            })
+            .detach();
+        }
+    }
+
+    /// Writes the uses `note_song_use` noted; also at quit, so none is lost. A new one shows "Shown" with today's
+    /// date in the song list.
+    pub(super) fn record_song_uses(&mut self, cx: &mut App) {
+        let mut shown = false;
+        for song in std::mem::take(&mut self.song_list.uses) {
+            match self.db.record_song_use(&song) {
+                Ok(true) => {
+                    let label = shown_label(service::local_day() * 86_400, crate::i18n::formatter_locale().as_deref());
+                    self.song_list.last_shown.insert(song.id, label);
+                    // Measured again: a "last shown" line may have come.
+                    if let Some(ix) = self.songs.iter().position(|s| s.id == song.id) {
+                        self.song_rows.splice(ix..ix + 1, 1);
+                    }
+                    shown = true;
+                }
+                Ok(false) => {}
+                Err(e) => log::error!("can't record song use: {e:#}"),
+            }
+        }
+        if shown {
+            self.panes.library.update(cx, |_, cx| cx.notify());
+        }
     }
 
     /// Lists only songs with `tag` too, or no longer filters by it.
@@ -1188,9 +1244,28 @@ pub(super) fn lines_label(n: u32) -> String {
     }
 }
 
+/// A song list's "Shown 7 Dec 2026" for the day starting at UTC midnight `secs` (as `Db::last_shown` gives it).
+fn shown_label(secs: i64, locale: Option<&str>) -> SharedString {
+    // That day's local noon has the same date.
+    let noon = super::service::local_noon(secs.div_euclid(86_400));
+    let day = crate::platform::date(noon, crate::platform::DateStyle::Medium, locale);
+    t!("Shown %{day}", day = day).into()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Item, Song, song_slides};
+    use super::{Item, ShownToday, Song, song_slides};
+
+    #[test]
+    fn a_song_is_recorded_once_a_day() {
+        let mut shown = ShownToday::default();
+        assert!(shown.first(20_000, 7));
+        assert!(!shown.first(20_000, 7));
+        assert!(shown.first(20_000, 8));
+        // The next day starts over.
+        assert!(shown.first(20_001, 7));
+        assert!(!shown.first(20_001, 7));
+    }
 
     #[test]
     fn song_lines_override_the_setting() {
