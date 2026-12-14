@@ -275,10 +275,11 @@ def duplicate_crates(text: str) -> list[str]:
 
 def split_tests(name: str, text: str) -> tuple[str, str]:
     """(non-test code, test code): a file is cut at its first `#[cfg(test)]` that starts a `mod`; a `#[cfg(test)]`
-    on a single helper fn or const above it stays in. A file named tests.rs is all tests."""
+    on a single helper fn or const above it stays in (and so does `#[cfg(test)] mod perf;`, which only names another
+    file). A file named tests.rs is all tests."""
     if Path(name).stem == 'tests':
         return '', text
-    m = re.search(r'^[ \t]*#\[cfg\(test\)\][ \t]*\n([ \t]*#\[[^\n]*\n)*[ \t]*(pub(\([^)]*\))? )?mod \w+', text, re.M)
+    m = re.search(r'^[ \t]*#\[cfg\(test\)\][ \t]*\n([ \t]*#\[[^\n]*\n)*[ \t]*(pub(\([^)]*\))? )?mod \w+[ \t]*\{', text, re.M)
     return (text[:m.start()], text[m.start():]) if m else (text, '')
 
 
@@ -287,8 +288,11 @@ def source_metrics(files: dict[str, str]) -> tuple[dict, str]:
     m = dict.fromkeys(('src.unsafe', 'src.unwrap', 'src.expect', 'src.shortcuts', 'src.lines', 'src.untested_files',
                        'tests.count'), 0)
     largest = ('', 0)
+    # `#[cfg(test)] mod perf;` in main.rs: src/perf.rs is all tests
+    test_only = {(Path(name).parent / f'{mod}.rs').as_posix() for name, text in files.items()
+                 for mod in re.findall(r'^[ \t]*#\[cfg\(test\)\][ \t]*\n[ \t]*mod (\w+);', text, re.M)}
     for name, text in sorted(files.items()):
-        code, _ = split_tests(name, text)
+        code = '' if name in test_only else split_tests(name, text)[0]
         # shortcut: a `//` inside a string ending a line can hide code after it; consistent run to run, so a fair ratchet
         lines = code.splitlines()
         bare = '\n'.join(re.sub(r'(^|\s)//.*$', '', line) for line in lines)
@@ -966,6 +970,9 @@ def test_tree_and_source() -> None:
     m, largest = source_metrics(files)
     assert (m['src.unsafe'], m['src.unwrap'], m['src.expect'], m['src.shortcuts']) == (1, 2, 1, 1), m
     assert (m['tests.count'], m['src.untested_files'], largest, m['src.largest_file']) == (2, 1, 'src/a.rs', 11), m
+    # `#[cfg(test)] mod perf;` names a test-only file and does not cut the file that declares it
+    files = {'src/main.rs': '#[cfg(test)]\nmod perf;\nfn main() { a.unwrap(); }\n', 'src/perf.rs': 'fn p() { b.unwrap(); }\n'}
+    assert source_metrics(files)[0]['src.unwrap'] == 1
 
 
 def test_comparison_rules() -> None:
