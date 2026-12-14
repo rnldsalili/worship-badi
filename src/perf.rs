@@ -816,7 +816,14 @@ fn verse_search_finds_as_before() {
     let db = Db::open(&dir.0.join("library.db")).unwrap();
     let conn = rusqlite::Connection::open(dir.0.join("library.db")).unwrap();
     let first = db.import_bible(&BIBLE).unwrap();
-    let second = db.import_bible(&ParsedBible { name: "Second".into(), ..BIBLE.clone() }).unwrap();
+    // Its verses given backwards, and read back from `verses` backwards too where no ORDER BY pins it (SQLite's
+    // switch for finding code that leans on an unspecified order): only `import_bible`'s order keeps rowids in
+    // Bible order.
+    let verses = BIBLE.verses.iter().rev().cloned().collect();
+    let backwards = ParsedBible { name: "Second".into(), verses, ..BIBLE.clone() };
+    db.conn().pragma_update(None, "reverse_unordered_selects", true).unwrap();
+    let second = db.import_bible(&backwards).unwrap();
+    db.conn().pragma_update(None, "reverse_unordered_selects", false).unwrap();
     let before = |bible: i64, query: &str, limit: usize| {
         let Some(words) = crate::db::fts_prefix_query(query) else { return vec![] };
         let phrase = format!("\"{}\"", query.split_whitespace().collect::<Vec<_>>().join(" ").replace('"', "\"\""));

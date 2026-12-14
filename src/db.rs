@@ -498,6 +498,12 @@ impl Db {
         Ok(Db { conn, media, song_writes: Default::default() })
     }
 
+    /// The connection, for tests that set what the app never does.
+    #[cfg(test)]
+    pub(crate) fn conn(&self) -> &Connection {
+        &self.conn
+    }
+
     #[cfg(test)]
     pub fn open_in_memory() -> Result<Db> {
         use std::sync::atomic::{AtomicUsize, Ordering};
