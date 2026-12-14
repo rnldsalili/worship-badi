@@ -38,6 +38,8 @@ fn readout(player: &Player) -> Readout {
 pub(super) struct Bin {
     /// Every file in the bin, by name.
     files: Vec<Media>,
+    /// Each file's name in lower case, for the search, beside `files`.
+    lower: Vec<String>,
     search: Entity<InputState>,
     /// Rows ⌘-clicked for a slide show, in click order.
     picked: Vec<i64>,
@@ -91,6 +93,7 @@ impl Bin {
         .detach();
         Bin {
             files: vec![],
+            lower: vec![],
             search,
             picked: vec![],
             copying: 0,
@@ -170,6 +173,7 @@ impl Operator {
     pub(super) fn reload_media(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(files) = self.report(self.db.media(), window, cx) {
             self.bin.picked.retain(|id| files.iter().any(|m| m.id == *id));
+            self.bin.lower = files.iter().map(|m| m.name.to_lowercase()).collect();
             self.bin.files = files;
         }
         cx.notify();
@@ -741,17 +745,11 @@ impl Operator {
 
     pub(super) fn render_media(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let query = self.bin.search.read(cx).value().trim().to_lowercase();
-        let shown: Vec<Media> = self.bin.files.iter().filter(|m| m.name.to_lowercase().contains(&query)).cloned().collect();
+        // Rows by index into `files`: only the ones in view are built (`render_media_row`).
+        let shown: Vec<usize> = self.bin.lower.iter().enumerate().filter(|(_, name)| name.contains(&query)).map(|(ix, _)| ix).collect();
         let picked: Vec<&Media> = self.bin.picked.iter().filter_map(|id| self.media_file(*id)).collect();
         let picked_item = (picked.len() > 1).then(|| item_of(&picked));
-        let loaded: Vec<i64> = match &self.custom {
-            Some(Item::Media { ids, .. }) => ids.clone(),
-            _ => vec![],
-        };
-        // Thumbnails read the cx mutably (they are made on demand), so before the theme is borrowed.
-        let thumbs: Vec<AnyElement> = shown.iter().map(|m| media_thumb(m, cx)).collect();
         let none_match = shown.is_empty();
-        let entity = cx.entity().downgrade();
         let theme = cx.theme();
         let empty = self.bin.files.is_empty();
         let copying = self.bin.copying;
@@ -786,122 +784,26 @@ impl Operator {
             })
             .child(
                 v_flex()
-                    .id("media-list")
                     .flex_1()
                     .min_h_0()
-                    .px_2()
-                    .py_1()
-                    .gap_0p5()
-                    .overflow_y_scroll()
-                    .children(shown.into_iter().zip(thumbs).map(|(m, thumb)| {
-                        let id = m.id;
-                        let is_loaded = loaded.contains(&id);
-                        let is_picked = self.bin.picked.contains(&id);
-                        let single = item_of(&[&m]);
-                        let (entity, picked_item) = (entity.clone(), picked_item.clone());
-                        let menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
-                            let (e1, e2, e3, e4, e5) = (entity.clone(), entity.clone(), entity.clone(), entity.clone(), entity.clone());
-                            let (load, add) = (single.clone(), single.clone());
-                            let menu = menu
-                                .item(PopupMenuItem::new(t!("Load")).on_click(move |_, window, cx| {
-                                    _ = e1.update(cx, |this, cx| this.load_media_item(load.clone(), window, cx));
-                                }))
-                                .item(PopupMenuItem::new(t!("Add to service")).on_click(move |_, window, cx| {
-                                    _ = e2.update(cx, |this, cx| this.add_to_service(add.clone(), window, cx));
-                                }));
-                            let menu = match picked_item.clone().filter(|_| is_picked) {
-                                Some(show) => menu.item(PopupMenuItem::new(t!("Add the picked files as one slide show")).on_click(
-                                    move |_, window, cx| {
-                                        _ = e3.update(cx, |this, cx| this.add_to_service(show.clone(), window, cx));
-                                    },
-                                )),
-                                None => menu,
-                            };
-                            menu.separator()
-                                .item(PopupMenuItem::new(t!("Rename…")).on_click(move |_, window, cx| {
-                                    _ = e5.update(cx, |this, cx| this.rename_media(id, window, cx));
-                                }))
-                                .item(PopupMenuItem::new(t!("Delete…")).on_click(move |_, window, cx| {
-                                    _ = e4.update(cx, |this, cx| this.confirm_delete_media(id, window, cx));
-                                }))
-                        };
-                        let spoken = match is_picked {
-                            true => t!("%{name}, %{detail}, picked", name = m.name, detail = detail(&m)).into_owned(),
-                            false => format!("{}, {}", m.name, detail(&m)),
-                        };
-                        // Picked rows look selected too; their check sits on the thumbnail, so nothing moves.
-                        let check = is_picked.then(|| {
-                            div()
-                                .absolute()
-                                .top_0p5()
-                                .right_0p5()
-                                .rounded_full()
-                                .bg(theme.primary)
-                                .p_0p5()
-                                .child(Icon::new(IconName::Check).xsmall().text_color(theme.primary_foreground))
-                        });
-                        super::songs::list_row(h_flex().id(("media", id as u64)), is_loaded || is_picked, cx)
-                            .role(Role::Button)
-                            .aria_label(spoken)
-                            .aria_selected(is_loaded)
-                            .gap_2()
-                            // Every kind the same frame: an image, a PDF page or a kind icon on black.
-                            .child(
-                                div()
-                                    .relative()
-                                    .w(px(64.))
-                                    .h(px(36.))
-                                    .flex_none()
-                                    .rounded_sm()
-                                    .overflow_hidden()
-                                    .border_1()
-                                    .border_color(theme.border)
-                                    .bg(black())
-                                    .child(thumb)
-                                    .children(check),
+                    .when(!none_match, |d| {
+                        let picked_item = picked_item.clone();
+                        d.child(
+                            uniform_list(
+                                "media-list",
+                                shown.len(),
+                                cx.processor(move |this, range: std::ops::Range<usize>, window, cx| {
+                                    range
+                                        .filter_map(|ix| shown.get(ix).copied())
+                                        .map(|ix| this.render_media_row(ix, picked_item.as_ref(), window, cx))
+                                        .collect::<Vec<_>>()
+                                }),
                             )
-                            .child(
-                                v_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    // File-style names differ at the end ("…_001_720p-2"): keep both ends.
-                                    .child(
-                                        div().text_sm().overflow_hidden().whitespace_nowrap().text_ellipsis_middle().child(m.name.clone()),
-                                    )
-                                    .child(div().text_xs().text_color(theme.muted_foreground).truncate().child(detail(&m))),
-                            )
-                            .tooltip({
-                                let name = SharedString::from(m.name.clone());
-                                move |window, cx| {
-                                    let name = name.clone();
-                                    // The full name, which the row may cut short, then what a click does.
-                                    Tooltip::element(move |_, cx| {
-                                        v_flex().max_w(px(360.)).child(name.clone()).child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(cx.theme().muted_foreground)
-                                                .child(t!(
-                                                    "Click to load, %{keys}-click to pick for a slide show",
-                                                    keys = secondary_label()
-                                                )),
-                                        )
-                                    })
-                                    .build(window, cx)
-                                }
-                            })
-                            .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
-                                if e.modifiers().secondary(cx) {
-                                    match this.bin.picked.iter().position(|p| *p == id) {
-                                        Some(at) => _ = this.bin.picked.remove(at),
-                                        None => this.bin.picked.push(id),
-                                    }
-                                    return cx.notify();
-                                }
-                                let Some(m) = this.media_file(id).cloned() else { return };
-                                this.load_media_item(item_of(&[&m]), window, cx);
-                            }))
-                            .context_menu(menu)
-                    }))
+                            .flex_1()
+                            .px_2()
+                            .py_1(),
+                        )
+                    })
                     .when(empty, |d| {
                         // Only the kinds this system can show or play.
                         let body = match (MediaKind::Video.available(), MediaKind::Pdf.available()) {
@@ -960,6 +862,124 @@ impl Operator {
                         ),
                 )
             })
+    }
+
+    /// One row of the Media list: the file at `ix` in `files`, its thumbnail, name and kind, menu and clicks.
+    fn render_media_row(&mut self, ix: usize, picked_item: Option<&Item>, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let Some(m) = self.bin.files.get(ix).cloned() else { return div().into_any_element() };
+        let m = &m;
+        let is_loaded = matches!(&self.custom, Some(Item::Media { ids, .. }) if ids.contains(&m.id));
+        // Thumbnails read the cx mutably (they are made on demand), so before the theme is borrowed.
+        let thumb = media_thumb(m, cx);
+        let theme = cx.theme();
+        let id = m.id;
+        let is_picked = self.bin.picked.contains(&id);
+        let single = item_of(&[m]);
+        let (entity, picked_item) = (cx.entity().downgrade(), picked_item.cloned());
+        let menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
+            let (e1, e2, e3, e4, e5) = (entity.clone(), entity.clone(), entity.clone(), entity.clone(), entity.clone());
+            let (load, add) = (single.clone(), single.clone());
+            let menu = menu
+                .item(PopupMenuItem::new(t!("Load")).on_click(move |_, window, cx| {
+                    _ = e1.update(cx, |this, cx| this.load_media_item(load.clone(), window, cx));
+                }))
+                .item(PopupMenuItem::new(t!("Add to service")).on_click(move |_, window, cx| {
+                    _ = e2.update(cx, |this, cx| this.add_to_service(add.clone(), window, cx));
+                }));
+            let menu = match picked_item.clone().filter(|_| is_picked) {
+                Some(show) => menu.item(PopupMenuItem::new(t!("Add the picked files as one slide show")).on_click(
+                    move |_, window, cx| {
+                        _ = e3.update(cx, |this, cx| this.add_to_service(show.clone(), window, cx));
+                    },
+                )),
+                None => menu,
+            };
+            menu.separator()
+                .item(PopupMenuItem::new(t!("Rename…")).on_click(move |_, window, cx| {
+                    _ = e5.update(cx, |this, cx| this.rename_media(id, window, cx));
+                }))
+                .item(PopupMenuItem::new(t!("Delete…")).on_click(move |_, window, cx| {
+                    _ = e4.update(cx, |this, cx| this.confirm_delete_media(id, window, cx));
+                }))
+        };
+        let spoken = match is_picked {
+            true => t!("%{name}, %{detail}, picked", name = m.name, detail = detail(m)).into_owned(),
+            false => format!("{}, {}", m.name, detail(m)),
+        };
+        // Picked rows look selected too; their check sits on the thumbnail, so nothing moves.
+        let check = is_picked.then(|| {
+            div()
+                .absolute()
+                .top_0p5()
+                .right_0p5()
+                .rounded_full()
+                .bg(theme.primary)
+                .p_0p5()
+                .child(Icon::new(IconName::Check).xsmall().text_color(theme.primary_foreground))
+        });
+        let row = super::songs::list_row(h_flex().id(("media", id as u64)), is_loaded || is_picked, cx)
+            .role(Role::Button)
+            .aria_label(spoken)
+            .aria_selected(is_loaded)
+            .gap_2()
+            // Every kind the same frame: an image, a PDF page or a kind icon on black.
+            .child(
+                div()
+                    .relative()
+                    .w(px(64.))
+                    .h(px(36.))
+                    .flex_none()
+                    .rounded_sm()
+                    .overflow_hidden()
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(black())
+                    .child(thumb)
+                    .children(check),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    // File-style names differ at the end ("…_001_720p-2"): keep both ends.
+                    .child(
+                        div().text_sm().overflow_hidden().whitespace_nowrap().text_ellipsis_middle().child(m.name.clone()),
+                    )
+                    .child(div().text_xs().text_color(theme.muted_foreground).truncate().child(detail(m))),
+            )
+            .tooltip({
+                let name = SharedString::from(m.name.clone());
+                move |window, cx| {
+                    let name = name.clone();
+                    // The full name, which the row may cut short, then what a click does.
+                    Tooltip::element(move |_, cx| {
+                        v_flex().max_w(px(360.)).child(name.clone()).child(
+                            div()
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(t!(
+                                    "Click to load, %{keys}-click to pick for a slide show",
+                                    keys = secondary_label()
+                                )),
+                        )
+                    })
+                    .build(window, cx)
+                }
+            })
+            .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                if e.modifiers().secondary(cx) {
+                    match this.bin.picked.iter().position(|p| *p == id) {
+                        Some(at) => _ = this.bin.picked.remove(at),
+                        None => this.bin.picked.push(id),
+                    }
+                    return cx.notify();
+                }
+                let Some(m) = this.media_file(id).cloned() else { return };
+                this.load_media_item(item_of(&[&m]), window, cx);
+            }))
+            .context_menu(menu);
+        // Every row the same height (uniform_list measures the first), with the gap the list had under it.
+        div().pb_0p5().child(row).into_any_element()
     }
 }
 
