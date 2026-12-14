@@ -47,13 +47,35 @@ pub struct Song {
 impl Song {
     /// The song's tags, trimmed, without empty ones.
     pub fn tag_list(&self) -> impl Iterator<Item = &str> {
-        self.tags.split(',').map(str::trim).filter(|t| !t.is_empty())
+        tag_list(&self.tags)
     }
 
     /// The order of the named arrangement `name` (case ignored), if the song has one.
     pub fn named_arrangement(&self, name: &str) -> Option<&str> {
         let name = name.trim().to_lowercase();
         self.arrangements.iter().find(|(n, _)| n.trim().to_lowercase() == name).map(|(_, order)| order.as_str())
+    }
+}
+
+/// The tags of a comma-separated list, trimmed, without empty ones.
+fn tag_list(tags: &str) -> impl Iterator<Item = &str> {
+    tags.split(',').map(str::trim).filter(|t| !t.is_empty())
+}
+
+/// What a song list shows of a song (`search_song_heads`): the whole song is read when one is loaded.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SongHead {
+    pub id: i64,
+    pub title: String,
+    pub author: String,
+    pub key: String,
+    pub tags: String,
+}
+
+impl SongHead {
+    /// The song's tags, as `Song::tag_list`.
+    pub fn tag_list(&self) -> impl Iterator<Item = &str> {
+        tag_list(&self.tags)
     }
 }
 
@@ -337,6 +359,9 @@ const SONG_COLUMNS: &str = "songs.id, songs.title, songs.author, songs.lyrics, s
     songs.ccli, songs.theme_id, songs.key, songs.tempo, songs.tags, songs.songbook, songs.songbook_number,
     songs.alt_title, songs.notes, songs.max_lines, songs.translation";
 
+/// The columns of a `SongHead`, in its order.
+const HEAD_COLUMNS: &str = "songs.id, songs.title, songs.author, songs.key, songs.tags";
+
 /// A row of `SELECT {SONG_COLUMNS}`.
 fn song_row(r: &rusqlite::Row) -> rusqlite::Result<Song> {
     Ok(Song {
@@ -595,32 +620,42 @@ impl Db {
 
     /// The first `limit` songs `search_songs` finds, read alone (the ⌘K palette shows a few).
     pub fn search_songs_up_to(&self, query: &str, limit: usize) -> Result<Vec<Song>> {
+        let heads = self.search_song_heads(query, limit)?;
+        let mut songs = self.songs(&heads.iter().map(|h| h.id).collect::<Vec<_>>())?;
+        Ok(heads.iter().filter_map(|h| songs.remove(&h.id)).collect())
+    }
+
+    /// The first `limit` songs `search_songs` finds, in its order, with only what a list row shows: the narrow rows
+    /// sort in memory where whole songs (lyrics and all) cost about ten times more.
+    pub fn search_song_heads(&self, query: &str, limit: usize) -> Result<Vec<SongHead>> {
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let head = |r: &rusqlite::Row| {
+            Ok(SongHead { id: r.get(0)?, title: r.get(1)?, author: r.get(2)?, key: r.get(3)?, tags: r.get(4)? })
+        };
         let Some(words) = fts_prefix_query(query) else {
             if !query.trim().is_empty() {
                 return Ok(vec![]);
             }
-            let sql = format!("SELECT {SONG_COLUMNS} FROM songs ORDER BY title COLLATE NOCASE LIMIT ?1");
+            let sql = format!("SELECT {HEAD_COLUMNS} FROM songs ORDER BY title COLLATE NOCASE, id LIMIT ?1");
             let mut stmt = self.conn.prepare_cached(&sql)?;
-            let rows = stmt.query_map([limit], song_row)?;
-            return self.with_arrangements(rows.collect::<rusqlite::Result<_>>()?);
+            return Ok(stmt.query_map([limit], head)?.collect::<rusqlite::Result<_>>()?);
         };
         let starts = format!("{}%", like_escape(&query.split_whitespace().collect::<Vec<_>>().join(" ")));
         let mut stmt = self.conn.prepare_cached(&format!(
-            "SELECT {SONG_COLUMNS} FROM songs_fts JOIN songs ON songs.id = songs_fts.rowid
+            "SELECT {HEAD_COLUMNS} FROM songs_fts JOIN songs ON songs.id = songs_fts.rowid
              WHERE songs_fts MATCH ?1
              ORDER BY CASE
                  WHEN songs.title LIKE ?2 ESCAPE '\\' THEN 0
                  WHEN songs.id IN (SELECT rowid FROM songs_fts WHERE songs_fts MATCH ?3) THEN 1
                  WHEN songs.id IN (SELECT rowid FROM songs_fts WHERE songs_fts MATCH ?4) THEN 2
                  ELSE 3
-             END, songs.title COLLATE NOCASE
+             END, songs.title COLLATE NOCASE, songs.id
              LIMIT ?5"
         ))?;
         let title = format!("{{title}} : ({words})");
         let fields = format!("{{title alt_title author tags songbook_number}} : ({words})");
-        let rows = stmt.query_map(params![words, starts, title, fields, limit], song_row)?;
-        self.with_arrangements(rows.collect::<rusqlite::Result<_>>()?)
+        let rows = stmt.query_map(params![words, starts, title, fields, limit], head)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// `songs` with their named arrangements, in the order they were made.
@@ -2488,6 +2523,13 @@ mod tests {
         // A limit keeps the first of the same order, blank query too.
         assert_eq!(titles(db.search_songs_up_to("holy", 3)?), ["Holy Spirit", "holy, holy, holy", "Is He holy"]);
         assert_eq!(titles(db.search_songs_up_to("", 2)?), titles(db.search_songs("")?)[..2]);
+        // The list's rows come in the same order, with what a row shows.
+        for query in ["holy", "", "lord holy", "!"] {
+            let heads: Vec<String> = db.search_song_heads(query, usize::MAX)?.into_iter().map(|h| h.title).collect();
+            assert_eq!(heads, titles(db.search_songs(query)?), "{query:?}");
+        }
+        let mighty = &db.search_song_heads("mighty", 1)?[0];
+        assert_eq!(mighty.tag_list().collect::<Vec<_>>(), ["Holy week"]);
         Ok(())
     }
 

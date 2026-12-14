@@ -23,7 +23,7 @@ pub use shortcuts::ShowShortcuts;
 pub(crate) use shortcuts::{binding, key_label, secondary_label};
 
 use crate::bible::{Book, Verse};
-use crate::db::{Db, Item, Song};
+use crate::db::{Db, Item, Song, SongHead};
 use crate::library::{Library, Prefs};
 use crate::output::{Live, plain_text, render_slide};
 use crate::outputs;
@@ -170,7 +170,8 @@ pub struct Operator {
     tab: usize,
 
     song_search: Entity<InputState>,
-    songs: Vec<Song>,
+    /// The song list: what its rows show (`songs::find_songs`); the whole song is read when one is loaded.
+    songs: Vec<SongHead>,
     /// The song list's rows, one per song in `songs` (`songs::reset_song_rows`).
     song_rows: ListState,
     song: Option<Song>,

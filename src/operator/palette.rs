@@ -20,7 +20,7 @@ pub(super) struct Palette {
     /// Around the palette: whether focus is still inside when it closes.
     focus: FocusHandle,
     query: String,
-    songs: Vec<Song>,
+    songs: Vec<SongHead>,
     /// Reference label, verse excerpt (empty for a typed reference), reference.
     passages: Vec<(SharedString, SharedString, Reference)>,
     /// What each row does, by group and row, as last rendered.
@@ -29,7 +29,8 @@ pub(super) struct Palette {
 
 #[derive(Clone)]
 enum Target {
-    Song(Box<Song>),
+    /// A song by id, read whole when it is cued.
+    Song(i64),
     Passage(Reference),
     /// Service item by index.
     Entry(usize),
@@ -108,7 +109,7 @@ impl Operator {
         let query = query.trim();
         let songs = match query {
             "" => vec![],
-            q => self.db.search_songs_up_to(q, MAX_HITS).inspect_err(|e| log::error!("{e:#}")).unwrap_or_default(),
+            q => self.db.search_song_heads(q, MAX_HITS).inspect_err(|e| log::error!("{e:#}")).unwrap_or_default(),
         };
         let passages = match self.bibles.get(self.bible_ix) {
             Some(_) if query.is_empty() => vec![],
@@ -145,7 +146,11 @@ impl Operator {
         let target = self.palette.as_ref().and_then(|p| p.targets.get(at.section)?.get(at.row).cloned());
         self.close_palette(window, cx);
         match target {
-            Some(Target::Song(song)) => self.cue_song(*song, window, cx),
+            Some(Target::Song(id)) => {
+                if let Some(song) = self.full_song(id) {
+                    self.cue_song(song, window, cx);
+                }
+            }
             Some(Target::Passage(r)) => self.cue_passage(r, window, cx),
             Some(Target::Entry(ix)) => self.load_entry(ix, window, cx),
             Some(Target::Black) => self.toggle_black(cx),
@@ -161,7 +166,7 @@ impl Operator {
         let mut groups: Vec<(SharedString, Vec<(CommandItem, Target)>)> = vec![];
         let songs = p.songs.iter().map(|s| {
             let item = palette_row(IconName::Music, s.title.clone().into(), s.author.clone().into(), q);
-            (item, Target::Song(Box::new(s.clone())))
+            (item, Target::Song(s.id))
         });
         groups.push((t!("Songs").into(), songs.collect()));
         // The translation once, in the heading, rather than on every row.

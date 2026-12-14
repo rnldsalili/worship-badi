@@ -161,7 +161,7 @@ impl Operator {
             }
             // Enter: take the highlighted (or first) song and get ready to go live.
             InputEvent::PressEnter { .. } => {
-                let song = self.song.clone().or_else(|| self.songs.first().cloned());
+                let song = self.song.clone().or_else(|| self.full_song(self.songs.first()?.id));
                 if let Some(song) = song {
                     self.select_song(song, window, cx);
                     self.cue = (!self.slides.is_empty()).then_some(0);
@@ -195,7 +195,7 @@ impl Operator {
         let query = self.song_search.read(cx).value();
         let filter = &self.song_list.filter;
         // A failing search keeps the old list; errors surface on the next action that has a window.
-        if let Ok(mut songs) = self.db.search_songs(&query) {
+        if let Ok(mut songs) = self.db.search_song_heads(&query, usize::MAX) {
             songs.retain(|s| filter.iter().all(|f| s.tag_list().any(|t| same_tag(t, f))));
             self.songs = songs;
         }
@@ -266,8 +266,13 @@ impl Operator {
     }
 
     /// Song `id` from the song list, for its row's click and menu.
-    fn listed_song(&self, id: i64) -> Option<&Song> {
+    fn listed_song(&self, id: i64) -> Option<&SongHead> {
         self.songs.iter().find(|s| s.id == id)
+    }
+
+    /// The whole song `id`, read when it is loaded or edited; None when it is gone.
+    pub(super) fn full_song(&self, id: i64) -> Option<Song> {
+        self.db.song(id).inspect_err(|e| log::error!("{e:#}")).ok().flatten()
     }
 
     /// Up/Down in the search box walk the results.
@@ -281,7 +286,9 @@ impl Operator {
             None => 0,
         };
         self.song_rows.scroll_to_reveal_item(ix);
-        self.select_song(self.songs[ix].clone(), window, cx);
+        if let Some(song) = self.full_song(self.songs[ix].id) {
+            self.select_song(song, window, cx);
+        }
     }
 
     /// Loads a song into the slide list (never changes the output).
@@ -734,7 +741,7 @@ impl Operator {
             .separator()
             .item(PopupMenuItem::new(t!("Edit")).on_click(move |_, window, cx| {
                 _ = e2.update(cx, |this, cx| {
-                    if let Some(s) = this.listed_song(id).cloned() {
+                    if let Some(s) = this.full_song(id) {
                         this.edit_song(s, window, cx);
                     }
                 });
@@ -778,7 +785,7 @@ impl Operator {
                 )
             })
             .on_click(cx.listener(move |this, _, window, cx| {
-                if let Some(s) = this.listed_song(id).cloned() {
+                if let Some(s) = this.full_song(id) {
                     this.select_song(s, window, cx);
                 }
             }))
