@@ -35,7 +35,9 @@ pub fn parse(name: &str, bytes: &[u8]) -> Result<Song> {
     if let Some(song) = crate::songimport::parse(name, bytes) {
         return song;
     }
-    let text = decode(bytes).replace("\r\n", "\n").replace('\r', "\n");
+    let text = decode(bytes);
+    // One copy, and only of a file with carriage returns.
+    let text = if text.contains('\r') { text.replace("\r\n", "\n").replace('\r', "\n") } else { text };
     if text.contains('\0') {
         bail!("not a text file");
     }
@@ -71,33 +73,55 @@ pub fn parse(name: &str, bytes: &[u8]) -> Result<Song> {
 
 /// Reads and parses each file, and each song file directly inside a folder; a song database
 /// (OpenLP, EasyWorship) gives all its songs. Returns the songs and the names of the files that
-/// failed; the reasons go to the error log, and a database's is shown with its name.
+/// failed, in the order given; the reasons go to the error log, and a database's is shown with its name.
 pub fn read_all(paths: &[PathBuf]) -> (Vec<Song>, Vec<String>) {
+    let paths = crate::songimport::expand(paths);
+    // A few files at a time: a folder on a network share or a cloud drive waits on each file in turn otherwise.
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8);
+    let read: Vec<_> = std::thread::scope(|scope| {
+        let parts: Vec<_> = paths
+            .chunks(paths.len().div_ceil(threads).max(1))
+            .map(|part| scope.spawn(move || part.iter().map(|path| read_one(path)).collect::<Vec<_>>()))
+            .collect();
+        parts.into_iter().flat_map(|part| part.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))).collect()
+    });
     let (mut songs, mut failed) = (Vec::new(), Vec::new());
-    for path in &crate::songimport::expand(paths) {
-        let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
-        let database = crate::songimport::read_database(path);
-        let show_reason = database.is_some();
-        let song = database.unwrap_or_else(|| {
-            std::fs::metadata(path).map_err(anyhow::Error::from).and_then(|m| {
-                // Word and PowerPoint files carry pictures; only their text is read.
-                let max = if crate::songimport::is_office(&name) { crate::songimport::MAX_OFFICE } else { MAX_FILE };
-                if m.len() > max {
-                    bail!("too big for a song file");
-                }
-                Ok(vec![parse(&name, &std::fs::read(path)?)?])
-            })
-        });
+    for (path, name, database, song) in read {
         match song {
             Ok(found) => songs.extend(found),
             Err(e) => {
                 log::error!("can't import {}: {e:#}", path.display());
                 // A database is a whole library, and the fix is often the user's (a missing SongWords.db).
-                failed.push(if show_reason { format!("{name} ({e})") } else { name });
+                failed.push(if database { format!("{name} ({e})") } else { name });
             }
         }
     }
     (songs, failed)
+}
+
+/// One file's songs, opened once: its first bytes tell a song database from a song file. With its path, name and
+/// whether it was a database.
+fn read_one(path: &Path) -> (&Path, String, bool, Result<Vec<Song>>) {
+    use std::io::Read as _;
+    let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
+    let mut bytes = Vec::new();
+    let file = match std::fs::File::open(path).and_then(|f| (&f).take(16).read_to_end(&mut bytes).map(|_| f)) {
+        Ok(file) => file,
+        Err(e) => return (path, name, false, Err(e.into())),
+    };
+    if bytes == b"SQLite format 3\0"
+        && let Some(songs) = crate::songimport::read_database(path)
+    {
+        return (path, name, true, songs);
+    }
+    // Word and PowerPoint files carry pictures; only their text is read.
+    let max = if crate::songimport::is_office(&name) { crate::songimport::MAX_OFFICE } else { MAX_FILE };
+    let song = match (&file).take(max + 1 - bytes.len() as u64).read_to_end(&mut bytes) {
+        Err(e) => Err(e.into()),
+        Ok(_) if bytes.len() as u64 > max => Err(anyhow!("too big for a song file")),
+        Ok(_) => parse(&name, &bytes).map(|song| vec![song]),
+    };
+    (path, name, false, song)
 }
 
 /// "Imported 42 songs, skipped 3 duplicates, 2 files couldn't be read: a.txt, b.xml".
@@ -1363,6 +1387,25 @@ CCLI License # 1234567
         let (songs, failed) = read_all(&[dir.join("Oceans (2).xml"), dir.join("Oceans (3).xml"), dir.join("missing.txt")]);
         assert_eq!(songs, [s.clone(), s]);
         assert_eq!(failed, ["missing.txt"]);
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_folder_reads_in_name_order_whatever_the_threads() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("worship-badi-read-all-{}", std::process::id()));
+        std::fs::create_dir_all(&dir)?;
+        for n in 0..50 {
+            let text = if n % 7 == 3 { String::new() } else { format!("Song {n:02}\r\n\r\nWords {n}\r\n") };
+            std::fs::write(dir.join(format!("{n:02}.txt")), text)?;
+        }
+        std::fs::write(dir.join("big.txt"), vec![b'a'; MAX_FILE as usize + 1])?;
+        let (songs, failed) = read_all(std::slice::from_ref(&dir));
+        let titles: Vec<String> = (0..50).filter(|n| n % 7 != 3).map(|n| format!("Song {n:02}")).collect();
+        assert_eq!(songs.iter().map(|s| s.title.clone()).collect::<Vec<_>>(), titles);
+        assert_eq!(songs[0].lyrics, "Words 0");
+        let empty: Vec<String> = (0..50).filter(|n| n % 7 == 3).map(|n| format!("{n:02}.txt")).collect();
+        assert_eq!(failed, [empty, vec!["big.txt".to_string()]].concat());
         std::fs::remove_dir_all(dir)?;
         Ok(())
     }
