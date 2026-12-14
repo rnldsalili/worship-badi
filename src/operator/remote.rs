@@ -381,42 +381,52 @@ impl Operator {
     fn kept_slides(&self) -> (u32, Rc<str>) {
         let (title, subtitle) = (&self.item_title, &self.item_subtitle);
         let mut kept = self.remote.kept.borrow_mut();
-        let same = kept.slides.as_ref().is_some_and(|((was_title, was_subtitle, slides), _, _)| {
-            was_title == title
-                && was_subtitle == subtitle
-                && slides.len() == self.slides.len()
-                && slides.iter().zip(&self.slides).all(|((label, text), s)| *label == s.label && *text == s.text)
-        });
-        if !same {
-            let wire = slides_wire(title, subtitle, &self.slides);
-            let from = self.slides.iter().map(|s| (s.label.clone(), s.text.clone())).collect();
-            kept.slides = Some(((title.clone(), subtitle.clone(), from), wire.token, json("slides", &wire)));
-        }
-        let (_, token, kept) = kept.slides.as_ref().expect("made above");
+        let (token, made) = match &kept.slides {
+            Some(((was_title, was_subtitle, slides), token, made))
+                if was_title == title
+                    && was_subtitle == subtitle
+                    && slides.len() == self.slides.len()
+                    && slides.iter().zip(&self.slides).all(|((label, text), s)| *label == s.label && *text == s.text) =>
+            {
+                (*token, made.clone())
+            }
+            _ => {
+                let wire = slides_wire(title, subtitle, &self.slides);
+                let from = self.slides.iter().map(|s| (s.label.clone(), s.text.clone())).collect();
+                let made = json("slides", &wire);
+                kept.slides = Some(((title.clone(), subtitle.clone(), from), wire.token, made.clone()));
+                (wire.token, made)
+            }
+        };
         // Every debug run (the e2e scenarios) checks that nothing they are made from was left out.
-        debug_assert_eq!(**kept, *json("slides", &slides_wire(title, subtitle, &self.slides)));
-        (*token, kept.clone())
+        debug_assert_eq!(*made, *json("slides", &slides_wire(title, subtitle, &self.slides)));
+        (token, made)
     }
 
     /// `service`'s version and JSON, made again only when what it is made from changed (`Kept`).
     fn kept_service(&self) -> (u32, Rc<str>) {
         let (id, name, loaded) = (self.service_id, self.service_label(), self.loaded_item.filter(|&id| id != service::REMOVED));
         let mut kept = self.remote.kept.borrow_mut();
-        let same = kept.service.as_ref().is_some_and(|((was_id, was_name, was_loaded, rows), _, _)| {
-            *was_id == id
-                && *was_name == name
-                && *was_loaded == loaded
-                && rows.len() == self.service.len()
-                && rows.iter().zip(&self.service).all(|(row, e)| *row == row_from(e))
-        });
-        if !same {
-            let wire = service_wire(id, name.clone(), loaded, &self.service);
-            let rows = self.service.iter().map(row_from).collect();
-            kept.service = Some(((id, name.clone(), loaded, rows), wire.version, json("service", &wire)));
-        }
-        let (_, version, kept) = kept.service.as_ref().expect("made above");
-        debug_assert_eq!(**kept, *json("service", &service_wire(id, name, loaded, &self.service)));
-        (*version, kept.clone())
+        let (version, made) = match &kept.service {
+            Some(((was_id, was_name, was_loaded, rows), version, made))
+                if *was_id == id
+                    && *was_name == name
+                    && *was_loaded == loaded
+                    && rows.len() == self.service.len()
+                    && rows.iter().zip(&self.service).all(|(row, e)| *row == row_from(e)) =>
+            {
+                (*version, made.clone())
+            }
+            _ => {
+                let wire = service_wire(id, name.clone(), loaded, &self.service);
+                let rows = self.service.iter().map(row_from).collect();
+                let made = json("service", &wire);
+                kept.service = Some(((id, name.clone(), loaded, rows), wire.version, made.clone()));
+                (wire.version, made)
+            }
+        };
+        debug_assert_eq!(*made, *json("service", &service_wire(id, name, loaded, &self.service)));
+        (version, made)
     }
 
     /// The Bible and Songs tabs' `bible` event: the translations and the Bible tab's (`id`, null with none), the
