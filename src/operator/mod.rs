@@ -548,6 +548,7 @@ impl Operator {
     fn show(&mut self, ix: usize, cx: &mut Context<Self>) {
         self.start_countdown();
         let Some(live) = self.slide_live(ix) else { return };
+        let was = (self.cleared, self.over.is_some(), self.live_item);
         let live = self.show_media(ix, live, cx);
         self.live_ix = Some(ix);
         self.live_item = self.loaded_item;
@@ -565,7 +566,24 @@ impl Operator {
         // After the slide: the output's frame doesn't wait for the song usage report.
         self.note_song_use(cx);
         self.scroll_target = Some(ix);
-        cx.notify();
+        // `Live`'s change redraws the preview, the stage, the phones, and the toolbar and library if they show
+        // what changed of it. Of the rest, the toolbar shows Clear and the logo, the library which service item
+        // is live. A media item's audio and slide show are in more places: all of it then.
+        if !self.bin.slides.is_empty() {
+            return cx.notify();
+        }
+        let panes = &self.panes;
+        let toolbar = (was.0, was.1) != (self.cleared, self.over.is_some());
+        let library = was.2 != self.live_item;
+        self.redraw([Some(&panes.center), toolbar.then_some(&panes.toolbar), library.then_some(&panes.library)], cx);
+    }
+
+    /// Redraws only these panes, for a change the others don't show (a plain `cx.notify()` redraws them all, and
+    /// the stage and the phones look again). Every state a pane draws must reach it through one or the other.
+    fn redraw<const N: usize>(&self, panes: [Option<&Entity<Pane>>; N], cx: &mut App) {
+        for pane in panes.into_iter().flatten() {
+            pane.update(cx, |_, cx| cx.notify());
+        }
     }
 
     /// Where next/previous moves from: the cue, else the live slide. Next past the end of a
@@ -1674,7 +1692,33 @@ struct Panes {
 struct Pane {
     kind: PaneKind,
     operator: WeakEntity<Operator>,
+    /// What it drew last of `Live` (`shown_of_live`).
+    live: Option<LiveShown>,
     _watch: [Subscription; 3],
+}
+
+/// What the toolbar (status badge, Black, Clear menu, message pill, Listen) and the library (a service row's LIVE
+/// tag) show of `Live`: a slide change within an item or a caption word changes none of it.
+#[derive(PartialEq)]
+struct LiveShown {
+    black: bool,
+    blank: bool,
+    hide_background: bool,
+    message: Option<SharedString>,
+    overlay: bool,
+    captions: bool,
+}
+
+/// What pane `kind` shows of `live`: None for the centre, which shows none of it. The preview shows all of it.
+fn shown_of_live(kind: PaneKind, live: &Live) -> Option<LiveShown> {
+    matches!(kind, PaneKind::Toolbar | PaneKind::Library).then(|| LiveShown {
+        black: live.black,
+        blank: live.text.is_empty() && live.media.is_none(),
+        hide_background: live.layers.hide_background,
+        message: live.layers.message.as_ref().map(|m| m.text.clone()),
+        overlay: live.layers.overlay.is_some(),
+        captions: live.layers.captions.is_some(),
+    })
 }
 
 impl Pane {
@@ -1687,10 +1731,16 @@ impl Pane {
     ) -> Self {
         let _watch = [
             cx.observe(operator, |_, _, cx| cx.notify()),
-            cx.observe(live, |_, _, cx| cx.notify()),
+            cx.observe(live, |this, live, cx| {
+                let shown = shown_of_live(this.kind, live.read(cx));
+                if matches!(this.kind, PaneKind::Preview) || shown != this.live {
+                    this.live = shown;
+                    cx.notify();
+                }
+            }),
             cx.observe(prefs, |_, _, cx| cx.notify()),
         ];
-        Self { kind, operator: operator.downgrade(), _watch }
+        Self { kind, operator: operator.downgrade(), live: shown_of_live(kind, live.read(cx)), _watch }
     }
 }
 

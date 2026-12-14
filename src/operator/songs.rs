@@ -129,7 +129,14 @@ impl Operator {
         cx: &mut Context<Self>,
     ) {
         match event {
-            InputEvent::Change => self.search_songs(cx),
+            InputEvent::Change => {
+                // The song list changes, and the centre only when its welcome comes or goes.
+                let welcome = |this: &Self, cx: &App| (this.songs.is_empty(), this.song_search.read(cx).value().is_empty());
+                let before = welcome(self, cx);
+                self.find_songs(cx);
+                let center = welcome(self, cx) != before;
+                self.redraw([Some(&self.panes.library), center.then_some(&self.panes.center)], cx);
+            }
             // Enter: take the highlighted (or first) song and get ready to go live.
             InputEvent::PressEnter { .. } => {
                 let song = self.song.clone().or_else(|| self.songs.first().cloned());
@@ -155,8 +162,14 @@ impl Operator {
         self.search_songs(cx);
     }
 
-    /// The songs matching the search box and the chosen tags: all a keystroke or a tag chip changes.
+    /// The songs matching the search box and the chosen tags, after a tag chip or a reload.
     fn search_songs(&mut self, cx: &mut Context<Self>) {
+        self.find_songs(cx);
+        cx.notify();
+    }
+
+    /// `search_songs` without the redraw: all a keystroke or a tag chip changes.
+    fn find_songs(&mut self, cx: &App) {
         let query = self.song_search.read(cx).value();
         let filter = &self.song_list.filter;
         // A failing search keeps the old list; errors surface on the next action that has a window.
@@ -165,7 +178,6 @@ impl Operator {
             self.songs = songs;
         }
         self.reset_song_rows();
-        cx.notify();
     }
 
     /// The song list's rows changed (other songs, or a "last shown" line come or gone): measured
