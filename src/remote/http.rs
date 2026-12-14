@@ -263,7 +263,7 @@ pub fn reply(parsed: Parse) -> Reply {
     let page = |page: fn(&Pages) -> &Page| {
         let pages = pages();
         let page = page(&pages);
-        Reply::Bytes(file("text/html; charset=utf-8", &page.html, page.gz.as_deref(), page.tag, &request))
+        Reply::Bytes(file("text/html; charset=utf-8", &page.html, page.gz.as_deref(), page.tag, &request, false))
     };
     match path {
         "/" => page(|p| &p.chooser),
@@ -279,7 +279,7 @@ pub fn reply(parsed: Parse) -> Reply {
             page(|p| &p.remote)
         }
         path => match FILES.iter().position(|f| f.0 == path) {
-            Some(ix) => Reply::Bytes(file(FILES[ix].1, FILES[ix].2, gzipped(ix), TAGS[ix], &request)),
+            Some(ix) => Reply::Bytes(file(FILES[ix].1, FILES[ix].2, gzipped(ix), TAGS[ix], &request, true)),
             None => Reply::Bytes(status_only(404)),
         },
     }
@@ -471,18 +471,18 @@ fn reason(status: u16) -> &'static str {
     }
 }
 
-/// A file, gzipped when the browser takes it, or 304 when the browser's copy is the same. A file asked for with
-/// this build's `?v=` (the pages name theirs so) is kept by the browser for good: a new build is a new address.
-/// Anything else, the pages above all, is `no-cache`: the browser asks each time, so an update of the app is never
+/// A file, gzipped when the browser takes it, or 304 when the browser's copy is the same. A `versioned` file (a
+/// script, style or picture, not a page) asked for with this build's `?v=` (the pages name theirs so) is kept by the
+/// browser for good: a new build is a new address. Anything else, the pages above all, is `no-cache`: the browser asks each time, so an update of the app is never
 /// hidden behind an old copy, and the ETag keeps asking cheap.
-fn file(kind: &str, body: &[u8], gz: Option<&[u8]>, tag: u64, request: &Request) -> Answer {
+fn file(kind: &str, body: &[u8], gz: Option<&[u8]>, tag: u64, request: &Request, versioned: bool) -> Answer {
     let (body, tag, coding) = match gz.filter(|_| request.gzip) {
         Some(gz) => (gz, format!("\"{tag:016x}g\""), "Content-Encoding: gzip\r\n"),
         None => (body, format!("\"{tag:016x}\""), ""),
     };
     let vary = if gz.is_some() { "Vary: Accept-Encoding\r\n" } else { "" };
     let version = VERSION.to_string();
-    let cache = match request.query_version == Some(version.as_str()) {
+    let cache = match versioned && request.query_version == Some(version.as_str()) {
         true => "max-age=31536000, immutable",
         false => "no-cache",
     };
@@ -720,7 +720,8 @@ Content-Length: 15\r\n\r\n{\"cmd\":\"next\"}";
         };
         let (head, _) = with(&format!("/remote.js?v={VERSION}"), "");
         assert!(head.contains("Cache-Control: max-age=31536000, immutable\r\n"), "{head}");
-        for old in ["/remote.js?v=1", "/remote.js"] {
+        // A page is never kept: its address stays the same across builds, whatever its query says.
+        for old in ["/remote.js?v=1", "/remote.js", &format!("/stage?v={VERSION}"), &format!("/remote?v={VERSION}")] {
             assert!(with(old, "").0.contains("Cache-Control: no-cache\r\n"), "{old}");
         }
         let gzip = "Accept-Encoding: gzip, deflate, br\r\n";
