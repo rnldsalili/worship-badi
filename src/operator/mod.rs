@@ -25,7 +25,7 @@ pub(crate) use shortcuts::{binding, key_label, secondary_label};
 use crate::bible::{Book, Verse};
 use crate::db::{Db, Item, Song, SongHead};
 use crate::library::{Library, Prefs};
-use crate::output::{Live, Motion, plain_text, render_slide, render_slide_as};
+use crate::output::{Live, Motion, plain_text, render_slide, render_slide_as, render_text};
 use crate::outputs;
 use crate::settings::{self, Section};
 use crate::song::{SectionKind, section_kind};
@@ -278,6 +278,9 @@ pub struct Operator {
     panes: Panes,
     /// `output_aspect`, until the displays or the prefs change.
     aspect: Cell<Option<f32>>,
+    /// The live slide's text as the preview drew it last, and the slide after NEXT it laid out unseen.
+    preview_live: Cell<Option<SharedString>>,
+    preview_warmed: Cell<Option<SharedString>>,
     /// The prefs the slides were built with that change what they say: lines per slide and the CCLI licence.
     slides_built_with: (usize, String),
     /// A query-only second connection to the library file for searches off the main thread
@@ -436,6 +439,8 @@ impl Operator {
             pane_sizes: cx.new(|_| ResizableState::default()),
             panes,
             aspect: Cell::default(),
+            preview_live: Cell::default(),
+            preview_warmed: Cell::default(),
             slides_built_with: Default::default(),
             reader: Default::default(),
             qa_slow_search: Default::default(),
@@ -1575,6 +1580,23 @@ impl Operator {
         let open = self.output_open(cx);
         let live_slide = render_slide_as(&live, preview, Motion::Preview, window, cx);
         let next_slide = render_slide_as(&next, preview, Motion::Next, window, cx);
+        // The slide after NEXT, its text laid out unseen once: Next makes it NEXT, drawn in the key's own frame, and
+        // then finds its lines shaped and its glyphs drawn. Not in the frame a slide goes live in, nor in the next
+        // ones the output's frames wait behind: a moment later.
+        let settled = self.preview_live.replace(Some(live.text.clone())).as_ref() == Some(&live.text);
+        if !settled {
+            let pane = self.panes.preview.downgrade();
+            cx.spawn(async move |_, cx| {
+                cx.background_executor().timer(WARM_AFTER).await;
+                _ = pane.update(cx, |_, cx| cx.notify());
+            })
+            .detach();
+        }
+        let after = match next_target(self.cue, self.live_ix, self.cleared, self.at_item_end(), self.item_at(1)) {
+            Next::Slide(ix) if settled => self.slide_live(ix + 1),
+            _ => None,
+        };
+        let after = after.filter(|a| self.preview_warmed.replace(Some(a.text.clone())).as_ref() != Some(&a.text));
         let (media_times, audio) = (self.render_media_times(cx), self.render_audio(cx));
         let frame = |el: Div, highlight: Option<Hsla>| {
             div()
@@ -1642,6 +1664,7 @@ impl Operator {
                 div()
                     .relative()
                     .child(frame(next_slide.child(div().absolute().inset_0().bg(black().opacity(0.15))), self.cue.map(|_| rgb(CUE_GREEN).into())))
+                    .children(after.map(|a| frame(render_text(&a, preview, window), None).absolute().top_0().opacity(0.)))
                     // A bare background would read as a blank slide coming.
                     .when(nothing_next, |d| {
                         let note = tag(t!("NOTHING NEXT"), cx.theme().secondary, cx.theme().secondary_foreground);
@@ -1790,6 +1813,9 @@ enum PaneKind {
     Center,
     Preview,
 }
+
+/// How long after a slide goes live the preview lays out the slide after NEXT (`render_preview`).
+const WARM_AFTER: std::time::Duration = std::time::Duration::from_millis(100);
 
 struct Panes {
     toolbar: Entity<Pane>,
