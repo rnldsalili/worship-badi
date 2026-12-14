@@ -768,7 +768,10 @@ on stage. It uses the phone's web browser; there is nothing to install.
 - The phone must be on the same Wi-Fi as the computer. If it says *Can't reach the computer*,
   check that first.
 - *New PIN* in *Settings → Remote* signs every phone out; they then scan the new code or type the
-  new PIN. Five wrong PINs make a phone wait a minute.
+  new PIN. Five wrong PINs make a phone wait a minute; a phone that was already signed in then
+  reconnects by itself.
+- The code's link holds the PIN. The phone takes it out of the address bar, but its browser's
+  history may still keep the link: *New PIN* makes an old link useless.
 - To keep it on the home screen, use the browser's *Add to Home Screen*. On an iPhone, the home
   screen app asks for the PIN once more, the first time.
 
