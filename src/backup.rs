@@ -315,7 +315,7 @@ const MIRROR: &str = "Worship Badi backup media";
 const MEDIA_LIST: &str = "media.json";
 /// Most a media list may be: 200,000 files at well under 300 bytes each.
 const MAX_MEDIA_LIST: u64 = 64 << 20;
-/// A mirrored file no automatic backup lists is deleted only once this old: a backup still being
+/// A mirrored file no zip in the folder lists is deleted only once this old: a backup still being
 /// written may list it, or one a sync app hasn't brought yet from another computer using the folder.
 const MIRROR_GRACE: Duration = Duration::from_secs(2 * 24 * 60 * 60);
 
@@ -363,10 +363,12 @@ fn media_list(zip: &Path) -> Result<Option<MediaList>> {
     }
 }
 
-/// Every automatic backup in `dir` and its media list.
-fn auto_lists(dir: &Path) -> Result<Vec<(String, Result<Option<MediaList>>)>> {
-    let names = file_names(dir)?.into_iter().filter(|n| auto_stamp(n).is_some());
-    Ok(names.map(|n| (n.clone(), media_list(&dir.join(&n)))).collect())
+/// Every zip in `dir` and its media list, whatever its name: an automatic backup the operator renamed
+/// to keep it, or a copy (" copy.zip", a sync app's conflict copy), needs its media as much.
+fn zip_lists(dir: &Path) -> Result<Vec<(PathBuf, Result<Option<MediaList>>)>> {
+    let entries = std::fs::read_dir(dir).with_context(|| format!("can't open the backup folder {}", dir.display()))?;
+    let zips = entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")));
+    Ok(zips.map(|zip| { let list = media_list(&zip); (zip, list) }).collect())
 }
 
 /// Copies the open file `file` (at `path`, `len` bytes when listed) into the folder `mirror` under
@@ -396,15 +398,15 @@ fn mirror_file(file: &mut File, path: &Path, mirror: &Path, len: u64) -> Result<
     Ok((object, copied.with_context(|| format!("can't copy {} to {}", path.display(), mirror.display()))?))
 }
 
-/// Deletes the files in `dir`'s `MIRROR` that no automatic backup there lists, once they are older
-/// than `MIRROR_GRACE`; nothing if a backup's list can't be read, as it may list any. Only ever
-/// deletes names `mirror_file` gives.
+/// Deletes the files in `dir`'s `MIRROR` that no zip there lists, once they are older than
+/// `MIRROR_GRACE`; nothing if a zip can't be read, as it may list any. Only ever deletes names
+/// `mirror_file` gives.
 fn prune_mirror(dir: &Path) {
     let mut listed = HashSet::new();
-    for (name, list) in auto_lists(dir).unwrap_or_default() {
+    for (zip, list) in zip_lists(dir).unwrap_or_default() {
         match list {
             Ok(list) => listed.extend(list.into_iter().flat_map(|l| l.files).map(|f| f.object)),
-            Err(e) => return log::warn!("automatic backup: can't read {name} ({e:#}), so no media file was deleted"),
+            Err(e) => return log::warn!("automatic backup: can't read {} ({e:#}), so no media file was deleted", zip.display()),
         }
     }
     let Ok(entries) = std::fs::read_dir(dir.join(MIRROR)) else { return };
@@ -550,7 +552,7 @@ impl Snapshot {
         std::fs::create_dir_all(&mirror).with_context(|| format!("can't create {}", mirror.display()))?;
         let mut known = HashMap::new();
         // One that can't be read only means its files are copied again.
-        for (_, list) in auto_lists(dir)? {
+        for (_, list) in zip_lists(dir)? {
             for f in list.ok().flatten().map(|l| l.files).unwrap_or_default() {
                 if let Some(modified) = f.modified {
                     known.insert((f.path, f.size, modified), f.object);
@@ -1166,6 +1168,35 @@ mod tests {
         assert_eq!(fs::read(unpacked.root.join("media/Dusk.JPG"))?, b"jpeg 2");
         assert!(!unpacked.root.join("media/Dawn.JPG").exists());
         drop((db, unpacked));
+        fs::remove_dir_all(base)?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_renamed_or_copied_automatic_backup_keeps_its_media() -> Result<()> {
+        let base = temp("renamed");
+        let db = library_with_media(&base)?;
+        let folder = base.join("backups");
+        fs::create_dir_all(&folder)?;
+        // Kept by the operator under a name of their own, and a copy as Finder or a sync app names it.
+        let kept = folder.join("Before Christmas.ZIP");
+        fs::rename(auto_at(&db, &folder, "2020-01-01 0900"), &kept)?;
+        fs::copy(&kept, folder.join(format!("{AUTO_PREFIX}2020-01-01 0900 copy.zip")))?;
+        fs::remove_file(db.media_dir().join("Dawn.JPG"))?;
+        auto_at(&db, &folder, "2020-01-02 0900");
+        age_mirror(&folder);
+        snapshot(&db).write_auto(&folder, 1)?;
+        assert!(kept.is_file(), "retention deletes only automatic names");
+        let unpacked = unpack(&kept, &base, db.schema_version()?)?;
+        assert_eq!(fs::read(unpacked.root.join("media/Dawn.JPG"))?, b"jpeg");
+        drop(unpacked);
+        // Only the copy left: it still holds Dawn.
+        fs::remove_file(&kept)?;
+        age_mirror(&folder);
+        snapshot(&db).write_auto(&folder, 1)?;
+        let copy = folder.join(format!("{AUTO_PREFIX}2020-01-01 0900 copy.zip"));
+        assert_eq!(fs::read(unpack(&copy, &base, db.schema_version()?)?.root.join("media/Dawn.JPG"))?, b"jpeg");
+        drop(db);
         fs::remove_dir_all(base)?;
         Ok(())
     }
