@@ -15,26 +15,42 @@ const CHOOSER_HTML: &str = include_str!("web/index.html");
 const CSS: &str = "text/css; charset=utf-8";
 const JS: &str = "text/javascript; charset=utf-8";
 
-/// Every other file, by path. The phone remote's tabs are one script and one style sheet each, under `tabs/`,
-/// loaded in this order (`remote.html` lists them too); a tab's file registers it (`Remote.tab`).
+/// Every other file, by path. The phone remote's tabs are one script and one style sheet each, under `tabs/`, served
+/// joined to `remote.js` and `remote.css` in this order, so the remote loads in few requests; a tab's script
+/// registers it (`Remote.tab`).
 const FILES: &[(&str, &str, &[u8])] = &[
     ("/stage.css", CSS, include_bytes!("web/stage.css")),
     ("/stage.js", JS, include_bytes!("web/stage.js")),
     ("/index.css", CSS, include_bytes!("web/index.css")),
     ("/index.js", JS, include_bytes!("web/index.js")),
-    ("/remote.css", CSS, include_bytes!("web/remote.css")),
-    ("/remote.js", JS, include_bytes!("web/remote.js")),
+    (
+        "/remote.css",
+        CSS,
+        concat!(
+            include_str!("web/remote.css"),
+            include_str!("web/tabs/live.css"),
+            include_str!("web/tabs/service.css"),
+            include_str!("web/tabs/bible.css"),
+            include_str!("web/tabs/songs.css"),
+            include_str!("web/tabs/tools.css"),
+        )
+        .as_bytes(),
+    ),
+    (
+        "/remote.js",
+        JS,
+        // Each file is one `(function () { … })();`, ended by its `;`.
+        concat!(
+            include_str!("web/remote.js"),
+            include_str!("web/tabs/live.js"),
+            include_str!("web/tabs/service.js"),
+            include_str!("web/tabs/bible.js"),
+            include_str!("web/tabs/songs.js"),
+            include_str!("web/tabs/tools.js"),
+        )
+        .as_bytes(),
+    ),
     ("/remote.webmanifest", "application/manifest+json", include_bytes!("web/remote.webmanifest")),
-    ("/tabs/live.css", CSS, include_bytes!("web/tabs/live.css")),
-    ("/tabs/live.js", JS, include_bytes!("web/tabs/live.js")),
-    ("/tabs/service.css", CSS, include_bytes!("web/tabs/service.css")),
-    ("/tabs/service.js", JS, include_bytes!("web/tabs/service.js")),
-    ("/tabs/bible.css", CSS, include_bytes!("web/tabs/bible.css")),
-    ("/tabs/bible.js", JS, include_bytes!("web/tabs/bible.js")),
-    ("/tabs/songs.css", CSS, include_bytes!("web/tabs/songs.css")),
-    ("/tabs/songs.js", JS, include_bytes!("web/tabs/songs.js")),
-    ("/tabs/tools.css", CSS, include_bytes!("web/tabs/tools.css")),
-    ("/tabs/tools.js", JS, include_bytes!("web/tabs/tools.js")),
     ("/icon.svg", "image/svg+xml", include_bytes!("../../assets/icon/icon.svg")),
     ("/icon-256.png", "image/png", include_bytes!("../../assets/icon/hicolor/256x256/apps/org.worshipbadi.WorshipBadi.png")),
     ("/icon-512.png", "image/png", include_bytes!("../../assets/icon/hicolor/512x512/apps/org.worshipbadi.WorshipBadi.png")),
@@ -112,6 +128,10 @@ pub struct Request<'a> {
     /// The query's `key`: a signed-in phone's stream key on its event stream, which a browser opens without headers
     /// of its own. Never the PIN: another site's page can send this GET too.
     pub query_key: Option<&'a str>,
+    /// The query's `v`: the pages' build a file's address names (`VERSION`).
+    pub query_version: Option<&'a str>,
+    /// `Accept-Encoding` takes gzip.
+    pub gzip: bool,
     /// `Content-Length`.
     pub length: Option<usize>,
     /// `Content-Type: application/json`.
@@ -157,7 +177,8 @@ pub fn parse(buf: &[u8]) -> Parse<'_> {
     let target = target.split('#').next().unwrap_or("/");
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
     let query_key = query.split('&').find_map(|pair| pair.strip_prefix("key="));
-    let mut request = Request { method, path, query_key, head: end + 4, ..Request::default() };
+    let query_version = query.split('&').find_map(|pair| pair.strip_prefix("v="));
+    let mut request = Request { method, path, query_key, query_version, head: end + 4, ..Request::default() };
     for line in lines {
         let Some((name, value)) = line.split_once(':') else { return Parse::Bad(400) };
         // Folded lines (a leading space) and names with spaces are refused, as RFC 9112 asks.
@@ -169,6 +190,12 @@ pub fn parse(buf: &[u8]) -> Parse<'_> {
             request.cached = Some(value);
         } else if name.eq_ignore_ascii_case("x-pin") {
             request.pin = Some(value);
+        } else if name.eq_ignore_ascii_case("accept-encoding") {
+            request.gzip = value.split(',').any(|coding| {
+                let mut parts = coding.split(';');
+                let named = parts.next().is_some_and(|name| name.trim().eq_ignore_ascii_case("gzip"));
+                named && !parts.any(|p| p.trim().strip_prefix("q=").and_then(|q| q.parse::<f32>().ok()) == Some(0.))
+            });
         } else if name.eq_ignore_ascii_case("content-type") {
             request.json = value.split(';').next().is_some_and(|t| t.trim().eq_ignore_ascii_case("application/json"));
         } else if name.eq_ignore_ascii_case("content-length") {
@@ -224,7 +251,7 @@ pub fn reply(parsed: Parse) -> Reply {
     let page = |page: fn(&Pages) -> &Page| {
         let pages = pages();
         let page = page(&pages);
-        Reply::Bytes(file("text/html; charset=utf-8", &page.html, page.tag, request.cached))
+        Reply::Bytes(file("text/html; charset=utf-8", &page.html, page.gz.as_deref(), page.tag, &request))
     };
     match path {
         "/" => page(|p| &p.chooser),
@@ -240,7 +267,7 @@ pub fn reply(parsed: Parse) -> Reply {
             page(|p| &p.remote)
         }
         path => match FILES.iter().position(|f| f.0 == path) {
-            Some(ix) => Reply::Bytes(file(FILES[ix].1, FILES[ix].2, TAGS[ix], request.cached)),
+            Some(ix) => Reply::Bytes(file(FILES[ix].1, FILES[ix].2, gzipped(ix), TAGS[ix], &request)),
             None => Reply::Bytes(status_only(404)),
         },
     }
@@ -255,13 +282,28 @@ struct Pages {
 
 struct Page {
     html: Vec<u8>,
+    gz: Option<Vec<u8>>,
     tag: u64,
 }
 
 impl Page {
     fn new(html: String) -> Page {
-        Page { tag: fnv(html.as_bytes(), 0xcbf2_9ce4_8422_2325), html: html.into_bytes() }
+        Page { tag: fnv(html.as_bytes(), 0xcbf2_9ce4_8422_2325), gz: gzip(html.as_bytes()), html: html.into_bytes() }
     }
+}
+
+/// File `ix` gzipped, made at its first request; None for a picture, which is compressed already.
+fn gzipped(ix: usize) -> Option<&'static [u8]> {
+    static GZ: [OnceLock<Option<Vec<u8>>>; FILES.len()] = [const { OnceLock::new() }; FILES.len()];
+    let (_, kind, body) = FILES[ix];
+    GZ[ix].get_or_init(|| if kind.starts_with("image/png") { None } else { gzip(body) }).as_deref()
+}
+
+fn gzip(bytes: &[u8]) -> Option<Vec<u8>> {
+    use std::io::Write as _;
+    let mut out = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+    out.write_all(bytes).ok()?;
+    out.finish().ok()
 }
 
 /// The pages in the language showing now: filled in at its first request, then kept for the run (one set per
@@ -310,13 +352,11 @@ fn remote_page() -> String {
 
 /// The keys the phone remote's scripts look up: `remote.js` and the tabs'.
 pub fn remote_words() -> Vec<String> {
-    let scripts = FILES.iter().filter(|f| f.0 == "/remote.js" || (f.0.starts_with("/tabs/") && f.0.ends_with(".js")));
+    let script = FILES.iter().find(|f| f.0 == "/remote.js").map_or(&[][..], |f| f.2);
     let mut words: Vec<String> = vec![];
-    for script in scripts {
-        for word in script_words(&String::from_utf8_lossy(script.2)) {
-            if !words.contains(&word) {
-                words.push(word);
-            }
+    for word in script_words(&String::from_utf8_lossy(script)) {
+        if !words.contains(&word) {
+            words.push(word);
         }
     }
     words
@@ -362,7 +402,8 @@ fn fill(html: &str, title: &str, words: serde_json::Map<String, serde_json::Valu
     let config = serde_json::json!({ "v": VERSION, "lang": lang, "t": words });
     // Inside <script type="application/json">: no `</script>` may end it early.
     let config = config.to_string().replace('<', "\\u003c");
-    html.replace("{{lang}}", &lang).replace("{{title}}", &escape(title)).replace("{{config}}", &config)
+    let html = html.replace("{{lang}}", &lang).replace("{{title}}", &escape(title)).replace("{{config}}", &config);
+    html.replace("{{v}}", &VERSION.to_string())
 }
 
 fn escape(text: &str) -> String {
@@ -399,11 +440,22 @@ fn reason(status: u16) -> &'static str {
     }
 }
 
-/// A file, or 304 when the browser's copy is the same: `no-cache` makes it ask each time, so an update of the app is
-/// never hidden behind an old copy, and the ETag keeps asking cheap.
-fn file(kind: &str, body: &[u8], tag: u64, cached: Option<&str>) -> Vec<u8> {
-    let tag = format!("\"{tag:016x}\"");
-    let same = cached.is_some_and(|c| c.split(',').any(|t| t.trim().trim_start_matches("W/") == tag));
+/// A file, gzipped when the browser takes it, or 304 when the browser's copy is the same. A file asked for with
+/// this build's `?v=` (the pages name theirs so) is kept by the browser for good: a new build is a new address.
+/// Anything else, the pages above all, is `no-cache`: the browser asks each time, so an update of the app is never
+/// hidden behind an old copy, and the ETag keeps asking cheap.
+fn file(kind: &str, body: &[u8], gz: Option<&[u8]>, tag: u64, request: &Request) -> Vec<u8> {
+    let (body, tag, coding) = match gz.filter(|_| request.gzip) {
+        Some(gz) => (gz, format!("\"{tag:016x}g\""), "Content-Encoding: gzip\r\n"),
+        None => (body, format!("\"{tag:016x}\""), ""),
+    };
+    let vary = if gz.is_some() { "Vary: Accept-Encoding\r\n" } else { "" };
+    let version = VERSION.to_string();
+    let cache = match request.query_version == Some(version.as_str()) {
+        true => "max-age=31536000, immutable",
+        false => "no-cache",
+    };
+    let same = request.cached.is_some_and(|c| c.split(',').any(|t| t.trim().trim_start_matches("W/") == tag));
     // The page loads nothing from anywhere else, even if a song's words held markup (they are set as text anyway).
     let policy = "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; \
                   connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; \
@@ -413,7 +465,7 @@ fn file(kind: &str, body: &[u8], tag: u64, cached: Option<&str>) -> Vec<u8> {
         false => ("200 OK", format!("Content-Length: {}\r\n", body.len())),
     };
     let mut out = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\n{length}Cache-Control: no-cache\r\nETag: {tag}\r\n\
+        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\n{length}{coding}{vary}Cache-Control: {cache}\r\nETag: {tag}\r\n\
          X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n{policy}Connection: close\r\n\r\n"
     )
     .into_bytes();
@@ -541,6 +593,7 @@ Content-Length: 15\r\n\r\n{\"cmd\":\"next\"}";
             let page = get(path);
             assert!(page.starts_with("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"), "{path}");
             assert!(page.contains("Cache-Control: no-cache\r\n") && page.contains("Content-Security-Policy: "));
+            assert!(page.contains(&format!("src=\"/stage.js?v={VERSION}\"")), "{page}");
             assert!(page.contains(&format!("\"v\":{VERSION}")) && page.contains("\"NEXT\":\"NEXT\""), "{page}");
         }
         // The QR code's capitals, with the PIN that signs in.
@@ -548,7 +601,9 @@ Content-Length: 15\r\n\r\n{\"cmd\":\"next\"}";
             let page = get(path);
             assert!(page.starts_with("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"), "{path}");
             assert!(page.contains("\"Type the PIN\":\"Type the PIN\""), "{page}");
-            assert!(page.contains("src=\"/tabs/live.js\"") && page.contains("rel=\"manifest\""));
+            assert!(page.contains(&format!("src=\"/remote.js?v={VERSION}\"")) && page.contains("rel=\"manifest\""));
+            // One script and one style sheet: the tabs' are joined to the remote's.
+            assert!(!page.contains("/tabs/") && page.matches("<script src=").count() == 1, "{page}");
         }
         for page in [get("/"), get("/stage"), get("/remote")] {
             assert!(!page.contains("{{"), "a placeholder was left: {page}");
@@ -560,7 +615,7 @@ Content-Length: 15\r\n\r\n{\"cmd\":\"next\"}";
         assert_eq!(get("/events?key=0a1b"), "PhoneEvents { key: \"0a1b\" }");
         // A PIN in the address signs nothing in: that stream is a screen's.
         assert_eq!(get("/events?pin=123456"), "Events");
-        for path in ["/remote/12345", "/remote/1234567", "/remote/abcdef", "/remote/api", "/favicon.ico", "/../etc/passwd", "/stage.html"] {
+        for path in ["/remote/12345", "/remote/1234567", "/remote/abcdef", "/remote/api", "/favicon.ico", "/../etc/passwd", "/stage.html", "/tabs/live.js"] {
             assert!(get(path).starts_with("HTTP/1.1 404 Not Found\r\n"), "{path}");
         }
         let wrong = text(reply(parse(b"POST /stage HTTP/1.1\r\nContent-Length: 0\r\n\r\n")));
@@ -602,6 +657,38 @@ Content-Length: 15\r\n\r\n{\"cmd\":\"next\"}";
     fn a_page_is_made_once() {
         assert!(std::sync::Arc::ptr_eq(&super::pages(), &super::pages()));
         assert_eq!(super::TAGS[0], super::fnv(super::FILES[0].2, 0xcbf2_9ce4_8422_2325));
+    }
+
+    /// A file at this build's address is kept for good, anything else is asked again; text goes gzipped to a browser
+    /// that takes it, and comes out the same.
+    #[test]
+    fn files_are_kept_by_build_and_gzipped() {
+        let with = |path: &str, headers: &str| {
+            let Reply::Bytes(bytes) = reply(parse(format!("GET {path} HTTP/1.1\r\n{headers}\r\n").as_bytes())) else { panic!() };
+            let at = bytes.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+            (String::from_utf8_lossy(&bytes[..at]).into_owned(), bytes[at..].to_vec())
+        };
+        let (head, _) = with(&format!("/remote.js?v={VERSION}"), "");
+        assert!(head.contains("Cache-Control: max-age=31536000, immutable\r\n"), "{head}");
+        for old in ["/remote.js?v=1", "/remote.js"] {
+            assert!(with(old, "").0.contains("Cache-Control: no-cache\r\n"), "{old}");
+        }
+        let gzip = "Accept-Encoding: gzip, deflate, br\r\n";
+        for path in ["/remote.js", "/stage.css", "/remote", "/icon.svg"] {
+            let (plain_head, plain) = with(path, "");
+            let (head, body) = with(path, gzip);
+            assert!(!plain_head.contains("Content-Encoding") && plain_head.contains("Vary: Accept-Encoding\r\n"));
+            assert!(head.contains("Content-Encoding: gzip\r\n") && body.len() < plain.len() / 2, "{path}: {head}");
+            let mut back = vec![];
+            std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(&body[..]), &mut back).unwrap();
+            assert_eq!(back, plain, "{path}");
+            // Its own tag: a 304 is never for the other encoding.
+            let tag = head.lines().find_map(|l| l.strip_prefix("ETag: ")).unwrap();
+            assert!(!plain_head.contains(tag));
+            assert!(with(path, &format!("{gzip}If-None-Match: {tag}\r\n")).0.starts_with("HTTP/1.1 304 "));
+        }
+        assert!(!with("/icon-512.png", gzip).0.contains("Content-Encoding"), "a PNG is compressed already");
+        assert!(!with("/remote.js", "Accept-Encoding: gzip;q=0, identity\r\n").0.contains("Content-Encoding"));
     }
 
     #[test]

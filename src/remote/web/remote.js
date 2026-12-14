@@ -484,7 +484,7 @@
     show: show,
     setText: setText,
     /* Registers a tab: {id, label (its word, already translated), build(pane) once, show() when it is opened}. Tabs show in the order
-       remote.html loads their scripts. */
+       their scripts are joined to this one (`http::FILES`). */
     tab: function (tab) { tabs.push(tab); },
     /* Calls fn(data) for each `name` event, and at once with the newest one already here. */
     on: function (name, fn) {

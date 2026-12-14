@@ -10,8 +10,8 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="referrer" content="no-referrer">
 <title>{{title}}</title>
-<link rel="icon" href="/icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/stage.css">
+<link rel="icon" href="/icon.svg?v={{v}}" type="image/svg+xml">
+<link rel="stylesheet" href="/stage.css?v={{v}}">
 </head>
 <body>
 <div id="page" class="lyrics">
@@ -46,6 +46,6 @@
 <div id="status" role="status" hidden></div>
 <button id="full" type="button" hidden></button>
 <script type="application/json" id="config">{{config}}</script>
-<script src="/stage.js"></script>
+<script src="/stage.js?v={{v}}"></script>
 </body>
 </html>
