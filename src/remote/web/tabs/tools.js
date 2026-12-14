@@ -122,11 +122,18 @@
     return h > 0 ? h + ':' + pad(m) + ':' + pad(s) : m + ':' + pad(s);
   }
 
-  /* The times, every half second while one runs; as the stage page counts them, from the operator's clock. */
+  /* The times, once a second while one runs (just after its second turns); as the stage page counts them, from the
+     operator's clock. */
   function tick() {
+    if (ticker) clearTimeout(ticker);
+    ticker = null;
+    var soonest = Infinity;
     ['sermon', 'service'].forEach(function (which) {
       var watch = stage[which], n = nodes[which];
       var secs = watch ? Math.floor((watch.from !== undefined ? Date.now() + offset - watch.from : watch.ms) / 1000) : 0;
+      if (watch && watch.from !== undefined) {
+        soonest = Math.min(soonest, ((watch.from - Date.now() - offset) % 1000 + 1000) % 1000);
+      }
       var text = clockText(secs), paceName = '';
       if (which === 'sermon' && watch) {
         var target = stage.sermon_minutes * 60;
@@ -140,6 +147,7 @@
       R.setText(n.time, text);
       if ((n.time.getAttribute('data-pace') || '') !== paceName) n.time.setAttribute('data-pace', paceName);
     });
+    if (soonest < Infinity) ticker = setTimeout(tick, soonest + 8);
   }
 
   function drawStage(next) {
@@ -154,13 +162,7 @@
       n.reset.disabled = !watch;
     });
     R.setText(nodes.sermon.target, t('Sermon length · %{minutes} min', { minutes: next.sermon_minutes }));
-    var counting = (next.sermon && next.sermon.from !== undefined) || (next.service && next.service.from !== undefined);
     tick();
-    if (counting && !ticker) ticker = setInterval(tick, 500);
-    if (!counting && ticker) {
-      clearInterval(ticker);
-      ticker = null;
-    }
     var message = next.message ? next.message[0] : '';
     R.setText(nodes.stageText, message || t('No message on the stage.'));
     nodes.stageText.classList.toggle('none', !message);

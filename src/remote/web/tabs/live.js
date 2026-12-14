@@ -73,11 +73,15 @@
     nodes.black.classList.toggle('on', badge === 'black');
     nodes.clear.classList.toggle('on', badge === 'cleared');
     nodes.logo.classList.toggle('on', badge === 'logo');
-    if (ticker) clearInterval(ticker);
+    if (ticker) clearTimeout(ticker);
     ticker = null;
-    var draw = function () { R.setText(nodes.text, text(stage.now_slide)); };
+    var draw = function () {
+      R.setText(nodes.text, text(stage.now_slide));
+      // Once a second, just after the countdown's second turns (its end's ms within the second).
+      var count = stage.now_slide.count;
+      if (count !== null) ticker = setTimeout(draw, ((count - Date.now() - offset) % 1000 + 1000) % 1000 + 8);
+    };
     draw();
-    if (stage.now_slide.count !== null) ticker = setInterval(draw, 500);
   }
 
   /* A slide's words, or a running countdown's time left. */

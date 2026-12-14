@@ -320,24 +320,27 @@
     return el.lastElementChild;
   }
 
-  /* Redraws every time on the page; runs a few times a second only while one of them is counting. */
+  /* Redraws every time on the page; while one of them is counting, again just after the next of their seconds turns:
+     a time counts whole seconds from its own end or start, whose ms within the second (`phase`) say when. */
   function tick() {
     if (ticker) clearTimeout(ticker);
     ticker = null;
     if (!stage) return;
-    var s = stage, timer = s.layout === 'timer', counting = false;
+    var s = stage, timer = s.layout === 'timer', soonest = Infinity;
+    var counting = function (phase) { soonest = Math.min(soonest, ((phase - opNow()) % 1000 + 1000) % 1000); };
 
     show($('countdown'), s.countdown !== null);
     if (s.countdown !== null) {
       setText($('countdown'), t('Countdown %{time}', { time: countText(s.countdown) }));
-      counting = true;
+      counting(s.countdown);
     }
 
     var media = [];
     for (var i = 0; i < s.media.length; i++) {
       var clock = s.media[i];
       var left = clock.end !== undefined ? clock.end - opNow() : clock.left;
-      if (clock.end !== undefined) counting = true;
+      // Rounded: it turns at the half second.
+      if (clock.end !== undefined) counting(clock.end - 500);
       media.push(t(clock.text, { time: clockText(Math.round(left / 1000)) }));
     }
     show($('media'), media.length > 0);
@@ -349,7 +352,7 @@
       itemOver = secs < 0;
       itemClosing = secs <= 60;
       item = itemOver ? t('+%{time} over', { time: clockText(-secs) }) : t('%{time} left', { time: clockText(secs) });
-      counting = true;
+      counting(s.item_end);
     }
     show($('item'), !timer && item !== null);
     if (item !== null) {
@@ -361,7 +364,7 @@
     var service = null;
     if (s.service) {
       service = clockText(Math.floor(watchMs(s.service) / 1000));
-      if (s.service.from !== undefined) counting = true;
+      if (s.service.from !== undefined) counting(s.service.from);
     }
     show($('service'), !timer && service !== null);
     if (service !== null) setText($('service'), t('Service %{time}', { time: service }));
@@ -373,7 +376,7 @@
       sermonOver = spent > target;
       sermonClosing = spent + 300 >= target;
       sermon = sermonOver ? '+' + clockText(spent - target) : clockText(spent);
-      if (s.sermon.from !== undefined) counting = true;
+      if (s.sermon.from !== undefined) counting(s.sermon.from);
     }
     show($('sermon'), !timer && sermon !== null);
     if (sermon !== null) {
@@ -386,7 +389,7 @@
     var slides = [[s.now_slide, 'now'], [s.next_slide, 'next']];
     for (var k = 0; k < slides.length; k++) {
       if (slides[k][0].count === null) continue;
-      counting = true;
+      counting(slides[k][0].count);
       var box = $(slides[k][1]), text = box.firstChild, shown = countText(slides[k][0].count);
       if (text && text.className.indexOf('text') === 0 && text.firstChild) {
         var before = text.firstChild.textContent;
@@ -396,7 +399,8 @@
     }
 
     if (timer) fitWidths();
-    if (counting) ticker = setTimeout(tick, 200);
+    // A moment after the second turns, so the time shown is already the new one.
+    if (soonest < Infinity) ticker = setTimeout(tick, soonest + 8);
   }
 
   /* The Timer layout's clock and readouts at their full size unless the screen is too narrow (a tablet held upright):
