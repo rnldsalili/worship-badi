@@ -6,7 +6,7 @@ use image::ImageDecoder as _;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -185,7 +185,7 @@ pub fn render(shown: &Shown, size: Size<Pixels>, window: &mut Window, cx: &mut A
             // The next page decoded now at this size, so a key press shows it at once.
             if !thumb && let Some(next) = page_image(pdf, page + 1, false, window, cx) {
                 let px = (f32::from(size.width) * window.scale_factor(), f32::from(size.height) * window.scale_factor());
-                picture_at(&next, px, shown.fill, None, cx);
+                picture_at(&next, px, shown.fill, None, false, cx);
             }
             page_image(pdf, *page, thumb, window, cx).map(picture)
         }
@@ -199,7 +199,10 @@ pub fn render(shown: &Shown, size: Size<Pixels>, window: &mut Window, cx: &mut A
 
 // ---- pictures at the size drawn -------------------------------------------------------------
 
-/// Decoded pictures are kept up to this many bytes, the copy drawn longest ago dropped first.
+/// Decoded pictures are kept up to this many bytes, the copy drawn longest ago dropped first. CPU bytes
+/// only: each window that draws a copy also holds it in its GPU atlas until it is dropped, so the real
+/// bound is this times (1 + windows drawing pictures), 384 MB with the operator and one output, plus
+/// the copies on air (`on_air`), which are never dropped.
 const PICTURE_BUDGET: usize = 128 << 20;
 /// A copy's longest side is a multiple of this (px), so resizing a window doesn't decode again at every size.
 const PICTURE_STEP: u32 = 256;
@@ -212,6 +215,8 @@ struct Pictures {
     bytes: usize,
     /// Counts draws, to find the copy drawn longest ago.
     clock: u64,
+    /// What each output shows (`on_air`).
+    on_air: HashMap<EntityId, Arc<Shown>>,
 }
 
 impl Global for Pictures {}
@@ -222,7 +227,7 @@ struct Picture {
     size: Option<(u32, u32)>,
     /// Decoded copies (BGRA, as GPUI draws them) and when each was last drawn (`Pictures.clock`).
     copies: Vec<(Arc<RenderImage>, u64)>,
-    /// The longest side being decoded (`u32::MAX` while its size is unknown).
+    /// The longest side asked of the decode in progress (`ask`).
     loading: Option<u32>,
     /// The views waiting for a copy, redrawn when one lands.
     views: Vec<EntityId>,
@@ -264,7 +269,9 @@ pub fn picture_file(path: PathBuf, fit: ObjectFit) -> AnyElement {
         move |bounds, window, cx| {
             let scale = window.scale_factor();
             let px = (f32::from(bounds.size.width) * scale, f32::from(bounds.size.height) * scale);
-            picture_at(&path, px, cover, Some(window), cx)
+            // Thumbnails and previews wait their turn; an output never waits behind them.
+            let queued = f32::from(bounds.size.width) <= THUMB.0;
+            picture_at(&path, px, cover, Some(window), queued, cx)
         },
         move |bounds, image, window, _| {
             let Some(image) = image else { return };
@@ -280,8 +287,16 @@ pub fn picture_file(path: PathBuf, fit: ObjectFit) -> AnyElement {
 
 /// The copy of the picture at `path` to draw into `px` device pixels: the smallest that is sharp
 /// enough, else the biggest there is while a sharp one is decoded. None until one lands; then the
-/// `window`'s view drawing now redraws (none: decoded ahead, nobody redraws).
-fn picture_at(path: &Path, px: (f32, f32), cover: bool, window: Option<&Window>, cx: &mut App) -> Option<Arc<RenderImage>> {
+/// `window`'s view drawing now redraws (none: decoded ahead, nobody redraws). `queued`: the decode
+/// waits for one of the `DECODING` turns.
+fn picture_at(
+    path: &Path,
+    px: (f32, f32),
+    cover: bool,
+    window: Option<&Window>,
+    queued: bool,
+    cx: &mut App,
+) -> Option<Arc<RenderImage>> {
     let pictures = cx.default_global::<Pictures>();
     pictures.clock += 1;
     let now = pictures.clock;
@@ -290,44 +305,72 @@ fn picture_at(path: &Path, px: (f32, f32), cover: bool, window: Option<&Window>,
         return None;
     }
     let need = picture.size.map(|size| needed(size, px, cover));
-    let sharp = need.and_then(|need| {
-        let copies = picture.copies.iter_mut().filter(|(image, _)| longest(image) >= need);
-        copies.min_by_key(|(image, _)| longest(image))
-    });
-    if let Some((image, used)) = sharp {
-        *used = now;
-        return Some(image.clone());
+    let drawn = picture.copy_for(need, now);
+    if let Some((image, true)) = drawn {
+        return Some(image);
     }
     if let Some(window) = window {
         wait(&mut picture.views, window);
     }
-    let target = need.zip(picture.size).map(|(need, size)| stepped(need, size.0.max(size.1)));
-    if picture.loading.is_none_or(|loading| target.is_some_and(|target| loading < target)) {
-        picture.loading = Some(target.unwrap_or(u32::MAX));
-        decode_picture(path.to_path_buf(), px, cover, cx);
+    // Its own size not known yet, the box's longest side stands in.
+    let target = match picture.size.zip(need) {
+        Some((size, need)) => stepped(need, size.0.max(size.1)),
+        None => stepped(px.0.max(px.1).ceil() as u32, u32::MAX),
+    };
+    if picture.ask(target) {
+        decode_picture(path.to_path_buf(), px, cover, target, queued, cx);
     }
-    let picture = cx.global_mut::<Pictures>().files.get_mut(path)?;
-    let (image, used) = picture.copies.iter_mut().max_by_key(|(image, _)| longest(image))?;
-    *used = now;
-    Some(image.clone())
+    drawn.map(|(image, _)| image)
 }
 
-/// Two decodes at a time: a grid of phone photos would otherwise decode them all at once, each
-/// tens of MB before it is scaled down.
+impl Picture {
+    /// The copy to draw for `need` (its longest side, None while the picture's size is unknown), marked
+    /// drawn at `now`, and whether it is sharp: the smallest at least `need`, else the biggest.
+    fn copy_for(&mut self, need: Option<u32>, now: u64) -> Option<(Arc<RenderImage>, bool)> {
+        let sides = || self.copies.iter().map(|(image, _)| longest(image)).enumerate();
+        let sharp = need.and_then(|need| sides().filter(|&(_, side)| side >= need).min_by_key(|&(_, side)| side));
+        let (ix, _) = sharp.or_else(|| sides().max_by_key(|&(_, side)| side))?;
+        let (image, used) = &mut self.copies[ix];
+        *used = now;
+        Some((image.clone(), sharp.is_some()))
+    }
+
+    /// Whether to decode a copy `target` long: not while that size or a bigger one is being decoded.
+    /// True marks it as being decoded.
+    fn ask(&mut self, target: u32) -> bool {
+        let ask = self.loading.is_none_or(|loading| loading < target);
+        if ask {
+            self.loading = Some(target);
+        }
+        ask
+    }
+
+    /// The decode asked for `target` landed: none is in progress, unless a bigger one was asked for since.
+    fn landed(&mut self, target: u32) {
+        if self.loading == Some(target) {
+            self.loading = None;
+        }
+    }
+}
+
+/// Two thumbnail decodes at a time: a grid of phone photos would otherwise decode them all at once,
+/// each tens of MB before it is scaled down. Boxes wider than `THUMB` (outputs) don't wait for a turn,
+/// so a picture going live is never stuck behind the grid's.
 static DECODING: smol::lock::Semaphore = smol::lock::Semaphore::new(2);
 
-/// Decodes the picture at `path` off the main thread at the size a `px` box needs, keeps the copy
-/// and redraws the views that waited for it.
-fn decode_picture(path: PathBuf, px: (f32, f32), cover: bool, cx: &mut App) {
+/// Decodes the picture at `path` off the main thread at the size a `px` box needs (`target` long, as
+/// `ask` marked it), keeps the copy and redraws the views that waited for it. `queued`: after a
+/// `DECODING` turn.
+fn decode_picture(path: PathBuf, px: (f32, f32), cover: bool, target: u32, queued: bool, cx: &mut App) {
     cx.spawn(async move |cx| {
-        let turn = DECODING.acquire().await;
+        let turn = if queued { Some(DECODING.acquire().await) } else { None };
         let src = path.clone();
         let decoded = cx.background_spawn(async move { scaled_picture(&src, px, cover) }).await;
         drop(turn);
         cx.update(|cx| {
             let pictures = cx.global_mut::<Pictures>();
             let Some(picture) = pictures.files.get_mut(&path) else { return };
-            picture.loading = None;
+            picture.landed(target);
             match decoded {
                 Ok((pixels, size)) => {
                     picture.size = Some(size);
@@ -349,22 +392,50 @@ fn decode_picture(path: PathBuf, px: (f32, f32), cover: bool, cx: &mut App) {
     .detach();
 }
 
+/// What output `view` shows now (None: nothing, or it closed). Its picture's copies are never dropped:
+/// a still output doesn't draw again, so they would look unused.
+pub fn on_air(view: EntityId, media: Option<Arc<Shown>>, cx: &mut App) {
+    let on_air = &mut cx.default_global::<Pictures>().on_air;
+    match media {
+        Some(media) => on_air.insert(view, media),
+        None => on_air.remove(&view),
+    };
+}
+
 /// Drops the copies drawn longest ago, from the cache and every window's atlas, until the rest fit
-/// `PICTURE_BUDGET`. The copy just decoded is the newest, so it stays.
+/// `PICTURE_BUDGET`, sparing what the outputs show. The copy just decoded is the newest, so it stays.
 fn evict_pictures(cx: &mut App) {
-    let pictures = cx.global_mut::<Pictures>();
-    let mut dropped = vec![];
-    while pictures.bytes > PICTURE_BUDGET {
-        let oldest = pictures.files.iter().flat_map(|(path, p)| p.copies.iter().enumerate().map(move |(ix, (_, used))| (*used, path, ix))).min();
-        let Some((_, path, ix)) = oldest else { break };
-        let path = path.clone();
-        let Some(picture) = pictures.files.get_mut(&path) else { break };
-        let (image, _) = picture.copies.remove(ix);
-        pictures.bytes -= image.as_bytes(0).map_or(0, <[u8]>::len);
-        dropped.push(image);
-    }
-    for image in dropped {
+    let pages = cx.try_global::<Pages>();
+    let kept: HashSet<PathBuf> = cx.global::<Pictures>()
+        .on_air
+        .values()
+        .filter_map(|shown| match &shown.source {
+            Source::Image(path) => Some(path.clone()),
+            Source::Page(pdf, page) => Some(page_file(pages?.0.get(pdf)?.dir.as_ref()?, *page, false)),
+            _ => None,
+        })
+        .collect();
+    for image in cx.global_mut::<Pictures>().evict(PICTURE_BUDGET, &kept) {
         cx.drop_image(image, None);
+    }
+}
+
+impl Pictures {
+    /// Drops the copies drawn longest ago until the rest fit `budget`, never one of a file in `kept`,
+    /// and returns them.
+    fn evict(&mut self, budget: usize, kept: &HashSet<PathBuf>) -> Vec<Arc<RenderImage>> {
+        let mut dropped = vec![];
+        while self.bytes > budget {
+            let copies = self.files.iter().filter(|(path, _)| !kept.contains(*path));
+            let oldest = copies.flat_map(|(path, p)| p.copies.iter().enumerate().map(move |(ix, (_, used))| (*used, path, ix))).min();
+            let Some((_, path, ix)) = oldest else { break };
+            let path = path.clone();
+            let Some(picture) = self.files.get_mut(&path) else { break };
+            let (image, _) = picture.copies.remove(ix);
+            self.bytes -= image.as_bytes(0).map_or(0, <[u8]>::len);
+            dropped.push(image);
+        }
+        dropped
     }
 }
 
@@ -612,7 +683,10 @@ pub(crate) fn make_thumb(path: &Path, png: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{MediaKind, clock, make_thumb, needed, page_file, render_pages, scaled_picture, stepped};
+    use super::{MediaKind, Picture, Pictures, RenderImage, clock, longest, make_thumb, needed, page_file, render_pages, scaled_picture, stepped};
+    use std::collections::HashSet;
+    use std::path::PathBuf;
+    use std::sync::Arc;
     use gpui_kit::{Bounds, DevicePixels, ObjectFit, Size, point, px, size};
     use std::path::Path;
 
@@ -638,7 +712,7 @@ mod tests {
 
     /// A picture is decoded no bigger than its box needs on screen, in 256 px steps, and never past its own size.
     #[test]
-    fn pictures_are_decoded_at_the_size_drawn() {
+    fn a_copy_is_as_long_as_its_box_needs_in_256_px_steps() {
         // A 12-megapixel photo letterboxed on a 1080p output shows 1440 x 1080; filling it, 1920 wide, cropped.
         assert_eq!(needed((4032, 3024), (1920., 1080.), false), 1440);
         assert_eq!(needed((4032, 3024), (1920., 1080.), true), 1920);
@@ -649,6 +723,54 @@ mod tests {
         assert_eq!(needed((800, 600), (3840., 2160.), true), 800);
         assert_eq!((stepped(1440, 4032), stepped(1920, 4032), stepped(1, 4032)), (1536, 2048, 256));
         assert_eq!((stepped(700, 800), stepped(790, 800)), (768, 800));
+    }
+
+    /// A copy `side` px long (wide, a quarter as tall).
+    fn copy(side: u32) -> Arc<RenderImage> {
+        Arc::new(RenderImage::new([image::Frame::new(image::RgbaImage::new(side, side / 4))]))
+    }
+
+    #[test]
+    fn the_smallest_sharp_copy_is_drawn_else_the_biggest() {
+        let mut picture = Picture { copies: vec![(copy(512), 0), (copy(2048), 0), (copy(1280), 0)], ..Picture::default() };
+        let side = |drawn: Option<(Arc<RenderImage>, bool)>| drawn.map(|(image, sharp)| (longest(&image), sharp));
+        assert_eq!(side(picture.copy_for(Some(1000), 7)), Some((1280, true)));
+        assert_eq!(picture.copies[2].1, 7, "the copy drawn is marked drawn");
+        assert_eq!(side(picture.copy_for(Some(3000), 8)), Some((2048, false)));
+        assert_eq!(side(picture.copy_for(None, 9)), Some((2048, false)));
+        assert_eq!(side(Picture::default().copy_for(Some(10), 1)), None);
+    }
+
+    /// Photo A is on air, then other copies push past the budget: A's copy stays, however long ago it
+    /// was drawn (a still output doesn't draw again); the others go oldest first.
+    #[test]
+    fn a_copy_on_air_is_never_dropped() {
+        let mut pictures = Pictures::default();
+        for (name, side, used) in [("a.jpg", 2048, 1), ("b.jpg", 1024, 2), ("c.jpg", 1024, 3), ("d.jpg", 1024, 4)] {
+            let image = copy(side);
+            pictures.bytes += image.as_bytes(0).unwrap().len();
+            pictures.files.entry(name.into()).or_default().copies.push((image, used));
+        }
+        let budget = pictures.bytes - 1;
+        let dropped = pictures.evict(budget, &HashSet::from([PathBuf::from("a.jpg")]));
+        assert_eq!(dropped.iter().map(|image| longest(image)).collect::<Vec<_>>(), [1024]);
+        assert!(pictures.files[Path::new("b.jpg")].copies.is_empty() && !pictures.files[Path::new("a.jpg")].copies.is_empty());
+        // Only what is on air left, over the budget: kept all the same.
+        assert!(pictures.evict(0, &HashSet::from([PathBuf::from("a.jpg")])).len() == 2);
+        assert_eq!(pictures.files[Path::new("a.jpg")].copies.len(), 1);
+    }
+
+    /// NEXT asks 1280, Go asks 2048: the 1280 landing first must not let the output ask 2048 again.
+    #[test]
+    fn one_size_is_never_decoded_twice() {
+        let mut picture = Picture::default();
+        assert!(picture.ask(1280));
+        assert!(!picture.ask(1280) && !picture.ask(512), "that size or a smaller one is on its way");
+        assert!(picture.ask(2048));
+        picture.landed(1280);
+        assert!(!picture.ask(2048), "2048 is still on its way");
+        picture.landed(2048);
+        assert!(picture.ask(2048), "landed: a new ask decodes again");
     }
 
     /// The decoded copy is upright-sized for its box and in GPUI's BGRA order.
@@ -686,8 +808,8 @@ mod tests {
         assert_eq!(MediaKind::of(Path::new("IMG_0001.HEIC")), crate::platform::HEIC.then_some(MediaKind::Image));
     }
 
-    /// Where the system reads HEIC (macOS: ImageIO), a HEIC photo decodes like any picture: upright, at
-    /// the size its box needs. `sips` makes one from a PNG.
+    /// Where the system reads HEIC (macOS: ImageIO), a HEIC photo decodes like any picture, at the size
+    /// its box needs. `sips` makes one from a PNG, unturned: an EXIF turn is not tested here.
     #[test]
     fn heic_pictures_decode_where_the_system_reads_them() -> anyhow::Result<()> {
         if !crate::platform::HEIC {

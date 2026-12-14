@@ -1,7 +1,8 @@
 //! The arithmetic of the Windows video backend ([video_windows.rs](video_windows.rs)), kept apart and
 //! free of OS calls so its tests run on every system: what size to copy a frame at, how often a small
-//! copy refreshes, which views to redraw for a new frame, packing a texture's rows. No `crate::`
-//! paths: `video_windows.rs` includes it with `#[path]`, and so do the tests that include that.
+//! copy refreshes, which views to redraw for a new frame, packing a texture's rows; and when a background
+//! nobody draws pauses (`Hold`), which every backend uses. No `crate::` paths: the backends include it
+//! with `#[path]`, and so do the tests that include them.
 use std::time::{Duration, Instant};
 
 /// Copies smaller than this many pixels (thumbnails, NEXT, small previews) refresh at most every

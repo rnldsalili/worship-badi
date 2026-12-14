@@ -155,6 +155,10 @@ fn main() {
     assert!(opened.elapsed() < Duration::from_secs(2), "opened paused, first frame after {:?}", opened.elapsed());
     run(&mut cued, Duration::from_millis(300), |_| true).unwrap();
     assert!(cued.paused() && cued.position() < 0.05, "a cued video moved to {} s", cued.position());
+    // Go (`video::start`): it plays on from its first frame.
+    cued.play();
+    run(&mut cued, Duration::from_millis(300), |_| true).unwrap();
+    assert!((0.1..0.6).contains(&cued.position()), "Go played from {} s at 0.3 s", cued.position());
 
     // Files that can't be played fail instead of staying black forever.
     let garbage = dir.join("garbage.mp4");
@@ -268,6 +272,22 @@ fn main() {
     run(&mut once, Duration::from_millis(300), |_| true).unwrap();
     assert!(!once.ended() && once.position() < 0.5, "replay at {}", once.position());
     drop(once);
+
+    // A cued media video (`Entry::open`): opened paused, it still reports its first frame soon (a seek
+    // once its length is known), stays there, and Go (`video::start`) plays it on from there.
+    let mut cued = Player::open_here(&clip, false).unwrap();
+    cued.pause();
+    let opened = Instant::now();
+    run(&mut cued, Duration::from_secs(5), |p| p.frames == 0).unwrap();
+    assert!(cued.frames > 0, "opened paused, no first frame within 5 s");
+    assert!(opened.elapsed() < Duration::from_secs(2), "opened paused, first frame after {:?}", opened.elapsed());
+    copy(&cued, (320, 180)).expect("the cued frame copies");
+    run(&mut cued, Duration::from_millis(300), |_| true).unwrap();
+    assert!(cued.paused() && cued.position() < 0.05, "a cued video moved to {} s", cued.position());
+    cued.play();
+    run(&mut cued, Duration::from_millis(300), |_| true).unwrap();
+    assert!((0.1..0.6).contains(&cued.position()), "Go played from {} s at 0.3 s", cued.position());
+    drop(cued);
 
     // Lengths for the media bin; files that can't be played fail instead of staying black forever.
     let ms = video::length_ms(&clip).unwrap();
