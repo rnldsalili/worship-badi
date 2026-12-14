@@ -2,6 +2,7 @@
 //! streams), GET, and POST for a phone's commands, a cap on the request's size, and never a panic on what a broken or
 //! hostile device sends. Pure: the server reads the bytes and checks the PIN, this says what to answer.
 use super::command::MAX_BODY;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 /// The most a request's line and headers may take; a longer one is answered 431 and closed.
 pub const MAX_HEAD: usize = 8 * 1024;
@@ -49,6 +50,17 @@ pub const VERSION: u32 = {
         i += 1;
     }
     (hash ^ (hash >> 32)) as u32
+};
+
+/// Each file's ETag, worked out when the app is built.
+const TAGS: [u64; FILES.len()] = {
+    let mut tags = [0; FILES.len()];
+    let mut i = 0;
+    while i < FILES.len() {
+        tags[i] = fnv(FILES[i].2, 0xcbf2_9ce4_8422_2325);
+        i += 1;
+    }
+    tags
 };
 
 /// FNV-1a, 64 bits, continuing from `hash`.
@@ -209,25 +221,61 @@ pub fn reply(parsed: Parse) -> Reply {
         ("GET", _) => {}
         _ => return Reply::Bytes(status_only(405)),
     }
-    let page = |html: String| Reply::Bytes(file("text/html; charset=utf-8", html.as_bytes(), request.cached));
+    let page = |page: fn(&Pages) -> &Page| {
+        let pages = pages();
+        let page = page(&pages);
+        Reply::Bytes(file("text/html; charset=utf-8", &page.html, page.tag, request.cached))
+    };
     match path {
-        "/" => page(chooser_page()),
+        "/" => page(|p| &p.chooser),
         "/events" => match request.query_key {
             Some(key) => Reply::PhoneEvents { key: key.to_string() },
             None => Reply::Events,
         },
-        "/stage" => page(stage_page()),
+        "/stage" => page(|p| &p.stage),
         // `/remote/123456`: the QR code's address, which signs in. The page keeps the PIN and drops it from the
         // address bar.
-        "/remote" => page(remote_page()),
+        "/remote" => page(|p| &p.remote),
         path if path.strip_prefix("/remote/").is_some_and(|pin| pin.len() == 6 && pin.bytes().all(|b| b.is_ascii_digit())) => {
-            page(remote_page())
+            page(|p| &p.remote)
         }
-        path => match FILES.iter().find(|f| f.0 == path) {
-            Some(&(_, kind, body)) => Reply::Bytes(file(kind, body, request.cached)),
+        path => match FILES.iter().position(|f| f.0 == path) {
+            Some(ix) => Reply::Bytes(file(FILES[ix].1, FILES[ix].2, TAGS[ix], request.cached)),
             None => Reply::Bytes(status_only(404)),
         },
     }
+}
+
+/// The three pages in one language, filled in once (`pages`).
+struct Pages {
+    chooser: Page,
+    stage: Page,
+    remote: Page,
+}
+
+struct Page {
+    html: Vec<u8>,
+    tag: u64,
+}
+
+impl Page {
+    fn new(html: String) -> Page {
+        Page { tag: fnv(html.as_bytes(), 0xcbf2_9ce4_8422_2325), html: html.into_bytes() }
+    }
+}
+
+/// The pages in the language showing now: filled in at its first request, then kept for the run (one set per
+/// language used, so a few at most).
+fn pages() -> Arc<Pages> {
+    static PAGES: Mutex<Vec<(String, Arc<Pages>)>> = Mutex::new(vec![]);
+    let lang = rust_i18n::locale().to_string();
+    let mut cache = PAGES.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, pages)) = cache.iter().find(|(l, _)| *l == lang) {
+        return pages.clone();
+    }
+    let pages = Arc::new(Pages { chooser: Page::new(chooser_page()), stage: Page::new(stage_page()), remote: Page::new(remote_page()) });
+    cache.push((lang, pages.clone()));
+    pages
 }
 
 /// The start of an event stream: `retry` makes a dropped page try again after 2 s.
@@ -251,12 +299,11 @@ fn stage_page() -> String {
 
 /// The phone remote with its words: every `t('…')` in its scripts, so a tab's new words need no line here.
 fn remote_page() -> String {
-    let words = remote_words()
-        .into_iter()
-        .map(|key| {
-            let text = t!(key.as_str()).into_owned();
-            (key, text.into())
-        })
+    static WORDS: OnceLock<Vec<String>> = OnceLock::new();
+    let words = WORDS
+        .get_or_init(remote_words)
+        .iter()
+        .map(|key| (key.clone(), t!(key.as_str()).into_owned().into()))
         .collect();
     fill(REMOTE_HTML, &t!("Remote"), words)
 }
@@ -354,8 +401,8 @@ fn reason(status: u16) -> &'static str {
 
 /// A file, or 304 when the browser's copy is the same: `no-cache` makes it ask each time, so an update of the app is
 /// never hidden behind an old copy, and the ETag keeps asking cheap.
-fn file(kind: &str, body: &[u8], cached: Option<&str>) -> Vec<u8> {
-    let tag = format!("\"{:016x}\"", fnv(body, 0xcbf2_9ce4_8422_2325));
+fn file(kind: &str, body: &[u8], tag: u64, cached: Option<&str>) -> Vec<u8> {
+    let tag = format!("\"{tag:016x}\"");
     let same = cached.is_some_and(|c| c.split(',').any(|t| t.trim().trim_start_matches("W/") == tag));
     // The page loads nothing from anywhere else, even if a song's words held markup (they are set as text anyway).
     let policy = "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; \
@@ -548,6 +595,13 @@ Content-Length: 15\r\n\r\n{\"cmd\":\"next\"}";
         assert!(!same.contains("Content-Length"));
         assert!(again(&format!("\"old\", W/{tag}")).starts_with("HTTP/1.1 304 "));
         assert!(again("\"old\"").starts_with("HTTP/1.1 200 OK\r\n"));
+    }
+
+    /// Filled in and hashed once per language, not at each request.
+    #[test]
+    fn a_page_is_made_once() {
+        assert!(std::sync::Arc::ptr_eq(&super::pages(), &super::pages()));
+        assert_eq!(super::TAGS[0], super::fnv(super::FILES[0].2, 0xcbf2_9ce4_8422_2325));
     }
 
     #[test]
