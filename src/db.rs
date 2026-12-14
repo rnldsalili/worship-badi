@@ -866,9 +866,10 @@ impl Db {
                 stmt.execute(params![id, v.book, v.chapter, v.verse, v.text])?;
             }
         }
+        // In Bible order, so rowids are too: `search_verses` reads them in that order.
         tx.execute(
             "INSERT INTO verses_fts (text, bible_id, book, chapter, verse)
-             SELECT text, bible_id, book, chapter, verse FROM verses WHERE bible_id = ?1",
+             SELECT text, bible_id, book, chapter, verse FROM verses WHERE bible_id = ?1 ORDER BY book, chapter, verse",
             [id],
         )?;
         tx.commit()?;
@@ -920,15 +921,33 @@ impl Db {
         let Some(words) = fts_prefix_query(query) else { return Ok(vec![]) };
         let phrase = format!("\"{}\"", query.split_whitespace().collect::<Vec<_>>().join(" ").replace('"', "\"\""));
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-        let mut stmt = self.conn.prepare(
-            "SELECT book, chapter, verse, text FROM verses_fts WHERE verses_fts MATCH ?1 AND bible_id = ?2
-             ORDER BY rowid IN (SELECT rowid FROM verses_fts WHERE verses_fts MATCH ?3) DESC, book, chapter, verse
-             LIMIT ?4",
+        // In rowid order, which is Bible order (`import_bible` indexes a Bible's verses in order), so SQLite stops at
+        // the limit instead of sorting every match: the verses with the phrase, then the others.
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT rowid, book, chapter, verse, text FROM verses_fts WHERE verses_fts MATCH ?1 AND bible_id = ?2
+             ORDER BY rowid LIMIT ?3",
         )?;
-        let rows = stmt.query_map(params![words, bible, phrase, limit], |r| {
-            Ok(Verse { book: r.get(0)?, chapter: r.get(1)?, verse: r.get(2)?, text: r.get(3)? })
-        })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let verse = |r: &rusqlite::Row| {
+            Ok((r.get::<_, i64>(0)?, Verse { book: r.get(1)?, chapter: r.get(2)?, verse: r.get(3)?, text: r.get(4)? }))
+        };
+        let with_phrase = format!("({words}) AND {phrase}");
+        let first: Vec<(i64, Verse)> =
+            stmt.query_map(params![with_phrase, bible, limit], verse)?.collect::<rusqlite::Result<_>>()?;
+        let taken: std::collections::HashSet<i64> = first.iter().map(|v| v.0).collect();
+        let mut found: Vec<Verse> = first.into_iter().map(|v| v.1).collect();
+        if (found.len() as i64) < limit {
+            // `limit` rows hold every one still missing, whichever phrase verses come among them.
+            for row in stmt.query_map(params![words, bible, limit], verse)? {
+                let (rowid, verse) = row?;
+                if found.len() as i64 == limit {
+                    break;
+                }
+                if !taken.contains(&rowid) {
+                    found.push(verse);
+                }
+            }
+        }
+        Ok(found)
     }
 
     /// Every theme, oldest first, with background files resolved in the media folder.

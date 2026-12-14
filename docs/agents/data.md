@@ -50,6 +50,7 @@ Read when: tables, columns, migrations, settings keys, media files, queries, the
 - Two FTS5 tables (bundled SQLite has FTS5), each holding its own copy of the text: `songs_fts` and `verses_fts`, verse text with the reference as `UNINDEXED` columns (`verses` has no rowid).
 - `songs_fts` stores lyrics through `chords::strip_lyrics`, so `glo[D]ry` is indexed as "glory" ([songs](../features/songs.md#chords)). It has no triggers: SQL can't strip chords, and an SQL `strip_chords` function would make song writes fail on a connection without it (sqlite3, an older build).
 - **Trap:** nothing keeps either index in step automatically. Song writes must go through `save_song` / `delete_song` (`add_songs` uses `save_song`), which call `index_song` in the same transaction; a raw `INSERT`/`UPDATE` of title, alternate title, author, tags, song book number, lyrics or translation (indexed with the lyrics) leaves search stale. Verses and Bibles go through `import_bible` / `delete_bible`; a per-row trigger would scan the index per verse.
+- **`verses_fts` rowids run in Bible order within each Bible** (`import_bible` inserts its verses `ORDER BY book, chapter, verse`); `search_verses` reads matches in rowid order and stops at its limit (phrase matches first, then the rest) instead of sorting them all. Anything else that fills `verses_fts` must keep that order.
 - User text reaches `MATCH` only through `fts_prefix_query`: each word quoted, `"` doubled, `*` appended, words without a letter or digit dropped. Never pass raw input to `MATCH`.
 
 ## Change safely
