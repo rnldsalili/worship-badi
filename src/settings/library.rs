@@ -305,10 +305,12 @@ fn auto_back_up(window: AnyWindowHandle, cx: &mut App) {
     }
     let media = db.media_dir();
     // All in the background, as the outputs share this thread: the folder may be on a slow drive,
-    // and the copy rewrites the whole database (Bibles too), through a connection of its own.
+    // and the copy rewrites the whole database (Bibles too), through a connection of its own. At low
+    // priority: it starts while the service is set up and video decodes.
     cx.spawn(async move |cx| {
         let written = cx
-            .background_spawn(async move {
+            .background_executor()
+            .spawn_with_priority(Priority::Low, async move {
                 if !backup::auto_backup_due(&dir)? {
                     return Ok(None);
                 }
