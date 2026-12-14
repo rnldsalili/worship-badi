@@ -75,9 +75,13 @@ pub fn parse(name: &str, bytes: &[u8]) -> Result<Song> {
 /// (OpenLP, EasyWorship) gives all its songs. Returns the songs and the names of the files that
 /// failed, in the order given; the reasons go to the error log, and a database's is shown with its name.
 pub fn read_all(paths: &[PathBuf]) -> (Vec<Song>, Vec<String>) {
-    let paths = crate::songimport::expand(paths);
     // A few files at a time: a folder on a network share or a cloud drive waits on each file in turn otherwise.
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8);
+    read_in(paths, std::thread::available_parallelism().map_or(1, |n| n.get()).min(8))
+}
+
+/// `read_all` on `threads` threads.
+fn read_in(paths: &[PathBuf], threads: usize) -> (Vec<Song>, Vec<String>) {
+    let paths = crate::songimport::expand(paths);
     let read: Vec<_> = std::thread::scope(|scope| {
         let parts: Vec<_> = paths
             .chunks(paths.len().div_ceil(threads).max(1))
@@ -1400,12 +1404,15 @@ CCLI License # 1234567
             std::fs::write(dir.join(format!("{n:02}.txt")), text)?;
         }
         std::fs::write(dir.join("big.txt"), vec![b'a'; MAX_FILE as usize + 1])?;
-        let (songs, failed) = read_all(std::slice::from_ref(&dir));
         let titles: Vec<String> = (0..50).filter(|n| n % 7 != 3).map(|n| format!("Song {n:02}")).collect();
-        assert_eq!(songs.iter().map(|s| s.title.clone()).collect::<Vec<_>>(), titles);
-        assert_eq!(songs[0].lyrics, "Words 0");
         let empty: Vec<String> = (0..50).filter(|n| n % 7 == 3).map(|n| format!("{n:02}.txt")).collect();
-        assert_eq!(failed, [empty, vec!["big.txt".to_string()]].concat());
+        // More threads than files too: the chunks must still come back in order.
+        for threads in [1, 2, 3, 8, 64] {
+            let (songs, failed) = read_in(std::slice::from_ref(&dir), threads);
+            assert_eq!(songs.iter().map(|s| s.title.clone()).collect::<Vec<_>>(), titles, "{threads} threads");
+            assert_eq!(songs[0].lyrics, "Words 0");
+            assert_eq!(failed, [empty.clone(), vec!["big.txt".to_string()]].concat(), "{threads} threads");
+        }
         std::fs::remove_dir_all(dir)?;
         Ok(())
     }
