@@ -287,11 +287,12 @@ pub struct SettingsView {
     backup_keep: Entity<InputState>,
     /// Settings → Remote → Advanced: the port, empty = automatic.
     remote_port: Entity<InputState>,
-    themes: Entity<ThemesPage>,
-    /// Settings → Outputs → Overlay.
-    overlay: Entity<overlay::OverlayGroup>,
-    /// Settings → Sermon Listener → Captions.
-    captions: Entity<captions::CaptionsGroup>,
+    /// Settings → Themes, made when first shown (it reads every font and makes about 45 controls).
+    themes: Option<Entity<ThemesPage>>,
+    /// Settings → Outputs → Overlay, made when first shown.
+    overlay: Option<Entity<overlay::OverlayGroup>>,
+    /// Settings → Sermon Listener → Captions, made when first shown.
+    captions: Option<Entity<captions::CaptionsGroup>>,
     /// Made on first render, when the view's own handle exists.
     _subscriptions: Vec<Subscription>,
 }
@@ -359,9 +360,9 @@ impl SettingsView {
             ccli,
             backup_keep,
             remote_port,
-            themes: cx.new(|cx| ThemesPage::new(window, cx)),
-            overlay: cx.new(|cx| overlay::OverlayGroup::new(window, cx)),
-            captions: cx.new(|cx| captions::CaptionsGroup::new(window, cx)),
+            themes: None,
+            overlay: None,
+            captions: None,
             _subscriptions: subscriptions,
         };
         this.show(section, window, cx);
@@ -370,8 +371,18 @@ impl SettingsView {
 
     fn show(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
         self.page = if matches!(section, Section::Themes(_)) { Section::Themes(None) } else { section };
-        if let Section::Themes(Some(id)) = section {
-            self.themes.update(cx, |page, cx| page.select(Some(id), window, cx));
+        match section {
+            Section::Themes(id) => {
+                let themes = self.themes.get_or_insert_with(|| cx.new(|cx| ThemesPage::new(window, cx)));
+                if id.is_some() {
+                    themes.update(cx, |page, cx| page.select(id, window, cx));
+                }
+            }
+            Section::Outputs if self.overlay.is_none() => self.overlay = Some(cx.new(|cx| overlay::OverlayGroup::new(window, cx))),
+            Section::Listener if self.captions.is_none() => {
+                self.captions = Some(cx.new(|cx| captions::CaptionsGroup::new(window, cx)));
+            }
+            _ => {}
         }
         cx.notify();
     }
@@ -604,7 +615,7 @@ impl SettingsView {
         );
         outputs::render(cx)
             .child(section(t!("Logo"), logo, cx))
-            .child(section(t!("Overlay"), div().child(self.overlay.clone()), cx))
+            .child(section(t!("Overlay"), div().children(self.overlay.clone()), cx))
             .into_any_element()
     }
 
@@ -626,7 +637,7 @@ impl SettingsView {
                 ),
                 cx,
             ))
-            .child(section(t!("Captions"), div().child(self.captions.clone()), cx))
+            .child(section(t!("Captions"), div().children(self.captions.clone()), cx))
             .into_any_element()
     }
 
@@ -695,7 +706,7 @@ impl Render for SettingsView {
             Section::Listener => self.render_listener(cx),
             Section::Library => self.render_library(cx),
             Section::Remote => remote::render(&self.remote_port, cx),
-            Section::Themes(_) => self.themes.clone().into_any_element(),
+            Section::Themes(_) => self.themes.clone().map_or_else(|| div().into_any_element(), |t| t.into_any_element()),
         };
         h_flex()
             .key_context("Settings")
