@@ -3,7 +3,8 @@
 
 Usage (from any directory inside the checkout; `python -I` on Windows):
     python3 -I .agents/skills/quality/qa.py check [--only test,clippy,docs,static] [--record] [--strict] [--json]
-    python3 -I .agents/skills/quality/qa.py bench [--record] [--strict] [--json]
+    python3 -I .agents/skills/quality/qa.py bench [--only perf,app] [--record] [--strict] [--json]
+    python3 -I .agents/skills/quality/qa.py e2e [--only SCENARIO,...] [--record] [--strict] [--json]
     python3 -I .agents/skills/quality/qa.py compare [REF_A [REF_B]] [--strict] [--json]
     python3 -I .agents/skills/quality/qa.py history METRIC [-n N] [--json]
     python3 -I .agents/skills/quality/qa.py selftest [--json]
@@ -43,15 +44,27 @@ BASELINE_RECORDS = 5  # the baseline is the per-metric median of this many lates
 
 # The comparison tolerances: the one table to tune.
 TOLERANCE = {
-    'time_rel': 0.20,  # a benchmark regressed/improved by more than 20% ...
+    'time_rel': 0.15,  # a benchmark regressed/improved by more than 15% ...
     'time_floor_us': 50.0,  # ... and by more than 50 µs
-    'time_stat': 'median',  # which PERF statistic is compared: 'median' or 'min'
+    # Which PERF statistic is compared. Measured on a loaded machine, 6 runs: mins spread under 5%, medians up to 14%.
+    'time_stat': 'min',
+    'busy_rel': 0.05,  # a perf_ test whose calibration is this much slower than its baseline ran on a busy machine
     'size_rel': 0.02,  # a size regressed/improved by more than 2%
 }
-# Metric name (exact, or a prefix ending in '.') -> kind; anything else is 'info' (shown, never flagged).
-# PERF metrics take their kind from their unit: TIME_UNITS -> 'time', SIZE_UNITS -> 'size'.
+# Metric name (exact, or a prefix ending in '.' or '_') -> kind; anything else is 'info' (shown, never flagged).
+# A number as the kind is that metric's own relative tolerance (measured spreads: app.py's worker, 6 runs).
+# Other PERF metrics take their kind from their unit: TIME_UNITS -> 'time', SIZE_UNITS -> 'size'.
+CALIBRATION = 'calibration_'  # src/perf.rs prints calibration_<test> first in each test: no app code, only the machine
 CATALOG = {
-    'bin.bytes': 'size',
+    CALIBRATION: 'info',
+    'package_write': 'info',  # mostly one fsync: it measures the drive (19% spread), backup_zip_3000 covers the code
+    'app_binary_bytes': 'size',
+    'app_startup_ms': 0.20,
+    'app_startup_wall_ms': 0.15,
+    'app_idle_memory_mb': 0.05,
+    'app_idle_output_draws': 'ratchet',  # an idle output asks for no frames: more is a redraw loop
+    'app_transition_ms': 0.05,
+    'app_transition_max_gap_ms': 0.30,  # a dropped frame doubles it
     'deps.network': 'ratchet',
     'deps.duplicates': 'ratchet',
     'src.unsafe': 'ratchet',
@@ -72,6 +85,8 @@ NETWORK_CRATES = {
 TARGETS = ('aarch64-apple-darwin', 'x86_64-apple-darwin', 'x86_64-pc-windows-msvc', 'x86_64-unknown-linux-gnu',
            'aarch64-unknown-linux-gnu')
 STEPS = ('test', 'clippy', 'docs', 'static')
+SUITES = {'check': STEPS, 'bench': ('perf', 'app'), 'e2e': ('e2e',)}
+E2E_ONLY = None  # e2e --only: the scenarios to run
 BENCH_CMD = ['test', '--release', '--bin', 'worship-badi', '--', '--ignored', '--nocapture', '--test-threads=1', 'perf_']
 SHOW = 10  # at most this many detail lines per failing gate or list of changes
 
@@ -403,11 +418,11 @@ def git_facts() -> dict:
 
 
 def kind_of(name: str, value) -> str:
+    for key, kind in CATALOG.items():
+        if name == key or (key[-1] in '._' and name.startswith(key)):
+            return kind
     if isinstance(value, list):
         return 'time' if value[2] in TIME_UNITS else 'size' if value[2] in SIZE_UNITS else 'info'
-    for key, kind in CATALOG.items():
-        if name == key or (key.endswith('.') and name.startswith(key)):
-            return kind
     return 'info'
 
 
@@ -426,9 +441,9 @@ def median(xs: list[float]) -> float:
 
 def step_of(name: str) -> str:
     """Which step makes a metric, so a step that didn't run doesn't report its metrics as gone."""
-    head = name.split('.')[0]
+    head = re.split(r'[._]', name)[0]
     return {'test': 'test', 'video': 'test', 'clippy': 'clippy', 'docs': 'docs', 'deps': 'static', 'src': 'static',
-            'tests': 'static', 'bin': 'bin'}.get(head, 'bench')
+            'tests': 'static', 'app': 'app', 'e2e': 'e2e'}.get(head, 'perf')
 
 
 def baseline(records: list[dict], suite: str, n: int = BASELINE_RECORDS) -> tuple[int, dict]:
@@ -449,6 +464,8 @@ def judge(kind: str, base: float, now: float) -> str:
         tol, floor = TOLERANCE['time_rel'], TOLERANCE['time_floor_us']
     elif kind == 'size':
         tol, floor = TOLERANCE['size_rel'], 0.0
+    elif isinstance(kind, float):
+        tol, floor = kind, 0.0
     else:
         return ''
     if abs(delta) > floor and abs(delta) > tol * abs(base):
@@ -482,9 +499,16 @@ def change(name: str, kind: str, base: float, now: float, raw) -> dict:
 
 
 def compare(now: dict, base: dict, ran: set) -> dict:
-    out: dict = {'regressed': [], 'improved': [], 'new': [], 'gone': []}
+    out: dict = {'regressed': [], 'improved': [], 'new': [], 'gone': [], 'busy': []}
+    busy = False
     for name, raw in now.items():
+        if name.startswith(CALIBRATION):  # the timings that follow, up to the next calibration, shared its load
+            busy = name in base and number(raw) > base[name][0] * (1 + TOLERANCE['busy_rel'])
+            if busy:
+                out['busy'].append({'name': name[len(CALIBRATION):]})
         kind = kind_of(name, raw)
+        if busy and kind == 'time':
+            continue
         if name not in base:
             if kind != 'info':
                 out['new'].append({'name': name, 'text': f'{name} {shown(name, raw)}'})
@@ -500,11 +524,15 @@ def compare(now: dict, base: dict, ran: set) -> dict:
 
 def change_lines(cmp: dict) -> list[str]:
     items = [f'  {verdict} {c["text"]}' for verdict in ('regressed', 'gone', 'new', 'improved') for c in cmp[verdict]]
-    return items[:SHOW] + ([f'  ... and {len(items) - SHOW} more (--json)'] if len(items) > SHOW else [])
+    items = items[:SHOW] + ([f'  ... and {len(items) - SHOW} more (--json)'] if len(items) > SHOW else [])
+    if cmp['busy']:
+        items.append(f"  busy machine during {', '.join(c['name'] for c in cmp['busy'])}: their timings were not judged; "
+                     'rerun when it is quiet')
+    return items
 
 
 def counts(cmp: dict) -> str:
-    return ', '.join(f'{k} {len(v)}' for k, v in cmp.items())
+    return ', '.join(f'{k} {len(v)}' for k, v in cmp.items() if k != 'busy')
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -633,34 +661,15 @@ def step_static() -> dict:
 STEP_FUNCS = {'test': step_test, 'clippy': step_clippy, 'docs': step_docs, 'static': step_static}
 
 
-def release_binary() -> tuple[int, str]:
-    """(size, '') when target/release/worship-badi is newer than every build input, else (0, why not)."""
-    exe = TARGET / 'release' / ('worship-badi.exe' if os.name == 'nt' else 'worship-badi')
-    if not exe.exists():
-        return 0, f'no {rel(exe)} (cargo build --release makes it)'
-    inputs = [ROOT / n for n in ('Cargo.toml', 'Cargo.lock', 'build.rs', 'rust-toolchain.toml')]
-    for folder in ('src', 'locales', 'assets'):
-        inputs += [p for p in (ROOT / folder).rglob('*') if p.is_file()]
-    newest = max((p.stat().st_mtime for p in inputs if p.exists()), default=0)
-    if exe.stat().st_mtime < newest:
-        return 0, f'{rel(exe)} is older than the sources (cargo build --release refreshes it)'
-    return exe.stat().st_size, ''
-
-
 def suite_bench() -> dict:
     code, out, _, secs = sh([cargo(), *BENCH_CMD])
     log = write_log('bench.log', out)
     metrics, bad = parse_perf(out)
     s = step(metrics=dict(metrics), logs={'bench': log})
-    size, why = release_binary()
-    if size:
-        s['metrics']['bin.bytes'] = size
-    s['ran'] = {'bench', 'bin'} if size else {'bench'}
     failed = code != 0 or bool(bad)
     s['gates']['bench'] = 'fail' if failed else 'pass'
-    size_note = f'binary {size / 2**20:.1f} MB' if size else f'binary size not measured: {why}'
     status = 'FAIL' if failed else 'PASS' if metrics else 'NONE'
-    s['lines'].append(f"bench   {status} {len(metrics)} benchmark{'s' * (len(metrics) != 1)} in {secs:.0f}s; {size_note}")
+    s['lines'].append(f"perf    {status} {len(metrics)} benchmark{'s' * (len(metrics) != 1)} in {secs:.0f}s")
     if failed:
         p = parse_cargo_test(out)
         detail = [f'malformed: {b}' for b in bad[:SHOW]]
@@ -671,6 +680,44 @@ def suite_bench() -> dict:
         s['failures']['bench'] = detail
     s['empty'] = not metrics and not failed
     return s
+
+
+def driver():
+    """app.py beside this file, the E2E driver; -I keeps the script's folder off sys.path."""
+    sys.dont_write_bytecode = True  # no __pycache__ in the skill folder
+    if str(HERE) not in sys.path:
+        sys.path.insert(0, str(HERE))
+    import app
+    return app
+
+
+def step_driver(name: str, call, summary) -> dict:
+    """One of app.py's suites ({'metrics': {name: [value, unit]}, 'failures', 'log'}) as a step."""
+    start = time.monotonic()
+    result = call()
+    secs, m = time.monotonic() - start, {k: v[0] for k, v in result['metrics'].items()}
+    failed = bool(result['failures']) or not m
+    s = step(metrics=m, logs={name: result['log']})
+    s['gates'][name] = 'fail' if failed else 'pass'
+    s['lines'].append(f"{name:<7} {'FAIL' if failed else 'PASS'} {summary(m) if m else 'could not run'} in {secs:.0f}s")
+    if failed:
+        s['lines'] += [f'  {clip(f, 300)}' for f in result['failures'][:SHOW]] + [f"  log: {result['log']}"]
+        s['failures'][name] = result['failures']
+    return s
+
+
+def step_e2e() -> dict:
+    return step_driver('e2e', lambda: driver().suite_e2e(only=E2E_ONLY), lambda m: (
+        f"{m['e2e_scenarios_passed']}/{m['e2e_scenarios_passed'] + m['e2e_scenarios_failed']} scenarios"))
+
+
+def step_app() -> dict:
+    return step_driver('app', lambda: driver().suite_app(), lambda m: (
+        f"startup {m['app_startup_ms']:g} ms, idle {m['app_idle_memory_mb']:g} MB and {m['app_idle_cpu_pct']:g}% CPU, "
+        f"binary {m['app_binary_bytes'] / 2**20:.1f} MB"))
+
+
+STEP_FUNCS.update(perf=suite_bench, app=step_app, e2e=step_e2e)
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -695,10 +742,7 @@ def run_suite(args, suite: str, steps: list[str]) -> int:
     res = {'suite': suite, 'time': started, **git_facts(), 'machine': machine_label(), 'gates': {}, 'metrics': {},
            'failures': {}, 'logs': {}, 'labels': {}}
     lines, ran = [], set()
-    if suite == 'bench':
-        parts = [suite_bench()]
-    else:
-        parts = [STEP_FUNCS[name]() for name in steps]
+    parts = [STEP_FUNCS[name]() for name in steps]
     for part in parts:
         for key in ('gates', 'metrics', 'failures', 'logs', 'labels'):
             res[key].update(part[key])
@@ -706,7 +750,7 @@ def run_suite(args, suite: str, steps: list[str]) -> int:
         ran |= part.get('ran', set(steps))
     res['seconds'] = round(time.monotonic() - wall, 1)
     secs = f"in {res['seconds']:.0f}s"
-    if suite == 'bench' and parts[0]['empty']:
+    if any(part.get('empty') for part in parts):
         log = res['logs']['bench']
         res.update(verdict='NO BENCHMARKS', exit=2)
         lines += [f'  no PERF lines from cargo {" ".join(BENCH_CMD)}', f'  log: {log}', f'QA bench: no benchmarks found {secs}']
@@ -734,6 +778,8 @@ def run_suite(args, suite: str, steps: list[str]) -> int:
 
     if args.record:
         why = clean_tree_refusal()  # again: the run itself may have touched a tracked file (Cargo.lock)
+        if cmp and cmp['busy']:
+            why = 'the machine was busy, so these timings would skew the baseline'
         if why:
             res['recorded'] = why = f'not recorded: {why}'
         else:
@@ -782,7 +828,7 @@ def cmd_compare(args) -> int:
     if len(args.refs) > 2:
         raise Unusable('compare takes at most two refs')
     res, lines, total = {'machine_id': mid, 'suites': {}}, [], {'regressed': 0, 'improved': 0, 'gone': 0}
-    for suite in ('check', 'bench'):
+    for suite in SUITES:
         last = load_last(suite)
         if not args.refs:
             if not last:
@@ -923,19 +969,19 @@ def test_tree_and_source() -> None:
 
 
 def test_comparison_rules() -> None:
-    def verdicts(now, base_values, ran=frozenset({'bench', 'static'})):
+    def verdicts(now, base_values, ran=frozenset({'perf', 'static'})):
         recs = [{'suite': 'bench', 'metrics': v} for v in base_values]
         cmp = compare(now, baseline(recs, 'bench')[1], set(ran))
         return {k: [c['name'] for c in v] for k, v in cmp.items() if v}
-    us = lambda m: [m, m * 0.95, 'us']  # noqa: E731
+    us = lambda m: [m * 1.1, m, 'us']  # noqa: E731
     assert verdicts({'t': us(530)}, [{'t': us(412.5)}]) == {'regressed': ['t']}  # +28%, +117 µs
     assert verdicts({'t': us(400)}, [{'t': us(530)}]) == {'improved': ['t']}
     assert verdicts({'t': us(450)}, [{'t': us(412.5)}]) == {}  # +9%: within tolerance
     assert verdicts({'t': us(20)}, [{'t': us(10)}]) == {}  # +100% but +10 µs: below the floor
-    assert verdicts({'t': [200000, 1, 'ns']}, [{'t': [100000, 1, 'ns']}]) == {'regressed': ['t']}  # 100 µs -> 200 µs
-    assert verdicts({'bin.bytes': 1030}, [{'bin.bytes': 1000}]) == {'regressed': ['bin.bytes']}  # +3%
-    assert verdicts({'bin.bytes': 1010}, [{'bin.bytes': 1000}]) == {}  # +1%
-    assert verdicts({'bin.bytes': 950}, [{'bin.bytes': 1000}]) == {'improved': ['bin.bytes']}
+    assert verdicts({'t': [1, 200000, 'ns']}, [{'t': [1, 100000, 'ns']}]) == {'regressed': ['t']}  # 100 µs -> 200 µs
+    assert verdicts({'app_binary_bytes': 1030}, [{'app_binary_bytes': 1000}]) == {'regressed': ['app_binary_bytes']}  # +3%
+    assert verdicts({'app_binary_bytes': 1010}, [{'app_binary_bytes': 1000}]) == {}  # +1%
+    assert verdicts({'app_binary_bytes': 950}, [{'app_binary_bytes': 1000}]) == {'improved': ['app_binary_bytes']}
     assert verdicts({'src.unwrap': 121}, [{'src.unwrap': 120}]) == {'regressed': ['src.unwrap']}
     assert verdicts({'src.unwrap': 119}, [{'src.unwrap': 120}]) == {'improved': ['src.unwrap']}
     assert verdicts({'src.unwrap': 120}, [{'src.unwrap': 120}]) == {}
@@ -946,6 +992,13 @@ def test_comparison_rules() -> None:
     assert verdicts({'t': us(420)}, five) == {}
     assert baseline([{'suite': 'bench', 'metrics': m} for m in five], 'bench')[1]['t'][0] == 410
     assert len(five) == BASELINE_RECORDS and baseline([{'suite': 'bench', 'metrics': {}}] * 9, 'bench')[0] == 5
+    cal = lambda m: {'calibration_a': us(m), 't': us(900), 'calibration_b': us(600), 'u': us(900)}  # noqa: E731
+    assert verdicts(cal(600), [cal(600) | {'t': us(400), 'u': us(400)}]) == {'regressed': ['t', 'u']}
+    assert verdicts(cal(700), [cal(600) | {'t': us(400), 'u': us(400)}]) == {'regressed': ['u'], 'busy': ['a']}
+    assert verdicts({'app_startup_ms': 150}, [{'app_startup_ms': 120}], ran={'app'}) == {'regressed': ['app_startup_ms']}
+    assert verdicts({'app_startup_ms': 130}, [{'app_startup_ms': 120}], ran={'app'}) == {}  # +8%: its tolerance is 20%
+    assert verdicts({}, [{'app_startup_ms': 120}], ran={'perf'}) == {}  # bench --only perf: the app step didn't run
+    assert verdicts({'package_write': us(900)}, [{'package_write': us(400)}]) == {}  # informational
     assert change('t', 'time', 400.0, 530.0, us(530))['text'] == 't 400us -> 530us (+32.5%)'
     assert change('src.unwrap', 'ratchet', 120, 122, 122)['text'] == 'src.unwrap 120 -> 122 (+2)'
 
@@ -1006,7 +1059,12 @@ def main(argv: list[str]) -> int:
     p.add_argument('--only', help=f"comma-separated steps: {','.join(STEPS)}")
     p.add_argument('--record', action='store_true', help='append the run to this machine\'s records (clean tree only)')
     p.add_argument('--strict', action='store_true', help='a regression fails the run')
-    p = sub.add_parser('bench', parents=[common], help='run the benchmarks and compare them')
+    p = sub.add_parser('bench', parents=[common], help='the perf_ benchmarks and the whole-app measurements')
+    p.add_argument('--only', help='comma-separated steps: perf,app')
+    p.add_argument('--record', action='store_true', help='append the run to this machine\'s records (clean tree only)')
+    p.add_argument('--strict', action='store_true', help='a regression fails the run')
+    p = sub.add_parser('e2e', parents=[common], help='the scripted end-to-end scenarios in the real app')
+    p.add_argument('--only', help='comma-separated scenario names')
     p.add_argument('--record', action='store_true', help='append the run to this machine\'s records (clean tree only)')
     p.add_argument('--strict', action='store_true', help='a regression fails the run')
     p = sub.add_parser('compare', parents=[common], help='last runs vs baseline, or two records (sha, ref, -1, -2)')
@@ -1022,14 +1080,17 @@ def main(argv: list[str]) -> int:
             return cmd_selftest(args)
         if not (ROOT / 'Cargo.toml').exists():
             raise Unusable(f'{ROOT} is not a Worship Badi checkout')
-        if args.cmd == 'check':
-            steps = [s.strip() for s in (args.only or ','.join(STEPS)).split(',') if s.strip()]
-            unknown = [s for s in steps if s not in STEPS]
+        if args.cmd == 'e2e':
+            global E2E_ONLY
+            E2E_ONLY = [s.strip() for s in args.only.split(',') if s.strip()] if args.only else None
+            return run_suite(args, 'e2e', ['e2e'])
+        if args.cmd in SUITES:
+            all_steps = SUITES[args.cmd]
+            steps = [s.strip() for s in (args.only or ','.join(all_steps)).split(',') if s.strip()]
+            unknown = [s for s in steps if s not in all_steps]
             if unknown or not steps:
-                raise Unusable(f"unknown step {', '.join(unknown) or '(none)'}; steps: {','.join(STEPS)}")
-            return run_suite(args, 'check', [s for s in STEPS if s in steps])
-        if args.cmd == 'bench':
-            return run_suite(args, 'bench', ['bench'])
+                raise Unusable(f"unknown step {', '.join(unknown) or '(none)'}; steps: {','.join(all_steps)}")
+            return run_suite(args, args.cmd, [s for s in all_steps if s in steps])
         if args.cmd == 'compare':
             return cmd_compare(args)
         return cmd_history(args)

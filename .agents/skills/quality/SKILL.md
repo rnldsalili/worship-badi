@@ -1,15 +1,16 @@
 ---
 name: quality
 description: >
-  Run Worship Badi's quality gates and benchmarks and compare the numbers with this machine's earlier runs.
-  Use when asked to check quality, run the gates (tests, clippy, docs check), benchmark or measure
-  performance, compare with earlier runs, find out whether a change slowed something down or find a
-  regression, and before handing off any change.
+  Run Worship Badi's quality gates, benchmarks and end-to-end tests in the real app, and compare the numbers
+  with this machine's earlier runs. Use when asked to check quality, run the gates (tests, clippy, docs check),
+  benchmark or measure performance, run the end-to-end (e2e) tests, start or drive the app to try a change in
+  it, compare with earlier runs, find out whether a change slowed something down or find a regression, and
+  before handing off any change.
 ---
 
 # Quality
 
-`qa.py` runs the gates and the benchmarks, keeps the full logs in `target/qa/` and prints a few lines that end in one verdict line. The gates it runs are the ones [AGENTS.md](../../../AGENTS.md#verification) requires; test layers and the video test's needs: [development](../../../docs/agents/development.md#tests). Run it from anywhere inside the checkout (`python -I` on Windows, which has no `python3`):
+`qa.py` runs the gates, the benchmarks and the end-to-end scenarios, keeps the full logs in `target/qa/` and prints a few lines that end in one verdict line. The gates it runs are the ones [AGENTS.md](../../../AGENTS.md#verification) requires; test layers and the video test's needs: [development](../../../docs/agents/development.md#tests). Run it from anywhere inside the checkout (`python -I` on Windows, which has no `python3`):
 
 ```bash
 python3 -I .agents/skills/quality/qa.py check
@@ -20,12 +21,15 @@ python3 -I .agents/skills/quality/qa.py check
 | Command | Does |
 |---|---|
 | `check [--only test,clippy,docs,static]` | `cargo test`; `cargo clippy --all-targets -- -D warnings`; the docs check; static metrics: HTTP/TLS crates built for each target (a gate), counts of `unsafe`, `.unwrap()`, `.expect(`, `shortcut:`, duplicate crates and files without tests |
-| `bench` | The `perf_` benchmarks (`cargo test --release`, their `PERF {…}` lines) and the release binary's size when it is newer than the sources |
+| `bench [--only perf,app]` | `perf`: the `perf_` benchmarks in [src/perf.rs](../../../src/perf.rs) on a generated 3,000-song, 31,102-verse library (about 30 s after a release test build of 1–2 min). `app`: the release app's startup, idle CPU, memory and draws, transition pacing and binary size (about 30 s after a release build; it opens app windows behind yours) |
+| `e2e [--only SCENARIO,…]` | 19 scripted scenarios in the real app on scratch libraries (about 20 s; windows open behind yours and never take the keyboard) |
 | `compare [REF_A [REF_B]]` | No refs: the last local run of each suite against this machine's baseline. Refs: a commit (sha, branch, `HEAD~3`) or `-1`, `-2` (nth-last record); one ref is compared with the last local run |
 | `history METRIC [-n N]` | The last N recorded values of one metric on this machine, with each change |
 | `selftest` | The tool's own tests (no cargo, under 2 s) |
 
-Flags: `--json` prints one JSON object and nothing else; `--record` (check, bench) appends the run to the records; `--strict` makes a regression fail the run.
+Flags: `--json` prints one JSON object and nothing else; `--record` (check, bench, e2e) appends the run to the records; `--strict` makes a regression fail the run.
+
+To try a change in the running app yourself (start it, send commands, read what changed, take a screenshot), to read an e2e `FAIL` line or to add a scenario: [E2E.md](E2E.md). Which suite: `check` before every handoff; `e2e` when behavior an operator sees changed; `bench` when the change could cost time, memory or size.
 
 ## Read the verdict
 
@@ -34,6 +38,7 @@ The last line is the answer: `QA check: PASS (regressions 0, improved 2) in 40s`
 - `video SKIP` is not a pass: the video test needs `ffmpeg` (on Linux also GStreamer). Say so in the handoff.
 - `network FAIL`: an HTTP/TLS crate is now built into the app, against the privacy rule. The printed `cargo tree … -i` command shows who pulls it in; remove the dependency.
 - Regressions are reported but fail the run only under `--strict`.
+- `busy machine during …`: that benchmark group's calibration ran over 5% slower than its baseline, so its timings were not judged and the run can't be recorded. Rerun when nothing else is building or running.
 
 ## On a gate failure
 
@@ -41,7 +46,7 @@ Act on the printed lines (failing test with its assertion, `lint file:line`, doc
 
 ## On a regression
 
-1. Rerun once: benchmark numbers are noisy.
+1. Rerun once (`bench --only perf` or `--only app`): a regression counts only if it shows every time.
 2. Still flagged: `history <metric>` shows when it moved.
 3. Find the change (check out the suspect commits, `bench` each, read the flagged line) or report the metric, its history and the commit range.
 
@@ -60,4 +65,4 @@ Counts (`unsafe`, unwrap, expect, `shortcut:`, duplicate crates, untested files)
 - The machine id is `<os>-<arch>-<6 hex>`, the hex a hash of the host name. Numbers from different machines are never compared. A record holds no host name, user name or path.
 - `network` names targets cargo can't resolve offline; `cargo fetch` fetches them.
 
-Tolerances (20% and 50 µs for times, 2% for sizes) and which metric is which kind are the `TOLERANCE` and `CATALOG` tables at the top of `qa.py`.
+Tolerances (a benchmark's fastest iteration over 15% and 50 µs slower; sizes 2%; each app measurement its own) and which metric is which kind are the `TOLERANCE` and `CATALOG` tables at the top of `qa.py`. Renaming a benchmark, or changing the data it generates, starts its history over.
