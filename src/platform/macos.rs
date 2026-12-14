@@ -4,7 +4,7 @@ use anyhow::{Context as _, Result, bail};
 use gpui_kit::*;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSView, NSWindow, NSWindowStyleMask};
-use objc2_core_foundation::{CFRetained, CFURL, CGPoint, CGRect, CGSize};
+use objc2_core_foundation::{CFRetained, CFRunLoop, CFType, CFURL, CGPoint, CGRect, CGSize, kCFRunLoopCommonModes};
 use objc2_core_graphics::{
     CGBitmapContextCreate, CGColorSpace, CGContext, CGImageAlphaInfo, CGImageByteOrderInfo, CGPDFBox, CGPDFDocument, CGPDFPage,
     kCGColorSpaceSRGB,
@@ -245,13 +245,27 @@ pub fn primary_display(cx: &App) -> Option<std::rc::Rc<dyn PlatformDisplay>> {
     cx.primary_display()
 }
 
+/// Runs `f` on the main thread's next run loop turn, outside GPUI's update. A new style mask makes AppKit tell the
+/// window at once that it resized and moved, and GPUI can't take that inside an update (callers are in one): it
+/// logged "RefCell already borrowed" and missed the resize.
+fn later(ns_window: Retained<NSWindow>, f: impl Fn(&NSWindow) + 'static) {
+    let block = block2::RcBlock::new(move || f(&ns_window));
+    let main = CFRunLoop::main().expect("a main run loop");
+    // SAFETY: the main run loop runs the block on the main thread, where the NSWindow lives; common modes, so it
+    // also runs during a live resize. Waking it makes it run without waiting for the next event.
+    unsafe { main.perform_block(kCFRunLoopCommonModes.map(|m| m as &CFType), Some(&block)) };
+    main.wake_up();
+}
+
 /// Stretch a window over its whole screen, menu bar included. GPUI gives "borderless"
-/// windows a hidden title bar, and AppKit keeps titled windows below the menu bar.
+/// windows a hidden title bar, and AppKit keeps titled windows below the menu bar. Done on the next run loop turn.
 pub fn cover_screen(window: &Window) {
     let Some(ns_window) = ns_window(window) else { return };
-    let Some(screen) = ns_window.screen() else { return };
-    ns_window.setStyleMask(NSWindowStyleMask::Borderless);
-    ns_window.setFrame_display(screen.frame(), true);
+    later(ns_window, |ns_window| {
+        let Some(screen) = ns_window.screen() else { return };
+        ns_window.setStyleMask(NSWindowStyleMask::Borderless);
+        ns_window.setFrame_display(screen.frame(), true);
+    });
 }
 
 /// Keeps a capture window's picture 16:9 as it is resized, like the slides it shows.
@@ -290,7 +304,7 @@ pub fn keep_drawing(window: &Window, cx: &App) {
 /// the badge's wanted logical size, which AppKit already gives it.
 pub fn borderless(window: &Window, _size: Size<Pixels>) {
     if let Some(ns_window) = ns_window(window) {
-        ns_window.setStyleMask(NSWindowStyleMask::Borderless);
+        later(ns_window, |ns_window| ns_window.setStyleMask(NSWindowStyleMask::Borderless));
     }
 }
 

@@ -45,7 +45,9 @@ raw-window-handle = "0.6.2"
 # NSDateFormatter gives the stage display's clock the user's locale and time zone.
 objc2 = "0.6.5"
 objc2-av-foundation = { version = "0.3.2", default-features = false, features = ["std", "AVAsset", "AVAsynchronousKeyValueLoading", "AVPlayer", "AVPlayerItem", "AVPlayerItemOutput", "block2", "objc2-core-media", "objc2-core-video"] }
-objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFDate", "CFRunLoop"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "block2", "CFDate", "CFRunLoop"] }
+# Already in the tree via objc2-av-foundation: a window tweak waits for the next run loop turn (src/platform/macos.rs `later`).
+block2 = "0.6.2"
 objc2-core-video = { version = "0.3.2", default-features = false, features = ["std", "CVBuffer", "CVImageBuffer", "CVPixelBuffer"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSDate", "NSDateFormatter", "NSBundle", "NSDictionary", "NSError", "NSFormatter", "NSLocale", "NSString", "NSTimeZone", "NSURL", "NSValue"] }
 # Already in the tree via GPUI; print hand-outs (src/operator/print/): Core Text sets the text, a CGPDFContext writes it.
