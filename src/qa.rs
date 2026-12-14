@@ -66,6 +66,7 @@
 //! | `message`, `overlay`, `hide_background`, `captions` | The audience message's text or null; corner overlay on; Clear background on; live captions on |
 //! | `outputs`, `outputs_open`, `stage_open`, `settings_open` | Outputs in Settings → Outputs; output windows open now; whether the stage display and Settings windows are open |
 //! | `remote_url`, `remote_screens`, `remote_phones` | The local-network server as this computer reaches it (`http://127.0.0.1:<port>`; a driven app takes any free port and listens on this computer only), or null while it is off or couldn't start; stage event streams open on it (screens) and signed-in phones' streams |
+//! | `sermon_timer`, `service_timer`, `stage_message` | The stage display's timers, each `running`, `paused` or null (never started, or reset), and its message or null |
 //! | `output_renders` | Experimental: times an output window drew, all outputs together |
 //! | `transition_frames`, `transition_ms`, `transition_max_gap_ms` | Experimental: the latest run of output draws with a fade or move under way (one more draw ends it): draws, first to last, and the longest wait between two. With several outputs their draws are mixed; GPUI draws an inactive app's windows less often |
 use crate::command_url::{UrlCommand, parse_command_url};
@@ -410,6 +411,9 @@ pub struct State {
     pub remote_url: Option<String>,
     pub remote_screens: usize,
     pub remote_phones: usize,
+    pub sermon_timer: Option<&'static str>,
+    pub service_timer: Option<&'static str>,
+    pub stage_message: Option<String>,
     pub output_renders: u64,
     pub transition_frames: u32,
     pub transition_ms: f64,
@@ -561,7 +565,7 @@ mod tests {
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "theme_id", "theme_name", "media", "message",
             "overlay", "hide_background", "captions", "outputs", "outputs_open", "stage_open", "settings_open",
-            "remote_url", "remote_screens", "remote_phones", "output_renders", "transition_frames", "transition_ms",
+            "remote_url", "remote_screens", "remote_phones", "sermon_timer", "service_timer", "stage_message", "output_renders", "transition_frames", "transition_ms",
             "transition_max_gap_ms",
         ];
         expected.sort_unstable();

@@ -1,1 +1,73 @@
-/* The tools tab's styles (docs/features/remote.md). */
+/* The Tools tab: timers, the message to the stage, the audience messages, the overlay and captions. */
+.tools-tab { padding-bottom: 16px; }
+.tools-section { margin-bottom: 22px; }
+.tools-head { margin: 0 0 8px; font-size: 20px; }
+.tools-note { margin: -4px 0 10px; color: var(--dim); font-size: 14px; }
+.tools-label { color: var(--dim); font-size: 13px; font-weight: 800; letter-spacing: .05em; }
+
+.timer { display: flex; align-items: stretch; gap: 12px; margin-bottom: 8px; padding: 12px 12px 8px 14px; border-radius: 14px; background: var(--panel); }
+.timer-left { flex: 1; min-width: 0; }
+.timer-head { display: flex; align-items: center; gap: 8px; }
+.timer-state { color: var(--cue); font-size: 13px; font-weight: 700; }
+.timer-time { font-size: 40px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.timer.paused .timer-time, .timer:not(.running):not(.paused) .timer-time { color: var(--dim); }
+.timer-time[data-pace=closing] { color: var(--cue) !important; }
+.timer-time[data-pace=over] { color: var(--danger) !important; }
+.timer-target { color: var(--dim); font-size: 13px; }
+.timer-target:empty { display: none; }
+/* Small and out of the way: under the time, never beside Start. */
+.reset { min-height: 48px; margin-left: -14px; padding: 0 14px; background: none; color: var(--dim); font-size: 15px; font-weight: 600; }
+.go { flex: none; align-self: center; width: 116px; height: 72px; font-size: 22px; font-weight: 700; background: var(--accent); color: #fff; }
+.timer.running .go { background: var(--text); color: var(--bg); }
+
+.stage-now { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; padding: 10px 10px 10px 14px; border-radius: 14px; background: var(--panel); }
+.stage-now-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.stage-text { font-size: 19px; font-weight: 700; color: var(--cue); overflow-wrap: anywhere; }
+.stage-text.none { color: var(--dim); font-size: 16px; font-weight: 400; }
+.stage-form, .fill { display: flex; gap: 8px; margin-bottom: 8px; }
+.stage-field {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text);
+  /* 16 px or more: iOS zooms the page into a smaller field. */
+  font: inherit;
+  font-size: 17px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.stage-field:focus { outline: none; border-color: var(--accent); }
+.stage-form .control, .fill .control { flex: none; min-width: 88px; }
+.presets { display: flex; flex-wrap: wrap; gap: 8px; }
+.preset { font-weight: 600; }
+
+.messages { margin-bottom: 8px; }
+.message { margin-bottom: 6px; }
+.message-pick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 12px;
+  text-align: left;
+  border: 2px solid transparent;
+}
+.message-pick .names { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.message-pick .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.message-pick .detail { color: var(--dim); font-size: 13px; max-height: 2.6em; overflow: hidden; }
+.message-pick .tag { flex: none; color: var(--live); }
+.message.up .message-pick { border-color: var(--live); background: #3b1229; }
+.fill { margin: 6px 0 0; }
+.wide { width: 100%; }
+
+.toggles { display: flex; gap: 8px; }
+.toggle { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 72px; }
+.toggle-name { font-weight: 700; }
+.toggle-state { color: var(--dim); font-size: 13px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
+.toggle.on { background: var(--text); color: var(--bg); }
+.toggle.on .toggle-state { color: var(--bg); }

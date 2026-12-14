@@ -112,6 +112,25 @@ pub struct Live {
     pub locked: bool,
 }
 
+/// `tools`, for signed-in phones only: what the Tools tab needs that `stage` doesn't carry (the timers and the stage
+/// message come with `stage`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Tools {
+    /// The saved audience messages (⌘J) as (name, text); a text may hold one `{}` for the phone to fill in.
+    pub messages: Vec<(String, String)>,
+    /// The audience message up now, also while Black covers it.
+    pub message: Option<String>,
+    pub overlay: bool,
+    /// An overlay image is chosen in Settings, so Overlay has something to show.
+    pub overlay_ready: bool,
+    /// Live captions on the output; None where this computer has none, so the phone offers no button.
+    pub captions: Option<bool>,
+    /// The stage message presets, in the interface language, as the operator's *Stage message…* dialog has them.
+    pub presets: Vec<String>,
+    /// The most characters a typed text may have (`command::MAX_TEXT`).
+    pub max_text: usize,
+}
+
 /// `slides`, for signed-in phones only: the loaded item's slides, sent when they change rather than at each slide.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Slides {
@@ -191,7 +210,7 @@ pub fn steady(sent: &Stage, next: &mut Stage) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Captions, ChordLine, Clock, Slide, Stage, Watch, steady};
+    use super::{Captions, ChordLine, Clock, Slide, Stage, Tools, Watch, steady};
     use serde_json::json;
 
     #[test]
@@ -234,6 +253,32 @@ mod tests {
         assert_eq!(value["badge"], "cleared");
         // One line: an event's data may not hold a line break.
         assert!(!serde_json::to_string(&stage).unwrap().contains('\n'));
+    }
+
+    #[test]
+    fn the_tools_event_is_the_tabs_state() {
+        let tools = Tools {
+            messages: vec![("Nursery".into(), "Parent of child {} please come".into())],
+            message: Some("Parent of child 12 please come".into()),
+            overlay: true,
+            overlay_ready: true,
+            captions: None,
+            presets: vec!["Wrap up".into()],
+            max_text: 100,
+        };
+        assert_eq!(
+            serde_json::to_value(&tools).unwrap(),
+            json!({
+                "messages": [["Nursery", "Parent of child {} please come"]],
+                "message": "Parent of child 12 please come",
+                "overlay": true,
+                "overlay_ready": true,
+                "captions": null,
+                "presets": ["Wrap up"],
+                "max_text": 100
+            })
+        );
+        assert_eq!(serde_json::to_value(Tools { captions: Some(false), ..tools }).unwrap()["captions"], json!(false));
     }
 
     #[test]

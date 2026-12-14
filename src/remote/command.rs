@@ -9,6 +9,9 @@ use serde::{Deserialize, Serialize};
 
 /// The most a command's body may take; a longer one is refused with 413.
 pub const MAX_BODY: usize = 2048;
+/// The most characters a phone may type: a stage message, or what fills a saved message's `{}`. The stage banner
+/// shows one short line; a longer text is no command (400).
+pub const MAX_TEXT: usize = 100;
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
@@ -55,10 +58,35 @@ pub enum Command {
     /// Makes translation `bible` the Bible tab's, on the computer too.
     Translation { bible: i64 },
 
-    // ---- Tools tab: the operator's own commands so far
+    // ---- Tools tab
     HideMessage,
     Overlay,
     Captions,
+    /// Starts a timer, as the Stage menu and ⌘⇧T do; nothing if it runs already, so two phones can't undo each other.
+    StartTimer { timer: Timer },
+    PauseTimer { timer: Timer },
+    ResetTimer { timer: Timer },
+    /// Shows `text` on the stage display only; empty clears it.
+    StageMessage { text: String },
+    /// Shows the saved audience message `name` (⌘J), `value` filling its `{}`.
+    ShowMessage {
+        name: String,
+        #[serde(default)]
+        value: String,
+    },
+}
+
+/// The stage display's two timers.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Timer {
+    Sermon,
+    Service,
+}
+
+/// Text a phone typed: short, one line.
+fn typed(text: &str) -> bool {
+    text.chars().count() <= MAX_TEXT && !text.chars().any(char::is_control)
 }
 
 /// What a song or passage from the phone's search is for. Show loads it and puts it on screen in one step.
@@ -75,6 +103,8 @@ pub fn parse(body: &[u8]) -> Option<Command> {
     let command: Command = serde_json::from_slice(body).ok()?;
     match command {
         Command::Move { by, .. } if by != -1 && by != 1 => None,
+        Command::StageMessage { ref text } if !typed(text.trim()) => None,
+        Command::ShowMessage { ref value, .. } if !typed(value.trim()) => None,
         command => Some(command),
     }
 }
@@ -102,13 +132,13 @@ impl Command {
     }
 
     /// It changes what the audience sees, so the output lock (⌘L) refuses it, as it refuses the keys. Black works
-    /// while locked; loading an item only cues it.
+    /// while locked; loading an item only cues it; timers and the stage message are for the stage display only.
     pub fn shows(&self) -> bool {
         use Command::*;
         matches!(
             self,
             Next | Previous | First | Last | Clear | Logo | ClearAll | Slide { .. } | HideMessage | Overlay | Captions
-                | Passage { to: To::Show, .. } | Song { to: To::Show, .. } | MoreVerse
+                | ShowMessage { .. } | Passage { to: To::Show, .. } | Song { to: To::Show, .. } | MoreVerse
         )
     }
 
@@ -149,7 +179,7 @@ pub fn answer_json(answer: &Answer) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Command::*, Refusal, To, answer_json, parse};
+    use super::{Command::*, MAX_TEXT, Refusal, Timer, To, answer_json, parse};
     use crate::command_url::parse_command_url;
     use serde_json::json;
 
@@ -190,6 +220,13 @@ mod tests {
             (r#"{"cmd":"song","id":5,"to":"load"}"#, Song { id: 5, to: To::Load }),
             (r#"{"cmd":"more_verse"}"#, MoreVerse),
             (r#"{"cmd":"translation","bible":3}"#, Translation { bible: 3 }),
+            (r#"{"cmd":"start_timer","timer":"sermon"}"#, StartTimer { timer: Timer::Sermon }),
+            (r#"{"cmd":"pause_timer","timer":"service"}"#, PauseTimer { timer: Timer::Service }),
+            (r#"{"cmd":"reset_timer","timer":"sermon"}"#, ResetTimer { timer: Timer::Sermon }),
+            (r#"{"cmd":"stage_message","text":"Wrap up"}"#, StageMessage { text: "Wrap up".into() }),
+            (r#"{"cmd":"stage_message","text":""}"#, StageMessage { text: "".into() }),
+            (r#"{"cmd":"show_message","name":"Nursery","value":"12"}"#, ShowMessage { name: "Nursery".into(), value: "12".into() }),
+            (r#"{"cmd":"show_message","name":"Doors"}"#, ShowMessage { name: "Doors".into(), value: "".into() }),
         ];
         for (body, command) in cases {
             assert_eq!(parse(body.as_bytes()), Some(command), "{body}");
@@ -208,6 +245,11 @@ mod tests {
             r#"{"cmd":"song","id":5,"to":"edit"}"#, r#"{"cmd":"song","id":5,"to":"Show"}"#,
             r#"{"cmd":"passage","bible":1,"book":43,"chapter":-3,"to":"load"}"#, r#"{"cmd":"books"}"#,
             r#"{"cmd":"translation","bible":"KJV"}"#, r#"{"cmd":"save_song","id":5}"#,
+            "{\"cmd\":\"next\"\u{0}}", r#"{"cmd":"next"} {"cmd":"next"}"#, r#"{"cmd":"start_timer"}"#,
+            r#"{"cmd":"start_timer","timer":"Sermon"}"#, r#"{"cmd":"pause_timer","timer":"item"}"#, r#"{"cmd":"reset_timer","timer":1}"#,
+            r#"{"cmd":"stage_message"}"#, r#"{"cmd":"stage_message","text":null}"#, r#"{"cmd":"stage_message","text":"a\nb"}"#,
+            r#"{"cmd":"stage_message","text":"a\u0007"}"#, r#"{"cmd":"show_message","value":"1"}"#,
+            r#"{"cmd":"show_message","name":"Nursery","value":"1\r2"}"#, r#"{"cmd":"toggle_timer","timer":"sermon"}"#,
         ];
         for body in bad {
             assert_eq!(parse(body.as_bytes()), None, "{body}");
@@ -227,16 +269,41 @@ mod tests {
         }
     }
 
+    /// A typed text may have `MAX_TEXT` characters, counted as characters (not bytes) after trimming.
+    #[test]
+    fn typed_text_is_short() {
+        let body = |cmd: &str, field: &str, text: &str| format!(r#"{{"cmd":"{cmd}","name":"N","{field}":"{text}"}}"#);
+        for (cmd, field) in [("stage_message", "text"), ("show_message", "value")] {
+            let most = "é".repeat(MAX_TEXT);
+            assert!(parse(body(cmd, field, &most).as_bytes()).is_some(), "{cmd}");
+            assert!(parse(body(cmd, field, &format!("  {most}  ")).as_bytes()).is_some(), "{cmd}");
+            assert_eq!(parse(body(cmd, field, &format!("{most}e")).as_bytes()), None, "{cmd}");
+        }
+    }
+
     #[test]
     fn the_lock_refuses_what_changes_the_screen() {
-        for command in [Next, Previous, First, Last, Clear, Logo, ClearAll, Slide { index: 0, token: 0 }, HideMessage, Overlay, Captions] {
+        let message = ShowMessage { name: "N".into(), value: "".into() };
+        for command in
+            [Next, Previous, First, Last, Clear, Logo, ClearAll, Slide { index: 0, token: 0 }, HideMessage, Overlay, Captions, message]
+        {
             assert!(command.shows(), "{command:?}");
         }
         let passage = |to| Passage { bible: 1, book: 43, chapter: 3, start: Some(16), end: None, to };
         for command in [passage(To::Show), Song { id: 1, to: To::Show }, MoreVerse] {
             assert!(command.shows(), "{command:?}");
         }
-        for command in [Hello, Black, NextItem, PreviousItem, Load { id: 1, version: 1 }, Remove { id: 1, version: 1 }, Undo { removal: 1 }] {
+        // The band's and the preacher's: the stage display only, which the lock never covers.
+        let stage = [
+            StartTimer { timer: Timer::Sermon },
+            PauseTimer { timer: Timer::Service },
+            ResetTimer { timer: Timer::Sermon },
+            StageMessage { text: "Wrap up".into() },
+        ];
+        for command in [Hello, Black, NextItem, PreviousItem, Load { id: 1, version: 1 }, Remove { id: 1, version: 1 }, Undo { removal: 1 }]
+            .into_iter()
+            .chain(stage)
+        {
             assert!(!command.shows(), "{command:?}");
         }
         // Loading cues, adding changes the service, a search or the translation changes nothing on screen.
@@ -256,18 +323,29 @@ mod tests {
         for cmd in ["output", "stage", "lock", "song", "bible", "item"] {
             assert_eq!(parse(format!(r#"{{"cmd":"{cmd}"}}"#).as_bytes()), None, "{cmd}");
         }
-        let lines = ["slide/3", "load/4", "move/4", "remove/4", "undo/1", "hello", "slide", "remove", "undo"];
-        let library = ["books/1", "find_verses/jn 3", "find_songs/grace", "passage/43", "more_verse", "translation/2"];
-        for line in lines.into_iter().chain(library) {
+        for line in [
+            "slide/3", "load/4", "move/4", "remove/4", "undo/1", "hello", "slide", "remove", "undo", "start_timer/sermon",
+            "pause_timer/sermon", "reset_timer/service", "timer", "timer/sermon", "stage_message/Hi", "stage/message/Hi",
+            "show_message/Nursery", "message/Nursery", "message/show", "books/1", "find_verses/jn 3", "find_songs/grace",
+            "passage/43", "more_verse", "translation/2",
+        ] {
             assert_eq!(parse_command_url(&format!("worshipbadi://{line}")), None, "{line}");
         }
-        assert!(parse(br#"{"cmd":"slide","index":1,"token":1}"#).unwrap().url().is_none());
-        let remote_only = [
-            r#"{"cmd":"books","bible":1}"#, r#"{"cmd":"find_verses","bible":1,"text":"jn 3"}"#, r#"{"cmd":"find_songs","text":"x"}"#,
-            r#"{"cmd":"passage","bible":1,"book":43,"chapter":3,"to":"show"}"#, r#"{"cmd":"song","id":1,"to":"show"}"#,
-            r#"{"cmd":"more_verse"}"#, r#"{"cmd":"translation","bible":1}"#,
-        ];
-        for body in remote_only {
+        for body in [
+            r#"{"cmd":"slide","index":1,"token":1}"#,
+            r#"{"cmd":"start_timer","timer":"sermon"}"#,
+            r#"{"cmd":"pause_timer","timer":"sermon"}"#,
+            r#"{"cmd":"reset_timer","timer":"sermon"}"#,
+            r#"{"cmd":"stage_message","text":"Hi"}"#,
+            r#"{"cmd":"show_message","name":"Nursery"}"#,
+            r#"{"cmd":"books","bible":1}"#,
+            r#"{"cmd":"find_verses","bible":1,"text":"jn 3"}"#,
+            r#"{"cmd":"find_songs","text":"x"}"#,
+            r#"{"cmd":"passage","bible":1,"book":43,"chapter":3,"to":"show"}"#,
+            r#"{"cmd":"song","id":1,"to":"show"}"#,
+            r#"{"cmd":"more_verse"}"#,
+            r#"{"cmd":"translation","bible":1}"#,
+        ] {
             assert!(parse(body.as_bytes()).unwrap().url().is_none(), "{body}");
         }
         assert_eq!(parse(br#"{"cmd":"next"}"#).unwrap().url(), parse_command_url("worshipbadi://next"));
