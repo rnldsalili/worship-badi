@@ -993,8 +993,10 @@ impl Operator {
                         }
                         on_air
                     });
-                    // The live preview and the loaded countdown's thumbnails tick too.
-                    cx.notify();
+                    // `Live` redraws the live preview; the loaded countdown's slides tick too.
+                    if this.countdown() == Some(end) {
+                        this.redraw([Some(&this.panes.center)], cx);
+                    }
                     on_air && Instant::now() < end
                 });
                 if !matches!(ticking, Ok(true)) {

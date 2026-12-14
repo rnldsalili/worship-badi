@@ -202,6 +202,11 @@ impl StageControls {
         }
     }
 
+    /// A timer counts: the toolbar's readout ticks.
+    fn running(&self) -> bool {
+        self.service.since.is_some() || self.sermon.since.is_some()
+    }
+
     /// The service timer's text and the sermon timer's text and pace, once started.
     fn readouts(&self, now: Instant) -> (Option<SharedString>, Option<(SharedString, Pace)>) {
         let service = self.service.shown(now).map(|e| elapsed_text(e).into());
@@ -234,14 +239,15 @@ impl Operator {
         let controls = &mut self.stage_controls;
         let timer = if sermon { &mut controls.sermon } else { &mut controls.service };
         timer.toggle(Instant::now());
-        if controls.service.since.is_some() || controls.sermon.since.is_some() {
-            // Replaced rather than kept, so only one runs; it ends once no timer runs.
+        if controls.running() {
+            // Replaced rather than kept, so only one runs; it ends once no timer runs. Only the toolbar shows the
+            // seconds: the stage display ticks itself, and phones count from the start time.
             controls.tick = Some(cx.spawn(async move |this, cx| {
                 loop {
                     cx.background_executor().timer(until_next_second()).await;
                     let running = this.update(cx, |this, cx| {
-                        cx.notify();
-                        this.stage_controls.service.since.is_some() || this.stage_controls.sermon.since.is_some()
+                        this.redraw([Some(&this.panes.toolbar)], cx);
+                        this.stage_controls.running()
                     });
                     if !matches!(running, Ok(true)) {
                         break;
@@ -264,6 +270,9 @@ impl Operator {
     pub(super) fn reset_timer(&mut self, sermon: bool, cx: &mut Context<Self>) {
         let controls = &mut self.stage_controls;
         *(if sermon { &mut controls.sermon } else { &mut controls.service }) = Stopwatch::default();
+        if !controls.running() {
+            controls.tick = None;
+        }
         cx.notify();
     }
 
