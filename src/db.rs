@@ -502,7 +502,12 @@ impl Db {
         }
         conn.pragma_update(None, "foreign_keys", true)?;
         // Returns the resulting mode ("memory" for in-memory dbs), so it must be queried.
-        conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
+        let journal: String = conn.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))?;
+        if journal.eq_ignore_ascii_case("wal") {
+            // A commit doesn't wait for the disk: a power cut or OS crash can lose the last commits but never
+            // corrupts the file, and the app crashing loses nothing. Only with WAL: in a rollback journal it could corrupt.
+            conn.pragma_update(None, "synchronous", "NORMAL")?;
+        }
         tune(&conn)?;
         if version == 0 {
             let tx = conn.unchecked_transaction()?;
@@ -2352,6 +2357,9 @@ mod tests {
         assert_eq!(db.setting("k")?.as_deref(), Some("v"));
         let mode: String = db.conn.query_row("PRAGMA journal_mode", [], |r| r.get(0))?;
         assert_eq!(mode, "wal");
+        // NORMAL (1) with WAL; sorts in memory (2).
+        let pragma = |name: &str| db.conn.pragma_query_value(None, name, |r| r.get::<_, i64>(0));
+        assert_eq!((pragma("synchronous")?, pragma("temp_store")?, pragma("cache_size")?), (1, 2, -16384));
         drop(db);
         std::fs::remove_dir_all(dir)?;
         Ok(())
