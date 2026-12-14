@@ -48,6 +48,48 @@ pub fn video_layer(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement
     media_video(path, 0, true, ObjectFit::Cover, Duration::ZERO, window, cx)
 }
 
+/// `video_layer` for an output: the video plays on a Core Animation layer (`AVPlayerLayer`) under the window's GPUI
+/// content, shown through GPUI's `NativeView`, so a video frame costs the app no draw and the window server composites
+/// it (window capture included). What is painted after it covers it; element opacity does not reach it. One per window
+/// and file; the view is redrawn about once a second, which keeps the player and its queue.
+pub fn video_plane(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement {
+    let none = || div().size_full().bg(black()).into_any_element();
+    current_frame(path, 0, true, KEEP_ALIVE, true, window, cx);
+    let players = cx.global_mut::<Players>();
+    let key = (window.window_handle().window_id(), players.key(path, 0));
+    let Some(player) = players.map.get(&key.1).and_then(|e| e.player.as_ref()).map(|p| p.player.clone()) else {
+        return none();
+    };
+    // A player dropped and opened again (the idle sweep) needs a new layer.
+    if let Some(plane) = players.planes.get_mut(&key).filter(|p| std::ptr::eq(&*p.player, &*player)) {
+        plane.drawn = Instant::now();
+        return plane.view.clone().into_any_element();
+    }
+    // SAFETY: AppKit and AVFoundation calls on the main thread (AVPlayerLayer isn't in the enabled bindings); the
+    // NSView is new and in no hierarchy, as `NativeView::new` asks. A layer-hosting view: its layer is set first.
+    let made = unsafe {
+        let view: Retained<AnyObject> = msg_send![objc2::class!(NSView), new];
+        let layer: Retained<AnyObject> = msg_send![objc2::class!(AVPlayerLayer), playerLayerWithPlayer: &*player];
+        // The value of AVLayerVideoGravityResizeAspectFill: cover and crop, as `ObjectFit::Cover`.
+        let _: () = msg_send![&*layer, setVideoGravity: ns_string!("AVLayerVideoGravityResizeAspectFill")];
+        let _: () = msg_send![&*view, setLayer: &*layer];
+        let _: () = msg_send![&*view, setWantsLayer: true];
+        NativeView::new(std::ptr::NonNull::from(&*view).cast(), window, cx)
+    };
+    let view = match made {
+        Ok(view) => view,
+        Err(e) => {
+            log::error!("can't show video {}: {e:#}", path.display());
+            return none();
+        }
+    };
+    // What shows until the layer has a frame, and where it lags a resize.
+    view.set_background(black(), cx);
+    let plane = Plane { view: view.clone(), player, drawn: Instant::now() };
+    cx.global_mut::<Players>().planes.insert(key, plane);
+    view.into_any_element()
+}
+
 /// `video_layer` for one showing of a media-bin video: `take` names the showing (0 = the shared,
 /// muted background player), so the output and the LIVE preview share its player while a new
 /// showing starts over. `repeat` plays it again at its end, else it holds its last frame. It is
@@ -285,6 +327,7 @@ fn sweep_idle(cx: &mut App) {
                 // Failed entries stay, so each bad file is logged once.
                 players.map.retain(|_, e| e.player.is_none() || e.drawn.elapsed() < IDLE);
                 players.shown.retain(|_, at| at.elapsed() < IDLE);
+                players.planes.retain(|_, p| p.drawn.elapsed() < IDLE);
                 players.sweeping = players.map.values().any(|e| e.player.is_some());
                 !players.sweeping
             });
@@ -315,6 +358,16 @@ struct Players {
     canonical: HashMap<PathBuf, PathBuf>,
     /// When each window last drew or kept a video (`frames_wanted`).
     shown: HashMap<WindowId, Instant>,
+    /// The video layers shown under windows' content (`video_plane`), by window and player.
+    planes: HashMap<(WindowId, PlayerKey), Plane>,
+}
+
+/// A player's video layer in one window.
+struct Plane {
+    view: NativeView,
+    /// The player it shows (the layer holds it too).
+    player: Retained<AVQueuePlayer>,
+    drawn: Instant,
 }
 
 impl Global for Players {}

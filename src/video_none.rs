@@ -5,6 +5,11 @@ use gpui_kit::*;
 use std::path::Path;
 use std::time::Duration;
 
+/// `video_layer`: frames are drawn in the app here; macOS plays an output's background on an OS layer.
+pub fn video_plane(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement {
+    video_layer(path, window, cx)
+}
+
 /// Black, where a video background would play.
 pub fn video_layer(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement {
     media_video(path, 0, true, ObjectFit::Cover, Duration::ZERO, window, cx)
