@@ -734,3 +734,34 @@ fn perf_remote_search() {
     assert!(found.contains(r#""data":[[1,"#), "{found}");
     drop(server);
 }
+
+/// A service package whose theme has a 200 MB video background already in the library, imported again: the file
+/// work (comparing the two copies byte for byte) is `prepare`'s, off the main thread; `import_prepared` is what
+/// is left on it. Before both were on the main thread.
+#[test]
+#[ignore]
+fn perf_package_video() {
+    use crate::package::{Here, import_prepared, pack, prepare, read};
+    use crate::theme::{Background, Theme};
+    calibrate("package_video");
+    let dir = TempDir::new("package-video");
+    let db = Db::open(&dir.0.join("library").join("library.db")).unwrap();
+    let video = db.media_dir().join("loop.mp4");
+    std::fs::write(&video, vec![7u8; 200 << 20]).unwrap();
+    let theme = db.save_theme(&Theme { name: "Loop".into(), background: Background::Video(video), ..Theme::default() }).unwrap();
+    let service = db.create_service("Sunday").unwrap();
+    let item = Item::Custom { title: "Welcome".into(), text: "Welcome".into(), theme_id: Some(theme) };
+    db.save_service_items(service, &[ServiceItem::new(item)]).unwrap();
+    let file = dir.0.join("Sunday.wbservice");
+    pack(&db, service).unwrap().write(&file).unwrap();
+    let package = read(&file).unwrap();
+    let here = || Here::of(&db).unwrap();
+    drop(bench("package_prepare_video_200mb", "ms", || prepare(&package, &here()).unwrap()));
+    let (_, summary) = measure(
+        "package_import_video_200mb_main",
+        "ms",
+        || prepare(&package, &here()).unwrap(),
+        |prepared| import_prepared(&db, &package, prepared, "Imported").unwrap(),
+    );
+    assert_eq!((summary.themes_reused, summary.media), (1, 0));
+}

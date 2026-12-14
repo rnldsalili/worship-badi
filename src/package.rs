@@ -393,25 +393,103 @@ impl Summary {
     }
 }
 
-/// Adds `package` to the library in one transaction, as a new service called `name` (made unique
-/// by the caller) with the package's date. Returns the service's id and what was done.
-pub fn import(db: &Db, package: &Package, name: &str) -> Result<(i64, Summary)> {
-    let mut copied = vec![];
-    let imported = db.in_transaction(|| import_into(db, package, name, &mut copied));
-    if imported.is_err() {
-        // The library is as it was: the copied background files would be orphans.
-        for path in &copied {
+/// The library's themes, media bin and media folder, read on the main thread for `prepare`.
+pub struct Here {
+    themes: Vec<Theme>,
+    media: Vec<Media>,
+    media_dir: PathBuf,
+}
+
+impl Here {
+    pub fn of(db: &Db) -> Result<Here> {
+        Ok(Here { themes: db.themes()?, media: db.media()?, media_dir: db.media_dir() })
+    }
+}
+
+/// A package's themes and media files matched with the library's and the new files copied into its
+/// media folder: the file work (comparing, copying, probing a video) of an import, on any thread, so a
+/// big video doesn't stall the outputs. `import_prepared` saves it; dropped unsaved, it deletes its copies.
+pub struct Prepared {
+    /// Packed id → a theme or media-bin id here, or the new one at index `-id - 1` below.
+    themes: HashMap<i64, i64>,
+    media: HashMap<i64, i64>,
+    new_themes: Vec<Theme>,
+    new_media: Vec<Media>,
+    summary: Summary,
+    copied: Vec<PathBuf>,
+}
+
+impl Drop for Prepared {
+    fn drop(&mut self) {
+        // Not saved: the library is as it was, and the copied files would be orphans.
+        for path in &self.copied {
             _ = std::fs::remove_file(path);
         }
+    }
+}
+
+/// Matches `package`'s themes and media files with `here`'s, copying in the new ones.
+pub fn prepare(package: &Package, here: &Here) -> Result<Prepared> {
+    let Package { tmp, content, newer } = package;
+    let mut prepared = Prepared {
+        themes: HashMap::new(),
+        media: HashMap::new(),
+        new_themes: vec![],
+        new_media: vec![],
+        summary: Summary { newer: *newer, ..Summary::default() },
+        copied: vec![],
+    };
+    prepare_themes(here, &tmp.0, &content.themes, &mut prepared)?;
+    prepare_media_files(here, &tmp.0, &content.media, &mut prepared)?;
+    Ok(prepared)
+}
+
+/// `prepare` and `import_prepared` in one go, on this thread.
+#[cfg(test)]
+pub fn import(db: &Db, package: &Package, name: &str) -> Result<(i64, Summary)> {
+    import_prepared(db, package, prepare(package, &Here::of(db)?)?, name)
+}
+
+/// Adds `package`, prepared on any thread, to the library in one transaction, as a new service
+/// called `name` (made unique by the caller) with the package's date. Returns the service's id and
+/// what was done.
+pub fn import_prepared(db: &Db, package: &Package, mut prepared: Prepared, name: &str) -> Result<(i64, Summary)> {
+    let imported = db.in_transaction(|| import_into(db, package, &prepared, name));
+    if imported.is_ok() {
+        prepared.copied.clear();
     }
     imported
 }
 
-fn import_into(db: &Db, package: &Package, name: &str, copied: &mut Vec<PathBuf>) -> Result<(i64, Summary)> {
-    let Package { tmp, content, newer } = package;
-    let mut summary = Summary { newer: *newer, ..Summary::default() };
-    let themes = import_themes(db, &tmp.0, &content.themes, &mut summary, copied)?;
-    let media = import_media_files(db, &tmp.0, &content.media, &mut summary, copied)?;
+/// The ids here for packed ones: an existing theme or media file (gone since `prepare` read the
+/// library is an error), or one of `new` saved by `save`.
+fn saved_ids<T>(
+    planned: &HashMap<i64, i64>,
+    new: &[T],
+    exists: impl Fn(i64) -> bool,
+    mut save: impl FnMut(&T) -> Result<i64>,
+) -> Result<HashMap<i64, i64>> {
+    let saved = new.iter().map(&mut save).collect::<Result<Vec<i64>>>()?;
+    let mut ids = HashMap::new();
+    for (&packed, &id) in planned {
+        let id = match usize::try_from(-id - 1) {
+            Ok(ix) => saved[ix],
+            Err(_) if exists(id) => id,
+            Err(_) => bail!("a theme or media file was deleted while the package was read; import it again"),
+        };
+        ids.insert(packed, id);
+    }
+    Ok(ids)
+}
+
+fn import_into(db: &Db, package: &Package, prepared: &Prepared, name: &str) -> Result<(i64, Summary)> {
+    let Package { content, .. } = package;
+    let mut summary = Summary { missing_translations: vec![], ..prepared.summary };
+    let (here_themes, here_media) = (db.themes()?, db.media()?);
+    let themes_exist = |id| here_themes.iter().any(|t| t.id == id);
+    let themes = saved_ids(&prepared.themes, &prepared.new_themes, themes_exist, |t| db.save_theme(t))?;
+    let media_exist = |id| here_media.iter().any(|m| m.id == id);
+    let media = saved_ids(&prepared.media, &prepared.new_media, media_exist, |m| db.add_media(m))?;
 
     // Songs: the import's duplicate rule picks one already here, else the song is added.
     let mut keys: HashMap<(String, String), i64> =
@@ -517,16 +595,10 @@ fn import_into(db: &Db, package: &Package, name: &str, copied: &mut Vec<PathBuf>
 /// Maps each packed theme's id to a theme here: one with its name (or an earlier import's
 /// "<name> (imported)") that looks the same, else a new one under the first of those names not
 /// taken. A new theme's background file is copied into the media folder.
-fn import_themes(
-    db: &Db,
-    root: &Path,
-    packed: &[PackedTheme],
-    summary: &mut Summary,
-    copied: &mut Vec<PathBuf>,
-) -> Result<HashMap<i64, i64>> {
-    let mut existing = db.themes()?;
-    let media_dir = db.media_dir();
-    let (mut ids, mut copies) = (HashMap::new(), HashMap::<PathBuf, PathBuf>::new());
+fn prepare_themes(here: &Here, root: &Path, packed: &[PackedTheme], prepared: &mut Prepared) -> Result<()> {
+    let Prepared { themes: ids, new_themes, summary, copied, .. } = prepared;
+    let mut existing = here.themes.clone();
+    let mut copies = HashMap::<PathBuf, PathBuf>::new();
     for p in packed {
         let Ok(mut theme) = Theme::deserialize(&p.data) else {
             summary.skipped += 1;
@@ -559,7 +631,7 @@ fn import_themes(
                 }
                 if let (Some(src), Some(path)) = (&file, media_path_mut(&mut theme.background)) {
                     if !copies.contains_key(src) {
-                        let copy = db::import_media(&media_dir, src)?;
+                        let copy = db::import_media(&here.media_dir, src)?;
                         copied.push(copy.clone());
                         copies.insert(src.clone(), copy);
                         summary.media += 1;
@@ -567,8 +639,10 @@ fn import_themes(
                     path.clone_from(&copies[src]);
                 }
                 let theme = Theme { id: 0, name: candidate, ..theme };
-                let id = db.save_theme(&theme)?;
-                existing.push(Theme { id, ..theme });
+                // Saved by `import_prepared`; until then known by its place.
+                let id = -(new_themes.len() as i64) - 1;
+                existing.push(Theme { id, ..theme.clone() });
+                new_themes.push(theme);
                 summary.themes_added += 1;
                 break 'named id;
             }
@@ -576,43 +650,35 @@ fn import_themes(
         };
         ids.insert(p.id, id);
     }
-    Ok(ids)
+    Ok(())
 }
 
 /// Maps each packed media file's id to one in the media bin here: one with the same name, kind and
 /// bytes, else a copy, read again (length, pages) rather than trusting the package.
-fn import_media_files(
-    db: &Db,
-    root: &Path,
-    packed: &[PackedMedia],
-    summary: &mut Summary,
-    copied: &mut Vec<PathBuf>,
-) -> Result<HashMap<i64, i64>> {
-    let existing = db.media()?;
-    let media_dir = db.media_dir();
-    let mut ids = HashMap::new();
+fn prepare_media_files(here: &Here, root: &Path, packed: &[PackedMedia], prepared: &mut Prepared) -> Result<()> {
+    let Prepared { media: ids, new_media, summary, copied, .. } = prepared;
     for p in packed {
         // A name with a path in it is refused, never followed.
         let (Some(kind), Some(file)) = (MediaKind::parse(&p.kind), inside(root, &Path::new(MEDIA).join(&p.file))?) else {
             summary.skipped += 1;
             continue;
         };
-        if let Some(same) = existing.iter().find(|m| (&m.name, m.kind) == (&p.name, kind) && same_bytes(&m.path, &file)) {
+        if let Some(same) = here.media.iter().find(|m| (&m.name, m.kind) == (&p.name, kind) && same_bytes(&m.path, &file)) {
             ids.insert(p.id, same.id);
             continue;
         }
-        let path = db::import_media(&media_dir, &file)?;
+        let path = db::import_media(&here.media_dir, &file)?;
         copied.push(path.clone());
-        // shortcut: probes (a video's length, a PDF's pages) on the main thread, like `same_bytes`; move it off if big files stall imports.
         let Ok((duration_ms, pages)) = crate::media::probe(&path, kind) else {
             summary.skipped += 1;
             continue;
         };
         let name = if p.name.trim().is_empty() { "Media".into() } else { p.name.clone() };
-        ids.insert(p.id, db.add_media(&Media { id: 0, name, path, kind, duration_ms, pages })?);
+        ids.insert(p.id, -(new_media.len() as i64) - 1);
+        new_media.push(Media { id: 0, name, path, kind, duration_ms, pages });
         summary.media += 1;
     }
-    Ok(ids)
+    Ok(())
 }
 
 fn media_path(background: &Background) -> Option<&Path> {
@@ -649,7 +715,6 @@ fn same_look(here: &Theme, packed: &Theme, file: Option<&Path>) -> bool {
 }
 
 /// Whether two files hold the same bytes.
-// shortcut: compares (and the import copies) background files on the main thread; move to the background if big videos stall the UI.
 fn same_bytes(a: &Path, b: &Path) -> bool {
     let (Ok(mut a), Ok(mut b)) = (File::open(a), File::open(b)) else { return false };
     let len = |f: &File| f.metadata().map(|m| m.len()).ok();
@@ -922,6 +987,48 @@ mod tests {
         let content = r#"{"items":[],"media":[{"id":1,"name":"x","kind":"image","file":"../../etc/hosts"}]}"#;
         let zip = crafted(&[("manifest.json", MANIFEST_V1), ("service.json", content)]);
         assert!(import(&b, &read(&zip).unwrap(), "Bad").is_err());
+    }
+
+    #[test]
+    fn files_are_prepared_on_another_thread_and_undone_unless_saved() {
+        let file = |db: &Db, name: &str, bytes: &[u8]| {
+            let path = db.media_dir().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            db.add_media(&Media { id: 0, name: name.into(), path, kind: MediaKind::Image, duration_ms: 0, pages: 0 }).unwrap()
+        };
+        let a = Db::open_in_memory().unwrap();
+        let (dawn, dusk) = (file(&a, "dawn.png", b"dawn"), file(&a, "dusk.png", b"dusk"));
+        let service = a.create_service("Sunday").unwrap();
+        let show = |ids| Item::Media { ids, name: "Welcome".into(), fill: true, advance: None, repeat: false };
+        a.save_service_items(service, &[ServiceItem::new(show(vec![dawn, dusk]))]).unwrap();
+        let package = round_trip(&a, service);
+        let b = Db::open_in_memory().unwrap();
+        let b_dawn = file(&b, "dawn.png", b"dawn");
+        let listing = |db: &Db| std::fs::read_dir(db.media_dir()).unwrap().count();
+        let prepare_beside = |db: &Db, package: Package| {
+            let here = Here::of(db).unwrap();
+            std::thread::spawn(move || (prepare(&package, &here).unwrap(), package)).join().unwrap()
+        };
+
+        // Prepared, never saved: the copy of dusk goes again and the library has nothing new.
+        let (prepared, package) = prepare_beside(&b, package);
+        assert_eq!(listing(&b), 2);
+        drop(prepared);
+        assert_eq!((listing(&b), b.media().unwrap().len()), (1, 1));
+
+        // The file it reuses was deleted in between: refused, and its copies go.
+        let (prepared, package) = prepare_beside(&b, package);
+        b.delete_media(b_dawn).unwrap();
+        let e = import_prepared(&b, &package, prepared, "Sunday").unwrap_err();
+        assert!(e.to_string().contains("deleted while the package was read"), "{e:#}");
+        assert_eq!((listing(&b), b.media().unwrap().len(), b.services().unwrap().len()), (0, 0, 0));
+
+        // Saved: the copy stays.
+        let (prepared, package) = prepare_beside(&b, package);
+        let (id, summary) = import_prepared(&b, &package, prepared, "Sunday").unwrap();
+        assert_eq!((summary.media, listing(&b)), (2, 2));
+        let ids: Vec<i64> = b.media().unwrap().iter().map(|m| m.id).collect();
+        assert_eq!(b.service_items(id).unwrap()[0].item, show(ids));
     }
 
     #[test]
