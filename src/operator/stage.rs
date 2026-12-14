@@ -453,6 +453,11 @@ impl Operator {
         self.choose_stage(uuid, window, cx);
     }
 
+    /// The stage window, once it has opened and while it is open.
+    pub(super) fn stage_window(&self, cx: &mut App) -> Option<AnyWindowHandle> {
+        self.stage.as_ref()?.handle.filter(|handle| handle.update(cx, |_, _, _| ()).is_ok())
+    }
+
     /// The toolbar's stage menu: a display's UUID, or None for off. Remembered in settings.
     pub(super) fn choose_stage(&mut self, uuid: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let (screens, output_on) = self.screens(&cx.displays(), cx);

@@ -46,10 +46,14 @@ fn read_head(path: &std::path::Path) -> Vec<u8> {
 impl Operator {
     /// A `worshipbadi://` URL: runs it, or logs it and does nothing when it isn't one.
     pub fn open_url(&mut self, url: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(command) = parse_command_url(url) else {
-            log::error!("unknown command URL: {url}");
-            return;
-        };
+        match parse_command_url(url) {
+            Some(command) => self.run_command(command, window, cx),
+            None => log::error!("unknown command URL: {url}"),
+        }
+    }
+
+    /// What a command URL asks for; the QA channel's lines come here too ([qa](crate::qa)).
+    pub fn run_command(&mut self, command: UrlCommand, window: &mut Window, cx: &mut Context<Self>) {
         match command {
             UrlCommand::Next => self.step(1, window, cx),
             UrlCommand::Previous => self.step(-1, window, cx),
@@ -122,7 +126,7 @@ impl Operator {
     /// Files dropped from Finder: service packages are imported as services, song files go through
     /// the Library import, Bible XML through the Bible menu's import, images, videos, audio and PDFs
     /// into the media bin, and anything else is named in a warning.
-    pub(super) fn import_dropped(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
+    pub fn import_dropped(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
         let (mut songs, mut bibles, mut media, mut ignored) = (vec![], vec![], vec![], vec![]);
         for path in paths {
             // Folders, song databases and binary song files (ProPresenter 7, PowerPoint, Word).
@@ -158,6 +162,48 @@ impl Operator {
         if !media.is_empty() {
             self.import_media_files(media, window, cx);
         }
+    }
+
+    /// The operator's and the live slide's fields of the QA channel's `state.json` ([qa](crate::qa)).
+    pub fn qa_state(&self, state: &mut crate::qa::State, cx: &mut App) {
+        state.outputs_open = self.open_outputs(cx).len();
+        state.stage_open = self.stage_window(cx).is_some();
+        state.outputs = self.prefs.read(cx).outputs.len();
+        let numbers = service::item_numbers(&self.service);
+        let entry = |id: Option<i64>| self.service.iter().position(|e| Some(e.id) == id);
+        state.tab = ["songs", "bible", "service", "listen", "media"].get(self.tab).copied().unwrap_or_default();
+        state.item_title = self.item_title.to_string();
+        state.item = entry(self.loaded_item).and_then(|ix| numbers[ix]);
+        state.slides = self.slides.len();
+        (state.cue_ix, state.live_ix) = (self.cue, self.live_ix);
+        state.live_item = entry(self.live_item).and_then(|ix| numbers[ix]);
+        state.live_item_title = entry(self.live_item).map(|ix| self.service[ix].label.to_string());
+        state.service_items = numbers.iter().flatten().count();
+        state.songs = self.songs.len();
+        (state.cleared, state.locked) = (self.cleared, self.output_locked);
+        state.logo = matches!(self.over, Some(controls::Override::Logo(_)));
+        state.quick_text = matches!(self.over, Some(controls::Override::QuickText));
+        let live = self.live.read(cx);
+        let (second, first): (Vec<&str>, Vec<&str>) =
+            live.text.lines().partition(|line| line.starts_with(crate::output::SECONDARY));
+        state.text = first.join("\n");
+        state.second_text = (!second.is_empty()).then(|| crate::output::plain_text(&second.join("\n")));
+        (state.caption, state.footer) = (live.caption.to_string(), live.footer.to_string());
+        (state.black, state.test_pattern) = (live.black, live.test_pattern);
+        (state.theme_id, state.theme_name) = (live.theme.id, live.theme.name.clone());
+        use crate::media::Source::{Audio, Image, Page, Video};
+        state.media = live.media.as_ref().map(|shown| match &shown.source {
+            Image(path) | Page(path, _) | Video(path) | Audio(path) => path.display().to_string(),
+        });
+        let layers = &live.layers;
+        state.message = layers.message.as_ref().map(|m| m.text.to_string());
+        (state.overlay, state.hide_background, state.captions) =
+            (layers.overlay.is_some(), layers.hide_background, layers.captions.is_some());
+    }
+
+    /// The stage display's window, else the first open output's, for the QA channel's `window/` command.
+    pub fn qa_window(&self, stage: bool, cx: &mut App) -> Option<AnyWindowHandle> {
+        if stage { self.stage_window(cx) } else { self.open_outputs(cx).into_iter().next() }
     }
 }
 
