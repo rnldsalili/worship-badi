@@ -424,18 +424,29 @@ fn preset_themes() -> [Theme; 3] {
     [default, lower_third, light]
 }
 
-/// Puts song `id` in `songs_fts` as it now is in `songs`, with its `lyrics` and `translation`
-/// without chords in the lyrics column; a deleted song leaves it. Nothing else keeps `songs_fts`
-/// in step.
-fn index_song(conn: &Connection, id: i64, lyrics: &str, translation: &str) -> Result<()> {
+/// Puts song `id` in `songs_fts` as `song` was just written to `songs` (its title trimmed), with its `lyrics` and
+/// `translation` without chords in the lyrics column; None (a deleted song) leaves it. Nothing else keeps
+/// `songs_fts` in step.
+fn index_song(conn: &Connection, id: i64, song: Option<&Song>) -> Result<()> {
     use crate::chords::strip_lyrics;
-    conn.execute("DELETE FROM songs_fts WHERE rowid = ?1", [id])?;
-    let words = format!("{}\n{}", strip_lyrics(lyrics), strip_lyrics(translation));
-    conn.execute(
+    conn.prepare_cached("DELETE FROM songs_fts WHERE rowid = ?1")?.execute([id])?;
+    let Some(song) = song else { return Ok(()) };
+    let words = format!("{}\n{}", strip_lyrics(&song.lyrics), strip_lyrics(&song.translation));
+    // VALUES, not `INSERT … SELECT` from `songs`: that opens a statement savepoint, and FTS5 writes its pending index
+    // out at each one (three times slower for an import).
+    conn.prepare_cached(
         "INSERT INTO songs_fts (rowid, title, alt_title, author, tags, songbook_number, lyrics)
-         SELECT id, title, alt_title, author, tags, songbook_number, ?2 FROM songs WHERE id = ?1",
-        params![id, words.trim_end()],
-    )?;
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+    )?
+    .execute(params![
+        id,
+        song.title.trim(),
+        song.alt_title,
+        song.author,
+        song.tags,
+        song.songbook_number,
+        words.trim_end()
+    ])?;
     Ok(())
 }
 
@@ -447,13 +458,23 @@ fn like_escape(s: &str) -> String {
 /// An FTS5 query matching every word of `query` as a word prefix; None when it has none. Each
 /// word is quoted so no user text is read as FTS syntax; words without a letter or digit would be
 /// empty phrases, so they are dropped.
-fn fts_prefix_query(query: &str) -> Option<String> {
+pub(crate) fn fts_prefix_query(query: &str) -> Option<String> {
     let words: Vec<String> = query
         .split_whitespace()
         .filter(|w| w.chars().any(char::is_alphanumeric))
         .map(|w| format!("\"{}\"*", w.replace('"', "\"\"")))
         .collect();
     (!words.is_empty()).then(|| words.join(" "))
+}
+
+/// Settings every connection to the library gets: sorts (the whole song list's) in memory, not through a temp file,
+/// with a 16 MB page cache to hold them.
+fn tune(conn: &Connection) -> Result<()> {
+    conn.pragma_update(None, "temp_store", "MEMORY")?;
+    conn.pragma_update(None, "cache_size", -16384)?;
+    // The hot statements are `prepare_cached`; more of them than the default 16.
+    conn.set_prepared_statement_cache_capacity(32);
+    Ok(())
 }
 
 impl Db {
@@ -472,6 +493,7 @@ impl Db {
     pub fn open_read_only(path: &Path) -> Result<Db> {
         let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
         conn.pragma_update(None, "query_only", true)?;
+        tune(&conn)?;
         let media = path.parent().unwrap_or(Path::new("")).join("media");
         Ok(Db { conn, media, song_writes: Default::default() })
     }
@@ -493,7 +515,13 @@ impl Db {
         }
         conn.pragma_update(None, "foreign_keys", true)?;
         // Returns the resulting mode ("memory" for in-memory dbs), so it must be queried.
-        conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
+        let journal: String = conn.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0))?;
+        if journal.eq_ignore_ascii_case("wal") {
+            // A commit doesn't wait for the disk: a power cut or OS crash can lose the last commits but never
+            // corrupts the file, and the app crashing loses nothing. Only with WAL: in a rollback journal it could corrupt.
+            conn.pragma_update(None, "synchronous", "NORMAL")?;
+        }
+        tune(&conn)?;
         if version == 0 {
             let tx = conn.unchecked_transaction()?;
             tx.execute_batch(SCHEMA_V1)?;
@@ -543,12 +571,12 @@ impl Db {
                 return Ok(vec![]);
             }
             let sql = format!("SELECT {SONG_COLUMNS} FROM songs ORDER BY title COLLATE NOCASE LIMIT ?1");
-            let mut stmt = self.conn.prepare(&sql)?;
+            let mut stmt = self.conn.prepare_cached(&sql)?;
             let rows = stmt.query_map([limit], song_row)?;
             return self.with_arrangements(rows.collect::<rusqlite::Result<_>>()?);
         };
         let starts = format!("{}%", like_escape(&query.split_whitespace().collect::<Vec<_>>().join(" ")));
-        let mut stmt = self.conn.prepare(&format!(
+        let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT {SONG_COLUMNS} FROM songs_fts JOIN songs ON songs.id = songs_fts.rowid
              WHERE songs_fts MATCH ?1
              ORDER BY CASE
@@ -570,16 +598,14 @@ impl Db {
         if songs.is_empty() {
             return Ok(songs);
         }
-        // One song (`song`) reads only its own; a list reads them all at once.
-        let one = match songs.as_slice() {
-            [s] => Some(s.id),
-            _ => None,
-        };
+        // Seeks the songs' own rows in the (song_id, name) index, however many arrangements the library has.
+        let ids = serde_json::to_string(&songs.iter().map(|s| s.id).collect::<Vec<_>>())?;
         let mut stmt = self.conn.prepare_cached(
-            "SELECT song_id, name, arrangement FROM song_arrangements WHERE ?1 IS NULL OR song_id = ?1 ORDER BY id",
+            "SELECT song_id, name, arrangement FROM song_arrangements
+             WHERE song_id IN (SELECT value FROM json_each(?1)) ORDER BY id",
         )?;
         let mut named: std::collections::HashMap<i64, Vec<(String, String)>> = std::collections::HashMap::new();
-        for row in stmt.query_map([one], |r| Ok((r.get::<_, i64>(0)?, (r.get(1)?, r.get(2)?))))? {
+        for row in stmt.query_map([ids], |r| Ok((r.get::<_, i64>(0)?, (r.get(1)?, r.get(2)?))))? {
             let (id, arrangement) = row?;
             named.entry(id).or_default().push(arrangement);
         }
@@ -591,27 +617,36 @@ impl Db {
 
     /// The song with this id, if it still exists.
     pub fn song(&self, id: i64) -> Result<Option<Song>> {
-        let song = self
-            .conn
-            .query_row(&format!("SELECT {SONG_COLUMNS} FROM songs WHERE id = ?1"), [id], song_row)
-            .optional()?;
+        let mut stmt = self.conn.prepare_cached(&format!("SELECT {SONG_COLUMNS} FROM songs WHERE id = ?1"))?;
+        let song = stmt.query_row([id], song_row).optional()?;
         Ok(self.with_arrangements(song.into_iter().collect())?.pop())
+    }
+
+    /// The songs with these ids that still exist, by id, in two statements however many there are (a service's).
+    #[cfg_attr(not(test), expect(dead_code, reason = "for refresh_service, which reads them one by one today"))]
+    pub fn songs(&self, ids: &[i64]) -> Result<std::collections::HashMap<i64, Song>> {
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT {SONG_COLUMNS} FROM songs WHERE id IN (SELECT value FROM json_each(?1))"
+        ))?;
+        let rows = stmt.query_map([serde_json::to_string(ids)?], song_row)?;
+        let songs = self.with_arrangements(rows.collect::<rusqlite::Result<_>>()?)?;
+        Ok(songs.into_iter().map(|s| (s.id, s)).collect())
     }
 
     /// Every song tag once (first spelling wins, case ignored), sorted.
     pub fn song_tags(&self) -> Result<Vec<String>> {
         let mut stmt = self.conn.prepare("SELECT tags FROM songs WHERE tags != ''")?;
         let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
-        let mut tags: Vec<String> = Vec::new();
+        let (mut tags, mut seen) = (Vec::new(), std::collections::HashSet::new());
         for row in rows {
             let song = Song { tags: row?, ..Song::default() };
             for tag in song.tag_list() {
-                if !tags.iter().any(|t| t.to_lowercase() == tag.to_lowercase()) {
+                if seen.insert(tag.to_lowercase()) {
                     tags.push(tag.to_string());
                 }
             }
         }
-        tags.sort_by_key(|t| t.to_lowercase());
+        tags.sort_by_cached_key(|t| t.to_lowercase());
         Ok(tags)
     }
 
@@ -627,7 +662,8 @@ impl Db {
     pub fn save_song(&self, song: &Song) -> Result<i64> {
         // A savepoint, not a transaction: `add_songs` saves inside its own.
         self.conn.execute_batch("SAVEPOINT save_song")?;
-        let saved = self.write_song(song).and_then(|id| self.write_arrangements(id, &song.arrangements).map(|()| id));
+        let saved =
+            self.write_song(song.id, song).and_then(|id| self.write_arrangements(id, &song.arrangements).map(|()| id));
         let end = if saved.is_ok() { "RELEASE save_song" } else { "ROLLBACK TO save_song; RELEASE save_song" };
         self.conn.execute_batch(end)?;
         self.wrote_songs();
@@ -645,7 +681,7 @@ impl Db {
                 bail!("the song has two arrangements called \"{}\"", name.trim());
             }
         }
-        self.conn.execute("DELETE FROM song_arrangements WHERE song_id = ?1", [id])?;
+        self.conn.prepare_cached("DELETE FROM song_arrangements WHERE song_id = ?1")?.execute([id])?;
         let mut stmt =
             self.conn.prepare_cached("INSERT INTO song_arrangements (song_id, name, arrangement) VALUES (?1, ?2, ?3)")?;
         for (name, order) in arrangements {
@@ -654,9 +690,9 @@ impl Db {
         Ok(())
     }
 
-    /// `save_song`'s song row and its search index (inside its savepoint): insert when id == 0, else
-    /// update. Returns the id.
-    fn write_song(&self, song: &Song) -> Result<i64> {
+    /// `save_song`'s song row and its search index (inside its savepoint): insert when `id` == 0, else
+    /// update song `id` (`song.id` is not read). Returns the id.
+    fn write_song(&self, id: i64, song: &Song) -> Result<i64> {
         let title = song.title.trim();
         if title.is_empty() {
             bail!("song title must not be empty");
@@ -678,17 +714,18 @@ impl Db {
             song.notes,
             song.max_lines,
             song.translation,
-            song.id
+            id
         ];
-        if song.id == 0 {
-            self.conn.execute(
-                "INSERT INTO songs (title, author, lyrics, arrangement, copyright, ccli, theme_id, key, tempo, tags,
-                 songbook, songbook_number, alt_title, notes, max_lines, translation)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
-                &fields[..16],
-            )?;
+        if id == 0 {
+            self.conn
+                .prepare_cached(
+                    "INSERT INTO songs (title, author, lyrics, arrangement, copyright, ccli, theme_id, key, tempo, tags,
+                     songbook, songbook_number, alt_title, notes, max_lines, translation)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+                )?
+                .execute(&fields[..16])?;
             let id = self.conn.last_insert_rowid();
-            index_song(&self.conn, id, &song.lyrics, &song.translation)?;
+            index_song(&self.conn, id, Some(song))?;
             return Ok(id);
         }
         let n = self.conn.execute(
@@ -698,17 +735,17 @@ impl Db {
             fields,
         )?;
         if n == 0 {
-            bail!("song {} not found", song.id);
+            bail!("song {id} not found");
         }
-        index_song(&self.conn, song.id, &song.lyrics, &song.translation)?;
-        Ok(song.id)
+        index_song(&self.conn, id, Some(song))?;
+        Ok(id)
     }
 
     pub fn delete_song(&self, id: i64) -> Result<()> {
         // A savepoint, not a transaction: `merge_songs` deletes inside its own.
         self.conn.execute_batch("SAVEPOINT delete_song")?;
         let deleted = self.conn.execute("DELETE FROM songs WHERE id = ?1", [id]);
-        let deleted = deleted.map_err(Into::into).and_then(|_| index_song(&self.conn, id, "", ""));
+        let deleted = deleted.map_err(Into::into).and_then(|_| index_song(&self.conn, id, None));
         let end = if deleted.is_ok() { "RELEASE delete_song" } else { "ROLLBACK TO delete_song; RELEASE delete_song" };
         self.conn.execute_batch(end)?;
         self.wrote_songs();
@@ -824,7 +861,11 @@ impl Db {
         let mut added = 0;
         for song in songs {
             if seen.insert(key(&song.title, &song.lyrics)) {
-                self.save_song(&Song { id: 0, ..song.clone() })?;
+                // `save_song` without its savepoint: this transaction rolls the whole batch back on an error, and
+                // FTS5 writes its pending index out at every savepoint, a segment per song.
+                self.wrote_songs();
+                let id = self.write_song(0, song)?;
+                self.write_arrangements(id, &song.arrangements)?;
                 added += 1;
             }
         }
@@ -851,9 +892,10 @@ impl Db {
                 stmt.execute(params![id, v.book, v.chapter, v.verse, v.text])?;
             }
         }
+        // In Bible order, so rowids are too: `search_verses` reads them in that order.
         tx.execute(
             "INSERT INTO verses_fts (text, bible_id, book, chapter, verse)
-             SELECT text, bible_id, book, chapter, verse FROM verses WHERE bible_id = ?1",
+             SELECT text, bible_id, book, chapter, verse FROM verses WHERE bible_id = ?1 ORDER BY book, chapter, verse",
             [id],
         )?;
         tx.commit()?;
@@ -876,21 +918,19 @@ impl Db {
     }
 
     pub fn books(&self, bible: i64) -> Result<Vec<Book>> {
-        let mut stmt = self.conn.prepare("SELECT number, name FROM books WHERE bible_id = ?1 ORDER BY number")?;
+        let mut stmt = self.conn.prepare_cached("SELECT number, name FROM books WHERE bible_id = ?1 ORDER BY number")?;
         let rows = stmt.query_map([bible], |r| Ok(Book { number: r.get(0)?, name: r.get(1)? }))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn chapter_count(&self, bible: i64, book: u32) -> Result<u32> {
-        Ok(self.conn.query_row(
-            "SELECT COALESCE(MAX(chapter), 0) FROM verses WHERE bible_id = ?1 AND book = ?2",
-            params![bible, book],
-            |r| r.get(0),
-        )?)
+        let mut stmt =
+            self.conn.prepare_cached("SELECT COALESCE(MAX(chapter), 0) FROM verses WHERE bible_id = ?1 AND book = ?2")?;
+        Ok(stmt.query_row(params![bible, book], |r| r.get(0))?)
     }
 
     pub fn verses(&self, bible: i64, book: u32, chapter: u32) -> Result<Vec<Verse>> {
-        let mut stmt = self.conn.prepare(
+        let mut stmt = self.conn.prepare_cached(
             "SELECT verse, text FROM verses WHERE bible_id = ?1 AND book = ?2 AND chapter = ?3 ORDER BY verse",
         )?;
         let rows = stmt.query_map(params![bible, book, chapter], |r| {
@@ -905,15 +945,33 @@ impl Db {
         let Some(words) = fts_prefix_query(query) else { return Ok(vec![]) };
         let phrase = format!("\"{}\"", query.split_whitespace().collect::<Vec<_>>().join(" ").replace('"', "\"\""));
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-        let mut stmt = self.conn.prepare(
-            "SELECT book, chapter, verse, text FROM verses_fts WHERE verses_fts MATCH ?1 AND bible_id = ?2
-             ORDER BY rowid IN (SELECT rowid FROM verses_fts WHERE verses_fts MATCH ?3) DESC, book, chapter, verse
-             LIMIT ?4",
+        // In rowid order, which is Bible order (`import_bible` indexes a Bible's verses in order), so SQLite stops at
+        // the limit instead of sorting every match: the verses with the phrase, then the others.
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT rowid, book, chapter, verse, text FROM verses_fts WHERE verses_fts MATCH ?1 AND bible_id = ?2
+             ORDER BY rowid LIMIT ?3",
         )?;
-        let rows = stmt.query_map(params![words, bible, phrase, limit], |r| {
-            Ok(Verse { book: r.get(0)?, chapter: r.get(1)?, verse: r.get(2)?, text: r.get(3)? })
-        })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let verse = |r: &rusqlite::Row| {
+            Ok((r.get::<_, i64>(0)?, Verse { book: r.get(1)?, chapter: r.get(2)?, verse: r.get(3)?, text: r.get(4)? }))
+        };
+        // A verse with the phrase has every word too: the phrase's tokens are the words' tokens in a row.
+        let first: Vec<(i64, Verse)> =
+            stmt.query_map(params![phrase, bible, limit], verse)?.collect::<rusqlite::Result<_>>()?;
+        let taken: std::collections::HashSet<i64> = first.iter().map(|v| v.0).collect();
+        let mut found: Vec<Verse> = first.into_iter().map(|v| v.1).collect();
+        if (found.len() as i64) < limit {
+            // `limit` rows hold every one still missing, whichever phrase verses come among them.
+            for row in stmt.query_map(params![words, bible, limit], verse)? {
+                let (rowid, verse) = row?;
+                if found.len() as i64 == limit {
+                    break;
+                }
+                if !taken.contains(&rowid) {
+                    found.push(verse);
+                }
+            }
+        }
+        Ok(found)
     }
 
     /// Every theme, oldest first, with background files resolved in the media folder.
@@ -928,18 +986,15 @@ impl Db {
     }
 
     pub fn setting(&self, key: &str) -> Result<Option<String>> {
-        Ok(self
-            .conn
-            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0))
-            .optional()?)
+        let mut stmt = self.conn.prepare_cached("SELECT value FROM settings WHERE key = ?1")?;
+        Ok(stmt.query_row([key], |r| r.get(0)).optional()?)
     }
 
     pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
-        self.conn.execute(
-            "INSERT INTO settings (key, value) VALUES (?1, ?2)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            [key, value],
+        let mut stmt = self.conn.prepare_cached(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         )?;
+        stmt.execute([key, value])?;
         Ok(())
     }
 
@@ -947,11 +1002,11 @@ impl Db {
     /// first showing today.
     // shortcut: once per song per day, so two services on one day count as one; upgrade to a per-service count if churches ask.
     pub fn record_song_use(&self, song: &Song) -> Result<bool> {
-        let added = self.conn.execute(
+        let mut stmt = self.conn.prepare_cached(
             "INSERT OR IGNORE INTO song_usage (song_id, day, title, author, copyright, ccli)
              VALUES (?1, date('now', 'localtime'), ?2, ?3, ?4, ?5)",
-            params![song.id, song.title, song.author, song.copyright, song.ccli],
         )?;
+        let added = stmt.execute(params![song.id, song.title, song.author, song.copyright, song.ccli])?;
         Ok(added == 1)
     }
 
@@ -1063,7 +1118,7 @@ impl Db {
     /// The service's items in order.
     pub fn service_items(&self, service: i64) -> Result<Vec<ServiceItem>> {
         let mut stmt =
-            self.conn.prepare("SELECT id, data FROM service_items WHERE service_id = ?1 ORDER BY position")?;
+            self.conn.prepare_cached("SELECT id, data FROM service_items WHERE service_id = ?1 ORDER BY position")?;
         let rows = stmt.query_map([service], |r| {
             let data: String = r.get(1)?;
             // An unknown kind keeps its whole row, note included, and has no note of its own.
@@ -1163,6 +1218,19 @@ pub fn song_key(title: &str, lyrics: &str) -> (String, String) {
 
 /// Service packages (`package.rs`): one transaction around many calls.
 impl Db {
+    /// Every song's `song_key` with its id, read unsorted, for matching a package's songs; of songs with one key
+    /// the oldest.
+    pub fn song_keys(&self) -> Result<std::collections::HashMap<(String, String), i64>> {
+        let mut keys = std::collections::HashMap::new();
+        let mut stmt = self.conn.prepare("SELECT id, title, lyrics FROM songs ORDER BY id")?;
+        let mut rows = stmt.query([])?;
+        while let Some(r) = rows.next()? {
+            let key = song_key(r.get_ref(1)?.as_str()?, r.get_ref(2)?.as_str()?);
+            keys.entry(key).or_insert(r.get(0)?);
+        }
+        Ok(keys)
+    }
+
     /// Runs `f` in one transaction, committed only when it returns Ok. `f` must not call a method
     /// that opens its own transaction (`add_songs`, `save_service_items`, `import_bible`…).
     pub fn in_transaction<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
@@ -1340,17 +1408,24 @@ pub fn import_media(dir: &Path, src: &Path) -> Result<PathBuf> {
     use std::io::ErrorKind;
     let stem = src.file_stem().map_or("media".into(), |s| s.to_string_lossy());
     let ext = src.extension().map_or(String::new(), |e| format!(".{}", e.to_string_lossy()));
-    let mut from = std::fs::File::open(src).with_context(|| format!("can't open {}", src.display()))?;
+    drop(std::fs::File::open(src).with_context(|| format!("can't open {}", src.display()))?);
     for n in 1.. {
         let name = if n == 1 { format!("{stem}{ext}") } else { format!("{stem}-{n}{ext}") };
-        let path = dir.join(name);
+        let path = dir.join(&name);
         // create_new claims the name atomically, so two imports never share a file.
-        let mut to = match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(f) => f,
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(_) => {}
             Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e).with_context(|| format!("can't write {}", path.display())),
-        };
-        if let Err(e) = std::io::copy(&mut from, &mut to) {
+        }
+        // `fs::copy` (a clone on APFS, a kernel copy elsewhere) into a new name beside it, as only a new name gets
+        // a clone, then over the claimed name. With the claimed file's permissions, not a read-only source's.
+        let tmp = dir.join(format!(".{name}.import"));
+        let copied = std::fs::copy(src, &tmp)
+            .and_then(|_| std::fs::set_permissions(&tmp, std::fs::metadata(&path)?.permissions()))
+            .and_then(|()| std::fs::rename(&tmp, &path));
+        if let Err(e) = copied {
+            let _ = std::fs::remove_file(&tmp);
             let _ = std::fs::remove_file(&path);
             return Err(e).with_context(|| format!("can't copy {}", src.display()));
         }
@@ -1536,6 +1611,60 @@ mod tests {
         assert_eq!(db.add_songs(&batch)?, 2);
         assert_eq!(titles(db.search_songs("")?), ["Amazing Grace", "Oceans", "Oceans"]);
         assert_eq!(db.add_songs(&batch)?, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn song_keys_match_songs_ignoring_case() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let a = db.save_song(&song("Amazing Grace", "How sweet"))?;
+        db.save_song(&song("AMAZING GRACE ", " how sweet"))?;
+        let b = db.save_song(&song("Oceans", "You call me"))?;
+        let keys = db.song_keys()?;
+        assert_eq!(keys.len(), 2);
+        assert_eq!(keys[&song_key("amazing grace", "how sweet")], a);
+        assert_eq!(keys[&song_key("Oceans", "You call me")], b);
+        Ok(())
+    }
+
+    #[test]
+    fn songs_by_id_read_as_one_by_one() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let named = vec![("Short".into(), "V1 C".into()), ("Long".into(), "V1 C C".into())];
+        let a = db.save_song(&Song { arrangements: named, translation: "Gracia".into(), ..song("A", "a") })?;
+        let b = db.save_song(&song("B", "b"))?;
+        let found = db.songs(&[b, a, 999, a])?;
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[&a], db.song(a)?.unwrap());
+        assert_eq!(found[&b], db.song(b)?.unwrap());
+        assert_eq!(found[&a].arrangements.len(), 2);
+        assert!(db.songs(&[])?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn add_songs_adds_none_when_one_fails() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        db.save_song(&song("Kept", "kept words"))?;
+        let twice = vec![("Short".into(), "V1".into()), ("short".into(), "C".into())];
+        for (bad, error) in [
+            (song("  ", "no title"), "song title must not be empty"),
+            (Song { arrangements: twice, ..song("Named", "named") }, "the song has two arrangements called \"short\""),
+        ] {
+            let before = db.song_writes();
+            let batch = [song("First", "first words"), bad, song("Last", "last words")];
+            assert_eq!(db.add_songs(&batch).unwrap_err().to_string(), error);
+            assert!(db.song_writes() > before);
+            // Nothing of the batch stays, in the songs, their arrangements or the search index.
+            assert_eq!(titles(db.search_songs("")?), ["Kept"]);
+            assert!(db.search_songs("first")?.is_empty() && db.search_songs("named")?.is_empty());
+            let left: i64 = db.conn.query_row("SELECT COUNT(*) FROM song_arrangements", [], |r| r.get(0))?;
+            let indexed: i64 = db.conn.query_row("SELECT COUNT(*) FROM songs_fts", [], |r| r.get(0))?;
+            assert_eq!((left, indexed), (0, 1));
+            // The library is not left inside a transaction.
+            assert_eq!(db.add_songs(&[song("After", "after words")])?, 1);
+            db.delete_song(db.search_songs("after")?[0].id)?;
+        }
         Ok(())
     }
 
@@ -2316,6 +2445,9 @@ mod tests {
         assert_eq!(db.setting("k")?.as_deref(), Some("v"));
         let mode: String = db.conn.query_row("PRAGMA journal_mode", [], |r| r.get(0))?;
         assert_eq!(mode, "wal");
+        // NORMAL (1) with WAL; sorts in memory (2).
+        let pragma = |name: &str| db.conn.pragma_query_value(None, name, |r| r.get::<_, i64>(0));
+        assert_eq!((pragma("synchronous")?, pragma("temp_store")?, pragma("cache_size")?), (1, 2, -16384));
         drop(db);
         std::fs::remove_dir_all(dir)?;
         Ok(())
@@ -2431,6 +2563,17 @@ mod tests {
         assert_eq!(a.file_name().unwrap(), "sunrise.JPG");
         assert_eq!(b.file_name().unwrap(), "sunrise-2.JPG");
         assert!(import_media(&db.media_dir(), &src_dir.join("missing.png")).is_err());
+        // A read-only source gives a copy the library can change and delete; nothing else is left in the folder.
+        let mut read_only = std::fs::metadata(&src)?.permissions();
+        read_only.set_readonly(true);
+        std::fs::set_permissions(&src, read_only)?;
+        let c = import_media(&db.media_dir(), &src)?;
+        assert!(!std::fs::metadata(&c)?.permissions().readonly());
+        assert_eq!(std::fs::read_dir(db.media_dir())?.count(), 3);
+        let mut writable = std::fs::metadata(&src)?.permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        writable.set_readonly(false);
+        std::fs::set_permissions(&src, writable)?;
 
         std::fs::remove_dir_all(db.media_dir())?;
         std::fs::remove_dir_all(src_dir)?;

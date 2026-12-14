@@ -493,8 +493,7 @@ fn import_into(db: &Db, package: &Package, prepared: &Prepared, name: &str) -> R
     let media = saved_ids(&prepared.media, &prepared.new_media, media_exist, |m| db.add_media(m))?;
 
     // Songs: the import's duplicate rule picks one already here, else the song is added.
-    let mut keys: HashMap<(String, String), i64> =
-        db.search_songs("")?.into_iter().map(|s| (db::song_key(&s.title, &s.lyrics), s.id)).collect();
+    let mut keys: HashMap<(String, String), i64> = db.song_keys()?;
     let mut songs = HashMap::new();
     for raw in &content.songs {
         let song = match Song::deserialize(raw) {

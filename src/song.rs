@@ -116,20 +116,23 @@ fn tokens(arrangement: &str) -> Vec<String> {
 
 /// Each arrangement token with the section (consecutive slides under one label) it names, if any.
 pub(crate) fn resolve<'a>(slides: &'a [Slide], arrangement: &str) -> Vec<(String, Option<&'a [Slide]>)> {
-    let sections: Vec<&[Slide]> = slides.chunk_by(|a, b| a.label == b.label).collect();
+    // Each section with its label's `norm` and `section_kind`, worked out once.
+    let sections: Vec<_> = slides
+        .chunk_by(|a, b| a.label == b.label)
+        .map(|s| (s, norm(&s[0].label), section_kind(&s[0].label)))
+        .collect();
     tokens(arrangement)
         .into_iter()
         .map(|t| {
             let key = norm(&t);
             let (kind, number) = section_kind(&t);
-            let exact = sections.iter().find(|s| norm(&s[0].label) == key);
+            let exact = sections.iter().find(|s| s.1 == key);
             let by_kind = || {
-                sections.iter().find(|s| {
-                    let (k, n) = section_kind(&s[0].label);
+                sections.iter().find(|&&(_, _, (k, n))| {
                     kind != SectionKind::Other && k == kind && (number.is_none() || n == number)
                 })
             };
-            let found = exact.or_else(by_kind).copied();
+            let found = exact.or_else(by_kind).map(|s| s.0);
             (t, found)
         })
         .collect()
@@ -165,7 +168,7 @@ fn pair(doc: Vec<Slide>, translation: &str) -> Vec<Slide> {
                 }
                 at += 1;
             }
-            out.push(Slide { text, ..slide.clone() });
+            out.push(Slide { text, label: slide.label.clone(), chords: slide.chords.clone() });
         }
     }
     out
@@ -175,15 +178,17 @@ fn pair(doc: Vec<Slide>, translation: &str) -> Vec<Slide> {
 /// Only sung lines count; a chord-only line goes with the sung line after it (the last at the end),
 /// a translation's line with the line above it.
 fn split(slide: Slide, max: usize) -> Vec<Slide> {
+    // Counted before any copying: most slides need no split. A first line counts even as a translation's.
+    let count = slide.text.lines().enumerate().filter(|(i, l)| *i == 0 || !l.starts_with(SECONDARY)).count();
+    if max == 0 || count <= max {
+        return vec![slide];
+    }
     let mut lines: Vec<String> = Vec::new();
     for line in slide.text.lines() {
         match lines.last_mut() {
             Some(last) if line.starts_with(SECONDARY) => *last += &format!("\n{line}"),
             _ => lines.push(line.to_string()),
         }
-    }
-    if max == 0 || lines.len() <= max {
-        return vec![slide];
     }
     // Each line of `chords` with the index of the sung line it belongs to.
     let mut sung = 0;
@@ -210,6 +215,11 @@ fn split(slide: Slide, max: usize) -> Vec<Slide> {
         .collect()
 }
 
+/// `s.trim()`, reusing `s` when that is all of it.
+fn trimmed(s: String) -> String {
+    if s.trim().len() == s.len() { s } else { s.trim().to_string() }
+}
+
 /// `[Name]` on its own line starts a section; blank lines split slides within a section. Chords
 /// stay in `Slide::chords` only; a slide of nothing but chord-only lines has no text and is left out.
 pub(crate) fn parse_document(lyrics: &str) -> Vec<Slide> {
@@ -217,12 +227,21 @@ pub(crate) fn parse_document(lyrics: &str) -> Vec<Slide> {
     let mut label = String::new();
     let mut lines: Vec<&str> = Vec::new();
     let mut flush = |label: &str, lines: &mut Vec<&str>| {
-        let sung: Vec<_> = lines.iter().filter(|l| !chords::is_chord_line(l)).map(|l| chords::strip(l)).collect();
-        let text = sung.join("\n");
-        let text = text.trim();
+        let (mut text, mut chorded) = (String::new(), false);
+        for line in lines.iter() {
+            let Some(sung) = chords::sung(line) else {
+                chorded = true;
+                continue;
+            };
+            chorded |= matches!(sung, std::borrow::Cow::Owned(_));
+            text += if text.is_empty() { "" } else { "\n" };
+            text += &sung;
+        }
+        let text = trimmed(text);
         if !text.is_empty() {
-            let chords = lines.join("\n").trim().to_string();
-            slides.push(Slide { label: label.to_string(), text: text.to_string(), chords });
+            // Without chords the lines are the text's.
+            let chords = if chorded { trimmed(lines.join("\n")) } else { text.clone() };
+            slides.push(Slide { label: label.to_string(), text, chords });
         }
         lines.clear();
     };
