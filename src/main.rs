@@ -25,6 +25,9 @@ mod operator;
 mod output;
 mod outputs;
 mod package;
+// Benchmarks, ignored by a plain `cargo test` (docs/agents/development.md).
+#[cfg(test)]
+mod perf;
 mod platform;
 mod qa;
 mod settings;
