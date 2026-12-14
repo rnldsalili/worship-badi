@@ -19,8 +19,8 @@ cd "$(dirname "$0")/.."
 NAME="Worship Badi"
 EXE=worship-badi
 BUNDLE_ID=${BUNDLE_ID:-org.worshipbadi.WorshipBadi}
-# GPUI compiles its Metal shaders for macOS 12 (gpui-pre-apple build.rs), so the app can't run
-# on anything older; building the binary for the same version keeps the two in agreement.
+# GPUI registers the URL scheme only on macOS 12 or later (its shaders are compiled at run time and
+# set no version); building the binary for the same version keeps the two in agreement.
 MIN_MACOS=12.0
 export MACOSX_DEPLOYMENT_TARGET=$MIN_MACOS
 
