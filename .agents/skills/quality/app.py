@@ -836,6 +836,11 @@ SEEDS: dict = {
     'window': ({'outputs': WINDOW_OUTPUT}, None),
     'display': ({'outputs': DISPLAY_OUTPUT}, None),
     'video': (seed_video, None),
+    # Two capture windows in one place: QA Second (Full), then the output with a look that shows no media (a lobby
+    # screen), opened last so it covers QA Second.
+    'lobby': ({'outputs': json.dumps([{'name': 'QA Second', 'target': 'window', 'enabled': True, 'look': 'Full'},
+                                      {'name': TITLES['output'], 'target': 'window', 'enabled': True, 'look': 'Lobby'}]),
+               'looks': json.dumps([{'name': 'Lobby', 'media': False}])}, None),
     'songs': (None, seed_songs),
     'bible': (None, seed_bible),
     'service': (None, seed_service),
@@ -1023,6 +1028,18 @@ def playing(t: Run, what: str, wait: float = 0.3) -> None:
     t.check(moved > 0.1, f'{what}: two grabs {wait:g} s apart are the same (mean change {moved:.2f}): the video stands still')
 
 
+def smooth(t: Run, what: str, grabs: int = 30) -> None:
+    """The output's video never stands still: back-to-back grabs (about 0.2 s apart) all differ. macOS only."""
+    if sys.platform != 'darwin':
+        return
+    last = b''.join(grab(t.app, 'smooth-0'))
+    for i in range(1, grabs + 1):
+        now = b''.join(grab(t.app, f'smooth-{i % 2}'))
+        moved = sum(abs(x - y) for x, y in zip(last, now)) / len(now)
+        t.check(moved > 0.1, f'{what}, grab {i}: the same picture as the grab before (mean change {moved:.2f})')
+        last = now
+
+
 def s_video_background(t: Run) -> None:
     """A video background under the slide text, Black over it and a background change (Clear background) on an
     output (docs/agents/rendering.md, video backgrounds): it shows and moves (macOS: grabs of the window), and on
@@ -1055,6 +1072,17 @@ def s_video_background(t: Run) -> None:
     t.do('action/operator::ToggleClearBackground', hide_background=False)
     draws('the video background back after Clear background')
     playing(t, 'the video background back after Clear background')
+
+
+def s_video_under_media(t: Run) -> None:
+    """A lobby output (its look shows no media) keeps playing the video background while a picture is live on
+    another output (QA Second, under it), which only keeps the player: it must not pause it between its own draws (`Hold`)."""
+    t.start('lobby,service,video', front=True)
+    t.do('output', wait={'outputs_open': 2})
+    t.do('item/4', 'next', live_item_title='QA Picture', text='')
+    time.sleep(2.0)
+    playing(t, 'the lobby output under a live picture')
+    smooth(t, 'the lobby output under a live picture')
 
 
 def s_song_use(t: Run) -> None:
@@ -1778,7 +1806,7 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_video_background, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_video_background, s_video_under_media, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,

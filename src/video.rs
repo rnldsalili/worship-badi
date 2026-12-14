@@ -731,6 +731,12 @@ mod tests {
     use super::Players;
 
     #[test]
+    fn a_layer_drawn_once_a_second_is_never_held() {
+        // A macOS output draws its video layer every KEEP_ALIVE; a view keeping the player between must not pause it.
+        assert!(super::frame::HOLD >= super::KEEP_ALIVE + std::time::Duration::from_millis(250));
+    }
+
+    #[test]
     fn two_spellings_of_a_file_share_a_player_and_few_paths_are_remembered() {
         // macOS's temp folder is under /var, a link to /private/var.
         let dir = std::env::temp_dir();
