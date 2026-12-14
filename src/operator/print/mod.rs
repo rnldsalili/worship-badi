@@ -160,10 +160,11 @@ impl Operator {
     /// Saves the page setup, reads what to print, then lays it out and writes the PDF in the
     /// background: into a temporary file opened in Preview, or where the save panel says.
     fn print(&mut self, what: usize, setup: Setup, preview: bool, window: &mut Window, cx: &mut Context<Self>) {
-        for (key, value) in setup.settings() {
-            if self.report(self.db.set_setting(key, &value), window, cx).is_none() {
-                return;
-            }
+        // One commit for the five settings.
+        let settings = setup.settings();
+        let saved = self.db.in_transaction(|| settings.iter().try_for_each(|(key, value)| self.db.set_setting(key, value)));
+        if self.report(saved, window, cx).is_none() {
+            return;
         }
         let Some((title, paras, columns)) = self.print_document(what, &setup, cx) else {
             let note = Notification::warning(t!("There's nothing to print for that."));
@@ -211,7 +212,17 @@ impl Operator {
     fn print_document(&self, what: usize, setup: &Setup, cx: &App) -> Option<(String, Vec<Para>, usize)> {
         let service = self.services.iter().find(|s| Some(s.0) == self.service_id);
         let name = service.map_or(String::new(), |s| s.1.clone());
-        let song = |id| self.db.song(id).inspect_err(|e| log::error!("{e:#}")).ok().flatten();
+        // The service's songs in one read.
+        let ids: Vec<i64> = self
+            .service
+            .iter()
+            .filter_map(|e| if let Item::Song { song_id, .. } = e.item { Some(song_id) } else { None })
+            .collect();
+        let songs = match what {
+            RUN_SHEET | SERVICE_LYRICS => self.db.songs(&ids).inspect_err(|e| log::error!("{e:#}")).unwrap_or_default(),
+            _ => Default::default(),
+        };
+        let song = |id| songs.get(&id).cloned();
         let licence = self.prefs.read(cx).ccli_licence.clone();
         let with_copyright = |song: Song| {
             let line = copyright_line(&song, &licence);
