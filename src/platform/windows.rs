@@ -7,6 +7,7 @@ use std::io::{Read as _, Write as _};
 use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _};
 use std::path::Path;
 use windows::Data::Pdf::{PdfDocument, PdfPage, PdfPageRenderOptions};
+use windows::Graphics::Imaging::BitmapEncoder;
 use windows::Storage::StorageFile;
 use windows::Storage::Streams::{DataReader, InMemoryRandomAccessStream};
 use windows::UI::Color;
@@ -669,15 +670,16 @@ fn render_at(page: &PdfPage, w: u32, h: u32) -> Result<image::RgbaImage> {
     options.SetBackgroundColor(Color { A: 255, R: 255, G: 255, B: 255 })?;
     // The PDF's own colours, even under a high-contrast theme.
     options.SetIsIgnoringHighContrast(true)?;
-    // Rendered as a PNG (the default encoder) into memory, then decoded.
+    // Rendered as a BMP into memory, then read: the default PNG cost a deflate and an inflate a page.
+    options.SetBitmapEncoderId(BitmapEncoder::BmpEncoderId()?)?;
     let stream = InMemoryRandomAccessStream::new()?;
     page.RenderWithOptionsToStreamAsync(&stream, &options)?.join()?;
     let len = u32::try_from(stream.Size()?).context("page image too large")?;
     let reader = DataReader::CreateDataReader(&stream.GetInputStreamAt(0)?)?;
     reader.LoadAsync(len)?.join()?;
-    let mut png = vec![0u8; len as usize];
-    reader.ReadBytes(&mut png)?;
-    Ok(image::load_from_memory_with_format(&png, image::ImageFormat::Png)?.into_rgba8())
+    let mut bmp = vec![0u8; len as usize];
+    reader.ReadBytes(&mut bmp)?;
+    Ok(image::load_from_memory_with_format(&bmp, image::ImageFormat::Bmp)?.into_rgba8())
 }
 
 #[cfg(test)]

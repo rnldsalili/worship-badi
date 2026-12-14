@@ -62,8 +62,10 @@ objc2-core-text = { version = "0.3.2", default-features = false, features = ["st
 # src/video_windows.rs plays video with Media Foundation and Direct3D 11 (mfplat.dll is loaded at run time, not
 # linked); tests/video.rs pumps window messages.
 [target.'cfg(target_os = "windows")'.dependencies]
-# Data_Pdf, Storage_Streams and UI: the media bin's PDF pages through Windows.Data.Pdf (render_pdf).
-windows = { version = "0.62.2", features = ["Wdk_System_SystemServices", "Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_Power", "Win32_System_RemoteDesktop", "Win32_System_SystemInformation", "Win32_System_Time", "Win32_UI_WindowsAndMessaging", "Data_Pdf", "Storage_Streams", "UI", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D10", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Media", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_UI_Shell_PropertiesSystem", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_Shell"] }
+# Data_Pdf, Storage_Streams, Graphics_Imaging and UI: the media bin's PDF pages through Windows.Data.Pdf (render_pdf).
+windows = { version = "0.62.2", features = ["Wdk_System_SystemServices", "Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_Power", "Win32_System_RemoteDesktop", "Win32_System_SystemInformation", "Win32_System_Time", "Win32_UI_WindowsAndMessaging", "Data_Pdf", "Storage_Streams", "Graphics_Imaging", "UI", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D10", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Media", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_UI_Shell_PropertiesSystem", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_Shell"] }
+# render_pdf's pages come as BMPs (GPUI's Windows backend already builds the decoder).
+image = { version = "0.25.10", default-features = false, features = ["bmp"] }
 # The `implement` macro (src/video_windows.rs's media engine callback) names this crate.
 windows-core = "0.62.2"
 # Already in the tree via GPUI: the HWND behind a GPUI window, for the output and capture window tweaks
