@@ -6,7 +6,7 @@
 (function () {
   'use strict';
   var R = window.Remote, t = R.t, el = R.el;
-  var STORE = 'worship-badi-passages', TO_END = 4294967295, KEEP = 12, WAIT = 120;
+  var STORE = 'worship-badi-passages', TO_END = 4294967295, KEEP = 12, WAIT = 30;
   var nodes = {}, bible = null, books = [], booksOf = null;
   /* What the list shows: 'home' (pinned and recent), 'result', 'translations', 'books' or 'chapters' (of `picked`). */
   var mode = 'home', picked = null, result = null, asked = 0, timer = null;

@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   var R = window.Remote, t = R.t, el = R.el;
-  var WAIT = 120;
+  var WAIT = 30;
   var nodes = {}, songs = null, text = '', open = null, asked = 0, timer = null;
 
   R.tab({ id: 'songs', label: t('Songs'), build: build, show: function () { find(true); } });
