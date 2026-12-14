@@ -26,8 +26,9 @@ impl CaptionsGroup {
         let opacity = slider(CaptionStyle::OPACITIES, 0.05, s.opacity);
         let on_change = |set: fn(&mut CaptionStyle, f32)| {
             move |_: &mut Self, _: &Entity<SliderState>, e: &SliderEvent, window: &mut Window, cx: &mut Context<Self>| {
-                if let SliderEvent::Change(v) = e {
-                    save(window, cx, |s| set(s, v.start()));
+                match e {
+                    SliderEvent::Change(v) => drag(window, cx, |s| set(s, v.start())),
+                    SliderEvent::Release(_) => _ = report(super::write_held(cx), window, cx),
                 }
             }
         };
@@ -46,11 +47,23 @@ fn save(window: &mut Window, cx: &mut App, f: impl FnOnce(&mut CaptionStyle)) {
     f(&mut s);
     let json = serde_json::to_string(&s).unwrap_or_default();
     if report(db.set_setting("captions", &json), window, cx).is_some() {
-        prefs.update(cx, |p, cx| {
-            p.captions = s;
-            cx.notify();
-        });
+        share(s, cx);
     }
+}
+
+/// `save` while a slider moves: shared at once, saved when the drag ends or pauses.
+fn drag(window: &mut Window, cx: &mut App, f: impl FnOnce(&mut CaptionStyle)) {
+    let mut s = library(cx).1.read(cx).captions;
+    f(&mut s);
+    super::hold(super::Unsaved::Captions, window, cx);
+    share(s, cx);
+}
+
+fn share(s: CaptionStyle, cx: &mut App) {
+    library(cx).1.update(cx, |p, cx| {
+        p.captions = s;
+        cx.notify();
+    });
 }
 
 impl Render for CaptionsGroup {

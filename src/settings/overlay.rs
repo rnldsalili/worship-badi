@@ -29,8 +29,9 @@ impl OverlayGroup {
         let opacity = slider(Overlay::OPACITIES, 0.05, o.opacity);
         let on_change = |set: fn(&mut Overlay, f32)| {
             move |_: &mut Self, _: &Entity<SliderState>, e: &SliderEvent, window: &mut Window, cx: &mut Context<Self>| {
-                if let SliderEvent::Change(v) = e {
-                    save(window, cx, |o| set(o, v.start()));
+                match e {
+                    SliderEvent::Change(v) => drag(window, cx, |o| set(o, v.start())),
+                    SliderEvent::Release(_) => _ = report(super::write_held(cx), window, cx),
                 }
             }
         };
@@ -74,11 +75,23 @@ fn save(window: &mut Window, cx: &mut App, f: impl FnOnce(&mut Overlay)) {
     let mut o = prefs.read(cx).overlay.clone();
     f(&mut o);
     if report(db.set_setting("overlay", &o.to_setting()), window, cx).is_some() {
-        prefs.update(cx, |p, cx| {
-            p.overlay = o;
-            cx.notify();
-        });
+        share(o, cx);
     }
+}
+
+/// `save` while a slider moves: shared at once, saved when the drag ends or pauses.
+fn drag(window: &mut Window, cx: &mut App, f: impl FnOnce(&mut Overlay)) {
+    let mut o = library(cx).1.read(cx).overlay.clone();
+    f(&mut o);
+    super::hold(super::Unsaved::Overlay, window, cx);
+    share(o, cx);
+}
+
+fn share(o: Overlay, cx: &mut App) {
+    library(cx).1.update(cx, |p, cx| {
+        p.overlay = o;
+        cx.notify();
+    });
 }
 
 impl Render for OverlayGroup {

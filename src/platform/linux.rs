@@ -22,6 +22,16 @@ pub const PRINT: bool = true;
 /// The family hand-outs print in; cosmic-text falls back through the installed fonts without it.
 pub const UI_FONT_FAMILY: &str = "Noto Sans";
 
+/// `UI_FONT_FAMILY`'s regular, bold, italic and bold italic files, from the first of the folders distributions put
+/// them in that has the regular one: a print reads only these until it needs a glyph they lack. Empty when none has.
+pub fn print_font_files() -> Vec<std::path::PathBuf> {
+    let dirs =
+        ["/usr/share/fonts/truetype/noto", "/usr/share/fonts/noto", "/usr/share/fonts/google-noto", "/usr/share/fonts/opentype/noto"];
+    let faces = ["NotoSans-Regular.ttf", "NotoSans-Bold.ttf", "NotoSans-Italic.ttf", "NotoSans-BoldItalic.ttf"];
+    let Some(dir) = dirs.iter().map(std::path::Path::new).find(|d| d.join(faces[0]).is_file()) else { return vec![] };
+    faces.map(|f| dir.join(f)).into_iter().filter(|p| p.is_file()).collect()
+}
+
 /// Whether videos and audio play: GStreamer and its base plugins load (once, on the first call).
 pub fn video_plays() -> bool {
     VIDEO && crate::video::available()

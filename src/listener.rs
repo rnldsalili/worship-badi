@@ -2,6 +2,7 @@
 //! sixteen", "First Corinthians 13:4-7") and the queue the operator loads them from. Pure and
 //! tested; the speech session and the Listen tab are in `operator/listener.rs`. Nothing here is stored: the queue lives in memory for the session.
 use crate::bible::{ALIASES, Book, Reference, STANDARD_BOOKS};
+use std::collections::HashMap;
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
@@ -54,7 +55,14 @@ struct Token {
 /// Words, digit runs, ":" and dashes of `text`; other punctuation only separates.
 fn tokens(text: &str) -> Vec<Token> {
     let mut out = Vec::new();
-    let mut stop = false;
+    tokenize(text, 0, false, &mut out);
+    out
+}
+
+/// Appends `tokens` of `text` to `out`, their spans moved by `base`; `stop`: a sentence ended before `text`.
+/// Returns whether one ended after its last token.
+fn tokenize(text: &str, base: usize, mut stop: bool, out: &mut Vec<Token>) -> bool {
+    let first = out.len();
     let mut chars = text.char_indices().peekable();
     while let Some((at, c)) = chars.next() {
         if c.is_alphanumeric() {
@@ -81,7 +89,10 @@ fn tokens(text: &str) -> Vec<Token> {
             stop = true;
         }
     }
-    out
+    for t in &mut out[first..] {
+        t.span = t.span.start + base..t.span.end + base;
+    }
+    stop
 }
 
 /// The word at `i`, unless a sentence ended before it.
@@ -134,8 +145,19 @@ fn ordinal(word: &str) -> Option<u32> {
 }
 
 /// Book names to look for, as words: the app's English names, `ALIASES`, common recognizer
-/// spellings and the names in the Bible tab's translation. Longest first, so "1 John" wins.
-pub struct BookNames(Vec<(Vec<String>, u32)>);
+/// spellings and the names in the Bible tab's translation. By first word (`first_key`), so a word
+/// no name starts with is passed over at once; longest first, so "1 John" wins.
+pub struct BookNames(HashMap<String, Vec<(Vec<String>, u32)>>);
+
+/// The key a name's first word is filed under: "1", "1st", "first" and "one" are one (`ordinal`).
+fn first_key(word: &str) -> &str {
+    match ordinal(word) {
+        Some(1) => "#1",
+        Some(2) => "#2",
+        Some(3) => "#3",
+        _ => word,
+    }
+}
 
 impl BookNames {
     pub fn new(books: &[Book]) -> Self {
@@ -147,16 +169,19 @@ impl BookNames {
             .filter(|(words, _)| !words.is_empty())
             .collect();
         names.sort_by_key(|(words, _)| std::cmp::Reverse(words.len()));
-        Self(names)
+        let mut by_first: HashMap<String, Vec<(Vec<String>, u32)>> = HashMap::new();
+        for (words, n) in names {
+            by_first.entry(first_key(&words[0]).to_string()).or_default().push((words, n));
+        }
+        Self(by_first)
     }
 
     /// Books whose name starts at `t[i]`, with the index after the name, longest name first.
     fn at<'a>(&'a self, t: &'a [Token], i: usize) -> impl Iterator<Item = (u32, usize)> + 'a {
-        self.0.iter().filter_map(move |(words, n)| {
+        let names = t.get(i).and_then(|first| self.0.get(first_key(&first.word))).map_or(&[][..], Vec::as_slice);
+        names.iter().filter_map(move |(words, n)| {
             let found = t.get(i..i + words.len())?;
-            let same = words.iter().zip(found).enumerate().all(|(k, (w, t))| {
-                (k == 0 || !t.stop) && (*w == t.word || (k == 0 && ordinal(w).is_some() && ordinal(w) == ordinal(&t.word)))
-            });
+            let same = words[1..].iter().zip(&found[1..]).all(|(w, t)| !t.stop && *w == t.word);
             same.then_some((*n, i + words.len()))
         })
     }
@@ -229,12 +254,17 @@ const STOPS: [char; 4] = ['.', '?', '!', ';'];
 /// "John said", "Mark my words" and "Acts of kindness" are not references. A reference followed
 /// by nothing but joining words, with no sentence end after it, is left for a later call: the
 /// speaker may still be saying its verse ("John three…" becoming "John three sixteen").
+#[cfg(test)]
 pub fn detect(text: &str, names: &BookNames) -> Vec<Hit> {
-    let t = tokens(text);
+    detect_in(text, &tokens(text), names)
+}
+
+/// `detect` of `text` split into `t`.
+fn detect_in(text: &str, t: &[Token], names: &BookNames) -> Vec<Hit> {
     let mut hits = Vec::new();
     let mut i = 0;
     while i < t.len() {
-        match names.at(&t, i).find_map(|(book, after)| numbers(&t, after, book)) {
+        match names.at(t, i).find_map(|(book, after)| numbers(t, after, book)) {
             Some((reference, end)) => {
                 let ended = text[t[end - 1].span.end..].contains(STOPS);
                 let growing = !ended && t[end..].iter().all(|t| LINKS.contains(&t.word.as_str()));
@@ -247,6 +277,35 @@ pub fn detect(text: &str, names: &BookNames) -> Vec<Hit> {
         }
     }
     hits
+}
+
+/// The rolling transcript, `previous` (what the request before heard) then `current` (the running one's words),
+/// with `previous` split into tokens once: each word heard splits only `current` again.
+#[derive(Default)]
+pub struct Transcript {
+    previous: String,
+    tokens: Vec<Token>,
+    /// Tokens of `previous`, and whether a sentence ended after its last.
+    kept: usize,
+    stop: bool,
+}
+
+impl Transcript {
+    /// `detect` of `format!("{previous} {current}")`, and that text.
+    pub fn detect(&mut self, previous: &str, current: &str, names: &BookNames) -> (String, Vec<Hit>) {
+        if self.previous != previous {
+            self.previous = previous.to_string();
+            self.tokens.clear();
+            self.stop = tokenize(previous, 0, false, &mut self.tokens);
+            self.kept = self.tokens.len();
+        }
+        self.tokens.truncate(self.kept);
+        // The space between them separates and carries a sentence end on, as in the joined text.
+        tokenize(current, previous.len() + 1, self.stop, &mut self.tokens);
+        let text = format!("{previous} {current}");
+        let hits = detect_in(&text, &self.tokens, names);
+        (text, hits)
+    }
 }
 
 /// The words around `span` in `text`, for a queue row: six before, four after.
@@ -353,6 +412,70 @@ mod tests {
     fn spoken(text: &str) -> Option<u32> {
         let t = tokens(text);
         number(&t, 0).filter(|(_, end)| *end == t.len()).map(|(n, _)| n)
+    }
+
+    /// A sermon's worth of words with references, ordinals and sentence ends, cut into two requests.
+    fn sermon() -> (String, Vec<&'static str>) {
+        let words = [
+            "and", "so", "turn", "with", "me", "to", "John", "three", "sixteen.", "First", "Corinthians", "thirteen",
+            "four", "through", "seven", "says", "one", "John", "four", "eight;", "the", "Song", "of", "Songs", "two",
+            "four", "Romans", "8:28", "and", "second", "Timothy", "3", "16", "then", "Psalm", "one", "hundred",
+            "nineteen", "verse", "a", "hundred", "and", "five!", "1st", "Samuel", "17", "Jude", "3", "Revelations",
+            "21", "Mark", "my", "words", "John", "316", "chapter", "two", "John", "three", "sixteen", "John", "three",
+        ];
+        let previous: Vec<&str> = (0..150).map(|i| words[i % words.len()]).collect();
+        let current = (0..250).map(|i| words[(i * 7 + 3) % words.len()]).collect();
+        (previous.join(" "), current)
+    }
+
+    #[test]
+    fn book_names_by_first_word_find_what_a_scan_of_them_all_found() {
+        let names = BookNames::new(&[Book { number: 43, name: "Juan".into() }, Book { number: 46, name: "1 Corinto".into() }]);
+        // The old lookup: every name, longest first, the first word equal or the same ordinal.
+        let mut all: Vec<&(Vec<String>, u32)> = names.0.values().flatten().collect();
+        all.sort_by_key(|(words, _)| std::cmp::Reverse(words.len()));
+        let scan = |t: &[Token], i: usize| -> Vec<(u32, usize)> {
+            all.iter()
+                .filter_map(|(words, n)| {
+                    let found = t.get(i..i + words.len())?;
+                    let same = words.iter().zip(found).enumerate().all(|(k, (w, t))| {
+                        (k == 0 || !t.stop)
+                            && (*w == t.word || (k == 0 && ordinal(w).is_some() && ordinal(w) == ordinal(&t.word)))
+                    });
+                    same.then_some((*n, i + words.len()))
+                })
+                .collect()
+        };
+        let (previous, current) = sermon();
+        let text = format!("{previous} {} Juan 3:16 primera 1 Corinto 13", current.join(" "));
+        let t = tokens(&text);
+        let mut found = 0;
+        for i in 0..t.len() {
+            let at: Vec<_> = names.at(&t, i).collect();
+            assert_eq!(at, scan(&t, i), "at {i}");
+            found += at.len();
+        }
+        assert!(found > 50, "{found}");
+    }
+
+    #[test]
+    fn a_transcript_detects_as_the_joined_text_does() {
+        let names = BookNames::new(&[]);
+        let (previous, current) = sermon();
+        let mut transcript = Transcript::default();
+        let mut hits = 0;
+        // Word by word, as partial results come; then a new request, whose previous is the last one's tail.
+        for previous in [previous.as_str(), "", "Turn to John"] {
+            for n in 0..=current.len() {
+                let current = current[..n].join(" ");
+                let (text, found) = transcript.detect(previous, &current, &names);
+                let joined = format!("{previous} {current}");
+                assert_eq!(text, joined);
+                assert_eq!(found, detect(&joined, &names), "{previous:?} + {n} words");
+                hits += found.len();
+            }
+        }
+        assert!(hits > 1000, "{hits}");
     }
 
     #[test]

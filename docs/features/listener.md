@@ -31,7 +31,7 @@ While the preacher speaks, the Bible references they say ("John three sixteen", 
 
 ## Detection
 
-- `detect(text, names, done)` runs over previous + current text on every partial result, so a reference spoken across two requests is still found. A partial result redraws the operator only while the Listen tab shows (`on_speech`); captions redraw through `set_layers`. Anything new that shows heard words or the queue elsewhere must notify itself.
+- `Transcript::detect` runs over previous + current text on every partial result (previous is split into words only when it changes; `BookNames` is keyed by a name's first word), so a reference spoken across two requests is still found. A partial result redraws the operator only while the Listen tab shows (`on_speech`); captions redraw through `set_layers`. Anything new that shows heard words or the queue elsewhere must notify itself.
 - Book names: `STANDARD_BOOKS`, `ALIASES` (in [bible.rs](../../src/bible.rs)), `SPOKEN` recognizer spellings and the Bible tab's own names; numbered books also match "1st", "first" and "one" ("one John").
 - **A book needs a chapter number right after it** ("John said", "Mark my words", "Job", "Acts of kindness" are not references), the chapter must exist (`CHAPTERS`) and a reference never runs across a sentence end (`.`, `?`, `!`). One-chapter books are cited by verse ("Jude 3").
 - Grammar: "three sixteen", "chapter 3 verse 16", "3:16", ranges with `-`, *to*, *through*, *and*; numbers in digits or words up to 176 ("one hundred nineteen", "a hundred and five", "twenty-three"). Three or more digits run together split into chapter and verse, the longest valid chapter first ("John 316" → 3:16).

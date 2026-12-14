@@ -33,6 +33,12 @@ pub const PRINT: bool = true;
 #[cfg(test)]
 pub const UI_FONT_FAMILY: &str = ".SF NS";
 
+/// The portable PDF writer's tests read every installed font here.
+#[cfg(test)]
+pub fn print_font_files() -> Vec<std::path::PathBuf> {
+    vec![]
+}
+
 /// Mac conventions in what the app says: keys as ⌘⇧O (Command Shift O) and Mac words (this Mac,
 /// System Settings, Preview). Off: Ctrl+Shift+O (Control Shift O) and neutral words.
 pub const MAC_CONVENTIONS: bool = true;

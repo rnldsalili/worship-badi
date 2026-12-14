@@ -379,15 +379,24 @@ pub fn import_songs(window: &mut Window, cx: &mut App) {
 /// Adds the songs in `paths` to the library, skipping songs it already has, and reports in
 /// `window`: the import above, and files dropped on the operator window.
 pub fn import_song_files(paths: Vec<std::path::PathBuf>, window: &mut Window, cx: &mut App) {
+    let file = library(cx).0.file();
     window
         .spawn(cx, async move |cx| {
-            let (found, failed) = cx.background_spawn(async move { songfile::read_all(&paths) }).await;
+            // Read and written off this thread, through a connection of its own: the outputs draw on this one.
+            let (added, found, failed) = cx
+                .background_spawn(async move {
+                    let (found, failed) = songfile::read_all(&paths);
+                    let file = file.context("the library isn't a file");
+                    (file.and_then(|f| Db::open(&f)?.add_songs(&found)), found.len(), failed)
+                })
+                .await;
             _ = cx.update(|window, cx| {
                 let (db, prefs) = library(cx);
-                let Some(added) = report(db.add_songs(&found), window, cx) else { return };
+                let Some(added) = report(added, window, cx) else { return };
+                db.wrote_songs();
                 // The operator reloads its song list whenever the prefs change.
                 prefs.update(cx, |_, cx| cx.notify());
-                let summary = songfile::import_summary(added, found.len() - added, &failed);
+                let summary = songfile::import_summary(added, found - added, &failed);
                 let notification = if failed.is_empty() { Notification::success(summary) } else { Notification::warning(summary) };
                 window.push_notification(notification, cx);
             });

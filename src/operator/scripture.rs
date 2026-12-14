@@ -101,18 +101,22 @@ impl Operator {
 
     /// Imports the Bible file at `path` and selects it: the menu's import, and a dropped file.
     pub(super) fn import_bible_file(&mut self, path: std::path::PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let file = self.db.file();
         cx.spawn_in(window, async move |this, cx| {
-            let parsed = cx
-                .background_spawn(async move { bible::read_bible(&path) })
+            // Read and written off this thread, through a connection of its own: the outputs draw on this one.
+            let imported = cx
+                .background_spawn(async move {
+                    let parsed = bible::read_bible(&path)?;
+                    let db = crate::db::Db::open(&file.ok_or_else(|| anyhow::anyhow!("the library isn't a file"))?)?;
+                    anyhow::Ok((db.import_bible(&parsed)?, parsed.name, parsed.verses.len()))
+                })
                 .await;
             _ = this.update_in(cx, |this, window, cx| {
-                let Some(parsed) = this.report(parsed, window, cx) else { return };
-                let Some(id) = this.report(this.db.import_bible(&parsed), window, cx) else { return };
-                let verses = parsed.verses.len();
+                let Some((id, name, verses)) = this.report(imported, window, cx) else { return };
                 window.push_notification(
                     Notification::success(match verses {
-                        1 => t!("Imported %{name} (1 verse)", name = parsed.name),
-                        n => t!("Imported %{name} (%{count} verses)", name = parsed.name, count = n),
+                        1 => t!("Imported %{name} (1 verse)", name = name),
+                        n => t!("Imported %{name} (%{count} verses)", name = name, count = n),
                     }),
                     cx,
                 );
