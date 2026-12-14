@@ -183,6 +183,27 @@ fn main() {
     println!("video: ok");
 }
 
+/// The still thumbnails and NEXT show: the first frame, fitting the size asked, its shape kept, never enlarged, in
+/// RGBA order, with no player left open. A file that isn't a video has none.
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+fn stills(dir: &Path, clip: &Path, garbage: &Path) {
+    let made = Instant::now();
+    let still = video::poster(clip, (160, 160)).unwrap();
+    println!("video: still made in {:?}", made.elapsed());
+    assert_eq!(still.dimensions(), (160, 90));
+    // testsrc's first frame is colour bars, not black.
+    assert!(still.pixels().filter(|p| p.0[..3].iter().any(|&c| c > 100)).count() > 160 * 90 / 2, "a dark still");
+    assert!(still.pixels().all(|p| p.0[3] == 255), "a see-through still");
+    assert_eq!(video::poster(clip, (960, 540)).unwrap().dimensions(), (320, 180), "a still bigger than the video");
+    // Red stays red: the frame's BGRA bytes come out as RGBA.
+    let red = make_clip(dir, "red.mp4", "color=c=red:size=320x180:rate=30", &["-pix_fmt", "yuv420p"]).unwrap();
+    let [r, g, b, _] = video::poster(&red, (32, 18)).unwrap().get_pixel(16, 9).0;
+    assert!(r > 200 && g < 60 && b < 60, "a red frame's still is {r},{g},{b}");
+    let bad = video::poster(garbage, (160, 90));
+    println!("video: a still of {} fails: {:?}", garbage.display(), bad.as_ref().map_err(|e| format!("{e:#}")));
+    assert!(bad.is_err(), "a still of a file that isn't a video");
+}
+
 /// Polls every 8 ms (about each frame of a 120 Hz display; the app polls on its windows' frames) for
 /// `time`, calling `each` after every poll, while handling the thread's window messages as GPUI's main loop would.
 #[cfg(target_os = "windows")]
@@ -309,6 +330,7 @@ fn main() {
         println!("video: {} fails: {:?}", bad.display(), failed.as_ref().map_err(|e| format!("{e:#}")));
         assert!(failed.is_err(), "{} should fail", bad.display());
     }
+    stills(&dir, &clip, &garbage);
 
     // Audio files go through the same engine, without a view. Playing needs a sound device, which CI
     // runners lack: there the engine fails the first file and only its length is checked. Whoever runs
@@ -317,6 +339,7 @@ fn main() {
     if let Some(tone) = make_clip(&dir, "tone.m4a", "sine=frequency=440", &quiet) {
         let ms = video::length_ms(&tone).unwrap();
         assert!((900..=1100).contains(&ms), "tone length {ms} ms");
+        assert!(video::poster(&tone, (160, 90)).is_err(), "a still of a file without video");
         match play_to_end(&tone) {
             Ok((audio, took)) => {
                 println!("video: audio played to its end {took:?} after it loaded");
@@ -521,6 +544,7 @@ fn main() {
         println!("video: {} fails: {:?}", bad.display(), failed.as_ref().map_err(|e| format!("{e:#}")));
         assert!(failed.is_err(), "{} should fail", bad.display());
     }
+    stills(&dir, &clip, &garbage);
     loop_transport_stream(&dir);
     no_network(&dir);
     fewer_plugins(&dir, &clip);
@@ -532,6 +556,7 @@ fn main() {
     if let Some(tone) = make_clip(&dir, "tone.m4a", "sine=frequency=440", &quiet) {
         let ms = video::length_ms(&tone).unwrap();
         assert!((900..=1100).contains(&ms), "tone length {ms} ms");
+        assert!(video::poster(&tone, (160, 90)).is_err(), "a still of a file without video");
         match play_to_end(&tone) {
             Ok((audio, took)) => {
                 println!("video: audio played to its end {took:?} after it loaded");
