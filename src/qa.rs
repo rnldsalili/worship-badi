@@ -1,6 +1,10 @@
 //! The QA channel: a test driver (an AI agent, a script) runs the real app through two files, the same
 //! way on every system. On only when `WORSHIP_BADI_QA` names an existing folder; unset, the app never
 //! starts a timer or touches a file for it. Use a scratch library with it (`WORSHIP_BADI_DB`).
+//! With it on, the app does not bring itself to the front at launch (`main`), so a suite can run while someone
+//! works on the same machine, unless `WORSHIP_BADI_QA_FRONT` is set (to anything). Commands, keys and the state
+//! work either way; but macOS stops drawing a window another app's window covers (output and stage windows
+//! went on drawing when tried), so a screenshot of the operator window needs the app in front.
 //!
 //! # Commands in: `<folder>/commands.txt`
 //!
@@ -39,6 +43,10 @@
 //! command only starts shows later: a window opening (`outputs_open`, `stage_open`, `settings_open`),
 //! an import (`songs`), a fade's frames. Wait for the field itself.
 //!
+//! After a `key/`, `type/` or `action/` line the app draws the key window before it counts the line: keys go to
+//! what the frame drawn last holds, and a covered window gets no frames of its own, so without this the first
+//! key of the next line would miss the dialog this line opened.
+//!
 //! | Field | Is |
 //! |---|---|
 //! | `seq`, `bad`, `last_bad` | Lines taken; how many were bad; the last bad line, or null |
@@ -70,6 +78,8 @@ const TICK: Duration = Duration::from_millis(30);
 pub struct Qa {
     dir: PathBuf,
     started: Instant,
+    /// `WORSHIP_BADI_QA_FRONT` is set: come to the front at launch, as without the channel.
+    pub front: bool,
 }
 
 /// The channel, when `WORSHIP_BADI_QA` asks for it. Call first in `main`: `startup_ms` counts from here.
@@ -79,7 +89,7 @@ pub fn from_env() -> Option<Qa> {
         eprintln!("WORSHIP_BADI_QA is not a folder, so the QA channel is off: {}", dir.display());
         return None;
     }
-    Some(Qa { dir, started: Instant::now() })
+    Some(Qa { dir, started: Instant::now(), front: std::env::var_os("WORSHIP_BADI_QA_FRONT").is_some() })
 }
 
 impl Qa {
@@ -111,7 +121,14 @@ impl Qa {
                     if let Some(line) = channel.commands.next_line() {
                         let done = match std::str::from_utf8(&line).ok().map(|text| (text, parse(text, os))) {
                             Some((text, _)) if text.trim().is_empty() => true,
-                            Some((_, Some(command))) => channel.run(command, cx),
+                            Some((_, Some(command))) => {
+                                let keys = matches!(command, Command::Keys(_) | Command::Action(_));
+                                let done = channel.run(command, cx);
+                                if keys {
+                                    channel.draw(cx);
+                                }
+                                done
+                            }
                             _ => false,
                         };
                         if !done {
@@ -259,6 +276,12 @@ impl Channel {
                 open
             }
         }
+    }
+
+    /// Draws the key window now, so the next line's keys go to what this line's keys or action set off (a
+    /// dialog's field, a search's rows): a window covered by another app's gets no frames of its own.
+    fn draw(&mut self, cx: &mut AsyncApp) {
+        cx.update(|cx| _ = self.key_window(cx).update(cx, |_, window, cx| window.draw(cx).clear(cx)));
     }
 
     /// Calls the operator in its window; false when it is gone.

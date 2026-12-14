@@ -83,6 +83,8 @@ pub const APP_ID: &str = "org.worshipbadi.WorshipBadi";
 fn main() -> anyhow::Result<()> {
     // WORSHIP_BADI_QA names a folder: a test driver runs the app through files in it (`qa`). Unset: nothing.
     let qa = qa::from_env();
+    // A driven app stays behind what its user is working in, unless the driver wants it in front.
+    let front = qa.as_ref().is_none_or(|qa| qa.front);
     // WORSHIP_BADI_DB points at another library, e.g. for testing.
     let path = match std::env::var_os("WORSHIP_BADI_DB") {
         Some(p) => p.into(),
@@ -171,7 +173,9 @@ fn main() -> anyhow::Result<()> {
             }
         })
         .detach();
-        cx.activate(true);
+        if front {
+            cx.activate(true);
+        }
     });
     Ok(())
 }

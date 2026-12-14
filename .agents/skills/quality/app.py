@@ -1,0 +1,1312 @@
+#!/usr/bin/env python3
+"""Drive the real Worship Badi app through its QA channel (the protocol: top of src/qa.rs).
+
+Usage, from anywhere in the checkout (`python -I` on Windows); how to use it: E2E.md beside this file.
+    python3 -I .agents/skills/quality/app.py start [--release] [--library PATH] [--seed NAMES]
+    python3 -I .agents/skills/quality/app.py send LINE [LINE…] [--wait FIELD=VALUE…] [--timeout S]
+    python3 -I .agents/skills/quality/app.py state [FIELD…] | wait FIELD=VALUE… | shot [WINDOW] | stop [--keep]
+    python3 -I .agents/skills/quality/app.py e2e [--only NAME…] | measure | selftest
+Every command but e2e, measure and selftest takes --session NAME. As a library: App, suite_e2e, suite_app.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import signal
+import sqlite3
+import statistics
+import struct
+import subprocess
+import sys
+import time
+import zipfile
+import zlib
+from pathlib import Path
+
+# .agents/skills/quality/app.py -> checkout root (also via harness symlinks)
+ROOT = Path(__file__).resolve().parents[3]
+# Session files, scratch folders, the template library and logs: all under cargo's ignored target/.
+HOME = ROOT / 'target' / 'qa' / 'app'
+# Fields that change on their own (frames drawn) or with every line: left out of a diff.
+NOISE = ('seq', 'output_renders', 'transition_frames', 'transition_ms', 'transition_max_gap_ms')
+# Window titles, which `shot` picks by. The driver starts the app in English (`ui_language`).
+TITLES = {'operator': 'Worship Badi', 'settings': 'Settings', 'stage': 'Stage display', 'output': 'QA Output'}
+# The `window` seed: one output in an ordinary window, so it opens without a second display (src/outputs.rs).
+WINDOW_OUTPUT = json.dumps([{'name': TITLES['output'], 'target': 'window', 'enabled': True, 'look': 'Full'}])
+
+
+class QaError(Exception):
+    """The driver or the app failed; the message is what to print."""
+
+
+# ---- per-OS: each is one small function ------------------------------------------------------
+
+
+def detached() -> dict:
+    """Popen arguments for a process that outlives this one."""
+    if os.name == 'nt':
+        # No console of its own (a child console app would otherwise open one) and no Ctrl+C from ours.
+        return {'creationflags': subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}
+    return {'start_new_session': True}
+
+
+def alive(pid: int) -> bool:
+    if os.name == 'nt':
+        import ctypes  # os.kill(pid, 0) would end the process on Windows
+
+        handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        code = ctypes.c_ulong()
+        ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+        ctypes.windll.kernel32.CloseHandle(handle)
+        return code.value == 259  # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def kill(pid: int) -> None:
+    """Ends one process by pid; never by name (other copies of the app belong to other people)."""
+    try:
+        os.kill(pid, getattr(signal, 'SIGKILL', signal.SIGTERM))  # Windows: TerminateProcess
+    except OSError:
+        pass
+
+
+def usage(pid: int) -> tuple[float, float]:
+    """(CPU seconds used so far, resident memory in MB), read from outside the process."""
+    if os.name == 'nt':
+        script = f'$p = Get-Process -Id {pid}; "$($p.TotalProcessorTime.TotalSeconds) $($p.WorkingSet64)"'
+        cpu, rss = run(['powershell', '-NoProfile', '-Command', script]).replace(',', '.').split()
+        return float(cpu), int(rss) / 2**20
+    if sys.platform.startswith('linux'):
+        # ps there counts CPU in whole seconds. /proc/<pid>/stat after the name: utime and stime are its 12th
+        # and 13th numbers (clock ticks), rss its 22nd (pages).
+        stat = Path(f'/proc/{pid}/stat').read_text(encoding='utf-8').rpartition(')')[2].split()
+        ticks, pages = int(stat[11]) + int(stat[12]), int(stat[21])
+        return ticks / os.sysconf('SC_CLK_TCK'), pages * os.sysconf('SC_PAGE_SIZE') / 2**20
+    rss, cpu = run(['ps', '-o', 'rss=,time=', '-p', str(pid)]).split()  # macOS: KB, and hundredths of a second
+    return cpu_seconds(cpu), int(rss) / 1024
+
+
+def windows(pid: int) -> list[dict]:
+    """The app's windows as {id, title, x, y, w, h}, on macOS also `hidden` (why it may not be drawn, or
+    None); raises QaError saying what is missing."""
+    if sys.platform == 'darwin':
+        script = (
+            "ObjC.import('CoreGraphics');"
+            'const list = on => ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(on, 0))).filter(w => w.kCGWindowLayer == 0);'
+            # On screen, front to back: the name of another app's window in front of all of `b`, if any.
+            'const front = list(1), box = w => w.kCGWindowBounds;'
+            'const over = (a, b) => a.X <= b.X && a.Y <= b.Y && a.X + a.Width >= b.X + b.Width && a.Y + a.Height >= b.Y + b.Height;'
+            f'const cover = w => {{ const i = front.findIndex(o => o.kCGWindowNumber == w.kCGWindowNumber);'
+            f' const c = front.slice(0, i < 0 ? 0 : i).find(o => o.kCGWindowOwnerPID != {pid} && over(box(o), box(w)));'
+            ' return i < 0 ? "not on screen" : c ? "covered by " + c.kCGWindowOwnerName : null; };'
+            f'JSON.stringify(list(0).filter(w => w.kCGWindowOwnerPID == {pid}).map(w => ('
+            '{id: w.kCGWindowNumber, title: w.kCGWindowName === undefined ? null : w.kCGWindowName,'
+            ' x: box(w).X, y: box(w).Y, w: box(w).Width, h: box(w).Height, hidden: cover(w)})))'
+        )
+        found = json.loads(run(['osascript', '-l', 'JavaScript', '-e', script]))
+        # macOS hides other apps' window titles from a process without the permission.
+        if found and all(w['title'] is None for w in found):
+            raise QaError(
+                'no Screen Recording permission: allow the terminal or agent app that runs this in '
+                'System Settings > Privacy & Security > Screen & System Audio Recording, then restart it'
+            )
+        return found
+    if os.name == 'nt':
+        return json.loads(run(['powershell', '-NoProfile', '-Command', WINDOWS_LIST.replace('PID', str(pid))]) or '[]')
+    if shutil.which('hyprctl'):
+        clients = json.loads(run(['hyprctl', 'clients', '-j']))
+        return [
+            {'id': c['address'], 'title': c['title'], 'x': c['at'][0], 'y': c['at'][1], 'w': c['size'][0], 'h': c['size'][1]}
+            for c in clients
+            if c['pid'] == pid
+        ]
+    if shutil.which('xdotool'):
+        ids = run(['xdotool', 'search', '--onlyvisible', '--pid', str(pid)]).split()
+        return [{'id': i, 'title': run(['xdotool', 'getwindowname', i]).strip(), 'x': 0, 'y': 0, 'w': 0, 'h': 0} for i in ids]
+    raise QaError('no way to list windows here: needs hyprctl (Hyprland) or xdotool (X11)')
+
+
+def capture(window: dict, out: Path) -> None:
+    """Writes a PNG of one window."""
+    if sys.platform == 'darwin':
+        run(['screencapture', '-x', '-o', '-l', str(window['id']), str(out)])  # no sound, no shadow
+    elif os.name == 'nt':
+        script = WINDOWS_SHOT.replace('HWND', str(window['id'])).replace('OUT', str(out).replace("'", "''"))
+        run(['powershell', '-NoProfile', '-Command', script])
+    elif shutil.which('grim') and shutil.which('hyprctl'):
+        # shortcut: grim copies that part of the screen, so the window must be visible on the active workspace.
+        run(['grim', '-g', f"{window['x']},{window['y']} {window['w']}x{window['h']}", str(out)])
+    elif shutil.which('import'):
+        run(['import', '-window', str(window['id']), str(out)])  # ImageMagick, X11
+    else:
+        raise QaError('no screenshot tool here: needs grim (Wayland, with hyprctl) or ImageMagick import (X11)')
+    if not out.is_file() or out.stat().st_size == 0:
+        raise QaError(f'the screenshot tool wrote nothing to {out}')
+
+
+# PowerShell for Windows (unverified: E2E.md). EnumWindows by pid; PrintWindow with PW_RENDERFULLCONTENT.
+WINDOWS_API = r'''
+Add-Type -ReferencedAssemblies System.Drawing @"
+using System; using System.Text; using System.Runtime.InteropServices; using System.Collections.Generic;
+public static class Wb {
+  public delegate bool Each(IntPtr h, IntPtr l);
+  [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L, T, R, B; }
+  [DllImport("user32.dll")] public static extern bool EnumWindows(Each e, IntPtr l);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r);
+  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+  public static List<object[]> Of(uint pid) {
+    var found = new List<object[]>();
+    EnumWindows((h, l) => {
+      uint p; GetWindowThreadProcessId(h, out p);
+      if (p == pid && IsWindowVisible(h)) {
+        var s = new StringBuilder(512); GetWindowText(h, s, 512); Rect r; GetWindowRect(h, out r);
+        found.Add(new object[] { h.ToInt64(), s.ToString(), r.L, r.T, r.R - r.L, r.B - r.T });
+      }
+      return true;
+    }, IntPtr.Zero);
+    return found;
+  }
+}
+"@
+'''
+WINDOWS_LIST = WINDOWS_API + r'''
+$rows = @([Wb]::Of(PID) | ForEach-Object { @{ id = $_[0]; title = $_[1]; x = $_[2]; y = $_[3]; w = $_[4]; h = $_[5] } })
+ConvertTo-Json -Compress -InputObject $rows
+'''
+WINDOWS_SHOT = WINDOWS_API + r'''
+Add-Type -AssemblyName System.Drawing
+$h = [IntPtr]HWND; $r = New-Object Wb+Rect; [void][Wb]::GetWindowRect($h, [ref]$r)
+$bmp = New-Object System.Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
+$g = [System.Drawing.Graphics]::FromImage($bmp); $dc = $g.GetHdc()
+[void][Wb]::PrintWindow($h, $dc, 2); $g.ReleaseHdc($dc); $g.Dispose()
+$bmp.Save('OUT', [System.Drawing.Imaging.ImageFormat]::Png)
+'''
+
+
+def run(command: list[str], timeout: float = 30) -> str:
+    """A helper tool's stdout; QaError with its stderr when it fails."""
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise QaError(f'{command[0]}: {e}') from None
+    if done.returncode:
+        raise QaError(f'{command[0]} failed ({done.returncode}): {done.stderr.strip()[:300]}')
+    return done.stdout
+
+
+# ---- pure helpers (covered by `selftest`) ------------------------------------------------------
+
+
+def cpu_seconds(text: str) -> float:
+    """ps's `time`: [[dd-]hh:]mm:ss[.cc]."""
+    days, _, clock = text.strip().rpartition('-')
+    seconds = 0.0
+    for part in clock.split(':'):
+        seconds = seconds * 60 + float(part)
+    return seconds + 86400 * int(days or 0)
+
+
+def show(value) -> str:
+    """A state value on one short line."""
+    text = json.dumps(value, ensure_ascii=False)
+    return text if len(text) <= 160 else text[:157] + '…' + text[0] * (text[0] == '"')
+
+
+def diff(before: dict, after: dict, noise: tuple = NOISE) -> list[str]:
+    """`field: old -> new` for every field that differs, in the state's order."""
+    return [f'{k}: {show(before.get(k))} -> {show(v)}' for k, v in after.items() if k not in noise and before.get(k) != v]
+
+
+def parse_condition(text: str) -> tuple[str, bool, object]:
+    """`field=value` or `field!=value` as (field, equal, value); the value is JSON when it parses, else text."""
+    field, sep, value = text.partition('=')
+    equal = not field.endswith('!')
+    field = field.rstrip('!').strip()
+    if not sep or not field:
+        raise QaError(f'not FIELD=VALUE or FIELD!=VALUE: {text}')
+    try:
+        return field, equal, json.loads(value)
+    except ValueError:
+        return field, equal, value
+
+
+def unmet(conditions: list[tuple[str, bool, object]], state: dict) -> list[str]:
+    """The conditions `state` does not meet, as `field: expected X, is Y`."""
+    out = []
+    for field, equal, value in conditions:
+        if field not in state:
+            raise QaError(f'no state field `{field}`; the fields: {" ".join(state)}')
+        if (state[field] == value) != equal:
+            out.append(f'{field}: expected {"" if equal else "not "}{show(value)}, is {show(state[field])}')
+    return out
+
+
+def conditions_of(expect: dict) -> list[tuple[str, bool, object]]:
+    return [(field, True, value) for field, value in expect.items()]
+
+
+def short(path: Path) -> str:
+    """A path as the suites print it: from the checkout root, with forward slashes."""
+    return Path(path).relative_to(ROOT).as_posix()
+
+
+def new_lines(path: Path, mark: int) -> list[str]:
+    """What a log gained after its first `mark` bytes."""
+    try:
+        with open(path, 'rb') as f:
+            f.seek(mark)
+            return f.read().decode('utf-8', 'replace').splitlines()
+    except OSError:
+        return []
+
+
+def pick_window(found: list[dict], which: str, title: str | None = None) -> dict:
+    wanted = title or TITLES[which]
+    exact = [w for w in found if w['title'] == wanted] or [w for w in found if wanted.lower() in (w['title'] or '').lower()]
+    if not exact:
+        titles = ', '.join(repr(w['title']) for w in found) or 'none'
+        raise QaError(f'no window titled {wanted!r} (is it open? `state {which}s_open`…); the app\'s windows: {titles}')
+    return max(exact, key=lambda w: w['w'] * w['h'])
+
+
+def png_size(path: Path) -> tuple[int, int]:
+    with open(path, 'rb') as f:
+        return struct.unpack('>II', f.read(24)[16:24])
+
+
+def png(width: int, height: int, rgb: tuple[int, int, int]) -> bytes:
+    """A plain one-colour PNG, for the media seed."""
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
+
+    rows = (b'\0' + bytes(rgb) * width) * height
+    header = struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)
+    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', header) + chunk(b'IDAT', zlib.compress(rows)) + chunk(b'IEND', b'')
+
+
+# ---- the driver ----------------------------------------------------------------------------------
+
+
+def build(release: bool = False) -> Path:
+    """The app's binary, built first when cargo finds it missing or stale; cargo's output goes to a log."""
+    exe = ROOT / 'target' / ('release' if release else 'debug') / ('worship-badi' + ('.exe' if os.name == 'nt' else ''))
+    cargo = shutil.which('cargo')
+    if cargo:
+        HOME.mkdir(parents=True, exist_ok=True)
+        log = HOME / f'build-{exe.parent.name}.log'
+        with open(log, 'wb') as out:
+            code = subprocess.call([cargo, 'build'] + ['--release'] * release, cwd=ROOT, stdout=out, stderr=subprocess.STDOUT)
+        if code:
+            raise QaError(f'cargo build failed ({code}): {log} (on Windows a running session locks the .exe: stop it first)')
+    if not exe.is_file():
+        raise QaError(f'no binary at {exe} and no cargo on the PATH')
+    return exe
+
+
+def template(exe: Path) -> Path:
+    """An empty library made by the app's own migrations, kept until the binary changes: a copy of it
+    takes settings (sqlite3) before a launch, with no launch-quit-relaunch."""
+    stat = exe.stat()
+    stamp = f'{stat.st_mtime_ns} {stat.st_size}'
+    db, mark = HOME / f'template-{exe.parent.name}.db', HOME / f'template-{exe.parent.name}.stamp'
+    if not (db.is_file() and mark.is_file() and mark.read_text(encoding='utf-8') == stamp):
+        app = App(HOME / f'template-{exe.parent.name}-{os.getpid()}.d', exe)
+        app.reset()
+        app.launch()
+        app.stop()
+        # backup(): one whole file, whatever the app left in its -wal.
+        tmp = db.with_suffix(f'.{os.getpid()}.tmp')
+        source, target = sqlite3.connect(app.library), sqlite3.connect(tmp)
+        source.backup(target)
+        source.close()
+        target.close()
+        os.replace(tmp, db)
+        mark.write_text(stamp, encoding='utf-8')
+        shutil.rmtree(app.dir, ignore_errors=True)
+    return db
+
+
+class App:
+    """One copy of the app on a scratch library in `dir`, driven through the files in it."""
+
+    def __init__(self, dir: Path, exe: Path, sent: int = 0, pid: int | None = None, marks: dict | None = None):
+        self.dir, self.exe, self.sent, self.pid = Path(dir), Path(exe), sent, pid
+        self.library = self.dir / 'library.db'
+        self.log = self.dir / 'app.log'
+        # Sizes of errors.log and crash.log when the session began: anything after is this session's.
+        self.marks = marks or {}
+        self.proc: subprocess.Popen | None = None
+        self.wall_ms = 0.0
+
+    # -- setting up --
+
+    @classmethod
+    def start(cls, dir: Path, release: bool = False, library: Path | None = None, seed: str = '', detach: bool = False,
+              exe: Path | None = None, front: bool = False) -> 'App':
+        """A fresh scratch folder, a library (a copy of `library`, else empty in English), the seeds, the app
+        ready: behind the windows of whoever is working on the machine unless `front`."""
+        app = cls(dir, exe or build(release))
+        app.reset()
+        names = [n for part in seed.split(',') for n in SEED_SETS.get(part.strip(), [part.strip()]) if n]
+        unknown = [n for n in names if n not in SEEDS]
+        if unknown:
+            raise QaError(f'no seed {unknown[0]!r}; the seeds: {" ".join([*SEEDS, *SEED_SETS])}')
+        if library:
+            shutil.copy2(library, app.library)
+            if (Path(library).parent / 'media').is_dir():
+                shutil.copytree(Path(library).parent / 'media', app.dir / 'media')
+        else:
+            shutil.copy2(template(app.exe), app.library)
+            app.settings(ui_language='en')
+        for name in names:
+            if SEEDS[name][0]:
+                app.settings(**SEEDS[name][0])
+        app.launch(detach, front)
+        for name in names:
+            if SEEDS[name][1]:
+                SEEDS[name][1](app)
+        return app
+
+    def reset(self) -> None:
+        shutil.rmtree(self.dir, ignore_errors=True)
+        self.dir.mkdir(parents=True)
+        self.marks = {}
+
+    def settings(self, **values: str) -> None:
+        """Writes rows of the `settings` table. Only while the app is not running: it reads them at launch."""
+        db = sqlite3.connect(self.library)
+        with db:
+            db.executemany('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', list(values.items()))
+        db.close()
+
+    def launch(self, detach: bool = False, front: bool = False, timeout: float = 30) -> dict:
+        """Starts the app on this folder's library and waits until it is ready. Also relaunches a stopped one:
+        the commands start again from an empty file, the library and its logs stay."""
+        for name in ('commands.txt', 'state.json', 'exit_code'):
+            (self.dir / name).unlink(missing_ok=True)
+        (self.dir / 'commands.txt').touch()
+        self.sent, self.pid = 0, None
+        env = dict(os.environ, WORSHIP_BADI_QA=str(self.dir), WORSHIP_BADI_DB=str(self.library))
+        env.pop('WORSHIP_BADI_QA_FRONT', None)
+        if front:
+            env['WORSHIP_BADI_QA_FRONT'] = '1'  # it takes the keyboard, and its windows are drawn
+        with open(self.log, 'ab') as log:
+            pipes = {'stdin': subprocess.DEVNULL, 'stdout': log, 'stderr': log, 'cwd': self.dir, 'env': env}
+            started = time.monotonic()
+            if detach:
+                # A supervisor that outlives this call and records the exit code, which only a parent can read.
+                command = [sys.executable, '-I', str(Path(__file__).resolve()), '_supervise', str(self.exe), str(self.dir)]
+                subprocess.Popen(command, **pipes, **detached())
+            else:
+                self.proc = subprocess.Popen([str(self.exe)], **pipes)
+        hint = (
+            f'no state.json after {timeout:g} s: see {self.log}; the app writes it at its window\'s first frame, '
+            'which a window that is never drawn (no display, a locked screen, fully covered) never gets'
+        )
+        state = self._poll(lambda s: s, timeout, hint, started=True)
+        self.wall_ms = (time.monotonic() - started) * 1000
+        self.pid = state['pid']
+        return state
+
+    # -- talking to it --
+
+    def state(self) -> dict | None:
+        """state.json, or None while there is none. It is renamed into place, so a read sees a whole one;
+        a reader that loses the race on Windows tries again."""
+        for _ in range(50):
+            try:
+                return json.loads((self.dir / 'state.json').read_text(encoding='utf-8'))
+            except FileNotFoundError:
+                return None
+            except (OSError, ValueError):
+                time.sleep(0.01)
+        return None
+
+    def exit_code(self) -> int | None:
+        """The exit code once the app has gone; None while it runs (-9 when it is gone without a code)."""
+        if self.proc:
+            return self.proc.poll()
+        try:
+            return int((self.dir / 'exit_code').read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            return None if self.pid is None or alive(self.pid) else -9
+
+    def _poll(self, done, timeout: float, problem, started: bool = False):
+        """The first state `done` accepts. `problem` (text, or a function of the last state) says what was
+        waited for when the time runs out or the app dies."""
+        deadline = time.monotonic() + timeout
+        while True:
+            state = self.state()
+            if state and done(state):
+                return state
+            code = self.exit_code()
+            late = time.monotonic() > deadline
+            if late or (code is not None and (started or self.pid is not None)):
+                why = problem(state) if callable(problem) else problem
+                if code is not None:
+                    why = f'the app exited with code {code} ({self.log}) while waiting: {why}'
+                raise QaError(why)
+            time.sleep(0.01)
+
+    def send(self, *lines: str, wait: dict | list | None = None, timeout: float = 10, allow_bad: bool = False) -> dict:
+        """Appends command lines, waits until the app has taken them (the seq rule) and then for `wait`;
+        returns the state. A line the app counted as bad raises, unless `allow_bad`."""
+        if any('\n' in line for line in lines):
+            raise QaError('a command is one line')
+        before = self.state() or {}
+        with open(self.dir / 'commands.txt', 'a', encoding='utf-8', newline='\n') as f:
+            f.write(''.join(line + '\n' for line in lines))
+        self.sent += len(lines)
+        seq = self.sent
+        state = self._poll(lambda s: s['seq'] >= seq, timeout, lambda s: f'seq never reached {seq} (is {s and s["seq"]}) after {lines}')
+        if state['bad'] > before.get('bad', 0) and not allow_bad:
+            raise QaError(f'the app counted {state["bad"] - before.get("bad", 0)} bad line(s); the last: {state["last_bad"]!r}')
+        return self.wait(wait, timeout) if wait else state
+
+    def wait(self, expect: dict | list, timeout: float = 10) -> dict:
+        """Waits for fields to take values: {field: value}, or parse_condition's tuples."""
+        conditions = conditions_of(expect) if isinstance(expect, dict) else expect
+        return self._poll(lambda s: not unmet(conditions, s), timeout, lambda s: f'after {timeout:g} s ' + '; '.join(unmet(conditions, s or {})))
+
+    def shot(self, which: str = 'operator', out: Path | None = None, title: str | None = None, full: bool = False) -> tuple[Path, str | None]:
+        """A PNG of one of the app's windows, at one pixel per point unless `full` (macOS; elsewhere as
+        captured). Returns its path and, when the picture may be stale, why."""
+        # Not in the scratch folder: `stop` removes that, and a picture is often looked at afterwards.
+        out = Path(out) if out else HOME / 'shots' / f'{which}-{time.strftime("%H%M%S")}.png'
+        out.parent.mkdir(parents=True, exist_ok=True)
+        window = pick_window(windows(self.pid), which, title)
+        capture(window, out)
+        if sys.platform == 'darwin' and not full and png_size(out)[0] > window['w'] > 0:
+            run(['sips', '--resampleWidth', str(int(window['w'])), str(out)])
+        stale = window.get('hidden') and (
+            f'{window["hidden"]}: macOS does not redraw a covered window, so this may show an earlier moment '
+            '(outputs and the stage usually still draw); for a true picture `stop`, then `start --front`'
+        )
+        return out, stale or None
+
+    # -- ending --
+
+    def stop(self, timeout: float = 10) -> dict:
+        """Quits the app (killed by pid only if it will not go). Returns exit_code, killed, and the lines this
+        session added to errors.log and crash.log: a clean run adds none."""
+        killed = False
+        if self.exit_code() is None:
+            with open(self.dir / 'commands.txt', 'a', encoding='utf-8', newline='\n') as f:
+                f.write('quit\n')
+            deadline = time.monotonic() + timeout
+            while self.exit_code() is None and time.monotonic() < deadline:
+                time.sleep(0.01)
+            if self.exit_code() is None and self.pid:
+                kill(self.pid)
+                killed = True
+        if self.proc:
+            try:
+                self.proc.wait(5)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                killed = True
+                self.proc.wait(5)
+        else:
+            # The supervisor writes the code a moment after the app is gone.
+            deadline = time.monotonic() + 3
+            while not (self.dir / 'exit_code').is_file() and time.monotonic() < deadline:
+                time.sleep(0.01)
+        lines = [f'{name}: {line}' for name in ('errors.log', 'crash.log') for line in new_lines(self.dir / name, self.marks.get(name, 0))]
+        return {'exit_code': self.exit_code(), 'killed': killed, 'log_lines': lines}
+
+    # -- kept between CLI calls --
+
+    def save(self, name: str) -> None:
+        data = {'dir': str(self.dir), 'exe': str(self.exe), 'sent': self.sent, 'pid': self.pid, 'marks': self.marks}
+        session_file(name).write_text(json.dumps(data), encoding='utf-8')
+
+    @classmethod
+    def load(cls, name: str) -> 'App':
+        try:
+            data = json.loads(session_file(name).read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            raise QaError(f'no session {name!r}: run `app.py start` first') from None
+        return cls(Path(data['dir']), Path(data['exe']), data['sent'], data['pid'], data['marks'])
+
+
+def session_file(name: str) -> Path:
+    if not name or any(c in name for c in '/\\:. '):
+        raise QaError(f'a session name is one plain word, not {name!r}')
+    return HOME / f'session-{name}.json'
+
+
+def supervise(exe: str, dir: str) -> int:
+    """`start`'s detached child: runs the app as its own child and leaves the exit code beside the library."""
+    code = subprocess.call([exe], cwd=dir)
+    Path(dir, 'exit_code').write_text(str(code), encoding='utf-8')
+    return 0
+
+
+# ---- seeds: a known library through the app's own import paths -----------------------------------
+# Invented or public-domain content only (Amazing Grace 1779, the Doxology 1674, the King James Bible).
+
+SONGS = {
+    'Amazing Grace': (
+        '[Verse 1]\nAmazing grace how sweet the sound\nThat saved a wretch like me\n\n'
+        '[Verse 2]\nTwas grace that taught my heart to fear\nAnd grace my fears relieved\n\n'
+        '[Verse 3]\nThrough many dangers toils and snares\nI have already come'
+    ),
+    'Doxology': '[Verse 1]\nPraise God from whom all blessings flow\nPraise Him all creatures here below',
+    'Lantern Road': '[Verse 1]\nThe lantern road runs to the sea\n\n[Chorus]\nCarry the light and walk with me',
+}
+# (book number, name, chapter, {verse: text}) of the seed Bible "QAV".
+VERSES = [
+    (1, 'Genesis', 1, {1: 'In the beginning God created the heaven and the earth.'}),
+    (19, 'Psalms', 23, {1: 'The LORD is my shepherd; I shall not want.', 2: 'He maketh me to lie down in green pastures.'}),
+    (43, 'John', 3, {16: 'For God so loved the world, that he gave his only begotten Son.',
+                     17: 'For God sent not his Son into the world to condemn the world.'}),
+]
+
+
+def seed_songs(app: App) -> None:
+    folder = app.dir / 'seed' / 'songs'
+    folder.mkdir(parents=True, exist_ok=True)
+    for title, lyrics in SONGS.items():
+        (folder / f'{title}.txt').write_text(f'{title}\n\n{lyrics}\n', encoding='utf-8')
+    app.send(f'import/{folder}', wait={'songs': len(SONGS)})
+
+
+def seed_bible(app: App) -> None:
+    books = ''.join(
+        f'<BIBLEBOOK bnumber="{number}" bname="{name}"><CHAPTER cnumber="{chapter}">'
+        + ''.join(f'<VERS vnumber="{n}">{text}</VERS>' for n, text in verses.items())
+        + '</CHAPTER></BIBLEBOOK>'
+        for number, name, chapter, verses in VERSES
+    )
+    path = app.dir / 'seed' / 'QAV.xml'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f'<?xml version="1.0" encoding="utf-8"?><XMLBIBLE biblename="QAV">{books}</XMLBIBLE>', encoding='utf-8')
+    app.send(f'import/{path}')
+    # No state field counts Bibles: the import is done when a reference loads.
+    deadline = time.monotonic() + 10
+    while app.send('bible/gen 1:1')['slides'] == 0:
+        if time.monotonic() > deadline:
+            raise QaError(f'the seed Bible never loaded: {app.log}')
+        time.sleep(0.05)
+
+
+def seed_service(app: App) -> None:
+    """A service package (docs/features/packages.md): two headers and four items: two songs, one with a
+    translation, a custom slide and a picture."""
+    songs = [
+        {'id': 1, 'title': 'Amazing Grace', 'lyrics': SONGS['Amazing Grace']},
+        {'id': 2, 'title': 'Bilingual Hymn', 'lyrics': '[Verse 1]\nHoly holy holy\nLord God Almighty',
+         'translation': '[Verse 1]\nSanto santo santo\nSeñor Dios Todopoderoso'},
+    ]
+    items = [
+        {'kind': 'header', 'title': 'Worship'},
+        {'kind': 'song', 'song_id': 1, 'title': 'Amazing Grace'},
+        {'kind': 'song', 'song_id': 2, 'title': 'Bilingual Hymn'},
+        {'kind': 'header', 'title': 'Word'},
+        {'kind': 'custom', 'title': 'Welcome', 'text': 'Welcome home\n\nPlease stand', 'theme_id': None},
+        {'kind': 'media', 'ids': [1], 'name': 'QA Picture'},
+    ]
+    media = [{'id': 1, 'name': 'QA Picture', 'kind': 'image', 'file': 'QA Picture.png'}]
+    path = app.dir / 'seed' / 'QA Service.wbservice'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, 'w') as z:
+        z.writestr('manifest.json', json.dumps({'format': 1, 'app_version': '0.0.0', 'exported': '2026-01-01T00:00:00'}))
+        z.writestr('service.json', json.dumps({'name': 'QA Service', 'items': items, 'songs': songs, 'media': media}))
+        z.writestr('media/QA Picture.png', png(64, 36, (200, 60, 40)))
+    app.send(f'import/{path}', wait={'service_items': len(items) - 2})
+
+
+# name -> (settings written before the launch, what to do once the app is ready)
+SEEDS: dict = {
+    'window': ({'outputs': WINDOW_OUTPUT}, None),
+    'songs': (None, seed_songs),
+    'bible': (None, seed_bible),
+    'service': (None, seed_service),
+    'logo': ({'logo_theme': '1'}, None),
+}
+SEED_SETS = {'all': ['window', 'logo', 'songs', 'bible', 'service']}
+
+
+
+# ---- the scripted suite --------------------------------------------------------------------------
+
+
+class Failed(Exception):
+    """A scenario's step did not leave the state it should."""
+
+
+class Run:
+    """One scenario: its own app on a fresh scratch library, and steps that assert on the state."""
+
+    def __init__(self, name: str, exe: Path):
+        self.name, self.exe = name, exe
+        self.dir = HOME / f'e2e-{name}.d'
+        self.app: App | None = None
+        self.step = 'start'
+        # Pieces of the errors.log lines this scenario causes on purpose; any other new line fails it.
+        self.expected_log: list[str] = []
+
+    def start(self, seed: str = '') -> App:
+        self.app = App.start(self.dir, seed=seed, exe=self.exe)
+        return self.app
+
+    def do(self, *lines: str, wait: dict | None = None, allow_bad: bool = False, **expect) -> dict:
+        """Sends lines, waits (the seq rule, then `wait`), and asserts `expect` on the state."""
+        self.step = ' | '.join(lines)
+        state = self.app.send(*lines, wait=wait, allow_bad=allow_bad)
+        self.expect(state, **expect)
+        return state
+
+    def expect(self, state: dict | None = None, **expect) -> None:
+        wrong = unmet(conditions_of(expect), state or self.app.state())
+        if wrong:
+            raise Failed('; '.join(wrong))
+
+    def check(self, ok: bool, problem: str) -> None:
+        if not ok:
+            raise Failed(problem)
+
+    def finish(self) -> list[str]:
+        """Stops the app; what was wrong with how it ended."""
+        if not self.app:
+            return []
+        result = self.app.stop()
+        wrong = []
+        if result['killed']:
+            wrong.append('the app would not quit and was killed')
+        elif result['exit_code'] != 0:
+            wrong.append(f'exit code {result["exit_code"]}')
+        surprises = [line for line in result['log_lines'] if not any(piece in line for piece in self.expected_log)]
+        if surprises:
+            wrong.append(f'{len(surprises)} new log line(s): ' + ' / '.join(line[:160] for line in surprises[:3]))
+        for piece in self.expected_log:
+            if not any(piece in line for line in result['log_lines']):
+                wrong.append(f'errors.log never said {piece!r}')
+        return wrong
+
+
+VERSE = ['Amazing grace how sweet the sound\nThat saved a wretch like me',
+         'Twas grace that taught my heart to fear\nAnd grace my fears relieved',
+         'Through many dangers toils and snares\nI have already come']
+DOXOLOGY = 'Praise God from whom all blessings flow\nPraise Him all creatures here below'
+
+
+def s_song_slides(t: Run) -> None:
+    """Imported songs: cueing shows nothing; next, previous, first and last move the live slide."""
+    t.start('songs')
+    t.expect(songs=3, tab='songs', live_ix=None, text='')
+    t.do('song/Amazing Grace', item_title='Amazing Grace', slides=3, cue_ix=0, live_ix=None, text='')
+    t.do('next', live_ix=0, cue_ix=None, text=VERSE[0], theme_name='Default')
+    t.do('next', live_ix=1, text=VERSE[1])
+    t.do('previous', live_ix=0, text=VERSE[0])
+    t.do('previous', live_ix=0, text=VERSE[0])
+    t.do('last', live_ix=2, text=VERSE[2])
+    t.do('next', live_ix=2, text=VERSE[2], item_title='Amazing Grace')
+    t.do('first', live_ix=0, text=VERSE[0])
+    t.do('song/doxology', item_title='Doxology', cue_ix=0, live_ix=None, text=VERSE[0])
+    t.do('next', live_ix=0, text=DOXOLOGY)
+
+
+def s_slide_keys(t: Run) -> None:
+    """Typed keys with no field focused are the slide keys: a section letter, a verse number, `.` for Black."""
+    t.start('songs')
+    t.do('song/Lantern Road', slides=2, cue_ix=0)
+    t.do('type/c', live_ix=1, text='Carry the light and walk with me')
+    t.do('type/1', live_ix=0, text='The lantern road runs to the sea')
+    t.do('type/.', black=True)
+    t.do('type/.', black=False)
+    t.do('key/right', live_ix=1)
+    t.do('key/left', live_ix=0)
+    t.do('key/escape', cleared=True, text='')
+
+
+def s_black_clear(t: Run) -> None:
+    """Black keeps the slide under it; Clear takes the text off and puts it back; Clear all clears every group."""
+    t.start('songs')
+    t.do('song/Amazing Grace', 'next', text=VERSE[0], black=False, cleared=False)
+    t.do('black', black=True, text=VERSE[0], live_ix=0)
+    t.do('next', black=True, live_ix=1, text=VERSE[1])
+    t.do('black', black=False, text=VERSE[1])
+    t.do('clear', cleared=True, text='', live_ix=1)
+    t.do('clear', cleared=False, text=VERSE[1])
+    t.do('clearall', cleared=True, text='', hide_background=True, message=None, overlay=False, captions=False)
+    t.do('clear', cleared=False, text=VERSE[1], hide_background=True)
+    t.do('clearall', cleared=True, text='')
+    # Next from a cleared screen shows the same slide again, then moves on.
+    t.do('next', cleared=False, live_ix=1, text=VERSE[1])
+    t.do('next', live_ix=2, text=VERSE[2])
+
+
+def s_bible_passage(t: Run) -> None:
+    """A reference loads its chapter cued at the verse; live, the caption is the reference and translation."""
+    t.start('bible')
+    t.do('bible/jn 3:16', item_title='John 3', slides=2, cue_ix=0, live_ix=None, caption='')
+    t.do('next', live_ix=0, caption='John 3:16 (QAV)', text='For God so loved the world, that he gave his only begotten Son.')
+    t.do('next', live_ix=1, caption='John 3:17 (QAV)')
+    t.do('bible/ps 23:2', item_title='Psalms 23', cue_ix=1, live_ix=None, caption='John 3:17 (QAV)')
+    t.do('next', live_ix=1, caption='Psalms 23:2 (QAV)', text='He maketh me to lie down in green pastures.', second_text=None)
+    t.expected_log = ["isn't a reference"]
+    t.do('bible/not a book 9', item_title='Psalms 23', live_ix=1, bad=0)
+
+
+def s_bilingual_song(t: Run) -> None:
+    """A song with a translation shows its second-language lines under the first."""
+    t.start('service')
+    t.do('song/Bilingual Hymn', item_title='Bilingual Hymn', slides=1, second_text=None)
+    t.do('next', text='Holy holy holy\nLord God Almighty', second_text='Santo santo santo\nSeñor Dios Todopoderoso')
+    t.do('song/Amazing Grace', 'next', text=VERSE[0], second_text=None)
+
+
+def s_service_items(t: Run) -> None:
+    """A service of several items: item/<n>, item/next, and Next at an item's end loading the next one cued."""
+    t.start('service')
+    t.expect(tab='service', service_items=4, item=None, live_item=None)
+    t.do('item/1', item=1, item_title='Amazing Grace', slides=3, cue_ix=0, live_ix=None, live_item=None)
+    t.do('next', 'next', 'next', live_ix=2, live_item=1, live_item_title='Amazing Grace', text=VERSE[2])
+    # At the item's end Next loads the following item cued: nothing new is shown until the press after.
+    t.do('next', item=2, item_title='Bilingual Hymn', cue_ix=0, live_ix=None, live_item=1, text=VERSE[2])
+    t.do('next', live_ix=0, live_item=2, live_item_title='Bilingual Hymn', text='Holy holy holy\nLord God Almighty')
+    t.do('item/next', item=3, item_title='Welcome', slides=2, cue_ix=0, live_item=2)
+    t.do('item/previous', item=2, item_title='Bilingual Hymn')
+    t.do('item/4', item=4, item_title='QA Picture')
+    t.do('item/next', item=4)
+    t.do('item/3', 'next', 'next', item=3, live_ix=1, live_item=3, text='Please stand')
+    t.do('next', 'next', item=4, live_ix=0, live_item=4)
+    # The last item's end: Next stays.
+    t.do('next', item=4, live_ix=0, live_item=4)
+    t.expected_log = ['The service has no item 9']
+    t.do('item/9', item=4, bad=0)
+
+
+def s_media_image(t: Run) -> None:
+    """A picture of the media bin, as a service item, goes to the output as media, not text."""
+    app = t.start('service')
+    t.do('item/4', item_title='QA Picture', slides=1, media=None)
+    state = t.do('next', live_ix=0, text='', live_item_title='QA Picture')
+    picture = app.dir / 'media' / 'QA Picture.png'
+    t.check(bool(state['media']) and Path(state['media']) == picture, f'media: expected {picture}, is {state["media"]}')
+    t.check(picture.is_file(), f'the picture was not copied to {picture}')
+    t.do('item/1', 'next', media=None, text=VERSE[0])
+
+
+def s_output_window(t: Run) -> None:
+    """An output opens, draws the live slide and closes."""
+    app = t.start('window,songs')
+    t.expect(outputs=1, outputs_open=0)
+    t.do('output', wait={'outputs_open': 1})
+    t.do('song/Amazing Grace', 'next', text=VERSE[0])
+    t.step = 'the output draws'
+    app._poll(lambda s: s['output_renders'] > 0, 5, 'output_renders stayed 0: the output window never drew')
+    t.do('window/output', key_window='output')
+    t.do('window/operator', key_window='operator')
+    t.do('key/secondary-shift-o', wait={'outputs_open': 0}, text=VERSE[0])
+    t.do('window/output', allow_bad=True, bad=1, key_window='operator')
+
+
+def s_stage_display(t: Run) -> None:
+    """The stage display toggles by command and by key."""
+    t.start('songs')
+    t.do('stage', wait={'stage_open': True})
+    t.do('window/stage', key_window='stage')
+    t.do('window/operator', 'key/secondary-shift-m', wait={'stage_open': False}, key_window='operator')
+    t.do('action/operator::ToggleStage', wait={'stage_open': True})
+    t.do('stage', wait={'stage_open': False})
+
+
+def s_settings_window(t: Run) -> None:
+    """Settings opens and closes by key, and takes the keys while it is the key window."""
+    t.start()
+    t.do('key/secondary-,', wait={'settings_open': True})
+    t.do('window/settings', key_window='settings')
+    t.do('key/secondary-w', wait={'settings_open': False, 'key_window': 'operator'})
+    t.do('action/settings::ShowSettings', wait={'settings_open': True})
+    t.do('window/settings', 'action/settings::CloseSettings', wait={'settings_open': False})
+
+
+def s_palette(t: Run) -> None:
+    """The command palette finds a song by typed text and cues it; nothing goes live by itself."""
+    t.start('songs')
+    t.do('song/Amazing Grace', 'next', text=VERSE[0])
+    t.do('key/secondary-k', 'type/doxo', item_title='Amazing Grace')
+    t.do('key/enter', item_title='Doxology', cue_ix=0, live_ix=None, text=VERSE[0])
+    t.do('next', live_ix=0, text=DOXOLOGY)
+    # An action row: "black" finds Black.
+    t.do('key/secondary-k', 'type/black', 'key/enter', black=True)
+    # Esc clears the query, then closes: the slide keys work again.
+    t.do('key/secondary-k', 'type/zzz', 'key/escape', 'key/escape', 'type/.', black=False)
+
+
+def s_message(t: Run) -> None:
+    """An audience message is typed, shown over the slide and hidden."""
+    t.start('songs')
+    t.do('song/Amazing Grace', 'next', text=VERSE[0], message=None)
+    t.do('key/secondary-j', 'type/Car AB 123 is blocking the gate', message=None)
+    t.do('key/enter', message='Car AB 123 is blocking the gate', text=VERSE[0])
+    t.do('next', message='Car AB 123 is blocking the gate', text=VERSE[1])
+    t.do('message/hide', message=None, text=VERSE[1])
+
+
+def s_output_lock(t: Run) -> None:
+    """The lock holds the slide against every slide command; Black still works; unlocking frees it."""
+    t.start('songs')
+    t.do('song/Amazing Grace', 'next', live_ix=0, locked=False)
+    t.do('lock', locked=True)
+    t.do('next', 'last', 'clear', 'type/2', live_ix=0, text=VERSE[0], cleared=False)
+    t.do('black', black=True, locked=True)
+    t.do('black', black=False)
+    t.do('key/secondary-l', locked=False)
+    t.do('next', live_ix=1, text=VERSE[1])
+
+
+def s_quick_text(t: Run) -> None:
+    """A quick text goes up at once over the slide; Next carries on from the slide shown before."""
+    t.start('songs')
+    t.do('song/Amazing Grace', 'next', live_ix=0, quick_text=False)
+    t.do('key/secondary-t', 'type/Welcome all', quick_text=False, text=VERSE[0])
+    t.do('key/enter', quick_text=True, text='Welcome all', live_ix=0)
+    t.do('next', quick_text=False, live_ix=1, text=VERSE[1])
+    # Esc cancels the dialog: nothing shown.
+    t.do('key/secondary-t', 'type/Not this', 'key/escape', quick_text=False, text=VERSE[1])
+
+
+def s_logo(t: Run) -> None:
+    """The logo screen goes up and comes down, leaving the slide as it was."""
+    t.start('logo,songs')
+    t.do('song/Amazing Grace', 'next', text=VERSE[0], logo=False)
+    t.do('logo', logo=True, text='')
+    t.do('type/l', logo=False, text=VERSE[0], live_ix=0)
+
+
+def s_package_import(t: Run) -> None:
+    """A service package from tests/fixtures opens as a service on the Service tab; the output never changes."""
+    t.start('songs')
+    t.do('song/Amazing Grace', 'next', tab='songs', text=VERSE[0], service_items=0)
+    t.do(f'import/{ROOT / "tests" / "fixtures" / "ditto-package.wbservice"}', wait={'tab': 'service'}, service_items=0, text=VERSE[0], live_ix=0)
+    t.do('key/secondary-1', tab='songs')
+
+
+def s_restart(t: Run) -> None:
+    """Quit and relaunch on the same library: the open service, the songs and the settings are still there."""
+    app = t.start('window,service')
+    t.do('item/2', 'next', live_item=2, service_items=4, songs=2, outputs=1)
+    t.step = 'quit'
+    result = app.stop()
+    t.check(result['exit_code'] == 0 and not result['killed'], f'the first run ended with {result}')
+    t.step = 'relaunch'
+    first, second = app.pid, app.launch()['pid']
+    t.check(first != second, 'the relaunch reports the first run\'s pid')
+    # Nothing is live after a launch; the service and the output setting came back.
+    t.expect(service_items=4, songs=2, outputs=1, live_ix=None, text='', seq=0)
+    t.do('item/2', item_title='Bilingual Hymn', item=2)
+    t.do('output', wait={'outputs_open': 1})
+
+
+def s_bad_command(t: Run) -> None:
+    """Lines the app cannot run are counted in `bad` and harm nothing; a song that is not there is not bad."""
+    t.start('songs')
+    t.do('song/Amazing Grace', 'next', bad=0, last_bad=None, text=VERSE[0])
+    t.do('jump', allow_bad=True, bad=1, last_bad='jump', text=VERSE[0], live_ix=0)
+    t.do('next/1', 'window/stage', 'key/', 'action/no::SuchAction', 'import/not/absolute', '', allow_bad=True, bad=6, seq=10)
+    t.do('next', bad=6, live_ix=1, text=VERSE[1])
+    t.expected_log = ['No song matches "No Such Song"']
+    t.do('song/No Such Song', bad=6, item_title='Amazing Grace', live_ix=1)
+
+
+def s_quit_clean(t: Run) -> None:
+    """`quit` ends the app with exit code 0, the process gone, and nothing in errors.log or crash.log."""
+    app = t.start('songs')
+    t.do('song/Amazing Grace', 'next', text=VERSE[0])
+    t.step = 'quit'
+    result = app.stop()
+    t.check(result == {'exit_code': 0, 'killed': False, 'log_lines': []}, f'quit ended with {result}')
+    t.check(not alive(app.pid), f'pid {app.pid} is still running')
+    t.check(not (app.dir / 'crash.log').exists(), 'crash.log exists')
+
+
+SCENARIOS = {fn.__name__[2:]: fn for fn in (
+    s_song_slides, s_slide_keys, s_black_clear, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
+    s_output_window, s_stage_display, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
+    s_package_import, s_restart, s_bad_command, s_quit_clean,
+)}
+
+
+def suite_e2e(only: list[str] | None = None, release: bool = False, keep: bool = False) -> dict:
+    """Runs the scenarios; prints nothing. {"metrics": {name: [value, unit]}, "failures": [lines], "log": path};
+    no metrics when the suite could not run (failures says why)."""
+    HOME.mkdir(parents=True, exist_ok=True)
+    log = HOME / 'e2e.log'
+    unknown = [name for name in only or [] if name not in SCENARIOS]
+    try:
+        if unknown:
+            raise QaError(f'no scenario {unknown[0]!r}; the scenarios: {" ".join(SCENARIOS)}')
+        exe = build(release)
+        template(exe)
+    except QaError as e:
+        return {'metrics': {}, 'failures': [f'e2e could not run: {e}'], 'log': short(log)}
+    failures, lines, began = [], [], time.monotonic()
+    names = [name for name in SCENARIOS if not only or name in only]
+    for name in names:
+        run, started, problem = Run(name, exe), time.monotonic(), None
+        try:
+            SCENARIOS[name](run)
+        except (Failed, QaError) as e:
+            problem = f'step `{run.step}`: {e}'
+        except Exception as e:  # a scenario's own bug must not leave its app running
+            problem = f'step `{run.step}`: {type(e).__name__}: {e}'
+        ending = run.finish()
+        problem = problem or (f'at the end: {"; ".join(ending)}' if ending else None)
+        lines.append(f'{"FAIL" if problem else "ok  "} {name} {time.monotonic() - started:.2f}s' + (f' {problem}' if problem else ''))
+        if problem:
+            failures.append(f'{name}: {problem}; scratch {short(run.dir)}; log {short(run.dir / "app.log")}')
+        elif not keep:
+            shutil.rmtree(run.dir, ignore_errors=True)
+    seconds = time.monotonic() - began
+    log.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    metrics = {
+        'e2e_scenarios_passed': [len(names) - len(failures), 'count'],
+        'e2e_scenarios_failed': [len(failures), 'count'],
+        'e2e_total_ms': [round(seconds * 1000), 'ms'],
+    }
+    return {'metrics': metrics, 'failures': failures, 'log': short(log)}
+
+
+# ---- whole-app measurements ----------------------------------------------------------------------
+
+LAUNCHES = 5
+SETTLE_S, IDLE_S = 3.0, 6.0
+SLIDE_CHANGES = 12
+# Idle CPU above this is a redraw loop, whatever earlier runs measured (a healthy idle app is under 1 %).
+IDLE_CPU_LIMIT = 5.0
+# An idle output asks for no frames; a stray one or two (a notification fading out) is not a loop.
+IDLE_DRAW_LIMIT = 3
+
+
+def suite_app(release: bool = True) -> dict:
+    """Startup, idle cost, transition pacing and binary size of the release build; prints nothing. Same
+    shape as suite_e2e."""
+    HOME.mkdir(parents=True, exist_ok=True)
+    log = HOME / 'measure.log'
+    failures, notes = [], []
+    try:
+        exe = build(release)
+        template(exe)
+        dir = HOME / 'measure.d'
+
+        def ended(app: App, what: str) -> None:
+            result = app.stop()
+            if result['exit_code'] != 0 or result['killed'] or result['log_lines']:
+                failures.append(f'app: {what} ended with {result}; scratch {short(app.dir)}')
+
+        startups, walls = [], []
+        for _ in range(LAUNCHES):
+            app = App.start(dir, exe=exe)
+            startups.append(app.state()['startup_ms'])
+            walls.append(app.wall_ms)
+            ended(app, 'a startup launch')
+        notes.append(f'startup_ms {startups} wall_ms {[round(w) for w in walls]}')
+
+        app = App.start(dir, seed='window,songs', exe=exe)
+        app.send('output', wait={'outputs_open': 1})
+        app.send('song/Amazing Grace', 'next')
+        time.sleep(SETTLE_S)
+        (cpu0, _), t0, renders0 = usage(app.pid), time.monotonic(), app.state()['output_renders']
+        time.sleep(IDLE_S)
+        (cpu1, memory), t1, renders1 = usage(app.pid), time.monotonic(), app.state()['output_renders']
+        idle_cpu = (cpu1 - cpu0) / (t1 - t0) * 100
+        notes.append(f'idle: cpu {cpu0}->{cpu1} s over {t1 - t0:.2f} s, output draws {renders1 - renders0}, memory {memory:.1f} MB')
+        if idle_cpu > IDLE_CPU_LIMIT or renders1 - renders0 > IDLE_DRAW_LIMIT:
+            failures.append(
+                f'app: idle with one output and a song live, it used {idle_cpu:.1f} % CPU (limit {IDLE_CPU_LIMIT:g}) and the '
+                f'output drew {renders1 - renders0} times in {IDLE_S:g} s (limit {IDLE_DRAW_LIMIT}): something redraws without cause'
+            )
+
+        frames, lengths, gaps = [], [], []
+        for i in range(SLIDE_CHANGES):
+            before = app.state()['output_renders']
+            app.send('next' if i % 2 == 0 else 'previous')
+            # Over when the output has drawn and then stopped drawing.
+            app._poll(lambda s: s['output_renders'] > before, 5, 'the output never drew the slide change')
+            last = None
+            while (now := app.state()['output_renders']) != last:
+                last = now
+                time.sleep(0.15)
+            state = app.state()
+            frames.append(state['transition_frames'])
+            lengths.append(state['transition_ms'])
+            gaps.append(state['transition_max_gap_ms'])
+        notes.append(f'transitions: frames {frames} ms {lengths} max gap {gaps}')
+        ended(app, 'the idle launch')
+        shutil.rmtree(dir, ignore_errors=True)
+    except QaError as e:
+        return {'metrics': {}, 'failures': [f'app could not be measured: {e}'], 'log': short(log)}
+    finally:
+        log.write_text('\n'.join(notes) + '\n', encoding='utf-8')
+    median = statistics.median
+    metrics = {
+        'app_startup_ms': [median(startups), 'ms'],
+        'app_startup_wall_ms': [round(median(walls), 1), 'ms'],
+        'app_idle_cpu_pct': [round(idle_cpu, 2), 'pct'],
+        'app_idle_memory_mb': [round(memory, 1), 'mb'],
+        'app_idle_output_draws': [renders1 - renders0, 'count'],
+        'app_transition_frames': [median(frames), 'count'],
+        'app_transition_ms': [round(median(lengths), 1), 'ms'],
+        'app_transition_max_gap_ms': [round(median(gaps), 1), 'ms'],
+        'app_binary_bytes': [exe.stat().st_size, 'bytes'],
+    }
+    return {'metrics': metrics, 'failures': failures, 'log': short(log)}
+
+
+def report(name: str, result: dict, as_json: bool, seconds: float) -> int:
+    """Prints a suite's result and returns the exit code: 0 pass, 1 failed, 2 could not run."""
+    code = 2 if not result['metrics'] else 1 if result['failures'] else 0
+    if as_json:
+        print(json.dumps(result, ensure_ascii=False))
+        return code
+    for line in result['failures']:
+        print(f'FAIL {line}')
+    if name == 'e2e' and code != 2:
+        passed, failed = (result['metrics'][f'e2e_scenarios_{k}'][0] for k in ('passed', 'failed'))
+        print(f'QA e2e: {"FAIL" if failed else "PASS"} {passed}/{passed + failed} in {seconds:.0f}s (log {result["log"]})')
+    elif code != 2:
+        print('  '.join(f'{k}={v:,g} {unit}' if isinstance(v, float) else f'{k}={v} {unit}' for k, (v, unit) in result['metrics'].items()))
+        print(f'QA app: {"FAIL" if code else "PASS"} measured in {seconds:.0f}s (log {result["log"]})')
+    else:
+        print(f'QA {name}: ERROR could not run')
+    return code
+
+
+# ---- self-check of the pure logic: no app, under 2 s ----------------------------------------------
+
+
+def selftest() -> int:
+    import tempfile
+
+    global HOME
+    a = {'seq': 1, 'text': '', 'black': False, 'live_ix': None, 'output_renders': 3}
+    b = {'seq': 2, 'text': 'Amazing\ngrace', 'black': False, 'live_ix': 0, 'output_renders': 9}
+    assert diff(a, b) == ['text: "" -> "Amazing\\ngrace"', 'live_ix: null -> 0'], diff(a, b)
+    assert diff(a, a) == [] and diff({}, {'bad': 1}) == ['bad: null -> 1']
+    assert diff(a, b, noise=()) [0] == 'seq: 1 -> 2'
+    assert show('é' * 400).endswith('…"') and len(show('é' * 400)) == 159 and show(None) == 'null'
+    assert parse_condition('outputs_open=1') == ('outputs_open', True, 1)
+    assert parse_condition('stage_open=true') == ('stage_open', True, True)
+    assert parse_condition('media!=null') == ('media', False, None)
+    assert parse_condition('tab=songs') == ('tab', True, 'songs')
+    assert parse_condition('text=a=b') == ('text', True, 'a=b')
+    for bad in ('tab', '=1', '!=1'):
+        try:
+            parse_condition(bad)
+            raise AssertionError(bad)
+        except QaError:
+            pass
+    state = {'tab': 'songs', 'media': None, 'songs': 3}
+    assert unmet([('tab', True, 'songs'), ('media', False, None)], state) == ['media: expected not null, is null']
+    assert unmet(conditions_of({'songs': 4}), state) == ['songs: expected 4, is 3']
+    try:
+        unmet([('nope', True, 1)], state)
+        raise AssertionError('an unknown field must not wait for ever')
+    except QaError:
+        pass
+    assert short(HOME / 'e2e.log') == 'target/qa/app/e2e.log'
+    assert cpu_seconds('0:01.50') == 1.5 and cpu_seconds('1:02:03') == 3723 and cpu_seconds('2-00:00:01') == 172801
+    found = [{'id': 1, 'title': 'Worship Badi', 'w': 10, 'h': 10}, {'id': 2, 'title': 'QA Output', 'w': 5, 'h': 5}, {'id': 3, 'title': '', 'w': 1, 'h': 1}]
+    assert pick_window(found, 'operator')['id'] == 1 and pick_window(found, 'output')['id'] == 2
+    assert pick_window(found, 'stage', title='qa out')['id'] == 2
+    try:
+        pick_window(found, 'settings')
+        raise AssertionError('no settings window')
+    except QaError as e:
+        assert "'QA Output'" in str(e)
+    picture = png(3, 2, (1, 2, 3))
+    assert picture[:8] == b'\x89PNG\r\n\x1a\n' and struct.unpack('>II', picture[16:24]) == (3, 2)
+    assert json.loads(WINDOW_OUTPUT)[0]['target'] == 'window'
+    assert all(name in SEEDS for names in SEED_SETS.values() for name in names)
+    assert all(fn.__doc__ for fn in SCENARIOS.values()) and 12 <= len(SCENARIOS)
+    with tempfile.TemporaryDirectory() as tmp:
+        saved, HOME = HOME, Path(tmp)
+        try:
+            app = App(HOME / 'session-x.d', Path('bin'), sent=4, pid=12, marks={'errors.log': 7})
+            app.save('x')
+            again = App.load('x')
+            assert (again.dir, again.exe, again.sent, again.pid, again.marks) == (app.dir, app.exe, 4, 12, {'errors.log': 7})
+            for name in ('', 'a b', '../x', 'a.b'):
+                try:
+                    session_file(name)
+                    raise AssertionError(name)
+                except QaError:
+                    pass
+            try:
+                App.load('missing')
+                raise AssertionError('a missing session must say so')
+            except QaError as e:
+                assert 'start' in str(e)
+            log = HOME / 'errors.log'
+            log.write_bytes(b'old line\nnew \xc3\xa9\nlast\n')
+            assert new_lines(log, 9) == ['new é', 'last'] and new_lines(HOME / 'none.log', 0) == []
+            # A state file half written or missing reads as None, never raises.
+            app.dir.mkdir()
+            assert app.state() is None
+            (app.dir / 'state.json').write_text('{"seq": 3}', encoding='utf-8')
+            assert app.state() == {'seq': 3}
+        finally:
+            HOME = saved
+    args = parser().parse_args(['send', 'next', 'song/Amazing Grace', '--wait', 'songs=3', '--wait', 'tab=songs', '--session', 'b'])
+    assert (args.lines, args.wait, args.session, args.timeout) == (['next', 'song/Amazing Grace'], ['songs=3', 'tab=songs'], 'b', 10)
+    args = parser().parse_args(['e2e', '--only', 'palette', 'restart', '--json'])
+    assert args.only == ['palette', 'restart'] and args.json and not args.release
+    assert parser().parse_args(['shot']).window == 'operator' and parser().parse_args(['state']).fields == []
+    assert parser().parse_args(['start', '--seed', 'all', '--front']).front and not parser().parse_args(['start']).front
+    print('app.py selftest: ok')
+    return 0
+
+# ---- command line ------------------------------------------------------------------------------
+
+
+def cmd_start(args) -> int:
+    file = session_file(args.session)
+    if file.is_file():
+        old = App.load(args.session)
+        if old.pid and old.exit_code() is None:
+            raise QaError(f'session {args.session!r} is running (pid {old.pid}): `app.py stop` it, or pick another --session')
+    HOME.mkdir(parents=True, exist_ok=True)
+    app = App.start(HOME / f'session-{args.session}.d', args.release, args.library, args.seed, detach=True, front=args.front)
+    app.save(args.session)
+    state = app.state()
+    print(f'session {args.session}: pid {app.pid}, startup_ms {state["startup_ms"]}, ready in {app.wall_ms:.0f} ms, scratch {app.dir}')
+    return 0
+
+
+def cmd_send(args) -> int:
+    app = App.load(args.session)
+    before = app.state() or {}
+    try:
+        after = app.send(*args.lines, wait=[parse_condition(c) for c in args.wait], timeout=args.timeout)
+    finally:
+        app.save(args.session)
+    print('\n'.join(diff(before, after)) or '(no field changed)')
+    return 0
+
+
+def cmd_state(args) -> int:
+    state = App.load(args.session).state()
+    if state is None:
+        raise QaError('no state.json: the app never became ready')
+    for field in args.fields:
+        if field not in state:
+            raise QaError(f'no state field `{field}`; the fields: {" ".join(state)}')
+    fields = args.fields or list(state)
+    print('\n'.join(f'{k}: {show(state[k])}' for k in fields) if args.fields else '  '.join(f'{k}={show(state[k])}' for k in fields))
+    return 0
+
+
+def cmd_wait(args) -> int:
+    app = App.load(args.session)
+    before = app.state() or {}
+    print('\n'.join(diff(before, app.wait([parse_condition(c) for c in args.conditions], args.timeout))) or '(already so)')
+    return 0
+
+
+def cmd_shot(args) -> int:
+    path, stale = App.load(args.session).shot(args.window, args.out, args.title, args.full)
+    print(path)
+    if stale:
+        print(f'warning: {stale}')
+    return 0
+
+
+def cmd_stop(args) -> int:
+    app = App.load(args.session)
+    result = app.stop()
+    failed = result['exit_code'] != 0 or result['killed'] or bool(result['log_lines'])
+    kept = args.keep or failed
+    print(f'session {args.session}: exit code {result["exit_code"]}' + ', killed (it would not quit)' * result['killed']
+          + f', {len(result["log_lines"])} new log line(s)' + (f', scratch kept: {app.dir}' if kept else ''))
+    for line in result['log_lines'][:20]:
+        print('  ' + line[:300])
+    if not kept:
+        shutil.rmtree(app.dir, ignore_errors=True)
+    session_file(args.session).unlink(missing_ok=True)
+    return 1 if failed else 0
+
+
+def cmd_e2e(args) -> int:
+    started = time.monotonic()
+    return report('e2e', suite_e2e(args.only, args.release, args.keep), args.json, time.monotonic() - started)
+
+
+def cmd_measure(args) -> int:
+    print('measuring the release build (cargo build --release takes about a minute when stale)', file=sys.stderr)
+    started = time.monotonic()
+    return report('app', suite_app(), args.json, time.monotonic() - started)
+
+
+def parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog='app.py', description=__doc__.split('\n')[0])
+    sub = parser.add_subparsers(dest='command', required=True)
+
+    def command(name: str, run, session: bool = True, **kwargs):
+        p = sub.add_parser(name, **kwargs)
+        p.set_defaults(run=run)
+        if session:
+            p.add_argument('--session', default='default', help='which running app (default: default)')
+        return p
+
+    p = command('start', cmd_start, help='build if stale, start the app on a scratch library, wait until ready')
+    p.add_argument('--release', action='store_true')
+    p.add_argument('--library', type=Path, help='start on a copy of this library file (and the media/ beside it)')
+    p.add_argument('--seed', default='', help=f'comma-separated: {" ".join([*SEEDS, *SEED_SETS])}')
+    p.add_argument('--front', action='store_true', help='bring the app to the front (it takes the keyboard): needed for screenshots of the operator window')
+    p = command('send', cmd_send, help='run command lines; prints the state fields that changed')
+    p.add_argument('lines', nargs='+', metavar='LINE')
+    p.add_argument('--wait', action='append', default=[], metavar='FIELD=VALUE', help='then wait for this (also FIELD!=VALUE)')
+    p.add_argument('--timeout', type=float, default=10)
+    p = command('state', cmd_state, help='the named fields, or all of them')
+    p.add_argument('fields', nargs='*', metavar='FIELD')
+    p = command('wait', cmd_wait, help='wait for fields to take values')
+    p.add_argument('conditions', nargs='+', metavar='FIELD=VALUE')
+    p.add_argument('--timeout', type=float, default=10)
+    p = command('shot', cmd_shot, help='a PNG of one window; prints its path')
+    p.add_argument('window', nargs='?', default='operator', choices=list(TITLES))
+    p.add_argument('--out', type=Path)
+    p.add_argument('--title', help='pick the window by this title instead')
+    p.add_argument('--full', action='store_true', help='keep every pixel of a Retina capture (4 times the image)')
+    p = command('stop', cmd_stop, help='quit the app, report exit code and new log lines, remove the scratch folder')
+    p.add_argument('--keep', action='store_true', help='keep the scratch folder')
+    p = command('e2e', cmd_e2e, session=False, help='the scripted suite: exit 0 pass, 1 a scenario failed, 2 could not run')
+    p.add_argument('--only', nargs='+', metavar='NAME', help=f'of: {" ".join(SCENARIOS)}')
+    p.add_argument('--release', action='store_true')
+    p.add_argument('--keep', action='store_true', help='keep the scratch folders of passing scenarios too')
+    p.add_argument('--json', action='store_true', help='one JSON object instead')
+    p = command('measure', cmd_measure, session=False, help='startup, idle CPU and memory, transition pacing, binary size (release build)')
+    p.add_argument('--json', action='store_true', help='one JSON object instead')
+    command('selftest', lambda args: selftest(), session=False, help='check the driver\'s own logic: no app, under 2 s')
+    return parser
+
+
+def main(argv: list[str]) -> int:
+    if argv[:1] == ['_supervise']:
+        return supervise(argv[1], argv[2])
+    args = parser().parse_args(argv)
+    try:
+        return args.run(args)
+    except QaError as e:
+        print(f'app.py {args.command}: {e}', file=sys.stderr)
+        return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
