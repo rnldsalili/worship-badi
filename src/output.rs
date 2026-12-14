@@ -64,6 +64,9 @@ pub struct OutputView {
     /// The media being faded out (None = there was none), and when. Only set when the media changes,
     /// so a change over the same picture or video never dips it.
     prev_media: Option<(Option<Arc<Shown>>, Instant)>,
+    /// When the media last changed: a new picture holds the old one up until it is ready, not past
+    /// `PICTURE_WAIT` from here.
+    media_changed: Instant,
     /// The audience message being faded out (None = there was none), and when.
     prev_message: Option<(Option<Arc<Message>>, Instant)>,
     /// Black overlay level when `black` last changed, and when.
@@ -122,6 +125,8 @@ const LEAVING: usize = 3;
 
 /// The black overlay's fade. Text and backgrounds take their theme's `transition`.
 const FADE: Duration = Duration::from_millis(400);
+/// The longest a new picture not yet decoded sharp holds the old media up (`media::ready`).
+const PICTURE_WAIT: Duration = Duration::from_secs(1);
 
 impl OutputView {
     /// Draws `live`, which the operator feeds through this output's look ([outputs](crate::outputs)).
@@ -140,6 +145,7 @@ impl OutputView {
             }
             if new.media != this.shown.media {
                 this.prev_media = Some((this.shown.media.clone(), now));
+                this.media_changed = now;
                 media::on_air(cx.entity_id(), new.media.clone(), cx);
             }
             if new.layers.message != this.shown.layers.message {
@@ -173,7 +179,7 @@ impl OutputView {
         let shown = live.read(cx).clone();
         let view = cx.entity_id();
         media::on_air(view, shown.media.clone(), cx);
-        cx.on_release(move |_, cx| media::on_air(view, None, cx)).detach();
+        cx.on_release(move |_, cx| media::output_closed(view, cx)).detach();
         // Closing the output silences a media video; the previews never play sound.
         if sound {
             cx.on_release(|_, cx| crate::video::set_sound(None, cx)).detach();
@@ -185,6 +191,7 @@ impl OutputView {
             leaving: vec![],
             prev_bg: None,
             prev_media: None,
+            media_changed: Instant::now(),
             prev_message: None,
             black_fade: None,
             clear,
@@ -533,6 +540,17 @@ impl OutputView {
         let black_level = self.black_level();
         if bg_t >= 1.0 {
             self.prev_bg = None;
+        }
+        let px = (f32::from(size.width) * window.scale_factor(), f32::from(size.height) * window.scale_factor());
+        media::output_drawn(cx.entity_id(), px, cx);
+        // A new picture not decoded sharp for this output yet (a slide that wasn't cued): the old media
+        // stays fully up until it is, rather than fading to black or a soft copy. Drawn unseen meanwhile,
+        // it asks for its decode.
+        if let Some((_, start)) = &mut self.prev_media
+            && self.media_changed.elapsed() < PICTURE_WAIT
+            && self.shown.media.as_deref().is_some_and(|m| !media::ready(m, px, cx))
+        {
+            *start = Instant::now();
         }
         let media_t = self.prev_media.as_ref().map_or(1.0, |(_, start)| progress(*start, fade));
         if media_t >= 1.0 {
@@ -1501,6 +1519,7 @@ mod tests {
             leaving: vec![],
             prev_bg: None,
             prev_media: None,
+            media_changed: Instant::now(),
             prev_message: None,
             black_fade: None,
             clear: false,
