@@ -49,7 +49,7 @@ Read when: what the output shows, fades, clear/black, font fitting, previews and
 - The stage display is another projection window built with the same `projection_window`; it only reads state and never shares the first output's display except on the operator's own screen (`main_output_on`, [stage](../features/stage.md)).
 - Output, capture and stage windows open `unthrottled`: GPUI caps a window that isn't key (an output never is) and any window in Low Power Mode at ~30 FPS, so fades would play at 30. They draw at the display's rate only while something animates; idle they draw nothing. The badge, operator and Settings keep the caps. Any new window that shows `Live` needs the same.
 - Trap: GPUI stops drawing a fully covered window (occlusion), but a window capture (OBS) still records it. A capture window runs `platform::keep_drawing`, asking AppKit to draw it about 30 times a second while hidden; any new window meant to be captured needs the same.
-- Trap: gpui-fast reports every macOS display at origin 0,0, so rearranging displays fires no event; the window's own display observer covers that case. Hardware unplug paths are unit-tested only.
+- Trap: GPUI (`gpui-pre-macos`, `MacDisplay::bounds`) reports every macOS display at origin 0,0, so rearranging displays fires no event; the window's own display observer covers that case. Hardware unplug paths are unit-tested only.
 
 ## Video backgrounds
 

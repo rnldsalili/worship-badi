@@ -1,6 +1,6 @@
-# The Windows installer, the Mac dmg and the Linux packages for a version tag (docs/release.md). They are
-# uploaded as workflow artifacts only: publishing a release and code signing are decided by hand. Run it by
-# hand to try a build.
+# The Windows installer, the Mac dmg and the Linux packages for a version tag (docs/release.md), each with the
+# debug files that name crash.log's frames. They are uploaded as workflow artifacts only: publishing a release
+# and code signing are decided by hand. Run it by hand to try a build.
 name: Release
 
 on:
@@ -42,6 +42,12 @@ jobs:
         with:
           name: worship-badi-${{ steps.version.outputs.version }}-windows-x64
           path: target/installer/*.exe
+          if-no-files-found: error
+      # The debug files that name crash.log's frames (docs/release.md#crash-logs); the .exe has no symbols.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: worship-badi-${{ steps.version.outputs.version }}-windows-x64-debug
+          path: target/release/worship_badi.pdb
           if-no-files-found: error
 
   # The .deb and the .tar.gz for each architecture (docs/release.md#linux). Built on Ubuntu 22.04, the oldest
@@ -92,6 +98,11 @@ jobs:
             target/linux/*.deb
             target/linux/*.tar.gz
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: worship-badi-${{ steps.version.outputs.version }}-linux-${{ matrix.arch }}-debug
+          path: target/linux/*.debug
+          if-no-files-found: error
 
   # The universal dmg, ad hoc signed: no Developer ID certificate is stored here (docs/release.md).
   macos:
@@ -106,4 +117,9 @@ jobs:
         with:
           name: worship-badi-macos-universal
           path: target/bundle/*.dmg
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: worship-badi-macos-universal-debug
+          path: target/bundle/*.dSYM
           if-no-files-found: error

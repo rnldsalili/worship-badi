@@ -57,7 +57,9 @@ Download into a new, empty scratch directory: `gh run download <id> -D <dir>`. R
 | `worship-badi-X.Y.Z-linux-x86_64` | `Worship-Badi-X.Y.Z-amd64.deb`, `Worship-Badi-X.Y.Z-linux-x86_64.tar.gz` | (same) |
 | `worship-badi-X.Y.Z-linux-arm64` | `Worship-Badi-X.Y.Z-arm64.deb`, `Worship-Badi-X.Y.Z-linux-arm64.tar.gz` | (same) |
 
-Seven files. Checksums: `shasum -a 256 Worship-Badi-X.Y.Z-*` (Linux: `sha256sum`), one line per file.
+Seven files. Checksums: `shasum -a 256` on those seven (Linux: `sha256sum`), one line per file.
+
+The four `…-debug` artifacts hold the debug files that name a user's `crash.log` frames (two `.dSYM` folders, `worship_badi.pdb`, two `.debug` files; [crash logs](../../../docs/release.md#crash-logs)). Workflow artifacts expire after 90 days, so zip their contents into `Worship-Badi-X.Y.Z-debug-files.zip` (`zip -r`, keeping the `.dSYM` folders whole) and publish it as the eighth asset, outside the checksums.
 
 ## 8. Write the notes
 
@@ -78,10 +80,11 @@ Write in `PRODUCT.md`'s voice (warm and plain, never salesy), and claim nothing 
 gh release create vX.Y.Z --verify-tag --title "Worship Badi X.Y.Z" --notes-file <notes.md> \
   <dir>/Worship-Badi-X.Y.Z-macos-universal.dmg <dir>/Worship-Badi-X.Y.Z-x64-setup.exe \
   <dir>/Worship-Badi-X.Y.Z-amd64.deb <dir>/Worship-Badi-X.Y.Z-arm64.deb \
-  <dir>/Worship-Badi-X.Y.Z-linux-x86_64.tar.gz <dir>/Worship-Badi-X.Y.Z-linux-arm64.tar.gz
+  <dir>/Worship-Badi-X.Y.Z-linux-x86_64.tar.gz <dir>/Worship-Badi-X.Y.Z-linux-arm64.tar.gz \
+  <dir>/Worship-Badi-X.Y.Z-debug-files.zip
 ```
 
-Use `--draft` only when the user wants to review first. Then `gh release view vX.Y.Z` to check it is marked Latest with all seven assets, and give the user its URL.
+Use `--draft` only when the user wants to review first. Then `gh release view vX.Y.Z` to check it is marked Latest with all eight assets, and give the user its URL.
 
 ## 10. The first release with Linux files: tell the user what the site needs
 
@@ -89,7 +92,7 @@ The landing page still says Linux is coming soon, and it is deployed by hand, on
 
 - `site/public/index.html`: the hero's `Free for Mac and Windows. Linux is coming soon.` becomes `Free for Mac, Windows and Linux.`; the `description` and `og:description` metas' `for Mac and Windows` become `for Mac, Windows and Linux`; the `og:image:alt` text's `For Mac and Windows.` follows the banner below.
 - The install section's *Download it* step adds `a .deb for Debian 12, Ubuntu 22.04 or Linux Mint 21 and later, or a .tar.gz for other Linux systems`, and *Install it* adds `On Linux, open the .deb, or run install.sh from the .tar.gz.`
-- The link-preview banner (`site/public/img/social-banner.png`, [development](../../../docs/agents/development.md#landing-page)) says "For Mac and Windows": redraw it in Penpot as "For Mac, Windows and Linux", re-export it, and update the note in `development.md`'s *Landing page* that names its text, and the line there that says the page states "Linux as coming soon".
+- The link-preview banner (`site/public/img/social-banner.<hash>.png`, [development](../../../docs/agents/development.md#landing-page)) says "For Mac and Windows": redraw it in Penpot as "For Mac, Windows and Linux", re-export it over the old file, run `python3 -I site/assets.py` to rename it, and update the note in `development.md`'s *Landing page* that names its text, and the line there that says the page states "Linux as coming soon".
 - `PRODUCT.md`'s systems line gains Linux with its minimums.
 
 Then deploy only when the user says so.

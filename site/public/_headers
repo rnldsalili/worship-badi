@@ -1,0 +1,10 @@
+# Cloudflare's cache rules for public/. Every file in fonts/ and img/ carries its content hash in its name
+# (site/assets.py), so it never changes under that name; the page itself is checked on every visit.
+/fonts/*
+  Cache-Control: public, max-age=31536000, immutable
+/img/*
+  Cache-Control: public, max-age=31536000, immutable
+/
+  Cache-Control: public, max-age=0, must-revalidate
+/index.html
+  Cache-Control: public, max-age=0, must-revalidate

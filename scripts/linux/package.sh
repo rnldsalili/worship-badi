@@ -4,9 +4,10 @@
 #   Worship-Badi-<version>-linux-<x86_64|arm64>.tar.gz       any distribution: install.sh / uninstall.sh per user
 #
 #   scripts/linux/package.sh             cargo build --release --locked, then both packages
-#   scripts/linux/package.sh --no-build  packages the release binary already built
+#   scripts/linux/package.sh --no-build  packages the release binary this script built before
 #
-# The version comes from Cargo.toml. The binary is never stripped: crash.log needs its symbols (docs/release.md).
+# The version comes from Cargo.toml. The packages carry a stripped binary; its line tables and symbols go to
+# target/linux/Worship-Badi-<version>-linux-<arch>.debug, which names crash.log's frames (docs/release.md#crash-logs).
 # Environment (optional): CARGO_TARGET_DIR; DEB_MAINTAINER ("Name <address>"); SOURCE_DATE_EPOCH, every file's
 # time in both packages (default: the last commit's), so the same binary always gives the same packages.
 # Needs dpkg-deb and dpkg-shlibdeps (Debian's dpkg and dpkg-dev, on every GitHub Ubuntu runner), GNU tar, gzip.
@@ -29,7 +30,7 @@ esac
 step() { printf '\n==> %s\n' "$*"; }
 die() { echo "error: $*" >&2; exit 1; }
 
-for tool in dpkg-deb dpkg-shlibdeps tar gzip; do
+for tool in dpkg-deb dpkg-shlibdeps tar gzip objcopy; do
   command -v "$tool" >/dev/null || die "$tool is missing (Debian/Ubuntu: apt install dpkg-dev)"
 done
 tar --version | grep -q 'GNU tar' || die "needs GNU tar (for --sort and --owner)"
@@ -55,13 +56,17 @@ OUT=target/linux
 DEB="$OUT/Worship-Badi-$VERSION-$DEB_ARCH.deb"
 TGZ_NAME="Worship-Badi-$VERSION-linux-$TAR_ARCH"
 TGZ="$OUT/$TGZ_NAME.tar.gz"
+DEBUG="$OUT/$TGZ_NAME.debug"
 
 # --- 1. Build -------------------------------------------------------------------------------
 if $build; then
   step "Building release for $(uname -m)"
-  cargo build --release --locked
+  # Unstripped, with the line tables in the binary: split here instead, since split-debuginfo's .dwp is no use
+  # once the binary that indexes it is stripped. The release profile's other settings stay.
+  CARGO_PROFILE_RELEASE_STRIP=false CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=off cargo build --release --locked
 fi
 [[ -x $BIN ]] || die "$BIN is missing: build it, or leave out --no-build"
+readelf -S "$BIN" | grep -q '\.debug_line' || die "$BIN has no line tables: build it with this script (leave out --no-build)"
 # GStreamer and Poppler are loaded or run at run time, never linked (docs/agents/platform.md).
 if readelf -d "$BIN" | grep -Eq 'NEEDED.*(gst|glib|gobject|poppler)'; then
   die "$BIN links GStreamer, GLib or Poppler: the packages promise it runs without them"
@@ -70,6 +75,12 @@ fi
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 umask 022
+
+# The debug file keeps the symbols and line tables; the packaged binary names it (.gnu_debuglink) and has neither.
+mkdir -p "$OUT"
+objcopy --only-keep-debug "$BIN" "$DEBUG"
+objcopy --strip-all --add-gnu-debuglink="$DEBUG" "$BIN" "$stage/$EXE"
+BIN="$stage/$EXE"
 
 # Every file 0644 and every folder 0755 unless made executable below; one time for all.
 normalize() {
@@ -96,7 +107,7 @@ root="$stage/src/debian/$PKG"
 install -D -m 0755 "$BIN" "$root/usr/bin/$EXE"
 put_share "$root/usr/share"
 doc="$root/usr/share/doc/$PKG"
-mkdir -p "$root/DEBIAN" "$doc" "$root/usr/share/man/man1" "$root/usr/share/lintian/overrides"
+mkdir -p "$root/DEBIAN" "$doc" "$root/usr/share/man/man1"
 gzip -9n <assets/linux/worship-badi.1 >"$root/usr/share/man/man1/$EXE.1.gz"
 {
   echo "Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/"
@@ -118,11 +129,6 @@ gzip -9n <assets/linux/worship-badi.1 >"$root/usr/share/man/man1/$EXE.1.gz"
   echo
   echo " -- $MAINTAINER  $(date -u -R -d "@$SOURCE_DATE_EPOCH")"
 } | gzip -9n >"$doc/changelog.gz"
-# Lintian, for anyone checking the package: the symbols stay on purpose (crash logs).
-cat >"$root/usr/share/lintian/overrides/$PKG" <<EOF
-# crash.log names the functions in a panic's backtrace; stripping would remove them (docs/release.md).
-$PKG: unstripped-binary-or-object *usr/bin/$EXE*
-EOF
 
 # Depends: what the binary links, as dpkg-shlibdeps reads it on this system (its versions set the oldest release
 # the package installs on), then what the app loads or runs at run time. Recommends: what only some files or
@@ -211,7 +217,7 @@ cat <<EOF
  Worship Badi $VERSION for $(uname -m)
  .deb        $DEB ($(mb "$DEB"))
  .tar.gz     $TGZ ($(mb "$TGZ"))
- Binary      $BIN ($(mb "$BIN"), not stripped)
+ Binary      $(mb "$BIN"), stripped; debug file $DEBUG ($(mb "$DEBUG"))
  glibc       $(objdump -T "$BIN" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n1) or later
  Depends     $DEPENDS
  Recommends  $RECOMMENDS

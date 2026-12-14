@@ -6,9 +6,11 @@ How to build, sign and ship `Worship Badi.app` and its `.dmg`, the Windows insta
 
 1. Bump `version` in `Cargo.toml`. It becomes `CFBundleShortVersionString`, and `CFBundleVersion` unless `BUILD_NUMBER` is set.
 2. Run `scripts/bundle.sh` (this Mac's architecture) or `scripts/bundle.sh --universal` (adds the Rust targets through rustup if missing).
-3. Output goes to `target/bundle/`: `Worship Badi.app` and `Worship Badi <version>.dmg`. Both are ignored by git.
+3. Output goes to `target/bundle/`: `Worship Badi.app`, `Worship Badi <version>.dmg` and the debug files, `Worship-Badi-<version>-<target>.dSYM` (one per architecture; [crash logs](#crash-logs)). All are ignored by git.
 
-`[profile.release]` in `Cargo.toml` sets thin LTO and one codegen unit (the arm64 binary went from 44.9 to 36.3 MB; a full release build took 2.5 min on an M-series Mac, a rebuild after an app change about 1 min instead of 15 s). **Never add `strip` or `panic = "abort"`:** `diag.rs` writes panics with backtraces, function names included, to `crash.log` ([architecture](agents/architecture.md#diagnostics)).
+`[profile.release]` in `Cargo.toml` sets fat LTO and one codegen unit, and `opt-level = "s"` for the crates the app runs rarely or never (listed there with why). On the arm64 binary: no LTO 44.9 MB, thin 36.6 MB, fat 32.1 MB, with the size-optimized crates 32.0 MB; benchmarks unchanged within noise. A full release build went from 4.0 to 5.9 min on an M5 with other builds running (thin LTO had been 2.5 min on a quiet machine); every rebuild redoes the whole-program LTO.
+
+The same profile strips symbol names (`strip`, with `debug = "line-tables-only"` and `split-debuginfo = "packed"`, so the names and line tables go to a separate debug file). It changes what a crash leaves behind: [crash logs](#crash-logs). [.cargo/config.toml](../.cargo/config.toml) builds the bundled SQLite with `SQLITE_DEFAULT_MEMSTATUS=0` (no allocation statistics, which take a global mutex on every allocation and which the app never reads) for every cargo command, so CI and the three release jobs get it too; song search, package writing and library opening measured 5–15 % faster. Other size flags (`OMIT_DEPRECATED`, `OMIT_SHARED_CACHE`, no FTS3 and so on) saved 242 KB with no speed gain and were left out.
 
 For a release the dmg comes from GitHub: the `macos` job of [release.yml](../.github/workflows/release.yml) runs `scripts/bundle.sh --universal` on `macos-latest` for a `v<version>` tag (or by hand) and uploads the dmg as the workflow artifact `worship-badi-macos-universal`. It is ad hoc signed: no certificate or notary credentials are stored as repository secrets.
 
@@ -22,7 +24,7 @@ For a release the dmg comes from GitHub: the `macos` job of [release.yml](../.gi
 
 ## Constraints
 
-- **Minimum macOS 12.0.** GPUI compiles its Metal shaders for 12.0, so the script exports `MACOSX_DEPLOYMENT_TARGET=12.0` to keep the binary and `LSMinimumSystemVersion` in agreement.
+- **Minimum macOS 12.0.** GPUI registers the `worshipbadi` URL scheme only on 12.0 or later. Its Metal shaders set no version: gpui-kit turns on `gpui-pre`'s `runtime_shaders`, so the binary carries the shader source and Metal compiles it on the user's Mac when a window opens (Metal caches the result). The script exports `MACOSX_DEPLOYMENT_TARGET=12.0` to keep the binary and `LSMinimumSystemVersion` in agreement.
 - **Permissions:** the Info.plist carries `NSMicrophoneUsageDescription` and `NSSpeechRecognitionUsageDescription` (on-device only, nothing recorded or sent). macOS asks the first time the Sermon Listener starts; denied permissions are changed in System Settings → Privacy & Security. A `cargo run` binary has no Info.plist, so the listener refuses there with a notice ([listener](features/listener.md#recognition)).
 - **Languages:** `CFBundleLocalizations` lists the six interface languages, so macOS offers the app a per-app language. The two usage descriptions stay English in the Info.plist; `assets/lproj/<code>.lproj/InfoPlist.strings` translate them (`en.lproj` is created empty), linted by `plutil` ([i18n](agents/i18n.md)).
 - **URL scheme** `worshipbadi`: the Info.plist's `CFBundleURLTypes` registers it (name `<bundle id>.command`) for Stream Deck, Shortcuts and `open worshipbadi://next`. macOS learns it when the app is first opened or copied to Applications; a `cargo run` binary never receives URLs ([operator-access](features/operator-access.md)).
@@ -36,7 +38,7 @@ Built on GitHub only: GPUI's Windows release build compiles shaders with `fxc.ex
 
 1. Bump `version` in `Cargo.toml`, commit, and push a tag `v<version>`. [release.yml](../.github/workflows/release.yml) fails when the tag and the version differ; it can also be run by hand (no tag check).
 2. On `windows-latest` it runs `cargo build --release --locked`, then Inno Setup 6 (`choco upgrade innosetup`) on [scripts/windows/installer.iss](../scripts/windows/installer.iss) with `/DAppVersion=<version>`.
-3. The installer `Worship-Badi-<version>-x64-setup.exe` is a **workflow artifact**, not a public release; the job summary gives its size and the `.exe`'s, and warns over 25 MB. Publishing is decided by hand.
+3. The installer `Worship-Badi-<version>-x64-setup.exe` is a **workflow artifact** (and `worship_badi.pdb`, the debug file, a second one: [crash logs](#crash-logs)), not a public release; the job summary gives its size and the `.exe`'s, and warns over 25 MB. Publishing is decided by hand.
 
 What the `.exe` carries:
 
@@ -56,11 +58,11 @@ To do: **code signing.** Unsigned, SmartScreen warns on first run, and a Windows
 
 ## Linux
 
-Two packages per architecture (x86_64 and arm64), from [scripts/linux/package.sh](../scripts/linux/package.sh) (read its header): it runs `cargo build --release --locked` and writes both into `target/linux/` for the machine's architecture, with the version from `Cargo.toml`, root-owned files, fixed modes and every time set to `SOURCE_DATE_EPOCH` (default: the last commit's), so the same binary gives byte-identical packages. It needs `dpkg-deb`, `dpkg-shlibdeps` (dpkg-dev), GNU tar and gzip. It refuses a binary that links GStreamer, GLib or Poppler, and never strips it.
+Two packages per architecture (x86_64 and arm64), from [scripts/linux/package.sh](../scripts/linux/package.sh) (read its header): it runs `cargo build --release --locked` and writes both into `target/linux/` for the machine's architecture, with the version from `Cargo.toml`, root-owned files, fixed modes and every time set to `SOURCE_DATE_EPOCH` (default: the last commit's), so the same binary gives byte-identical packages. It needs `dpkg-deb`, `dpkg-shlibdeps` (dpkg-dev), GNU tar and gzip. It refuses a binary that links GStreamer, GLib or Poppler. It builds with the line tables kept in the binary (packed split debug info is no use once the binary is stripped), then `objcopy` writes them and the symbols to `target/linux/Worship-Badi-<version>-linux-<arch>.debug` and packages a stripped copy that names that file (`.gnu_debuglink`).
 
 | File | For | Contains |
 |---|---|---|
-| `Worship-Badi-<version>-<amd64\|arm64>.deb` | Debian 12+, Ubuntu 22.04+, Mint 21+ and LMDE 6 | `/usr/bin/worship-badi`, the launcher entry, icons, metainfo, man page, `copyright`, `changelog.gz`, a lintian override |
+| `Worship-Badi-<version>-<amd64\|arm64>.deb` | Debian 12+, Ubuntu 22.04+, Mint 21+ and LMDE 6 | `/usr/bin/worship-badi`, the launcher entry, icons, metainfo, man page, `copyright`, `changelog.gz` |
 | `Worship-Badi-<version>-linux-<x86_64\|arm64>.tar.gz` | every other distribution (glibc 2.35+) | the binary, `install.sh`, `uninstall.sh`, `README.txt` (what the system needs), `LICENSE`, `share/` (entry, icons, metainfo) |
 
 **Desktop files** in [assets/linux/](../assets/linux/): `org.worshipbadi.WorshipBadi.desktop`, named after `APP_ID` in `main.rs` (the Wayland app id and the X11 `WM_CLASS` GPUI sets from it, so `StartupWMClass` matches), `Exec=worship-badi %u` with `MimeType=x-scheme-handler/worshipbadi;`, name and comment in the six languages (machine-written: native speakers should review); `org.worshipbadi.WorshipBadi.metainfo.xml` for software centres (`appstreamcli validate` passes from 0.15, Ubuntu 22.04's, on); `worship-badi.1`. Icons: `assets/icon/hicolor/` (below). Keep `Categories`, the summary and the description in step with `PRODUCT.md`'s claims.
@@ -79,7 +81,18 @@ Two packages per architecture (x86_64 and arm64), from [scripts/linux/package.sh
 
 Both packages leave the library in `$XDG_DATA_HOME/worship-badi/` (`~/.local/share/worship-badi/`); removing or purging the `.deb` never touches it.
 
-Release: the `linux` job uploads `worship-badi-<version>-linux-x86_64` and `worship-badi-<version>-linux-arm64`, each holding its `.deb` and `.tar.gz`; the job summary gives sizes, the glibc floor and the dependency fields. Checked 2026-12-14 on an arm64 machine: arm64 built in `ubuntu:22.04`; x86_64 cross-compiled there and packaged in an emulated amd64 `ubuntu:22.04`. Lintian clean on both (the override only). `apt install --no-install-recommends` into Debian 12 and 13, Ubuntu 22.04, 24.04 and 26.04 (arm64) and Mint 21.3, Mint 22.3 and LMDE 6 (amd64, emulated): dependencies resolve, every library is found, the GStreamer elements and Poppler's tools are there, entry, scheme handler and icon are registered, purge removes them. The installed app started under Xvfb in Ubuntu 22.04 (window class, link handover; its window stayed black on Xvfb with Mesa's software Vulkan, not investigated) and drew under Hyprland from the `.tar.gz`. Unverified: the workflow has never run, the x86_64 binary has never run natively (emulated on Mint 21.3 it loaded and reached GPUI's X11 client, then Mesa's software Vulkan aborted under qemu), and no real GNOME, KDE or Cinnamon desktop has installed either package.
+Release: the `linux` job uploads `worship-badi-<version>-linux-x86_64` and `worship-badi-<version>-linux-arm64`, each holding its `.deb` and `.tar.gz`, and the matching `…-debug` artifacts; the job summary gives sizes, the glibc floor and the dependency fields. Checked 2026-12-14 on an arm64 machine: arm64 built in `ubuntu:22.04`; x86_64 cross-compiled there and packaged in an emulated amd64 `ubuntu:22.04`. Lintian clean on both (then with an `unstripped-binary` override, gone since the binary is stripped; not re-run). `apt install --no-install-recommends` into Debian 12 and 13, Ubuntu 22.04, 24.04 and 26.04 (arm64) and Mint 21.3, Mint 22.3 and LMDE 6 (amd64, emulated): dependencies resolve, every library is found, the GStreamer elements and Poppler's tools are there, entry, scheme handler and icon are registered, purge removes them. The installed app started under Xvfb in Ubuntu 22.04 (window class, link handover; its window stayed black on Xvfb with Mesa's software Vulkan, not investigated) and drew under Hyprland from the `.tar.gz`. Unverified: the workflow has never run, the x86_64 binary has never run natively (emulated on Mint 21.3 it loaded and reached GPUI's X11 client, then Mesa's software Vulkan aborted under qemu), and no real GNOME, KDE or Cinnamon desktop has installed either package.
+
+## Crash logs
+
+Release binaries have no symbol names, so `crash.log`'s backtrace frames are addresses; the debug file of the same build turns them into function names, files and lines.
+
+- **What an entry records** (`diag::init`'s panic hook): time, version, OS, then `build <commit> · <arch> · anchor <address>`: `GITHUB_SHA` at build time (`local` elsewhere), the CPU, and `diag::init`'s address in the running app, which gives the slide (ASLR) for every frame. Then the panic message with its source line, and the frames.
+- **Debug files** per release: the workflow artifacts `worship-badi-macos-universal-debug` (two `.dSYM` folders), `worship-badi-<version>-windows-x64-debug` (`worship_badi.pdb`) and `worship-badi-<version>-linux-<arch>-debug` (`.debug`). Artifacts expire after 90 days, so the [release skill](../.agents/skills/release/SKILL.md) publishes them zipped with the release. A file from another build gives wrong names without an error: match the `build` line.
+- **macOS and Linux:** `scripts/symbolicate.sh crash.log <the .dSYM folder or .debug file>` prints each address with its name and line (`atos` or `addr2line`). Names are Rust v0-mangled but readable; the frames left as addresses are inside std's panic machinery. A local build needs no step: std reads the `.dSYM` beside the binary and names frames itself.
+- **Windows** (not scripted, untested): `llvm-pdbutil dump -publics worship_badi.pdb` gives `diag::init`'s offset; each frame's offset is `frame − anchor + that offset`, and `llvm-symbolizer --obj=worship-badi.exe --relative-address <offset>` (with the PDB beside it) names it.
+
+Proved on macOS arm64 (2026-12-14): a forced panic on the main thread and on a spawned thread in a stripped release binary away from its dSYM wrote `crash.log`; `symbolicate.sh` named the frames down to `diag.rs`, `main.rs` and std's thread start. Linux's and Windows' steps have not been run.
 
 ## App icon
 

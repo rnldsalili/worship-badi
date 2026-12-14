@@ -134,7 +134,7 @@ components:
 
 # Design System: Worship Badi website
 
-> **Scope.** This file records the landing page in `site/public/` and nothing else. The desktop app (Rust and GPUI, under `src/`) has its own look and is not covered here. Do not apply the projector look to the app. Every value below was read from the shipped `style.css`, `index.html` and `app.js`. The drawn source is the Penpot page "Landing page options", boards "Option 1 — Overhead projector" (desktop and phone).
+> **Scope.** This file records the landing page in `site/public/` and nothing else. The desktop app (Rust and GPUI, under `src/`) has its own look and is not covered here. Do not apply the projector look to the app. Every value below was read from the shipped `index.html` (its inline style and script were `style.css` and `app.js`). The drawn source is the Penpot page "Landing page options", boards "Option 1 — Overhead projector" (desktop and phone).
 
 ## Overview
 
