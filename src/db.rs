@@ -902,8 +902,13 @@ impl Db {
     /// Replaces any bible with the same name. Returns its id.
     pub fn import_bible(&self, bible: &ParsedBible) -> Result<i64> {
         let tx = write_tx(&self.conn)?;
-        tx.execute("DELETE FROM verses_fts WHERE bible_id IN (SELECT id FROM bibles WHERE name = ?1)", [&bible.name])?;
-        tx.execute("DELETE FROM bibles WHERE name = ?1", [&bible.name])?;
+        let old: Option<i64> =
+            tx.query_row("SELECT id FROM bibles WHERE name = ?1", [&bible.name], |r| r.get(0)).optional()?;
+        // Only then: `bible_id` isn't indexed, so this scans every installed Bible's index.
+        if let Some(old) = old {
+            tx.execute("DELETE FROM verses_fts WHERE bible_id = ?1", [old])?;
+            tx.execute("DELETE FROM bibles WHERE id = ?1", [old])?;
+        }
         tx.execute("INSERT INTO bibles (name) VALUES (?1)", [&bible.name])?;
         let id = tx.last_insert_rowid();
         {
