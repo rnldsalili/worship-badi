@@ -41,6 +41,15 @@ pub struct Reference {
     pub verse_end: Option<u32>,
 }
 
+impl Reference {
+    /// Whether `chapter` (this reference's chapter, as a Bible has it) holds the verses it names: the chapter exists
+    /// and its first verse is at most the chapter's last. A range that runs past the end is cut there; one that
+    /// starts past it loads nothing, so no verse 1 stands in for a verse that isn't there.
+    pub fn is_in(&self, chapter: &[Verse]) -> bool {
+        chapter.iter().any(|v| self.verse_start.is_none_or(|start| v.verse >= start))
+    }
+}
+
 pub const STANDARD_BOOKS: [&str; 66] = [
     "Genesis", "Exodus", "Leviticus", "Numbers", "Deuteronomy", "Joshua", "Judges", "Ruth",
     "1 Samuel", "2 Samuel", "1 Kings", "2 Kings", "1 Chronicles", "2 Chronicles", "Ezra",
@@ -410,6 +419,22 @@ pub fn parse_reference(input: &str, books: &[Book]) -> Option<Reference> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reference_past_the_chapters_end_is_not_in_it() {
+        let chapter: Vec<Verse> =
+            (1..=176).map(|verse| Verse { book: 19, chapter: 119, verse, text: String::new() }).collect();
+        let r = |start: Option<u32>, end: Option<u32>| Reference { book: 19, chapter: 119, verse_start: start, verse_end: end };
+        assert!(r(None, None).is_in(&chapter));
+        assert!(r(Some(176), None).is_in(&chapter));
+        // Starts inside, runs past the end: cut there.
+        assert!(r(Some(170), Some(180)).is_in(&chapter));
+        assert!(r(Some(176), Some(u32::MAX)).is_in(&chapter));
+        assert!(!r(Some(177), None).is_in(&chapter));
+        assert!(!r(Some(177), Some(180)).is_in(&chapter));
+        // No such chapter.
+        assert!(!r(None, None).is_in(&[]));
+    }
 
     const SAMPLE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <XMLBIBLE biblename="Test Bible">

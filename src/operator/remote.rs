@@ -172,6 +172,11 @@ impl Operator {
                     return Err(Refusal::Stale);
                 }
                 let r = crate::bible::Reference { book, chapter, verse_start: start, verse_end: end };
+                // A chapter or first verse this Bible doesn't have loads and adds nothing, as on the computer.
+                let verses = self.db.verses(bible, book, chapter).inspect_err(|e| log::error!("a phone's passage: {e:#}"));
+                if !verses.is_ok_and(|verses| r.is_in(&verses)) {
+                    return Err(Refusal::NotFound);
+                }
                 if to == To::Add {
                     let item = self.passage(&r).ok_or(Refusal::NotFound)?;
                     return self.phone_adds(item, window, cx);

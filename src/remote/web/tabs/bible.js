@@ -237,8 +237,14 @@
     if (!r.count) return list.appendChild(el('p', 'empty', t("That chapter isn't in this Bible")));
     // Only a book so far (jo, 1 cor): its chapters.
     if (/^\s*\d?\s*[^\d\s][^\d]*$/.test(result.text)) return drawChapters(list, r.book);
-    list.appendChild(card(r));
     var b = book(r.book);
+    // A first verse past the chapter's end: nothing to load or show, as on the computer; the verses it has instead.
+    if (r.start > r.count) {
+      var place = b ? b[1] + ' ' + r.chapter : r.label.replace(/:.*$/, '');
+      list.appendChild(el('p', 'empty', t('%{place} has no verse %{verse}', { place: place, verse: r.start })));
+    } else {
+      list.appendChild(card(r));
+    }
     list.appendChild(el('h3', 'list-title', t('Verse')));
     list.appendChild(numbers(r.count, r.start, function (n) { look((b ? b[1] : '') + ' ' + r.chapter + ':' + n); }));
   }

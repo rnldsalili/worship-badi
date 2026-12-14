@@ -1292,6 +1292,14 @@ def s_remote_bible(t: Run) -> None:
     t.step = 'more verse'
     t.check(ok({'cmd': 'more_verse'}) == (200, {'ok': True}), '+ verse was refused')
     t.app.wait({'caption': 'John 3:16–17 (QAV)'})
+    t.step = 'past the end'
+    # John 3 has 17 verses here: no verse 1 stands in for verse 40, on the phone or through a link.
+    for to in ('show', 'load', 'add'):
+        status, answer = ok({**passage, 'start': 40, 'end': 45, 'to': to})
+        t.check(answer == {'ok': False, 'error': 'not_found'}, f'{to} past the end got {status} {answer}')
+    status, answer = ok({**passage, 'chapter': 9, 'start': None, 'to': 'add'})
+    t.check(answer == {'ok': False, 'error': 'not_found'}, f'add of a missing chapter got {status} {answer}')
+    t.do('bible/John 3:40', item_title='John 3', live_ix=0, caption='John 3:16–17 (QAV)', service_items=0)
     t.step = 'add'
     status, answer = ok({**passage, 'start': 1, 'book': 19, 'chapter': 23, 'end': 2, 'to': 'add'})
     t.check(status == 200 and answer.get('ok') is True and 'service' in answer.get('data', {}), f'{status} {answer}')

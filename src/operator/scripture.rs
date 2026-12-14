@@ -193,8 +193,17 @@ impl Operator {
         cx: &mut Context<Self>,
     ) {
         let Some(verses) = self.report(self.db.verses(bible, r.book, r.chapter), window, cx) else { return };
-        if verses.is_empty() {
-            window.push_notification(Notification::warning(t!("That chapter isn't in this Bible")), cx);
+        // Nothing loads, rather than verse 1 standing in for a verse that isn't there (the phone's `passage` asks
+        // `Reference::is_in` first too).
+        if !r.is_in(&verses) {
+            let message = match verses.last() {
+                None => t!("That chapter isn't in this Bible"),
+                Some(_) => {
+                    let place = format!("{} {}", self.book_name(r.book), r.chapter);
+                    t!("%{place} has no verse %{verse}", place = place, verse = r.verse_start.unwrap_or(0))
+                }
+            };
+            window.push_notification(Notification::warning(message), cx);
             return;
         }
         let second = second

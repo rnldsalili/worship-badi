@@ -39,9 +39,10 @@ fn books(db: &Db, bible: i64) -> anyhow::Result<Value> {
 }
 
 /// A reference: `{"reference": {label, book, chapter, start, end, count, verses: [[n, text]…]}}`, `count` the
-/// chapter's last verse (0: no such chapter). A book's start is one too (`jo` is John 1, as `suggest_book` reads
-/// it), so the label is the hint as the phone types. Else words: `{"verses": [{label, book, chapter, verse,
-/// text}…]}`, the exact phrase first, as in the operator's Bible tab.
+/// chapter's last verse (0: no such chapter; a `start` past it: no such verse, and no verses). A book's start is one
+/// too (`jo` is Joshua 1, the lowest-numbered book it starts, as `suggest_book` reads it), so the label is the hint
+/// as the phone types. Else words: `{"verses": [{label, book, chapter, verse, text}…]}`, the exact phrase first, as
+/// in the operator's Bible tab.
 fn verses(db: &Db, bible: i64, text: &str) -> anyhow::Result<Value> {
     let books = db.books(bible)?;
     let name = |number: u32| books.iter().find(|b| b.number == number).map_or("", |b| b.name.as_str());
@@ -110,8 +111,11 @@ pub(crate) mod tests {
     use crate::db::{Db, Song};
     use serde_json::{Value, json};
 
-    /// "QAV": John 3:16–18 and Psalms 23:1–2.
+    /// "QAV": Joshua 1:1, Psalms 23:1–2 and John 3:16–18. Joshua comes before John, as in a whole Bible: a bare
+    /// `jo` is Joshua.
     pub(crate) const BIBLE: &str = r#"<?xml version="1.0" encoding="utf-8"?><XMLBIBLE biblename="QAV">
+        <BIBLEBOOK bnumber="6" bname="Joshua"><CHAPTER cnumber="1">
+            <VERS vnumber="1">Now after the death of Moses the servant of the Lord it came to pass.</VERS></CHAPTER></BIBLEBOOK>
         <BIBLEBOOK bnumber="19" bname="Psalms"><CHAPTER cnumber="23">
             <VERS vnumber="1">The Lord is my shepherd; I shall not want.</VERS>
             <VERS vnumber="2">He maketh me to lie down in green pastures.</VERS></CHAPTER></BIBLEBOOK>
@@ -162,6 +166,11 @@ pub(crate) mod tests {
         assert_eq!(chapter["reference"]["verses"].as_array().unwrap().len(), 2);
         let missing = data(&db, Command::FindVerses { bible, text: "jn 9".into() });
         assert_eq!((&missing["reference"]["count"], &missing["reference"]["verses"]), (&json!(0), &json!([])));
+        // Past the chapter's end: no verses, and `count` says where it ends, so the phone says so and offers nothing
+        // to show.
+        let past = data(&db, Command::FindVerses { bible, text: "jn 3:40-45".into() });
+        assert_eq!((&past["reference"]["start"], &past["reference"]["count"]), (&json!(40), &json!(18)));
+        assert_eq!(past["reference"]["verses"], json!([]));
     }
 
     #[test]
@@ -173,10 +182,11 @@ pub(crate) mod tests {
         assert_eq!(labels, ["John 3:16", "John 3:17"]);
         assert_eq!(found["verses"][0]["verse"], 16);
         // A book's start names the book; too short to search; no hits.
-        assert_eq!(data(&db, Command::FindVerses { bible, text: "jo".into() })["reference"]["label"], "John 1");
+        assert_eq!(data(&db, Command::FindVerses { bible, text: "jo".into() })["reference"]["label"], "Joshua 1");
+        assert_eq!(data(&db, Command::FindVerses { bible, text: "joh".into() })["reference"]["label"], "John 1");
         assert_eq!(data(&db, Command::FindVerses { bible, text: "go".into() }), json!({ "verses": [] }));
         assert_eq!(data(&db, Command::FindVerses { bible, text: "zebra".into() }), json!({ "verses": [] }));
-        assert_eq!(data(&db, Command::Books { bible }), json!([[19, "Psalms", 23], [43, "John", 3]]));
+        assert_eq!(data(&db, Command::Books { bible }), json!([[6, "Joshua", 1], [19, "Psalms", 23], [43, "John", 3]]));
     }
 
     #[test]
