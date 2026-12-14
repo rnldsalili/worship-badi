@@ -21,7 +21,7 @@ const DB_NAME: &str = "library.db";
 const TOP: &str = "Worship Badi backup";
 /// In the library folder: a checked restore, waiting for the next start.
 const STAGED: &str = "restore-staged";
-/// In the library folder: a backup being unpacked and checked.
+/// In the library folder: a backup being unpacked and checked, numbered ("restore-unpacked 2") beside another.
 const UNPACKED: &str = "restore-unpacked";
 /// Most a backup may unpack to, and most entries: far beyond a church's media bin, short of
 /// what a forged zip could claim.
@@ -611,8 +611,9 @@ pub struct Unpacked {
 /// Unpacks `zip` into the library folder `library_dir` and checks it holds a library this
 /// version can open: one with a songs table and schema version `max_version` or older.
 pub fn unpack(zip: &Path, library_dir: &Path, max_version: i32) -> Result<Unpacked> {
-    let dir = library_dir.join(UNPACKED);
-    _ = std::fs::remove_dir_all(&dir);
+    // A folder of its own ("restore-unpacked 2" while another is there): a cancelled restore's copy
+    // is deleted on another thread, maybe after this one unpacked.
+    let dir = new_dir(library_dir, UNPACKED)?;
     let mut unpacked = Unpacked { root: dir.clone(), dir, songs: 0 };
     unzip(zip, &unpacked.dir, MAX_BACKUP_BYTES, MAX_BACKUP_ENTRIES)
         .with_context(|| format!("can't open {} as a zip file", zip.display()))?;
@@ -674,8 +675,14 @@ fn check(path: &Path, max_version: i32) -> Result<i64> {
 /// fails, everything moved so far goes back. Returns the folder holding the old library.
 pub fn apply_staged(db: &Path) -> Result<Option<PathBuf>> {
     let dir = db.parent().unwrap_or(Path::new(""));
-    // Left by a restore that was never confirmed.
-    _ = std::fs::remove_dir_all(dir.join(UNPACKED));
+    // Left by restores that were never confirmed.
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let numbered = name.strip_prefix(UNPACKED).and_then(|n| n.strip_prefix(' ')).is_some_and(|n| n.parse::<u32>().is_ok());
+        if name == UNPACKED || numbered {
+            _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
     let staged = dir.join(STAGED);
     if !staged.join(DB_NAME).is_file() {
         return Ok(None);
@@ -750,6 +757,29 @@ mod tests {
         assert_eq!(staged.search_songs("")?.len(), 1);
         // Windows won't delete a file that is open.
         drop((db, staged));
+        fs::remove_dir_all(base)?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_cancelled_restore_deleted_late_leaves_the_next_one_whole() -> Result<()> {
+        let base = temp("twice");
+        let db = library_with_media(&base)?;
+        let backup = base.join("backup.zip");
+        Snapshot::take(&db)?.write_zip(&backup)?;
+        // Cancelled: its copy is deleted on another thread, after the next restore unpacked.
+        let cancelled = unpack(&backup, &base, db.schema_version()?)?;
+        let next = unpack(&backup, &base, db.schema_version()?)?;
+        drop(cancelled);
+        assert_eq!(fs::read(next.root.join("media/Dawn.JPG"))?, b"jpeg");
+        next.stage()?;
+        assert_eq!(fs::read(base.join("restore-staged/media/nested/notes.txt"))?, b"notes");
+        // A restore never confirmed before a crash: cleared at the next start.
+        fs::create_dir_all(base.join(format!("{UNPACKED} 3/x")))?;
+        fs::create_dir_all(base.join(format!("{UNPACKED} notes")))?;
+        apply_staged(&base.join(DB_NAME))?;
+        assert!(!base.join(format!("{UNPACKED} 3")).exists() && base.join(format!("{UNPACKED} notes")).exists());
+        drop(db);
         fs::remove_dir_all(base)?;
         Ok(())
     }
