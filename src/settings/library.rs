@@ -486,6 +486,20 @@ fn confirm_restore(unpacked: backup::Unpacked, dir: &std::path::Path, window: &m
             folder = dir.display()
         )
     };
+    // An automatic backup whose media folder lacks some files: the rest comes back, these are named first.
+    let lost = &unpacked.missing;
+    let mut files = lost.iter().take(5).map(String::as_str).collect::<Vec<_>>().join(", ");
+    if lost.len() > 5 {
+        files.push_str(", …");
+    }
+    let folder = backup::MIRROR;
+    let description = match lost.len() {
+        0 => description.into_owned(),
+        1 => format!("{} {description}", t!("1 media file in the \"%{folder}\" folder beside it is missing or damaged, so it \
+            won't come back: %{files}.", folder = folder, files = files)),
+        n => format!("{} {description}", t!("%{count} media files in the \"%{folder}\" folder beside it are missing or \
+            damaged, so they won't come back: %{files}.", count = n, folder = folder, files = files)),
+    };
     // Taken by Restore; dropping it otherwise deletes the unpacked copy.
     let unpacked = Rc::new(Cell::new(Some(unpacked)));
     window.open_alert_dialog(cx, move |alert, _, _| {

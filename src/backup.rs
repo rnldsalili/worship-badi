@@ -326,7 +326,7 @@ fn new_dir(parent: &Path, name: &str) -> Result<PathBuf> {
 /// In an automatic backup's folder: each media file once, under a name of its own (`is_object`),
 /// shared by every automatic backup whose `MEDIA_LIST` names it. Back Up… and automatic backups
 /// before it hold their media themselves.
-const MIRROR: &str = "Worship Badi backup media";
+pub const MIRROR: &str = "Worship Badi backup media";
 /// In an automatic backup, beside library.db in place of `media/`.
 const MEDIA_LIST: &str = "media.json";
 /// Most a media list may be: 200,000 files at well under 300 bytes each.
@@ -359,12 +359,23 @@ struct Mirrored {
 }
 
 /// Reads through `R`, keeping the CRC-32 of what passed.
-struct Crc<R>(R, crc32fast::Hasher);
+struct Crc<R> {
+    from: R,
+    hasher: crc32fast::Hasher,
+    /// Whether reading failed: a copy's error from its source, not its destination.
+    failed: bool,
+}
+
+impl<R> Crc<R> {
+    fn new(from: R) -> Crc<R> {
+        Crc { from, hasher: crc32fast::Hasher::new(), failed: false }
+    }
+}
 
 impl<R: Read> Read for Crc<R> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let n = self.0.read(buf)?;
-        self.1.update(&buf[..n]);
+        let n = self.from.read(buf).inspect_err(|e| self.failed |= e.kind() != ErrorKind::Interrupted)?;
+        self.hasher.update(&buf[..n]);
         Ok(n)
     }
 }
@@ -421,7 +432,7 @@ fn mirror_file(file: &mut impl Read, path: &Path, mirror: &Path, len: u64) -> Re
             Err(e) => return Err(e).with_context(|| format!("can't write {}", partial.display())),
         }
     };
-    let mut from = Crc(file, crc32fast::Hasher::new());
+    let mut from = Crc::new(file);
     let copied = copy(&mut from, &mut out, len).and_then(|n| out.sync_all().map(|()| n));
     // Closed before the rename: some SMB servers refuse to rename a file that is open.
     drop(out);
@@ -430,7 +441,7 @@ fn mirror_file(file: &mut impl Read, path: &Path, mirror: &Path, len: u64) -> Re
         _ = std::fs::remove_file(&partial);
     }
     let size = copied.with_context(|| format!("can't copy {} to {}", path.display(), mirror.display()))?;
-    Ok((object, size, from.1.finalize()))
+    Ok((object, size, from.hasher.finalize()))
 }
 
 /// Whether the mirrored file `object` is whole (`len` bytes), then dated now: another computer
@@ -474,7 +485,9 @@ fn prune_mirror(dir: &Path) {
 
 /// Fills the folder `into` from a media list, the files copied from `mirror`, so that it holds what
 /// unzipping a full backup's `media/` would: the same names checked and skipped, the same caps.
-fn restore_media(list: &MediaList, mirror: &Path, into: &Path) -> Result<()> {
+/// Returns the files left out because their copy is missing, can't be read, or isn't the bytes
+/// listed (never restored wrong): the operator sees them before confirming.
+fn restore_media(list: &MediaList, mirror: &Path, into: &Path) -> Result<Vec<String>> {
     let total = list.files.iter().fold(0u64, |n, f| n.saturating_add(f.size));
     if list.folders.len() + list.files.len() > MAX_BACKUP_ENTRIES || total > MAX_BACKUP_BYTES {
         return Err(too_big(MAX_BACKUP_BYTES, MAX_BACKUP_ENTRIES));
@@ -490,25 +503,31 @@ fn restore_media(list: &MediaList, mirror: &Path, into: &Path) -> Result<()> {
     for folder in folders.into_iter().flatten() {
         std::fs::create_dir_all(&folder).with_context(|| format!("can't create {}", folder.display()))?;
     }
+    let mut lost = vec![];
     for (to, file) in files {
         let Some(to) = to else { continue };
-        let missing = || {
-            anyhow::anyhow!(t!("This automatic backup keeps its media in the \"%{folder}\" folder beside it, and %{file} \
-                isn't there. Restore it from its backup folder.", folder = MIRROR, file = file.path).into_owned())
+        let Ok(from) = File::open(mirror.join(&file.object)) else {
+            lost.push(file.path.clone());
+            continue;
         };
-        let from = File::open(mirror.join(&file.object)).map_err(|_| missing())?;
         if let Some(parent) = to.parent() {
             std::fs::create_dir_all(parent).with_context(|| format!("can't create {}", parent.display()))?;
         }
         let mut out = File::create(&to).with_context(|| format!("can't write {}", to.display()))?;
-        let mut from = Crc(from.take(file.size.saturating_add(1)), crc32fast::Hasher::new());
-        let written = copy(&mut from, &mut out, file.size).with_context(|| format!("can't write {}", to.display()))?;
-        if written != file.size || file.crc.is_some_and(|crc| crc != from.1.finalize()) {
-            return Err(anyhow::anyhow!(t!("%{file} in the \"%{folder}\" folder beside this automatic backup is damaged, so the \
-                backup wasn't restored.", file = file.path, folder = MIRROR).into_owned()));
+        let mut from = Crc::new(from.take(file.size.saturating_add(1)));
+        let whole = match copy(&mut from, &mut out, file.size) {
+            Ok(written) => written == file.size && file.crc.is_none_or(|crc| crc == from.hasher.clone().finalize()),
+            Err(_) if from.failed => false,
+            // Writing failed (a full disk): the restore as a whole did.
+            Err(e) => return Err(e).with_context(|| format!("can't write {}", to.display())),
+        };
+        if !whole {
+            drop(out);
+            std::fs::remove_file(&to).with_context(|| format!("can't delete {}", to.display()))?;
+            lost.push(file.path.clone());
         }
     }
-    Ok(())
+    Ok(lost)
 }
 
 /// A consistent copy of the database in a new temp folder; `write_zip` finishes the backup on any
@@ -666,6 +685,9 @@ pub struct Unpacked {
     root: PathBuf,
     /// Songs in the backup.
     pub songs: i64,
+    /// An automatic backup's media files that are missing or damaged in its media folder, left out
+    /// (`restore_media`); none for a full backup.
+    pub missing: Vec<String>,
 }
 
 /// Unpacks `zip` into the library folder `library_dir` and checks it holds a library this
@@ -674,7 +696,7 @@ pub fn unpack(zip: &Path, library_dir: &Path, max_version: i32) -> Result<Unpack
     // A folder of its own ("restore-unpacked 2" while another is there): a cancelled restore's copy
     // is deleted on another thread, maybe after this one unpacked.
     let dir = new_dir(library_dir, UNPACKED)?;
-    let mut unpacked = Unpacked { root: dir.clone(), dir, songs: 0 };
+    let mut unpacked = Unpacked { root: dir.clone(), dir, songs: 0, missing: vec![] };
     unzip(zip, &unpacked.dir, MAX_BACKUP_BYTES, MAX_BACKUP_ENTRIES)
         .with_context(|| format!("can't open {} as a zip file", zip.display()))?;
     unpacked.root = find_db(&unpacked.dir).context("This isn't a Worship Badi backup: there's no library.db in it.")?;
@@ -684,7 +706,7 @@ pub fn unpack(zip: &Path, library_dir: &Path, max_version: i32) -> Result<Unpack
     if list_file.is_file() {
         let list = read_list(File::open(&list_file)?).context("This backup's media list is damaged.")?;
         let mirror = zip.parent().unwrap_or(Path::new("")).join(MIRROR);
-        restore_media(&list, &mirror, &unpacked.root.join("media"))?;
+        unpacked.missing = restore_media(&list, &mirror, &unpacked.root.join("media"))?;
         std::fs::remove_file(&list_file)?;
     }
     Ok(unpacked)
@@ -1216,11 +1238,13 @@ mod tests {
         let unpacked = unpack(&old, &base, db.schema_version()?)?;
         assert_eq!(fs::read(unpacked.root.join("media/Dawn.JPG"))?, b"jpeg");
         drop(unpacked);
-        // A new one without its media folder is refused, not restored without its media.
-        let e = unpack(&new, &base, db.schema_version()?).err().expect("refused");
-        assert!(e.to_string().contains("Worship Badi backup media"), "{e:#}");
-        assert!(!base.join(UNPACKED).exists());
-        drop(db);
+        // A new one without its media folder: the database and folders, every file named as missing.
+        let unpacked = unpack(&new, &base, db.schema_version()?)?;
+        assert_eq!(unpacked.songs, 1);
+        assert_eq!(unpacked.missing, ["Dawn.JPG", "nested/notes.txt", "찬양.mp4"]);
+        let names: Vec<String> = tree(&unpacked.root).into_iter().map(|(n, _)| n).collect();
+        assert_eq!(names, ["library.db", "media/", "media/nested/", "media/nested/empty/"]);
+        drop((db, unpacked));
         Ok(())
     }
 
@@ -1318,15 +1342,26 @@ mod tests {
             let list = media_list(zip).unwrap().unwrap();
             folder.join(MIRROR).join(&list.files.iter().find(|f| f.path == path).unwrap().object)
         };
-        // Cut short, or the same size with other bytes: refused, never restored wrong.
+        // Cut short, or the same size with other bytes: left out and named, never restored wrong;
+        // the rest comes back.
         for (path, bytes) in [("Dawn.JPG", &b"jpeg, edi"[..]), ("nested/notes.txt", b"NOTEZ")] {
             let good = fs::read(object(&second, path))?;
             fs::write(object(&second, path), bytes)?;
-            let e = restored(&second).err().expect("refused");
-            assert!(e.to_string().contains("is damaged"), "{path}: {e:#}");
-            assert!(!base.join(UNPACKED).exists());
+            let unpacked = restored(&second)?;
+            assert_eq!(unpacked.missing, [path]);
+            assert!(!unpacked.root.join("media").join(path).exists(), "{path}");
+            assert_eq!(fs::read(unpacked.root.join("media/찬양.mp4"))?, vec![7u8; 100_000]);
+            drop(unpacked);
             fs::write(object(&second, path), good)?;
         }
+        // One that can't be read (a folder in its place opens, then fails to read on a Mac).
+        let (dawn, good) = (object(&second, "Dawn.JPG"), fs::read(object(&second, "Dawn.JPG"))?);
+        fs::remove_file(&dawn)?;
+        fs::create_dir(&dawn)?;
+        assert_eq!(restored(&second)?.missing, ["Dawn.JPG"]);
+        fs::remove_dir(&dawn)?;
+        fs::write(&dawn, good)?;
+        assert!(restored(&second)?.missing.is_empty());
         // A list from before checksums were kept is still restored.
         let mut list = media_list(&second)?.unwrap();
         assert!(list.files.iter().all(|f| f.crc.is_some()));
