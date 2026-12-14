@@ -14,6 +14,7 @@ use smol::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use smol::net::{TcpListener, TcpStream};
 use smol::{LocalExecutor, Timer};
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::future::Future;
 use std::net::IpAddr;
 use std::path::PathBuf;
@@ -22,8 +23,18 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-/// Connections open at once; more are closed as they come.
-const MAX_CONNECTIONS: usize = 32;
+/// Connections open at once, all kinds (file handles are few). Each limit below is checked as a connection comes, and
+/// one over a limit is answered 503 (`refuse`) or, past `MAX_REFUSING`, closed (`Admission`).
+const MAX_CONNECTIONS: usize = 64;
+/// Kept for addresses signed in with the PIN (lately, or with a phone's stream open): PIN-less screens, page loads and
+/// anybody's half-sent requests together never have more than `MAX_CONNECTIONS - RESERVED`.
+const RESERVED: usize = 16;
+/// One address's connections at once: a page load's parallel requests (a browser opens 6) and a couple of streams.
+const PER_ADDRESS: usize = 10;
+/// Connections from addresses not signed in that are still sending their request's head.
+const MAX_READING: usize = 16;
+/// Connections being answered 503 at once; past it one is closed with nothing said.
+const MAX_REFUSING: usize = 8;
 /// A request's head, and a command's body, must arrive within this.
 const READ_TIMEOUT: Duration = Duration::from_secs(5);
 /// A screen that takes longer than this to take what was sent is dropped (its page reconnects).
@@ -84,7 +95,8 @@ impl Server {
                 db.inspect_err(|e| log::error!("the remote can't read the library itself: {e:#}")).ok()
             });
             let reader = reader.map(|db| Arc::new(Mutex::new(db)));
-            let hub = Hub { latest: vec![], clients: vec![], open: 0, streams: shared, counts, guard, asks, reader };
+            let admission = Admission::default();
+            let hub = Hub { latest: vec![], clients: vec![], admission, refusing: 0, streams: shared, counts, guard, asks, reader };
             let executor = LocalExecutor::new();
             smol::block_on(executor.run(run(&executor, listener, commands, Rc::new(RefCell::new(hub)))));
         })?;
@@ -145,6 +157,7 @@ fn put(slots: &mut Slots, name: &'static str, bytes: &Rc<[u8]>) {
 
 /// An event stream: what it hasn't sent yet, one per event name, and the bell that wakes it.
 struct Client {
+    from: IpAddr,
     pending: RefCell<Slots>,
     bell: Sender<()>,
     /// A signed-in phone's.
@@ -159,7 +172,9 @@ struct Hub {
     latest: Slots,
     clients: Vec<Rc<Client>>,
     /// Connections open, streams or not.
-    open: usize,
+    admission: Admission,
+    /// Connections being answered 503.
+    refusing: usize,
     streams: Arc<[AtomicUsize; 2]>,
     counts: UnboundedSender<Counts>,
     guard: Guard,
@@ -200,6 +215,11 @@ impl Hub {
         _ = self.counts.unbounded_send(counts);
     }
 
+    /// Whether `from` gets the share kept for phones: it gave the PIN lately, or has a phone's stream open.
+    fn trusted(&self, from: IpAddr) -> bool {
+        self.guard.trusted(from, Instant::now()) || self.clients.iter().any(|c| c.phone && c.from == from)
+    }
+
     /// Lets a phone's request in, or gives the answer that keeps it out.
     fn signed_in(&mut self, from: IpAddr, pin: Option<&str>) -> Result<(), Vec<u8>> {
         self.guard.check(from, pin, Instant::now()).map_err(|denied| match denied {
@@ -236,11 +256,21 @@ async fn run(
             Next::Command(Some(Control::Pin(pin))) => hub.borrow_mut().set_pin(pin),
             Next::Command(Some(Control::Stop) | None) => return,
             Next::Connection(Ok((stream, from))) => {
-                if hub.borrow().open >= MAX_CONNECTIONS {
-                    continue;
+                // An IPv4 device on a dual-stack socket is the same device.
+                let from = from.ip().to_canonical();
+                let trusted = hub.borrow().trusted(from);
+                if hub.borrow_mut().admission.admit(from, trusted) {
+                    let open = Open { hub: hub.clone(), from, trusted, reading: Cell::new(true) };
+                    executor.spawn(async move { connection(stream, from, open).await }).detach();
+                } else if hub.borrow().refusing < MAX_REFUSING {
+                    hub.borrow_mut().refusing += 1;
+                    let hub = hub.clone();
+                    executor.spawn(async move {
+                        refuse(stream).await;
+                        hub.borrow_mut().refusing -= 1;
+                    })
+                    .detach();
                 }
-                let open = Open::new(&hub);
-                executor.spawn(async move { connection(stream, from.ip(), &open.0).await }).detach();
             }
             // Out of file handles and the like: don't spin.
             Next::Connection(Err(_)) => _ = Timer::after(Duration::from_millis(100)).await,
@@ -248,20 +278,93 @@ async fn run(
     }
 }
 
-/// One open connection, counted until dropped.
-struct Open(Rc<RefCell<Hub>>);
+/// The connections open, by kind and address, so that no address, and nobody without the PIN, can take them all.
+/// Its memory is bounded by `MAX_CONNECTIONS`: an address leaves the map with its last connection.
+#[derive(Default)]
+struct Admission {
+    open: usize,
+    /// Of those, from addresses not trusted (`Hub::trusted`) when they came.
+    untrusted: usize,
+    /// Of those, still sending their request's head.
+    reading: usize,
+    by_address: HashMap<IpAddr, usize>,
+}
+
+impl Admission {
+    /// Counts a new connection in, or says it is one too many.
+    fn admit(&mut self, from: IpAddr, trusted: bool) -> bool {
+        let mine = self.by_address.get(&from).copied().unwrap_or(0);
+        let shared = trusted || (self.untrusted < MAX_CONNECTIONS - RESERVED && self.reading < MAX_READING);
+        if self.open >= MAX_CONNECTIONS || mine >= PER_ADDRESS || !shared {
+            return false;
+        }
+        self.open += 1;
+        *self.by_address.entry(from).or_default() += 1;
+        if !trusted {
+            self.untrusted += 1;
+            self.reading += 1;
+        }
+        true
+    }
+
+    /// An untrusted connection's head has arrived.
+    fn headed(&mut self) {
+        self.reading -= 1;
+    }
+
+    fn close(&mut self, from: IpAddr, trusted: bool, reading: bool) {
+        self.open -= 1;
+        if let Some(mine) = self.by_address.get_mut(&from) {
+            *mine -= 1;
+            if *mine == 0 {
+                self.by_address.remove(&from);
+            }
+        }
+        if !trusted {
+            self.untrusted -= 1;
+            if reading {
+                self.reading -= 1;
+            }
+        }
+    }
+}
+
+/// One open connection, counted (`Admission`) until dropped.
+struct Open {
+    hub: Rc<RefCell<Hub>>,
+    from: IpAddr,
+    trusted: bool,
+    /// Its head isn't all here yet: it counts towards `MAX_READING`.
+    reading: Cell<bool>,
+}
 
 impl Open {
-    fn new(hub: &Rc<RefCell<Hub>>) -> Open {
-        hub.borrow_mut().open += 1;
-        Open(hub.clone())
+    fn headed(&self) {
+        if self.reading.replace(false) && !self.trusted {
+            self.hub.borrow_mut().admission.headed();
+        }
     }
 }
 
 impl Drop for Open {
     fn drop(&mut self) {
-        self.0.borrow_mut().open -= 1;
+        self.hub.borrow_mut().admission.close(self.from, self.trusted, self.reading.get());
     }
+}
+
+/// One connection too many: a short 503, so a real device shows something sensible rather than a reset, then a
+/// moment for its request to arrive and be dropped (closing on unread bytes would reset it after all).
+async fn refuse(mut stream: TcpStream) {
+    let answer = http::json(503, r#"{"ok":false,"error":"busy"}"#);
+    if !matches!(within(Duration::from_secs(1), stream.write_all(&answer)).await, Some(Ok(()))) {
+        return;
+    }
+    _ = stream.shutdown(std::net::Shutdown::Write);
+    let mut rest = [0u8; 2048];
+    _ = within(Duration::from_secs(1), async {
+        while matches!(stream.read(&mut rest).await, Ok(n) if n > 0) {}
+    })
+    .await;
 }
 
 /// `future`, or None after `limit`.
@@ -273,17 +376,23 @@ async fn within<T>(limit: Duration, future: impl Future<Output = T>) -> Option<T
     .await
 }
 
-async fn connection(mut stream: TcpStream, from: IpAddr, hub: &Rc<RefCell<Hub>>) {
+async fn connection(mut stream: TcpStream, from: IpAddr, open: Open) {
+    let hub = &open.hub;
     // Each event is one small write: send it now, not after the next one.
     _ = stream.set_nodelay(true);
     let Some(Some((reply, body))) = within(READ_TIMEOUT, request(&mut stream)).await else { return };
+    open.headed();
     let bytes = match reply {
-        Reply::Events => return events(stream, hub, false).await,
-        Reply::PhoneEvents { pin } => hub.borrow_mut().signed_in(from, pin.as_deref()).err(),
+        Reply::Events => return events(stream, hub, from, false).await,
+        // A wrong or missing key is no guess at the PIN: never counted, so no page can lock a phone out with it.
+        Reply::PhoneEvents { key } => match hub.borrow().guard.key_is(&key) {
+            true => None,
+            false => Some(http::json(401, r#"{"ok":false,"error":"key"}"#)),
+        },
         Reply::Command { pin, length } => Some(phone_command(&mut stream, from, hub, pin, length, body).await),
         Reply::Bytes(bytes) => Some(bytes),
     };
-    let Some(bytes) = bytes else { return events(stream, hub, true).await };
+    let Some(bytes) = bytes else { return events(stream, hub, from, true).await };
     if !matches!(within(WRITE_TIMEOUT, stream.write_all(&bytes)).await, Some(Ok(()))) {
         return;
     }
@@ -341,7 +450,11 @@ async fn phone_command(
         return denied;
     }
     let command = match command::parse(&body) {
-        Some(Command::Hello) => return http::json(200, &command::answer_json(&Ok(None))),
+        // The stream key, which this phone's event stream carries instead of the PIN.
+        Some(Command::Hello) => {
+            let key = serde_json::json!({ "key": hub.borrow().guard.key() });
+            return http::json(200, &command::answer_json(&Ok(Some(key))));
+        }
         Some(command) => command,
         None => return http::json(400, r#"{"ok":false,"error":"bad"}"#),
     };
@@ -363,10 +476,10 @@ async fn phone_command(
 }
 
 /// An event stream until the device goes or stops taking what is sent, or its phone is signed out.
-async fn events(stream: TcpStream, hub: &Rc<RefCell<Hub>>, phone: bool) {
+async fn events(stream: TcpStream, hub: &Rc<RefCell<Hub>>, from: IpAddr, phone: bool) {
     let (bell, rung) = smol::channel::bounded(1);
     let pending = hub.borrow().latest.iter().filter(|(name, _)| phone || public(name)).cloned().collect();
-    let client = Rc::new(Client { pending: RefCell::new(pending), bell, phone, ended: Cell::new(false) });
+    let client = Rc::new(Client { from, pending: RefCell::new(pending), bell, phone, ended: Cell::new(false) });
     {
         let mut hub = hub.borrow_mut();
         hub.clients.push(client.clone());
@@ -413,7 +526,7 @@ async fn events(stream: TcpStream, hub: &Rc<RefCell<Hub>>, phone: bool) {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use super::{Asked, Counts, MAX_CONNECTIONS, Server};
+    use super::{Admission, Asked, Counts, MAX_CONNECTIONS, MAX_READING, PER_ADDRESS, RESERVED, Server};
     use futures::StreamExt as _;
     use futures::channel::mpsc::UnboundedReceiver;
     use std::io::{BufRead as _, BufReader, Read as _, Write as _};
@@ -483,6 +596,19 @@ pub(crate) mod tests {
     /// The stage display's event stream.
     pub(crate) fn stream(port: u16) -> BufReader<TcpStream> {
         stream_at(port, "/events")
+    }
+
+    /// The stream key `hello` gives for the PIN.
+    pub(crate) fn key(port: u16) -> String {
+        let answer = post(port, PIN, r#"{"cmd":"hello"}"#);
+        let body = answer.split("\r\n\r\n").nth(1).unwrap_or_default();
+        let json: serde_json::Value = serde_json::from_str(body).unwrap_or_else(|_| panic!("{answer}"));
+        json["data"]["key"].as_str().unwrap_or_else(|| panic!("{answer}")).to_string()
+    }
+
+    /// A signed-in phone's event stream, as its page opens it: `hello` with the PIN, then the stream with the key.
+    pub(crate) fn phone_stream(port: u16) -> BufReader<TcpStream> {
+        stream_at(port, &format!("/events?key={}", key(port)))
     }
 
     /// The next event's name and data.
@@ -557,16 +683,19 @@ pub(crate) mod tests {
         assert_eq!(next_event(&mut third), ("stage".into(), "{\"n\":3}".into()));
     }
 
+    /// One address's connections past `PER_ADDRESS` are answered 503, and stopping closes every one.
     #[test]
-    fn connections_past_the_limit_are_closed_and_stopping_closes_all() {
+    fn connections_past_the_limit_are_refused_and_stopping_closes_all() {
         let (server, mut counts, _) = serve();
-        let streams: Vec<_> = (0..MAX_CONNECTIONS).map(|_| stream(server.port())).collect();
-        for n in 1..=MAX_CONNECTIONS {
+        let streams: Vec<_> = (0..PER_ADDRESS).map(|_| stream(server.port())).collect();
+        for n in 1..=PER_ADDRESS {
             assert_eq!(count(&mut counts), screens(n));
         }
         let mut extra = open(&server);
         _ = extra.write_all(b"GET /stage HTTP/1.1\r\n\r\n");
-        closed(&mut extra);
+        let mut answer = String::new();
+        _ = extra.read_to_string(&mut answer);
+        assert!(answer.starts_with("HTTP/1.1 503 ") && answer.contains(r#""error":"busy""#), "{answer}");
         let port = server.port();
         drop(server);
         for reader in streams {
@@ -579,11 +708,12 @@ pub(crate) mod tests {
     #[test]
     fn a_phone_signs_in_and_only_it_gets_the_phones_events() {
         let (server, mut counts, _) = serve();
-        let wrong = get(&server, "/events?pin=000000");
-        assert!(wrong.starts_with("HTTP/1.1 401 ") && wrong.contains(r#""error":"pin""#), "{wrong}");
+        let wrong = get(&server, "/events?key=00000000000000000000000000000000");
+        assert!(wrong.starts_with("HTTP/1.1 401 ") && wrong.contains(r#""error":"key""#), "{wrong}");
         let mut screen = stream(server.port());
         assert_eq!(count(&mut counts), screens(1));
-        let mut phone = stream_at(server.port(), &format!("/events?pin={PIN}"));
+        let old_key = super::tests::key(server.port());
+        let mut phone = phone_stream(server.port());
         assert_eq!(count(&mut counts), Counts { screens: 1, phones: 1 });
         server.publish("service", "{\"n\":1}".into());
         server.publish("stage", "{\"n\":2}".into());
@@ -603,8 +733,12 @@ pub(crate) mod tests {
         assert_eq!(count(&mut counts), Counts { screens: 2, phones: 0 });
         let mut rest = String::new();
         while phone.read_line(&mut rest).unwrap() > 0 {}
-        let changed = get(&server, &format!("/events?pin={PIN}"));
+        // Its key went with the PIN; `hello` with the old PIN says it changed, and the new one gives a new key.
+        let refused = get(&server, &format!("/events?key={old_key}"));
+        assert!(refused.starts_with("HTTP/1.1 401 ") && refused.contains(r#""error":"key""#), "{refused}");
+        let changed = post(server.port(), PIN, r#"{"cmd":"hello"}"#);
         assert!(changed.starts_with("HTTP/1.1 401 ") && changed.contains(r#""error":"changed""#), "{changed}");
+        assert!(!post(server.port(), "654321", r#"{"cmd":"hello"}"#).contains(&old_key));
         drop((screen, later));
         assert_eq!(count(&mut counts), screens(1));
         assert_eq!(count(&mut counts), screens(0));
@@ -668,5 +802,98 @@ pub(crate) mod tests {
         assert!(asks.try_recv().is_ok_and(|asked| asked.command.searches()));
         drop((server, in_memory, db));
         _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The stream takes only the key `hello` gives: a wrong one, however many, never makes the phone wait, and a
+    /// PIN in the address (which a page on another site can send, as an `<img>`) signs nothing in.
+    #[test]
+    fn a_wrong_stream_key_is_never_a_guess_and_a_pin_in_the_address_signs_nothing_in() {
+        let (server, _, _) = serve();
+        for n in 0..20 {
+            let wrong = get(&server, &format!("/events?key={n:032x}"));
+            assert!(wrong.starts_with("HTTP/1.1 401 "), "{wrong}");
+            // As a cross-site `<img>` sends it: a screen's stream, which the page drops.
+            drop(stream_at(server.port(), "/events?pin=000001&x=1"));
+        }
+        assert!(post(server.port(), PIN, r#"{"cmd":"hello"}"#).starts_with("HTTP/1.1 200 "));
+        // With the right PIN in the address it is still only a screen: it never hears a phone's event.
+        let mut screen = stream_at(server.port(), &format!("/events?pin={PIN}"));
+        server.publish("live", "{}".into());
+        server.publish("stage", "{}".into());
+        assert_eq!(next_event(&mut screen).0, "stage");
+        assert_eq!(server.phones(), 0);
+    }
+
+    /// Half-sent requests hold only their own share: a phone's stream and its commands still work.
+    #[test]
+    fn half_sent_requests_do_not_stop_a_signed_in_phone() {
+        let (server, mut counts, asks) = serve();
+        let mut phone = phone_stream(server.port());
+        assert_eq!(count(&mut counts), Counts { screens: 0, phones: 1 });
+        let stalled: Vec<_> = (0..PER_ADDRESS - 2)
+            .map(|_| {
+                let mut stream = open(&server);
+                stream.write_all(b"GET /stage HTTP/1.1\r\nHost: tv\r\n").unwrap();
+                stream
+            })
+            .collect();
+        server.publish("live", "{\"n\":1}".into());
+        assert_eq!(next_event(&mut phone), ("live".into(), "{\"n\":1}".into()));
+        let main = std::thread::spawn(move || {
+            let mut asks = asks;
+            let asked = futures::executor::block_on(asks.next()).unwrap();
+            _ = asked.answer.send(Ok(None));
+        });
+        assert!(post(server.port(), PIN, r#"{"cmd":"next"}"#).starts_with("HTTP/1.1 200 "));
+        main.join().unwrap();
+        drop(stalled);
+    }
+
+    /// The limits by address and kind, with addresses no loopback test can make.
+    #[test]
+    fn no_address_and_nobody_without_the_pin_takes_every_connection() {
+        let ip = |n: u8| std::net::IpAddr::from([192, 168, 1, n]);
+        let mut admission = Admission::default();
+        // 32 PIN-less streams from one address: only its share gets in.
+        let let_in = (0..32).filter(|_| admission.admit(ip(2), false)).count();
+        assert_eq!(let_in, PER_ADDRESS);
+        for _ in 0..PER_ADDRESS {
+            admission.headed();
+        }
+        // A phone at another address signs in, opens its stream, and its commands come.
+        assert!(admission.admit(ip(3), false));
+        admission.headed();
+        for _ in 0..3 {
+            assert!(admission.admit(ip(3), true));
+        }
+        // Half-sent heads from many addresses fill only `MAX_READING`; streams without the PIN from many addresses
+        // never reach the share kept for phones.
+        let mut stalled = 0;
+        for n in 10..40 {
+            while admission.admit(ip(n), false) {
+                stalled += 1;
+            }
+        }
+        assert_eq!(stalled, MAX_READING);
+        for _ in 0..MAX_READING {
+            admission.headed();
+        }
+        for n in 40..100 {
+            while admission.admit(ip(n), false) {
+                admission.headed();
+            }
+        }
+        assert_eq!((admission.untrusted, admission.open), (MAX_CONNECTIONS - RESERVED, MAX_CONNECTIONS - RESERVED + 3));
+        // The rest is the phones': the one at .3 has 3, two more share what is left, then it is full.
+        let phones = (0..RESERVED).filter(|&n| admission.admit(ip(200 + n as u8 % 2), true)).count();
+        assert_eq!((phones, admission.open), (RESERVED - 3, MAX_CONNECTIONS));
+        assert!(!admission.admit(ip(202), true));
+        // Everything closed: nothing is left over, the map included.
+        let mut closing = Admission::default();
+        assert!(closing.admit(ip(5), false));
+        closing.close(ip(5), false, true);
+        assert!(closing.admit(ip(6), true));
+        closing.close(ip(6), true, true);
+        assert_eq!((closing.open, closing.untrusted, closing.reading, closing.by_address.len()), (0, 0, 0, 0));
     }
 }

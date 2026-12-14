@@ -1,5 +1,6 @@
-//! The PIN that signs a phone in to the remote, and the lockout that stops anyone guessing it. Pure, with the clock
-//! passed in, so the lockout is tested without waiting. The stage display never needs it.
+//! The PIN that signs a phone in to the remote, the stream key its event stream carries instead, and the lockout
+//! that stops anyone guessing the PIN. Pure, with the clock passed in, so the lockout is tested without waiting. The
+//! stage display never needs either.
 use std::collections::{HashMap, VecDeque};
 use std::net::IpAddr;
 use std::time::{Duration, Instant};
@@ -13,15 +14,24 @@ const WAIT: Duration = Duration::from_secs(60);
 /// An address that gave the right PIN this recently isn't held back by other addresses' wrong ones.
 const TRUSTED: Duration = Duration::from_secs(3600);
 
-/// Six random digits, from the system's randomness.
-pub fn new_pin() -> String {
+/// 64 bits from the system's randomness.
+fn random() -> u64 {
     let mut bytes = [0u8; 8];
-    let random = match getrandom::fill(&mut bytes) {
+    match getrandom::fill(&mut bytes) {
         Ok(()) => u64::from_le_bytes(bytes),
         // Never seen: std's hasher keys come from the system's randomness too.
         Err(_) => std::hash::BuildHasher::hash_one(&std::collections::hash_map::RandomState::new(), Instant::now()),
-    };
-    format!("{:06}", random % 1_000_000)
+    }
+}
+
+/// Six random digits, from the system's randomness.
+pub fn new_pin() -> String {
+    format!("{:06}", random() % 1_000_000)
+}
+
+/// A phone's event stream key: 128 random bits, as hex.
+fn new_key() -> String {
+    format!("{:016x}{:016x}", random(), random())
 }
 
 /// Why a request isn't let in.
@@ -44,6 +54,10 @@ struct Tries {
 
 pub struct Guard {
     pin: String,
+    /// What a signed-in phone's event stream carries in its address (`?key=`) instead of the PIN: a browser opens
+    /// a stream with a plain GET, which a page on another site can send too, so a PIN there could be guessed, or
+    /// make an address wait, from anywhere. The `hello` answer gives it; a new one comes with each PIN.
+    key: String,
     /// Recent PINs, newest last.
     old: Vec<String>,
     tries: HashMap<IpAddr, Tries>,
@@ -55,7 +69,24 @@ pub struct Guard {
 
 impl Guard {
     pub fn new(pin: String) -> Guard {
-        Guard { pin, old: vec![], tries: HashMap::new(), wrong: VecDeque::new(), good: HashMap::new() }
+        Guard { pin, key: new_key(), old: vec![], tries: HashMap::new(), wrong: VecDeque::new(), good: HashMap::new() }
+    }
+
+    /// The stream key `hello` gives a phone that has the PIN.
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+
+    /// Whether `key` is this PIN's stream key. A wrong one is never a guess at the PIN: it is 128 random bits, and
+    /// counting it would let any page lock the phones out.
+    pub fn key_is(&self, key: &str) -> bool {
+        same(key, &self.key)
+    }
+
+    /// Whether `from` gave the right PIN lately (since the PIN last changed): its connections get the share kept
+    /// for phones ([server](super::server)).
+    pub fn trusted(&self, from: IpAddr, now: Instant) -> bool {
+        self.good.get(&from).is_some_and(|&at| now.duration_since(at) < TRUSTED)
     }
 
     /// A new PIN: every phone has to sign in again.
@@ -64,6 +95,7 @@ impl Guard {
             return;
         }
         self.old.push(std::mem::replace(&mut self.pin, pin));
+        self.key = new_key();
         if self.old.len() > 4 {
             self.old.remove(0);
         }
@@ -122,7 +154,7 @@ fn same(a: &str, b: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Denied, Guard, new_pin};
+    use super::{Denied, Guard, new_key, new_pin};
     use std::net::IpAddr;
     use std::time::{Duration, Instant};
 
@@ -196,5 +228,26 @@ mod tests {
             assert_eq!(guard.check(ip(2), Some("123456"), now), Err(Denied::Changed));
         }
         assert_eq!(guard.check(ip(2), Some("654321"), now), Ok(()));
+    }
+
+    #[test]
+    fn the_stream_key_is_random_changes_with_the_pin_and_is_no_guess() {
+        let key = new_key();
+        assert!(key.len() == 32 && key.bytes().all(|b| b.is_ascii_hexdigit()), "{key}");
+        assert_ne!(new_key(), new_key());
+        let (mut guard, now) = (Guard::new("123456".into()), Instant::now());
+        let first = guard.key().to_string();
+        assert!(guard.key_is(&first) && !guard.key_is("") && !guard.key_is(&first[1..]));
+        // Wrong keys never count towards the lockout.
+        for _ in 0..100 {
+            assert!(!guard.key_is("00000000000000000000000000000000"));
+        }
+        assert_eq!(guard.check(ip(2), Some("123456"), now), Ok(()));
+        assert!(guard.trusted(ip(2), now) && !guard.trusted(ip(3), now));
+        // The same PIN again keeps it; a new one makes a new key and trusts nobody yet.
+        guard.set_pin("123456".into());
+        assert!(guard.key_is(&first));
+        guard.set_pin("654321".into());
+        assert!(!guard.key_is(&first) && !guard.trusted(ip(2), now));
     }
 }

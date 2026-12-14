@@ -1162,9 +1162,14 @@ def phone(address: tuple[str, int], body: dict, pin: str | None = REMOTE_PIN) ->
         connection.close()
 
 
-def phone_stream(address: tuple[str, int], pin: str = REMOTE_PIN) -> socket.socket:
+def phone_stream(address: tuple[str, int], pin: str = REMOTE_PIN, key: str | None = None) -> socket.socket:
+    """A phone's event stream as remote.js opens it: `hello` with the PIN gives the stream key, which the stream
+    carries (never the PIN). With `key`, that key as it is."""
+    if key is None:
+        status, answer = phone(address, {'cmd': 'hello'}, pin)
+        key = (answer.get('data') or {}).get('key', '') if status == 200 else ''
     screen = socket.create_connection(address, timeout=10)
-    screen.sendall(f'GET /events?pin={pin} HTTP/1.1\r\nHost: phone\r\nAccept: text/event-stream\r\n\r\n'.encode())
+    screen.sendall(f'GET /events?key={key} HTTP/1.1\r\nHost: phone\r\nAccept: text/event-stream\r\n\r\n'.encode())
     return screen
 
 
@@ -1188,12 +1193,22 @@ def s_remote_pin(t: Run) -> None:
     status, answer = phone(address, {'cmd': 'next'}, None)
     t.check(status == 401, f'no PIN got {status} {answer}')
     t.expect(live_ix=None)
-    with phone_stream(address, '000000') as refused:
-        head = refused.recv(200)
-        t.check(head.startswith(b'HTTP/1.1 401 '), f'a wrong PIN opened a stream: {head[:40]!r}')
+    t.step = 'wrong stream key'
+    # Never a guess at the PIN: twenty wrong keys, and the right PIN still gets in at once.
+    for n in range(20):
+        with phone_stream(address, key=f'{n:032x}') as refused:
+            head = refused.recv(200)
+            t.check(head.startswith(b'HTTP/1.1 401 '), f'a wrong key opened a stream: {head[:40]!r}')
+    t.step = 'PIN in the address'
+    # As a page on another site can send it (an <img>): a screen's stream at most, never a phone's.
+    with socket.create_connection(address, timeout=10) as screen:
+        screen.sendall(f'GET /events?pin={REMOTE_PIN} HTTP/1.1\r\nHost: tv\r\n\r\n'.encode())
+        t.app.wait({'remote_screens': 1, 'remote_phones': 0})
+    t.app.wait({'remote_screens': 0})
     t.step = 'right PIN'
     status, answer = phone(address, {'cmd': 'hello'})
-    t.check(status == 200 and answer.get('ok') is True, f'the right PIN got {status} {answer}')
+    key = (answer.get('data') or {}).get('key', '')
+    t.check(status == 200 and answer.get('ok') is True and len(key) == 32, f'the right PIN got {status} {answer}')
     with phone_stream(address) as signed_in:
         until(t, events(signed_in), 'live')
         t.app.wait({'remote_phones': 1, 'remote_screens': 0})
@@ -1404,6 +1419,12 @@ def s_remote_tools(t: Run) -> None:
         t.check(ok({'cmd': 'hide_message'}) == (200, {'ok': True}), 'hide was refused')
         t.app.wait({'message': None})
         until(t, stream, 'tools', lambda s: s['message'] is None)
+        t.step = 'captions'
+        # This build can't start them (an app run unbundled has no speech permission; off macOS there is no speech):
+        # the phone is told at once, while the computer says why.
+        status, answer = ok({'cmd': 'captions'})
+        t.check(answer == {'ok': False, 'error': 'no_captions'}, f'captions that could not start got {status} {answer}')
+        t.expect(captions=False)
         t.step = 'locked'
         t.do('lock', locked=True)
         status, answer = ok({'cmd': 'show_message', 'name': name, 'value': '7'})

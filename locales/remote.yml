@@ -57,6 +57,27 @@ _version: 2
   pt-BR: "Digite o PIN"
   ko: "PIN을 입력하세요"
   id: "Ketik PIN"
+"This phone has to wait %{seconds} s. Then it reconnects by itself.":
+  en: "This phone has to wait %{seconds} s. Then it reconnects by itself."
+  fil: "Kailangang maghintay ng teleponong ito nang %{seconds} s. Pagkatapos, kusa itong kokonekta ulit."
+  es: "Este teléfono tiene que esperar %{seconds} s. Después se vuelve a conectar solo."
+  pt-BR: "Este celular precisa esperar %{seconds} s. Depois ele se reconecta sozinho."
+  ko: "이 휴대폰은 %{seconds}초 기다려야 합니다. 그다음 저절로 다시 연결됩니다."
+  id: "Ponsel ini harus menunggu %{seconds} detik. Setelah itu ponsel tersambung lagi dengan sendirinya."
+"%{count} of 6 digits":
+  en: "%{count} of 6 digits"
+  fil: "%{count} sa 6 na digit"
+  es: "%{count} de 6 dígitos"
+  pt-BR: "%{count} de 6 dígitos"
+  ko: "6자리 중 %{count}자리"
+  id: "%{count} dari 6 digit"
+"Captions didn't start. The computer shows why.":
+  en: "Captions didn't start. The computer shows why."
+  fil: "Hindi nagsimula ang captions. Ipinapakita ng computer kung bakit."
+  es: "Los subtítulos no se activaron. El equipo muestra por qué."
+  pt-BR: "As legendas não começaram. O computador mostra o motivo."
+  ko: "자막이 시작되지 않았습니다. 컴퓨터에 이유가 표시됩니다."
+  id: "Teks langsung tidak dimulai. Komputer menunjukkan alasannya."
 "Too many wrong PINs. Try again in %{seconds} s.":
   en: "Too many wrong PINs. Try again in %{seconds} s."
   fil: "Masyadong maraming maling PIN. Subukan ulit sa loob ng %{seconds} s."

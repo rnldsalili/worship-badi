@@ -97,8 +97,9 @@ pub struct Request<'a> {
     /// `X-Pin`: a phone's PIN on a command. A custom header: a web page on another site can't send it without asking
     /// first (CORS), and this server never says yes.
     pub pin: Option<&'a str>,
-    /// The query's `pin`: a phone's PIN on its event stream, which a browser opens without headers of its own.
-    pub query_pin: Option<&'a str>,
+    /// The query's `key`: a signed-in phone's stream key on its event stream, which a browser opens without headers
+    /// of its own. Never the PIN: another site's page can send this GET too.
+    pub query_key: Option<&'a str>,
     /// `Content-Length`.
     pub length: Option<usize>,
     /// `Content-Type: application/json`.
@@ -143,8 +144,8 @@ pub fn parse(buf: &[u8]) -> Parse<'_> {
     };
     let target = target.split('#').next().unwrap_or("/");
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
-    let query_pin = query.split('&').find_map(|pair| pair.strip_prefix("pin="));
-    let mut request = Request { method, path, query_pin, head: end + 4, ..Request::default() };
+    let query_key = query.split('&').find_map(|pair| pair.strip_prefix("key="));
+    let mut request = Request { method, path, query_key, head: end + 4, ..Request::default() };
     for line in lines {
         let Some((name, value)) = line.split_once(':') else { return Parse::Bad(400) };
         // Folded lines (a leading space) and names with spaces are refused, as RFC 9112 asks.
@@ -177,8 +178,8 @@ pub enum Reply {
     Events,
     /// Send these bytes and close.
     Bytes(Vec<u8>),
-    /// A phone's event stream, once its PIN is checked: it gets the phone's events too.
-    PhoneEvents { pin: Option<String> },
+    /// A phone's event stream, once its stream key is checked: it gets the phone's events too.
+    PhoneEvents { key: String },
     /// A phone's command, once its body of `length` bytes is read and its PIN checked.
     Command { pin: Option<String>, length: usize },
 }
@@ -211,8 +212,8 @@ pub fn reply(parsed: Parse) -> Reply {
     let page = |html: String| Reply::Bytes(file("text/html; charset=utf-8", html.as_bytes(), request.cached));
     match path {
         "/" => page(chooser_page()),
-        "/events" => match request.query_pin {
-            Some(pin) => Reply::PhoneEvents { pin: Some(pin.to_string()) },
+        "/events" => match request.query_key {
+            Some(key) => Reply::PhoneEvents { key: key.to_string() },
             None => Reply::Events,
         },
         "/stage" => page(stage_page()),
@@ -425,8 +426,8 @@ Content-Length: 15\r\n\r\n{\"cmd\":\"next\"}";
         let Parse::Done(request) = parse(command) else { panic!() };
         assert_eq!((request.pin, request.json, request.length), (Some("123456"), true, Some(15)));
         assert_eq!(&command[request.head..], b"{\"cmd\":\"next\"}");
-        let Parse::Done(stream) = parse(b"GET /events?v=1&pin=042042#x HTTP/1.1\r\n\r\n") else { panic!() };
-        assert_eq!((stream.path, stream.query_pin, stream.pin), ("/events", Some("042042"), None));
+        let Parse::Done(stream) = parse(b"GET /events?v=1&key=0a1b#x HTTP/1.1\r\n\r\n") else { panic!() };
+        assert_eq!((stream.path, stream.query_key, stream.pin), ("/events", Some("0a1b"), None));
     }
 
     #[test]
@@ -509,7 +510,9 @@ Content-Length: 15\r\n\r\n{\"cmd\":\"next\"}";
             assert!(get(path).contains(&format!("Content-Type: {kind}\r\n")), "{path}");
         }
         assert_eq!(get("/events"), "Events");
-        assert_eq!(get("/events?pin=123456"), "PhoneEvents { pin: Some(\"123456\") }");
+        assert_eq!(get("/events?key=0a1b"), "PhoneEvents { key: \"0a1b\" }");
+        // A PIN in the address signs nothing in: that stream is a screen's.
+        assert_eq!(get("/events?pin=123456"), "Events");
         for path in ["/remote/12345", "/remote/1234567", "/remote/abcdef", "/remote/api", "/favicon.ico", "/../etc/passwd", "/stage.html"] {
             assert!(get(path).starts_with("HTTP/1.1 404 Not Found\r\n"), "{path}");
         }

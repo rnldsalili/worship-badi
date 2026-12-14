@@ -171,6 +171,8 @@ pub enum Refusal {
     NotFound,
     /// The computer didn't answer in time.
     Busy,
+    /// Captions didn't turn on (no speech recognition here, no permission): the computer shows why.
+    NoCaptions,
 }
 
 /// What the operator answers: done, perhaps with data for the phone, or refused.
@@ -378,5 +380,6 @@ mod tests {
         assert_eq!(read(Ok(None)), json!({"ok": true}));
         assert_eq!(read(Ok(Some(json!({"removal": 3})))), json!({"ok": true, "data": {"removal": 3}}));
         assert_eq!(read(Err(Refusal::NotFound)), json!({"ok": false, "error": "not_found"}));
+        assert_eq!(read(Err(Refusal::NoCaptions)), json!({"ok": false, "error": "no_captions"}));
     }
 }

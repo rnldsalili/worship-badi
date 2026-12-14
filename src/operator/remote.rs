@@ -92,11 +92,14 @@ impl Operator {
                 if asked.at.elapsed() > remote::ANSWER_TIMEOUT {
                     continue;
                 }
-                let Ok(answer) = this.update_in(cx, |this, window, cx| this.remote_command(asked.command, window, cx))
-                else {
+                // Answered inside the update, before its effects run: the observers (the screens' and phones' events
+                // gathered and sent, among others) would otherwise hold the answer back after the screen changed.
+                let ran = this.update_in(cx, |this, window, cx| {
+                    _ = asked.answer.send(this.remote_command(asked.command, window, cx));
+                });
+                if ran.is_err() {
                     break;
-                };
-                _ = asked.answer.send(answer);
+                }
             }
         })
     }
@@ -119,8 +122,16 @@ impl Operator {
     fn run_phone_command(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) -> Answer {
         use Command::*;
         match command {
+            Captions => {
+                let was = self.layers(cx).captions.is_some();
+                self.run_command(UrlCommand::Captions, window, cx);
+                // Turning on can fail at once (no speech on this system, no permission): the computer says why.
+                if !was && self.layers(cx).captions.is_none() {
+                    return Err(Refusal::NoCaptions);
+                }
+            }
             Hello | Next | Previous | First | Last | Black | Clear | Logo | ClearAll | NextItem | PreviousItem
-            | HideMessage | Overlay | Captions => {
+            | HideMessage | Overlay => {
                 // The operator's own commands, as a key or a link runs them.
                 if let Some(url) = command.url() {
                     self.run_command(url, window, cx);
@@ -341,9 +352,22 @@ impl Operator {
         serde_json::json!({
             "id": self.bibles.get(self.bible_ix).map(|b| b.0),
             "bibles": self.bibles,
-            "passage": self.chapter.as_ref().map(|_| self.item_title.to_string()),
+            "passage": self.chapter.as_ref().map(|ch| self.passage_label(ch)),
             "more": self.chapter.is_some() && on_verse,
         })
+    }
+
+    /// The loaded passage as the Bible tab's bar names it: its verses ("John 3:16–17", grown by + verse), else the
+    /// chapter.
+    fn passage_label(&self, ch: &super::scripture::Chapter) -> String {
+        let verse = |ix: usize| ch.verses.get(ix).map(|v| v.verse);
+        match ch.merged.as_ref().and_then(|m| Some((verse(m.start)?, verse(m.end.checked_sub(1)?)?))) {
+            Some((start, end)) => {
+                let r = crate::bible::Reference { book: ch.book, chapter: ch.chapter, verse_start: Some(start), verse_end: Some(end) };
+                crate::bible::reference_label(&ch.book_name, &r)
+            }
+            None => self.item_title.to_string(),
+        }
     }
 
     /// What the Tools tab shows besides the stage: the saved audience messages (read from the library each time: a
@@ -589,7 +613,7 @@ impl Operator {
 #[cfg(test)]
 mod tests {
     use crate::db::Item;
-    use crate::remote::server_tests::{PIN, next_event, serve, stream, stream_at};
+    use crate::remote::server_tests::{next_event, phone_stream, serve, stream};
 
     /// Only a song item, a custom slide or a countdown offers a phone a theme of its own.
     #[test]
@@ -629,7 +653,7 @@ mod tests {
     fn the_phones_events_are_private() {
         let (server, _counts, _asks) = serve();
         let mut screen = stream(server.port());
-        let mut phone = stream_at(server.port(), &format!("/events?pin={PIN}"));
+        let mut phone = phone_stream(server.port());
         for name in ["slides", "live", "service", "tools", "themes"] {
             server.publish(name, "{}".into());
             assert_eq!(next_event(&mut phone).0, name);

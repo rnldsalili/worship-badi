@@ -67,6 +67,8 @@
     if (node.disabled) return;
     flash(node);
     buzz();
+    // No connection: the press would go nowhere (`body.offline` greys the buttons).
+    if (connection === 'offline' && !$('app').hasAttribute('hidden')) return toast(REASONS.offline);
     if (node.hasAttribute('data-shows') && locked()) return toast(REASONS.locked);
     fn();
   }
@@ -114,6 +116,7 @@
     not_found: t("That's no longer there."),
     busy: t('The computer is busy. Try again.'),
     bad: t('Something went wrong. Try again.'),
+    no_captions: t("Captions didn't start. The computer shows why."),
     offline: t("Can't reach the computer. Check that this phone is on the church Wi-Fi.")
   };
 
@@ -147,25 +150,44 @@
 
   /* ---- the stream ---------------------------------------------------------------------------- */
 
-  var source = null, lastHeard = 0, failing = null, checking = null, connection = 'connecting';
+  var source = null, lastHeard = 0, failing = null, checking = null, connection = 'connecting', hellos = 0;
 
+  /* Asks `hello` with the PIN, which answers the stream key, then opens the stream with the key: never the PIN in
+     the stream's address, which a page on another site can request too. On every (re)connection, so an app restart
+     or a new PIN needs no typing, or lands on "The PIN has changed". */
   function connect() {
     if (source) source.close();
-    source = new EventSource('/events?pin=' + encodeURIComponent(pin));
-    source.addEventListener('open', function () {
-      heard();
-      // Signed in: this phone never types the PIN again, not even after the app restarts.
-      save(PIN_KEY, pin);
+    source = null;
+    var n = ++hellos;
+    post({ cmd: 'hello' }, function (status, answer) {
+      if (n !== hellos) return;
+      if (status === 200 && answer.data && answer.data.key) {
+        // Signed in: this phone never types the PIN again, not even after the app restarts.
+        save(PIN_KEY, pin);
+        return open(answer.data.key);
+      }
+      if (status === 401) return signedOut();
+      if (status === 429) return keypad('blocked', answer.wait);
+      banner();
+      if (!failing) failing = setTimeout(offline, 10000);
+      check(3000);
     });
-    source.addEventListener('ping', heard);
+  }
+
+  function open(key) {
+    var me = source = new EventSource('/events?key=' + encodeURIComponent(key));
+    me.addEventListener('open', heard);
+    me.addEventListener('ping', heard);
     for (var name in listeners) {
       if (listeners.hasOwnProperty(name)) listen(name);
     }
-    source.addEventListener('error', function () {
+    me.addEventListener('error', function () {
+      if (me !== source) return;
       banner();
       if (!failing) failing = setTimeout(offline, 10000);
-      // Given up (a refused PIN, the app was closed): find out why, then try again. Else the browser retries.
-      if (source.readyState === 2) check(2000);
+      // Given up (a refused key, the app was closed or restarted): ask again, then reconnect. Else the browser
+      // retries by itself.
+      if (me.readyState === 2) check(2000);
     });
   }
 
@@ -180,17 +202,12 @@
     });
   }
 
-  /* Asks whether the PIN still works, and connects again if it does. */
+  /* Connects again after `after` ms: `connect` asks whether the PIN still works first. */
   function check(after) {
     if (checking) return;
     checking = setTimeout(function () {
       checking = null;
-      post({ cmd: 'hello' }, function (status, answer) {
-        if (status === 200) return connect();
-        if (status === 401) return signedOut();
-        if (status === 429) return keypad('blocked', answer.wait);
-        check(3000);
-      });
+      if (!$('app').hasAttribute('hidden') && !asleep) connect();
     }, after);
   }
 
@@ -209,22 +226,39 @@
 
   /* Nothing for 25 s (pings come every 10): the connection is dead without the browser knowing. */
   setInterval(function () {
-    if (source && Date.now() - lastHeard > 25000) {
+    if (source && !asleep && Date.now() - lastHeard > 25000) {
       lastHeard = Date.now();
       connection = connection === 'ok' ? 'connecting' : connection;
       banner();
       connect();
     }
   }, 5000);
-  /* Back from a locked screen: the stream may have died while the phone slept. */
+  /* Hidden for a while (a forgotten tab, a locked screen): the stream is closed, so it holds none of the
+     computer's connections; shown again, it reconnects, as it does when the stream died while the phone slept. */
+  var asleep = false, sleeping = null;
   document.addEventListener('visibilitychange', function () {
-    if (!document.hidden && source && Date.now() - lastHeard > 12000) connect();
+    if (sleeping) clearTimeout(sleeping);
+    sleeping = null;
+    if (document.hidden) {
+      sleeping = setTimeout(function () {
+        if (!source) return;
+        asleep = true;
+        source.close();
+        source = null;
+        hellos++;
+      }, 30000);
+    } else if (asleep || (source && Date.now() - lastHeard > 12000)) {
+      asleep = false;
+      lastHeard = Date.now();
+      connect();
+    }
   });
 
-  /* The line under the tabs: the connection first, then the lock. */
+  /* The line under the tabs: the connection first, then the lock. `body.offline` while the computer can't be
+     reached (presses are refused with a toast). */
   function banner() {
     var box = $('banner'), text = '', cls = '';
-    if (source && source.readyState !== 1) {
+    if (!source || source.readyState !== 1) {
       text = connection === 'offline' ? REASONS.offline : t('Reconnecting…');
       cls = connection === 'offline' ? 'offline' : 'reconnecting';
     } else if (locked()) {
@@ -235,18 +269,31 @@
     box.className = cls;
     show(box, !!text);
     document.body.classList.toggle('locked', locked());
+    document.body.classList.toggle('offline', connection === 'offline');
   }
 
   /* ---- sign-in ------------------------------------------------------------------------------- */
 
   var typed = '', waitTimer = null;
 
-  /* The keypad. `why`: '' (first visit), 'wrong', 'changed', 'blocked' (for `wait` s) or 'offline'. */
+  /* Says `text` to a screen reader (the six boxes are only a picture): cleared first, so the same words twice are
+     said twice. */
+  function say(text) {
+    var node = $('signin-say');
+    node.textContent = '';
+    setTimeout(function () { node.textContent = text; }, 50);
+  }
+
+  /* The keypad. `why`: '' (first visit), 'wrong', 'changed', 'blocked' (for `wait` s) or 'offline'. Blocked with a
+     stored PIN (someone else at this address guessed), it signs in again by itself when the wait is over. */
   function keypad(why, wait) {
     if (source) source.close();
     source = null;
+    hellos++;
     if (failing) clearTimeout(failing);
     failing = null;
+    connection = 'connecting';
+    document.body.classList.remove('offline');
     show($('app'), false);
     show($('signin'), true);
     typed = '';
@@ -257,17 +304,24 @@
     if (waitTimer) clearInterval(waitTimer);
     waitTimer = null;
     if (why === 'blocked') {
-      var until = Date.now() + (wait || 60) * 1000;
+      var until = Date.now() + (wait || 60) * 1000, stored = pin;
+      var words = function (left) {
+        return stored
+          ? t('This phone has to wait %{seconds} s. Then it reconnects by itself.', { seconds: left })
+          : t('Too many wrong PINs. Try again in %{seconds} s.', { seconds: left });
+      };
       var tick = function () {
         var left = Math.ceil((until - Date.now()) / 1000);
         if (left <= 0) {
           clearInterval(waitTimer);
           waitTimer = null;
-          return keypad('');
+          return stored ? signIn(stored, true) : keypad('');
         }
-        setText(hint, t('Too many wrong PINs. Try again in %{seconds} s.', { seconds: left }));
+        setText(hint, words(left));
       };
       tick();
+      // Said once: a screen reader isn't read the countdown every second.
+      say(hint.textContent);
       waitTimer = setInterval(tick, 1000);
     } else {
       setText(hint, {
@@ -275,6 +329,7 @@
         changed: t('The PIN has changed. Type the new one from Settings → Remote on the computer.'),
         offline: REASONS.offline
       }[why] || t('Find it in Settings → Remote on the computer.'));
+      if (why) say(hint.textContent);
     }
     document.body.classList.toggle('waiting', !!waitTimer);
     if (why === 'wrong') {
@@ -302,21 +357,34 @@
     }
   }
 
+  /* A digit typed or deleted: the boxes, and how many there are now for a screen reader. */
+  function typedChanged() {
+    boxes();
+    if (typed.length < 6) say(t('%{count} of 6 digits', { count: typed.length }));
+  }
+
   function digit(d) {
     if (waitTimer || typed.length >= 6) return;
     $('boxes').classList.remove('shake');
     typed += d;
-    boxes();
+    typedChanged();
     if (typed.length === 6) signIn(typed);
   }
 
-  function signIn(candidate) {
+  /* `stored`: the PIN this phone kept, tried again after a wait. Refused, it has changed; the computer out of
+     reach, the tabs open and keep trying as after any outage. */
+  function signIn(candidate, stored) {
     setText($('signin-hint'), t('Signing in…'));
+    say(t('Signing in…'));
     pin = candidate;
     post({ cmd: 'hello' }, function (status, answer) {
       if (status === 200) {
         save(PIN_KEY, pin);
         return openApp();
+      }
+      if (stored) {
+        if (status === 401) return signedOut();
+        return status === 429 ? keypad('blocked', answer.wait) : openApp();
       }
       pin = '';
       if (status === 429) return keypad('blocked', answer.wait);
@@ -334,7 +402,7 @@
         button.setAttribute('aria-label', t('Delete'));
         press(button, function () {
           typed = typed.slice(0, -1);
-          boxes();
+          typedChanged();
         });
       } else if (key === ' ') {
         button.disabled = true;
@@ -350,7 +418,7 @@
       if (/^[0-9]$/.test(e.key)) digit(e.key);
       else if (e.key === 'Backspace') {
         typed = typed.slice(0, -1);
-        boxes();
+        typedChanged();
       }
     });
   }
@@ -448,7 +516,8 @@
     };
     go('previous', 'previous');
     go('next', 'next');
-    // The QR code's address carries the PIN: kept, then taken out of the address bar and the history.
+    // The QR code's address carries the PIN: kept, then taken out of the address bar. The browser's history may
+    // still keep the address it was opened at; New PIN on the computer makes such a link useless.
     var scanned = /^\/remote\/(\d{6})\/?$/i.exec(location.pathname);
     if (history.replaceState && scanned) history.replaceState(null, '', '/remote');
     pin = scanned ? scanned[1] : load(PIN_KEY);

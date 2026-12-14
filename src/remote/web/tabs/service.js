@@ -60,7 +60,6 @@
     next.rows.forEach(function (row, ix) {
       var header = row.number === null;
       var node = el(header || editing ? 'div' : 'button', header ? 'divider' : 'item');
-      node.setAttribute('role', 'listitem');
       if (!header) {
         node.appendChild(el('span', 'number', String(row.number)));
         var names = el('span', 'names');
@@ -69,6 +68,7 @@
         node.appendChild(names);
         if (row.id === next.loaded) {
           node.classList.add('loaded');
+          node.setAttribute('aria-current', 'true');
           // Under Change order the frame alone marks it: the arrows need the room.
           if (!editing) node.appendChild(el('span', 'tag', t('LOADED')));
         }
@@ -86,7 +86,11 @@
         node.type = 'button';
         R.tap(node, function () { R.send({ cmd: 'load', id: row.id, version: service.version }); });
       }
-      list.appendChild(node);
+      // A list item holding the row, so a screen reader hears both the list and the button.
+      var item = el('div');
+      item.setAttribute('role', 'listitem');
+      item.appendChild(node);
+      list.appendChild(item);
     });
     if (first) scrollToLoaded();
   }

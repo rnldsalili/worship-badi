@@ -112,7 +112,6 @@
       var row = el('button', 'slide');
       row.type = 'button';
       row.setAttribute('data-shows', '');
-      row.setAttribute('role', 'listitem');
       var label = el('span', 'label', slide[0]);
       R.show(label, !!slide[0]);
       row.appendChild(label);
@@ -121,7 +120,11 @@
       R.tap(row, function () {
         if (slides) R.send({ cmd: 'slide', index: ix, token: slides.token });
       });
-      list.appendChild(row);
+      // A list item holding a button, so a screen reader hears both the list and the button.
+      var item = el('div');
+      item.setAttribute('role', 'listitem');
+      item.appendChild(row);
+      list.appendChild(item);
       return row;
     });
     if (!rows.length) list.appendChild(nodes.empty);
@@ -136,6 +139,7 @@
     live = next;
     marked.forEach(function (row) {
       row.classList.remove('live', 'cue');
+      row.removeAttribute('aria-current');
       row.lastChild.textContent = '';
     });
     marked = [];
@@ -150,6 +154,8 @@
     var row = ix === null ? null : rows[ix];
     if (!row) return;
     row.classList.add(cls);
+    // The word is in the button's name too ("LIVE", "NEXT"); the slide on screen is also the list's current one.
+    if (cls === 'live') row.setAttribute('aria-current', 'true');
     row.lastChild.textContent = word;
     marked.push(row);
   }
