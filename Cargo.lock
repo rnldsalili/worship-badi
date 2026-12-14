@@ -8806,6 +8806,7 @@ dependencies = [
  "anyhow",
  "block2 0.6.2",
  "cosmic-text",
+ "cpal",
  "crc32fast",
  "dirs 7.0.0",
  "embed-resource",

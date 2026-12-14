@@ -235,6 +235,16 @@ pub fn speech_permitted() -> bool {
     NSBundle::mainBundle().objectForInfoDictionaryKey(&NSString::from_str("NSSpeechRecognitionUsageDescription")).is_some()
 }
 
+/// Whether the user or a policy denied this app the microphone: macOS then captures silence, not an error.
+pub fn microphone_denied() -> bool {
+    use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAudio};
+    // SAFETY: reading an immutable framework constant.
+    let Some(audio) = (unsafe { AVMediaTypeAudio }) else { return false };
+    // SAFETY: audio is one of the two media types the method takes; reading the status never prompts.
+    let status = unsafe { AVCaptureDevice::authorizationStatusForMediaType(audio) };
+    status == AVAuthorizationStatus::Denied || status == AVAuthorizationStatus::Restricted
+}
+
 // ---- windows --------------------------------------------------------------------------------
 
 /// The NSWindow behind a GPUI window.
