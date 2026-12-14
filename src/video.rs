@@ -111,7 +111,8 @@ fn current_frame(
     let key = players.key(path, take);
     let loud = players.sound.as_ref() == Some(&key);
     let entry = players.map.entry(key.clone()).or_insert_with_key(|(path, _)| {
-        let player = Player::open_here(path, repeat);
+        // Take 0 is never heard (`set_sound` names a media-bin take).
+        let player = if take == 0 { Player::open_silent(path, repeat) } else { Player::open_here(path, repeat) };
         Entry { player: player.inspect_err(|e| log_error(path, e)).ok(), drawn: Instant::now() }
     });
     entry.drawn = Instant::now();
@@ -257,8 +258,10 @@ struct Entry {
 pub(crate) struct Player {
     asset: Retained<AVURLAsset>,
     player: Retained<AVQueuePlayer>,
-    /// The player's queue, each item with its own video output.
-    queue: Vec<(Retained<AVPlayerItem>, Retained<AVPlayerItemVideoOutput>)>,
+    /// The player's queue, each item with its own video output, and whether its sound is dealt with (`sound`).
+    queue: Vec<(Retained<AVPlayerItem>, Retained<AVPlayerItemVideoOutput>, bool)>,
+    /// May be heard. Without it, each item's sound tracks are turned off once it is ready, so they aren't decoded.
+    sound: bool,
     attributes: Retained<NSDictionary<NSString, AnyObject>>,
     mtm: MainThreadMarker,
     /// The newest frame, kept so every window draws the same one.
@@ -285,6 +288,13 @@ impl Player {
         Self::open(path, repeat, MainThreadMarker::new().context("not on the main thread")?)
     }
 
+    /// `open_here` for a player nobody will hear (take 0): its sound is never decoded, whatever `set_muted` says.
+    pub(crate) fn open_silent(path: &Path, repeat: bool) -> Result<Self> {
+        let mut player = Self::open_here(path, repeat)?;
+        player.sound = false;
+        Ok(player)
+    }
+
     pub(crate) fn open(path: &Path, repeat: bool, mtm: MainThreadMarker) -> Result<Self> {
         let url = NSURL::fileURLWithPath(&NSString::from_str(path.to_str().context("path isn't UTF-8")?));
         let format = NSNumber::new_u32(kCVPixelFormatType_420YpCbCr8BiPlanarFullRange);
@@ -309,6 +319,7 @@ impl Player {
             asset,
             player,
             queue: Vec::new(),
+            sound: true,
             attributes,
             mtm,
             frame: None,
@@ -333,8 +344,8 @@ impl Player {
             }
             let items = self.player.items();
             let before = self.queue.len();
-            self.queue.retain(|(item, _)| items.iter().any(|i| i == *item));
-            if let Some((item, _)) = self.queue.iter().find(|(item, _)| item.status() == AVPlayerItemStatus::Failed) {
+            self.queue.retain(|(item, ..)| items.iter().any(|i| i == *item));
+            if let Some((item, ..)) = self.queue.iter().find(|(item, ..)| item.status() == AVPlayerItemStatus::Failed) {
                 bail!(describe(item.error()));
             }
             // Played once and gone: done, holding the last frame.
@@ -354,13 +365,18 @@ impl Player {
                     );
                     item.addOutput(&output);
                     self.player.insertItem_afterItem(&item, None);
-                    self.queue.push((item, output));
+                    self.queue.push((item, output, self.sound));
                 }
                 if !self.paused {
                     self.player.play();
                 }
             }
-            let (item, output) = self.queue[0].clone();
+            // An item's tracks are known once it is ready, before it plays (the second copy is ready well before).
+            for (item, _, done) in self.queue.iter_mut().filter(|(item, _, done)| !done && item.status() == AVPlayerItemStatus::ReadyToPlay) {
+                silence(item);
+                *done = true;
+            }
+            let (item, output, _) = self.queue[0].clone();
             let time = item.currentTime();
             let mut shown = time;
             if output.hasNewPixelBufferForItemTime(time)
@@ -417,7 +433,7 @@ impl Player {
     /// Seconds into the file; its length once it has played to the end.
     pub(crate) fn position(&self) -> f64 {
         match self.queue.first() {
-            Some((item, _)) => {
+            Some((item, ..)) => {
                 // SAFETY: plain AVFoundation call, on the main thread.
                 let time = unsafe { item.currentTime() };
                 seconds(time.value, time.timescale)
@@ -507,6 +523,26 @@ impl Drop for Player {
         unsafe {
             self.player.pause();
             self.player.removeAllItems();
+        }
+    }
+}
+
+/// Turns off an item's sound tracks, so they aren't decoded or played.
+///
+/// # Safety
+/// On the main thread, with the item ready (its tracks loaded).
+unsafe fn silence(item: &AVPlayerItem) {
+    // SAFETY: -[AVPlayerItem tracks] holds AVPlayerItemTracks (`enabled` is a BOOL property), each with an
+    // AVAssetTrack whose mediaType is an NSString; none of these are in the enabled bindings.
+    unsafe {
+        let tracks: Retained<NSArray<AnyObject>> = msg_send![item, tracks];
+        for track in tracks.iter() {
+            let asset: Option<Retained<AnyObject>> = msg_send![&*track, assetTrack];
+            let kind: Option<Retained<NSString>> = asset.and_then(|asset| msg_send![&*asset, mediaType]);
+            // AVMediaTypeAudio.
+            if kind.is_some_and(|kind| &*kind == ns_string!("soun")) {
+                let _: () = msg_send![&*track, setEnabled: false];
+            }
         }
     }
 }
