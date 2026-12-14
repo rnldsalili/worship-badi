@@ -734,3 +734,123 @@ fn perf_remote_search() {
     assert!(found.contains(r#""data":[[1,"#), "{found}");
     drop(server);
 }
+
+/// The data layer's other hot paths: importing songs, reading a service's songs, the tag list, a common word in the
+/// verse search, a setting's commit and a media file's copy, on library files in the temp folder.
+#[test]
+#[ignore]
+fn perf_data() {
+    calibrate("data");
+    let dir = TempDir::new("data");
+    let file = |n: usize| dir.0.join(format!("songs-{n}")).join("library.db");
+    let mut n = 0usize;
+    let added = measure(
+        "songs_add_3000",
+        "ms",
+        || {
+            n += 1;
+            // Two runs back: closed by now.
+            _ = std::fs::remove_dir_all(file(n.saturating_sub(2)).parent().unwrap());
+            Db::open(&file(n)).unwrap()
+        },
+        |db| db.add_songs(&SONGS).unwrap(),
+    );
+    assert_eq!(added, SONG_COUNT);
+
+    let FileLibrary { db, .. } = file_library(&dir.0);
+    let ids: Vec<i64> = db.search_songs("").unwrap().iter().step_by(200).map(|s| s.id).collect();
+    assert_eq!(ids.len(), 15);
+    let read = bench("service_song_reads_15", "us", || ids.iter().filter(|&&id| db.song(id).unwrap().is_some()).count());
+    assert_eq!(read, 15);
+    assert!(bench("song_tags_3000", "us", || db.song_tags().unwrap()).len() == TAGS.len());
+    let bible = db.bibles().unwrap()[0].0;
+    let chapters = bench("bible_chapter_counts_66", "us", || {
+        (1..=66).map(|book| db.chapter_count(bible, book).unwrap()).sum::<u32>()
+    });
+    assert_eq!(chapters as usize, CHAPTERS.iter().sum::<usize>());
+    assert_eq!(bench("bible_search_the_31102", "us", || db.search_verses(bible, "the", 200).unwrap()).len(), 200);
+    assert_eq!(bench("bible_search_palette_31102", "us", || db.search_verses(bible, "lord", 8).unwrap()).len(), 8);
+    let mut on = false;
+    bench("setting_write_file", "us", || {
+        on = !on;
+        db.set_setting("perf_toggle", if on { "on" } else { "off" }).unwrap()
+    });
+
+    // 64 MB, the size of a short video.
+    let video = dir.0.join("clip.mp4");
+    std::fs::write(&video, vec![7u8; 64 << 20]).unwrap();
+    let media = db.media_dir();
+    // The last run's copy goes first, so each run copies to the same name.
+    let setup = || _ = std::fs::remove_file(media.join("clip.mp4"));
+    let copy = measure("media_import_64mb", "ms", setup, |()| crate::db::import_media(&media, &video).unwrap());
+    assert_eq!(std::fs::metadata(&copy).unwrap().len(), 64 << 20);
+    drop(db);
+}
+
+/// FNV-1a of `text`: a fingerprint of a large output that a refactor must not change.
+fn fingerprint(text: &str) -> u64 {
+    text.bytes().fold(0xcbf29ce484222325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100000001b3))
+}
+
+/// Duplicates and slides of the generated library are what they were before their code was made faster.
+#[test]
+fn songs_work_out_as_before() {
+    // Numbered: the generated songs have no ids, and groups of equal confidence are ordered by them.
+    let numbered: Vec<Song> = SONGS.iter().enumerate().map(|(n, s)| Song { id: n as i64 + 1, ..s.clone() }).collect();
+    let groups = crate::duplicates::find(&numbered);
+    assert_eq!((groups.len(), fingerprint(&format!("{groups:?}"))), (47, 0xb33823bc854e8fe5));
+    for (max, expected) in [(0, 0x8a5add62e6d4485d), (2, 0x2147656a79de7151), (4, 0xedaec59c67674b3d)] {
+        let slides = |s: &Song| crate::song::translated_slides(&s.lyrics, &s.translation, &s.arrangement, max);
+        let slides: Vec<_> = SONGS.iter().map(slides).collect();
+        assert_eq!(fingerprint(&format!("{slides:?}")), expected, "{max} lines");
+    }
+}
+
+/// The verse search finds what its first version's single sorted query found, in the same order, in either of two
+/// Bibles: the exact phrase first, then Bible order, the limit applied last.
+#[test]
+fn verse_search_finds_as_before() {
+    // A file, so the old query can run on a connection of its own.
+    let dir = TempDir::new("verse-search");
+    let db = Db::open(&dir.0.join("library.db")).unwrap();
+    let conn = rusqlite::Connection::open(dir.0.join("library.db")).unwrap();
+    let first = db.import_bible(&BIBLE).unwrap();
+    let second = db.import_bible(&ParsedBible { name: "Second".into(), ..BIBLE.clone() }).unwrap();
+    let before = |bible: i64, query: &str, limit: usize| {
+        let Some(words) = crate::db::fts_prefix_query(query) else { return vec![] };
+        let phrase = format!("\"{}\"", query.split_whitespace().collect::<Vec<_>>().join(" ").replace('"', "\"\""));
+        let mut stmt = conn
+            .prepare(
+                "SELECT book, chapter, verse, text FROM verses_fts WHERE verses_fts MATCH ?1 AND bible_id = ?2
+                 ORDER BY rowid IN (SELECT rowid FROM verses_fts WHERE verses_fts MATCH ?3) DESC, book, chapter, verse
+                 LIMIT ?4",
+            )
+            .unwrap();
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let rows = stmt.query_map(rusqlite::params![words, bible, phrase, limit], |r| {
+            Ok(bible::Verse { book: r.get(0)?, chapter: r.get(1)?, verse: r.get(2)?, text: r.get(3)? })
+        });
+        rows.unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap()
+    };
+    let queries = [
+        ("lord", 200),
+        ("lord", 8),
+        ("the", 200),
+        ("the lord", 30),
+        ("the lord", usize::MAX),
+        ("unto the", 500),
+        (RARE_PHRASE, 200),
+        ("pillar of", 3),
+        ("salt pillar", 200),
+        ("zebra", 200),
+        ("--", 200),
+    ];
+    for bible in [first, second] {
+        for (query, limit) in queries {
+            let now = db.search_verses(bible, query, limit).unwrap();
+            assert_eq!(now, before(bible, query, limit), "{query} {limit}");
+        }
+    }
+    assert!(db.search_verses(second, "the", 200).unwrap().len() == 200);
+    assert!(db.search_verses(first, "the lord", usize::MAX).unwrap().len() > 200);
+}

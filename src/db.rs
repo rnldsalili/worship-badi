@@ -447,7 +447,7 @@ fn like_escape(s: &str) -> String {
 /// An FTS5 query matching every word of `query` as a word prefix; None when it has none. Each
 /// word is quoted so no user text is read as FTS syntax; words without a letter or digit would be
 /// empty phrases, so they are dropped.
-fn fts_prefix_query(query: &str) -> Option<String> {
+pub(crate) fn fts_prefix_query(query: &str) -> Option<String> {
     let words: Vec<String> = query
         .split_whitespace()
         .filter(|w| w.chars().any(char::is_alphanumeric))
@@ -1536,6 +1536,32 @@ mod tests {
         assert_eq!(db.add_songs(&batch)?, 2);
         assert_eq!(titles(db.search_songs("")?), ["Amazing Grace", "Oceans", "Oceans"]);
         assert_eq!(db.add_songs(&batch)?, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn add_songs_adds_none_when_one_fails() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        db.save_song(&song("Kept", "kept words"))?;
+        let twice = vec![("Short".into(), "V1".into()), ("short".into(), "C".into())];
+        for (bad, error) in [
+            (song("  ", "no title"), "song title must not be empty"),
+            (Song { arrangements: twice, ..song("Named", "named") }, "the song has two arrangements called \"short\""),
+        ] {
+            let before = db.song_writes();
+            let batch = [song("First", "first words"), bad, song("Last", "last words")];
+            assert_eq!(db.add_songs(&batch).unwrap_err().to_string(), error);
+            assert!(db.song_writes() > before);
+            // Nothing of the batch stays, in the songs, their arrangements or the search index.
+            assert_eq!(titles(db.search_songs("")?), ["Kept"]);
+            assert!(db.search_songs("first")?.is_empty() && db.search_songs("named")?.is_empty());
+            let left: i64 = db.conn.query_row("SELECT COUNT(*) FROM song_arrangements", [], |r| r.get(0))?;
+            let indexed: i64 = db.conn.query_row("SELECT COUNT(*) FROM songs_fts", [], |r| r.get(0))?;
+            assert_eq!((left, indexed), (0, 1));
+            // The library is not left inside a transaction.
+            assert_eq!(db.add_songs(&[song("After", "after words")])?, 1);
+            db.delete_song(db.search_songs("after")?[0].id)?;
+        }
         Ok(())
     }
 
