@@ -59,7 +59,12 @@ pub fn video_plane(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement
         return video_layer(path, window, cx);
     }
     let none = || div().size_full().bg(black()).into_any_element();
-    current_frame(path, 0, true, KEEP_ALIVE, true, window, cx);
+    // Drawn (which polls the player) at least twice a loop: a short clip's two queued copies would run out between
+    // draws, and the layer show black.
+    let every = progress(path, 0, cx)
+        .and_then(|(_, length)| Duration::try_from_secs_f64(length / 2.).ok())
+        .map_or(KEEP_ALIVE, |half| half.clamp(Duration::from_millis(50), KEEP_ALIVE));
+    current_frame(path, 0, true, every, true, window, cx);
     let players = cx.global_mut::<Players>();
     let key = (window.window_handle().window_id(), players.key(path, 0));
     let Some(player) = players.map.get(&key.1).and_then(|e| e.player.as_ref()).map(|p| p.player.clone()) else {

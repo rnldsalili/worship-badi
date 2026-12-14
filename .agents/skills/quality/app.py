@@ -164,20 +164,20 @@ def usage(pid: int) -> tuple[float, float, float | None]:
 
 def windows(pid: int) -> list[dict]:
     """The app's windows as {id, title, x, y, w, h}, on macOS also `hidden` (why it may not be drawn, or
-    None); raises QaError saying what is missing."""
+    None; a display output floats over the others); raises QaError saying what is missing."""
     if sys.platform == 'darwin':
         script = (
             "ObjC.import('CoreGraphics');"
-            'const list = on => ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(on, 0))).filter(w => w.kCGWindowLayer == 0);'
+            'const list = (on, all) => ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(on, 0))).filter(w => all || w.kCGWindowLayer == 0);'
             # On screen, front to back: the name of another app's window in front of all of `b`, if any.
             'const front = list(1), box = w => w.kCGWindowBounds;'
             'const over = (a, b) => a.X <= b.X && a.Y <= b.Y && a.X + a.Width >= b.X + b.Width && a.Y + a.Height >= b.Y + b.Height;'
-            f'const cover = w => {{ const i = front.findIndex(o => o.kCGWindowNumber == w.kCGWindowNumber);'
+            f'const cover = w => {{ if (w.kCGWindowLayer) return null; const i = front.findIndex(o => o.kCGWindowNumber == w.kCGWindowNumber);'
             f' const c = front.slice(0, i < 0 ? 0 : i).find(o => o.kCGWindowOwnerPID != {pid} && over(box(o), box(w)));'
             ' return i < 0 ? "not on screen" : c ? "covered by " + c.kCGWindowOwnerName : null; };'
-            f'JSON.stringify(list(0).filter(w => w.kCGWindowOwnerPID == {pid}).map(w => ('
+            f'JSON.stringify(list(0, true).filter(w => w.kCGWindowOwnerPID == {pid}).map(w => ('
             '{id: w.kCGWindowNumber, title: w.kCGWindowName === undefined ? null : w.kCGWindowName,'
-            ' x: box(w).X, y: box(w).Y, w: box(w).Width, h: box(w).Height, hidden: cover(w)})))'
+            ' x: box(w).X, y: box(w).Y, w: box(w).Width, h: box(w).Height, hidden: cover(w), layer: w.kCGWindowLayer})))'
         )
         found = json.loads(run(['osascript', '-l', 'JavaScript', '-e', script]))
         # macOS hides other apps' window titles from a process without the permission.
@@ -399,6 +399,8 @@ def new_lines(path: Path, mark: int) -> list[str]:
 def pick_window(found: list[dict], which: str, title: str | None = None) -> dict:
     wanted = title or TITLES[which]
     exact = [w for w in found if w['title'] == wanted] or [w for w in found if wanted.lower() in (w['title'] or '').lower()]
+    if not exact and which == 'output' and not title:  # macOS lists a display output (it floats) with no title
+        exact = [w for w in found if w.get('layer')]
     if not exact:
         titles = ', '.join(repr(w['title']) for w in found) or 'none'
         raise QaError(f'no window titled {wanted!r} (is it open? `state {which}s_open`…); the app\'s windows: {titles}')
@@ -812,13 +814,13 @@ def seed_overlay(app: App) -> None:
     (media / 'QA Overlay.png').write_bytes(png(32, 32, (255, 255, 255)))
 
 
-def seed_video(app: App) -> None:
-    """A looping 1280×720 30 fps test clip (ffmpeg's testsrc, made as tests/video.rs makes its clips) as the default
+def seed_video(app: App, seconds: float = 5) -> None:
+    """A looping 1280×720 30 fps test clip (`seconds` long) (ffmpeg's testsrc, made as tests/video.rs makes its clips) as the default
     song theme's background."""
     media = app.dir / 'media'
     media.mkdir(parents=True, exist_ok=True)
     try:
-        run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=1280x720:rate=30', '-t', '5',
+        run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=1280x720:rate=30', '-t', str(seconds),
              '-pix_fmt', 'yuv420p', str(media / 'QA Video.mp4')], timeout=60)
     except QaError as e:
         raise QaError(f'the video seed needs ffmpeg: {e}') from None
@@ -836,6 +838,7 @@ SEEDS: dict = {
     'window': ({'outputs': WINDOW_OUTPUT}, None),
     'display': ({'outputs': DISPLAY_OUTPUT}, None),
     'video': (seed_video, None),
+    'short_video': (lambda app: seed_video(app, 0.5), None),
     # Two capture windows in one place: QA Second (Full), then the output with a look that shows no media (a lobby
     # screen), opened last so it covers QA Second.
     'lobby': ({'outputs': json.dumps([{'name': 'QA Second', 'target': 'window', 'enabled': True, 'look': 'Full'},
@@ -1098,6 +1101,24 @@ def s_video_covered(t: Run) -> None:
     time.sleep(1.0)
     if (pick_window(windows(app.pid), 'output').get('hidden') or '').startswith('covered'):
         smooth(t, 'the covered output')
+
+
+def s_video_short_loop(t: Run) -> None:
+    """A half-second looping background on an output that shows (a display output, over everything) while the
+    operator, minimised, draws no LIVE preview: the output polls its player often enough to keep the two queued copies
+    coming (`video::video_plane`), so its layer never runs dry and shows black. Checked only so (minimising takes the
+    Accessibility permission for System Events)."""
+    if sys.platform != 'darwin':
+        return
+    app = t.start('display,songs,short_video')
+    t.do('output', wait={'outputs_open': 1})
+    t.do('song/Amazing Grace', 'next', text=VERSE[0])
+    minimise = (f'tell application "System Events" to set value of attribute "AXMinimized" of (first window whose name '
+                f'is "{TITLES["operator"]}") of (first process whose unix id is {app.pid}) to true')
+    minimised = subprocess.run(['osascript', '-e', minimise], capture_output=True).returncode == 0
+    time.sleep(1.5)
+    if minimised and not pick_window(windows(app.pid), 'output')['hidden']:
+        smooth(t, 'a half-second loop')
 
 
 def s_song_use(t: Run) -> None:
@@ -1821,7 +1842,7 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_video_background, s_video_under_media, s_video_covered, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,
