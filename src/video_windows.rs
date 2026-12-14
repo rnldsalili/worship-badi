@@ -111,7 +111,7 @@ pub fn keep(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: &mut 
     let players = cx.default_global::<Players>();
     let key = players.key(path, take);
     let loud = players.sound.as_ref() == Some(&key);
-    let entry = players.map.entry(key).or_insert_with(|| Entry::open(path, repeat));
+    let entry = players.map.entry(key).or_insert_with(|| Entry::open(path, take, repeat));
     entry.drawn = Instant::now();
     let Some(player) = &mut entry.player else { return };
     player.repeat = repeat;
@@ -121,6 +121,21 @@ pub fn keep(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: &mut 
         player.pause();
     }
     entry.viewers.keep(view, Instant::now());
+    if !std::mem::replace(&mut players.ticking, true) {
+        players.fine_timers = Some(FineTimers::new());
+        tick(cx);
+    }
+}
+
+/// `path`'s showing `take` goes live: it plays from its first frame, where it was opened paused (for
+/// NEXT, when it was cued), or opened now.
+pub fn start(path: &Path, take: u64, repeat: bool, cx: &mut App) {
+    let players = cx.default_global::<Players>();
+    let key = players.key(path, take);
+    let entry = players.map.entry(key).or_insert_with(|| Entry::open(path, take, repeat));
+    entry.drawn = Instant::now();
+    let Some(player) = &mut entry.player else { return };
+    player.play();
     if !std::mem::replace(&mut players.ticking, true) {
         players.fine_timers = Some(FineTimers::new());
         tick(cx);
@@ -194,7 +209,7 @@ fn current_frame(
     let players = cx.default_global::<Players>();
     let key = players.key(path, take);
     let loud = players.sound.as_ref() == Some(&key);
-    let entry = players.map.entry(key).or_insert_with(|| Entry::open(path, repeat));
+    let entry = players.map.entry(key).or_insert_with(|| Entry::open(path, take, repeat));
     entry.drawn = Instant::now();
     if entry.hold.drawn(entry.drawn)
         && let Some(player) = &mut entry.player
@@ -323,9 +338,15 @@ impl Default for Entry {
 impl Entry {
     /// Plays `path` (the caller's spelling, not the key's: canonical paths on Windows start with \\?\);
     /// a file that can't be opened is logged and stays black.
-    fn open(path: &Path, repeat: bool) -> Self {
-        let player = Player::open_here(path, repeat);
-        Entry { player: player.inspect_err(|e| log_error(path, e)).ok(), ..Entry::default() }
+    fn open(path: &Path, take: u64, repeat: bool) -> Self {
+        let mut player = Player::open_here(path, repeat).inspect_err(|e| log_error(path, e)).ok();
+        // A media take waits on its first frame (for NEXT) until `start`.
+        if take != 0
+            && let Some(player) = &mut player
+        {
+            player.pause();
+        }
+        Entry { player, ..Entry::default() }
     }
 
     /// The image `view` draws at `bounds` and where: the copy at that size, refreshed when a newer frame

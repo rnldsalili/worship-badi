@@ -140,7 +140,8 @@ impl Shown {
     }
 
     /// The video it plays, as `video::media_video` takes it: path, take, and whether it plays again at
-    /// its end. Take 0 (previews, thumbnails) is the shared looping player that backgrounds use too.
+    /// its end. Take 0 (lists, an item not loaded) is the shared looping player that backgrounds use too; a
+    /// loaded item's video has its own take, opened paused when cued and started on going live.
     pub fn video(&self) -> Option<(&Path, u64, bool)> {
         match &self.source {
             Source::Video(path) => Some((path, self.take, self.repeat || self.take == 0)),

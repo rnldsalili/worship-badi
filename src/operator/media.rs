@@ -115,11 +115,16 @@ fn advance(at: usize, len: usize, due: Instant, now: Instant, every: Duration) -
     (len > 0 && now >= due).then(|| ((at + 1) % len, now + every))
 }
 
-/// `live` about to go up: a video gets a new showing, so it starts from the beginning.
-fn fresh(live: Live) -> Live {
-    match &live.media {
-        Some(m) if m.is_video() => Live { media: Some(Arc::new(Shown { take: new_take(), ..(**m).clone() })), ..live },
-        _ => live,
+/// `m` with a showing of its own if it is a video: opened paused on its first frame where it is drawn
+/// (NEXT, cued), started from there by `start_video`.
+fn own_take(m: Arc<Shown>) -> Arc<Shown> {
+    if m.is_video() { Arc::new(Shown { take: new_take(), ..(*m).clone() }) } else { m }
+}
+
+/// `live`'s video, if any, plays from its first frame.
+fn start_video(live: &Live, cx: &mut App) {
+    if let Some((path, take, repeat)) = live.media.as_ref().and_then(|m| m.video()) {
+        crate::video::start(path, take, repeat, cx);
     }
 }
 
@@ -218,7 +223,7 @@ impl Operator {
     /// The loaded media item's slides: each named in the slide list, nothing in the text.
     pub(super) fn build_media(&mut self, item: &Item, prefs: &Prefs) {
         let Item::Media { name, .. } = item else { return };
-        self.bin.slides = self.media_shown(item);
+        self.bin.slides = self.media_shown(item).into_iter().map(own_take).collect();
         let pages = |m: &Shown| self.bin.slides.iter().filter(|s| matches!(&s.source, Source::Page(p, _) if Some(p) == page_of(m))).count();
         self.slides = self
             .bin
@@ -271,10 +276,14 @@ impl Operator {
         });
     }
 
-    /// `show`'s part for media: a video starts over, an audio slide starts its file playing, and a
-    /// media item that advances by itself starts (or another slide stops) the slide show.
+    /// `show`'s part for media: a video plays its cued take from the start (the slide gets a new one
+    /// for its next showing), an audio slide starts its file playing, and a media item that advances
+    /// by itself starts (or another slide stops) the slide show.
     pub(super) fn show_media(&mut self, ix: usize, live: Live, cx: &mut Context<Self>) -> Live {
-        let live = fresh(live);
+        if let Some(m) = self.bin.slides.get_mut(ix) {
+            *m = own_take(m.clone());
+        }
+        start_video(&live, cx);
         if let Some(Source::Audio(path)) = self.bin.slides.get(ix).map(|m| m.source.clone()) {
             let name = self.bin.slides[ix].name.clone();
             let repeat = matches!(self.custom, Some(Item::Media { repeat: true, .. }));
@@ -324,7 +333,9 @@ impl Operator {
         }
         if let Some((at, due)) = advance(show.at, show.slides.len(), show.due, Instant::now(), show.every) {
             (show.at, show.due) = (at, due);
-            let live = fresh(show.slides[at].clone());
+            let mut live = show.slides[at].clone();
+            live.media = live.media.map(own_take);
+            start_video(&live, cx);
             show.slides[at] = live.clone();
             let following = self.custom.as_ref() == Some(&show.item);
             self.live.update(cx, |l, cx| {

@@ -63,6 +63,21 @@ pub fn keep(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: &mut 
     current_frame(path, take, repeat, KEEP_ALIVE, window, cx);
 }
 
+/// `path`'s showing `take` goes live: it plays from its first frame, where it was opened paused (for
+/// NEXT, when it was cued), or opened now.
+pub fn start(path: &Path, take: u64, repeat: bool, cx: &mut App) {
+    let players = cx.default_global::<Players>();
+    let key = players.key(path, take);
+    let entry = players.map.entry(key).or_insert_with_key(|(path, take)| Entry::open(path, *take, repeat));
+    entry.drawn = Instant::now();
+    if let Some(player) = &mut entry.player {
+        player.play();
+    }
+    if !std::mem::replace(&mut players.sweeping, true) {
+        sweep_idle(cx);
+    }
+}
+
 /// The one player allowed to make a sound: the media video the output shows, by path and take.
 /// Every other player is muted at once.
 pub fn set_sound(sound: Option<(&Path, u64)>, cx: &mut App) {
@@ -113,10 +128,7 @@ fn current_frame(
     let players = cx.default_global::<Players>();
     let key = players.key(path, take);
     let loud = players.sound.as_ref() == Some(&key);
-    let entry = players.map.entry(key).or_insert_with_key(|(path, _)| {
-        let player = Player::open_here(path, repeat);
-        Entry { player: player.inspect_err(|e| log_error(path, e)).ok(), drawn: Instant::now(), seen: Instant::now(), held: false }
-    });
+    let entry = players.map.entry(key).or_insert_with_key(|(path, take)| Entry::open(path, *take, repeat));
     entry.drawn = Instant::now();
     let player = entry.player.as_mut()?;
     player.repeat = repeat;
@@ -222,6 +234,19 @@ impl Players {
         let resolved = canonical(path);
         self.canonical.insert(path.to_path_buf(), resolved.clone());
         (resolved, take)
+    }
+}
+
+impl Entry {
+    /// Opens `path`'s showing `take`: a media take (not 0) paused on its first frame until `start`.
+    fn open(path: &Path, take: u64, repeat: bool) -> Self {
+        let mut player = Player::open_here(path, repeat).inspect_err(|e| log_error(path, e)).ok();
+        if take != 0
+            && let Some(player) = &mut player
+        {
+            player.pause();
+        }
+        Entry { player, drawn: Instant::now(), seen: Instant::now(), held: false }
     }
 }
 
@@ -427,9 +452,10 @@ impl Player {
     }
 
     /// How long until a new frame can be due; a short retry while loading or if a frame is late. Paused
-    /// or ended, none is coming: only the slow keep-alive.
+    /// with a frame, or ended, none is coming: only the slow keep-alive.
     pub(crate) fn next_frame_in(&self) -> Duration {
-        if self.paused || self.ended {
+        // Opened paused (a cued media video), the first frame is still worth a quick look.
+        if (self.paused && self.frame.is_some()) || self.ended {
             return KEEP_ALIVE;
         }
         match self.next_frame.saturating_duration_since(Instant::now()) {

@@ -117,6 +117,20 @@ pub fn keep(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: &mut 
     }
 }
 
+/// `path`'s showing `take` goes live: it plays from its first frame, where it was opened paused (for
+/// NEXT, when it was cued), or opened now.
+pub fn start(path: &Path, take: u64, repeat: bool, cx: &mut App) {
+    let players = cx.default_global::<Players>();
+    let key = players.key(path, take);
+    let entry = players.map.entry(key).or_insert_with(|| Entry::open(path, take, repeat));
+    entry.drawn = Instant::now();
+    let Some(player) = &mut entry.player else { return };
+    player.play();
+    if !std::mem::replace(&mut players.ticking, true) {
+        tick(cx);
+    }
+}
+
 /// The one player allowed to make a sound: the media video the output shows, by path and take.
 /// Every other player is muted at once.
 pub fn set_sound(sound: Option<(&Path, u64)>, cx: &mut App) {
@@ -326,8 +340,14 @@ impl Entry {
     /// Plays `path`; a file that can't be opened is logged and stays black. Take 0 (backgrounds,
     /// previews, thumbnails) is never heard, so it decodes no sound at all.
     fn open(path: &Path, take: u64, repeat: bool) -> Self {
-        let player = Player::open(path, repeat, take != 0);
-        Entry { player: player.inspect_err(|e| log_error(path, e)).ok(), ..Entry::default() }
+        let mut player = Player::open(path, repeat, take != 0).inspect_err(|e| log_error(path, e)).ok();
+        // A media take waits on its first frame (for NEXT) until `start`.
+        if take != 0
+            && let Some(player) = &mut player
+        {
+            player.pause();
+        }
+        Entry { player, ..Entry::default() }
     }
 
     /// The image `view` draws at `bounds` and where: the copy at that size, refreshed when a newer frame
