@@ -958,7 +958,8 @@ def s_black_clear(t: Run) -> None:
 
 def s_pane_redraws(t: Run) -> None:
     """The operator's panes redraw only for what they show (docs/agents/ui.md, hot paths redraw by name): Next
-    redraws the centre and the preview, not the toolbar or the library; Black redraws the toolbar and the library."""
+    redraws the centre and the preview, not the toolbar or the library; Black redraws the toolbar and the library; an
+    output layer redraws the toolbar, not the centre."""
     t.start('songs')
     # A key line draws the window first, so `before` counts everything the song's loading redrew.
     before = t.do('song/Amazing Grace', 'next', 'key/right', live_ix=1)
@@ -969,6 +970,11 @@ def s_pane_redraws(t: Run) -> None:
     before, after = after, t.do('type/.', black=True)
     drawn = counted(before, after)
     t.check(drawn['toolbar'] > 0 and drawn['library'] > 0, f'Black left the toolbar or the library: {drawn}')
+    # An output layer (Clear background here; caption words take the same path) redraws the toolbar, not the centre.
+    before = t.do('type/.', black=False)
+    after = t.do('action/operator::ToggleClearBackground', hide_background=True)
+    drawn = counted(before, after)
+    t.check(drawn['toolbar'] > 0 and drawn['center'] == 0, f'a layer redrew the centre or left the toolbar: {drawn}')
 
 
 def s_song_use(t: Run) -> None:
