@@ -2540,11 +2540,16 @@ mod tests {
         // A limit keeps the first of the same order, blank query too.
         assert_eq!(titles(db.search_songs_up_to("holy", 3)?), ["Holy Spirit", "holy, holy, holy", "Is He holy"]);
         assert_eq!(titles(db.search_songs_up_to("", 2)?), titles(db.search_songs("")?)[..2]);
-        // The list's rows come in the same order, with what a row shows.
-        for query in ["holy", "", "lord holy", "!"] {
-            let heads: Vec<String> = db.search_song_heads(query, usize::MAX)?.into_iter().map(|h| h.title).collect();
-            assert_eq!(heads, titles(db.search_songs(query)?), "{query:?}");
-        }
+        // The list's rows (ids 1–8 as saved above): a title equal to another but for case sorts after it by id.
+        db.save_song(&Song { title: "above".into(), lyrics: "holy ground".into(), ..Default::default() })?;
+        let ids = |query: &str| -> Result<Vec<i64>> {
+            Ok(db.search_song_heads(query, usize::MAX)?.into_iter().map(|h| h.id).collect())
+        };
+        assert_eq!(ids("holy")?, [7, 8, 6, 4, 3, 5, 2, 9, 1]);
+        assert_eq!(ids("")?, [2, 9, 4, 7, 8, 6, 3, 5, 1]);
+        assert_eq!(ids("lord holy")?, [2]);
+        assert!(ids("!")?.is_empty());
+        assert_eq!(db.search_song_heads("holy", 2)?.into_iter().map(|h| h.id).collect::<Vec<_>>(), [7, 8]);
         let mighty = &db.search_song_heads("mighty", 1)?[0];
         assert_eq!(mighty.tag_list().collect::<Vec<_>>(), ["Holy week"]);
         Ok(())
