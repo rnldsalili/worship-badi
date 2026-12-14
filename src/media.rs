@@ -185,7 +185,7 @@ pub fn render(shown: &Shown, size: Size<Pixels>, window: &mut Window, cx: &mut A
             // The next page decoded now at this size, so a key press shows it at once.
             if !thumb && let Some(next) = page_image(pdf, page + 1, false, window, cx) {
                 let px = (f32::from(size.width) * window.scale_factor(), f32::from(size.height) * window.scale_factor());
-                picture_at(&next, px, shown.fill, None, cx);
+                picture_at(&next, px, shown.fill, None, false, cx);
             }
             page_image(pdf, *page, thumb, window, cx).map(picture)
         }
@@ -266,7 +266,9 @@ pub fn picture_file(path: PathBuf, fit: ObjectFit) -> AnyElement {
         move |bounds, window, cx| {
             let scale = window.scale_factor();
             let px = (f32::from(bounds.size.width) * scale, f32::from(bounds.size.height) * scale);
-            picture_at(&path, px, cover, Some(window), cx)
+            // Thumbnails and previews wait their turn; an output never waits behind them.
+            let queued = f32::from(bounds.size.width) <= THUMB.0;
+            picture_at(&path, px, cover, Some(window), queued, cx)
         },
         move |bounds, image, window, _| {
             let Some(image) = image else { return };
@@ -282,8 +284,16 @@ pub fn picture_file(path: PathBuf, fit: ObjectFit) -> AnyElement {
 
 /// The copy of the picture at `path` to draw into `px` device pixels: the smallest that is sharp
 /// enough, else the biggest there is while a sharp one is decoded. None until one lands; then the
-/// `window`'s view drawing now redraws (none: decoded ahead, nobody redraws).
-fn picture_at(path: &Path, px: (f32, f32), cover: bool, window: Option<&Window>, cx: &mut App) -> Option<Arc<RenderImage>> {
+/// `window`'s view drawing now redraws (none: decoded ahead, nobody redraws). `queued`: the decode
+/// waits for one of the `DECODING` turns.
+fn picture_at(
+    path: &Path,
+    px: (f32, f32),
+    cover: bool,
+    window: Option<&Window>,
+    queued: bool,
+    cx: &mut App,
+) -> Option<Arc<RenderImage>> {
     let pictures = cx.default_global::<Pictures>();
     pictures.clock += 1;
     let now = pictures.clock;
@@ -305,7 +315,7 @@ fn picture_at(path: &Path, px: (f32, f32), cover: bool, window: Option<&Window>,
         None => stepped(px.0.max(px.1).ceil() as u32, u32::MAX),
     };
     if picture.ask(target) {
-        decode_picture(path.to_path_buf(), px, cover, target, cx);
+        decode_picture(path.to_path_buf(), px, cover, target, queued, cx);
     }
     drawn.map(|(image, _)| image)
 }
@@ -340,15 +350,17 @@ impl Picture {
     }
 }
 
-/// Two decodes at a time: a grid of phone photos would otherwise decode them all at once, each
-/// tens of MB before it is scaled down.
+/// Two thumbnail decodes at a time: a grid of phone photos would otherwise decode them all at once,
+/// each tens of MB before it is scaled down. Boxes wider than `THUMB` (outputs) don't wait for a turn,
+/// so a picture going live is never stuck behind the grid's.
 static DECODING: smol::lock::Semaphore = smol::lock::Semaphore::new(2);
 
 /// Decodes the picture at `path` off the main thread at the size a `px` box needs (`target` long, as
-/// `ask` marked it), keeps the copy and redraws the views that waited for it.
-fn decode_picture(path: PathBuf, px: (f32, f32), cover: bool, target: u32, cx: &mut App) {
+/// `ask` marked it), keeps the copy and redraws the views that waited for it. `queued`: after a
+/// `DECODING` turn.
+fn decode_picture(path: PathBuf, px: (f32, f32), cover: bool, target: u32, queued: bool, cx: &mut App) {
     cx.spawn(async move |cx| {
-        let turn = DECODING.acquire().await;
+        let turn = if queued { Some(DECODING.acquire().await) } else { None };
         let src = path.clone();
         let decoded = cx.background_spawn(async move { scaled_picture(&src, px, cover) }).await;
         drop(turn);
