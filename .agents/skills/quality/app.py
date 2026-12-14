@@ -1047,7 +1047,7 @@ def s_video_background(t: Run) -> None:
     """A video background under the slide text, Black over it and a background change (Clear background) on an
     output (docs/agents/rendering.md, video backgrounds): it shows and moves (macOS: grabs of the window), and on
     macOS it plays on a layer under the output's text (`video::video_plane`), so the output draws about once a second,
-    not per video frame. Elsewhere the draws are not checked. In front, so nothing covers the output (`video_covered`)."""
+    not per video frame (unless another app covers it: `video_covered`). Elsewhere the draws are not checked. In front."""
     app = t.start('window,songs,video', front=True)
     t.do('output', wait={'outputs_open': 1})
     t.do('song/Amazing Grace', 'next', text=VERSE[0], black=False)
@@ -1058,7 +1058,8 @@ def s_video_background(t: Run) -> None:
         time.sleep(3.0)
         n = app.state()['output_renders'] - before
         t.check(n > 0, f'{what}: the output stopped drawing, so its player would be dropped')
-        if sys.platform == 'darwin':
+        # Covered by another app's window after all, it draws per frame on purpose (`video_covered`).
+        if sys.platform == 'darwin' and not pick_window(windows(app.pid), 'output')['hidden']:
             t.check(n <= 8, f'{what}: the output drew {n} times in 3 s: the video is drawn per frame, not on its layer')
 
     draws('a video background under text')
