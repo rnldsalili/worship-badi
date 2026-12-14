@@ -456,6 +456,14 @@ pub(crate) fn fts_prefix_query(query: &str) -> Option<String> {
     (!words.is_empty()).then(|| words.join(" "))
 }
 
+/// Settings every connection to the library gets: sorts (the whole song list's) in memory, not through a temp file,
+/// with a 16 MB page cache to hold them.
+fn tune(conn: &Connection) -> Result<()> {
+    conn.pragma_update(None, "temp_store", "MEMORY")?;
+    conn.pragma_update(None, "cache_size", -16384)?;
+    Ok(())
+}
+
 impl Db {
     pub fn open(path: &Path) -> Result<Db> {
         let dir = path.parent().unwrap_or(Path::new(""));
@@ -472,6 +480,7 @@ impl Db {
     pub fn open_read_only(path: &Path) -> Result<Db> {
         let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
         conn.pragma_update(None, "query_only", true)?;
+        tune(&conn)?;
         let media = path.parent().unwrap_or(Path::new("")).join("media");
         Ok(Db { conn, media, song_writes: Default::default() })
     }
@@ -494,6 +503,7 @@ impl Db {
         conn.pragma_update(None, "foreign_keys", true)?;
         // Returns the resulting mode ("memory" for in-memory dbs), so it must be queried.
         conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
+        tune(&conn)?;
         if version == 0 {
             let tx = conn.unchecked_transaction()?;
             tx.execute_batch(SCHEMA_V1)?;
