@@ -22,7 +22,7 @@ Worship Badi is a desktop app for macOS and Windows (Linux planned) that project
 
 ## Positioning
 
-- The app sends nothing anywhere: no network calls, no telemetry, no account, no update checks. A neighbouring product with cloud sync or licence checks cannot say this.
+- The app never connects to the internet: no telemetry, no account, no update checks. A neighbouring product with cloud sync or licence checks cannot say this. Its only network use is optional and local: phones and screens on the church's own Wi-Fi can show the stage display, off until turned on, and the app only answers them.
 - No auto-update, by design, so nothing interrupts a live service.
 - The Sermon Listener hears spoken Bible references ("John three sixteen") and queues them, with recognition on the Mac (macOS only: Windows has no offline recognizer, so the listener and live captions are hidden there); audio and transcripts are never stored or sent.
 - A native app (Rust, GPUI), one library file, no server.
@@ -70,7 +70,7 @@ Absent, never to be invented: testimonials, user counts, church names, press, be
 ## Product Principles
 
 1. Nothing interrupts a live service.
-2. Nothing leaves the machine.
+2. Nothing goes to the internet.
 3. A volunteer can run it: plain words, obvious next step.
 4. Say only what the app does today.
 

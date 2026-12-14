@@ -2,6 +2,7 @@
 //! band. Only the stage draws it; the audience output never sees chords.
 use super::*;
 use crate::chords;
+use crate::remote::wire::ChordLine;
 
 /// Chords on the stage: light blue, 11:1 on black.
 const CHORD: u32 = 0x7dd3fc;
@@ -86,6 +87,21 @@ pub(super) fn chord_chart(text: &str, area: Size<Pixels>, max: f32, color: u32, 
         .children(text.lines().map(line))
 }
 
+/// `text`'s lines as `chord_chart` lays them out, for a wireless stage screen ([remote](crate::remote)): words of
+/// (chord, text) parts, lines without chords as they are, chord-only lines as a row of chords.
+pub(super) fn chart_lines(text: &str) -> Vec<ChordLine> {
+    let owned = |parts: Vec<(&str, &str)>| parts.into_iter().map(|(c, t)| (c.to_string(), t.to_string())).collect();
+    text.lines()
+        .map(|line| match (chords::is_chord_line(line), chords::has_chords(line)) {
+            (true, _) => ChordLine::Chords(
+                chords::segments(line).into_iter().map(|(c, _)| c.to_string()).filter(|c| !c.is_empty()).collect(),
+            ),
+            (false, true) => ChordLine::Words(words(line).into_iter().map(owned).collect()),
+            (false, false) => ChordLine::Plain(line.to_string()),
+        })
+        .collect()
+}
+
 impl Operator {
     /// Slide `ix`'s lines with their chords while `live` shows it, else `live`'s own text, moved
     /// by the band's transpose (spelled for the loaded song's key moved as much).
@@ -107,7 +123,7 @@ impl Operator {
 
 #[cfg(test)]
 mod tests {
-    use super::{fit, size, words};
+    use super::{ChordLine, chart_lines, fit, size, words};
     use gpui_kit::px;
 
     #[test]
@@ -116,6 +132,19 @@ mod tests {
         assert_eq!(words("[G]Amazing [C] grace"), [vec![("G", "Amazing")], vec![("C", "")], vec![("", "grace")]]);
         assert_eq!(words("  two  spaces "), [vec![("", "two")], vec![("", "spaces")]]);
         assert_eq!(words("end[D]"), [vec![("", "end"), ("D", "")]]);
+    }
+
+    #[test]
+    fn a_wireless_screen_gets_the_lines_split_as_the_stage_draws_them() {
+        let pair = |c: &str, t: &str| (c.to_string(), t.to_string());
+        assert_eq!(
+            chart_lines("[G]Amazing glo[D]ry\nhow sweet\n[C] [G]"),
+            [
+                ChordLine::Words(vec![vec![pair("G", "Amazing")], vec![pair("", "glo"), pair("D", "ry")]]),
+                ChordLine::Plain("how sweet".into()),
+                ChordLine::Chords(vec!["C".into(), "G".into()]),
+            ]
+        );
     }
 
     #[test]

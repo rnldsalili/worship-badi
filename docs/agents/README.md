@@ -1,6 +1,6 @@
 # Agent context index
 
-Purpose: the smallest useful context before working. It summarizes **repository behavior**: source and tests win. Checked against source on 2026-12-12; work rules: [AGENTS.md](../../AGENTS.md).
+Purpose: the smallest useful context before working. It summarizes **repository behavior**; source and tests win. Checked against source on 2026-12-12; work rules: [AGENTS.md](../../AGENTS.md).
 
 ## Loading order
 
@@ -14,11 +14,11 @@ Don't read every doc: search a symbol or path, then read its owning section.
 ## Project in six facts
 
 - A church projection operator's app: songs and Bible passages go to a second display. macOS ships; Windows and Linux are in progress behind the OS seam ([platform](platform.md)).
-- Windows: the **operator** (library, slides, previews), one or more **outputs** (borderless on a projector, or a capture window for OBS), the optional **stage display** (for the band) and **Settings**.
+- Windows: the **operator** (library, slides, previews), one or more **outputs** (a projector, or an OBS capture window), the optional **stage display** (for the band) and **Settings**.
 - What is on screen is one shared `Live` value; the output and every preview draw it with the same renderer.
-- One SQLite file holds songs, imported Bibles, themes, settings, song usage and the media bin's records. Background files and media-bin files (images, videos, audio, PDFs) are copied into `media/` beside it.
-- Themes (text style, layout, background) are JSON rows; a song may pick one, otherwise the default song theme applies. Bible passages share one theme.
-- Nothing leaves the machine: crashes and errors go to local log files only; the Sermon Listener recognizes speech on the device and stores nothing.
+- One SQLite file holds songs, Bibles, themes, settings, song usage and media-bin records; background and media-bin files are copied into `media/` beside it.
+- Themes (text style, layout, background) are JSON rows; a song may pick one, else the default song theme applies; Bible passages share one.
+- Nothing goes online: logs stay local, speech is recognized on-device and never stored, and the opt-in [LAN server](../features/remote.md) only listens.
 
 ## Task → minimum context
 
@@ -50,6 +50,7 @@ One feature's detail across parsing, storage and UI; topics keep only its cross-
 | Themes, presets, default song/Bible theme, theme menu, theme editor, captions, shadow/outline, image and video backgrounds, dim | [themes.md](../features/themes.md) | [rendering.md](rendering.md) |
 | Song import (text, SongSelect, OpenLyrics, ChordPro, OpenSong, OpenLP, EasyWorship, ProPresenter, FreeShow, PowerPoint, Word), song export, back up / restore the library, Settings → Library, find and merge duplicate songs | [library-files.md](../features/library-files.md) | [data.md](data.md), [architecture.md](architecture.md) |
 | Stage display, confidence monitor, band screen, ⌘⇧M, what's next (`up_next`), clock, stage layouts, Chords layout, transpose for the band, service/sermon timers, ⌘⇧T, stage message | [stage.md](../features/stage.md) | [rendering.md](rendering.md), [ui.md](ui.md) |
+| Wireless stage display, local-network server, Settings → Remote, phone remote | [remote.md](../features/remote.md) | |
 | Command palette, ⌘K, drag-and-drop import, dropped files, `worshipbadi://` URL scheme, Stream Deck, Shortcuts | [operator-access.md](../features/operator-access.md) | [ui.md](ui.md), [architecture.md](architecture.md) |
 | Service order / set list, Service tab, `]`/`[`, next item at the end of an item, custom slides, announcements, countdown, section headers, item notes, service dates, check service, a song item's own arrangement/theme/lines | [services.md](../features/services.md) | [ui.md](ui.md), [data.md](data.md) |
 | Several outputs, Settings → Outputs, looks (theme override, chroma key, transparent, layers), lower third for a livestream, OBS window capture, `outputs`/`looks` settings, `output_display` migration, which output plays video sound | [outputs.md](../features/outputs.md) | [rendering.md](rendering.md), [live-controls.md](../features/live-controls.md) |
@@ -75,6 +76,7 @@ One feature's detail across parsing, storage and UI; topics keep only its cross-
 | `src/theme.rs`, `src/settings/themes.rs` | [themes.md](../features/themes.md) |
 | `src/operator/service.rs`, `src/operator/readiness.rs` | [services.md](../features/services.md) |
 | `src/operator/stage.rs`, `src/operator/chord_chart.rs` | [stage.md](../features/stage.md) |
+| `src/remote/`, `src/{operator,settings}/remote.rs` | [remote.md](../features/remote.md) |
 | `src/operator/palette.rs`, `src/operator/commands.rs`, `src/command_url.rs` | [operator-access.md](../features/operator-access.md) |
 | `src/operator/controls.rs`, `src/operator/output_layers.rs`, `src/layers.rs`, `src/settings/overlay.rs` | [live-controls.md](../features/live-controls.md) |
 | `src/operator/print/` | [print.md](../features/print.md) |
@@ -91,11 +93,9 @@ One feature's detail across parsing, storage and UI; topics keep only its cross-
 
 ## Evidence and conflicts
 
-| Material | Use it for | Constraint |
-|---|---|---|
-| User instruction and `AGENTS.md` | Required behavior and work rules | Follow the task's direction; never silently weaken policy |
-| Current source + tests | What the checkout implements | A passing test is not proof the app looks right on a projector |
-| `docs/agents`, `docs/features` | Fast map, invariants, traps | Fix stale summaries when found |
-| Root `README.md` | What users are told | Must match behavior; it is not an agent rulebook |
+- User instruction and `AGENTS.md`: required behavior and work rules. Follow the task's direction; never silently weaken policy.
+- Current source + tests: what the checkout implements. A passing test is not proof the app looks right on a projector.
+- `docs/agents`, `docs/features`: fast map, invariants, traps. Fix stale summaries when found.
+- Root `README.md`: what users are told. Must match behavior; it is not an agent rulebook.
 
-Exact field, key and enum lists live in source; these docs give ownership, relationships and traps to find them fast.
+Exact field, key and enum lists live in source; these docs give owners, relationships and traps.

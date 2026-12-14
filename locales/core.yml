@@ -1,6 +1,6 @@
 _version: 2
 
-# Text made in the root modules of src/ and in src/songimport/.
+# Text made in the root modules of src/, in src/songimport/ and in src/remote/.
 # Machine-written translations: native speakers should review them (docs/agents/i18n.md).
 
 "Full":
@@ -486,3 +486,47 @@ _version: 2
   pt-BR: "PDFs precisam das ferramentas de linha de comando do Poppler (pdfinfo e pdftoppm), que não estão instaladas neste sistema."
   ko: "PDF를 표시하려면 Poppler의 명령줄 도구(pdfinfo, pdftoppm)가 필요하지만 이 시스템에 설치되어 있지 않습니다."
   id: "PDF memerlukan alat baris perintah Poppler (pdfinfo dan pdftoppm), yang tidak terpasang di sistem ini."
+
+# remote/: why phones and screens can't connect; the wireless stage page's own words (sent to the browser).
+"Another program already uses port %{port}. Pick another one under Advanced, or leave it empty.":
+  en: "Another program already uses port %{port}. Pick another one under Advanced, or leave it empty."
+  fil: "May ibang program na gumagamit na ng port %{port}. Pumili ng iba sa Advanced, o iwanang blangko."
+  es: "Otro programa ya usa el puerto %{port}. Elige otro en Avanzado, o déjalo vacío."
+  pt-BR: "Outro programa já usa a porta %{port}. Escolha outra em Avançado ou deixe vazio."
+  ko: "다른 프로그램이 이미 포트 %{port}을(를) 쓰고 있습니다. 고급에서 다른 포트를 고르거나 비워 두세요."
+  id: "Program lain sudah memakai port %{port}. Pilih port lain di Lanjutan, atau biarkan kosong."
+"This computer only lets administrators use port %{port}. Pick one above 1024 under Advanced, or leave it empty.":
+  en: "This computer only lets administrators use port %{port}. Pick one above 1024 under Advanced, or leave it empty."
+  fil: "Mga administrator lang ang pinapayagan ng computer na ito na gumamit ng port %{port}. Pumili ng lampas sa 1024 sa Advanced, o iwanang blangko."
+  es: "Este equipo solo deja usar el puerto %{port} a los administradores. Elige uno mayor que 1024 en Avanzado, o déjalo vacío."
+  pt-BR: "Este computador só deixa administradores usarem a porta %{port}. Escolha uma acima de 1024 em Avançado ou deixe vazio."
+  ko: "이 컴퓨터에서는 관리자만 포트 %{port}을(를) 쓸 수 있습니다. 고급에서 1024보다 큰 포트를 고르거나 비워 두세요."
+  id: "Komputer ini hanya mengizinkan administrator memakai port %{port}. Pilih port di atas 1024 di Lanjutan, atau biarkan kosong."
+"Phones and screens can't connect: %{error}":
+  en: "Phones and screens can't connect: %{error}"
+  fil: "Hindi makakonekta ang mga phone at screen: %{error}"
+  es: "Los teléfonos y pantallas no pueden conectarse: %{error}"
+  pt-BR: "Celulares e telas não conseguem se conectar: %{error}"
+  ko: "휴대폰과 화면을 연결할 수 없습니다: %{error}"
+  id: "Ponsel dan layar tidak bisa terhubung: %{error}"
+"Reconnecting…":
+  en: "Reconnecting…"
+  fil: "Kumokonekta ulit…"
+  es: "Reconectando…"
+  pt-BR: "Reconectando…"
+  ko: "다시 연결하는 중…"
+  id: "Menyambung ulang…"
+"Full screen":
+  en: "Full screen"
+  fil: "Full screen"
+  es: "Pantalla completa"
+  pt-BR: "Tela cheia"
+  ko: "전체 화면"
+  id: "Layar penuh"
+"This browser can't show the stage display. Try another one.":
+  en: "This browser can't show the stage display. Try another one."
+  fil: "Hindi kayang ipakita ng browser na ito ang stage display. Sumubok ng iba."
+  es: "Este navegador no puede mostrar la pantalla de escenario. Prueba con otro."
+  pt-BR: "Este navegador não consegue mostrar a tela de palco. Tente outro."
+  ko: "이 브라우저에서는 무대 화면을 표시할 수 없습니다. 다른 브라우저를 사용해 보세요."
+  id: "Browser ini tidak bisa menampilkan layar panggung. Coba browser lain."

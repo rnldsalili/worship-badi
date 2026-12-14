@@ -199,6 +199,7 @@ impl Operator {
         state.message = layers.message.as_ref().map(|m| m.text.to_string());
         (state.overlay, state.hide_background, state.captions) =
             (layers.overlay.is_some(), layers.hide_background, layers.captions.is_some());
+        Self::qa_remote(state, cx);
     }
 
     /// The stage display's window, else the first open output's, for the QA channel's `window/` command.

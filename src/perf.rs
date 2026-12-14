@@ -641,3 +641,38 @@ fn perf_media_thumb() {
     bench("media_thumb_1920x1080", "ms", || crate::media::make_thumb(&picture, &thumb).unwrap());
     assert_eq!(image::image_dimensions(&thumb).unwrap(), (128, 72));
 }
+
+/// The wireless stage display's push ([remote](crate::remote)): a slide change serialized as the main thread does it,
+/// handed to the server's thread and read whole by a screen on this computer (loopback).
+#[test]
+#[ignore]
+fn perf_remote_push() {
+    use crate::remote::{server_tests, wire};
+    calibrate("remote_push");
+    let (server, _counts) = server_tests::serve();
+    let mut screen = server_tests::stream(server.port());
+    let lines = |words: &[&str]| words.iter().map(|w| (w.to_string(), false)).collect();
+    let mut n = 0;
+    let (name, data) = bench("remote_push_slide", "us", || {
+        n += 1;
+        let stage = wire::Stage {
+            layout: "lyrics",
+            title: format!("Song {n} · Verse 1"),
+            now_slide: wire::Slide {
+                lines: lines(&["Amazing grace how sweet the sound", "That saved a wretch like me"]),
+                ..Default::default()
+            },
+            next_slide: wire::Slide {
+                lines: lines(&["Twas grace that taught my heart", "And grace my fears relieved"]),
+                ..Default::default()
+            },
+            next_section: "Verse 2".into(),
+            clock: "9:41 AM".into(),
+            ..Default::default()
+        };
+        server.publish("stage", serde_json::to_string(&stage).unwrap());
+        server_tests::next_event(&mut screen)
+    });
+    assert_eq!(name, "stage");
+    assert!(data.contains(&format!("\"Song {n} · Verse 1\"")), "{data}");
+}

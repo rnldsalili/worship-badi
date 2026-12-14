@@ -432,9 +432,14 @@ impl Operator {
     /// The loaded service item's planned time left in seconds, negative once over; None without a
     /// length.
     pub(super) fn planned_left(&self) -> Option<i64> {
-        let (id, at, _) = self.loaded_at.filter(|l| Some(l.0) == self.loaded_item)?;
-        let minutes = self.service.iter().find(|e| e.id == id)?.planned_minutes?;
+        let (at, minutes) = self.planned()?;
         Some(i64::from(minutes) * 60 - at.elapsed().as_secs() as i64)
+    }
+
+    /// When the loaded service item was loaded and its planned length in minutes; None without a length.
+    pub(super) fn planned(&self) -> Option<(Instant, u32)> {
+        let (id, at, _) = self.loaded_at.filter(|l| Some(l.0) == self.loaded_item)?;
+        Some((at, self.service.iter().find(|e| e.id == id)?.planned_minutes?))
     }
 
     /// A small dialog with one text field. Enter or `ok` gives `done` the trimmed text; Esc or

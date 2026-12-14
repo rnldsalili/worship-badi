@@ -6,6 +6,7 @@ mod duplicates;
 mod library;
 mod outputs;
 mod overlay;
+mod remote;
 mod themes;
 
 use crate::db::Db;
@@ -28,6 +29,7 @@ use std::rc::Rc;
 use themes::ThemesPage;
 
 pub use library::{import_song_files, import_songs, start_auto_backups};
+pub use remote::open_connect_dialog;
 
 actions!(settings, [ShowSettings, CloseSettings]);
 
@@ -43,6 +45,8 @@ pub enum Section {
     Listener,
     /// Song import and export, duplicates, backup and restore, the song usage report.
     Library,
+    /// The local-network server for wireless stage screens.
+    Remote,
     /// The themes page, with this theme selected for editing (None = keep the selection).
     Themes(Option<i64>),
 }
@@ -216,6 +220,8 @@ pub struct SettingsView {
     ccli: Entity<InputState>,
     /// Automatic backups to keep, on the Library page.
     backup_keep: Entity<InputState>,
+    /// Settings → Remote → Advanced: the port, empty = automatic.
+    remote_port: Entity<InputState>,
     themes: Entity<ThemesPage>,
     /// Settings → Outputs → Overlay.
     overlay: Entity<overlay::OverlayGroup>,
@@ -238,7 +244,16 @@ impl SettingsView {
         });
         let ccli = cx.new(|cx| InputState::new(window, cx).default_value(prefs.ccli_licence).placeholder(t!("e.g. 1234567")));
         let backup_keep = library::keep_input(window, cx);
+        let port = prefs.remote_port.map_or(String::new(), |p| p.to_string());
+        let remote_port = cx.new(|cx| InputState::new(window, cx).default_value(port).placeholder(t!("Automatic")));
         let subscriptions = vec![
+            // Saved when done typing, not at each digit: each change restarts the server.
+            cx.subscribe_in(&remote_port, window, |_, input, event, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                    remote::save_port(&input.read(cx).value(), window, cx);
+                }
+            }),
+            cx.observe_global_in::<crate::remote::Status>(window, |_, _, cx| cx.notify()),
             cx.subscribe_in(&backup_keep, window, |_, input, event, window, cx| {
                 if matches!(event, InputEvent::Change) {
                     library::save_keep(&input.read(cx).value(), window, cx);
@@ -258,6 +273,7 @@ impl SettingsView {
             cx.observe_global_in::<i18n::Language>(window, |this, window, cx| {
                 window.set_window_title(&t!("Settings"));
                 this.ccli.update(cx, |s, cx| s.set_placeholder(t!("e.g. 1234567"), window, cx));
+                this.remote_port.update(cx, |s, cx| s.set_placeholder(t!("Automatic"), window, cx));
             }),
         ];
         cx.on_release(|_, cx| cx.set_global(SettingsWindow(None))).detach();
@@ -271,6 +287,7 @@ impl SettingsView {
             lines,
             ccli,
             backup_keep,
+            remote_port,
             themes: cx.new(|cx| ThemesPage::new(window, cx)),
             overlay: cx.new(|cx| overlay::OverlayGroup::new(window, cx)),
             captions: cx.new(|cx| captions::CaptionsGroup::new(window, cx)),
@@ -583,6 +600,7 @@ impl SettingsView {
                         Some(item(t!("Outputs"), IconName::Monitor, Section::Outputs)),
                         crate::platform::SPEECH.then(|| item(t!("Sermon Listener"), IconName::Mic, Section::Listener)),
                         Some(item(t!("Library"), IconName::Folder, Section::Library)),
+                        Some(item(t!("Remote"), IconName::MonitorSmartphone, Section::Remote)),
                         Some(item(t!("Themes"), IconName::Palette, Section::Themes(None))),
                     ]
                     .into_iter()
@@ -600,6 +618,7 @@ impl Render for SettingsView {
             Section::Outputs => self.render_outputs(cx),
             Section::Listener => self.render_listener(cx),
             Section::Library => self.render_library(cx),
+            Section::Remote => remote::render(&self.remote_port, cx),
             Section::Themes(_) => self.themes.clone().into_any_element(),
         };
         h_flex()

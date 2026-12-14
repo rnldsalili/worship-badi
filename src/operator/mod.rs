@@ -11,12 +11,14 @@ mod packages;
 mod palette;
 mod print;
 mod readiness;
+mod remote;
 mod scripture;
 mod service;
 mod shortcuts;
 mod songs;
 mod stage;
 
+pub use remote::ConnectDevices;
 pub use shortcuts::ShowShortcuts;
 pub(crate) use shortcuts::{binding, key_label, secondary_label};
 
@@ -160,6 +162,8 @@ pub struct Operator {
     stage: Option<stage::StageWindow>,
     /// Stage timers, message and layout.
     stage_controls: stage::StageControls,
+    /// The local-network server for wireless stage screens, while Settings has it on.
+    remote: remote::RemoteServer,
     tab: usize,
 
     song_search: Entity<InputState>,
@@ -290,6 +294,7 @@ impl Operator {
                 this.reload_songs(cx);
             }
             this.restyle(cx);
+            this.sync_remote(cx);
             // Locked: outputs open, close and change look when unlocking.
             if !this.output_locked {
                 this.outputs_changed(window, cx);
@@ -325,6 +330,7 @@ impl Operator {
             stage_display,
             stage: None,
             stage_controls,
+            remote: Default::default(),
             tab: 0,
             song_search,
             songs: vec![],
@@ -392,8 +398,11 @@ impl Operator {
         this.open_first_service(last_service, window, cx);
         cx.observe(&this.live, |this, _, cx| this.feed_outputs(cx)).detach();
         Self::watch_displays(window, cx);
-        // The stage display comes back on its display at launch.
+        // The stage display comes back on its display at launch, and the server if it is on.
         cx.defer_in(window, Self::sync_stage);
+        cx.defer_in(window, |this, _, cx| this.sync_remote(cx));
+        // The connect dialog's count of screens.
+        cx.observe_global::<crate::remote::Status>(|_, cx| cx.notify()).detach();
         this
     }
 
@@ -1595,6 +1604,7 @@ impl Render for Operator {
             .on_action(cx.listener(|this, _: &palette::TogglePalette, window, cx| this.toggle_palette(window, cx)))
             .on_action(cx.listener(|this, _: &print::Print, window, cx| this.open_print(window, cx)))
             .on_action(cx.listener(|this, _: &shortcuts::ShowShortcuts, window, cx| this.show_shortcuts(window, cx)))
+            .on_action(cx.listener(|_, _: &ConnectDevices, window, cx| settings::open_connect_dialog(window, cx)))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.import_dropped(paths.paths(), window, cx)))
             .relative()
             .map(|d| Self::control_actions(d, cx))

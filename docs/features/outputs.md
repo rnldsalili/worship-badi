@@ -80,7 +80,7 @@ Where `platform::places_windows` is false (Wayland without layer shell, such as 
 
 ## OBS
 
-User steps are in the root README (*Streaming and OBS*). Window capture of the **Window** output plus a Chroma Key filter (key colour type matching the look's colour), or no filter with a Transparent look. The app sends nothing over any network: OBS reads the window from the OS. On Windows OBS was not run; a covered capture window was checked through `PrintWindow` instead.
+User steps are in the root README (*Streaming and OBS*). Window capture of the **Window** output plus a Chroma Key filter (key colour type matching the look's colour), or no filter with a Transparent look. None of this uses the network: OBS reads the window from the OS. On Windows OBS was not run; a covered capture window was checked through `PrintWindow` instead.
 
 ## Tests
 

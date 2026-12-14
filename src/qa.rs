@@ -65,6 +65,7 @@
 //! | `theme_id`, `theme_name`, `media` | The live slide's theme; the live media file's path, or null |
 //! | `message`, `overlay`, `hide_background`, `captions` | The audience message's text or null; corner overlay on; Clear background on; live captions on |
 //! | `outputs`, `outputs_open`, `stage_open`, `settings_open` | Outputs in Settings → Outputs; output windows open now; whether the stage display and Settings windows are open |
+//! | `remote_url`, `remote_screens` | The local-network server as this computer reaches it (`http://127.0.0.1:<port>`; a driven app takes any free port and listens on this computer only), or null while it is off or couldn't start; event streams open on it (screens) |
 //! | `output_renders` | Experimental: times an output window drew, all outputs together |
 //! | `transition_frames`, `transition_ms`, `transition_max_gap_ms` | Experimental: the latest run of output draws with a fade or move under way (one more draw ends it): draws, first to last, and the longest wait between two. With several outputs their draws are mixed; GPUI draws an inactive app's windows less often |
 use crate::command_url::{UrlCommand, parse_command_url};
@@ -95,10 +96,17 @@ pub fn from_env() -> Option<Qa> {
     }
     let front = std::env::var_os("WORSHIP_BADI_QA_FRONT").is_some();
     BEHIND.store(!front, Ordering::Relaxed);
+    ON.store(true, Ordering::Relaxed);
     Some(Qa { dir, started: Instant::now(), front })
 }
 
 static BEHIND: AtomicBool = AtomicBool::new(false);
+static ON: AtomicBool = AtomicBool::new(false);
+
+/// The channel is on: the local-network server then takes any free port on this computer only (`remote::ports`).
+pub fn on() -> bool {
+    ON.load(Ordering::Relaxed)
+}
 
 /// The channel is on and the app stays behind its user's windows: nothing of the app may ask for the keyboard.
 pub fn behind() -> bool {
@@ -399,6 +407,8 @@ pub struct State {
     pub outputs_open: usize,
     pub stage_open: bool,
     pub settings_open: bool,
+    pub remote_url: Option<String>,
+    pub remote_screens: usize,
     pub output_renders: u64,
     pub transition_frames: u32,
     pub transition_ms: f64,
@@ -550,7 +560,8 @@ mod tests {
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "theme_id", "theme_name", "media", "message",
             "overlay", "hide_background", "captions", "outputs", "outputs_open", "stage_open", "settings_open",
-            "output_renders", "transition_frames", "transition_ms", "transition_max_gap_ms",
+            "remote_url", "remote_screens", "output_renders", "transition_frames", "transition_ms",
+            "transition_max_gap_ms",
         ];
         expected.sort_unstable();
         assert_eq!(keys, expected);

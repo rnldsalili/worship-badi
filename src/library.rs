@@ -31,6 +31,10 @@ pub struct Prefs {
     pub outputs: Vec<crate::outputs::Output>,
     /// The user's own looks, after the built-in ones (`looks` setting).
     pub looks: Vec<crate::outputs::Look>,
+    /// The local-network server for phones and screens is on (`remote` setting, `on`; off by default).
+    pub remote: bool,
+    /// Its port as typed under Advanced (`remote_port` setting); None = chosen by itself.
+    pub remote_port: Option<u16>,
 }
 
 impl Prefs {
@@ -47,6 +51,8 @@ impl Prefs {
             captions: crate::layers::CaptionStyle::parse(setting("captions").as_deref()),
             outputs: crate::outputs::parse_outputs(setting("outputs").as_deref(), setting("output_display").as_deref()),
             looks: crate::outputs::parse_looks(setting("looks").as_deref()),
+            remote: setting("remote").as_deref() == Some("on"),
+            remote_port: setting("remote_port").and_then(|v| v.trim().parse().ok()).filter(|&p: &u16| p > 0),
         })
     }
 

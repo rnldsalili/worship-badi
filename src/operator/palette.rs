@@ -192,7 +192,7 @@ impl Operator {
             Some((item, Target::Entry(ix)))
         });
         groups.push((t!("Service").into(), entries.collect()));
-        let actions: [(&str, Option<Box<dyn Action>>); 19] = [
+        let actions: [(&str, Option<Box<dyn Action>>); 20] = [
             (tk!("Black|screen"), None),
             (tk!("Logo"), None),
             (tk!("Quick text"), Some(Box::new(controls::QuickText))),
@@ -202,6 +202,7 @@ impl Operator {
             (tk!("Clear"), Some(Box::new(ToggleClear))),
             (tk!("Show or hide outputs"), Some(Box::new(ToggleOutput))),
             (tk!("Toggle stage display"), Some(Box::new(ToggleStage))),
+            (tk!("Connect a phone or screen…"), Some(Box::new(ConnectDevices))),
             (tk!("Start/pause sermon timer"), Some(Box::new(ToggleSermonTimer))),
             (tk!("Next service item"), Some(Box::new(NextItem))),
             (tk!("Previous service item"), Some(Box::new(PrevItem))),

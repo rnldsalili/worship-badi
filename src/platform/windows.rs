@@ -192,6 +192,11 @@ pub fn os_version() -> String {
     format!("Windows {}.{}.{}", info.dwMajorVersion, info.dwMinorVersion, info.dwBuildNumber)
 }
 
+/// The name this computer answers to as `<name>.local`: only asked on macOS, where Bonjour always answers it.
+pub fn local_host_name() -> Option<String> {
+    None
+}
+
 /// GPUI's restart: it waits for this process to end, then starts the binary again with the same
 /// environment (`WORSHIP_BADI_DB` included), and quits.
 pub fn relaunch(cx: &mut App) -> std::io::Result<()> {

@@ -2160,6 +2160,13 @@ _version: 2
   pt-BR: "Tela de palco para a banda: tela, layout, cronômetros e mensagem (%{keys})"
   ko: "밴드용 무대 화면: 디스플레이, 레이아웃, 타이머, 메시지 (%{keys})"
   id: "Layar panggung untuk band: layar, tata letak, timer, dan pesan (%{keys})"
+"Connect a phone or screen…":
+  en: "Connect a phone or screen…"
+  fil: "Magkonekta ng phone o screen…"
+  es: "Conectar un teléfono o una pantalla…"
+  pt-BR: "Conectar um celular ou uma tela…"
+  ko: "휴대폰 또는 화면 연결…"
+  id: "Hubungkan ponsel atau layar…"
 "%{name} · audience output":
   en: "%{name} · audience output"
   fil: "%{name} · output para sa mga tao"

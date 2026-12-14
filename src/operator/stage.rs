@@ -43,7 +43,7 @@ pub(super) fn time_of_day(at: f64) -> String {
 }
 
 /// Time until just after the wall clock's next whole second.
-fn until_next_second() -> Duration {
+pub(super) fn until_next_second() -> Duration {
     let into = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().subsec_nanos();
     Duration::from_nanos(u64::from(1_000_000_000 - into)) + Duration::from_millis(5)
 }
@@ -714,6 +714,102 @@ impl Operator {
     }
 }
 
+impl Operator {
+    /// What a wireless stage screen draws ([remote](crate::remote)): `stage_info`, the wired stage's own gathering, so
+    /// the two never drift, with its times as points on the operator's clock for the page to tick, the Chords
+    /// layout's lines split and the time of day as this computer writes it.
+    pub(super) fn stage_wire(&self, cx: &App) -> crate::remote::wire::Stage {
+        use crate::remote::{ms, wire};
+        let info = self.stage_info(cx);
+        let now = Instant::now();
+        let watch = |w: &Stopwatch| match w.since {
+            Some(since) => Some(wire::Watch::Running { from: ms(since) - w.banked.as_millis() as i64 }),
+            None => (!w.banked.is_zero()).then_some(wire::Watch::Paused { ms: w.banked.as_millis() as i64 }),
+        };
+        let slide = |live: &Live, chords: &SharedString| wire::Slide {
+            // A running countdown's text is its time left, which the page ticks itself.
+            lines: match live.countdown {
+                Some(_) => vec![],
+                None => live
+                    .text
+                    .lines()
+                    .map(|line| match line.strip_prefix(crate::output::SECONDARY) {
+                        Some(second) => (second.to_string(), true),
+                        None => (line.to_string(), false),
+                    })
+                    .collect(),
+            },
+            count: live.countdown.map(ms),
+            prose: live.prose,
+            chords: crate::chords::has_chords(chords).then(|| chord_chart::chart_lines(chords)),
+        };
+        let media = self.media_clocks(cx).into_iter().map(|clock| {
+            let left = (clock.left.max(0.) * 1000.) as i64;
+            wire::Clock {
+                text: t!(clock.text).into_owned(),
+                end: clock.running.then(|| ms(now) + left),
+                left: (!clock.running).then_some(left),
+            }
+        });
+        let controls = &self.stage_controls;
+        wire::Stage {
+            now: 0,
+            layout: StageLayout::ALL.iter().find(|l| l.0 == info.layout).map_or("lyrics", |l| l.1),
+            title: joined([&info.title, &info.section]),
+            badge: badge(&info),
+            on_screen: info.on_screen.as_ref().map(|text| text.to_string()),
+            now_slide: slide(&info.now, &info.now_chords),
+            next_slide: slide(&info.next, &info.next_chords),
+            next_section: info.next_section.to_string(),
+            next_item: info.next_item.to_string(),
+            countdown: info.now.countdown.map(ms),
+            media: media.collect(),
+            item_end: self.planned().map(|(at, minutes)| ms(at) + i64::from(minutes) * 60_000),
+            service: watch(&controls.service),
+            sermon: watch(&controls.sermon),
+            sermon_minutes: controls.sermon_minutes,
+            transpose: info.transpose,
+            clock: time_of_day(crate::platform::now()),
+            message: info.message.as_ref().map(|(text, n)| (text.to_string(), *n)),
+            captions: info.captions.as_ref().map(|c| wire::Captions {
+                text: caption_text(&c.previous, &c.current),
+                lines: c.style.lines,
+                size: c.style.size,
+                top: c.style.top,
+                opacity: c.style.opacity,
+            }),
+            lang: rust_i18n::locale().to_string(),
+            v: crate::remote::http::VERSION,
+        }
+    }
+}
+
+/// The captions a page shows: the end of what was heard, enough for three lines on a phone.
+fn caption_text(previous: &str, current: &str) -> String {
+    let text = format!("{previous} {current}");
+    let text = text.trim();
+    match text.char_indices().rev().nth(399) {
+        Some((at, _)) => text[at..].to_string(),
+        None => text.to_string(),
+    }
+}
+
+/// The non-empty parts joined with " · ": the header's "Amazing Grace · Verse 1".
+fn joined(parts: [&SharedString; 2]) -> String {
+    parts.into_iter().filter(|p| !p.is_empty()).map(|p| p.as_ref()).collect::<Vec<&str>>().join(" · ")
+}
+
+/// What the audience sees instead of the words, for the header's badge: black wins over the logo, which wins over
+/// cleared text.
+fn badge(info: &StageInfo) -> Option<&'static str> {
+    match (info.black, info.cleared) {
+        (true, _) => Some("black"),
+        _ if info.logo => Some("logo"),
+        (false, true) => Some("cleared"),
+        _ => None,
+    }
+}
+
 /// What the stage display shows, gathered from the operator.
 #[derive(Clone, Default, PartialEq)]
 struct StageInfo {
@@ -836,16 +932,12 @@ impl Render for StageView {
             let area = size(viewport.width, px(height * vh));
             div().flex_none().h(area.height).child(render_text(&live, area, window))
         };
-        let joined = |parts: [&SharedString; 2]| {
-            parts.into_iter().filter(|p| !p.is_empty()).map(|p| p.as_ref()).collect::<Vec<&str>>().join(" · ")
-        };
         let now_line = joined([&info.title, &info.section]);
-        let badge = match (info.black, info.cleared) {
-            (true, _) => Some((t!("BLACK"), rgb(0x525252), white())),
-            _ if info.logo => Some((t!("LOGO"), rgb(0x2563eb), white())),
-            (false, true) => Some((t!("CLEARED"), rgb(0xfbbf24), black())),
-            _ => None,
-        };
+        let badge = badge(info).map(|badge| match badge {
+            "black" => (t!("BLACK"), rgb(0x525252), white()),
+            "logo" => (t!("LOGO"), rgb(0x2563eb), white()),
+            _ => (t!("CLEARED"), rgb(0xfbbf24), black()),
+        });
         let pace_color = |pace: Pace| match pace {
             Pace::OnTime => white(),
             Pace::Closing => rgb(AMBER).into(),

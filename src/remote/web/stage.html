@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="referrer" content="no-referrer">
+<title>{{title}}</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/stage.css">
+</head>
+<body>
+<div id="page" class="lyrics">
+  <header id="header">
+    <div id="title"></div>
+    <div id="badge" hidden></div>
+    <div id="on-screen" hidden></div>
+    <div id="countdown" hidden></div>
+    <div id="media" hidden></div>
+    <div id="then" hidden></div>
+    <div id="item" hidden></div>
+    <div id="service" hidden></div>
+    <div id="sermon" hidden></div>
+    <div id="transpose" hidden></div>
+    <div id="clock"></div>
+  </header>
+  <div id="banner" hidden><div id="banner-text"></div></div>
+  <div id="now" class="slide"></div>
+  <div id="next-bar"><b id="next-label"></b><div id="next-section"></div><div id="next-then" hidden></div></div>
+  <div id="next" class="slide"></div>
+  <div id="timer">
+    <div id="big-clock"></div>
+    <div id="readouts">
+      <div id="item-readout" class="readout" hidden><div class="label"></div><div class="value"></div></div>
+      <div id="service-readout" class="readout" hidden><div class="label"></div><div class="value"></div></div>
+      <div id="sermon-readout" class="readout" hidden><div class="label"></div><div class="value"></div></div>
+    </div>
+  </div>
+  <div id="edge"></div>
+  <div id="captions" hidden><div id="captions-box"><span id="captions-text"></span></div></div>
+</div>
+<div id="status" role="status" hidden></div>
+<button id="full" type="button" hidden></button>
+<script type="application/json" id="config">{{config}}</script>
+<script src="/stage.js"></script>
+</body>
+</html>

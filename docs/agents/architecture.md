@@ -16,6 +16,7 @@ Read when: startup, windows, app-wide state, how a change reaches the output, lo
 | Operating system | [platform/](../../src/platform/mod.rs) | The only code that calls the OS: dates, times, locale, window tweaks, PDF pages, relaunch ([platform](platform.md)) |
 | QA channel | [qa.rs](../../src/qa.rs) | Off unless `WORSHIP_BADI_QA` names a folder: a test driver's command lines in, the app's state out ([driver](../../.agents/skills/quality/E2E.md)) |
 | Command URLs | [command_url.rs](../../src/command_url.rs), `on_open_urls` and `claim_instance` in [main.rs](../../src/main.rs) | `worshipbadi://` URLs from macOS, a launch argument, or a later launch on Windows or Linux, parsed and run by the operator ([operator-access](../features/operator-access.md)) |
+| Phones and screens | [remote/](../../src/remote/mod.rs), [operator/remote.rs](../../src/operator/remote.rs) | Optional local-network server on a thread of its own, started and stopped by the operator from `Prefs`; the only network code ([remote](../features/remote.md)) |
 
 ## Flow / state
 
@@ -33,14 +34,14 @@ Read when: startup, windows, app-wide state, how a change reaches the output, lo
 
 - Single-threaded UI: `Db` is a plain `rusqlite::Connection` behind `Rc`, used on the main thread only. Do not move it to background tasks without changing that. Work too slow for the main thread opens its own short-lived connection to `Db::file` in the background instead (WAL lets it read beside `Db`): automatic backups do (`Snapshot::take_file`).
 - **Closing the operator window quits** (macOS and Windows): the `Operator` entity's `on_release` calls `cx.quit()`, which closes every output, stage and Settings window. So nothing outside the operator window may hold a strong `Entity<Operator>`: `main`'s URL task and the stage hold a `WeakEntity`. A strong one kept a covered projector up with no window to close it from. Closing any other window never quits.
-- Output windows are created and dropped by the operator (`toggle_output`, `sync_output` when a display comes or goes, `outputs_changed` after Settings → Outputs), one per enabled output. The stage display window likewise (`sync_stage`); it only reads operator state ([stage](../features/stage.md)). The Settings window is a singleton tracked by the `SettingsWindow` global.
+- Output windows are created and dropped by the operator (`toggle_output`, `sync_output` when a display comes or goes, `outputs_changed` after Settings → Outputs), one per enabled output. The stage display window likewise (`sync_stage`); it only reads operator state ([stage](../features/stage.md)). So does the local-network server (`sync_remote`): its `remote` thread never touches GPUI or the `Db`; the main thread hands it JSON strings ([remote](../features/remote.md)). The Settings window is a singleton tracked by the `SettingsWindow` global.
 - Errors the operator should see go through the window's `report` helper (logs, then shows a notification). Errors with no user action (e.g. recording song usage) are `log::error!` only.
 
 ## Diagnostics
 
 - Panics append a backtrace, app version and OS version (`platform::os_version`) to `crash.log`; `log::error!` (from the app and GPUI) appends to `errors.log`. Both live beside the library file.
 - A log over 1 MB at startup is renamed to `.log.old`. Only `Error` level is recorded.
-- Nothing is uploaded. Keep it that way ([AGENTS.md](../../AGENTS.md)). `qa.py check` fails when an HTTP/TLS crate would be built for macOS, Windows or Linux; today such crates are in `Cargo.lock` only for wasm32, through `gpui-kit-assets`. The QA channel reads and writes local files only.
+- Nothing is uploaded and the app never connects out. Keep it that way ([AGENTS.md](../../AGENTS.md)). Its only network use is the optional local-network server, off by default, which only accepts connections; network code stays in `src/remote/`, which a guard test enforces ([remote](../features/remote.md)). `qa.py check` fails when an HTTP/TLS crate would be built for macOS, Windows or Linux; today such crates are in `Cargo.lock` only for wasm32, through `gpui-kit-assets`. The QA channel reads and writes local files only.
 - **Speech:** the Sermon Listener's recognizer is on-device only (`requiresOnDeviceRecognition`; a language without an on-device model is refused, never sent to a server) and keeps audio and transcripts in memory only, never in logs or files ([listener](../features/listener.md#privacy-contracts)).
 
 ## Change safely

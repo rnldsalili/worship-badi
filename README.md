@@ -9,7 +9,7 @@
 
 It is a free app for macOS (Windows and Linux are in progress), made for volunteers: you find a song or a
 verse, press a key, and the room sees it. It works without the internet, needs no account and
-sends nothing anywhere. Built with Rust and [GPUI](https://gpui-kit.com).
+never connects to the internet. Built with Rust and [GPUI](https://gpui-kit.com).
 
 ![The Worship Badi window during the song Amazing Grace: the service order on the left, the song's slides in the middle with verse 2 marked Live, and the live and next slides on the right.](site/public/img/operator-service-1280.webp)
 
@@ -23,7 +23,8 @@ sends nothing anywhere. Built with Rust and [GPUI](https://gpui-kit.com).
   - [Service packages](#service-packages) · [Inbox](#inbox) · [Drag and drop](#drag-and-drop)
   - [Command palette](#command-palette) · [Print](#print) · [Slides and themes](#slides-and-themes)
   - [Output](#output) · [More outputs](#more-outputs) · [Streaming and OBS](#streaming-and-obs)
-  - [Stage display](#stage-display) · [Sermon Listener](#sermon-listener) · [Captions](#captions)
+  - [Stage display](#stage-display) · [Wireless stage display](#wireless-stage-display)
+  - [Sermon Listener](#sermon-listener) · [Captions](#captions)
   - [Settings](#settings) · [Library](#library) · [Song usage](#song-usage)
 - [Keys](#keys)
 - [Command URLs](#command-urls)
@@ -699,6 +700,28 @@ an hour). Start, pause and reset them there.
 the stage only, flashing for 3 seconds (steady with Reduce Motion), until you clear it. The
 audience never sees it.
 
+### Wireless stage display
+
+A TV, tablet or phone can show the stage display in its web browser, with no cable and nothing
+to install. It shows the same layout, slides, timers and message as the stage display.
+
+1. Open *Connect a phone or screen* from the app menu, ⌘K, or *Settings → Remote*, and click
+   *Turn on*.
+2. On the device, scan the code with its camera, or type the address shown (for example
+   `192.168.1.20`) into its browser. On a Mac, `name.local` works too and keeps working when the
+   address changes.
+3. The device must be on the same Wi-Fi as this computer. The dialog counts the screens connected.
+
+- The first time, the computer may ask whether Worship Badi may accept incoming connections:
+  allow it, or screens can't connect.
+- On a tablet or phone used as a stage screen, turn off auto-lock so its screen stays on. Use its
+  *Full screen* button where the browser has one.
+- If the computer goes to sleep or the app quits, the screen shows *Reconnecting…* and catches up
+  by itself when the app is back.
+- It is off until you turn it on, and nothing goes to the internet: the app only answers the
+  devices on your network. The port is under *Settings → Remote → Advanced*; leave it empty
+  unless another program needs the same one.
+
 ### Sermon Listener
 
 The Sermon Listener hears the Bible references the preacher says and lists them for you.
@@ -758,6 +781,7 @@ Open Settings with ⌘, or the gear. Changes show on the output straight away.
 | *Outputs* | Outputs and looks, the logo theme, the corner overlay's image, corner, size, margin and opacity. |
 | *Sermon Listener* | Its language, and how captions look. |
 | *Library* | The library's files and backups, the song usage report. |
+| *Remote* | Letting phones and screens connect ([Wireless stage display](#wireless-stage-display)), and its port. |
 | *Themes* | The theme editor. |
 
 The interface language can be System, English, Filipino, Español, Português (Brasil), 한국어 or
@@ -932,8 +956,9 @@ installer, or a Linux package. `cargo run` does not receive clicked links, but t
 
 ## Privacy and diagnostics
 
-Worship Badi sends nothing anywhere. The Sermon Listener recognizes speech on this Mac and keeps
-no audio or text.
+Worship Badi never connects to the internet. Its only network use is optional: with *Let phones and
+screens connect* on (off until you turn it on), devices on your own Wi-Fi can open the stage display, and
+the app only answers them. The Sermon Listener recognizes speech on this Mac and keeps no audio or text.
 
 Your library lives in `~/Library/Application Support/worship-badi/library.db` (on Windows in
 `%LOCALAPPDATA%\worship-badi`, on Linux in `~/.local/share/worship-badi`). Next to it are

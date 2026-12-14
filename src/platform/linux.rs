@@ -562,6 +562,11 @@ pub fn os_version() -> String {
     format!("{distro} · Linux {kernel} {}", std::env::consts::ARCH)
 }
 
+/// The name this computer answers to as `<name>.local`: only asked on macOS, where Bonjour always answers it.
+pub fn local_host_name() -> Option<String> {
+    None
+}
+
 /// One running copy per library: the copy holds an exclusive lock on `<name>.lock` and listens on
 /// `<name>.sock`, both in the per-user runtime directory, named by `instance_name` of the user id and
 /// the library's absolute path (case-sensitive, symlinked folders resolved). The lock dies with its

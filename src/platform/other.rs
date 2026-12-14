@@ -79,6 +79,11 @@ pub fn os_version() -> String {
     std::env::consts::OS.to_string()
 }
 
+/// The name this computer answers to as `<name>.local`: only asked on macOS, where Bonjour always answers it.
+pub fn local_host_name() -> Option<String> {
+    None
+}
+
 /// Always the running copy, and later launches send nothing yet.
 // shortcut: two launches can open the same library on an OS without its own file (Windows: a pipe, Linux: a socket).
 pub fn claim_instance(_library: &Path, _urls: &[String], _later: futures::channel::mpsc::UnboundedSender<Vec<String>>) -> bool {

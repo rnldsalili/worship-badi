@@ -17,6 +17,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import sqlite3
 import statistics
 import struct
@@ -1095,10 +1096,52 @@ def s_overlay_clear_bg(t: Run) -> None:
     t.do('overlay', overlay=False, hide_background=False, live_ix=1, text=VERSE[1])
 
 
+def events(screen: socket.socket):
+    """A server-sent event stream's (name, data) pairs, read from `screen` once its request is sent; the response's
+    head and the `retry` line come first in one block, which has no event."""
+    buf = b''
+    while True:
+        while b'\n\n' not in buf:
+            chunk = screen.recv(65536)
+            if not chunk:
+                return
+            buf += chunk
+        block, buf = buf.split(b'\n\n', 1)
+        fields = dict(line.split(': ', 1) for line in block.decode().split('\n') if ': ' in line)
+        if 'event' in fields:
+            yield fields['event'], fields.get('data', '')
+
+
+def s_remote_stage(t: Run) -> None:
+    """The wireless stage display (docs/features/remote.md): Enter in "Connect a phone or screen" turns it on, a
+    screen's event stream gets the stage at once, then each change; the screen count follows it."""
+    t.start('songs')
+    t.do('song/Amazing Grace', 'next', live_ix=0, remote_url=None, remote_screens=0)
+    t.do('action/operator::ConnectDevices', remote_url=None)
+    t.do('key/enter')
+    t.step = 'turned on'
+    host, port = t.app.wait([('remote_url', False, None)])['remote_url'].removeprefix('http://').split(':')
+    lines = lambda verse: [[line, False] for line in verse.split('\n')]
+    with socket.create_connection((host, int(port)), timeout=10) as screen:
+        screen.sendall(b'GET /events HTTP/1.1\r\nHost: tv\r\nAccept: text/event-stream\r\n\r\n')
+        stream = (json.loads(data) for name, data in events(screen) if name == 'stage')
+        t.step = 'first stage event'
+        first = next(stream)
+        t.check(first['now_slide']['lines'] == lines(VERSE[0]), f'it showed {first["now_slide"]["lines"]}')
+        t.check(first['title'] == 'Amazing Grace · Verse 1', f'its title was {first["title"]!r}')
+        t.app.wait({'remote_screens': 1})
+        t.do('next', live_ix=1, text=VERSE[1])
+        t.step = 'stage event after next'
+        after = next(stream)
+        t.check(after['now_slide']['lines'] == lines(VERSE[1]), f'it showed {after["now_slide"]["lines"]}')
+    t.step = 'screen gone'
+    t.app.wait({'remote_screens': 0})
+
+
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
     s_song_slides, s_slide_keys, s_black_clear, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
     s_output_window, s_stage_display, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
-    s_overlay_clear_bg, s_package_import, s_restart, s_bad_command, s_quit_clean,
+    s_overlay_clear_bg, s_remote_stage, s_package_import, s_restart, s_bad_command, s_quit_clean,
 )}
 
 

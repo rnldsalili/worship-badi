@@ -1,0 +1,168 @@
+/* The wireless stage display: the wired one's look, in sizes that are shares of the screen's height.
+   1rem is 10% of the height (stage.js sets it from the visible height; 10vh until then), so .36rem is the
+   wired display's 3.6 vh. Colours are its own: #a3a3a3 text, white for what matters, amber and red for pace. */
+html { font-size: 10vh; background: #000; }
+html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
+body {
+  color: #a3a3a3;
+  background: #000;
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, "Noto Sans", Ubuntu, Arial, sans-serif;
+  font-size: .36rem;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: default;
+}
+[hidden] { display: none !important; }
+
+#page {
+  position: relative;
+  display: -webkit-box; display: -webkit-flex; display: flex;
+  -webkit-box-orient: vertical; -webkit-flex-direction: column; flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+
+#header, #next-bar {
+  display: -webkit-box; display: -webkit-flex; display: flex;
+  -webkit-box-align: center; -webkit-align-items: center; align-items: center;
+  -webkit-flex: none; flex: none;
+  padding: 0 .2rem;
+  white-space: nowrap;
+  overflow: hidden;
+}
+#header { height: .8rem; }
+/* On a narrow screen the readouts give way (ellipsis) before the badge and the clock do. */
+#header > *, #next-bar > * { -webkit-flex: 0 1 auto; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; margin-left: .2rem; }
+#badge, #clock, #next-label { -webkit-flex: none; flex: none; }
+#header > :first-child, #next-bar > :first-child { margin-left: 0; }
+#title, #next-section { -webkit-box-flex: 1; -webkit-flex: 1 1 0; flex: 1 1 0; min-width: 0; }
+#title, #next-section, #on-screen, #then, #next-then { overflow: hidden; text-overflow: ellipsis; }
+#title, #media, #item, #sermon, #transpose, #clock { color: #fff; }
+#clock { font-weight: 700; }
+#on-screen { max-width: 6rem; color: #fbbf24; }
+#then { max-width: 5rem; }
+#next-then { min-width: 0; -webkit-flex: 0 1 auto; flex: 0 1 auto; }
+#badge { padding: 0 .12rem; border-radius: .06rem; font-weight: 700; }
+#badge.black { background: #525252; color: #fff; }
+#badge.logo { background: #2563eb; color: #fff; }
+#badge.cleared { background: #fbbf24; color: #000; }
+[data-pace=closing] { color: #fbbf24 !important; }
+[data-pace=over] { color: #f87171 !important; }
+
+#next-bar { height: .6rem; border-top: 1px solid #404040; font-size: .3rem; }
+#next-label { font-weight: 700; }
+
+#banner {
+  display: -webkit-box; display: -webkit-flex; display: flex;
+  -webkit-box-align: center; -webkit-align-items: center; align-items: center;
+  -webkit-box-pack: center; -webkit-justify-content: center; justify-content: center;
+  -webkit-flex: none; flex: none;
+  height: 1.4rem;
+  padding: 0 .2rem;
+  background: #fbbf24;
+  color: #000;
+  font-size: .55rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+#banner-text {
+  text-align: center;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+/* Three white flashes in 3 s, then steady amber: the wired display's. */
+#banner.flash { -webkit-animation: flash 1s step-end 3; animation: flash 1s step-end 3; }
+@-webkit-keyframes flash { 0% { background: #fff; } 50% { background: #fbbf24; } }
+@keyframes flash { 0% { background: #fff; } 50% { background: #fbbf24; } }
+
+.slide {
+  position: relative;
+  display: -webkit-box; display: -webkit-flex; display: flex;
+  -webkit-box-align: center; -webkit-align-items: center; align-items: center;
+  -webkit-box-pack: center; -webkit-justify-content: center; justify-content: center;
+  -webkit-box-flex: 1; -webkit-flex: 1 1 0; flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
+#next { color: #a3a3a3; }
+#now { color: #fff; font-weight: 700; }
+.text { -webkit-flex: none; flex: none; text-align: center; line-height: 1.2; }
+.text.nowrap { white-space: nowrap; }
+.text.wrap { white-space: normal; overflow-wrap: break-word; word-wrap: break-word; }
+.second { font-size: .8em; font-style: italic; }
+
+/* Chords: each chord over the syllable it starts on, light blue, 60% of the words' size. */
+.chart { -webkit-flex: none; flex: none; line-height: 1.2; text-align: center; }
+.cline { white-space: normal; }
+.chart.whole .cline { white-space: nowrap; }
+.word { display: inline-block; white-space: nowrap; vertical-align: bottom; }
+.part { display: inline-block; vertical-align: bottom; text-align: left; }
+.chord { display: block; font-size: .6em; color: #7dd3fc; padding-right: .3em; font-weight: 700; }
+.cline.chords .chord { display: inline-block; margin: 0 .33em; padding: 0; }
+
+/* Which parts each layout shows (the stage_layout setting's values). */
+#timer { display: none; }
+.large #next-bar, .large #next, .timer #next-bar, .timer #next, .timer #now, .timer #edge { display: none; }
+.lyrics #next, .chords #next { -webkit-box-flex: 0; -webkit-flex: none; flex: none; height: 2.4rem; }
+#edge { -webkit-flex: none; flex: none; height: .2rem; }
+.timer #timer {
+  display: -webkit-box; display: -webkit-flex; display: flex;
+  -webkit-box-orient: vertical; -webkit-flex-direction: column; flex-direction: column;
+  -webkit-box-align: center; -webkit-align-items: center; align-items: center;
+  -webkit-box-pack: center; -webkit-justify-content: center; justify-content: center;
+  -webkit-box-flex: 1; -webkit-flex: 1 1 0; flex: 1 1 0;
+  min-height: 0;
+}
+.timer #banner { -webkit-box-ordinal-group: 2; -webkit-order: 1; order: 1; }
+/* Sizes in em of their box, so stage.js can shrink each to the screen's width with one font-size. */
+#big-clock { font-size: 2.6rem; font-weight: 700; color: #fff; line-height: 1.2; white-space: nowrap; }
+#readouts { display: -webkit-box; display: -webkit-flex; display: flex; margin-top: .3rem; font-size: .36rem; }
+.readout { text-align: center; margin: 0 1.1em; white-space: nowrap; }
+.readout .value { font-size: 4.444em; font-weight: 700; color: #fff; line-height: 1.2; }
+
+#captions { position: absolute; left: 5%; right: 5%; bottom: 5%; pointer-events: none; }
+#captions.top { top: 5%; bottom: auto; }
+#captions-box { overflow: hidden; line-height: 1.25; color: #fff; font-weight: 600; }
+#captions-text { -webkit-box-decoration-break: clone; box-decoration-break: clone; padding: 0 .3em; }
+
+#status {
+  position: fixed;
+  left: 50%;
+  bottom: .3rem;
+  -webkit-transform: translateX(-50%); transform: translateX(-50%);
+  padding: .08rem .25rem;
+  border-radius: .3rem;
+  background: #262626;
+  color: #fff;
+  font-size: .3rem;
+  white-space: nowrap;
+  border: 1px solid #525252;
+}
+#status.stuck { white-space: normal; text-align: center; max-width: 80%; bottom: 45%; }
+
+#full {
+  position: fixed;
+  right: .2rem;
+  bottom: .2rem;
+  padding: .08rem .2rem;
+  border: 1px solid #525252;
+  border-radius: .08rem;
+  background: #171717;
+  color: #fff;
+  font: inherit;
+  font-size: .25rem;
+  opacity: 1;
+  -webkit-transition: opacity .6s; transition: opacity .6s;
+}
+#full.faded { opacity: 0; pointer-events: none; }
+body.idle { cursor: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  #banner.flash { -webkit-animation: none; animation: none; }
+  #full { -webkit-transition: none; transition: none; }
+}

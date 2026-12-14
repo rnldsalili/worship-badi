@@ -160,6 +160,19 @@ pub fn os_version() -> String {
     format!("macOS {version}")
 }
 
+/// The name this Mac answers to on its network as `<name>.local` (Bonjour), which stays put when its address
+/// changes. Asked once (`scutil`, a few ms) and kept for the run.
+pub fn local_host_name() -> Option<String> {
+    static NAME: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| {
+        let out = std::process::Command::new("/usr/sbin/scutil").args(["--get", "LocalHostName"]).output().ok()?;
+        let name = String::from_utf8(out.stdout).ok()?.trim().to_string();
+        let plain = !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+        (out.status.success() && plain).then_some(name)
+    })
+    .clone()
+}
+
 /// macOS keeps one copy of the app running and hands it `worshipbadi://` links itself (GPUI's
 /// `on_open_urls`), so this process is always the running copy.
 pub fn claim_instance(_library: &Path, _urls: &[String], _later: futures::channel::mpsc::UnboundedSender<Vec<String>>) -> bool {

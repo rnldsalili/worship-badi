@@ -30,6 +30,7 @@ mod package;
 mod perf;
 mod platform;
 mod qa;
+mod remote;
 mod settings;
 mod song;
 mod songfile;
@@ -56,8 +57,8 @@ gpui_kit::assets::icon_assets!(
     ExtraIcons,
     [
         BookMarked, Ear, FileUp, Film, Heading, Image, ImageOff, Images, Languages, LayoutGrid, List, ListOrdered,
-        ListPlus, Lock, LockOpen, Megaphone, MessageSquareText, Monitor, MonitorOff, MonitorPlay, MonitorSpeaker,
-        Music, Pencil, Presentation, Save, StickyNote, Timer, TimerReset, Trash, Volume2, X,
+        ListPlus, Lock, LockOpen, Megaphone, MessageSquareText, Monitor, MonitorOff, MonitorPlay, MonitorSmartphone,
+        MonitorSpeaker, Music, Pencil, Presentation, Save, StickyNote, Timer, TimerReset, Trash, Volume2, X,
     ]
 );
 
@@ -268,6 +269,8 @@ fn menus() -> Vec<Menu> {
     vec![
         Menu::new("Worship Badi").items([
             MenuItem::action(t!("Settings…"), settings::ShowSettings),
+            // The operator handles it: greyed out while another window is in front (Settings has its own button).
+            MenuItem::action(t!("Connect a Phone or Screen…"), operator::ConnectDevices),
             MenuItem::separator(),
             MenuItem::action(t!("Quit"), Quit),
         ]),

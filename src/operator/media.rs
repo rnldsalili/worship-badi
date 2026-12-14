@@ -17,6 +17,14 @@ pub(super) const TAB: usize = 4;
 /// Seconds between slides the options menu offers for a slide show.
 const ADVANCE: [u32; 6] = [5, 8, 10, 15, 20, 30];
 
+/// A media time left (`Operator::media_clocks`): its sentence (an English key with `%{time}`), the seconds left and
+/// whether they run down now.
+pub(super) struct MediaClock {
+    pub text: &'static str,
+    pub left: f64,
+    pub running: bool,
+}
+
 /// What the operator shows of the audio (`render_audio`, `media_times`): paused, ended, its position and
 /// time left as the clock reads them.
 type Readout = (bool, bool, String, Option<String>);
@@ -640,24 +648,32 @@ impl Operator {
     /// The live media video's time left, the slide show's next slide, the audio's time left: for
     /// the LIVE preview and the stage display.
     pub(super) fn media_times(&self, cx: &App) -> Vec<SharedString> {
-        let mut times = vec![];
+        self.media_clocks(cx).into_iter().map(|c| t!(c.text, time = clock(c.left)).into()).collect()
+    }
+
+    /// What `media_times` says, as numbers: a wireless stage screen ticks them itself.
+    pub(super) fn media_clocks(&self, cx: &App) -> Vec<MediaClock> {
+        let mut clocks = vec![];
         let live = self.live.read(cx);
         if let Some((path, take)) = live.media.as_deref().and_then(Shown::sound)
             && let Some((at, length)) = crate::video::progress(path, take, cx)
         {
-            times.push(t!("Video %{time} left", time = clock(length - at)).into());
+            // shortcut: a live video counts as playing (the operator has no pause for one); pass its player's paused
+            // state through `video::progress` if that changes.
+            clocks.push(MediaClock { text: tk!("Video %{time} left"), left: length - at, running: true });
         }
         if let Some(show) = &self.bin.slideshow {
             let left = show.due.saturating_duration_since(Instant::now()).as_secs_f64().ceil();
-            times.push(t!("Next slide in %{time}", time = clock(left)).into());
+            clocks.push(MediaClock { text: tk!("Next slide in %{time}"), left, running: true });
         }
         if let Some(audio) = &self.bin.audio
             && let Some(length) = audio.player.duration()
             && !audio.player.ended()
         {
-            times.push(t!("Audio %{time} left", time = clock(length - audio.player.position())).into());
+            let (left, running) = (length - audio.player.position(), !audio.player.paused());
+            clocks.push(MediaClock { text: tk!("Audio %{time} left"), left, running });
         }
-        times
+        clocks
     }
 
     /// Under the LIVE preview: what is playing and the time left.

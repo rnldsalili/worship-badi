@@ -14,7 +14,7 @@ Start with [docs/agents/README.md](docs/agents/README.md), then load only the to
 - **OS code lives only behind the seam** in `src/platform/` (plus the video and print-PDF backend files picked at their `mod`): shared code calls `platform::…` and reads its feature consts, never `cfg(target_os)`; a guard test enforces it ([platform](docs/agents/platform.md)).
 - UI is GPUI with `gpui-kit` components. Use the kit's component (button, input, menu, notification…) before writing your own.
 - Dependencies: prefer crates already in the tree through GPUI (see the comments in `Cargo.toml`); never add a dependency for a few lines.
-- **Privacy:** the app sends nothing anywhere. No network calls, telemetry or update checks. Diagnostics stay in local log files ([architecture](docs/agents/architecture.md#diagnostics)).
+- **Privacy:** the app never connects to the internet: no outgoing connections, telemetry or update checks. Its only network use is the optional local-network server for phones and screens, off by default, which only accepts connections; all network code stays in `src/remote/` (a guard test enforces it, [remote](docs/features/remote.md)). Diagnostics stay in local log files ([architecture](docs/agents/architecture.md#diagnostics)).
 - **Library schema:** migrations are append-only, gated on `PRAGMA user_version`. Never edit a shipped migration; add the next one. A new `Theme` field needs a serde default, because themes are stored as JSON ([data](docs/agents/data.md)).
 - `src/video.rs`, `src/video_windows.rs`, `src/video_linux.rs` and `src/video_frame.rs` must not use `crate::` paths: `tests/video.rs` and `examples/video_demo.rs` include them with `#[path]`.
 - **User-visible text** goes through `t!` with the English text as its key and a line in every language in `locales/`; never translate user content or anything stored or parsed ([i18n](docs/agents/i18n.md)).
@@ -32,5 +32,5 @@ Every change must pass `cargo test`, `cargo clippy --all-targets -- -D warnings`
 
 - [ ] Scope matches the request; unrelated work preserved
 - [ ] Affected agent docs updated through `maintain-docs` (docs check 0 errors), or the no-update reason stated
-- [ ] No network access added; no shipped migration edited; no repo-wide `cargo fmt`
+- [ ] No outgoing connection added (network code only in `src/remote/`, which only listens); no shipped migration edited; no repo-wide `cargo fmt`
 - [ ] `qa.py check` passes (tests, clippy with `-D warnings`, docs, no network); what was and wasn't tested (including in the running app) stated honestly
