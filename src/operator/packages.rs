@@ -59,19 +59,24 @@ impl Operator {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let Some(here) = self.report(package::Here::of(&self.db), window, cx) else { return };
         cx.spawn_in(window, async move |this, cx| {
-            let read = cx.background_spawn(async move { package::read(&path) }).await;
+            // Unpacked, and its files compared with the library's and copied in, off this thread: a video can be big.
+            let read = cx
+                .background_spawn(async move { package::read(&path).and_then(|p| Ok((package::prepare(&p, &here)?, p))) })
+                .await;
             _ = this.update_in(cx, |this, window, cx| {
-                let Some(package) = this.report(read, window, cx) else { return };
+                let Some((prepared, package)) = this.report(read, window, cx) else { return };
                 let name = match package.name().trim() {
                     // A default name, in the language showing.
                     "" => &t!("Imported service"),
                     name => name,
                 };
                 let name = service::unique_name(name, &this.services);
-                let Some((id, summary)) = this.report(package::import(&this.db, &package, &name), window, cx) else {
-                    return;
-                };
+                let imported = package::import_prepared(&this.db, &package, prepared, &name);
+                // Its unpacked copy is deleted where it is dropped: not on this thread.
+                cx.background_spawn(async move { drop(package) }).detach();
+                let Some((id, summary)) = this.report(imported, window, cx) else { return };
                 if let Some(file) = from_inbox {
                     this.report(inbox::remember(&file, cx), window, cx);
                 }

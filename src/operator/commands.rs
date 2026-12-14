@@ -33,6 +33,20 @@ fn file_name(path: &std::path::Path) -> String {
     path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
 
+/// What the dropped `path` is: service packages, then folders, song databases and binary song
+/// files (ProPresenter 7, PowerPoint, Word), media by extension, else by its first bytes.
+fn dropped(path: &std::path::Path) -> Dropped {
+    if crate::package::is_package(path) {
+        Dropped::Package
+    } else if crate::songimport::takes(path) {
+        Dropped::Song
+    } else if crate::media::MediaKind::of(path).is_some() {
+        Dropped::Media
+    } else {
+        classify(&read_head(path))
+    }
+}
+
 fn read_head(path: &std::path::Path) -> Vec<u8> {
     let mut head = Vec::new();
     if path.is_file()
@@ -127,24 +141,24 @@ impl Operator {
     /// the Library import, Bible XML through the Bible menu's import, images, videos, audio and PDFs
     /// into the media bin, and anything else is named in a warning.
     pub fn import_dropped(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
+        let paths = paths.to_vec();
+        cx.spawn_in(window, async move |this, cx| {
+            // Off this thread: telling files apart reads them, and a dropped folder may be on a slow share.
+            let kinds = cx.background_spawn(async move { paths.into_iter().map(|p| (dropped(&p), p)).collect() }).await;
+            _ = this.update_in(cx, |this, window, cx| this.import_sorted(kinds, window, cx));
+        })
+        .detach();
+    }
+
+    fn import_sorted(&mut self, kinds: Vec<(Dropped, PathBuf)>, window: &mut Window, cx: &mut Context<Self>) {
         let (mut songs, mut bibles, mut media, mut ignored) = (vec![], vec![], vec![], vec![]);
-        for path in paths {
-            // Folders, song databases and binary song files (ProPresenter 7, PowerPoint, Word).
-            let kind = if crate::package::is_package(path) {
-                Dropped::Package
-            } else if crate::songimport::takes(path) {
-                Dropped::Song
-            } else if crate::media::MediaKind::of(path).is_some() {
-                Dropped::Media
-            } else {
-                classify(&read_head(path))
-            };
+        for (kind, path) in kinds {
             match kind {
-                Dropped::Package => self.import_package(path.clone(), None, window, cx),
-                Dropped::Song => songs.push(path.clone()),
-                Dropped::Bible => bibles.push(path.clone()),
-                Dropped::Media => media.push(path.clone()),
-                Dropped::Other => ignored.push(file_name(path)),
+                Dropped::Package => self.import_package(path, None, window, cx),
+                Dropped::Song => songs.push(path),
+                Dropped::Bible => bibles.push(path),
+                Dropped::Media => media.push(path),
+                Dropped::Other => ignored.push(file_name(&path)),
             }
         }
         if !ignored.is_empty() {

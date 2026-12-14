@@ -471,6 +471,15 @@ _version: 2
   pt-BR: "O arquivo contém %{name}, que é um link ou aponta para fora dele, por isso não foi aberto."
   ko: "파일 안의 %{name} 항목이 링크이거나 파일 밖을 가리켜서 열지 않았습니다."
   id: "File ini berisi %{name}, yang berupa tautan atau mengarah ke luar file, jadi tidak dibuka."
+
+"This automatic backup keeps its media in the \"%{folder}\" folder beside it, and %{file} isn't there. Restore it from its backup folder.":
+  en: "This automatic backup keeps its media in the \"%{folder}\" folder beside it, and %{file} isn't there. Restore it from its backup folder."
+  fil: "Nasa folder na \"%{folder}\" sa tabi nito ang media ng awtomatikong backup na ito, at wala roon ang %{file}. I-restore ito mula sa folder ng backup nito."
+  es: "Esta copia automática guarda sus archivos multimedia en la carpeta \"%{folder}\" junto a ella, y %{file} no está allí. Restáurala desde su carpeta de copias."
+  pt-BR: "Este backup automático guarda as mídias na pasta \"%{folder}\" ao lado dele, e %{file} não está lá. Restaure-o a partir da pasta de backups dele."
+  ko: "이 자동 백업은 미디어를 옆의 \"%{folder}\" 폴더에 보관하는데, 그곳에 %{file} 파일이 없습니다. 백업 폴더에서 복원하세요."
+  id: "Cadangan otomatis ini menyimpan medianya di folder \"%{folder}\" di sebelahnya, dan %{file} tidak ada di sana. Pulihkan dari folder cadangannya."
+
 # platform/linux.rs, platform/linux_pdf.rs: what the media bin needs installed
 "Videos and audio need GStreamer and its base plugins, which aren't installed on this system.":
   en: "Videos and audio need GStreamer and its base plugins, which aren't installed on this system."

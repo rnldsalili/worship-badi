@@ -1,13 +1,16 @@
-//! PowerPoint `.pptx` and Word `.docx`: text only, one song per file. Both are zip files, which
-//! `backup::unzip` unpacks into a temp folder.
-use super::{attr, reference, slide_lines, temp_dir};
+//! PowerPoint `.pptx` and Word `.docx`: text only, one song per file. Both are zip files, read
+//! from memory: only the parts holding the text are inflated.
+use super::{attr, reference, slide_lines};
 use crate::db::Song;
 use crate::songfile::lyrics;
 use anyhow::{Context, Result, bail};
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::io::{Cursor, Read as _};
+use std::path::Path;
+use zip::ZipArchive;
+use zip::result::ZipError;
 
 /// Most a file may unpack to, and most entries: its images unpack too.
 const MAX_UNPACKED: u64 = 1 << 30;
@@ -16,23 +19,33 @@ const MAX_ENTRIES: usize = 10_000;
 /// A Word document reads like a text file (title line, headings, blank paragraphs between
 /// slides); a presentation gives a slide per slide, titled by the file name.
 pub fn parse(name: &str, bytes: &[u8]) -> Result<Song> {
-    let dir = temp_dir("office")?;
-    let song = unpacked(name, bytes, &dir);
-    _ = std::fs::remove_dir_all(&dir);
-    song
-}
-
-fn unpacked(name: &str, bytes: &[u8], dir: &Path) -> Result<Song> {
-    let (zip, out) = (dir.join("in.zip"), dir.join("out"));
-    std::fs::write(&zip, bytes)?;
-    crate::backup::unzip(&zip, &out, MAX_UNPACKED, MAX_ENTRIES).context("not a readable zip file")?;
-    if let Ok(xml) = std::fs::read_to_string(out.join("word/document.xml")) {
+    let mut zip = ZipArchive::new(Cursor::new(bytes)).context("not a readable zip file")?;
+    // The checks `backup::unzip` makes, though nothing is written: names, links, entry count, declared size.
+    crate::backup::checked(&mut zip, MAX_UNPACKED, MAX_ENTRIES).context("not a readable zip file")?;
+    let mut left = MAX_UNPACKED;
+    // A part's bytes, None if the zip has no such file; never more than `MAX_UNPACKED` in all,
+    // whatever the headers say.
+    let mut part = |name: &str| -> Result<Option<Vec<u8>>> {
+        let mut entry = match zip.by_name(name) {
+            Ok(entry) => entry,
+            Err(ZipError::FileNotFound) => return Ok(None),
+            Err(e) => return Err(e).context("not a readable zip file"),
+        };
+        let mut bytes = Vec::new();
+        (&mut entry).take(left.saturating_add(1)).read_to_end(&mut bytes).with_context(|| format!("can't read {name}"))?;
+        left = left.checked_sub(bytes.len() as u64).ok_or_else(|| crate::backup::too_big(MAX_UNPACKED, MAX_ENTRIES))?;
+        Ok(Some(bytes))
+    };
+    if let Some(xml) = part("word/document.xml")?.and_then(|b| String::from_utf8(b).ok()) {
         let stem = Path::new(name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         return crate::songfile::parse(&format!("{stem}.txt"), paragraphs(&xml).as_bytes());
     }
+    let mut text = |name: &str| part(name).map(|b| b.and_then(|b| String::from_utf8(b).ok()).unwrap_or_default());
+    let order = slide_order(&text("ppt/_rels/presentation.xml.rels")?, &text("ppt/presentation.xml")?);
     let mut lines = Vec::new();
-    for slide in slide_order(&out.join("ppt")) {
-        let xml = std::fs::read_to_string(&slide).with_context(|| format!("can't read {}", slide.display()))?;
+    for slide in order {
+        let xml = part(&slide)?.with_context(|| format!("can't read {slide}"))?;
+        let xml = String::from_utf8(xml).with_context(|| format!("can't read {slide}"))?;
         lines.extend(slide_lines(&paragraphs(&xml)));
         lines.push(String::new());
     }
@@ -42,18 +55,17 @@ fn unpacked(name: &str, bytes: &[u8], dir: &Path) -> Result<Song> {
     Ok(Song { lyrics: lyrics(lines.iter().map(String::as_str)), ..Song::default() })
 }
 
-/// The slide files in show order: `presentation.xml` lists slide relationship ids, which
-/// `_rels/presentation.xml.rels` maps to files.
-fn slide_order(ppt: &Path) -> Vec<PathBuf> {
-    let read = |part: &str| std::fs::read_to_string(ppt.join(part)).unwrap_or_default();
-    let rels = elements(&read("_rels/presentation.xml.rels"), "Relationship");
+/// The slide parts in show order: `presentation.xml` lists slide relationship ids, which
+/// `_rels/presentation.xml.rels` maps to parts.
+fn slide_order(rels: &str, presentation: &str) -> Vec<String> {
+    let rels = elements(rels, "Relationship");
     let targets: HashMap<String, String> = rels.iter().map(|e| (attr(e, "Id"), attr(e, "Target"))).collect();
-    elements(&read("presentation.xml"), "sldId")
+    elements(presentation, "sldId")
         .iter()
         .filter_map(|e| targets.get(&attr(e, "r:id")))
-        // Only files inside the unpacked presentation.
+        // Only parts inside the presentation.
         .filter(|t| !t.contains(".."))
-        .map(|t| if let Some(abs) = t.strip_prefix('/') { ppt.parent().unwrap_or(ppt).join(abs) } else { ppt.join(t) })
+        .map(|t| t.strip_prefix('/').map_or_else(|| format!("ppt/{t}"), str::to_owned))
         .collect()
 }
 
@@ -78,13 +90,13 @@ fn paragraphs(xml: &str) -> String {
     let mut reader = Reader::from_str(xml);
     let (mut out, mut in_text, mut in_run, mut fallback) = (String::new(), false, false, 0);
     while let Ok(event) = reader.read_event() {
-        let name = match &event {
-            Event::Start(e) | Event::Empty(e) => e.local_name().as_ref().to_string(),
-            Event::End(e) => e.local_name().as_ref().to_string(),
+        let name: &str = match &event {
+            Event::Start(e) | Event::Empty(e) => e.local_name().into_inner(),
+            Event::End(e) => e.local_name().into_inner(),
             Event::Eof => break,
-            _ => String::new(),
+            _ => "",
         };
-        match (&event, name.as_str()) {
+        match (&event, name) {
             (Event::Start(_), "Fallback") => fallback += 1,
             (Event::End(_), "Fallback") => fallback -= 1,
             _ if fallback > 0 => {}
@@ -106,6 +118,7 @@ fn paragraphs(xml: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::songimport::temp_dir;
 
     /// Zips `parts` (path, XML) into a file called `name` and parses it.
     fn office_file(name: &str, parts: &[(&str, &str)]) -> Result<Song> {

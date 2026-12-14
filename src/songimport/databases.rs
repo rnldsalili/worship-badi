@@ -10,7 +10,9 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags, Row};
 use std::collections::HashMap;
 use std::io::Read as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
+use std::time::SystemTime;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kind {
@@ -32,12 +34,32 @@ pub fn kind(path: &Path) -> Option<Kind> {
     is_sqlite(path).then(|| open(path).map_or(Kind::Other, |c| kind_of(&c)))
 }
 
+/// `kind` for the file `path` with metadata `meta`, remembered while its size and modification
+/// time stay the same.
+pub fn kind_of_file(path: &Path, meta: &std::fs::Metadata) -> Option<Kind> {
+    type Sniffed = HashMap<(PathBuf, u64, SystemTime), Option<Kind>>;
+    static SNIFFED: LazyLock<Mutex<Sniffed>> = LazyLock::new(Default::default);
+    let Ok(modified) = meta.modified() else { return kind(path) };
+    let key = (path.to_path_buf(), meta.len(), modified);
+    if let Some(&kind) = SNIFFED.lock().ok().as_ref().and_then(|seen| seen.get(&key)) {
+        return kind;
+    }
+    let found = kind(path);
+    if let Ok(mut seen) = SNIFFED.lock() {
+        // shortcut: forgets everything past 10,000 files; an LRU if someone imports from bigger folders often.
+        if seen.len() >= 10_000 {
+            seen.clear();
+        }
+        seen.insert(key, found);
+    }
+    found
+}
+
 /// All the songs in an OpenLP or EasyWorship database, songs with no title or lyrics left out;
 /// None if `path` isn't an SQLite file. Errors are worded for the user.
 pub fn read_database(path: &Path) -> Option<Result<Vec<Song>>> {
-    if !is_sqlite(path) {
-        return None;
-    }
+    // A file a folder import just sniffed isn't opened again.
+    std::fs::metadata(path).ok().and_then(|meta| kind_of_file(path, &meta))?;
     let songs = open(path).map_err(anyhow::Error::from).and_then(|conn| match kind_of(&conn) {
         Kind::OpenLp => openlp(&conn),
         Kind::EasyWorship => {

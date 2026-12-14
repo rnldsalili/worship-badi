@@ -3,7 +3,7 @@
 use super::{group, library, report, setting_row};
 use crate::db::Db;
 use crate::{backup, songfile};
-use anyhow::anyhow;
+use anyhow::{Context as _, anyhow};
 use gpui_kit::component::button::{Button, ButtonVariant};
 use gpui_kit::component::input::{InputState, NumberInput};
 use gpui_kit::component::notification::Notification;
@@ -137,7 +137,8 @@ fn auto_backup_rows(keep: &Entity<InputState>, cx: &App) -> Div {
         [
             setting_row(
                 t!("Automatic backups"),
-                t!("Once a day, at launch or while Worship Badi is open, a backup goes into the folder below."),
+                t!("Once a day, at launch or while Worship Badi is open, a backup of the library goes into the folder \
+                    below. Media files are copied once into its \"Worship Badi backup media\" folder, which the backups share."),
                 Switch::new("auto-backup").checked(settings.on).accessibility_label(t!("Automatic backups")).on_click(
                     |on: &bool, window, cx| {
                         let db = library(cx).0;
@@ -175,7 +176,8 @@ fn auto_backup_rows(keep: &Entity<InputState>, cx: &App) -> Div {
             .into_any_element(),
             setting_row(
                 t!("Keep the last"),
-                t!("Older automatic backups in the folder are deleted. Other files there are never touched."),
+                t!("Older automatic backups in the folder are deleted, and media files no kept backup uses. Other files \
+                    there are never touched."),
                 div().w(px(120.)).child(NumberInput::new(keep).small().accessibility_label(t!("Automatic backups to keep"))),
                 cx,
             )
@@ -305,10 +307,12 @@ fn auto_back_up(window: AnyWindowHandle, cx: &mut App) {
     }
     let media = db.media_dir();
     // All in the background, as the outputs share this thread: the folder may be on a slow drive,
-    // and the copy rewrites the whole database (Bibles too), through a connection of its own.
+    // and the copy rewrites the whole database (Bibles too), through a connection of its own. At low
+    // priority: it starts while the service is set up and video decodes.
     cx.spawn(async move |cx| {
         let written = cx
-            .background_spawn(async move {
+            .background_executor()
+            .spawn_with_priority(Priority::Low, async move {
                 if !backup::auto_backup_due(&dir)? {
                     return Ok(None);
                 }
@@ -384,9 +388,15 @@ fn export_songs(chordpro: bool, window: &mut Window, cx: &mut App) {
         .spawn(cx, async move |cx| {
             let Ok(Ok(Some(paths))) = paths.await else { return };
             let Some(dir) = paths.into_iter().next() else { return };
-            let Ok(Some(all)) = cx.update(|window, cx| report(library(cx).0.search_songs(""), window, cx)) else { return };
+            let Ok(file) = cx.update(|_, cx| library(cx).0.file()) else { return };
             let export = if chordpro { songfile::export_chordpro } else { songfile::export_all };
-            let written = cx.background_spawn(async move { export(&all, &dir).map(|n| (n, dir)) }).await;
+            // Every song read through a connection of its own: the outputs share this thread.
+            let written = cx
+                .background_spawn(async move {
+                    let all = Db::open_read_only(&file.context("the library isn't a file")?)?.search_songs("")?;
+                    export(&all, &dir).map(|n| (n, dir))
+                })
+                .await;
             _ = cx.update(|window, cx| {
                 if let Some((n, dir)) = report(written, window, cx) {
                     let folder = dir.display();
@@ -408,10 +418,23 @@ fn back_up(window: &mut Window, cx: &mut App) {
     window
         .spawn(cx, async move |cx| {
             let Ok(Ok(Some(zip))) = path.await else { return };
-            // The database copy needs the connection, which lives on this thread; zipping doesn't.
-            let snapshot = cx.update(|window, cx| report(backup::Snapshot::take(&library(cx).0), window, cx));
-            let Ok(Some(snapshot)) = snapshot else { return };
-            let written = cx.background_spawn(async move { snapshot.write_zip(&zip).map(|()| zip) }).await;
+            // Copied and zipped beside the app through a connection of its own, as automatic backups are:
+            // the outputs share this thread. A library in memory has no file to read, so it is copied here.
+            let found = cx.update(|window, cx| {
+                let db = library(cx).0;
+                let snapshot = db.file().is_none().then(|| backup::Snapshot::take(&db)).transpose();
+                report(snapshot, window, cx).map(|snapshot| (snapshot, db.file(), db.media_dir()))
+            });
+            let Ok(Some((snapshot, file, media))) = found else { return };
+            let written = cx
+                .background_spawn(async move {
+                    let snapshot = match snapshot {
+                        Some(snapshot) => snapshot,
+                        None => backup::Snapshot::take_file(&file.unwrap_or_default(), media)?,
+                    };
+                    snapshot.write_zip(&zip).map(|()| zip)
+                })
+                .await;
             _ = cx.update(|window, cx| {
                 if let Some(zip) = report(written, window, cx) {
                     window.push_notification(Notification::success(t!("Backed up to %{file}", file = zip.display())), cx);
@@ -482,7 +505,11 @@ fn confirm_restore(unpacked: backup::Unpacked, dir: &std::path::Path, window: &m
                 }
                 true
             })
-            .on_close(move |_, _, _| drop(on_close.take()))
+            // Deleting the unpacked copy (all the backup's media) waits on the disk: not on this thread.
+            .on_close(move |_, _, cx| {
+                let unpacked = on_close.take();
+                cx.background_spawn(async move { drop(unpacked) }).detach();
+            })
     });
 }
 

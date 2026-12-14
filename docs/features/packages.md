@@ -6,7 +6,7 @@ A `.wbservice` file carries one service with everything it needs, so a worship l
 
 | Concern | Source |
 |---|---|
-| Format, export (`pack`, `Packed::write`), unpack (`read`), import (`import`, `Summary`) | [package.rs](../../src/package.rs) |
+| Format, export (`pack`, `Packed::write`), unpack (`read`), import (`Here`, `prepare`, `import_prepared`, `Summary`) | [package.rs](../../src/package.rs) |
 | Folder scan, new-file filter, remembered files, the 2-minute check | [inbox.rs](../../src/inbox.rs) (`scan`, `fresh`, `check`, `remember`, `Inbox` global) |
 | *Import service…*, *Export service…*, dropped packages, the toolbar Inbox menu | [operator/packages.rs](../../src/operator/packages.rs) |
 | Services menu entries, empty-state button | `render_service` in [operator/service.rs](../../src/operator/service.rs) |
@@ -27,7 +27,7 @@ A `.wbservice` file carries one service with everything it needs, so a worship l
 
 ## Import
 
-- `read` unpacks into a temp folder (deleted with the `Package`) on a background thread; `import` runs on the main thread in **one transaction** (`Db::in_transaction`). Inside it, never call a `Db` method that opens its own transaction (`add_songs`, `save_service_items`, `import_bible`): SQLite refuses a nested `BEGIN`. Items are written raw with `insert_service_rows`.
+- **Off the main thread:** `read` unpacks into a temp folder (deleted with the `Package`, which `import_package` drops in the background), and `prepare` does the file work against `Here` (themes, media bin and media folder read on the main thread first): byte comparisons, copies into `media/`, probing. `import_prepared` then runs on the main thread in **one transaction** (`Db::in_transaction`), writing rows only; a theme or media file `prepare` reuses that was deleted in between fails the import. A `Prepared` dropped unsaved, or a failed import, deletes its copies. `import` (both on one thread) is test-only. Inside it, never call a `Db` method that opens its own transaction (`add_songs`, `save_service_items`, `import_bible`): SQLite refuses a nested `BEGIN`. Items are written raw with `insert_service_rows`.
 - Songs: `song_key` (title and lyrics, case and outer spaces ignored, the Library import's rule) reuses a song here, else adds it. A reused song keeps this library's version.
 - Themes: a theme with the same name, or an earlier import's "<name> (imported)" / "(imported 2)"…, that looks the same (settings equal, background file with the same bytes) is reused; else it is added under the first of those names not taken. New themes' files go through `db::import_media` (never overwrites); copies are removed if the import fails.
 - Media files: one here with the same name, kind and bytes is reused; else the file is copied (`import_media`) and probed again for length and pages (never the package's word), and recorded. An unknown kind or a file missing from the package is skipped and counted.
@@ -45,6 +45,7 @@ A `.wbservice` file carries one service with everything it needs, so a worship l
 ## Inbox
 
 - `inbox_dir` (empty or missing = off) and `inbox_seen` keys: [data.md](../agents/data.md#current-contracts). Off by default; Settings → Library → *Inbox folder* (*Choose…*, *Turn off*) calls `inbox::changed`.
+- The scan opens no file whose extension names a song format, and sniffs any other file for an SQLite header once per run while its size and modification time stay (`databases::kind_of_file`), so the 2-minute check is a listing and a stat per file.
 - `inbox::start` (from the operator window's build closure) checks 1 s after launch, then every 2 minutes; *Check inbox* in the menu checks now. The scan runs on a background thread, so a slow sync folder never blocks.
 - Offered: `.wbservice` files and the song files `songimport::expand` takes from a folder (what Settings → Library → Import reads), directly in the folder, hidden files skipped, newest first. `fresh` drops files whose name, size and modification time (ms) are remembered.
 - Import (a package through `import_package`, remembered once imported; a song file through `settings::import_song_files`, remembered at once) or Dismiss remembers the file in `inbox_seen` (JSON, the newest 500). A file saved again with a new size or time is offered again.
@@ -53,6 +54,6 @@ A `.wbservice` file carries one service with everything it needs, so a worship l
 
 ## Tests and verification
 
-- `package.rs` tests: media items' files (reused, copied, ids mapped, a path out of the package refused); round trip between two in-memory libraries (songs reused and added with all fields, themes reused/added/renamed, media copied, passages kept and converted, headers, notes, unknown items, a second import adding nothing), "(imported 2)" naming, the exact entry list and stored/deflated choice (a clashing name numbered, a file gone by export time left out), a newer-format package with unknown fields and kinds, crafted packages with `../` and absolute theme paths and a link in the zip (refused, nothing added), `inside` refusing a link out (Unix only), a package made by ditto (names, bytes, layout, Mac metadata skipped), non-packages.
+- `package.rs` tests: prepared on another thread, dropped unsaved (copies gone), a reused file deleted before saving (refused, copies gone); media items' files (reused, copied, ids mapped, a path out of the package refused); round trip between two in-memory libraries (songs reused and added with all fields, themes reused/added/renamed, media copied, passages kept and converted, headers, notes, unknown items, a second import adding nothing), "(imported 2)" naming, the exact entry list and stored/deflated choice (a clashing name numbered, a file gone by export time left out), a newer-format package with unknown fields and kinds, crafted packages with `../` and absolute theme paths and a link in the zip (refused, nothing added), `inside` refusing a link out (Unix only), a package made by ditto (names, bytes, layout, Mac metadata skipped), non-packages.
 - `inbox.rs` tests: `fresh` over a listing and the remembered set, the 500 limit, `scan` on a temp folder (subfolders, hidden and non-song files left out, nothing changed).
 - Not run in the app: the save panel and file picker, the services menu entries, dropping a package, the Inbox menu and badge, the 2-minute check, the Settings row and the warning.

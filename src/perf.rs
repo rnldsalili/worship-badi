@@ -744,3 +744,52 @@ fn qa_library() {
     let Some(dir) = std::env::var_os("WORSHIP_BADI_QA_LIBRARY") else { return };
     drop(file_library(Path::new(&dir)));
 }
+
+/// A service package whose theme has a 200 MB video background already in the library, imported again: the file
+/// work (comparing the two copies byte for byte) is `prepare`'s, off the main thread; `import_prepared` is what
+/// is left on it. Before both were on the main thread.
+#[test]
+#[ignore]
+fn perf_package_video() {
+    use crate::package::{Here, import_prepared, pack, prepare, read};
+    use crate::theme::{Background, Theme};
+    calibrate("package_video");
+    let dir = TempDir::new("package-video");
+    let db = Db::open(&dir.0.join("library").join("library.db")).unwrap();
+    let video = db.media_dir().join("loop.mp4");
+    std::fs::write(&video, vec![7u8; 200 << 20]).unwrap();
+    let theme = db.save_theme(&Theme { name: "Loop".into(), background: Background::Video(video), ..Theme::default() }).unwrap();
+    let service = db.create_service("Sunday").unwrap();
+    let item = Item::Custom { title: "Welcome".into(), text: "Welcome".into(), theme_id: Some(theme) };
+    db.save_service_items(service, &[ServiceItem::new(item)]).unwrap();
+    let file = dir.0.join("Sunday.wbservice");
+    pack(&db, service).unwrap().write(&file).unwrap();
+    let package = read(&file).unwrap();
+    let here = || Here::of(&db).unwrap();
+    drop(bench("package_prepare_video_200mb", "ms", || prepare(&package, &here()).unwrap()));
+    let (_, summary) = measure(
+        "package_import_video_200mb_main",
+        "ms",
+        || prepare(&package, &here()).unwrap(),
+        |prepared| import_prepared(&db, &package, prepared, "Imported").unwrap(),
+    );
+    assert_eq!((summary.themes_reused, summary.media), (1, 0));
+}
+
+/// The daily automatic backup of the 3,000-song library with a 100 MB video in its media folder, after the first
+/// one: before, each rewrote the whole media folder into its zip; now media is copied once beside the zips.
+#[test]
+#[ignore]
+fn perf_backup_auto() {
+    use crate::backup::Snapshot;
+    calibrate("backup_auto");
+    let dir = TempDir::new("backup-auto");
+    let FileLibrary { db, path, .. } = file_library(&dir.0);
+    std::fs::write(db.media_dir().join("loop.mp4"), vec![7u8; 100 << 20]).unwrap();
+    let folder = dir.0.join("backups");
+    std::fs::create_dir_all(&folder).unwrap();
+    let snapshot = || Snapshot::take_file(&path, db.media_dir()).unwrap();
+    snapshot().write_auto(&folder, 10).unwrap();
+    let zip = measure("backup_auto_media_100mb", "ms", snapshot, |s| s.write_auto(&folder, 10).unwrap());
+    assert!(zip.is_file());
+}
