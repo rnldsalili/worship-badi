@@ -24,7 +24,11 @@ pub fn init(dir: &Path) {
     std::panic::set_hook(Box::new(move |info| {
         let backtrace = std::backtrace::Backtrace::force_capture();
         let version = env!("CARGO_PKG_VERSION");
-        append("crash.log", &format!("=== {} · Worship Badi {version} · {}\n{info}\n{backtrace}\n", now(), crate::platform::os_version()));
+        // A release binary has no symbol names: each frame's address, this function's address and the build
+        // let scripts/symbolicate.sh name them from the release's debug files (docs/release.md#crash-logs).
+        let (build, arch, anchor) = (option_env!("GITHUB_SHA").unwrap_or("local"), std::env::consts::ARCH, init as *const () as usize);
+        let (time, os) = (now(), crate::platform::os_version());
+        append("crash.log", &format!("=== {time} · Worship Badi {version} · {os}\nbuild {build} · {arch} · anchor {anchor:#x}\n{info}\n{backtrace:#}\n"));
         default_hook(info);
     }));
     if log::set_logger(&FileLog).is_ok() {

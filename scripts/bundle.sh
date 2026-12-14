@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds "Worship Badi.app" and a .dmg in target/bundle/.
+# Builds "Worship Badi.app", a .dmg and the debug files (Worship-Badi-<version>-<target>.dSYM) in target/bundle/.
 #
 #   scripts/bundle.sh               host architecture
 #   scripts/bundle.sh --universal   Apple silicon + Intel in one binary
@@ -65,7 +65,19 @@ else
   step "Building release for $(uname -m)"
   cargo build --release
   BIN="target/release/$EXE"
+  bins=("$BIN")
 fi
+# The binary has no symbol names; crash.log frames are named from these (docs/release.md#crash-logs).
+mkdir -p "$OUT"
+dsyms=()
+for bin in "${bins[@]}"; do
+  t=$(basename "$(dirname "$(dirname "$bin")")")
+  [[ $t == *-apple-darwin ]] || t=$(rustc -vV | sed -n 's/^host: //p')
+  dsym="$OUT/Worship-Badi-$VERSION-$t.dSYM"
+  rm -rf "$dsym"
+  cp -RL "$bin.dSYM" "$dsym"
+  dsyms+=("$dsym")
+done
 
 # --- 2. Assemble the .app -------------------------------------------------------------------
 step "Assembling $APP"
@@ -168,6 +180,7 @@ cat <<EOF
  $NAME $VERSION ($BUILD_NUMBER)
  App           $APP
  Disk image    $DMG ($(du -h "$DMG" | cut -f1 | tr -d ' '))
+ Debug files   ${dsyms[*]}
  Architectures $(lipo -archs "$APP/Contents/MacOS/$EXE")
  Bundle id     $BUNDLE_ID
  Min macOS     $MIN_MACOS
