@@ -747,13 +747,13 @@ _version: 2
   ko: "자동 백업"
   id: "Cadangan otomatis"
 
-"Once a day, at launch or while Worship Badi is open, a backup goes into the folder below.":
-  en: "Once a day, at launch or while Worship Badi is open, a backup goes into the folder below."
-  fil: "Isang beses sa isang araw, sa pagbukas o habang bukas ang Worship Badi, may backup na mapupunta sa folder sa ibaba."
-  es: "Una vez al día, al abrir Worship Badi o mientras está abierto, se guarda una copia en la carpeta de abajo."
-  pt-BR: "Uma vez por dia, ao abrir o Worship Badi ou enquanto ele estiver aberto, um backup vai para a pasta abaixo."
-  ko: "하루에 한 번, Worship Badi를 실행할 때나 열려 있는 동안 아래 폴더에 백업이 저장됩니다."
-  id: "Sekali sehari, saat dibuka atau selama Worship Badi terbuka, cadangan disimpan ke folder di bawah."
+"Once a day, at launch or while Worship Badi is open, a backup of the library goes into the folder below. Media files are copied once into its \"Worship Badi backup media\" folder, which the backups share.":
+  en: "Once a day, at launch or while Worship Badi is open, a backup of the library goes into the folder below. Media files are copied once into its \"Worship Badi backup media\" folder, which the backups share."
+  fil: "Isang beses sa isang araw, sa pagbukas o habang bukas ang Worship Badi, may backup ng library na mapupunta sa folder sa ibaba. Isang beses lang kinokopya ang mga media file sa folder nitong \"Worship Badi backup media\", na pinaghahatian ng mga backup."
+  es: "Una vez al día, al abrir Worship Badi o mientras está abierto, se guarda una copia de la biblioteca en la carpeta de abajo. Los archivos multimedia se copian una sola vez en su carpeta \"Worship Badi backup media\", que comparten las copias."
+  pt-BR: "Uma vez por dia, ao abrir o Worship Badi ou enquanto ele estiver aberto, um backup da biblioteca vai para a pasta abaixo. Os arquivos de mídia são copiados uma só vez para a pasta \"Worship Badi backup media\" dentro dela, compartilhada pelos backups."
+  ko: "하루에 한 번, Worship Badi를 실행할 때나 열려 있는 동안 아래 폴더에 라이브러리 백업이 저장됩니다. 미디어 파일은 백업들이 함께 쓰는 그 안의 \"Worship Badi backup media\" 폴더에 한 번만 복사됩니다."
+  id: "Sekali sehari, saat dibuka atau selama Worship Badi terbuka, cadangan pustaka disimpan ke folder di bawah. File media disalin sekali saja ke folder \"Worship Badi backup media\" di dalamnya, yang dipakai bersama oleh semua cadangan."
 
 "No folder chosen":
   en: "No folder chosen"
@@ -795,13 +795,13 @@ _version: 2
   ko: "최근 백업 보관 수"
   id: "Simpan yang terakhir"
 
-"Older automatic backups in the folder are deleted. Other files there are never touched.":
-  en: "Older automatic backups in the folder are deleted. Other files there are never touched."
-  fil: "Dine-delete ang mas lumang awtomatikong backup sa folder. Hindi kailanman ginagalaw ang ibang file doon."
-  es: "Las copias automáticas más antiguas de la carpeta se eliminan. Los demás archivos nunca se tocan."
-  pt-BR: "Os backups automáticos mais antigos na pasta são apagados. Outros arquivos nunca são tocados."
-  ko: "폴더의 오래된 자동 백업은 삭제됩니다. 다른 파일은 절대 건드리지 않습니다."
-  id: "Cadangan otomatis yang lebih lama di folder dihapus. File lain di sana tidak pernah disentuh."
+"Older automatic backups in the folder are deleted, and media files no kept backup uses. Other files there are never touched.":
+  en: "Older automatic backups in the folder are deleted, and media files no kept backup uses. Other files there are never touched."
+  fil: "Dine-delete ang mas lumang awtomatikong backup sa folder, pati ang mga media file na hindi na ginagamit ng natitirang backup. Hindi kailanman ginagalaw ang ibang file doon."
+  es: "Las copias automáticas más antiguas de la carpeta se eliminan, y también los archivos multimedia que ya no usa ninguna copia conservada. Los demás archivos nunca se tocan."
+  pt-BR: "Os backups automáticos mais antigos na pasta são apagados, junto com os arquivos de mídia que nenhum backup mantido usa. Outros arquivos nunca são tocados."
+  ko: "폴더의 오래된 자동 백업은 삭제되며, 남은 백업이 쓰지 않는 미디어 파일도 함께 삭제됩니다. 다른 파일은 절대 건드리지 않습니다."
+  id: "Cadangan otomatis yang lebih lama di folder dihapus, begitu juga file media yang tidak dipakai lagi oleh cadangan yang disimpan. File lain di sana tidak pernah disentuh."
 
 "Automatic backups to keep":
   en: "Automatic backups to keep"

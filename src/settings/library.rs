@@ -137,7 +137,8 @@ fn auto_backup_rows(keep: &Entity<InputState>, cx: &App) -> Div {
         [
             setting_row(
                 t!("Automatic backups"),
-                t!("Once a day, at launch or while Worship Badi is open, a backup goes into the folder below."),
+                t!("Once a day, at launch or while Worship Badi is open, a backup of the library goes into the folder \
+                    below. Media files are copied once into its \"Worship Badi backup media\" folder, which the backups share."),
                 Switch::new("auto-backup").checked(settings.on).accessibility_label(t!("Automatic backups")).on_click(
                     |on: &bool, window, cx| {
                         let db = library(cx).0;
@@ -175,7 +176,8 @@ fn auto_backup_rows(keep: &Entity<InputState>, cx: &App) -> Div {
             .into_any_element(),
             setting_row(
                 t!("Keep the last"),
-                t!("Older automatic backups in the folder are deleted. Other files there are never touched."),
+                t!("Older automatic backups in the folder are deleted, and media files no kept backup uses. Other files \
+                    there are never touched."),
                 div().w(px(120.)).child(NumberInput::new(keep).small().accessibility_label(t!("Automatic backups to keep"))),
                 cx,
             )

@@ -765,3 +765,21 @@ fn perf_package_video() {
     );
     assert_eq!((summary.themes_reused, summary.media), (1, 0));
 }
+
+/// The daily automatic backup of the 3,000-song library with a 100 MB video in its media folder, after the first
+/// one: before, each rewrote the whole media folder into its zip; now media is copied once beside the zips.
+#[test]
+#[ignore]
+fn perf_backup_auto() {
+    use crate::backup::Snapshot;
+    calibrate("backup_auto");
+    let dir = TempDir::new("backup-auto");
+    let FileLibrary { db, path, .. } = file_library(&dir.0);
+    std::fs::write(db.media_dir().join("loop.mp4"), vec![7u8; 100 << 20]).unwrap();
+    let folder = dir.0.join("backups");
+    std::fs::create_dir_all(&folder).unwrap();
+    let snapshot = || Snapshot::take_file(&path, db.media_dir()).unwrap();
+    snapshot().write_auto(&folder, 10).unwrap();
+    let zip = measure("backup_auto_media_100mb", "ms", snapshot, |s| s.write_auto(&folder, 10).unwrap());
+    assert!(zip.is_file());
+}
