@@ -17,7 +17,7 @@
 .timer-target:empty { display: none; }
 /* Small and out of the way: under the time, never beside Start. */
 .reset { min-height: 48px; margin-left: -14px; padding: 0 14px; background: none; color: var(--dim); font-size: 15px; font-weight: 600; }
-.go { flex: none; align-self: center; width: 116px; height: 72px; font-size: 22px; font-weight: 700; background: var(--accent); color: #fff; }
+.go { flex: none; align-self: center; width: 116px; height: 72px; font-size: 22px; font-weight: 700; background: var(--accent); color: var(--on-accent); }
 .timer.running .go { background: var(--text); color: var(--bg); }
 
 .stage-now { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; padding: 10px 10px 10px 14px; border-radius: 14px; background: var(--panel); }
@@ -61,7 +61,7 @@
 .message-pick .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .message-pick .detail { color: var(--dim); font-size: 13px; max-height: 2.6em; overflow: hidden; }
 .message-pick .tag { flex: none; color: var(--live); }
-.message.up .message-pick { border-color: var(--live); background: #3b1229; }
+.message.up .message-pick { border-color: var(--live); background: var(--live-bg); }
 .fill { margin: 6px 0 0; }
 .wide { width: 100%; }
 

@@ -3,9 +3,9 @@
 .now-head { display: flex; align-items: center; gap: 8px; min-height: 22px; }
 .now-title { flex: 1; min-width: 0; color: var(--dim); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .badge { flex: none; padding: 1px 8px; border-radius: 6px; font-size: 12px; font-weight: 800; }
-.badge.black { background: #525252; color: #fff; }
-.badge.logo { background: #2563eb; color: #fff; }
-.badge.cleared { background: var(--cue); color: #000; }
+.badge.black { background: var(--badge-black); color: var(--on-accent); }
+.badge.logo { background: var(--badge-logo); color: var(--on-accent); }
+.badge.cleared { background: var(--cue); color: var(--on-cue); }
 .now-text { margin-top: 4px; font-size: 20px; font-weight: 600; white-space: pre-line; max-height: 2.6em; overflow: hidden; }
 .now-text:empty::before { content: "\2014"; color: var(--dim); }
 .up-next { display: flex; gap: 8px; margin-top: 10px; color: var(--dim); font-size: 13px; }
@@ -35,7 +35,7 @@
   max-width: 5.5em;
   padding: 2px 6px;
   border-radius: 6px;
-  background: #262626;
+  background: var(--raised);
   color: var(--dim);
   font-size: 12px;
   font-weight: 700;
@@ -47,5 +47,5 @@
 .slide .tag { flex: none; align-self: center; }
 .slide.cue { border-color: var(--cue); border-style: dashed; }
 .slide.cue .tag { color: var(--cue); }
-.slide.live { border-color: var(--live); border-style: solid; background: #3b1229; }
+.slide.live { border-color: var(--live); border-style: solid; background: var(--live-bg); }
 .slide.live .tag { color: var(--live); }

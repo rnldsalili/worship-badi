@@ -21,8 +21,8 @@
 .find input::-webkit-search-cancel-button { display: none; }
 .find .clear { position: absolute; top: 2px; right: 2px; width: 48px; padding: 0; background: none; color: var(--dim); font-size: 26px; }
 .actions { display: flex; gap: 8px; margin-top: 12px; }
-.actions .act { flex: 1; font-weight: 700; background: #262626; }
-.actions .act.show { background: var(--accent); color: #fff; }
+.actions .act { flex: 1; font-weight: 700; background: var(--raised); }
+.actions .act.show { background: var(--accent); color: var(--on-accent); }
 
 .bible-head { flex: none; display: flex; gap: 8px; margin-bottom: 10px; }
 .bible-head .translation { flex: 1; min-width: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -35,7 +35,7 @@
 .grid.numbers { grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); }
 .grid .cell { padding: 0 4px; font-size: 15px; font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; }
 .grid.books .cell { min-height: 52px; }
-.grid .cell.current { background: var(--accent); color: #fff; }
+.grid .cell.current { background: var(--accent); color: var(--on-accent); }
 .row { display: block; width: 100%; margin-bottom: 6px; text-align: left; font-weight: 600; }
 .row.current { border: 2px solid var(--accent); }
 
