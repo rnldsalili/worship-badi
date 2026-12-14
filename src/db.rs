@@ -207,6 +207,22 @@ pub struct Db {
     song_writes: std::cell::Cell<u64>,
 }
 
+/// The `user_version` this version leaves a library at: 1, plus one per migration. A library at a
+/// higher one was saved by a newer version and is refused (`NewerLibrary`).
+pub const SCHEMA_VERSION: i32 = 1;
+
+/// The library's schema is newer than `SCHEMA_VERSION`: opening it is refused before anything is written.
+#[derive(Debug)]
+pub struct NewerLibrary(pub i32);
+
+impl std::fmt::Display for NewerLibrary {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "the library's schema version {} is newer than this app's {SCHEMA_VERSION}", self.0)
+    }
+}
+
+impl std::error::Error for NewerLibrary {}
+
 /// The first release's whole schema, run in a transaction with the theme seeding (see `init`).
 /// Never edited once shipped: a change is a migration after it, `MIGRATE_V2` first.
 const SCHEMA_V1: &str = "
@@ -459,10 +475,14 @@ impl Db {
     }
 
     fn init(conn: Connection, media: PathBuf) -> Result<Db> {
+        // First: switching to WAL below writes to the file, and a newer version's library stays untouched.
+        let version: i32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if version > SCHEMA_VERSION {
+            return Err(NewerLibrary(version).into());
+        }
         conn.pragma_update(None, "foreign_keys", true)?;
         // Returns the resulting mode ("memory" for in-memory dbs), so it must be queried.
         conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
-        let version: i32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
         if version == 0 {
             let tx = conn.unchecked_transaction()?;
             tx.execute_batch(SCHEMA_V1)?;
@@ -480,8 +500,8 @@ impl Db {
             }
             tx.commit()?;
         }
-        // Migrations go here in order, each `if version < n { conn.execute_batch(MIGRATE_Vn)?; }`:
-        // a new library runs them too, on top of `SCHEMA_V1`.
+        // Migrations go here in order, each `if version < n { conn.execute_batch(MIGRATE_Vn)?; }`, and
+        // `SCHEMA_VERSION` becomes the last n: a new library runs them too, on top of `SCHEMA_V1`.
         Ok(Db { conn, media, song_writes: Default::default() })
     }
 
@@ -1468,7 +1488,8 @@ mod tests {
         let path = std::env::temp_dir().join(format!("worship-badi-new-test-{}.db", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let db = Db::open(&path)?;
-        assert_eq!(db.schema_version()?, 1);
+        // A forgotten `SCHEMA_VERSION` bump fails here, not by refusing every library a migration made.
+        assert_eq!(db.schema_version()?, SCHEMA_VERSION);
         let themes = db.themes()?;
         let names: Vec<&str> = themes.iter().map(|t| t.name.as_str()).collect();
         assert_eq!(names, ["Default", "Lower third", "Light"]);
@@ -1482,7 +1503,7 @@ mod tests {
         drop(db);
         // Reopening is a no-op: nothing is seeded again and the songs are still there.
         let db = Db::open(&path)?;
-        assert_eq!((db.themes()?.len(), db.search_songs("")?.len(), db.schema_version()?), (3, 1, 1));
+        assert_eq!((db.themes()?.len(), db.search_songs("")?.len(), db.schema_version()?), (3, 1, SCHEMA_VERSION));
         assert_eq!(db.media, path.parent().unwrap().join("media"));
         drop(db);
         for ext in ["", "-wal", "-shm"] {
@@ -2253,6 +2274,22 @@ mod tests {
         db.set_setting("theme", "dark")?;
         db.set_setting("theme", "light")?;
         assert_eq!(db.setting("theme")?.as_deref(), Some("light"));
+        Ok(())
+    }
+
+    #[test]
+    fn refuses_a_newer_library_without_touching_it() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("worship-badi-newer-test-{}", std::process::id()));
+        let path = dir.join("library.db");
+        std::fs::create_dir_all(&dir)?;
+        // A rollback journal, as in a backup's copy: switching it to WAL before the check would change the file.
+        let newer = format!("CREATE TABLE songs (id INTEGER PRIMARY KEY); PRAGMA user_version = {};", SCHEMA_VERSION + 1);
+        Connection::open(&path)?.execute_batch(&newer)?;
+        let before = std::fs::read(&path)?;
+        let err = Db::open(&path).err().expect("refused");
+        assert!(matches!(err.downcast_ref::<NewerLibrary>(), Some(NewerLibrary(v)) if *v == SCHEMA_VERSION + 1), "{err:#}");
+        assert_eq!(std::fs::read(&path)?, before);
+        std::fs::remove_dir_all(dir)?;
         Ok(())
     }
 
