@@ -458,11 +458,13 @@ fn background_video(live: &Live) -> Option<(&std::path::Path, u64, bool)> {
 /// (black round a letterboxed picture, black while a PDF page renders), so the background isn't
 /// built. Its video plays on undrawn (`video::keep`), as under Black, so it is where it should be
 /// when the media goes.
-fn under_media(live: &Live, window: &mut Window, cx: &mut App) -> bool {
+fn under_media(live: &Live, motion: Motion, window: &mut Window, cx: &mut App) -> bool {
     if live.media.is_none() {
         return false;
     }
-    if let Some((path, take, repeat)) = background_video(live) {
+    if motion.plays()
+        && let Some((path, take, repeat)) = background_video(live)
+    {
         crate::video::keep(path, take, repeat, window, cx);
     }
     true
@@ -513,9 +515,9 @@ fn media_change<'a>(
 }
 
 /// `render_background` of `theme`, or plain black for None.
-fn render_backdrop(theme: Option<&Theme>, window: &mut Window, cx: &mut App) -> Div {
+fn render_backdrop(theme: Option<&Theme>, motion: Motion, window: &mut Window, cx: &mut App) -> Div {
     match theme {
-        Some(theme) => render_background(theme, window, cx),
+        Some(theme) => render_background(theme, motion, window, cx),
         None => div().size_full().bg(black()),
     }
 }
@@ -594,12 +596,12 @@ impl OutputView {
             // A clear look's background never changes (`Look::apply`), so it never fades either.
             _ if self.clear => root,
             // Media at rest hides the background, fading or not; while it comes or goes, it shows.
-            _ if self.prev_media.is_none() && under_media(&self.shown, window, cx) => root,
-            None => root.child(layer(render_backdrop(shown_bg.as_deref(), window, cx))),
+            _ if self.prev_media.is_none() && under_media(&self.shown, Motion::Full, window, cx) => root,
+            None => root.child(layer(render_backdrop(shown_bg.as_deref(), Motion::Full, window, cx))),
             Some((old, _)) => {
-                let new_bg = layer(render_backdrop(shown_bg.as_deref(), window, cx));
+                let new_bg = layer(render_backdrop(shown_bg.as_deref(), Motion::Full, window, cx));
                 let fade = ease_in_out(bg_t);
-                let old_bg = layer(render_backdrop(old.as_deref(), window, cx));
+                let old_bg = layer(render_backdrop(old.as_deref(), Motion::Full, window, cx));
                 if !video(&shown_bg) {
                     root.child(old_bg).child(new_bg.opacity(fade))
                 } else if !video(old) {
@@ -626,8 +628,8 @@ impl OutputView {
         let mut root = root;
         for (sheet, opacity) in sheets {
             let drawn = match sheet {
-                Sheet::Media(m) => media::render(m, size, window, cx),
-                Sheet::Backdrop => render_backdrop(shown_bg.as_deref(), window, cx),
+                Sheet::Media(m) => media::render(m, size, Motion::Full, window, cx),
+                Sheet::Backdrop => render_backdrop(shown_bg.as_deref(), Motion::Full, window, cx),
                 Sheet::Black => div().size_full().bg(black()),
             };
             root = root.child(layer(drawn).opacity(opacity));
@@ -827,21 +829,62 @@ impl ByHand {
 /// Caption and footer line height.
 const LINE_HEIGHT: f32 = 1.2;
 
+/// How a slide draws its videos.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Motion {
+    /// They play: outputs, the stage display, editors.
+    Full,
+    /// They play at about 15 frames a second (`PREVIEW_EVERY`): the operator's LIVE preview.
+    Preview,
+    /// Each shows its first frame (`media::poster`), but a media video's own take, cued paused on its first frame so
+    /// Go starts it at once, is drawn as it is: NEXT.
+    Next,
+    /// Each shows its first frame: thumbnails. No player is opened for them.
+    Still,
+}
+
+/// How often the LIVE preview's video is redrawn: about 15 frames a second, as Windows and Linux redraw small copies.
+const PREVIEW_EVERY: Duration = Duration::from_millis(66);
+
+impl Motion {
+    /// Its videos play (or are kept playing under Black or media).
+    fn plays(self) -> bool {
+        matches!(self, Motion::Full | Motion::Preview)
+    }
+
+    /// How often a playing video is redrawn at most.
+    pub fn every(self) -> Duration {
+        if self == Motion::Preview { PREVIEW_EVERY } else { Duration::ZERO }
+    }
+
+    /// Whether a video's showing `take` shows its poster rather than its player.
+    pub fn still(self, take: u64) -> bool {
+        self == Motion::Still || (self == Motion::Next && take == 0)
+    }
+}
+
 /// A whole slide (background, media, text, overlay, message, captions and the black overlay) sized to fit `size`.
 /// Everything is a proportion of `size`, so the operator's small previews look exactly like the
 /// output. Thumbnails and NEXT pass slides with no layers.
 pub fn render_slide(live: &Live, size: Size<Pixels>, window: &mut Window, cx: &mut App) -> Div {
+    render_slide_as(live, size, Motion::Full, window, cx)
+}
+
+/// `render_slide` with its videos drawn as `motion` says.
+pub fn render_slide_as(live: &Live, size: Size<Pixels>, motion: Motion, window: &mut Window, cx: &mut App) -> Div {
     let slide = div().size_full().relative().overflow_hidden();
     // Black covers it all: only black is built, and its videos play on, as on the output.
     if live.black {
-        keep_videos(live, window, cx);
+        if motion.plays() {
+            keep_videos(live, window, cx);
+        }
         return slide.child(div().absolute().inset_0().bg(black()));
     }
     slide
-        .when(!under_media(live, window, cx), |d| {
-            d.child(render_backdrop(backdrop(live).as_deref(), window, cx).absolute().inset_0())
+        .when(!under_media(live, motion, window, cx), |d| {
+            d.child(render_backdrop(backdrop(live).as_deref(), motion, window, cx).absolute().inset_0())
         })
-        .children(live.media.as_ref().map(|m| media::render(m, size, window, cx).absolute().inset_0()))
+        .children(live.media.as_ref().map(|m| media::render(m, size, motion, window, cx).absolute().inset_0()))
         .child(render_text(live, size, window).absolute().inset_0())
         .when(!live.test_pattern, |d| {
             let overlay = live.layers.overlay.as_ref().map(|o| layers::render_overlay(o, size));
@@ -864,18 +907,20 @@ pub fn render_transition(old: &Live, new: &Live, t: f32, size: Size<Pixels>, win
         .size_full()
         .relative()
         .overflow_hidden()
-        .child(render_backdrop(backdrop(new).as_deref(), window, cx).absolute().inset_0())
+        .child(render_backdrop(backdrop(new).as_deref(), Motion::Full, window, cx).absolute().inset_0())
         .child(render_text_at(old, size, window, leaving).absolute().inset_0())
         .child(render_text_at(new, size, window, Moment::arriving(style, t, held.map(f32::from))).absolute().inset_0())
 }
 
-/// The theme's background colour, image or video (scaled to cover, cropped) and its dim.
-pub fn render_background(theme: &Theme, window: &mut Window, cx: &mut App) -> Div {
+/// The theme's background colour, image or video (scaled to cover, cropped; drawn as `motion` says) and its dim.
+pub fn render_background(theme: &Theme, motion: Motion, window: &mut Window, cx: &mut App) -> Div {
     let base = div().size_full().relative().overflow_hidden();
     let media = match &theme.background {
         Background::Color(color) => return base.bg(Hsla::from(rgb(*color))),
         Background::Image(path) => media::picture(path.clone(), ObjectFit::Cover).into_any_element(),
-        Background::Video(path) => crate::video::video_layer(path, window, cx),
+        Background::Video(path) if motion.still(0) => media::poster(path, ObjectFit::Cover, window, cx),
+        Background::Video(path) if motion == Motion::Full => crate::video::video_layer(path, window, cx),
+        Background::Video(path) => crate::video::media_video(path, 0, true, ObjectFit::Cover, motion.every(), window, cx),
     };
     base.bg(black())
         .child(div().absolute().inset_0().child(media))
@@ -1337,7 +1382,7 @@ pub fn render_test_pattern(size: Size<Pixels>) -> Div {
 #[cfg(test)]
 mod tests {
     use super::{
-        Live, Moment, OutputView, Pose, effect_copies, faded_copy, fades, fit_font, footer_room, fraction, holds,
+        Live, Moment, Motion, OutputView, Pose, effect_copies, faded_copy, fades, fit_font, footer_room, fraction, holds,
         line_progress, media_change, motion, plain_text, sound, transition, videos,
     };
     use crate::theme::{Background, Outline, Shadow, Theme, TransitionStyle};
@@ -1916,6 +1961,17 @@ mod tests {
         assert_eq!(fades(&slide("one", bare.clone()), &slide("one", Layers::default())), (false, true));
         // The next slide under a message fades the text as before.
         assert_eq!(fades(&slide("one", shown.clone()), &slide("two", shown)), (true, false));
+    }
+
+    #[test]
+    fn only_outputs_and_live_play_videos_and_thumbnails_open_no_player() {
+        // Outputs, the stage and editors play at the video's rate; the LIVE preview at about 15 fps.
+        assert!(Motion::Full.plays() && Motion::Full.every().is_zero() && !Motion::Full.still(0));
+        assert!(Motion::Preview.plays() && Motion::Preview.every() >= Duration::from_millis(60) && !Motion::Preview.still(0));
+        // Thumbnails show a still of every video, a media video's own take too; nothing under them is kept playing.
+        assert!(!Motion::Still.plays() && Motion::Still.still(0) && Motion::Still.still(7));
+        // NEXT shows stills, but draws the cued take as it is: opened paused on its first frame, so Go starts it at once.
+        assert!(!Motion::Next.plays() && Motion::Next.still(0) && !Motion::Next.still(7));
     }
 
     #[test]

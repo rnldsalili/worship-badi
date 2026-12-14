@@ -41,10 +41,11 @@ crc32fast = "1.5.6"
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSResponder", "NSView", "NSWindow", "NSScreen"] }
 raw-window-handle = "0.6.2"
-# Video backgrounds (src/video.rs): AVFoundation decodes, GPUI draws the CVPixelBuffers.
+# Video backgrounds (src/video.rs): AVFoundation decodes, GPUI draws the CVPixelBuffers; an AVAssetImageGenerator
+# makes the stills thumbnails and NEXT show.
 # NSDateFormatter gives the stage display's clock the user's locale and time zone.
 objc2 = "0.6.5"
-objc2-av-foundation = { version = "0.3.2", default-features = false, features = ["std", "AVAsset", "AVAsynchronousKeyValueLoading", "AVPlayer", "AVPlayerItem", "AVPlayerItemOutput", "block2", "objc2-core-media", "objc2-core-video"] }
+objc2-av-foundation = { version = "0.3.2", default-features = false, features = ["std", "AVAsset", "AVAssetImageGenerator", "AVAsynchronousKeyValueLoading", "AVPlayer", "AVPlayerItem", "AVPlayerItemOutput", "block2", "objc2-core-foundation", "objc2-core-graphics", "objc2-core-media", "objc2-core-video"] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "block2", "CFDate", "CFRunLoop"] }
 # Already in the tree via objc2-av-foundation: a window tweak waits for the next run loop turn (src/platform/macos.rs `later`).
 block2 = "0.6.2"

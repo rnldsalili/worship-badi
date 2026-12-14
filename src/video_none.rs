@@ -3,15 +3,29 @@
 use anyhow::{Result, bail};
 use gpui_kit::*;
 use std::path::Path;
+use std::time::Duration;
 
 /// Black, where a video background would play.
 pub fn video_layer(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement {
-    media_video(path, 0, true, ObjectFit::Cover, window, cx)
+    media_video(path, 0, true, ObjectFit::Cover, Duration::ZERO, window, cx)
 }
 
 /// Black, where a media-bin video would play.
-pub fn media_video(_path: &Path, _take: u64, _repeat: bool, _fit: ObjectFit, _window: &mut Window, _cx: &mut App) -> AnyElement {
+pub fn media_video(
+    _path: &Path,
+    _take: u64,
+    _repeat: bool,
+    _fit: ObjectFit,
+    _every: Duration,
+    _window: &mut Window,
+    _cx: &mut App,
+) -> AnyElement {
     div().size_full().bg(black()).into_any_element()
+}
+
+/// No stills here: thumbnails and NEXT draw the video, black.
+pub fn poster(_path: &Path, _fit: (u32, u32)) -> Result<image::RgbaImage> {
+    bail!("stills of videos aren't made on this system")
 }
 
 /// Nothing plays, so there is nothing to keep playing under Black.

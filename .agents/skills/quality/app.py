@@ -866,8 +866,8 @@ class Run:
         # Pieces of the errors.log lines this scenario causes on purpose; any other new line fails it.
         self.expected_log: list[str] = []
 
-    def start(self, seed: str = '') -> App:
-        self.app = App.start(self.dir, seed=seed, exe=self.exe)
+    def start(self, seed: str = '', front: bool = False) -> App:
+        self.app = App.start(self.dir, seed=seed, exe=self.exe, front=front)
         return self.app
 
     def do(self, *lines: str, wait: dict | None = None, allow_bad: bool = False, **expect) -> dict:
@@ -976,6 +976,21 @@ def s_pane_redraws(t: Run) -> None:
     after = t.do('action/operator::ToggleClearBackground', hide_background=True)
     drawn = counted(before, after)
     t.check(drawn['toolbar'] > 0 and drawn['center'] == 0, f'a layer redrew the centre or left the toolbar: {drawn}')
+
+
+def s_video_stills(t: Run) -> None:
+    """A video background in the grid view (docs/features/media.md, stills): the thumbnails and NEXT show a still, so
+    the centre never redraws for the video, and the LIVE preview plays at about 15 frames a second. Comes to the front
+    (takes the keyboard): macOS draws no covered operator window, so behind it nothing would redraw either way."""
+    app = t.start('window,songs,video,grid', front=True)
+    t.do('output', wait={'outputs_open': 1})
+    t.do('song/Amazing Grace', 'next', live_ix=0)
+    time.sleep(1.5)  # the still is made off the main thread and drawn
+    before = app.state()
+    time.sleep(2.0)
+    drawn = counted(before, app.state())
+    t.check(drawn['center'] == 0, f'the grid redrew for the video: {drawn}')
+    t.check(10 <= drawn['preview'] <= 40, f'the LIVE preview did not play at about 15 fps (30 frames in 2 s): {drawn}')
 
 
 def s_song_use(t: Run) -> None:
@@ -1632,7 +1647,7 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,

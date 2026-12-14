@@ -8,10 +8,13 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{AllocAnyThread, MainThreadMarker, msg_send};
 use objc2_av_foundation::{
-    AVAsynchronousKeyValueLoading, AVKeyValueStatus, AVPlayerItem, AVPlayerItemStatus, AVPlayerItemVideoOutput,
+    AVAssetImageGenerator, AVAsynchronousKeyValueLoading, AVKeyValueStatus, AVPlayerItem, AVPlayerItemStatus, AVPlayerItemVideoOutput,
     AVQueuePlayer, AVURLAsset,
 };
-use objc2_core_foundation::{CFRetained, CFString};
+use objc2_core_foundation::{CFRetained, CFString, CGPoint, CGRect, CGSize};
+use objc2_core_graphics::{
+    CGBitmapContextCreate, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo, CGImageByteOrderInfo, kCGColorSpaceSRGB,
+};
 use objc2_core_video::{
     CVPixelBuffer, kCVPixelBufferIOSurfacePropertiesKey, kCVPixelBufferMetalCompatibilityKey,
     kCVPixelBufferPixelFormatTypeKey, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
@@ -42,15 +45,24 @@ const KEEP_ALIVE: Duration = Duration::from_secs(1);
 /// Black until the first frame is decoded, and black if the file can't be played.
 /// Players nobody has drawn for a few seconds are stopped and dropped.
 pub fn video_layer(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement {
-    media_video(path, 0, true, ObjectFit::Cover, window, cx)
+    media_video(path, 0, true, ObjectFit::Cover, Duration::ZERO, window, cx)
 }
 
 /// `video_layer` for one showing of a media-bin video: `take` names the showing (0 = the shared,
 /// muted background player), so the output and the LIVE preview share its player while a new
 /// showing starts over. `repeat` plays it again at its end, else it holds its last frame. It is
-/// muted unless `set_sound` names it.
-pub fn media_video(path: &Path, take: u64, repeat: bool, fit: ObjectFit, window: &mut Window, cx: &mut App) -> AnyElement {
-    let frame = current_frame(path, take, repeat, Duration::ZERO, window, cx);
+/// muted unless `set_sound` names it. The view is redrawn for a new frame no more often than `every` (0: each
+/// frame, at the refresh it is due at).
+pub fn media_video(
+    path: &Path,
+    take: u64,
+    repeat: bool,
+    fit: ObjectFit,
+    every: Duration,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let frame = current_frame(path, take, repeat, every, true, window, cx);
     div()
         .size_full()
         .overflow_hidden()
@@ -64,7 +76,7 @@ pub fn media_video(path: &Path, take: u64, repeat: bool, fit: ObjectFit, window:
 /// again; a silent looping background (take 0) that no view drew for `HOLD` pauses instead, and plays
 /// on from there when one does. The view is redrawn about once a second, not at the frame rate.
 pub fn keep(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: &mut App) {
-    current_frame(path, take, repeat, KEEP_ALIVE, window, cx);
+    current_frame(path, take, repeat, KEEP_ALIVE, false, window, cx);
 }
 
 /// `path`'s showing `take` goes live: it plays from its first frame, where it was opened paused (for
@@ -126,17 +138,53 @@ pub fn length_ms(path: &Path) -> Result<u64> {
     Ok(ms.max(0.) as u64)
 }
 
+/// The video's first frame, as large as fits `fit` (px), its shape kept and turned as the file says: the still
+/// thumbnails and NEXT show. Blocks while it decodes: run it off the main thread.
+pub fn poster(path: &Path, fit: (u32, u32)) -> Result<image::RgbaImage> {
+    let url = NSURL::fileURLWithPath(&NSString::from_str(path.to_str().context("path isn't UTF-8")?));
+    // SAFETY: an AVURLAsset and its image generator may be used on any thread; the copy blocks, which is why this
+    // runs off the main thread. The time is a copy of the duration (valid timescale and flags) at 0, as in `seek`.
+    let image = unsafe {
+        let asset = AVURLAsset::URLAssetWithURL_options(&url, None);
+        let generator = AVAssetImageGenerator::assetImageGeneratorWithAsset(&asset);
+        generator.setAppliesPreferredTrackTransform(true);
+        generator.setMaximumSize(CGSize::new(f64::from(fit.0), f64::from(fit.1)));
+        let mut start = asset.duration();
+        start.value = 0;
+        // Its replacement only calls back; this runs off the main thread already.
+        #[allow(deprecated)]
+        let image = generator.copyCGImageAtTime_actualTime_error(start, std::ptr::null_mut());
+        image.map_err(|e| anyhow::anyhow!(describe(Some(e))))?
+    };
+    let (w, h) = (CGImage::width(Some(&image)), CGImage::height(Some(&image)));
+    let mut pixels = vec![0u8; w * h * 4];
+    // SAFETY: kCGColorSpaceSRGB is an immutable static CFString.
+    let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }));
+    // RGBA bytes in memory, as `image` wants them; a video frame is opaque, so premultiplied is plain.
+    let info = CGImageAlphaInfo::PremultipliedLast.0 | CGImageByteOrderInfo::Order32Big.0;
+    {
+        // SAFETY: `pixels` holds h rows of w * 4 bytes and outlives the context, dropped at the end of this block.
+        let cg = unsafe { CGBitmapContextCreate(pixels.as_mut_ptr().cast(), w, h, 8, w * 4, space.as_deref(), info) }
+            .context("can't make a bitmap to draw in")?;
+        let all = CGRect::new(CGPoint::new(0., 0.), CGSize::new(w as f64, h as f64));
+        CGContext::draw_image(Some(&cg), all, Some(&image));
+    }
+    image::RgbaImage::from_raw(w as u32, h as u32, pixels).context("bitmap of the wrong size")
+}
+
 fn canonical(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// The newest frame of the shared player for `path` and `take`, opening it if needed. The calling view
-/// is redrawn when the next frame is due, but no sooner than `soonest`.
+/// is redrawn when the next frame is due, but no sooner than `soonest`. `drawn`: the view draws it, rather than
+/// only keeping it (`keep`).
 fn current_frame(
     path: &Path,
     take: u64,
     repeat: bool,
     soonest: Duration,
+    drawn: bool,
     window: &mut Window,
     cx: &mut App,
 ) -> Option<CFRetained<CVPixelBuffer>> {
@@ -149,7 +197,7 @@ fn current_frame(
     player.repeat = repeat;
     player.set_muted(!loud);
     // A silent looping background nobody draws (Black, a picture over it) pauses; drawn, it plays on.
-    if soonest.is_zero() {
+    if drawn {
         if entry.hold.drawn(entry.drawn) {
             player.play();
         }
@@ -165,8 +213,9 @@ fn current_frame(
     let view = (window.window_handle().window_id(), window.current_view());
     players.shown.insert(view.0, Instant::now());
     // Drawn and playing: the window's own frames look for the next video frame (`watch`), so it is drawn at the
-    // refresh it is due at, and the view wakes once per video frame with no timer in between.
-    let watched = soonest.is_zero() && !player.paused && !player.ended;
+    // refresh it is due at, and the view wakes once per video frame with no timer in between. One drawn no more
+    // often than `soonest` (the LIVE preview) wakes on a timer instead.
+    let watched = drawn && soonest.is_zero() && !player.paused && !player.ended;
     let wait = player.next_frame_in().max(soonest);
     let frames = player.frames;
     let watch_key = (view, key);
