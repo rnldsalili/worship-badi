@@ -194,20 +194,25 @@ impl Operator {
             None => Ok(vec![]),
         };
         let Some(items) = self.report(items, window, cx) else { return };
-        self.service = items.into_iter().map(|it| self.entry(it)).collect();
+        // Every song item's song in one read, not one per item.
+        let ids: Vec<i64> =
+            items.iter().filter_map(|it| if let Item::Song { song_id, .. } = it.item { Some(song_id) } else { None }).collect();
+        let songs = self.db.songs(&ids).inspect_err(|e| log::error!("{e:#}")).unwrap_or_default();
+        self.service = items.into_iter().map(|it| self.entry(it, &songs)).collect();
         cx.notify();
     }
 
-    fn entry(&self, ServiceItem { id, item, note, planned_minutes }: ServiceItem) -> Entry {
+    /// Item `item` as the service list shows it, its song (if it has one) taken from `songs`.
+    fn entry(&self, ServiceItem { id, item, note, planned_minutes }: ServiceItem, songs: &HashMap<i64, Song>) -> Entry {
         let named = |s: &str, fallback: &str| if s.trim().is_empty() { fallback.to_string() } else { s.to_string() };
         let (mut arrangements, mut translated) = (vec![], false);
         let (label, detail, available) = match &item {
             Item::Song { song_id, title, .. } => {
-                match self.db.song(*song_id).inspect_err(|e| log::error!("{e:#}")).ok().flatten() {
+                match songs.get(song_id) {
                     Some(song) => {
-                        arrangements = song.arrangements.into_iter().map(|(name, _)| name).collect();
+                        arrangements = song.arrangements.iter().map(|(name, _)| name.clone()).collect();
                         translated = !song.translation.trim().is_empty();
-                        (song.title, named(&song.author, &t!("Song")), true)
+                        (song.title.clone(), named(&song.author, &t!("Song")), true)
                     }
                     None => (title.clone(), t!("Song deleted").into(), false),
                 }
@@ -993,8 +998,10 @@ impl Operator {
                         }
                         on_air
                     });
-                    // The live preview and the loaded countdown's thumbnails tick too.
-                    cx.notify();
+                    // `Live` redraws the live preview; the loaded countdown's slides tick too.
+                    if this.countdown() == Some(end) {
+                        this.redraw([Some(&this.panes.center)], cx);
+                    }
                     on_air && Instant::now() < end
                 });
                 if !matches!(ticking, Ok(true)) {
@@ -1980,9 +1987,13 @@ fn upcoming_instead(remembered: Option<i64>, services: &[Service], today: &str) 
 
 /// Today's date in the user's time zone (std has none), as `yyyy-mm-dd`.
 pub(super) fn today_iso() -> String {
+    iso_date(local_day())
+}
+
+/// Today in the user's time zone, as days after 1970-01-01.
+pub(super) fn local_day() -> i64 {
     let now = platform::now();
-    let local = now + platform::utc_offset(now) as f64;
-    iso_date((local / 86_400.).floor() as i64)
+    ((now + platform::utc_offset(now) as f64) / 86_400.).floor() as i64
 }
 
 /// The Gregorian `yyyy-mm-dd` of `days` after 1970-01-01, whatever calendar the user's locale

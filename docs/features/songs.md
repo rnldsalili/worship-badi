@@ -59,7 +59,7 @@ Lyrics → slides, chords, the song editor and search, the copyright footer, and
 - Song records: key, tempo (BPM, 0 = none), tags (comma-separated; `Song::tag_list` splits them), song book and number, alternate title, notes and lines per slide. Notes are operator-only: nothing that builds slides reads them.
 - Search is FTS5 (`songs_fts`, see [data](../agents/data.md#full-text-search)): every word is a prefix, all must match across title, alternate title, author, tags, song book number and lyrics (indexed without chords, so `glo[D]ry` finds "glory"; the translation's words count as lyrics); case and accents ignored. Ranked: title starts with the query, title has every word, the non-lyric fields have every word, lyrics needed; then by title. A blank query lists all; a query with no letters or digits lists none. ↑/↓ and Enter cue a song. The phone remote's Songs tab uses `search_songs_up_to` and `cue_song` too, never the editor ([remote](remote-tabs.md#bible-and-songs-tabs)).
 - The list is virtual (GPUI `list()`, `Operator.song_rows`): only rows in view are built each frame, all measured once per change. **Trap:** whatever replaces `songs` or the *Shown* dates must call `reset_song_rows`, or rows keep a stale count or height. Rows hold a song's id and look it up on click.
-- The list shows each song's key and *Shown <date>* (`last_shown`, from song usage; `show` reads it again only when `record_song_use` adds the day's first use). Tag chips above it (`song_tags`, case-insensitive) filter in `search_songs`: a song must have every chosen tag; a chosen tag that disappears stops filtering. A keystroke or a tag chip runs only `search_songs`; `reload_songs` (tags and *Shown* dates too) is for changed songs.
+- The list shows each song's key and *Shown <date>* (`last_shown`, from song usage; a day's first use sets that one song's label, [usage](#song-usage)). Tag chips above it (`song_tags`, case-insensitive) filter in `search_songs`: a song must have every chosen tag; a chosen tag that disappears stops filtering. A keystroke or a tag chip runs only `search_songs`; `reload_songs` (tags and *Shown* dates too) is for changed songs.
 - Right-click a song row for *Add to service* (added without loading it, [services](services.md#adding-items)), *Edit* and *Delete…* (the editor's confirmation; it clears the loaded song and closes the editor only when they are that song).
 - A song's theme is `theme_id` (None = the default song theme); see [themes](themes.md).
 
@@ -69,7 +69,8 @@ Lyrics → slides, chords, the song editor and search, the copyright footer, and
 
 ## Song usage
 
-- `show()` records a use only when the song is saved (`id != 0`) **and** an output window is open: only what reaches the screen counts.
+- `show()` notes a use only when the song is saved (`id != 0`) **and** an output window is open: only what reaches the screen counts.
+- After the slide, never before it (`note_song_use`): a song already noted today (`ShownToday`, cleared when the local day changes) costs nothing; a new one is written 100 ms later by `record_song_uses`, which also runs at quit, so a use just before quitting still counts.
 - One row per song per local day (`INSERT OR IGNORE`), so two services on one day count once. This is a marked `shortcut:` in `record_song_use`.
 - Settings → Library → Song usage → *Export…* writes `song_usage_csv` (RFC 4180 quoting, CRLF) for the CCLI report.
 

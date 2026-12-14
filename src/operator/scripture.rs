@@ -38,6 +38,7 @@ impl Operator {
                 if input.read(cx).value().trim().is_empty() {
                     self.verse_hits.clear();
                 }
+                self.refresh_hint(cx);
                 cx.notify();
             }
             _ => {}
@@ -45,6 +46,14 @@ impl Operator {
     }
 
     pub(super) fn reload_bibles(&mut self, select: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
+        self.load_bibles(select, window, cx);
+        // Passages in the service become (un)available with their translation.
+        self.refresh_service(window, cx);
+        cx.notify();
+    }
+
+    /// `reload_bibles` without the service's refresh: at launch, before the service is read.
+    pub(super) fn load_bibles(&mut self, select: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
         self.bibles = self.report(self.db.bibles(), window, cx).unwrap_or_default();
         if let Some(id) = select {
             self.bible_ix = self.bibles.iter().position(|b| b.0 == id).unwrap_or(0);
@@ -52,17 +61,19 @@ impl Operator {
         self.bible_ix = self.bible_ix.min(self.bibles.len().saturating_sub(1));
         self.books = match self.bibles.get(self.bible_ix) {
             Some(&(id, _)) => {
-                let saved = self.db.set_setting("bible", &id.to_string());
-                self.report(saved, window, cx);
+                // Written only when it changed: a launch writes nothing.
+                let id_text = id.to_string();
+                if self.db.setting("bible").ok().flatten().as_deref() != Some(id_text.as_str()) {
+                    let saved = self.db.set_setting("bible", &id_text);
+                    self.report(saved, window, cx);
+                }
                 self.report(self.db.books(id), window, cx).unwrap_or_default()
             }
             None => vec![],
         };
         self.browse_book = None;
         self.verse_hits.clear();
-        // Passages in the service become (un)available with their translation.
-        self.refresh_service(window, cx);
-        cx.notify();
+        self.refresh_hint(cx);
     }
 
     pub(super) fn bible_name(&self, id: i64) -> &str {
@@ -224,7 +235,7 @@ impl Operator {
         self.custom = None;
         self.editor = None;
         self.item_editor = None;
-        self.browse_book = Some(r.book);
+        self.browse(r.book);
         self.build_slides(cx);
         self.reset_position();
         self.cue = Some(match &merged {
@@ -324,8 +335,20 @@ impl Operator {
 
     // ---- rendering ---------------------------------------------------------------------
 
+    /// Opens book `book`'s chapter grid, with its number of chapters in the Bible tab's translation.
+    fn browse(&mut self, book: u32) {
+        let bible = self.bibles.get(self.bible_ix).map(|b| b.0);
+        let count = bible.and_then(|bible| self.db.chapter_count(bible, book).ok()).unwrap_or(0);
+        self.browse_book = Some((book, count));
+    }
+
+    /// `hint` again, after the input, the books or the language changed: render only reads it.
+    pub(super) fn refresh_hint(&mut self, cx: &App) {
+        self.reference_hint = self.hint(cx).into();
+    }
+
     /// What Enter will do with the current input.
-    fn reference_hint(&self, cx: &App) -> String {
+    fn hint(&self, cx: &App) -> String {
         let input = self.reference.read(cx).value();
         let input = input.trim();
         if input.is_empty() {
@@ -400,8 +423,8 @@ impl Operator {
 
         let body = if !self.verse_hits.is_empty() {
             self.render_verse_hits(cx).into_any_element()
-        } else if let Some(book) = self.browse_book {
-            self.render_chapter_grid(book, cx).into_any_element()
+        } else if let Some((book, count)) = self.browse_book {
+            self.render_chapter_grid(book, count, cx).into_any_element()
         } else {
             self.render_book_grid(cx).into_any_element()
         };
@@ -429,7 +452,7 @@ impl Operator {
                             .text_xs()
                             .text_color(theme.muted_foreground)
                             .truncate()
-                            .child(self.reference_hint(cx)),
+                            .child(self.reference_hint.clone()),
                     ),
             )
             .child(
@@ -445,7 +468,7 @@ impl Operator {
     }
 
     fn render_book_grid(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let section = |title: &'static str, books: Vec<Book>, cx: &mut Context<Self>| {
+        let section = |title: &'static str, books: Vec<&Book>, cx: &mut Context<Self>| {
             v_flex()
                 .gap_1()
                 .child(div().text_xs().font_semibold().text_color(cx.theme().muted_foreground).child(t!(title)))
@@ -462,12 +485,12 @@ impl Operator {
                             move |window, cx| Tooltip::new(name.clone()).build(window, cx)
                         })
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.browse_book = Some(n);
+                            this.browse(n);
                             cx.notify();
                         }))
                 })))
         };
-        let (old, new): (Vec<Book>, Vec<Book>) = self.books.iter().cloned().partition(|b| b.number < 40);
+        let (old, new): (Vec<&Book>, Vec<&Book>) = self.books.iter().partition(|b| b.number < 40);
         v_flex()
             .p_2()
             .gap_3()
@@ -475,9 +498,8 @@ impl Operator {
             .when(!new.is_empty(), |d| d.child(section(tk!("NEW TESTAMENT"), new, cx)))
     }
 
-    fn render_chapter_grid(&mut self, book: u32, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_chapter_grid(&mut self, book: u32, count: u32, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(&(bible, _)) = self.bibles.get(self.bible_ix) else { return v_flex() };
-        let count = self.db.chapter_count(bible, book).unwrap_or(0);
         let current = self.chapter.as_ref().filter(|c| c.book == book && c.bible == bible).map(|c| c.chapter);
         v_flex()
             .p_2()

@@ -642,7 +642,6 @@ impl Db {
     }
 
     /// The songs with these ids that still exist, by id, in two statements however many there are (a service's).
-    #[cfg_attr(not(test), expect(dead_code, reason = "for refresh_service, which reads them one by one today"))]
     pub fn songs(&self, ids: &[i64]) -> Result<std::collections::HashMap<i64, Song>> {
         let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT {SONG_COLUMNS} FROM songs WHERE id IN (SELECT value FROM json_each(?1))"
