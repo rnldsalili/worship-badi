@@ -72,6 +72,40 @@ pub struct OutputView {
     clear: bool,
     /// Where the app can't place windows, what the operator moves and fills it with.
     by_hand: Option<ByHand>,
+    /// The text, message and captions as views of their own, made at the first draw.
+    parts: Option<Parts>,
+}
+
+/// Parts of an output that GPUI draws again only when the output notifies them (a change they show)
+/// or while they move, and otherwise reuses: a video, ticker or caption frame doesn't rebuild the
+/// slide text and its shadow and outline copies.
+struct Parts {
+    text: Entity<Part>,
+    message: Entity<Part>,
+    captions: Entity<Part>,
+}
+
+impl Parts {
+    fn new(cx: &mut Context<OutputView>) -> Self {
+        let view = cx.weak_entity();
+        let mut part = |kind| cx.new(|_| Part { kind, view: view.clone() });
+        Self { text: part(PartKind::Text), message: part(PartKind::Message), captions: part(PartKind::Captions) }
+    }
+}
+
+struct Part {
+    kind: PartKind,
+    view: WeakEntity<OutputView>,
+}
+
+#[derive(Clone, Copy)]
+enum PartKind {
+    /// The slides leaving, then the one shown.
+    Text,
+    /// The audience message, fading in over the one it replaces.
+    Message,
+    /// Live captions, past a message band on their edge.
+    Captions,
 }
 
 /// A slide on its way out (`OutputView::leaving`).
@@ -119,6 +153,18 @@ impl OutputView {
             if sound {
                 crate::video::set_sound(self::sound(&new), cx);
             }
+            if let Some(parts) = &this.parts {
+                let (old, layers) = (&this.shown.layers, &new.layers);
+                let text = Live { layers: layers.clone(), ..this.shown.clone() } != new;
+                let message = old.message != layers.message;
+                // The captions sit past a message band on their edge.
+                let captions = message || old.captions != layers.captions;
+                for (part, changed) in [(&parts.text, text), (&parts.message, message), (&parts.captions, captions)] {
+                    if changed {
+                        part.update(cx, |_, cx| cx.notify());
+                    }
+                }
+            }
             this.shown = new;
             cx.notify();
         })
@@ -139,6 +185,7 @@ impl OutputView {
             black_fade: None,
             clear,
             by_hand: None,
+            parts: None,
         }
     }
 
@@ -563,25 +610,56 @@ impl OutputView {
             };
             root = root.child(layer(drawn).opacity(opacity));
         }
-        root.children(self.leaving.iter().map(|l| {
-            let moment = Moment { gone: progress(l.start, l.length), ..l.moment };
-            layer(render_text_at(&l.live, size, window, moment))
-        }))
-        .child(layer(render_text_at(&self.shown, size, window, new)))
-        // Overlay, then the message fading in over the one it replaces, then the captions (never
-        // faded: they change word by word); the test pattern hides them all.
-        .when(!self.shown.test_pattern, |d| {
-            let fade = ease_in_out(message_t);
-            let old = self.prev_message.as_ref().and_then(|(old, _)| old.as_ref());
-            let l = &self.shown.layers;
-            d.children(l.overlay.as_ref().map(|o| layer(layers::render_overlay(o, size))))
-                .children(old.map(|m| layer(layers::render_message(m, size, window, cx)).opacity(1.0 - fade)))
-                .children(l.message.as_ref().map(|m| layer(layers::render_message(m, size, window, cx)).opacity(fade)))
-                .children(l.captions.as_ref().map(|c| {
-                    layer(layers::render_captions(c, l.message.as_deref(), size, window, cx))
+        let parts = self.parts.get_or_insert_with(|| Parts::new(cx));
+        let part = |part: &Entity<Part>| layer(div().child(part.clone().cached(StyleRefinement::default().size_full())));
+        // The text, then the overlay, the message and the captions (never faded: they change word by
+        // word); the test pattern hides those three.
+        root.child(part(&parts.text))
+            .when(!self.shown.test_pattern, |d| {
+                d.children(self.shown.layers.overlay.as_ref().map(|o| layer(layers::render_overlay(o, size))))
+                    .child(part(&parts.message))
+                    .child(part(&parts.captions))
+            })
+            .when(black_level > 0.0, |d| d.child(layer(div().bg(black())).opacity(black_level)))
+    }
+}
+
+impl Render for Part {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::qa::render(["output_text", "output_message", "output_captions"][self.kind as usize], cx);
+        let (size, layer) = (window.viewport_size(), |el: Div| el.absolute().inset_0());
+        let root = div().size_full().relative();
+        let Some(view) = self.view.upgrade() else { return root };
+        // `OutputView::draw` has just dropped what finished moving or fading.
+        let this = view.read(cx);
+        match self.kind {
+            PartKind::Text => {
+                if this.arriving.is_some() || !this.leaving.is_empty() {
+                    window.request_animation_frame();
+                }
+                let new = this.arrival(cx.reduce_motion());
+                root.children(this.leaving.iter().map(|l| {
+                    let moment = Moment { gone: progress(l.start, l.length), ..l.moment };
+                    layer(render_text_at(&l.live, size, window, moment))
                 }))
-        })
-        .when(black_level > 0.0, |d| d.child(layer(div().bg(black())).opacity(black_level)))
+                .child(layer(render_text_at(&this.shown, size, window, new)))
+            }
+            PartKind::Message => {
+                let t = this.prev_message.as_ref().map_or(1.0, |(_, start)| progress(*start, FADE));
+                if t < 1.0 {
+                    window.request_animation_frame();
+                }
+                let (fade, old) = (ease_in_out(t), this.prev_message.as_ref().and_then(|(old, _)| old.as_ref()));
+                let new = this.shown.layers.message.as_ref();
+                root.children(old.map(|m| layer(layers::render_message(m, size, window, cx)).opacity(1.0 - fade)))
+                    .children(new.map(|m| layer(layers::render_message(m, size, window, cx)).opacity(fade)))
+            }
+            PartKind::Captions => {
+                let l = &this.shown.layers;
+                let captions = l.captions.as_ref();
+                root.children(captions.map(|c| layer(layers::render_captions(c, l.message.as_deref(), size, window, cx))))
+            }
+        }
     }
 }
 
@@ -1423,6 +1501,7 @@ mod tests {
             black_fade: None,
             clear: false,
             by_hand: None,
+            parts: None,
         };
         // "one" is replaced well into its arrival: it leaves from there, not from its place at full strength.
         let at = view.arrival(false);
