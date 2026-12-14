@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0a0a0a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Worship Badi">
+<meta name="format-detection" content="telephone=no">
+<meta name="referrer" content="no-referrer">
+<title>{{title}}</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-256.png">
+<link rel="manifest" href="/remote.webmanifest">
+<link rel="stylesheet" href="/remote.css">
+<link rel="stylesheet" href="/tabs/live.css">
+<link rel="stylesheet" href="/tabs/service.css">
+<link rel="stylesheet" href="/tabs/bible.css">
+<link rel="stylesheet" href="/tabs/songs.css">
+<link rel="stylesheet" href="/tabs/tools.css">
+</head>
+<body>
+<div id="signin" hidden>
+  <div id="signin-top">
+    <img id="signin-icon" src="/icon.svg" alt="">
+    <h1 id="signin-title"></h1>
+    <div id="boxes" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <p id="signin-hint" role="status"></p>
+  </div>
+  <div id="keypad"></div>
+</div>
+<div id="app" hidden>
+  <header id="top">
+    <nav id="tabs" role="tablist"></nav>
+    <div id="banner" role="status" hidden></div>
+  </header>
+  <main id="panes"></main>
+  <footer id="go">
+    <button id="previous" type="button" class="big"></button>
+    <button id="next" type="button" class="big"></button>
+  </footer>
+</div>
+<div id="toast" role="status" hidden><span id="toast-text"></span><button id="toast-action" type="button" hidden></button></div>
+<script type="application/json" id="config">{{config}}</script>
+<script src="/remote.js"></script>
+<script src="/tabs/live.js"></script>
+<script src="/tabs/service.js"></script>
+<script src="/tabs/bible.js"></script>
+<script src="/tabs/songs.js"></script>
+<script src="/tabs/tools.js"></script>
+</body>
+</html>

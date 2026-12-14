@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0a0a0a">
+<meta name="referrer" content="no-referrer">
+<title>{{title}}</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/index.css">
+</head>
+<body>
+<div id="choices">
+  <img id="logo" src="/icon.svg" alt="">
+  <a id="stage" class="choice" href="/stage" autofocus><b>{{stage}}</b><span>{{stage_help}}</span></a>
+  <a id="remote" class="choice" href="/remote"><b>{{remote}}</b><span>{{remote_help}}</span></a>
+</div>
+<script type="application/json" id="config">{{config}}</script>
+<script src="/index.js"></script>
+</body>
+</html>

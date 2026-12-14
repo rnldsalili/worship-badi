@@ -1,31 +1,53 @@
 //! The server's thread, "remote": one smol executor that owns every socket. The main thread hands it events to send
-//! (`publish`, never blocking) and hears how many screens are connected; it waits for the thread only when stopping
+//! (`publish`, never blocking) and hears how many screens and phones are connected; a phone's command goes the
+//! other way, to the main thread and back with its answer. The main thread waits for this thread only when stopping
 //! it, which takes a moment since nothing here blocks.
+use super::command::{self, Answer, Command, Refusal};
+use super::guard::{Denied, Guard};
 use super::http::{self, EVENTS_HEAD, PING, Parse, Reply};
 use futures::channel::mpsc::UnboundedSender;
+use futures::channel::oneshot;
 use smol::channel::{Receiver, Sender};
 use smol::future::FutureExt as _;
 use smol::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use smol::net::{TcpListener, TcpStream};
 use smol::{LocalExecutor, Timer};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::future::Future;
+use std::net::IpAddr;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Connections open at once; more are closed as they come.
 const MAX_CONNECTIONS: usize = 32;
-/// A request's head must arrive within this.
+/// A request's head, and a command's body, must arrive within this.
 const READ_TIMEOUT: Duration = Duration::from_secs(5);
 /// A screen that takes longer than this to take what was sent is dropped (its page reconnects).
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 /// A ping this often keeps a quiet stream open and the page's watchdog fed.
 const KEEPALIVE: Duration = Duration::from_secs(10);
+/// A phone's command the main thread hasn't answered by then is answered `busy`, and not run later.
+pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Event streams open: stage screens, and phones signed in (which get the stage too).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Counts {
+    pub screens: usize,
+    pub phones: usize,
+}
+
+/// A phone's command on its way to the main thread: when it arrived, and where its answer goes.
+pub struct Asked {
+    pub command: Command,
+    pub at: Instant,
+    pub answer: oneshot::Sender<Answer>,
+}
 
 enum Control {
     Publish(&'static str, String),
+    Pin(String),
     Stop,
 }
 
@@ -34,23 +56,30 @@ pub struct Server {
     control: Sender<Control>,
     thread: Option<std::thread::JoinHandle<()>>,
     port: u16,
-    screens: Arc<AtomicUsize>,
+    /// Screens, phones.
+    streams: Arc<[AtomicUsize; 2]>,
 }
 
 impl Server {
-    /// Serves on `listener` from a thread of its own; every change of the number of event streams open (screens) is
-    /// sent on `screens`.
-    pub fn start(listener: std::net::TcpListener, screens: UnboundedSender<usize>) -> std::io::Result<Server> {
+    /// Serves on `listener` from a thread of its own. Phones sign in with `pin`; their commands go to `asks`, and
+    /// every change of the number of event streams open is sent on `counts`.
+    pub fn start(
+        listener: std::net::TcpListener,
+        pin: String,
+        counts: UnboundedSender<Counts>,
+        asks: UnboundedSender<Asked>,
+    ) -> std::io::Result<Server> {
         let port = listener.local_addr()?.port();
         let (control, commands) = smol::channel::unbounded();
-        let count = Arc::new(AtomicUsize::new(0));
-        let shared = count.clone();
+        let streams = Arc::new([AtomicUsize::new(0), AtomicUsize::new(0)]);
+        let shared = streams.clone();
         let thread = std::thread::Builder::new().name("remote".into()).spawn(move || {
-            let hub = Hub { latest: vec![], clients: vec![], open: 0, count: shared, tell: screens };
+            let guard = Guard::new(pin);
+            let hub = Hub { latest: vec![], clients: vec![], open: 0, streams: shared, counts, guard, asks };
             let executor = LocalExecutor::new();
             smol::block_on(executor.run(run(&executor, listener, commands, Rc::new(RefCell::new(hub)))));
         })?;
-        Ok(Server { control, thread: Some(thread), port, screens: count })
+        Ok(Server { control, thread: Some(thread), port, streams })
     }
 
     pub fn port(&self) -> u16 {
@@ -59,13 +88,23 @@ impl Server {
 
     /// Screens with an event stream open.
     pub fn screens(&self) -> usize {
-        self.screens.load(Ordering::Relaxed)
+        self.streams[0].load(Ordering::Relaxed)
     }
 
-    /// Sends `data` (one line of JSON) as event `name` to every screen, and to each one that connects later. A screen
-    /// still busy with an older one of the same name gets only the newest.
+    /// Phones signed in with an event stream open.
+    pub fn phones(&self) -> usize {
+        self.streams[1].load(Ordering::Relaxed)
+    }
+
+    /// Sends `data` (one line of JSON) as event `name` to every stream it is for (`public`), and to each one that
+    /// connects later. A stream still busy with an older one of the same name gets only the newest.
     pub fn publish(&self, name: &'static str, data: String) {
         _ = self.control.try_send(Control::Publish(name, data));
+    }
+
+    /// A new PIN: every phone is signed out at once.
+    pub fn set_pin(&self, pin: String) {
+        _ = self.control.try_send(Control::Pin(pin));
     }
 }
 
@@ -77,6 +116,12 @@ impl Drop for Server {
             _ = thread.join();
         }
     }
+}
+
+/// Events every stream gets, the stage display's included. Every other event is for signed-in phones only, so a
+/// new kind of event is private unless it is named here.
+pub fn public(name: &str) -> bool {
+    name == "stage"
 }
 
 /// Each event's newest bytes, by name.
@@ -93,36 +138,68 @@ fn put(slots: &mut Slots, name: &'static str, bytes: &Rc<[u8]>) {
 struct Client {
     pending: RefCell<Slots>,
     bell: Sender<()>,
+    /// A signed-in phone's.
+    phone: bool,
+    /// Its phone was signed out (a new PIN): the stream ends.
+    ended: Cell<bool>,
 }
 
 struct Hub {
-    /// Sent to a screen as it connects, so it draws at once; cleared when the last one leaves, since the operator
-    /// then stops sending and it would go stale.
+    /// Sent to a stream as it connects, so it draws at once; cleared when the last one of its audience leaves,
+    /// since the operator then stops sending and it would go stale.
     latest: Slots,
     clients: Vec<Rc<Client>>,
     /// Connections open, streams or not.
     open: usize,
-    count: Arc<AtomicUsize>,
-    tell: UnboundedSender<usize>,
+    streams: Arc<[AtomicUsize; 2]>,
+    counts: UnboundedSender<Counts>,
+    guard: Guard,
+    asks: UnboundedSender<Asked>,
 }
 
 impl Hub {
     fn publish(&mut self, name: &'static str, data: &str) {
         let bytes: Rc<[u8]> = http::event(name, data).into();
         put(&mut self.latest, name, &bytes);
-        for client in &self.clients {
+        for client in self.clients.iter().filter(|c| c.phone || public(name)) {
             put(&mut client.pending.borrow_mut(), name, &bytes);
             _ = client.bell.try_send(());
         }
     }
 
+    fn set_pin(&mut self, pin: String) {
+        self.guard.set_pin(pin);
+        for client in self.clients.iter().filter(|c| c.phone) {
+            client.ended.set(true);
+            _ = client.bell.try_send(());
+        }
+    }
+
     fn counted(&mut self) {
-        let n = self.clients.len();
-        if n == 0 {
+        let phones = self.clients.iter().filter(|c| c.phone).count();
+        let counts = Counts { screens: self.clients.len() - phones, phones };
+        if phones == 0 {
+            self.latest.retain(|(name, _)| public(name));
+        }
+        if self.clients.is_empty() {
             self.latest.clear();
         }
-        self.count.store(n, Ordering::Relaxed);
-        _ = self.tell.unbounded_send(n);
+        self.streams[0].store(counts.screens, Ordering::Relaxed);
+        self.streams[1].store(counts.phones, Ordering::Relaxed);
+        _ = self.counts.unbounded_send(counts);
+    }
+
+    /// Lets a phone's request in, or gives the answer that keeps it out.
+    fn signed_in(&mut self, from: IpAddr, pin: Option<&str>) -> Result<(), Vec<u8>> {
+        self.guard.check(from, pin, Instant::now()).map_err(|denied| match denied {
+            Denied::Wrong => http::json(401, r#"{"ok":false,"error":"pin"}"#),
+            Denied::Changed => http::json(401, r#"{"ok":false,"error":"changed"}"#),
+            Denied::Wait(wait) => {
+                let secs = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
+                let body = format!(r#"{{"ok":false,"error":"blocked","wait":{secs}}}"#);
+                http::json(429, &body)
+            }
+        })
     }
 }
 
@@ -145,13 +222,14 @@ async fn run(
             .await;
         match next {
             Next::Command(Some(Control::Publish(name, data))) => hub.borrow_mut().publish(name, &data),
+            Next::Command(Some(Control::Pin(pin))) => hub.borrow_mut().set_pin(pin),
             Next::Command(Some(Control::Stop) | None) => return,
-            Next::Connection(Ok((stream, _))) => {
+            Next::Connection(Ok((stream, from))) => {
                 if hub.borrow().open >= MAX_CONNECTIONS {
                     continue;
                 }
                 let open = Open::new(&hub);
-                executor.spawn(async move { connection(stream, &open.0).await }).detach();
+                executor.spawn(async move { connection(stream, from.ip(), &open.0).await }).detach();
             }
             // Out of file handles and the like: don't spin.
             Next::Connection(Err(_)) => _ = Timer::after(Duration::from_millis(100)).await,
@@ -184,46 +262,94 @@ async fn within<T>(limit: Duration, future: impl Future<Output = T>) -> Option<T
     .await
 }
 
-async fn connection(mut stream: TcpStream, hub: &Rc<RefCell<Hub>>) {
+async fn connection(mut stream: TcpStream, from: IpAddr, hub: &Rc<RefCell<Hub>>) {
     // Each event is one small write: send it now, not after the next one.
     _ = stream.set_nodelay(true);
-    let Some(Some(reply)) = within(READ_TIMEOUT, request(&mut stream)).await else { return };
-    match reply {
-        Reply::Events => events(stream, hub).await,
-        Reply::Bytes(bytes) => {
-            if !matches!(within(WRITE_TIMEOUT, stream.write_all(&bytes)).await, Some(Ok(()))) {
-                return;
-            }
-            // Closed gently: bytes of the request still unread (a refused one) would make the system reset the
-            // connection and lose the answer. Done, then wait a moment for the device to hang up.
-            _ = stream.shutdown(std::net::Shutdown::Write);
-            let mut rest = [0u8; 2048];
-            _ = within(Duration::from_secs(1), async {
-                while matches!(stream.read(&mut rest).await, Ok(n) if n > 0) {}
-            })
-            .await;
-        }
+    let Some(Some((reply, body))) = within(READ_TIMEOUT, request(&mut stream)).await else { return };
+    let bytes = match reply {
+        Reply::Events => return events(stream, hub, false).await,
+        Reply::PhoneEvents { pin } => hub.borrow_mut().signed_in(from, pin.as_deref()).err(),
+        Reply::Command { pin, length } => Some(phone_command(&mut stream, from, hub, pin, length, body).await),
+        Reply::Bytes(bytes) => Some(bytes),
+    };
+    let Some(bytes) = bytes else { return events(stream, hub, true).await };
+    if !matches!(within(WRITE_TIMEOUT, stream.write_all(&bytes)).await, Some(Ok(()))) {
+        return;
     }
+    // Closed gently: bytes of the request still unread (a refused one) would make the system reset the
+    // connection and lose the answer. Done, then wait a moment for the device to hang up.
+    _ = stream.shutdown(std::net::Shutdown::Write);
+    let mut rest = [0u8; 2048];
+    _ = within(Duration::from_secs(1), async {
+        while matches!(stream.read(&mut rest).await, Ok(n) if n > 0) {}
+    })
+    .await;
 }
 
-/// Reads until a request's head is complete (or refused); None if the device hangs up first.
-async fn request(stream: &mut TcpStream) -> Option<Reply> {
+/// Reads until a request's head is complete (or refused), with the bytes after it; None if the device hangs up
+/// first.
+async fn request(stream: &mut TcpStream) -> Option<(Reply, Vec<u8>)> {
     let mut buf = Vec::with_capacity(1024);
     let mut chunk = [0u8; 2048];
     loop {
         match http::parse(&buf) {
             Parse::Partial => {}
-            parsed => return Some(http::reply(parsed)),
+            Parse::Done(request) => {
+                let head = request.head;
+                return Some((http::reply(Parse::Done(request)), buf.split_off(head)));
+            }
+            bad => return Some((http::reply(bad), vec![])),
         }
         let n = stream.read(&mut chunk).await.ok().filter(|&n| n > 0)?;
         buf.extend_from_slice(&chunk[..n]);
     }
 }
 
-/// An event stream until the screen goes or stops taking what is sent.
-async fn events(stream: TcpStream, hub: &Rc<RefCell<Hub>>) {
+/// A phone's command: its body, its PIN, then the main thread's answer, which it waits for `ANSWER_TIMEOUT` at most.
+async fn phone_command(
+    stream: &mut TcpStream,
+    from: IpAddr,
+    hub: &Rc<RefCell<Hub>>,
+    pin: Option<String>,
+    length: usize,
+    mut body: Vec<u8>,
+) -> Vec<u8> {
+    let mut chunk = [0u8; 2048];
+    let read = within(READ_TIMEOUT, async {
+        while body.len() < length {
+            let n = stream.read(&mut chunk).await.ok().filter(|&n| n > 0)?;
+            body.extend_from_slice(&chunk[..n]);
+        }
+        Some(())
+    });
+    if read.await.flatten().is_none() {
+        return http::json(400, r#"{"ok":false,"error":"bad"}"#);
+    }
+    body.truncate(length);
+    if let Err(denied) = hub.borrow_mut().signed_in(from, pin.as_deref()) {
+        return denied;
+    }
+    let command = match command::parse(&body) {
+        Some(Command::Hello) => return http::json(200, &command::answer_json(&Ok(None))),
+        Some(command) => command,
+        None => return http::json(400, r#"{"ok":false,"error":"bad"}"#),
+    };
+    let (answer, answered) = oneshot::channel();
+    let asked = Asked { command, at: Instant::now(), answer };
+    if hub.borrow().asks.unbounded_send(asked).is_err() {
+        return http::json(503, &command::answer_json(&Err(Refusal::Busy)));
+    }
+    match within(ANSWER_TIMEOUT, answered).await {
+        Some(Ok(answer)) => http::json(200, &command::answer_json(&answer)),
+        _ => http::json(503, &command::answer_json(&Err(Refusal::Busy))),
+    }
+}
+
+/// An event stream until the device goes or stops taking what is sent, or its phone is signed out.
+async fn events(stream: TcpStream, hub: &Rc<RefCell<Hub>>, phone: bool) {
     let (bell, rung) = smol::channel::bounded(1);
-    let client = Rc::new(Client { pending: RefCell::new(hub.borrow().latest.clone()), bell });
+    let pending = hub.borrow().latest.iter().filter(|(name, _)| phone || public(name)).cloned().collect();
+    let client = Rc::new(Client { pending: RefCell::new(pending), bell, phone, ended: Cell::new(false) });
     {
         let mut hub = hub.borrow_mut();
         hub.clients.push(client.clone());
@@ -232,7 +358,7 @@ async fn events(stream: TcpStream, hub: &Rc<RefCell<Hub>>) {
     let mut out = EVENTS_HEAD.to_vec();
     // Handles to one socket: a read waits for the page to hang up while a write sends.
     let (mut writer, mut reader) = (stream.clone(), stream);
-    loop {
+    while !client.ended.get() {
         for (_, bytes) in client.pending.borrow_mut().drain(..) {
             out.extend_from_slice(&bytes);
         }
@@ -270,17 +396,20 @@ async fn events(stream: TcpStream, hub: &Rc<RefCell<Hub>>) {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use super::{MAX_CONNECTIONS, Server};
+    use super::{Asked, Counts, MAX_CONNECTIONS, Server};
     use futures::StreamExt as _;
     use futures::channel::mpsc::UnboundedReceiver;
     use std::io::{BufRead as _, BufReader, Read as _, Write as _};
     use std::net::TcpStream;
     use std::time::Duration;
 
-    /// A server on this computer only, and the screen counts it reports.
-    pub(crate) fn serve() -> (Server, UnboundedReceiver<usize>) {
+    pub(crate) const PIN: &str = "123456";
+
+    /// A server on this computer only, with PIN `PIN`, the stream counts it reports and the commands phones send.
+    pub(crate) fn serve() -> (Server, UnboundedReceiver<Counts>, UnboundedReceiver<Asked>) {
         let (tell, counts) = futures::channel::mpsc::unbounded();
-        (Server::start(super::super::bind(&[0], true).unwrap(), tell).unwrap(), counts)
+        let (ask, asks) = futures::channel::mpsc::unbounded();
+        (Server::start(super::super::bind(&[0], true).unwrap(), PIN.into(), tell, ask).unwrap(), counts, asks)
     }
 
     fn open(server: &Server) -> TcpStream {
@@ -297,11 +426,29 @@ pub(crate) mod tests {
         answer
     }
 
-    /// An event stream as a page opens it, read up to the end of the response's head and the `retry` line.
-    pub(crate) fn stream(port: u16) -> BufReader<TcpStream> {
+    /// A phone's command as its page sends it; the whole answer.
+    pub(crate) fn post(port: u16, pin: &str, body: &str) -> String {
         let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
         stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-        stream.write_all(b"GET /events HTTP/1.1\r\nHost: tv\r\nAccept: text/event-stream\r\n\r\n").unwrap();
+        let head = format!(
+            "POST /remote/api HTTP/1.1\r\nHost: tv\r\nContent-Type: application/json\r\nX-Pin: {pin}\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        );
+        // In two pieces, as a slow network may deliver it.
+        stream.write_all(head.as_bytes()).unwrap();
+        stream.flush().unwrap();
+        stream.write_all(body.as_bytes()).unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        answer
+    }
+
+    /// An event stream as a page opens it at `path`, read up to the end of the response's head and the `retry`
+    /// line.
+    pub(crate) fn stream_at(port: u16, path: &str) -> BufReader<TcpStream> {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        write!(stream, "GET {path} HTTP/1.1\r\nHost: tv\r\nAccept: text/event-stream\r\n\r\n").unwrap();
         let mut reader = BufReader::new(stream);
         let mut line = String::new();
         while line != "retry: 2000\n" {
@@ -309,6 +456,11 @@ pub(crate) mod tests {
             assert!(reader.read_line(&mut line).unwrap() > 0, "the stream ended before its first line");
         }
         reader
+    }
+
+    /// The stage display's event stream.
+    pub(crate) fn stream(port: u16) -> BufReader<TcpStream> {
+        stream_at(port, "/events")
     }
 
     /// The next event's name and data.
@@ -338,13 +490,17 @@ pub(crate) mod tests {
         assert!(rest.is_empty(), "{}", String::from_utf8_lossy(&rest));
     }
 
-    fn count(counts: &mut UnboundedReceiver<usize>) -> usize {
+    fn count(counts: &mut UnboundedReceiver<Counts>) -> Counts {
         futures::executor::block_on(async { counts.next().await.unwrap() })
+    }
+
+    fn screens(n: usize) -> Counts {
+        Counts { screens: n, phones: 0 }
     }
 
     #[test]
     fn pages_are_served_and_a_bad_request_is_answered() {
-        let (server, _) = serve();
+        let (server, _, _) = serve();
         assert!(get(&server, "/stage").starts_with("HTTP/1.1 200 OK\r\n"));
         assert!(get(&server, "/nothing").starts_with("HTTP/1.1 404 "));
         let mut stream = open(&server);
@@ -356,35 +512,35 @@ pub(crate) mod tests {
 
     #[test]
     fn a_screen_gets_the_newest_event_at_once_then_each_change() {
-        let (server, mut counts) = serve();
+        let (server, mut counts, _) = serve();
         let mut first = stream(server.port());
-        assert_eq!(count(&mut counts), 1);
+        assert_eq!(count(&mut counts), screens(1));
         server.publish("stage", "{\"n\":1}".into());
         assert_eq!(next_event(&mut first), ("stage".into(), "{\"n\":1}".into()));
         // A screen that comes later draws the newest at once.
         server.publish("stage", "{\"n\":2}".into());
         let mut second = stream(server.port());
-        assert_eq!(count(&mut counts), 2);
+        assert_eq!(count(&mut counts), screens(2));
         assert_eq!(next_event(&mut second), ("stage".into(), "{\"n\":2}".into()));
         assert_eq!(next_event(&mut first), ("stage".into(), "{\"n\":2}".into()));
         // Hanging up is noticed at once, not at the next ping.
         drop(first);
-        assert_eq!(count(&mut counts), 1);
+        assert_eq!(count(&mut counts), screens(1));
         drop(second);
-        assert_eq!(count(&mut counts), 0);
+        assert_eq!(count(&mut counts), screens(0));
         // With nobody left the newest is forgotten: it would be stale by the time a screen comes.
         let mut third = stream(server.port());
-        assert_eq!(count(&mut counts), 1);
+        assert_eq!(count(&mut counts), screens(1));
         server.publish("stage", "{\"n\":3}".into());
         assert_eq!(next_event(&mut third), ("stage".into(), "{\"n\":3}".into()));
     }
 
     #[test]
     fn connections_past_the_limit_are_closed_and_stopping_closes_all() {
-        let (server, mut counts) = serve();
+        let (server, mut counts, _) = serve();
         let streams: Vec<_> = (0..MAX_CONNECTIONS).map(|_| stream(server.port())).collect();
         for n in 1..=MAX_CONNECTIONS {
-            assert_eq!(count(&mut counts), n);
+            assert_eq!(count(&mut counts), screens(n));
         }
         let mut extra = open(&server);
         _ = extra.write_all(b"GET /stage HTTP/1.1\r\n\r\n");
@@ -396,5 +552,78 @@ pub(crate) mod tests {
         }
         // Free again at once: turning it off and on keeps its address.
         assert!(std::net::TcpListener::bind(("127.0.0.1", port)).is_ok());
+    }
+
+    #[test]
+    fn a_phone_signs_in_and_only_it_gets_the_phones_events() {
+        let (server, mut counts, _) = serve();
+        let wrong = get(&server, "/events?pin=000000");
+        assert!(wrong.starts_with("HTTP/1.1 401 ") && wrong.contains(r#""error":"pin""#), "{wrong}");
+        let mut screen = stream(server.port());
+        assert_eq!(count(&mut counts), screens(1));
+        let mut phone = stream_at(server.port(), &format!("/events?pin={PIN}"));
+        assert_eq!(count(&mut counts), Counts { screens: 1, phones: 1 });
+        server.publish("service", "{\"n\":1}".into());
+        server.publish("stage", "{\"n\":2}".into());
+        assert_eq!(next_event(&mut phone), ("service".into(), "{\"n\":1}".into()));
+        assert_eq!(next_event(&mut phone), ("stage".into(), "{\"n\":2}".into()));
+        // The screen never hears of the service: its next event is the stage.
+        assert_eq!(next_event(&mut screen), ("stage".into(), "{\"n\":2}".into()));
+        // A screen that comes later gets the newest stage, still not the service.
+        let mut later = stream(server.port());
+        assert_eq!(count(&mut counts), Counts { screens: 2, phones: 1 });
+        server.publish("live", "{\"n\":3}".into());
+        server.publish("stage", "{\"n\":4}".into());
+        assert_eq!(next_event(&mut later), ("stage".into(), "{\"n\":2}".into()));
+        assert_eq!(next_event(&mut later), ("stage".into(), "{\"n\":4}".into()));
+        // A new PIN signs the phone out; the screens stay.
+        server.set_pin("654321".into());
+        assert_eq!(count(&mut counts), Counts { screens: 2, phones: 0 });
+        let mut rest = String::new();
+        while phone.read_line(&mut rest).unwrap() > 0 {}
+        let changed = get(&server, &format!("/events?pin={PIN}"));
+        assert!(changed.starts_with("HTTP/1.1 401 ") && changed.contains(r#""error":"changed""#), "{changed}");
+        drop((screen, later));
+        assert_eq!(count(&mut counts), screens(1));
+        assert_eq!(count(&mut counts), screens(0));
+    }
+
+    #[test]
+    fn a_phones_command_goes_to_the_main_thread_and_its_answer_back() {
+        let (server, _, mut asks) = serve();
+        let port = server.port();
+        let main = std::thread::spawn(move || {
+            let asked = futures::executor::block_on(asks.next()).unwrap();
+            assert_eq!(asked.command, crate::remote::command::Command::Slide { index: 2, token: 7 });
+            _ = asked.answer.send(Err(crate::remote::command::Refusal::Locked));
+            asks
+        });
+        let answer = post(port, PIN, r#"{"cmd":"slide","index":2,"token":7}"#);
+        assert!(answer.starts_with("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"), "{answer}");
+        assert!(answer.ends_with(r#"{"error":"locked","ok":false}"#) || answer.ends_with(r#"{"ok":false,"error":"locked"}"#));
+        let mut asks = main.join().unwrap();
+        // Checking the PIN needs no main thread; nothing else gets past a wrong one, a bad body or no PIN.
+        assert!(post(port, PIN, r#"{"cmd":"hello"}"#).contains(r#""ok":true"#));
+        assert!(post(port, "000000", r#"{"cmd":"next"}"#).starts_with("HTTP/1.1 401 "));
+        assert!(post(port, PIN, r#"{"cmd":"lock"}"#).starts_with("HTTP/1.1 400 "));
+        assert!(post(port, PIN, r#"{"cmd":"#).starts_with("HTTP/1.1 400 "));
+        assert!(asks.try_recv().is_err(), "a refused request reached the main thread");
+        // A main thread that doesn't answer in time: `busy`, and the phone is not left waiting.
+        let started = std::time::Instant::now();
+        let busy = post(port, PIN, r#"{"cmd":"next"}"#);
+        assert!(busy.starts_with("HTTP/1.1 503 ") && busy.contains(r#""error":"busy""#), "{busy}");
+        assert!(started.elapsed() < super::ANSWER_TIMEOUT + Duration::from_secs(1));
+        assert!(asks.try_recv().is_ok_and(|asked| asked.at <= started + Duration::from_millis(500)));
+    }
+
+    #[test]
+    fn five_wrong_pins_hold_a_phone_back_with_the_time_to_wait() {
+        let (server, _, _) = serve();
+        for _ in 0..4 {
+            assert!(post(server.port(), "111111", r#"{"cmd":"hello"}"#).starts_with("HTTP/1.1 401 "));
+        }
+        let blocked = post(server.port(), "111111", r#"{"cmd":"hello"}"#);
+        assert!(blocked.starts_with("HTTP/1.1 429 ") && blocked.contains(r#""error":"blocked","wait":60}"#), "{blocked}");
+        assert!(post(server.port(), PIN, r#"{"cmd":"hello"}"#).starts_with("HTTP/1.1 429 "));
     }
 }

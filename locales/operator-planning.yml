@@ -2432,3 +2432,17 @@ _version: 2
   pt-BR: "ex.: Domínio público"
   ko: "예: 퍼블릭 도메인"
   id: "mis. Domain publik"
+"A phone moved \"%{name}\"":
+  en: "A phone moved \"%{name}\""
+  fil: "Inilipat ng isang phone ang \"%{name}\""
+  es: "Un teléfono movió \"%{name}\""
+  pt-BR: "Um celular moveu \"%{name}\""
+  ko: "휴대폰에서 \"%{name}\"을(를) 옮겼습니다"
+  id: "Sebuah ponsel memindahkan \"%{name}\""
+"A phone removed \"%{name}\"":
+  en: "A phone removed \"%{name}\""
+  fil: "Inalis ng isang phone ang \"%{name}\""
+  es: "Un teléfono quitó \"%{name}\""
+  pt-BR: "Um celular removeu \"%{name}\""
+  ko: "휴대폰에서 \"%{name}\"을(를) 제거했습니다"
+  id: "Sebuah ponsel menghapus \"%{name}\""

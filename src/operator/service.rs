@@ -23,6 +23,18 @@ const MAX_MINUTES: u32 = 999;
 /// at 1), so it can't match an item added later that reuses the old id.
 pub(super) const REMOVED: i64 = 0;
 
+/// A removed service item, where it was, and whether it was loaded and live.
+pub(super) struct Removed {
+    service: i64,
+    ix: usize,
+    item: ServiceItem,
+    was: (bool, bool),
+}
+
+/// A removal's Undo: taken by the first press, on the computer or on a phone.
+#[derive(Clone)]
+pub(super) struct Undo(Rc<Cell<Option<Removed>>>);
+
 /// A service row being dragged to a new place; `ix` is where it started.
 #[derive(Clone)]
 struct DraggedItem {
@@ -169,7 +181,7 @@ impl Operator {
     }
 
     /// The open service's name.
-    fn service_label(&self) -> String {
+    pub(super) fn service_label(&self) -> String {
         self.services.iter().find(|s| Some(s.0) == self.service_id).map_or(String::new(), |s| s.1.clone())
     }
 
@@ -603,7 +615,7 @@ impl Operator {
     }
 
     /// Moves item `id` `delta` places, if there is room.
-    fn shift_item(&mut self, id: i64, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn shift_item(&mut self, id: i64, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
         let to = self.ix_of(Some(id)).and_then(|ix| ix.checked_add_signed(delta));
         if let Some(to) = to.filter(|&to| to < self.service.len()) {
             self.move_item_to(id, to, window, cx);
@@ -630,13 +642,19 @@ impl Operator {
     /// Takes the selected item out of the service, with Undo. Its slides stay loaded if they are,
     /// and Next at their end still goes on to the item that followed it.
     pub(super) fn remove_item(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(ix), Some(service)) = (self.sel_ix(), self.service_id) else { return };
-        let label = self.service[ix].label.clone();
+        if let Some(ix) = self.sel_ix() {
+            self.remove_at(ix, tk!("Removed \"%{name}\""), window, cx);
+        }
+    }
+
+    /// Takes item `ix` out of the service and offers Undo in a notification saying `message` (with `%{name}`).
+    /// Returns the Undo, which a phone can press too; None when nothing was removed.
+    pub(super) fn remove_at(&mut self, ix: usize, message: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<Undo> {
+        let service = self.service_id?;
+        let label = self.service.get(ix)?.label.clone();
         let mut items = self.service_items();
         let removed = items.remove(ix);
-        if self.save_service(items, window, cx).is_none() {
-            return;
-        }
+        self.save_service(items, window, cx)?;
         let (was_loaded, was_live) = (self.loaded_item == Some(removed.id), self.live_item == Some(removed.id));
         if was_loaded {
             self.loaded_item = Some(REMOVED);
@@ -651,20 +669,27 @@ impl Operator {
         self.service_sel = self.service.get(ix).or(self.service.last()).map(|e| e.id);
 
         let this = cx.entity().downgrade();
-        // Taken by the first click, so Undo puts it back once.
-        let item = Rc::new(Cell::new(Some(removed)));
-        let note = Notification::info(t!("Removed \"%{name}\"", name = label)).action(move |_, _, cx| {
-            let (this, item) = (this.clone(), item.clone());
+        let undo = Undo(Rc::new(Cell::new(Some(Removed { service, ix, item: removed, was: (was_loaded, was_live) }))));
+        let pressed = undo.clone();
+        let note = Notification::info(t!(message, name = label)).action(move |_, _, cx| {
+            let (this, undo) = (this.clone(), pressed.clone());
             Button::new("undo").small().label(t!("Undo")).on_click(cx.listener(move |note, _, window, cx| {
-                if let Some(item) = item.take() {
-                    let was = (was_loaded, was_live);
-                    _ = this.update(cx, |this, cx| this.restore_item(service, ix, item, was, window, cx));
-                }
+                _ = this.update(cx, |this, cx| this.undo_removal(&undo, window, cx));
                 note.dismiss(window, cx);
             }))
         });
         // An action keeps a notification up until closed; this one goes like the others.
         window.push_notification(note.autohide(true), cx);
+        cx.notify();
+        Some(undo)
+    }
+
+    /// Puts back what a removal took out, once: false when its Undo was pressed already.
+    pub(super) fn undo_removal(&mut self, undo: &Undo, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(Removed { service, ix, item, was }) = undo.0.take() else { return false };
+        self.restore_item(service, ix, item, was, window, cx);
+        cx.notify();
+        true
     }
 
     /// Undo for Remove: puts `item` back at its old place (the end, if the list got shorter) in

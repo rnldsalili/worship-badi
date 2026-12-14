@@ -1,0 +1,169 @@
+/* The phone remote: portrait, dark and high-contrast, for a thumb in a dim room. Every target is at least 48 px;
+   a press looks pressed at once (.down, set on touch-down, and :active); nothing selects, zooms or highlights by
+   accident. The tabs' own styles are in tabs/. */
+:root {
+  --bg: #0a0a0a;
+  --panel: #171717;
+  --line: #2e2e2e;
+  --text: #f5f5f5;
+  --dim: #a3a3a3;
+  --accent: #7b5cff;
+  --live: #ff6fae;
+  --cue: #fbbf24;
+  --danger: #f87171;
+  --top: env(safe-area-inset-top, 0px);
+  --bottom: env(safe-area-inset-bottom, 0px);
+  --left: env(safe-area-inset-left, 0px);
+  --right: env(safe-area-inset-right, 0px);
+  --go: 92px;
+}
+html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: var(--bg); }
+body {
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, "Noto Sans", Ubuntu, Arial, sans-serif;
+  font-size: 17px;
+  line-height: 1.3;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+  overscroll-behavior: none;
+}
+[hidden] { display: none !important; }
+button {
+  font: inherit;
+  color: inherit;
+  margin: 0;
+  border: 0;
+  border-radius: 12px;
+  background: var(--panel);
+  min-height: 48px;
+  padding: 0 14px;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-appearance: none;
+  appearance: none;
+}
+button:active, button.down { filter: brightness(1.6); transform: scale(.97); }
+button:disabled { opacity: .3; filter: none; transform: none; }
+button:focus { outline: none; }
+button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+/* What changes the screen, while the operator has locked the output. */
+body.locked [data-shows] { opacity: .3; filter: none; transform: none; }
+
+/* ---- sign-in ----------------------------------------------------------------------------------- */
+#signin {
+  position: fixed;
+  top: 0; right: 0; bottom: 0; left: 0;
+  display: flex;
+  flex-direction: column;
+  padding: calc(var(--top) + 24px) calc(var(--right) + 20px) calc(var(--bottom) + 16px) calc(var(--left) + 20px);
+}
+#signin-top { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+#signin-icon { width: 64px; height: 64px; margin-bottom: 12px; }
+#signin-title { font-size: 26px; margin: 0 0 20px; }
+#boxes { display: flex; gap: 8px; }
+#boxes i {
+  font-style: normal;
+  width: 44px; height: 56px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 30px; font-weight: 700;
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+#boxes i:nth-child(3) { margin-right: 10px; }
+#boxes i.at { border-color: var(--accent); }
+#boxes.shake { animation: shake .4s; }
+#boxes.shake i { border-color: var(--danger); }
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-10px); }
+  40%, 80% { transform: translateX(10px); }
+}
+#signin-hint { min-height: 3.9em; margin: 18px 0 0; color: var(--dim); max-width: 22em; }
+#signin-hint.wrong, #signin-hint.changed, #signin-hint.blocked { color: var(--cue); }
+#keypad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  width: 100%;
+  max-width: 420px;
+  margin: 0 auto;
+}
+#keypad .key { height: 64px; font-size: 28px; font-weight: 600; }
+#keypad .key.blank { visibility: hidden; }
+body.waiting #keypad .key { opacity: .3; }
+
+/* ---- the app ----------------------------------------------------------------------------------- */
+#app {
+  position: fixed;
+  top: 0; right: 0; bottom: 0; left: 0;
+  display: flex;
+  flex-direction: column;
+}
+#top { flex: none; padding: var(--top) var(--right) 0 var(--left); background: var(--bg); border-bottom: 1px solid var(--line); }
+#tabs { display: flex; }
+#tabs .tab {
+  flex: 1;
+  min-height: 52px;
+  border-radius: 0;
+  background: none;
+  color: var(--dim);
+  font-weight: 600;
+  border-bottom: 3px solid transparent;
+}
+#tabs .tab[aria-selected=true] { color: var(--text); border-bottom-color: var(--accent); }
+#banner { padding: 10px 16px; font-weight: 600; text-align: center; background: #262626; }
+#banner.locked { background: #7f1d1d; }
+#banner.offline { background: #78350f; }
+#panes { flex: 1; min-height: 0; position: relative; }
+.pane {
+  position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 12px calc(var(--right) + 12px) 0 calc(var(--left) + 12px);
+}
+/* A list that scrolls inside its tab, under the finger, without moving the page. */
+.pane .scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.empty { color: var(--dim); text-align: center; padding: 24px 12px; margin: 0; }
+.small { min-height: 48px; font-size: 15px; font-weight: 600; }
+.small.on { background: var(--accent); }
+.control { flex: 1; font-weight: 600; }
+.control.on { background: var(--text); color: var(--bg); }
+.tag { font-size: 12px; font-weight: 800; letter-spacing: .04em; }
+
+#go {
+  flex: none;
+  display: flex;
+  gap: 10px;
+  padding: 10px calc(var(--right) + 12px) calc(var(--bottom) + 10px) calc(var(--left) + 12px);
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+#go .big { height: var(--go); font-size: 24px; font-weight: 700; }
+#previous { flex: 1; }
+#next { flex: 2; background: var(--accent); color: #fff; }
+
+#toast {
+  position: fixed;
+  left: calc(var(--left) + 12px);
+  right: calc(var(--right) + 12px);
+  bottom: calc(var(--bottom) + var(--go) + 32px);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 8px 16px;
+  min-height: 48px;
+  border-radius: 12px;
+  background: #f5f5f5;
+  color: #0a0a0a;
+  font-weight: 600;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .6);
+}
+#toast-text { flex: 1; }
+#toast-action { background: #0a0a0a; color: #fff; }

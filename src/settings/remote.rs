@@ -50,16 +50,49 @@ fn parse_port(text: &str) -> Result<Option<u16>, ()> {
     }
 }
 
+/// Makes a new PIN, after asking: every phone signed in now has to sign in again.
+pub fn new_pin(window: &mut Window, cx: &mut App) {
+    window.open_alert_dialog(cx, |alert, _, _| {
+        alert
+            .confirm()
+            .title(t!("Make a new PIN?"))
+            .description(t!("Phones using the remote now will have to sign in again, with the new PIN or the new code."))
+            .ok_text(t!("New PIN"))
+            .cancel_text(t!("Cancel"))
+            .on_ok(|_, window, cx| {
+                let (db, prefs) = library(cx);
+                let pin = remote::guard::new_pin();
+                if report(db.set_setting("remote_pin", &pin), window, cx).is_some() {
+                    // The operator gives the running server the new PIN, which signs every phone out.
+                    prefs.update(cx, |p, cx| {
+                        p.remote_pin = pin;
+                        cx.notify();
+                    });
+                }
+                true
+            })
+    });
+}
+
 fn status(cx: &App) -> Status {
     cx.try_global::<Status>().cloned().unwrap_or_default()
 }
 
-/// "2 screens connected", for the dialog and Settings.
-fn screens_text(n: usize) -> SharedString {
-    match n {
-        0 => t!("No screens connected yet").into(),
-        1 => t!("1 screen connected").into(),
-        n => t!("%{count} screens connected", count = n).into(),
+/// "1 phone, 2 screens connected", for the dialog and Settings.
+fn devices_text(status: &Status) -> SharedString {
+    let phones = match status.phones {
+        1 => t!("1 phone"),
+        n => t!("%{count} phones", count = n),
+    };
+    let screens = match status.screens {
+        1 => t!("1 screen"),
+        n => t!("%{count} screens", count = n),
+    };
+    match (status.phones, status.screens) {
+        (0, 0) => t!("No phones or screens connected yet").into(),
+        (0, _) => t!("%{screens} connected", screens = screens).into(),
+        (_, 0) => t!("%{phones} connected", phones = phones).into(),
+        _ => t!("%{phones}, %{screens} connected", phones = phones, screens = screens).into(),
     }
 }
 
@@ -74,8 +107,8 @@ pub fn render(port: &Entity<InputState>, cx: &mut App) -> AnyElement {
     let mut rows = vec![
         setting_row(
             t!("Let phones and screens connect"),
-            t!("A TV, tablet or phone on the same Wi-Fi as this computer shows the stage display in its web browser. \
-                Nothing goes to the internet."),
+            t!("A phone on the same Wi-Fi as this computer runs the slides as a remote, and a TV, tablet or phone \
+                shows the stage display, in its web browser. Nothing goes to the internet."),
             switch,
             cx,
         )
@@ -84,9 +117,7 @@ pub fn render(port: &Entity<InputState>, cx: &mut App) -> AnyElement {
     if on {
         let help: SharedString = match (&status.error, status.port.and_then(|port| Some((remote::lan_ip()?, port)))) {
             (Some(error), _) => error.clone().into(),
-            (None, Some((ip, port))) => {
-                format!("http://{} · {}", remote::typed(&ip, port), screens_text(status.screens)).into()
-            }
+            (None, Some((ip, port))) => format!("http://{} · {}", remote::typed(&ip, port), devices_text(&status)).into(),
             (None, None) => t!("This computer isn't on a network. Connect it to the Wi-Fi first.").into(),
         };
         let show = Button::new("remote-connect")
@@ -95,6 +126,14 @@ pub fn render(port: &Entity<InputState>, cx: &mut App) -> AnyElement {
             .label(t!("Show how to connect…"))
             .on_click(|_, window, cx| open_connect_dialog(window, cx));
         rows.push(setting_row(t!("Connect a phone or screen"), help, show, cx).into_any_element());
+        let pin = library(cx).1.read(cx).remote_pin.clone();
+        let control = h_flex()
+            .gap_3()
+            .child(div().text_2xl().font_bold().child(remote::grouped(&pin)))
+            .child(Button::new("remote-new-pin").small().outline().label(t!("New PIN")).on_click(|_, window, cx| new_pin(window, cx)));
+        let help = t!("A phone types it once to use the remote, or scans the code from Show how to connect. A new PIN signs \
+                       every phone out.");
+        rows.push(setting_row(t!("PIN for phones"), help, control, cx).into_any_element());
     }
     let port_row = setting_row(
         t!("Port"),
@@ -109,18 +148,19 @@ pub fn render(port: &Entity<InputState>, cx: &mut App) -> AnyElement {
         .into_any_element()
 }
 
-/// The "Connect a phone or screen" dialog: off, one button that turns the server on; on, a QR code and the address to
-/// type, with the screens connected now. Opened from Settings → Remote, the app menu and the ⌘K palette.
+/// The "Connect a phone or screen" dialog: off, one button that turns the server on; on, a card for the phone remote
+/// (a QR code that signs in, or the address and the PIN to type) and one for the stage screen, with what is
+/// connected now. Opened from Settings → Remote, the app menu and the ⌘K palette.
 pub fn open_connect_dialog(window: &mut Window, cx: &mut App) {
     window.open_dialog(cx, |dialog, _, cx| {
         let on = library(cx).1.read(cx).remote;
-        let dialog = dialog.title(t!("Connect a phone or screen")).w(px(580.));
+        let dialog = dialog.title(t!("Connect a phone or screen")).w(px(760.));
         if !on {
             // Enter turns it on too, and the dialog stays to show how to connect.
             let body = v_flex()
                 .gap_4()
-                .child(t!("Show the stage display on a TV, tablet or phone: in its web browser, on the same Wi-Fi as \
-                           this computer. Nothing goes to the internet."))
+                .child(t!("Run the slides from a phone, or show the stage display on a TV, tablet or phone: in its web \
+                           browser, on the same Wi-Fi as this computer. Nothing goes to the internet."))
                 .child(
                     Button::new("remote-turn-on")
                         .primary()
@@ -137,38 +177,48 @@ pub fn open_connect_dialog(window: &mut Window, cx: &mut App) {
         }
         let status = status(cx);
         let muted = cx.theme().muted_foreground;
+        let pin = library(cx).1.read(cx).remote_pin.clone();
         let body = match (&status.error, status.port, remote::lan_ip()) {
             (Some(error), _, _) => div().text_color(cx.theme().danger).child(error.clone()),
             (None, Some(port), Some(ip)) => {
                 let typed = remote::typed(&ip, port);
                 let local = crate::platform::local_host_name().map(|name| remote::typed(&format!("{name}.local"), port));
-                // Room beside it for the phone remote's code, which comes with the remote.
-                h_flex().gap_6().items_center().child(qr(&remote::stage_qr(&ip, port), 200.)).child(
+                let card = |title: SharedString| {
                     v_flex()
                         .flex_1()
                         .min_w_0()
                         .gap_2()
-                        .child(
-                            div().text_sm().text_color(muted).child(t!("Scan the code, or on the screen's browser, type:")),
-                        )
-                        .child(div().text_3xl().font_bold().child(typed))
-                        .when_some(local, |d, local| {
-                            d.child(div().text_sm().text_color(muted).child(t!("or %{address}", address = local)))
-                        })
-                        .child(div().text_sm().pt_2().child(t!("The device must be on the same Wi-Fi as this computer.")))
-                        .child(
-                            h_flex()
-                                .gap_2()
-                                .items_center()
-                                .text_sm()
-                                .child(div().size_2().rounded_full().bg(if status.screens > 0 {
-                                    cx.theme().success
-                                } else {
-                                    muted
-                                }))
-                                .child(screens_text(status.screens)),
-                        ),
-                )
+                        .p_4()
+                        .rounded_lg()
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .child(div().text_lg().font_semibold().child(title))
+                };
+                let small = |text: SharedString| div().text_sm().text_color(muted).child(text);
+                let phone = card(t!("Phone remote").into())
+                    // 5 pt squares: its code has more of them than the screen's.
+                    .child(qr(&remote::remote_qr(&ip, port, &pin), 185.))
+                    .child(div().text_sm().child(t!("Scan the code with the phone's camera: it signs in by itself.")))
+                    .child(small(t!("or open %{address} and type the PIN", address = format!("{typed}/remote")).into()))
+                    .child(div().text_3xl().font_bold().child(remote::grouped(&pin)));
+                let stage = card(t!("Stage screen").into())
+                    .child(qr(&remote::stage_qr(&ip, port), 168.))
+                    .child(div().text_sm().child(t!("Scan the code, or on the screen's browser, type:")))
+                    .child(div().text_2xl().font_bold().child(typed))
+                    .when_some(local, |d, local| d.child(small(t!("or %{address}", address = local).into())));
+                let connected = status.phones + status.screens > 0;
+                v_flex()
+                    .gap_4()
+                    .child(h_flex().gap_4().items_start().child(phone).child(stage))
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .items_center()
+                            .text_sm()
+                            .child(div().size_2().rounded_full().bg(if connected { cx.theme().success } else { muted }))
+                            .child(devices_text(&status))
+                            .child(div().text_color(muted).child(t!("Phones and screens must be on the same Wi-Fi as this computer."))),
+                    )
             }
             (None, _, _) => div().child(t!("This computer isn't on a network. Connect it to the Wi-Fi first.")),
         };
@@ -238,9 +288,23 @@ mod tests {
     }
 
     #[test]
-    fn the_stage_address_fits_a_small_code() {
+    fn the_addresses_fit_small_codes() {
         // Capitals use the QR code's compact alphanumeric mode: large squares a phone reads from across a room.
         let code = QrCode::encode_text(&crate::remote::stage_qr("192.168.100.200", 4747), QrCodeEcc::Medium).unwrap();
         assert!(code.size() <= 25, "version {}", (code.size() - 17) / 4);
+        let text = crate::remote::remote_qr("192.168.100.200", 4747, "123456");
+        let code = QrCode::encode_text(&text, QrCodeEcc::Medium).unwrap();
+        assert!(code.size() <= 29, "version {}", (code.size() - 17) / 4);
+    }
+
+    #[test]
+    fn what_is_connected_reads_as_one_line() {
+        use crate::remote::Status;
+        let text = |phones, screens| super::devices_text(&Status { phones, screens, ..Status::default() }).to_string();
+        assert_eq!(text(0, 0), "No phones or screens connected yet");
+        assert_eq!(text(1, 0), "1 phone connected");
+        assert_eq!(text(0, 2), "2 screens connected");
+        assert_eq!(text(1, 2), "1 phone, 2 screens connected");
+        assert_eq!(text(3, 1), "3 phones, 1 screen connected");
     }
 }

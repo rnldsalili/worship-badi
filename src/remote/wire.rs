@@ -100,6 +100,82 @@ pub struct Captions {
     pub opacity: f32,
 }
 
+/// `live`, for signed-in phones only: where the loaded item stands, for the Live tab's slide list. The words on
+/// screen and the BLACK/LOGO/CLEARED badge come with `stage`, which phones get too.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Live {
+    /// The `token` of the `slides` this is about: a phone draws the two together only when they match.
+    pub token: u32,
+    pub live: Option<usize>,
+    pub cue: Option<usize>,
+    /// The output lock is on: the phone greys out what it would refuse.
+    pub locked: bool,
+}
+
+/// `slides`, for signed-in phones only: the loaded item's slides, sent when they change rather than at each slide.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Slides {
+    /// Names exactly these slides: a slide jump carries it, so slide 5 of what is no longer loaded is refused.
+    pub token: u32,
+    pub title: String,
+    pub subtitle: String,
+    /// Each slide's section label ("Verse 1", "16") and its first words.
+    pub slides: Vec<(String, String)>,
+}
+
+impl Slides {
+    pub fn new(title: String, subtitle: String, slides: Vec<(String, String)>) -> Slides {
+        let mut hash = super::http::fnv(title.as_bytes(), 0xcbf2_9ce4_8422_2325);
+        for (label, text) in &slides {
+            hash = super::http::fnv(text.as_bytes(), super::http::fnv(label.as_bytes(), hash ^ 0x1f));
+        }
+        Slides { token: fold(hash), title, subtitle, slides }
+    }
+}
+
+/// `service`, for signed-in phones only: the open service's list.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Service {
+    /// Names exactly this list: a change from a phone carries it, so one made on what it no longer shows is
+    /// refused (ids of removed items come back, so an id alone could name another item).
+    pub version: u32,
+    /// The service's name; empty while none is open.
+    pub name: String,
+    /// The item in the slide list, while it came from this service.
+    pub loaded: Option<i64>,
+    pub rows: Vec<Row>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Row {
+    pub id: i64,
+    /// As the operator's list numbers it; None for a header, which is a divider.
+    pub number: Option<usize>,
+    pub title: String,
+    pub detail: String,
+    /// `song`, `passage`, `custom`, `countdown`, `media`, `header` or `unknown`.
+    pub kind: &'static str,
+    /// False when its song or translation is gone.
+    pub available: bool,
+}
+
+impl Service {
+    pub fn new(id: Option<i64>, name: String, loaded: Option<i64>, rows: Vec<Row>) -> Service {
+        let mut hash = super::http::fnv(&id.unwrap_or(-1).to_le_bytes(), 0xcbf2_9ce4_8422_2325);
+        for row in &rows {
+            hash = super::http::fnv(&row.id.to_le_bytes(), hash);
+            hash = super::http::fnv(row.title.as_bytes(), super::http::fnv(row.detail.as_bytes(), hash ^ 0x1f));
+            hash = super::http::fnv(row.kind.as_bytes(), hash);
+        }
+        Service { version: fold(hash), name, loaded, rows }
+    }
+}
+
+/// 64 bits to 32, which JavaScript reads exactly.
+fn fold(hash: u64) -> u32 {
+    (hash ^ (hash >> 32)) as u32
+}
+
 /// Keeps `next`'s media ends where `sent` had them while they moved less than a second: a playing file's end, worked
 /// out from its position each time, wobbles by a frame, and only a real change (a jump, a new file) is worth sending.
 pub fn steady(sent: &Stage, next: &mut Stage) {
@@ -158,6 +234,32 @@ mod tests {
         assert_eq!(value["badge"], "cleared");
         // One line: an event's data may not hold a line break.
         assert!(!serde_json::to_string(&stage).unwrap().contains('\n'));
+    }
+
+    #[test]
+    fn a_token_names_the_slides_and_a_version_the_list() {
+        let slides = |texts: &[&str]| {
+            let rows = texts.iter().map(|t| ("Verse 1".to_string(), t.to_string())).collect();
+            super::Slides::new("Amazing Grace".into(), "".into(), rows)
+        };
+        assert_eq!(slides(&["a", "b"]).token, slides(&["a", "b"]).token);
+        assert_ne!(slides(&["a", "b"]).token, slides(&["a", "c"]).token);
+        assert_ne!(slides(&["ab"]).token, slides(&["a", "b"]).token);
+        let row = |id, title: &str| super::Row {
+            id,
+            number: Some(1),
+            title: title.into(),
+            detail: "".into(),
+            kind: "song",
+            available: true,
+        };
+        let list = |rows| super::Service::new(Some(1), "Sunday".into(), None, rows);
+        // What is loaded doesn't change what a move or a removal names.
+        assert_eq!(list(vec![row(3, "A")]).version, super::Service::new(Some(1), "Sunday".into(), Some(3), vec![row(3, "A")]).version);
+        // A removed id that came back on another item is another list.
+        assert_ne!(list(vec![row(3, "A")]).version, list(vec![row(3, "B")]).version);
+        assert_ne!(list(vec![row(3, "A"), row(4, "B")]).version, list(vec![row(4, "B"), row(3, "A")]).version);
+        assert_ne!(list(vec![]).version, super::Service::new(Some(2), "Sunday".into(), None, vec![]).version);
     }
 
     #[test]

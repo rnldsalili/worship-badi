@@ -1,0 +1,51 @@
+/* The Live tab: what is on screen, the screen controls and the loaded item's slides. */
+.now { flex: none; padding: 12px 14px; border-radius: 14px; background: var(--panel); }
+.now-head { display: flex; align-items: center; gap: 8px; min-height: 22px; }
+.now-title { flex: 1; min-width: 0; color: var(--dim); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.badge { flex: none; padding: 1px 8px; border-radius: 6px; font-size: 12px; font-weight: 800; }
+.badge.black { background: #525252; color: #fff; }
+.badge.logo { background: #2563eb; color: #fff; }
+.badge.cleared { background: var(--cue); color: #000; }
+.now-text { margin-top: 4px; font-size: 20px; font-weight: 600; white-space: pre-line; max-height: 2.6em; overflow: hidden; }
+.now-text:empty::before { content: "\2014"; color: var(--dim); }
+.up-next { display: flex; gap: 8px; margin-top: 10px; color: var(--dim); font-size: 13px; }
+.up-next b { color: var(--cue); }
+.next-section { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.next-text { color: var(--dim); white-space: pre-line; max-height: 1.3em; overflow: hidden; }
+.controls { flex: none; display: flex; gap: 8px; margin: 10px 0; }
+.controls .control { padding: 0 6px; font-size: 15px; }
+.list-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 2px 0 8px; }
+.item-names { flex: 1; min-width: 0; }
+.item-title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item-sub { color: var(--dim); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.slides { padding-bottom: 12px; }
+.slide {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-height: 56px;
+  margin-bottom: 6px;
+  padding: 10px 12px;
+  text-align: left;
+  border: 2px solid transparent;
+}
+.slide .label {
+  flex: none;
+  max-width: 5.5em;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #262626;
+  color: var(--dim);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.slide .words { flex: 1; min-width: 0; white-space: pre-line; max-height: 3.9em; overflow: hidden; }
+.slide .tag { flex: none; align-self: center; }
+.slide.cue { border-color: var(--cue); border-style: dashed; }
+.slide.cue .tag { color: var(--cue); }
+.slide.live { border-color: var(--live); border-style: solid; background: #3b1229; }
+.slide.live .tag { color: var(--live); }

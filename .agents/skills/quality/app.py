@@ -12,6 +12,7 @@ Every command but e2e, measure and selftest takes --session NAME. As a library: 
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import re
@@ -783,6 +784,8 @@ SEEDS: dict = {
     'service': (None, seed_service),
     'logo': ({'logo_theme': '1'}, None),
     'overlay': ({'overlay': json.dumps({'image': 'QA Overlay.png'})}, seed_overlay),
+    # Not in `all`: it makes the app listen on the network.
+    'remote': ({'remote': 'on', 'remote_pin': '123456'}, None),
 }
 SEED_SETS = {'all': ['window', 'logo', 'overlay', 'songs', 'bible', 'service']}
 
@@ -1138,10 +1141,138 @@ def s_remote_stage(t: Run) -> None:
     t.app.wait({'remote_screens': 0})
 
 
+REMOTE_PIN = '123456'
+
+
+def remote_address(t: Run) -> tuple[str, int]:
+    t.step = 'remote on'
+    host, port = t.app.wait([('remote_url', False, None)])['remote_url'].removeprefix('http://').split(':')
+    return host, int(port)
+
+
+def phone(address: tuple[str, int], body: dict, pin: str | None = REMOTE_PIN) -> tuple[int, dict]:
+    """A phone's command, as remote.js sends it: (status, answer)."""
+    connection = http.client.HTTPConnection(*address, timeout=10)
+    headers = {'Content-Type': 'application/json', **({'X-Pin': pin} if pin is not None else {})}
+    try:
+        connection.request('POST', '/remote/api', json.dumps(body), headers)
+        response = connection.getresponse()
+        return response.status, json.loads(response.read() or b'{}')
+    finally:
+        connection.close()
+
+
+def phone_stream(address: tuple[str, int], pin: str = REMOTE_PIN) -> socket.socket:
+    screen = socket.create_connection(address, timeout=10)
+    screen.sendall(f'GET /events?pin={pin} HTTP/1.1\r\nHost: phone\r\nAccept: text/event-stream\r\n\r\n'.encode())
+    return screen
+
+
+def until(t: Run, stream, name: str, ok=lambda data: True) -> dict:
+    """The next `name` event whose data passes `ok` (events in between are skipped)."""
+    t.step = f'{t.step} → {name} event'
+    for got, data in stream:
+        if got == name and ok(json.loads(data)):
+            return json.loads(data)
+    raise Failed(f'the stream ended before a {name} event')
+
+
+def s_remote_pin(t: Run) -> None:
+    """The phone remote's sign-in (docs/features/remote.md): a wrong or missing PIN is refused, the right one lets a
+    phone in and its stream counts as a phone; five wrong ones hold the address back with the time to wait."""
+    t.start('songs,remote')
+    address = remote_address(t)
+    t.step = 'wrong PIN'
+    status, answer = phone(address, {'cmd': 'hello'}, '000000')
+    t.check(status == 401 and answer == {'ok': False, 'error': 'pin'}, f'a wrong PIN got {status} {answer}')
+    status, answer = phone(address, {'cmd': 'next'}, None)
+    t.check(status == 401, f'no PIN got {status} {answer}')
+    t.expect(live_ix=None)
+    with phone_stream(address, '000000') as refused:
+        head = refused.recv(200)
+        t.check(head.startswith(b'HTTP/1.1 401 '), f'a wrong PIN opened a stream: {head[:40]!r}')
+    t.step = 'right PIN'
+    status, answer = phone(address, {'cmd': 'hello'})
+    t.check(status == 200 and answer.get('ok') is True, f'the right PIN got {status} {answer}')
+    with phone_stream(address) as signed_in:
+        until(t, events(signed_in), 'live')
+        t.app.wait({'remote_phones': 1, 'remote_screens': 0})
+    t.app.wait({'remote_phones': 0})
+    t.step = 'five wrong'
+    for _ in range(4):
+        phone(address, {'cmd': 'hello'}, '000001')
+    status, answer = phone(address, {'cmd': 'hello'}, '000001')
+    t.check(status == 429 and answer.get('error') == 'blocked' and 0 < answer.get('wait', 0) <= 60, f'{status} {answer}')
+    status, answer = phone(address, {'cmd': 'hello'})
+    t.check(status == 429, f'a blocked address got in with the right PIN: {status} {answer}')
+
+
+def s_remote_phone(t: Run) -> None:
+    """A phone runs the service (docs/features/remote.md): Next and a slide jump reach the output and the phone's
+    stream, an old token or list version is refused as stale, moving, removing and Undo change the open service,
+    and the output lock refuses what changes the screen."""
+    t.start('service,remote')
+    address = remote_address(t)
+    ok = lambda body: phone(address, body)
+    with phone_stream(address) as signed_in:
+        stream = events(signed_in)
+        service = until(t, stream, 'service', lambda s: len([r for r in s['rows'] if r['number']]) == 4)
+        ids = {row['title']: row['id'] for row in service['rows']}
+        t.do('item/1', item_title='Amazing Grace', slides=3, live_ix=None)
+        slides = until(t, stream, 'slides', lambda s: s['title'] == 'Amazing Grace')
+        t.step = 'next'
+        t.check(ok({'cmd': 'next'}) == (200, {'ok': True}), 'next was refused')
+        t.app.wait({'live_ix': 0, 'text': VERSE[0]})
+        until(t, stream, 'live', lambda live: live['live'] == 0 and live['token'] == slides['token'])
+        t.step = 'slide jump'
+        t.check(ok({'cmd': 'slide', 'index': 2, 'token': slides['token']}) == (200, {'ok': True}), 'the jump was refused')
+        t.app.wait({'live_ix': 2, 'text': VERSE[2]})
+        until(t, stream, 'live', lambda live: live['live'] == 2)
+        status, answer = ok({'cmd': 'slide', 'index': 1, 'token': slides['token'] ^ 1})
+        t.check(answer == {'ok': False, 'error': 'stale'}, f'an old token got {status} {answer}')
+        status, answer = ok({'cmd': 'slide', 'index': 3, 'token': slides['token']})
+        t.check(answer == {'ok': False, 'error': 'stale'}, f'a slide past the end got {status} {answer}')
+        t.expect(live_ix=2)
+        t.step = 'move'
+        version = service['version']
+        t.check(ok({'cmd': 'move', 'id': ids['Amazing Grace'], 'by': 1, 'version': version}) == (200, {'ok': True}),
+                'the move was refused')
+        service = until(t, stream, 'service', lambda s: s['version'] != version)
+        t.do('item/1', item_title='Bilingual Hymn')
+        status, answer = ok({'cmd': 'move', 'id': ids['Amazing Grace'], 'by': -1, 'version': version})
+        t.check(answer == {'ok': False, 'error': 'stale'}, f'an old list version got {status} {answer}')
+        t.step = 'remove'
+        status, answer = ok({'cmd': 'remove', 'id': ids['Welcome'], 'version': service['version']})
+        t.check(status == 200 and answer.get('ok') is True and 'removal' in answer.get('data', {}), f'{status} {answer}')
+        t.app.wait({'service_items': 3})
+        service = until(t, stream, 'service', lambda s: ids['Welcome'] not in [r['id'] for r in s['rows']])
+        t.step = 'undo'
+        t.check(ok({'cmd': 'undo', 'removal': answer['data']['removal']}) == (200, {'ok': True}), 'undo was refused')
+        t.app.wait({'service_items': 4})
+        # Put back as a new row of the service: a new id.
+        service = until(t, stream, 'service', lambda s: 'Welcome' in [r['title'] for r in s['rows']])
+        ids = {row['title']: row['id'] for row in service['rows']}
+        status, answer = ok({'cmd': 'undo', 'removal': answer['data']['removal']})
+        t.check(answer == {'ok': False, 'error': 'not_found'}, f'a second undo got {status} {answer}')
+        t.step = 'load'
+        t.check(ok({'cmd': 'load', 'id': ids['Welcome'], 'version': service['version']}) == (200, {'ok': True}),
+                'the load was refused')
+        # Cued, never shown: the output keeps the verse.
+        t.app.wait({'item_title': 'Welcome', 'cue_ix': 0, 'live_ix': None, 'text': VERSE[2]})
+        t.step = 'locked'
+        t.do('lock', locked=True)
+        until(t, stream, 'live', lambda live: live['locked'])
+        status, answer = ok({'cmd': 'next'})
+        t.check(answer == {'ok': False, 'error': 'locked'}, f'next while locked got {status} {answer}')
+        t.check(ok({'cmd': 'black'}) == (200, {'ok': True}), 'black was refused while locked')
+        t.app.wait({'black': True})
+        t.expect(live_ix=None, text=VERSE[2], locked=True)
+
+
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
     s_song_slides, s_slide_keys, s_black_clear, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
     s_output_window, s_stage_display, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
-    s_overlay_clear_bg, s_remote_stage, s_package_import, s_restart, s_bad_command, s_quit_clean,
+    s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_package_import, s_restart, s_bad_command, s_quit_clean,
 )}
 
 

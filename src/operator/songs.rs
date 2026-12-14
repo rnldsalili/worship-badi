@@ -485,6 +485,14 @@ impl Operator {
             self.item_editor = None;
             return then(self, window, cx);
         }
+        // A phone's command waits for the operator's answer here (`Refusal::Waiting`), and never opens a second
+        // prompt over one already up.
+        if let Some(waiting) = self.remote.asking.as_mut() {
+            *waiting = true;
+            if window.has_active_dialog(cx) {
+                return;
+            }
+        }
         let (title, what) = match &self.item_editor {
             Some(e) => (e.title(cx), tk!("Discard changes to this slide?")),
             None => (self.editor.as_ref().map(|e| e.value(cx).title).unwrap_or_default(), tk!("Discard changes to this song?")),

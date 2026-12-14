@@ -35,6 +35,8 @@ pub struct Prefs {
     pub remote: bool,
     /// Its port as typed under Advanced (`remote_port` setting); None = chosen by itself.
     pub remote_port: Option<u16>,
+    /// The six digits a phone signs in to the remote with (`remote_pin` setting); empty until the server is first on.
+    pub remote_pin: String,
 }
 
 impl Prefs {
@@ -53,6 +55,7 @@ impl Prefs {
             looks: crate::outputs::parse_looks(setting("looks").as_deref()),
             remote: setting("remote").as_deref() == Some("on"),
             remote_port: setting("remote_port").and_then(|v| v.trim().parse().ok()).filter(|&p: &u16| p > 0),
+            remote_pin: setting("remote_pin").unwrap_or_default(),
         })
     }
 

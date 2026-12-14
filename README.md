@@ -23,7 +23,7 @@ never connects to the internet. Built with Rust and [GPUI](https://gpui-kit.com)
   - [Service packages](#service-packages) · [Inbox](#inbox) · [Drag and drop](#drag-and-drop)
   - [Command palette](#command-palette) · [Print](#print) · [Slides and themes](#slides-and-themes)
   - [Output](#output) · [More outputs](#more-outputs) · [Streaming and OBS](#streaming-and-obs)
-  - [Stage display](#stage-display) · [Wireless stage display](#wireless-stage-display)
+  - [Stage display](#stage-display) · [Wireless stage display](#wireless-stage-display) · [Phone remote](#phone-remote)
   - [Sermon Listener](#sermon-listener) · [Captions](#captions)
   - [Settings](#settings) · [Library](#library) · [Song usage](#song-usage)
 - [Keys](#keys)
@@ -722,6 +722,33 @@ to install. It shows the same layout, slides, timers and message as the stage di
   devices on your network. The port is under *Settings → Remote → Advanced*; leave it empty
   unless another program needs the same one.
 
+### Phone remote
+
+A phone can run the slides from anywhere in the room: a volunteer at the back, the worship leader
+on stage. It uses the phone's web browser; there is nothing to install.
+
+1. Open *Connect a phone or screen* (app menu, ⌘K or *Settings → Remote*) and click *Turn on*.
+2. Scan the **Phone remote** code with the phone's camera and open the link. That's all: the
+   phone is signed in and remembers it, also after the computer restarts.
+3. Without the code, open the address shown with `/remote` after it (for example
+   `192.168.1.20/remote`) and type the six-digit PIN from *Settings → Remote*.
+
+- **Live** shows what is on screen and what comes next, with *Black*, *Clear*, *Logo* and
+  *Clear all*. Tap a slide to show it. The big *Next* and *Previous* at the bottom work from every
+  tab.
+- **Service** lists the service. Tap an item to load it (nothing shows until *Next*). *Change
+  order* gives arrows to move items and × to remove one; *Undo* brings it back. The computer shows
+  what a phone changed.
+- The phone can't edit songs, themes or settings, and when you lock the output (⌘L) its slide
+  buttons grey out and do nothing. If a song or slide has unsaved edits, the computer asks about
+  them first and the phone says so.
+- The phone must be on the same Wi-Fi as the computer. If it says *Can't reach the computer*,
+  check that first.
+- *New PIN* in *Settings → Remote* signs every phone out; they then scan the new code or type the
+  new PIN. Five wrong PINs make a phone wait a minute.
+- To keep it on the home screen, use the browser's *Add to Home Screen*. On an iPhone, the home
+  screen app asks for the PIN once more, the first time.
+
 ### Sermon Listener
 
 The Sermon Listener hears the Bible references the preacher says and lists them for you.
@@ -781,7 +808,7 @@ Open Settings with ⌘, or the gear. Changes show on the output straight away.
 | *Outputs* | Outputs and looks, the logo theme, the corner overlay's image, corner, size, margin and opacity. |
 | *Sermon Listener* | Its language, and how captions look. |
 | *Library* | The library's files and backups, the song usage report. |
-| *Remote* | Letting phones and screens connect ([Wireless stage display](#wireless-stage-display)), and its port. |
+| *Remote* | Letting phones and screens connect ([Wireless stage display](#wireless-stage-display), [Phone remote](#phone-remote)), the PIN for phones, and the port. |
 | *Themes* | The theme editor. |
 
 The interface language can be System, English, Filipino, Español, Português (Brasil), 한국어 or
@@ -957,8 +984,8 @@ installer, or a Linux package. `cargo run` does not receive clicked links, but t
 ## Privacy and diagnostics
 
 Worship Badi never connects to the internet. Its only network use is optional: with *Let phones and
-screens connect* on (off until you turn it on), devices on your own Wi-Fi can open the stage display, and
-the app only answers them. The Sermon Listener recognizes speech on this Mac and keeps no audio or text.
+screens connect* on (off until you turn it on), devices on your own Wi-Fi can open the stage display,
+and a phone with the PIN can run the slides; the app only answers them. The Sermon Listener recognizes speech on this Mac and keeps no audio or text.
 
 Your library lives in `~/Library/Application Support/worship-badi/library.db` (on Windows in
 `%LOCALAPPDATA%\worship-badi`, on Linux in `~/.local/share/worship-badi`). Next to it are

@@ -183,7 +183,7 @@ mod tests {
         panic!("unterminated string literal: {rest:.40}")
     }
 
-    /// Every literal key in a `t!("…")` or `tk!("…")` in `src/`, with the first file using it.
+    /// Every literal key in a `t!("…")` or `tk!("…")` in `src/`, and the remote page's, with the first file using it.
     fn source_keys() -> BTreeMap<String, String> {
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut files = vec![];
@@ -207,6 +207,10 @@ mod tests {
                     }
                 }
             }
+        }
+        // The phone remote's scripts look their words up by `t('…')` (`remote::http::remote_words`).
+        for word in crate::remote::http::remote_words() {
+            found.entry(word).or_insert_with(|| "remote/web".to_string());
         }
         found
     }

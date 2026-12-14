@@ -2,11 +2,13 @@
 //! on, it answers browsers on the same network (a TV, a tablet, a phone) with the wireless stage display. It only
 //! accepts connections; nothing here connects anywhere. All of the app's network code is in this folder: the guard
 //! test below keeps it there.
+pub mod command;
+pub mod guard;
 pub mod http;
 mod server;
 pub mod wire;
 
-pub use server::Server;
+pub use server::{ANSWER_TIMEOUT, Asked, Counts, Server};
 #[cfg(test)]
 pub(crate) use server::tests as server_tests;
 use std::net::{IpAddr, Ipv4Addr, TcpListener, UdpSocket};
@@ -68,6 +70,20 @@ pub fn stage_qr(host: &str, port: u16) -> String {
     format!("HTTP://{}/STAGE", typed(host, port)).to_uppercase()
 }
 
+/// The phone remote's address for a QR code, with the PIN in it: one scan signs the phone in. In the path, not after
+/// a `?`, which would cost the code its compact capitals-and-digits mode.
+pub fn remote_qr(host: &str, port: u16, pin: &str) -> String {
+    format!("HTTP://{}/REMOTE/{pin}", typed(host, port)).to_uppercase()
+}
+
+/// "123 456": a PIN as Settings and the connect dialog show it, easy to read out and type.
+pub fn grouped(pin: &str) -> String {
+    match pin.split_at_checked(3) {
+        Some((a, b)) if pin.len() == 6 => format!("{a} {b}"),
+        _ => pin.to_string(),
+    }
+}
+
 /// `at` in ms on one clock for the whole run: the wall clock at the first call, then the steady clock, so times sent
 /// stay comparable with each other even if the system's clock is set meanwhile. Pages only compare them with each
 /// message's `now`.
@@ -91,13 +107,15 @@ pub struct Status {
     pub error: Option<String>,
     /// Screens showing the stage display now.
     pub screens: usize,
+    /// Phones signed in to the remote now.
+    pub phones: usize,
 }
 
 impl gpui_kit::Global for Status {}
 
 #[cfg(test)]
 mod tests {
-    use super::{bind, ms, ports, stage_qr, typed};
+    use super::{bind, grouped, ms, ports, remote_qr, stage_qr, typed};
     use std::path::Path;
     use std::time::{Duration, Instant};
 
@@ -112,6 +130,9 @@ mod tests {
         assert_eq!(typed("192.168.1.20", 4747), "192.168.1.20:4747");
         assert_eq!(stage_qr("192.168.1.20", 80), "HTTP://192.168.1.20/STAGE");
         assert_eq!(stage_qr("10.0.0.5", 4747), "HTTP://10.0.0.5:4747/STAGE");
+        assert_eq!(remote_qr("192.168.1.20", 80, "042117"), "HTTP://192.168.1.20/REMOTE/042117");
+        assert_eq!(remote_qr("10.0.0.5", 4747, "042117"), "HTTP://10.0.0.5:4747/REMOTE/042117");
+        assert_eq!((grouped("042117"), grouped("12")), ("042 117".into(), "12".into()));
     }
 
     #[test]

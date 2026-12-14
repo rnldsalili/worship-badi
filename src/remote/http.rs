@@ -1,25 +1,58 @@
 //! The little HTTP/1.1 the pages need, by hand: one request per connection (`Connection: close`, except the event
-//! stream), GET only, a cap on the request's size, and never a panic on what a broken or hostile device sends.
-//! Pure: the server reads the bytes, this says what to answer.
-use std::borrow::Cow;
+//! streams), GET, and POST for a phone's commands, a cap on the request's size, and never a panic on what a broken or
+//! hostile device sends. Pure: the server reads the bytes and checks the PIN, this says what to answer.
+use super::command::MAX_BODY;
 
 /// The most a request's line and headers may take; a longer one is answered 431 and closed.
 pub const MAX_HEAD: usize = 8 * 1024;
 
-/// The pages, embedded: plain files, no build step, nothing fetched from anywhere else.
+/// The pages, embedded: plain files, no build step, nothing fetched from anywhere else. Filled in when served.
 const STAGE_HTML: &str = include_str!("web/stage.html");
-const STAGE_CSS: &str = include_str!("web/stage.css");
-const STAGE_JS: &str = include_str!("web/stage.js");
-const ICON: &str = include_str!("../../assets/icon/icon.svg");
+const REMOTE_HTML: &str = include_str!("web/remote.html");
+const CHOOSER_HTML: &str = include_str!("web/index.html");
+
+const CSS: &str = "text/css; charset=utf-8";
+const JS: &str = "text/javascript; charset=utf-8";
+
+/// Every other file, by path. The phone remote's tabs are one script and one style sheet each, under `tabs/`,
+/// loaded in this order (`remote.html` lists them too); a tab's file registers it (`Remote.tab`).
+const FILES: &[(&str, &str, &[u8])] = &[
+    ("/stage.css", CSS, include_bytes!("web/stage.css")),
+    ("/stage.js", JS, include_bytes!("web/stage.js")),
+    ("/index.css", CSS, include_bytes!("web/index.css")),
+    ("/index.js", JS, include_bytes!("web/index.js")),
+    ("/remote.css", CSS, include_bytes!("web/remote.css")),
+    ("/remote.js", JS, include_bytes!("web/remote.js")),
+    ("/remote.webmanifest", "application/manifest+json", include_bytes!("web/remote.webmanifest")),
+    ("/tabs/live.css", CSS, include_bytes!("web/tabs/live.css")),
+    ("/tabs/live.js", JS, include_bytes!("web/tabs/live.js")),
+    ("/tabs/service.css", CSS, include_bytes!("web/tabs/service.css")),
+    ("/tabs/service.js", JS, include_bytes!("web/tabs/service.js")),
+    ("/tabs/bible.css", CSS, include_bytes!("web/tabs/bible.css")),
+    ("/tabs/bible.js", JS, include_bytes!("web/tabs/bible.js")),
+    ("/tabs/songs.css", CSS, include_bytes!("web/tabs/songs.css")),
+    ("/tabs/songs.js", JS, include_bytes!("web/tabs/songs.js")),
+    ("/tabs/tools.css", CSS, include_bytes!("web/tabs/tools.css")),
+    ("/tabs/tools.js", JS, include_bytes!("web/tabs/tools.js")),
+    ("/icon.svg", "image/svg+xml", include_bytes!("../../assets/icon/icon.svg")),
+    ("/icon-256.png", "image/png", include_bytes!("../../assets/icon/hicolor/256x256/apps/org.worshipbadi.WorshipBadi.png")),
+    ("/icon-512.png", "image/png", include_bytes!("../../assets/icon/hicolor/512x512/apps/org.worshipbadi.WorshipBadi.png")),
+];
 
 /// The pages' build: an open page whose build differs reloads (`Stage.v`). FNV-1a of the files, folded to 32 bits
 /// so JavaScript reads it exactly.
 pub const VERSION: u32 = {
-    let hash = fnv(STAGE_HTML.as_bytes(), fnv(STAGE_CSS.as_bytes(), fnv(STAGE_JS.as_bytes(), 0xcbf2_9ce4_8422_2325)));
+    let mut hash = fnv(STAGE_HTML.as_bytes(), fnv(REMOTE_HTML.as_bytes(), fnv(CHOOSER_HTML.as_bytes(), 0xcbf2_9ce4_8422_2325)));
+    let mut i = 0;
+    while i < FILES.len() {
+        hash = fnv(FILES[i].2, hash);
+        i += 1;
+    }
     (hash ^ (hash >> 32)) as u32
 };
 
-const fn fnv(bytes: &[u8], mut hash: u64) -> u64 {
+/// FNV-1a, 64 bits, continuing from `hash`.
+pub const fn fnv(bytes: &[u8], mut hash: u64) -> u64 {
     let mut i = 0;
     while i < bytes.len() {
         hash = (hash ^ bytes[i] as u64).wrapping_mul(0x100_0000_01b3);
@@ -53,14 +86,25 @@ const PAGE_WORDS: [&str; 20] = [
     tk!("Stage display"),
 ];
 
-/// A request's line and the one header that matters.
-#[derive(Debug, PartialEq)]
+/// A request's line and the headers that matter.
+#[derive(Debug, Default, PartialEq)]
 pub struct Request<'a> {
     pub method: &'a str,
     /// Without the query.
     pub path: &'a str,
     /// `If-None-Match`: the page the browser already has.
     pub cached: Option<&'a str>,
+    /// `X-Pin`: a phone's PIN on a command. A custom header: a web page on another site can't send it without asking
+    /// first (CORS), and this server never says yes.
+    pub pin: Option<&'a str>,
+    /// The query's `pin`: a phone's PIN on its event stream, which a browser opens without headers of its own.
+    pub query_pin: Option<&'a str>,
+    /// `Content-Length`.
+    pub length: Option<usize>,
+    /// `Content-Type: application/json`.
+    pub json: bool,
+    /// Bytes of the head, its blank line included: the body starts there.
+    pub head: usize,
 }
 
 #[derive(Debug, PartialEq)]
@@ -92,33 +136,51 @@ pub fn parse(buf: &[u8]) -> Parse<'_> {
         return Parse::Bad(400);
     }
     // The origin form; a proxy's absolute form keeps its path.
-    let path = match target.strip_prefix("http://") {
+    let target = match target.strip_prefix("http://") {
         Some(rest) => rest.find('/').map_or("/", |at| &rest[at..]),
         None if target.starts_with('/') => target,
         None => return Parse::Bad(400),
     };
-    let path = path.split(['?', '#']).next().unwrap_or("/");
-    let mut cached = None;
+    let target = target.split('#').next().unwrap_or("/");
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    let query_pin = query.split('&').find_map(|pair| pair.strip_prefix("pin="));
+    let mut request = Request { method, path, query_pin, head: end + 4, ..Request::default() };
     for line in lines {
         let Some((name, value)) = line.split_once(':') else { return Parse::Bad(400) };
         // Folded lines (a leading space) and names with spaces are refused, as RFC 9112 asks.
         if name.is_empty() || name.contains([' ', '\t']) {
             return Parse::Bad(400);
         }
+        let value = value.trim();
         if name.eq_ignore_ascii_case("if-none-match") {
-            cached = Some(value.trim());
+            request.cached = Some(value);
+        } else if name.eq_ignore_ascii_case("x-pin") {
+            request.pin = Some(value);
+        } else if name.eq_ignore_ascii_case("content-type") {
+            request.json = value.split(';').next().is_some_and(|t| t.trim().eq_ignore_ascii_case("application/json"));
+        } else if name.eq_ignore_ascii_case("content-length") {
+            // Digits only, once: a sign, a space or a second length is how requests get smuggled.
+            let digits = !value.is_empty() && value.len() <= 9 && value.bytes().all(|b| b.is_ascii_digit());
+            match (digits, request.length) {
+                (true, None) => request.length = value.parse().ok(),
+                _ => return Parse::Bad(400),
+            }
         }
     }
-    Parse::Done(Request { method, path, cached })
+    Parse::Done(request)
 }
 
 /// What to do with a request.
 #[derive(Debug, PartialEq)]
 pub enum Reply {
-    /// Keep the connection as an event stream (`EVENTS_HEAD`, then the events).
+    /// Keep the connection as the stage's event stream (`EVENTS_HEAD`, then the events).
     Events,
     /// Send these bytes and close.
     Bytes(Vec<u8>),
+    /// A phone's event stream, once its PIN is checked: it gets the phone's events too.
+    PhoneEvents { pin: Option<String> },
+    /// A phone's command, once its body of `length` bytes is read and its PIN checked.
+    Command { pin: Option<String>, length: usize },
 }
 
 /// The answer to a parsed head (`Partial` has none yet: it reads as 400).
@@ -128,26 +190,43 @@ pub fn reply(parsed: Parse) -> Reply {
         Parse::Bad(status) => return Reply::Bytes(status_only(status)),
         Parse::Partial => return Reply::Bytes(status_only(400)),
     };
-    if request.method != "GET" {
-        return Reply::Bytes(status_only(405));
-    }
     // Typed on a TV: any case, a slash at the end.
     let path = request.path.to_ascii_lowercase();
     let path = match path.trim_end_matches('/') {
         "" => "/",
         path => path,
     };
-    let (kind, body): (&str, Cow<[u8]>) = match path {
-        // Only the stage so far: once the phone remote exists (`/remote`, reserved), `/` becomes a page offering both.
-        "/" => return Reply::Bytes(redirect("/stage")),
-        "/events" => return Reply::Events,
-        "/stage" => ("text/html; charset=utf-8", Cow::Owned(stage_page().into_bytes())),
-        "/stage.css" => ("text/css; charset=utf-8", Cow::Borrowed(STAGE_CSS.as_bytes())),
-        "/stage.js" => ("text/javascript; charset=utf-8", Cow::Borrowed(STAGE_JS.as_bytes())),
-        "/icon.svg" => ("image/svg+xml", Cow::Borrowed(ICON.as_bytes())),
-        _ => return Reply::Bytes(status_only(404)),
-    };
-    Reply::Bytes(file(kind, &body, request.cached))
+    match (request.method, path) {
+        ("POST", "/remote/api") => {
+            return Reply::Bytes(match (request.json, request.length) {
+                (false, _) => status_only(415),
+                (true, None) => status_only(411),
+                (true, Some(length)) if length > MAX_BODY => status_only(413),
+                (true, Some(length)) => return Reply::Command { pin: request.pin.map(String::from), length },
+            });
+        }
+        ("GET", _) => {}
+        _ => return Reply::Bytes(status_only(405)),
+    }
+    let page = |html: String| Reply::Bytes(file("text/html; charset=utf-8", html.as_bytes(), request.cached));
+    match path {
+        "/" => page(chooser_page()),
+        "/events" => match request.query_pin {
+            Some(pin) => Reply::PhoneEvents { pin: Some(pin.to_string()) },
+            None => Reply::Events,
+        },
+        "/stage" => page(stage_page()),
+        // `/remote/123456`: the QR code's address, which signs in. The page keeps the PIN and drops it from the
+        // address bar.
+        "/remote" => page(remote_page()),
+        path if path.strip_prefix("/remote/").is_some_and(|pin| pin.len() == 6 && pin.bytes().all(|b| b.is_ascii_digit())) => {
+            page(remote_page())
+        }
+        path => match FILES.iter().find(|f| f.0 == path) {
+            Some(&(_, kind, body)) => Reply::Bytes(file(kind, body, request.cached)),
+            None => Reply::Bytes(status_only(404)),
+        },
+    }
 }
 
 /// The start of an event stream: `retry` makes a dropped page try again after 2 s.
@@ -165,14 +244,111 @@ pub fn event(name: &str, data: &str) -> Vec<u8> {
 
 /// The stage page with the language and the words it needs (`PAGE_WORDS`).
 fn stage_page() -> String {
+    let words = PAGE_WORDS.iter().map(|&key| (key.to_string(), t!(key).into_owned().into())).collect();
+    fill(STAGE_HTML, &t!("Stage display"), words)
+}
+
+/// The phone remote with its words: every `t('…')` in its scripts, so a tab's new words need no line here.
+fn remote_page() -> String {
+    let words = remote_words()
+        .into_iter()
+        .map(|key| {
+            let text = t!(key.as_str()).into_owned();
+            (key, text.into())
+        })
+        .collect();
+    fill(REMOTE_HTML, &t!("Remote"), words)
+}
+
+/// The keys the phone remote's scripts look up: `remote.js` and the tabs'.
+pub fn remote_words() -> Vec<String> {
+    let scripts = FILES.iter().filter(|f| f.0 == "/remote.js" || (f.0.starts_with("/tabs/") && f.0.ends_with(".js")));
+    let mut words: Vec<String> = vec![];
+    for script in scripts {
+        for word in script_words(&String::from_utf8_lossy(script.2)) {
+            if !words.contains(&word) {
+                words.push(word);
+            }
+        }
+    }
+    words
+}
+
+/// Each `t('…')` or `t("…")` with its key written out, in a script.
+pub fn script_words(js: &str) -> Vec<String> {
+    let mut words = vec![];
+    for (at, _) in js.match_indices("t(") {
+        // `split(` and the like are other functions.
+        if js[..at].chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '$') {
+            continue;
+        }
+        let rest = &js[at + 2..];
+        let Some(quote) = rest.chars().next().filter(|&c| c == '\'' || c == '"') else { continue };
+        let (mut word, mut chars) = (String::new(), rest[1..].chars());
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' => word.extend(chars.next()),
+                c if c == quote => {
+                    words.push(std::mem::take(&mut word));
+                    break;
+                }
+                c => word.push(c),
+            }
+        }
+    }
+    words
+}
+
+/// `/`: which page this device is for. Opened on TVs, so no script but the arrow keys'.
+fn chooser_page() -> String {
+    fill(CHOOSER_HTML, "Worship Badi", serde_json::Map::new())
+        .replace("{{stage}}", &escape(&t!("Stage screen")))
+        .replace("{{stage_help}}", &escape(&t!("The words and timers for the band and the preacher")))
+        .replace("{{remote}}", &escape(&t!("Remote")))
+        .replace("{{remote_help}}", &escape(&t!("Run the slides from this phone")))
+}
+
+/// A page with its language, title and `words` (in a JSON `<script>` its script reads).
+fn fill(html: &str, title: &str, words: serde_json::Map<String, serde_json::Value>) -> String {
     let lang = rust_i18n::locale().to_string();
-    let words: serde_json::Map<String, serde_json::Value> =
-        PAGE_WORDS.iter().map(|&key| (key.to_string(), t!(key).into_owned().into())).collect();
     let config = serde_json::json!({ "v": VERSION, "lang": lang, "t": words });
     // Inside <script type="application/json">: no `</script>` may end it early.
     let config = config.to_string().replace('<', "\\u003c");
-    let title = t!("Stage display").replace('&', "&amp;").replace('<', "&lt;");
-    STAGE_HTML.replace("{{lang}}", &lang).replace("{{title}}", &title).replace("{{config}}", &config)
+    html.replace("{{lang}}", &lang).replace("{{title}}", &escape(title)).replace("{{config}}", &config)
+}
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;")
+}
+
+/// A phone's answer: JSON, never cached, and no CORS header, so a page on another site can't read it.
+pub fn json(status: u16, body: &str) -> Vec<u8> {
+    let mut out = format!(
+        "HTTP/1.1 {status} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\n\
+         X-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+        reason(status),
+        body.len()
+    )
+    .into_bytes();
+    out.extend_from_slice(body.as_bytes());
+    out
+}
+
+fn reason(status: u16) -> &'static str {
+    match status {
+        200 => "OK",
+        400 => "Bad Request",
+        401 => "Unauthorized",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        411 => "Length Required",
+        413 => "Content Too Large",
+        415 => "Unsupported Media Type",
+        429 => "Too Many Requests",
+        431 => "Request Header Fields Too Large",
+        503 => "Service Unavailable",
+        _ => "Error",
+    }
 }
 
 /// A file, or 304 when the browser's copy is the same: `no-cache` makes it ask each time, so an update of the app is
@@ -182,7 +358,8 @@ fn file(kind: &str, body: &[u8], cached: Option<&str>) -> Vec<u8> {
     let same = cached.is_some_and(|c| c.split(',').any(|t| t.trim().trim_start_matches("W/") == tag));
     // The page loads nothing from anywhere else, even if a song's words held markup (they are set as text anyway).
     let policy = "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; \
-                  connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\n";
+                  connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; \
+                  frame-ancestors 'none'\r\n";
     let (status, length) = match same {
         true => ("304 Not Modified", String::new()),
         false => ("200 OK", format!("Content-Length: {}\r\n", body.len())),
@@ -200,13 +377,8 @@ fn file(kind: &str, body: &[u8], cached: Option<&str>) -> Vec<u8> {
 
 /// A status with a short plain-text body.
 fn status_only(status: u16) -> Vec<u8> {
-    let (reason, allow) = match status {
-        400 => ("Bad Request", ""),
-        404 => ("Not Found", ""),
-        405 => ("Method Not Allowed", "Allow: GET\r\n"),
-        431 => ("Request Header Fields Too Large", ""),
-        _ => ("Error", ""),
-    };
+    let reason = reason(status);
+    let allow = if status == 405 { "Allow: GET, POST\r\n" } else { "" };
     format!(
         "HTTP/1.1 {status} {reason}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\n{allow}\
          Cache-Control: no-store\r\nConnection: close\r\n\r\n{reason}\n",
@@ -215,21 +387,15 @@ fn status_only(status: u16) -> Vec<u8> {
     .into_bytes()
 }
 
-fn redirect(to: &str) -> Vec<u8> {
-    format!(
-        "HTTP/1.1 302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
-    )
-    .into_bytes()
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{EVENTS_HEAD, MAX_HEAD, Parse, Reply, Request, VERSION, event, parse, reply};
+    use super::{EVENTS_HEAD, FILES, MAX_HEAD, Parse, Reply, Request, VERSION, event, parse, reply};
+    use crate::remote::command::MAX_BODY;
 
     fn text(reply: Reply) -> String {
         match reply {
-            Reply::Bytes(bytes) => String::from_utf8(bytes).unwrap(),
-            Reply::Events => "events".into(),
+            Reply::Bytes(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+            other => format!("{other:?}"),
         }
     }
 
@@ -237,15 +403,30 @@ mod tests {
         text(reply(parse(format!("GET {path} HTTP/1.1\r\nHost: 192.168.1.20\r\n\r\n").as_bytes())))
     }
 
+    fn post(head: &str) -> Reply {
+        reply(parse(format!("POST /remote/api HTTP/1.1\r\nHost: tv\r\n{head}\r\n").as_bytes()))
+    }
+
     #[test]
     fn a_browsers_request_is_read() {
         let head = b"GET /stage.js?x=1 HTTP/1.1\r\nHost: tv\r\nIf-None-Match:  \"abc\" \r\nAccept: */*\r\n\r\nleftover";
-        assert_eq!(parse(head), Parse::Done(Request { method: "GET", path: "/stage.js", cached: Some("\"abc\"") }));
+        let request = Request { method: "GET", path: "/stage.js", cached: Some("\"abc\""), head: head.len() - 8, ..Request::default() };
+        assert_eq!(parse(head), Parse::Done(request));
         // A proxy's absolute form, HTTP/1.0.
-        let proxied = parse(b"GET http://192.168.1.20/events HTTP/1.0\r\n\r\n");
-        assert_eq!(proxied, Parse::Done(Request { method: "GET", path: "/events", cached: None }));
-        let bare = parse(b"GET http://tv HTTP/1.1\r\n\r\n");
-        assert_eq!(bare, Parse::Done(Request { method: "GET", path: "/", cached: None }));
+        let proxied: &[u8] = b"GET http://192.168.1.20/events HTTP/1.0\r\n\r\n";
+        let head = proxied.len();
+        assert_eq!(parse(proxied), Parse::Done(Request { method: "GET", path: "/events", head, ..Request::default() }));
+        let bare: &[u8] = b"GET http://tv HTTP/1.1\r\n\r\n";
+        let head = bare.len();
+        assert_eq!(parse(bare), Parse::Done(Request { method: "GET", path: "/", head, ..Request::default() }));
+        // A phone's command and its stream.
+        let command = b"POST /remote/api HTTP/1.1\r\nContent-Type: application/json; charset=utf-8\r\nX-Pin: 123456\r\n\
+Content-Length: 15\r\n\r\n{\"cmd\":\"next\"}";
+        let Parse::Done(request) = parse(command) else { panic!() };
+        assert_eq!((request.pin, request.json, request.length), (Some("123456"), true, Some(15)));
+        assert_eq!(&command[request.head..], b"{\"cmd\":\"next\"}");
+        let Parse::Done(stream) = parse(b"GET /events?v=1&pin=042042#x HTTP/1.1\r\n\r\n") else { panic!() };
+        assert_eq!((stream.path, stream.query_pin, stream.pin), ("/events", Some("042042"), None));
     }
 
     #[test]
@@ -261,7 +442,7 @@ mod tests {
 
     #[test]
     fn malformed_requests_are_answered_400_never_a_panic() {
-        let bad: [&[u8]; 12] = [
+        let bad: [&[u8]; 18] = [
             b"\r\n\r\n",
             b"GET\r\n\r\n",
             b"GET /\r\n\r\n",
@@ -274,6 +455,12 @@ mod tests {
             b"GET / HTTP/1.1\r\nHost: tv\r\n folded\r\n\r\n",
             b"GET / HTTP/1.1\r\nBad Name: x\r\n\r\n",
             b"GET /\xff\xfe HTTP/1.1\r\n\r\n",
+            b"POST /remote/api HTTP/1.1\r\nContent-Length: -1\r\n\r\n",
+            b"POST /remote/api HTTP/1.1\r\nContent-Length: 1 2\r\n\r\n",
+            b"POST /remote/api HTTP/1.1\r\nContent-Length: 2\r\nContent-Length: 2\r\n\r\n",
+            b"POST /remote/api HTTP/1.1\r\nContent-Length: \r\n\r\n",
+            b"POST /remote/api HTTP/1.1\r\nContent-Length: 0x10\r\n\r\n",
+            b"POST /remote/api HTTP/1.1\r\nContent-Length: 99999999999999999999\r\n\r\n",
         ];
         for head in bad {
             assert_eq!(parse(head), Parse::Bad(400), "{}", String::from_utf8_lossy(head));
@@ -288,7 +475,7 @@ mod tests {
                     seed ^= seed << 13;
                     seed ^= seed >> 7;
                     seed ^= seed << 17;
-                    let alphabet = b"GET /\r\n: HTP1.x";
+                    let alphabet = b"GETPOS /\r\n: HTP1.x?pin=Content-Length0";
                     alphabet[(seed % alphabet.len() as u64) as usize]
                 })
                 .collect();
@@ -297,28 +484,53 @@ mod tests {
     }
 
     #[test]
-    fn routes_serve_the_stage_and_nothing_else() {
+    fn routes_serve_the_pages_and_nothing_else() {
         let root = get("/");
-        assert!(root.starts_with("HTTP/1.1 302 Found\r\n") && root.contains("\r\nLocation: /stage\r\n"), "{root}");
+        assert!(root.starts_with("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"), "{root}");
+        assert!(root.contains("href=\"/stage\"") && root.contains("href=\"/remote\"") && root.contains("Stage screen"));
         // Typed on a TV: case and a slash at the end don't matter.
         for path in ["/stage", "/STAGE", "/Stage/"] {
             let page = get(path);
             assert!(page.starts_with("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"), "{path}");
             assert!(page.contains("Cache-Control: no-cache\r\n") && page.contains("Content-Security-Policy: "));
             assert!(page.contains(&format!("\"v\":{VERSION}")) && page.contains("\"NEXT\":\"NEXT\""), "{page}");
+        }
+        // The QR code's capitals, with the PIN that signs in.
+        for path in ["/remote", "/remote/", "/REMOTE/123456", "/remote/000000"] {
+            let page = get(path);
+            assert!(page.starts_with("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"), "{path}");
+            assert!(page.contains("\"Type the PIN\":\"Type the PIN\""), "{page}");
+            assert!(page.contains("src=\"/tabs/live.js\"") && page.contains("rel=\"manifest\""));
+        }
+        for page in [get("/"), get("/stage"), get("/remote")] {
             assert!(!page.contains("{{"), "a placeholder was left: {page}");
         }
-        assert!(get("/stage.js").contains("Content-Type: text/javascript"));
-        assert!(get("/stage.css").contains("Content-Type: text/css"));
-        assert!(get("/icon.svg").contains("Content-Type: image/svg+xml"));
-        assert_eq!(get("/events"), "events");
-        for path in ["/remote", "/favicon.ico", "/../etc/passwd", "/stage.html"] {
+        for (path, kind, _) in FILES {
+            assert!(get(path).contains(&format!("Content-Type: {kind}\r\n")), "{path}");
+        }
+        assert_eq!(get("/events"), "Events");
+        assert_eq!(get("/events?pin=123456"), "PhoneEvents { pin: Some(\"123456\") }");
+        for path in ["/remote/12345", "/remote/1234567", "/remote/abcdef", "/remote/api", "/favicon.ico", "/../etc/passwd", "/stage.html"] {
             assert!(get(path).starts_with("HTTP/1.1 404 Not Found\r\n"), "{path}");
         }
-        let post = text(reply(parse(b"POST /stage HTTP/1.1\r\nContent-Length: 0\r\n\r\n")));
-        assert!(post.starts_with("HTTP/1.1 405 Method Not Allowed\r\n") && post.contains("\r\nAllow: GET\r\n"));
+        let wrong = text(reply(parse(b"POST /stage HTTP/1.1\r\nContent-Length: 0\r\n\r\n")));
+        assert!(wrong.starts_with("HTTP/1.1 405 Method Not Allowed\r\n") && wrong.contains("\r\nAllow: GET, POST\r\n"));
+        assert!(text(reply(parse(b"PUT /remote/api HTTP/1.1\r\n\r\n"))).starts_with("HTTP/1.1 405 "));
         assert!(String::from_utf8_lossy(EVENTS_HEAD).contains("text/event-stream"));
         assert_eq!(event("stage", "{}"), b"event: stage\ndata: {}\n\n");
+    }
+
+    #[test]
+    fn a_command_needs_json_a_length_and_a_small_body() {
+        let json = "Content-Type: application/json\r\n";
+        assert_eq!(post(&format!("{json}X-Pin: 123456\r\nContent-Length: 15\r\n")), Reply::Command { pin: Some("123456".into()), length: 15 });
+        assert_eq!(post(&format!("{json}Content-Length: 15\r\n")), Reply::Command { pin: None, length: 15 });
+        // A form a page on another site could send without asking: refused before its PIN is looked at.
+        assert!(text(post("Content-Type: text/plain\r\nX-Pin: 1\r\nContent-Length: 15\r\n")).starts_with("HTTP/1.1 415 "));
+        assert!(text(post(&format!("{json}X-Pin: 1\r\nTransfer-Encoding: chunked\r\n"))).starts_with("HTTP/1.1 411 "));
+        let big = format!("{json}X-Pin: 1\r\nContent-Length: {}\r\n", MAX_BODY + 1);
+        assert!(text(post(&big)).starts_with("HTTP/1.1 413 "));
+        assert_eq!(post(&format!("{json}Content-Length: {MAX_BODY}\r\n")), Reply::Command { pin: None, length: MAX_BODY });
     }
 
     #[test]
@@ -333,5 +545,25 @@ mod tests {
         assert!(!same.contains("Content-Length"));
         assert!(again(&format!("\"old\", W/{tag}")).starts_with("HTTP/1.1 304 "));
         assert!(again("\"old\"").starts_with("HTTP/1.1 200 OK\r\n"));
+    }
+
+    #[test]
+    fn the_remotes_words_are_read_from_its_scripts() {
+        let js = r#"t('Next'); R.t("That's it"); split('%{'); t(label); t('It\'s \\ here', { n: 1 }); at('x'); t('unended"#;
+        assert_eq!(super::script_words(js), ["Next", "That's it", "It's \\ here"]);
+        let words = super::remote_words();
+        for word in ["Next", "Locked by the operator", "Type the PIN", "Live", "Service", "Undo"] {
+            assert!(words.iter().any(|w| w == word), "{word} in {words:?}");
+        }
+    }
+
+    /// Every answer to a phone is JSON without a CORS header: a page on another site can never read it.
+    #[test]
+    fn no_answer_lets_another_site_in() {
+        let answer = String::from_utf8(super::json(401, "{\"ok\":false}")).unwrap();
+        assert!(answer.starts_with("HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\n"), "{answer}");
+        for page in [answer, get("/remote"), get("/"), get("/tabs/live.js")] {
+            assert!(!page.to_ascii_lowercase().contains("access-control-"), "{page}");
+        }
     }
 }

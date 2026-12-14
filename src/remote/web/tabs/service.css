@@ -1,0 +1,44 @@
+/* The Service tab: the numbered list, the loaded item marked, and Change order's arrows. */
+.service-head { flex: none; display: flex; align-items: center; gap: 10px; }
+.service-name { flex: 1; min-width: 0; margin: 0; font-size: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item-steps { flex: none; display: flex; gap: 8px; margin: 10px 0; }
+.items { padding-bottom: 12px; }
+.item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  margin-bottom: 6px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--panel);
+  text-align: left;
+  border: 2px solid transparent;
+}
+div.item { box-sizing: border-box; }
+.item .number { flex: none; min-width: 1.6em; color: var(--dim); font-weight: 700; text-align: right; }
+.item .names { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.item .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item .detail { color: var(--dim); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item .detail:empty { display: none; }
+.item.loaded { border-color: var(--cue); }
+.item.loaded .tag { color: var(--cue); }
+.item.unavailable .title { color: var(--dim); text-decoration: line-through; }
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  margin: 10px 0 4px;
+  padding: 0 14px 0 4px;
+  border-bottom: 1px solid var(--line);
+  color: var(--dim);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+.divider .title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tools { flex: none; display: flex; gap: 6px; }
+.tools .icon { width: 48px; padding: 0; font-size: 22px; background: #262626; }

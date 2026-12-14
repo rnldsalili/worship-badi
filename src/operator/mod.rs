@@ -294,7 +294,7 @@ impl Operator {
                 this.reload_songs(cx);
             }
             this.restyle(cx);
-            this.sync_remote(cx);
+            this.sync_remote(window, cx);
             // Locked: outputs open, close and change look when unlocking.
             if !this.output_locked {
                 this.outputs_changed(window, cx);
@@ -400,7 +400,7 @@ impl Operator {
         Self::watch_displays(window, cx);
         // The stage display comes back on its display at launch, and the server if it is on.
         cx.defer_in(window, Self::sync_stage);
-        cx.defer_in(window, |this, _, cx| this.sync_remote(cx));
+        cx.defer_in(window, |this, window, cx| this.sync_remote(window, cx));
         // The connect dialog's count of screens.
         cx.observe_global::<crate::remote::Status>(|_, cx| cx.notify()).detach();
         this

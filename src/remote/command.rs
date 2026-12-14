@@ -1,0 +1,211 @@
+//! What a signed-in phone asks (`POST /remote/api`, a small JSON body such as `{"cmd":"next"}`) and what it is
+//! told back. Pure: the server thread parses, the operator runs it on the main thread (`Operator::remote_command`).
+//!
+//! A new command is a variant here (under its tab's heading, so tabs added side by side don't touch the same
+//! lines), its arm in `remote_command`, and a test. One that sends data back returns it as `Ok(Some(value))`, which
+//! the phone reads as `data`. None of these is a `worshipbadi://` link: any web page can open one of those.
+use crate::command_url::UrlCommand;
+use serde::{Deserialize, Serialize};
+
+/// The most a command's body may take; a longer one is refused with 413.
+pub const MAX_BODY: usize = 2048;
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(tag = "cmd", rename_all = "snake_case")]
+pub enum Command {
+    /// Only checks the PIN: the sign-in screen sends it.
+    Hello,
+
+    // ---- Live tab
+    Next,
+    Previous,
+    First,
+    Last,
+    Black,
+    Clear,
+    Logo,
+    ClearAll,
+    /// Shows slide `index` of the loaded item, while `token` (`wire::Live::token`) still names what the phone saw.
+    Slide { index: usize, token: u32 },
+
+    // ---- Service tab
+    NextItem,
+    PreviousItem,
+    /// Loads item `id` cued, while the list is still at `version` (`wire::Service::version`).
+    Load { id: i64, version: u32 },
+    /// Moves item `id` one place up (-1) or down (1).
+    Move { id: i64, by: i8, version: u32 },
+    Remove { id: i64, version: u32 },
+    /// Puts back what a `Remove` took out: its answer's `removal`.
+    Undo { removal: u32 },
+
+    // ---- Bible and Songs tabs
+
+    // ---- Tools tab: the operator's own commands so far
+    HideMessage,
+    Overlay,
+    Captions,
+}
+
+/// Reads a command's body; None for anything that isn't one (it is answered 400).
+pub fn parse(body: &[u8]) -> Option<Command> {
+    let command: Command = serde_json::from_slice(body).ok()?;
+    match command {
+        Command::Move { by, .. } if by != -1 && by != 1 => None,
+        command => Some(command),
+    }
+}
+
+impl Command {
+    /// The operator's own command that does the same, for those `run_command` already has.
+    pub fn url(&self) -> Option<UrlCommand> {
+        use Command::*;
+        Some(match self {
+            Next => UrlCommand::Next,
+            Previous => UrlCommand::Previous,
+            First => UrlCommand::First,
+            Last => UrlCommand::Last,
+            Black => UrlCommand::Black,
+            Clear => UrlCommand::Clear,
+            Logo => UrlCommand::Logo,
+            ClearAll => UrlCommand::ClearAll,
+            NextItem => UrlCommand::NextItem,
+            PreviousItem => UrlCommand::PreviousItem,
+            HideMessage => UrlCommand::HideMessage,
+            Overlay => UrlCommand::Overlay,
+            Captions => UrlCommand::Captions,
+            _ => return None,
+        })
+    }
+
+    /// It changes what the audience sees, so the output lock (⌘L) refuses it, as it refuses the keys. Black works
+    /// while locked; loading an item only cues it.
+    pub fn shows(&self) -> bool {
+        use Command::*;
+        matches!(self, Next | Previous | First | Last | Clear | Logo | ClearAll | Slide { .. } | HideMessage | Overlay | Captions)
+    }
+}
+
+/// Why a command wasn't run: the phone shows each in plain words.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Refusal {
+    /// The output is locked.
+    Locked,
+    /// The phone's slides or list are out of date: it shows the new ones.
+    Stale,
+    /// The operator has unsaved edits: the computer asks them first.
+    Waiting,
+    /// What it named is gone.
+    NotFound,
+    /// The computer didn't answer in time.
+    Busy,
+}
+
+/// What the operator answers: done, perhaps with data for the phone, or refused.
+pub type Answer = Result<Option<serde_json::Value>, Refusal>;
+
+/// The answer's JSON: `{"ok":true}`, `{"ok":true,"data":…}` or `{"ok":false,"error":"locked"}`.
+pub fn answer_json(answer: &Answer) -> String {
+    let value = match answer {
+        Ok(None) => serde_json::json!({ "ok": true }),
+        Ok(Some(data)) => serde_json::json!({ "ok": true, "data": data }),
+        Err(refusal) => serde_json::json!({ "ok": false, "error": refusal }),
+    };
+    value.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Command::*, Refusal, answer_json, parse};
+    use crate::command_url::parse_command_url;
+    use serde_json::json;
+
+    #[test]
+    fn every_command_is_read() {
+        let cases = [
+            (r#"{"cmd":"hello"}"#, Hello),
+            (r#"{"cmd":"next"}"#, Next),
+            (r#"{"cmd":"previous"}"#, Previous),
+            (r#"{"cmd":"first"}"#, First),
+            (r#"{"cmd":"last"}"#, Last),
+            (r#"{"cmd":"black"}"#, Black),
+            (r#"{"cmd":"clear"}"#, Clear),
+            (r#"{"cmd":"logo"}"#, Logo),
+            (r#"{"cmd":"clear_all"}"#, ClearAll),
+            (r#"{"cmd":"slide","index":3,"token":99}"#, Slide { index: 3, token: 99 }),
+            (r#"{"cmd":"next_item"}"#, NextItem),
+            (r#"{"cmd":"previous_item"}"#, PreviousItem),
+            (r#"{"cmd":"load","id":4,"version":7}"#, Load { id: 4, version: 7 }),
+            (r#"{"cmd":"move","id":4,"by":-1,"version":7}"#, Move { id: 4, by: -1, version: 7 }),
+            (r#"{"cmd":"move","id":4,"by":1,"version":7}"#, Move { id: 4, by: 1, version: 7 }),
+            (r#"{"cmd":"remove","id":4,"version":7}"#, Remove { id: 4, version: 7 }),
+            (r#"{"cmd":"undo","removal":2}"#, Undo { removal: 2 }),
+            (r#"{"cmd":"hide_message"}"#, HideMessage),
+            (r#"{"cmd":"overlay"}"#, Overlay),
+            (r#" {"extra":true, "cmd":"captions"} "#, Captions),
+        ];
+        for (body, command) in cases {
+            assert_eq!(parse(body.as_bytes()), Some(command), "{body}");
+        }
+    }
+
+    #[test]
+    fn malformed_bodies_are_no_command_never_a_panic() {
+        let bad = [
+            "", "{", "null", "[]", "\"next\"", "{}", r#"{"cmd":"Next"}"#, r#"{"cmd":"output"}"#, r#"{"cmd":"lock"}"#,
+            r#"{"cmd":"stage"}"#, r#"{"cmd":"song","title":"x"}"#, r#"{"cmd":"slide","index":-1,"token":1}"#,
+            r#"{"cmd":"slide","index":1}"#, r#"{"cmd":"load","id":"4","version":7}"#, r#"{"cmd":"move","id":4,"by":2,"version":7}"#,
+            r#"{"cmd":"move","id":4,"by":0,"version":7}"#, r#"{"cmd":"remove","id":4}"#, r#"{"cmd":"undo","removal":4294967296}"#,
+            "{\"cmd\":\"next\"\u{0}}", r#"{"cmd":"next"} {"cmd":"next"}"#,
+        ];
+        for body in bad {
+            assert_eq!(parse(body.as_bytes()), None, "{body}");
+        }
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let pool = b"{}\":,cmdnextslideindx0123-\\ ";
+        for _ in 0..2000 {
+            let bytes: Vec<u8> = (0..(seed % 80))
+                .map(|_| {
+                    seed ^= seed << 13;
+                    seed ^= seed >> 7;
+                    seed ^= seed << 17;
+                    pool[(seed % pool.len() as u64) as usize]
+                })
+                .collect();
+            _ = parse(&bytes);
+        }
+    }
+
+    #[test]
+    fn the_lock_refuses_what_changes_the_screen() {
+        for command in [Next, Previous, First, Last, Clear, Logo, ClearAll, Slide { index: 0, token: 0 }, HideMessage, Overlay, Captions] {
+            assert!(command.shows(), "{command:?}");
+        }
+        for command in [Hello, Black, NextItem, PreviousItem, Load { id: 1, version: 1 }, Remove { id: 1, version: 1 }, Undo { removal: 1 }] {
+            assert!(!command.shows(), "{command:?}");
+        }
+    }
+
+    /// A phone can't reach what the remote never offers (Output, Stage, Lock, Song, Bible), and no remote-only
+    /// command is a `worshipbadi://` link, which any web page could open.
+    #[test]
+    fn no_link_reaches_a_remote_only_command() {
+        for cmd in ["output", "stage", "lock", "song", "bible", "item"] {
+            assert_eq!(parse(format!(r#"{{"cmd":"{cmd}"}}"#).as_bytes()), None, "{cmd}");
+        }
+        for line in ["slide/3", "load/4", "move/4", "remove/4", "undo/1", "hello", "slide", "remove", "undo"] {
+            assert_eq!(parse_command_url(&format!("worshipbadi://{line}")), None, "{line}");
+        }
+        assert!(parse(br#"{"cmd":"slide","index":1,"token":1}"#).unwrap().url().is_none());
+        assert_eq!(parse(br#"{"cmd":"next"}"#).unwrap().url(), parse_command_url("worshipbadi://next"));
+    }
+
+    #[test]
+    fn answers_are_small_json() {
+        let read = |answer| serde_json::from_str::<serde_json::Value>(&answer_json(&answer)).unwrap();
+        assert_eq!(read(Ok(None)), json!({"ok": true}));
+        assert_eq!(read(Ok(Some(json!({"removal": 3})))), json!({"ok": true, "data": {"removal": 3}}));
+        assert_eq!(read(Err(Refusal::NotFound)), json!({"ok": false, "error": "not_found"}));
+    }
+}

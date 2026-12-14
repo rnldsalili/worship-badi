@@ -649,7 +649,7 @@ fn perf_media_thumb() {
 fn perf_remote_push() {
     use crate::remote::{server_tests, wire};
     calibrate("remote_push");
-    let (server, _counts) = server_tests::serve();
+    let (server, _counts, _asks) = server_tests::serve();
     let mut screen = server_tests::stream(server.port());
     let lines = |words: &[&str]| words.iter().map(|w| (w.to_string(), false)).collect();
     let mut n = 0;
@@ -675,4 +675,37 @@ fn perf_remote_push() {
     });
     assert_eq!(name, "stage");
     assert!(data.contains(&format!("\"Song {n} · Verse 1\"")), "{data}");
+}
+
+/// The phone remote's Next, tap to screen on this computer (loopback): the phone's POST read and its PIN checked,
+/// the command handed to a main thread that publishes the next slide and answers, and the screen reading it whole.
+/// The app's own work for the slide (showing it, building the event) is not in it: `remote_push` and the e2e have it.
+#[test]
+#[ignore]
+fn perf_remote_tap() {
+    use crate::remote::{server_tests, wire};
+    use futures::StreamExt;
+    calibrate("remote_tap");
+    let (server, _counts, mut asks) = server_tests::serve();
+    let port = server.port();
+    let mut screen = server_tests::stream(port);
+    // The main thread: each command publishes a slide, then answers.
+    std::thread::spawn(move || {
+        let mut n = 0;
+        while let Some(asked) = futures::executor::block_on(asks.next()) {
+            n += 1;
+            let stage = wire::Stage { title: format!("Slide {n}"), ..Default::default() };
+            server.publish("stage", serde_json::to_string(&stage).unwrap());
+            _ = asked.answer.send(Ok(None));
+        }
+    });
+    let mut n = 0;
+    let (name, data) = bench("remote_tap_next", "us", || {
+        n += 1;
+        let answer = server_tests::post(port, server_tests::PIN, r#"{"cmd":"next"}"#);
+        assert!(answer.ends_with(r#""ok":true}"#), "{answer}");
+        server_tests::next_event(&mut screen)
+    });
+    assert_eq!(name, "stage");
+    assert!(data.contains(&format!("\"Slide {n}\"")), "{data}");
 }
