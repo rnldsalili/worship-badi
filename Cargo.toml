@@ -33,6 +33,9 @@ qrcodegen = "1.8.0"
 zip = { version = "8.6.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 # The same flate2 zip builds: the local-network server gzips its pages and scripts once (src/remote/http.rs).
 flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
+# Already in the tree via zip and flate2: the check that an automatic backup's mirrored media comes back unchanged
+# (src/backup.rs `restore_media`).
+crc32fast = "1.5.6"
 
 # Already in the tree via GPUI; used to make the output window cover the menu bar.
 [target.'cfg(target_os = "macos")'.dependencies]

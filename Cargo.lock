@@ -8803,6 +8803,7 @@ version = "0.1.2"
 dependencies = [
  "anyhow",
  "cosmic-text",
+ "crc32fast",
  "dirs 7.0.0",
  "embed-resource",
  "flate2",

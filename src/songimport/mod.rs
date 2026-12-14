@@ -131,16 +131,10 @@ fn reference(r: &BytesRef) -> String {
     }
 }
 
-/// A fresh empty folder in the system temp folder; the caller removes it.
+/// A fresh empty folder in the system temp folder, deleted when dropped.
 #[cfg(test)]
-fn temp_dir(tag: &str) -> Result<PathBuf> {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("worship-badi-{tag}-{}-{n}", std::process::id()));
-    _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir)?;
-    Ok(dir)
+fn temp_dir(tag: &str) -> Result<crate::package::TempDir> {
+    crate::package::TempDir::new(tag)
 }
 
 #[cfg(test)]
@@ -158,14 +152,13 @@ mod tests {
         databases::tests::easyworship(&dir, true)?;
         Connection::open(dir.join("other.db"))?.execute_batch("CREATE TABLE t (x);")?;
         let found: Vec<String> =
-            expand(std::slice::from_ref(&dir)).iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+            expand(&[dir.to_path_buf()]).iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
         assert_eq!(found, ["OpenSong Song", "Songs.db", "a.pro6", "b.txt"]);
         // A file is taken as it is.
         assert_eq!(expand(&[dir.join("photo.jpg")]), [dir.join("photo.jpg")]);
         // Dropped: folders and databases go to the import; text files are told apart by the drop's own check.
         assert!(takes(&dir) && takes(&dir.join("Songs.db")) && takes(&dir.join("SongWords.db")));
         assert!(!takes(&dir.join("photo.jpg")) && !takes(&dir.join("b.txt")));
-        std::fs::remove_dir_all(dir)?;
         Ok(())
     }
 
@@ -187,7 +180,6 @@ mod tests {
         // Song files go by their extension.
         std::fs::write(dir.join("song.txt"), "Title\n\nline")?;
         assert!(wanted(&dir.join("song.txt")) && !wanted(&dir.join("missing.txt")));
-        std::fs::remove_dir_all(dir)?;
         Ok(())
     }
 
@@ -196,14 +188,13 @@ mod tests {
         let dir = temp_dir("read-all")?;
         databases::tests::easyworship(&dir, false)?;
         std::fs::write(dir.join("song.txt"), "Title\n\nline")?;
-        let (songs, failed) = crate::songfile::read_all(std::slice::from_ref(&dir));
+        let (songs, failed) = crate::songfile::read_all(&[dir.to_path_buf()]);
         assert_eq!(songs.len(), 1);
         assert_eq!(failed.len(), 1);
         assert!(failed[0].starts_with("Songs.db (") && failed[0].contains("SongWords.db"), "{failed:?}");
         databases::tests::easyworship(&dir, true)?;
         let (songs, failed) = crate::songfile::read_all(&[dir.join("Songs.db")]);
         assert_eq!((songs.len(), failed.len()), (2, 0));
-        std::fs::remove_dir_all(dir)?;
         Ok(())
     }
 

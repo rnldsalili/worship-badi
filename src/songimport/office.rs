@@ -19,12 +19,17 @@ const MAX_ENTRIES: usize = 10_000;
 /// A Word document reads like a text file (title line, headings, blank paragraphs between
 /// slides); a presentation gives a slide per slide, titled by the file name.
 pub fn parse(name: &str, bytes: &[u8]) -> Result<Song> {
+    parse_within(name, bytes, MAX_UNPACKED)
+}
+
+/// `parse`, reading at most `max` unpacked bytes.
+fn parse_within(name: &str, bytes: &[u8], max: u64) -> Result<Song> {
     let mut zip = ZipArchive::new(Cursor::new(bytes)).context("not a readable zip file")?;
     // The checks `backup::unzip` makes, though nothing is written: names, links, entry count, declared size.
-    crate::backup::checked(&mut zip, MAX_UNPACKED, MAX_ENTRIES).context("not a readable zip file")?;
-    let mut left = MAX_UNPACKED;
-    // A part's bytes, None if the zip has no such file; never more than `MAX_UNPACKED` in all,
-    // whatever the headers say.
+    crate::backup::checked(&mut zip, max, MAX_ENTRIES).context("not a readable zip file")?;
+    let mut left = max;
+    // A part's bytes, None if the zip has no such file; never more than `max` in all, whatever the
+    // headers say.
     let mut part = |name: &str| -> Result<Option<Vec<u8>>> {
         let mut entry = match zip.by_name(name) {
             Ok(entry) => entry,
@@ -33,7 +38,7 @@ pub fn parse(name: &str, bytes: &[u8]) -> Result<Song> {
         };
         let mut bytes = Vec::new();
         (&mut entry).take(left.saturating_add(1)).read_to_end(&mut bytes).with_context(|| format!("can't read {name}"))?;
-        left = left.checked_sub(bytes.len() as u64).ok_or_else(|| crate::backup::too_big(MAX_UNPACKED, MAX_ENTRIES))?;
+        left = left.checked_sub(bytes.len() as u64).ok_or_else(|| crate::backup::too_big(max, MAX_ENTRIES))?;
         Ok(Some(bytes))
     };
     if let Some(xml) = part("word/document.xml")?.and_then(|b| String::from_utf8(b).ok()) {
@@ -120,19 +125,45 @@ mod tests {
     use super::*;
     use crate::songimport::temp_dir;
 
-    /// Zips `parts` (path, XML) into a file called `name` and parses it.
-    fn office_file(name: &str, parts: &[(&str, &str)]) -> Result<Song> {
+    /// `parts` (path, XML) zipped as an Office file is.
+    fn office_bytes(parts: &[(&str, &str)]) -> Vec<u8> {
         let dir = temp_dir("office-test").unwrap();
         for (path, xml) in parts {
             let path = dir.join("src").join(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, xml).unwrap();
         }
-        let file = dir.join(name);
+        let file = dir.join("file.zip");
         crate::backup::zip_dir(&dir.join("src"), false, &file).unwrap();
-        let song = crate::songfile::parse(name, &std::fs::read(&file).unwrap());
-        std::fs::remove_dir_all(dir).unwrap();
-        song
+        std::fs::read(&file).unwrap()
+    }
+
+    /// Zips `parts` into a file called `name` and parses it.
+    fn office_file(name: &str, parts: &[(&str, &str)]) -> Result<Song> {
+        crate::songfile::parse(name, &office_bytes(parts))
+    }
+
+    #[test]
+    fn a_file_unpacking_to_more_than_its_headers_say_is_cut_off() {
+        let slide = |text: &str| format!("<p:sld xmlns:a=\"a\" xmlns:p=\"p\"><a:p><a:r><a:t>{text}</a:t></a:r></a:p></p:sld>");
+        let presentation = "<p:presentation xmlns:p=\"p\" xmlns:r=\"r\"><p:sldIdLst><p:sldId r:id=\"rId1\"/>\
+            <p:sldId r:id=\"rId2\"/></p:sldIdLst></p:presentation>";
+        let rels = "<Relationships><Relationship Id=\"rId1\" Target=\"slides/slide1.xml\"/>\
+            <Relationship Id=\"rId2\" Target=\"slides/slide2.xml\"/></Relationships>";
+        let (one, two) = (slide(&"la ".repeat(100)), slide(&"lo ".repeat(100)));
+        let parts = [("ppt/presentation.xml", presentation), ("ppt/_rels/presentation.xml.rels", rels),
+            ("ppt/slides/slide1.xml", one.as_str()), ("ppt/slides/slide2.xml", two.as_str())];
+        let total: usize = parts.iter().map(|(_, xml)| xml.len()).sum();
+        let mut bytes = office_bytes(&parts);
+        assert!(parse_within("x.pptx", &bytes, total as u64).is_ok());
+        // Every central directory entry claims 1 byte unpacked: the declared total passes, what is read doesn't.
+        let mut at = 0;
+        while let Some(i) = bytes[at..].windows(4).position(|w| w == b"PK\x01\x02") {
+            bytes[at + i + 24..at + i + 28].copy_from_slice(&1u32.to_le_bytes());
+            at += i + 4;
+        }
+        let e = parse_within("x.pptx", &bytes, total as u64 - 1).unwrap_err();
+        assert!(e.to_string().contains("unpacks to more than"), "{e:#}");
     }
 
     #[test]

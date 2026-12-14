@@ -479,6 +479,13 @@ _version: 2
   pt-BR: "Este backup automático guarda as mídias na pasta \"%{folder}\" ao lado dele, e %{file} não está lá. Restaure-o a partir da pasta de backups dele."
   ko: "이 자동 백업은 미디어를 옆의 \"%{folder}\" 폴더에 보관하는데, 그곳에 %{file} 파일이 없습니다. 백업 폴더에서 복원하세요."
   id: "Cadangan otomatis ini menyimpan medianya di folder \"%{folder}\" di sebelahnya, dan %{file} tidak ada di sana. Pulihkan dari folder cadangannya."
+"%{file} in the \"%{folder}\" folder beside this automatic backup is damaged, so the backup wasn't restored.":
+  en: "%{file} in the \"%{folder}\" folder beside this automatic backup is damaged, so the backup wasn't restored."
+  fil: "Sira ang %{file} sa folder na \"%{folder}\" sa tabi ng awtomatikong backup na ito, kaya hindi na-restore ang backup."
+  es: "%{file}, en la carpeta \"%{folder}\" junto a esta copia automática, está dañado, así que la copia no se restauró."
+  pt-BR: "%{file}, na pasta \"%{folder}\" ao lado deste backup automático, está danificado, então o backup não foi restaurado."
+  ko: "이 자동 백업 옆의 \"%{folder}\" 폴더에 있는 %{file} 파일이 손상되어 백업을 복원하지 않았습니다."
+  id: "%{file} di folder \"%{folder}\" di sebelah cadangan otomatis ini rusak, jadi cadangan tidak dipulihkan."
 
 # platform/linux.rs, platform/linux_pdf.rs: what the media bin needs installed
 "Videos and audio need GStreamer and its base plugins, which aren't installed on this system.":

@@ -55,46 +55,57 @@ impl Operator {
     pub(super) fn import_package(
         &mut self,
         path: PathBuf,
-        from_inbox: Option<Found>,
+        mut from_inbox: Option<Found>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(here) = self.report(package::Here::of(&self.db), window, cx) else { return };
+        let Some(mut here) = self.report(package::Here::of(&self.db), window, cx) else { return };
         cx.spawn_in(window, async move |this, cx| {
-            // Unpacked, and its files compared with the library's and copied in, off this thread: a video can be big.
-            let read = cx
-                .background_spawn(async move { package::read(&path).and_then(|p| Ok((package::prepare(&p, &here)?, p))) })
-                .await;
-            _ = this.update_in(cx, |this, window, cx| {
-                let Some((prepared, package)) = this.report(read, window, cx) else { return };
-                let name = match package.name().trim() {
-                    // A default name, in the language showing.
-                    "" => &t!("Imported service"),
-                    name => name,
-                };
-                let name = service::unique_name(name, &this.services);
-                let imported = package::import_prepared(&this.db, &package, prepared, &name);
-                // Its unpacked copy is deleted where it is dropped: not on this thread.
-                cx.background_spawn(async move { drop(package) }).detach();
-                let Some((id, summary)) = this.report(imported, window, cx) else { return };
-                if let Some(file) = from_inbox {
-                    this.report(inbox::remember(&file, cx), window, cx);
+            let read = cx.background_spawn(async move { package::read(&path) }).await;
+            let Ok(Some(mut package)) = this.update_in(cx, |this, window, cx| this.report(read, window, cx)) else { return };
+            loop {
+                // Its files compared with the library's and copied in, off this thread: a video can be big.
+                let (prepared, back) = cx.background_spawn(async move { (package::prepare(&package, here), package) }).await;
+                package = back;
+                let again = this.update_in(cx, |this, window, cx| {
+                    let prepared = this.report(prepared, window, cx)?;
+                    let name = match package.name().trim() {
+                        // A default name, in the language showing.
+                        "" => &t!("Imported service"),
+                        name => name,
+                    };
+                    let name = service::unique_name(name, &this.services);
+                    // None: another package or an edit changed the themes or media bin meanwhile.
+                    let Some((id, summary)) = this.report(package::import_prepared(&this.db, &package, prepared, &name), window, cx)?
+                    else {
+                        return this.report(package::Here::of(&this.db), window, cx);
+                    };
+                    if let Some(file) = from_inbox.take() {
+                        this.report(inbox::remember(&file, cx), window, cx);
+                    }
+                    // New themes reach the previews, and new songs the song list, through the prefs observer.
+                    if let Some(themes) = this.report(this.db.themes(), window, cx) {
+                        this.prefs.update(cx, |prefs, cx| {
+                            prefs.themes = themes.into_iter().map(Arc::new).collect();
+                            cx.notify();
+                        });
+                    }
+                    // Before the service, whose media items look their files up in the bin.
+                    this.reload_media(window, cx);
+                    this.reload_services(Some(id), window, cx);
+                    this.set_tab(2, window, cx);
+                    let message = summary.message(&name);
+                    let note = if summary.warn() { Notification::warning(message) } else { Notification::success(message) };
+                    window.push_notification(note, cx);
+                    None
+                });
+                match again {
+                    Ok(Some(fresh)) => here = fresh,
+                    _ => break,
                 }
-                // New themes reach the previews, and new songs the song list, through the prefs observer.
-                if let Some(themes) = this.report(this.db.themes(), window, cx) {
-                    this.prefs.update(cx, |prefs, cx| {
-                        prefs.themes = themes.into_iter().map(Arc::new).collect();
-                        cx.notify();
-                    });
-                }
-                // Before the service, whose media items look their files up in the bin.
-                this.reload_media(window, cx);
-                this.reload_services(Some(id), window, cx);
-                this.set_tab(2, window, cx);
-                let message = summary.message(&name);
-                let note = if summary.warn() { Notification::warning(message) } else { Notification::success(message) };
-                window.push_notification(note, cx);
-            });
+            }
+            // Its unpacked copy is deleted where it is dropped: not on this thread.
+            cx.background_spawn(async move { drop(package) }).detach();
         })
         .detach();
     }
