@@ -31,6 +31,10 @@ const MAX_CONNECTIONS: usize = 64;
 const RESERVED: usize = 16;
 /// One address's connections at once: a page load's parallel requests (a browser opens 6) and a couple of streams.
 const PER_ADDRESS: usize = 10;
+/// The same for an address signed in, which may be several phones behind one router. Chromium holds 2 per phone (its
+/// stream, its taps' connection, kept `IDLE_TRUSTED`) and 3 while its page loads: 9 phones and one loading fit, as
+/// before connections were kept.
+const PER_TRUSTED: usize = 24;
 /// Connections from addresses not signed in that are still sending their request's head.
 const MAX_READING: usize = 16;
 /// Connections being answered 503 at once; past it one is closed with nothing said.
@@ -339,7 +343,7 @@ impl Admission {
     fn admit(&mut self, from: IpAddr, trusted: bool) -> bool {
         let mine = self.by_address.get(&from).copied().unwrap_or(0);
         let shared = trusted || (self.untrusted < MAX_CONNECTIONS - RESERVED && self.reading < MAX_READING);
-        if self.open >= MAX_CONNECTIONS || mine >= PER_ADDRESS || !shared {
+        if self.open >= MAX_CONNECTIONS || mine >= if trusted { PER_TRUSTED } else { PER_ADDRESS } || !shared {
             return false;
         }
         self.open += 1;
@@ -581,7 +585,9 @@ async fn events(stream: TcpStream, hub: &Rc<RefCell<Hub>>, from: IpAddr, phone: 
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use super::{Admission, Asked, Counts, IDLE, MAX_CONNECTIONS, MAX_READING, MAX_REQUESTS, PER_ADDRESS, RESERVED, Server};
+    use super::{
+        Admission, Asked, Counts, IDLE, MAX_CONNECTIONS, MAX_READING, MAX_REQUESTS, PER_ADDRESS, PER_TRUSTED, RESERVED, Server,
+    };
     use futures::StreamExt as _;
     use futures::channel::mpsc::UnboundedReceiver;
     use std::io::{BufRead as _, BufReader, Read as _, Write as _};
@@ -1041,6 +1047,19 @@ pub(crate) mod tests {
         assert!(post(server.port(), PIN, r#"{"cmd":"next"}"#).starts_with("HTTP/1.1 200 "));
         main.join().unwrap();
         drop(stalled);
+    }
+
+    /// Phones behind one router share an address: once it is signed in, 9 phones (2 connections each) and a page
+    /// loading (3) fit, as before connections were kept; a PIN-less address keeps `PER_ADDRESS`.
+    #[test]
+    fn nine_phones_fit_behind_one_signed_in_address() {
+        let ip = std::net::IpAddr::from([192, 168, 1, 7]);
+        let mut admission = Admission::default();
+        let let_in = (0..PER_TRUSTED + 1).filter(|_| admission.admit(ip, true)).count();
+        assert_eq!(let_in, PER_TRUSTED);
+        assert!(PER_TRUSTED >= 9 * 2 + 3);
+        let mut admission = Admission::default();
+        assert_eq!((0..PER_TRUSTED).filter(|_| admission.admit(ip, false)).count(), PER_ADDRESS);
     }
 
     /// The limits by address and kind, with addresses no loopback test can make.
