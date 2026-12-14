@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import argparse
 import http.client
+import itertools
 import json
+import math
 import os
 import re
 import shutil
@@ -1790,6 +1792,33 @@ def percentile(values: list[float], p: float) -> float:
     return ranked[max(0, min(len(ranked) - 1, -(-len(ranked) * p // 100) - 1))] if ranked else 0.0
 
 
+def missed_refresh(state: dict) -> bool | None:
+    """Whether a key's change reached the screen a refresh late: the output's first frame of it presented after the
+    end of the first display refresh after the key line. The refreshes are placed by the fade's later frames, which
+    run on the display's ticks (the first one can wait behind the main thread). None without a fade long enough."""
+    gaps = state['transition_gaps_ms']
+    if state['key_render_ms'] is None or len(gaps) < 5:
+        return None
+    period = statistics.median(gaps[1:])
+    ticks = list(itertools.accumulate(gaps, initial=state['key_render_ms']))[2:10]  # ms after the key line
+    angles = [t % period / period * 2 * math.pi for t in ticks]
+    first = math.atan2(sum(map(math.sin, angles)), sum(map(math.cos, angles))) / (2 * math.pi) * period % period
+    return state['key_present_ms'] >= first + period
+
+
+def first_show_song(app: App) -> str:
+    """Imports a song of 13 slides, each with lines no other slide has, so every key through it shows a slide the
+    output has never drawn; returns its title."""
+    title = 'First Show'
+    lines = lambda n: f'Morning number {n} rises over hill {n * 7}\nAnd every field {n * 13} sings again'  # noqa: E731
+    verses = '\n\n'.join(f'[Verse {n}]\n{lines(n)}' for n in range(1, SLIDE_CHANGES + 2))
+    folder = app.dir / 'seed' / 'first-show'
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f'{title}.txt').write_text(f'{title}\n\n{verses}\n', encoding='utf-8')
+    app.send(f'import/{folder}', wait={'songs': app.state()['songs'] + 1})
+    return title
+
+
 def idle(app: App, seconds: float) -> dict:
     """CPU %, wake-ups per second (None where the OS gives none), memory and output draws over `seconds` of quiet:
     the QA channel sleeps through it (`quiet/`), so its 30 ms look is not in the numbers."""
@@ -1920,25 +1949,40 @@ def suite_app(release: bool = True) -> dict:
         metrics['app_idle_display_cpu_pct'] = [use['cpu_pct'], 'pct']
         if use['wakeups_per_s'] is not None:
             metrics['app_idle_display_wakeups_per_s'] = [use['wakeups_per_s'], 'per_s']
-        frames, intervals, operator, present = [], [], [], []
-        for i in range(SLIDE_CHANGES):
+        frames, intervals, operator, present, first, missed = [], [], [], [], [], []
+
+        def press(key: str) -> dict:
             before = app.state()['output_renders']
-            key = 'right' if i % 4 < 2 else 'left'  # across the song and back: slides 1, 2, 1, 0, …
             app.send(f'key/{key}')
             state = settled(app, before)
             if state['key_present_ms'] is None:
                 raise QaError(f'key/{key} never reached the output: {state["key_render_ms"]=} live_ix {state["live_ix"]}')
+            missed.append(missed_refresh(state))
+            return state
+
+        for i in range(SLIDE_CHANGES):
+            state = press('right' if i % 4 < 2 else 'left')  # across the song and back: slides 1, 2, 1, 0, …
             frames.append(state['transition_frames'])
             intervals += state['transition_gaps_ms']
             present.append(state['key_present_ms'])
             operator.append(state['key_operator_ms'] or 0.0)  # null: the operator did not draw before the output
         notes.append(f'keys, display output: to present {present} operator draw {operator} frames {frames}')
+        # Slides the output has never drawn: all but the first of a song nobody has shown yet.
+        app.send(f'song/{first_show_song(app)}', 'next')
+        time.sleep(SETTLE_S)
+        for _ in range(SLIDE_CHANGES):
+            first.append(press('right')['key_present_ms'])
+        placed = [m for m in missed if m is not None]
+        notes.append(f'keys to slides never shown, display output: to present {first}; refresh missed {missed}')
         notes.append(f'frame intervals, display output: {intervals}')
         metrics |= {
             'app_key_to_output_ms': [round(median(present), 1), 'ms'],
             'app_key_to_output_max_ms': [round(max(present), 1), 'ms'],
             'app_key_operator_draw_ms': [round(median(operator), 1), 'ms'],
             'app_key_operator_draw_max_ms': [round(max(operator), 1), 'ms'],
+            'app_key_to_output_first_ms': [round(median(first), 1), 'ms'],
+            'app_key_to_output_first_max_ms': [round(max(first), 1), 'ms'],
+            'app_key_missed_refresh_pct': [round(100 * sum(placed) / max(len(placed), 1), 1), 'pct'],
             'app_display_transition_frames': [median(frames), 'count'],
             'app_display_frame_p50_ms': [percentile(intervals, 50), 'ms'],
             'app_display_frame_p95_ms': [percentile(intervals, 95), 'ms'],

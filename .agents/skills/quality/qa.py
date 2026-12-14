@@ -76,6 +76,8 @@ CATALOG = {
     'app_idle_display_wakeups_per_s': 0.25,
     'app_key_to_output_ms': 0.30,  # waits for the display's next refresh: 7.5 and 9 ms
     'app_key_operator_draw_ms': 0.30,
+    'app_key_to_output_first_ms': 0.30,
+    'app_key_missed_refresh_pct': 'info',  # 24 keys: one key is 4 points
     'app_display_frame_p50_ms': 0.10,
     'app_display_frame_p95_ms': 0.20,
     'app_renders_next_output': 'info',  # the fade's frames: the display's refresh rate
