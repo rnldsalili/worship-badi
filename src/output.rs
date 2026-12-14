@@ -219,10 +219,10 @@ const ZOOM_OUT: f32 = 1.04;
 /// Zoom's sizes keep to a grid of this many steps per size, so a zoom draws at most 25 sizes
 /// (0.92 to 1.04 in 0.5% steps), the same ones every time: glyphs are rasterised once per fitted size.
 const ZOOM_STEPS: f32 = 200.0;
-/// The old text is gone by this share of the length; the new text starts coming in at `ARRIVE`.
-/// Old text leaves at once and fast, new text settles in after it: never both strongly visible.
-const LEAVE: f32 = 0.4;
-const ARRIVE: f32 = 0.25;
+/// The old text is gone by this share of the length. The new text comes in from the start, so
+/// the first words show at once; the old drops away fast under it, so the two are never both
+/// strongly visible.
+const LEAVE: f32 = 0.25;
 
 /// A slide partway through a text transition (`fades` decides whether there is one; this says how
 /// it looks): how far it has come in and how far it has gone out, each 0 to 1 of its transition
@@ -262,9 +262,9 @@ impl Moment {
         Moment { style, t, caption, footer, ..Moment::REST }
     }
 
-    /// How far it has come in, 0 to 1 (not eased): it starts once the old text is mostly gone.
+    /// How far it has come in, 0 to 1 (not eased): from the start of the transition.
     fn came(self) -> f32 {
-        ((self.t - ARRIVE) / (1.0 - ARRIVE)).clamp(0.0, 1.0)
+        self.t.clamp(0.0, 1.0)
     }
 
     /// How far it has gone out, 0 to 1 (not eased): done by `LEAVE`.
@@ -1300,20 +1300,20 @@ mod tests {
     #[test]
     fn each_style_poses_the_text() {
         use TransitionStyle::*;
-        // The new text is a third of its way in at ½ (it starts at ¼); the old one is gone by 0.4.
-        let fade_in = [(0.0, 0.0, 1.0), (0.7037, 0.0, 1.0), (1.0, 0.0, 1.0)];
+        // The new text is seven eighths in at ½ (it starts at once); the old one is gone by ¼.
+        let fade_in = [(0.0, 0.0, 1.0), (0.875, 0.0, 1.0), (1.0, 0.0, 1.0)];
         let fade_out = [(1.0, 0.0, 1.0), (0.0, 0.0, 1.0), (0.0, 0.0, 1.0)];
         for style in [Fade, Cut] {
             assert_eq!((poses(style, true), poses(style, false)), (fade_in, fade_out), "{style:?}");
         }
         // Slide: in from below, out above.
-        assert_eq!(poses(Slide, true), [(0.0, 0.06, 1.0), (0.7037, 0.0178, 1.0), (1.0, 0.0, 1.0)]);
+        assert_eq!(poses(Slide, true), [(0.0, 0.06, 1.0), (0.875, 0.0075, 1.0), (1.0, 0.0, 1.0)]);
         assert_eq!(poses(Slide, false), [(1.0, 0.0, 1.0), (0.0, -0.06, 1.0), (0.0, -0.06, 1.0)]);
         // Zoom: grows into place (sizes on a 0.5% grid); the old text grows a little as it goes.
-        assert_eq!(poses(Zoom, true), [(0.0, 0.0, 0.92), (0.7037, 0.0, 0.975), (1.0, 0.0, 1.0)]);
+        assert_eq!(poses(Zoom, true), [(0.0, 0.0, 0.92), (0.875, 0.0, 0.99), (1.0, 0.0, 1.0)]);
         assert_eq!(poses(Zoom, false), [(1.0, 0.0, 1.0), (0.0, 0.0, 1.04), (0.0, 0.0, 1.04)]);
         // Rise, one line: rises a little; the old text just fades.
-        assert_eq!(poses(Rise, true), [(0.0, 0.03, 1.0), (0.7037, 0.0089, 1.0), (1.0, 0.0, 1.0)]);
+        assert_eq!(poses(Rise, true), [(0.0, 0.03, 1.0), (0.875, 0.0038, 1.0), (1.0, 0.0, 1.0)]);
         assert_eq!(poses(Rise, false), fade_out);
         // Only a Rise that is still coming in splits the lines; at rest nothing is posed.
         assert!(Moment::arriving(Rise, 0.5, [0.0; 2]).by_line());
@@ -1330,15 +1330,17 @@ mod tests {
             for i in 0..=1000 {
                 let t = i as f32 / 1000.0;
                 let (new, old) = (Moment::arriving(style, t, [0.0; 2]).pose(0, 1), leaving(style, t).pose(0, 1));
-                assert!(new.opacity.min(old.opacity) <= 0.1, "{style:?} at {t}: {new:?} {old:?}");
+                // The new text comes in at once, so for a few frames both show, neither much above 30%.
+                assert!(new.opacity.min(old.opacity) <= 0.31, "{style:?} at {t}: {new:?} {old:?}");
                 // Each only ever goes one way.
                 assert!(new.opacity >= last.0 && old.opacity <= last.1, "{style:?} at {t}");
                 last = (new.opacity, old.opacity);
             }
         }
-        // The old text is gone 40% in; the new one hasn't started a quarter in.
-        assert_eq!(leaving(Fade, 0.4).fade(), 0.0);
-        assert_eq!(Moment::arriving(Fade, 0.25, [0.0; 2]).fade(), 0.0);
+        // The old text is gone a quarter in; the new one is a quarter strong a tenth in (40 ms of 400).
+        assert_eq!(leaving(Fade, 0.25).fade(), 0.0);
+        assert!(leaving(Fade, 0.24).fade() > 0.0);
+        assert!(Moment::arriving(Fade, 0.1, [0.0; 2]).fade() > 0.25);
     }
 
     #[test]
