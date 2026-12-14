@@ -199,7 +199,10 @@ pub fn render(shown: &Shown, size: Size<Pixels>, window: &mut Window, cx: &mut A
 
 // ---- pictures at the size drawn -------------------------------------------------------------
 
-/// Decoded pictures are kept up to this many bytes, the copy drawn longest ago dropped first.
+/// Decoded pictures are kept up to this many bytes, the copy drawn longest ago dropped first. CPU bytes
+/// only: each window that draws a copy also holds it in its GPU atlas until it is dropped, so the real
+/// bound is this times (1 + windows drawing pictures), 384 MB with the operator and one output, plus
+/// the copies on air (`on_air`), which are never dropped.
 const PICTURE_BUDGET: usize = 128 << 20;
 /// A copy's longest side is a multiple of this (px), so resizing a window doesn't decode again at every size.
 const PICTURE_STEP: u32 = 256;
