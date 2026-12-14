@@ -145,6 +145,8 @@ fn main() -> anyhow::Result<()> {
             titlebar: Some(TitlebarOptions { title: Some("Worship Badi".into()), ..TitleBar::title_bar_options() }),
             window_min_size: Some(size(px(980.), px(600.))),
             app_id: Some(APP_ID.into()),
+            // A driven app kept behind must not ask for the keyboard: Windows gives it to a new window that does.
+            focus: front,
             ..TitleBar::window_options()
         };
         let opened = gpui_kit::open_window(options, cx, move |window, cx| {
@@ -217,10 +219,13 @@ fn show_startup_error(
     cx.on_window_closed(|cx, _| cx.quit()).detach();
     bind_quit(cx);
     cx.set_menus(vec![Menu::new("Worship Badi").items([MenuItem::action(t!("Quit"), Quit)])]);
+    // A driven app kept behind its user's windows shows this without asking for the keyboard, like the operator.
+    let front = !qa::behind();
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(520.), px(240.)), cx))),
         titlebar: Some(TitlebarOptions { title: Some("Worship Badi".into()), ..Default::default() }),
         app_id: Some(APP_ID.into()),
+        focus: front,
         ..Default::default()
     };
     let opened = gpui_kit::open_window(options, cx, move |_, cx| cx.new(|_| StartupError(detail.into())));
@@ -238,7 +243,9 @@ fn show_startup_error(
         }
     })
     .detach();
-    cx.activate(true);
+    if front {
+        cx.activate(true);
+    }
 }
 
 struct StartupError(SharedString);

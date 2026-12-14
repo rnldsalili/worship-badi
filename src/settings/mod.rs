@@ -90,7 +90,9 @@ pub fn open(section: Section, cx: &mut App) {
         Some(Open::Shown(handle, view)) => {
             let view = view.clone();
             let shown = handle.update(cx, |_, window, cx| {
-                window.activate_window();
+                if !crate::qa::behind() {
+                    window.activate_window();
+                }
                 view.update(cx, |view, cx| view.show(section, window, cx))
             });
             if matches!(shown, Ok(Ok(()))) {
@@ -105,6 +107,8 @@ pub fn open(section: Section, cx: &mut App) {
         titlebar: Some(TitlebarOptions { title: Some(t!("Settings").into()), ..Default::default() }),
         window_min_size: Some(size(px(820.), px(560.))),
         app_id: Some(crate::APP_ID.into()),
+        // Not for a driven app kept behind its user's windows: Windows gives the keyboard to a new window that asks.
+        focus: !crate::qa::behind(),
         ..Default::default()
     };
     let opened = gpui_kit::open_window(options, cx, |window, cx| {
