@@ -922,6 +922,16 @@ fn until_next_minute() -> Duration {
     Duration::from_secs(59 - into.as_secs() % 60) + until_next_second()
 }
 
+/// How long `StageView::tick` sleeps when it looks again every `every`. The clock looks at least every 5 s: a
+/// timer can fire late after a sleep, and a clock or time-zone change moves the minute's turn.
+fn wait_for(every: Duration) -> Duration {
+    match every.as_secs() {
+        60 => until_next_minute().min(Duration::from_secs(5)),
+        1 => until_next_second(),
+        _ => until_next_second().min(every),
+    }
+}
+
 impl StageView {
     fn new(operator: WeakEntity<Operator>, cx: &mut Context<Self>) -> Self {
         let mut info = StageInfo::default();
@@ -955,12 +965,7 @@ impl StageView {
     fn tick(every: Duration, cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |this, cx| {
             loop {
-                let wait = match every.as_secs() {
-                    60 => until_next_minute(),
-                    1 => until_next_second(),
-                    _ => until_next_second().min(every),
-                };
-                cx.background_executor().timer(wait).await;
+                cx.background_executor().timer(wait_for(every)).await;
                 let ticked = this.update(cx, |this, cx| {
                     let clock: SharedString = time_of_day(crate::platform::now()).into();
                     if clock != this.clock {
@@ -1247,12 +1252,12 @@ impl Render for StageSlides {
 mod tests {
     use super::{
         Pace, StageInfo, StageLayout, Stopwatch, elapsed_text, item_left_text, sermon_minutes, sermon_text, stage_screen,
-        tick_every, time_of_day, until_next_minute, until_next_second,
+        tick_every, time_of_day, until_next_minute, until_next_second, wait_for,
     };
     use crate::media::{Shown, Source};
     use crate::output::Live;
     use std::sync::Arc;
-    use std::time::{Duration, Instant};
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
     #[test]
     fn the_stage_wakes_each_minute_with_only_the_clock() {
@@ -1273,6 +1278,12 @@ mod tests {
         assert_eq!(tick_every(&next_counts), secs(1));
         let wait = until_next_minute();
         assert!(wait > Duration::from_millis(5) && wait <= secs(61), "{wait:?}");
+        // The clock looks again just after the minute turns, and at least every 5 s, so a sleep or a clock or
+        // time-zone change shows within seconds.
+        let wait = wait_for(secs(60));
+        let lands = (SystemTime::now() + wait).duration_since(UNIX_EPOCH).unwrap();
+        assert!(wait == secs(5) || (lands.as_secs().is_multiple_of(60) && wait < secs(5)), "{wait:?} lands at {lands:?}");
+        assert!(wait_for(secs(1)) <= secs(1) + Duration::from_millis(5));
     }
 
     const fn secs(s: u64) -> Duration {
