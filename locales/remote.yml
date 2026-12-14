@@ -321,20 +321,6 @@ _version: 2
   pt-BR: "Nenhuma mensagem no palco."
   ko: "무대에 메시지가 없습니다."
   id: "Tidak ada pesan di panggung."
-"Message to the audience":
-  en: "Message to the audience"
-  fil: "Mensahe sa mga dumalo"
-  es: "Mensaje al público"
-  pt-BR: "Mensagem para o público"
-  ko: "청중에게 보낼 메시지"
-  id: "Pesan ke hadirin"
-"ON SCREEN":
-  en: "ON SCREEN"
-  fil: "NASA SCREEN"
-  es: "EN PANTALLA"
-  pt-BR: "NA TELA"
-  ko: "화면에 표시 중"
-  id: "DI LAYAR"
 "On the screen":
   en: "On the screen"
   fil: "Sa screen"
@@ -349,13 +335,6 @@ _version: 2
   pt-BR: "Ativado"
   ko: "켬"
   id: "Nyala"
-"Fill in the blank":
-  en: "Fill in the blank"
-  fil: "Punan ang patlang"
-  es: "Completa el espacio en blanco"
-  pt-BR: "Preencha o espaço em branco"
-  ko: "빈칸을 채우세요"
-  id: "Isi bagian yang kosong"
 "This item":
   en: "This item"
   fil: "Itong item"

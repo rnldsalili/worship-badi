@@ -116,10 +116,6 @@ pub struct Live {
 /// message come with `stage`).
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Tools {
-    /// The saved audience messages (⌘J) as (name, text); a text may hold one `{}` for the phone to fill in.
-    pub messages: Vec<(String, String)>,
-    /// The audience message up now, also while Black covers it.
-    pub message: Option<String>,
     pub overlay: bool,
     /// An overlay image is chosen in Settings, so Overlay has something to show.
     pub overlay_ready: bool,
@@ -299,8 +295,6 @@ mod tests {
     #[test]
     fn the_tools_event_is_the_tabs_state() {
         let tools = Tools {
-            messages: vec![("Nursery".into(), "Parent of child {} please come".into())],
-            message: Some("Parent of child 12 please come".into()),
             overlay: true,
             overlay_ready: true,
             captions: None,
@@ -310,8 +304,6 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&tools).unwrap(),
             json!({
-                "messages": [["Nursery", "Parent of child {} please come"]],
-                "message": "Parent of child 12 please come",
                 "overlay": true,
                 "overlay_ready": true,
                 "captions": null,

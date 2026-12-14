@@ -109,7 +109,7 @@ body.locked [data-shows] { opacity: .3; filter: none; transform: none; }
 body.offline #app [data-shows], body.offline #panes button, body.offline #panes select, body.offline #go button {
   opacity: .3; filter: none; transform: none;
 }
-body.offline #panes button:is(.slide, .item, .song-names, .message-pick, .hit, .row, .recent-name) { opacity: .6; }
+body.offline #panes button:is(.slide, .item, .song-names, .hit, .row, .recent-name) { opacity: .6; }
 /* For screen readers only. */
 .visually-hidden {
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;

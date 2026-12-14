@@ -1370,15 +1370,15 @@ def s_remote_songs(t: Run) -> None:
 
 def s_remote_tools(t: Run) -> None:
     """A phone's Tools tab (docs/features/remote-tabs.md#tools-tab): it starts and pauses the sermon timer as ⌘⇧T does,
-    sends and clears the stage message, shows a saved audience message with its {} filled and hides it; the output
-    lock refuses the audience message and leaves the timers and the stage message alone."""
+    sends and clears the stage message; it has no command for an audience message; the output lock refuses the
+    overlay and leaves the timers and the stage message alone."""
     t.start('remote')
     address = remote_address(t)
     ok = lambda body: phone(address, body)
     with phone_stream(address) as signed_in:
         stream = events(signed_in)
         tools = until(t, stream, 'tools')
-        t.check(tools['message'] is None and tools['overlay'] is False and tools['max_text'] == 100, f'{tools}')
+        t.check('messages' not in tools and tools['overlay'] is False and tools['max_text'] == 100, f'{tools}')
         t.step = 'start the sermon timer'
         t.check(ok({'cmd': 'start_timer', 'timer': 'sermon'}) == (200, {'ok': True}), 'start was refused')
         t.app.wait({'sermon_timer': 'running', 'service_timer': None})
@@ -1405,20 +1405,11 @@ def s_remote_tools(t: Run) -> None:
         t.app.wait({'stage_message': None})
         until(t, stream, 'stage', lambda s: s['message'] is None)
         t.step = 'audience message'
-        name, text = next((m for m in tools['messages'] if '{}' in m[1]), (None, None))
-        t.check(name is not None, f'no saved message with a fill-in: {tools["messages"]}')
-        status, answer = ok({'cmd': 'show_message', 'name': name})
-        t.check(answer == {'ok': False, 'error': 'stale'}, f'an unfilled message got {status} {answer}')
-        status, answer = ok({'cmd': 'show_message', 'name': 'No such message', 'value': '1'})
-        t.check(answer == {'ok': False, 'error': 'not_found'}, f'an unknown message got {status} {answer}')
+        # The audience message is the computer's (⌘J): a phone's old commands for it are not commands.
+        for body in ({'cmd': 'show_message', 'name': 'Nursery', 'value': '12'}, {'cmd': 'hide_message'}):
+            status, answer = ok(body)
+            t.check(status == 400, f'{body} got {status} {answer}')
         t.expect(message=None)
-        shown = text.replace('{}', '12', 1)
-        t.check(ok({'cmd': 'show_message', 'name': name, 'value': '12'}) == (200, {'ok': True}), 'show was refused')
-        t.app.wait({'message': shown})
-        until(t, stream, 'tools', lambda s: s['message'] == shown)
-        t.check(ok({'cmd': 'hide_message'}) == (200, {'ok': True}), 'hide was refused')
-        t.app.wait({'message': None})
-        until(t, stream, 'tools', lambda s: s['message'] is None)
         t.step = 'captions'
         # This build can't start them (an app run unbundled has no speech permission; off macOS there is no speech):
         # the phone is told at once, while the computer says why.
@@ -1427,8 +1418,6 @@ def s_remote_tools(t: Run) -> None:
         t.expect(captions=False)
         t.step = 'locked'
         t.do('lock', locked=True)
-        status, answer = ok({'cmd': 'show_message', 'name': name, 'value': '7'})
-        t.check(answer == {'ok': False, 'error': 'locked'}, f'a message while locked got {status} {answer}')
         t.check(ok({'cmd': 'overlay'})[1] == {'ok': False, 'error': 'locked'}, 'overlay ran while locked')
         t.check(ok({'cmd': 'start_timer', 'timer': 'service'}) == (200, {'ok': True}), 'a timer was refused while locked')
         t.check(ok({'cmd': 'stage_message', 'text': 'Locked'}) == (200, {'ok': True}), 'the stage was refused while locked')

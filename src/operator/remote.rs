@@ -131,7 +131,7 @@ impl Operator {
                 }
             }
             Hello | Next | Previous | First | Last | Black | Clear | Logo | NextItem | PreviousItem
-            | HideMessage | Overlay => {
+            | Overlay => {
                 // The operator's own commands, as a key or a link runs them.
                 if let Some(url) = command.url() {
                     self.run_command(url, window, cx);
@@ -234,14 +234,6 @@ impl Operator {
             PauseTimer { timer } => self.run_timer(timer == Timer::Sermon, false, cx),
             ResetTimer { timer } => self.reset_timer(timer == Timer::Sermon, cx),
             StageMessage { text } => self.send_stage_message(&text, cx),
-            ShowMessage { name, value } => {
-                let saved = crate::layers::parse_saved(self.setting("messages").as_deref());
-                let saved = saved.into_iter().find(|s| s.name == name).ok_or(Refusal::NotFound)?;
-                // Its text gained a `{}` since the phone saw it.
-                let text = crate::layers::fill(&saved.text, &value).ok_or(Refusal::Stale)?;
-                let style = crate::layers::MessageStyle::parse(self.setting("message_style").as_deref());
-                self.show_message(text, style, window, cx);
-            }
             ItemTheme { id, version, theme } => {
                 self.phone_entry(id, version)?;
                 // Another item is loaded now, or one with no theme of its own: the phone has the new state.
@@ -370,14 +362,10 @@ impl Operator {
         }
     }
 
-    /// What the Tools tab shows besides the stage: the saved audience messages (read from the library each time: a
-    /// phone is connected, and the ⌘J dialog writes them straight to it), what is up on the output, the presets.
+    /// What the Tools tab shows besides the stage: the overlay and captions on the output, the presets.
     fn tools_wire(&self, cx: &App) -> wire::Tools {
         let layers = self.layers(cx);
-        let saved = crate::layers::parse_saved(self.setting("messages").as_deref());
         wire::Tools {
-            messages: saved.into_iter().map(|s| (s.name, s.text)).collect(),
-            message: layers.message.as_ref().map(|m| m.text.to_string()),
             overlay: layers.overlay.is_some(),
             overlay_ready: self.prefs.read(cx).overlay.has_image(),
             captions: crate::platform::SPEECH.then_some(layers.captions.is_some()),
@@ -402,11 +390,6 @@ impl Operator {
             bible: theme::pick(&prefs.themes, &[prefs.bible_theme]).id,
             item,
         }
-    }
-
-    /// A setting as stored, None when unset or unreadable (logged).
-    fn setting(&self, key: &str) -> Option<String> {
-        self.db.setting(key).inspect_err(|e| log::error!("{e:#}")).ok().flatten()
     }
 
     /// The loaded item's slides as a phone lists them: each one's label and its first words, second-language

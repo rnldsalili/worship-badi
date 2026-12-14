@@ -1,12 +1,11 @@
 /* The Tools tab: the sermon and service timers (start, pause, reset; they tick here from the `stage` event, no
-   message per second), the message to the stage (typed, a preset, Clear), the saved audience messages (tap to show,
-   Hide), the overlay and captions, and which theme the loaded service item, songs and Bible passages use. Draws `stage`
+   message per second), the message to the stage (typed, a preset, Clear), the overlay and captions, and which theme the loaded service item, songs and Bible passages use. Draws `stage`
    (timers, the stage message), `tools` and `themes`. What the audience sees is marked data-shows: the output lock
    refuses it; timers and the stage message work while locked. */
 (function () {
   'use strict';
   var R = window.Remote, t = R.t, el = R.el;
-  var nodes = {}, stage = null, tools = null, offset = 0, ticker = null, savedJson = '', open = null;
+  var nodes = {}, stage = null, tools = null, offset = 0, ticker = null;
 
   R.tab({ id: 'tools', label: t('Tools'), build: build });
 
@@ -66,11 +65,6 @@
     });
     toStage.appendChild(form);
     toStage.appendChild(nodes.presets = el('div', 'presets'));
-
-    var toAudience = section(scroll, t('Message to the audience'));
-    toAudience.appendChild(nodes.messages = el('div', 'messages'));
-    nodes.hide = button('control wide', t('Hide message'), function () { R.send({ cmd: 'hide_message' }); }, true);
-    toAudience.appendChild(nodes.hide);
 
     var screen = section(scroll, t('On the screen'));
     var row = el('div', 'toggles');
@@ -177,7 +171,7 @@
     R.send({ cmd: 'stage_message', text: text }, function (answer) { if (answer.ok && then) then(); });
   }
 
-  /* ---- the audience message, overlay and captions -------------------------------------------- */
+  /* ---- overlay and captions ------------------------------------------------------------------ */
 
   function drawTools(next) {
     var first = !tools;
@@ -188,98 +182,11 @@
         nodes.presets.appendChild(button('preset', text, function () { stageMessage(text); }));
       });
     }
-    // Rebuilt only when the saved messages changed, so a fill-in being typed survives other changes.
-    var json = JSON.stringify(next.messages);
-    if (json !== savedJson) {
-      savedJson = json;
-      drawMessages(next.messages);
-    }
-    var up = matching(next.messages, next.message);
-    var rows = nodes.messages.querySelectorAll('.message');
-    for (var i = 0; i < rows.length; i++) {
-      rows[i].classList.toggle('up', i === up);
-      rows[i].querySelector('.tag').textContent = i === up ? t('ON SCREEN') : '';
-    }
-    nodes.hide.disabled = next.message === null;
     nodes.overlay.set(next.overlay);
     nodes.overlay.node.disabled = !next.overlay_ready && !next.overlay;
     R.show(nodes.overlayNote, !next.overlay_ready && !next.overlay);
     R.show(nodes.captions.node, next.captions !== null);
     if (next.captions !== null) nodes.captions.set(next.captions);
-  }
-
-  /* The saved message showing: its text, with what filled its first {} (as the computer fills it). */
-  function matching(messages, text) {
-    if (text === null) return -1;
-    for (var i = 0; i < messages.length; i++) {
-      var saved = messages[i][1].trim(), at = saved.indexOf('{}');
-      if (at < 0 ? text === saved : fits(text, saved.slice(0, at), saved.slice(at + 2))) return i;
-    }
-    return -1;
-  }
-  function fits(text, before, after) {
-    return text.length > before.length + after.length && text.slice(0, before.length) === before &&
-      text.slice(text.length - after.length) === after;
-  }
-
-  function drawMessages(messages) {
-    var list = nodes.messages;
-    while (list.lastChild) list.removeChild(list.lastChild);
-    open = null;
-    if (!messages.length) list.appendChild(el('p', 'empty', t('No saved messages yet.')));
-    messages.forEach(function (saved) {
-      var name = saved[0], text = saved[1], blank = text.indexOf('{}') >= 0;
-      var row = el('div', 'message');
-      var pick = el('button', 'message-pick');
-      pick.type = 'button';
-      pick.setAttribute('data-shows', '');
-      var names = el('span', 'names');
-      names.appendChild(el('span', 'title', name));
-      // The {} as a blank to fill in, not code.
-      names.appendChild(el('span', 'detail', text.split('{}').join('___')));
-      pick.appendChild(names);
-      pick.appendChild(el('span', 'tag'));
-      row.appendChild(pick);
-      list.appendChild(row);
-      if (!blank) return R.tap(pick, function () { R.send({ cmd: 'show_message', name: name }); });
-      // A {} to fill in first (a child's number): a field opens under it.
-      var form = el('form', 'fill');
-      form.setAttribute('action', '');
-      R.show(form, false);
-      var field = el('input', 'stage-field');
-      field.type = 'text';
-      field.maxLength = tools.max_text;
-      field.setAttribute('enterkeyhint', 'done');
-      field.setAttribute('autocomplete', 'off');
-      field.placeholder = t('Fill in the blank');
-      form.appendChild(field);
-      var show = button('control', t('Show'), function () {}, true);
-      show.type = 'submit';
-      show.disabled = true;
-      field.addEventListener('input', function () { show.disabled = !field.value.trim(); });
-      form.appendChild(show);
-      form.addEventListener('submit', function (e) {
-        e.preventDefault();
-        if (!field.value.trim()) return;
-        if (R.locked()) return R.toast(t('Locked by the operator'));
-        field.blur();
-        R.send({ cmd: 'show_message', name: name, value: field.value.trim() }, function (answer) {
-          if (!answer.ok) return;
-          field.value = '';
-          show.disabled = true;
-          R.show(form, false);
-          open = null;
-        });
-      });
-      row.appendChild(form);
-      R.tap(pick, function () {
-        if (open && open !== form) R.show(open, false);
-        var opening = form.hasAttribute('hidden');
-        R.show(form, opening);
-        open = opening ? form : null;
-        if (opening) field.focus();
-      });
-    });
   }
 
   /* A button that turns something on the output on or off, saying which it is. */

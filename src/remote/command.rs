@@ -58,7 +58,6 @@ pub enum Command {
     Translation { bible: i64 },
 
     // ---- Tools tab
-    HideMessage,
     Overlay,
     Captions,
     /// Starts a timer, as the Stage menu and ⌘⇧T do; nothing if it runs already, so two phones can't undo each other.
@@ -67,12 +66,6 @@ pub enum Command {
     ResetTimer { timer: Timer },
     /// Shows `text` on the stage display only; empty clears it.
     StageMessage { text: String },
-    /// Shows the saved audience message `name` (⌘J), `value` filling its `{}`.
-    ShowMessage {
-        name: String,
-        #[serde(default)]
-        value: String,
-    },
     /// The loaded service item `id`'s own theme, while the list is still at `version`: a song item's (None = the
     /// song's theme; the song is never changed) or a custom slide's or countdown's (None = the theme for songs).
     ItemTheme { id: i64, version: u32, theme: Option<i64> },
@@ -110,7 +103,6 @@ pub fn parse(body: &[u8]) -> Option<Command> {
     match command {
         Command::Move { by, .. } if by != -1 && by != 1 => None,
         Command::StageMessage { ref text } if !typed(text.trim()) => None,
-        Command::ShowMessage { ref value, .. } if !typed(value.trim()) => None,
         command => Some(command),
     }
 }
@@ -129,7 +121,6 @@ impl Command {
             Logo => UrlCommand::Logo,
             NextItem => UrlCommand::NextItem,
             PreviousItem => UrlCommand::PreviousItem,
-            HideMessage => UrlCommand::HideMessage,
             Overlay => UrlCommand::Overlay,
             Captions => UrlCommand::Captions,
             _ => return None,
@@ -143,8 +134,8 @@ impl Command {
         use Command::*;
         matches!(
             self,
-            Next | Previous | First | Last | Clear | Logo | Slide { .. } | HideMessage | Overlay | Captions
-                | ShowMessage { .. } | Passage { to: To::Show, .. } | Song { to: To::Show, .. } | MoreVerse
+            Next | Previous | First | Last | Clear | Logo | Slide { .. } | Overlay | Captions
+                | Passage { to: To::Show, .. } | Song { to: To::Show, .. } | MoreVerse
                 | ItemTheme { .. } | SongTheme { .. } | BibleTheme { .. }
         )
     }
@@ -211,7 +202,6 @@ mod tests {
             (r#"{"cmd":"move","id":4,"by":1,"version":7}"#, Move { id: 4, by: 1, version: 7 }),
             (r#"{"cmd":"remove","id":4,"version":7}"#, Remove { id: 4, version: 7 }),
             (r#"{"cmd":"undo","removal":2}"#, Undo { removal: 2 }),
-            (r#"{"cmd":"hide_message"}"#, HideMessage),
             (r#"{"cmd":"overlay"}"#, Overlay),
             (r#" {"extra":true, "cmd":"captions"} "#, Captions),
             (r#"{"cmd":"books","bible":2}"#, Books { bible: 2 }),
@@ -233,8 +223,6 @@ mod tests {
             (r#"{"cmd":"reset_timer","timer":"sermon"}"#, ResetTimer { timer: Timer::Sermon }),
             (r#"{"cmd":"stage_message","text":"Wrap up"}"#, StageMessage { text: "Wrap up".into() }),
             (r#"{"cmd":"stage_message","text":""}"#, StageMessage { text: "".into() }),
-            (r#"{"cmd":"show_message","name":"Nursery","value":"12"}"#, ShowMessage { name: "Nursery".into(), value: "12".into() }),
-            (r#"{"cmd":"show_message","name":"Doors"}"#, ShowMessage { name: "Doors".into(), value: "".into() }),
             (r#"{"cmd":"item_theme","id":4,"version":7,"theme":2}"#, ItemTheme { id: 4, version: 7, theme: Some(2) }),
             (r#"{"cmd":"item_theme","id":4,"version":7,"theme":null}"#, ItemTheme { id: 4, version: 7, theme: None }),
             (r#"{"cmd":"song_theme","theme":2}"#, SongTheme { theme: 2 }),
@@ -260,8 +248,8 @@ mod tests {
             "{\"cmd\":\"next\"\u{0}}", r#"{"cmd":"next"} {"cmd":"next"}"#, r#"{"cmd":"start_timer"}"#,
             r#"{"cmd":"start_timer","timer":"Sermon"}"#, r#"{"cmd":"pause_timer","timer":"item"}"#, r#"{"cmd":"reset_timer","timer":1}"#,
             r#"{"cmd":"stage_message"}"#, r#"{"cmd":"stage_message","text":null}"#, r#"{"cmd":"stage_message","text":"a\nb"}"#,
-            r#"{"cmd":"stage_message","text":"a\u0007"}"#, r#"{"cmd":"show_message","value":"1"}"#,
-            r#"{"cmd":"show_message","name":"Nursery","value":"1\r2"}"#, r#"{"cmd":"toggle_timer","timer":"sermon"}"#,
+            r#"{"cmd":"stage_message","text":"a\u0007"}"#, r#"{"cmd":"show_message","name":"Nursery"}"#,
+            r#"{"cmd":"hide_message"}"#, r#"{"cmd":"clear_all"}"#, r#"{"cmd":"toggle_timer","timer":"sermon"}"#,
             r#"{"cmd":"item_theme","id":4,"theme":2}"#, r#"{"cmd":"item_theme","version":7,"theme":2}"#,
             r#"{"cmd":"item_theme","id":4,"version":7,"theme":"Light"}"#, r#"{"cmd":"song_theme"}"#,
             r#"{"cmd":"song_theme","theme":null}"#, r#"{"cmd":"bible_theme","theme":"2"}"#, r#"{"cmd":"theme","theme":2}"#,
@@ -288,20 +276,17 @@ mod tests {
     /// A typed text may have `MAX_TEXT` characters, counted as characters (not bytes) after trimming.
     #[test]
     fn typed_text_is_short() {
-        let body = |cmd: &str, field: &str, text: &str| format!(r#"{{"cmd":"{cmd}","name":"N","{field}":"{text}"}}"#);
-        for (cmd, field) in [("stage_message", "text"), ("show_message", "value")] {
-            let most = "é".repeat(MAX_TEXT);
-            assert!(parse(body(cmd, field, &most).as_bytes()).is_some(), "{cmd}");
-            assert!(parse(body(cmd, field, &format!("  {most}  ")).as_bytes()).is_some(), "{cmd}");
-            assert_eq!(parse(body(cmd, field, &format!("{most}e")).as_bytes()), None, "{cmd}");
-        }
+        let body = |text: &str| format!(r#"{{"cmd":"stage_message","text":"{text}"}}"#);
+        let most = "é".repeat(MAX_TEXT);
+        assert!(parse(body(&most).as_bytes()).is_some());
+        assert!(parse(body(&format!("  {most}  ")).as_bytes()).is_some());
+        assert_eq!(parse(body(&format!("{most}e")).as_bytes()), None);
     }
 
     #[test]
     fn the_lock_refuses_what_changes_the_screen() {
-        let message = ShowMessage { name: "N".into(), value: "".into() };
         for command in
-            [Next, Previous, First, Last, Clear, Logo, Slide { index: 0, token: 0 }, HideMessage, Overlay, Captions, message]
+            [Next, Previous, First, Last, Clear, Logo, Slide { index: 0, token: 0 }, Overlay, Captions]
         {
             assert!(command.shows(), "{command:?}");
         }
@@ -354,7 +339,6 @@ mod tests {
             r#"{"cmd":"pause_timer","timer":"sermon"}"#,
             r#"{"cmd":"reset_timer","timer":"sermon"}"#,
             r#"{"cmd":"stage_message","text":"Hi"}"#,
-            r#"{"cmd":"show_message","name":"Nursery"}"#,
             r#"{"cmd":"books","bible":1}"#,
             r#"{"cmd":"find_verses","bible":1,"text":"jn 3"}"#,
             r#"{"cmd":"find_songs","text":"x"}"#,
