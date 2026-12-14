@@ -414,8 +414,7 @@ fn import_into(db: &Db, package: &Package, name: &str, copied: &mut Vec<PathBuf>
     let media = import_media_files(db, &tmp.0, &content.media, &mut summary, copied)?;
 
     // Songs: the import's duplicate rule picks one already here, else the song is added.
-    let mut keys: HashMap<(String, String), i64> =
-        db.search_songs("")?.into_iter().map(|s| (db::song_key(&s.title, &s.lyrics), s.id)).collect();
+    let mut keys: HashMap<(String, String), i64> = db.song_keys()?;
     let mut songs = HashMap::new();
     for raw in &content.songs {
         let song = match Song::deserialize(raw) {

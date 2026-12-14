@@ -1218,6 +1218,19 @@ pub fn song_key(title: &str, lyrics: &str) -> (String, String) {
 
 /// Service packages (`package.rs`): one transaction around many calls.
 impl Db {
+    /// Every song's `song_key` with its id, read unsorted, for matching a package's songs; of songs with one key
+    /// the oldest.
+    pub fn song_keys(&self) -> Result<std::collections::HashMap<(String, String), i64>> {
+        let mut keys = std::collections::HashMap::new();
+        let mut stmt = self.conn.prepare("SELECT id, title, lyrics FROM songs ORDER BY id")?;
+        let mut rows = stmt.query([])?;
+        while let Some(r) = rows.next()? {
+            let key = song_key(r.get_ref(1)?.as_str()?, r.get_ref(2)?.as_str()?);
+            keys.entry(key).or_insert(r.get(0)?);
+        }
+        Ok(keys)
+    }
+
     /// Runs `f` in one transaction, committed only when it returns Ok. `f` must not call a method
     /// that opens its own transaction (`add_songs`, `save_service_items`, `import_bible`…).
     pub fn in_transaction<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
@@ -1591,6 +1604,19 @@ mod tests {
         assert_eq!(db.add_songs(&batch)?, 2);
         assert_eq!(titles(db.search_songs("")?), ["Amazing Grace", "Oceans", "Oceans"]);
         assert_eq!(db.add_songs(&batch)?, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn song_keys_match_songs_ignoring_case() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let a = db.save_song(&song("Amazing Grace", "How sweet"))?;
+        db.save_song(&song("AMAZING GRACE ", " how sweet"))?;
+        let b = db.save_song(&song("Oceans", "You call me"))?;
+        let keys = db.song_keys()?;
+        assert_eq!(keys.len(), 2);
+        assert_eq!(keys[&song_key("amazing grace", "how sweet")], a);
+        assert_eq!(keys[&song_key("Oceans", "You call me")], b);
         Ok(())
     }
 

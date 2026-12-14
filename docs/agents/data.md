@@ -16,7 +16,7 @@ Read when: tables, columns, migrations, settings keys, media files, queries, the
 | Services | `Item`, `ServiceItem`, `services`, `service_items`, `save_service_items` | Item JSON tagged by `kind` with an optional `note` and `planned_minutes`; song items' optional `arrangement`, `theme_id`, `max_lines`, `hide_translation`; passages' optional `second_bible_id`; `services.date`, `services.start`; detail: [services](../features/services.md#data) |
 | Import, backup | `add_songs`, `schema_version`, `vacuum_into` | Detail: [library-files](../features/library-files.md) |
 | Duplicate songs | `merge_songs`, `song_use_counts`, `song_services` | Detail: [library-files](../features/library-files.md#duplicate-songs) |
-| Service packages | `in_transaction`, `insert_service_rows`, `song_key`; serde on `Song` | Format and import: [packages](../features/packages.md) |
+| Service packages | `in_transaction`, `insert_service_rows`, `song_key`, `song_keys`; serde on `Song` | Format and import: [packages](../features/packages.md) |
 
 ## Current contracts
 
