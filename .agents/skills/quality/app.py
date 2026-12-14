@@ -994,11 +994,40 @@ def s_video_stills(t: Run) -> None:
     t.check(10 <= drawn['preview'] <= 40, f'the LIVE preview did not play at about 15 fps (30 frames in 2 s): {drawn}')
 
 
+def grab(app: App, name: str) -> list[bytes]:
+    """The output window shrunk to 64×36, as rows of pixels from the top (macOS: `screencapture` through `shot`, then
+    `sips`, whose BMP gives each pixel 3 or 4 bytes, rows bottom-up unless its height is negative)."""
+    png, _ = app.shot('output', out=HOME / 'shots' / f'{name}.png')
+    bmp = png.with_suffix('.bmp')
+    run(['sips', '-s', 'format', 'bmp', '-z', '36', '64', str(png), '--out', str(bmp)])
+    data = bmp.read_bytes()
+    start, bpp = int.from_bytes(data[10:14], 'little'), data[28] // 8
+    height = int.from_bytes(data[22:26], 'little', signed=True)
+    width = 64 * bpp + (-64 * bpp) % 4
+    rows = [data[start + r * width:][:64 * bpp] for r in range(36)]
+    return rows if height < 0 else rows[::-1]
+
+
+def playing(t: Run, what: str, wait: float = 0.3) -> None:
+    """The output shows the video and it moves: the top of the picture (above the slide text) isn't black, and two
+    grabs `wait` apart differ. macOS only (`sips`); elsewhere nothing is checked."""
+    if sys.platform != 'darwin':
+        return
+    first = grab(t.app, 'video-1')
+    time.sleep(wait)
+    second = grab(t.app, 'video-2')
+    top = b''.join(first[2:8])  # under a capture window's title bar, above the text
+    t.check(sum(top) / len(top) > 30, f'{what}: the output is black above the text, not the video')
+    a, b = b''.join(first), b''.join(second)
+    moved = sum(abs(x - y) for x, y in zip(a, b)) / len(a)
+    t.check(moved > 0.1, f'{what}: two grabs {wait:g} s apart are the same (mean change {moved:.2f}): the video stands still')
+
+
 def s_video_background(t: Run) -> None:
     """A video background under the slide text, Black over it and a background change (Clear background) on an
-    output (docs/agents/rendering.md, video backgrounds): on macOS the video plays on a layer under the output's text
-    (`video::video_plane`), so the output draws about once a second, not per video frame, before, under and after
-    Black and after the background goes and comes back. Elsewhere the output draws its frames, which is not checked."""
+    output (docs/agents/rendering.md, video backgrounds): it shows and moves (macOS: grabs of the window), and on
+    macOS it plays on a layer under the output's text (`video::video_plane`), so the output draws about once a second,
+    not per video frame. Elsewhere the draws are not checked."""
     app = t.start('window,songs,video')
     t.do('output', wait={'outputs_open': 1})
     t.do('song/Amazing Grace', 'next', text=VERSE[0], black=False)
@@ -1013,13 +1042,19 @@ def s_video_background(t: Run) -> None:
             t.check(n <= 8, f'{what}: the output drew {n} times in 3 s: the video is drawn per frame, not on its layer')
 
     draws('a video background under text')
+    playing(t, 'a video background under text')
     t.do('black', black=True)
     draws('Black over the video')
+    time.sleep(6.0)  # Black held past the idle sweep (3 s, twice)
     t.do('black', black=False, text=VERSE[0])
+    time.sleep(0.45)  # Black's fade (400 ms)
+    playing(t, 'the video as Black lifts')
     draws('the video after Black')
     t.do('action/operator::ToggleClearBackground', hide_background=True)
+    time.sleep(6.0)
     t.do('action/operator::ToggleClearBackground', hide_background=False)
     draws('the video background back after Clear background')
+    playing(t, 'the video background back after Clear background')
 
 
 def s_song_use(t: Run) -> None:
