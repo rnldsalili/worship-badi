@@ -19,12 +19,14 @@
 //! `playbin`'s.
 //!
 //! Threads: GStreamer decodes and plays on its own threads. The appsink's callbacks run on one of them
-//! and only store the newest sample and count it; everything else, including reading the bus (errors,
-//! the end, missing plugins, loading), runs on GPUI's main thread when it polls. `length_ms` runs on a
-//! background thread with a `GstDiscoverer` of its own.
+//! and only store the newest sample, count it and `wake` the main thread; so does the bus's sync handler
+//! for a message `poll` reads. Everything else, including reading the bus (errors, the end, missing
+//! plugins, loading), runs on GPUI's main thread when it polls. `length_ms` runs on a background thread
+//! with a `GstDiscoverer` of its own.
 //!
-//! Frames: as on Windows, a ticker polls every player every 8 ms and redraws only the views that drew
-//! an older frame (and, about once a second, those of a paused or ended video: `KEEP_ALIVE`). A view
+//! Frames: a ticker polls every player when woken (a new frame or bus message, so at the frame rate while
+//! playing), else every half `KEEP_ALIVE`, and redraws only the views that drew an older frame (and, about
+//! once a second, those of a paused or ended video: `KEEP_ALIVE`). A view
 //! copies the newest frame at the size it is drawn, never larger than the video, into a GPUI
 //! `RenderImage` (BGRA, so the bytes go in as they are): the video's own frame, or a box-filtered
 //! smaller copy for previews and thumbnails, which refresh at about 15 frames a second
@@ -32,12 +34,13 @@
 //! `examples/video_demo.rs` include this file with `#[path]`.
 use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use gpui_kit::*;
+use smol::channel::{Receiver, Sender};
 use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_void};
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 #[path = "video_frame.rs"]
@@ -46,8 +49,6 @@ use frame::{Hold, Viewers, copy_size, pack_rows, refresh_every};
 
 /// Players nobody has drawn for this long are stopped and dropped; so are copies at a size nobody drew.
 const IDLE: Duration = Duration::from_secs(3);
-/// How often every player is asked for a new frame: under half a 60 fps frame.
-const TICK: Duration = Duration::from_millis(8);
 /// Sizes a player keeps copies at; drawing at a new one past this drops the one drawn longest ago.
 const MAX_TARGETS: usize = 6;
 /// How often the views of a player nobody drew lately are redrawn all the same: paused, ended or under
@@ -248,12 +249,13 @@ fn current_frame(
     shown
 }
 
-/// While any player lives: every `TICK`, polls each player, redraws the views due a newer frame and
-/// drops players and copies nobody drew for `IDLE`. Stops when no player is left.
+/// While any player lives: when woken (`wake`) and every half `KEEP_ALIVE`, polls each player, redraws the views
+/// due a newer frame and drops players and copies nobody drew for `IDLE`. Stops when no player is left.
 fn tick(cx: &mut App) {
     cx.spawn(async move |cx| {
         loop {
-            cx.background_executor().timer(TICK).await;
+            let timer = cx.background_executor().timer(KEEP_ALIVE / 2);
+            smol::future::or(async { _ = WAKE.1.recv().await }, timer).await;
             let ticking = cx.update(|cx| {
                 let players = cx.global_mut::<Players>();
                 let (mut freed, mut redraw) = (vec![], vec![]);
@@ -282,6 +284,14 @@ fn tick(cx: &mut App) {
         }
     })
     .detach();
+}
+
+/// Wakes the ticker. Holds one wake: those sent while it is pending fold into it, so a tick polls every player once.
+static WAKE: LazyLock<(Sender<()>, Receiver<()>)> = LazyLock::new(|| smol::channel::bounded(1));
+
+/// Asks the ticker to poll now (any thread): a new frame, or a bus message `poll` reads.
+fn wake() {
+    _ = WAKE.0.try_send(());
 }
 
 fn log_error(path: &Path, e: &anyhow::Error) {
@@ -596,10 +606,8 @@ impl Player {
         let mut loaded = false;
         // SAFETY: plain GStreamer calls; each message is read while held and unreffed after.
         unsafe {
-            let wanted =
-                MESSAGE_EOS | MESSAGE_SEGMENT_DONE | MESSAGE_ERROR | MESSAGE_WARNING | MESSAGE_ELEMENT | MESSAGE_ASYNC_DONE;
             loop {
-                let message = (gst.bus_pop_filtered)(self.bus, wanted);
+                let message = (gst.bus_pop_filtered)(self.bus, POLLED);
                 if message.is_null() {
                     break;
                 }
@@ -929,16 +937,20 @@ impl Shared {
         // The old sample, if the main thread never took it, is released here, outside the lock.
         let old = self.sample.lock().unwrap_or_else(|e| e.into_inner()).replace(Sample(sample));
         self.frames.fetch_add(1, Ordering::Release);
+        wake();
         drop(old);
     }
 }
 
-/// Every message, on the thread that posts it: the pipeline's own `SEGMENT_DONE` (a looping pass has been
-/// read to its end) asks for the start again at once, without a flush, so playback runs on without a gap.
-/// The seek can't be made on a streaming thread, so GStreamer makes it on one of its own.
+/// Every message, on the thread that posts it: one `poll` reads wakes the ticker. The pipeline's own `SEGMENT_DONE`
+/// (a looping pass has been read to its end) asks for the start again at once, without a flush, so playback runs on
+/// without a gap. The seek can't be made on a streaming thread, so GStreamer makes it on one of its own.
 unsafe extern "C" fn segment_done(_bus: *mut c_void, message: *mut c_void, data: *mut c_void) -> c_int {
     // SAFETY: `data` is the `Shared` given with the handler, alive until it is released; `message` is live.
     let (shared, message) = unsafe { (&*data.cast::<Shared>(), &*message.cast::<Message>()) };
+    if message.kind & POLLED != 0 {
+        wake();
+    }
     let playbin = shared.playbin.load(Ordering::Acquire);
     if message.kind == MESSAGE_SEGMENT_DONE && message.src == playbin && shared.repeat.load(Ordering::Relaxed) {
         // SAFETY: one more reference to `shared` for the call, released by `release_shared` after it. GStreamer
@@ -959,6 +971,7 @@ unsafe extern "C" fn next_pass(playbin: *mut c_void, data: *mut c_void) {
     if unsafe { (shared.gst.element_seek_simple)(playbin, FORMAT_TIME, SEEK_SEGMENT, 0) } == 0 {
         log::error!("video: can't start the next pass");
         shared.stalled.store(true, Ordering::Release);
+        wake();
     }
 }
 
@@ -1086,6 +1099,9 @@ const MESSAGE_WARNING: c_uint = 1 << 2;
 const MESSAGE_ELEMENT: c_uint = 1 << 15;
 const MESSAGE_SEGMENT_DONE: c_uint = 1 << 17;
 const MESSAGE_ASYNC_DONE: c_uint = 1 << 21;
+/// The messages `poll` reads.
+const POLLED: c_uint =
+    MESSAGE_EOS | MESSAGE_SEGMENT_DONE | MESSAGE_ERROR | MESSAGE_WARNING | MESSAGE_ELEMENT | MESSAGE_ASYNC_DONE;
 const PLAY_FLAG_VIDEO: c_uint = 1 << 0;
 const PLAY_FLAG_AUDIO: c_uint = 1 << 1;
 const PLAY_FLAG_SOFT_VOLUME: c_uint = 1 << 4;
@@ -1380,7 +1396,7 @@ mod tests {
     // tests/video.rs (harness = false) builds this with cfg(test) but drops the #[test]s. Not a glob:
     // gpui's `test` attribute would shadow the standard one.
     #[allow(unused_imports)]
-    use super::{Players, shrink};
+    use super::{Players, WAKE, shrink, wake};
 
     #[test]
     fn two_spellings_of_a_file_share_a_player_and_few_paths_are_remembered() {
@@ -1409,6 +1425,16 @@ mod tests {
         // Never reads past the frame, even for a copy of a single row or column.
         assert_eq!(shrink(&bytes, 20, (4, 2), (4, 1)).len(), 16);
         assert_eq!(shrink(&bytes, 20, (4, 2), (1, 2)).len(), 8);
+    }
+
+    #[test]
+    fn wakes_sent_while_one_is_pending_fold_into_it() {
+        while WAKE.1.try_recv().is_ok() {}
+        for _ in 0..5 {
+            wake();
+        }
+        assert!(WAKE.1.try_recv().is_ok());
+        assert!(WAKE.1.try_recv().is_err(), "one poll for a burst of wakes");
     }
 
     #[test]
