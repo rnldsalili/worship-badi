@@ -52,6 +52,8 @@ impl Card {
 struct Panel {
     /// Reading the library on another thread; the cards shown, if any, are the last read's.
     loading: bool,
+    /// Reloads started; a read that lands after a later one started is dropped, being older.
+    reloads: u64,
     songs: HashMap<i64, Song>,
     uses: HashMap<i64, i64>,
     services: HashMap<i64, Vec<String>>,
@@ -76,21 +78,25 @@ impl Panel {
                 preview: None,
             })
             .collect();
-        Ok(Panel { loading: false, songs: all.into_iter().map(|s| (s.id, s)).collect(), uses, services, cards })
+        Ok(Panel { loading: false, reloads: 0, songs: all.into_iter().map(|s| (s.id, s)).collect(), uses, services, cards })
     }
 
     /// Reads the library again through a connection of its own, off this thread: the outputs share it.
     fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.loading = true;
-        let file = library(cx).0.file();
+        self.reloads += 1;
+        let (file, reload) = (library(cx).0.file(), self.reloads);
         cx.spawn_in(window, async move |this, cx| {
             let panel = cx
                 .background_spawn(async move { Panel::load(&Db::open_read_only(&file.context("the library isn't a file")?)?) })
                 .await;
             _ = this.update_in(cx, |this, window, cx| {
+                if this.reloads != reload {
+                    return;
+                }
                 this.loading = false;
                 match report(panel, window, cx) {
-                    Some(panel) => *this = panel,
+                    Some(panel) => *this = Panel { reloads: reload, ..panel },
                     // Nothing read yet: no dialog, as before it opened only once the library was read.
                     None if this.songs.is_empty() => window.close_dialog(cx),
                     None => {}
@@ -110,6 +116,10 @@ impl Panel {
         });
         if report(saved, window, cx).is_some() {
             self.cards.remove(ix);
+            // A read under way may predate the save, and would bring the group back.
+            if self.loading {
+                self.reload(window, cx);
+            }
             cx.notify();
         }
     }
