@@ -85,8 +85,13 @@ fn tokens(line: &str) -> Vec<(usize, usize)> {
 /// A line split at its chords: each chord with the text sung from it up to the next chord. Text
 /// before the first chord has the chord "". `glo[D]ry` -> [("", "glo"), ("D", "ry")].
 pub fn segments(line: &str) -> Vec<(&str, &str)> {
+    segments_at(line, &tokens(line))
+}
+
+/// `segments` of `line` for its `tokens`.
+fn segments_at<'a>(line: &'a str, tokens: &[(usize, usize)]) -> Vec<(&'a str, &'a str)> {
     let (mut out, mut chord, mut from) = (Vec::new(), "", 0);
-    for (open, close) in tokens(line) {
+    for &(open, close) in tokens {
         if open > from || !chord.is_empty() {
             out.push((chord, &line[from..open]));
         }
@@ -99,24 +104,42 @@ pub fn segments(line: &str) -> Vec<(&str, &str)> {
 /// The line without its chords: "[G]Amazing [C] grace" -> "Amazing grace". Spaces left around a
 /// removed chord close up; a line without chords is returned as it is.
 pub fn strip(line: &str) -> Cow<'_, str> {
-    if tokens(line).is_empty() {
-        return Cow::Borrowed(line);
-    }
-    let text: String = segments(line).into_iter().map(|(_, text)| text).collect();
-    Cow::Owned(text.split_whitespace().collect::<Vec<_>>().join(" "))
+    sung(line).unwrap_or_else(|| strip_at(&segments(line)))
 }
 
 /// Two or more chord tokens and nothing else but spaces: `[G] [C] [D]`.
 pub fn is_chord_line(line: &str) -> bool {
-    tokens(line).len() >= 2 && segments(line).iter().all(|(_, text)| text.trim().is_empty())
+    sung(line).is_none()
+}
+
+/// `strip(line)`, or None for a chord-only line (`is_chord_line`), finding the line's chords once.
+pub fn sung(line: &str) -> Option<Cow<'_, str>> {
+    let tokens = tokens(line);
+    if tokens.is_empty() {
+        return Some(Cow::Borrowed(line));
+    }
+    let segments = segments_at(line, &tokens);
+    if tokens.len() >= 2 && segments.iter().all(|(_, text)| text.trim().is_empty()) {
+        return None;
+    }
+    Some(strip_at(&segments))
+}
+
+/// The text of a line's `segments` (it has chords) with its spaces closed up.
+fn strip_at<'a>(segments: &[(&str, &str)]) -> Cow<'a, str> {
+    let text: String = segments.iter().map(|(_, text)| *text).collect();
+    Cow::Owned(text.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
 /// A `[Section]` marker line: bracketed at both ends and without chords, or one chord token alone
 /// (`[C]` alone is a section). `[G]Amazing grace[C]` is a lyric line, `[G] [C]` a chord-only line.
 pub fn is_section(line: &str) -> bool {
     let t = line.trim();
-    let tokens = tokens(t);
-    t.starts_with('[') && t.ends_with(']') && (tokens.is_empty() || tokens == [(0, t.len())])
+    // The brackets first: most lines are lyrics, and finding chords costs more.
+    t.starts_with('[') && t.ends_with(']') && {
+        let tokens = tokens(t);
+        tokens.is_empty() || tokens == [(0, t.len())]
+    }
 }
 
 /// Whether any line of `text` has a chord.
