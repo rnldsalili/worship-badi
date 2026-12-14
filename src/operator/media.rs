@@ -380,8 +380,9 @@ impl Operator {
         let window = self.bin.window;
         let poll = cx.spawn(async move |this, cx| {
             loop {
-                // The readout shows whole seconds: looking more often would find nothing new to draw.
-                cx.background_executor().timer(Duration::from_secs(1)).await;
+                // Looks four times a second, so a loop's restart, a short looping file's queue, an error and the end
+                // are seen in time; `poll_audio` redraws only when the readout's second changes.
+                cx.background_executor().timer(Duration::from_millis(250)).await;
                 let polled = cx.update_window(window, |_, window, cx| {
                     this.update(cx, |this, cx| this.poll_audio(window, cx))
                 });
@@ -422,9 +423,6 @@ impl Operator {
         let shown = readout(&audio.player);
         let changed = shown != audio.shown;
         // Paused or ended, nothing moves: no redraws until it plays again, but the one when it stops.
-        if (audio.player.paused() || audio.player.ended()) && !changed {
-            return true;
-        }
         if !changed {
             return true;
         }
