@@ -40,7 +40,9 @@ const READ_TIMEOUT: Duration = Duration::from_secs(5);
 /// A connection kept open after an answer waits this long for the next request's head: long enough for a page's files
 /// one after another, not to hold a connection for a device that isn't signed in.
 const IDLE: Duration = if cfg!(test) { Duration::from_millis(300) } else { Duration::from_secs(5) };
-/// The same for an address signed in (`Hub::trusted`): a phone's taps a minute apart each find the connection open.
+/// The same for a connection that carried a command from an address signed in (`Hub::trusted`): a phone's taps a
+/// minute apart each find the connection open. Its page loads' connections keep `IDLE`, so they don't fill
+/// `PER_ADDRESS` for a minute.
 const IDLE_TRUSTED: Duration = Duration::from_secs(60);
 /// Requests on one connection; the last answer closes it.
 const MAX_REQUESTS: usize = 100;
@@ -418,19 +420,18 @@ async fn within<T>(limit: Duration, future: impl Future<Output = T>) -> Option<T
     .await
 }
 
-/// Answers requests one after another, kept open between them for `IDLE` (`IDLE_TRUSTED` once the address is signed
-/// in), at most `MAX_REQUESTS`; an event stream keeps it for good. Requests sent ahead (pipelined) wait in `buf`.
+/// Answers requests one after another, kept open between them for `IDLE` (`IDLE_TRUSTED` once it has carried a
+/// command and the address is signed in: a phone's taps, not its page loads), at most `MAX_REQUESTS`; an event stream
+/// keeps it for good. Requests sent ahead (pipelined) wait in `buf`.
 async fn connection(mut stream: TcpStream, from: IpAddr, open: Open) {
     let hub = &open.hub;
     // Each event is one small write: send it now, not after the next one.
     _ = stream.set_nodelay(true);
     let mut buf = Vec::with_capacity(1024);
+    let mut taps = false;
+    let idle = |taps: bool| if taps && hub.borrow().trusted(from) { IDLE_TRUSTED } else { IDLE };
     for served in 1..=MAX_REQUESTS {
-        let wait = match served {
-            1 => READ_TIMEOUT,
-            _ if hub.borrow().trusted(from) => IDLE_TRUSTED,
-            _ => IDLE,
-        };
+        let wait = if served == 1 { READ_TIMEOUT } else { idle(taps) };
         let Some(Some((reply, close))) = within(wait, request(&mut stream, &mut buf)).await else { return };
         open.headed();
         let answer = match reply {
@@ -440,11 +441,14 @@ async fn connection(mut stream: TcpStream, from: IpAddr, open: Open) {
                 true => None,
                 false => Some(http::json(401, r#"{"ok":false,"error":"key"}"#)),
             },
-            Reply::Command { pin, length } => Some(phone_command(&mut stream, from, hub, pin, length, &mut buf).await),
+            Reply::Command { pin, length } => {
+                taps = true;
+                Some(phone_command(&mut stream, from, hub, pin, length, &mut buf).await)
+            }
             Reply::Bytes(answer) => Some(answer),
         };
         let Some(answer) = answer else { return events(stream, hub, from, true).await };
-        let keep = (served < MAX_REQUESTS && !answer.close && !close).then(|| if hub.borrow().trusted(from) { IDLE_TRUSTED } else { IDLE });
+        let keep = (served < MAX_REQUESTS && !answer.close && !close).then(|| idle(taps));
         if !matches!(within(WRITE_TIMEOUT, stream.write_all(&answer.bytes(keep))).await, Some(Ok(()))) {
             return;
         }
@@ -787,6 +791,24 @@ pub(crate) mod tests {
         let started = std::time::Instant::now();
         closed(reader.get_mut());
         assert!(started.elapsed() < IDLE + Duration::from_secs(1));
+    }
+
+    /// Signing in keeps a minute only the connection that carries the phone's taps: the address's page loads, on
+    /// other connections, close after `IDLE` as before, so phones behind one address don't fill its share.
+    #[test]
+    fn only_a_connection_with_commands_is_kept_a_minute() {
+        let (server, _, _) = serve();
+        let mut taps = BufReader::new(open(&server));
+        write!(taps.get_mut(), "{}\r\n{{\"cmd\":\"hello\"}}", command_head(PIN, r#"{"cmd":"hello"}"#)).unwrap();
+        assert!(answer(&mut taps).contains("Keep-Alive: timeout=60\r\n"));
+        let mut files = BufReader::new(open(&server));
+        files.get_mut().write_all(b"GET /stage.css HTTP/1.1\r\n\r\n").unwrap();
+        let idle = format!("Keep-Alive: timeout={}\r\n", IDLE.as_secs());
+        let got = answer(&mut files);
+        assert!(got.contains(&idle), "{got}");
+        let started = std::time::Instant::now();
+        closed(files.get_mut());
+        assert!(started.elapsed() < IDLE + Duration::from_secs(1), "{:?}", started.elapsed());
     }
 
     /// Wrong PINs on one kept connection count as on new ones: the fifth blocks it, the right one too.
