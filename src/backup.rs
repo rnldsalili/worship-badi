@@ -404,6 +404,16 @@ fn mirror_file(file: &mut impl Read, path: &Path, mirror: &Path, len: u64) -> Re
     Ok((object, copied.with_context(|| format!("can't copy {} to {}", path.display(), mirror.display()))?))
 }
 
+/// Whether the mirrored file `object` is whole (`len` bytes), then dated now: another computer
+/// sharing the folder may not have this backup's zip yet, and prunes what is past its grace period.
+fn reuse(object: &Path, len: u64) -> bool {
+    let touched = File::options().write(true).open(object).and_then(|f| match f.metadata()?.len() == len {
+        true => f.set_modified(std::time::SystemTime::now()).map(|()| true),
+        false => Ok(false),
+    });
+    touched.unwrap_or(false)
+}
+
 /// Deletes the files in `dir`'s `MIRROR` that no zip there lists, once they are older than
 /// `MIRROR_GRACE`; nothing if the folder can't be listed in full or a zip can't be read, as it may
 /// list any. Only ever deletes names `mirror_file` gives.
@@ -591,7 +601,7 @@ impl Snapshot {
             let modified = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64);
             let copied = modified
                 .and_then(|m| known.get(&(name.clone(), meta.len(), m)))
-                .filter(|object| std::fs::metadata(mirror.join(object)).is_ok_and(|o| o.len() == meta.len()));
+                .filter(|object| reuse(&mirror.join(object), meta.len()));
             let (object, size) = match copied {
                 Some(object) => (object.clone(), meta.len()),
                 None => {
@@ -1256,6 +1266,30 @@ mod tests {
         let copy = folder.join(format!("{AUTO_PREFIX}2020-01-01 0900 copy.zip"));
         assert_eq!(fs::read(unpack(&copy, &base, db.schema_version()?)?.root.join("media/Dawn.JPG"))?, b"jpeg");
         drop(db);
+        fs::remove_dir_all(base)?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_reused_copy_is_kept_while_its_new_backup_is_on_the_way() -> Result<()> {
+        let base = temp("reused");
+        let db = library_with_media(&base)?;
+        let folder = base.join("backups");
+        fs::create_dir_all(&folder)?;
+        let old = auto_at(&db, &folder, "2020-01-01 0900");
+        let before = mirrored(&folder);
+        age_mirror(&folder);
+        let new = snapshot(&db).write_auto(&folder, 2)?;
+        assert_eq!(mirrored(&folder), before, "nothing copied again");
+        // Another computer sharing the folder sees the old backup gone and the new one not synced yet.
+        let (old_bytes, new_bytes) = (fs::read(&old)?, fs::read(&new)?);
+        fs::remove_file(&old)?;
+        fs::remove_file(&new)?;
+        prune_mirror(&folder);
+        assert_eq!(mirrored(&folder), before, "reused just now, so still in its grace period");
+        fs::write(&new, new_bytes)?;
+        assert_eq!(fs::read(unpack(&new, &base, db.schema_version()?)?.root.join("media/Dawn.JPG"))?, b"jpeg");
+        drop((db, old_bytes));
         fs::remove_dir_all(base)?;
         Ok(())
     }
