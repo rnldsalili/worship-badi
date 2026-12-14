@@ -354,8 +354,16 @@ fn line_progress(t: f32, line: usize, lines: usize) -> f32 {
 /// Which layers crossfade going from `old` to `new`: (text, background). The background only
 /// when it really changes (Clear background included), so stepping through slides never restarts
 /// a video. A countdown ticking changes its digits without a fade. A message or overlay change
-/// leaves the text alone: the message fades on its own.
+/// leaves the text alone: the message fades on its own. An edit to the theme on screen (the same
+/// theme, the same slide: Settings → Themes) repaints at once, rather than fading at every step
+/// of a slider.
 fn fades(old: &Live, new: &Live) -> (bool, bool) {
+    let edited = old.theme.id == new.theme.id
+        && old.theme != new.theme
+        && (Live { theme: new.theme.clone(), black: new.black, layers: new.layers.clone(), ..old.clone() }) == *new;
+    if edited {
+        return (false, false);
+    }
     let tick = old.countdown.is_some() && old.countdown == new.countdown;
     let digits = if tick { new.text.clone() } else { old.text.clone() };
     let text = (Live { black: new.black, text: digits, layers: new.layers.clone(), ..old.clone() }) != *new;
@@ -1744,14 +1752,35 @@ mod tests {
         assert_eq!(fades(&slide("one"), &slide("two")), (true, false));
         assert_eq!(fades(&slide("one"), &slide("")), (true, false));
         assert_eq!(fades(&slide("one"), &Live { black: true, ..slide("one") }), (false, false));
-        // Same background, other text style: only the text.
-        let bold = Live { theme: Arc::new(Theme { bold: false, ..(*theme).clone() }), ..slide("one") };
+        // Another theme with the same background: only the text.
+        let bold = Live { theme: Arc::new(Theme { id: 2, bold: false, ..(*theme).clone() }), ..slide("one") };
         assert_eq!(fades(&slide("one"), &bold), (true, false));
         // Another background or dim: the background too.
-        let dimmed = Live { theme: Arc::new(Theme { dim: 0.5, ..(*theme).clone() }), ..slide("one") };
+        let dimmed = Live { theme: Arc::new(Theme { id: 2, dim: 0.5, ..(*theme).clone() }), ..slide("one") };
         assert_eq!(fades(&slide("one"), &dimmed), (true, true));
-        let plain = Live { theme: Arc::new(Theme::default()), ..slide("one") };
+        let plain = Live { theme: Arc::new(Theme { id: 2, ..Theme::default() }), ..slide("one") };
         assert_eq!(fades(&slide("one"), &plain), (true, true));
+    }
+
+    #[test]
+    fn editing_the_theme_on_screen_repaints_at_once() {
+        let theme = |edit: fn(&mut Theme)| {
+            let mut t = Theme { id: 4, ..Theme::default() };
+            edit(&mut t);
+            Arc::new(t)
+        };
+        let slide = |text: &str, theme: &Arc<Theme>| Live { text: text.into(), theme: theme.clone(), ..Live::default() };
+        let (saved, bigger, dimmed) = (theme(|_| {}), theme(|t| t.max_text_size = 12.0), theme(|t| t.dim = 0.4));
+        // A slider step on the live slide's theme, text or background: no fade at all.
+        assert_eq!(fades(&slide("one", &saved), &slide("one", &bigger)), (false, false));
+        assert_eq!(fades(&slide("one", &saved), &slide("one", &dimmed)), (false, false));
+        // A step while a caption word, a message or Black changes too is still an edit.
+        let black = Live { black: true, ..slide("one", &bigger) };
+        assert_eq!(fades(&slide("one", &saved), &black), (false, false));
+        // The next slide, or another theme, still fades.
+        assert_eq!(fades(&slide("one", &saved), &slide("two", &bigger)), (true, false));
+        let other = Arc::new(Theme { id: 5, dim: 0.4, ..Theme::default() });
+        assert_eq!(fades(&slide("one", &saved), &slide("one", &other)), (true, true));
     }
 
     #[test]
