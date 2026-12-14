@@ -1,6 +1,6 @@
-//! The little HTTP/1.1 the pages need, by hand: one request per connection (`Connection: close`, except the event
-//! streams), GET, and POST for a phone's commands, a cap on the request's size, and never a panic on what a broken or
-//! hostile device sends. Pure: the server reads the bytes and checks the PIN, this says what to answer.
+//! The little HTTP/1.1 the pages need, by hand: GET, and POST for a phone's commands, requests one after another on
+//! a connection kept open (the server chooses for how long), a cap on the request's size, and never a panic on what a
+//! broken or hostile device sends. Pure: the server reads the bytes and checks the PIN, this says what to answer.
 use super::command::MAX_BODY;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -136,6 +136,9 @@ pub struct Request<'a> {
     pub length: Option<usize>,
     /// `Content-Type: application/json`.
     pub json: bool,
+    /// The device wants the connection closed after the answer: `Connection: close`, or HTTP/1.0 without
+    /// `keep-alive`.
+    pub close: bool,
     /// Bytes of the head, its blank line included: the body starts there.
     pub head: usize,
 }
@@ -178,7 +181,8 @@ pub fn parse(buf: &[u8]) -> Parse<'_> {
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
     let query_key = query.split('&').find_map(|pair| pair.strip_prefix("key="));
     let query_version = query.split('&').find_map(|pair| pair.strip_prefix("v="));
-    let mut request = Request { method, path, query_key, query_version, head: end + 4, ..Request::default() };
+    let close = version == "HTTP/1.0";
+    let mut request = Request { method, path, query_key, query_version, close, head: end + 4, ..Request::default() };
     for line in lines {
         let Some((name, value)) = line.split_once(':') else { return Parse::Bad(400) };
         // Folded lines (a leading space) and names with spaces are refused, as RFC 9112 asks.
@@ -190,6 +194,14 @@ pub fn parse(buf: &[u8]) -> Parse<'_> {
             request.cached = Some(value);
         } else if name.eq_ignore_ascii_case("x-pin") {
             request.pin = Some(value);
+        } else if name.eq_ignore_ascii_case("connection") {
+            for option in value.split(',').map(str::trim) {
+                if option.eq_ignore_ascii_case("close") {
+                    request.close = true;
+                } else if option.eq_ignore_ascii_case("keep-alive") && version == "HTTP/1.0" {
+                    request.close = false;
+                }
+            }
         } else if name.eq_ignore_ascii_case("accept-encoding") {
             request.gzip = value.split(',').any(|coding| {
                 let mut parts = coding.split(';');
@@ -215,8 +227,8 @@ pub fn parse(buf: &[u8]) -> Parse<'_> {
 pub enum Reply {
     /// Keep the connection as the stage's event stream (`EVENTS_HEAD`, then the events).
     Events,
-    /// Send these bytes and close.
-    Bytes(Vec<u8>),
+    /// Send this.
+    Bytes(Answer),
     /// A phone's event stream, once its stream key is checked: it gets the phone's events too.
     PhoneEvents { key: String },
     /// A phone's command, once its body of `length` bytes is read and its PIN checked.
@@ -320,6 +332,27 @@ fn pages() -> Arc<Pages> {
     pages
 }
 
+/// An answer to send: its status line and headers, then (`bytes`) the `Connection` line, which the server chooses,
+/// and the body.
+#[derive(Debug, PartialEq)]
+pub struct Answer {
+    head: String,
+    body: Vec<u8>,
+    /// The connection must close after it: an error, a request with a body that isn't read, or the device asked.
+    pub close: bool,
+}
+
+impl Answer {
+    /// Its bytes, the connection kept open for `keep` (unless it must close) or closed.
+    pub fn bytes(&self, keep: Option<std::time::Duration>) -> Vec<u8> {
+        let connection = match keep.filter(|_| !self.close) {
+            Some(idle) => format!("Connection: keep-alive\r\nKeep-Alive: timeout={}\r\n\r\n", idle.as_secs()),
+            None => "Connection: close\r\n\r\n".into(),
+        };
+        [self.head.as_bytes(), connection.as_bytes(), &self.body].concat()
+    }
+}
+
 /// The start of an event stream: `retry` makes a dropped page try again after 2 s.
 pub const EVENTS_HEAD: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\n\
 Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: keep-alive\r\n\r\nretry: 2000\n\n";
@@ -411,16 +444,14 @@ fn escape(text: &str) -> String {
 }
 
 /// A phone's answer: JSON, never cached, and no CORS header, so a page on another site can't read it.
-pub fn json(status: u16, body: &str) -> Vec<u8> {
-    let mut out = format!(
+pub fn json(status: u16, body: &str) -> Answer {
+    let head = format!(
         "HTTP/1.1 {status} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\n\
-         X-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+         X-Content-Type-Options: nosniff\r\n",
         reason(status),
         body.len()
-    )
-    .into_bytes();
-    out.extend_from_slice(body.as_bytes());
-    out
+    );
+    Answer { head, body: body.as_bytes().to_vec(), close: false }
 }
 
 fn reason(status: u16) -> &'static str {
@@ -444,7 +475,7 @@ fn reason(status: u16) -> &'static str {
 /// this build's `?v=` (the pages name theirs so) is kept by the browser for good: a new build is a new address.
 /// Anything else, the pages above all, is `no-cache`: the browser asks each time, so an update of the app is never
 /// hidden behind an old copy, and the ETag keeps asking cheap.
-fn file(kind: &str, body: &[u8], gz: Option<&[u8]>, tag: u64, request: &Request) -> Vec<u8> {
+fn file(kind: &str, body: &[u8], gz: Option<&[u8]>, tag: u64, request: &Request) -> Answer {
     let (body, tag, coding) = match gz.filter(|_| request.gzip) {
         Some(gz) => (gz, format!("\"{tag:016x}g\""), "Content-Encoding: gzip\r\n"),
         None => (body, format!("\"{tag:016x}\""), ""),
@@ -464,27 +495,27 @@ fn file(kind: &str, body: &[u8], gz: Option<&[u8]>, tag: u64, request: &Request)
         true => ("304 Not Modified", String::new()),
         false => ("200 OK", format!("Content-Length: {}\r\n", body.len())),
     };
-    let mut out = format!(
+    let head = format!(
         "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\n{length}{coding}{vary}Cache-Control: {cache}\r\nETag: {tag}\r\n\
-         X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n{policy}Connection: close\r\n\r\n"
-    )
-    .into_bytes();
-    if !same {
-        out.extend_from_slice(body);
-    }
-    out
+         X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n{policy}"
+    );
+    // A GET with a body is never read: what follows it can't be told from the next request.
+    let close = request.close || request.length.is_some_and(|n| n > 0);
+    Answer { head, body: if same { vec![] } else { body.to_vec() }, close }
 }
 
 /// A status with a short plain-text body.
-fn status_only(status: u16) -> Vec<u8> {
+/// A status with a short plain-text body; the connection closes after it, since the rest of what was sent may be
+/// unread.
+fn status_only(status: u16) -> Answer {
     let reason = reason(status);
     let allow = if status == 405 { "Allow: GET, POST\r\n" } else { "" };
-    format!(
+    let head = format!(
         "HTTP/1.1 {status} {reason}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\n{allow}\
-         Cache-Control: no-store\r\nConnection: close\r\n\r\n{reason}\n",
+         Cache-Control: no-store\r\n",
         reason.len() + 1
-    )
-    .into_bytes()
+    );
+    Answer { head, body: format!("{reason}\n").into_bytes(), close: true }
 }
 
 #[cfg(test)]
@@ -494,7 +525,7 @@ mod tests {
 
     fn text(reply: Reply) -> String {
         match reply {
-            Reply::Bytes(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+            Reply::Bytes(answer) => String::from_utf8_lossy(&answer.bytes(None)).into_owned(),
             other => format!("{other:?}"),
         }
     }
@@ -515,7 +546,12 @@ mod tests {
         // A proxy's absolute form, HTTP/1.0.
         let proxied: &[u8] = b"GET http://192.168.1.20/events HTTP/1.0\r\n\r\n";
         let head = proxied.len();
-        assert_eq!(parse(proxied), Parse::Done(Request { method: "GET", path: "/events", head, ..Request::default() }));
+        assert_eq!(parse(proxied), Parse::Done(Request { method: "GET", path: "/events", head, close: true, ..Request::default() }));
+        // Kept open unless the device says otherwise.
+        let closes = |head: &str| matches!(parse(head.as_bytes()), Parse::Done(r) if r.close);
+        assert!(!closes("GET / HTTP/1.1\r\nConnection: keep-alive\r\n\r\n") && !closes("GET / HTTP/1.1\r\n\r\n"));
+        assert!(closes("GET / HTTP/1.1\r\nConnection: Upgrade, Close\r\n\r\n"));
+        assert!(!closes("GET / HTTP/1.0\r\nConnection: keep-alive\r\n\r\n"));
         let bare: &[u8] = b"GET http://tv HTTP/1.1\r\n\r\n";
         let head = bare.len();
         assert_eq!(parse(bare), Parse::Done(Request { method: "GET", path: "/", head, ..Request::default() }));
@@ -527,6 +563,19 @@ Content-Length: 15\r\n\r\n{\"cmd\":\"next\"}";
         assert_eq!(&command[request.head..], b"{\"cmd\":\"next\"}");
         let Parse::Done(stream) = parse(b"GET /events?v=1&key=0a1b#x HTTP/1.1\r\n\r\n") else { panic!() };
         assert_eq!((stream.path, stream.query_key, stream.pin), ("/events", Some("0a1b"), None));
+    }
+
+    /// The server says how long a connection stays open; an error, or a GET with a body, always closes it.
+    #[test]
+    fn an_answer_keeps_the_connection_unless_it_must_close() {
+        let keep = Some(std::time::Duration::from_secs(5));
+        let Reply::Bytes(page) = reply(parse(b"GET /stage HTTP/1.1\r\n\r\n")) else { panic!() };
+        let page = String::from_utf8(page.bytes(keep)).unwrap();
+        assert!(page.contains("\r\nConnection: keep-alive\r\nKeep-Alive: timeout=5\r\n\r\n<!DOCTYPE html>"), "{page}");
+        for bad in [&b"GET / HTTP/1.1\r\nContent-Length: 3\r\n\r\nabc"[..], b"GET /nothing HTTP/1.1\r\n\r\n", b"PUT / HTTP/1.1\r\n\r\n"] {
+            let Reply::Bytes(answer) = reply(parse(bad)) else { panic!() };
+            assert!(String::from_utf8(answer.bytes(keep)).unwrap().contains("\r\nConnection: close\r\n\r\n"));
+        }
     }
 
     #[test]
@@ -664,7 +713,8 @@ Content-Length: 15\r\n\r\n{\"cmd\":\"next\"}";
     #[test]
     fn files_are_kept_by_build_and_gzipped() {
         let with = |path: &str, headers: &str| {
-            let Reply::Bytes(bytes) = reply(parse(format!("GET {path} HTTP/1.1\r\n{headers}\r\n").as_bytes())) else { panic!() };
+            let Reply::Bytes(answer) = reply(parse(format!("GET {path} HTTP/1.1\r\n{headers}\r\n").as_bytes())) else { panic!() };
+            let bytes = answer.bytes(None);
             let at = bytes.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
             (String::from_utf8_lossy(&bytes[..at]).into_owned(), bytes[at..].to_vec())
         };
@@ -704,7 +754,7 @@ Content-Length: 15\r\n\r\n{\"cmd\":\"next\"}";
     /// Every answer to a phone is JSON without a CORS header: a page on another site can never read it.
     #[test]
     fn no_answer_lets_another_site_in() {
-        let answer = String::from_utf8(super::json(401, "{\"ok\":false}")).unwrap();
+        let answer = String::from_utf8(super::json(401, "{\"ok\":false}").bytes(None)).unwrap();
         assert!(answer.starts_with("HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\n"), "{answer}");
         for page in [answer, get("/remote"), get("/"), get("/tabs/live.js")] {
             assert!(!page.to_ascii_lowercase().contains("access-control-"), "{page}");
