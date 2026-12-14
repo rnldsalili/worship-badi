@@ -194,20 +194,25 @@ impl Operator {
             None => Ok(vec![]),
         };
         let Some(items) = self.report(items, window, cx) else { return };
-        self.service = items.into_iter().map(|it| self.entry(it)).collect();
+        // Every song item's song in one read, not one per item.
+        let ids: Vec<i64> =
+            items.iter().filter_map(|it| if let Item::Song { song_id, .. } = it.item { Some(song_id) } else { None }).collect();
+        let songs = self.db.songs(&ids).inspect_err(|e| log::error!("{e:#}")).unwrap_or_default();
+        self.service = items.into_iter().map(|it| self.entry(it, &songs)).collect();
         cx.notify();
     }
 
-    fn entry(&self, ServiceItem { id, item, note, planned_minutes }: ServiceItem) -> Entry {
+    /// Item `item` as the service list shows it, its song (if it has one) taken from `songs`.
+    fn entry(&self, ServiceItem { id, item, note, planned_minutes }: ServiceItem, songs: &HashMap<i64, Song>) -> Entry {
         let named = |s: &str, fallback: &str| if s.trim().is_empty() { fallback.to_string() } else { s.to_string() };
         let (mut arrangements, mut translated) = (vec![], false);
         let (label, detail, available) = match &item {
             Item::Song { song_id, title, .. } => {
-                match self.db.song(*song_id).inspect_err(|e| log::error!("{e:#}")).ok().flatten() {
+                match songs.get(song_id) {
                     Some(song) => {
-                        arrangements = song.arrangements.into_iter().map(|(name, _)| name).collect();
+                        arrangements = song.arrangements.iter().map(|(name, _)| name.clone()).collect();
                         translated = !song.translation.trim().is_empty();
-                        (song.title, named(&song.author, &t!("Song")), true)
+                        (song.title.clone(), named(&song.author, &t!("Song")), true)
                     }
                     None => (title.clone(), t!("Song deleted").into(), false),
                 }
