@@ -478,8 +478,10 @@ async fn request(stream: &mut TcpStream, buf: &mut Vec<u8>) -> Option<(Reply, bo
         match http::parse(buf) {
             Parse::Partial => {}
             Parse::Done(request) => {
-                let (head, close) = (request.head, request.close);
+                let (head, close, body) = (request.head, request.close, request.length.is_some_and(|n| n > 0));
                 let reply = http::reply(Parse::Done(request));
+                // A body only a command reads: after any other, the next request can't be found.
+                let close = close || body && !matches!(reply, Reply::Command { .. });
                 buf.drain(..head);
                 return Some((reply, close));
             }
@@ -815,6 +817,28 @@ pub(crate) mod tests {
         let started = std::time::Instant::now();
         closed(files.get_mut());
         assert!(started.elapsed() < IDLE + Duration::from_secs(1), "{:?}", started.elapsed());
+    }
+
+    /// A body nothing reads ends the connection with the first answer, so what it holds is never taken for a
+    /// second request: on a stream with a wrong key, with `Transfer-Encoding` (refused), or a command with both.
+    #[test]
+    fn a_body_left_unread_closes_the_connection() {
+        let (server, _, _) = serve();
+        let next = "GET /stage.css HTTP/1.1\r\n\r\n";
+        let cases = [
+            format!("GET /events?key=wrong HTTP/1.1\r\nContent-Length: {}\r\n\r\n{next}", next.len()),
+            format!("GET /stage.js HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n{next}"),
+            format!("{}Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n{next}", command_head(PIN, "0\r\n\r\n")),
+        ];
+        for case in cases {
+            let mut stream = open(&server);
+            stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            stream.write_all(case.as_bytes()).unwrap();
+            let mut all = vec![];
+            _ = stream.read_to_end(&mut all);
+            let all = String::from_utf8_lossy(&all);
+            assert!(all.matches("HTTP/1.1 ").count() == 1 && all.contains("Connection: close\r\n"), "{case}\n{all}");
+        }
     }
 
     /// Wrong PINs on one kept connection count as on new ones: the fifth blocks it, the right one too.

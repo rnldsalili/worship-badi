@@ -210,6 +210,9 @@ pub fn parse(buf: &[u8]) -> Parse<'_> {
             });
         } else if name.eq_ignore_ascii_case("content-type") {
             request.json = value.split(';').next().is_some_and(|t| t.trim().eq_ignore_ascii_case("application/json"));
+        } else if name.eq_ignore_ascii_case("transfer-encoding") {
+            // No page sends one; where its body ends is how requests get smuggled.
+            return Parse::Bad(400);
         } else if name.eq_ignore_ascii_case("content-length") {
             // Digits only, once: a sign, a space or a second length is how requests get smuggled.
             let digits = !value.is_empty() && value.len() <= 9 && value.bytes().all(|b| b.is_ascii_digit());
@@ -681,7 +684,8 @@ Content-Length: 15\r\n\r\n{\"cmd\":\"next\"}";
         assert_eq!(post(&format!("{json}Content-Length: 15\r\n")), Reply::Command { pin: None, length: 15 });
         // A form a page on another site could send without asking: refused before its PIN is looked at.
         assert!(text(post("Content-Type: text/plain\r\nX-Pin: 1\r\nContent-Length: 15\r\n")).starts_with("HTTP/1.1 415 "));
-        assert!(text(post(&format!("{json}X-Pin: 1\r\nTransfer-Encoding: chunked\r\n"))).starts_with("HTTP/1.1 411 "));
+        assert!(text(post(&format!("{json}X-Pin: 1\r\n"))).starts_with("HTTP/1.1 411 "));
+        assert!(text(post(&format!("{json}X-Pin: 1\r\nTransfer-Encoding: chunked\r\n"))).starts_with("HTTP/1.1 400 "));
         let big = format!("{json}X-Pin: 1\r\nContent-Length: {}\r\n", MAX_BODY + 1);
         assert!(text(post(&big)).starts_with("HTTP/1.1 413 "));
         assert_eq!(post(&format!("{json}Content-Length: {MAX_BODY}\r\n")), Reply::Command { pin: None, length: MAX_BODY });
