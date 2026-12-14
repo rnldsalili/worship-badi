@@ -70,7 +70,7 @@ Lyrics → slides, chords, the song editor and search, the copyright footer, and
 ## Song usage
 
 - `show()` notes a use only when the song is saved (`id != 0`) **and** an output window is open: only what reaches the screen counts.
-- After the slide, never before it (`note_song_use`): a song already noted today (`ShownToday`, cleared when the local day changes) costs nothing; a new one is written 100 ms later by `record_song_uses`, which also runs at quit, so a use just before quitting still counts.
+- After the slide, never before it (`note_song_use`): a song already noted today (`ShownToday`, cleared when the local day changes) costs nothing; a new one is written 100 ms later by `record_song_uses`, which also runs at quit, so a use just before quitting still counts. A failed write is logged and forgotten (`ShownToday::record`), so the song's next slide that day tries again.
 - One row per song per local day (`INSERT OR IGNORE`), so two services on one day count once. This is a marked `shortcut:` in `record_song_use`.
 - Settings → Library → Song usage → *Export…* writes `song_usage_csv` (RFC 4180 quoting, CRLF) for the CCLI report.
 

@@ -956,6 +956,57 @@ def s_black_clear(t: Run) -> None:
     t.do('next', live_ix=2, text=VERSE[2])
 
 
+def s_pane_redraws(t: Run) -> None:
+    """The operator's panes redraw only for what they show (docs/agents/ui.md, hot paths redraw by name): Next
+    redraws the centre and the preview, not the toolbar or the library; Black redraws the toolbar and the library; an
+    output layer redraws the toolbar, not the centre."""
+    t.start('songs')
+    # A key line draws the window first, so `before` counts everything the song's loading redrew.
+    before = t.do('song/Amazing Grace', 'next', 'key/right', live_ix=1)
+    after = t.do('key/right', live_ix=2)
+    drawn = counted(before, after)
+    t.check(drawn['toolbar'] == 0 and drawn['library'] == 0, f'Next redrew the toolbar or the library: {drawn}')
+    t.check(drawn['center'] > 0 and drawn['preview'] > 0, f'Next left the centre or the preview: {drawn}')
+    before, after = after, t.do('type/.', black=True)
+    drawn = counted(before, after)
+    t.check(drawn['toolbar'] > 0 and drawn['library'] > 0, f'Black left the toolbar or the library: {drawn}')
+    # An output layer (Clear background here; caption words take the same path) redraws the toolbar, not the centre.
+    before = t.do('type/.', black=False)
+    after = t.do('action/operator::ToggleClearBackground', hide_background=True)
+    drawn = counted(before, after)
+    t.check(drawn['toolbar'] > 0 and drawn['center'] == 0, f'a layer redrew the centre or left the toolbar: {drawn}')
+
+
+def s_song_use(t: Run) -> None:
+    """A song's slide on an open output is recorded for the CCLI report (docs/features/songs.md): a moment after
+    the slide, once a day, and at quit when the app quits at once."""
+    app = t.start('window,songs')
+    t.do('output', wait={'outputs_open': 1})
+
+    def uses() -> list[str]:
+        db = sqlite3.connect(app.library)
+        try:
+            return [title for (title,) in db.execute('SELECT title FROM song_usage ORDER BY title')]
+        finally:
+            db.close()
+
+    t.do('song/Amazing Grace', 'next', live_ix=0)
+    t.step = 'the write after the slide'
+    deadline = time.monotonic() + 5
+    while uses() != ['Amazing Grace'] and time.monotonic() < deadline:
+        time.sleep(0.02)
+    t.check(uses() == ['Amazing Grace'], f'song_usage: {uses()}')
+    t.do('next', live_ix=1)
+    t.do('song/Doxology', item_title='Doxology', cue_ix=0)
+    # The channel takes a line every 30 ms, so `quit` comes well inside the write's 100 ms.
+    t.step = 'quit at once'
+    with open(app.dir / 'commands.txt', 'a', encoding='utf-8', newline='\n') as f:
+        f.write('next\nquit\n')
+    result = app.stop()
+    t.check(result['exit_code'] == 0 and not result['killed'], f'quit ended with {result}')
+    t.check(uses() == ['Amazing Grace', 'Doxology'], f'song_usage: {uses()}')
+
+
 def s_bible_passage(t: Run) -> None:
     """A reference loads its chapter cued at the verse; live, the caption is the reference and translation."""
     t.start('bible')
@@ -1048,6 +1099,14 @@ def s_stage_display(t: Run) -> None:
     t.do('window/operator', 'key/secondary-shift-m', wait={'stage_open': False}, key_window='operator')
     t.do('action/operator::ToggleStage', wait={'stage_open': True})
     t.do('stage', wait={'stage_open': False})
+
+
+def s_welcome_search(t: Run) -> None:
+    """A new library: a letter typed in Search songs redraws the centre, which leaves its welcome."""
+    t.start()
+    before = t.do('key/secondary-f', tab='songs', songs=0)
+    after = t.do('type/a')
+    t.check(after['renders']['center'] > before['renders']['center'], 'the centre kept its welcome')
 
 
 def s_settings_window(t: Run) -> None:
@@ -1572,8 +1631,8 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
-    s_output_window, s_display_output, s_stage_display, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
+    s_output_window, s_display_output, s_stage_display, s_welcome_search, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,
     s_package_import, s_restart, s_bad_command, s_quit_clean,
