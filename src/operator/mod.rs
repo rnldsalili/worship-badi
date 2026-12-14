@@ -184,8 +184,10 @@ pub struct Operator {
     books: Vec<Book>,
     reference: Entity<InputState>,
     chapter: Option<scripture::Chapter>,
-    /// Book whose chapter grid is open in the picker.
-    browse_book: Option<u32>,
+    /// Book whose chapter grid is open in the picker, and its number of chapters.
+    browse_book: Option<(u32, u32)>,
+    /// What Enter does with the reference typed (`refresh_hint`).
+    reference_hint: SharedString,
     verse_hits: Vec<Verse>,
 
     /// Service orders (id, name, date), coming up first (`order_services`), and the open one
@@ -287,6 +289,7 @@ impl Operator {
             // Service row labels and the song list's "last shown" dates are made when read, not drawn.
             this.refresh_service(window, cx);
             this.refresh_last_shown();
+            this.refresh_hint(cx);
         })
         .detach();
         // A song use noted just before quitting is still written.
@@ -362,6 +365,7 @@ impl Operator {
             reference,
             chapter: None,
             browse_book: None,
+            reference_hint: "".into(),
             verse_hits: vec![],
             services: vec![],
             service_id: None,
@@ -453,8 +457,9 @@ impl Operator {
     fn build_slides(&mut self, cx: &App) {
         self.bin.slides.clear();
         let prefs = self.prefs.read(cx);
-        if let Some(song) = self.song.clone() {
+        if let Some(song) = self.song.take() {
             self.build_song(&song, prefs);
+            self.song = Some(song);
         } else if self.chapter.is_some() {
             self.build_chapter(prefs);
         } else if let Some(item) = self.custom.clone() {
@@ -1104,7 +1109,7 @@ impl Operator {
             .children(media_options)
             .children(theme_menu)
             .child(view_toggle)
-            .when_some(self.song.clone(), |d, song| {
+            .when(self.song.is_some(), |d| {
                 d.child(
                     Button::new("edit")
                         .small()
@@ -1113,7 +1118,11 @@ impl Operator {
                         .when(!compact, |b| b.label(t!("Edit")))
                         .accessibility_label(t!("Edit song"))
                         .tooltip(t!("Edit song"))
-                        .on_click(cx.listener(move |this, _, window, cx| this.edit_song(song.clone(), window, cx))),
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            if let Some(song) = this.song.clone() {
+                                this.edit_song(song, window, cx);
+                            }
+                        })),
                 )
             })
             .when_some(edit_item, |d, id| {

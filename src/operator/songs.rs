@@ -294,7 +294,8 @@ impl Operator {
     /// The loaded song's slides, copyright line and theme.
     pub(super) fn build_song(&mut self, song: &Song, prefs: &Prefs) {
         // A song loaded from the service follows its item's arrangement, theme and lines per slide.
-        let song = &self.song_item.as_ref().map_or_else(|| song.clone(), |item| item.present(song.clone()));
+        let presented = self.song_item.as_ref().map(|item| item.present(song.clone()));
+        let song = presented.as_ref().unwrap_or(song);
         self.slides = song_slides(song, prefs.max_lines);
         self.group = self.slides.iter().map(|s| s.text.clone()).collect();
         self.footer = copyright_line(song, &prefs.ccli_licence).into();
