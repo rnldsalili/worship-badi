@@ -1,0 +1,639 @@
+//! Benchmarks for catching slowdowns, ignored by a plain `cargo test`. Run them with
+//! `cargo test --release --bin worship-badi -- --ignored --nocapture --test-threads=1 perf_`.
+//! Each measurement prints one `PERF {json}` line (name, unit, median, min, p95, n); a runner keeps
+//! them and compares a machine's runs with its own earlier ones. The data is generated here from fixed
+//! seeds, so every run measures the same work: changing a generator or renaming a metric starts its
+//! history over.
+use crate::bible::{self, ParsedBible};
+use crate::db::{Db, Item, Media, MediaKind, ServiceItem, Song};
+use std::fmt::Write as _;
+use std::hint::black_box;
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+use std::time::{Duration, Instant};
+
+/// Untimed runs first (caches, the CPU's clock), then timed runs until both minimums are reached.
+const WARM_UP: Duration = Duration::from_millis(100);
+const MIN_RUNS: usize = 10;
+const MIN_TIME: Duration = Duration::from_millis(400);
+/// A measurement is taken again, up to `ATTEMPTS` in all, when the calibration workload's time moved more
+/// than this between just before and just after it: the machine's load changed while it ran.
+const MAX_DRIFT: f64 = 0.05;
+const ATTEMPTS: usize = 3;
+
+#[derive(serde::Serialize)]
+struct Record<'a> {
+    name: &'a str,
+    unit: &'a str,
+    median: f64,
+    min: f64,
+    p95: f64,
+    n: usize,
+}
+
+/// Times `run` on a fresh `setup()` each time and prints its `PERF` line; setup and dropping
+/// `run`'s result are not timed. Returns the last result, for the caller to check.
+fn measure<S, R>(name: &str, unit: &str, mut setup: impl FnMut() -> S, mut run: impl FnMut(S) -> R) -> R {
+    let scale = match unit {
+        "us" => 1e6,
+        "ms" => 1e3,
+        _ => panic!("unknown unit {unit}"),
+    };
+    let mut timed = || {
+        let input = setup();
+        let start = Instant::now();
+        let out = black_box(run(black_box(input)));
+        (start.elapsed(), out)
+    };
+    let mut attempt = 1;
+    let (mut times, last) = loop {
+        let warming = Instant::now();
+        let mut last = timed().1;
+        while warming.elapsed() < WARM_UP {
+            last = timed().1;
+        }
+        // After the warm-up, so the CPU's clock is up.
+        let before = calibration_time();
+        let (mut times, mut total) = (vec![], Duration::ZERO);
+        while times.len() < MIN_RUNS || total < MIN_TIME {
+            let (time, out) = timed();
+            // The previous result is dropped here, after its run's clock stopped.
+            last = out;
+            times.push(time);
+            total += time;
+        }
+        let after = calibration_time();
+        let drift = before.max(after).as_secs_f64() / before.min(after).as_secs_f64() - 1.;
+        if drift <= MAX_DRIFT || attempt == ATTEMPTS {
+            break (times, last);
+        }
+        let drift = drift * 100.;
+        eprintln!("perf: {name}: the machine's load changed during the measurement ({drift:.0}%), measuring again");
+        attempt += 1;
+    };
+    times.sort_unstable();
+    let n = times.len();
+    let at = |ix: usize| times[ix].as_secs_f64() * scale;
+    let median = if n.is_multiple_of(2) { (at(n / 2 - 1) + at(n / 2)) / 2. } else { at(n / 2) };
+    let round = |x: f64| (x * 1000.).round() / 1000.;
+    let p95 = at((n * 95).div_ceil(100) - 1);
+    let record = Record { name, unit, median: round(median), min: round(at(0)), p95: round(p95), n };
+    // On a line of its own: libtest's "test perf::… ... " has no line break before a test's first one.
+    println!("\nPERF {}", serde_json::to_string(&record).unwrap());
+    last
+}
+
+/// `measure` without a setup.
+fn bench<R>(name: &str, unit: &str, mut run: impl FnMut() -> R) -> R {
+    measure(name, unit, || (), |()| run())
+}
+
+const CALIBRATION_SIZE: usize = 100_000;
+static CALIBRATION_DATA: LazyLock<Vec<u64>> = LazyLock::new(|| {
+    let mut rng = Rng(3);
+    (0..CALIBRATION_SIZE).map(|_| rng.below(1 << 30) as u64).collect()
+});
+
+/// The calibration workload: no app code and no allocation (the heap's state after a benchmark must not
+/// change it), the same work on every run: sorting 100,000 numbers in `buffer`.
+fn calibration_work(buffer: &mut Vec<u64>) -> u64 {
+    buffer.clear();
+    buffer.extend_from_slice(&CALIBRATION_DATA);
+    buffer.sort_unstable();
+    buffer[CALIBRATION_SIZE / 2]
+}
+
+/// The calibration workload's best time of five runs.
+fn calibration_time() -> Duration {
+    let mut buffer = Vec::with_capacity(CALIBRATION_SIZE);
+    let mut once = || {
+        let start = Instant::now();
+        black_box(calibration_work(&mut buffer));
+        start.elapsed()
+    };
+    (0..5).map(|_| once()).min().unwrap()
+}
+
+/// Times the calibration workload first in each test (`calibration_<test>`): when it is slower than in
+/// earlier runs, something else was using the machine and that test's numbers are not comparable.
+fn calibrate(test: &str) {
+    let mut buffer = Vec::with_capacity(CALIBRATION_SIZE);
+    let median = bench(&format!("calibration_{test}"), "us", || calibration_work(&mut buffer));
+    assert!(buffer.windows(2).all(|w| w[0] <= w[1]) && median > 0);
+}
+
+/// A folder in the temp directory, deleted with everything in it when dropped (also when a check fails).
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(what: &str) -> TempDir {
+        let dir = std::env::temp_dir().join(format!("worship-badi-perf-{what}-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        TempDir(dir)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+// ---- data ----------------------------------------------------------------------------------
+
+/// A fixed-seed generator (the LCG of duplicates.rs's test): the same data on every run and machine.
+struct Rng(u64);
+
+impl Rng {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((self.0 >> 33) % n as u64) as usize
+    }
+
+    fn chance(&mut self, percent: usize) -> bool {
+        self.below(100) < percent
+    }
+
+    /// Mostly one of `common`, its first words far more often than its last; else a rare made-up word.
+    fn word(&mut self, common: &[&'static str]) -> &'static str {
+        if self.chance(80) {
+            let u = self.below(1000);
+            common[u * u * common.len() / 1_000_000]
+        } else {
+            &RARE[self.below(RARE.len())]
+        }
+    }
+
+    fn words(&mut self, common: &[&'static str], count: usize) -> Vec<&'static str> {
+        (0..count).map(|_| self.word(common)).collect()
+    }
+}
+
+/// 3,000 made-up words ("bacedi"), each in a few songs or verses: what makes search selective.
+static RARE: LazyLock<Vec<String>> = LazyLock::new(|| {
+    const SYLLABLES: [&str; 24] = [
+        "ba", "ce", "di", "fo", "gu", "ha", "je", "ki", "lo", "mu", "na", "pe", "qui", "ro", "su", "ta", "ve", "wi",
+        "xo", "yu", "za", "bre", "clo", "dra",
+    ];
+    let s = |n: usize| SYLLABLES[n % SYLLABLES.len()];
+    (0..3000).map(|n| format!("{}{}{}", s(n), s(n / 24), s(n / 576))).collect()
+});
+
+/// Lyric words, most frequent first.
+const LYRIC_WORDS: [&str; 120] = [
+    "you", "the", "and", "my", "lord", "is", "of", "your", "we", "i", "in", "to", "will", "love", "all", "be", "god",
+    "our", "name", "with", "are", "for", "grace", "holy", "praise", "glory", "king", "heart", "sing", "jesus",
+    "great", "forever", "light", "high", "worthy", "come", "now", "he", "his", "who", "me", "so", "how", "there",
+    "no", "one", "like", "faithful", "mercy", "hope", "power", "spirit", "free", "life", "alive", "above", "earth",
+    "heaven", "sky", "rise", "shine", "stand", "trust", "word", "savior", "cross", "peace", "joy", "strength",
+    "rock", "fire", "water", "river", "mountain", "night", "day", "morning", "song", "voice", "hands", "eyes",
+    "soul", "beautiful", "wonderful", "amazing", "mighty", "endless", "good", "kind", "near", "here", "home", "way",
+    "truth", "open", "fall", "run", "carry", "break", "chains", "gone", "found", "lost", "saved", "sound", "sweet",
+    "blind", "see", "nations", "crown", "throne", "lamb", "worship", "hallelujah", "hosanna", "amen", "redeemer",
+    "shepherd", "fountain", "wonder",
+];
+
+/// A second language's words, for songs with a translation (accents included: search folds them).
+const SECOND_WORDS: [&str; 40] = [
+    "señor", "tu", "mi", "es", "el", "de", "gracia", "santo", "amor", "dios", "gloria", "rey", "corazón", "cantar",
+    "nombre", "alabaré", "eterno", "luz", "vida", "fiel", "poder", "espíritu", "libre", "cielo", "tierra", "jesús",
+    "aleluya", "digno", "misericordia", "esperanza", "paz", "gozo", "roca", "fuego", "agua", "río", "noche", "día",
+    "canción", "alma",
+];
+
+const BIBLE_WORDS: [&str; 80] = [
+    "the", "and", "of", "to", "that", "in", "he", "shall", "unto", "lord", "his", "i", "they", "be", "is", "him",
+    "not", "them", "it", "with", "all", "thou", "thy", "was", "god", "which", "my", "me", "said", "but", "ye",
+    "their", "have", "will", "thee", "from", "as", "are", "when", "this", "out", "were", "upon", "man", "by", "you",
+    "israel", "king", "son", "up", "there", "hath", "then", "people", "came", "had", "house", "into", "her", "come",
+    "one", "we", "children", "before", "your", "also", "day", "land", "an", "so", "men", "against", "earth",
+    "heaven", "father", "spirit", "word", "light", "water", "city",
+];
+
+/// Song titles a library has several copies of, the way two imports leave them: duplicates to find.
+const REPEATED_TITLES: [&str; 12] = [
+    "River of Light", "Great Is Your Mercy", "Holy Fire", "Crown Him Again", "Shine On Us", "Morning Song",
+    "Endless Hallelujah", "Open Heaven", "Carry Me Home", "Fountain of Grace", "Mighty Redeemer", "Here I Stand",
+];
+
+const FIRST_NAMES: [&str; 12] =
+    ["Anna", "Ben", "Carla", "David", "Elena", "Femi", "Grace", "Hiro", "Isaac", "Joy", "Kofi", "Lena"];
+const LAST_NAMES: [&str; 12] =
+    ["Reyes", "Okafor", "Lindqvist", "Tan", "Moreau", "Silva", "Kim", "Novak", "Bauer", "Mensah", "Ortiz", "Walsh"];
+const TAGS: [&str; 10] =
+    ["worship", "praise", "hymn", "christmas", "easter", "communion", "opener", "response", "slow", "kids"];
+/// Keys and the chords songs in them use.
+const KEYS: [(&str, [&str; 4]); 6] = [
+    ("G", ["G", "C", "D", "Em"]),
+    ("D", ["D", "G", "A", "Bm"]),
+    ("C", ["C", "F", "G", "Am"]),
+    ("A", ["A", "D", "E", "F#m"]),
+    ("E", ["E", "A", "B", "C#m"]),
+    ("Bb", ["Bb", "Eb", "F", "Gm"]),
+];
+
+/// The songs every benchmark uses.
+const SONG_COUNT: usize = 3000;
+static SONGS: LazyLock<Vec<Song>> = LazyLock::new(|| {
+    let mut rng = Rng(7);
+    (0..SONG_COUNT).map(|n| song(&mut rng, n)).collect()
+});
+
+/// Section marker -> its token in an arrangement (and in OpenSong): "Verse 2" -> "V2".
+fn short(label: &str) -> String {
+    match label.strip_prefix("Verse ") {
+        Some(n) => format!("V{n}"),
+        None => label[..1].into(),
+    }
+}
+
+fn title_case(words: &[&str]) -> String {
+    let word = |w: &&str| w.chars().next().map(|c| c.to_uppercase().chain(w.chars().skip(1)).collect::<String>());
+    words.iter().filter_map(word).collect::<Vec<_>>().join(" ")
+}
+
+/// Song `n`: 3 to 7 sections of 4 to 6 lines; 30% with chords, 20% with a translation, half with an
+/// arrangement; tags, authors, CCLI numbers and keys on most.
+fn song(rng: &mut Rng, n: usize) -> Song {
+    let (key, chords) = KEYS[rng.below(KEYS.len())];
+    let chorded = rng.chance(30);
+    let translated = rng.chance(20);
+    let verses = 2 + rng.below(3);
+    let mut sections: Vec<String> = (1..=verses).map(|v| format!("Verse {v}")).collect();
+    let pre_chorus = rng.chance(30);
+    sections.insert(1, "Chorus".into());
+    if pre_chorus {
+        sections.insert(1, "Pre-Chorus".into());
+    }
+    let bridge = rng.chance(50);
+    if bridge {
+        sections.push("Bridge".into());
+    }
+    if rng.chance(15) {
+        sections.push("Tag".into());
+    }
+    let (mut lyrics, mut translation, mut chorus) = (vec![], vec![], vec![]);
+    for label in &sections {
+        lyrics.push(format!("[{label}]"));
+        translation.push(format!("[{label}]"));
+        for _ in 0..if label == "Chorus" { 4 } else { 4 + rng.below(3) } {
+            let count = 5 + rng.below(5);
+            let words = rng.words(&LYRIC_WORDS, count);
+            if label == "Chorus" && chorus.is_empty() {
+                chorus = words.clone();
+            }
+            let line: Vec<String> = words
+                .iter()
+                .map(|w| if chorded && rng.chance(25) { format!("[{}]{w}", chords[rng.below(4)]) } else { w.to_string() })
+                .collect();
+            lyrics.push(line.join(" "));
+            let count = 5 + rng.below(5);
+            translation.push(rng.words(&SECOND_WORDS, count).join(" "));
+        }
+        lyrics.push(String::new());
+        translation.push(String::new());
+    }
+    let mut arrangement = vec![];
+    for v in 1..=verses {
+        arrangement.push(format!("V{v}"));
+        if pre_chorus {
+            arrangement.push("P".into());
+        }
+        arrangement.push("C".into());
+    }
+    if bridge {
+        arrangement.extend(["B".into(), "C".into()]);
+    }
+    let name = |rng: &mut Rng| format!("{} {}", FIRST_NAMES[rng.below(12)], LAST_NAMES[rng.below(12)]);
+    let authors = if rng.chance(40) { format!("{}, {}", name(rng), name(rng)) } else { name(rng) };
+    let tags: Vec<&str> = (0..rng.below(4)).map(|_| TAGS[rng.below(TAGS.len())]).collect();
+    let hymn = rng.chance(15);
+    let title = if n.is_multiple_of(50) {
+        // Each title five times: once as is, then as live recordings.
+        let repeated = REPEATED_TITLES[n / 50 % REPEATED_TITLES.len()];
+        if n / 50 < REPEATED_TITLES.len() { repeated.to_string() } else { format!("{repeated} (Live)") }
+    } else {
+        title_case(&chorus[..2 + rng.below(3)])
+    };
+    Song {
+        title,
+        author: authors,
+        lyrics: lyrics.join("\n").trim_end().into(),
+        arrangement: if rng.chance(50) { arrangement.join(" ") } else { String::new() },
+        copyright: format!("© {} {} Music", 1990 + n % 35, LAST_NAMES[n % 12]),
+        ccli: if rng.chance(80) { (1_000_000 + rng.below(8_000_000)).to_string() } else { String::new() },
+        key: if chorded || rng.chance(50) { key.into() } else { String::new() },
+        tempo: if rng.chance(50) { 60 + rng.below(80) as u32 } else { 0 },
+        tags: tags.join(", "),
+        songbook: if hymn { "Hymnal".into() } else { String::new() },
+        songbook_number: if hymn { (n % 700 + 1).to_string() } else { String::new() },
+        alt_title: if rng.chance(10) { title_case(&rng.words(&LYRIC_WORDS, 3)) } else { String::new() },
+        translation: if translated { translation.join("\n").trim_end().into() } else { String::new() },
+        ..Song::default()
+    }
+}
+
+/// Chapters per book, Genesis to Revelation: 1,189.
+const CHAPTERS: [usize; 66] = [
+    50, 40, 27, 36, 34, 24, 21, 4, 31, 24, 22, 25, 29, 36, 10, 13, 10, 42, 150, 31, 12, 8, 66, 52, 5, 48, 12, 14, 3,
+    9, 1, 4, 7, 3, 3, 3, 2, 14, 4, 28, 16, 24, 21, 28, 16, 16, 13, 6, 6, 4, 4, 5, 3, 6, 4, 3, 1, 13, 5, 5, 3, 5, 1,
+    1, 1, 22,
+];
+/// Verses in a Protestant Bible.
+const VERSES: usize = 31_102;
+/// In six verses of the generated Bible, and nowhere else.
+const RARE_PHRASE: &str = "pillar of salt";
+
+/// A Zefania XML Bible with the real shape: 66 books, 1,189 chapters of 12 to 40 verses, 31,102
+/// verses of 8 to 30 words (about 4.6 MB).
+static BIBLE_XML: LazyLock<String> = LazyLock::new(|| {
+    let mut rng = Rng(11);
+    let mut counts: Vec<usize> = (0..CHAPTERS.iter().sum()).map(|_| 12 + rng.below(29)).collect();
+    // Nudged to the real total, a verse per chapter at a time.
+    let mut ix = 0;
+    while counts.iter().sum::<usize>() != VERSES {
+        let more = counts.iter().sum::<usize>() < VERSES;
+        counts[ix] = if more { counts[ix] + 1 } else { counts[ix] - 1 };
+        ix = (ix + 1) % counts.len();
+    }
+    let mut counts = counts.into_iter();
+    let mut xml = String::from("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<XMLBIBLE biblename=\"Perf Bible\">\n");
+    let mut n = 0usize;
+    for (book, (name, chapters)) in bible::STANDARD_BOOKS.iter().zip(CHAPTERS).enumerate() {
+        write!(xml, "<BIBLEBOOK bnumber=\"{}\" bname=\"{name}\">", book + 1).unwrap();
+        for chapter in 1..=chapters {
+            write!(xml, "<CHAPTER cnumber=\"{chapter}\">").unwrap();
+            for verse in 1..=counts.next().unwrap() {
+                n += 1;
+                let count = 8 + rng.below(23);
+                let mut text = title_case(&rng.words(&BIBLE_WORDS, 1)) + " " + &rng.words(&BIBLE_WORDS, count).join(" ");
+                if n % 5000 == 1234 {
+                    text = format!("{text} {RARE_PHRASE}");
+                }
+                write!(xml, "<VERS vnumber=\"{verse}\">{text}.</VERS>").unwrap();
+            }
+            xml.push_str("</CHAPTER>");
+        }
+        xml.push_str("</BIBLEBOOK>\n");
+    }
+    xml + "</XMLBIBLE>\n"
+});
+
+static BIBLE: LazyLock<ParsedBible> = LazyLock::new(|| bible::parse_bible(BIBLE_XML.as_bytes(), "").unwrap());
+
+/// A file library: the songs, the Bible, a picture in the media bin and a service using them all.
+struct FileLibrary {
+    db: Db,
+    path: PathBuf,
+    service: i64,
+}
+
+fn file_library(dir: &Path) -> FileLibrary {
+    let path = dir.join("library").join("library.db");
+    let db = Db::open(&path).unwrap();
+    assert_eq!(db.add_songs(&SONGS).unwrap(), SONG_COUNT);
+    let bible = db.import_bible(&BIBLE).unwrap();
+    let picture = crate::db::import_media(&db.media_dir(), &jpeg(dir)).unwrap();
+    let media = Media { id: 0, name: "Sunrise".into(), path: picture, kind: MediaKind::Image, duration_ms: 0, pages: 0 };
+    let media = db.add_media(&media).unwrap();
+    let service = db.create_service("Sunday").unwrap();
+    let songs = db.search_songs("").unwrap();
+    let passage = |book, chapter, verse_start, verse_end, label: &str| Item::Passage {
+        bible_id: bible,
+        book,
+        chapter,
+        verse_start,
+        verse_end,
+        label: label.into(),
+        second_bible_id: None,
+    };
+    let mut items = vec![Item::Header { title: "Worship".into() }];
+    items.extend(songs.iter().step_by(600).map(|s| Item::song(s.id, s.title.clone())));
+    items.push(passage(43, 3, Some(16), Some(21), "John 3:16–21"));
+    items.push(passage(19, 23, None, None, "Psalms 23"));
+    items.push(Item::Custom { title: "Welcome".into(), text: "Welcome\n\nNotices".into(), theme_id: None });
+    items.push(Item::Media { ids: vec![media], name: "Sunrise".into(), fill: false, advance: None, repeat: false });
+    db.save_service_items(service, &items.into_iter().map(ServiceItem::new).collect::<Vec<_>>()).unwrap();
+    FileLibrary { db, path, service }
+}
+
+/// A 1920 x 1080 JPEG background, written into `dir`.
+fn jpeg(dir: &Path) -> PathBuf {
+    use image::ImageEncoder as _;
+    let pixel = |x: u32, y: u32| image::Rgb([(x / 8) as u8, (y / 5) as u8, ((x ^ y) & 0xff) as u8]);
+    let picture = image::RgbImage::from_fn(1920, 1080, pixel);
+    let mut bytes = vec![];
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 85)
+        .write_image(&picture, 1920, 1080, image::ExtendedColorType::Rgb8)
+        .unwrap();
+    let path = dir.join("sunrise.jpg");
+    std::fs::write(&path, bytes).unwrap();
+    path
+}
+
+// ---- benchmarks ----------------------------------------------------------------------------
+
+/// The song list's search box: every keystroke runs `search_songs` (in memory: queries only, no
+/// file system).
+#[test]
+#[ignore]
+fn perf_song_search() {
+    calibrate("song_search");
+    let db = Db::open_in_memory().unwrap();
+    assert_eq!(db.add_songs(&SONGS).unwrap(), SONG_COUNT);
+    let hits = |name, query| bench(name, "us", || db.search_songs(query).unwrap()).len();
+    assert_eq!(hits("song_search_all_3000", ""), SONG_COUNT);
+    assert!(hits("song_search_letter_3000", "g") > 1000);
+    assert!(hits("song_search_title_prefix_3000", "riv") >= 5);
+    assert!(hits("song_search_lyric_phrase_3000", "carry me home") > 0);
+    assert!(hits("song_search_words_3000", "great is your mercy") >= 5);
+    assert_eq!(hits("song_search_no_hits_3000", "zebra"), 0);
+    // The ⌘K palette: the first 8.
+    assert_eq!(bench("song_search_palette_3000", "us", || db.search_songs_up_to("gra", 8).unwrap()).len(), 8);
+}
+
+/// References from the Bible tab: parsed as typed, then a chapter read and a verse search (in memory).
+#[test]
+#[ignore]
+fn perf_bible() {
+    calibrate("bible");
+    const REFERENCES: [&str; 24] = [
+        "jn 3:16", "John 3:16-18", "1 cor 13", "ps 23", "rom 8:28", "gen 1:1", "Matt 5:3-12", "phil 4:13",
+        "isa 40:31", "heb 11", "rev 21:1-4", "1 john 1:9", "song of solomon 2:4", "2 tim 3:16", "eph 2:8-9",
+        "prov 3:5-6", "jer 29:11", "mark 16:15", "luke 2:1-20", "acts 2:38", "jas 1:2", "1 pet 5:7", "deut 6:4-9",
+        "josh 1:9",
+    ];
+    let db = Db::open_in_memory().unwrap();
+    let id = db.import_bible(&BIBLE).unwrap();
+    let books = db.books(id).unwrap();
+    let parsed = bench("bible_parse_reference_24", "us", || {
+        REFERENCES.iter().filter_map(|r| bible::parse_reference(r, &books)).count()
+    });
+    assert_eq!(parsed, REFERENCES.len());
+    assert!(bench("bible_verses_chapter", "us", || db.verses(id, 43, 3).unwrap()).len() >= 12);
+    assert_eq!(bench("bible_search_common_31102", "us", || db.search_verses(id, "lord", 200).unwrap()).len(), 200);
+    assert_eq!(bench("bible_search_rare_phrase_31102", "us", || db.search_verses(id, RARE_PHRASE, 200).unwrap()).len(), 6);
+}
+
+/// Importing a Bible file: parsing the XML, then into a new library file each time.
+#[test]
+#[ignore]
+fn perf_bible_import() {
+    calibrate("bible_import");
+    let parsed = bench("bible_parse_zefania_31102", "ms", || bible::parse_bible(BIBLE_XML.as_bytes(), "").unwrap());
+    assert_eq!((parsed.books.len(), parsed.verses.len()), (66, VERSES));
+    let dir = TempDir::new("bible-import");
+    let file = |n: usize| dir.0.join(format!("import-{n}.db"));
+    let mut n = 0usize;
+    let (db, id) = measure(
+        "bible_import_31102",
+        "ms",
+        || {
+            n += 1;
+            // Two runs back: closed by now.
+            _ = std::fs::remove_file(file(n.saturating_sub(2)));
+            Db::open(&file(n)).unwrap()
+        },
+        |db| {
+            let id = db.import_bible(&parsed).unwrap();
+            (db, id)
+        },
+    );
+    assert_eq!(db.chapter_count(id, 19).unwrap(), 150);
+}
+
+/// Opening the library at startup, backing it up and restoring it, and a service package's round
+/// trip, all on a library file in the temp folder.
+#[test]
+#[ignore]
+fn perf_library() {
+    calibrate("library");
+    let dir = TempDir::new("library");
+    let FileLibrary { db, path, service } = file_library(&dir.0);
+    let mut n = 0usize;
+    let fresh = |n: usize| dir.0.join(format!("new-{n}")).join("library.db");
+    measure(
+        "library_open_new",
+        "us",
+        || {
+            n += 1;
+            _ = std::fs::remove_dir_all(fresh(n.saturating_sub(2)).parent().unwrap());
+            fresh(n)
+        },
+        |path| Db::open(&path).unwrap(),
+    );
+    // As at startup: no other connection, and the last one closed cleanly.
+    drop(db);
+    bench("library_reopen_3000", "us", || Db::open(&path).unwrap());
+    let db = Db::open(&path).unwrap();
+    assert_eq!(bench("library_prefs_load", "us", || crate::library::Prefs::load(&db).unwrap()).themes.len(), 3);
+
+    use crate::backup::{Snapshot, unpack};
+    drop(bench("backup_snapshot_3000", "ms", || Snapshot::take(&db).unwrap()));
+    let zip = dir.0.join("backup.zip");
+    measure("backup_zip_3000", "ms", || Snapshot::take(&db).unwrap(), |snapshot| snapshot.write_zip(&zip).unwrap());
+    let restore = dir.0.join("restore");
+    std::fs::create_dir_all(&restore).unwrap();
+    let version = db.schema_version().unwrap();
+    assert_eq!(bench("backup_unpack_3000", "ms", || unpack(&zip, &restore, version).unwrap()).songs, SONG_COUNT as i64);
+
+    use crate::package::{import, pack, read};
+    drop(bench("package_pack", "us", || pack(&db, service).unwrap()));
+    let file = dir.0.join("Sunday.wbservice");
+    measure("package_write", "us", || pack(&db, service).unwrap(), |packed| packed.write(&file).unwrap());
+    assert_eq!(bench("package_read", "us", || read(&file).unwrap()).name(), "Sunday");
+    let (imported, _) = measure("package_import_3000", "ms", || read(&file).unwrap(), |package| {
+        // The package goes after the clock stops: deleting its folder is not importing.
+        (import(&db, &package, "Imported").unwrap(), package)
+    });
+    // Every song was already in the library.
+    assert_eq!((imported.1.songs_added, db.search_songs("").unwrap().len()), (0, SONG_COUNT));
+    drop(db);
+}
+
+/// Pure song work: slides for the whole library, transposing, finding duplicates, reading song files.
+#[test]
+#[ignore]
+fn perf_songs() {
+    calibrate("songs");
+    let slides = bench("song_slides_3000", "ms", || {
+        let slides = |s: &Song| crate::song::translated_slides(&s.lyrics, &s.translation, &s.arrangement, 4).len();
+        SONGS.iter().map(slides).sum::<usize>()
+    });
+    assert!(slides > SONG_COUNT * 5, "{slides}");
+    let chorded: Vec<&Song> = SONGS.iter().filter(|s| crate::chords::has_chords(&s.lyrics)).collect();
+    assert!(chorded.len() > SONG_COUNT / 5);
+    let transposed = bench("song_transpose_chorded_3000", "ms", || {
+        chorded.iter().map(|s| crate::chords::transpose_lyrics(&s.lyrics, 2, &s.key)).collect::<Vec<_>>()
+    });
+    assert!(transposed.iter().zip(&chorded).all(|(t, s)| *t != s.lyrics));
+    let groups = bench("duplicates_find_3000", "ms", || crate::duplicates::find(&SONGS));
+    assert!(groups.iter().filter(|g| g.confidence >= 40).count() >= REPEATED_TITLES.len(), "{}", groups.len());
+
+    // The first 100 songs as files of each format, read back.
+    use crate::songfile;
+    let songs = &SONGS[..100];
+    let plain = |s: &Song| {
+        let lyrics = crate::chords::strip_lyrics(&s.lyrics);
+        let line = |l: &str| l.strip_prefix('[').and_then(|l| l.strip_suffix(']')).unwrap_or(l).to_string();
+        lyrics.lines().map(line).collect::<Vec<_>>().join("\n")
+    };
+    let opensong = |s: &Song| {
+        let lines = crate::chords::strip_lyrics(&s.lyrics);
+        let lines = lines.lines().map(|l| match l.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            Some(label) => format!("[{}]", short(label)),
+            None => format!(" {l}"),
+        });
+        format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<song>\n  <title>{}</title>\n  <author>{}</author>\n  \
+             <presentation>{}</presentation>\n  <lyrics>{}</lyrics>\n</song>",
+            s.title,
+            s.author,
+            s.arrangement,
+            lines.collect::<Vec<_>>().join("\n")
+        )
+    };
+    fn files(songs: &[Song], ext: &str, write: impl Fn(&Song) -> String) -> Vec<(String, String)> {
+        songs.iter().map(|s| (format!("{}.{ext}", s.title), write(s))).collect()
+    }
+    let songselect = |s: &Song| {
+        format!(
+            "{}\n\n{}\n\nCCLI Song # {}\n{}\n{}\nFor use solely with the SongSelect® Terms of Use. All rights reserved. \
+             www.ccli.com\nCCLI License # 1234567\n",
+            s.title,
+            plain(s),
+            s.ccli,
+            s.author.replace(", ", " | "),
+            s.copyright
+        )
+    };
+    let formats = [
+        ("songfile_parse_openlyrics_100", files(songs, "xml", songfile::to_openlyrics)),
+        ("songfile_parse_chordpro_100", files(songs, "cho", songfile::to_chordpro)),
+        ("songfile_parse_opensong_100", files(songs, "", opensong)),
+        ("songfile_parse_text_100", files(songs, "txt", |s| format!("{}\n\n{}\n", s.title, plain(s)))),
+        ("songfile_parse_songselect_100", files(songs, "txt", songselect)),
+    ];
+    for (name, files) in formats {
+        let parse = || files.iter().map(|(file, text)| songfile::parse(file, text.as_bytes())).collect::<Vec<_>>();
+        let read = bench(name, "ms", parse);
+        for (song, read) in songs.iter().zip(read) {
+            let read = read.unwrap_or_else(|e| panic!("{name}: {e:#}"));
+            assert_eq!(read.title, song.title, "{name}");
+            assert!(read.lyrics.len() * 2 > crate::chords::strip_lyrics(&song.lyrics).len(), "{name}: {}", read.lyrics);
+        }
+    }
+}
+
+/// The media bin's thumbnail of a full-HD picture.
+#[test]
+#[ignore]
+fn perf_media_thumb() {
+    calibrate("media_thumb");
+    let dir = TempDir::new("thumb");
+    let picture = jpeg(&dir.0);
+    let thumb = dir.0.join("thumb.png");
+    bench("media_thumb_1920x1080", "ms", || crate::media::make_thumb(&picture, &thumb).unwrap());
+    assert_eq!(image::image_dimensions(&thumb).unwrap(), (128, 72));
+}

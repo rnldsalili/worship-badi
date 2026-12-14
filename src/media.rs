@@ -337,7 +337,7 @@ fn cached_thumb(path: &Path) -> Result<PathBuf> {
     Ok(png)
 }
 
-fn make_thumb(path: &Path, png: &Path) -> Result<()> {
+pub(crate) fn make_thumb(path: &Path, png: &Path) -> Result<()> {
     let mut decoder = image::ImageReader::open(path)?.with_guessed_format()?.into_decoder()?;
     let orientation = decoder.orientation()?;
     let mut picture = image::DynamicImage::from_decoder(decoder)?;
