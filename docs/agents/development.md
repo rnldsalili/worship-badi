@@ -68,7 +68,7 @@ The commands above work unchanged (first done on an aarch64 Arch Linux VM under 
 | Layer | Where | Notes |
 |---|---|---|
 | Unit | `#[cfg(test)] mod tests` at the bottom of each module | Parsers, queries, migrations, font fitting, theme picking |
-| Database | `Db::open_in_memory()` in [db.rs](../../src/db.rs) tests | Its media temp dir is named by process id and a counter and never removed: an earlier run with the same id may have left files there (package tests empty it first) |
+| Database | `Db::open_in_memory()` in [db.rs](../../src/db.rs) tests | Its media temp dir (process id and a counter) is emptied first and removed when the `Db` drops (a test-only `Drop`, matched by that name) |
 | Translations | `i18n::tests` in [i18n.rs](../../src/i18n.rs) | Every `t!` key in every language, placeholders, no duplicates or unused keys ([i18n](i18n.md#change-safely)) |
 | Video | [tests/video.rs](../../tests/video.rs) | `harness = false` in `Cargo.toml`: the players live on the main thread (AVFoundation's run loop; on Windows a COM STA pumping messages, like GPUI's; on Linux it only polls) |
 | Benchmarks | [perf.rs](../../src/perf.rs) (`#[cfg(test)] mod perf`) | `#[ignore]` `perf_` tests on generated data, never run by a plain `cargo test`; `qa.py bench` runs them in release and compares with this machine's records. Renaming a metric or changing a generator starts its history over |
