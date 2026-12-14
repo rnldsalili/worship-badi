@@ -268,6 +268,9 @@ pub struct Operator {
     panes: Panes,
     /// `output_aspect`, until the displays or the prefs change.
     aspect: Cell<Option<f32>>,
+    /// A query-only second connection to the library file, opened at the first search, for searches off the main
+    /// thread (`songs::search_library`); None inside for a library without a file (tests).
+    reader: std::cell::OnceCell<Option<Arc<std::sync::Mutex<Db>>>>,
 }
 
 impl Operator {
@@ -409,6 +412,7 @@ impl Operator {
             pane_sizes: cx.new(|_| ResizableState::default()),
             panes,
             aspect: Cell::default(),
+            reader: Default::default(),
         };
         // Before the service: its media items are available when their files are in the bin.
         this.reload_media(window, cx);

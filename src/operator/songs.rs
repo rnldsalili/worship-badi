@@ -26,6 +26,8 @@ pub(super) struct SongList {
     pub(super) writes: u64,
     /// Songs whose use is recorded today, so a slide of one costs no write.
     shown_today: ShownToday,
+    /// The search running off the main thread for the text typed last; replacing it drops an older one's answer.
+    search: Option<Task<()>>,
 }
 
 /// The songs shown on one local day (days after 1970-01-01), and those not written yet.
@@ -151,16 +153,11 @@ impl Operator {
         cx: &mut Context<Self>,
     ) {
         match event {
-            InputEvent::Change => {
-                // The song list changes, and the centre when the list is or was empty: its welcome needs an empty
-                // list and search, and the input already holds the new text here, so the old search is gone.
-                let was_empty = self.songs.is_empty();
-                self.find_songs(cx);
-                let center = was_empty || self.songs.is_empty();
-                self.redraw([Some(&self.panes.library), center.then_some(&self.panes.center)], cx);
-            }
+            // The list keeps the last answer until the new one lands (`find_songs`).
+            InputEvent::Change => self.find_songs(false, cx),
             // Enter: take the highlighted (or first) song and get ready to go live.
             InputEvent::PressEnter { .. } => {
+                self.finish_song_search(cx);
                 let song = self.song.clone().or_else(|| self.full_song(self.songs.first()?.id));
                 if let Some(song) = song {
                     self.select_song(song, window, cx);
@@ -181,25 +178,70 @@ impl Operator {
             self.song_list.tags = tags;
         }
         self.refresh_last_shown();
-        self.search_songs(cx);
-    }
-
-    /// The songs matching the search box and the chosen tags, after a tag chip or a reload.
-    fn search_songs(&mut self, cx: &mut Context<Self>) {
-        self.find_songs(cx);
+        // Now: a search still running may have read the library before the change, and its answer is dropped.
+        self.find_songs(true, cx);
         cx.notify();
     }
 
-    /// `search_songs` without the redraw: all a keystroke or a tag chip changes.
-    fn find_songs(&mut self, cx: &App) {
-        let query = self.song_search.read(cx).value();
-        let filter = &self.song_list.filter;
+    /// Searches for the text in the search box, off the main thread unless `now` (a keystroke, a tag chip): the
+    /// list shows the answer when it lands and keeps the last one until then.
+    fn find_songs(&mut self, now: bool, cx: &mut Context<Self>) {
+        let query = self.song_search.read(cx).value().to_string();
+        let search = move |db: &Db| db.search_song_heads(&query, usize::MAX);
+        self.song_list.search = self.search_library(now, search, |this, found, cx| {
+            this.song_list.search = None;
+            this.show_songs(found, cx);
+        }, cx);
+    }
+
+    /// The answer to a search still running, now: Enter and Up/Down act on the list for the text as typed.
+    fn finish_song_search(&mut self, cx: &mut Context<Self>) {
+        if self.song_list.search.take().is_some() {
+            self.find_songs(true, cx);
+        }
+    }
+
+    /// Lists the songs `found` that have every chosen tag. The song list changes, and the centre when the list is
+    /// or was empty: its welcome needs an empty list and search.
+    fn show_songs(&mut self, found: anyhow::Result<Vec<SongHead>>, cx: &mut Context<Self>) {
+        let was_empty = self.songs.is_empty();
         // A failing search keeps the old list; errors surface on the next action that has a window.
-        if let Ok(mut songs) = self.db.search_song_heads(&query, usize::MAX) {
+        if let Ok(mut songs) = found.inspect_err(|e| log::error!("song search: {e:#}")) {
+            let filter = &self.song_list.filter;
             songs.retain(|s| filter.iter().all(|f| s.tag_list().any(|t| same_tag(t, f))));
             self.songs = songs;
         }
         self.reset_song_rows();
+        let center = was_empty || self.songs.is_empty();
+        self.redraw([Some(&self.panes.library), center.then_some(&self.panes.center)], cx);
+    }
+
+    /// Runs `search` on the library's query-only second connection on a background thread, then `done` with its
+    /// answer here. The returned task is the search: dropping it drops the answer, so whoever keeps the newest one
+    /// never sees an older one land after it. With `now`, or for a library without a file (tests: no second
+    /// connection), both run here at once on the main connection, and there is no task.
+    pub(super) fn search_library<T: Send + 'static>(
+        &mut self,
+        now: bool,
+        search: impl FnOnce(&Db) -> T + Send + 'static,
+        done: impl FnOnce(&mut Self, T, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<()>> {
+        let reader = (!now).then(|| self.reader.get_or_init(|| {
+            let reader = self.db.file().map(|file| Db::open_read_only(&file));
+            let reader = reader?.inspect_err(|e| log::error!("can't open the library to search: {e:#}")).ok()?;
+            Some(Arc::new(std::sync::Mutex::new(reader)))
+        }));
+        let Some(reader) = reader.cloned().flatten() else {
+            let found = search(&self.db);
+            done(self, found, cx);
+            return None;
+        };
+        let found = cx.background_spawn(async move { search(&reader.lock().unwrap_or_else(|e| e.into_inner())) });
+        Some(cx.spawn(async move |this, cx| {
+            let found = found.await;
+            _ = this.update(cx, |this, cx| done(this, found, cx));
+        }))
     }
 
     /// The song list's rows changed (other songs, or a "last shown" line come or gone): measured
@@ -262,7 +304,8 @@ impl Operator {
             Some(ix) => _ = filter.remove(ix),
             None => filter.push(tag.to_string()),
         }
-        self.search_songs(cx);
+        self.find_songs(false, cx);
+        cx.notify();
     }
 
     /// Song `id` from the song list, for its row's click and menu.
@@ -277,6 +320,7 @@ impl Operator {
 
     /// Up/Down in the search box walk the results.
     fn move_song(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
+        self.finish_song_search(cx);
         if self.songs.is_empty() {
             return;
         }
