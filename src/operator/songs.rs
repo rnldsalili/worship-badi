@@ -26,24 +26,46 @@ pub(super) struct SongList {
     pub(super) writes: u64,
     /// Songs whose use is recorded today, so a slide of one costs no write.
     shown_today: ShownToday,
-    /// Uses `show` noted, written once the slide reached the output (`record_song_uses`).
-    uses: Vec<Song>,
 }
 
-/// The songs recorded as shown on one local day (days after 1970-01-01).
+/// The songs shown on one local day (days after 1970-01-01), and those not written yet.
 #[derive(Default)]
 struct ShownToday {
     day: i64,
     ids: std::collections::HashSet<i64>,
+    /// Uses `show` noted, written once the slide reached the output (`record_song_uses`).
+    pending: Vec<Song>,
 }
 
 impl ShownToday {
-    /// True the first time song `id` is shown on `day`: a new day starts over.
-    fn first(&mut self, day: i64, id: i64) -> bool {
+    /// Notes `song` shown on `day` the first time it is (a new day starts over); true when nothing else waits
+    /// to be written, so a write is due.
+    fn note(&mut self, day: i64, song: &Song) -> bool {
         if day != self.day {
             (self.day, self.ids) = (day, Default::default());
         }
-        self.ids.insert(id)
+        if !self.ids.insert(song.id) {
+            return false;
+        }
+        self.pending.push(song.clone());
+        self.pending.len() == 1
+    }
+
+    /// Writes the noted uses; the ids newly recorded. A failed write is forgotten, so the song's next slide that
+    /// day tries again.
+    fn record(&mut self, db: &crate::db::Db) -> Vec<i64> {
+        let mut added = vec![];
+        for song in std::mem::take(&mut self.pending) {
+            match db.record_song_use(&song) {
+                Ok(true) => added.push(song.id),
+                Ok(false) => {}
+                Err(e) => {
+                    log::error!("can't record song use: {e:#}");
+                    self.ids.remove(&song.id);
+                }
+            }
+        }
+        added
     }
 }
 
@@ -206,11 +228,7 @@ impl Operator {
     pub(super) fn note_song_use(&mut self, cx: &mut Context<Self>) {
         // Only what reaches the screen counts for the CCLI report; unsaved songs have no id.
         let Some(song) = self.song.as_ref().filter(|s| s.id != 0) else { return };
-        if !self.output_open(cx) || !self.song_list.shown_today.first(service::local_day(), song.id) {
-            return;
-        }
-        self.song_list.uses.push(song.clone());
-        if self.song_list.uses.len() == 1 {
+        if self.output_open(cx) && self.song_list.shown_today.note(service::local_day(), song) {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(std::time::Duration::from_millis(100)).await;
                 _ = this.update(cx, |this, cx| this.record_song_uses(cx));
@@ -222,25 +240,19 @@ impl Operator {
     /// Writes the uses `note_song_use` noted; also at quit, so none is lost. A new one shows "Shown" with today's
     /// date in the song list.
     pub(super) fn record_song_uses(&mut self, cx: &mut App) {
-        let mut shown = false;
-        for song in std::mem::take(&mut self.song_list.uses) {
-            match self.db.record_song_use(&song) {
-                Ok(true) => {
-                    let label = shown_label(service::local_day() * 86_400, crate::i18n::formatter_locale().as_deref());
-                    self.song_list.last_shown.insert(song.id, label);
-                    // Measured again: a "last shown" line may have come.
-                    if let Some(ix) = self.songs.iter().position(|s| s.id == song.id) {
-                        self.song_rows.splice(ix..ix + 1, 1);
-                    }
-                    shown = true;
-                }
-                Ok(false) => {}
-                Err(e) => log::error!("can't record song use: {e:#}"),
+        let added = self.song_list.shown_today.record(&self.db);
+        if added.is_empty() {
+            return;
+        }
+        let label = shown_label(service::local_day() * 86_400, crate::i18n::formatter_locale().as_deref());
+        for id in added {
+            self.song_list.last_shown.insert(id, label.clone());
+            // Measured again: a "last shown" line may have come.
+            if let Some(ix) = self.songs.iter().position(|s| s.id == id) {
+                self.song_rows.splice(ix..ix + 1, 1);
             }
         }
-        if shown {
-            self.panes.library.update(cx, |_, cx| cx.notify());
-        }
+        self.panes.library.update(cx, |_, cx| cx.notify());
     }
 
     /// Lists only songs with `tag` too, or no longer filters by it.
@@ -1268,16 +1280,34 @@ fn shown_label(secs: i64, locale: Option<&str>) -> SharedString {
 #[cfg(test)]
 mod tests {
     use super::{Item, ShownToday, Song, song_slides};
+    use crate::db::Db;
 
     #[test]
-    fn a_song_is_recorded_once_a_day() {
+    fn a_song_is_recorded_once_a_day() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        let song = |id| Song { id: db.save_song(&Song { title: format!("Song {id}"), ..Song::default() }).unwrap(), ..Song::default() };
+        let (a, b) = (song(1), song(2));
         let mut shown = ShownToday::default();
-        assert!(shown.first(20_000, 7));
-        assert!(!shown.first(20_000, 7));
-        assert!(shown.first(20_000, 8));
-        // The next day starts over.
-        assert!(shown.first(20_001, 7));
-        assert!(!shown.first(20_001, 7));
+        // The first slide plans the write; a second song waits for the same one; nothing is written yet.
+        assert!(shown.note(20_000, &a));
+        assert!(!shown.note(20_000, &a));
+        assert!(!shown.note(20_000, &b));
+        assert_eq!(db.song_usage_csv()?.lines().count(), 1, "only the header before the write");
+        assert_eq!(shown.record(&db), [a.id, b.id]);
+        assert!(shown.record(&db).is_empty(), "written once");
+        assert!(!shown.note(20_000, &a), "a later slide that day costs no write");
+        // The next day starts over (the library keys its own day, so the write adds nothing).
+        assert!(shown.note(20_001, &a));
+        assert!(shown.record(&db).is_empty());
+        // A failed write is forgotten, so the song's next slide that day tries again.
+        let c = song(3);
+        assert!(shown.note(20_001, &c));
+        db.conn().pragma_update(None, "query_only", true)?;
+        assert!(shown.record(&db).is_empty());
+        db.conn().pragma_update(None, "query_only", false)?;
+        assert!(shown.note(20_001, &c), "the failed song is noted again");
+        assert_eq!(shown.record(&db), [c.id]);
+        Ok(())
     }
 
     #[test]
