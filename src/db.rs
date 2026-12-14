@@ -699,12 +699,17 @@ impl Db {
 
     /// The songs with these ids that still exist, by id, in two statements however many there are (a service's).
     pub fn songs(&self, ids: &[i64]) -> Result<std::collections::HashMap<i64, Song>> {
+        let songs = self.with_arrangements(self.bare_songs(ids)?)?;
+        Ok(songs.into_iter().map(|s| (s.id, s)).collect())
+    }
+
+    /// `songs` without their named arrangements, in no particular order: one statement.
+    pub fn bare_songs(&self, ids: &[i64]) -> Result<Vec<Song>> {
         let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT {SONG_COLUMNS} FROM songs WHERE id IN (SELECT value FROM json_each(?1))"
         ))?;
         let rows = stmt.query_map([serde_json::to_string(ids)?], song_row)?;
-        let songs = self.with_arrangements(rows.collect::<rusqlite::Result<_>>()?)?;
-        Ok(songs.into_iter().map(|s| (s.id, s)).collect())
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Every song tag once (first spelling wins, case ignored), sorted.
@@ -999,6 +1004,17 @@ impl Db {
     pub fn books(&self, bible: i64) -> Result<Vec<Book>> {
         let mut stmt = self.conn.prepare_cached("SELECT number, name FROM books WHERE bible_id = ?1 ORDER BY number")?;
         let rows = stmt.query_map([bible], |r| Ok(Book { number: r.get(0)?, name: r.get(1)? }))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Each book's number of chapters, by book number: `chapter_count` for every book in one statement. One seek per
+    /// book: `GROUP BY book` would read every verse's text.
+    pub fn chapter_counts(&self, bible: i64) -> Result<std::collections::HashMap<u32, u32>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT number, (SELECT COALESCE(MAX(chapter), 0) FROM verses WHERE bible_id = ?1 AND book = number)
+             FROM books WHERE bible_id = ?1",
+        )?;
+        let rows = stmt.query_map([bible], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -1637,6 +1653,7 @@ mod tests {
         assert_eq!(db.books(kjv)?.iter().map(|b| b.number).collect::<Vec<_>>(), [1, 2]);
         assert_eq!(db.chapter_count(kjv, 1)?, 3);
         assert_eq!(db.chapter_count(kjv, 40)?, 0);
+        assert_eq!(db.chapter_counts(kjv)?, [(1, 3), (2, 3)].into());
         let vs = db.verses(kjv, 2, 3)?;
         assert_eq!(vs.iter().map(|v| v.verse).collect::<Vec<_>>(), [1, 2, 3, 4]);
         assert_eq!(vs[0], Verse { book: 2, chapter: 3, verse: 1, text: "new 2:3:1".into() });
