@@ -11,6 +11,7 @@ use gpui_kit::component::radio::Radio;
 use gpui_kit::component::{ActiveTheme, Disableable, Sizable, StyledExt, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use anyhow::Context as _;
 use std::collections::{HashMap, HashSet};
 
 /// The `duplicates_dismissed` setting: JSON list of id sets marked not duplicates.
@@ -20,8 +21,8 @@ const DISMISSED: &str = "duplicates_dismissed";
 const SHOWN: usize = 40;
 
 pub(super) fn open(window: &mut Window, cx: &mut App) {
-    let Some(panel) = report(Panel::load(&library(cx).0), window, cx) else { return };
-    let panel = cx.new(|_| panel);
+    let panel = cx.new(|_| Panel { loading: true, ..Panel::default() });
+    panel.update(cx, |panel, cx| panel.reload(window, cx));
     // Inside the Settings window even at its smallest.
     let width = (window.viewport_size().width - px(64.)).min(px(860.));
     window.open_dialog(cx, move |dialog, _, _| {
@@ -47,7 +48,10 @@ impl Card {
     }
 }
 
+#[derive(Default)]
 struct Panel {
+    /// Reading the library on another thread; the cards shown, if any, are the last read's.
+    loading: bool,
     songs: HashMap<i64, Song>,
     uses: HashMap<i64, i64>,
     services: HashMap<i64, Vec<String>>,
@@ -56,7 +60,7 @@ struct Panel {
 
 impl Panel {
     fn load(db: &Db) -> anyhow::Result<Panel> {
-        let all = db.search_songs("")?;
+        let all = db.all_songs()?;
         let dismissed = duplicates::parse_dismissed(db.setting(DISMISSED)?.as_deref());
         let groups = duplicates::find(&all).into_iter().filter(|g| !duplicates::is_dismissed(g, &dismissed));
         let uses = db.song_use_counts()?;
@@ -72,13 +76,29 @@ impl Panel {
                 preview: None,
             })
             .collect();
-        Ok(Panel { songs: all.into_iter().map(|s| (s.id, s)).collect(), uses, services, cards })
+        Ok(Panel { loading: false, songs: all.into_iter().map(|s| (s.id, s)).collect(), uses, services, cards })
     }
 
+    /// Reads the library again through a connection of its own, off this thread: the outputs share it.
     fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(panel) = report(Panel::load(&library(cx).0), window, cx) {
-            *self = panel;
-        }
+        self.loading = true;
+        let file = library(cx).0.file();
+        cx.spawn_in(window, async move |this, cx| {
+            let panel = cx
+                .background_spawn(async move { Panel::load(&Db::open_read_only(&file.context("the library isn't a file")?)?) })
+                .await;
+            _ = this.update_in(cx, |this, window, cx| {
+                this.loading = false;
+                match report(panel, window, cx) {
+                    Some(panel) => *this = panel,
+                    // Nothing read yet: no dialog, as before it opened only once the library was read.
+                    None if this.songs.is_empty() => window.close_dialog(cx),
+                    None => {}
+                }
+                cx.notify();
+            });
+        })
+        .detach();
         cx.notify();
     }
 
@@ -111,6 +131,8 @@ impl Panel {
         // The operator reloads songs and follows the merge whenever the prefs change.
         prefs.update(cx, |_, cx| cx.notify());
         window.push_notification(Notification::success(summary(&title, &done, true)), cx);
+        // Gone at once, not when the library is read again.
+        self.cards.remove(ix);
         self.reload(window, cx);
     }
 
@@ -284,6 +306,7 @@ impl Render for Panel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
         let intro = match self.cards.len() {
+            0 if self.loading => t!("Looking for duplicates…"),
             0 => t!("No likely duplicates. Groups marked Not duplicates aren't offered again."),
             n if n > SHOWN => t!("%{count} groups of likely duplicates; the %{shown} most likely are shown.", count = n, shown = SHOWN),
             1 => t!("1 group of likely duplicates."),

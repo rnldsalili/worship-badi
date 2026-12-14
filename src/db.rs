@@ -623,7 +623,6 @@ impl Db {
 
     /// Every song in `search_songs("")` order (title `COLLATE NOCASE`, then id) but without its named arrangements:
     /// read in id order and sorted here, cheaper than SQLite sorting the wide rows. For reading the whole library.
-    #[cfg_attr(not(test), expect(dead_code, reason = "for the duplicate finder"))]
     pub fn all_songs(&self) -> Result<Vec<Song>> {
         let mut stmt = self.conn.prepare(&format!("SELECT {SONG_COLUMNS} FROM songs ORDER BY id"))?;
         let mut songs = stmt.query_map([], song_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
