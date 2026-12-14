@@ -258,11 +258,16 @@ async fn run(
         Connection(std::io::Result<(TcpStream, std::net::SocketAddr)>),
         Command(Option<Control>),
     }
+    // Kept across turns of the loop: made again only once it accepted, not at each command (a failed system call).
+    let mut accept = Box::pin(listener.accept());
     loop {
         // `race`, not `or`: a flood of connections must not starve the commands, Stop among them.
-        let next = async { Next::Connection(listener.accept().await) }
+        let next = async { Next::Connection(accept.as_mut().await) }
             .race(async { Next::Command(commands.recv().await.ok()) })
             .await;
+        if matches!(next, Next::Connection(_)) {
+            accept.set(listener.accept());
+        }
         match next {
             Next::Command(Some(Control::Publish(name, data))) => hub.borrow_mut().publish(name, &data),
             Next::Command(Some(Control::Pin(pin))) => hub.borrow_mut().set_pin(pin),
