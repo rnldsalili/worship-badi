@@ -51,7 +51,7 @@ pub fn video_layer(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement
 /// `video_layer` for an output: the video plays on a Core Animation layer (`AVPlayerLayer`) under the window's GPUI
 /// content, shown through GPUI's `NativeView`, so a video frame costs the app no draw and the window server composites
 /// it (window capture included). What is painted after it covers it; element opacity does not reach it. One per window
-/// and file; the view is redrawn about once a second, which keeps the player and its queue.
+/// and file, kept while both are (hidden under Black); the view is redrawn about once a second, which keeps the player.
 pub fn video_plane(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement {
     let none = || div().size_full().bg(black()).into_any_element();
     current_frame(path, 0, true, KEEP_ALIVE, true, window, cx);
@@ -61,8 +61,7 @@ pub fn video_plane(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement
         return none();
     };
     // A player dropped and opened again (the idle sweep) needs a new layer.
-    if let Some(plane) = players.planes.get_mut(&key).filter(|p| std::ptr::eq(&*p.player, &*player)) {
-        plane.drawn = Instant::now();
+    if let Some(plane) = players.planes.get(&key).filter(|p| std::ptr::eq(&*p.player, &*player)) {
         return plane.view.clone().into_any_element();
     }
     // SAFETY: AppKit and AVFoundation calls on the main thread (AVPlayerLayer isn't in the enabled bindings); the
@@ -85,7 +84,7 @@ pub fn video_plane(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement
     };
     // What shows until the layer has a frame, and where it lags a resize.
     view.set_background(black(), cx);
-    let plane = Plane { view: view.clone(), player, drawn: Instant::now() };
+    let plane = Plane { view: view.clone(), player };
     cx.global_mut::<Players>().planes.insert(key, plane);
     view.into_any_element()
 }
@@ -323,11 +322,18 @@ fn sweep_idle(cx: &mut App) {
         loop {
             cx.background_executor().timer(IDLE).await;
             let done = cx.update(|cx| {
+                let open: Vec<WindowId> = cx.windows().iter().map(|w| w.window_id()).collect();
                 let players = cx.global_mut::<Players>();
                 // Failed entries stay, so each bad file is logged once.
                 players.map.retain(|_, e| e.player.is_none() || e.drawn.elapsed() < IDLE);
                 players.shown.retain(|_, at| at.elapsed() < IDLE);
-                players.planes.retain(|_, p| p.drawn.elapsed() < IDLE);
+                // A layer stays while its window and player do, hidden under Black or a picture, so it shows the
+                // held frame at once when the background comes back.
+                let Players { map, planes, .. } = players;
+                planes.retain(|(window, key), plane| {
+                    let player = map.get(key).and_then(|e| e.player.as_ref());
+                    open.contains(window) && player.is_some_and(|p| std::ptr::eq(&*p.player, &*plane.player))
+                });
                 players.sweeping = players.map.values().any(|e| e.player.is_some());
                 !players.sweeping
             });
@@ -367,7 +373,6 @@ struct Plane {
     view: NativeView,
     /// The player it shows (the layer holds it too).
     player: Retained<AVQueuePlayer>,
-    drawn: Instant,
 }
 
 impl Global for Players {}
