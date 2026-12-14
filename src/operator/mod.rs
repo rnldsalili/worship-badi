@@ -411,7 +411,8 @@ impl Operator {
         let theme = this.theme.clone();
         this.live.update(cx, |live, _| live.theme = theme);
         this.reload_songs(cx);
-        this.reload_bibles(last_bible, window, cx);
+        // The service is read once, by `open_first_service`.
+        this.load_bibles(last_bible, window, cx);
         this.open_first_service(last_service, window, cx);
         cx.observe(&this.live, |this, _, cx| this.feed_outputs(cx)).detach();
         Self::watch_displays(window, cx);

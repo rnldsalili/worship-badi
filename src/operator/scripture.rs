@@ -45,6 +45,14 @@ impl Operator {
     }
 
     pub(super) fn reload_bibles(&mut self, select: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
+        self.load_bibles(select, window, cx);
+        // Passages in the service become (un)available with their translation.
+        self.refresh_service(window, cx);
+        cx.notify();
+    }
+
+    /// `reload_bibles` without the service's refresh: at launch, before the service is read.
+    pub(super) fn load_bibles(&mut self, select: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
         self.bibles = self.report(self.db.bibles(), window, cx).unwrap_or_default();
         if let Some(id) = select {
             self.bible_ix = self.bibles.iter().position(|b| b.0 == id).unwrap_or(0);
@@ -52,17 +60,18 @@ impl Operator {
         self.bible_ix = self.bible_ix.min(self.bibles.len().saturating_sub(1));
         self.books = match self.bibles.get(self.bible_ix) {
             Some(&(id, _)) => {
-                let saved = self.db.set_setting("bible", &id.to_string());
-                self.report(saved, window, cx);
+                // Written only when it changed: a launch writes nothing.
+                let id_text = id.to_string();
+                if self.db.setting("bible").ok().flatten().as_deref() != Some(id_text.as_str()) {
+                    let saved = self.db.set_setting("bible", &id_text);
+                    self.report(saved, window, cx);
+                }
                 self.report(self.db.books(id), window, cx).unwrap_or_default()
             }
             None => vec![],
         };
         self.browse_book = None;
         self.verse_hits.clear();
-        // Passages in the service become (un)available with their translation.
-        self.refresh_service(window, cx);
-        cx.notify();
     }
 
     pub(super) fn bible_name(&self, id: i64) -> &str {
