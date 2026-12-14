@@ -278,6 +278,8 @@ pub struct Operator {
     panes: Panes,
     /// `output_aspect`, until the displays or the prefs change.
     aspect: Cell<Option<f32>>,
+    /// The prefs the slides were built with that change what they say: lines per slide and the CCLI licence.
+    slides_built_with: (usize, String),
     /// A query-only second connection to the library file, opened at the first search, for searches off the main
     /// thread (`songs::search_library`); None inside for a library without a file (tests).
     reader: std::cell::OnceCell<Option<Arc<std::sync::Mutex<Db>>>>,
@@ -322,11 +324,15 @@ impl Operator {
         // (its songs lose it): the song list is read again only then, not on every slider tick.
         cx.observe_in(&prefs, window, |this, _, window, cx| {
             this.aspect.set(None);
-            this.follow_merged_songs(window, cx);
+            let merged = this.follow_merged_songs(window, cx);
             if this.db.song_writes() != this.song_list.writes {
                 this.reload_songs(cx);
             }
-            this.restyle(cx);
+            // A theme, the overlay or the captions (each tick of a slider) leave the slides as they are: only their
+            // look changes, and the loaded song isn't parsed again.
+            let (p, built) = (this.prefs.read(cx), &this.slides_built_with);
+            let rebuild = merged || (p.max_lines, &p.ccli_licence) != (built.0, &built.1);
+            this.restyle_as(rebuild, cx);
             this.sync_remote(window, cx);
             // Locked: outputs open, close and change look when unlocking.
             if !this.output_locked {
@@ -427,6 +433,7 @@ impl Operator {
             pane_sizes: cx.new(|_| ResizableState::default()),
             panes,
             aspect: Cell::default(),
+            slides_built_with: Default::default(),
             reader: Default::default(),
         };
         // Before the service: its media items are available when their files are in the bin.
@@ -489,6 +496,8 @@ impl Operator {
             // Until something goes live, the output shows the song theme's background.
             self.theme = theme::pick(&prefs.themes, &[prefs.song_theme]);
         }
+        debug_assert_eq!(self.loaded_theme(prefs).id, self.theme.id, "loaded_theme picks as the builders do");
+        self.slides_built_with = (prefs.max_lines, prefs.ccli_licence.clone());
         let last = self.slides.len().checked_sub(1);
         let clamp = |ix: Option<usize>| Some(ix?.min(last?));
         (self.live_ix, self.cue) = (clamp(self.live_ix), clamp(self.cue));
@@ -505,11 +514,35 @@ impl Operator {
         self.slide_rows_new = true;
     }
 
+    /// The loaded item's theme, as `build_slides` picks it, for a restyle that builds nothing.
+    fn loaded_theme(&self, prefs: &Prefs) -> Arc<Theme> {
+        let ids = match (&self.song, &self.custom) {
+            // A service item's own theme over the song's (`Item::present`).
+            (Some(song), _) => match &self.song_item {
+                Some(Item::Song { theme_id, .. }) => [theme_id.or(song.theme_id), prefs.song_theme],
+                _ => [song.theme_id, prefs.song_theme],
+            },
+            _ if self.chapter.is_some() => [prefs.bible_theme, None],
+            // Media and nothing loaded: the song theme.
+            (None, Some(item)) => [service::item_theme(item), prefs.song_theme],
+            (None, None) => [None, prefs.song_theme],
+        };
+        theme::pick(&prefs.themes, &ids)
+    }
+
     /// The prefs or the song's theme changed: rebuild the loaded item in place and restyle the
     /// output and previews without moving the live slide.
     fn restyle(&mut self, cx: &mut Context<Self>) {
+        self.restyle_as(true, cx);
+    }
+
+    /// `restyle`; without `rebuild`, the slides stay as built and only the loaded item's theme is picked again.
+    fn restyle_as(&mut self, rebuild: bool, cx: &mut Context<Self>) {
         self.next_slide.take();
-        self.build_slides(cx);
+        match rebuild {
+            true => self.build_slides(cx),
+            false => self.theme = self.loaded_theme(self.prefs.read(cx)),
+        }
         let slide = self.live_ix.filter(|_| !self.cleared).and_then(|ix| self.slide_live(ix));
         // Cleared text keeps the item's background. Anything else on screen belongs to an item
         // that is no longer loaded: it gets the new version of its own theme.

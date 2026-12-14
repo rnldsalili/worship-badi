@@ -392,10 +392,11 @@ impl Operator {
     /// a deleted song. The loaded song and its service item move to the song kept, the open service
     /// is read again, and an editor on a merged song closes, unless it has unsaved edits: then a
     /// removed song's editor saves as a new song, so the edits aren't lost.
-    pub(super) fn follow_merged_songs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// True when songs were merged.
+    pub(super) fn follow_merged_songs(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let merged = std::mem::take(&mut cx.default_global::<crate::library::MergedSongs>().0);
         if merged.is_empty() {
-            return;
+            return false;
         }
         let kept = |id: i64| merged.get(&id).copied().or(merged.values().any(|&k| k == id).then_some(id));
         if let Some(id) = self.song.as_ref().and_then(|s| kept(s.id)) {
@@ -416,6 +417,7 @@ impl Operator {
             }
         }
         self.refresh_service(window, cx);
+        true
     }
 
     pub(super) fn edit_song(&mut self, song: Song, window: &mut Window, cx: &mut Context<Self>) {
