@@ -263,9 +263,15 @@ pub fn primary_display(cx: &App) -> Option<std::rc::Rc<dyn PlatformDisplay>> {
 
 /// Runs `f` on the main thread's next run loop turn, outside GPUI's update. A new style mask makes AppKit tell the
 /// window at once that it resized and moved, and GPUI can't take that inside an update (callers are in one): it
-/// logged "RefCell already borrowed" and missed the resize.
+/// logged "RefCell already borrowed" and missed the resize. Skipped if GPUI removed the window meanwhile (its
+/// MacWindow's Drop clears the delegate at once, the NSWindow closes later): drawing it would hand GPUI a frame
+/// request for a window it no longer has ("window not found" in errors.log).
 fn later(ns_window: Retained<NSWindow>, f: impl Fn(&NSWindow) + 'static) {
-    let block = block2::RcBlock::new(move || f(&ns_window));
+    let block = block2::RcBlock::new(move || {
+        if ns_window.delegate().is_some() {
+            f(&ns_window);
+        }
+    });
     let main = CFRunLoop::main().expect("a main run loop");
     // SAFETY: the main run loop runs the block on the main thread, where the NSWindow lives; common modes, so it
     // also runs during a live resize. Waking it makes it run without waiting for the next event.
@@ -332,10 +338,22 @@ pub fn keep_drawing<T: 'static>(
                         }
                         if let Ok(handle) = HasWindowHandle::window_handle(window)
                             && let RawWindowHandle::AppKit(handle) = handle.as_raw()
-                        {
                             // SAFETY: GPUI's AppKit handle is its live content NSView, and we are on the main thread.
-                            let view: &NSView = unsafe { handle.ns_view.cast().as_ref() };
-                            view.setNeedsDisplay(true);
+                            && let view = objc2::Message::retain(unsafe { handle.ns_view.cast::<NSView>().as_ref() })
+                            && let Some(ns_window) = view.window()
+                        {
+                            // Drawn at once, outside GPUI's update, never only marked for Core Animation's flush at the
+                            // end of the turn: a close in between left GPUI a frame request for a removed window.
+                            later(ns_window, move |_| {
+                                // SAFETY: NSView's `layer` and CALayer's `display` (which calls GPUI's displayLayer),
+                                // on the main thread.
+                                unsafe {
+                                    let layer: Option<Retained<objc2::runtime::AnyObject>> = objc2::msg_send![&*view, layer];
+                                    if let Some(layer) = layer {
+                                        let _: () = objc2::msg_send![&*layer, display];
+                                    }
+                                }
+                            });
                         }
                         let refresh = window.refresh_interval(cx).unwrap_or(Duration::from_micros(16_667));
                         if source.upgrade().is_some_and(|source| busy(source.read(cx), changed.get().elapsed(), cx)) {
