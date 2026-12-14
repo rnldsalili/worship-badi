@@ -8,7 +8,7 @@ Bible import (Zefania, OSIS, Beblia, OpenSong XML), translations, reference look
 |---|---|
 | Bible file parsing, book ids, references, book names, text splitting | [bible.rs](../../src/bible.rs) |
 | Bible panel, lookup, picker, slides, extending a passage | [operator/scripture.rs](../../src/operator/scripture.rs) |
-| Storage and queries | `import_bible`, `bibles`, `books`, `chapter_count`, `verses`, `search_verses` in [db.rs](../../src/db.rs) |
+| Storage and queries | `import_bible`, `bibles`, `books`, `chapter_count`, `chapter_counts` (every book's, one query), `verses`, `search_verses` in [db.rs](../../src/db.rs) |
 
 ## Import
 
