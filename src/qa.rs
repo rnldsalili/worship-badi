@@ -29,6 +29,7 @@
 //! | `import/<absolute path>` | Imports the file or folder as if dropped on the operator window (songs, Bibles, service packages, media): `import//home/me/Song.txt`, `import/C:\Songs\Song.txt` |
 //! | `window/<operator, settings, output or stage>` | Makes that window the key window (`output`: the first open one). It is not brought to the front. The operator window at launch, and again once the chosen window closes |
 //! | `quiet/<ms>` | The channel sleeps that long after this line's state is written: no look at `commands.txt`, no state written, so a measurement of the idle app does not measure the channel's own 30 ms look. At most 600000 |
+//! | `slow_search/<ms>` | From now on a song search running off the main thread lands its answer no sooner than that after it starts (0: off), so a step can act while one is still running. At most 60000 |
 //!
 //! `quit` and the commands with a `/` in this table exist only here: a `worshipbadi://` link can't
 //! reach them, since any web page can open one. An empty line does nothing. A line that is none of
@@ -66,6 +67,7 @@
 //! | `live_row_shown` | Whether the live slide's row is in view in the slide list as drawn last; null with nothing live or before the list drew (the grid view, another window in front) |
 //! | `live_item`, `live_item_title` | The service item whose slide went to the output last: its number and row label, or null |
 //! | `service_items`, `songs`, `bibles` | Numbered items in the open service; songs listed in the Songs tab (under its search); Bibles in the library (an import adds one when it has finished) |
+//! | `service_top` | The service list's row at the top of its view (headers count), as drawn last |
 //! | `text`, `second_text`, `caption`, `footer` | The live slide: its lines, its second-language lines (null when it has none), the reference under it, the copyright line |
 //! | `black`, `cleared`, `logo`, `quick_text`, `test_pattern`, `locked` | Black, text cleared (Esc), the logo screen, a quick text, the test pattern, the output lock |
 //! | `theme_id`, `theme_name`, `media` | The live slide's theme; the live media file's path, or null |
@@ -229,6 +231,7 @@ enum Command {
     Import(PathBuf),
     Window(Target),
     Quiet(Duration),
+    SlowSearch(Duration),
 }
 
 /// Reads a line; `os` says what `secondary-` is. The names here are tried first and never reach the URL
@@ -253,6 +256,7 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
             _ => return None,
         }),
         "quiet" => Command::Quiet(Duration::from_millis(arg.trim().parse().ok().filter(|ms| *ms <= 600_000)?)),
+        "slow_search" => Command::SlowSearch(Duration::from_millis(arg.trim().parse().ok().filter(|ms| *ms <= 60_000)?)),
         _ => Command::Url(parse_command_url(&format!("worshipbadi://{line}"))?),
     })
 }
@@ -317,6 +321,7 @@ impl Channel {
                 self.quiet = Some(time);
                 true
             }
+            Command::SlowSearch(time) => cx.update(|cx| self.operate(cx, |operator, _, _| operator.qa_slow_search = time)),
         }
     }
 
@@ -410,6 +415,7 @@ pub struct State {
     pub live_item: Option<usize>,
     pub live_item_title: Option<String>,
     pub service_items: usize,
+    pub service_top: usize,
     pub songs: usize,
     pub bibles: usize,
     pub text: String,
@@ -643,8 +649,9 @@ mod tests {
         let path = std::env::temp_dir().join("Amazing Grace.txt");
         assert_eq!(parse(&format!("import/{}", path.display())), Some(Command::Import(path)));
         assert_eq!(parse("quiet/2500"), Some(Command::Quiet(std::time::Duration::from_millis(2500))));
+        assert_eq!(parse("slow_search/300"), Some(Command::SlowSearch(std::time::Duration::from_millis(300))));
         let bad = ["", "jump", "quit/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1"];
-        let bad = bad.into_iter().chain(["quiet/", "quiet/soon", "quiet/-1", "quiet/600001"]);
+        let bad = bad.into_iter().chain(["quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001"]);
         for bad in bad {
             assert_eq!(parse(bad), None, "{bad}");
         }
@@ -655,7 +662,7 @@ mod tests {
     fn no_link_reaches_a_qa_command() {
         // An absolute path of this system, the only kind `import/` takes: `/tmp/x` is not one on Windows.
         let import = format!("import/{}", std::env::temp_dir().join("x").display());
-        for line in ["quit", "key/escape", "type/a", "action/app::Quit", &import, "window/operator", "quiet/100"] {
+        for line in ["quit", "key/escape", "type/a", "action/app::Quit", &import, "window/operator", "quiet/100", "slow_search/100"] {
             assert!(!matches!(parse(line), None | Some(Command::Url(_))), "{line}");
             assert_eq!(parse_command_url(&format!("worshipbadi://{line}")), None, "{line}");
         }
@@ -698,7 +705,7 @@ mod tests {
         keys.sort_unstable();
         let mut expected = [
             "seq", "bad", "last_bad", "pid", "startup_ms", "key_window", "tab", "item_title", "item", "slides", "cue_ix",
-            "live_ix", "live_row_shown", "live_item", "live_item_title", "service_items", "songs", "bibles", "text", "second_text", "caption",
+            "live_ix", "live_row_shown", "live_item", "live_item_title", "service_items", "service_top", "songs", "bibles", "text", "second_text", "caption",
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "theme_id", "theme_name", "media", "message",
             "overlay", "hide_background", "captions", "outputs", "outputs_open", "stage_open", "settings_open",

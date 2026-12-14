@@ -754,6 +754,7 @@ VERSES = [
     (19, 'Psalms', 23, {1: 'The LORD is my shepherd; I shall not want.', 2: 'He maketh me to lie down in green pastures.'}),
     (43, 'John', 3, {16: 'For God so loved the world, that he gave his only begotten Son.',
                      17: 'For God sent not his Son into the world to condemn the world.'}),
+    (20, 'Proverbs', 20, {9: 'Who can say, I have made my heart clean, I am pure from my sin?'}),
 ]
 
 
@@ -1135,10 +1136,24 @@ def s_search_enter(t: Run) -> None:
     """The song search answers off the main thread (docs/features/songs.md): Enter or Down straight after typing acts
     on the songs for the text as typed, never on the list from before it."""
     t.start('songs')
-    t.do('key/secondary-f', tab='songs', songs=3)
-    # One send: Enter comes right behind the last letter, before the search's answer can land.
-    t.do('type/lant', 'key/enter', item_title='Lantern Road', cue_ix=0, live_ix=None, songs=1)
-    t.do('key/secondary-f', 'key/secondary-a', 'type/doxo', 'key/down', item_title='Doxology', songs=1)
+    # Answers land a second late, so Enter and Down really come while the search runs: the list still shows 3.
+    t.do('key/secondary-f', 'slow_search/1000', tab='songs', songs=3)
+    t.do('type/lant', songs=3)
+    t.do('key/enter', item_title='Lantern Road', cue_ix=0, live_ix=None, songs=1)
+    t.do('key/secondary-f', 'key/secondary-a', 'type/doxo', songs=1, item_title='Lantern Road')
+    t.do('key/down', item_title='Doxology', songs=1)
+
+
+def s_palette_enter(t: Run) -> None:
+    """⌘K Enter acts on the rows the operator saw for the text as typed, and only on one: typing "cl" shows the Clear
+    action first, "cle" a verse that is cued, and Enter right after the "e" cues it without clearing the screen."""
+    t.start('songs,bible')
+    t.do('song/Amazing Grace', 'next', text=VERSE[0], cleared=False)
+    t.do('slow_search/1500', 'key/secondary-k', 'type/cl')
+    time.sleep(1.7)  # a search for "cl" still running (were it off the main thread) has landed
+    t.do('key/right')  # a frame: the palette's rows for "cl", Clear first
+    t.do('type/e', 'key/enter', item_title='Proverbs 20', cue_ix=0, live_ix=None, text=VERSE[0], cleared=False,
+         black=False)
 
 
 def s_long_list(t: Run) -> None:
@@ -1155,7 +1170,27 @@ def s_long_list(t: Run) -> None:
     t.do('key/right', live_ix=39, live_row_shown=True)
     t.do('first', 'key/right', live_ix=1, live_row_shown=True)
     # A song loaded and moved at once: the list jumps before it ever drew its new rows.
-    t.do('song/Doxology', 'song/Long Song', 'last', 'key/left', live_ix=38, live_row_shown=True)
+    t.do('song/Doxology', 'song/Long Song', 'last', 'key/left', 'key/f19', live_ix=38, live_row_shown=True)
+
+
+def s_service_edit_stays(t: Run) -> None:
+    """A service edit keeps the list where it is when the edited row is in view (docs/agents/ui.md): moving an
+    item down must not scroll its row to the top."""
+    app = t.start()
+    items = [{'kind': 'custom', 'title': f'Item {n}', 'text': f'Slide {n}', 'theme_id': None} for n in range(1, 31)]
+    path = app.dir / 'seed' / 'Long Service.wbservice'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, 'w') as z:
+        z.writestr('manifest.json', json.dumps({'format': 1, 'app_version': '0.0.0', 'exported': '2026-01-01T00:00:00'}))
+        z.writestr('service.json', json.dumps({'name': 'Long Service', 'items': items, 'songs': [], 'media': []}))
+    t.do(f'import/{path}', wait={'service_items': 30})
+    t.do('key/secondary-3', tab='service', service_top=0)
+    # f19 is bound to nothing: a line that only draws, where a reveal left for the next frame happens.
+    t.do('item/3', 'key/alt-down', 'key/f19', item=4, service_top=0)
+    t.do('key/alt-down', 'key/f19', item=5, service_top=0)
+    # A row out of view still comes into view after an edit, at the bottom: the list scrolls the least it can.
+    state = t.do('item/28', 'key/alt-down', 'key/f19', item=29)
+    t.check(10 < state['service_top'] < 28, f'the moved row is not at the bottom of the view: top {state["service_top"]}')
 
 
 def s_settings_window(t: Run) -> None:
@@ -1681,7 +1716,7 @@ def s_remote_themes(t: Run) -> None:
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
     s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
-    s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_long_list, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
+    s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,
     s_package_import, s_restart, s_bad_command, s_quit_clean,

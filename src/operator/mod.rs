@@ -280,9 +280,12 @@ pub struct Operator {
     aspect: Cell<Option<f32>>,
     /// The prefs the slides were built with that change what they say: lines per slide and the CCLI licence.
     slides_built_with: (usize, String),
-    /// A query-only second connection to the library file, opened at the first search, for searches off the main
-    /// thread (`songs::search_library`); None inside for a library without a file (tests).
-    reader: std::cell::OnceCell<Option<Arc<std::sync::Mutex<Db>>>>,
+    /// A query-only second connection to the library file for searches off the main thread
+    /// (`songs::search_library`), opened by the first one there; None inside when it couldn't open.
+    reader: Arc<std::sync::OnceLock<Option<std::sync::Mutex<Db>>>>,
+    /// QA channel only (`slow_search/<ms>`): a background search's answer lands no sooner than this after it starts,
+    /// so a test can act while one is still running. Zero otherwise.
+    pub(crate) qa_slow_search: std::time::Duration,
 }
 
 impl Operator {
@@ -435,6 +438,7 @@ impl Operator {
             aspect: Cell::default(),
             slides_built_with: Default::default(),
             reader: Default::default(),
+            qa_slow_search: Default::default(),
         };
         // Before the service: its media items are available when their files are in the bin.
         this.reload_media(window, cx);
@@ -1386,7 +1390,7 @@ impl Operator {
         }
         let new = std::mem::take(&mut self.slide_rows_new);
         if let Some(ix) = self.scroll_target.take() {
-            reveal_row(&self.slide_rows, ix, new);
+            self.scroll_target = reveal_row(&self.slide_rows, ix, new, &self.panes.center, cx);
         }
         // Only the rows in view are built; the rest are measured once per change (`reset_slide_rows`).
         list(self.slide_rows.clone(), cx.processor(|this, ix, _, cx| this.render_slide_row(ix, cx)))
@@ -1981,13 +1985,17 @@ fn library_tab(label: &'static str, short: &'static str, icon: IconName) -> Tab 
         )
 }
 
-/// Scrolls a list measured whole (`ListState::measure_all`) the least that shows row `ix`. When `new` (reset and not
-/// drawn since) no row has its height yet: the list starts at that row instead, and it has them all from then on.
-fn reveal_row(rows: &ListState, ix: usize, new: bool) {
-    match new {
-        true => rows.scroll_to(ListOffset { item_ix: ix, offset_in_item: px(0.) }),
-        false => rows.scroll_to_reveal_item(ix),
+/// Scrolls a list measured whole (`ListState::measure_all`) the least that shows row `ix`. A list reset and not drawn
+/// since (`new`) has no row heights yet, so a reveal now would put the row at the top: the row comes back instead, to
+/// be revealed in `pane`'s next frame, which this asks for, when every row is measured.
+fn reveal_row(rows: &ListState, ix: usize, new: bool, pane: &Entity<Pane>, cx: &mut Context<Operator>) -> Option<usize> {
+    if !new {
+        rows.scroll_to_reveal_item(ix);
+        return None;
     }
+    let pane = pane.clone();
+    cx.defer(move |cx| pane.update(cx, |_, cx| cx.notify()));
+    Some(ix)
 }
 
 /// Whether the output shows something now (text or media): the LIVE preview's red border and a
