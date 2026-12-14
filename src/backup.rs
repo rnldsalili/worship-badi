@@ -74,9 +74,12 @@ fn auto_prune(names: &[String], keep: usize) -> Vec<&str> {
     auto
 }
 
+/// The names in `dir`; an error if any can't be read (a share or a drive failing mid-listing), as a
+/// partial listing would make pruning delete what a backup not listed still needs.
 fn file_names(dir: &Path) -> Result<Vec<String>> {
-    let entries = std::fs::read_dir(dir).with_context(|| format!("can't open the backup folder {}", dir.display()))?;
-    Ok(entries.flatten().filter_map(|e| e.file_name().into_string().ok()).collect())
+    let entries = std::fs::read_dir(dir).and_then(|e| e.collect::<std::io::Result<Vec<_>>>());
+    let entries = entries.with_context(|| format!("can't open the backup folder {}", dir.display()))?;
+    Ok(entries.into_iter().filter_map(|e| e.file_name().into_string().ok()).collect())
 }
 
 /// Whether the folder `dir` has no automatic backup from the last 24 hours. An error if the
@@ -364,10 +367,12 @@ fn media_list(zip: &Path) -> Result<Option<MediaList>> {
 }
 
 /// Every zip in `dir` and its media list, whatever its name: an automatic backup the operator renamed
-/// to keep it, or a copy (" copy.zip", a sync app's conflict copy), needs its media as much.
+/// to keep it, or a copy (" copy.zip", a sync app's conflict copy), needs its media as much. An
+/// error unless the whole folder could be listed.
 fn zip_lists(dir: &Path) -> Result<Vec<(PathBuf, Result<Option<MediaList>>)>> {
-    let entries = std::fs::read_dir(dir).with_context(|| format!("can't open the backup folder {}", dir.display()))?;
-    let zips = entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")));
+    let entries = std::fs::read_dir(dir).and_then(|e| e.collect::<std::io::Result<Vec<_>>>());
+    let entries = entries.with_context(|| format!("can't open the backup folder {}", dir.display()))?;
+    let zips = entries.into_iter().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")));
     Ok(zips.map(|zip| { let list = media_list(&zip); (zip, list) }).collect())
 }
 
@@ -399,17 +404,22 @@ fn mirror_file(file: &mut File, path: &Path, mirror: &Path, len: u64) -> Result<
 }
 
 /// Deletes the files in `dir`'s `MIRROR` that no zip there lists, once they are older than
-/// `MIRROR_GRACE`; nothing if a zip can't be read, as it may list any. Only ever deletes names
-/// `mirror_file` gives.
+/// `MIRROR_GRACE`; nothing if the folder can't be listed in full or a zip can't be read, as it may
+/// list any. Only ever deletes names `mirror_file` gives.
 fn prune_mirror(dir: &Path) {
+    let lists = match zip_lists(dir) {
+        Ok(lists) => lists,
+        Err(e) => return log::warn!("automatic backup: {e:#}, so no media file was deleted"),
+    };
     let mut listed = HashSet::new();
-    for (zip, list) in zip_lists(dir).unwrap_or_default() {
+    for (zip, list) in lists {
         match list {
             Ok(list) => listed.extend(list.into_iter().flat_map(|l| l.files).map(|f| f.object)),
             Err(e) => return log::warn!("automatic backup: can't read {} ({e:#}), so no media file was deleted", zip.display()),
         }
     }
     let Ok(entries) = std::fs::read_dir(dir.join(MIRROR)) else { return };
+    // An entry that can't be read is only not deleted; so is one whose age can't be read.
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         let new = entry.metadata().and_then(|m| m.modified()).map_or(true, |t| t.elapsed().map_or(true, |age| age < MIRROR_GRACE));
@@ -1196,6 +1206,27 @@ mod tests {
         snapshot(&db).write_auto(&folder, 1)?;
         let copy = folder.join(format!("{AUTO_PREFIX}2020-01-01 0900 copy.zip"));
         assert_eq!(fs::read(unpack(&copy, &base, db.schema_version()?)?.root.join("media/Dawn.JPG"))?, b"jpeg");
+        drop(db);
+        fs::remove_dir_all(base)?;
+        Ok(())
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_backup_folder_that_cant_be_listed_loses_no_media() -> Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let base = temp("unlisted");
+        let db = library_with_media(&base)?;
+        let folder = base.join("backups");
+        fs::create_dir_all(&folder)?;
+        auto_at(&db, &folder, "2020-01-01 0900");
+        age_mirror(&folder);
+        let before = mirrored(&folder);
+        // Not readable, still passable: its mirror can be listed, the backups beside it can't.
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o300))?;
+        prune_mirror(&folder);
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o755))?;
+        assert_eq!(mirrored(&folder), before);
         drop(db);
         fs::remove_dir_all(base)?;
         Ok(())
