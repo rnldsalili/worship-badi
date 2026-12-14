@@ -5,7 +5,10 @@
 //! works on the same machine, unless `WORSHIP_BADI_QA_FRONT` is set (to anything). Commands, keys and the state
 //! work either way; but macOS stops drawing a window another app's window covers (output and stage windows
 //! went on drawing when tried), so a screenshot of the operator window needs the app in front. Whether a new
-//! window takes the keyboard anyway is the desktop's choice: seen not to on macOS, not yet tried elsewhere.
+//! window takes the keyboard anyway is the desktop's choice. macOS: seen not to. Windows: it does when the window
+//! asks, so while `behind()` the operator, Settings and startup-error windows open with `focus: false`, as outputs
+//! and the stage always do, and Settings is not activated when asked for again; they open on top of the user's
+//! windows without the keyboard. Linux: not yet tried.
 //! With it on, the app also starts no automatic backups (`main`): a driven library may be a copy of a real one,
 //! still naming its owner's backup folder.
 //!
@@ -547,7 +550,9 @@ mod tests {
     /// Any web page can open a link: the commands only this channel has must stay off it.
     #[test]
     fn no_link_reaches_a_qa_command() {
-        for line in ["quit", "key/escape", "type/a", "action/app::Quit", "import//tmp/x", "window/operator"] {
+        // An absolute path of this system, the only kind `import/` takes: `/tmp/x` is not one on Windows.
+        let import = format!("import/{}", std::env::temp_dir().join("x").display());
+        for line in ["quit", "key/escape", "type/a", "action/app::Quit", &import, "window/operator"] {
             assert!(!matches!(parse(line), None | Some(Command::Url(_))), "{line}");
             assert_eq!(parse_command_url(&format!("worshipbadi://{line}")), None, "{line}");
         }

@@ -41,13 +41,24 @@ impl log::Log for FileLog {
 
     fn log(&self, record: &log::Record) {
         if self.enabled(record.metadata()) {
-            let line = format!("{} {}: {}\n", now(), record.target(), record.args());
+            let message = record.args().to_string();
+            if no_debug_layer(record.file(), &message) {
+                return;
+            }
+            let line = format!("{} {}: {message}\n", now(), record.target());
             eprint!("{line}");
             append("errors.log", &line);
         }
     }
 
     fn flush(&self) {}
+}
+
+/// GPUI's debug builds ask Direct3D for its debug layer at every launch and report its absence as an error
+/// (0x887A002D: the optional feature "Graphics Tools" is not installed), then draw without it. No error of the
+/// app's, and a release build never asks: left out, so a debug run adds nothing to `errors.log` by starting.
+fn no_debug_layer(file: Option<&str>, message: &str) -> bool {
+    cfg!(debug_assertions) && file.is_some_and(|f| f.ends_with("directx_devices.rs")) && message.contains("(0x887A002D)")
 }
 
 /// One write per entry, so entries from different threads don't interleave.
@@ -78,12 +89,24 @@ fn utc(secs: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::utc;
+    use super::{no_debug_layer, utc};
 
     #[test]
     fn utc_dates() {
         assert_eq!(utc(0), "1970-01-01 00:00:00 UTC");
         assert_eq!(utc(951_868_799), "2000-02-29 23:59:59 UTC");
         assert_eq!(utc(1_796_990_400), "2026-12-11 12:00:00 UTC");
+    }
+
+    /// Only GPUI's own question about the debug layer is left out, and only where it asks: a debug build.
+    #[test]
+    fn a_missing_debug_layer_is_no_error() {
+        let asked = Some(r"C:\registry\gpui-pre-d3d11-0.3.16\src\directx_devices.rs");
+        let missing = "The application requested an operation that depends on an SDK component that is missing or mismatched. (0x887A002D)";
+        assert_eq!(no_debug_layer(asked, missing), cfg!(debug_assertions));
+        assert_eq!(no_debug_layer(Some("gpui-pre-d3d11-0.3.16/src/directx_devices.rs"), missing), cfg!(debug_assertions));
+        assert!(!no_debug_layer(Some("src/directx_renderer.rs"), missing));
+        assert!(!no_debug_layer(None, missing));
+        assert!(!no_debug_layer(asked, "The GPU device instance has been suspended. (0x887A0005)"));
     }
 }
