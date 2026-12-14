@@ -196,30 +196,10 @@ pub(crate) fn add_dir(writer: &mut ZipOut, dir: &Path, prefix: &str) -> Result<(
 /// `max_entries` entries or `max_bytes` unpacked, declared or actually written.
 pub(crate) fn unzip(zip: &Path, into: &Path, max_bytes: u64, max_entries: usize) -> Result<()> {
     let mut archive = ZipArchive::new(BufReader::new(File::open(zip)?))?;
-    let too_big = || {
-        let size = format!("{} GB", max_bytes.div_ceil(1 << 30));
-        anyhow::anyhow!(t!("The file unpacks to more than %{size} or holds more than %{count} files, so it wasn't opened.",
-            size = size, count = max_entries).into_owned())
-    };
-    if archive.len() > max_entries {
-        return Err(too_big());
-    }
-    // Every name and the declared total are checked before anything is written.
-    let mut declared = 0u64;
-    let mut paths = Vec::with_capacity(archive.len());
-    for i in 0..archive.len() {
-        let entry = archive.by_index_raw(i)?;
-        let name = std::str::from_utf8(entry.name_raw()).map_or_else(|_| entry.name().to_owned(), str::to_owned);
-        let parts = entry_parts(&name)?;
-        if entry.is_symlink() {
-            return Err(refused(&name));
-        }
-        declared = declared.saturating_add(entry.size());
-        paths.push(parts.map(|parts| (parts.iter().fold(into.to_path_buf(), |p, part| p.join(part)), entry.is_dir())));
-    }
-    if declared > max_bytes {
-        return Err(too_big());
-    }
+    let paths: Vec<_> = checked(&mut archive, max_bytes, max_entries)?
+        .into_iter()
+        .map(|entry| entry.map(|(parts, is_dir)| (parts.iter().fold(into.to_path_buf(), |p, part| p.join(part)), is_dir)))
+        .collect();
     std::fs::create_dir_all(into).with_context(|| format!("can't create {}", into.display()))?;
     let mut left = max_bytes;
     // The folder made last: folders have their own entries, so a file's is usually that one.
@@ -241,9 +221,45 @@ pub(crate) fn unzip(zip: &Path, into: &Path, max_bytes: u64, max_entries: usize)
         // A header can lie about the size: never write past what is left.
         let written = copy(&mut (&mut entry).take(left.saturating_add(1)), &mut out, size)
             .with_context(|| format!("can't write {}", path.display()))?;
-        left = left.checked_sub(written).ok_or_else(too_big)?;
+        left = left.checked_sub(written).ok_or_else(|| too_big(max_bytes, max_entries))?;
     }
     Ok(())
+}
+
+/// A zip entry's folder and file names and whether it is a folder; None for macOS metadata to skip.
+pub(crate) type Entry = Option<(Vec<String>, bool)>;
+
+/// Every entry of `archive`, checked as `unzip` describes before anything is read.
+pub(crate) fn checked<R: Read + std::io::Seek>(
+    archive: &mut ZipArchive<R>,
+    max_bytes: u64,
+    max_entries: usize,
+) -> Result<Vec<Entry>> {
+    if archive.len() > max_entries {
+        return Err(too_big(max_bytes, max_entries));
+    }
+    let mut declared = 0u64;
+    let mut entries = Vec::with_capacity(archive.len());
+    for i in 0..archive.len() {
+        let entry = archive.by_index_raw(i)?;
+        let name = std::str::from_utf8(entry.name_raw()).map_or_else(|_| entry.name().to_owned(), str::to_owned);
+        let parts = entry_parts(&name)?;
+        if entry.is_symlink() {
+            return Err(refused(&name));
+        }
+        declared = declared.saturating_add(entry.size());
+        entries.push(parts.map(|parts| (parts.into_iter().map(str::to_owned).collect(), entry.is_dir())));
+    }
+    if declared > max_bytes {
+        return Err(too_big(max_bytes, max_entries));
+    }
+    Ok(entries)
+}
+
+pub(crate) fn too_big(max_bytes: u64, max_entries: usize) -> anyhow::Error {
+    let size = format!("{} GB", max_bytes.div_ceil(1 << 30));
+    anyhow::anyhow!(t!("The file unpacks to more than %{size} or holds more than %{count} files, so it wasn't opened.",
+        size = size, count = max_entries).into_owned())
 }
 
 fn refused(name: &str) -> anyhow::Error {

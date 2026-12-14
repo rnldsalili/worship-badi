@@ -133,6 +133,7 @@ fn reference(r: &BytesRef) -> String {
 }
 
 /// A fresh empty folder in the system temp folder; the caller removes it.
+#[cfg(test)]
 fn temp_dir(tag: &str) -> Result<PathBuf> {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static NEXT: AtomicUsize = AtomicUsize::new(0);
