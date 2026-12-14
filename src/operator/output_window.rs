@@ -400,6 +400,11 @@ impl Operator {
         (0..self.outputs.len()).any(|i| self.window_open(i, cx))
     }
 
+    /// The output windows that are open, in the outputs' order.
+    pub(super) fn open_outputs(&self, cx: &mut App) -> Vec<AnyWindowHandle> {
+        (0..self.outputs.len()).filter(|&i| self.window_open(i, cx)).filter_map(|i| self.outputs[i].handle).collect()
+    }
+
     /// Whether any output waits for its display to come back.
     pub(super) fn output_waiting(&self) -> bool {
         self.outputs.iter().any(|w| w.waiting)

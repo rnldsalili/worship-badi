@@ -26,6 +26,7 @@ mod output;
 mod outputs;
 mod package;
 mod platform;
+mod qa;
 mod settings;
 mod song;
 mod songfile;
@@ -80,6 +81,8 @@ impl AssetSource for AppAssets {
 pub const APP_ID: &str = "org.worshipbadi.WorshipBadi";
 
 fn main() -> anyhow::Result<()> {
+    // WORSHIP_BADI_QA names a folder: a test driver runs the app through files in it (`qa`). Unset: nothing.
+    let qa = qa::from_env();
     // WORSHIP_BADI_DB points at another library, e.g. for testing.
     let path = match std::env::var_os("WORSHIP_BADI_DB") {
         Some(p) => p.into(),
@@ -142,7 +145,11 @@ fn main() -> anyhow::Result<()> {
             settings::follow_system_appearance(window);
             settings::start_auto_backups(window.window_handle(), cx);
             inbox::start(window.window_handle(), cx);
-            cx.new(|cx| operator::Operator::new(db, window, cx))
+            let operator = cx.new(|cx| operator::Operator::new(db, window, cx));
+            if let Some(qa) = qa {
+                qa.start(&operator, window);
+            }
+            operator
         });
         cx.spawn(async move |cx| {
             use futures::StreamExt as _;

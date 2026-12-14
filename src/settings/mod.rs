@@ -70,6 +70,14 @@ pub fn init(cx: &mut App) {
     cx.on_action(|_: &ShowSettings, cx| open(Section::General, cx));
 }
 
+/// The Settings window, once it has opened and while it is open.
+pub fn window(cx: &App) -> Option<AnyWindowHandle> {
+    match cx.try_global::<SettingsWindow>()?.0 {
+        Some(Open::Shown(handle, _)) => Some(handle),
+        _ => None,
+    }
+}
+
 /// Opens the Settings window on `section`, or brings it forward if it is already open.
 /// Reads and writes through the `Library` global.
 pub fn open(section: Section, cx: &mut App) {
