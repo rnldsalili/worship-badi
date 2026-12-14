@@ -282,7 +282,8 @@ pub fn read(path: &Path) -> Result<Package> {
     let content = Content::deserialize(&content_json).context("the package's service is damaged")?;
     let newer = manifest.format > FORMAT
         || unknown_fields(&manifest_json, &manifest)
-        || unknown_fields(&content_json, &content);
+        // Its keys from an empty one: the whole service serialized again was a third copy of it.
+        || unknown_fields(&content_json, &Content { start: Some(0), ..Content::default() });
     Ok(Package { tmp, content, newer })
 }
 

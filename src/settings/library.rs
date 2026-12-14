@@ -505,7 +505,11 @@ fn confirm_restore(unpacked: backup::Unpacked, dir: &std::path::Path, window: &m
                 }
                 true
             })
-            .on_close(move |_, _, _| drop(on_close.take()))
+            // Deleting the unpacked copy (all the backup's media) waits on the disk: not on this thread.
+            .on_close(move |_, _, cx| {
+                let unpacked = on_close.take();
+                cx.background_spawn(async move { drop(unpacked) }).detach();
+            })
     });
 }
 
