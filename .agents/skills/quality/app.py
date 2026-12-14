@@ -1346,7 +1346,7 @@ def s_remote_songs(t: Run) -> None:
 
 
 def s_remote_tools(t: Run) -> None:
-    """A phone's Tools tab (docs/features/remote.md#tools-tab): it starts and pauses the sermon timer as ⌘⇧T does,
+    """A phone's Tools tab (docs/features/remote-tabs.md#tools-tab): it starts and pauses the sermon timer as ⌘⇧T does,
     sends and clears the stage message, shows a saved audience message with its {} filled and hides it; the output
     lock refuses the audience message and leaves the timers and the stage message alone."""
     t.start('remote')

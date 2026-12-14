@@ -40,7 +40,7 @@ A confidence monitor for the band, singers and preacher: the slide on screen now
 - **Sermon target** (`stage_sermon_minutes` setting, default 30, picked from `SERMON_LENGTHS`): `sermon_text` turns amber in the last 5 minutes (target included), red past it, then shows overtime as `+m:ss`.
 - While a timer runs, a one-second task (`StageControls.tick`) notifies the operator so the toolbar readout ticks; the stage needs none, its own one-second tick recomputes `StageInfo`. The readout sits right of the toolbar's spacer, in tabular digits, so it never moves a control.
 - The toolbar's *Stage* menu button keeps that label (selected while a display is chosen); off / *Display n* / waiting is in its tooltip and spoken name.
-- **From a phone:** the remote's Tools tab starts, pauses and resets the timers (`run_timer`, `reset_timer`) and sends or clears the message (`send_stage_message`, the same presets), while the output is locked too ([remote](remote.md#tools-tab)).
+- **From a phone:** the remote's Tools tab starts, pauses and resets the timers (`run_timer`, `reset_timer`) and sends or clears the message (`send_stage_message`, the same presets), while the output is locked too ([remote](remote-tabs.md#tools-tab)).
 - **Message**: *Stage message…* opens a dialog (text field, preset buttons that send at once, Send, Clear); *Clear stage message* in the menu. A banner 14% of the height, amber with black text, flashing white for 3 s via `with_animation` keyed by the message's number. GPUI draws a one-shot animation's end state under Reduce Motion, so the end state must stay steady amber.
 
 ## Chords layout

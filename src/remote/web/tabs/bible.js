@@ -2,7 +2,7 @@
    in three taps; a result has Load (cued), Show (on screen at once) and Add (to the end of the service). Passages
    used here are kept on this phone only, newest first, a pinned one at the top. Draws the `bible` event (the
    translations, the loaded passage); asks `books` once per translation and `find_verses` as the field changes
-   (docs/features/remote.md). */
+   (docs/features/remote-tabs.md). */
 (function () {
   'use strict';
   var R = window.Remote, t = R.t, el = R.el;
