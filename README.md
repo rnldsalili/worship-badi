@@ -11,7 +11,7 @@ It is a free app for macOS (Windows and Linux are in progress), made for volunte
 verse, press a key, and the room sees it. It works without the internet, needs no account and
 never connects to the internet. Built with Rust and [GPUI](https://gpui-kit.com).
 
-![The Worship Badi window during the song Amazing Grace: the service order on the left, the song's slides in the middle with verse 2 marked Live, and the live and next slides on the right.](site/public/img/operator-service-1280.webp)
+![The Worship Badi window during the song Amazing Grace: the service order on the left, the song's slides in the middle with verse 2 marked Live, and the live and next slides on the right.](site/public/img/operator-service-1280.f9f00f3c.webp)
 
 ## Contents
 

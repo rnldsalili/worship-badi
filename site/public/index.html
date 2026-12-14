@@ -11,25 +11,345 @@
 <meta property="og:url" content="https://worship.tellbadi.com/">
 <meta property="og:title" content="Worship Badi: lyrics and Bible verses on your church screen">
 <meta property="og:description" content="A free app for Mac and Windows that puts song lyrics and Bible passages on your church's screen. It never goes online.">
-<meta property="og:image" content="https://worship.tellbadi.com/img/social-banner.png">
+<meta property="og:image" content="https://worship.tellbadi.com/img/social-banner.fbe51eb0.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Worship Badi. The right words on the screen every Sunday, written in marker on a clear sheet beside the logo. Download free. Lyrics and Bible verses on your church's screen. For Mac and Windows.">
 <meta name="twitter:card" content="summary_large_image">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-QC58+Pgc/RqrWBn0FLjnelwYXMdfvqKwy7npI+ceYEA='; script-src 'sha256-XyJUwnvDpDo6zBzFpjMjq/8qV09/XferKJnUnxZaX20='; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#fbf9f2">
-<link rel="icon" href="img/mark.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="img/icon-180.png">
-<link rel="preload" href="fonts/permanent-marker-400-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css">
-<script src="app.js" defer></script>
+<link rel="icon" href="img/mark.75bffd68.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="img/icon-180.c1d7dd28.png">
+<link rel="preload" href="fonts/permanent-marker-400-latin.caa20a5d.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/atkinson-hyperlegible-next-latin.a0054f76.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/kalam-700-latin.19335c9c.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/kalam-400-latin.7b40650e.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face {
+  font-family: "Permanent Marker";
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/permanent-marker-400-latin.caa20a5d.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Kalam";
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/kalam-400-latin.7b40650e.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Kalam";
+  font-weight: 700;
+  font-display: swap;
+  src: url("fonts/kalam-700-latin.19335c9c.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("fonts/atkinson-hyperlegible-next-latin.a0054f76.woff2") format("woff2");
+}
+
+:root {
+  --glass: #fbf9f2;
+  --ink: #1b1b1f;
+  --blue: #1d3fb8;
+  --blue-press: #17338f;
+  --red: #d7332a;
+  --green: #197a41;
+  --pencil: #36457c;
+  --sheet: rgba(255, 255, 255, .88);
+  --edge: rgba(27, 27, 31, .14);
+  --tape: rgba(233, 217, 166, .85);
+  --trace: rgba(243, 237, 221, .93);
+  --gel-cyan: rgba(57, 184, 242, .34);
+  --gel-yellow: rgba(255, 210, 63, .6);
+  --gel-pink: rgba(255, 111, 174, .36);
+  --marker: "Permanent Marker", "Marker Felt", cursive;
+  --hand: "Kalam", "Bradley Hand", cursive;
+  --body: "Atkinson Hyperlegible Next", system-ui, sans-serif;
+  --ease: cubic-bezier(.16, 1, .3, 1);
+  --pad: clamp(1.375rem, 7.6vw, 6.875rem);
+  --lift: 0 2px 3px rgba(59, 47, 18, .14), 0 22px 44px rgba(59, 47, 18, .16);
+  --lift-small: 0 2px 3px rgba(59, 47, 18, .16), 0 10px 20px rgba(59, 47, 18, .18);
+}
+
+* { box-sizing: border-box; }
+html { overflow-x: clip; scrollbar-color: var(--blue) var(--glass); -webkit-text-size-adjust: 100%; }
+body {
+  position: relative;
+  margin: 0;
+  overflow-x: clip;
+  background: var(--glass);
+  color: var(--ink);
+  font: clamp(1.125rem, 1rem + .35vw, 1.25rem)/1.55 var(--body);
+}
+/* The projector's stage: Fresnel rings around the lamp, fading out down the page. */
+body::before {
+  content: ""; position: absolute; inset: 0 0 auto; height: 82rem; pointer-events: none;
+  background: repeating-radial-gradient(circle at 50% 29rem, transparent 0 128.5px, rgba(138, 123, 85, .1) 128.5px 130px);
+  mask-image: radial-gradient(circle at 50% 29rem, var(--ink) 36rem, transparent 74rem);
+}
+::selection { background: #ffd23f; color: var(--ink); }
+:focus-visible { outline: 3px solid var(--red); outline-offset: 3px; border-radius: 4px; }
+[id] { scroll-margin-top: 2rem; }
+
+.skip { position: absolute; left: 1rem; top: -4rem; z-index: 5; background: var(--blue); color: #fff; padding: .6rem 1rem; border-radius: 8px; font-weight: 700; }
+.skip:focus { top: 1rem; }
+
+.page { position: relative; max-width: 90rem; margin: 0 auto; padding: 0 var(--pad) 3.5rem; }
+
+h1, h2, h3 { margin: 0; font-family: var(--marker); font-weight: 400; text-wrap: balance; }
+/* Sized against its sheet (cqi), so the longest line always fits on one row. */
+h1 { font-size: clamp(1.75rem, 11.6cqi, 5.375rem); line-height: 1.1; color: var(--blue); }
+h1 .line { white-space: nowrap; }
+h2 { font-size: clamp(2.125rem, 1.4rem + 1.9vw, 3.25rem); line-height: 1.12; margin-bottom: 1.5rem; }
+h3 { font-size: clamp(1.7rem, 1.5rem + .5vw, 2rem); line-height: 1.1; margin-bottom: .6rem; }
+.line { display: block; }
+.red { color: var(--red); }
+
+p { margin: 0; max-width: 62ch; }
+a { color: var(--blue); text-decoration-thickness: 2px; text-underline-offset: .2em; }
+/* Typed words picked out with a highlighter. */
+code, kbd {
+  font: .9em ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: rgba(255, 210, 63, .5); color: var(--ink);
+  padding: .1em .35em; border-radius: 3px; white-space: nowrap;
+}
+section { position: relative; margin-top: clamp(5rem, 10vw, 8.5rem); }
+
+/* Acetate: a clear sheet laid on the glass, a degree or two off true. */
+.sheet {
+  position: relative; z-index: 1;
+  background: var(--sheet);
+  border: 1.5px solid var(--edge); border-radius: 10px;
+  box-shadow: var(--lift);
+  rotate: var(--rot, 0deg);
+}
+/* Gels: coloured film that darkens whatever it lies over. */
+.gel { position: absolute; border-radius: 6px; mix-blend-mode: multiply; pointer-events: none; }
+.gel.cyan { background: var(--gel-cyan); }
+.gel.yellow { background: var(--gel-yellow); }
+.gel.pink { background: var(--gel-pink); }
+
+/* Every control is a block of blue marker with a typed label. */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 3.375rem; padding: .75rem 1.75rem;
+  background: var(--blue); color: #fff;
+  font: 700 1.1875rem/1.2 var(--body); text-decoration: none; white-space: nowrap;
+  border: 2.5px solid var(--blue); border-radius: 10px; box-shadow: var(--lift-small);
+  cursor: pointer;
+  transition: translate .2s var(--ease), box-shadow .2s var(--ease), background-color .2s var(--ease);
+}
+.btn:hover { translate: 0 -2px; background: var(--blue-press); border-color: var(--blue-press); box-shadow: 0 3px 4px rgba(59, 47, 18, .18), 0 16px 26px rgba(59, 47, 18, .22); }
+.btn:active { translate: 0 1px; box-shadow: 0 1px 2px rgba(59, 47, 18, .3); }
+.btn.big { min-height: 4.25rem; padding: 1rem 2.5rem; font-size: clamp(1.25rem, 1.1rem + .4vw, 1.4375rem); }
+.btn.ghost { background: transparent; color: var(--blue); box-shadow: none; }
+.btn.ghost:hover { background: rgba(29, 63, 184, .08); color: var(--blue-press); box-shadow: none; }
+.btn:disabled, .btn:disabled:hover {
+  background: transparent; color: #5f6a94; border: 2.5px dashed #9aa3c4;
+  box-shadow: none; translate: none; cursor: not-allowed;
+}
+
+/* Top. */
+.top { position: relative; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; padding-top: 1.75rem; }
+.name { margin-right: auto; display: block; }
+.name img { display: block; height: 2.75rem; width: auto; }
+.top nav { display: flex; flex-wrap: wrap; gap: 0 .5rem; margin-left: -.6rem; }
+.top nav a {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 .6rem;
+  font: 700 1.5rem/1 var(--hand); text-decoration: none;
+}
+.top nav a:hover { text-decoration: underline; text-decoration-color: var(--red); text-decoration-thickness: 3px; }
+
+/* Hero: one big sheet, the mark on a smaller one, three gels. */
+.hero { display: grid; grid-template-columns: minmax(0, 860fr) minmax(0, 330fr); gap: 2.5rem; align-items: start; margin-top: clamp(1.75rem, 5vw, 3.75rem); }
+.lead { --rot: -1.4deg; padding: clamp(1.1rem, 4.4vw, 3.5rem); padding-bottom: clamp(1.6rem, 5vw, 4.25rem); }
+.lead-in { container-type: inline-size; }
+.swash { display: block; width: 100%; max-width: 40rem; height: .26em; margin-top: .04em; overflow: visible; }
+.red.line { width: fit-content; }
+.lede { margin-top: clamp(1.1rem, 2.4vw, 1.9rem); font-size: clamp(1.1875rem, 1rem + .6vw, 1.4375rem); line-height: 1.5; max-width: 28em; }
+.get { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.75rem; margin-top: clamp(1.5rem, 2.6vw, 2.25rem); }
+.fine { font: 400 clamp(1.19rem, 1.1rem + .25vw, 1.3125rem)/1.25 var(--hand); max-width: 15em; }
+.emblem { --rot: 2.2deg; margin-top: 2.5rem; padding: 15% 14% 20%; }
+.emblem svg { display: block; width: 100%; height: auto; mix-blend-mode: multiply; opacity: .85; }
+.hero > .gel.cyan { left: 53%; top: -1.25rem; width: 34%; height: 18.75rem; rotate: 5deg; }
+.hero > .gel.yellow { left: -4%; bottom: -5rem; width: 30%; height: 16.25rem; rotate: -6deg; }
+.hero > .gel.pink { right: -5%; top: 28rem; width: 21%; height: 11.9rem; rotate: -4deg; z-index: 2; }
+
+/* The demo: a hymn on acetate, and tracing paper over what is next. */
+.try { display: grid; grid-template-columns: minmax(0, 46fr) minmax(0, 71fr); grid-template-areas: "words stage" "controls stage"; grid-template-rows: auto 1fr; gap: 2rem clamp(2.5rem, 7vw, 5.5rem); }
+.try .words { grid-area: words; }
+.hymn {
+  --rot: .9deg; grid-area: stage; container-type: inline-size;
+  padding: 4.5% 7.5% 0; margin-bottom: 1.5rem;
+}
+.hymn:focus-visible { outline-offset: 10px; }
+.song { font: 700 max(1.1rem, 4cqi)/1.2 var(--hand); }
+.live-tag {
+  position: absolute; right: 6.5%; top: 4.2cqi;
+  padding: .8cqi 3.2cqi .5cqi; border: max(3px, .55cqi) solid var(--red); border-radius: 50%;
+  font: 400 max(1rem, 4.2cqi)/1.2 var(--marker); text-transform: uppercase; color: var(--red); rotate: -4deg;
+}
+.verse { max-width: none; white-space: pre-line; font: 700 5.6cqi/1.42 var(--hand); }
+#live { margin-top: 3.4cqi; padding-bottom: 5cqi; color: var(--blue); min-height: 6.4em; }
+.cover {
+  position: relative;
+  margin: 0 -14cqi -1.5rem -14.5cqi; padding: 4.5cqi 14cqi 3cqi 14.5cqi;
+  background: var(--trace); border: 1px solid rgba(185, 174, 144, .6); border-radius: 2px;
+  box-shadow: 0 6px 14px rgba(59, 47, 18, .2);
+  rotate: -2.1deg;
+}
+#next { font-size: 5.1cqi; color: var(--pencil); min-height: 5.9em; }
+.cover.empty #next { color: var(--green); }
+.note { margin-top: 2.2cqi; max-width: none; font: 400 max(1.06rem, 3.6cqi)/1.3 var(--hand); color: var(--green); }
+.note b { margin-right: .5em; font: 400 1.15em/1 var(--marker); text-transform: uppercase; }
+.controls { grid-area: controls; display: flex; flex-wrap: wrap; align-items: center; gap: .9rem; align-self: start; }
+.count { margin-left: .5rem; font: 700 1.6rem/1 var(--hand); font-variant-numeric: tabular-nums; }
+
+/* Screenshots: taped to the glass with masking tape, one handwritten line under each. */
+.taped { position: relative; z-index: 1; margin: 0; rotate: var(--rot, 0deg); }
+.taped img { display: block; width: 100%; height: auto; border-radius: 6px; background: #0a0a0a; box-shadow: var(--lift); }
+.taped figcaption { margin-top: .9rem; padding-left: .4rem; font: 400 clamp(1.19rem, 1.1rem + .25vw, 1.3125rem)/1.3 var(--hand); }
+.tape { position: absolute; z-index: 1; width: 5.25rem; height: 1.9rem; background: var(--tape); }
+.tape.tl { left: -1.7rem; top: .1rem; rotate: -38deg; }
+.tape.tr { right: -1.7rem; top: .1rem; rotate: 40deg; }
+.tape.bl { left: -1.6rem; bottom: 3.5rem; rotate: 34deg; }
+.tape.br { right: -1.6rem; bottom: 3.5rem; rotate: -36deg; }
+.tape.top { left: 50%; top: -.9rem; translate: -50% 0; rotate: var(--tilt, -3deg); }
+.taped.wide { --rot: -.5deg; max-width: 68.75rem; margin: 2.75rem auto 0; }
+.taped.wide figcaption { color: var(--green); }
+.three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(3, auto); gap: 0 3.75rem; margin-top: 4.5rem; }
+.three > div { display: grid; grid-row: span 3; grid-template-rows: subgrid; }
+.three .taped { margin-top: 2.5rem; align-self: start; max-width: 21.25rem; }
+.three figcaption { font-size: 1.19rem; }
+.three > div:nth-child(1) h3 { color: var(--red); }
+.three > div:nth-child(2) h3 { color: var(--green); }
+.three > div:nth-child(3) h3 { color: var(--blue); }
+.three > div:nth-child(1) .taped { --rot: -1.2deg; --tilt: -4deg; }
+.three > div:nth-child(2) .taped { --rot: .9deg; --tilt: 3deg; }
+.three > div:nth-child(3) .taped { --rot: -.6deg; --tilt: -2deg; }
+
+/* Sermon Listener: what is said, and what is heard. */
+.listen { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 2.5rem clamp(2.5rem, 8vw, 6.5rem); }
+.heard { position: relative; margin: 0; max-width: 32.5rem; }
+.heard .gel { right: -3rem; bottom: -1.25rem; width: 58%; height: 12.5rem; rotate: 6deg; }
+.heard .sheet { --rot: 1.3deg; display: grid; justify-items: center; gap: 1.5rem; padding: 2.25rem 1.5rem 1.75rem; }
+.pieces { display: grid; justify-items: center; gap: 1.1rem; }
+.pieces svg { height: 5.25rem; color: var(--red); }
+.said {
+  position: relative; padding: .7rem 1.6rem .5rem; margin-bottom: .6rem;
+  border: 4px solid var(--ink); border-radius: 1.5rem;
+  font: 700 clamp(1.3rem, 1rem + 1.4vw, 2rem)/1.2 var(--hand); white-space: nowrap;
+}
+/* The bubble's tail, drawn over the outline. */
+.said .tail { position: absolute; left: 2.2rem; top: calc(100% - 3px); width: 1.75rem; height: 1.4rem; color: var(--ink); overflow: visible; }
+.said .tail path { fill: #fdfdfb; }
+.ref { position: relative; z-index: 0; padding: 0 1.1rem; font: 400 clamp(2.6rem, 2rem + 2vw, 3.5rem)/1.25 var(--marker); color: var(--blue); }
+.ref::before { content: ""; position: absolute; inset: .12em 0 .1em; z-index: -1; background: rgba(255, 210, 63, .75); border-radius: 4px; rotate: -1.5deg; }
+.heard figcaption { max-width: 22em; text-align: center; font: 400 1.19rem/1.3 var(--hand); color: var(--green); }
+
+/* The dense list, typed on one wide sheet. */
+.also { --rot: -.35deg; padding: clamp(1.5rem, 4vw, 3rem) clamp(1.5rem, 4.4vw, 3.75rem); }
+.also dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.25rem 3.75rem; margin: 0; }
+.also dt { font: 700 clamp(1.45rem, 1.3rem + .4vw, 1.625rem)/1.25 var(--hand); }
+.also div:nth-child(3n + 1) dt { color: var(--blue); }
+.also div:nth-child(3n + 2) dt { color: var(--red); }
+.also div:nth-child(3n) dt { color: var(--green); }
+.also dd { margin: .3rem 0 0; font-size: 1.0625rem; line-height: 1.5; }
+
+/* Privacy: one sheet of yellow gel. */
+.gel-field { padding: clamp(1.75rem, 3.4vw, 2.4rem) clamp(1.5rem, 4vw, 3.1rem) clamp(2rem, 4vw, 3rem); }
+.gel-field::before { content: ""; position: absolute; inset: 0 -1.25rem; z-index: -1; background: var(--gel-yellow); border-radius: 8px; rotate: -.5deg; mix-blend-mode: multiply; }
+.gel-field ul { list-style: none; margin: 1.75rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.75rem 4.4rem; }
+.gel-field li { font-size: 1.125rem; line-height: 1.45; }
+.gel-field strong { display: block; margin-bottom: .25rem; font-size: 1.3125rem; }
+
+/* Install. */
+.install ol { list-style: none; margin: 2rem 0 2.75rem; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr); gap: 2rem 3.75rem; }
+.install li { display: flex; gap: 1.1rem; align-items: flex-start; font-size: 1.125rem; }
+.install li p { padding-top: .9rem; }
+.num { flex: none; min-width: 2.9rem; font: 400 5.25rem/1 var(--marker); }
+.install li:nth-child(1) .num { color: var(--red); }
+.install li:nth-child(2) .num { color: var(--green); }
+.install li:nth-child(3) .num { color: var(--blue); }
+.install .fine { max-width: 21em; }
+
+footer { position: relative; margin-top: clamp(4rem, 8vw, 5.5rem); font-size: 1.0625rem; }
+.sign { margin-bottom: .5rem; font: 700 clamp(1.375rem, 1.2rem + .5vw, 1.625rem)/1.2 var(--hand); }
+
+@media (max-width: 900px) {
+  .hero, .try, .listen { grid-template-columns: minmax(0, 1fr); }
+  .try { grid-template-areas: "words" "stage" "controls"; grid-template-rows: none; }
+  .lead { --rot: -.6deg; margin: 0 calc(var(--pad) * -.45); }
+  .lead .fine { max-width: 8.4em; }
+  .lead .btn.big { width: 100%; }
+  .emblem { --rot: 3deg; justify-self: end; width: 9.4rem; margin: -8.5rem .25rem 0 0; padding: 1.5rem 1.4rem 2rem; z-index: 2; }
+  .hero > .gel.cyan { left: 52%; width: 56%; height: 9.4rem; rotate: 6deg; }
+  .hero > .gel.yellow { left: -14%; bottom: 3rem; width: 52%; height: 8.75rem; }
+  .hero > .gel.pink { right: -8%; top: auto; bottom: -2.2rem; width: 34%; height: 5.6rem; rotate: -5deg; }
+  .hymn { --rot: .5deg; width: calc(100% + var(--pad) * .9); max-width: 34rem; margin: .5rem calc(var(--pad) * -.45) 1.5rem; padding: 1.25rem 1rem 0; }
+  .cover { margin: 0 -7cqi -1.5rem; padding: 4.5cqi 7cqi 3cqi; rotate: -1.3deg; }
+  .three { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; gap: 3.25rem; margin-top: 3.25rem; }
+  .three > div { grid-row: auto; grid-template-rows: none; }
+  .three .taped { margin-top: 1.9rem; }
+  .tape.tl, .tape.tr { top: -.3rem; width: 4rem; height: 1.5rem; }
+  .tape.bl, .tape.br { display: none; }
+  .tape.tl { left: -1rem; } .tape.tr { right: -1rem; }
+  .heard { max-width: 26rem; }
+  .heard .gel { right: -1.5rem; }
+  .also { background: none; border: 0; box-shadow: none; padding: 0; rotate: none; }
+  .also dl, .gel-field ul, .install ol { grid-template-columns: minmax(0, 1fr); }
+  .also dl { gap: 1.4rem; }
+  .gel-field::before { inset: 0 calc(var(--pad) * -.55); }
+  .gel-field ul { gap: 1.4rem; }
+  .install ol { gap: 1.75rem; }
+  .install .btn.big { width: 100%; }
+}
+@media (min-width: 560px) and (max-width: 900px) {
+  .also dl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.75rem 2.5rem; }
+  .three > div { grid-template-columns: minmax(0, 1fr) minmax(0, 19rem); column-gap: 2.5rem; align-content: start; }
+  .three .taped { grid-column: 2; grid-row: 1 / span 3; margin-top: .5rem; }
+  .lead .btn.big, .install .btn.big { width: auto; }
+  .lead .fine { max-width: 15em; }
+  .emblem { width: 12rem; margin-top: -6rem; }
+}
+@media (max-width: 420px) {
+  .top nav a { font-size: 1.28rem; padding: 0 .45rem; }
+  .top nav { margin-left: -.45rem; gap: 0 .2rem; }
+  .name img { height: 2.3rem; }
+}
+@media (max-width: 360px) {
+  .top nav a { font-size: 1.12rem; padding: 0 .35rem; }
+  .top nav { margin-left: -.35rem; gap: 0; }
+  .emblem { width: 7.4rem; padding: 1.2rem 1.1rem 1.6rem; }
+  .lead .fine { max-width: 7.4em; }
+}
+
+/* A sheet is laid on the glass and settles; a verse is put down. Nothing glows or loops. */
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+  .hero .sheet { animation: lay .8s var(--ease) backwards; }
+  .hero .emblem { animation-delay: .14s; }
+  .hero .gel { animation: tint .9s var(--ease) .3s backwards; }
+  .verse.put { animation: put .34s var(--ease); }
+  .cover.put { animation: slip .5s var(--ease); }
+}
+@keyframes lay {
+  from { opacity: 0; translate: 0 -1.4rem; rotate: calc(var(--rot, 0deg) * 3.2); box-shadow: 0 3rem 4rem rgba(59, 47, 18, .1); }
+}
+@keyframes tint { from { opacity: 0; } }
+@keyframes put { from { opacity: 0; translate: 0 5px; } }
+@keyframes slip { from { translate: 0 -.6rem; } }
+</style>
 </head>
 <body>
 <a class="skip" href="#main">Skip to the page</a>
 <div class="page">
 
 <header class="top">
-  <a class="name" href="#main"><img src="img/logo-light.png" alt="Worship Badi" width="812" height="232"></a>
+  <a class="name" href="#main"><img src="img/logo-light.871aca74.webp" alt="Worship Badi" width="462" height="132"></a>
   <nav aria-label="Page">
     <a href="#what">Features</a>
     <a href="#privacy">Privacy</a>
@@ -96,8 +416,8 @@ The hour I first believed!</p>
   <figure class="taped wide">
     <span class="tape tl" aria-hidden="true"></span><span class="tape tr" aria-hidden="true"></span><span class="tape bl" aria-hidden="true"></span><span class="tape br" aria-hidden="true"></span>
     <picture>
-      <source media="(max-width: 600px)" srcset="img/panel-slides.webp" width="740" height="570">
-      <img src="img/operator-service-1280.webp" srcset="img/operator-service-1280.webp 1280w, img/operator-service.webp 2560w" sizes="(min-width: 1440px) 1100px, 80vw" width="2560" height="1602" alt="Worship Badi during the song Amazing Grace. Its five verses are listed as slides and verse 2 is marked Live. On wide screens the whole window shows: the service order for Sunday Morning on the left, and the live and next slides with Previous and Next buttons on the right.">
+      <source media="(max-width: 600px)" srcset="img/panel-slides.708230c6.webp" width="740" height="570">
+      <img src="img/operator-service-1280.f9f00f3c.webp" loading="lazy" decoding="async" srcset="img/operator-service-1280.f9f00f3c.webp 1280w, img/operator-service.4f7a9fd8.webp 2560w" sizes="(min-width: 1440px) 1100px, 80vw" width="2560" height="1602" alt="Worship Badi during the song Amazing Grace. Its five verses are listed as slides and verse 2 is marked Live. On wide screens the whole window shows: the service order for Sunday Morning on the left, and the live and next slides with Previous and Next buttons on the right.">
     </picture>
     <figcaption>Amazing Grace in the Service tab, with verse 2 live.</figcaption>
   </figure>
@@ -108,7 +428,7 @@ The hour I first believed!</p>
       <p>Write lyrics with <code>[Verse 1]</code> and <code>[Chorus]</code> and they become slides. Chords stay with the band and off the screen. Search finds a song by any word in it.</p>
       <figure class="taped">
         <span class="tape top" aria-hidden="true"></span>
-        <img src="img/panel-songs.webp" width="600" height="520" loading="lazy" alt="The Songs tab with the word grace in the search box. Two hymns match: Amazing Grace and Come, Thou Fount of Every Blessing.">
+        <img src="img/panel-songs.ec31b264.webp" width="600" height="520" loading="lazy" alt="The Songs tab with the word grace in the search box. Two hymns match: Amazing Grace and Come, Thou Fount of Every Blessing.">
         <figcaption>A search for “grace” finds two hymns.</figcaption>
       </figure>
     </div>
@@ -117,7 +437,7 @@ The hour I first believed!</p>
       <p>Import a Bible file you already have, then type <code>jn 3:16-18</code> and press Enter. A second translation can sit under each verse.</p>
       <figure class="taped">
         <span class="tape top" aria-hidden="true"></span>
-        <img src="img/panel-bible.webp" width="600" height="520" loading="lazy" alt="The Bible tab: the King James Version, a box to type a reference or words to find, and the 21 chapters of John with chapter 3 picked.">
+        <img src="img/panel-bible.95271c02.webp" width="600" height="520" loading="lazy" alt="The Bible tab: the King James Version, a box to type a reference or words to find, and the 21 chapters of John with chapter 3 picked.">
         <figcaption>Type a reference, or pick the chapter.</figcaption>
       </figure>
     </div>
@@ -126,7 +446,7 @@ The hour I first believed!</p>
       <p>Plan the order during the week: songs, readings, countdowns, announcements. <em>Check service</em> lists what would go wrong before Sunday does.</p>
       <figure class="taped">
         <span class="tape top" aria-hidden="true"></span>
-        <img src="img/panel-service.webp" width="600" height="520" loading="lazy" alt="The Service tab for Sunday Morning: a five minute countdown, then the Worship section with Holy, Holy, Holy and Amazing Grace, which is marked Live. Each item shows its start time.">
+        <img src="img/panel-service.827158ff.webp" width="600" height="520" loading="lazy" alt="The Service tab for Sunday Morning: a five minute countdown, then the Worship section with Holy, Holy, Holy and Amazing Grace, which is marked Live. Each item shows its start time.">
         <figcaption>Sunday's order, each item with its time.</figcaption>
       </figure>
     </div>
@@ -199,5 +519,52 @@ The hour I first believed!</p>
 </footer>
 
 </div>
+<script>
+// Slide demo: the live verse on the hymn sheet and, under the tracing paper, the one that goes up next.
+const VERSES = [
+  'Amazing grace, how sweet the sound,\nThat saved a wretch like me!\nI once was lost, but now am found,\nWas blind, but now I see.',
+  "'Twas grace that taught my heart to fear,\nAnd grace my fears relieved;\nHow precious did that grace appear\nThe hour I first believed!",
+  "Through many dangers, toils and snares,\nI have already come;\n'Tis grace hath brought me safe thus far,\nAnd grace will lead me home.",
+  'The Lord has promised good to me,\nHis word my hope secures;\nHe will my shield and portion be\nAs long as life endures.',
+  "When we've been there ten thousand years,\nBright shining as the sun,\nWe've no less days to sing God's praise\nThan when we first begun.",
+];
+const demo = document.getElementById('demo');
+const live = document.getElementById('live');
+const next = document.getElementById('next');
+const cover = next.parentElement;
+const count = document.getElementById('count');
+const prev = document.getElementById('prev');
+const step = document.getElementById('step');
+let at = 0;
+
+function show(to) {
+  if (to < 0 || to >= VERSES.length || to === at) return;
+  at = to;
+  live.textContent = VERSES[at];
+  next.textContent = VERSES[at + 1] ?? 'Nothing next';
+  cover.classList.toggle('empty', at + 1 === VERSES.length);
+  count.textContent = `${at + 1} / ${VERSES.length}`;
+  // A disabled button drops focus to the page, and the arrow keys would stop working: hand it to the sheet.
+  const held = document.activeElement;
+  prev.disabled = at === 0;
+  step.disabled = at === VERSES.length - 1;
+  if (held?.disabled) demo.focus();
+  for (const piece of [live, next, cover]) {
+    piece.classList.remove('put');
+    void piece.offsetWidth; // restart the animation
+    piece.classList.add('put');
+  }
+}
+
+prev.addEventListener('click', () => show(at - 1));
+step.addEventListener('click', () => show(at + 1));
+// The arrow keys work on the sheet and on its two buttons.
+demo.closest('section').addEventListener('keydown', (e) => {
+  const move = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+  if (!move) return;
+  e.preventDefault();
+  show(at + move);
+});
+</script>
 </body>
 </html>

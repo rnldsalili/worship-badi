@@ -89,7 +89,7 @@ The landing page still says Linux is coming soon, and it is deployed by hand, on
 
 - `site/public/index.html`: the hero's `Free for Mac and Windows. Linux is coming soon.` becomes `Free for Mac, Windows and Linux.`; the `description` and `og:description` metas' `for Mac and Windows` become `for Mac, Windows and Linux`; the `og:image:alt` text's `For Mac and Windows.` follows the banner below.
 - The install section's *Download it* step adds `a .deb for Debian 12, Ubuntu 22.04 or Linux Mint 21 and later, or a .tar.gz for other Linux systems`, and *Install it* adds `On Linux, open the .deb, or run install.sh from the .tar.gz.`
-- The link-preview banner (`site/public/img/social-banner.png`, [development](../../../docs/agents/development.md#landing-page)) says "For Mac and Windows": redraw it in Penpot as "For Mac, Windows and Linux", re-export it, and update the note in `development.md`'s *Landing page* that names its text, and the line there that says the page states "Linux as coming soon".
+- The link-preview banner (`site/public/img/social-banner.<hash>.png`, [development](../../../docs/agents/development.md#landing-page)) says "For Mac and Windows": redraw it in Penpot as "For Mac, Windows and Linux", re-export it over the old file, run `python3 -I site/assets.py` to rename it, and update the note in `development.md`'s *Landing page* that names its text, and the line there that says the page states "Linux as coming soon".
 - `PRODUCT.md`'s systems line gains Linux with its minimums.
 
 Then deploy only when the user says so.
