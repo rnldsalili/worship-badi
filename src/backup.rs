@@ -8,7 +8,7 @@ use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OpenFlags};
 use std::ffi::OsStr;
 use std::fs::File;
-use std::io::{BufReader, BufWriter, ErrorKind, Read as _};
+use std::io::{BufReader, BufWriter, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
@@ -92,6 +92,25 @@ pub fn library_dir(db: &Db) -> PathBuf {
 const STORED: &[&str] =
     &["mp4", "m4v", "mov", "m4a", "mp3", "aac", "wav", "aif", "aiff", "jpg", "jpeg", "png", "gif", "heic", "webp", "pdf", "zip"];
 
+/// Bytes moved at a time in and out of zips: `io::copy`'s 8 KiB made a syscall pair per 8 KiB of video.
+const BUFFER: usize = 1 << 20;
+
+/// `io::copy` through a buffer of up to `BUFFER`, no bigger than `len` (the expected size) needs.
+fn copy(from: &mut impl Read, to: &mut impl Write, len: u64) -> std::io::Result<u64> {
+    let mut buf = vec![0; usize::try_from(len).unwrap_or(BUFFER).clamp(8 << 10, BUFFER)];
+    let mut total = 0;
+    loop {
+        let n = match from.read(&mut buf) {
+            Ok(0) => return Ok(total),
+            Ok(n) => n,
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        to.write_all(&buf[..n])?;
+        total += n as u64;
+    }
+}
+
 /// A zip being written by `zip_to`.
 pub(crate) type ZipOut = ZipWriter<BufWriter<File>>;
 
@@ -101,7 +120,7 @@ pub(crate) type ZipOut = ZipWriter<BufWriter<File>>;
 // shortcut: entries carry no modification time (1980-01-01; dates need the zip crate's `time`
 // feature); add one if people unzip backups by hand and miss the dates.
 pub(crate) fn zip_to(zip: &Path, fill: impl FnOnce(&mut ZipOut) -> Result<()>) -> Result<()> {
-    let mut writer = ZipWriter::new(BufWriter::new(File::create(zip)?));
+    let mut writer = ZipWriter::new(BufWriter::with_capacity(BUFFER, File::create(zip)?));
     fill(&mut writer)?;
     let file = writer.finish()?.into_inner().map_err(|e| e.into_error())?;
     // On disk before the caller renames it into place.
@@ -142,9 +161,9 @@ pub(crate) fn add_file(writer: &mut ZipOut, mut file: File, path: &Path, name: &
         // zip refuses a level on a stored entry.
         false => SimpleFileOptions::default().compression_method(CompressionMethod::Deflated).compression_level(Some(1)),
     };
-    let large = file.metadata()?.len() >= u64::from(u32::MAX);
-    writer.start_file(name, options.large_file(large))?;
-    std::io::copy(&mut file, writer).with_context(|| format!("can't read {}", path.display()))?;
+    let len = file.metadata()?.len();
+    writer.start_file(name, options.large_file(len >= u64::from(u32::MAX)))?;
+    copy(&mut file, writer, len).with_context(|| format!("can't read {}", path.display()))?;
     Ok(())
 }
 
@@ -203,18 +222,24 @@ pub(crate) fn unzip(zip: &Path, into: &Path, max_bytes: u64, max_entries: usize)
     }
     std::fs::create_dir_all(into).with_context(|| format!("can't create {}", into.display()))?;
     let mut left = max_bytes;
+    // The folder made last: folders have their own entries, so a file's is usually that one.
+    let mut made = into.to_path_buf();
     for (i, path) in paths.into_iter().enumerate() {
         let Some((path, is_dir)) = path else { continue };
         if is_dir {
             std::fs::create_dir_all(&path).with_context(|| format!("can't create {}", path.display()))?;
+            made = path;
             continue;
         }
-        if let Some(parent) = path.parent() {
+        if let Some(parent) = path.parent().filter(|p| *p != made) {
             std::fs::create_dir_all(parent).with_context(|| format!("can't create {}", parent.display()))?;
+            made = parent.to_path_buf();
         }
         let mut out = File::create(&path).with_context(|| format!("can't write {}", path.display()))?;
+        let mut entry = archive.by_index(i)?;
+        let size = entry.size();
         // A header can lie about the size: never write past what is left.
-        let written = std::io::copy(&mut archive.by_index(i)?.take(left.saturating_add(1)), &mut out)
+        let written = copy(&mut (&mut entry).take(left.saturating_add(1)), &mut out, size)
             .with_context(|| format!("can't write {}", path.display()))?;
         left = left.checked_sub(written).ok_or_else(too_big)?;
     }
