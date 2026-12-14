@@ -280,9 +280,9 @@ pub struct Operator {
     aspect: Cell<Option<f32>>,
     /// The prefs the slides were built with that change what they say: lines per slide and the CCLI licence.
     slides_built_with: (usize, String),
-    /// A query-only second connection to the library file, opened at the first search, for searches off the main
-    /// thread (`songs::search_library`); None inside for a library without a file (tests).
-    reader: std::cell::OnceCell<Option<Arc<std::sync::Mutex<Db>>>>,
+    /// A query-only second connection to the library file for searches off the main thread
+    /// (`songs::search_library`), opened by the first one there; None inside when it couldn't open.
+    reader: Arc<std::sync::OnceLock<Option<std::sync::Mutex<Db>>>>,
     /// QA channel only (`slow_search/<ms>`): a background search's answer lands no sooner than this after it starts,
     /// so a test can act while one is still running. Zero otherwise.
     pub(crate) qa_slow_search: std::time::Duration,

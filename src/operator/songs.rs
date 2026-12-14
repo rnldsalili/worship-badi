@@ -242,7 +242,8 @@ impl Operator {
     /// Runs `search` on the library's query-only second connection on a background thread, then `done` with its
     /// answer here. The returned task is the search: dropping it drops the answer, so whoever keeps the newest one
     /// never sees an older one land after it. With `now`, or for a library without a file (tests: no second
-    /// connection), both run here at once on the main connection, and there is no task.
+    /// connection), both run here at once on the main connection, and there is no task. So does `search` when the
+    /// second connection won't open, after the background thread tried (once a session).
     fn search_library<T: Send + 'static>(
         &mut self,
         now: bool,
@@ -250,24 +251,32 @@ impl Operator {
         done: impl FnOnce(&mut Self, T, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) -> Option<Task<()>> {
-        let reader = (!now).then(|| self.reader.get_or_init(|| {
-            let reader = self.db.file().map(|file| Db::open_read_only(&file));
-            let reader = reader?.inspect_err(|e| log::error!("can't open the library to search: {e:#}")).ok()?;
-            Some(Arc::new(std::sync::Mutex::new(reader)))
-        }));
-        let Some(reader) = reader.cloned().flatten() else {
+        let Some(file) = self.db.file().filter(|_| !now) else {
             let found = search(&self.db);
             done(self, found, cx);
             return None;
         };
-        let found = cx.background_spawn(async move { search(&reader.lock().unwrap_or_else(|e| e.into_inner())) });
+        let reader = self.reader.clone();
+        let found = cx.background_spawn(async move {
+            let reader = reader.get_or_init(|| {
+                let reader = Db::open_read_only(&file);
+                reader.inspect_err(|e| log::error!("can't open the library to search: {e:#}")).ok().map(std::sync::Mutex::new)
+            });
+            match reader {
+                Some(reader) => Ok(search(&reader.lock().unwrap_or_else(|e| e.into_inner()))),
+                None => Err(search),
+            }
+        });
         let slow = self.qa_slow_search;
         Some(cx.spawn(async move |this, cx| {
             let found = found.await;
             if !slow.is_zero() {
                 cx.background_executor().timer(slow).await;
             }
-            _ = this.update(cx, |this, cx| done(this, found, cx));
+            _ = this.update(cx, |this, cx| {
+                let found = found.unwrap_or_else(|search| search(&this.db));
+                done(this, found, cx)
+            });
         }))
     }
 
