@@ -726,4 +726,18 @@ mod tests {
         let old = convert(&mut Converter::new(48_000, AudioFormat::default()), &mono);
         assert_eq!(batches.concat(), old);
     }
+
+    /// 44.1 kHz in 512-frame buffers: the step is not whole and no batch ends on 1,600, so samples carry over
+    /// from one buffer and one batch to the next. All but the unsent last batch match the kit's path.
+    #[test]
+    fn batches_carry_samples_across_buffers() {
+        let frames: Vec<f32> = (0..88_200).map(|i| ((i / 2) as f32 * 0.05).sin() * if i % 2 == 0 { 0.9 } else { 0.3 }).collect();
+        let mut batcher = Batcher::new(44_100, 2, AudioFormat::default());
+        let sent = frames.chunks(1_024).filter_map(|buffer| batcher.push(buffer)).collect::<Vec<_>>().concat();
+        let mono: Vec<f32> = frames.chunks(2).map(|f| (f[0] + f[1]) / 2.).collect();
+        let mut kit = Converter::new(44_100, AudioFormat::default());
+        let old: Vec<i16> = mono.chunks(512).flat_map(|buffer| convert(&mut kit, buffer)).collect();
+        assert!(sent.len() > 14_000 && sent.len() < old.len(), "{} of {}", sent.len(), old.len());
+        assert_eq!(sent, old[..sent.len()]);
+    }
 }
