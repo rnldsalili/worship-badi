@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import signal
 import sqlite3
@@ -622,9 +623,10 @@ class App:
         capture(window, out)
         if sys.platform == 'darwin' and not full and png_size(out)[0] > window['w'] > 0:
             run(['sips', '--resampleWidth', str(int(window['w'])), str(out)])
-        stale = window.get('hidden') and (
+        # Output and stage windows went on drawing while covered whenever it was tried; the others show their last frame.
+        stale = which in ('operator', 'settings') and window.get('hidden') and (
             f'{window["hidden"]}: macOS does not redraw a covered window, so this may show an earlier moment '
-            '(outputs and the stage usually still draw); for a true picture `stop`, then `start --front`'
+            'for a true picture `stop`, then `start --front`'
         )
         return out, stale or None
 
@@ -766,6 +768,12 @@ def seed_service(app: App) -> None:
     app.send(f'import/{path}', wait={'service_items': len(items) - 2})
 
 
+def seed_overlay(app: App) -> None:
+    media = app.dir / 'media'
+    media.mkdir(parents=True, exist_ok=True)
+    (media / 'QA Overlay.png').write_bytes(png(32, 32, (255, 255, 255)))
+
+
 # name -> (settings written before the launch, what to do once the app is ready)
 SEEDS: dict = {
     'window': ({'outputs': WINDOW_OUTPUT}, None),
@@ -773,8 +781,9 @@ SEEDS: dict = {
     'bible': (None, seed_bible),
     'service': (None, seed_service),
     'logo': ({'logo_theme': '1'}, None),
+    'overlay': ({'overlay': json.dumps({'image': 'QA Overlay.png'})}, seed_overlay),
 }
-SEED_SETS = {'all': ['window', 'logo', 'songs', 'bible', 'service']}
+SEED_SETS = {'all': ['window', 'logo', 'overlay', 'songs', 'bible', 'service']}
 
 
 
@@ -1073,10 +1082,23 @@ def s_quit_clean(t: Run) -> None:
     t.check(not (app.dir / 'crash.log').exists(), 'crash.log exists')
 
 
+def s_overlay_clear_bg(t: Run) -> None:
+    """The corner overlay and Clear background toggle on and off without changing the live slide's text."""
+    t.start('songs,overlay')
+    t.do('song/Amazing Grace', 'next', live_ix=0, text=VERSE[0], overlay=False, hide_background=False)
+    t.do('overlay', overlay=True, hide_background=False, live_ix=0, text=VERSE[0])
+    t.do('action/operator::ToggleOverlay', overlay=False, hide_background=False, live_ix=0, text=VERSE[0])
+    t.do('action/operator::ToggleClearBackground', hide_background=True, overlay=False, live_ix=0, text=VERSE[0])
+    t.do('overlay', overlay=True, hide_background=True, live_ix=0, text=VERSE[0])
+    t.do('next', live_ix=1, text=VERSE[1], overlay=True, hide_background=True)
+    t.do('action/operator::ToggleClearBackground', hide_background=False, overlay=True, live_ix=1, text=VERSE[1])
+    t.do('overlay', overlay=False, hide_background=False, live_ix=1, text=VERSE[1])
+
+
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
     s_song_slides, s_slide_keys, s_black_clear, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
     s_output_window, s_stage_display, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
-    s_package_import, s_restart, s_bad_command, s_quit_clean,
+    s_overlay_clear_bg, s_package_import, s_restart, s_bad_command, s_quit_clean,
 )}
 
 
@@ -1354,6 +1376,8 @@ def selftest() -> int:
     args = parser().parse_args(['send', 'output', '--wait', 'outputs_open=1', 'tab=songs', '--timeout', '5', '--wait', 'songs=3'])
     assert (args.lines, args.wait, args.timeout) == (['output'], ['outputs_open=1', 'tab=songs', 'songs=3'], 5)
     assert parser().parse_args(['send', 'next']).wait == [] and parser().parse_args(['wait', 'a=1', 'b=2', '--timeout', '3']).timeout == 3
+    assert action_names(['actions!(operator, [NextSlide, // forward\n  ToggleBlack]);', 'actions!(settings,[ShowSettings])']) == \
+        ['operator::NextSlide', 'operator::ToggleBlack', 'settings::ShowSettings']
     args = parser().parse_args(['e2e', '--only', 'palette', 'restart', '--json'])
     assert args.only == ['palette', 'restart'] and args.json and not args.release
     assert parser().parse_args(['shot']).window == 'operator' and parser().parse_args(['state']).fields == []
@@ -1435,7 +1459,21 @@ def cmd_stop(args) -> int:
 
 def cmd_e2e(args) -> int:
     started = time.monotonic()
-    return report('e2e', suite_e2e(args.only, args.release, args.keep), args.json, time.monotonic() - started)
+    only = [name for names in args.only or [] for name in names.split(',') if name]  # `a b` and `a,b` both
+    return report('e2e', suite_e2e(only, args.release, args.keep), args.json, time.monotonic() - started)
+
+
+def action_names(sources: list[str]) -> list[str]:
+    """Every `namespace::Name` the `actions!(namespace, [Name, …])` lists in the sources declare."""
+    return sorted(f'{ns}::{name}' for text in sources
+                  for ns, body in re.findall(r'actions!\(\s*(\w+)\s*,\s*\[(.*?)\]', text, re.S)
+                  for name in re.findall(r'\b[A-Z]\w*', re.sub(r'//.*', '', body)))
+
+
+def cmd_actions(args) -> int:
+    names = action_names([p.read_text(encoding='utf-8', errors='replace') for p in (ROOT / 'src').rglob('*.rs')])
+    print(' '.join(n for n in names if args.text.lower() in n.lower()) or f'no action named like {args.text!r}')
+    return 0
 
 
 def cmd_measure(args) -> int:
@@ -1484,6 +1522,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument('--json', action='store_true', help='one JSON object instead')
     p = command('measure', cmd_measure, session=False, help='startup, idle CPU and memory, transition pacing, binary size (release build)')
     p.add_argument('--json', action='store_true', help='one JSON object instead')
+    p = command('actions', cmd_actions, session=False, help='the names `action/<name>` takes, read from src/')
+    p.add_argument('text', nargs='?', default='', help='only names containing this')
     command('selftest', lambda args: selftest(), session=False, help='check the driver\'s own logic: no app, under 2 s')
     return parser
 

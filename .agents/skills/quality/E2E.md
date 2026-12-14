@@ -22,7 +22,7 @@ qa stop                                  # exit code, new errors.log/crash.log l
 | `state [FIELD…]`, `wait FIELD=VALUE… [--timeout S]` | Read, or wait without sending (10 s unless `--timeout`) |
 | `shot [operator\|output\|stage\|settings] [--out PNG] [--title TEXT] [--full]` | One window's picture, at one pixel per point unless `--full` |
 | `stop [--keep]` | `quit`; kills only if it will not go, and only the process `start` made (a session whose app is already gone, after a crash or a restart, is reported as ended and cleared). Exit 1 and the scratch folder kept when the exit code isn't 0 or the logs gained lines |
-| `e2e [--only NAME…] [--release] [--keep] [--json]` | The scripted suite. Ends `QA e2e: PASS 19/19 in 14s`; exit 0, 1 (a scenario failed), 2 (could not run) |
+| `e2e [--only NAME…] [--release] [--keep] [--json]` | The scripted suite (names separated by spaces or commas). Ends `QA e2e: PASS 20/20 in 14s`; exit 0, 1 (a scenario failed), 2 (could not run) |
 | `measure [--json]` | Release build: startup, idle CPU, memory and draws, transition pacing, binary size |
 | `selftest` | The driver's own logic, no app, under 2 s |
 
@@ -37,16 +37,17 @@ Every command but the last three takes `--session NAME`, so several apps can run
 | `service` | The open service *QA Service*: 1 *Amazing Grace*, 2 *Bilingual Hymn* (with a translation), 3 *Welcome* (custom, 2 slides), 4 *QA Picture* (an image), under two headers |
 | `window` | The output is an ordinary window titled *QA Output*, so `output` opens one without a second display |
 | `logo` | A logo theme, so `logo` has something to show |
+| `overlay` | A corner overlay image, so `overlay` has something to show |
 
 ## State worth knowing
 
-`live_ix` and `text` (what the audience sees), `cue_ix` (what `next` shows first), `item_title`/`item`/`slides` (the loaded item), `live_item`, `caption` (a passage's reference), `second_text`, `black`, `cleared`, `locked`, `message`, `media`, `tab`, `outputs_open`, `stage_open`, `settings_open`, `key_window`, `bad`/`last_bad`. The whole table: [src/qa.rs](../../../src/qa.rs). `send` hides `seq` and the frame counters (`output_renders`, `transition_*`); `state` shows them.
+`live_ix` and `text` (the live slide; the audience sees it unless `black`, `cleared`, `logo` or `test_pattern` says otherwise), `cue_ix` (what `next` shows first), `item_title`/`item`/`slides` (the loaded item), `live_item`, `caption` (a passage's reference), `second_text`, `black`, `cleared`, `locked`, `message`, `media`, `tab`, `outputs_open`, `stage_open`, `settings_open`, `key_window`, `bad`/`last_bad`. The whole table: [src/qa.rs](../../../src/qa.rs). `send` hides `seq` and the frame counters (`output_renders`, `transition_*`); `state` shows them.
 
 ## What has no command
 
 - `key/<keystrokes>` presses keys in the key window: `key/secondary-k` (the palette; `secondary-` is ⌘ or Ctrl), `key/enter`, `key/escape`. Bindings: `bind_keys` in [src/operator/mod.rs](../../../src/operator/mod.rs) and its neighbours.
 - `type/<text>` types into the focused field, or as the slide keys when none is (`type/c` chorus, `type/2` verse 2, `type/.` Black, `type/l` logo).
-- `action/<name>` dispatches a GPUI action: `action/operator::ToggleStage`, `action/settings::ShowSettings`. Names: the `actions!` lists in `src/`.
+- `action/<name>` dispatches a GPUI action: `action/operator::ToggleStage`, `action/settings::ShowSettings`. `app.py actions [TEXT]` lists every name (`actions pattern` finds `operator::ShowTestPattern`). The URL commands (`next`, `clearall`, `overlay`, `song/…`) are `UrlCommand` in [src/command_url.rs](../../../src/command_url.rs).
 - `window/settings` (or `output`, `stage`, `operator`) picks the window the three above go to; it is bad when that window isn't open.
 - A dialog is driven by its keys: `key/secondary-j`, `type/the message`, `key/enter` shows an audience message; `message/hide` hides it.
 
@@ -62,7 +63,7 @@ The app does not ask to come forward: on macOS it starts **behind** your user's 
 
 ## Add a scenario
 
-In [app.py](app.py): write `def s_<name>(t: Run)` with a one-line docstring and add it to `SCENARIOS`. `t.start('songs,window')` gives a fresh app; `t.do('line', …, wait={…}, field=value, …)` sends, waits and asserts the fields; `t.expect(field=value)` asserts without sending; `t.check(ok, 'what is wrong')` for anything else; `t.expected_log = ['piece of the line']` for an `errors.log` line the scenario causes on purpose (any other new line fails it). Assert after every step, on state only. The runner stops the app and checks exit code 0. Run it alone with `e2e --only <name>`.
+In [app.py](app.py), beside the other `s_` functions (search `SCENARIOS =`): write `def s_<name>(t: Run)` with a one-line docstring and add it to `SCENARIOS`. A setting or file that must exist before the app starts (an overlay image, a logo theme) is a seed: add it to `SEEDS` as the existing ones are, and to the table above. `t.start('songs,window')` gives a fresh app; `t.do('line', …, wait={…}, field=value, …)` sends, waits and asserts the fields; `t.expect(field=value)` asserts without sending; `t.check(ok, 'what is wrong')` for anything else; `t.expected_log = ['piece of the line']` for an `errors.log` line the scenario causes on purpose (any other new line fails it). Assert after every step, on state only. The runner stops the app and checks exit code 0. Run it alone with `e2e --only <name>`.
 
 ## Traps
 
