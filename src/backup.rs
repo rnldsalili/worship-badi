@@ -1539,6 +1539,7 @@ mod tests {
     }
 
     /// Every object the zips in `folder` list, sorted.
+    #[cfg(unix)]
     fn listed(folder: &Path) -> Vec<String> {
         let lists = zip_lists(folder).unwrap().into_iter().filter_map(|(_, l)| l.unwrap());
         let mut objects: Vec<String> = lists.flat_map(|l| l.files).map(|f| f.object).collect();
