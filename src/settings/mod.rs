@@ -293,6 +293,11 @@ pub struct SettingsView {
     overlay: Option<Entity<overlay::OverlayGroup>>,
     /// Settings → Sermon Listener → Captions, made when first shown.
     captions: Option<Entity<captions::CaptionsGroup>>,
+    /// The `appearance`, `i18n::SETTING` and `LOCALE_SETTING` settings, read once, not at every render;
+    /// only this window changes them.
+    appearance: Appearance,
+    ui_language: String,
+    listener_locale: String,
     /// Made on first render, when the view's own handle exists.
     _subscriptions: Vec<Subscription>,
 }
@@ -363,6 +368,10 @@ impl SettingsView {
             themes: None,
             overlay: None,
             captions: None,
+            appearance: Appearance::load(cx),
+            ui_language: library(cx).0.setting(i18n::SETTING).ok().flatten().unwrap_or_default(),
+            listener_locale: library(cx).0.setting(LOCALE_SETTING).ok().flatten().filter(|s| !s.is_empty())
+                .unwrap_or_else(|| DEFAULT_LOCALE.to_string()),
             _subscriptions: subscriptions,
         };
         this.show(section, window, cx);
@@ -433,6 +442,7 @@ impl SettingsView {
 
     fn set_appearance(&mut self, appearance: Appearance, window: &mut Window, cx: &mut Context<Self>) {
         if report(library(cx).0.set_setting("appearance", appearance.key()), window, cx).is_some() {
+            self.appearance = appearance;
             apply_appearance(Some(window), cx);
         }
         cx.notify();
@@ -440,6 +450,7 @@ impl SettingsView {
 
     fn set_language(&mut self, code: &str, window: &mut Window, cx: &mut Context<Self>) {
         if report(library(cx).0.set_setting(i18n::SETTING, code), window, cx).is_some() {
+            self.ui_language = code.to_string();
             i18n::apply(cx);
         }
     }
@@ -447,8 +458,7 @@ impl SettingsView {
     /// Settings → General's app language: System (the Mac's), or one of `i18n::LANGUAGES`, each
     /// named in itself so anyone can find their own.
     fn render_language_picker(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let saved = library(cx).0.setting(i18n::SETTING).ok().flatten().unwrap_or_default();
-        let chosen = i18n::LANGUAGES.iter().map(|l| l.0).find(|code| *code == saved).unwrap_or_default();
+        let chosen = i18n::LANGUAGES.iter().map(|l| l.0).find(|code| *code == self.ui_language).unwrap_or_default();
         let system: SharedString = t!("System (%{language})", language = i18n::name(i18n::system_language())).into();
         let entity = cx.entity().downgrade();
         Button::new("ui-language")
@@ -510,8 +520,7 @@ impl SettingsView {
     /// Settings → Sermon Listener's language: only languages this Mac recognizes on the
     /// device, so audio never leaves it.
     fn render_listener_language(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let saved = library(cx).0.setting(LOCALE_SETTING).ok().flatten().filter(|s| !s.is_empty());
-        let saved = saved.unwrap_or_else(|| DEFAULT_LOCALE.to_string());
+        let saved = self.listener_locale.clone();
         let entity = cx.entity().downgrade();
         Button::new("listener-language")
             .small()
@@ -530,8 +539,10 @@ impl SettingsView {
                     let (tag, entity) = (locale.tag().to_string(), entity.clone());
                     let checked = tag.replace('_', "-").eq_ignore_ascii_case(&saved);
                     menu.item(PopupMenuItem::new(locale.name().clone()).checked(checked).on_click(move |_, window, cx| {
-                        _ = entity.update(cx, |_, cx| {
-                            report(library(cx).0.set_setting(LOCALE_SETTING, &tag), window, cx);
+                        _ = entity.update(cx, |this, cx| {
+                            if report(library(cx).0.set_setting(LOCALE_SETTING, &tag), window, cx).is_some() {
+                                this.listener_locale = tag.clone();
+                            }
                             cx.notify();
                         });
                     }))
@@ -540,7 +551,7 @@ impl SettingsView {
     }
 
     fn render_general(&self, cx: &mut Context<Self>) -> AnyElement {
-        let appearance = Appearance::load(cx);
+        let appearance = self.appearance;
         let language = self.render_language_picker(cx);
         let tabs = TabBar::new("appearance")
             .segmented()
