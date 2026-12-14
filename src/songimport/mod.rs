@@ -80,7 +80,7 @@ fn wanted(path: &Path) -> bool {
 /// or one whose problem the import explains) or a ProPresenter 7, PowerPoint or Word file.
 pub fn takes(path: &Path) -> bool {
     let ext = extension(&path.to_string_lossy());
-    path.is_dir() || databases::kind(path).is_some() || matches!(ext.as_str(), "pro" | "pptx" | "docx")
+    matches!(ext.as_str(), "pro" | "pptx" | "docx") || path.is_dir() || databases::kind(path).is_some()
 }
 
 /// A PowerPoint or Word file, by name.
