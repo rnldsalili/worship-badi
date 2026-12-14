@@ -42,6 +42,8 @@ Several output windows show the one shared `Live`: the audience projector, an ov
 - `sync_output` runs `output_fix` per display output. Lost: close and wait; the first output also turns Black. Back (its chosen display, or with none chosen a free non-operator display): reopen; the first output stays Black. Never un-black automatically.
 - `outputs_changed` (every `Prefs` change and unlocking): reopens only outputs whose `Layout` (target, on/off, transparent window, sound) changed, if outputs are showing; any other change (name, look's theme or layers) only redraws. While the output lock is on it waits for unlocking.
 - A window that finishes opening after its output changed or was hidden closes itself: each opening makes a new `Entity<Live>`, compared on arrival.
+- While any output window is open on a display, the displays and the computer don't idle to sleep: outputs share one `platform::DisplayAwake` (`display_awake`), dropped with the last and at quit. macOS: an `NSProcessInfo` activity, seen in `pmset -g assertions` as "An output is showing". Windows: `SetThreadExecutionState` (compiled, never run). Linux: none yet (`shortcut:`; GPUI's portal inhibits only suspend, and the app has no D-Bus client). Capture windows don't hold it.
+- macOS `cover_screen` and `borderless` change the style mask on the next run-loop turn (`later`): inside the update that opens the window, AppKit's resize callback found GPUI borrowed ("RefCell already borrowed") and the resize was lost.
 
 ## Placed by hand (GNOME and X11)
 

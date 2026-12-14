@@ -49,7 +49,7 @@ objc2-core-foundation = { version = "0.3.2", default-features = false, features 
 # Already in the tree via objc2-av-foundation: a window tweak waits for the next run loop turn (src/platform/macos.rs `later`).
 block2 = "0.6.2"
 objc2-core-video = { version = "0.3.2", default-features = false, features = ["std", "CVBuffer", "CVImageBuffer", "CVPixelBuffer"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSDate", "NSDateFormatter", "NSBundle", "NSDictionary", "NSError", "NSFormatter", "NSLocale", "NSString", "NSTimeZone", "NSURL", "NSValue"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSDate", "NSDateFormatter", "NSBundle", "NSDictionary", "NSError", "NSFormatter", "NSLocale", "NSProcessInfo", "NSString", "NSTimeZone", "NSURL", "NSValue"] }
 # Already in the tree via GPUI; print hand-outs (src/operator/print/): Core Text sets the text, a CGPDFContext writes it.
 # The media bin (src/media.rs) draws PDF pages into a bitmap context.
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGAffineTransform", "CGBitmapContext", "CGColor", "CGColorSpace", "CGContext", "CGImage", "CGPDFContext", "CGPDFDocument", "CGPDFPage", "CGPath"] }
@@ -57,12 +57,13 @@ objc2-core-text = { version = "0.3.2", default-features = false, features = ["st
 
 # Already in the tree via GPUI's Windows backend (same version); src/platform/windows.rs formats
 # dates and times with the Win32 locale and time zone APIs and reads the OS version; its named pipe keeps one
-# running copy per library (Pipes, FileSystem, Security for the pipe; RemoteDesktop, WindowsAndMessaging for the handover).
+# running copy per library (Pipes, FileSystem, Security for the pipe; RemoteDesktop, WindowsAndMessaging for the handover);
+# Power keeps the display awake while an output shows.
 # src/video_windows.rs plays video with Media Foundation and Direct3D 11 (mfplat.dll is loaded at run time, not
 # linked); tests/video.rs pumps window messages.
 [target.'cfg(target_os = "windows")'.dependencies]
 # Data_Pdf, Storage_Streams and UI: the media bin's PDF pages through Windows.Data.Pdf (render_pdf).
-windows = { version = "0.62.2", features = ["Wdk_System_SystemServices", "Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_RemoteDesktop", "Win32_System_SystemInformation", "Win32_System_Time", "Win32_UI_WindowsAndMessaging", "Data_Pdf", "Storage_Streams", "UI", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D10", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Media", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_UI_Shell_PropertiesSystem", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_Shell"] }
+windows = { version = "0.62.2", features = ["Wdk_System_SystemServices", "Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_Power", "Win32_System_RemoteDesktop", "Win32_System_SystemInformation", "Win32_System_Time", "Win32_UI_WindowsAndMessaging", "Data_Pdf", "Storage_Streams", "UI", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D10", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Media", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_UI_Shell_PropertiesSystem", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_Shell"] }
 # The `implement` macro (src/video_windows.rs's media engine callback) names this crate.
 windows-core = "0.62.2"
 # Already in the tree via GPUI: the HWND behind a GPUI window, for the output and capture window tweaks

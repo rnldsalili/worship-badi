@@ -8,7 +8,8 @@ use crate::outputs::{self, Backdrop, Target};
 use gpui_kit::component::WindowExt;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::*;
-use std::rc::Rc;
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 /// Lets "reconnected" replace the "disconnected" notice.
@@ -200,6 +201,21 @@ pub(super) async fn give_back_focus(this: &WeakEntity<Operator>, cx: &mut AsyncW
 /// display's rate instead. Idle outputs still draw nothing; the thermal limit stays.
 fn unthrottled() -> WindowOptions {
     WindowOptions { inactive_frame_interval: None, low_power_frame_interval: None, ..Default::default() }
+}
+
+/// Held by each output window open on a display, for as long as it is open: the displays stay awake while any is
+/// (one `platform::DisplayAwake` for them all).
+fn display_awake() -> Rc<crate::platform::DisplayAwake> {
+    thread_local! {
+        static AWAKE: RefCell<Weak<crate::platform::DisplayAwake>> = const { RefCell::new(Weak::new()) };
+    }
+    AWAKE.with_borrow_mut(|held| {
+        held.upgrade().unwrap_or_else(|| {
+            let awake = Rc::new(crate::platform::DisplayAwake::new());
+            *held = Rc::downgrade(&awake);
+            awake
+        })
+    })
 }
 
 /// Whether an output showing `live` may still be moving `since` it last changed: during the longest fade a change
@@ -518,10 +534,15 @@ impl Operator {
                 crate::platform::keep_aspect(window);
                 crate::platform::keep_drawing(window, cx, &live, |live, since, cx| moving(live, since, cx.reduce_motion()));
             }
-            cx.new(|cx| {
+            let view = cx.new(|cx| {
                 let view = OutputView::new(live, sound, clear, cx);
                 if by_hand { view.placed_by_hand(ByHand::new(to, operator, sync, window, cx)) } else { view }
-            })
+            });
+            if !capture {
+                let awake = display_awake();
+                cx.observe_release(&view, move |_, _| drop(awake)).detach();
+            }
+            view
         });
         cx.spawn_in(window, async move |this, cx| {
             let handle = task.await;
@@ -639,6 +660,15 @@ mod tests {
     use crate::theme::Theme;
     use std::sync::Arc;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn outputs_on_displays_share_one_hold_on_the_display_and_let_go_with_the_last() {
+        let (first, second) = (super::display_awake(), super::display_awake());
+        assert!(std::rc::Rc::ptr_eq(&first, &second));
+        let held = std::rc::Rc::downgrade(&first);
+        drop((first, second));
+        assert!(held.upgrade().is_none(), "the last output closed and the display is still held awake");
+    }
 
     #[test]
     fn a_covered_capture_window_is_drawn_through_a_fade_and_while_a_ticker_scrolls() {

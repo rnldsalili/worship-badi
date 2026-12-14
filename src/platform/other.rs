@@ -131,6 +131,15 @@ pub fn cover_screen(_window: &Window) {}
 
 pub fn keep_aspect(_window: &Window) {}
 
+/// Would keep the display awake while an output shows; nothing here knows how.
+pub struct DisplayAwake;
+
+impl DisplayAwake {
+    pub fn new() -> Self {
+        DisplayAwake
+    }
+}
+
 pub fn keep_drawing<T: 'static>(
     _window: &Window,
     _cx: &mut App,

@@ -9,7 +9,11 @@ use objc2_core_graphics::{
     CGBitmapContextCreate, CGColorSpace, CGContext, CGImageAlphaInfo, CGImageByteOrderInfo, CGPDFBox, CGPDFDocument, CGPDFPage,
     kCGColorSpaceSRGB,
 };
-use objc2_foundation::{NSBundle, NSDate, NSDateFormatter, NSDateFormatterStyle, NSLocale, NSString, NSTimeZone};
+use objc2::runtime::{NSObjectProtocol, ProtocolObject};
+use objc2_foundation::{
+    NSActivityOptions, NSBundle, NSDate, NSDateFormatter, NSDateFormatterStyle, NSLocale, NSProcessInfo, NSString, NSTimeZone,
+    ns_string,
+};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use futures::StreamExt as _;
 use std::cell::Cell;
@@ -341,6 +345,24 @@ pub fn keep_drawing<T: 'static>(
             }
         })
         .detach();
+}
+
+/// Keeps the displays awake, and the Mac from idle sleep, while it lives: an output shows the service, and a slide
+/// can stand still for a whole sermon. Ended when dropped, and by macOS when the app quits.
+pub struct DisplayAwake(Retained<ProtocolObject<dyn NSObjectProtocol>>);
+
+impl DisplayAwake {
+    pub fn new() -> Self {
+        let options = NSActivityOptions::IdleDisplaySleepDisabled | NSActivityOptions::IdleSystemSleepDisabled;
+        DisplayAwake(NSProcessInfo::processInfo().beginActivityWithOptions_reason(options, ns_string!("An output is showing")))
+    }
+}
+
+impl Drop for DisplayAwake {
+    fn drop(&mut self) {
+        // SAFETY: the activity `new` began, ended once.
+        unsafe { NSProcessInfo::processInfo().endActivity(&self.0) };
+    }
 }
 
 /// Drops the hidden title bar GPUI gives a window opened without one (see `cover_screen`). `size` is

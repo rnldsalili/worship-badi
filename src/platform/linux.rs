@@ -842,6 +842,18 @@ pub fn cover_screen(_window: &Window) {}
 pub fn keep_aspect(_window: &Window) {}
 
 /// GPUI draws when the compositor asks, which it may stop doing while the window is hidden.
+/// Would keep the display awake while an output shows; does nothing yet. The session's idle inhibit needs either a
+/// D-Bus client of the app's own (GPUI's portal call inhibits only suspend, not the screen blanking) or Wayland's
+/// idle-inhibit protocol on GPUI's own connection and surface, neither of which the app has.
+/// shortcut: a static slide may blank the projector on Linux; upgrade once the app talks D-Bus (the portal's Idle flag).
+pub struct DisplayAwake;
+
+impl DisplayAwake {
+    pub fn new() -> Self {
+        DisplayAwake
+    }
+}
+
 pub fn keep_drawing<T: 'static>(
     _window: &Window,
     _cx: &mut App,
