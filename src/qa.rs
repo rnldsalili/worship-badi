@@ -4,7 +4,10 @@
 //! With it on, the app does not bring itself to the front at launch (`main`), so a suite can run while someone
 //! works on the same machine, unless `WORSHIP_BADI_QA_FRONT` is set (to anything). Commands, keys and the state
 //! work either way; but macOS stops drawing a window another app's window covers (output and stage windows
-//! went on drawing when tried), so a screenshot of the operator window needs the app in front.
+//! went on drawing when tried), so a screenshot of the operator window needs the app in front. Whether a new
+//! window takes the keyboard anyway is the desktop's choice: seen not to on macOS, not yet tried elsewhere.
+//! With it on, the app also starts no automatic backups (`main`): a driven library may be a copy of a real one,
+//! still naming its owner's backup folder.
 //!
 //! # Commands in: `<folder>/commands.txt`
 //!
@@ -56,7 +59,7 @@
 //! | `item_title`, `item`, `slides` | The item in the slide list: its title, its number in the service as `item/<n>` counts (null when it came from Songs, Bible or Media), how many slides it has |
 //! | `cue_ix`, `live_ix` | The slide `next` shows first, and the slide on the output, counted from 0; null for none |
 //! | `live_item`, `live_item_title` | The service item whose slide went to the output last: its number and row label, or null |
-//! | `service_items`, `songs` | Numbered items in the open service; songs listed in the Songs tab (under its search) |
+//! | `service_items`, `songs`, `bibles` | Numbered items in the open service; songs listed in the Songs tab (under its search); Bibles in the library (an import adds one when it has finished) |
 //! | `text`, `second_text`, `caption`, `footer` | The live slide: its lines, its second-language lines (null when it has none), the reference under it, the copyright line |
 //! | `black`, `cleared`, `logo`, `quick_text`, `test_pattern`, `locked` | Black, text cleared (Esc), the logo screen, a quick text, the test pattern, the output lock |
 //! | `theme_id`, `theme_name`, `media` | The live slide's theme; the live media file's path, or null |
@@ -69,6 +72,7 @@ use crate::operator::Operator;
 use gpui_kit::*;
 use std::io::{BufRead as _, Seek as _};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// How often the commands are read and the state compared.
@@ -89,7 +93,16 @@ pub fn from_env() -> Option<Qa> {
         eprintln!("WORSHIP_BADI_QA is not a folder, so the QA channel is off: {}", dir.display());
         return None;
     }
-    Some(Qa { dir, started: Instant::now(), front: std::env::var_os("WORSHIP_BADI_QA_FRONT").is_some() })
+    let front = std::env::var_os("WORSHIP_BADI_QA_FRONT").is_some();
+    BEHIND.store(!front, Ordering::Relaxed);
+    Some(Qa { dir, started: Instant::now(), front })
+}
+
+static BEHIND: AtomicBool = AtomicBool::new(false);
+
+/// The channel is on and the app stays behind its user's windows: nothing of the app may ask for the keyboard.
+pub fn behind() -> bool {
+    BEHIND.load(Ordering::Relaxed)
 }
 
 impl Qa {
@@ -364,6 +377,7 @@ pub struct State {
     pub live_item_title: Option<String>,
     pub service_items: usize,
     pub songs: usize,
+    pub bibles: usize,
     pub text: String,
     pub second_text: Option<String>,
     pub caption: String,
@@ -532,7 +546,8 @@ mod tests {
         keys.sort_unstable();
         let mut expected = [
             "seq", "bad", "last_bad", "pid", "startup_ms", "key_window", "tab", "item_title", "item", "slides", "cue_ix",
-            "live_ix", "live_item", "live_item_title", "service_items", "songs", "text", "second_text", "caption", "footer",
+            "live_ix", "live_item", "live_item_title", "service_items", "songs", "bibles", "text", "second_text", "caption",
+            "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "theme_id", "theme_name", "media", "message",
             "overlay", "hide_background", "captions", "outputs", "outputs_open", "stage_open", "settings_open",
             "output_renders", "transition_frames", "transition_ms", "transition_max_gap_ms",

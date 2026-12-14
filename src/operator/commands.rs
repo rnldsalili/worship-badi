@@ -179,7 +179,7 @@ impl Operator {
         state.live_item = entry(self.live_item).and_then(|ix| numbers[ix]);
         state.live_item_title = entry(self.live_item).map(|ix| self.service[ix].label.to_string());
         state.service_items = numbers.iter().flatten().count();
-        state.songs = self.songs.len();
+        (state.songs, state.bibles) = (self.songs.len(), self.bibles.len());
         (state.cleared, state.locked) = (self.cleared, self.output_locked);
         state.logo = matches!(self.over, Some(controls::Override::Logo(_)));
         state.quick_text = matches!(self.over, Some(controls::Override::QuickText));

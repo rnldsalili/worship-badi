@@ -4,7 +4,7 @@
 Usage, from anywhere in the checkout (`python -I` on Windows); how to use it: E2E.md beside this file.
     python3 -I .agents/skills/quality/app.py start [--release] [--library PATH] [--seed NAMES]
     python3 -I .agents/skills/quality/app.py send LINE [LINE…] [--wait FIELD=VALUE…] [--timeout S]
-    python3 -I .agents/skills/quality/app.py state [FIELD…] | wait FIELD=VALUE… | shot [WINDOW] | stop [--keep]
+    python3 -I .agents/skills/quality/app.py state [FIELD…] | wait FIELD=VALUE… [--timeout S] | shot [WINDOW] | stop [--keep]
     python3 -I .agents/skills/quality/app.py e2e [--only NAME…] | measure | selftest
 Every command but e2e, measure and selftest takes --session NAME. As a library: App, suite_e2e, suite_app.
 """
@@ -28,8 +28,9 @@ from pathlib import Path
 
 # .agents/skills/quality/app.py -> checkout root (also via harness symlinks)
 ROOT = Path(__file__).resolve().parents[3]
+TARGET = ROOT / os.environ.get('CARGO_TARGET_DIR', 'target')  # as qa.py: an absolute CARGO_TARGET_DIR replaces ROOT
 # Session files, scratch folders, the template library and logs: all under cargo's ignored target/.
-HOME = ROOT / 'target' / 'qa' / 'app'
+HOME = TARGET / 'qa' / 'app'
 # Fields that change on their own (frames drawn) or with every line: left out of a diff.
 NOISE = ('seq', 'output_renders', 'transition_frames', 'transition_ms', 'transition_max_gap_ms')
 # Window titles, which `shot` picks by. The driver starts the app in English (`ui_language`).
@@ -54,23 +55,60 @@ def detached() -> dict:
 
 
 def alive(pid: int) -> bool:
+    """Some process has this pid now. Whether it is the one a session started: `born`."""
     if os.name == 'nt':
-        import ctypes  # os.kill(pid, 0) would end the process on Windows
-
-        handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-        if not handle:
-            return False
-        code = ctypes.c_ulong()
-        ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
-        ctypes.windll.kernel32.CloseHandle(handle)
-        return code.value == 259  # STILL_ACTIVE
+        return born(pid) is not None  # os.kill(pid, 0) would end the process on Windows
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
-    except PermissionError:
+    except PermissionError:  # someone else's process
         return True
     return True
+
+
+def born(pid: int) -> str | None:
+    """When process `pid` started, as text that stays the same while it runs; None when no process has that pid
+    (or it has ended and waits for its parent). A pid alone does not name a process: once one ends, the OS gives
+    its number to another, so a pid kept in a file is checked against this before it is waited for or killed."""
+    if os.name == 'nt':
+        import ctypes
+        from ctypes import wintypes
+
+        k = ctypes.WinDLL('kernel32')
+        # Typed: ctypes' default int cuts a 64-bit handle short.
+        k.OpenProcess.restype = wintypes.HANDLE
+        k.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        k.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+        k.GetProcessTimes.argtypes = (wintypes.HANDLE,) + (ctypes.POINTER(wintypes.FILETIME),) * 4
+        k.CloseHandle.argtypes = (wintypes.HANDLE,)
+        handle = k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return None
+        try:
+            code, times = wintypes.DWORD(), [wintypes.FILETIME() for _ in range(4)]
+            if not k.GetExitCodeProcess(handle, ctypes.byref(code)) or code.value != 259:  # STILL_ACTIVE
+                return None
+            if not k.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
+                return None
+            return str(times[0].dwHighDateTime << 32 | times[0].dwLowDateTime)  # created
+        finally:
+            k.CloseHandle(handle)
+    if sys.platform.startswith('linux'):
+        try:
+            # /proc/<pid>/stat after the name: the state, and as its 20th field the start in clock ticks since the boot.
+            stat = Path(f'/proc/{pid}/stat').read_text(encoding='utf-8', errors='replace').rpartition(')')[2].split()
+            boot = Path('/proc/sys/kernel/random/boot_id').read_text(encoding='utf-8').strip()
+            return None if stat[0] == 'Z' else f'{boot} {stat[19]}'
+        except (OSError, IndexError):
+            return None
+    try:  # macOS: `S    Mon Dec 14 10:00:00 2026`, the same text whatever the caller's language and time zone
+        done = subprocess.run(['ps', '-o', 'stat=,lstart=', '-p', str(pid)], capture_output=True, text=True, timeout=10,
+                              env=dict(os.environ, LC_ALL='C', TZ='UTC'))
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    state, _, start = done.stdout.strip().partition(' ')
+    return None if state.startswith('Z') else start.strip() or None
 
 
 def kill(pid: int) -> None:
@@ -90,7 +128,10 @@ def usage(pid: int) -> tuple[float, float]:
     if sys.platform.startswith('linux'):
         # ps there counts CPU in whole seconds. /proc/<pid>/stat after the name: utime and stime are its 12th
         # and 13th numbers (clock ticks), rss its 22nd (pages).
-        stat = Path(f'/proc/{pid}/stat').read_text(encoding='utf-8').rpartition(')')[2].split()
+        try:
+            stat = Path(f'/proc/{pid}/stat').read_text(encoding='utf-8', errors='replace').rpartition(')')[2].split()
+        except OSError:
+            raise QaError(f'process {pid} is gone') from None
         ticks, pages = int(stat[11]) + int(stat[12]), int(stat[21])
         return ticks / os.sysconf('SC_CLK_TCK'), pages * os.sysconf('SC_PAGE_SIZE') / 2**20
     rss, cpu = run(['ps', '-o', 'rss=,time=', '-p', str(pid)]).split()  # macOS: KB, and hundredths of a second
@@ -124,7 +165,7 @@ def windows(pid: int) -> list[dict]:
         return found
     if os.name == 'nt':
         return json.loads(run(['powershell', '-NoProfile', '-Command', WINDOWS_LIST.replace('PID', str(pid))]) or '[]')
-    if shutil.which('hyprctl'):
+    if hyprland():
         clients = json.loads(run(['hyprctl', 'clients', '-j']))
         return [
             {'id': c['address'], 'title': c['title'], 'x': c['at'][0], 'y': c['at'][1], 'w': c['size'][0], 'h': c['size'][1]}
@@ -132,9 +173,14 @@ def windows(pid: int) -> list[dict]:
             if c['pid'] == pid
         ]
     if shutil.which('xdotool'):
-        ids = run(['xdotool', 'search', '--onlyvisible', '--pid', str(pid)]).split()
+        ids = run(['xdotool', 'search', '--onlyvisible', '--pid', str(pid)], ok=(0, 1)).split()  # 1: none matched
         return [{'id': i, 'title': run(['xdotool', 'getwindowname', i]).strip(), 'x': 0, 'y': 0, 'w': 0, 'h': 0} for i in ids]
-    raise QaError('no way to list windows here: needs hyprctl (Hyprland) or xdotool (X11)')
+    raise QaError('no way to list windows here: needs a Hyprland session with hyprctl, or xdotool (X11)')
+
+
+def hyprland() -> bool:
+    """This is a Hyprland session (the tool being installed does not say so) and it can be asked."""
+    return bool(os.environ.get('HYPRLAND_INSTANCE_SIGNATURE') and shutil.which('hyprctl'))
 
 
 def capture(window: dict, out: Path) -> None:
@@ -144,19 +190,24 @@ def capture(window: dict, out: Path) -> None:
     elif os.name == 'nt':
         script = WINDOWS_SHOT.replace('HWND', str(window['id'])).replace('OUT', str(out).replace("'", "''"))
         run(['powershell', '-NoProfile', '-Command', script])
-    elif shutil.which('grim') and shutil.which('hyprctl'):
+    elif hyprland():  # its window ids are addresses, which no X11 tool takes
+        if not shutil.which('grim'):
+            raise QaError('no screenshot tool here: a Hyprland session needs grim')
         # shortcut: grim copies that part of the screen, so the window must be visible on the active workspace.
         run(['grim', '-g', f"{window['x']},{window['y']} {window['w']}x{window['h']}", str(out)])
     elif shutil.which('import'):
         run(['import', '-window', str(window['id']), str(out)])  # ImageMagick, X11
     else:
-        raise QaError('no screenshot tool here: needs grim (Wayland, with hyprctl) or ImageMagick import (X11)')
+        raise QaError('no screenshot tool here: needs ImageMagick import (X11), or grim in a Hyprland session')
     if not out.is_file() or out.stat().st_size == 0:
         raise QaError(f'the screenshot tool wrote nothing to {out}')
 
 
 # PowerShell for Windows (unverified: E2E.md). EnumWindows by pid; PrintWindow with PW_RENDERFULLCONTENT.
+# Titles leave as UTF-8 (Windows PowerShell writes the OEM code page otherwise). `Aware` makes this thread see real
+# pixels, as the per-monitor-aware app does: unaware, a scaled display reports a smaller window than is drawn.
 WINDOWS_API = r'''
+try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 Add-Type -ReferencedAssemblies System.Drawing @"
 using System; using System.Text; using System.Runtime.InteropServices; using System.Collections.Generic;
 public static class Wb {
@@ -168,7 +219,14 @@ public static class Wb {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+  [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  public static void Aware() {
+    try { SetThreadDpiAwarenessContext(new IntPtr(-4)); }  // per monitor, v2: Windows 10 1703 and later
+    catch (EntryPointNotFoundException) { SetProcessDPIAware(); }
+  }
   public static List<object[]> Of(uint pid) {
+    Aware();
     var found = new List<object[]>();
     EnumWindows((h, l) => {
       uint p; GetWindowThreadProcessId(h, out p);
@@ -189,6 +247,7 @@ ConvertTo-Json -Compress -InputObject $rows
 '''
 WINDOWS_SHOT = WINDOWS_API + r'''
 Add-Type -AssemblyName System.Drawing
+[Wb]::Aware()
 $h = [IntPtr]HWND; $r = New-Object Wb+Rect; [void][Wb]::GetWindowRect($h, [ref]$r)
 $bmp = New-Object System.Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
 $g = [System.Drawing.Graphics]::FromImage($bmp); $dc = $g.GetHdc()
@@ -197,13 +256,13 @@ $bmp.Save('OUT', [System.Drawing.Imaging.ImageFormat]::Png)
 '''
 
 
-def run(command: list[str], timeout: float = 30) -> str:
-    """A helper tool's stdout; QaError with its stderr when it fails."""
+def run(command: list[str], timeout: float = 30, ok: tuple = (0,)) -> str:
+    """A helper tool's stdout; QaError with its stderr when it fails (an exit code not in `ok`)."""
     try:
         done = subprocess.run(command, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise QaError(f'{command[0]}: {e}') from None
-    if done.returncode:
+    if done.returncode not in ok:
         raise QaError(f'{command[0]} failed ({done.returncode}): {done.stderr.strip()[:300]}')
     return done.stdout
 
@@ -260,8 +319,36 @@ def conditions_of(expect: dict) -> list[tuple[str, bool, object]]:
 
 
 def short(path: Path) -> str:
-    """A path as the suites print it: from the checkout root, with forward slashes."""
-    return Path(path).relative_to(ROOT).as_posix()
+    """A path as the suites print it: from the checkout root when it is inside, with forward slashes."""
+    try:
+        return Path(path).relative_to(ROOT).as_posix()
+    except ValueError:  # an absolute CARGO_TARGET_DIR
+        return Path(path).as_posix()
+
+
+def leave(path: Path, text: str) -> None:
+    """Writes a small file whole: a reader finds the earlier one or this one, never half of it."""
+    tmp = path.with_name(path.name + '.tmp')
+    tmp.write_text(text, encoding='utf-8')
+    for _ in range(50):
+        try:
+            return os.replace(tmp, path)
+        except OSError:  # Windows: a reader has it open just now
+            time.sleep(0.01)
+    os.replace(tmp, path)
+
+
+def number_in(path: Path) -> int | None:
+    """The whole number a file holds (`exit_code`, `app_pid`); None when there is no such file. One that can't be
+    read just now (Windows, while it is replaced) is tried again for a moment."""
+    for _ in range(10):
+        try:
+            return int(path.read_text(encoding='utf-8'))
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError):
+            time.sleep(0.01)
+    return None
 
 
 def new_lines(path: Path, mark: int) -> list[str]:
@@ -303,7 +390,7 @@ def png(width: int, height: int, rgb: tuple[int, int, int]) -> bytes:
 
 def build(release: bool = False) -> Path:
     """The app's binary, built first when cargo finds it missing or stale; cargo's output goes to a log."""
-    exe = ROOT / 'target' / ('release' if release else 'debug') / ('worship-badi' + ('.exe' if os.name == 'nt' else ''))
+    exe = TARGET / ('release' if release else 'debug') / ('worship-badi' + ('.exe' if os.name == 'nt' else ''))
     cargo = shutil.which('cargo')
     if cargo:
         HOME.mkdir(parents=True, exist_ok=True)
@@ -343,8 +430,11 @@ def template(exe: Path) -> Path:
 class App:
     """One copy of the app on a scratch library in `dir`, driven through the files in it."""
 
-    def __init__(self, dir: Path, exe: Path, sent: int = 0, pid: int | None = None, marks: dict | None = None):
+    def __init__(self, dir: Path, exe: Path, sent: int = 0, pid: int | None = None, marks: dict | None = None,
+                 born: str | None = None):
         self.dir, self.exe, self.sent, self.pid = Path(dir), Path(exe), sent, pid
+        # `born(pid)` when the app started, and whether the pid still named that process when last asked.
+        self.born, self.same = born, None
         self.library = self.dir / 'library.db'
         self.log = self.dir / 'app.log'
         # Sizes of errors.log and crash.log when the session began: anything after is this session's.
@@ -369,6 +459,9 @@ class App:
             shutil.copy2(library, app.library)
             if (Path(library).parent / 'media').is_dir():
                 shutil.copytree(Path(library).parent / 'media', app.dir / 'media')
+            # The copy still names its owner's backup folder: an automatic backup would put the scratch library
+            # there and prune a real one. (The app starts none under the channel either: src/main.rs.)
+            app.settings(auto_backup='off')
         else:
             shutil.copy2(template(app.exe), app.library)
             app.settings(ui_language='en')
@@ -376,13 +469,24 @@ class App:
             if SEEDS[name][0]:
                 app.settings(**SEEDS[name][0])
         app.launch(detach, front)
-        for name in names:
-            if SEEDS[name][1]:
-                SEEDS[name][1](app)
+        try:
+            for name in names:
+                if SEEDS[name][1]:
+                    SEEDS[name][1](app)
+        except BaseException:  # a seed that fails (or Ctrl+C) must not leave its app running
+            app.stop(2)
+            raise
         return app
 
     def reset(self) -> None:
-        shutil.rmtree(self.dir, ignore_errors=True)
+        # Windows: a process that has just ended can hold its folder a moment longer.
+        for _ in range(50):
+            shutil.rmtree(self.dir, ignore_errors=True)
+            if not self.dir.exists():
+                break
+            time.sleep(0.1)
+        else:
+            raise QaError(f'cannot remove {self.dir}: something still has it open (a running session? `app.py stop` it)')
         self.dir.mkdir(parents=True)
         self.marks = {}
 
@@ -396,31 +500,57 @@ class App:
     def launch(self, detach: bool = False, front: bool = False, timeout: float = 30) -> dict:
         """Starts the app on this folder's library and waits until it is ready. Also relaunches a stopped one:
         the commands start again from an empty file, the library and its logs stay."""
-        for name in ('commands.txt', 'state.json', 'exit_code'):
+        for name in ('commands.txt', 'state.json', 'exit_code', 'app_pid'):
             (self.dir / name).unlink(missing_ok=True)
         (self.dir / 'commands.txt').touch()
-        self.sent, self.pid = 0, None
+        self.sent, self.proc = 0, None
+        self._adopt(None)
         env = dict(os.environ, WORSHIP_BADI_QA=str(self.dir), WORSHIP_BADI_DB=str(self.library))
         env.pop('WORSHIP_BADI_QA_FRONT', None)
         if front:
             env['WORSHIP_BADI_QA_FRONT'] = '1'  # it takes the keyboard, and its windows are drawn
-        with open(self.log, 'ab') as log:
-            pipes = {'stdin': subprocess.DEVNULL, 'stdout': log, 'stderr': log, 'cwd': self.dir, 'env': env}
+        null = subprocess.DEVNULL
+        if detach:
+            # A supervisor that outlives this call and records the exit code, which only a parent can read. It
+            # keeps nothing of the scratch folder open (its cwd, the log): `stop` removes the folder next.
+            command = [sys.executable, '-I', str(Path(__file__).resolve()), '_supervise', str(self.exe), str(self.dir)]
             started = time.monotonic()
-            if detach:
-                # A supervisor that outlives this call and records the exit code, which only a parent can read.
-                command = [sys.executable, '-I', str(Path(__file__).resolve()), '_supervise', str(self.exe), str(self.dir)]
-                subprocess.Popen(command, **pipes, **detached())
-            else:
-                self.proc = subprocess.Popen([str(self.exe)], **pipes)
+            subprocess.Popen(command, stdin=null, stdout=null, stderr=null, cwd=self.dir.parent, env=env, **detached())
+        else:
+            with open(self.log, 'ab') as log:
+                started = time.monotonic()
+                self.proc = subprocess.Popen([str(self.exe)], stdin=null, stdout=log, stderr=log, cwd=self.dir, env=env)
         hint = (
             f'no state.json after {timeout:g} s: see {self.log}; the app writes it at its window\'s first frame, '
             'which a window that is never drawn (no display, a locked screen, fully covered) never gets'
         )
-        state = self._poll(lambda s: s, timeout, hint, started=True)
+        try:
+            state = self._poll(lambda s: s, timeout, hint, started=True)
+        except BaseException:
+            # A launch that failed leaves nothing running. An app that hangs before its first frame is known only
+            # by the pid its supervisor left, fresh from this launch (a moment after starting it).
+            deadline = time.monotonic() + 2
+            while not self.proc and time.monotonic() < deadline and not self.pid and self.exit_code() is None:
+                self._adopt(number_in(self.dir / 'app_pid'))
+                time.sleep(0.01)
+            self.stop(min(2, timeout))
+            raise
         self.wall_ms = (time.monotonic() - started) * 1000
-        self.pid = state['pid']
+        self._adopt(state['pid'])
         return state
+
+    def _adopt(self, pid: int | None) -> None:
+        self.pid, self.born, self.same = pid, born(pid) if pid else None, None
+
+    def ours(self, again: bool = False) -> bool:
+        """The pid still names the app this session started, not a process the OS gave the number to after a
+        crash or a restart. The OS is asked once per driver process (on macOS it costs a `ps`, too slow for
+        a poll), and `again` before a kill."""
+        if self.pid is None or not alive(self.pid):
+            return False
+        if self.same is None or again:
+            self.same = self.born is not None and born(self.pid) == self.born
+        return self.same
 
     # -- talking to it --
 
@@ -440,10 +570,10 @@ class App:
         """The exit code once the app has gone; None while it runs (-9 when it is gone without a code)."""
         if self.proc:
             return self.proc.poll()
-        try:
-            return int((self.dir / 'exit_code').read_text(encoding='utf-8'))
-        except (OSError, ValueError):
-            return None if self.pid is None or alive(self.pid) else -9
+        code = number_in(self.dir / 'exit_code')
+        if code is not None or self.pid is None:
+            return code
+        return None if self.ours() else -9
 
     def _poll(self, done, timeout: float, problem, started: bool = False):
         """The first state `done` accepts. `problem` (text, or a function of the last state) says what was
@@ -501,8 +631,9 @@ class App:
     # -- ending --
 
     def stop(self, timeout: float = 10) -> dict:
-        """Quits the app (killed by pid only if it will not go). Returns exit_code, killed, and the lines this
-        session added to errors.log and crash.log: a clean run adds none."""
+        """Quits the app (killed only if it will not go: our own child, or a pid that is still the process this
+        session started). Returns exit_code, killed, and the lines this session added to errors.log and
+        crash.log: a clean run adds none."""
         killed = False
         if self.exit_code() is None:
             with open(self.dir / 'commands.txt', 'a', encoding='utf-8', newline='\n') as f:
@@ -510,8 +641,8 @@ class App:
             deadline = time.monotonic() + timeout
             while self.exit_code() is None and time.monotonic() < deadline:
                 time.sleep(0.01)
-            if self.exit_code() is None and self.pid:
-                kill(self.pid)
+            if self.exit_code() is None and (self.proc or self.ours(again=True)):
+                self.proc.kill() if self.proc else kill(self.pid)
                 killed = True
         if self.proc:
             try:
@@ -531,7 +662,8 @@ class App:
     # -- kept between CLI calls --
 
     def save(self, name: str) -> None:
-        data = {'dir': str(self.dir), 'exe': str(self.exe), 'sent': self.sent, 'pid': self.pid, 'marks': self.marks}
+        data = {'dir': str(self.dir), 'exe': str(self.exe), 'sent': self.sent, 'pid': self.pid, 'marks': self.marks,
+                'born': self.born}
         session_file(name).write_text(json.dumps(data), encoding='utf-8')
 
     @classmethod
@@ -540,7 +672,7 @@ class App:
             data = json.loads(session_file(name).read_text(encoding='utf-8'))
         except (OSError, ValueError):
             raise QaError(f'no session {name!r}: run `app.py start` first') from None
-        return cls(Path(data['dir']), Path(data['exe']), data['sent'], data['pid'], data['marks'])
+        return cls(Path(data['dir']), Path(data['exe']), data['sent'], data['pid'], data['marks'], data.get('born'))
 
 
 def session_file(name: str) -> Path:
@@ -550,9 +682,18 @@ def session_file(name: str) -> Path:
 
 
 def supervise(exe: str, dir: str) -> int:
-    """`start`'s detached child: runs the app as its own child and leaves the exit code beside the library."""
-    code = subprocess.call([exe], cwd=dir)
-    Path(dir, 'exit_code').write_text(str(code), encoding='utf-8')
+    """`start`'s detached child: runs the app as its own child and leaves its pid, then its exit code, beside the
+    library. While it waits it has nothing of the folder open (the log is the app's), so the folder can be
+    removed the moment the code is there."""
+    folder, app = Path(dir), None
+    with open(folder / 'app.log', 'ab') as log:
+        try:
+            app = subprocess.Popen([exe], cwd=dir, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+        except OSError as e:
+            log.write(f'cannot start {exe}: {e}\n'.encode('utf-8'))
+    if app:
+        leave(folder / 'app_pid', str(app.pid))
+    leave(folder / 'exit_code', str(app.wait() if app else 127))
     return 0
 
 
@@ -595,13 +736,8 @@ def seed_bible(app: App) -> None:
     path = app.dir / 'seed' / 'QAV.xml'
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(f'<?xml version="1.0" encoding="utf-8"?><XMLBIBLE biblename="QAV">{books}</XMLBIBLE>', encoding='utf-8')
-    app.send(f'import/{path}')
-    # No state field counts Bibles: the import is done when a reference loads.
-    deadline = time.monotonic() + 10
-    while app.send('bible/gen 1:1')['slides'] == 0:
-        if time.monotonic() > deadline:
-            raise QaError(f'the seed Bible never loaded: {app.log}')
-        time.sleep(0.05)
+    # The import runs in the background: a reference tried before it ends would only warn (an errors.log line).
+    app.send(f'import/{path}', wait={'bibles': app.state()['bibles'] + 1})
 
 
 def seed_service(app: App) -> None:
@@ -967,6 +1103,9 @@ def suite_e2e(only: list[str] | None = None, release: bool = False, keep: bool =
             problem = f'step `{run.step}`: {e}'
         except Exception as e:  # a scenario's own bug must not leave its app running
             problem = f'step `{run.step}`: {type(e).__name__}: {e}'
+        except BaseException:  # nor must Ctrl+C
+            run.finish()
+            raise
         ending = run.finish()
         problem = problem or (f'at the end: {"; ".join(ending)}' if ending else None)
         lines.append(f'{"FAIL" if problem else "ok  "} {name} {time.monotonic() - started:.2f}s' + (f' {problem}' if problem else ''))
@@ -1001,6 +1140,7 @@ def suite_app(release: bool = True) -> dict:
     HOME.mkdir(parents=True, exist_ok=True)
     log = HOME / 'measure.log'
     failures, notes = [], []
+    app = None
     try:
         exe = build(release)
         template(exe)
@@ -1054,6 +1194,8 @@ def suite_app(release: bool = True) -> dict:
     except QaError as e:
         return {'metrics': {}, 'failures': [f'app could not be measured: {e}'], 'log': short(log)}
     finally:
+        if app and app.exit_code() is None:  # an error part-way must not leave it running
+            app.stop(2)
         log.write_text('\n'.join(notes) + '\n', encoding='utf-8')
     median = statistics.median
     metrics = {
@@ -1121,7 +1263,16 @@ def selftest() -> int:
         raise AssertionError('an unknown field must not wait for ever')
     except QaError:
         pass
-    assert short(HOME / 'e2e.log') == 'target/qa/app/e2e.log'
+    assert short(ROOT / 'target' / 'qa' / 'app' / 'e2e.log') == 'target/qa/app/e2e.log'
+    outside = Path(tempfile.gettempdir()).resolve() / 'elsewhere' / 'e2e.log'
+    assert short(outside) == outside.as_posix()  # an absolute CARGO_TARGET_DIR: no ValueError
+    assert HOME == TARGET / 'qa' / 'app'
+    # A pid names a process only together with when it started: ours has a start, a finished one has none.
+    me = born(os.getpid())
+    assert me and me == born(os.getpid()) and alive(os.getpid()), me
+    child = subprocess.Popen([sys.executable, '-c', 'pass'])
+    child.wait()
+    assert born(child.pid) is None and not alive(child.pid)
     assert cpu_seconds('0:01.50') == 1.5 and cpu_seconds('1:02:03') == 3723 and cpu_seconds('2-00:00:01') == 172801
     found = [{'id': 1, 'title': 'Worship Badi', 'w': 10, 'h': 10}, {'id': 2, 'title': 'QA Output', 'w': 5, 'h': 5}, {'id': 3, 'title': '', 'w': 1, 'h': 1}]
     assert pick_window(found, 'operator')['id'] == 1 and pick_window(found, 'output')['id'] == 2
@@ -1139,10 +1290,11 @@ def selftest() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         saved, HOME = HOME, Path(tmp)
         try:
-            app = App(HOME / 'session-x.d', Path('bin'), sent=4, pid=12, marks={'errors.log': 7})
+            app = App(HOME / 'session-x.d', Path('bin'), sent=4, pid=12, marks={'errors.log': 7}, born='then')
             app.save('x')
             again = App.load('x')
             assert (again.dir, again.exe, again.sent, again.pid, again.marks) == (app.dir, app.exe, 4, 12, {'errors.log': 7})
+            assert again.born == 'then'
             for name in ('', 'a b', '../x', 'a.b'):
                 try:
                     session_file(name)
@@ -1162,10 +1314,46 @@ def selftest() -> int:
             assert app.state() is None
             (app.dir / 'state.json').write_text('{"seq": 3}', encoding='utf-8')
             assert app.state() == {'seq': 3}
+            # A session file left by a crash or a restart: its pid now names another process (here: this one).
+            # It is not ours, so the session has ended, and `stop` would not kill it.
+            stale = App(app.dir, Path('bin'), pid=os.getpid(), born='another time')
+            assert not stale.ours() and not stale.ours(again=True) and stale.exit_code() == -9
+            assert not App(app.dir, Path('bin'), pid=os.getpid()).ours()  # a session file from before `born`
+            live = App(app.dir, Path('bin'), pid=os.getpid(), born=me)
+            assert live.ours() and live.exit_code() is None
+            # The exit code is written whole, and one caught half written is not a code.
+            leave(app.dir / 'exit_code', '3')
+            assert number_in(app.dir / 'exit_code') == 3 and live.exit_code() == 3 and stale.exit_code() == 3
+            assert not (app.dir / 'exit_code.tmp').exists() and number_in(app.dir / 'app_pid') is None
+            (app.dir / 'exit_code').write_text('', encoding='utf-8')
+            assert number_in(app.dir / 'exit_code') is None
+            # `reset` gives a fresh folder, whatever was in it.
+            app.reset()
+            assert app.dir.is_dir() and not any(app.dir.iterdir())
+            if os.name != 'nt':
+                # A launch that never becomes ready (here: a stand-in that only sleeps) raises and leaves nothing
+                # running, started as our child or through the supervisor.
+                hung = HOME / 'hung'
+                hung.write_text('#!/bin/sh\nexec sleep 30\n', encoding='utf-8')
+                hung.chmod(0o755)
+                for detach in (False, True):
+                    app = App(app.dir, hung)
+                    try:
+                        app.launch(detach, timeout=0.2)
+                        raise AssertionError('a launch with no state.json must fail')
+                    except QaError as e:
+                        assert 'no state.json' in str(e), e
+                    assert app.exit_code() == -9, (detach, app.exit_code(), app.pid)
+                    assert bool(app.proc) != detach and not app.ours()
+                    assert not detach or (app.pid and not alive(app.pid) and number_in(app.dir / 'app_pid') == app.pid)
         finally:
             HOME = saved
     args = parser().parse_args(['send', 'next', 'song/Amazing Grace', '--wait', 'songs=3', '--wait', 'tab=songs', '--session', 'b'])
     assert (args.lines, args.wait, args.session, args.timeout) == (['next', 'song/Amazing Grace'], ['songs=3', 'tab=songs'], 'b', 10)
+    # Several conditions after one --wait are all conditions: none is sent to the app as a command.
+    args = parser().parse_args(['send', 'output', '--wait', 'outputs_open=1', 'tab=songs', '--timeout', '5', '--wait', 'songs=3'])
+    assert (args.lines, args.wait, args.timeout) == (['output'], ['outputs_open=1', 'tab=songs', 'songs=3'], 5)
+    assert parser().parse_args(['send', 'next']).wait == [] and parser().parse_args(['wait', 'a=1', 'b=2', '--timeout', '3']).timeout == 3
     args = parser().parse_args(['e2e', '--only', 'palette', 'restart', '--json'])
     assert args.only == ['palette', 'restart'] and args.json and not args.release
     assert parser().parse_args(['shot']).window == 'operator' and parser().parse_args(['state']).fields == []
@@ -1233,7 +1421,9 @@ def cmd_stop(args) -> int:
     result = app.stop()
     failed = result['exit_code'] != 0 or result['killed'] or bool(result['log_lines'])
     kept = args.keep or failed
+    gone = result['exit_code'] == -9 and not result['killed']
     print(f'session {args.session}: exit code {result["exit_code"]}' + ', killed (it would not quit)' * result['killed']
+          + ' (it was gone without a code: it crashed, was killed, or the machine restarted)' * gone
           + f', {len(result["log_lines"])} new log line(s)' + (f', scratch kept: {app.dir}' if kept else ''))
     for line in result['log_lines'][:20]:
         print('  ' + line[:300])
@@ -1272,7 +1462,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument('--front', action='store_true', help='bring the app to the front (it takes the keyboard): needed for screenshots of the operator window')
     p = command('send', cmd_send, help='run command lines; prints the state fields that changed')
     p.add_argument('lines', nargs='+', metavar='LINE')
-    p.add_argument('--wait', action='append', default=[], metavar='FIELD=VALUE', help='then wait for this (also FIELD!=VALUE)')
+    p.add_argument('--wait', nargs='+', action='extend', default=[], metavar='FIELD=VALUE',
+                   help='then wait for these (also FIELD!=VALUE); after the lines, as everything behind it is a condition')
     p.add_argument('--timeout', type=float, default=10)
     p = command('state', cmd_state, help='the named fields, or all of them')
     p.add_argument('fields', nargs='*', metavar='FIELD')
@@ -1300,6 +1491,9 @@ def parser() -> argparse.ArgumentParser:
 def main(argv: list[str]) -> int:
     if argv[:1] == ['_supervise']:
         return supervise(argv[1], argv[2])
+    for stream in (sys.stdout, sys.stderr):  # a Windows pipe defaults to the ANSI code page, which has no `…`
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8', errors='replace')
     args = parser().parse_args(argv)
     try:
         return args.run(args)

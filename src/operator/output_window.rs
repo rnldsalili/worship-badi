@@ -185,7 +185,11 @@ fn by_hand_window(title: &str, cx: &App) -> WindowOptions {
 /// The desktop gives a new window the focus, and a window placed by hand is a new ordinary window: once it
 /// has mapped, ask for the focus back for the operator's window, whose keys run the service. Granted where
 /// the compositor allows (Mutter wants a recent key press or click in the app, as when ⌘⇧O opened it).
+/// Not while a test driver keeps the app behind its user's windows (`qa::behind`).
 pub(super) async fn give_back_focus(this: &WeakEntity<Operator>, cx: &mut AsyncWindowContext) {
+    if crate::qa::behind() {
+        return;
+    }
     cx.background_executor().timer(std::time::Duration::from_millis(300)).await;
     _ = this.update_in(cx, |_, window, _| window.activate_window());
 }

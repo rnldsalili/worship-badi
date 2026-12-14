@@ -411,6 +411,14 @@ def clean_tree_refusal() -> str:
     return ''
 
 
+def record_refusal(gates: dict, busy: bool, tree: str) -> str:
+    """Why a finished run is not recorded, or ''. `tree`: clean_tree_refusal() after the run."""
+    failed = [gate for gate, status in gates.items() if status == 'fail']
+    if failed:
+        return f"{', '.join(failed)} failed, and a failed run's numbers would skew the baseline"
+    return 'the machine was busy, so these timings would skew the baseline' if busy else tree
+
+
 def git_facts() -> dict:
     commit = quiet(['git', 'rev-parse', 'HEAD'])[1].strip()[:12] or 'unknown'
     branch = quiet(['git', 'rev-parse', '--abbrev-ref', 'HEAD'])[1].strip() or 'unknown'
@@ -458,12 +466,14 @@ def step_of(name: str) -> str:
 
 
 def baseline(records: list[dict], suite: str, n: int = BASELINE_RECORDS) -> tuple[int, dict]:
-    """(records used, {metric: (median number, latest raw value)}) over the latest n records of a suite."""
+    """(records used, {metric: (median number, latest raw value)}) over the latest n records of a suite. Only
+    the metrics of the latest record: one renamed or removed since is not reported as gone run after run."""
     recs = [r for r in records if r.get('suite') == suite][-n:]
-    values: dict[str, list] = {}
+    values: dict[str, list] = {k: [] for k in recs[-1]['metrics']} if recs else {}
     for r in recs:
         for k, v in r['metrics'].items():
-            values.setdefault(k, []).append(v)
+            if k in values:
+                values[k].append(v)
     return len(recs), {k: (median([number(v) for v in vs]), vs[-1]) for k, vs in values.items()}
 
 
@@ -493,12 +503,12 @@ def fmt(v: float) -> str:
 def shown(name: str, raw) -> str:
     """A raw metric value as printed: a count as it is, a PERF metric's compared statistic with its unit."""
     unit = raw[2] if isinstance(raw, list) else ''
-    return fmt(number(raw) / (TIME_UNITS.get(unit, 1.0) if kind_of(name, raw) == 'time' else 1.0)) + unit
+    return fmt(number(raw) / TIME_UNITS.get(unit, 1.0)) + unit  # `number` made a time µs, whatever its kind
 
 
 def change(name: str, kind: str, base: float, now: float, raw) -> dict:
     unit = raw[2] if isinstance(raw, list) else ''
-    factor = TIME_UNITS.get(unit, 1.0) if kind == 'time' else 1.0
+    factor = TIME_UNITS.get(unit, 1.0)  # back from `number`'s µs, for an informational time too
     b, n = base / factor, now / factor
     if kind in ('ratchet', 'info') or not base:
         text = f'{name} {fmt(b)} -> {fmt(n)} ({n - b:+g})'
@@ -798,9 +808,8 @@ def run_suite(args, suite: str, steps: list[str]) -> int:
     res['verdict'] = 'FAIL' if failed else 'PASS'
 
     if args.record:
-        why = clean_tree_refusal()  # again: the run itself may have touched a tracked file (Cargo.lock)
-        if cmp and cmp['busy']:
-            why = 'the machine was busy, so these timings would skew the baseline'
+        # The tree again: the run itself may have touched a tracked file (Cargo.lock).
+        why = record_refusal(res['gates'], bool(cmp and cmp['busy']), clean_tree_refusal())
         if why:
             res['recorded'] = why = f'not recorded: {why}'
         else:
@@ -1026,10 +1035,24 @@ def test_comparison_rules() -> None:
     assert verdicts({'app_startup_ms': 130}, [{'app_startup_ms': 120}], ran={'app'}) == {}  # +8%: its tolerance is 20%
     assert verdicts({}, [{'app_startup_ms': 120}], ran={'perf'}) == {}  # bench --only perf: the app step didn't run
     assert verdicts({'package_write': us(900)}, [{'package_write': us(400)}]) == {}  # informational
+    # a metric renamed since: gone once, at the rename, then forgotten with the next record
+    renamed = [{'old': us(5), 'kept': us(5)}] * 4
+    assert verdicts({'new': us(5), 'kept': us(5)}, renamed) == {'new': ['new'], 'gone': ['old']}
+    assert verdicts({'new': us(5), 'kept': us(5)}, renamed + [{'new': us(5), 'kept': us(5)}]) == {}
+    assert baseline([], 'bench') == (0, {})
     assert fastest({'t': [9, 8, 'us'], 'u': [5, 4, 'us'], 'n': 3}, {'t': [7, 6, 'us'], 'u': [6, 5, 'us'], 'n': 9}) == \
         {'t': [7, 6, 'us'], 'u': [5, 4, 'us'], 'n': 3}
     assert change('t', 'time', 400.0, 530.0, us(530))['text'] == 't 400us -> 530us (+32.5%)'
     assert change('src.unwrap', 'ratchet', 120, 122, 122)['text'] == 'src.unwrap 120 -> 122 (+2)'
+    # an informational time in ms is printed in ms, not in the µs it is compared in
+    assert shown('package_write', [3, 2.5, 'ms']) == '2.5ms' and shown('t', [3, 2.5, 'ms']) == '2.5ms'
+    assert shown('src.lines', 7) == '7' and shown('app_binary_bytes', 1030) == '1030'
+    assert change('package_write', 'info', 2000.0, 3000.0, [3, 3, 'ms'])['text'] == 'package_write 2 -> 3 (+1)'
+    assert change('t', 'time', 2000.0, 3000.0, [3, 3, 'ms'])['text'] == 't 2ms -> 3ms (+50.0%)'
+    # a run with a failed gate is never recorded, whatever else is true; then a busy machine; then the tree
+    assert record_refusal({'test': 'pass', 'video': 'skip'}, False, '') == ''
+    assert record_refusal({'test': 'fail', 'app': 'fail', 'clippy': 'pass'}, True, 'dirty').startswith('test, app failed')
+    assert 'busy' in record_refusal({'bench': 'pass'}, True, 'dirty') and record_refusal({}, False, 'dirty') == 'dirty'
 
 
 def test_records_and_machine() -> None:

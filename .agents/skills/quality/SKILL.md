@@ -21,13 +21,13 @@ python3 -I .agents/skills/quality/qa.py check
 | Command | Does |
 |---|---|
 | `check [--only test,clippy,docs,static]` | `cargo test`; `cargo clippy --all-targets -- -D warnings`; the docs check; static metrics: HTTP/TLS crates built for each target (a gate), counts of `unsafe`, `.unwrap()`, `.expect(`, `shortcut:`, duplicate crates and files without tests |
-| `bench [--only perf,app]` | `perf`: the `perf_` benchmarks in [src/perf.rs](../../../src/perf.rs) on a generated 3,000-song, 31,102-verse library (about 30 s after a release test build of 1–2 min). `app`: the release app's startup, idle CPU, memory and draws, transition pacing and binary size (about 30 s after a release build; it opens app windows behind yours) |
-| `e2e [--only SCENARIO,…]` | 19 scripted scenarios in the real app on scratch libraries (about 20 s; windows open behind yours and never take the keyboard) |
+| `bench [--only perf,app]` | `perf`: the `perf_` benchmarks in [src/perf.rs](../../../src/perf.rs) on a generated 3,000-song, 31,102-verse library (about 30 s after a release test build of 1–2 min). `app`: the release app's startup, idle CPU, memory and draws, transition pacing and binary size (about 30 s after a release build; on macOS its windows open behind yours) |
+| `e2e [--only SCENARIO,…]` | 19 scripted scenarios in the real app on scratch libraries (about 20 s; on macOS its windows open behind yours and never take the keyboard, untried on Windows and Linux) |
 | `compare [REF_A [REF_B]]` | No refs: the last local run of each suite against this machine's baseline. Refs: a commit (sha, branch, `HEAD~3`) or `-1`, `-2` (nth-last record); one ref is compared with the last local run |
 | `history METRIC [-n N]` | The last N recorded values of one metric on this machine, with each change |
 | `selftest` | The tool's own tests (no cargo, under 2 s) |
 
-Flags: `--json` prints one JSON object and nothing else; `--record` (check, bench, e2e) appends the run to the records; `--strict` makes a regression fail the run.
+Flags: `--json` prints one JSON object and nothing else; `--record` (check, bench, e2e) appends the run to the records (refused with `--only`: a record is a whole suite); `--strict` makes a regression fail the run.
 
 To try a change in the running app yourself (start it, send commands, read what changed, take a screenshot), to read an e2e `FAIL` line or to add a scenario: [E2E.md](E2E.md). Which suite: `check` before every handoff; `e2e` when behavior an operator sees changed; `bench` when the change could cost time, memory or size: `bench --only perf` for logic (parsing, queries, import, backup), `--only app` for startup, windows and drawing.
 
@@ -55,7 +55,7 @@ Counts (`unsafe`, unwrap, expect, `shortcut:`, duplicate crates, untested files)
 ## Recording
 
 - A record is one JSON line in `records/<machine-id>.jsonl` beside this file, committed to git. The baseline is the per-metric median of the last 5 records of that suite on this machine.
-- `--record` works only on a clean tree apart from the records (a number from uncommitted code can't be reproduced). Commit first, run with `--record`, then commit the records file alone.
+- `--record` works only on a clean tree apart from the records (a number from uncommitted code can't be reproduced). Commit first, run with `--record`, then commit the records file alone. A run with a failed gate or a busy machine is not recorded (`not recorded: …`).
 - Record when asked, on a machine's first run, and after a change that moves a metric on purpose. Without `--record` a run writes only `target/qa/` (the logs and `last-<suite>.json`) and still compares.
 
 ## A new machine or OS

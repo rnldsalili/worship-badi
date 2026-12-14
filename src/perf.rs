@@ -32,40 +32,44 @@ struct Record<'a> {
 }
 
 /// Times `run` on a fresh `setup()` each time and prints its `PERF` line; setup and dropping
-/// `run`'s result are not timed. Returns the last result, for the caller to check.
+/// `run`'s result are not timed, and a result is dropped before the next run starts (an open library, a
+/// folder its drop removes: a run must not share the machine with the one before). Returns the last result,
+/// for the caller to check.
 fn measure<S, R>(name: &str, unit: &str, mut setup: impl FnMut() -> S, mut run: impl FnMut(S) -> R) -> R {
     let scale = match unit {
         "us" => 1e6,
         "ms" => 1e3,
         _ => panic!("unknown unit {unit}"),
     };
-    let mut timed = || {
+    let mut last = None;
+    let mut timed = |last: &mut Option<R>| {
+        *last = None;
         let input = setup();
         let start = Instant::now();
         let out = black_box(run(black_box(input)));
-        (start.elapsed(), out)
+        let time = start.elapsed();
+        *last = Some(out);
+        time
     };
     let mut attempt = 1;
-    let (mut times, last) = loop {
+    let mut times = loop {
         let warming = Instant::now();
-        let mut last = timed().1;
+        timed(&mut last);
         while warming.elapsed() < WARM_UP {
-            last = timed().1;
+            timed(&mut last);
         }
         // After the warm-up, so the CPU's clock is up.
         let before = calibration_time();
         let (mut times, mut total) = (vec![], Duration::ZERO);
         while times.len() < MIN_RUNS || total < MIN_TIME {
-            let (time, out) = timed();
-            // The previous result is dropped here, after its run's clock stopped.
-            last = out;
+            let time = timed(&mut last);
             times.push(time);
             total += time;
         }
         let after = calibration_time();
         let drift = before.max(after).as_secs_f64() / before.min(after).as_secs_f64() - 1.;
         if drift <= MAX_DRIFT || attempt == ATTEMPTS {
-            break (times, last);
+            break times;
         }
         let drift = drift * 100.;
         eprintln!("perf: {name}: the machine's load changed during the measurement ({drift:.0}%), measuring again");
@@ -80,7 +84,7 @@ fn measure<S, R>(name: &str, unit: &str, mut setup: impl FnMut() -> S, mut run: 
     let record = Record { name, unit, median: round(median), min: round(at(0)), p95: round(p95), n };
     // On a line of its own: libtest's "test perf::… ... " has no line break before a test's first one.
     println!("\nPERF {}", serde_json::to_string(&record).unwrap());
-    last
+    last.expect("at least one run")
 }
 
 /// `measure` without a setup.

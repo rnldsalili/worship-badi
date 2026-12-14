@@ -17,11 +17,11 @@ qa stop                                  # exit code, new errors.log/crash.log l
 
 | Command | Does |
 |---|---|
-| `start [--release] [--seed NAMES] [--library FILE] [--front]` | `cargo build` (output in `target/qa/app/build-*.log`), a fresh scratch folder and library, the app ready. `--library` starts on a copy of a library file and its `media/` |
-| `send LINE… [--wait FIELD=VALUE…] [--timeout S]` | Runs the lines in order, waits for the app to take them, then for each `--wait` (`FIELD!=VALUE` too; the value is JSON, else text). A line the app counts as bad: exit 2 |
-| `state [FIELD…]`, `wait FIELD=VALUE…` | Read, or wait without sending |
+| `start [--release] [--seed NAMES] [--library FILE] [--front]` | `cargo build` (output in `target/qa/app/build-*.log`), a fresh scratch folder and library, the app ready. `--library` starts on a copy of a library file and its `media/`, with automatic backups off |
+| `send LINE… [--wait FIELD=VALUE…] [--timeout S]` | Runs the lines in order, waits for the app to take them, then for every condition after `--wait` (`FIELD!=VALUE` too; the value is JSON, else text; all that follows `--wait` is a condition, so the lines come first). A line the app counts as bad: exit 2 |
+| `state [FIELD…]`, `wait FIELD=VALUE… [--timeout S]` | Read, or wait without sending (10 s unless `--timeout`) |
 | `shot [operator\|output\|stage\|settings] [--out PNG] [--title TEXT] [--full]` | One window's picture, at one pixel per point unless `--full` |
-| `stop [--keep]` | `quit`; kills by pid only if it will not go. Exit 1 and the scratch folder kept when the exit code isn't 0 or the logs gained lines |
+| `stop [--keep]` | `quit`; kills only if it will not go, and only the process `start` made (a session whose app is already gone, after a crash or a restart, is reported as ended and cleared). Exit 1 and the scratch folder kept when the exit code isn't 0 or the logs gained lines |
 | `e2e [--only NAME…] [--release] [--keep] [--json]` | The scripted suite. Ends `QA e2e: PASS 19/19 in 14s`; exit 0, 1 (a scenario failed), 2 (could not run) |
 | `measure [--json]` | Release build: startup, idle CPU, memory and draws, transition pacing, binary size |
 | `selftest` | The driver's own logic, no app, under 2 s |
@@ -54,7 +54,7 @@ Every command but the last three takes `--session NAME`, so several apps can run
 
 State answers "what is live, cued, open"; a picture costs far more tokens. Take one only for what state can't say: layout, a theme's look, whether text fits, what a dialog shows. `shot` needs Screen Recording permission for the terminal or agent app (it says so in one line when missing).
 
-The app starts **behind** your user's windows and never takes their keyboard. macOS stops drawing a window that another app's window covers: output and stage windows still drew when tried, the operator and Settings windows did not, and `shot` then warns that the picture may be stale. For those, `start --front` (the app comes to the front once, at launch, and takes the keyboard): nothing can bring it forward later.
+The app does not ask to come forward: on macOS it starts **behind** your user's windows and never takes their keyboard (untried on Windows and Linux, where the desktop may hand a new window the keyboard anyway). macOS stops drawing a window that another app's window covers: output and stage windows still drew when tried, the operator and Settings windows did not, and `shot` then warns that the picture may be stale. For those, `start --front` (the app comes to the front once, at launch, and takes the keyboard): nothing can bring it forward later.
 
 ## Read a FAIL line
 
@@ -72,7 +72,7 @@ In [app.py](app.py): write `def s_<name>(t: Run)` with a one-line docstring and 
 - Each `send` is a new process (about 80 ms): put the lines of one step in one `send`. zsh does not split `$A`: use the function above.
 - `song/` and `bible/` are URL commands: `%`, `?` and `#` in a title must be percent-encoded. `import/` takes the rest of the line as an absolute path, spaces included (`import/C:\Songs\My Song.txt` on Windows).
 - Keys go to `key_window`. After Settings closes it is the operator again; while Settings is open, send `window/settings` before its keys.
-- With `--library` the copy keeps its own language, so window titles differ: `shot --title`.
+- With `--library` the copy keeps its own language, so window titles differ: `shot --title`. It also keeps its outputs, so `output` covers the real displays they name (add `--seed window`), and its inbox folder, which the app only reads.
 - The first launch a driver process makes takes about 1.5 s on macOS, later ones 0.2 s.
 - `state.json` appears at the operator window's first frame. A window that is never drawn (no display, a locked screen) never reports ready: `start` times out after 30 s and names `app.log`.
 - On Windows a running `worship-badi.exe` is locked: `stop` every session before a build.
@@ -80,19 +80,19 @@ In [app.py](app.py): write `def s_<name>(t: Run)` with a one-line docstring and 
 ## Gaps: what the channel cannot reach or see
 
 - **Clicks and drags.** Adding a song to a service, reordering, right-click menus, the Media and Listen tabs (no key), picking a display, the theme editor, drag and drop. A service comes from a generated `.wbservice` package (`seed_service`); media reaches the output only as a service item.
-- **No state for:** which dialog or the palette is open, a notification's text, how many Bibles, services or media files exist, the song editor's fields, the cued slide's text, what the stage display shows, video and audio playback.
+- **No state for:** which dialog or the palette is open, a notification's text, how many services or media files exist, the song editor's fields, the cued slide's text, what the stage display shows, video and audio playback.
 - **Pixels.** Nothing asserts on drawing; `output_renders` only says the output drew.
 - **System panels and devices:** file pickers, Print, the Sermon Listener and captions (microphone, bundled app only), a real second display, unplugging one.
 
 ## Unverified: Windows and Linux
 
-The driver is written for all three but has only run on macOS. On first use there, check in this order and fix [app.py](app.py)'s per-OS functions (`detached`, `alive`, `kill`, `usage`, `windows`, `capture`):
+The driver is written for all three but has only run on macOS. On first use there, check in this order and fix [app.py](app.py)'s per-OS functions (`detached`, `alive`, `born`, `kill`, `usage`, `windows`, `capture`):
 
 1. `selftest` passes.
 2. `start` returns and the app is still running afterwards (`detached`); on Windows no console window appears.
-3. `send next`, `send key/secondary-k` (Ctrl there), `import/` with a native path, `stop`: exit code 0 is reported (the supervisor's `exit_code` file).
-4. Whether a new window takes the keyboard anyway: the app skips only its own request to come forward.
-5. `shot` for each window. Windows: `PrintWindow` may return black for a GPU-drawn window. Linux: `grim` copies the screen, so the window must be visible (Hyprland), else ImageMagick `import` by window id (X11).
+3. `send next`, `send key/secondary-k` (Ctrl there), `import/` with a native path, `stop`: exit code 0 is reported (the supervisor's `exit_code` file) and the scratch folder is gone. `start` again at once works (Windows: nothing may still hold the folder).
+4. Whether a new window takes the keyboard anyway: the app skips only its own requests (coming forward at launch; on Linux, taking the focus back after an output window opens).
+5. `shot` for each window. Windows: `PrintWindow` may return black for a GPU-drawn window. Windows on a scaled display: the picture has the window's real pixels. Linux: `grim` copies the screen, so the window must be visible (a Hyprland session), else ImageMagick `import` by window id (X11).
 6. `e2e`, then `measure`: `usage` reads `/proc` on Linux and `Get-Process` on Windows; the background-draw behaviour and the 30 FPS pacing below are macOS observations.
 
 `measure`'s transition numbers come from a background app: GPUI draws it at 30 FPS (13 draws in 400 ms, longest gap 33 ms), steadily enough to compare; a foreground app on a 120 Hz display draws about 48.
