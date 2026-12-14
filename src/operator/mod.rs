@@ -283,6 +283,9 @@ pub struct Operator {
     /// A query-only second connection to the library file, opened at the first search, for searches off the main
     /// thread (`songs::search_library`); None inside for a library without a file (tests).
     reader: std::cell::OnceCell<Option<Arc<std::sync::Mutex<Db>>>>,
+    /// QA channel only (`slow_search/<ms>`): a background search's answer lands no sooner than this after it starts,
+    /// so a test can act while one is still running. Zero otherwise.
+    pub(crate) qa_slow_search: std::time::Duration,
 }
 
 impl Operator {
@@ -435,6 +438,7 @@ impl Operator {
             aspect: Cell::default(),
             slides_built_with: Default::default(),
             reader: Default::default(),
+            qa_slow_search: Default::default(),
         };
         // Before the service: its media items are available when their files are in the bin.
         this.reload_media(window, cx);

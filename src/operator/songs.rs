@@ -241,7 +241,7 @@ impl Operator {
     /// answer here. The returned task is the search: dropping it drops the answer, so whoever keeps the newest one
     /// never sees an older one land after it. With `now`, or for a library without a file (tests: no second
     /// connection), both run here at once on the main connection, and there is no task.
-    pub(super) fn search_library<T: Send + 'static>(
+    fn search_library<T: Send + 'static>(
         &mut self,
         now: bool,
         search: impl FnOnce(&Db) -> T + Send + 'static,
@@ -259,8 +259,12 @@ impl Operator {
             return None;
         };
         let found = cx.background_spawn(async move { search(&reader.lock().unwrap_or_else(|e| e.into_inner())) });
+        let slow = self.qa_slow_search;
         Some(cx.spawn(async move |this, cx| {
             let found = found.await;
+            if !slow.is_zero() {
+                cx.background_executor().timer(slow).await;
+            }
             _ = this.update(cx, |this, cx| done(this, found, cx));
         }))
     }
