@@ -630,10 +630,16 @@ impl Snapshot {
             }
             return Err(e);
         }
-        for name in auto_prune(&file_names(dir)?, keep) {
-            if let Err(e) = std::fs::remove_file(dir.join(name)) {
-                log::warn!("automatic backup: can't delete the old backup {name}: {e}");
+        // The backup is written whatever happens from here.
+        match file_names(dir) {
+            Ok(names) => {
+                for name in auto_prune(&names, keep) {
+                    if let Err(e) = std::fs::remove_file(dir.join(name)) {
+                        log::warn!("automatic backup: can't delete the old backup {name}: {e}");
+                    }
+                }
             }
+            Err(e) => log::warn!("automatic backup: {e:#}, so no old backup was deleted"),
         }
         let unreadable = prune_mirror(dir);
         Ok(Written { zip, unreadable })
@@ -1491,6 +1497,23 @@ mod tests {
         }
         assert!(snapshot(&db).write_auto(&folder, 2).is_err());
         assert_eq!(mirrored(&folder).len(), 4, "the copies stay; pruning clears them once nothing lists them");
+        drop(db);
+        Ok(())
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_backup_written_is_reported_written_when_old_ones_cant_be_listed() -> Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let base = temp("written");
+        let db = library_with_media(&base)?;
+        let folder = base.join("backups");
+        fs::create_dir_all(&folder)?;
+        // A folder this user may write into but not list; no media, so nothing needs listing first.
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o300))?;
+        let written = Snapshot::take_file(&db.file().expect("a file"), base.join("no media"))?.write_auto(&folder, 2);
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o755))?;
+        assert!(written?.zip.is_file());
         drop(db);
         Ok(())
     }
