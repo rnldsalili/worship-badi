@@ -105,11 +105,16 @@ fn main() -> anyhow::Result<()> {
     if let Err(e) = backup::apply_staged(&path) {
         log::error!("can't restore the backup, keeping the current library: {e:#}");
     }
-    let db = db::Db::open(&path).inspect_err(|e| log::error!("can't open the library {}: {e:#}", path.display()))?;
-    let db = std::rc::Rc::new(db);
-    let prefs = library::Prefs::load(&db)?;
-
+    let opened = db::Db::open(&path).and_then(|db| Ok((library::Prefs::load(&db)?, db)));
     let app = gpui_kit::application().with_assets(AppAssets);
+    let (prefs, db) = match opened {
+        Ok((prefs, db)) => (prefs, std::rc::Rc::new(db)),
+        Err(e) => {
+            log::error!("can't open the library {}: {e:#}", path.display());
+            app.run(move |cx| show_startup_error(&e, &path, url_rx, cx));
+            return Ok(());
+        }
+    };
     app.on_open_urls(move |urls| _ = url_tx.unbounded_send(urls));
     app.run(move |cx| {
         gpui_kit::init(cx);
@@ -118,12 +123,7 @@ fn main() -> anyhow::Result<()> {
         settings::apply_appearance(None, cx);
         operator::bind_keys(cx);
         settings::init(cx);
-        cx.on_action(|_: &Quit, cx| cx.quit());
-        // Mac only: elsewhere the window's close button and Alt+F4 quit, and Ctrl+Q sits too near Ctrl+W and
-        // Ctrl+A to risk dropping the projector mid-service.
-        if platform::MAC_CONVENTIONS {
-            cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
-        }
+        bind_quit(cx);
         i18n::apply(cx);
         // Where the player is loaded at run time (Linux's GStreamer, which may first scan its plugins for
         // seconds after a system upgrade), load it now, off the main thread, not when the first video draws.
@@ -167,6 +167,83 @@ fn main() -> anyhow::Result<()> {
         cx.activate(true);
     });
     Ok(())
+}
+
+/// The Quit action, and ⌘Q on the Mac only: elsewhere the window's close button and Alt+F4 quit, and Ctrl+Q
+/// sits too near Ctrl+W and Ctrl+A to risk dropping the projector mid-service.
+fn bind_quit(cx: &mut App) {
+    cx.on_action(|_: &Quit, cx| cx.quit());
+    if platform::MAC_CONVENTIONS {
+        cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
+    }
+}
+
+/// In place of the operator when the library at `path` can't be opened: why, in the system's language,
+/// and Quit. Without it the app would end with the reason only in the log. `urls` are later launches'
+/// (`platform::claim_instance`): they bring this window forward.
+fn show_startup_error(
+    e: &anyhow::Error,
+    path: &std::path::Path,
+    mut urls: futures::channel::mpsc::UnboundedReceiver<Vec<String>>,
+    cx: &mut App,
+) {
+    rust_i18n::set_locale(i18n::system_language());
+    let detail = if e.downcast_ref::<db::NewerLibrary>().is_some() {
+        t!("It was saved by a newer version of Worship Badi. Install that version or a later one to open it. Your library hasn't been changed.")
+    } else {
+        let folder = path.parent().unwrap_or(path).display();
+        t!("Your library is in %{folder}. The error was: %{error}", folder = folder, error = format!("{e:#}"))
+    };
+    gpui_kit::init(cx);
+    gpui_kit::component::Theme::change(cx.window_appearance(), None, cx);
+    cx.on_window_closed(|cx, _| cx.quit()).detach();
+    bind_quit(cx);
+    cx.set_menus(vec![Menu::new("Worship Badi").items([MenuItem::action(t!("Quit"), Quit)])]);
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(520.), px(240.)), cx))),
+        titlebar: Some(TitlebarOptions { title: Some("Worship Badi".into()), ..Default::default() }),
+        app_id: Some(APP_ID.into()),
+        ..Default::default()
+    };
+    let opened = gpui_kit::open_window(options, cx, move |_, cx| cx.new(|_| StartupError(detail.into())));
+    cx.spawn(async move |cx| {
+        use futures::StreamExt as _;
+        let window = match opened.await {
+            Ok((window, _)) => window,
+            Err(e) => {
+                log::error!("can't show the startup error: {e:#}");
+                return cx.update(|cx| cx.quit());
+            }
+        };
+        while urls.next().await.is_some() {
+            _ = window.update(cx, |_, window, _| window.activate_window());
+        }
+    })
+    .detach();
+    cx.activate(true);
+}
+
+struct StartupError(SharedString);
+
+impl Render for StartupError {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        use gpui_kit::component::button::{Button, ButtonVariants as _};
+        use gpui_kit::component::{ActiveTheme, StyledExt, h_flex, v_flex};
+        v_flex()
+            .size_full()
+            .p_6()
+            .gap_3()
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
+            .child(div().text_lg().font_semibold().child(t!("Worship Badi can't open your library")))
+            // Scrolls, so a long error never pushes Quit out of the window.
+            .child(div().id("detail").flex_1().min_h_0().overflow_y_scroll().text_sm().child(self.0.clone()))
+            .child(
+                h_flex()
+                    .justify_end()
+                    .child(Button::new("quit").primary().label(t!("Quit")).on_click(|_, _, cx| cx.quit())),
+            )
+    }
 }
 
 /// The menu bar, in the language showing; `i18n::apply` sets it again when the language changes.

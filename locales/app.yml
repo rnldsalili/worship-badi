@@ -34,3 +34,29 @@ _version: 2
   pt-BR: "Atalhos de teclado"
   ko: "키보드 단축키"
   id: "Pintasan Papan Ketik"
+
+# The window shown in place of the operator when the library can't be opened (main.rs). The error stays English.
+
+"Worship Badi can't open your library":
+  en: "Worship Badi can't open your library"
+  fil: "Hindi mabuksan ng Worship Badi ang iyong library"
+  es: "Worship Badi no puede abrir tu biblioteca"
+  pt-BR: "O Worship Badi não consegue abrir sua biblioteca"
+  ko: "Worship Badi에서 라이브러리를 열 수 없습니다"
+  id: "Worship Badi tidak dapat membuka pustaka Anda"
+
+"It was saved by a newer version of Worship Badi. Install that version or a later one to open it. Your library hasn't been changed.":
+  en: "It was saved by a newer version of Worship Badi. Install that version or a later one to open it. Your library hasn't been changed."
+  fil: "Na-save ito ng mas bagong bersyon ng Worship Badi. I-install ang bersyong iyon o mas bago pa para mabuksan ito. Hindi binago ang iyong library."
+  es: "La guardó una versión más nueva de Worship Badi. Instala esa versión o una posterior para abrirla. Tu biblioteca no se modificó."
+  pt-BR: "Ela foi salva por uma versão mais nova do Worship Badi. Instale essa versão ou uma mais recente para abri-la. Sua biblioteca não foi alterada."
+  ko: "더 새로운 버전의 Worship Badi에서 저장했습니다. 열려면 그 버전 이상을 설치하세요. 라이브러리는 변경되지 않았습니다."
+  id: "Pustaka ini disimpan oleh versi Worship Badi yang lebih baru. Instal versi itu atau yang lebih baru untuk membukanya. Pustaka Anda tidak diubah."
+
+"Your library is in %{folder}. The error was: %{error}":
+  en: "Your library is in %{folder}. The error was: %{error}"
+  fil: "Nasa %{folder} ang iyong library. Ang error ay: %{error}"
+  es: "Tu biblioteca está en %{folder}. El error fue: %{error}"
+  pt-BR: "Sua biblioteca está em %{folder}. O erro foi: %{error}"
+  ko: "라이브러리 위치: %{folder}. 오류: %{error}"
+  id: "Pustaka Anda ada di %{folder}. Galatnya: %{error}"
