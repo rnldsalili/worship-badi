@@ -36,7 +36,7 @@
   --bottom: env(safe-area-inset-bottom, 0px);
   --left: env(safe-area-inset-left, 0px);
   --right: env(safe-area-inset-right, 0px);
-  --go: 92px;
+  --go: 64px;
 }
 /* Light: designed for a bright room or outdoors, not inverted. The accent, live, cue and danger colours are darker
    than the dark look's, which would not reach 4.5:1 on white; a press darkens instead of brightening. */
@@ -208,7 +208,7 @@ body.waiting #keypad .key { opacity: .3; }
   border-top: 1px solid var(--line);
   background: var(--bg);
 }
-#go .big { height: var(--go); font-size: 24px; font-weight: 700; }
+#go .big { height: var(--go); font-size: 22px; font-weight: 700; }
 #previous { flex: 1; }
 #next { flex: 2; background: var(--fill); color: var(--on-accent); }
 
@@ -244,7 +244,7 @@ body.waiting #keypad .key { opacity: .3; }
 }
 /* A short screen: the keypad fits without scrolling. */
 @media (max-height: 600px) {
-  :root { --go: 72px; }
+  :root { --go: 56px; }
   #signin { padding-top: calc(var(--top) + 12px); }
   #signin-icon { width: 48px; height: 48px; margin-bottom: 8px; }
   #signin-title { font-size: 22px; margin-bottom: 14px; }
