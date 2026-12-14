@@ -634,6 +634,16 @@ impl Operator {
         }
     }
 
+    /// `next`, what Go shows next, through each output's look as `feed_outputs` feeds it: laid out ahead (`cue`).
+    pub(super) fn cue_outputs(&self, next: Option<&Live>, cx: &mut App) {
+        crate::output::cue(next, |next, cx| {
+            let prefs = self.prefs.read(cx);
+            let looks = prefs.all_looks();
+            let looked = prefs.outputs.iter().map(|o| outputs::find(&looks, &o.look).apply(next, &prefs.themes));
+            self.outputs.iter().zip(looked).filter_map(|(w, live)| Some((w.live.as_ref()?.entity_id(), live))).collect()
+        }, cx);
+    }
+
     /// The names of the enabled outputs each display shows, or opens them on next, by index into
     /// `cx.displays()`; for Identify displays.
     pub(super) fn outputs_by_display(&self, cx: &mut App) -> Vec<Vec<String>> {
