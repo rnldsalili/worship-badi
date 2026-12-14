@@ -294,7 +294,9 @@ mod tests {
     /// both. A Linux CI job needs a Hangul font installed (fonts-noto-cjk).
     #[test]
     fn latin_and_korean_get_real_glyphs() {
-        let ts = Typesetter::new(12.);
+        let mut ts = Typesetter::new(12.);
+        // As `write` does once a glyph is missing: where `print_font_files` finds the UI font, only it is read at first.
+        ts.read_all_fonts();
         for style in [Style::Body, Style::Title, Style::Note] {
             let lines = ts.shape("Niño café 찬양하라 내 영혼아", style, None);
             let glyphs: Vec<_> = lines.layout_runs().flat_map(|run| run.glyphs.iter()).collect();

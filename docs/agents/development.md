@@ -1,6 +1,6 @@
 # Development
 
-Read when: building, running, testing, linting, formatting, the quality gates, benchmarks and end-to-end tests, a scratch library, the video test, the Windows cross-check and CI, building on a Windows PC or on Linux, adding a project skill, the landing page in `site/`. Related: [AGENTS.md](../../AGENTS.md).
+Read when: building, running, testing, linting, formatting, the quality gates, benchmarks and end-to-end tests, a scratch library, the video test, the Windows cross-check and CI, the Linux check in Docker, building on a Windows PC or on Linux, adding a project skill, the landing page in `site/`. Related: [AGENTS.md](../../AGENTS.md).
 
 ## Commands
 
@@ -33,6 +33,18 @@ cargo xwin clippy --target x86_64-pc-windows-msvc --all-targets
 - Debug profile only: GPUI's Windows release build needs `fxc.exe`, which only Windows has. The installer is built on GitHub ([release](../release.md#windows)).
 - `build.rs` embeds the `.exe`'s icon with Homebrew's `llvm-rc` (on the `PATH` above); without it a debug build warns and goes on.
 - [CI](../../.github/workflows/ci.yml) runs `cargo test` and `cargo clippy --all-targets -- -D warnings` on `windows-latest` (x86_64) and `ubuntu-24.04` (x86_64) for pushes to `main` and pull requests; macOS is gated locally (`qa.py check`). The Linux job has not run yet (added 2026-12-14 without a push). A test that needs Unix (symlinks, permissions) must carry `#[cfg(unix)]`, which the seam's guard test allows.
+
+## Linux check in Docker
+
+A Mac (or any machine with Docker) compiles, lints and unit-tests the Linux build in an Ubuntu 24.04 container of its own architecture, with CI's packages ([check.sh](../../scripts/linux/check.sh); first run about 20 min, then incremental):
+
+```bash
+scripts/linux/check.sh                                   # clippy --all-targets -D warnings, then cargo test --no-run
+scripts/linux/check.sh cargo test                        # what CI runs: unit tests, and tests/video.rs through GStreamer
+```
+
+- Needs Docker running (`open -ga Docker`). The build lives in named volumes (`worship-badi-linux-*`), never in `target/`; it links with `lld` and no debug info, or Docker Desktop's default 4 GB runs out.
+- No display or sound device: the tests pass there (2026-12-15), the video test into GStreamer's silent sink, but the app never runs, so what needs a window (views, the video ticker, outputs) is compiled only. Say so in a handoff.
 
 ## Building on Windows
 

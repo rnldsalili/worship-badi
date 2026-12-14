@@ -9,9 +9,10 @@
 //! source and streaming demuxer to rank none, so nothing a file names can make GStreamer fetch a URI:
 //! the players only ever open the local file they are given (`lock_out_network`).
 //!
-//! Pipeline: `playbin` on a `file://` URI, its video sink an `appsink` asking for BGRA at the video's
-//! size, its audio sink the system's default (`autoaudiosink`: PipeWire, PulseAudio or ALSA, a silent
-//! fake sink without a sound device). Backgrounds (take 0, never heard) leave audio out altogether.
+//! Pipeline: `playbin` on a `file://` URI, its video sink an `appsink` asking for BGRA at the size of the
+//! biggest copy drawn (`scale_to`; playbin's own scaler makes it), else the video's own, its audio sink the
+//! system's default (`autoaudiosink`: PipeWire, PulseAudio or ALSA, a silent fake sink without a sound device).
+//! Backgrounds (take 0, never heard) leave audio out altogether.
 //! Looping is a segment seek: at the end of each pass GStreamer posts `SEGMENT_DONE` instead of EOS, and the
 //! bus's sync handler asks for the start again, without a flush, from GStreamer's own thread, so the next
 //! pass follows on without a gap. (Not `about-to-finish`, playbin's gapless switch: with a file that has
@@ -19,12 +20,14 @@
 //! `playbin`'s.
 //!
 //! Threads: GStreamer decodes and plays on its own threads. The appsink's callbacks run on one of them
-//! and only store the newest sample and count it; everything else, including reading the bus (errors,
-//! the end, missing plugins, loading), runs on GPUI's main thread when it polls. `length_ms` runs on a
-//! background thread with a `GstDiscoverer` of its own.
+//! and only store the newest sample, count it and `wake` the main thread; so does the bus's sync handler
+//! for a message `poll` reads. Everything else, including reading the bus (errors, the end, missing
+//! plugins, loading), runs on GPUI's main thread when it polls. `length_ms` runs on a background thread
+//! with a `GstDiscoverer` of its own.
 //!
-//! Frames: as on Windows, a ticker polls every player every 8 ms and redraws only the views that drew
-//! an older frame (and, about once a second, those of a paused or ended video: `KEEP_ALIVE`). A view
+//! Frames: a ticker polls every player when woken (a new frame or bus message, so at the frame rate while
+//! playing), else every half `KEEP_ALIVE`, and redraws only the views that drew an older frame (and, about
+//! once a second, those of a paused or ended video: `KEEP_ALIVE`). A view
 //! copies the newest frame at the size it is drawn, never larger than the video, into a GPUI
 //! `RenderImage` (BGRA, so the bytes go in as they are): the video's own frame, or a box-filtered
 //! smaller copy for previews and thumbnails, which refresh at about 15 frames a second
@@ -32,12 +35,13 @@
 //! `examples/video_demo.rs` include this file with `#[path]`.
 use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use gpui_kit::*;
+use smol::channel::{Receiver, Sender};
 use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_void};
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 #[path = "video_frame.rs"]
@@ -46,8 +50,6 @@ use frame::{Hold, Viewers, copy_size, pack_rows, refresh_every};
 
 /// Players nobody has drawn for this long are stopped and dropped; so are copies at a size nobody drew.
 const IDLE: Duration = Duration::from_secs(3);
-/// How often every player is asked for a new frame: under half a 60 fps frame.
-const TICK: Duration = Duration::from_millis(8);
 /// Sizes a player keeps copies at; drawing at a new one past this drops the one drawn longest ago.
 const MAX_TARGETS: usize = 6;
 /// How often the views of a player nobody drew lately are redrawn all the same: paused, ended or under
@@ -263,12 +265,13 @@ fn current_frame(
     shown
 }
 
-/// While any player lives: every `TICK`, polls each player, redraws the views due a newer frame and
-/// drops players and copies nobody drew for `IDLE`. Stops when no player is left.
+/// While any player lives: when woken (`wake`) and every half `KEEP_ALIVE`, polls each player, redraws the views
+/// due a newer frame and drops players and copies nobody drew for `IDLE`. Stops when no player is left.
 fn tick(cx: &mut App) {
     cx.spawn(async move |cx| {
         loop {
-            cx.background_executor().timer(TICK).await;
+            let timer = cx.background_executor().timer(KEEP_ALIVE / 2);
+            smol::future::or(async { _ = WAKE.1.recv().await }, timer).await;
             let ticking = cx.update(|cx| {
                 let players = cx.global_mut::<Players>();
                 let (mut freed, mut redraw) = (vec![], vec![]);
@@ -297,6 +300,14 @@ fn tick(cx: &mut App) {
         }
     })
     .detach();
+}
+
+/// Wakes the ticker. Holds one wake: those sent while it is pending fold into it, so a tick polls every player once.
+static WAKE: LazyLock<(Sender<()>, Receiver<()>)> = LazyLock::new(|| smol::channel::bounded(1));
+
+/// Asks the ticker to poll now (any thread): a new frame, or a bus message `poll` reads.
+fn wake() {
+    _ = WAKE.0.try_send(());
 }
 
 fn log_error(path: &Path, e: &anyhow::Error) {
@@ -403,6 +414,9 @@ impl Entry {
                 self.targets.len() - 1
             }
         };
+        if let Some(biggest) = self.targets.iter().map(|t| t.size).max() {
+            player.scale_to(biggest);
+        }
         let target = &mut self.targets[ix];
         let now = Instant::now();
         target.drawn = now;
@@ -473,6 +487,8 @@ pub(crate) struct Player {
     gst: &'static Gst,
     playbin: *mut c_void,
     bus: *mut c_void,
+    /// The appsink, which `playbin` holds.
+    sink: *mut c_void,
     /// What the streaming threads hand over.
     shared: Arc<Shared>,
     /// Plays again from the start at the end.
@@ -485,6 +501,10 @@ pub(crate) struct Player {
     ended: bool,
     /// New frames the video has had so far.
     pub(crate) frames: u64,
+    /// The video's own size (square pixels), from its first frame.
+    native: Option<(u32, u32)>,
+    /// The size frames are converted at, when not `native` (`scale_to`).
+    scaled: Option<(u32, u32)>,
     /// The newest frame.
     frame: Option<Sample>,
     opened: Instant,
@@ -545,6 +565,7 @@ impl Player {
                 gst,
                 playbin,
                 bus: (gst.element_get_bus)(playbin),
+                sink: null_mut(),
                 shared: shared.clone(),
                 repeat,
                 muted: true,
@@ -552,6 +573,8 @@ impl Player {
                 length: None,
                 ended: false,
                 frames: 0,
+                native: None,
+                scaled: None,
                 frame: None,
                 opened: Instant::now(),
                 has_video: None,
@@ -561,9 +584,8 @@ impl Player {
             };
             let sink = (gst.element_factory_make)(c"appsink".as_ptr(), null());
             ensure!(!sink.is_null(), "GStreamer has no appsink: install its base plugins");
-            let caps = (gst.caps_from_string)(c"video/x-raw,format=BGRA,pixel-aspect-ratio=1/1".as_ptr());
-            (gst.object_set)(sink, c"caps".as_ptr(), caps, null::<c_char>());
-            (gst.mini_object_unref)(caps);
+            player.sink = sink;
+            player.set_caps(None);
             // Frames are taken as they are due; keep no extra reference to the last one.
             (gst.object_set)(sink, c"enable-last-sample".as_ptr(), 0 as c_int, null::<c_char>());
             let callbacks = AppSinkCallbacks {
@@ -611,10 +633,8 @@ impl Player {
         let mut loaded = false;
         // SAFETY: plain GStreamer calls; each message is read while held and unreffed after.
         unsafe {
-            let wanted =
-                MESSAGE_EOS | MESSAGE_SEGMENT_DONE | MESSAGE_ERROR | MESSAGE_WARNING | MESSAGE_ELEMENT | MESSAGE_ASYNC_DONE;
             loop {
-                let message = (gst.bus_pop_filtered)(self.bus, wanted);
+                let message = (gst.bus_pop_filtered)(self.bus, POLLED);
                 if message.is_null() {
                     break;
                 }
@@ -681,6 +701,10 @@ impl Player {
         if frames != self.frames
             && let Some(sample) = self.shared.sample.lock().unwrap_or_else(|e| e.into_inner()).take()
         {
+            // Before `scale_to`, frames come at the video's own size.
+            if self.native.is_none() {
+                self.native = sample.size(gst);
+            }
             self.frame = Some(sample);
             self.frames = frames;
         }
@@ -789,11 +813,35 @@ impl Player {
                 false => bail!("{NO_DECODER} ({}): {INSTALL}", self.missing.join(", ")),
             }
         }
-        Ok(self.frame.as_ref().and_then(|frame| frame.size(self.gst)))
+        Ok(self.native)
     }
 
-    /// The newest frame at `size`, BGRA, rows packed: the video's own pixels at its size, else a
-    /// smaller copy.
+    /// Has GStreamer convert each frame at `size` (the biggest copy drawn), not at the video's own size: a 4K file
+    /// drawn at 1080p is converted and copied at 1080p. A new size takes effect from a coming frame; until then
+    /// `copy` scales what it has.
+    fn scale_to(&mut self, size: (u32, u32)) {
+        let size = (Some(size) != self.native).then_some(size);
+        if size != self.scaled {
+            self.scaled = size;
+            self.set_caps(size);
+            // SAFETY: plain GStreamer calls on the live appsink; the event is handed over. Upstream (playbin's
+            // converter and scaler) asks for the new caps before its next frame.
+            unsafe { (self.gst.element_send_event)(self.sink, (self.gst.event_new_reconfigure)()) };
+        }
+    }
+
+    fn set_caps(&self, size: Option<(u32, u32)>) {
+        let caps = caps(size);
+        // SAFETY: `caps` is a GstCaps property; the caps made here are released after it took its own reference.
+        unsafe {
+            let caps = (self.gst.caps_from_string)(caps.as_ptr());
+            (self.gst.object_set)(self.sink, c"caps".as_ptr(), caps, null::<c_char>());
+            (self.gst.mini_object_unref)(caps);
+        }
+    }
+
+    /// The newest frame at `size`, BGRA, rows packed: the frame's own pixels when it is that size, else a scaled
+    /// copy (smaller, or bigger for the few frames before `scale_to` takes effect).
     pub(crate) fn copy(&self, size: (u32, u32)) -> Result<Vec<u8>> {
         let frame = self.frame.as_ref().context("no frame yet")?;
         let video = frame.size(self.gst).context("a frame without a size")?;
@@ -830,6 +878,16 @@ impl Drop for Player {
             (self.gst.object_unref)(self.playbin);
         }
     }
+}
+
+/// What the appsink takes: BGRA in square pixels at the video's own size, or at `size`. At a size, with no pixel
+/// aspect ratio: GStreamer picks the one that keeps the picture's shape, never adding borders when `size` is a pixel off.
+fn caps(size: Option<(u32, u32)>) -> CString {
+    let caps = match size {
+        None => "video/x-raw,format=BGRA,pixel-aspect-ratio=1/1".to_string(),
+        Some((width, height)) => format!("video/x-raw,format=BGRA,width={width},height={height}"),
+    };
+    CString::new(caps).unwrap_or_default()
 }
 
 /// The newest sample at the video's size in `to`, each pixel the average of up to 4×4 pixels spread
@@ -944,16 +1002,20 @@ impl Shared {
         // The old sample, if the main thread never took it, is released here, outside the lock.
         let old = self.sample.lock().unwrap_or_else(|e| e.into_inner()).replace(Sample(sample));
         self.frames.fetch_add(1, Ordering::Release);
+        wake();
         drop(old);
     }
 }
 
-/// Every message, on the thread that posts it: the pipeline's own `SEGMENT_DONE` (a looping pass has been
-/// read to its end) asks for the start again at once, without a flush, so playback runs on without a gap.
-/// The seek can't be made on a streaming thread, so GStreamer makes it on one of its own.
+/// Every message, on the thread that posts it: one `poll` reads wakes the ticker. The pipeline's own `SEGMENT_DONE`
+/// (a looping pass has been read to its end) asks for the start again at once, without a flush, so playback runs on
+/// without a gap. The seek can't be made on a streaming thread, so GStreamer makes it on one of its own.
 unsafe extern "C" fn segment_done(_bus: *mut c_void, message: *mut c_void, data: *mut c_void) -> c_int {
     // SAFETY: `data` is the `Shared` given with the handler, alive until it is released; `message` is live.
     let (shared, message) = unsafe { (&*data.cast::<Shared>(), &*message.cast::<Message>()) };
+    if message.kind & POLLED != 0 {
+        wake();
+    }
     let playbin = shared.playbin.load(Ordering::Acquire);
     if message.kind == MESSAGE_SEGMENT_DONE && message.src == playbin && shared.repeat.load(Ordering::Relaxed) {
         // SAFETY: one more reference to `shared` for the call, released by `release_shared` after it. GStreamer
@@ -974,6 +1036,7 @@ unsafe extern "C" fn next_pass(playbin: *mut c_void, data: *mut c_void) {
     if unsafe { (shared.gst.element_seek_simple)(playbin, FORMAT_TIME, SEEK_SEGMENT, 0) } == 0 {
         log::error!("video: can't start the next pass");
         shared.stalled.store(true, Ordering::Release);
+        wake();
     }
 }
 
@@ -1101,6 +1164,9 @@ const MESSAGE_WARNING: c_uint = 1 << 2;
 const MESSAGE_ELEMENT: c_uint = 1 << 15;
 const MESSAGE_SEGMENT_DONE: c_uint = 1 << 17;
 const MESSAGE_ASYNC_DONE: c_uint = 1 << 21;
+/// The messages `poll` reads.
+const POLLED: c_uint =
+    MESSAGE_EOS | MESSAGE_SEGMENT_DONE | MESSAGE_ERROR | MESSAGE_WARNING | MESSAGE_ELEMENT | MESSAGE_ASYNC_DONE;
 const PLAY_FLAG_VIDEO: c_uint = 1 << 0;
 const PLAY_FLAG_AUDIO: c_uint = 1 << 1;
 const PLAY_FLAG_SOFT_VOLUME: c_uint = 1 << 4;
@@ -1183,6 +1249,8 @@ pub(crate) struct Gst {
     element_query_position: unsafe extern "C" fn(Ptr, c_int, *mut i64) -> c_int,
     element_query_duration: unsafe extern "C" fn(Ptr, c_int, *mut i64) -> c_int,
     element_seek_simple: unsafe extern "C" fn(Ptr, c_int, c_int, i64) -> c_int,
+    element_send_event: unsafe extern "C" fn(Ptr, Ptr) -> c_int,
+    event_new_reconfigure: unsafe extern "C" fn() -> Ptr,
     bus_pop_filtered: unsafe extern "C" fn(Ptr, c_uint) -> Ptr,
     system_clock_obtain: unsafe extern "C" fn() -> Ptr,
     pipeline_use_clock: unsafe extern "C" fn(Ptr, Ptr),
@@ -1267,6 +1335,8 @@ impl Gst {
                 element_query_position: find(gstreamer, c"gst_element_query_position")?,
                 element_query_duration: find(gstreamer, c"gst_element_query_duration")?,
                 element_seek_simple: find(gstreamer, c"gst_element_seek_simple")?,
+                element_send_event: find(gstreamer, c"gst_element_send_event")?,
+                event_new_reconfigure: find(gstreamer, c"gst_event_new_reconfigure")?,
                 bus_pop_filtered: find(gstreamer, c"gst_bus_pop_filtered")?,
                 system_clock_obtain: find(gstreamer, c"gst_system_clock_obtain")?,
                 pipeline_use_clock: find(gstreamer, c"gst_pipeline_use_clock")?,
@@ -1395,7 +1465,7 @@ mod tests {
     // tests/video.rs (harness = false) builds this with cfg(test) but drops the #[test]s. Not a glob:
     // gpui's `test` attribute would shadow the standard one.
     #[allow(unused_imports)]
-    use super::{Players, shrink};
+    use super::{Player, Players, WAKE, caps, gst, shrink, wake};
 
     #[test]
     fn two_spellings_of_a_file_share_a_player_and_few_paths_are_remembered() {
@@ -1424,6 +1494,59 @@ mod tests {
         // Never reads past the frame, even for a copy of a single row or column.
         assert_eq!(shrink(&bytes, 20, (4, 2), (4, 1)).len(), 16);
         assert_eq!(shrink(&bytes, 20, (4, 2), (1, 2)).len(), 8);
+        // Bigger, for the frames before GStreamer scales at a new size: each pixel repeated.
+        assert_eq!(shrink(&bytes, 20, (4, 2), (8, 1)), [w, w, w, w, b, b, b, b].concat());
+    }
+
+    #[test]
+    fn frames_are_asked_for_at_the_size_drawn_with_no_borders() {
+        assert_eq!(caps(None).to_str().unwrap(), "video/x-raw,format=BGRA,pixel-aspect-ratio=1/1");
+        assert_eq!(caps(Some((1920, 1080))).to_str().unwrap(), "video/x-raw,format=BGRA,width=1920,height=1080");
+    }
+
+    /// The only test here that plays: the wakes it checks would disturb another that played at the same time.
+    #[test]
+    fn frames_wake_the_ticker_and_are_converted_at_the_size_asked() {
+        while WAKE.1.try_recv().is_ok() {}
+        for _ in 0..5 {
+            wake();
+        }
+        assert!(WAKE.1.try_recv().is_ok());
+        assert!(WAKE.1.try_recv().is_err(), "one poll for a burst of wakes");
+
+        let dir = std::env::temp_dir().join(format!("worship-badi-scale-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let clip = dir.join("clip.mp4");
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=30", "-t", "2", "-pix_fmt", "yuv420p"])
+            .arg(&clip)
+            .status();
+        if gst().is_err() || !made.is_ok_and(|s| s.success()) {
+            println!("skipped: needs GStreamer and ffmpeg");
+            std::fs::remove_dir_all(&dir).unwrap();
+            return;
+        }
+        let mut player = Player::open_here(&clip, true).unwrap();
+        let until = |player: &mut Player, what: &str, done: &dyn Fn(&Player) -> bool| {
+            let start = std::time::Instant::now();
+            while !done(player) {
+                assert!(start.elapsed().as_secs() < 5, "{what} within 5 s");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                player.poll().unwrap();
+            }
+        };
+        let frame = |p: &Player| p.frame.as_ref().and_then(|f| f.size(p.gst));
+        until(&mut player, "a first frame", &|p| p.native.is_some());
+        assert_eq!(player.native, Some((320, 180)));
+        assert!(WAKE.1.try_recv().is_ok(), "a frame wakes the ticker");
+        player.scale_to((160, 90));
+        until(&mut player, "frames at 160×90", &|p| frame(p) == Some((160, 90)));
+        assert_eq!(player.video_size().unwrap(), Some((320, 180)), "the video's own size stays");
+        assert_eq!(player.copy((160, 90)).unwrap().len(), 160 * 90 * 4);
+        player.scale_to((320, 180));
+        until(&mut player, "frames at the video's size again", &|p| frame(p) == Some((320, 180)));
+        drop(player);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
