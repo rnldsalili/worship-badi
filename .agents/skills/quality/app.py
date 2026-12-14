@@ -1170,7 +1170,27 @@ def s_long_list(t: Run) -> None:
     t.do('key/right', live_ix=39, live_row_shown=True)
     t.do('first', 'key/right', live_ix=1, live_row_shown=True)
     # A song loaded and moved at once: the list jumps before it ever drew its new rows.
-    t.do('song/Doxology', 'song/Long Song', 'last', 'key/left', live_ix=38, live_row_shown=True)
+    t.do('song/Doxology', 'song/Long Song', 'last', 'key/left', 'key/f19', live_ix=38, live_row_shown=True)
+
+
+def s_service_edit_stays(t: Run) -> None:
+    """A service edit keeps the list where it is when the edited row is in view (docs/agents/ui.md): moving an
+    item down must not scroll its row to the top."""
+    app = t.start()
+    items = [{'kind': 'custom', 'title': f'Item {n}', 'text': f'Slide {n}', 'theme_id': None} for n in range(1, 31)]
+    path = app.dir / 'seed' / 'Long Service.wbservice'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, 'w') as z:
+        z.writestr('manifest.json', json.dumps({'format': 1, 'app_version': '0.0.0', 'exported': '2026-01-01T00:00:00'}))
+        z.writestr('service.json', json.dumps({'name': 'Long Service', 'items': items, 'songs': [], 'media': []}))
+    t.do(f'import/{path}', wait={'service_items': 30})
+    t.do('key/secondary-3', tab='service', service_top=0)
+    # f19 is bound to nothing: a line that only draws, where a reveal left for the next frame happens.
+    t.do('item/3', 'key/alt-down', 'key/f19', item=4, service_top=0)
+    t.do('key/alt-down', 'key/f19', item=5, service_top=0)
+    # A row out of view still comes into view after an edit, at the bottom: the list scrolls the least it can.
+    state = t.do('item/28', 'key/alt-down', 'key/f19', item=29)
+    t.check(10 < state['service_top'] < 28, f'the moved row is not at the bottom of the view: top {state["service_top"]}')
 
 
 def s_settings_window(t: Run) -> None:
@@ -1696,7 +1716,7 @@ def s_remote_themes(t: Run) -> None:
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
     s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
-    s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_palette_enter, s_long_list, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
+    s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,
     s_package_import, s_restart, s_bad_command, s_quit_clean,

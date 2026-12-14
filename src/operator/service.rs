@@ -1349,10 +1349,10 @@ impl Operator {
         if self.service_rows.item_count() != rows {
             self.reset_service_rows();
         }
+        let new = std::mem::take(&mut self.service_rows_new);
         if let Some(ix) = self.service_reveal.take() {
-            reveal_row(&self.service_rows, ix, std::mem::take(&mut self.service_rows_new));
+            self.service_reveal = reveal_row(&self.service_rows, ix, new, &self.panes.library, cx);
         }
-        self.service_rows_new = false;
         let theme = cx.theme();
 
         v_flex()

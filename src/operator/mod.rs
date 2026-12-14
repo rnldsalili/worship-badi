@@ -1390,7 +1390,7 @@ impl Operator {
         }
         let new = std::mem::take(&mut self.slide_rows_new);
         if let Some(ix) = self.scroll_target.take() {
-            reveal_row(&self.slide_rows, ix, new);
+            self.scroll_target = reveal_row(&self.slide_rows, ix, new, &self.panes.center, cx);
         }
         // Only the rows in view are built; the rest are measured once per change (`reset_slide_rows`).
         list(self.slide_rows.clone(), cx.processor(|this, ix, _, cx| this.render_slide_row(ix, cx)))
@@ -1985,13 +1985,17 @@ fn library_tab(label: &'static str, short: &'static str, icon: IconName) -> Tab 
         )
 }
 
-/// Scrolls a list measured whole (`ListState::measure_all`) the least that shows row `ix`. When `new` (reset and not
-/// drawn since) no row has its height yet: the list starts at that row instead, and it has them all from then on.
-fn reveal_row(rows: &ListState, ix: usize, new: bool) {
-    match new {
-        true => rows.scroll_to(ListOffset { item_ix: ix, offset_in_item: px(0.) }),
-        false => rows.scroll_to_reveal_item(ix),
+/// Scrolls a list measured whole (`ListState::measure_all`) the least that shows row `ix`. A list reset and not drawn
+/// since (`new`) has no row heights yet, so a reveal now would put the row at the top: the row comes back instead, to
+/// be revealed in `pane`'s next frame, which this asks for, when every row is measured.
+fn reveal_row(rows: &ListState, ix: usize, new: bool, pane: &Entity<Pane>, cx: &mut Context<Operator>) -> Option<usize> {
+    if !new {
+        rows.scroll_to_reveal_item(ix);
+        return None;
     }
+    let pane = pane.clone();
+    cx.defer(move |cx| pane.update(cx, |_, cx| cx.notify()));
+    Some(ix)
 }
 
 /// Whether the output shows something now (text or media): the LIVE preview's red border and a
