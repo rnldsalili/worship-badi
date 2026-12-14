@@ -336,10 +336,15 @@ impl SettingsView {
         let path = cx.prompt_for_new_path(&dir, Some("Song usage.csv"));
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(path))) = path.await else { return };
-            _ = this.update_in(cx, |_, window, cx| {
-                let written = library(cx).0.song_usage_csv().and_then(|csv| {
+            let Ok(file) = this.update(cx, |_, cx| library(cx).0.file()) else { return };
+            // Through a connection of its own, off this thread: the outputs share it.
+            let written = cx
+                .background_spawn(async move {
+                    let csv = Db::open_read_only(&file.context("the library isn't a file")?)?.song_usage_csv()?;
                     std::fs::write(&path, csv).with_context(|| format!("can't write {}", path.display()))
-                });
+                })
+                .await;
+            _ = this.update_in(cx, |_, window, cx| {
                 if report(written, window, cx).is_some() {
                     window.push_notification(Notification::success(t!("Song usage exported")), cx);
                 }

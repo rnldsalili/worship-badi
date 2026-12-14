@@ -301,7 +301,8 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    /// Through the app's connection, so on the main thread (Back Up…).
+    /// Through the app's connection, so on the main thread: a library in memory, which has no file
+    /// for `take_file`.
     pub fn take(db: &Db) -> Result<Snapshot> {
         Snapshot::new(db.media_dir(), |into| db.vacuum_into(into))
     }
