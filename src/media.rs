@@ -6,7 +6,7 @@ use image::ImageDecoder as _;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -212,6 +212,8 @@ struct Pictures {
     bytes: usize,
     /// Counts draws, to find the copy drawn longest ago.
     clock: u64,
+    /// What each output shows (`on_air`).
+    on_air: HashMap<EntityId, Arc<Shown>>,
 }
 
 impl Global for Pictures {}
@@ -375,22 +377,50 @@ fn decode_picture(path: PathBuf, px: (f32, f32), cover: bool, target: u32, cx: &
     .detach();
 }
 
+/// What output `view` shows now (None: nothing, or it closed). Its picture's copies are never dropped:
+/// a still output doesn't draw again, so they would look unused.
+pub fn on_air(view: EntityId, media: Option<Arc<Shown>>, cx: &mut App) {
+    let on_air = &mut cx.default_global::<Pictures>().on_air;
+    match media {
+        Some(media) => on_air.insert(view, media),
+        None => on_air.remove(&view),
+    };
+}
+
 /// Drops the copies drawn longest ago, from the cache and every window's atlas, until the rest fit
-/// `PICTURE_BUDGET`. The copy just decoded is the newest, so it stays.
+/// `PICTURE_BUDGET`, sparing what the outputs show. The copy just decoded is the newest, so it stays.
 fn evict_pictures(cx: &mut App) {
-    let pictures = cx.global_mut::<Pictures>();
-    let mut dropped = vec![];
-    while pictures.bytes > PICTURE_BUDGET {
-        let oldest = pictures.files.iter().flat_map(|(path, p)| p.copies.iter().enumerate().map(move |(ix, (_, used))| (*used, path, ix))).min();
-        let Some((_, path, ix)) = oldest else { break };
-        let path = path.clone();
-        let Some(picture) = pictures.files.get_mut(&path) else { break };
-        let (image, _) = picture.copies.remove(ix);
-        pictures.bytes -= image.as_bytes(0).map_or(0, <[u8]>::len);
-        dropped.push(image);
-    }
-    for image in dropped {
+    let pages = cx.try_global::<Pages>();
+    let kept: HashSet<PathBuf> = cx.global::<Pictures>()
+        .on_air
+        .values()
+        .filter_map(|shown| match &shown.source {
+            Source::Image(path) => Some(path.clone()),
+            Source::Page(pdf, page) => Some(page_file(pages?.0.get(pdf)?.dir.as_ref()?, *page, false)),
+            _ => None,
+        })
+        .collect();
+    for image in cx.global_mut::<Pictures>().evict(PICTURE_BUDGET, &kept) {
         cx.drop_image(image, None);
+    }
+}
+
+impl Pictures {
+    /// Drops the copies drawn longest ago until the rest fit `budget`, never one of a file in `kept`,
+    /// and returns them.
+    fn evict(&mut self, budget: usize, kept: &HashSet<PathBuf>) -> Vec<Arc<RenderImage>> {
+        let mut dropped = vec![];
+        while self.bytes > budget {
+            let copies = self.files.iter().filter(|(path, _)| !kept.contains(*path));
+            let oldest = copies.flat_map(|(path, p)| p.copies.iter().enumerate().map(move |(ix, (_, used))| (*used, path, ix))).min();
+            let Some((_, path, ix)) = oldest else { break };
+            let path = path.clone();
+            let Some(picture) = self.files.get_mut(&path) else { break };
+            let (image, _) = picture.copies.remove(ix);
+            self.bytes -= image.as_bytes(0).map_or(0, <[u8]>::len);
+            dropped.push(image);
+        }
+        dropped
     }
 }
 
@@ -638,7 +668,9 @@ pub(crate) fn make_thumb(path: &Path, png: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{MediaKind, Picture, RenderImage, clock, longest, make_thumb, needed, page_file, render_pages, scaled_picture, stepped};
+    use super::{MediaKind, Picture, Pictures, RenderImage, clock, longest, make_thumb, needed, page_file, render_pages, scaled_picture, stepped};
+    use std::collections::HashSet;
+    use std::path::PathBuf;
     use std::sync::Arc;
     use gpui_kit::{Bounds, DevicePixels, ObjectFit, Size, point, px, size};
     use std::path::Path;
@@ -692,6 +724,25 @@ mod tests {
         assert_eq!(side(picture.copy_for(Some(3000), 8)), Some((2048, false)));
         assert_eq!(side(picture.copy_for(None, 9)), Some((2048, false)));
         assert_eq!(side(Picture::default().copy_for(Some(10), 1)), None);
+    }
+
+    /// Photo A is on air, then other copies push past the budget: A's copy stays, however long ago it
+    /// was drawn (a still output doesn't draw again); the others go oldest first.
+    #[test]
+    fn a_copy_on_air_is_never_dropped() {
+        let mut pictures = Pictures::default();
+        for (name, side, used) in [("a.jpg", 2048, 1), ("b.jpg", 1024, 2), ("c.jpg", 1024, 3), ("d.jpg", 1024, 4)] {
+            let image = copy(side);
+            pictures.bytes += image.as_bytes(0).unwrap().len();
+            pictures.files.entry(name.into()).or_default().copies.push((image, used));
+        }
+        let budget = pictures.bytes - 1;
+        let dropped = pictures.evict(budget, &HashSet::from([PathBuf::from("a.jpg")]));
+        assert_eq!(dropped.iter().map(|image| longest(image)).collect::<Vec<_>>(), [1024]);
+        assert!(pictures.files[Path::new("b.jpg")].copies.is_empty() && !pictures.files[Path::new("a.jpg")].copies.is_empty());
+        // Only what is on air left, over the budget: kept all the same.
+        assert!(pictures.evict(0, &HashSet::from([PathBuf::from("a.jpg")])).len() == 2);
+        assert_eq!(pictures.files[Path::new("a.jpg")].copies.len(), 1);
     }
 
     /// NEXT asks 1280, Go asks 2048: the 1280 landing first must not let the output ask 2048 again.

@@ -140,6 +140,7 @@ impl OutputView {
             }
             if new.media != this.shown.media {
                 this.prev_media = Some((this.shown.media.clone(), now));
+                media::on_air(cx.entity_id(), new.media.clone(), cx);
             }
             if new.layers.message != this.shown.layers.message {
                 this.prev_message = Some((this.shown.layers.message.clone(), now));
@@ -170,6 +171,9 @@ impl OutputView {
         })
         .detach();
         let shown = live.read(cx).clone();
+        let view = cx.entity_id();
+        media::on_air(view, shown.media.clone(), cx);
+        cx.on_release(move |_, cx| media::on_air(view, None, cx)).detach();
         // Closing the output silences a media video; the previews never play sound.
         if sound {
             cx.on_release(|_, cx| crate::video::set_sound(None, cx)).detach();
