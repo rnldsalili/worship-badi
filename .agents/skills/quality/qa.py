@@ -85,6 +85,9 @@ CATALOG = {
     'app_video_cpu_pct': 0.30,
     'app_video_wakeups_per_s': 0.25,
     'app_video_output_draws_per_s': 0.10,
+    'app_grid_video_cpu_pct': 0.30,
+    'app_grid_video_center_renders_per_s': 'ratchet',  # stills: a video theme never redraws the grid
+    'app_grid_video_preview_renders_per_s': 0.25,  # the LIVE preview at about 15 fps
     'deps.network': 'ratchet',
     'deps.duplicates': 'ratchet',
     'src.unsafe': 'ratchet',

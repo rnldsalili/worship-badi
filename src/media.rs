@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use crate::output::Motion;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -174,7 +175,7 @@ const PICTURE_BOX_RATIO: f32 = 1000.;
 /// `shown` over black, letterboxed or cropped. A slide `size` wide enough for the output gets the
 /// full PDF page, a thumbnail the small one. Black while a PDF renders. Pictures are decoded at the
 /// size drawn (`picture_file`).
-pub fn render(shown: &Shown, size: Size<Pixels>, window: &mut Window, cx: &mut App) -> Div {
+pub fn render(shown: &Shown, size: Size<Pixels>, motion: Motion, window: &mut Window, cx: &mut App) -> Div {
     // ObjectFit isn't Copy.
     let fit = || if shown.fill { ObjectFit::Cover } else { ObjectFit::Contain };
     let picture = |path: PathBuf| picture_file(path, fit());
@@ -190,7 +191,10 @@ pub fn render(shown: &Shown, size: Size<Pixels>, window: &mut Window, cx: &mut A
             page_image(pdf, *page, thumb, window, cx).map(picture)
         }
         Source::Video(_) => {
-            shown.video().map(|(path, take, repeat)| crate::video::media_video(path, take, repeat, fit(), window, cx))
+            shown.video().map(|(path, take, repeat)| match motion.still(take) {
+                true => poster(path, fit(), window, cx),
+                false => crate::video::media_video(path, take, repeat, fit(), motion.every(), window, cx),
+            })
         }
         Source::Audio(_) => None,
     };
@@ -659,14 +663,18 @@ fn render_pages(pdf: &Path, dir: &Path, landed: &mut dyn FnMut(u32)) -> Result<u
 // shortcut: 2x; make them bigger if a 3x Windows display shows them soft.
 const IMAGE_THUMB: (u32, u32) = (128, 72);
 
-/// Image thumbnails by path: Some once made (or the picture itself when it can't be), None while
-/// waiting; the paths waiting, made one at a time; and the views that asked meanwhile.
+/// What is made from a file, an image's thumbnail or a video's still, by its path: Some once made (or the file
+/// itself when it can't be), None while waiting; the files waiting, made one at a time, each with what makes it;
+/// and the views that asked meanwhile.
 #[derive(Default)]
 struct Thumbs {
     made: HashMap<PathBuf, Option<PathBuf>>,
-    waiting: VecDeque<PathBuf>,
+    waiting: VecDeque<(PathBuf, Make)>,
     views: Vec<EntityId>,
 }
+
+/// Makes a file's thumbnail or still and says where it is (blocking: off the main thread).
+type Make = fn(&Path) -> Result<PathBuf>;
 
 impl Global for Thumbs {}
 
@@ -675,6 +683,30 @@ impl Global for Thumbs {}
 /// asked redraw, not every window. When it can't be made (logged once), the picture itself, as before
 /// thumbnails.
 pub fn image_thumb(path: &Path, window: &Window, cx: &mut App) -> Option<PathBuf> {
+    made(path, cached_thumb, window, cx)
+}
+
+/// The still a video's thumbnail or NEXT shows in its place: the video at `path`'s first frame (`video::poster`),
+/// made once off the main thread and kept on disk, like an image's thumbnail, and drawn through the bounded picture
+/// cache, so no player is opened for it. Nothing (the black under it, as a video before its first frame) until it
+/// is made; where none can be made, the video plays, as before stills.
+pub fn poster(path: &Path, fit: ObjectFit, window: &mut Window, cx: &mut App) -> AnyElement {
+    match made(path, cached_poster, window, cx) {
+        Some(still) if still != path => picture_file(still, fit),
+        Some(_) => crate::video::media_video(path, 0, true, fit, std::time::Duration::ZERO, window, cx),
+        None => div().into_any_element(),
+    }
+}
+
+/// The media bin no longer holds the file at `path`: what was made from it is forgotten, so a new file
+/// imported under its name gets its own thumbnail or still.
+pub fn forget(path: &Path, cx: &mut App) {
+    cx.default_global::<Thumbs>().made.remove(path);
+}
+
+/// What `make` makes from the file at `path` (`Thumbs`), asked for by the view drawing now, which redraws
+/// when it lands.
+fn made(path: &Path, make: Make, window: &Window, cx: &mut App) -> Option<PathBuf> {
     let thumbs = cx.default_global::<Thumbs>();
     match thumbs.made.get(path) {
         Some(Some(made)) => return Some(made.clone()),
@@ -685,19 +717,19 @@ pub fn image_thumb(path: &Path, window: &Window, cx: &mut App) -> Option<PathBuf
         None => wait(&mut thumbs.views, window),
     }
     thumbs.made.insert(path.to_path_buf(), None);
-    thumbs.waiting.push_back(path.to_path_buf());
+    thumbs.waiting.push_back((path.to_path_buf(), make));
     // One at a time, by the one task the first request starts: a bin of phone photos would
     // otherwise decode them all at once, each tens of MB.
     if thumbs.waiting.len() > 1 {
         return None;
     }
     cx.spawn(async move |cx| {
-        while let Some(path) = cx.update(|cx| cx.global::<Thumbs>().waiting.front().cloned()) {
+        while let Some((path, make)) = cx.update(|cx| cx.global::<Thumbs>().waiting.front().cloned()) {
             let src = path.clone();
-            let made = cx.background_spawn(async move { cached_thumb(&src) }).await;
+            let made = cx.background_spawn(async move { make(&src) }).await;
             cx.update(|cx| {
                 let made = made.unwrap_or_else(|e| {
-                    log::warn!("can't make a thumbnail of {}, showing the picture itself: {e:#}", path.display());
+                    log::warn!("can't make a thumbnail of {}, showing the file itself: {e:#}", path.display());
                     path.clone()
                 });
                 let thumbs = cx.global_mut::<Thumbs>();
@@ -726,7 +758,26 @@ fn cached_thumb(path: &Path) -> Result<PathBuf> {
 }
 
 pub(crate) fn make_thumb(path: &Path, png: &Path) -> Result<()> {
-    let thumb = open_upright(path)?.thumbnail(IMAGE_THUMB.0, IMAGE_THUMB.1).into_rgba8();
+    save_png(&open_upright(path)?.thumbnail(IMAGE_THUMB.0, IMAGE_THUMB.1).into_rgba8(), png)
+}
+
+/// A video's still fits this (px): NEXT is 320 points wide, 640 pixels on a Retina screen.
+const POSTER: (u32, u32) = (960, 540);
+
+/// The video's still, made the first time: its first frame fitting `POSTER`, a PNG in the cache folder, keyed by
+/// the file's size and time too, so a changed file gets a new one.
+fn cached_poster(path: &Path) -> Result<PathBuf> {
+    let mut png = cache_path(path, "video-stills")?.into_os_string();
+    png.push(".png");
+    let png = PathBuf::from(png);
+    if !png.is_file() {
+        save_png(&crate::video::poster(path, POSTER)?, &png)?;
+    }
+    Ok(png)
+}
+
+/// Writes `thumb` to `png`, making its folder.
+fn save_png(thumb: &image::RgbaImage, png: &Path) -> Result<()> {
     if let Some(dir) = png.parent() {
         std::fs::create_dir_all(dir)?;
     }
