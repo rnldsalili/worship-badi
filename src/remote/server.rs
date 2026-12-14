@@ -53,7 +53,7 @@ const MAX_REQUESTS: usize = 100;
 /// A screen that takes longer than this to take what was sent is dropped (its page reconnects).
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 /// A ping this often keeps a quiet stream open and the page's watchdog fed: one timer for every stream (`ping`).
-const KEEPALIVE: Duration = Duration::from_secs(10);
+const KEEPALIVE: Duration = if cfg!(test) { Duration::from_secs(1) } else { Duration::from_secs(10) };
 /// A phone's command the main thread hasn't answered by then is answered `busy`, and not run later.
 pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -691,8 +691,17 @@ pub(crate) mod tests {
         stream_at(port, &format!("/events?key={}", key(port)))
     }
 
-    /// The next event's name and data.
+    /// The next event's name and data, pings left out (`KEEPALIVE` is short under test).
     pub(crate) fn next_event(reader: &mut BufReader<TcpStream>) -> (String, String) {
+        loop {
+            let event = next_event_or_ping(reader);
+            if event.0 != "ping" {
+                return event;
+            }
+        }
+    }
+
+    fn next_event_or_ping(reader: &mut BufReader<TcpStream>) -> (String, String) {
         let (mut name, mut data, mut line) = (String::new(), String::new(), String::new());
         loop {
             line.clear();
@@ -709,13 +718,15 @@ pub(crate) mod tests {
         }
     }
 
-    /// The server closed `stream` with nothing more said: an end, or a reset, but not the read timing out.
+    /// The server closed `stream` with nothing more said (a stream's pings aside): an end, or a reset, but not the
+    /// read timing out.
     fn closed(stream: &mut TcpStream) {
         let mut rest = vec![];
         if let Err(error) = stream.read_to_end(&mut rest) {
             assert_eq!(error.kind(), std::io::ErrorKind::ConnectionReset, "{error}");
         }
-        assert!(rest.is_empty(), "{}", String::from_utf8_lossy(&rest));
+        let rest = String::from_utf8_lossy(&rest).replace(std::str::from_utf8(super::http::PING).unwrap(), "");
+        assert!(rest.is_empty(), "{rest}");
     }
 
     fn count(counts: &mut UnboundedReceiver<Counts>) -> Counts {
@@ -841,6 +852,81 @@ pub(crate) mod tests {
         }
     }
 
+    /// The wait itself, not only its header: a signed-in phone's taps find their connection open past `IDLE`; a
+    /// command with a wrong PIN, from an address not signed in, doesn't.
+    #[test]
+    fn taps_find_their_connection_open_past_the_short_wait() {
+        let (server, _, _) = serve();
+        let hello = r#"{"cmd":"hello"}"#;
+        let mut taps = BufReader::new(open(&server));
+        write!(taps.get_mut(), "{}\r\n{hello}", command_head(PIN, hello)).unwrap();
+        assert!(answer(&mut taps).contains(r#""key":"#));
+        std::thread::sleep(IDLE + Duration::from_millis(300));
+        write!(taps.get_mut(), "{}\r\n{hello}", command_head(PIN, hello)).unwrap();
+        assert!(answer(&mut taps).contains(r#""key":"#), "past IDLE");
+        let (server, _, _) = serve();
+        let mut wrong = BufReader::new(open(&server));
+        write!(wrong.get_mut(), "{}\r\n{hello}", command_head("111111", hello)).unwrap();
+        assert!(answer(&mut wrong).starts_with("HTTP/1.1 401 "));
+        let started = std::time::Instant::now();
+        closed(wrong.get_mut());
+        assert!(started.elapsed() < IDLE + Duration::from_secs(1), "{:?}", started.elapsed());
+    }
+
+    /// Chromium signs in and opens the phone's stream on one connection: kept connections become streams.
+    #[test]
+    fn a_kept_connection_becomes_an_event_stream() {
+        let (server, mut counts, _) = serve();
+        let hello = r#"{"cmd":"hello"}"#;
+        let mut phone = BufReader::new(open(&server));
+        write!(phone.get_mut(), "GET /remote.css HTTP/1.1\r\n\r\n{}\r\n{hello}", command_head(PIN, hello)).unwrap();
+        answer(&mut phone);
+        let signed = answer(&mut phone);
+        let key = signed.split(r#""key":""#).nth(1).and_then(|k| k.split('"').next()).unwrap_or_else(|| panic!("{signed}"));
+        write!(phone.get_mut(), "GET /events?key={key} HTTP/1.1\r\n\r\n").unwrap();
+        let mut line = String::new();
+        while line != "retry: 2000\n" {
+            line.clear();
+            assert!(phone.read_line(&mut line).unwrap() > 0, "the stream ended before its first line");
+        }
+        assert_eq!(count(&mut counts), Counts { screens: 0, phones: 1 });
+        server.publish("service", "{\"n\":1}".into());
+        assert_eq!(next_event(&mut phone), ("service".into(), "{\"n\":1}".into()));
+        // A screen's too.
+        let mut screen = BufReader::new(open(&server));
+        screen.get_mut().write_all(b"GET /stage.css HTTP/1.1\r\n\r\nGET /events HTTP/1.1\r\n\r\n").unwrap();
+        answer(&mut screen);
+        assert_eq!(count(&mut counts), Counts { screens: 1, phones: 1 });
+        server.publish("stage", "{\"n\":2}".into());
+        assert_eq!(next_event(&mut screen), ("stage".into(), "{\"n\":2}".into()));
+    }
+
+    /// The PIN is checked per request: changed between two commands on one connection, the second is told so, and
+    /// the new PIN works on it at once.
+    #[test]
+    fn a_new_pin_between_two_commands_on_one_connection() {
+        let (server, _, _) = serve();
+        let hello = r#"{"cmd":"hello"}"#;
+        let mut taps = BufReader::new(open(&server));
+        write!(taps.get_mut(), "{}\r\n{hello}", command_head(PIN, hello)).unwrap();
+        let first = answer(&mut taps);
+        assert!(first.starts_with("HTTP/1.1 200 "), "{first}");
+        server.set_pin("654321".into());
+        // The server thread takes the new PIN between its other work: wait until it has.
+        let started = std::time::Instant::now();
+        let changed = loop {
+            write!(taps.get_mut(), "{}\r\n{hello}", command_head(PIN, hello)).unwrap();
+            let next = answer(&mut taps);
+            if !next.starts_with("HTTP/1.1 200 ") || started.elapsed() > Duration::from_secs(2) {
+                break next;
+            }
+        };
+        assert!(changed.starts_with("HTTP/1.1 401 ") && changed.contains(r#""error":"changed""#), "{changed}");
+        write!(taps.get_mut(), "{}\r\n{hello}", command_head("654321", hello)).unwrap();
+        let again = answer(&mut taps);
+        assert!(again.starts_with("HTTP/1.1 200 ") && !again.contains(first.split(r#""key":"#).nth(1).unwrap()), "{again}");
+    }
+
     /// Wrong PINs on one kept connection count as on new ones: the fifth blocks it, the right one too.
     #[test]
     fn wrong_pins_on_one_connection_hold_it_back_too() {
@@ -867,7 +953,7 @@ pub(crate) mod tests {
         }
         let started = std::time::Instant::now();
         for stream in &mut streams {
-            assert_eq!(next_event(stream), ("ping".into(), "1".into()));
+            assert_eq!(next_event_or_ping(stream), ("ping".into(), "1".into()));
         }
         assert!(started.elapsed() < super::KEEPALIVE + Duration::from_secs(1));
     }
