@@ -401,6 +401,17 @@ fn media_absolute(path: &Path, media: &Path) -> PathBuf {
     }
 }
 
+/// A test library in memory takes its media folder (`open_in_memory`'s, by its name) with it.
+#[cfg(test)]
+impl Drop for Db {
+    fn drop(&mut self) {
+        let temp = self.media.parent() == Some(std::env::temp_dir().as_path());
+        if temp && self.media.file_name().is_some_and(|n| n.to_string_lossy().starts_with("worship-badi-media-")) {
+            _ = std::fs::remove_dir_all(&self.media);
+        }
+    }
+}
+
 /// The themes a new library starts with: the default, a lower third and a light one.
 fn preset_themes() -> [Theme; 3] {
     let default = Theme::default();
@@ -482,6 +493,8 @@ impl Db {
         static N: AtomicUsize = AtomicUsize::new(0);
         let n = N.fetch_add(1, Ordering::Relaxed);
         let media = std::env::temp_dir().join(format!("worship-badi-media-{}-{n}", std::process::id()));
+        // Left by an earlier run whose process had the same id; `Drop` removes it at the end.
+        _ = std::fs::remove_dir_all(&media);
         Self::init(Connection::open_in_memory()?, media)
     }
 
@@ -1371,6 +1384,21 @@ pub fn import_media(dir: &Path, src: &Path) -> Result<PathBuf> {
 mod tests {
     use super::*;
     use crate::theme::{HAlign, Outline, TransitionStyle};
+
+    #[test]
+    fn an_in_memory_library_takes_its_media_folder_with_it() {
+        let db = Db::open_in_memory().unwrap();
+        let media = db.media_dir();
+        std::fs::write(media.join("dawn.png"), b"png").unwrap();
+        drop(db);
+        assert!(!media.exists());
+        // A library on disk keeps its media folder.
+        let dir = crate::package::TempDir::new("db-test-media-kept").unwrap();
+        let db = Db::open(&dir.join("library.db")).unwrap();
+        let media = db.media_dir();
+        drop(db);
+        assert!(media.is_dir());
+    }
 
     fn song(title: &str, lyrics: &str) -> Song {
         Song { title: title.into(), lyrics: lyrics.into(), ..Default::default() }
