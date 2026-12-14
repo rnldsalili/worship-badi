@@ -766,13 +766,12 @@ pub fn apply_staged(db: &Path) -> Result<Option<PathBuf>> {
 mod tests {
     use super::*;
     use crate::db::Song;
+    use crate::package::TempDir;
     use std::fs;
 
-    fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("worship-badi-backup-test-{}-{name}", std::process::id()));
-        _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        dir
+    /// A new folder, deleted when the test ends, failed or not.
+    fn temp(name: &str) -> TempDir {
+        TempDir::new(&format!("backup-test-{name}")).unwrap()
     }
 
     /// Zips `folder` the way a backup is zipped.
@@ -805,7 +804,6 @@ mod tests {
         assert_eq!(staged.search_songs("")?.len(), 1);
         // Windows won't delete a file that is open.
         drop((db, staged));
-        fs::remove_dir_all(base)?;
         Ok(())
     }
 
@@ -828,7 +826,6 @@ mod tests {
         apply_staged(&base.join(DB_NAME))?;
         assert!(!base.join(format!("{UNPACKED} 3")).exists() && base.join(format!("{UNPACKED} notes")).exists());
         drop(db);
-        fs::remove_dir_all(base)?;
         Ok(())
     }
 
@@ -848,7 +845,6 @@ mod tests {
         // The app's connection still writes while another reads.
         db.save_song(&Song { title: "Another".into(), lyrics: "x".into(), ..Song::default() })?;
         drop((db, copy, unpacked));
-        fs::remove_dir_all(base)?;
         Ok(())
     }
 
@@ -865,7 +861,6 @@ mod tests {
         assert!(!base.join(UNPACKED).exists());
         // The same file is fine for a version that knows schema 99.
         assert_eq!(unpack(&zip(&folder), &base, 99)?.songs, 0);
-        fs::remove_dir_all(base)?;
         Ok(())
     }
 
@@ -887,7 +882,6 @@ mod tests {
         // Not a zip at all.
         assert!(unpack(&folder.join("readme.txt"), &base, 4).is_err());
         assert!(!base.join(UNPACKED).exists());
-        fs::remove_dir_all(base)?;
         Ok(())
     }
 
@@ -930,7 +924,6 @@ mod tests {
         zip_dir(&src, false, &zip)?;
         unzip(&zip, &base.join("flat"), 1 << 20, 100)?;
         assert_eq!(tree(&base.join("flat")), tree(&src));
-        fs::remove_dir_all(base)?;
         Ok(())
     }
 
@@ -971,7 +964,6 @@ mod tests {
         let want: Vec<(String, bool)> = want.iter().map(|(n, s)| (format!("Worship Badi backup/{n}"), *s)).collect();
         assert_eq!(layout(&zip), want);
         drop(db);
-        fs::remove_dir_all(base)?;
         Ok(())
     }
 
@@ -994,7 +986,6 @@ mod tests {
         assert_eq!(tree(&unpacked.root), want);
         assert_eq!(tree(&unpacked.dir).len(), want.len() + 1, "only the backup's folder at the top");
         drop(unpacked);
-        fs::remove_dir_all(base)?;
         Ok(())
     }
 
@@ -1036,7 +1027,6 @@ mod tests {
         crafted(&zip, &[("a..b/c.txt", Some(b"1")), ("__MACOSX/._c.txt", Some(b"2")), ("a..b/.DS_Store", Some(b"3"))]);
         unzip(&zip, &base.join("out"), 1 << 20, 100).unwrap();
         assert_eq!(tree(&base.join("out")), [("a..b/".to_string(), None), ("a..b/c.txt".into(), Some(b"1".to_vec()))]);
-        fs::remove_dir_all(base).unwrap();
     }
 
     #[test]
@@ -1059,7 +1049,6 @@ mod tests {
         fs::remove_dir_all(&out).unwrap();
         let e = unzip(&zip, &out, 1000, 10).unwrap_err();
         assert!(format!("{e:#}").contains("unpacks to more than"), "{e:#}");
-        fs::remove_dir_all(base).unwrap();
     }
 
     fn names(names: &[&str]) -> Vec<String> {
@@ -1112,7 +1101,6 @@ mod tests {
         assert_eq!(left, want);
         assert_eq!(unpack(&zip, &base, db.schema_version()?)?.songs, 0);
         drop(db);
-        fs::remove_dir_all(base)?;
         Ok(())
     }
 
@@ -1193,7 +1181,6 @@ mod tests {
         let after = mirrored(&folder);
         assert!(before.iter().all(|n| after.contains(n)) && after.len() == before.len() + 1, "{before:?} {after:?}");
         drop(db);
-        fs::remove_dir_all(base)?;
         Ok(())
     }
 
@@ -1216,7 +1203,6 @@ mod tests {
         assert!(e.to_string().contains("Worship Badi backup media"), "{e:#}");
         assert!(!base.join(UNPACKED).exists());
         drop(db);
-        fs::remove_dir_all(base)?;
         Ok(())
     }
 
@@ -1260,7 +1246,6 @@ mod tests {
         assert_eq!(fs::read(unpacked.root.join("media/Dusk.JPG"))?, b"jpeg 2");
         assert!(!unpacked.root.join("media/Dawn.JPG").exists());
         drop((db, unpacked));
-        fs::remove_dir_all(base)?;
         Ok(())
     }
 
@@ -1289,7 +1274,6 @@ mod tests {
         let copy = folder.join(format!("{AUTO_PREFIX}2020-01-01 0900 copy.zip"));
         assert_eq!(fs::read(unpack(&copy, &base, db.schema_version()?)?.root.join("media/Dawn.JPG"))?, b"jpeg");
         drop(db);
-        fs::remove_dir_all(base)?;
         Ok(())
     }
 
@@ -1332,7 +1316,6 @@ mod tests {
         snapshot(&db).zip_with(&second, Some(&list))?;
         assert_eq!(read(&second, "Dawn.JPG"), b"jpeg, edited");
         drop(db);
-        fs::remove_dir_all(base)?;
         Ok(())
     }
 
@@ -1356,7 +1339,6 @@ mod tests {
         fs::write(&new, new_bytes)?;
         assert_eq!(fs::read(unpack(&new, &base, db.schema_version()?)?.root.join("media/Dawn.JPG"))?, b"jpeg");
         drop((db, old_bytes));
-        fs::remove_dir_all(base)?;
         Ok(())
     }
 
@@ -1369,7 +1351,6 @@ mod tests {
         assert!(snapshot(&db).write_auto(&folder, 2).is_err());
         assert!(!base.join("Backup drive").exists());
         drop(db);
-        fs::remove_dir_all(base)?;
         Ok(())
     }
 
@@ -1390,7 +1371,6 @@ mod tests {
         fs::set_permissions(&folder, fs::Permissions::from_mode(0o755))?;
         assert_eq!(mirrored(&folder), before);
         drop(db);
-        fs::remove_dir_all(base)?;
         Ok(())
     }
 
@@ -1469,7 +1449,6 @@ mod tests {
         assert_eq!(mirrored(&folder), listed(&folder));
         assert_eq!(mirrored(&folder).len(), before.len() + 2);
         drop(db);
-        fs::remove_dir_all(base)?;
         Ok(())
     }
 
@@ -1491,12 +1470,11 @@ mod tests {
             assert!(!base.join(UNPACKED).exists());
         }
         drop(db);
-        fs::remove_dir_all(base)?;
         Ok(())
     }
 
     /// A library folder with an old database, -wal file and media, and a staged restore.
-    fn library_with_staged_restore(name: &str) -> PathBuf {
+    fn library_with_staged_restore(name: &str) -> TempDir {
         let dir = temp(name);
         fs::write(dir.join("library.db"), "old").unwrap();
         fs::write(dir.join("library.db-wal"), "old wal").unwrap();
@@ -1524,7 +1502,6 @@ mod tests {
         // Nothing staged: nothing happens.
         assert_eq!(apply_staged(&dir.join("library.db"))?, None);
         assert_eq!(fs::read_to_string(dir.join("library.db"))?, "new");
-        fs::remove_dir_all(dir)?;
         Ok(())
     }
 
@@ -1542,9 +1519,8 @@ mod tests {
         assert_eq!(fs::read_to_string(dir.join("library.db-wal"))?, "old wal");
         assert_eq!(fs::read_to_string(dir.join("media/old.jpg"))?, "old");
         assert_eq!(fs::read_to_string(dir.join("restore-staged/library.db"))?, "new");
-        let leftovers: Vec<_> = fs::read_dir(&dir)?.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("before-restore")).collect();
+        let leftovers: Vec<_> = fs::read_dir(&*dir)?.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("before-restore")).collect();
         assert!(leftovers.is_empty(), "{leftovers:?}");
-        fs::remove_dir_all(dir)?;
         Ok(())
     }
 }

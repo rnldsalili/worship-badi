@@ -103,11 +103,13 @@ pub fn file_name(service: &str, date: &str) -> String {
     format!("{name} {date}.{EXTENSION}")
 }
 
-/// A new folder in the temp directory, deleted with everything in it when dropped.
-struct TempDir(PathBuf);
+/// A new folder in the temp directory, deleted with everything in it when dropped. Tests use it
+/// too: a folder left by an earlier run with the same process id is deleted first, and a failing
+/// test leaves none.
+pub(crate) struct TempDir(PathBuf);
 
 impl TempDir {
-    fn new(what: &str) -> Result<TempDir> {
+    pub(crate) fn new(what: &str) -> Result<TempDir> {
         use std::sync::atomic::{AtomicUsize, Ordering};
         static N: AtomicUsize = AtomicUsize::new(0);
         let n = N.fetch_add(1, Ordering::Relaxed);
@@ -123,6 +125,13 @@ impl TempDir {
 impl Drop for TempDir {
     fn drop(&mut self) {
         _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+impl std::ops::Deref for TempDir {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
     }
 }
 
@@ -763,13 +772,37 @@ mod tests {
         db.save_theme(&Theme { name: name.into(), text_color, background, ..Theme::default() }).unwrap()
     }
 
-    fn temp_file(name: &str) -> PathBuf {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static N: AtomicUsize = AtomicUsize::new(0);
-        let n = N.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("worship-badi-package-test-{}-{n}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        dir.join(name)
+    /// An in-memory library whose media folder starts empty: `Db::open_in_memory` names it by process id
+    /// and a counter, and an earlier run with the same id may have left files there.
+    fn library() -> Db {
+        let db = Db::open_in_memory().unwrap();
+        // Made again on demand.
+        _ = std::fs::remove_dir_all(db.media_dir());
+        db
+    }
+
+    /// The path `name` in a new folder of its own, deleted with it when dropped.
+    struct TempFile {
+        path: PathBuf,
+        _dir: TempDir,
+    }
+
+    impl std::ops::Deref for TempFile {
+        type Target = Path;
+        fn deref(&self) -> &Path {
+            &self.path
+        }
+    }
+
+    impl AsRef<Path> for TempFile {
+        fn as_ref(&self) -> &Path {
+            &self.path
+        }
+    }
+
+    fn temp_file(name: &str) -> TempFile {
+        let dir = TempDir::new("package-test").unwrap();
+        TempFile { path: dir.join(name), _dir: dir }
     }
 
     /// Exports service `id` of `db` and reads the package back.
@@ -780,23 +813,24 @@ mod tests {
     }
 
     /// A package written by hand: `files` (path, contents) zipped as an export is.
-    fn crafted(files: &[(&str, &str)]) -> PathBuf {
-        let dir = temp_file("crafted");
+    fn crafted(files: &[(&str, &str)]) -> TempFile {
+        let mut file = temp_file("crafted");
         for (path, contents) in files {
-            let path = dir.join(path);
+            let path = file.join(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, contents).unwrap();
         }
-        let zip = dir.with_extension(EXTENSION);
-        zip_dir(&dir, false, &zip).unwrap();
-        zip
+        let zip = file.with_extension(EXTENSION);
+        zip_dir(&file, false, &zip).unwrap();
+        file.path = zip;
+        file
     }
 
     const MANIFEST_V1: &str = r#"{"format": 1, "app_version": "0.1.0", "exported": "2026-12-12T10:00:00"}"#;
 
     #[test]
     fn round_trip_reuses_adds_and_converts() {
-        let a = Db::open_in_memory().unwrap();
+        let a = library();
         let kjv = a.import_bible(&bible("KJV")).unwrap();
         let niv = a.import_bible(&bible("NIV")).unwrap();
         let image = a.media_dir().join("dawn.jpg");
@@ -849,7 +883,7 @@ mod tests {
         assert_eq!(package.name(), "Sunday");
 
         // The receiver has KJV but not NIV, "How Great" (spelt differently), and another "Plain".
-        let b = Db::open_in_memory().unwrap();
+        let b = library();
         b.import_bible(&bible("ESV")).unwrap();
         let b_kjv = b.import_bible(&bible("KJV")).unwrap();
         let b_great = b.save_song(&song("how great ", "O Lord my God")).unwrap();
@@ -928,7 +962,7 @@ mod tests {
 
     #[test]
     fn second_translations_match_by_name_and_song_translations_travel() {
-        let a = Db::open_in_memory().unwrap();
+        let a = library();
         let (kjv, adb) = (a.import_bible(&bible("KJV")).unwrap(), a.import_bible(&bible("ADB")).unwrap());
         let translation = "[Verse 1]\nSublime gracia".to_string();
         let grace = Song { translation, ..song("Amazing Grace", "[Verse 1]\nAmazing grace") };
@@ -940,7 +974,7 @@ mod tests {
         let package = round_trip(&a, service);
 
         // Installed in another order here, so with other ids.
-        let b = Db::open_in_memory().unwrap();
+        let b = library();
         let b_adb = b.import_bible(&bible("ADB")).unwrap();
         let b_kjv = b.import_bible(&bible("KJV")).unwrap();
         assert_ne!((b_kjv, b_adb), (kjv, adb));
@@ -959,7 +993,7 @@ mod tests {
             std::fs::write(&path, bytes).unwrap();
             db.add_media(&Media { id: 0, name: name.into(), path, kind: MediaKind::Image, duration_ms: 0, pages: 0 }).unwrap()
         };
-        let a = Db::open_in_memory().unwrap();
+        let a = library();
         let (dawn, dusk) = (file(&a, "dawn.png", b"dawn"), file(&a, "dusk.png", b"dusk"));
         let service = a.create_service("Sunday").unwrap();
         // 99: deleted from the bin before the export.
@@ -968,7 +1002,7 @@ mod tests {
         let package = round_trip(&a, service);
 
         // The receiver has dawn already (same name and bytes), not dusk.
-        let b = Db::open_in_memory().unwrap();
+        let b = library();
         let b_dawn = file(&b, "dawn.png", b"dawn");
         let (id, summary) = import(&b, &package, "Sunday").unwrap();
         assert_eq!((summary.media, summary.skipped), (1, 0));
@@ -991,13 +1025,13 @@ mod tests {
             std::fs::write(&path, bytes).unwrap();
             db.add_media(&Media { id: 0, name: name.into(), path, kind: MediaKind::Image, duration_ms: 0, pages: 0 }).unwrap()
         };
-        let a = Db::open_in_memory().unwrap();
+        let a = library();
         let (dawn, dusk) = (file(&a, "dawn.png", b"dawn"), file(&a, "dusk.png", b"dusk"));
         let service = a.create_service("Sunday").unwrap();
         let show = |ids| Item::Media { ids, name: "Welcome".into(), fill: true, advance: None, repeat: false };
         a.save_service_items(service, &[ServiceItem::new(show(vec![dawn, dusk]))]).unwrap();
         let package = round_trip(&a, service);
-        let b = Db::open_in_memory().unwrap();
+        let b = library();
         let b_dawn = file(&b, "dawn.png", b"dawn");
         let listing = |db: &Db| std::fs::read_dir(db.media_dir()).unwrap().count();
         let prepare_beside = |db: &Db, package: Package| {
@@ -1034,14 +1068,14 @@ mod tests {
 
     #[test]
     fn a_file_that_cant_be_read_leaves_no_copy() {
-        let a = Db::open_in_memory().unwrap();
+        let a = library();
         let path = a.media_dir().join("order of service.pdf");
         std::fs::write(&path, b"not a pdf").unwrap();
         let pdf = a.add_media(&Media { id: 0, name: "Order".into(), path, kind: MediaKind::Pdf, duration_ms: 0, pages: 1 }).unwrap();
         let service = a.create_service("Sunday").unwrap();
         let show = Item::Media { ids: vec![pdf], name: "Order".into(), fill: true, advance: None, repeat: false };
         a.save_service_items(service, &[ServiceItem::new(show)]).unwrap();
-        let b = Db::open_in_memory().unwrap();
+        let b = library();
         let (_, summary) = import(&b, &round_trip(&a, service), "Sunday").unwrap();
         assert_eq!((summary.media, summary.skipped), (0, 1));
         assert_eq!(std::fs::read_dir(b.media_dir()).map_or(0, |d| d.count()), 0, "no orphan in the media folder");
@@ -1049,7 +1083,7 @@ mod tests {
 
     #[test]
     fn packages_prepared_together_end_as_if_imported_one_after_another() {
-        let a = Db::open_in_memory().unwrap();
+        let a = library();
         let video = a.media_dir().join("loop.mp4");
         std::fs::write(&video, b"the same background every week").unwrap();
         let looped = theme(&a, "Loop", 0xffffff, Background::Video(video.clone()));
@@ -1064,12 +1098,12 @@ mod tests {
             (names, db.media().unwrap().len(), std::fs::read_dir(db.media_dir()).unwrap().count())
         };
 
-        let one_by_one = Db::open_in_memory().unwrap();
+        let one_by_one = library();
         for (n, week) in weeks.iter().enumerate() {
             import(&one_by_one, week, &format!("Week {n}")).unwrap();
         }
         // Several at once (a drop, the Import dialog): each prepared against the library before any was saved.
-        let together = Db::open_in_memory().unwrap();
+        let together = library();
         let mut waiting: Vec<(usize, Prepared)> =
             weeks.iter().enumerate().map(|(n, week)| (n, prepare(week, Here::of(&together).unwrap()).unwrap())).collect();
         while let Some((n, prepared)) = waiting.pop() {
@@ -1083,7 +1117,7 @@ mod tests {
 
     #[test]
     fn a_package_zip_keeps_its_layout() {
-        let a = Db::open_in_memory().unwrap();
+        let a = library();
         let media = a.media_dir();
         std::fs::create_dir_all(media.join("sub")).unwrap();
         for name in ["dawn.jpg", "sub/dawn.jpg", "zebra.txt", "gone.png"] {
@@ -1125,14 +1159,14 @@ mod tests {
 
     #[test]
     fn a_taken_theme_name_gets_imported_numbers() {
-        let a = Db::open_in_memory().unwrap();
+        let a = library();
         let red = theme(&a, "Stage", 0xff0000, Background::Color(0));
         let service = a.create_service("Evening").unwrap();
         let custom = Item::Custom { title: "".into(), text: "Hi".into(), theme_id: Some(red) };
         a.save_service_items(service, &[ServiceItem::new(custom)]).unwrap();
         let package = round_trip(&a, service);
 
-        let b = Db::open_in_memory().unwrap();
+        let b = library();
         theme(&b, "Stage", 0x00ff00, Background::Color(0));
         theme(&b, "Stage (imported)", 0x0000ff, Background::Color(0));
         let (_, summary) = import(&b, &package, "Evening").unwrap();
@@ -1155,7 +1189,7 @@ mod tests {
         }"#;
         let manifest = r#"{"format": 9, "app_version": "9.0", "exported": "2030-01-01T00:00:00", "signed": true}"#;
         let package = read(&crafted(&[(MANIFEST, manifest), (CONTENT, content)])).unwrap();
-        let db = Db::open_in_memory().unwrap();
+        let db = library();
         let (id, summary) = import(&db, &package, "Future").unwrap();
         assert!(summary.newer && summary.warn());
         // The song without a title, the item without a kind and the broken theme.
@@ -1187,7 +1221,7 @@ mod tests {
                 "themes": [{{"id": 1, "name": "Evil", "data": {{"background": {{"Image": "{path}"}}}}}}]}}"#
             )
         };
-        let db = Db::open_in_memory().unwrap();
+        let db = library();
         let themes = db.themes().unwrap().len();
         for path in ["../../../etc/hosts", "/etc/hosts", "sub/../../x.jpg"] {
             let package = read(&crafted(&[(MANIFEST, MANIFEST_V1), (CONTENT, &theme_with(path))])).unwrap();

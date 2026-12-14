@@ -135,9 +135,7 @@ mod tests {
         }
         let file = dir.join("file.zip");
         crate::backup::zip_dir(&dir.join("src"), false, &file).unwrap();
-        let bytes = std::fs::read(&file).unwrap();
-        std::fs::remove_dir_all(dir).unwrap();
-        bytes
+        std::fs::read(&file).unwrap()
     }
 
     /// Zips `parts` into a file called `name` and parses it.

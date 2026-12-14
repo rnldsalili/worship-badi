@@ -266,7 +266,6 @@ pub(super) mod tests {
         let err = read_database(&dir.join("SongWords.db")).unwrap().unwrap_err();
         assert!(err.to_string().contains("pick Songs.db"), "{err}");
         assert!(read_database(&dir.join("missing.db")).is_none());
-        std::fs::remove_dir_all(dir)?;
         Ok(())
     }
 
@@ -305,7 +304,6 @@ pub(super) mod tests {
         // Any other SQLite file is refused.
         Connection::open(dir.join("other.db"))?.execute_batch("CREATE TABLE t (x);")?;
         assert!(read_database(&dir.join("other.db")).unwrap().is_err());
-        std::fs::remove_dir_all(dir)?;
         Ok(())
     }
 }
