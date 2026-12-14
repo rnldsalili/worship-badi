@@ -683,11 +683,16 @@ impl Operator {
         let (service_timer, sermon_timer) = self.stage_controls.readouts(Instant::now());
         // The Chords layout's text, gathered only for it. The next slide is `up_next`'s target.
         let (transpose, chords) = (self.stage_controls.transpose, self.stage_controls.layout == StageLayout::Chords);
-        let next_ix = match next_target(self.cue, self.live_ix, self.cleared, self.at_item_end(), self.item_at(1)) {
+        let target = next_target(self.cue, self.live_ix, self.cleared, self.at_item_end(), self.item_at(1));
+        let next_ix = match target {
             Next::Slide(ix) => Some(ix),
             // shortcut: the following item's first slide shows its words without chords; carry chords
             // through `first_slide` if bands ask for them at item changes.
             Next::Item(_) => None,
+        };
+        let next_counts = match target {
+            Next::Slide(ix) => ix < self.slides.len() && matches!(self.custom, Some(Item::Countdown { .. })),
+            Next::Item(ix) => matches!(self.service[ix].item, Item::Countdown { .. }),
         };
         let now_chords = if chords { self.stage_chords(self.live_ix, &now, transpose) } else { "".into() };
         let next_chords = if chords { self.stage_chords(next_ix, &next, transpose) } else { "".into() };
@@ -717,6 +722,7 @@ impl Operator {
             captions: live.layers.captions.clone().filter(|c| c.style.stage),
             next,
             next_section,
+            next_counts,
             // A loaded item with nothing of it on screen yet comes next, else the one `]` loads.
             next_item: match (self.loaded_item, self.live_ix) {
                 (Some(id), None) => self.service.iter().find(|e| e.id == id).map(with_length),
@@ -862,6 +868,8 @@ struct StageInfo {
     /// What NEXT previews, and its section label.
     next: Live,
     next_section: SharedString,
+    /// NEXT shows a countdown, whose time left changes each second.
+    next_counts: bool,
     /// The service item that comes next, with its planned length.
     next_item: SharedString,
     /// The loaded service item's planned time left (or overtime) and pace; None without a length.
@@ -895,11 +903,12 @@ pub(super) struct StageView {
 }
 
 /// How often the stage looks again: four times a second while a media time shows, each second while a timer, a
-/// countdown or an item's time left shows (or a live video, whose time left comes once its player knows its
+/// countdown (live or in NEXT) or an item's time left shows (or a live video, whose time left comes once its player knows its
 /// length), else each minute for the clock (hours and minutes).
 fn tick_every(info: &StageInfo) -> Duration {
     let video = info.now.media.as_ref().is_some_and(|m| m.sound().is_some());
-    let seconds = info.service_timer.is_some() || info.sermon_timer.is_some() || info.countdown.is_some() || video;
+    let timer = info.service_timer.is_some() || info.sermon_timer.is_some();
+    let seconds = timer || info.countdown.is_some() || info.next_counts || video;
     match () {
         _ if info.media_times.is_some() => Duration::from_millis(250),
         _ if seconds || info.item_left.is_some() => Duration::from_secs(1),
@@ -1259,6 +1268,9 @@ mod tests {
         let video = Shown { name: "clip".into(), source: Source::Video("clip.mp4".into()), fill: true, repeat: false, take: 1 };
         let playing = StageInfo { now: Live { media: Some(Arc::new(video)), ..Live::default() }, ..StageInfo::default() };
         assert_eq!(tick_every(&playing), secs(1));
+        // NEXT shows a countdown's time left, which changes each second.
+        let next_counts = StageInfo { next_counts: true, ..StageInfo::default() };
+        assert_eq!(tick_every(&next_counts), secs(1));
         let wait = until_next_minute();
         assert!(wait > Duration::from_millis(5) && wait <= secs(61), "{wait:?}");
     }
