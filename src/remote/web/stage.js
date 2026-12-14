@@ -88,7 +88,10 @@
       page.className = next.layout;
       drawn.now = drawn.next = null;
     }
-    setText($('title'), next.layout === 'timer' ? '' : next.title);
+    // "Amazing Grace · Verse 1": the section stays whole, the title takes the cut.
+    var title = next.layout === 'timer' ? '' : next.title, cut = title.lastIndexOf(' · ');
+    setText($('title-name'), cut < 0 ? title : title.slice(0, cut));
+    setText($('title-section'), cut < 0 ? '' : title.slice(cut));
     var badge = $('badge');
     show(badge, !!next.badge);
     if (next.badge) {
@@ -114,6 +117,7 @@
     drawCaptions(next.captions);
     // Banner and captions change the slides' room: fit after them.
     drawSlides();
+    placeFull();
     tick();
   }
 
@@ -223,6 +227,9 @@
     if (size === unwrapped) {
       text.className = 'text nowrap';
       text.style.width = '';
+    } else if (text.scrollWidth > w + 1) {
+      // A word wider than the box even at the smallest size: broken, rather than cut off at the edge.
+      text.className = 'text wrap breaking';
     }
   }
 
@@ -410,40 +417,66 @@
 
   /* ---- the stream ------------------------------------------------------------------------------ */
 
-  var source = null, lastHeard = Date.now();
+  var source = null, lastHeard = Date.now(), asleep = false, sleeping = null;
 
   function connect() {
     if (source) source.close();
-    source = new EventSource('/events');
-    source.addEventListener('open', heard);
-    source.addEventListener('ping', heard);
-    source.addEventListener('stage', function (event) {
+    var me = source = new EventSource('/events');
+    me.addEventListener('open', heard);
+    me.addEventListener('ping', heard);
+    me.addEventListener('stage', function (event) {
       heard();
       var next;
       try { next = JSON.parse(event.data); } catch (e) { return; }
       heardNow(next.now);
       draw(next);
     });
-    source.addEventListener('error', function () {
-      show(status, true);
-      // A browser that gave up (the app was closed, then opened again) needs a new stream; the others retry.
-      if (source.readyState === 2) setTimeout(connect, 2000);
+    me.addEventListener('error', function () {
+      if (me !== source) return;
+      lost(true);
+      // A browser that gave up (the app was closed, then opened again; too many connections) needs a new stream;
+      // the others retry.
+      if (me.readyState === 2) setTimeout(function () { if (me === source) connect(); }, 2000);
     });
   }
 
   function heard() {
     lastHeard = Date.now();
-    show(status, false);
+    lost(false);
+  }
+
+  /* No stream: the words still up may be stale, so they are dimmed under "Reconnecting…" (`body.lost`). */
+  function lost(on) {
+    show(status, on);
+    document.body.classList[on ? 'add' : 'remove']('lost');
   }
 
   /* Nothing for 25 s (pings come every 10): the connection is dead without the browser knowing. */
   setInterval(function () {
-    if (Date.now() - lastHeard > 25000) {
-      show(status, true);
+    if (!asleep && Date.now() - lastHeard > 25000) {
+      lost(true);
       lastHeard = Date.now();
       connect();
     }
   }, 5000);
+
+  /* Hidden for a while (a forgotten tab): the stream is closed, so it holds none of the computer's connections;
+     shown again, it reconnects. */
+  document.addEventListener('visibilitychange', function () {
+    if (sleeping) clearTimeout(sleeping);
+    sleeping = null;
+    if (document.hidden) {
+      sleeping = setTimeout(function () {
+        asleep = true;
+        if (source) source.close();
+        source = null;
+      }, 30000);
+    } else if (asleep) {
+      asleep = false;
+      lastHeard = Date.now();
+      connect();
+    }
+  });
 
   /* ---- the window ------------------------------------------------------------------------------ */
 
@@ -452,6 +485,7 @@
     var size = innerHeight / 10 + 'px';
     if (root.style.fontSize !== size) root.style.fontSize = size;
     if (stage) drawSlides();
+    placeFull();
   }
   var resizing = null;
   window.addEventListener('resize', function () {
@@ -465,13 +499,25 @@
   function isFull() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
   function wake() {
     full.className = '';
-    document.body.className = '';
+    document.body.classList.remove('idle');
     show(full, canFull && !isFull());
+    placeFull();
     if (idle) clearTimeout(idle);
     idle = setTimeout(function () {
       full.className = 'faded';
-      document.body.className = 'idle';
+      document.body.classList.add('idle');
     }, 3000);
+  }
+
+  /* The Full screen button stays clear of the message banner: above it where the banner is at the bottom (the Timer
+     layout). */
+  function placeFull() {
+    var banner = $('banner'), bottom = '';
+    if (!banner.hasAttribute('hidden') && !full.hasAttribute('hidden')) {
+      var r = banner.getBoundingClientRect();
+      if (r.bottom > innerHeight - full.offsetHeight - innerHeight * 0.04) bottom = innerHeight - r.top + innerHeight * 0.02 + 'px';
+    }
+    if (full.style.bottom !== bottom) full.style.bottom = bottom;
   }
   full.textContent = t('Full screen');
   full.addEventListener('click', function () {

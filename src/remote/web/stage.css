@@ -40,6 +40,10 @@ body {
 #header > :first-child, #next-bar > :first-child { margin-left: 0; }
 #title, #next-section { -webkit-box-flex: 1; -webkit-flex: 1 1 0; flex: 1 1 0; min-width: 0; }
 #title, #next-section, #on-screen, #then, #next-then { overflow: hidden; text-overflow: ellipsis; }
+/* A long title takes the cut; the section after it ("· Verse 1") stays whole. */
+#title { display: -webkit-box; display: -webkit-flex; display: flex; }
+#title-name { -webkit-flex: 0 1 auto; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#title-section { -webkit-flex: none; flex: none; white-space: pre; }
 #title, #media, #item, #sermon, #transpose, #clock { color: #fff; }
 #clock { font-weight: 700; }
 #on-screen { max-width: 6rem; color: #fbbf24; }
@@ -93,7 +97,10 @@ body {
 #now { color: #fff; font-weight: 700; }
 .text { -webkit-flex: none; flex: none; text-align: center; line-height: 1.2; }
 .text.nowrap { white-space: nowrap; }
-.text.wrap { white-space: normal; overflow-wrap: break-word; word-wrap: break-word; }
+/* Wrapped between words only: a long word makes the size smaller (`fit`), and is broken only when it can't fit at the
+   smallest size (`breaking`). */
+.text.wrap { white-space: normal; overflow-wrap: normal; word-wrap: normal; }
+.text.wrap.breaking { overflow-wrap: break-word; word-wrap: break-word; }
 .second { font-size: .8em; font-style: italic; }
 
 /* Chords: each chord over the syllable it starts on, light blue, 60% of the words' size. */
@@ -161,6 +168,21 @@ body {
 }
 #full.faded { opacity: 0; pointer-events: none; }
 body.idle { cursor: none; }
+
+/* The stream is lost: the words left up may be stale, so they are dimmed under a large, steady "Reconnecting…". */
+body.lost #page { opacity: .15; }
+body.lost #status {
+  top: 50%;
+  bottom: auto;
+  -webkit-transform: translate(-50%, -50%); transform: translate(-50%, -50%);
+  padding: .2rem .5rem;
+  border: .04rem solid #fbbf24;
+  border-radius: .2rem;
+  background: #000;
+  color: #fbbf24;
+  font-size: .8rem;
+  font-weight: 700;
+}
 
 @media (prefers-reduced-motion: reduce) {
   #banner.flash { -webkit-animation: none; animation: none; }
