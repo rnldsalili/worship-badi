@@ -25,7 +25,7 @@ pub(crate) use shortcuts::{binding, key_label, secondary_label};
 use crate::bible::{Book, Verse};
 use crate::db::{Db, Item, Song};
 use crate::library::{Library, Prefs};
-use crate::output::{Live, plain_text, render_slide};
+use crate::output::{Live, Motion, plain_text, render_slide, render_slide_as};
 use crate::outputs;
 use crate::settings::{self, Section};
 use crate::song::{SectionKind, section_kind};
@@ -1426,7 +1426,7 @@ impl Operator {
         let (is_live, is_cue) = (Some(ix) == self.live_ix, Some(ix) == self.cue);
         let label = self.slides[ix].label.clone();
         let inner = size(px(w - 4.), px((w - 4.) / aspect));
-        let slide = render_slide(&self.slide_live(ix).unwrap_or_default(), inner, window, cx);
+        let slide = render_slide_as(&self.slide_live(ix).unwrap_or_default(), inner, Motion::Still, window, cx);
         let theme = cx.theme();
         let hover = theme.muted_foreground;
         v_flex()
@@ -1492,8 +1492,8 @@ impl Operator {
         // decoded for the outputs now, so it goes up sharp in the first frame.
         crate::media::warm(next.media.as_deref(), cx);
         let open = self.output_open(cx);
-        let live_slide = render_slide(&live, preview, window, cx);
-        let next_slide = render_slide(&next, preview, window, cx);
+        let live_slide = render_slide_as(&live, preview, Motion::Preview, window, cx);
+        let next_slide = render_slide_as(&next, preview, Motion::Next, window, cx);
         let (media_times, audio) = (self.render_media_times(cx), self.render_audio(cx));
         let frame = |el: Div, highlight: Option<Hsla>| {
             div()

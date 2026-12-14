@@ -4,7 +4,7 @@ Read when: judging a change by `bench --only app` (`app.py measure`), or adding 
 
 ## How it runs
 
-- Six kinds of launch, each on a fresh scratch library: 5 empty and 5 with the benchmarks' 3,000-song library (startup); a capture window behind your windows (as the first records measured); then three that **come to the front once and take the keyboard** (a display output, the render counts, a video background). macOS draws no covered operator window, so behind it its draws and its share of the key path would not be real.
+- Seven kinds of launch, each on a fresh scratch library: 5 empty and 5 with the benchmarks' 3,000-song library (startup); a capture window behind your windows (as the first records measured); then four that **come to the front once and take the keyboard** (a display output, the render counts, a video background in the list and in the grid view). macOS draws no covered operator window, so behind it its draws and its share of the key path would not be real.
 - The `display` seed's output follows a display, as a projector's does. With one display it opens as a 960×540 window on it, without the capture window's extra drawing.
 - Idle and video windows quiet the channel first (`quiet/<ms>`), so its 30 ms look is not in them. CPU and wake-ups are read from the OS outside the app. macOS uses `proc_pid_rusage` (CPU to the nanosecond; wake-ups are timer and interrupt wake-ups). Linux uses `/proc`, where wake-ups are every thread's context switches. Windows uses PowerShell's CPU time (1/64 s steps, about 1 s a call) and has no wake-up count, so it reports no `wakeups` metric.
 - "Present" is the app's first turn after GPUI's frame: GPUI draws and presents a window in one turn, so this is just after the frame went to the system. When the screen showed it (the next refresh) is not observable from the app.
@@ -30,6 +30,7 @@ Read when: judging a change by `bench --only app` (`app.py measure`), or adding 
 | `app_renders_search_<view>` | Renders per view for one character typed into the song search | The query's time |
 | `app_renders_timer_<view>_per_s` | Renders per view per second while the sermon timer runs (3 s) | |
 | `app_video_cpu_pct`, `app_video_wakeups_per_s`, `app_video_output_draws_per_s` | 10 s of a looping 1280×720 30 fps clip as the song background on the display output, app in front (needs `ffmpeg`; left out without it) | Decoding on other systems; sound |
+| `app_grid_video_cpu_pct`, `app_grid_video_center_renders_per_s`, `app_grid_video_preview_renders_per_s` | The same clip and song with the slides in the grid view (`grid` seed), 10 s: CPU, and renders per second of the centre (its thumbnails show stills: 0) and the preview (its LIVE at about 15) | The output's own cost (the `app_video_` launch) |
 | `app_binary_bytes` | The release binary's size | |
 
 Views: `operator` (the window's root), `toolbar`, `library`, `center`, `preview` (its panes), `stage`, `output` (all output draws), and `remote_feed` (calls to the local-network feed's refresh, whether or not it sends).

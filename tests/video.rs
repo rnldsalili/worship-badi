@@ -170,6 +170,15 @@ fn main() {
         assert!(failed.is_err(), "{} should fail", bad.display());
     }
 
+    // The still thumbnails and NEXT show: the first frame, fitting the size asked, its shape kept, with no player.
+    let made = Instant::now();
+    let still = video::poster(&clip, (160, 160)).unwrap();
+    println!("video: still made in {:?}", made.elapsed());
+    assert_eq!(still.dimensions(), (160, 90));
+    // testsrc's first frame is colour bars, not black.
+    assert!(still.pixels().filter(|p| p.0[..3].iter().any(|&c| c > 100)).count() > 160 * 90 / 2, "a dark still");
+    assert!(video::poster(&garbage, (160, 90)).is_err(), "a still of a file that isn't a video");
+
     std::fs::remove_dir_all(&dir).unwrap();
     println!("video: ok");
 }

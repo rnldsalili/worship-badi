@@ -72,14 +72,23 @@ const INSTALL: &str =
 /// Black until the first frame is decoded, and black if the file can't be played.
 /// Players nobody has drawn for a few seconds are stopped and dropped.
 pub fn video_layer(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement {
-    media_video(path, 0, true, ObjectFit::Cover, window, cx)
+    media_video(path, 0, true, ObjectFit::Cover, Duration::ZERO, window, cx)
 }
 
 /// `video_layer` for one showing of a media-bin video: `take` names the showing (0 = the shared,
 /// muted background player), so the output and the LIVE preview share its player while a new
 /// showing starts over. `repeat` plays it again at its end, else it holds its last frame. It is
 /// muted unless `set_sound` names it.
-pub fn media_video(path: &Path, take: u64, repeat: bool, fit: ObjectFit, _window: &mut Window, _cx: &mut App) -> AnyElement {
+/// Small copies already refresh at about 15 fps (`refresh_every`), so `_every` changes nothing here.
+pub fn media_video(
+    path: &Path,
+    take: u64,
+    repeat: bool,
+    fit: ObjectFit,
+    _every: Duration,
+    _window: &mut Window,
+    _cx: &mut App,
+) -> AnyElement {
     let path = path.to_path_buf();
     // The frame is copied once layout knows the size it is drawn at.
     let picture = canvas(
@@ -93,6 +102,12 @@ pub fn media_video(path: &Path, take: u64, repeat: bool, fit: ObjectFit, _window
         },
     );
     div().size_full().overflow_hidden().bg(black()).child(picture.size_full()).into_any_element()
+}
+
+/// No stills are made here yet: thumbnails and NEXT play the video, as before (`media::poster`).
+// shortcut: no still on this system; make one from the first frame to stop thumbnails opening a player.
+pub fn poster(_path: &Path, _fit: (u32, u32)) -> Result<image::RgbaImage> {
+    bail!("stills of videos aren't made on this system yet")
 }
 
 /// For a view that shows `media_video(path, take, repeat, …)` but draws nothing of it now (Black covers

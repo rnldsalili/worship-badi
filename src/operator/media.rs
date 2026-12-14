@@ -563,10 +563,10 @@ impl Operator {
     }
 
     fn confirm_delete_media(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(name) = self.media_file(id).map(|m| m.name.clone()) else { return };
+        let Some((name, path)) = self.media_file(id).map(|m| (m.name.clone(), m.path.clone())) else { return };
         let this = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |alert, _, _| {
-            let (this, name) = (this.clone(), name.clone());
+            let (this, name, path) = (this.clone(), name.clone(), path.clone());
             alert
                 .confirm()
                 .title(t!("Delete “%{name}”?", name = name))
@@ -581,6 +581,8 @@ impl Operator {
                             let users = users.join(", ");
                             let message = t!("“%{name}” is still used by %{users}. Remove it there first.", name = name, users = users);
                             window.push_notification(Notification::warning(message), cx);
+                        } else {
+                            crate::media::forget(&path, cx);
                         }
                         this.reload_media(window, cx);
                     });
