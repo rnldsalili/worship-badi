@@ -424,18 +424,29 @@ fn preset_themes() -> [Theme; 3] {
     [default, lower_third, light]
 }
 
-/// Puts song `id` in `songs_fts` as it now is in `songs`, with its `lyrics` and `translation`
-/// without chords in the lyrics column; a deleted song leaves it. Nothing else keeps `songs_fts`
-/// in step.
-fn index_song(conn: &Connection, id: i64, lyrics: &str, translation: &str) -> Result<()> {
+/// Puts song `id` in `songs_fts` as `song` was just written to `songs` (its title trimmed), with its `lyrics` and
+/// `translation` without chords in the lyrics column; None (a deleted song) leaves it. Nothing else keeps
+/// `songs_fts` in step.
+fn index_song(conn: &Connection, id: i64, song: Option<&Song>) -> Result<()> {
     use crate::chords::strip_lyrics;
-    conn.execute("DELETE FROM songs_fts WHERE rowid = ?1", [id])?;
-    let words = format!("{}\n{}", strip_lyrics(lyrics), strip_lyrics(translation));
-    conn.execute(
+    conn.prepare_cached("DELETE FROM songs_fts WHERE rowid = ?1")?.execute([id])?;
+    let Some(song) = song else { return Ok(()) };
+    let words = format!("{}\n{}", strip_lyrics(&song.lyrics), strip_lyrics(&song.translation));
+    // VALUES, not `INSERT … SELECT` from `songs`: that opens a statement savepoint, and FTS5 writes its pending index
+    // out at each one (three times slower for an import).
+    conn.prepare_cached(
         "INSERT INTO songs_fts (rowid, title, alt_title, author, tags, songbook_number, lyrics)
-         SELECT id, title, alt_title, author, tags, songbook_number, ?2 FROM songs WHERE id = ?1",
-        params![id, words.trim_end()],
-    )?;
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+    )?
+    .execute(params![
+        id,
+        song.title.trim(),
+        song.alt_title,
+        song.author,
+        song.tags,
+        song.songbook_number,
+        words.trim_end()
+    ])?;
     Ok(())
 }
 
@@ -642,7 +653,8 @@ impl Db {
     pub fn save_song(&self, song: &Song) -> Result<i64> {
         // A savepoint, not a transaction: `add_songs` saves inside its own.
         self.conn.execute_batch("SAVEPOINT save_song")?;
-        let saved = self.write_song(song).and_then(|id| self.write_arrangements(id, &song.arrangements).map(|()| id));
+        let saved =
+            self.write_song(song.id, song).and_then(|id| self.write_arrangements(id, &song.arrangements).map(|()| id));
         let end = if saved.is_ok() { "RELEASE save_song" } else { "ROLLBACK TO save_song; RELEASE save_song" };
         self.conn.execute_batch(end)?;
         self.wrote_songs();
@@ -660,7 +672,7 @@ impl Db {
                 bail!("the song has two arrangements called \"{}\"", name.trim());
             }
         }
-        self.conn.execute("DELETE FROM song_arrangements WHERE song_id = ?1", [id])?;
+        self.conn.prepare_cached("DELETE FROM song_arrangements WHERE song_id = ?1")?.execute([id])?;
         let mut stmt =
             self.conn.prepare_cached("INSERT INTO song_arrangements (song_id, name, arrangement) VALUES (?1, ?2, ?3)")?;
         for (name, order) in arrangements {
@@ -669,9 +681,9 @@ impl Db {
         Ok(())
     }
 
-    /// `save_song`'s song row and its search index (inside its savepoint): insert when id == 0, else
-    /// update. Returns the id.
-    fn write_song(&self, song: &Song) -> Result<i64> {
+    /// `save_song`'s song row and its search index (inside its savepoint): insert when `id` == 0, else
+    /// update song `id` (`song.id` is not read). Returns the id.
+    fn write_song(&self, id: i64, song: &Song) -> Result<i64> {
         let title = song.title.trim();
         if title.is_empty() {
             bail!("song title must not be empty");
@@ -693,17 +705,18 @@ impl Db {
             song.notes,
             song.max_lines,
             song.translation,
-            song.id
+            id
         ];
-        if song.id == 0 {
-            self.conn.execute(
-                "INSERT INTO songs (title, author, lyrics, arrangement, copyright, ccli, theme_id, key, tempo, tags,
-                 songbook, songbook_number, alt_title, notes, max_lines, translation)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
-                &fields[..16],
-            )?;
+        if id == 0 {
+            self.conn
+                .prepare_cached(
+                    "INSERT INTO songs (title, author, lyrics, arrangement, copyright, ccli, theme_id, key, tempo, tags,
+                     songbook, songbook_number, alt_title, notes, max_lines, translation)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+                )?
+                .execute(&fields[..16])?;
             let id = self.conn.last_insert_rowid();
-            index_song(&self.conn, id, &song.lyrics, &song.translation)?;
+            index_song(&self.conn, id, Some(song))?;
             return Ok(id);
         }
         let n = self.conn.execute(
@@ -713,17 +726,17 @@ impl Db {
             fields,
         )?;
         if n == 0 {
-            bail!("song {} not found", song.id);
+            bail!("song {id} not found");
         }
-        index_song(&self.conn, song.id, &song.lyrics, &song.translation)?;
-        Ok(song.id)
+        index_song(&self.conn, id, Some(song))?;
+        Ok(id)
     }
 
     pub fn delete_song(&self, id: i64) -> Result<()> {
         // A savepoint, not a transaction: `merge_songs` deletes inside its own.
         self.conn.execute_batch("SAVEPOINT delete_song")?;
         let deleted = self.conn.execute("DELETE FROM songs WHERE id = ?1", [id]);
-        let deleted = deleted.map_err(Into::into).and_then(|_| index_song(&self.conn, id, "", ""));
+        let deleted = deleted.map_err(Into::into).and_then(|_| index_song(&self.conn, id, None));
         let end = if deleted.is_ok() { "RELEASE delete_song" } else { "ROLLBACK TO delete_song; RELEASE delete_song" };
         self.conn.execute_batch(end)?;
         self.wrote_songs();
@@ -839,7 +852,11 @@ impl Db {
         let mut added = 0;
         for song in songs {
             if seen.insert(key(&song.title, &song.lyrics)) {
-                self.save_song(&Song { id: 0, ..song.clone() })?;
+                // `save_song` without its savepoint: this transaction rolls the whole batch back on an error, and
+                // FTS5 writes its pending index out at every savepoint, a segment per song.
+                self.wrote_songs();
+                let id = self.write_song(0, song)?;
+                self.write_arrangements(id, &song.arrangements)?;
                 added += 1;
             }
         }

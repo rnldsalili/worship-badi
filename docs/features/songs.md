@@ -39,7 +39,7 @@ Lyrics → slides, chords, the song editor and search, the copyright footer, and
 ## Named arrangements
 
 - Besides its default order (`songs.arrangement`) a song keeps any number of named ones ("Short", "Christmas") in `song_arrangements` ([data](../agents/data.md)): same token syntax, names unique per song ignoring case, deleted with the song.
-- `Song.arrangements` is (name, order) in creation order. `search_songs` and `song` fill it; `save_song` replaces the whole list in one savepoint with the song row (also inside `add_songs`' transaction), refusing empty or duplicate names. Trap: a `Song` built without them and saved over an existing id deletes its arrangements.
+- `Song.arrangements` is (name, order) in creation order. `search_songs` and `song` fill it; `save_song` replaces the whole list in one savepoint with the song row (`add_songs` writes the same way inside its one transaction, without a savepoint), refusing empty or duplicate names. Trap: a `Song` built without them and saved over an existing id deletes its arrangements.
 - Editor: the *Arrangement* picker beside *Order* lists Default and the named ones; the Order field edits the checked one (`SongEditor.orders`, Default first, the others wait there). *New arrangement…* starts from the order being edited; rename and delete apply on Save. The preview plays the order being edited.
 - Loading from Songs always plays the default order; a service item may pick a named one ([services](services.md#song-items-own-choices)).
 - OpenLyrics has one `verseOrder`, so export and import carry only the default order; backups carry everything.
