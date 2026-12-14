@@ -30,7 +30,7 @@ Faster ways to reach what the operator needs: the ⌘K command palette, files dr
 
 ## Change safely
 
-- A new URL command: add a `UrlCommand` variant and its parser arm with tests, handle it in `run_command`, and list it in the README *Command URLs* section.
+- A new URL command: add a `UrlCommand` variant and its parser arm with tests, handle it in `run_command`, send it from an e2e scenario (`qa::tests::every_url_command_has_an_e2e_scenario` fails until one does, and won't compile until the variant is named in it; [E2E.md](../../.agents/skills/quality/E2E.md#add-a-scenario)), and list it in the README *Command URLs* section.
 - A new palette action: add a row in `palette_groups` with its Action so the key hint shows; keep loading actions cue-only.
 - New Bible import formats need their root element in `classify` so dropped files reach them. Folders, song databases and binary song files skip `classify` through `songimport::takes`; a new binary song format needs a line there.
 - Headers are not loadable: the palette's Service group lists only numbered items and `item/<n>` finds the n-th of them, both through `service::item_numbers`. Keep any new service-item command on it.

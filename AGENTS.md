@@ -26,11 +26,12 @@ A project skill is one directory, `.agents/skills/<name>/SKILL.md`. Link it into
 
 ## Verification
 
-Every change must pass `cargo test`, `cargo clippy --all-targets -- -D warnings` (as CI runs it) and the docs check. `python3 -I .agents/skills/quality/qa.py check` runs all three plus the no-network check; never claim completion with a failed gate. Also run its `e2e` when behavior an operator sees changed, and `bench` when a change could cost time, memory or size ([quality](.agents/skills/quality/SKILL.md)). Commands, test layers and the `ffmpeg` dependency of the video test: [development](docs/agents/development.md).
+Every change must pass `cargo test`, `cargo clippy --all-targets -- -D warnings` (as CI runs it) and the docs check. `python3 -I .agents/skills/quality/qa.py check` runs all three plus the no-network check; never claim completion with a failed gate. Also run its `e2e` when behavior an operator sees changed, and `bench` when a change could cost time, memory or size ([quality](.agents/skills/quality/SKILL.md)). A new feature lands with its tests: unit tests for its logic and an e2e scenario for what an operator sees ([add a scenario](.agents/skills/quality/E2E.md#add-a-scenario)), or the handoff says why the QA channel can't drive it. Commands, test layers and the `ffmpeg` dependency of the video test: [development](docs/agents/development.md).
 
 ## Completion checklist
 
 - [ ] Scope matches the request; unrelated work preserved
 - [ ] Affected agent docs updated through `maintain-docs` (docs check 0 errors), or the no-update reason stated
 - [ ] No outgoing connection added (network code only in `src/remote/`, which only listens); no shipped migration edited; no repo-wide `cargo fmt`
+- [ ] A new feature has its unit tests and e2e scenario, or the reason it has none stated
 - [ ] `qa.py check` passes (tests, clippy with `-D warnings`, docs, no network); what was and wasn't tested (including in the running app) stated honestly

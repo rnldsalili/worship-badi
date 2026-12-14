@@ -29,7 +29,7 @@ python3 -I .agents/skills/quality/qa.py check
 
 Flags: `--json` prints one JSON object and nothing else; `--record` (check, bench, e2e) appends the run to the records (refused with `--only`: a record is a whole suite); `--strict` makes a regression fail the run.
 
-To try a change in the running app yourself (start it, send commands, read what changed, take a screenshot), to read an e2e `FAIL` line or to add a scenario: [E2E.md](E2E.md). Which suite: `check` before every handoff; `e2e` when behavior an operator sees changed; `bench` when the change could cost time, memory or size: `bench --only perf` for logic (parsing, queries, import, backup), `--only app` for startup, windows and drawing.
+To try a change in the running app yourself (start it, send commands, read what changed, take a screenshot), to read an e2e `FAIL` line or to add a scenario: [E2E.md](E2E.md). Which suite: `check` before every handoff; `e2e` when behavior an operator sees changed, and a new feature adds its scenario ([E2E.md](E2E.md#add-a-scenario)); `bench` when the change could cost time, memory or size: `bench --only perf` for logic (parsing, queries, import, backup), `--only app` for startup, windows and drawing.
 
 ## Read the verdict
 
