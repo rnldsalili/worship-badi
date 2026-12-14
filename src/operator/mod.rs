@@ -23,7 +23,7 @@ pub use shortcuts::ShowShortcuts;
 pub(crate) use shortcuts::{binding, key_label, secondary_label};
 
 use crate::bible::{Book, Verse};
-use crate::db::{Db, Item, Song};
+use crate::db::{Db, Item, Song, SongHead};
 use crate::library::{Library, Prefs};
 use crate::output::{Live, Motion, plain_text, render_slide, render_slide_as};
 use crate::outputs;
@@ -135,7 +135,7 @@ const MIN_THUMB: f32 = 200.;
 const PREVIEW_W: f32 = 346.;
 const GRID_GAP: f32 = 8.;
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 struct SlideItem {
     label: SharedString,
     text: SharedString,
@@ -170,7 +170,8 @@ pub struct Operator {
     tab: usize,
 
     song_search: Entity<InputState>,
-    songs: Vec<Song>,
+    /// The song list: what its rows show (`songs::find_songs`); the whole song is read when one is loaded.
+    songs: Vec<SongHead>,
     /// The song list's rows, one per song in `songs` (`songs::reset_song_rows`).
     song_rows: ListState,
     song: Option<Song>,
@@ -189,6 +190,8 @@ pub struct Operator {
     /// What Enter does with the reference typed (`refresh_hint`).
     reference_hint: SharedString,
     verse_hits: Vec<Verse>,
+    /// The verse search's result rows, one per hit.
+    hit_rows: ListState,
 
     /// Service orders (id, name, date), coming up first (`order_services`), and the open one
     /// (`service` setting).
@@ -199,7 +202,12 @@ pub struct Operator {
     renaming: bool,
     /// The open service's items, in order.
     service: Vec<service::Entry>,
-    service_scroll: ScrollHandle,
+    /// The service list's rows, one per item, all measured after each change (`reset_service_rows`).
+    service_rows: ListState,
+    /// The rows were reset and the list hasn't drawn since.
+    service_rows_new: bool,
+    /// Service row to bring into view at the next draw.
+    service_reveal: Option<usize>,
     /// Selected service item: moving, removing and editing act on it, new items go after it.
     service_sel: Option<i64>,
     /// Service item loaded last: `]`, `[` and Next at an item's end move on from it. It stays put
@@ -241,7 +249,10 @@ pub struct Operator {
     /// Slide the next "next" press shows (set by a lookup or by Enter in the song search).
     cue: Option<usize>,
     cleared: bool,
-    slides_scroll: ScrollHandle,
+    /// The slide list's rows, one per slide, all measured after each change (`reset_slide_rows`).
+    slide_rows: ListState,
+    /// The rows were reset and the list hasn't drawn since: none has a height yet.
+    slide_rows_new: bool,
     /// Slides as a grid of thumbnails instead of a text list (`slide_view` setting).
     thumbnails: bool,
     grid_scroll: UniformListScrollHandle,
@@ -267,6 +278,11 @@ pub struct Operator {
     panes: Panes,
     /// `output_aspect`, until the displays or the prefs change.
     aspect: Cell<Option<f32>>,
+    /// The prefs the slides were built with that change what they say: lines per slide and the CCLI licence.
+    slides_built_with: (usize, String),
+    /// A query-only second connection to the library file, opened at the first search, for searches off the main
+    /// thread (`songs::search_library`); None inside for a library without a file (tests).
+    reader: std::cell::OnceCell<Option<Arc<std::sync::Mutex<Db>>>>,
 }
 
 impl Operator {
@@ -308,11 +324,15 @@ impl Operator {
         // (its songs lose it): the song list is read again only then, not on every slider tick.
         cx.observe_in(&prefs, window, |this, _, window, cx| {
             this.aspect.set(None);
-            this.follow_merged_songs(window, cx);
+            let merged = this.follow_merged_songs(window, cx);
             if this.db.song_writes() != this.song_list.writes {
                 this.reload_songs(cx);
             }
-            this.restyle(cx);
+            // A theme, the overlay or the captions (each tick of a slider) leave the slides as they are: only their
+            // look changes, and the loaded song isn't parsed again.
+            let (p, built) = (this.prefs.read(cx), &this.slides_built_with);
+            let rebuild = merged || (p.max_lines, &p.ccli_licence) != (built.0, &built.1);
+            this.restyle_as(rebuild, cx);
             this.sync_remote(window, cx);
             // Locked: outputs open, close and change look when unlocking.
             if !this.output_locked {
@@ -367,12 +387,15 @@ impl Operator {
             browse_book: None,
             reference_hint: "".into(),
             verse_hits: vec![],
+            hit_rows: ListState::new(0, ListAlignment::Top, px(200.)),
             services: vec![],
             service_id: None,
             service_name,
             renaming: false,
             service: vec![],
-            service_scroll: ScrollHandle::new(),
+            service_rows: ListState::new(0, ListAlignment::Top, px(200.)).measure_all(),
+            service_rows_new: false,
+            service_reveal: None,
             service_sel: None,
             service_resume: None,
             loaded_item: None,
@@ -394,7 +417,9 @@ impl Operator {
             live_ix: None,
             cue: None,
             cleared: false,
-            slides_scroll: ScrollHandle::new(),
+            // Measured once per change, so a jump to a slide out of view scrolls exactly to it.
+            slide_rows: ListState::new(0, ListAlignment::Top, px(200.)).measure_all(),
+            slide_rows_new: false,
             thumbnails,
             grid_scroll: UniformListScrollHandle::new(),
             scroll_target: None,
@@ -408,6 +433,8 @@ impl Operator {
             pane_sizes: cx.new(|_| ResizableState::default()),
             panes,
             aspect: Cell::default(),
+            slides_built_with: Default::default(),
+            reader: Default::default(),
         };
         // Before the service: its media items are available when their files are in the bin.
         this.reload_media(window, cx);
@@ -448,13 +475,14 @@ impl Operator {
         self.loaded_item = None;
         self.countdown_end = None;
         self.scroll_target = None;
-        self.slides_scroll.set_offset(point(px(0.), px(0.)));
+        self.slide_rows.scroll_to(ListOffset::default());
         self.grid_scroll.0.borrow().base_handle.set_offset(point(px(0.), px(0.)));
     }
 
     /// Rebuilds the loaded song's or passage's slides, footer and theme from the prefs,
     /// keeping the live slide and the cue where they were.
     fn build_slides(&mut self, cx: &App) {
+        let before = self.slides.clone();
         self.bin.slides.clear();
         let prefs = self.prefs.read(cx);
         if let Some(song) = self.song.take() {
@@ -468,16 +496,53 @@ impl Operator {
             // Until something goes live, the output shows the song theme's background.
             self.theme = theme::pick(&prefs.themes, &[prefs.song_theme]);
         }
+        debug_assert_eq!(self.loaded_theme(prefs).id, self.theme.id, "loaded_theme picks as the builders do");
+        self.slides_built_with = (prefs.max_lines, prefs.ccli_licence.clone());
         let last = self.slides.len().checked_sub(1);
         let clamp = |ix: Option<usize>| Some(ix?.min(last?));
         (self.live_ix, self.cue) = (clamp(self.live_ix), clamp(self.cue));
+        if self.slides != before {
+            self.reset_slide_rows();
+        }
+    }
+
+    /// The slide list's rows changed: measured again at the next draw, kept scrolled to the same row.
+    fn reset_slide_rows(&mut self) {
+        let top = self.slide_rows.logical_scroll_top();
+        self.slide_rows.reset(self.slides.len());
+        self.slide_rows.scroll_to(top);
+        self.slide_rows_new = true;
+    }
+
+    /// The loaded item's theme, as `build_slides` picks it, for a restyle that builds nothing.
+    fn loaded_theme(&self, prefs: &Prefs) -> Arc<Theme> {
+        let ids = match (&self.song, &self.custom) {
+            // A service item's own theme over the song's (`Item::present`).
+            (Some(song), _) => match &self.song_item {
+                Some(Item::Song { theme_id, .. }) => [theme_id.or(song.theme_id), prefs.song_theme],
+                _ => [song.theme_id, prefs.song_theme],
+            },
+            _ if self.chapter.is_some() => [prefs.bible_theme, None],
+            // Media and nothing loaded: the song theme.
+            (None, Some(item)) => [service::item_theme(item), prefs.song_theme],
+            (None, None) => [None, prefs.song_theme],
+        };
+        theme::pick(&prefs.themes, &ids)
     }
 
     /// The prefs or the song's theme changed: rebuild the loaded item in place and restyle the
     /// output and previews without moving the live slide.
     fn restyle(&mut self, cx: &mut Context<Self>) {
+        self.restyle_as(true, cx);
+    }
+
+    /// `restyle`; without `rebuild`, the slides stay as built and only the loaded item's theme is picked again.
+    fn restyle_as(&mut self, rebuild: bool, cx: &mut Context<Self>) {
         self.next_slide.take();
-        self.build_slides(cx);
+        match rebuild {
+            true => self.build_slides(cx),
+            false => self.theme = self.loaded_theme(self.prefs.read(cx)),
+        }
         let slide = self.live_ix.filter(|_| !self.cleared).and_then(|ix| self.slide_live(ix));
         // Cleared text keeps the item's background. Anything else on screen belongs to an item
         // that is no longer loaded: it gets the new version of its own theme.
@@ -1315,64 +1380,75 @@ impl Operator {
     }
 
     fn render_list(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        if let Some(ix) = self.scroll_target.take() {
-            self.slides_scroll.scroll_to_item(ix);
+        // The slide count changed without `build_slides` (an unavailable item has none).
+        if self.slide_rows.item_count() != self.slides.len() {
+            self.reset_slide_rows();
         }
-        let theme = cx.theme();
-        v_flex()
-            .id("slides")
+        let new = std::mem::take(&mut self.slide_rows_new);
+        if let Some(ix) = self.scroll_target.take() {
+            reveal_row(&self.slide_rows, ix, new);
+        }
+        // Only the rows in view are built; the rest are measured once per change (`reset_slide_rows`).
+        list(self.slide_rows.clone(), cx.processor(|this, ix, _, cx| this.render_slide_row(ix, cx)))
             .flex_1()
             .min_h_0()
             .p_2()
-            .gap_1()
-            .overflow_y_scroll()
-            .track_scroll(&self.slides_scroll)
-            .children(self.slides.iter().enumerate().map(|(ix, slide)| {
-                let is_live = Some(ix) == self.live_ix;
-                let is_cue = Some(ix) == self.cue;
-                let (kind, _) = section_kind(&slide.label);
-                let starts = ix == 0 || self.slides[ix - 1].label != slide.label;
-                let pill = (starts && !slide.label.is_empty()).then(|| section_pill(&slide.label, kind));
-                let tally = tally_tag(is_live, is_cue);
-                // One 20 pt slot per line of the gutter: the tag takes the pill's second slot, or the
-                // first when there is no pill, so the row's height never changes when it comes or goes.
-                let slot = || div().h_5().flex().items_center();
-                let gutter = match pill {
-                    Some(pill) => v_flex().child(slot().child(pill)).child(slot().children(tally)),
-                    None => v_flex().child(slot().children(tally)),
-                };
-                h_flex()
-                    .id(("slide", ix))
-                    .role(Role::Button)
-                    .aria_label(slide_name(slide))
-                    .aria_selected(is_live)
-                    // Space between sections, so a song's sections read as groups. Bible slides are
-                    // one verse each: they stay evenly spaced.
-                    .when(starts && ix > 0 && self.song.is_some(), |d| d.mt_2())
-                    .items_start()
-                    .gap_3()
-                    .px_2()
-                    .py_1p5()
-                    .rounded_md()
-                    .border_1()
-                    .cursor_pointer()
-                    .border_color(theme.border)
-                    .map(|d| match tally_color(is_live, is_cue) {
-                        Some(c) => d.border_color(c).bg(c.opacity(0.08)).hover(move |d| d.bg(c.opacity(0.14))),
-                        None => d.bg(theme.background).hover(|d| d.bg(theme.list_hover)),
-                    })
-                    .child(gutter.w(px(76.)).flex_none().items_start())
-                    .child(div().flex_1().min_w_0().text_sm().map(|d| match slide.text.is_empty() {
-                        true => d.italic().text_color(theme.muted_foreground).child(t!("Background only")),
-                        false => d.child(plain_text(&slide.text)),
-                    }))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        window.focus(&this.focus, cx);
-                        if !this.locked_out(window, cx) {
-                            this.show(ix, cx);
-                        }
-                    }))
+            .into_any_element()
+    }
+
+    /// Row `ix` of the slide list.
+    fn render_slide_row(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        let Some(slide) = self.slides.get(ix) else { return div().into_any_element() };
+        let theme = cx.theme();
+        let is_live = Some(ix) == self.live_ix;
+        let is_cue = Some(ix) == self.cue;
+        let (kind, _) = section_kind(&slide.label);
+        let starts = ix == 0 || self.slides[ix - 1].label != slide.label;
+        let pill = (starts && !slide.label.is_empty()).then(|| section_pill(&slide.label, kind));
+        let tally = tally_tag(is_live, is_cue);
+        // One 20 pt slot per line of the gutter: the tag takes the pill's second slot, or the
+        // first when there is no pill, so the row's height never changes when it comes or goes.
+        let slot = || div().h_5().flex().items_center();
+        let gutter = match pill {
+            Some(pill) => v_flex().child(slot().child(pill)).child(slot().children(tally)),
+            None => v_flex().child(slot().children(tally)),
+        };
+        let row = h_flex()
+            .id(("slide", ix))
+            .role(Role::Button)
+            .aria_label(slide_name(slide))
+            .aria_selected(is_live)
+            .items_start()
+            .gap_3()
+            .px_2()
+            .py_1p5()
+            .rounded_md()
+            .border_1()
+            .cursor_pointer()
+            .border_color(theme.border)
+            .map(|d| match tally_color(is_live, is_cue) {
+                Some(c) => d.border_color(c).bg(c.opacity(0.08)).hover(move |d| d.bg(c.opacity(0.14))),
+                None => d.bg(theme.background).hover(|d| d.bg(theme.list_hover)),
+            })
+            .child(gutter.w(px(76.)).flex_none().items_start())
+            .child(div().flex_1().min_w_0().text_sm().map(|d| match slide.text.is_empty() {
+                true => d.italic().text_color(theme.muted_foreground).child(t!("Background only")),
+                false => d.child(plain_text(&slide.text)),
             }))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                window.focus(&this.focus, cx);
+                if !this.locked_out(window, cx) {
+                    this.show(ix, cx);
+                }
+            }));
+        // A list row is laid out on its own: as wide as the list, with the space a column's gap gave as padding.
+        div()
+            .w_full()
+            // Space between sections, so a song's sections read as groups. Bible slides are one verse each: they
+            // stay evenly spaced.
+            .when(starts && ix > 0 && self.song.is_some(), |d| d.pt_2())
+            .when(ix + 1 < self.slides.len(), |d| d.pb_1())
+            .child(row)
             .into_any_element()
     }
 
@@ -1903,6 +1979,15 @@ fn library_tab(label: &'static str, short: &'static str, icon: IconName) -> Tab 
                 .child(Icon::new(icon).small())
                 .child(div().text_size(px(10.)).line_height(px(12.)).child(t!(short))),
         )
+}
+
+/// Scrolls a list measured whole (`ListState::measure_all`) the least that shows row `ix`. When `new` (reset and not
+/// drawn since) no row has its height yet: the list starts at that row instead, and it has them all from then on.
+fn reveal_row(rows: &ListState, ix: usize, new: bool) {
+    match new {
+        true => rows.scroll_to(ListOffset { item_ix: ix, offset_in_item: px(0.) }),
+        false => rows.scroll_to_reveal_item(ix),
+    }
 }
 
 /// Whether the output shows something now (text or media): the LIVE preview's red border and a

@@ -30,12 +30,9 @@ pub fn run(db: &Db, command: &Command) -> Answer {
 
 /// `[[number, name, chapters]…]` in Bible order.
 fn books(db: &Db, bible: i64) -> anyhow::Result<Value> {
-    let books = db.books(bible)?;
-    let mut out = Vec::with_capacity(books.len());
-    for book in books {
-        out.push(json!([book.number, book.name, db.chapter_count(bible, book.number)?]));
-    }
-    Ok(Value::Array(out))
+    let chapters = db.chapter_counts(bible)?;
+    let books = db.books(bible)?.into_iter();
+    Ok(books.map(|b| json!([b.number, b.name, chapters.get(&b.number).copied().unwrap_or(0)])).collect())
 }
 
 /// A reference: `{"reference": {label, book, chapter, start, end, count, verses: [[n, text]…]}}`, `count` the
@@ -87,9 +84,12 @@ fn verses(db: &Db, bible: i64, text: &str) -> anyhow::Result<Value> {
 
 /// `[{id, title, author, line}…]`: `line` the song's first sung line.
 fn songs(db: &Db, text: &str) -> anyhow::Result<Value> {
-    let songs = db.search_songs_up_to(text, MAX_HITS)?;
-    let rows = songs.iter().map(|song| {
-        let line = song.lyrics.lines().map(str::trim).find(|line| {
+    // The rows, then their lyrics alone: no named arrangements, which a phone never shows.
+    let heads = db.search_song_heads(text, MAX_HITS)?;
+    let lyrics: std::collections::HashMap<i64, String> =
+        db.bare_songs(&heads.iter().map(|h| h.id).collect::<Vec<_>>())?.into_iter().map(|s| (s.id, s.lyrics)).collect();
+    let rows = heads.iter().map(|song| {
+        let line = lyrics.get(&song.id).map_or("", String::as_str).lines().map(str::trim).find(|line| {
             !line.is_empty() && !crate::chords::is_section(line) && !crate::chords::is_chord_line(line)
         });
         let line = line.map_or(String::new(), |line| cut(&crate::chords::strip(line)));

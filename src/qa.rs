@@ -63,6 +63,7 @@
 //! | `tab` | `songs`, `bible`, `service`, `listen` or `media` |
 //! | `item_title`, `item`, `slides` | The item in the slide list: its title, its number in the service as `item/<n>` counts (null when it came from Songs, Bible or Media), how many slides it has |
 //! | `cue_ix`, `live_ix` | The slide `next` shows first, and the slide on the output, counted from 0; null for none |
+//! | `live_row_shown` | Whether the live slide's row is in view in the slide list as drawn last; null with nothing live or before the list drew (the grid view, another window in front) |
 //! | `live_item`, `live_item_title` | The service item whose slide went to the output last: its number and row label, or null |
 //! | `service_items`, `songs`, `bibles` | Numbered items in the open service; songs listed in the Songs tab (under its search); Bibles in the library (an import adds one when it has finished) |
 //! | `text`, `second_text`, `caption`, `footer` | The live slide: its lines, its second-language lines (null when it has none), the reference under it, the copyright line |
@@ -405,6 +406,7 @@ pub struct State {
     pub slides: usize,
     pub cue_ix: Option<usize>,
     pub live_ix: Option<usize>,
+    pub live_row_shown: Option<bool>,
     pub live_item: Option<usize>,
     pub live_item_title: Option<String>,
     pub service_items: usize,
@@ -696,7 +698,7 @@ mod tests {
         keys.sort_unstable();
         let mut expected = [
             "seq", "bad", "last_bad", "pid", "startup_ms", "key_window", "tab", "item_title", "item", "slides", "cue_ix",
-            "live_ix", "live_item", "live_item_title", "service_items", "songs", "bibles", "text", "second_text", "caption",
+            "live_ix", "live_row_shown", "live_item", "live_item_title", "service_items", "songs", "bibles", "text", "second_text", "caption",
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "theme_id", "theme_name", "media", "message",
             "overlay", "hide_background", "captions", "outputs", "outputs_open", "stage_open", "settings_open",

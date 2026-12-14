@@ -60,6 +60,19 @@ impl Render for DraggedItem {
     }
 }
 
+/// What every row of the service list reads, worked out once per draw (`render_service_row`).
+pub(super) struct ServiceRows {
+    selected: Option<usize>,
+    /// Whether what `live_item` showed is still on an output.
+    on_air: bool,
+    up_next: Option<usize>,
+    resume: Option<usize>,
+    numbers: Vec<Option<usize>>,
+    count: usize,
+    timings: Vec<String>,
+    themes: Vec<Arc<Theme>>,
+}
+
 /// A service item and what the Service list shows for it.
 #[derive(Clone)]
 pub(super) struct Entry {
@@ -199,7 +212,16 @@ impl Operator {
             items.iter().filter_map(|it| if let Item::Song { song_id, .. } = it.item { Some(song_id) } else { None }).collect();
         let songs = self.db.songs(&ids).inspect_err(|e| log::error!("{e:#}")).unwrap_or_default();
         self.service = items.into_iter().map(|it| self.entry(it, &songs)).collect();
+        self.reset_service_rows();
         cx.notify();
+    }
+
+    /// The service list's rows changed: measured again at the next draw, kept scrolled to the same row.
+    fn reset_service_rows(&mut self) {
+        let top = self.service_rows.logical_scroll_top();
+        self.service_rows.reset(self.service.len());
+        self.service_rows.scroll_to(top);
+        self.service_rows_new = true;
     }
 
     /// Item `item` as the service list shows it, its song (if it has one) taken from `songs`.
@@ -577,7 +599,7 @@ impl Operator {
         items.insert(at, item);
         let id = *self.save_service(items, window, cx)?.get(at)?;
         self.service_sel = Some(id);
-        self.service_scroll.scroll_to_item(at);
+        self.service_reveal = Some(at);
         Some(id)
     }
 
@@ -638,7 +660,7 @@ impl Operator {
             let item = items.remove(from);
             items.insert(to, item);
             if self.save_service(items, window, cx).is_some() {
-                self.service_scroll.scroll_to_item(to);
+                self.service_reveal = Some(to);
             }
         }
         cx.notify();
@@ -730,7 +752,7 @@ impl Operator {
             self.live_item = Some(id);
         }
         self.service_sel = Some(id);
-        self.service_scroll.scroll_to_item(at);
+        self.service_reveal = Some(at);
     }
 
     /// Loads service item `ix` into the slide pane with its first slide cued, selects it and
@@ -747,7 +769,7 @@ impl Operator {
             this.loaded_item = Some(entry.id);
             this.service_sel = Some(entry.id);
             this.service_resume = Some(entry.id);
-            this.service_scroll.scroll_to_item(ix);
+            this.service_reveal = Some(ix);
             cx.notify();
         });
     }
@@ -1094,10 +1116,11 @@ impl Operator {
                 song,
             };
             // Keep the preview beside the editor in step with typing.
-            cx.observe(&editor.title, |_, _, cx| cx.notify()).detach();
-            cx.observe(&editor.text, |_, _, cx| cx.notify()).detach();
-            cx.observe(&editor.minutes, |_, _, cx| cx.notify()).detach();
-            cx.observe(&editor.time, |_, _, cx| cx.notify()).detach();
+            this.preview_follows(&editor.title, cx);
+            this.preview_follows(&editor.text, cx);
+            this.preview_follows(&editor.minutes, cx);
+            // A time field has no cursor to blink.
+            cx.observe(&editor.time, |this, _, cx| this.redraw([Some(&this.panes.center)], cx)).detach();
             let field = if editor.song.is_some() { &editor.note } else { &editor.title };
             field.update(cx, |s, cx| s.focus(window, cx));
             this.editor = None;
@@ -1156,7 +1179,7 @@ impl Operator {
         } else if self.live_ix.is_some() {
             self.service_sel = Some(id);
             if let Some(ix) = ix {
-                self.service_scroll.scroll_to_item(ix);
+                self.service_reveal = Some(ix);
             }
         } else if let Some(ix) = ix {
             self.load_entry(ix, window, cx);
@@ -1289,17 +1312,11 @@ impl Operator {
                 .into_any_element()
         };
 
-        let on_air = on_air(self.output_open(cx), self.live.read(cx));
-        let theme = cx.theme();
         let selected = self.sel_ix();
         let rows = self.service.len();
         // Headers have no number and don't count as items.
         let numbers = item_numbers(&self.service);
         let count = numbers.iter().flatten().count();
-        let resume = self.ix_of(self.service_resume);
-        // What `]` loads, marked while the loaded item isn't the resume point (e.g. a song loaded
-        // from Songs), so the operator sees where the service goes on.
-        let up_next = self.item_at(1).filter(|_| self.loaded_item.is_none_or(|id| Some(id) != self.service_resume));
         let tool = |id: &'static str, icon: IconName, label: &'static str, tooltip: Cow<'static, str>, enabled: bool| {
             Button::new(id).ghost().icon(icon).accessibility_label(t!(label)).tooltip(tooltip).disabled(!enabled)
         };
@@ -1317,8 +1334,26 @@ impl Operator {
         let run = date.into_iter().chain(Some(run_label(start, lengths.iter().flatten().sum()))).filter(|s| !s.is_empty());
         let run = run.collect::<Vec<_>>().join(" · ");
         let pace = self.service_pace();
-        let entity = cx.entity().downgrade();
-        let themes = self.prefs.read(cx).themes.clone();
+        let shared = ServiceRows {
+            selected,
+            on_air: on_air(self.output_open(cx), self.live.read(cx)),
+            // What `]` loads, marked while the loaded item isn't the resume point (e.g. a song loaded
+            // from Songs), so the operator sees where the service goes on.
+            up_next: self.item_at(1).filter(|_| self.loaded_item.is_none_or(|id| Some(id) != self.service_resume)),
+            resume: self.ix_of(self.service_resume),
+            numbers,
+            count,
+            timings: (0..rows).map(|ix| timing_label(starts.as_ref().map(|s| s[ix]), lengths[ix])).collect(),
+            themes: self.prefs.read(cx).themes.clone(),
+        };
+        if self.service_rows.item_count() != rows {
+            self.reset_service_rows();
+        }
+        if let Some(ix) = self.service_reveal.take() {
+            reveal_row(&self.service_rows, ix, std::mem::take(&mut self.service_rows_new));
+        }
+        self.service_rows_new = false;
+        let theme = cx.theme();
 
         v_flex()
             .flex_1()
@@ -1353,285 +1388,32 @@ impl Operator {
                         }),
                 )
             })
-            .child(
+            .child(if self.service.is_empty() {
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .px_2()
+                    .py_1()
+                    .child(
+                        div().p_2().text_sm().text_color(theme.muted_foreground).child(t!(
+                            "Add songs, passages, custom slides, countdowns and headers with +. Or \
+                             right-click a song or verse, or press Add to service above its slides."
+                        )),
+                    )
+                    .into_any_element()
+            } else {
+                // Only the rows in view are built; the rest are measured once per change (`refresh_service`).
+                let shared = Rc::new(shared);
+                let rows = cx.processor(move |this, ix, _, cx| this.render_service_row(ix, &shared, cx));
                 v_flex()
                     .id("service-list")
                     .role(Role::List)
                     .aria_label(t!("Service order"))
                     .flex_1()
                     .min_h_0()
-                    .px_2()
-                    .py_1()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.service_scroll)
-                    .children(self.service.iter().enumerate().map(|(ix, e)| {
-                        let id = e.id;
-                        let header = !e.item.is_presentable();
-                        let unknown = matches!(e.item, Item::Unknown(_));
-                        let is_sel = Some(ix) == selected;
-                        let is_live = Some(id) == self.live_item && on_air;
-                        let is_loaded = Some(id) == self.loaded_item;
-                        let is_next = Some(ix) == up_next;
-                        // Done: before the resume point. What is on screen stays bright.
-                        let done = resume.is_some_and(|r| ix < r) && !is_live;
-                        // Spoken as a list, so each part is a whole phrase of its own.
-                        let states =
-                            [(is_live, tk!("live")), (is_loaded, tk!("loaded")), (is_next, tk!("up next")), (done, tk!("done"))];
-                        let mut label = match numbers[ix] {
-                            Some(n) => {
-                                let place = t!("%{n} of %{count}", n = n, count = count).into_owned();
-                                vec![place, e.label.to_string(), e.detail.to_string()]
-                            }
-                            None => vec![t!("Header").into_owned(), e.label.to_string()],
-                        };
-                        label.extend(states.iter().filter(|s| s.0).map(|&(_, state)| t!(state).into_owned()));
-                        label.extend((!e.available).then(|| t!("unavailable").into_owned()));
-                        label.extend((!e.note.is_empty()).then(|| t!("note: %{note}", note = e.note).into_owned()));
-                        let timing = timing_label(starts.as_ref().map(|s| s[ix]), lengths[ix]);
-                        label.extend((!timing.is_empty()).then(|| t!("planned %{timing}", timing = timing).into_owned()));
-                        // The tooltip only adds what the row can't show: the whole title and detail once
-                        // either is cut off (measured while painting), and the note.
-                        let cut = Rc::new(Cell::new(false));
-                        let tip = {
-                            let (cut, text, note) = (cut.clone(), format!("{}\n{}", e.label, e.detail), e.note.clone());
-                            move |window: &mut Window, cx: &mut App| {
-                                let tip = match (cut.get(), note.is_empty()) {
-                                    (false, true) => return cx.new(|_| EmptyView).into(),
-                                    (false, false) => note.clone(),
-                                    (true, true) => text.clone(),
-                                    (true, false) => format!("{text}\n\n{note}"),
-                                };
-                                Tooltip::new(tip).build(window, cx)
-                            }
-                        };
-                        let icon = match e.item {
-                            Item::Song { .. } => IconName::Music,
-                            Item::Passage { .. } => IconName::BookOpen,
-                            Item::Custom { .. } => IconName::StickyNote,
-                            Item::Countdown { .. } => IconName::Timer,
-                            Item::Header { .. } => IconName::Heading,
-                            Item::Media { .. } => IconName::Images,
-                            Item::Unknown(_) => IconName::CircleAlert,
-                        };
-                        let note = (!e.note.is_empty()).then(|| {
-                            let note: SharedString = e.note.clone().into();
-                            div()
-                                .id(("service-note", id as u64))
-                                .flex_none()
-                                .child(Icon::new(IconName::MessageSquareText).small().text_color(theme.muted_foreground))
-                                .tooltip(move |window, cx| Tooltip::new(note.clone()).build(window, cx))
-                        });
-                        let menu = {
-                            let (entity, edit) = (entity.clone(), edit_label(e));
-                            move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| {
-                                // The menu acts on this row: select it, as a click would.
-                                _ = entity.update(cx, |this, cx| {
-                                    this.service_sel = Some(id);
-                                    cx.notify();
-                                });
-                                type Act = fn(&mut Operator, i64, &mut Window, &mut Context<Operator>);
-                                type Key = Option<Box<dyn Action>>;
-                                let keyed = |menu: PopupMenu, label: &'static str, enabled: bool, key: Key, act: Act| {
-                                    let entity = entity.clone();
-                                    let item = PopupMenuItem::new(t!(label)).disabled(!enabled).on_click(move |_, window, cx| {
-                                        _ = entity.update(cx, |this, cx| act(this, id, window, cx));
-                                    });
-                                    // The action only shows its key: the click handler runs instead of it.
-                                    menu.item(match key {
-                                        Some(key) => item.action(key),
-                                        None => item,
-                                    })
-                                };
-                                let item = |menu, label, enabled, act| keyed(menu, label, enabled, None, act);
-                                // A header is never loaded and has no length: its menu leaves those out.
-                                let menu = if header {
-                                    menu
-                                } else {
-                                    keyed(menu, tk!("Load"), true, Some(Box::new(LoadItem)), |this, id, window, cx| {
-                                        if let Some(ix) = this.ix_of(Some(id)) {
-                                            this.load_entry(ix, window, cx);
-                                        }
-                                    })
-                                };
-                                let menu = item(menu, edit.unwrap_or(tk!("Edit")), edit.is_some(), |this, id, window, cx| {
-                                    this.edit_service_item(id, window, cx)
-                                });
-                                // An unknown item is written back as it was read, so a note on it wouldn't be saved.
-                                let menu = item(menu, tk!("Note…"), !unknown, |this, id, window, cx| {
-                                    this.edit_note(id, window, cx)
-                                });
-                                // A header's section takes as long as its items.
-                                let menu = if header {
-                                    menu
-                                } else {
-                                    item(menu, tk!("Length…"), !unknown, |this, id, window, cx| this.edit_length(id, window, cx))
-                                };
-                                // A song item's own arrangement, theme and lines per slide.
-                                let menu = arrangements::song_item_menu(menu, &entity, id, window, cx);
-                                let menu = item(menu.separator(), tk!("Move to top"), ix > 0, |this, id, window, cx| {
-                                    this.move_item_to(id, 0, window, cx)
-                                });
-                                let up: Key = Some(Box::new(MoveItemUp));
-                                let menu = keyed(menu, tk!("Move up"), ix > 0, up, |this, id, window, cx| {
-                                    this.shift_item(id, -1, window, cx)
-                                });
-                                let down: Key = Some(Box::new(MoveItemDown));
-                                let menu = keyed(menu, tk!("Move down"), ix + 1 < rows, down, |this, id, window, cx| {
-                                    this.shift_item(id, 1, window, cx)
-                                });
-                                let menu = item(menu, tk!("Move to bottom"), ix + 1 < rows, |this, id, window, cx| {
-                                    this.move_item_to(id, usize::MAX, window, cx)
-                                });
-                                let remove: Key = Some(Box::new(RemoveItem));
-                                keyed(menu.separator(), tk!("Remove from service"), true, remove, |this, id, window, cx| {
-                                    this.service_sel = Some(id);
-                                    this.remove_item(window, cx);
-                                })
-                            }
-                        };
-                        super::songs::list_row(h_flex().id(("service-item", id as u64)), is_sel, cx)
-                            .role(Role::ListItem)
-                            .aria_position_in_set(ix + 1)
-                            .aria_size_of_set(rows)
-                            .aria_label(label.join(", "))
-                            .aria_selected(is_sel)
-                            .items_start()
-                            .gap_2()
-                            .tooltip(tip)
-                            // A header is a divider: its title over a rule, without number or tags, with
-                            // more room above than below so the rows under it read as its group.
-                            .when(header, |d| {
-                                d.when(ix > 0, |d| d.mt_3()).pb_0p5().child(
-                                    h_flex()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .gap_2()
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .font_semibold()
-                                                .truncate()
-                                                .text_color(theme.muted_foreground)
-                                                .child(e.label.to_uppercase())
-                                                .child(cut_off(e.label.to_uppercase().into(), cut.clone())),
-                                        )
-                                        .child(div().flex_1().h_px().bg(theme.border)),
-                                )
-                            })
-                            .when(!header, |d| d.child(
-                                div()
-                                    .min_w_4()
-                                    .text_xs()
-                                    .text_right()
-                                    .mt_0p5()
-                                    .text_color(theme.muted_foreground)
-                                    .child(numbers[ix].map_or(String::new(), |n| n.to_string())),
-                            )
-                            .child(Icon::new(icon).small().mt_0p5().text_color(theme.muted_foreground))
-                            .child(
-                                v_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    // The state tag ends the title line, so it never squeezes the detail and,
-                                    // being shorter than the title's line, never changes the row's height.
-                                    .child(
-                                        h_flex()
-                                            .gap_1()
-                                            .min_w_0()
-                                            .child(
-                                                div()
-                                                    .flex_1()
-                                                    .min_w_0()
-                                                    .text_sm()
-                                                    .truncate()
-                                                    // Done reads quieter but stays readable; never dim the whole row.
-                                                    .when(!e.available || done, |d| d.text_color(theme.muted_foreground))
-                                                    .child(e.label.clone())
-                                                    .child(cut_off(e.label.clone(), cut.clone())),
-                                            )
-                                            .children(note)
-                                            .map(|d| match (is_live, is_loaded, is_next) {
-                                                (true, ..) => d.child(tag(t!("LIVE"), rgb(LIVE_RED).into(), white()).flex_none()),
-                                                (_, true, _) => {
-                                                    d.child(tag(t!("LOADED"), theme.primary, theme.primary_foreground).flex_none())
-                                                }
-                                                (.., true) => d.child(
-                                                    tag(t!("UP NEXT"), theme.secondary, theme.secondary_foreground).flex_none(),
-                                                ),
-                                                _ => d,
-                                            }),
-                                    )
-                                    .child(
-                                        h_flex()
-                                            .gap_1()
-                                            .min_w_0()
-                                            .children(arrangements::song_item_badges(e, &themes, cx))
-                                            .child(
-                                                div()
-                                                    .flex_1()
-                                                    .min_w_0()
-                                                    .text_xs()
-                                                    .truncate()
-                                                    .text_color(match e.available {
-                                                        true => theme.muted_foreground,
-                                                        false => theme.warning,
-                                                    })
-                                                    .child(e.detail.clone())
-                                                    .child(cut_off(e.detail.clone(), cut.clone())),
-                                            )
-                                            // On the detail line, so the title keeps the row's width.
-                                            .when(!timing.is_empty(), |d| {
-                                                let muted = theme.muted_foreground;
-                                                d.child(div().flex_none().text_xs().text_color(muted).child(timing.clone()))
-                                            }),
-                                    ),
-                            ))
-                            .when(header && !timing.is_empty(), |d| {
-                                d.child(div().flex_none().text_xs().text_color(theme.muted_foreground).child(timing))
-                            })
-                            // One click selects, a double click loads (renames a header): a click
-                            // never changes what the next press shows.
-                            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                                window.focus(&this.focus, cx);
-                                this.service_sel = Some(id);
-                                if event.click_count() > 1 && header {
-                                    this.rename_header(id, window, cx);
-                                } else if event.click_count() > 1 {
-                                    this.load_entry(ix, window, cx);
-                                }
-                                cx.notify();
-                            }))
-                            .on_drag(DraggedItem { id, ix, label: e.label.clone() }, |drag, _, _, cx| {
-                                cx.new(|_| drag.clone())
-                            })
-                            // The thick edge shows where it lands: below this row coming from above, else
-                            // above. The padding gives back the extra border, so the row keeps its height.
-                            .drag_over::<DraggedItem>(move |style, drag, _, cx| {
-                                let line = cx.theme().drag_border;
-                                match drag.ix.cmp(&ix) {
-                                    Ordering::Less => style.border_b_2().pb(px(3.)).border_color(line),
-                                    Ordering::Greater => style.border_t_2().pt(px(3.)).border_color(line),
-                                    Ordering::Equal => style,
-                                }
-                            })
-                            .on_drop(cx.listener(move |this, drag: &DraggedItem, window, cx| {
-                                this.move_item_to(drag.id, ix, window, cx)
-                            }))
-                            .context_menu(menu)
-                    }))
-                    .when(self.service.is_empty(), |d| {
-                        d.child(
-                            div()
-                                .p_2()
-                                .text_sm()
-                                .text_color(theme.muted_foreground)
-                                .child(t!(
-                                    "Add songs, passages, custom slides, countdowns and headers with +. Or \
-                                     right-click a song or verse, or press Add to service above its slides."
-                                )),
-                        )
-                    }),
-            )
+                    .child(list(self.service_rows.clone(), rows).flex_1().px_2().py_1())
+                    .into_any_element()
+            })
             .child(
                 h_flex()
                     .gap_0p5()
@@ -1671,6 +1453,267 @@ impl Operator {
                             .on_click(cx.listener(|this, _, window, cx| this.remove_item(window, cx))),
                     ),
             )
+    }
+
+    /// Row `ix` of the service list.
+    fn render_service_row(&mut self, ix: usize, shared: &ServiceRows, cx: &mut Context<Self>) -> AnyElement {
+        let Some(e) = self.service.get(ix) else { return div().into_any_element() };
+        let (rows, entity, theme) = (self.service.len(), cx.entity().downgrade(), cx.theme());
+        let id = e.id;
+        let header = !e.item.is_presentable();
+        let unknown = matches!(e.item, Item::Unknown(_));
+        let is_sel = Some(ix) == shared.selected;
+        let is_live = Some(id) == self.live_item && shared.on_air;
+        let is_loaded = Some(id) == self.loaded_item;
+        let is_next = Some(ix) == shared.up_next;
+        // Done: before the resume point. What is on screen stays bright.
+        let done = shared.resume.is_some_and(|r| ix < r) && !is_live;
+        // Spoken as a list, so each part is a whole phrase of its own.
+        let states =
+            [(is_live, tk!("live")), (is_loaded, tk!("loaded")), (is_next, tk!("up next")), (done, tk!("done"))];
+        let mut label = match shared.numbers[ix] {
+            Some(n) => {
+                let place = t!("%{n} of %{count}", n = n, count = shared.count).into_owned();
+                vec![place, e.label.to_string(), e.detail.to_string()]
+            }
+            None => vec![t!("Header").into_owned(), e.label.to_string()],
+        };
+        label.extend(states.iter().filter(|s| s.0).map(|&(_, state)| t!(state).into_owned()));
+        label.extend((!e.available).then(|| t!("unavailable").into_owned()));
+        label.extend((!e.note.is_empty()).then(|| t!("note: %{note}", note = e.note).into_owned()));
+        let timing = shared.timings[ix].clone();
+        label.extend((!timing.is_empty()).then(|| t!("planned %{timing}", timing = timing).into_owned()));
+        // The tooltip only adds what the row can't show: the whole title and detail once
+        // either is cut off (measured while painting), and the note.
+        let cut = Rc::new(Cell::new(false));
+        let tip = {
+            let (cut, text, note) = (cut.clone(), format!("{}\n{}", e.label, e.detail), e.note.clone());
+            move |window: &mut Window, cx: &mut App| {
+                let tip = match (cut.get(), note.is_empty()) {
+                    (false, true) => return cx.new(|_| EmptyView).into(),
+                    (false, false) => note.clone(),
+                    (true, true) => text.clone(),
+                    (true, false) => format!("{text}\n\n{note}"),
+                };
+                Tooltip::new(tip).build(window, cx)
+            }
+        };
+        let icon = match e.item {
+            Item::Song { .. } => IconName::Music,
+            Item::Passage { .. } => IconName::BookOpen,
+            Item::Custom { .. } => IconName::StickyNote,
+            Item::Countdown { .. } => IconName::Timer,
+            Item::Header { .. } => IconName::Heading,
+            Item::Media { .. } => IconName::Images,
+            Item::Unknown(_) => IconName::CircleAlert,
+        };
+        let note = (!e.note.is_empty()).then(|| {
+            let note: SharedString = e.note.clone().into();
+            div()
+                .id(("service-note", id as u64))
+                .flex_none()
+                .child(Icon::new(IconName::MessageSquareText).small().text_color(theme.muted_foreground))
+                .tooltip(move |window, cx| Tooltip::new(note.clone()).build(window, cx))
+        });
+        let menu = {
+            let (entity, edit) = (entity.clone(), edit_label(e));
+            move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| {
+                // The menu acts on this row: select it, as a click would.
+                _ = entity.update(cx, |this, cx| {
+                    this.service_sel = Some(id);
+                    cx.notify();
+                });
+                type Act = fn(&mut Operator, i64, &mut Window, &mut Context<Operator>);
+                type Key = Option<Box<dyn Action>>;
+                let keyed = |menu: PopupMenu, label: &'static str, enabled: bool, key: Key, act: Act| {
+                    let entity = entity.clone();
+                    let item = PopupMenuItem::new(t!(label)).disabled(!enabled).on_click(move |_, window, cx| {
+                        _ = entity.update(cx, |this, cx| act(this, id, window, cx));
+                    });
+                    // The action only shows its key: the click handler runs instead of it.
+                    menu.item(match key {
+                        Some(key) => item.action(key),
+                        None => item,
+                    })
+                };
+                let item = |menu, label, enabled, act| keyed(menu, label, enabled, None, act);
+                // A header is never loaded and has no length: its menu leaves those out.
+                let menu = if header {
+                    menu
+                } else {
+                    keyed(menu, tk!("Load"), true, Some(Box::new(LoadItem)), |this, id, window, cx| {
+                        if let Some(ix) = this.ix_of(Some(id)) {
+                            this.load_entry(ix, window, cx);
+                        }
+                    })
+                };
+                let menu = item(menu, edit.unwrap_or(tk!("Edit")), edit.is_some(), |this, id, window, cx| {
+                    this.edit_service_item(id, window, cx)
+                });
+                // An unknown item is written back as it was read, so a note on it wouldn't be saved.
+                let menu = item(menu, tk!("Note…"), !unknown, |this, id, window, cx| {
+                    this.edit_note(id, window, cx)
+                });
+                // A header's section takes as long as its items.
+                let menu = if header {
+                    menu
+                } else {
+                    item(menu, tk!("Length…"), !unknown, |this, id, window, cx| this.edit_length(id, window, cx))
+                };
+                // A song item's own arrangement, theme and lines per slide.
+                let menu = arrangements::song_item_menu(menu, &entity, id, window, cx);
+                let menu = item(menu.separator(), tk!("Move to top"), ix > 0, |this, id, window, cx| {
+                    this.move_item_to(id, 0, window, cx)
+                });
+                let up: Key = Some(Box::new(MoveItemUp));
+                let menu = keyed(menu, tk!("Move up"), ix > 0, up, |this, id, window, cx| {
+                    this.shift_item(id, -1, window, cx)
+                });
+                let down: Key = Some(Box::new(MoveItemDown));
+                let menu = keyed(menu, tk!("Move down"), ix + 1 < rows, down, |this, id, window, cx| {
+                    this.shift_item(id, 1, window, cx)
+                });
+                let menu = item(menu, tk!("Move to bottom"), ix + 1 < rows, |this, id, window, cx| {
+                    this.move_item_to(id, usize::MAX, window, cx)
+                });
+                let remove: Key = Some(Box::new(RemoveItem));
+                keyed(menu.separator(), tk!("Remove from service"), true, remove, |this, id, window, cx| {
+                    this.service_sel = Some(id);
+                    this.remove_item(window, cx);
+                })
+            }
+        };
+        let row = super::songs::list_row(h_flex().id(("service-item", id as u64)), is_sel, cx)
+            .role(Role::ListItem)
+            .aria_position_in_set(ix + 1)
+            .aria_size_of_set(rows)
+            .aria_label(label.join(", "))
+            .aria_selected(is_sel)
+            .items_start()
+            .gap_2()
+            .tooltip(tip)
+            // A header is a divider: its title over a rule, without number or tags, with
+            // more room above than below so the rows under it read as its group.
+            .when(header, |d| {
+                d.pb_0p5().child(
+                    h_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_semibold()
+                                .truncate()
+                                .text_color(theme.muted_foreground)
+                                .child(e.label.to_uppercase())
+                                .child(cut_off(e.label.to_uppercase().into(), cut.clone())),
+                        )
+                        .child(div().flex_1().h_px().bg(theme.border)),
+                )
+            })
+            .when(!header, |d| d.child(
+                div()
+                    .min_w_4()
+                    .text_xs()
+                    .text_right()
+                    .mt_0p5()
+                    .text_color(theme.muted_foreground)
+                    .child(shared.numbers[ix].map_or(String::new(), |n| n.to_string())),
+            )
+            .child(Icon::new(icon).small().mt_0p5().text_color(theme.muted_foreground))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    // The state tag ends the title line, so it never squeezes the detail and,
+                    // being shorter than the title's line, never changes the row's height.
+                    .child(
+                        h_flex()
+                            .gap_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_sm()
+                                    .truncate()
+                                    // Done reads quieter but stays readable; never dim the whole row.
+                                    .when(!e.available || done, |d| d.text_color(theme.muted_foreground))
+                                    .child(e.label.clone())
+                                    .child(cut_off(e.label.clone(), cut.clone())),
+                            )
+                            .children(note)
+                            .map(|d| match (is_live, is_loaded, is_next) {
+                                (true, ..) => d.child(tag(t!("LIVE"), rgb(LIVE_RED).into(), white()).flex_none()),
+                                (_, true, _) => {
+                                    d.child(tag(t!("LOADED"), theme.primary, theme.primary_foreground).flex_none())
+                                }
+                                (.., true) => d.child(
+                                    tag(t!("UP NEXT"), theme.secondary, theme.secondary_foreground).flex_none(),
+                                ),
+                                _ => d,
+                            }),
+                    )
+                    .child(
+                        h_flex()
+                            .gap_1()
+                            .min_w_0()
+                            .children(arrangements::song_item_badges(e, &shared.themes, cx))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_xs()
+                                    .truncate()
+                                    .text_color(match e.available {
+                                        true => theme.muted_foreground,
+                                        false => theme.warning,
+                                    })
+                                    .child(e.detail.clone())
+                                    .child(cut_off(e.detail.clone(), cut.clone())),
+                            )
+                            // On the detail line, so the title keeps the row's width.
+                            .when(!timing.is_empty(), |d| {
+                                let muted = theme.muted_foreground;
+                                d.child(div().flex_none().text_xs().text_color(muted).child(timing.clone()))
+                            }),
+                    ),
+            ))
+            .when(header && !timing.is_empty(), |d| {
+                d.child(div().flex_none().text_xs().text_color(theme.muted_foreground).child(timing))
+            })
+            // One click selects, a double click loads (renames a header): a click
+            // never changes what the next press shows.
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                window.focus(&this.focus, cx);
+                this.service_sel = Some(id);
+                if event.click_count() > 1 && header {
+                    this.rename_header(id, window, cx);
+                } else if event.click_count() > 1 {
+                    this.load_entry(ix, window, cx);
+                }
+                cx.notify();
+            }))
+            .on_drag(DraggedItem { id, ix, label: e.label.clone() }, |drag, _, _, cx| {
+                cx.new(|_| drag.clone())
+            })
+            // The thick edge shows where it lands: below this row coming from above, else
+            // above. The padding gives back the extra border, so the row keeps its height.
+            .drag_over::<DraggedItem>(move |style, drag, _, cx| {
+                let line = cx.theme().drag_border;
+                match drag.ix.cmp(&ix) {
+                    Ordering::Less => style.border_b_2().pb(px(3.)).border_color(line),
+                    Ordering::Greater => style.border_t_2().pt(px(3.)).border_color(line),
+                    Ordering::Equal => style,
+                }
+            })
+            .on_drop(cx.listener(move |this, drag: &DraggedItem, window, cx| {
+                this.move_item_to(drag.id, ix, window, cx)
+            }))
+            .context_menu(menu);
+        // A list row is laid out on its own: as wide as the list. A header has more room above than below.
+        div().w_full().when(header && ix > 0, |d| d.pt_3()).child(row).into_any_element()
     }
 
     pub(super) fn render_item_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

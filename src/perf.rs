@@ -438,15 +438,15 @@ fn jpeg(dir: &Path) -> PathBuf {
 
 // ---- benchmarks ----------------------------------------------------------------------------
 
-/// The song list's search box: every keystroke runs `search_songs` (in memory: queries only, no
-/// file system).
+/// The song list's search box: every keystroke runs `search_song_heads`, the rows the list shows (in memory: queries
+/// only, no file system). Before 2026-12-15 these timed `search_songs`, whole songs with lyrics.
 #[test]
 #[ignore]
 fn perf_song_search() {
     calibrate("song_search");
     let db = Db::open_in_memory().unwrap();
     assert_eq!(db.add_songs(&SONGS).unwrap(), SONG_COUNT);
-    let hits = |name, query| bench(name, "us", || db.search_songs(query).unwrap()).len();
+    let hits = |name, query| bench(name, "us", || db.search_song_heads(query, usize::MAX).unwrap()).len();
     assert_eq!(hits("song_search_all_3000", ""), SONG_COUNT);
     assert!(hits("song_search_letter_3000", "g") > 1000);
     assert!(hits("song_search_title_prefix_3000", "riv") >= 5);
@@ -454,7 +454,9 @@ fn perf_song_search() {
     assert!(hits("song_search_words_3000", "great is your mercy") >= 5);
     assert_eq!(hits("song_search_no_hits_3000", "zebra"), 0);
     // The ⌘K palette: the first 8.
-    assert_eq!(bench("song_search_palette_3000", "us", || db.search_songs_up_to("gra", 8).unwrap()).len(), 8);
+    assert_eq!(bench("song_search_palette_3000", "us", || db.search_song_heads("gra", 8).unwrap()).len(), 8);
+    // Whole songs in the list's order, for export and the other readers of the whole library.
+    assert_eq!(bench("song_search_whole_all_3000", "us", || db.search_songs("").unwrap()).len(), SONG_COUNT);
 }
 
 /// References from the Bible tab: parsed as typed, then a chapter read and a verse search (in memory).

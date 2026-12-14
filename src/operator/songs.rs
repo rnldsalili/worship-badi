@@ -26,6 +26,8 @@ pub(super) struct SongList {
     pub(super) writes: u64,
     /// Songs whose use is recorded today, so a slide of one costs no write.
     shown_today: ShownToday,
+    /// The search running off the main thread for the text typed last; replacing it drops an older one's answer.
+    search: Option<Task<()>>,
 }
 
 /// The songs shown on one local day (days after 1970-01-01), and those not written yet.
@@ -101,6 +103,27 @@ pub(super) struct SongEditor {
     show_translation: bool,
     /// The editor's width at the last paint: the preview cards shrink so the form keeps room.
     width: Rc<Cell<Pixels>>,
+    /// The preview's slides and the order problems, and what they were parsed from (`editor_preview`).
+    preview: Option<EditorPreview>,
+}
+
+struct EditorPreview {
+    of: PreviewOf,
+    slides: Rc<[SlideItem]>,
+    problems: Rc<[String]>,
+}
+
+/// What the editor's preview is parsed from: a draw parses again only when it changed.
+#[derive(PartialEq)]
+struct PreviewOf {
+    lyrics: String,
+    translation: String,
+    arrangement: String,
+    arrangements: Vec<(String, String)>,
+    /// The order the preview plays: the one being edited.
+    order: String,
+    max_lines: Option<u32>,
+    default_lines: usize,
 }
 
 /// What *Clean up* did: its note for the operator, the lyrics before and after, and the fields it
@@ -151,17 +174,12 @@ impl Operator {
         cx: &mut Context<Self>,
     ) {
         match event {
-            InputEvent::Change => {
-                // The song list changes, and the centre when the list is or was empty: its welcome needs an empty
-                // list and search, and the input already holds the new text here, so the old search is gone.
-                let was_empty = self.songs.is_empty();
-                self.find_songs(cx);
-                let center = was_empty || self.songs.is_empty();
-                self.redraw([Some(&self.panes.library), center.then_some(&self.panes.center)], cx);
-            }
+            // The list keeps the last answer until the new one lands (`find_songs`).
+            InputEvent::Change => self.find_songs(false, cx),
             // Enter: take the highlighted (or first) song and get ready to go live.
             InputEvent::PressEnter { .. } => {
-                let song = self.song.clone().or_else(|| self.songs.first().cloned());
+                self.finish_song_search(cx);
+                let song = self.song.clone().or_else(|| self.full_song(self.songs.first()?.id));
                 if let Some(song) = song {
                     self.select_song(song, window, cx);
                     self.cue = (!self.slides.is_empty()).then_some(0);
@@ -181,25 +199,70 @@ impl Operator {
             self.song_list.tags = tags;
         }
         self.refresh_last_shown();
-        self.search_songs(cx);
-    }
-
-    /// The songs matching the search box and the chosen tags, after a tag chip or a reload.
-    fn search_songs(&mut self, cx: &mut Context<Self>) {
-        self.find_songs(cx);
+        // Now: a search still running may have read the library before the change, and its answer is dropped.
+        self.find_songs(true, cx);
         cx.notify();
     }
 
-    /// `search_songs` without the redraw: all a keystroke or a tag chip changes.
-    fn find_songs(&mut self, cx: &App) {
-        let query = self.song_search.read(cx).value();
-        let filter = &self.song_list.filter;
+    /// Searches for the text in the search box, off the main thread unless `now` (a keystroke, a tag chip): the
+    /// list shows the answer when it lands and keeps the last one until then.
+    fn find_songs(&mut self, now: bool, cx: &mut Context<Self>) {
+        let query = self.song_search.read(cx).value().to_string();
+        let search = move |db: &Db| db.search_song_heads(&query, usize::MAX);
+        self.song_list.search = self.search_library(now, search, |this, found, cx| {
+            this.song_list.search = None;
+            this.show_songs(found, cx);
+        }, cx);
+    }
+
+    /// The answer to a search still running, now: Enter and Up/Down act on the list for the text as typed.
+    fn finish_song_search(&mut self, cx: &mut Context<Self>) {
+        if self.song_list.search.take().is_some() {
+            self.find_songs(true, cx);
+        }
+    }
+
+    /// Lists the songs `found` that have every chosen tag. The song list changes, and the centre when the list is
+    /// or was empty: its welcome needs an empty list and search.
+    fn show_songs(&mut self, found: anyhow::Result<Vec<SongHead>>, cx: &mut Context<Self>) {
+        let was_empty = self.songs.is_empty();
         // A failing search keeps the old list; errors surface on the next action that has a window.
-        if let Ok(mut songs) = self.db.search_songs(&query) {
+        if let Ok(mut songs) = found.inspect_err(|e| log::error!("song search: {e:#}")) {
+            let filter = &self.song_list.filter;
             songs.retain(|s| filter.iter().all(|f| s.tag_list().any(|t| same_tag(t, f))));
             self.songs = songs;
         }
         self.reset_song_rows();
+        let center = was_empty || self.songs.is_empty();
+        self.redraw([Some(&self.panes.library), center.then_some(&self.panes.center)], cx);
+    }
+
+    /// Runs `search` on the library's query-only second connection on a background thread, then `done` with its
+    /// answer here. The returned task is the search: dropping it drops the answer, so whoever keeps the newest one
+    /// never sees an older one land after it. With `now`, or for a library without a file (tests: no second
+    /// connection), both run here at once on the main connection, and there is no task.
+    pub(super) fn search_library<T: Send + 'static>(
+        &mut self,
+        now: bool,
+        search: impl FnOnce(&Db) -> T + Send + 'static,
+        done: impl FnOnce(&mut Self, T, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<()>> {
+        let reader = (!now).then(|| self.reader.get_or_init(|| {
+            let reader = self.db.file().map(|file| Db::open_read_only(&file));
+            let reader = reader?.inspect_err(|e| log::error!("can't open the library to search: {e:#}")).ok()?;
+            Some(Arc::new(std::sync::Mutex::new(reader)))
+        }));
+        let Some(reader) = reader.cloned().flatten() else {
+            let found = search(&self.db);
+            done(self, found, cx);
+            return None;
+        };
+        let found = cx.background_spawn(async move { search(&reader.lock().unwrap_or_else(|e| e.into_inner())) });
+        Some(cx.spawn(async move |this, cx| {
+            let found = found.await;
+            _ = this.update(cx, |this, cx| done(this, found, cx));
+        }))
     }
 
     /// The song list's rows changed (other songs, or a "last shown" line come or gone): measured
@@ -262,16 +325,23 @@ impl Operator {
             Some(ix) => _ = filter.remove(ix),
             None => filter.push(tag.to_string()),
         }
-        self.search_songs(cx);
+        self.find_songs(false, cx);
+        cx.notify();
     }
 
     /// Song `id` from the song list, for its row's click and menu.
-    fn listed_song(&self, id: i64) -> Option<&Song> {
+    fn listed_song(&self, id: i64) -> Option<&SongHead> {
         self.songs.iter().find(|s| s.id == id)
+    }
+
+    /// The whole song `id`, read when it is loaded or edited; None when it is gone.
+    pub(super) fn full_song(&self, id: i64) -> Option<Song> {
+        self.db.song(id).inspect_err(|e| log::error!("{e:#}")).ok().flatten()
     }
 
     /// Up/Down in the search box walk the results.
     fn move_song(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
+        self.finish_song_search(cx);
         if self.songs.is_empty() {
             return;
         }
@@ -281,7 +351,9 @@ impl Operator {
             None => 0,
         };
         self.song_rows.scroll_to_reveal_item(ix);
-        self.select_song(self.songs[ix].clone(), window, cx);
+        if let Some(song) = self.full_song(self.songs[ix].id) {
+            self.select_song(song, window, cx);
+        }
     }
 
     /// Loads a song into the slide list (never changes the output).
@@ -320,10 +392,11 @@ impl Operator {
     /// a deleted song. The loaded song and its service item move to the song kept, the open service
     /// is read again, and an editor on a merged song closes, unless it has unsaved edits: then a
     /// removed song's editor saves as a new song, so the edits aren't lost.
-    pub(super) fn follow_merged_songs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// True when songs were merged.
+    pub(super) fn follow_merged_songs(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let merged = std::mem::take(&mut cx.default_global::<crate::library::MergedSongs>().0);
         if merged.is_empty() {
-            return;
+            return false;
         }
         let kept = |id: i64| merged.get(&id).copied().or(merged.values().any(|&k| k == id).then_some(id));
         if let Some(id) = self.song.as_ref().and_then(|s| kept(s.id)) {
@@ -344,6 +417,7 @@ impl Operator {
             }
         }
         self.refresh_service(window, cx);
+        true
     }
 
     pub(super) fn edit_song(&mut self, song: Song, window: &mut Window, cx: &mut Context<Self>) {
@@ -397,12 +471,13 @@ impl Operator {
                 tab: 0,
                 show_translation: !song.translation.trim().is_empty(),
                 width: Rc::new(Cell::new(px(f32::MAX))),
+                preview: None,
                 original: song.clone(),
             };
             // Keep the preview beside the editor in step with typing.
-            cx.observe(&editor.lyrics, |_, _, cx| cx.notify()).detach();
-            cx.observe(&editor.translation, |_, _, cx| cx.notify()).detach();
-            cx.observe(&editor.arrangement, |_, _, cx| cx.notify()).detach();
+            this.preview_follows(&editor.lyrics, cx);
+            this.preview_follows(&editor.translation, cx);
+            this.preview_follows(&editor.arrangement, cx);
             // A new song starts at its title, a saved one at its lyrics.
             if song.id == 0 {
                 editor.title.update(cx, |s, cx| s.focus(window, cx));
@@ -734,7 +809,7 @@ impl Operator {
             .separator()
             .item(PopupMenuItem::new(t!("Edit")).on_click(move |_, window, cx| {
                 _ = e2.update(cx, |this, cx| {
-                    if let Some(s) = this.listed_song(id).cloned() {
+                    if let Some(s) = this.full_song(id) {
                         this.edit_song(s, window, cx);
                     }
                 });
@@ -778,7 +853,7 @@ impl Operator {
                 )
             })
             .on_click(cx.listener(move |this, _, window, cx| {
-                if let Some(s) = this.listed_song(id).cloned() {
+                if let Some(s) = this.full_song(id) {
                     this.select_song(s, window, cx);
                 }
             }))
@@ -815,22 +890,59 @@ impl Operator {
             .into_any_element()
     }
 
+    /// The song editor's preview slides and order problems for what its fields hold now, parsed only when that
+    /// changed since the last draw.
+    fn editor_preview(&mut self, song: &Song, cx: &App) -> (Rc<[SlideItem]>, Rc<[String]>) {
+        let default_lines = self.prefs.read(cx).max_lines;
+        let Some(ed) = &mut self.editor else { return (Rc::new([]), Rc::new([])) };
+        let of = PreviewOf {
+            lyrics: song.lyrics.clone(),
+            translation: song.translation.clone(),
+            arrangement: song.arrangement.clone(),
+            arrangements: song.arrangements.clone(),
+            // The preview plays the order being edited.
+            order: ed.arrangement.read(cx).value().to_string(),
+            max_lines: song.max_lines,
+            default_lines,
+        };
+        match &ed.preview {
+            Some(p) if p.of == of => (p.slides.clone(), p.problems.clone()),
+            _ => {
+                let preview = Song { arrangement: of.order.clone(), ..song.clone() };
+                let slides: Rc<[SlideItem]> = song_slides(&preview, default_lines).into();
+                let mut problems = song::arrangement_problems(&song.lyrics, &song.arrangement);
+                // Each named order is checked too, under its name.
+                for (name, order) in &song.arrangements {
+                    let named = song::arrangement_problems(&song.lyrics, order).into_iter().map(|p| format!("{name}: {p}"));
+                    problems.extend(named);
+                }
+                let problems: Rc<[String]> = problems.into();
+                ed.preview = Some(EditorPreview { of, slides: slides.clone(), problems: problems.clone() });
+                (slides, problems)
+            }
+        }
+    }
+
+    /// Redraws the centre, where the editors and their previews are, when `input`'s text changes: not at each
+    /// blink of its cursor, which notifies too.
+    pub(super) fn preview_follows<T: EventEmitter<InputEvent>>(&self, input: &Entity<T>, cx: &mut Context<Self>) {
+        cx.subscribe(input, |this, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.redraw([Some(&this.panes.center)], cx);
+            }
+        })
+        .detach();
+    }
+
     pub(super) fn render_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let Some(song) = self.editor.as_ref().map(|ed| ed.value(cx)) else { return div() };
+        let (slides, problems) = self.editor_preview(&song, cx);
         let Some(ed) = &self.editor else { return div() };
-        let song = ed.value(cx);
         let prefs = self.prefs.read(cx).clone();
-        // The preview plays the order being edited.
-        let order = ed.arrangement.read(cx).value().to_string();
-        let slides = song_slides(&Song { arrangement: order, ..song.clone() }, prefs.max_lines);
         let lines_default = t!("Default (%{name})", name = lines_label(prefs.max_lines as u32)).into_owned();
         // Typing after Clean up ends its Revert.
         let cleaned_note: Option<SharedString> =
             ed.cleaned.as_ref().filter(|c| c.after == song.lyrics).map(|c| c.note.clone());
-        let mut problems = song::arrangement_problems(&song.lyrics, &song.arrangement);
-        // Each named order is checked too, under its name.
-        for (name, order) in &song.arrangements {
-            problems.extend(song::arrangement_problems(&song.lyrics, order).into_iter().map(|p| format!("{name}: {p}")));
-        }
 
         // Preview cards look like the output: the chosen theme, one font size, copyright first. They
         // shrink from 220 pt to 120 pt in a narrow window, past padding, gap and 240 pt of form.
@@ -1147,15 +1259,15 @@ impl Operator {
                         n => t!("PREVIEW · %{count} slides", count = n),
                     }),
             )
-            .children(problems.into_iter().map(|p| {
+            .children(problems.iter().map(|p| {
                 h_flex()
                     .gap_1()
                     .text_xs()
                     .text_color(theme.warning)
                     .child(Icon::new(IconName::CircleAlert).xsmall())
-                    .child(p)
+                    .child(p.clone())
             }))
-            .children(slides.into_iter().zip(renders).map(|(s, render)| {
+            .children(slides.iter().zip(renders).map(|(s, render)| {
                 let (kind, _) = section_kind(&s.label);
                 v_flex()
                     .items_start()

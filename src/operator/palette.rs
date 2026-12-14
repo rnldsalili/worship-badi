@@ -20,16 +20,19 @@ pub(super) struct Palette {
     /// Around the palette: whether focus is still inside when it closes.
     focus: FocusHandle,
     query: String,
-    songs: Vec<Song>,
+    songs: Vec<SongHead>,
     /// Reference label, verse excerpt (empty for a typed reference), reference.
     passages: Vec<(SharedString, SharedString, Reference)>,
     /// What each row does, by group and row, as last rendered.
     targets: Vec<Vec<Target>>,
+    /// The search running off the main thread for the text typed last (`Operator::search_library`).
+    search: Option<Task<()>>,
 }
 
 #[derive(Clone)]
 enum Target {
-    Song(Box<Song>),
+    /// A song by id, read whole when it is cued.
+    Song(i64),
     Passage(Reference),
     /// Service item by index.
     Entry(usize),
@@ -89,7 +92,8 @@ impl Operator {
         let state = cx.new(|cx| CommandState::new(window, cx));
         state.update(cx, |state, cx| state.focus(window, cx));
         let focus = cx.focus_handle();
-        self.palette = Some(Palette { state, focus, query: String::new(), songs: vec![], passages: vec![], targets: vec![] });
+        self.palette =
+            Some(Palette { state, focus, query: String::new(), songs: vec![], passages: vec![], targets: vec![], search: None });
         cx.notify();
     }
 
@@ -103,49 +107,73 @@ impl Operator {
         cx.notify();
     }
 
-    /// Re-runs the song and Bible searches for what was typed.
-    fn palette_query(&mut self, query: &str, cx: &mut Context<Self>) {
-        let query = query.trim();
-        let songs = match query {
-            "" => vec![],
-            q => self.db.search_songs_up_to(q, MAX_HITS).inspect_err(|e| log::error!("{e:#}")).unwrap_or_default(),
+    /// Re-runs the song and Bible searches for what was typed, off the main thread unless `now`: the rows shown
+    /// stay until the answer lands.
+    fn palette_query(&mut self, query: &str, now: bool, cx: &mut Context<Self>) {
+        let query = query.trim().to_string();
+        // A reference needs no search; words do, from three characters.
+        let bible = self.bibles.get(self.bible_ix).map(|&(bible, _)| bible).filter(|_| !query.is_empty());
+        let reference = bible.and_then(|_| bible::parse_reference(&query, &self.books));
+        let verses = bible.filter(|_| reference.is_none() && query.chars().count() >= MIN_VERSE_QUERY);
+        let asked = query.clone();
+        let search = move |db: &Db| {
+            let songs = match asked.as_str() {
+                "" => Ok(vec![]),
+                q => db.search_song_heads(q, MAX_HITS),
+            };
+            let verses = verses.map_or(Ok(vec![]), |bible| db.search_verses(bible, &asked, MAX_HITS));
+            (songs, verses)
         };
-        let passages = match self.bibles.get(self.bible_ix) {
-            Some(_) if query.is_empty() => vec![],
-            Some(&(bible, _)) => match bible::parse_reference(query, &self.books) {
-                Some(r) => {
-                    let book = self.books.iter().find(|b| b.number == r.book).map_or("", |b| &b.name);
-                    vec![(reference_label(book, &r).into(), "".into(), r)]
-                }
-                None if query.chars().count() < MIN_VERSE_QUERY => vec![],
-                None => {
-                    let hits = self.db.search_verses(bible, query, MAX_HITS).inspect_err(|e| log::error!("{e:#}"));
-                    hits.unwrap_or_default()
-                        .into_iter()
-                        .map(|v| {
-                            let book = self.books.iter().find(|b| b.number == v.book).map_or("", |b| &b.name);
-                            let label = format!("{book} {}:{}", v.chapter, v.verse);
-                            let r = Reference { book: v.book, chapter: v.chapter, verse_start: Some(v.verse), verse_end: None };
-                            (label.into(), excerpt(&v.text, 70).into(), r)
-                        })
-                        .collect()
-                }
-            },
-            None => vec![],
-        };
+        let search = self.search_library(now, search, move |this, (songs, verses), cx| {
+            let name = |number: u32| this.books.iter().find(|b| b.number == number).map_or("", |b| b.name.as_str());
+            let passages = match reference {
+                Some(r) => vec![(reference_label(name(r.book), &r).into(), "".into(), r)],
+                None => verses
+                    .inspect_err(|e| log::error!("{e:#}"))
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|v| {
+                        let label = format!("{} {}:{}", name(v.book), v.chapter, v.verse);
+                        let r = Reference { book: v.book, chapter: v.chapter, verse_start: Some(v.verse), verse_end: None };
+                        (label.into(), excerpt(&v.text, 70).into(), r)
+                    })
+                    .collect(),
+            };
+            if let Some(p) = &mut this.palette {
+                p.query = query;
+                p.songs = songs.inspect_err(|e| log::error!("{e:#}")).unwrap_or_default();
+                p.passages = passages;
+                p.search = None;
+            }
+            cx.notify();
+        }, cx);
         if let Some(p) = &mut self.palette {
-            p.query = query.to_string();
-            p.songs = songs;
-            p.passages = passages;
+            p.search = search;
         }
-        cx.notify();
     }
 
     fn palette_confirm(&mut self, at: IndexPath, window: &mut Window, cx: &mut Context<Self>) {
-        let target = self.palette.as_ref().and_then(|p| p.targets.get(at.section)?.get(at.row).cloned());
+        // Enter straight after typing: the rows for the text as typed, now, where the palette's selection lands.
+        if let Some(p) = &mut self.palette
+            && p.search.take().is_some()
+        {
+            let query = p.state.read(cx).query(cx);
+            self.palette_query(&query, true, cx);
+            let (_, targets) = self.palette_groups();
+            if let Some(p) = &mut self.palette {
+                p.targets = targets;
+            }
+        }
+        let target = self.palette.as_ref().and_then(|p| {
+            p.targets.get(at.section)?.get(at.row).or_else(|| p.targets.first()?.first()).cloned()
+        });
         self.close_palette(window, cx);
         match target {
-            Some(Target::Song(song)) => self.cue_song(*song, window, cx),
+            Some(Target::Song(id)) => {
+                if let Some(song) = self.full_song(id) {
+                    self.cue_song(song, window, cx);
+                }
+            }
             Some(Target::Passage(r)) => self.cue_passage(r, window, cx),
             Some(Target::Entry(ix)) => self.load_entry(ix, window, cx),
             Some(Target::Black) => self.toggle_black(cx),
@@ -161,7 +189,7 @@ impl Operator {
         let mut groups: Vec<(SharedString, Vec<(CommandItem, Target)>)> = vec![];
         let songs = p.songs.iter().map(|s| {
             let item = palette_row(IconName::Music, s.title.clone().into(), s.author.clone().into(), q);
-            (item, Target::Song(Box::new(s.clone())))
+            (item, Target::Song(s.id))
         });
         groups.push((t!("Songs").into(), songs.collect()));
         // The translation once, in the heading, rather than on every row.
@@ -251,7 +279,7 @@ impl Operator {
             .empty(|_, _, cx| {
                 div().p_4().text_sm().text_color(cx.theme().muted_foreground).child(t!("Nothing matches"))
             })
-            .on_query(move |query, _, cx| _ = on_query.update(cx, |this, cx| this.palette_query(query, cx)))
+            .on_query(move |query, _, cx| _ = on_query.update(cx, |this, cx| this.palette_query(query, false, cx)))
             .on_confirm(move |at, window, cx| _ = on_confirm.update(cx, |this, cx| this.palette_confirm(at, window, cx)))
             .on_cancel(move |window, cx| _ = on_cancel.update(cx, |this, cx| this.close_palette(window, cx)));
         Some(deferred(
