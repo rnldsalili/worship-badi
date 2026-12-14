@@ -88,7 +88,9 @@ pub fn library_dir(db: &Db) -> PathBuf {
 }
 
 /// Extensions of files that are compressed already: stored as they are, which is faster.
-const STORED: &[&str] = &["mp4", "m4v", "mov", "m4a", "mp3", "aac", "jpg", "jpeg", "png", "gif", "heic", "webp", "pdf", "zip"];
+/// PCM audio (`wav`, `aif`) is too: deflate saves little on it.
+const STORED: &[&str] =
+    &["mp4", "m4v", "mov", "m4a", "mp3", "aac", "wav", "aif", "aiff", "jpg", "jpeg", "png", "gif", "heic", "webp", "pdf", "zip"];
 
 /// A zip being written by `zip_to`.
 pub(crate) type ZipOut = ZipWriter<BufWriter<File>>;
@@ -128,15 +130,20 @@ pub(crate) fn add_folder(writer: &mut ZipOut, name: &str) -> Result<()> {
 }
 
 /// The open file `file`, read from `path`, as the entry `name`: stored when its extension says it
-/// is compressed already (`STORED`), else deflated.
+/// is compressed already (`STORED`), else deflated at level 1: zip's default 6 took 3.5 times as long on the
+/// benchmark's library.db (221 against 63 ms) for a file 30% smaller (8.4 against 12.0 MB).
 pub(crate) fn add_file(writer: &mut ZipOut, mut file: File, path: &Path, name: &str) -> Result<()> {
     if name.contains('\\') {
         bail!("{} has a backslash in its name; rename it and try again", path.display());
     }
     let ext = Path::new(name).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    let method = if STORED.contains(&ext.as_str()) { CompressionMethod::Stored } else { CompressionMethod::Deflated };
+    let options = match STORED.contains(&ext.as_str()) {
+        true => SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
+        // zip refuses a level on a stored entry.
+        false => SimpleFileOptions::default().compression_method(CompressionMethod::Deflated).compression_level(Some(1)),
+    };
     let large = file.metadata()?.len() >= u64::from(u32::MAX);
-    writer.start_file(name, SimpleFileOptions::default().compression_method(method).large_file(large))?;
+    writer.start_file(name, options.large_file(large))?;
     std::io::copy(&mut file, writer).with_context(|| format!("can't read {}", path.display()))?;
     Ok(())
 }
