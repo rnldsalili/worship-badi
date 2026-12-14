@@ -10,7 +10,8 @@ While the preacher speaks, the Bible references they say ("John three sixteen", 
 | Speech session, request chaining, Listen tab, toolbar toggle, ⌘⇧L, captions toggle ⌘⇧C, palette rows | [operator/listener.rs](../../src/operator/listener.rs) |
 | Captions layer: `Captions`, `CaptionStyle`, line wrapping, stacking with the message band, drawing (pure, tested) | [layers.rs](../../src/layers.rs) |
 | Captions settings (Settings → Sermon Listener → Captions) | [settings/captions.rs](../../src/settings/captions.rs); `Prefs::captions` in [library.rs](../../src/library.rs) |
-| Recognizer and microphone | gpui-kit's `speech` feature (`SpeechState`, `SystemRecognizer`, `Microphone` in gpui-component `src/speech/`) |
+| Recognizer | gpui-kit's `speech` feature (`SpeechState`, `SystemRecognizer` in gpui-component `src/speech/`) |
+| Microphone: `Microphone` (cpal), `Batcher`, `Converter` (the kit's, copied); permission `platform::microphone_denied` | [operator/listener.rs](../../src/operator/listener.rs) |
 | Language picker | `render_listener_language` in [settings/mod.rs](../../src/settings/mod.rs) |
 | Usage descriptions, microphone entitlement | [scripts/bundle.sh](../../scripts/bundle.sh), [scripts/entitlements.plist](../../scripts/entitlements.plist) |
 
@@ -27,11 +28,12 @@ While the preacher speaks, the Bible references they say ("John three sixteen", 
 - `start_listening`: refuses with that notice where `SPEECH` is false. Then reads `listener_locale` (default `en-US`), checks it against `SystemRecognizer::supported_locales()` (the on-device ones), then `platform::speech_permitted` (the bundle's `NSSpeechRecognitionUsageDescription`): without it (`cargo run`) macOS can't ask for permission, so it refuses with a notice.
 - Contextual strings: the 66 English names, then the Bible tab's own names, at most 100 (`contextual_strings`).
 - **Chained requests.** macOS ends a request after about a minute. On `Final` or a recognizer error the next request starts at once; at a pause (1.2 s of no new text) after 50 s the running request is stopped so the next starts before macOS cuts it. A request ending within 2 s waits 0.5 s before the next; five such in a row stop listening with an error notice.
+- **Microphone off the main thread.** The app's own `Microphone` (not the kit's) mixes, resamples and gathers 100 ms (`BATCH`) on Core Audio's thread, so the main thread wakes about 10 times a second for audio, not about 100 (once per buffer). Same device, samples (`batches_hold_the_kits_samples`) and errors as the kit's; a stop drops up to 100 ms not yet sent.
 - Permission denied or restricted (microphone or speech), no input device, or the language becoming unavailable stop listening with a notice saying where to fix it (System Settings → Privacy & Security, Sound, or Keyboard → Dictation).
 
 ## Detection
 
-- `Transcript::detect` runs over previous + current text on every partial result (previous is split into words only when it changes; `BookNames` is keyed by a name's first word), so a reference spoken across two requests is still found. A partial result redraws the operator only while the Listen tab shows (`on_speech`); captions redraw through `set_layers`, which notifies only `Live`: a new word redraws the preview, not the toolbar, library or centre. Anything new that shows heard words or the queue elsewhere must notify itself.
+- `Transcript::detect` runs over previous + current text on every partial result (previous is split into words only when it changes; `BookNames` is keyed by a name's first word), so a reference spoken across two requests is still found. A partial result redraws only the library pane, and only while the Listen tab shows (`on_speech`); captions redraw through `set_layers`, which notifies only `Live`: a new word redraws the preview, not the toolbar, library or centre. Anything new that shows heard words or the queue elsewhere must notify itself.
 - Book names: `STANDARD_BOOKS`, `ALIASES` (in [bible.rs](../../src/bible.rs)), `SPOKEN` recognizer spellings and the Bible tab's own names; numbered books also match "1st", "first" and "one" ("one John").
 - **A book needs a chapter number right after it** ("John said", "Mark my words", "Job", "Acts of kindness" are not references), the chapter must exist (`CHAPTERS`) and a reference never runs across a sentence end (`.`, `?`, `!`). One-chapter books are cited by verse ("Jude 3").
 - Grammar: "three sixteen", "chapter 3 verse 16", "3:16", ranges with `-`, *to*, *through*, *and*; numbers in digits or words up to 176 ("one hundred nineteen", "a hundred and five", "twenty-three"). Three or more digits run together split into chapter and verse, the longest valid chapter first ("John 316" → 3:16).
@@ -65,5 +67,6 @@ While the preacher speaks, the Bible references they say ("John three sixteen", 
 ## Tests and verification
 
 - `layers::tests`: caption style parsing, word wrapping, the last lines scrolling, chaining without a jump, stacking past a message band. `output::tests::captions_never_crossfade`. `command_url::tests::layer_commands` (`captions`).
+- `operator::listener::tests`: the converter against the kit's expected samples, 100 ms batches.
 - `listener::tests`: spoken numbers, references, ranges, ordinal books, run-together digits, false positives, a sample sermon, the Bible's own names, waiting for a half-said reference, snippets, the dedup window, the on-device locale choice, contextual strings.
 - Unverified in the running app at the time of writing: microphone and speech permission prompts, recognition quality and request chaining over a whole sermon, the Listen tab's look, the pill, and the Settings menu. Captions too: their look on a projector, word-by-word updates over a sermon, stacking with a real message band, the stage overlay and the Settings group. A bundled app is needed for permission; `cargo run` refuses with a notice.

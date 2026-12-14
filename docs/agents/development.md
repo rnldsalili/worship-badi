@@ -17,7 +17,7 @@ python3 -I .agents/skills/quality/qa.py e2e    # scenarios in the real app; `ben
 - `qa.py`'s commands, verdicts, records and regressions: the [quality skill](../../.agents/skills/quality/SKILL.md). It prints a few lines ending in one verdict; full logs go to `target/qa/`.
 - The toolchain in `rust-toolchain.toml` is installed by rustup on first build.
 - Use `WORSHIP_BADI_DB` whenever you need to try something in the app without touching the real library.
-- The Sermon Listener needs speech and microphone permission, which macOS grants only to the bundled app: try it from `scripts/bundle.sh`'s `target/bundle/Worship Badi.app`; under `cargo run` it refuses with a notice ([listener](../features/listener.md#recognition)). gpui-kit's `speech` feature brings `cpal`, `objc2-speech` and `objc2-avf-audio`; no test opens the microphone.
+- The Sermon Listener needs speech and microphone permission, which macOS grants only to the bundled app: try it from `scripts/bundle.sh`'s `target/bundle/Worship Badi.app`; under `cargo run` it refuses with a notice ([listener](../features/listener.md#recognition)). gpui-kit's `speech` feature brings `cpal` (also a direct dependency, same version, for the app's own `Microphone`), `objc2-speech` and `objc2-avf-audio`; no test opens the microphone.
 - Release builds (`.app`, `.dmg`, signing, notarizing, the app icon, the release profile): [release runbook](../release.md). Fat LTO makes a `--release` rebuild after any app change take minutes; use a debug build to try a change quickly.
 
 ## Windows cross-check
