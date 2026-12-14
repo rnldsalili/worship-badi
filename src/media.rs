@@ -712,7 +712,7 @@ mod tests {
 
     /// A picture is decoded no bigger than its box needs on screen, in 256 px steps, and never past its own size.
     #[test]
-    fn pictures_are_decoded_at_the_size_drawn() {
+    fn a_copy_is_as_long_as_its_box_needs_in_256_px_steps() {
         // A 12-megapixel photo letterboxed on a 1080p output shows 1440 x 1080; filling it, 1920 wide, cropped.
         assert_eq!(needed((4032, 3024), (1920., 1080.), false), 1440);
         assert_eq!(needed((4032, 3024), (1920., 1080.), true), 1920);
@@ -808,8 +808,8 @@ mod tests {
         assert_eq!(MediaKind::of(Path::new("IMG_0001.HEIC")), crate::platform::HEIC.then_some(MediaKind::Image));
     }
 
-    /// Where the system reads HEIC (macOS: ImageIO), a HEIC photo decodes like any picture: upright, at
-    /// the size its box needs. `sips` makes one from a PNG.
+    /// Where the system reads HEIC (macOS: ImageIO), a HEIC photo decodes like any picture, at the size
+    /// its box needs. `sips` makes one from a PNG, unturned: an EXIF turn is not tested here.
     #[test]
     fn heic_pictures_decode_where_the_system_reads_them() -> anyhow::Result<()> {
         if !crate::platform::HEIC {

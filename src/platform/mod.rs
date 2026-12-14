@@ -90,7 +90,7 @@ mod tests {
             ("src/main.rs", r#"#[cfg_attr(target_os = "windows", path = "video_windows.rs")]"#),
             ("src/main.rs", r#"#[cfg_attr(target_os = "linux", path = "video_linux.rs")]"#),
             ("src/main.rs", r#"#[cfg_attr(not(any(target_os = "macos", target_os = "windows", target_os = "linux")), path = "video_none.rs")]"#),
-            ("src/main.rs", r#"#[cfg(all(test, not(any(target_os = "windows", target_os = "linux"))))]"#),
+            ("src/main.rs", r#"#[cfg(all(test, not(any(target_os = "macos", target_os = "windows", target_os = "linux"))))]"#),
             ("src/operator/print/mod.rs", r#"#[cfg_attr(not(target_os = "macos"), path = "pdf_portable.rs")]"#),
             ("src/operator/print/mod.rs", r#"#[cfg(all(test, target_os = "macos"))]"#),
         ];

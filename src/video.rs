@@ -18,6 +18,12 @@ use objc2_core_video::{
 };
 use objc2_foundation::{NSArray, NSDictionary, NSError, NSNumber, NSString, NSURL, ns_string};
 use std::collections::HashMap;
+
+// Only `Hold` is used here; the rest is the Windows and Linux backends' arithmetic.
+#[allow(dead_code)]
+#[path = "video_frame.rs"]
+mod frame;
+use frame::Hold;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -29,8 +35,6 @@ const RETRY: Duration = Duration::from_millis(8);
 /// new frame is drawn, but drawing it tells the idle sweep it is still shown, so it holds its frame or
 /// plays on rather than starting over. Under `IDLE`.
 const KEEP_ALIVE: Duration = Duration::from_secs(1);
-/// A looping background no view has drawn for this long, only kept (Black or media covers it), is paused.
-const HOLD: Duration = Duration::from_millis(500);
 
 /// The current frame of the video at `path`, scaled to cover the parent and cropped to it.
 /// Redraws the calling view when each new frame is due. Every caller showing the same file
@@ -146,13 +150,11 @@ fn current_frame(
     player.set_muted(!loud);
     // A silent looping background nobody draws (Black, a picture over it) pauses; drawn, it plays on.
     if soonest.is_zero() {
-        entry.seen = entry.drawn;
-        if std::mem::take(&mut entry.held) {
+        if entry.hold.drawn(entry.drawn) {
             player.play();
         }
-    } else if take == 0 && repeat && !loud && !entry.held && entry.seen.elapsed() >= HOLD {
+    } else if entry.hold.kept(Instant::now(), take == 0 && repeat && !loud) {
         player.pause();
-        entry.held = true;
     }
     if let Err(e) = player.poll() {
         log_error(path, &e);
@@ -296,7 +298,7 @@ impl Entry {
         {
             player.pause();
         }
-        Entry { player, drawn: Instant::now(), seen: Instant::now(), held: false }
+        Entry { player, drawn: Instant::now(), hold: Hold::default() }
     }
 }
 
@@ -305,10 +307,8 @@ struct Entry {
     player: Option<Player>,
     /// Drawn or kept.
     drawn: Instant,
-    /// Drawn, not only kept.
-    seen: Instant,
     /// Paused because only kept, until a view draws it.
-    held: bool,
+    hold: Hold,
 }
 
 /// An AVQueuePlayer playing one file, muted until told otherwise. Looping, it always has a second

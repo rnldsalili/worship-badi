@@ -42,8 +42,8 @@ mod theme;
 #[cfg_attr(target_os = "linux", path = "video_linux.rs")]
 #[cfg_attr(not(any(target_os = "macos", target_os = "windows", target_os = "linux")), path = "video_none.rs")]
 mod video;
-// The Windows and Linux backends' arithmetic, tested on every system (there inside the backend).
-#[cfg(all(test, not(any(target_os = "windows", target_os = "linux"))))]
+// The video backends' shared arithmetic, tested on every system (inside the backend where there is one).
+#[cfg(all(test, not(any(target_os = "macos", target_os = "windows", target_os = "linux"))))]
 mod video_frame;
 
 use gpui_kit::*;
