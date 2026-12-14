@@ -611,6 +611,10 @@ impl Player {
                 let length = self.engine.GetDuration();
                 ensure!(length.is_finite() && length > 0.0, "the file has no duration");
                 self.length = Some(length);
+                // Opened paused (a cued media video), the engine may report no frame: a seek reports one.
+                if self.paused && self.frames == 0 {
+                    self.engine.SetCurrentTime(0.0)?;
+                }
             }
             if self.repeat != self.looping {
                 self.engine.SetLoop(self.repeat)?;
