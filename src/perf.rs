@@ -87,6 +87,21 @@ fn measure<S, R>(name: &str, unit: &str, mut setup: impl FnMut() -> S, mut run: 
     last.expect("at least one run")
 }
 
+/// A size, not a time: one `PERF` line in bytes.
+fn size(name: &str, bytes: u64) {
+    let bytes = bytes as f64;
+    let record = Record { name, unit: "bytes", median: bytes, min: bytes, p95: bytes, n: 1 };
+    println!("\nPERF {}", serde_json::to_string(&record).unwrap());
+}
+
+/// The bytes a library's backup copy of the database takes (`vacuum_into`: no free pages).
+fn library_bytes(db: &Db, dir: &Path) -> u64 {
+    let copy = dir.join("size.db");
+    _ = std::fs::remove_file(&copy);
+    db.vacuum_into(&copy).unwrap();
+    std::fs::metadata(&copy).unwrap().len()
+}
+
 /// `measure` without a setup.
 fn bench<R>(name: &str, unit: &str, mut run: impl FnMut() -> R) -> R {
     measure(name, unit, || (), |()| run())
@@ -480,6 +495,10 @@ fn perf_bible() {
     assert!(bench("bible_verses_chapter", "us", || db.verses(id, 43, 3).unwrap()).len() >= 12);
     assert_eq!(bench("bible_search_common_31102", "us", || db.search_verses(id, "lord", 200).unwrap()).len(), 200);
     assert_eq!(bench("bible_search_rare_phrase_31102", "us", || db.search_verses(id, RARE_PHRASE, 200).unwrap()).len(), 6);
+    // The last of three translations: a search reads only its own Bible's matches, not the two before it.
+    db.import_bible(&ParsedBible { name: "Second".into(), ..BIBLE.clone() }).unwrap();
+    let third = db.import_bible(&ParsedBible { name: "Third".into(), ..BIBLE.clone() }).unwrap();
+    assert_eq!(bench("bible_search_common_3_bibles", "us", || db.search_verses(third, "lord", 200).unwrap()).len(), 200);
 }
 
 /// Importing a Bible file: parsing the XML, then into a new library file each time.
@@ -507,6 +526,55 @@ fn perf_bible_import() {
         },
     );
     assert_eq!(db.chapter_count(id, 19).unwrap(), 150);
+    // Replacing it with two more Bibles in the library: what one costs should not grow with the others.
+    for name in ["Second", "Third"] {
+        db.import_bible(&ParsedBible { name: name.into(), ..parsed.clone() }).unwrap();
+    }
+    bench("bible_replace_31102", "ms", || db.import_bible(&parsed).unwrap());
+}
+
+/// A library from before the search indexes lost their text copies (schema version 1: 3,000 songs and five Bibles)
+/// opened at startup by this version, which migrates it; and the library's size (as a backup copies it) before and
+/// after, with one Bible and with five.
+#[test]
+#[ignore]
+fn perf_migrate() {
+    calibrate("migrate");
+    let dir = TempDir::new("migrate-bench");
+    let old = dir.0.join("old.db");
+    // `VACUUM INTO`, not a copy that APFS clones: the migration then reads its pages from the disk cache, as at startup.
+    let copy = |path: &Path| {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        rusqlite::Connection::open(&old).unwrap().execute("VACUUM INTO ?1", [path.to_str().unwrap()]).unwrap();
+    };
+    let db = Db::open_at_version(&old, 1).unwrap();
+    db.add_songs(&SONGS).unwrap();
+    import_bible_before_v3(&db, &BIBLE);
+    size("library_bytes_v1_3000_1_bible", library_bytes(&db, &dir.0));
+    copy(&dir.0.join("one").join("library.db"));
+    let one = Db::open(&dir.0.join("one").join("library.db")).unwrap();
+    size("library_bytes_3000_1_bible", library_bytes(&one, &dir.0));
+    for n in 2..=5 {
+        import_bible_before_v3(&db, &ParsedBible { name: format!("Bible {n}"), ..BIBLE.clone() });
+        if n == 3 {
+            size("library_bytes_v1_3000_3_bibles", library_bytes(&db, &dir.0));
+            copy(&dir.0.join("three").join("library.db"));
+            let three = Db::open(&dir.0.join("three").join("library.db")).unwrap();
+            size("library_bytes_3000_3_bibles", library_bytes(&three, &dir.0));
+        }
+    }
+    size("library_bytes_v1_3000_5_bibles", library_bytes(&db, &dir.0));
+    drop((db, one));
+    let mut n = 0usize;
+    let file = |n: usize| dir.0.join(format!("open-{n}")).join("library.db");
+    let setup = || {
+        n += 1;
+        _ = std::fs::remove_dir_all(file(n.saturating_sub(2)).parent().unwrap());
+        copy(&file(n));
+        file(n)
+    };
+    let db = measure("library_migrate_3000_5_bibles", "ms", setup, |path| Db::open(&path).unwrap());
+    size("library_bytes_3000_5_bibles", library_bytes(&db, &dir.0));
 }
 
 /// Opening the library at startup, backing it up and restoring it, and a service package's round
@@ -868,58 +936,238 @@ fn songs_work_out_as_before() {
     }
 }
 
-/// The verse search finds what its first version's single sorted query found, in the same order, in either of two
-/// Bibles: the exact phrase first, then Bible order, the limit applied last.
-#[test]
-fn verse_search_finds_as_before() {
-    // A file, so the old query can run on a connection of its own.
-    let dir = TempDir::new("verse-search");
-    let db = Db::open(&dir.0.join("library.db")).unwrap();
-    let conn = rusqlite::Connection::open(dir.0.join("library.db")).unwrap();
-    let first = db.import_bible(&BIBLE).unwrap();
-    // Its verses given backwards, and read back from `verses` backwards too where no ORDER BY pins it (SQLite's
-    // switch for finding code that leans on an unspecified order): only `import_bible`'s order keeps rowids in
-    // Bible order.
-    let verses = BIBLE.verses.iter().rev().cloned().collect();
-    let backwards = ParsedBible { name: "Second".into(), verses, ..BIBLE.clone() };
-    db.conn().pragma_update(None, "reverse_unordered_selects", true).unwrap();
-    let second = db.import_bible(&backwards).unwrap();
-    db.conn().pragma_update(None, "reverse_unordered_selects", false).unwrap();
-    let before = |bible: i64, query: &str, limit: usize| {
-        let Some(words) = crate::db::fts_prefix_query(query) else { return vec![] };
-        let phrase = format!("\"{}\"", query.split_whitespace().collect::<Vec<_>>().join(" ").replace('"', "\"\""));
-        let mut stmt = conn
-            .prepare(
-                "SELECT book, chapter, verse, text FROM verses_fts WHERE verses_fts MATCH ?1 AND bible_id = ?2
-                 ORDER BY rowid IN (SELECT rowid FROM verses_fts WHERE verses_fts MATCH ?3) DESC, book, chapter, verse
-                 LIMIT ?4",
-            )
+/// `import_bible` as it was up to schema version 2, for a library left at one of those.
+fn import_bible_before_v3(db: &Db, bible: &ParsedBible) -> i64 {
+    let tx = db.conn().unchecked_transaction().unwrap();
+    let old: Option<i64> = tx.query_row("SELECT id FROM bibles WHERE name = ?1", [&bible.name], |r| r.get(0)).ok();
+    if let Some(old) = old {
+        tx.execute("DELETE FROM verses_fts WHERE bible_id = ?1", [old]).unwrap();
+        tx.execute("DELETE FROM bibles WHERE id = ?1", [old]).unwrap();
+    }
+    tx.execute("INSERT INTO bibles (name) VALUES (?1)", [&bible.name]).unwrap();
+    let id = tx.last_insert_rowid();
+    for b in &bible.books {
+        tx.execute("INSERT INTO books (bible_id, number, name) VALUES (?1, ?2, ?3)", rusqlite::params![id, b.number, b.name])
             .unwrap();
-        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-        let rows = stmt.query_map(rusqlite::params![words, bible, phrase, limit], |r| {
-            Ok(bible::Verse { book: r.get(0)?, chapter: r.get(1)?, verse: r.get(2)?, text: r.get(3)? })
-        });
-        rows.unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap()
+    }
+    let mut stmt = tx.prepare("INSERT INTO verses (bible_id, book, chapter, verse, text) VALUES (?1, ?2, ?3, ?4, ?5)").unwrap();
+    for v in &bible.verses {
+        stmt.execute(rusqlite::params![id, v.book, v.chapter, v.verse, v.text]).unwrap();
+    }
+    drop(stmt);
+    tx.execute(
+        "INSERT INTO verses_fts (text, bible_id, book, chapter, verse)
+         SELECT text, bible_id, book, chapter, verse FROM verses WHERE bible_id = ?1 ORDER BY book, chapter, verse",
+        [id],
+    )
+    .unwrap();
+    tx.commit().unwrap();
+    id
+}
+
+/// The verse search's first version, one sorted query on the index up to schema version 2: the exact phrase first,
+/// then Bible order, the limit applied last.
+fn search_verses_before_v3(db: &Db, bible: i64, query: &str, limit: usize) -> Vec<bible::Verse> {
+    let Some(words) = crate::db::fts_prefix_query(query) else { return vec![] };
+    let phrase = format!("\"{}\"", query.split_whitespace().collect::<Vec<_>>().join(" ").replace('"', "\"\""));
+    let mut stmt = db
+        .conn()
+        .prepare(
+            "SELECT book, chapter, verse, text FROM verses_fts WHERE verses_fts MATCH ?1 AND bible_id = ?2
+             ORDER BY rowid IN (SELECT rowid FROM verses_fts WHERE verses_fts MATCH ?3) DESC, book, chapter, verse
+             LIMIT ?4",
+        )
+        .unwrap();
+    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    let rows = stmt.query_map(rusqlite::params![words, bible, phrase, limit], |r| {
+        Ok(bible::Verse { book: r.get(0)?, chapter: r.get(1)?, verse: r.get(2)?, text: r.get(3)? })
+    });
+    rows.unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap()
+}
+
+/// Verse searches: common words, a rare phrase, a reference typed as text, no hits, no words, at several limits.
+const VERSE_QUERIES: [(&str, usize); 15] = [
+    ("lord", 200),
+    ("lord", 8),
+    ("the", 200),
+    ("the lord", 30),
+    ("the lord", usize::MAX),
+    ("unto the", 500),
+    (RARE_PHRASE, 200),
+    ("pillar of", 3),
+    ("salt pillar", 200),
+    ("John 3:16", 200),
+    ("3 16", 200),
+    ("\"lord\" OR", 200),
+    ("LÓRD", 8),
+    ("zebra", 200),
+    ("--", 200),
+];
+
+/// A library left at each earlier schema version with two Bibles (one given backwards, and read back backwards where
+/// no ORDER BY pins it: only the order the index keeps may decide) finds the same verses, in the same order, after the
+/// migrations as the first version's query did before them, with every other row as it was. A Bible replaced and one
+/// deleted after them search as in a library that was always new.
+#[test]
+fn migrated_bibles_search_as_before() {
+    let dir = TempDir::new("migrate-bibles");
+    let backwards = ParsedBible { name: "Second".into(), verses: BIBLE.verses.iter().rev().cloned().collect(), ..BIBLE.clone() };
+    // One verse in each chapter changed, and Exodus gone.
+    let mut changed = ParsedBible { verses: vec![], ..backwards.clone() };
+    for v in BIBLE.verses.iter().filter(|v| v.book != 2) {
+        let text = if v.verse == 1 { format!("{} zebra", v.text) } else { v.text.clone() };
+        changed.verses.push(bible::Verse { text, ..v.clone() });
+    }
+    let found = |db: &Db, bible: i64| -> Vec<Vec<bible::Verse>> {
+        VERSE_QUERIES.iter().map(|&(q, limit)| db.search_verses(bible, q, limit).unwrap()).collect()
     };
-    let queries = [
-        ("lord", 200),
-        ("lord", 8),
-        ("the", 200),
-        ("the lord", 30),
-        ("the lord", usize::MAX),
-        ("unto the", 500),
-        (RARE_PHRASE, 200),
-        ("pillar of", 3),
-        ("salt pillar", 200),
-        ("zebra", 200),
-        ("--", 200),
-    ];
-    for bible in [first, second] {
-        for (query, limit) in queries {
-            let now = db.search_verses(bible, query, limit).unwrap();
-            assert_eq!(now, before(bible, query, limit), "{query} {limit}");
+    let new = Db::open(&dir.0.join("new.db")).unwrap();
+    let (first, second) = (new.import_bible(&BIBLE).unwrap(), new.import_bible(&backwards).unwrap());
+    let replaced = new.import_bible(&changed).unwrap();
+    new.delete_bible(first).unwrap();
+    // What is left, imported once: its index has no row of a replaced or deleted Bible.
+    let once = Db::open(&dir.0.join("once.db")).unwrap();
+    once.import_bible(&changed).unwrap();
+    for version in 1..crate::db::SCHEMA_VERSION {
+        let path = dir.0.join(format!("v{version}.db"));
+        let old = Db::open_at_version(&path, version).unwrap();
+        assert_eq!(import_bible_before_v3(&old, &BIBLE), first);
+        old.conn().pragma_update(None, "reverse_unordered_selects", true).unwrap();
+        assert_eq!(import_bible_before_v3(&old, &backwards), second);
+        old.conn().pragma_update(None, "reverse_unordered_selects", false).unwrap();
+        let before: Vec<Vec<Vec<bible::Verse>>> = [first, second]
+            .map(|bible| VERSE_QUERIES.iter().map(|&(q, limit)| search_verses_before_v3(&old, bible, q, limit)).collect())
+            .into();
+        assert!(before[1][0].len() == 200 && before[1][4].len() > 200 && before[1][6].len() == 6);
+        let content = library_content(&old);
+        drop(old);
+
+        let db = Db::open(&path).unwrap();
+        assert_eq!(db.schema_version().unwrap(), crate::db::SCHEMA_VERSION);
+        assert_eq!([found(&db, first), found(&db, second)], *before, "from version {version}");
+        assert_eq!(library_content(&db), content, "from version {version}");
+        let (import, search) = (Db::open(&path).unwrap(), Db::open_read_only(&path).unwrap());
+        assert_eq!((found(&import, second), found(&search, second)), (before[1].clone(), before[1].clone()));
+        drop((import, search));
+
+        assert_eq!(db.import_bible(&changed).unwrap(), replaced);
+        db.delete_bible(first).unwrap();
+        assert_eq!(found(&db, replaced), found(&new, replaced), "after migrating from version {version}");
+        assert_eq!(found(&db, first), found(&new, first));
+        assert_eq!(found(&db, replaced)[13].len(), 200, "the changed verses");
+        // The index holds what importing the Bible left once makes: a row left of a replaced or deleted Bible is never
+        // found (the search reads verses that exist), but it would take space.
+        let rows = |db: &Db| {
+            let sql = "SELECT COUNT(*) FROM verses_fts WHERE verses_fts MATCH 'the OR lord OR zebra'";
+            db.conn().query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap()
+        };
+        assert_eq!(rows(&db), rows(&once));
+        db.conn().execute("INSERT INTO verses_fts (verses_fts) VALUES ('integrity-check')", []).unwrap();
+    }
+}
+
+/// Songs that test the tokenizer and the query quoting beside the generated ones.
+fn odd_songs() -> Vec<Song> {
+    let song = |title: &str, lyrics: &str, author: &str, tags: &str, number: &str, translation: &str| Song {
+        title: title.into(),
+        lyrics: lyrics.into(),
+        author: author.into(),
+        tags: tags.into(),
+        songbook_number: number.into(),
+        translation: translation.into(),
+        ..Song::default()
+    };
+    vec![
+        song("Glory Train", "[G]glo[D]ry to the [C]king\nlord have mercy", "", "Gospel", "", ""),
+        song("Jésus est le rocher", "Ô Jésus, mon Sauveur", "Hélène Côté", "French", "", "Jesus is the rock"),
+        song("Χριστός ανέστη", "Χριστός ανέστη εκ νεκρών", "", "Easter", "", ""),
+        song("Blessed 100%", "it_is well with my soul", "O'Neil", "Hymn, Classic", "100", ""),
+        song("\"Grace\" alone", "grace OR love NEAR(this) -minus title:grace ^start", "", "", "7a", ""),
+        song("Straße der Gnade", "Größer ist die Liebe", "", "German", "", ""),
+        song("   Spaced   title  ", "word* AND (paren)", "", "", "", "Translation line ö"),
+    ]
+}
+
+/// What a user may type in the song search: blank, letters, prefixes, words, a lyric phrase, tags, punctuation,
+/// non-ASCII, quotes and FTS operators taken as text.
+const TYPED_SONG_QUERIES: [&str; 38] = [
+    "", "   ", "g", "G", "gr", "gra", "grace", "riv", "great is your mercy", "carry me home", "glory", "glo", "king",
+    "gospel", "hymn", "classic", "100%", "100", "it_is", "o_e", "%", "jesus", "JÉSUS", "ô", "Χριστός", "χρι", "strasse",
+    "straße", "größer", "\"grace\"", "\"", "grace OR love", "NEAR(this)", "title:grace", "-minus", "^start", "word*",
+    "(paren) AND",
+];
+
+/// Every row of every table but the search indexes, as text: a migration must leave them as they were.
+fn library_content(db: &Db) -> Vec<String> {
+    let conn = db.conn();
+    let mut stmt = conn
+        .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE '%fts%' ORDER BY name")
+        .unwrap();
+    let tables: Vec<String> = stmt.query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+    let mut rows = vec![];
+    for table in tables {
+        let mut stmt = conn.prepare(&format!("SELECT * FROM {table}")).unwrap();
+        let n = stmt.column_count();
+        let mut read = stmt.query([]).unwrap();
+        while let Some(r) = read.next().unwrap() {
+            let values: Vec<rusqlite::types::Value> = (0..n).map(|i| r.get(i).unwrap()).collect();
+            rows.push(format!("{table} {values:?}"));
         }
     }
-    assert!(db.search_verses(second, "the", 200).unwrap().len() == 200);
-    assert!(db.search_verses(first, "the lord", usize::MAX).unwrap().len() > 200);
+    rows.sort();
+    rows
+}
+
+fn song_ids(db: &Db) -> Vec<Vec<i64>> {
+    let ids = |q: &&str| db.search_song_heads(q, usize::MAX).unwrap().into_iter().map(|h| h.id).collect();
+    TYPED_SONG_QUERIES.iter().map(ids).collect()
+}
+
+fn song_index_is_sound(db: &Db) {
+    db.conn().execute("INSERT INTO songs_fts (songs_fts) VALUES ('integrity-check')", []).unwrap();
+}
+
+/// A library left at each earlier schema version by this tree finds the same songs, in the same order, after the
+/// migrations as before them, with every other row as it was; and edits made after them search as in a library
+/// that was always new. The second connections (an import's, a search's) open it too.
+#[test]
+fn migrated_libraries_search_as_before() {
+    let dir = TempDir::new("migrate");
+    let songs: Vec<Song> = SONGS.iter().cloned().chain(odd_songs()).collect();
+    // The same edits on any library: one edited (with chords), one deleted, two merged, one added.
+    let edit = |db: &Db| {
+        let mut s = db.song(5).unwrap().unwrap();
+        s.title = "Renamed [D]river".into();
+        s.lyrics = "[A]brand new [E]words".into();
+        db.save_song(&s).unwrap();
+        db.delete_song(6).unwrap();
+        db.merge_songs(7, &[8], true).unwrap();
+        db.save_song(&Song { title: "Zebra crossing".into(), lyrics: "gracefully".into(), ..Song::default() }).unwrap();
+    };
+    let new = Db::open(&dir.0.join("new.db")).unwrap();
+    new.add_songs(&songs).unwrap();
+    edit(&new);
+    for version in 1..crate::db::SCHEMA_VERSION {
+        let path = dir.0.join(format!("v{version}.db"));
+        let old = Db::open_at_version(&path, version).unwrap();
+        assert_eq!(old.add_songs(&songs).unwrap(), songs.len());
+        let (ids, content) = (song_ids(&old), library_content(&old));
+        assert!(ids.iter().filter(|ids| !ids.is_empty()).count() > 30, "the queries find something");
+        // A search connection refuses a library it has no queries for; the app opens it only after `open`.
+        assert!(Db::open_read_only(&path).is_err());
+        drop(old);
+
+        let db = Db::open(&path).unwrap();
+        assert_eq!(db.schema_version().unwrap(), crate::db::SCHEMA_VERSION);
+        assert_eq!(song_ids(&db), ids, "from version {version}");
+        assert_eq!(library_content(&db), content, "from version {version}");
+        song_index_is_sound(&db);
+        let (import, search) = (Db::open(&path).unwrap(), Db::open_read_only(&path).unwrap());
+        assert_eq!((song_ids(&import), song_ids(&search)), (ids.clone(), ids));
+        drop((import, search));
+
+        edit(&db);
+        assert_eq!(song_ids(&db), song_ids(&new), "edited after migrating from version {version}");
+        song_index_is_sound(&db);
+    }
 }
