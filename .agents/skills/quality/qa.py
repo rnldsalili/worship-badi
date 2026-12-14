@@ -779,6 +779,8 @@ def run_suite(args, suite: str, steps: list[str]) -> int:
             cmp['busy'] or any(c['kind'] == 'time' for c in cmp['regressed'])):
         res['metrics'] = fastest(res['metrics'], suite_bench()['metrics'])
         cmp, runs = compare(res['metrics'], base, ran), runs + 1
+    res['seconds'] = round(time.monotonic() - wall, 1)
+    secs = f"in {res['seconds']:.0f}s"
     res['compare'] = dict(cmp, records=n, perf_runs=runs) if cmp else None
     if cmp:
         thin = f', thin until {BASELINE_RECORDS}' if n < BASELINE_RECORDS else ''
