@@ -73,6 +73,17 @@ pub fn set_sound(sound: Option<(&Path, u64)>, cx: &mut App) {
     players.sound = sound;
 }
 
+/// How often a covered window must be drawn for the videos it shows (`platform::keep_drawing`): at every refresh
+/// while one plays in it, about once a second while one was drawn or kept in it lately (so its player stays), else
+/// None.
+pub fn frames_wanted(window: WindowId, cx: &App) -> Option<Duration> {
+    let players = cx.try_global::<Players>()?;
+    if players.watching.keys().any(|((w, _), _)| *w == window) {
+        return Some(Duration::ZERO);
+    }
+    players.shown.get(&window).filter(|at| at.elapsed() < IDLE).map(|_| KEEP_ALIVE)
+}
+
 /// Where the shared player of `path`'s showing `take` is, and how long the file is, in seconds.
 /// None until it has loaded, or when nobody draws it.
 pub fn progress(path: &Path, take: u64, cx: &App) -> Option<(f64, f64)> {
@@ -126,6 +137,7 @@ fn current_frame(
     }
     let frame = player.frame.clone();
     let view = (window.window_handle().window_id(), window.current_view());
+    players.shown.insert(view.0, Instant::now());
     // Drawn and playing: the window's own frames look for the next video frame (`watch`), so it is drawn at the
     // refresh it is due at, and the view wakes once per video frame with no timer in between.
     let watched = soonest.is_zero() && !player.paused && !player.ended;
@@ -197,6 +209,7 @@ fn sweep_idle(cx: &mut App) {
                 let players = cx.global_mut::<Players>();
                 // Failed entries stay, so each bad file is logged once.
                 players.map.retain(|_, e| e.player.is_none() || e.drawn.elapsed() < IDLE);
+                players.shown.retain(|_, at| at.elapsed() < IDLE);
                 players.sweeping = players.map.values().any(|e| e.player.is_some());
                 !players.sweeping
             });
@@ -225,6 +238,8 @@ struct Players {
     watching: HashMap<(ViewId, PlayerKey), u64>,
     /// Each path asked for, canonical: views ask at the frame rate, and resolving a path reads the disk.
     canonical: HashMap<PathBuf, PathBuf>,
+    /// When each window last drew or kept a video (`frames_wanted`).
+    shown: HashMap<WindowId, Instant>,
 }
 
 impl Global for Players {}

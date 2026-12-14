@@ -131,7 +131,13 @@ pub fn cover_screen(_window: &Window) {}
 
 pub fn keep_aspect(_window: &Window) {}
 
-pub fn keep_drawing(_window: &Window, _cx: &App) {}
+pub fn keep_drawing<T: 'static>(
+    _window: &Window,
+    _cx: &mut App,
+    _source: &Entity<T>,
+    _busy: impl Fn(&T, std::time::Duration, &App) -> bool + 'static,
+) {
+}
 
 /// Leaves the badge as GPUI opens it; `size` is its wanted logical size.
 pub fn borderless(_window: &Window, _size: Size<Pixels>) {}

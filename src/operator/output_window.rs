@@ -9,6 +9,7 @@ use gpui_kit::component::WindowExt;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::*;
 use std::rc::Rc;
+use std::time::Duration;
 
 /// Lets "reconnected" replace the "disconnected" notice.
 struct ProjectorNotice;
@@ -199,6 +200,15 @@ pub(super) async fn give_back_focus(this: &WeakEntity<Operator>, cx: &mut AsyncW
 /// display's rate instead. Idle outputs still draw nothing; the thermal limit stays.
 fn unthrottled() -> WindowOptions {
     WindowOptions { inactive_frame_interval: None, low_power_frame_interval: None, ..Default::default() }
+}
+
+/// Whether an output showing `live` may still be moving `since` it last changed: during the longest fade a change
+/// starts (the theme's transition, or the 400 ms of Black and messages) and a little after, so its last frame is drawn
+/// too; and while a ticker scrolls. A covered capture window is drawn while this holds (`platform::keep_drawing`).
+fn moving(live: &Live, since: Duration, reduce_motion: bool) -> bool {
+    let fade = crate::output::transition(&live.theme).max(Duration::from_millis(400)) + Duration::from_millis(250);
+    let ticker = live.layers.message.as_ref().is_some_and(|m| m.style.ticker) && !live.black && !reduce_motion;
+    since < fade || ticker
 }
 
 /// Options for an output in an ordinary titled window, for screen capture: 960×540 on the operator's
@@ -506,7 +516,7 @@ impl Operator {
                 .detach();
             } else if capture {
                 crate::platform::keep_aspect(window);
-                crate::platform::keep_drawing(window, cx);
+                crate::platform::keep_drawing(window, cx, &live, |live, since, cx| moving(live, since, cx.reduce_motion()));
             }
             cx.new(|cx| {
                 let view = OutputView::new(live, sound, clear, cx);
@@ -623,7 +633,31 @@ impl Operator {
 
 #[cfg(test)]
 mod tests {
-    use super::{Fix, assign};
+    use super::{Fix, assign, moving};
+    use crate::layers::{Message, MessageStyle};
+    use crate::output::Live;
+    use crate::theme::Theme;
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_covered_capture_window_is_drawn_through_a_fade_and_while_a_ticker_scrolls() {
+        let ms = Duration::from_millis;
+        let fade = |transition_ms| Live { theme: Arc::new(Theme { transition_ms, ..Theme::default() }), ..Live::default() };
+        // The theme's fade and a little after, so its last frame is drawn; Black's and messages' 400 ms at least.
+        assert!(moving(&fade(400), ms(600), false) && !moving(&fade(400), ms(700), false));
+        assert!(moving(&fade(2000), ms(2200), false) && !moving(&fade(2000), ms(2300), false));
+        assert!(moving(&fade(0), ms(600), false) && !moving(&fade(0), ms(700), false));
+        // A ticker scrolls on; not under Black or Reduce Motion, where it stands still.
+        let style = MessageStyle { ticker: true, ..MessageStyle::default() };
+        let message = Some(Arc::new(Message { text: "Welcome".into(), style, since: Instant::now() }));
+        let mut ticker = fade(400);
+        ticker.layers.message = message;
+        assert!(moving(&ticker, ms(60_000), false));
+        assert!(!moving(&ticker, ms(60_000), true));
+        ticker.black = true;
+        assert!(!moving(&ticker, ms(60_000), false));
+    }
 
     fn displays(list: &[(&str, bool)]) -> Vec<(Option<String>, bool)> {
         list.iter().map(|(u, primary)| (Some(u.to_string()), *primary)).collect()

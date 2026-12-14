@@ -490,7 +490,13 @@ fn aspect_rect(edge: u32, mut drag: RECT, frame: (i32, i32)) -> RECT {
 /// occlusion event) and keeps presenting its frames. Checked by PrintWindow (PW_RENDERFULLCONTENT,
 /// what window capture reads) of a capture window fully under the operator's: each slide change
 /// and the frames of its fade arrived. OBS itself was not run.
-pub fn keep_drawing(_window: &Window, _cx: &App) {}
+pub fn keep_drawing<T: 'static>(
+    _window: &Window,
+    _cx: &mut App,
+    _source: &Entity<T>,
+    _busy: impl Fn(&T, std::time::Duration, &App) -> bool + 'static,
+) {
+}
 
 /// Sizes a badge to `size` (logical px of its own monitor) and centres it there. GPUI already hides a
 /// pop-up's caption (WM_NCCALCSIZE) and its Windows 11 border, so it has no title bar or frame. But on

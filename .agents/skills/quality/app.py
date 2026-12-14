@@ -1016,9 +1016,14 @@ def s_output_window(t: Run) -> None:
     t.do('song/Amazing Grace', 'next', text=VERSE[0])
     t.step = 'the output draws'
     app._poll(lambda s: s['output_renders'] > 0, 5, 'output_renders stayed 0: the output window never drew')
+    # Behind the user's windows on macOS: drawn only because `keep_drawing` pumps it on a change.
+    before = app.state()['output_renders']
+    t.do('next', text=VERSE[1])
+    t.step = 'the covered output draws the change'
+    app._poll(lambda s: s['output_renders'] > before, 5, 'the capture window did not draw the next slide')
     t.do('window/output', key_window='output')
     t.do('window/operator', key_window='operator')
-    t.do('key/secondary-shift-o', wait={'outputs_open': 0}, text=VERSE[0])
+    t.do('key/secondary-shift-o', wait={'outputs_open': 0}, text=VERSE[1])
     t.do('window/output', allow_bad=True, bad=1, key_window='operator')
 
 

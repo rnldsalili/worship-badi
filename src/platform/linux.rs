@@ -842,7 +842,13 @@ pub fn cover_screen(_window: &Window) {}
 pub fn keep_aspect(_window: &Window) {}
 
 /// GPUI draws when the compositor asks, which it may stop doing while the window is hidden.
-pub fn keep_drawing(_window: &Window, _cx: &App) {}
+pub fn keep_drawing<T: 'static>(
+    _window: &Window,
+    _cx: &mut App,
+    _source: &Entity<T>,
+    _busy: impl Fn(&T, std::time::Duration, &App) -> bool + 'static,
+) {
+}
 
 /// A layer-shell badge has no frame and opens at `size` (`overlay`).
 pub fn borderless(_window: &Window, _size: Size<Pixels>) {}

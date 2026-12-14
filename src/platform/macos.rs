@@ -11,7 +11,11 @@ use objc2_core_graphics::{
 };
 use objc2_foundation::{NSBundle, NSDate, NSDateFormatter, NSDateFormatterStyle, NSLocale, NSString, NSTimeZone};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use futures::StreamExt as _;
+use std::cell::Cell;
 use std::path::Path;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 /// On-device speech recognition (SFSpeechRecognizer) for the Sermon Listener and captions.
 pub const SPEECH: bool = true;
@@ -275,26 +279,65 @@ pub fn keep_aspect(window: &Window) {
     }
 }
 
-/// GPUI stops drawing a window that is fully covered, but OBS's window capture still records it, so a
-/// capture window behind the operator's would stream a frozen slide. While it is covered, ask AppKit
-/// to draw it about 30 times a second (GPUI draws on AppKit's request even then).
-pub fn keep_drawing(window: &Window, cx: &App) {
+/// GPUI stops drawing a window that is fully covered, but OBS's window capture still records it, so a capture window
+/// behind the operator's would stream a frozen slide. While it is covered, ask AppKit to draw it (GPUI draws on its
+/// request even then): once for each change of `source`, then at the display's rate while
+/// `busy(source, time since it changed)` says it may still move or a video plays in it, and once a second while a
+/// video is only kept or paused in it (so its player stays). Otherwise, as when it shows, nothing wakes for it.
+pub fn keep_drawing<T: 'static>(
+    window: &Window,
+    cx: &mut App,
+    source: &Entity<T>,
+    busy: impl Fn(&T, Duration, &App) -> bool + 'static,
+) {
+    let (kick, mut kicks) = futures::channel::mpsc::unbounded::<()>();
+    let changed = Rc::new(Cell::new(Instant::now()));
+    cx.observe(source, {
+        let (kick, changed) = (kick.clone(), changed.clone());
+        move |_, _| {
+            changed.set(Instant::now());
+            _ = kick.unbounded_send(());
+        }
+    })
+    .detach();
+    // Covered while something moves.
     window
-        .spawn(cx, async move |cx| loop {
-            cx.background_executor().timer(std::time::Duration::from_millis(33)).await;
-            let open = cx.update(|window, _| {
-                if window.visibility() == WindowVisibility::Hidden
-                    && let Ok(handle) = HasWindowHandle::window_handle(window)
-                    && let RawWindowHandle::AppKit(handle) = handle.as_raw()
-                {
-                    // SAFETY: GPUI's AppKit handle is its live content NSView, and we are on the main thread.
-                    let view: &NSView = unsafe { handle.ns_view.cast().as_ref() };
-                    view.setNeedsDisplay(true);
+        .observe_window_visibility(move |visibility, _, _| {
+            if visibility == WindowVisibility::Hidden {
+                _ = kick.unbounded_send(());
+            }
+        })
+        .detach();
+    let (source, id) = (source.downgrade(), window.window_handle().window_id());
+    window
+        .spawn(cx, async move |cx| {
+            while kicks.next().await.is_some() {
+                loop {
+                    while kicks.try_recv().is_ok() {}
+                    let wait = cx.update(|window, cx| {
+                        if window.visibility() != WindowVisibility::Hidden {
+                            return None;
+                        }
+                        if let Ok(handle) = HasWindowHandle::window_handle(window)
+                            && let RawWindowHandle::AppKit(handle) = handle.as_raw()
+                        {
+                            // SAFETY: GPUI's AppKit handle is its live content NSView, and we are on the main thread.
+                            let view: &NSView = unsafe { handle.ns_view.cast().as_ref() };
+                            view.setNeedsDisplay(true);
+                        }
+                        let refresh = window.refresh_interval(cx).unwrap_or(Duration::from_micros(16_667));
+                        if source.upgrade().is_some_and(|source| busy(source.read(cx), changed.get().elapsed(), cx)) {
+                            return Some(refresh);
+                        }
+                        crate::video::frames_wanted(id, cx).map(|every| every.max(refresh))
+                    });
+                    match wait {
+                        Ok(Some(wait)) => cx.background_executor().timer(wait).await,
+                        Ok(None) => break,
+                        // The window closed.
+                        Err(_) => return,
+                    }
                 }
-            });
-            // The window closed.
-            if open.is_err() {
-                break;
             }
         })
         .detach();
