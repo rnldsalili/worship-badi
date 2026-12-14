@@ -47,9 +47,16 @@ Images, videos, audio and PDFs copied into the library and shown as slides: the 
 - `render_pdf` blocks on WinRT on Windows and on the tools on Linux: keep it on a background thread ([platform](../agents/platform.md#current-contracts)). Linux rendered and saved a 40-page deck at both sizes (before thumbnails were scaled from the full page) in about 1.3 s (photos) or 0.3 s (text) in a release build on the VM, one `pdftoppm` per fit for the whole file; one per page per fit was 1.5–3.7× slower. A debug build spends about 2.5 s a page encoding PNGs.
 - shortcut: pages fit 1920×1080, rendered pages stay cached after the PDF is deleted (both marked in source).
 
+## Pictures at the size drawn
+
+- Media-bin pictures and PDF pages on the output, previews and slide thumbnails go through `picture_file` (a `canvas`), never `img(path)`: GPUI's `img` decodes a file whole and keeps it for the session (a 12-megapixel photo is 48.8 MB). `picture_file` asks the `Pictures` cache at prepaint for a copy sharp enough for its box in device pixels (`needed`: the picture scaled as `fit` draws it, never past its own size; decoded at the next 256 px step, `stepped`), decoded and turned upright off the main thread, two at a time (`DECODING`), scaled with `thumbnail`, as BGRA. Until a sharp copy lands it draws the biggest it has (nothing the first time) and the view that asked redraws when it lands, so a bigger box (an output moved to a larger display) gets a sharper copy.
+- The copies are bounded by `PICTURE_BUDGET` (128 MB): past it the copy drawn longest ago is dropped and `cx.drop_image` takes it out of every window's atlas. A GIF still goes through `img`, which plays it.
+- **Approved breaking change (2026-12-15):** resampling is the CPU's area filter, not the GPU's, so fine detail looks slightly smoother than before (mean difference under 1/255 on a test chart). Measured on a Mac, release build, ten 12-megapixel photos shown in turn on a 960×540 output at 2×: 747 MB resident before, 281 MB after (each photo kept about 47 MB, now about 14 MB until the budget caps it).
+- Theme image backgrounds and the overlay still draw through `img` (`render_background` in `output.rs`, `layers.rs`).
+
 ## Image thumbnails
 
-- **The media list never shows an image file itself**: `image_thumb` gives a PNG fitting 128×72 (2× the frame, sharp on Retina), made once off the main thread (the `image` crate's decoders, turned by EXIF orientation as GPUI turns the full picture) and cached like PDF pages under `worship-badi/image-thumbs/<name>-<hash>-thumb.png`. GPUI keeps every decoded image for the session, so full-size photos here cost tens of MB each. The output, previews and slide thumbnails still draw the file.
+- **The media list never shows an image file itself**: `image_thumb` gives a PNG fitting 128×72 (2× the frame, sharp on Retina), made once off the main thread (the `image` crate's decoders, turned by EXIF orientation as GPUI turns the full picture) and cached like PDF pages under `worship-badi/image-thumbs/<name>-<hash>-thumb.png`. GPUI keeps every image an `img` decoded for the session; these are a few KB each.
 - One made at a time, in request order (a `Thumbs` global queue); the frame is empty until then and only the views that asked (the library pane) redraw as each lands, never every window. A file it can't decode (HEIC, which the `image` crate can't read) is logged once and the list shows the file itself, as before.
 - shortcut: 2×, so slightly soft on a 3× display (marked in source).
 
