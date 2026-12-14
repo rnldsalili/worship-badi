@@ -29,6 +29,8 @@ const RETRY: Duration = Duration::from_millis(8);
 /// new frame is drawn, but drawing it tells the idle sweep it is still shown, so it holds its frame or
 /// plays on rather than starting over. Under `IDLE`.
 const KEEP_ALIVE: Duration = Duration::from_secs(1);
+/// A looping background no view has drawn for this long, only kept (Black or media covers it), is paused.
+const HOLD: Duration = Duration::from_millis(500);
 
 /// The current frame of the video at `path`, scaled to cover the parent and cropped to it.
 /// Redraws the calling view when each new frame is due. Every caller showing the same file
@@ -55,7 +57,8 @@ pub fn media_video(path: &Path, take: u64, repeat: bool, fit: ObjectFit, window:
 
 /// For a view that shows `media_video(path, take, repeat, …)` but draws nothing of it now (Black covers
 /// it): its player plays on (opened if needed), so it is where it should be when the view draws it
-/// again. The view is redrawn about once a second, not at the frame rate.
+/// again; a silent looping background (take 0) that no view drew for `HOLD` pauses instead, and plays
+/// on from there when one does. The view is redrawn about once a second, not at the frame rate.
 pub fn keep(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: &mut App) {
     current_frame(path, take, repeat, KEEP_ALIVE, window, cx);
 }
@@ -112,12 +115,22 @@ fn current_frame(
     let loud = players.sound.as_ref() == Some(&key);
     let entry = players.map.entry(key).or_insert_with_key(|(path, _)| {
         let player = Player::open_here(path, repeat);
-        Entry { player: player.inspect_err(|e| log_error(path, e)).ok(), drawn: Instant::now() }
+        Entry { player: player.inspect_err(|e| log_error(path, e)).ok(), drawn: Instant::now(), seen: Instant::now(), held: false }
     });
     entry.drawn = Instant::now();
     let player = entry.player.as_mut()?;
     player.repeat = repeat;
     player.set_muted(!loud);
+    // A silent looping background nobody draws (Black, a picture over it) pauses; drawn, it plays on.
+    if soonest.is_zero() {
+        entry.seen = entry.drawn;
+        if std::mem::take(&mut entry.held) {
+            player.play();
+        }
+    } else if take == 0 && repeat && !loud && !entry.held && entry.seen.elapsed() >= HOLD {
+        player.pause();
+        entry.held = true;
+    }
     if let Err(e) = player.poll() {
         log_error(path, &e);
         entry.player = None;
@@ -215,7 +228,12 @@ impl Players {
 struct Entry {
     /// None: the file can't be played (already logged).
     player: Option<Player>,
+    /// Drawn or kept.
     drawn: Instant,
+    /// Drawn, not only kept.
+    seen: Instant,
+    /// Paused because only kept, until a view draws it.
+    held: bool,
 }
 
 /// An AVQueuePlayer playing one file, muted until told otherwise. Looping, it always has a second

@@ -42,7 +42,7 @@ use std::time::{Duration, Instant};
 
 #[path = "video_frame.rs"]
 mod frame;
-use frame::{Viewers, copy_size, pack_rows, refresh_every};
+use frame::{Hold, Viewers, copy_size, pack_rows, refresh_every};
 
 /// Players nobody has drawn for this long are stopped and dropped; so are copies at a size nobody drew.
 const IDLE: Duration = Duration::from_secs(3);
@@ -95,7 +95,8 @@ pub fn media_video(path: &Path, take: u64, repeat: bool, fit: ObjectFit, _window
 
 /// For a view that shows `media_video(path, take, repeat, …)` but draws nothing of it now (Black covers
 /// it): its player plays on (opened if needed), so it is where it should be when the view draws it
-/// again. The ticker redraws the view about once a second (`KEEP_ALIVE`), never for a new frame.
+/// again; a silent looping background (take 0) no view drew for `HOLD` pauses instead (`Hold`) and plays
+/// on from there when one does. The ticker redraws the view about once a second (`KEEP_ALIVE`), never for a new frame.
 pub fn keep(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: &mut App) {
     let view = (window.window_handle().window_id(), window.current_view());
     let players = cx.default_global::<Players>();
@@ -106,6 +107,10 @@ pub fn keep(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: &mut 
     let Some(player) = &mut entry.player else { return };
     player.repeat = repeat;
     player.set_muted(!loud);
+    // A silent looping background nobody draws (Black, a picture over it) pauses; drawn, it plays on.
+    if entry.hold.kept(Instant::now(), take == 0 && repeat && !loud) {
+        player.pause();
+    }
     entry.viewers.keep(view, Instant::now());
     if !std::mem::replace(&mut players.ticking, true) {
         tick(cx);
@@ -203,6 +208,11 @@ fn current_frame(
     let loud = players.sound.as_ref() == Some(&key);
     let entry = players.map.entry(key).or_insert_with(|| Entry::open(path, take, repeat));
     entry.drawn = Instant::now();
+    if entry.hold.drawn(entry.drawn)
+        && let Some(player) = &mut entry.player
+    {
+        player.play();
+    }
     let (mut freed, mut redraw) = (vec![], vec![]);
     let shown = entry.show(view, bounds, &fit, scale, repeat, loud, &mut freed).unwrap_or_else(|e| {
         log_error(path, &e);
@@ -303,11 +313,12 @@ struct Entry {
     /// The sizes the video is drawn at, each with its newest copy.
     targets: Vec<Target>,
     viewers: Viewers<ViewId>,
+    hold: Hold,
 }
 
 impl Default for Entry {
     fn default() -> Self {
-        Entry { player: None, drawn: Instant::now(), targets: Vec::new(), viewers: Viewers::default() }
+        Entry { player: None, drawn: Instant::now(), targets: Vec::new(), viewers: Viewers::default(), hold: Hold::default() }
     }
 }
 
