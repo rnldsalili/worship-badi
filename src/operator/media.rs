@@ -38,6 +38,8 @@ fn readout(player: &Player) -> Readout {
 pub(super) struct Bin {
     /// Every file in the bin, by name.
     files: Vec<Media>,
+    /// Each file's name in lower case, for the search, beside `files`.
+    lower: Vec<String>,
     search: Entity<InputState>,
     /// Rows ⌘-clicked for a slide show, in click order.
     picked: Vec<i64>,
@@ -91,6 +93,7 @@ impl Bin {
         .detach();
         Bin {
             files: vec![],
+            lower: vec![],
             search,
             picked: vec![],
             copying: 0,
@@ -112,11 +115,16 @@ fn advance(at: usize, len: usize, due: Instant, now: Instant, every: Duration) -
     (len > 0 && now >= due).then(|| ((at + 1) % len, now + every))
 }
 
-/// `live` about to go up: a video gets a new showing, so it starts from the beginning.
-fn fresh(live: Live) -> Live {
-    match &live.media {
-        Some(m) if m.is_video() => Live { media: Some(Arc::new(Shown { take: new_take(), ..(**m).clone() })), ..live },
-        _ => live,
+/// `m` with a showing of its own if it is a video: opened paused on its first frame where it is drawn
+/// (NEXT, cued), started from there by `start_video`.
+fn own_take(m: Arc<Shown>) -> Arc<Shown> {
+    if m.is_video() { Arc::new(Shown { take: new_take(), ..(*m).clone() }) } else { m }
+}
+
+/// `live`'s video, if any, plays from its first frame.
+fn start_video(live: &Live, cx: &mut App) {
+    if let Some((path, take, repeat)) = live.media.as_ref().and_then(|m| m.video()) {
+        crate::video::start(path, take, repeat, cx);
     }
 }
 
@@ -170,6 +178,7 @@ impl Operator {
     pub(super) fn reload_media(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(files) = self.report(self.db.media(), window, cx) {
             self.bin.picked.retain(|id| files.iter().any(|m| m.id == *id));
+            self.bin.lower = files.iter().map(|m| m.name.to_lowercase()).collect();
             self.bin.files = files;
         }
         cx.notify();
@@ -214,7 +223,7 @@ impl Operator {
     /// The loaded media item's slides: each named in the slide list, nothing in the text.
     pub(super) fn build_media(&mut self, item: &Item, prefs: &Prefs) {
         let Item::Media { name, .. } = item else { return };
-        self.bin.slides = self.media_shown(item);
+        self.bin.slides = self.media_shown(item).into_iter().map(own_take).collect();
         let pages = |m: &Shown| self.bin.slides.iter().filter(|s| matches!(&s.source, Source::Page(p, _) if Some(p) == page_of(m))).count();
         self.slides = self
             .bin
@@ -267,10 +276,14 @@ impl Operator {
         });
     }
 
-    /// `show`'s part for media: a video starts over, an audio slide starts its file playing, and a
-    /// media item that advances by itself starts (or another slide stops) the slide show.
+    /// `show`'s part for media: a video plays its cued take from the start (the slide gets a new one
+    /// for its next showing), an audio slide starts its file playing, and a media item that advances
+    /// by itself starts (or another slide stops) the slide show.
     pub(super) fn show_media(&mut self, ix: usize, live: Live, cx: &mut Context<Self>) -> Live {
-        let live = fresh(live);
+        if let Some(m) = self.bin.slides.get_mut(ix) {
+            *m = own_take(m.clone());
+        }
+        start_video(&live, cx);
         if let Some(Source::Audio(path)) = self.bin.slides.get(ix).map(|m| m.source.clone()) {
             let name = self.bin.slides[ix].name.clone();
             let repeat = matches!(self.custom, Some(Item::Media { repeat: true, .. }));
@@ -320,7 +333,9 @@ impl Operator {
         }
         if let Some((at, due)) = advance(show.at, show.slides.len(), show.due, Instant::now(), show.every) {
             (show.at, show.due) = (at, due);
-            let live = fresh(show.slides[at].clone());
+            let mut live = show.slides[at].clone();
+            live.media = live.media.map(own_take);
+            start_video(&live, cx);
             show.slides[at] = live.clone();
             let following = self.custom.as_ref() == Some(&show.item);
             self.live.update(cx, |l, cx| {
@@ -365,7 +380,8 @@ impl Operator {
         let window = self.bin.window;
         let poll = cx.spawn(async move |this, cx| {
             loop {
-                cx.background_executor().timer(Duration::from_millis(250)).await;
+                // The readout shows whole seconds: looking more often would find nothing new to draw.
+                cx.background_executor().timer(Duration::from_secs(1)).await;
                 let polled = cx.update_window(window, |_, window, cx| {
                     this.update(cx, |this, cx| this.poll_audio(window, cx))
                 });
@@ -390,7 +406,8 @@ impl Operator {
         cx.notify();
     }
 
-    /// Keeps the audio playing and its position slider moving. False once it has stopped.
+    /// Keeps the audio playing, and its readout and position slider moving when the readout's second
+    /// changes, redrawing only the preview pane. False once it has stopped.
     fn poll_audio(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(audio) = &mut self.bin.audio else { return false };
         if let Err(e) = audio.player.poll() {
@@ -408,14 +425,16 @@ impl Operator {
         if (audio.player.paused() || audio.player.ended()) && !changed {
             return true;
         }
+        if !changed {
+            return true;
+        }
         if let (false, Some(length)) = (audio.seeking, audio.player.duration().filter(|l| *l > 0.)) {
             let at = (audio.player.position() / length) as f32;
             audio.position.update(cx, |s, cx| s.set_value(at, window, cx));
         }
-        if changed {
-            audio.shown = shown;
-            cx.notify();
-        }
+        audio.shown = shown;
+        // Only the preview pane shows it (the player, the time left under LIVE); the stage ticks on its own.
+        self.panes.preview.update(cx, |_, cx| cx.notify());
         true
     }
 
@@ -741,17 +760,11 @@ impl Operator {
 
     pub(super) fn render_media(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let query = self.bin.search.read(cx).value().trim().to_lowercase();
-        let shown: Vec<Media> = self.bin.files.iter().filter(|m| m.name.to_lowercase().contains(&query)).cloned().collect();
+        // Rows by index into `files`: only the ones in view are built (`render_media_row`).
+        let shown: Vec<usize> = self.bin.lower.iter().enumerate().filter(|(_, name)| name.contains(&query)).map(|(ix, _)| ix).collect();
         let picked: Vec<&Media> = self.bin.picked.iter().filter_map(|id| self.media_file(*id)).collect();
         let picked_item = (picked.len() > 1).then(|| item_of(&picked));
-        let loaded: Vec<i64> = match &self.custom {
-            Some(Item::Media { ids, .. }) => ids.clone(),
-            _ => vec![],
-        };
-        // Thumbnails read the cx mutably (they are made on demand), so before the theme is borrowed.
-        let thumbs: Vec<AnyElement> = shown.iter().map(|m| media_thumb(m, cx)).collect();
         let none_match = shown.is_empty();
-        let entity = cx.entity().downgrade();
         let theme = cx.theme();
         let empty = self.bin.files.is_empty();
         let copying = self.bin.copying;
@@ -786,122 +799,26 @@ impl Operator {
             })
             .child(
                 v_flex()
-                    .id("media-list")
                     .flex_1()
                     .min_h_0()
-                    .px_2()
-                    .py_1()
-                    .gap_0p5()
-                    .overflow_y_scroll()
-                    .children(shown.into_iter().zip(thumbs).map(|(m, thumb)| {
-                        let id = m.id;
-                        let is_loaded = loaded.contains(&id);
-                        let is_picked = self.bin.picked.contains(&id);
-                        let single = item_of(&[&m]);
-                        let (entity, picked_item) = (entity.clone(), picked_item.clone());
-                        let menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
-                            let (e1, e2, e3, e4, e5) = (entity.clone(), entity.clone(), entity.clone(), entity.clone(), entity.clone());
-                            let (load, add) = (single.clone(), single.clone());
-                            let menu = menu
-                                .item(PopupMenuItem::new(t!("Load")).on_click(move |_, window, cx| {
-                                    _ = e1.update(cx, |this, cx| this.load_media_item(load.clone(), window, cx));
-                                }))
-                                .item(PopupMenuItem::new(t!("Add to service")).on_click(move |_, window, cx| {
-                                    _ = e2.update(cx, |this, cx| this.add_to_service(add.clone(), window, cx));
-                                }));
-                            let menu = match picked_item.clone().filter(|_| is_picked) {
-                                Some(show) => menu.item(PopupMenuItem::new(t!("Add the picked files as one slide show")).on_click(
-                                    move |_, window, cx| {
-                                        _ = e3.update(cx, |this, cx| this.add_to_service(show.clone(), window, cx));
-                                    },
-                                )),
-                                None => menu,
-                            };
-                            menu.separator()
-                                .item(PopupMenuItem::new(t!("Rename…")).on_click(move |_, window, cx| {
-                                    _ = e5.update(cx, |this, cx| this.rename_media(id, window, cx));
-                                }))
-                                .item(PopupMenuItem::new(t!("Delete…")).on_click(move |_, window, cx| {
-                                    _ = e4.update(cx, |this, cx| this.confirm_delete_media(id, window, cx));
-                                }))
-                        };
-                        let spoken = match is_picked {
-                            true => t!("%{name}, %{detail}, picked", name = m.name, detail = detail(&m)).into_owned(),
-                            false => format!("{}, {}", m.name, detail(&m)),
-                        };
-                        // Picked rows look selected too; their check sits on the thumbnail, so nothing moves.
-                        let check = is_picked.then(|| {
-                            div()
-                                .absolute()
-                                .top_0p5()
-                                .right_0p5()
-                                .rounded_full()
-                                .bg(theme.primary)
-                                .p_0p5()
-                                .child(Icon::new(IconName::Check).xsmall().text_color(theme.primary_foreground))
-                        });
-                        super::songs::list_row(h_flex().id(("media", id as u64)), is_loaded || is_picked, cx)
-                            .role(Role::Button)
-                            .aria_label(spoken)
-                            .aria_selected(is_loaded)
-                            .gap_2()
-                            // Every kind the same frame: an image, a PDF page or a kind icon on black.
-                            .child(
-                                div()
-                                    .relative()
-                                    .w(px(64.))
-                                    .h(px(36.))
-                                    .flex_none()
-                                    .rounded_sm()
-                                    .overflow_hidden()
-                                    .border_1()
-                                    .border_color(theme.border)
-                                    .bg(black())
-                                    .child(thumb)
-                                    .children(check),
+                    .when(!none_match, |d| {
+                        let picked_item = picked_item.clone();
+                        d.child(
+                            uniform_list(
+                                "media-list",
+                                shown.len(),
+                                cx.processor(move |this, range: std::ops::Range<usize>, window, cx| {
+                                    range
+                                        .filter_map(|ix| shown.get(ix).copied())
+                                        .map(|ix| this.render_media_row(ix, picked_item.as_ref(), window, cx))
+                                        .collect::<Vec<_>>()
+                                }),
                             )
-                            .child(
-                                v_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    // File-style names differ at the end ("…_001_720p-2"): keep both ends.
-                                    .child(
-                                        div().text_sm().overflow_hidden().whitespace_nowrap().text_ellipsis_middle().child(m.name.clone()),
-                                    )
-                                    .child(div().text_xs().text_color(theme.muted_foreground).truncate().child(detail(&m))),
-                            )
-                            .tooltip({
-                                let name = SharedString::from(m.name.clone());
-                                move |window, cx| {
-                                    let name = name.clone();
-                                    // The full name, which the row may cut short, then what a click does.
-                                    Tooltip::element(move |_, cx| {
-                                        v_flex().max_w(px(360.)).child(name.clone()).child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(cx.theme().muted_foreground)
-                                                .child(t!(
-                                                    "Click to load, %{keys}-click to pick for a slide show",
-                                                    keys = secondary_label()
-                                                )),
-                                        )
-                                    })
-                                    .build(window, cx)
-                                }
-                            })
-                            .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
-                                if e.modifiers().secondary(cx) {
-                                    match this.bin.picked.iter().position(|p| *p == id) {
-                                        Some(at) => _ = this.bin.picked.remove(at),
-                                        None => this.bin.picked.push(id),
-                                    }
-                                    return cx.notify();
-                                }
-                                let Some(m) = this.media_file(id).cloned() else { return };
-                                this.load_media_item(item_of(&[&m]), window, cx);
-                            }))
-                            .context_menu(menu)
-                    }))
+                            .flex_1()
+                            .px_2()
+                            .py_1(),
+                        )
+                    })
                     .when(empty, |d| {
                         // Only the kinds this system can show or play.
                         let body = match (MediaKind::Video.available(), MediaKind::Pdf.available()) {
@@ -961,6 +878,124 @@ impl Operator {
                 )
             })
     }
+
+    /// One row of the Media list: the file at `ix` in `files`, its thumbnail, name and kind, menu and clicks.
+    fn render_media_row(&mut self, ix: usize, picked_item: Option<&Item>, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let Some(m) = self.bin.files.get(ix).cloned() else { return div().into_any_element() };
+        let m = &m;
+        let is_loaded = matches!(&self.custom, Some(Item::Media { ids, .. }) if ids.contains(&m.id));
+        // Thumbnails read the cx mutably (they are made on demand), so before the theme is borrowed.
+        let thumb = media_thumb(m, window, cx);
+        let theme = cx.theme();
+        let id = m.id;
+        let is_picked = self.bin.picked.contains(&id);
+        let single = item_of(&[m]);
+        let (entity, picked_item) = (cx.entity().downgrade(), picked_item.cloned());
+        let menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
+            let (e1, e2, e3, e4, e5) = (entity.clone(), entity.clone(), entity.clone(), entity.clone(), entity.clone());
+            let (load, add) = (single.clone(), single.clone());
+            let menu = menu
+                .item(PopupMenuItem::new(t!("Load")).on_click(move |_, window, cx| {
+                    _ = e1.update(cx, |this, cx| this.load_media_item(load.clone(), window, cx));
+                }))
+                .item(PopupMenuItem::new(t!("Add to service")).on_click(move |_, window, cx| {
+                    _ = e2.update(cx, |this, cx| this.add_to_service(add.clone(), window, cx));
+                }));
+            let menu = match picked_item.clone().filter(|_| is_picked) {
+                Some(show) => menu.item(PopupMenuItem::new(t!("Add the picked files as one slide show")).on_click(
+                    move |_, window, cx| {
+                        _ = e3.update(cx, |this, cx| this.add_to_service(show.clone(), window, cx));
+                    },
+                )),
+                None => menu,
+            };
+            menu.separator()
+                .item(PopupMenuItem::new(t!("Rename…")).on_click(move |_, window, cx| {
+                    _ = e5.update(cx, |this, cx| this.rename_media(id, window, cx));
+                }))
+                .item(PopupMenuItem::new(t!("Delete…")).on_click(move |_, window, cx| {
+                    _ = e4.update(cx, |this, cx| this.confirm_delete_media(id, window, cx));
+                }))
+        };
+        let spoken = match is_picked {
+            true => t!("%{name}, %{detail}, picked", name = m.name, detail = detail(m)).into_owned(),
+            false => format!("{}, {}", m.name, detail(m)),
+        };
+        // Picked rows look selected too; their check sits on the thumbnail, so nothing moves.
+        let check = is_picked.then(|| {
+            div()
+                .absolute()
+                .top_0p5()
+                .right_0p5()
+                .rounded_full()
+                .bg(theme.primary)
+                .p_0p5()
+                .child(Icon::new(IconName::Check).xsmall().text_color(theme.primary_foreground))
+        });
+        let row = super::songs::list_row(h_flex().id(("media", id as u64)), is_loaded || is_picked, cx)
+            .role(Role::Button)
+            .aria_label(spoken)
+            .aria_selected(is_loaded)
+            .gap_2()
+            // Every kind the same frame: an image, a PDF page or a kind icon on black.
+            .child(
+                div()
+                    .relative()
+                    .w(px(64.))
+                    .h(px(36.))
+                    .flex_none()
+                    .rounded_sm()
+                    .overflow_hidden()
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(black())
+                    .child(thumb)
+                    .children(check),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    // File-style names differ at the end ("…_001_720p-2"): keep both ends.
+                    .child(
+                        div().text_sm().overflow_hidden().whitespace_nowrap().text_ellipsis_middle().child(m.name.clone()),
+                    )
+                    .child(div().text_xs().text_color(theme.muted_foreground).truncate().child(detail(m))),
+            )
+            .tooltip({
+                let name = SharedString::from(m.name.clone());
+                move |window, cx| {
+                    let name = name.clone();
+                    // The full name, which the row may cut short, then what a click does.
+                    Tooltip::element(move |_, cx| {
+                        v_flex().max_w(px(360.)).child(name.clone()).child(
+                            div()
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(t!(
+                                    "Click to load, %{keys}-click to pick for a slide show",
+                                    keys = secondary_label()
+                                )),
+                        )
+                    })
+                    .build(window, cx)
+                }
+            })
+            .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                if e.modifiers().secondary(cx) {
+                    match this.bin.picked.iter().position(|p| *p == id) {
+                        Some(at) => _ = this.bin.picked.remove(at),
+                        None => this.bin.picked.push(id),
+                    }
+                    return cx.notify();
+                }
+                let Some(m) = this.media_file(id).cloned() else { return };
+                this.load_media_item(item_of(&[&m]), window, cx);
+            }))
+            .context_menu(menu);
+        // Every row the same height (uniform_list measures the first), with the gap the list had under it.
+        div().pb_0p5().child(row).into_any_element()
+    }
 }
 
 /// The page of a PDF slide, to count a PDF's pages among the slides.
@@ -973,10 +1008,10 @@ fn page_of(m: &Shown) -> Option<&PathBuf> {
 
 /// A file's picture in the media list: a small copy of the image, a PDF's first page (both empty
 /// until made), an icon for video and audio.
-fn media_thumb(m: &Media, cx: &mut App) -> AnyElement {
+fn media_thumb(m: &Media, window: &Window, cx: &mut App) -> AnyElement {
     let made = match m.kind {
-        MediaKind::Image => crate::media::image_thumb(&m.path, cx),
-        MediaKind::Pdf => crate::media::page_image(&m.path, 1, true, cx),
+        MediaKind::Image => crate::media::image_thumb(&m.path, window, cx),
+        MediaKind::Pdf => crate::media::page_image(&m.path, 1, true, window, cx),
         kind => {
             return div()
                 .size_full()
