@@ -15,6 +15,11 @@ pub const PRINT: bool = true;
 /// The family hand-outs print in; cosmic-text falls back through the installed fonts without it.
 pub const UI_FONT_FAMILY: &str = "Noto Sans";
 
+/// No known place for `UI_FONT_FAMILY`'s files: a print reads every installed font.
+pub fn print_font_files() -> Vec<std::path::PathBuf> {
+    vec![]
+}
+
 /// Keys as Ctrl+Shift+O and neutral words, as on Windows.
 pub const MAC_CONVENTIONS: bool = false;
 

@@ -45,6 +45,15 @@ pub const PRINT: bool = true;
 /// The family hand-outs print in: the UI font (it has no Hangul; Malgun Gothic fills in).
 pub const UI_FONT_FAMILY: &str = "Segoe UI";
 
+/// `UI_FONT_FAMILY`'s regular, bold, italic and bold italic files, those found: a print reads only these until it
+/// needs a glyph they lack.
+pub fn print_font_files() -> Vec<std::path::PathBuf> {
+    let windows = std::env::var_os("WINDIR").unwrap_or_else(|| "C:\\Windows".into());
+    let dir = std::path::Path::new(&windows).join("Fonts");
+    let faces = ["segoeui.ttf", "segoeuib.ttf", "segoeuii.ttf", "segoeuiz.ttf"];
+    faces.map(|f| dir.join(f)).into_iter().filter(|p| p.is_file()).collect()
+}
+
 /// Keys as Ctrl+Shift+O and neutral words, not the Mac's ⌘⇧O and "this Mac".
 pub const MAC_CONVENTIONS: bool = false;
 
