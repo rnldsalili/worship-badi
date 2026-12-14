@@ -150,13 +150,27 @@ pub(crate) fn decode(bytes: &[u8]) -> Cow<'_, str> {
     String::from_utf8_lossy(bytes)
 }
 
-fn attr(e: &BytesStart, key: &str) -> Option<String> {
+/// The attribute's value as written, borrowed where it has no entities.
+fn value<'a>(e: &'a BytesStart, key: &str) -> Option<Cow<'a, str>> {
     let a = e.attributes().flatten().find(|a| a.key.local_name().as_ref().eq_ignore_ascii_case(key))?;
-    Some(a.normalized_value(XmlVersion::Implicit1_0).ok()?.trim().to_string())
+    a.normalized_value(XmlVersion::Implicit1_0).ok()
+}
+
+fn attr(e: &BytesStart, key: &str) -> Option<String> {
+    Some(value(e, key)?.trim().to_string())
 }
 
 fn num(e: &BytesStart, key: &str) -> Option<u32> {
-    attr(e, key)?.parse().ok()
+    value(e, key)?.trim().parse().ok()
+}
+
+/// `name` in lower case in `buf`, for matching element names once per element without a new string. Empty when
+/// longer than `buf`: no name read here is.
+fn lower<'a>(name: &str, buf: &'a mut [u8; 16]) -> &'a str {
+    let Some(buf) = buf.get_mut(..name.len()) else { return "" };
+    buf.copy_from_slice(name.as_bytes());
+    buf.make_ascii_lowercase();
+    std::str::from_utf8(buf).unwrap_or("")
 }
 
 /// OSIS book ids for books 1..=66 (same order as `STANDARD_BOOKS`).
@@ -219,7 +233,8 @@ fn osis_ref(id: &str, unknown: &mut Vec<String>) -> Option<(u32, u32, u32)> {
 }
 
 fn add_book(books: &mut Vec<Book>, number: u32, name: impl FnOnce() -> String) {
-    if !books.iter().any(|b| b.number == number) {
+    // The last book first: a verse is nearly always in the book before it.
+    if books.last().is_none_or(|b| b.number != number) && !books.iter().any(|b| b.number == number) {
         books.push(Book { number, name: name() });
     }
 }
@@ -227,7 +242,13 @@ fn add_book(books: &mut Vec<Book>, number: u32, name: impl FnOnce() -> String) {
 /// Stores an open verse (book, chapter, verse, raw text) unless its text is empty.
 fn finish_verse(verse: Option<(u32, u32, u32, String)>, books: &mut Vec<Book>, verses: &mut Vec<Verse>) {
     let Some((book, chapter, verse, raw)) = verse else { return };
-    let text = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut text = String::with_capacity(raw.len());
+    for word in raw.split_whitespace() {
+        if !text.is_empty() {
+            text.push(' ');
+        }
+        text.push_str(word);
+    }
     if !text.is_empty() {
         add_book(books, book, || default_name(book));
         verses.push(Verse { book, chapter, verse, text });
@@ -259,6 +280,7 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
     let mut verse: Option<(u32, u32, u32, String)> = None;
     // Notes and in-text titles (headings, footnotes, cross-references) are skipped.
     let (mut in_title, mut skip_depth) = (false, 0u32);
+    let mut tag_buf = [0u8; 16];
 
     loop {
         let event = reader
@@ -267,8 +289,7 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
         let text: Cow<str> = match event {
             Event::Start(ref e) | Event::Empty(ref e) => {
                 let open = matches!(event, Event::Start(_));
-                let tag = e.local_name().as_ref().to_ascii_lowercase();
-                let tag = tag.as_str();
+                let tag = lower(e.local_name().as_ref(), &mut tag_buf);
                 if !seen_root && !matches!(tag, "xmlbible" | "osis" | "bible") {
                     bail!(NOT_A_BIBLE);
                 }
@@ -299,7 +320,7 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
                         chapter = 0;
                         add_book(&mut books, book, || label.unwrap_or_else(|| default_name(book)));
                     }
-                    "div" if attr(e, "type").as_deref() == Some("book") => {
+                    "div" if value(e, "type").is_some_and(|t| t.trim() == "book") => {
                         if let Some(id) = attr(e, "osisid") {
                             book = osis_book(&id, &mut unknown);
                             chapter = 0;
@@ -308,10 +329,10 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
                     }
                     "chapter" | "c" => chapter = number(&["cnumber", "number", "n"]).unwrap_or(chapter + 1),
                     // OSIS milestones: <verse sID="Gen.1.1"/>text<verse eID="Gen.1.1"/>.
-                    "vers" | "verse" | "v" if attr(e, "eid").is_some() => finish_verse(verse.take(), &mut books, &mut verses),
-                    "vers" | "verse" | "v" if open || attr(e, "sid").is_some() => {
+                    "vers" | "verse" | "v" if value(e, "eid").is_some() => finish_verse(verse.take(), &mut books, &mut verses),
+                    "vers" | "verse" | "v" if open || value(e, "sid").is_some() => {
                         finish_verse(verse.take(), &mut books, &mut verses);
-                        let osis = attr(e, "osisid").or_else(|| attr(e, "sid")).and_then(|id| osis_ref(&id, &mut unknown));
+                        let osis = value(e, "osisid").or_else(|| value(e, "sid")).and_then(|id| osis_ref(&id, &mut unknown));
                         verse = match osis {
                             Some((b, c, v)) => Some((b, c, v, String::new())),
                             None => number(&["vnumber", "number", "n"]).map(|v| (book, chapter, v, String::new())),
@@ -328,7 +349,7 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
                 continue;
             }
             Event::End(e) => {
-                match e.local_name().as_ref().to_ascii_lowercase().as_str() {
+                match lower(e.local_name().as_ref(), &mut tag_buf) {
                     "vers" | "verse" | "v" => finish_verse(verse.take(), &mut books, &mut verses),
                     "note" => skip_depth = skip_depth.saturating_sub(1),
                     "title" if in_title => in_title = false,
