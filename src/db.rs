@@ -621,6 +621,17 @@ impl Db {
         Ok(songs)
     }
 
+    /// Every song in `search_songs("")` order (title `COLLATE NOCASE`, then id) but without its named arrangements:
+    /// read in id order and sorted here, cheaper than SQLite sorting the wide rows. For reading the whole library.
+    #[cfg_attr(not(test), expect(dead_code, reason = "for the duplicate finder"))]
+    pub fn all_songs(&self) -> Result<Vec<Song>> {
+        let mut stmt = self.conn.prepare(&format!("SELECT {SONG_COLUMNS} FROM songs ORDER BY id"))?;
+        let mut songs = stmt.query_map([], song_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        // NOCASE folds ASCII letters only; the sort is stable, so equal titles stay in id order.
+        songs.sort_by_cached_key(|s| s.title.to_ascii_lowercase());
+        Ok(songs)
+    }
+
     /// The song with this id, if it still exists.
     pub fn song(&self, id: i64) -> Result<Option<Song>> {
         let mut stmt = self.conn.prepare_cached(&format!("SELECT {SONG_COLUMNS} FROM songs WHERE id = ?1"))?;
@@ -1673,6 +1684,17 @@ mod tests {
         assert_eq!(keys.len(), 3002);
         assert_ne!(before[&song_key("élan", "vite")], newest);
         assert_eq!(keys, before);
+        Ok(())
+    }
+
+    #[test]
+    fn all_songs_come_in_the_sorted_list_order() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        for title in ["b", "Élan", "B", "a", "élan", "ÉLAN", "b", "A b", "a", "Zed", "_x"] {
+            db.save_song(&song(title, "words"))?;
+        }
+        let ids = |songs: Vec<Song>| songs.into_iter().map(|s| s.id).collect::<Vec<_>>();
+        assert_eq!(ids(db.all_songs()?), ids(db.search_songs("")?));
         Ok(())
     }
 
