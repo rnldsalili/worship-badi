@@ -36,11 +36,13 @@ cargo xwin clippy --target x86_64-pc-windows-msvc --all-targets
 
 ## Building on Windows
 
-The commands above work unchanged on a Windows PC (first done on Windows 11 x64, 2026-12).
+The commands above work unchanged on a Windows PC (first done on Windows 11 x64, 2026-12; on Windows 11 ARM64 as a native `aarch64-pc-windows-msvc` build in a VM, with the quality framework, 2026-12-14).
 
-- **Needs:** rustup; the Visual Studio 2022 Build Tools with the *Desktop development with C++* workload (the MSVC linker, and the Windows SDK's `rc.exe` for `build.rs` and `fxc.exe` for GPUI's release shaders); `ffmpeg` on the `PATH` for the video test; Python 3 for the docs check (`python -I …`: Windows has no `python3` command).
-- **Trap: Smart App Control** (Windows 11) stops every build script and test binary with `An Application Control policy has blocked this file (os error 4551)`. It has no per-folder exception: it must be off on a build PC.
+- **Needs:** rustup; the Visual Studio 2022 Build Tools with the *Desktop development with C++* workload (the MSVC linker, and the Windows SDK's `rc.exe` for `build.rs` and `fxc.exe` for GPUI's release shaders); `ffmpeg` on the `PATH` for the video test; Python 3 for the docs check and the quality tools (`python -I …`: Windows has no `python3` command). An ARM64 PC also needs the Build Tools' *MSVC ARM64 build tools* component. winget has all four: `Rustlang.Rustup`, `Microsoft.VisualStudio.2022.BuildTools`, `Gyan.FFmpeg`, `Python.Python.3.13`.
+- **Trap: Smart App Control** (Windows 11) stops every build script and test binary with `An Application Control policy has blocked this file (os error 4551)`. It has no per-folder exception: it must be off on a build PC (in its evaluation mode it blocked nothing).
 - **Trap: a running `worship-badi.exe` is locked**, so the next build fails to link until it quits. To try the app while building, run a copy of `target\debug\worship-badi.exe`.
+- **Debug builds and Direct3D's debug layer:** GPUI's debug build asks for it at every launch; where Windows' optional feature *Graphics Tools* is not installed it reports `0x887A002D` and draws without it. [diag.rs](../../src/diag.rs) keeps that one report out of `errors.log` ([architecture](architecture.md#diagnostics)).
+- **A VM without a GPU** (the basic display driver) composes about 4 frames a second, and the app draws at that rate: fine for tests and the e2e scenarios, useless for judging a fade.
 - **What only a real PC shows:** CI's runner has one display at 100% scale and no sound device. Run `cargo test` on a PC with a scaled display (the PDF test) and speakers (the video test's sound steps), and look at an output on a second display of another scale ([platform](platform.md)).
 - Git checks out the `.claude/skills/` symlinks as one-line text files unless symlinks are enabled (Developer Mode and `core.symlinks=true` before cloning); read the `.agents/skills/` copy.
 
@@ -76,7 +78,7 @@ The commands above work unchanged (first done on an aarch64 Arch Linux VM under 
 - On Windows it drives Media Foundation: first frame, copied pixels (opaque, not black), looping, play once, pause, seek, end, replay, lengths, failing on garbage and missing files. It also prints `video: skipped` when Media Foundation or a video-capable Direct3D device is missing (Windows Server, N editions, some VMs), and plays sound only where a sound device exists (CI runners have none: `video: audio not played here`). There it plays an audio file once (waiting for it to load first: opening the device takes up to 2 s), replays, pauses and seeks it, plays a video with sound to its end, loops audio and drops it mid-play; the tones are short and quiet, but whoever runs it hears them. Check CI's log for which ran.
 - On Linux it drives GStreamer through the same steps (copies at three sizes), always with sound (into a silent sink where there is no device), plus a looping video with sound, an HLS playlist that must connect nowhere, and two reruns of itself with fewer plugins (base and MP4 only: no decoder; none: no GStreamer). It prints `video: skipped` without GStreamer's base plugins. It takes about 25 s.
 - No test asserts pixels. For UI or output changes, drive the app (`app.py start`, `send`, `state`, `shot`: [E2E.md](../../.agents/skills/quality/E2E.md)) and read what is live, take a screenshot only for layout or looks, and say in the handoff whether you did.
-- `WORSHIP_BADI_QA=<folder>` turns the QA channel on ([qa.rs](../../src/qa.rs)'s module comment is the protocol); `app.py` sets it with a scratch library. The framework (`qa.py`, `app.py`, the channel) is verified on macOS only; E2E.md lists the first checks on Windows and Linux.
+- `WORSHIP_BADI_QA=<folder>` turns the QA channel on ([qa.rs](../../src/qa.rs)'s module comment is the protocol); `app.py` sets it with a scratch library. The framework (`qa.py`, `app.py`, the channel) is verified on macOS and on Windows 11 ARM64 (`selftest`, `check`, `e2e`, `bench`, the driver's commands by hand); E2E.md says what was and was not checked there and lists the first checks on Linux.
 
 ## Formatting and lint
 

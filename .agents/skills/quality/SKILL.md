@@ -21,8 +21,8 @@ python3 -I .agents/skills/quality/qa.py check
 | Command | Does |
 |---|---|
 | `check [--only test,clippy,docs,static]` | `cargo test`; `cargo clippy --all-targets -- -D warnings`; the docs check; static metrics: HTTP/TLS crates built for each target (a gate), counts of `unsafe`, `.unwrap()`, `.expect(`, `shortcut:`, duplicate crates and files without tests |
-| `bench [--only perf,app]` | `perf`: the `perf_` benchmarks in [src/perf.rs](../../../src/perf.rs) on a generated 3,000-song, 31,102-verse library (about 30 s after a release test build of 1–2 min). `app`: the release app's startup, idle CPU, memory and draws, transition pacing and binary size (about 30 s after a release build; on macOS its windows open behind yours) |
-| `e2e [--only SCENARIO,…]` | The scripted scenarios in the real app on scratch libraries (about 20 s; on macOS its windows open behind yours and never take the keyboard, untried on Windows and Linux) |
+| `bench [--only perf,app]` | `perf`: the `perf_` benchmarks in [src/perf.rs](../../../src/perf.rs) on a generated 3,000-song, 31,102-verse library (about 30 s after a release test build of 1–2 min). `app`: the release app's startup, idle CPU, memory and draws, transition pacing and binary size (about 30 s after a release build; its windows open behind yours on macOS, on top of them on Windows) |
+| `e2e [--only SCENARIO,…]` | The scripted scenarios in the real app on scratch libraries (about 20 s; its windows never take the keyboard: they open behind yours on macOS and on top of them on Windows; untried on Linux) |
 | `compare [REF_A [REF_B]]` | No refs: the last local run of each suite against this machine's baseline. Refs: a commit (sha, branch, `HEAD~3`) or `-1`, `-2` (nth-last record); one ref is compared with the last local run |
 | `history METRIC [-n N]` | The last N recorded values of one metric on this machine, with each change |
 | `selftest` | The tool's own tests (no cargo, under 2 s) |
@@ -60,7 +60,7 @@ Counts (`unsafe`, unwrap, expect, `shortcut:`, duplicate crates, untested files)
 
 ## A new machine or OS
 
-- Needs cargo (rustup installs the pinned toolchain), Python 3.9 or later, `ffmpeg` for the video test, and on Linux the build libraries and GStreamer ([building on Linux](../../../docs/agents/development.md#building-on-linux)).
+- Needs cargo (rustup installs the pinned toolchain), Python 3.9 or later, `ffmpeg` for the video test, on Windows the Visual Studio Build Tools ([building on Windows](../../../docs/agents/development.md#building-on-windows)), and on Linux the build libraries and GStreamer ([building on Linux](../../../docs/agents/development.md#building-on-linux)).
 - The first run says `baseline: none yet`; run `check --record` (and `bench --record`) on a clean tree and commit the file.
 - The machine id is `<os>-<arch>-<6 hex>`, the hex a hash of the host name. Numbers from different machines are never compared. A record holds no host name, user name or path.
 - `network` names targets cargo can't resolve offline; `cargo fetch` fetches them.

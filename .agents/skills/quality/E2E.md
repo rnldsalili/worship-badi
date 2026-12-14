@@ -1,6 +1,6 @@
 # End to end: driving the real app
 
-Read when: trying a change in the running app, adding a scenario, reading a `FAIL` line of `QA e2e`, or running this on Windows or Linux for the first time. The driver is [app.py](app.py); the protocol it speaks (commands in, state out, the seq rule, every state field) is the comment at the top of [src/qa.rs](../../../src/qa.rs). Verified on macOS only.
+Read when: trying a change in the running app, adding a scenario, reading a `FAIL` line of `QA e2e`, or running this on Windows or Linux for the first time. The driver is [app.py](app.py); the protocol it speaks (commands in, state out, the seq rule, every state field) is the comment at the top of [src/qa.rs](../../../src/qa.rs). Verified on macOS and Windows 11; [Linux is not](#windows-verified-linux-unverified).
 
 ## Try a change by hand
 
@@ -56,7 +56,7 @@ Every command but the last three takes `--session NAME`, so several apps can run
 
 State answers "what is live, cued, open"; a picture costs far more tokens. Take one only for what state can't say: layout, a theme's look, whether text fits, what a dialog shows. `shot` needs Screen Recording permission for the terminal or agent app (it says so in one line when missing).
 
-The app does not ask to come forward: on macOS it starts **behind** your user's windows and never takes their keyboard (untried on Windows and Linux, where the desktop may hand a new window the keyboard anyway). macOS stops drawing a window that another app's window covers: output and stage windows still drew when tried, the operator and Settings windows did not, and `shot` then warns that the picture may be stale. For those, `start --front` (the app comes to the front once, at launch, and takes the keyboard): nothing can bring it forward later.
+The app does not ask to come forward, so it never takes your user's keyboard: on macOS it starts **behind** their windows; on Windows its windows open **on top of** theirs, which stay the ones typed in (untried on Linux, where the desktop may hand a new window the keyboard anyway). On Windows a covered or unfocused window is still drawn and `shot` shows it as it is, cut to its visible frame. macOS stops drawing a window that another app's window covers: output and stage windows still drew when tried, the operator and Settings windows did not, and `shot` then warns that the picture may be stale. For those, `start --front` (the app comes to the front once, at launch, and takes the keyboard): nothing can bring it forward later. On Windows `--front` brought a debug build forward; Windows refused a release build started from a terminal, which stayed behind it.
 
 ## Read a FAIL line
 
@@ -80,6 +80,7 @@ A new URL command needs a scenario: `qa::tests::every_url_command_has_an_e2e_sce
 - The first launch a driver process makes takes about 1.5 s on macOS, later ones 0.2 s.
 - `state.json` appears at the operator window's first frame. A window that is never drawn (no display, a locked screen) never reports ready: `start` times out after 30 s and names `app.log`.
 - On Windows a running `worship-badi.exe` is locked: `stop` every session before a build.
+- Output is UTF-8. Windows PowerShell reads what it captures (a variable, a pipe) in the console's code page: run `[Console]::OutputEncoding = [Text.Encoding]::UTF8` first, or `ñ` and `…` arrive as `├▒`. Printed to the console, and in Git Bash, it is right.
 
 ## Gaps: what the channel cannot reach or see
 
@@ -88,15 +89,30 @@ A new URL command needs a scenario: `qa::tests::every_url_command_has_an_e2e_sce
 - **Pixels.** Nothing asserts on drawing; `output_renders` only says the output drew.
 - **System panels and devices:** file pickers, Print, the Sermon Listener and captions (microphone, bundled app only), a real second display, unplugging one.
 
-## Unverified: Windows and Linux
+## Windows verified, Linux unverified
 
-The driver is written for all three but has only run on macOS. On first use there, check in this order and fix [app.py](app.py)'s per-OS functions (`detached`, `alive`, `born`, `kill`, `usage`, `windows`, `capture`):
+**Windows:** run on Windows 11 ARM64, 2026-12-14 (a QEMU VM: one display at 100%, no GPU, a sound device; Git Bash and Windows PowerShell). Verified there:
+
+- `start` returns with the app running under its supervisor and no console window; `stop` reports exit code 0 and removes the scratch folder, and a `start` right after works. `e2e` passed 27/27 three times in a row; `measure` runs (release build).
+- Commands, `key/secondary-…` (Ctrl), `type/` and `import/` with a native path (spaces and non-ASCII in it) work in a window that never had the keyboard; non-ASCII state text prints right.
+- **The keyboard:** Windows gives it to a new window that asks, and the operator and Settings windows did. A driven app now opens its windows without asking (`qa::behind` in [main.rs](../../../src/main.rs) and [settings/mod.rs](../../../src/settings/mod.rs)), and the user's window kept the keyboard through launch, every window opening and the whole suite. A window opened some other way must do the same.
+- `shot`: `PrintWindow` gave a true picture of the operator, output, stage and Settings windows, behind other windows too.
+- A session whose app was killed: `send` says the app exited, `stop` reports it as ended (the supervisor's code, or -9 when that was killed too) and clears it, `start` works over it. A `start` that fails (a library the app refuses: 30 s, exit 2) leaves no process and no session.
+- Not verified: a scaled display (`shot`'s `Aware`), a second display, `measure`'s pacing on a PC with a GPU, Windows 10, Windows x64.
+
+Traps there:
+
+- **A VM without a GPU draws about 4 frames a second:** GPUI draws on the compositor's tick (`DwmFlush`), which took 255 ms. A 400 ms fade is 3 draws, so `measure`'s transition numbers on such a machine describe the machine: compare them only with its own records.
+- A debug build writes nothing to `errors.log` for a missing Direct3D debug layer ([architecture](../../../docs/agents/architecture.md#diagnostics)); before that fix every scenario failed `at the end:` with a `0x887A002D` line.
+- `usage` starts PowerShell (about 1 s a call), so `measure`'s idle window is nearer 7 s than 6; the CPU time it reads steps in 1/64 s.
+
+**Linux:** the driver has not run there. On first use check in this order and fix [app.py](app.py)'s per-OS functions (`detached`, `alive`, `born`, `kill`, `usage`, `windows`, `capture`):
 
 1. `selftest` passes.
-2. `start` returns and the app is still running afterwards (`detached`); on Windows no console window appears.
-3. `send next`, `send key/secondary-k` (Ctrl there), `import/` with a native path, `stop`: exit code 0 is reported (the supervisor's `exit_code` file) and the scratch folder is gone. `start` again at once works (Windows: nothing may still hold the folder).
-4. Whether a new window takes the keyboard anyway: the app skips only its own requests (coming forward at launch; on Linux, taking the focus back after an output window opens).
-5. `shot` for each window. Windows: `PrintWindow` may return black for a GPU-drawn window. Windows on a scaled display: the picture has the window's real pixels. Linux: `grim` copies the screen, so the window must be visible (a Hyprland session), else ImageMagick `import` by window id (X11).
-6. `e2e`, then `measure`: `usage` reads `/proc` on Linux and `Get-Process` on Windows; the background-draw behaviour and the 30 FPS pacing below are macOS observations.
+2. `start` returns and the app is still running afterwards (`detached`).
+3. `send next`, `send key/secondary-k` (Ctrl there), `import/` with a native path, `stop`: exit code 0 is reported (the supervisor's `exit_code` file) and the scratch folder is gone. `start` again at once works.
+4. Whether a new window takes the keyboard anyway: the app skips its own requests (coming forward at launch, asking for the focus when a window opens, taking the focus back after an output window opens), but GPUI's Linux backends ignore `focus: false`.
+5. `shot` for each window: `grim` copies the screen, so the window must be visible (a Hyprland session), else ImageMagick `import` by window id (X11).
+6. `e2e`, then `measure`: `usage` reads `/proc`; a failed `start` leaves no app running (`selftest` covers a stand-in).
 
-`measure`'s transition numbers come from a background app: GPUI draws it at 30 FPS (13 draws in 400 ms, longest gap 33 ms), steadily enough to compare; a foreground app on a 120 Hz display draws about 48.
+`measure`'s transition numbers on macOS come from a background app: GPUI draws it at 30 FPS (13 draws in 400 ms, longest gap 33 ms), steadily enough to compare; a foreground app on a 120 Hz display draws about 48.

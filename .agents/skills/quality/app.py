@@ -206,9 +206,12 @@ def capture(window: dict, out: Path) -> None:
         raise QaError(f'the screenshot tool wrote nothing to {out}')
 
 
-# PowerShell for Windows (unverified: E2E.md). EnumWindows by pid; PrintWindow with PW_RENDERFULLCONTENT.
-# Titles leave as UTF-8 (Windows PowerShell writes the OEM code page otherwise). `Aware` makes this thread see real
-# pixels, as the per-monitor-aware app does: unaware, a scaled display reports a smaller window than is drawn.
+# PowerShell for Windows. EnumWindows by pid; PrintWindow with PW_RENDERFULLCONTENT, which also draws a covered or
+# unfocused window (seen with GPUI's Direct3D windows on Windows 11, not black). Titles leave as UTF-8 (Windows
+# PowerShell writes the OEM code page otherwise). `Aware` makes this thread see real pixels, as the
+# per-monitor-aware app does: unaware, a scaled display reports a smaller window than is drawn (no scaled display
+# was at hand to try). `Frame` is the window as seen: GetWindowRect adds the invisible border a resizable window is
+# dragged by (8 pixels left, right and below at 100%), which PrintWindow draws black.
 WINDOWS_API = r'''
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 Add-Type -ReferencedAssemblies System.Drawing @"
@@ -224,6 +227,12 @@ public static class Wb {
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
   [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int attribute, out Rect r, int size);
+  public static Rect Frame(IntPtr h) {
+    Rect r; GetWindowRect(h, out r);
+    Rect f; if (DwmGetWindowAttribute(h, 9, out f, 16) != 0 || f.R <= f.L || f.B <= f.T) return r;  // DWMWA_EXTENDED_FRAME_BOUNDS
+    return f;
+  }
   public static void Aware() {
     try { SetThreadDpiAwarenessContext(new IntPtr(-4)); }  // per monitor, v2: Windows 10 1703 and later
     catch (EntryPointNotFoundException) { SetProcessDPIAware(); }
@@ -234,7 +243,7 @@ public static class Wb {
     EnumWindows((h, l) => {
       uint p; GetWindowThreadProcessId(h, out p);
       if (p == pid && IsWindowVisible(h)) {
-        var s = new StringBuilder(512); GetWindowText(h, s, 512); Rect r; GetWindowRect(h, out r);
+        var s = new StringBuilder(512); GetWindowText(h, s, 512); Rect r = Frame(h);
         found.Add(new object[] { h.ToInt64(), s.ToString(), r.L, r.T, r.R - r.L, r.B - r.T });
       }
       return true;
@@ -251,11 +260,13 @@ ConvertTo-Json -Compress -InputObject $rows
 WINDOWS_SHOT = WINDOWS_API + r'''
 Add-Type -AssemblyName System.Drawing
 [Wb]::Aware()
-$h = [IntPtr]HWND; $r = New-Object Wb+Rect; [void][Wb]::GetWindowRect($h, [ref]$r)
+$h = [IntPtr]HWND; $r = New-Object Wb+Rect; [void][Wb]::GetWindowRect($h, [ref]$r); $f = [Wb]::Frame($h)
 $bmp = New-Object System.Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
 $g = [System.Drawing.Graphics]::FromImage($bmp); $dc = $g.GetHdc()
 [void][Wb]::PrintWindow($h, $dc, 2); $g.ReleaseHdc($dc); $g.Dispose()
-$bmp.Save('OUT', [System.Drawing.Imaging.ImageFormat]::Png)
+$seen = New-Object System.Drawing.Rectangle ($f.L - $r.L), ($f.T - $r.T), ($f.R - $f.L), ($f.B - $f.T)
+$cut = $bmp.Clone($seen, $bmp.PixelFormat); $bmp.Dispose()
+$cut.Save('OUT', [System.Drawing.Imaging.ImageFormat]::Png)
 '''
 
 
@@ -1561,6 +1572,10 @@ def suite_e2e(only: list[str] | None = None, release: bool = False, keep: bool =
 LAUNCHES = 5
 SETTLE_S, IDLE_S = 3.0, 6.0
 SLIDE_CHANGES = 12
+# A slide change's draws are over when the output has drawn nothing for this long. Well over one frame of the
+# slowest desktop seen: a Windows VM without a GPU whose compositor ticks 4 times a second (DwmFlush takes 255 ms),
+# where a shorter wait ended after the first draw and the next change's draws ran into this one's.
+QUIET_S = 0.6
 # Idle CPU above this is a redraw loop, whatever earlier runs measured (a healthy idle app is under 1 %).
 IDLE_CPU_LIMIT = 5.0
 # An idle output asks for no frames; a stray one or two (a notification fading out) is not a loop.
@@ -1616,7 +1631,7 @@ def suite_app(release: bool = True) -> dict:
             last = None
             while (now := app.state()['output_renders']) != last:
                 last = now
-                time.sleep(0.15)
+                time.sleep(QUIET_S)
             state = app.state()
             frames.append(state['transition_frames'])
             lengths.append(state['transition_ms'])
