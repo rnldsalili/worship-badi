@@ -1561,6 +1561,7 @@ impl Operator {
 
 impl Render for Operator {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::qa::render("operator", cx);
         v_flex()
             .size_full()
             .track_focus(&self.focus)
@@ -1695,6 +1696,7 @@ impl Pane {
 impl Render for Pane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let kind = self.kind;
+        crate::qa::render(["toolbar", "library", "center", "preview"][kind as usize], cx);
         let Some(operator) = self.operator.upgrade() else { return div().into_any_element() };
         // Each pane sits in a box laid out like the one it filled before it had a view: the title
         // bar's row, a resizable panel.

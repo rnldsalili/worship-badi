@@ -479,7 +479,7 @@ impl OutputView {
         // All black: nothing underneath shows, so none of it is built (and a ticker asks for no frames);
         // its videos play on undrawn, so they are where they should be when Black lifts.
         if self.shown.black && self.black_fade.is_none() {
-            crate::qa::frame(false);
+            crate::qa::frame(false, cx);
             keep_videos(&self.shown, window, cx);
             return root.child(layer(div().bg(black())));
         }
@@ -489,7 +489,7 @@ impl OutputView {
         if animating {
             window.request_animation_frame();
         }
-        crate::qa::frame(animating);
+        crate::qa::frame(animating, cx);
 
         let shown_bg = backdrop(&self.shown);
         let new_bg = layer(render_backdrop(shown_bg.as_deref(), window, cx));

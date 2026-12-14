@@ -64,8 +64,27 @@ CATALOG = {
     'app_startup_wall_ms': 0.15,
     'app_idle_memory_mb': 0.05,
     'app_idle_output_draws': 'ratchet',  # an idle output asks for no frames: more is a redraw loop
-    'app_transition_ms': 0.05,
-    'app_transition_max_gap_ms': 0.30,  # a dropped frame doubles it
+    'app_first_frame_ms': 0.20,
+    'app_startup_3000_ms': 0.20,
+    'app_first_frame_3000_ms': 0.20,
+    'app_capture_transition_ms': 0.05,  # app_transition_ms before 2026-12-14
+    'app_capture_transition_max_gap_ms': 0.30,  # a dropped frame doubles it
+    # Spreads below: two runs on a busy M-series MacBook (METRICS.md beside app.py says what each measures).
+    'app_idle_capture_cpu_pct': 0.30,
+    'app_idle_display_cpu_pct': 0.30,
+    'app_idle_capture_wakeups_per_s': 0.25,
+    'app_idle_display_wakeups_per_s': 0.25,
+    'app_key_to_output_ms': 0.30,  # waits for the display's next refresh: 7.5 and 9 ms
+    'app_key_operator_draw_ms': 0.30,
+    'app_display_frame_p50_ms': 0.10,
+    'app_display_frame_p95_ms': 0.20,
+    'app_renders_next_output': 'info',  # the fade's frames: the display's refresh rate
+    'app_renders_next_': 'ratchet',  # a view that renders more often per Next is a regression
+    'app_renders_search_': 'ratchet',
+    'app_renders_timer_': 0.25,  # 8 or 9 ticks in 3 s
+    'app_video_cpu_pct': 0.30,
+    'app_video_wakeups_per_s': 0.25,
+    'app_video_output_draws_per_s': 0.10,
     'deps.network': 'ratchet',
     'deps.duplicates': 'ratchet',
     'src.unsafe': 'ratchet',
@@ -735,7 +754,7 @@ def step_e2e() -> dict:
 
 def step_app() -> dict:
     return step_driver('app', lambda: driver().suite_app(), lambda m: (
-        f"startup {m['app_startup_ms']:g} ms, idle {m['app_idle_memory_mb']:g} MB and {m['app_idle_cpu_pct']:g}% CPU, "
+        f"startup {m['app_startup_ms']:g} ms, idle {m['app_idle_memory_mb']:g} MB and {m['app_idle_display_cpu_pct']:g}% CPU, "
         f"binary {m['app_binary_bytes'] / 2**20:.1f} MB"))
 
 
@@ -1036,6 +1055,10 @@ def test_comparison_rules() -> None:
     assert verdicts({'app_startup_ms': 130}, [{'app_startup_ms': 120}], ran={'app'}) == {}  # +8%: its tolerance is 20%
     assert verdicts({}, [{'app_startup_ms': 120}], ran={'perf'}) == {}  # bench --only perf: the app step didn't run
     assert verdicts({'package_write': us(900)}, [{'package_write': us(400)}]) == {}  # informational
+    # the app's render counts: a ratchet per view, but the output's per Next is the fade's frames
+    assert verdicts({'app_renders_next_center': 2}, [{'app_renders_next_center': 1}], ran={'app'}) == {'regressed': ['app_renders_next_center']}
+    assert verdicts({'app_renders_next_output': 90}, [{'app_renders_next_output': 41}], ran={'app'}) == {}
+    assert kind_of('app_renders_timer_stage_per_s', 1) == 0.25 and kind_of('app_idle_display_cpu_pct', 0.2) == 0.30
     # a metric renamed since: gone once, at the rename, then forgotten with the next record
     renamed = [{'old': us(5), 'kept': us(5)}] * 4
     assert verdicts({'new': us(5), 'kept': us(5)}, renamed) == {'new': ['new'], 'gone': ['old']}

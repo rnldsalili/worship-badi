@@ -28,6 +28,7 @@
 //! | `action/<name>` | Dispatches a GPUI action by its full name to the key window's focus: `action/operator::ToggleOutput`, `action/settings::ShowSettings` |
 //! | `import/<absolute path>` | Imports the file or folder as if dropped on the operator window (songs, Bibles, service packages, media): `import//home/me/Song.txt`, `import/C:\Songs\Song.txt` |
 //! | `window/<operator, settings, output or stage>` | Makes that window the key window (`output`: the first open one). It is not brought to the front. The operator window at launch, and again once the chosen window closes |
+//! | `quiet/<ms>` | The channel sleeps that long after this line's state is written: no look at `commands.txt`, no state written, so a measurement of the idle app does not measure the channel's own 30 ms look. At most 600000 |
 //!
 //! `quit` and the commands with a `/` in this table exist only here: a `worshipbadi://` link can't
 //! reach them, since any web page can open one. An empty line does nothing. A line that is none of
@@ -57,6 +58,7 @@
 //! |---|---|
 //! | `seq`, `bad`, `last_bad` | Lines taken; how many were bad; the last bad line, or null |
 //! | `pid`, `startup_ms` | The process; milliseconds from the top of `main` to the operator window's first frame request (the window is built and drawn once, about to be shown) |
+//! | `first_frame_ms` | Milliseconds from the top of `main` to the app's first turn after that frame request, which presented the window's first frame (GPUI draws and presents in one turn; when the screen shows it is the system's) |
 //! | `key_window` | Where `key/`, `type/` and `action/` go: `operator`, `settings`, `output` or `stage` |
 //! | `tab` | `songs`, `bible`, `service`, `listen` or `media` |
 //! | `item_title`, `item`, `slides` | The item in the slide list: its title, its number in the service as `item/<n>` counts (null when it came from Songs, Bible or Media), how many slides it has |
@@ -71,7 +73,9 @@
 //! | `remote_url`, `remote_screens`, `remote_phones` | The local-network server as this computer reaches it (`http://127.0.0.1:<port>`; a driven app takes any free port and listens on this computer only), or null while it is off or couldn't start; stage event streams open on it (screens) and signed-in phones' streams |
 //! | `sermon_timer`, `service_timer`, `stage_message` | The stage display's timers, each `running`, `paused` or null (never started, or reset), and its message or null |
 //! | `output_renders` | Experimental: times an output window drew, all outputs together |
-//! | `transition_frames`, `transition_ms`, `transition_max_gap_ms` | Experimental: the latest run of output draws with a fade or move under way (one more draw ends it): draws, first to last, and the longest wait between two. With several outputs their draws are mixed; GPUI draws an inactive app's windows less often |
+//! | `transition_frames`, `transition_ms`, `transition_max_gap_ms`, `transition_gaps_ms` | Experimental: the latest run of output draws with a fade or move under way (one more draw ends it): draws, first to last, the longest wait between two, and every wait. With several outputs their draws are mixed; GPUI draws an inactive app's windows less often |
+//! | `renders` | Experimental: times each view rendered since launch, by name: `operator` (the window's root), its panes `toolbar`, `library`, `center` and `preview`, `stage` (the stage display), and `remote_feed` (the local-network feed's refresh, run or not) |
+//! | `key_operator_ms`, `key_render_ms`, `key_present_ms` | Experimental: from the latest line taken from `commands.txt` (a `key/right` stands in for a key press) to, in turn: the end of the operator window's draw (from its root's render, when it drew before the output); the first output view render after it; and the app's first turn after that output frame, which presented it. Null until each happens |
 use crate::command_url::{UrlCommand, parse_command_url};
 use crate::operator::Operator;
 use gpui_kit::*;
@@ -125,7 +129,7 @@ impl Qa {
         let operator = operator.downgrade();
         _ = std::fs::remove_file(self.dir.join("state.json"));
         window.on_next_frame(move |window, cx| {
-            PACING.set(Some(Pacing::default()));
+            PROBE.set(Some(Probe::default()));
             let os = cx.platform_info().os;
             let mut channel = Channel {
                 commands: Reader { path: self.dir.join("commands.txt"), offset: 0 },
@@ -139,11 +143,15 @@ impl Qa {
                     startup_ms: self.started.elapsed().as_millis() as u64,
                     ..State::default()
                 },
+                quiet: None,
             };
             cx.spawn(async move |cx| {
+                // The first turn after the frame request that presented the window's first frame.
+                channel.counts.first_frame_ms = self.started.elapsed().as_millis() as u64;
                 // Until the operator is gone: the app is quitting.
                 loop {
                     if let Some(line) = channel.commands.next_line() {
+                        PROBE.with_borrow_mut(|probe| probe.iter_mut().for_each(|p| p.press = Press::at(Instant::now())));
                         let done = match std::str::from_utf8(&line).ok().map(|text| (text, parse(text, os))) {
                             Some((text, _)) if text.trim().is_empty() => true,
                             Some((_, Some(command))) => {
@@ -166,7 +174,7 @@ impl Qa {
                     if !cx.update(|cx| channel.write_state(cx)) {
                         break;
                     }
-                    cx.background_executor().timer(TICK).await;
+                    cx.background_executor().timer(channel.quiet.take().unwrap_or(TICK)).await;
                 }
             })
             .detach();
@@ -219,6 +227,7 @@ enum Command {
     Action(String),
     Import(PathBuf),
     Window(Target),
+    Quiet(Duration),
 }
 
 /// Reads a line; `os` says what `secondary-` is. The names here are tried first and never reach the URL
@@ -242,6 +251,7 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
             "stage" => Target::Stage,
             _ => return None,
         }),
+        "quiet" => Command::Quiet(Duration::from_millis(arg.trim().parse().ok().filter(|ms| *ms <= 600_000)?)),
         _ => Command::Url(parse_command_url(&format!("worshipbadi://{line}"))?),
     })
 }
@@ -264,8 +274,10 @@ struct Channel {
     target: Target,
     /// `state.json` as last written.
     written: String,
-    /// `seq`, `bad`, `last_bad`, `pid` and `startup_ms`; the rest is filled in at each look.
+    /// `seq`, `bad`, `last_bad`, `pid`, `startup_ms` and `first_frame_ms`; the rest is filled in at each look.
     counts: State,
+    /// A `quiet/` line was taken: sleep this long after the next state.
+    quiet: Option<Duration>,
 }
 
 impl Channel {
@@ -299,6 +311,10 @@ impl Channel {
                     self.target = target;
                 }
                 open
+            }
+            Command::Quiet(time) => {
+                self.quiet = Some(time);
+                true
             }
         }
     }
@@ -347,13 +363,17 @@ impl Channel {
             settings_open: crate::settings::window(cx).is_some(),
             ..self.counts.clone()
         };
-        if let Some(pacing) = PACING.get() {
-            let ms = |d: Duration| (d.as_secs_f64() * 10_000.).round() / 10.;
+        PROBE.with_borrow(|probe| {
+            let Some(Probe { pacing, renders, press }) = probe else { return };
             state.output_renders = pacing.renders;
             state.transition_frames = pacing.frames;
             state.transition_ms = ms(pacing.last.duration_since(pacing.first));
             state.transition_max_gap_ms = ms(pacing.gap);
-        }
+            state.transition_gaps_ms = pacing.gaps.iter().copied().map(ms).collect();
+            state.renders = renders.clone();
+            (state.key_operator_ms, state.key_render_ms, state.key_present_ms) =
+                (press.operator.map(ms), press.render.map(ms), press.present.map(ms));
+        });
         if self.operator.update(cx, |operator, cx| operator.qa_state(&mut state, cx)).is_err() {
             return false;
         }
@@ -421,10 +441,21 @@ pub struct State {
     pub transition_frames: u32,
     pub transition_ms: f64,
     pub transition_max_gap_ms: f64,
+    pub transition_gaps_ms: Vec<f64>,
+    pub first_frame_ms: u64,
+    pub renders: std::collections::BTreeMap<&'static str, u64>,
+    pub key_operator_ms: Option<f64>,
+    pub key_render_ms: Option<f64>,
+    pub key_present_ms: Option<f64>,
+}
+
+/// Milliseconds to a tenth.
+fn ms(d: Duration) -> f64 {
+    (d.as_secs_f64() * 10_000.).round() / 10.
 }
 
 /// The output windows' draws; see `output_renders` and `transition_*` at the top of this file.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Pacing {
     renders: u64,
     /// A transition was under way at the last draw.
@@ -433,40 +464,108 @@ struct Pacing {
     first: Instant,
     last: Instant,
     gap: Duration,
+    gaps: Vec<Duration>,
 }
 
 impl Default for Pacing {
     fn default() -> Self {
         let now = Instant::now();
-        Self { renders: 0, moving: false, frames: 0, first: now, last: now, gap: Duration::ZERO }
+        Self { renders: 0, moving: false, frames: 0, first: now, last: now, gap: Duration::ZERO, gaps: vec![] }
     }
+}
+
+/// The latest line's way to the output; see `key_*` at the top of this file.
+#[derive(Default)]
+struct Press {
+    at: Option<Instant>,
+    /// The operator's root began to render after `at`, before the output had.
+    operator_from: Option<Instant>,
+    operator: Option<Duration>,
+    render: Option<Duration>,
+    present: Option<Duration>,
+}
+
+impl Press {
+    fn at(at: Instant) -> Self {
+        Self { at: Some(at), ..Self::default() }
+    }
+}
+
+/// `transition_gaps_ms` keeps the first this many waits of a run: 2.5 s at 120 Hz.
+const MAX_GAPS: usize = 300;
+
+/// What the channel counts while it is on.
+#[derive(Default)]
+struct Probe {
+    pacing: Pacing,
+    renders: std::collections::BTreeMap<&'static str, u64>,
+    press: Press,
 }
 
 thread_local! {
-    /// None unless the channel is on: then `frame` is one check and nothing else.
-    static PACING: std::cell::Cell<Option<Pacing>> = const { std::cell::Cell::new(None) };
+    /// None unless the channel is on: then `frame` and `render` are one check and nothing else.
+    static PROBE: std::cell::RefCell<Option<Probe>> = const { std::cell::RefCell::new(None) };
+}
+
+impl Probe {
+    /// An output drew at `now`; true when it is the first draw since the latest line (its present is timed next).
+    fn frame(&mut self, animating: bool, now: Instant) -> bool {
+        let Probe { pacing, press, .. } = self;
+        pacing.renders += 1;
+        if animating && !pacing.moving {
+            (pacing.frames, pacing.first, pacing.last, pacing.gap) = (0, now, now, Duration::ZERO);
+            pacing.gaps.clear();
+        }
+        if animating || pacing.moving {
+            // Bounded: a ticker animates for as long as it runs.
+            if pacing.frames > 0 && pacing.gaps.len() < MAX_GAPS {
+                pacing.gaps.push(now.duration_since(pacing.last));
+            }
+            pacing.frames += 1;
+            pacing.gap = pacing.gap.max(now.duration_since(pacing.last));
+            pacing.last = now;
+        }
+        pacing.moving = animating;
+        let Some(at) = press.at.filter(|_| press.render.is_none()) else { return false };
+        press.render = Some(now.duration_since(at));
+        true
+    }
+
+    /// View `name` began to render at `now`; true when it is the operator's root drawing after the latest line and
+    /// before the output (its draw is timed to its end).
+    fn render(&mut self, name: &'static str, now: Instant) -> bool {
+        *self.renders.entry(name).or_default() += 1;
+        let press = &mut self.press;
+        let first = name == "operator" && press.at.is_some() && press.render.is_none() && press.operator_from.is_none();
+        if first {
+            press.operator_from = Some(now);
+        }
+        first
+    }
 }
 
 /// From an output window's draw; `animating`: a fade or move is under way, so it asked for another frame.
-pub fn frame(animating: bool) {
-    let Some(mut pacing) = PACING.get() else { return };
-    let now = Instant::now();
-    pacing.renders += 1;
-    if animating && !pacing.moving {
-        (pacing.frames, pacing.first, pacing.last, pacing.gap) = (0, now, now, Duration::ZERO);
+pub fn frame(animating: bool, cx: &mut App) {
+    let first = PROBE.with_borrow_mut(|probe| probe.as_mut().is_some_and(|p| p.frame(animating, Instant::now())));
+    // Effects run when the window's update ends: after GPUI presented this frame.
+    if first {
+        let done = |p: &mut Probe| p.press.present = p.press.at.map(|at| at.elapsed());
+        cx.defer(move |_| PROBE.with_borrow_mut(|probe| probe.iter_mut().for_each(done)));
     }
-    if animating || pacing.moving {
-        pacing.frames += 1;
-        pacing.gap = pacing.gap.max(now.duration_since(pacing.last));
-        pacing.last = now;
+}
+
+/// From a view's render: counts it under `name` (see `renders`), and times the operator's draw after a line.
+pub fn render(name: &'static str, cx: &mut App) {
+    if PROBE.with_borrow_mut(|probe| probe.as_mut().is_some_and(|p| p.render(name, Instant::now()))) {
+        let done = |p: &mut Probe| p.press.operator = p.press.operator_from.map(|at| at.elapsed());
+        cx.defer(move |_| PROBE.with_borrow_mut(|probe| probe.iter_mut().for_each(done)));
     }
-    pacing.moving = animating;
-    PACING.set(Some(pacing));
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Command, Reader, State, Target, typed};
+    use super::{Command, MAX_GAPS, Press, Probe, Reader, State, Target, typed};
+    use std::time::{Duration, Instant};
     use crate::command_url::{UrlCommand, parse_command_url};
     use gpui_kit::{Keystroke, OperatingSystem};
     use std::io::Write as _;
@@ -541,7 +640,9 @@ mod tests {
         assert_eq!(parse("window/Settings"), Some(Command::Window(Target::Settings)));
         let path = std::env::temp_dir().join("Amazing Grace.txt");
         assert_eq!(parse(&format!("import/{}", path.display())), Some(Command::Import(path)));
+        assert_eq!(parse("quiet/2500"), Some(Command::Quiet(std::time::Duration::from_millis(2500))));
         let bad = ["", "jump", "quit/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1"];
+        let bad = bad.into_iter().chain(["quiet/", "quiet/soon", "quiet/-1", "quiet/600001"]);
         for bad in bad {
             assert_eq!(parse(bad), None, "{bad}");
         }
@@ -552,10 +653,39 @@ mod tests {
     fn no_link_reaches_a_qa_command() {
         // An absolute path of this system, the only kind `import/` takes: `/tmp/x` is not one on Windows.
         let import = format!("import/{}", std::env::temp_dir().join("x").display());
-        for line in ["quit", "key/escape", "type/a", "action/app::Quit", &import, "window/operator"] {
+        for line in ["quit", "key/escape", "type/a", "action/app::Quit", &import, "window/operator", "quiet/100"] {
             assert!(!matches!(parse(line), None | Some(Command::Url(_))), "{line}");
             assert_eq!(parse_command_url(&format!("worshipbadi://{line}")), None, "{line}");
         }
+    }
+
+    #[test]
+    fn a_line_times_the_operator_then_the_output_once() {
+        let (t0, ms) = (Instant::now(), Duration::from_millis);
+        let mut probe = Probe::default();
+        // Before any line nothing is timed, but draws are counted.
+        assert!(!probe.render("operator", t0) && !probe.frame(false, t0));
+        probe.press = Press::at(t0);
+        assert!(!probe.render("toolbar", t0 + ms(1)));
+        assert!(probe.render("operator", t0 + ms(2)));
+        assert!(!probe.render("operator", t0 + ms(3)), "only the first operator render after the line");
+        assert!(probe.frame(true, t0 + ms(10)));
+        assert_eq!(probe.press.render, Some(ms(10)));
+        assert!(!probe.frame(true, t0 + ms(18)) && !probe.render("operator", t0 + ms(19)), "the output drew: done");
+        assert_eq!((probe.renders["operator"], probe.renders["toolbar"], probe.pacing.renders), (4, 1, 3));
+        // The fade: 10, 18, 26 and a last still draw at 30; its waits are 8, 8 and 4.
+        assert!(!probe.frame(true, t0 + ms(26)) && !probe.frame(false, t0 + ms(30)));
+        assert_eq!((probe.pacing.frames, probe.pacing.gap), (4, ms(8)));
+        assert_eq!(probe.pacing.gaps, [ms(8), ms(8), ms(4)]);
+        // The output drew before the operator: no operator time.
+        probe.press = Press::at(t0 + ms(40));
+        assert!(probe.frame(false, t0 + ms(45)) && !probe.render("operator", t0 + ms(46)));
+        assert_eq!(probe.press.operator_from, None);
+        // An endless animation keeps a bounded list.
+        for i in 0..2 * MAX_GAPS as u64 {
+            probe.frame(true, t0 + ms(100 + i));
+        }
+        assert_eq!(probe.pacing.gaps.len(), MAX_GAPS);
     }
 
     /// The driver reads these names: renaming one is a change to the protocol at the top of this file.
@@ -571,7 +701,8 @@ mod tests {
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "theme_id", "theme_name", "media", "message",
             "overlay", "hide_background", "captions", "outputs", "outputs_open", "stage_open", "settings_open",
             "remote_url", "remote_screens", "remote_phones", "sermon_timer", "service_timer", "stage_message", "output_renders", "transition_frames", "transition_ms",
-            "transition_max_gap_ms",
+            "transition_max_gap_ms", "transition_gaps_ms", "first_frame_ms", "renders", "key_operator_ms", "key_render_ms",
+            "key_present_ms",
         ];
         expected.sort_unstable();
         assert_eq!(keys, expected);

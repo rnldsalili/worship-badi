@@ -734,3 +734,13 @@ fn perf_remote_search() {
     assert!(found.contains(r#""data":[[1,"#), "{found}");
     drop(server);
 }
+
+/// Not a benchmark: writes the benchmarks' file library (3,000 songs, the Bible, a picture, a service) into the folder
+/// `WORSHIP_BADI_QA_LIBRARY` names, as `library/library.db` and its `media/`, for the quality skill's startup
+/// measurement (app.py, `library_3000`). Does nothing without it.
+#[test]
+#[ignore]
+fn qa_library() {
+    let Some(dir) = std::env::var_os("WORSHIP_BADI_QA_LIBRARY") else { return };
+    drop(file_library(Path::new(&dir)));
+}

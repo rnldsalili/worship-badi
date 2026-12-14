@@ -23,7 +23,7 @@ qa stop                                  # exit code, new errors.log/crash.log l
 | `shot [operator\|output\|stage\|settings] [--out PNG] [--title TEXT] [--full]` | One window's picture, at one pixel per point unless `--full` |
 | `stop [--keep]` | `quit`; kills only if it will not go, and only the process `start` made (a session whose app is already gone, after a crash or a restart, is reported as ended and cleared). Exit 1 and the scratch folder kept when the exit code isn't 0 or the logs gained lines |
 | `e2e [--only NAME…] [--release] [--keep] [--json]` | The scripted suite (names separated by spaces or commas). Ends `QA e2e: PASS 20/20 in 14s`; exit 0, 1 (a scenario failed), 2 (could not run) |
-| `measure [--json]` | Release build: startup, idle CPU, memory and draws, transition pacing, binary size |
+| `measure [--json]` | Release build: the `app_` metrics ([METRICS.md](METRICS.md)) |
 | `selftest` | The driver's own logic, no app, under 2 s |
 
 Every command but the last three takes `--session NAME`, so several apps can run at once. The suites print paths from the checkout root. Everything lives in `target/qa/app/`: `session-NAME.json`, the scratch folder `session-NAME.d/` (`library.db`, `media/`, `app.log`, `commands.txt`, `state.json`, `errors.log`), `shots/` (kept after `stop`), `e2e.log`, `measure.log`, a kept `e2e-<scenario>.d/` per failed scenario.
@@ -36,13 +36,15 @@ Every command but the last three takes `--session NAME`, so several apps can run
 | `bible` | The translation *QAV*: Genesis 1:1, Psalms 23:1–2, John 3:16–17 |
 | `service` | The open service *QA Service*: 1 *Amazing Grace*, 2 *Bilingual Hymn* (with a translation), 3 *Welcome* (custom, 2 slides), 4 *QA Picture* (an image), under two headers |
 | `window` | The output is an ordinary window titled *QA Output*, so `output` opens one without a second display |
+| `display` | The output follows a display, titled *QA Output*: on the only display a 960×540 window |
+| `video` | A looping test clip (needs `ffmpeg`) as the song theme's background; not in `all` |
 | `logo` | A logo theme, so `logo` has something to show |
 | `overlay` | A corner overlay image, so `overlay` has something to show |
 | `remote` | The phone and screen server on (port automatic) with the PIN *123456*; not in `all`, as it listens on the network |
 
 ## State worth knowing
 
-`live_ix` and `text` (the live slide; the audience sees it unless `black`, `cleared`, `logo` or `test_pattern` says otherwise), `cue_ix` (what `next` shows first), `item_title`/`item`/`slides` (the loaded item), `live_item`, `caption` (a passage's reference), `second_text`, `black`, `cleared`, `locked`, `message`, `media`, `tab`, `outputs_open`, `stage_open`, `settings_open`, `key_window`, `bad`/`last_bad`. The whole table: [src/qa.rs](../../../src/qa.rs). `send` hides `seq` and the frame counters (`output_renders`, `transition_*`); `state` shows them.
+`live_ix` and `text` (the live slide; the audience sees it unless `black`, `cleared`, `logo` or `test_pattern` says otherwise), `cue_ix` (what `next` shows first), `item_title`/`item`/`slides` (the loaded item), `live_item`, `caption` (a passage's reference), `second_text`, `black`, `cleared`, `locked`, `message`, `media`, `tab`, `outputs_open`, `stage_open`, `settings_open`, `key_window`, `bad`/`last_bad`. The whole table: [src/qa.rs](../../../src/qa.rs). `send` hides `seq` and the counters (`output_renders`, `transition_*`, `renders`, `key_*`); `state` shows them. `quiet/<ms>` stops the channel for that long, for a measurement of the idle app.
 
 ## What has no command
 
@@ -104,7 +106,7 @@ Traps there:
 
 - **A VM without a GPU draws about 4 frames a second:** GPUI draws on the compositor's tick (`DwmFlush`), which took 255 ms. A 400 ms fade is 3 draws, so `measure`'s transition numbers on such a machine describe the machine: compare them only with its own records.
 - A debug build writes nothing to `errors.log` for a missing Direct3D debug layer ([architecture](../../../docs/agents/architecture.md#diagnostics)); before that fix every scenario failed `at the end:` with a `0x887A002D` line.
-- `usage` starts PowerShell (about 1 s a call), so `measure`'s idle window is nearer 7 s than 6; the CPU time it reads steps in 1/64 s.
+- `usage` starts PowerShell (about 1 s a call), so `measure`'s idle windows run about 1 s long; the CPU time it reads steps in 1/64 s, and there is no wake-up count.
 
 **Linux:** the driver has not run there. On first use check in this order and fix [app.py](app.py)'s per-OS functions (`detached`, `alive`, `born`, `kill`, `usage`, `windows`, `capture`):
 
@@ -113,6 +115,6 @@ Traps there:
 3. `send next`, `send key/secondary-k` (Ctrl there), `import/` with a native path, `stop`: exit code 0 is reported (the supervisor's `exit_code` file) and the scratch folder is gone. `start` again at once works.
 4. Whether a new window takes the keyboard anyway: the app skips its own requests (coming forward at launch, asking for the focus when a window opens, taking the focus back after an output window opens), but GPUI's Linux backends ignore `focus: false`.
 5. `shot` for each window: `grim` copies the screen, so the window must be visible (a Hyprland session), else ImageMagick `import` by window id (X11).
-6. `e2e`, then `measure`: `usage` reads `/proc`; a failed `start` leaves no app running (`selftest` covers a stand-in).
+6. `e2e`, then `measure`: `usage` reads `/proc` (wake-ups: the threads' context switches); a failed `start` leaves no app running (`selftest` covers a stand-in).
 
-`measure`'s transition numbers on macOS come from a background app: GPUI draws it at 30 FPS (13 draws in 400 ms, longest gap 33 ms), steadily enough to compare; a foreground app on a 120 Hz display draws about 48.
+`measure`'s capture-window transition comes from a background app: GPUI draws it at 30 FPS (13 draws in 400 ms, longest gap 36 ms). The display output in front on a 120 Hz MacBook drew 41 frames in a 400 ms fade, 10 ms apart.

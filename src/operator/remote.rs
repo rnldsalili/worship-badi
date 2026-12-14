@@ -538,6 +538,7 @@ impl RemoteFeed {
 
     /// Sends what changed to whoever is connected. Nothing is gathered for nobody.
     fn refresh(&mut self, cx: &mut Context<Self>) {
+        crate::qa::render("remote_feed", cx);
         let Some(server) = self.server.as_ref() else { return };
         let (screens, phones) = (server.screens(), server.phones());
         if screens + phones == 0 {

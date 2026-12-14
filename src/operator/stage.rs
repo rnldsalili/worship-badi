@@ -938,6 +938,7 @@ impl StageView {
 
 impl Render for StageView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::qa::render("stage", cx);
         let viewport = window.viewport_size();
         // Over the bottom (or top) of whatever the layout shows, drawn like the output's.
         let captions = self.info.captions.clone().map(|c| {
