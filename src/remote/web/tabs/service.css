@@ -1,28 +1,31 @@
 /* The Service tab: the numbered list, the loaded item marked, and Change order's arrows. */
-.service-head { flex: none; display: flex; align-items: center; gap: 10px; }
-.service-name { flex: 1; min-width: 0; margin: 0; font-size: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.item-steps { flex: none; display: flex; gap: 8px; margin: 10px 0; }
+.service-head { flex: none; display: flex; align-items: center; gap: 8px; }
+.service-name { flex: 1; min-width: 0; margin: 0; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item-steps { flex: none; display: flex; gap: 6px; margin: 6px 0; }
 .items { padding-bottom: 12px; }
 .item {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   width: 100%;
-  min-height: 60px;
-  margin-bottom: 6px;
-  padding: 8px 12px;
-  border-radius: 12px;
+  min-height: 44px;
+  margin-bottom: 4px;
+  padding: 4px 10px;
+  border-radius: 10px;
   background: var(--panel);
   text-align: left;
   border: 2px solid transparent;
 }
 div.item { box-sizing: border-box; }
 /* Under Change order the arrows take the room: a title wraps rather than being cut to a few letters. */
+div.item .names { flex-direction: column; align-items: stretch; gap: 0; }
+div.item .detail { max-width: none; }
 div.item .title { white-space: normal; overflow-wrap: anywhere; }
 .item .number { flex: none; min-width: 1.6em; color: var(--dim); font-weight: 700; text-align: right; }
-.item .names { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.item .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.item .detail { color: var(--dim); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* One line: the title, then what kind of item it is at the right. */
+.item .names { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
+.item .title { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item .detail { flex: none; max-width: 45%; color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item .detail:empty { display: none; }
 .item.loaded { border-color: var(--cue); }
 .item.loaded .tag { color: var(--cue); }
@@ -31,19 +34,19 @@ div.item .title { white-space: normal; overflow-wrap: anywhere; }
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 40px;
-  margin: 10px 0 4px;
+  min-height: 28px;
+  margin: 6px 0 4px;
   padding: 0 14px 0 4px;
   border-bottom: 1px solid var(--line);
   color: var(--dim);
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: .05em;
   text-transform: uppercase;
 }
 .divider .title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tools { flex: none; display: flex; gap: 6px; }
-.tools .icon { width: 48px; padding: 0; font-size: 22px; background: var(--raised); }
+.tools .icon { width: 44px; padding: 0; font-size: 20px; background: var(--raised); }
 /* A small phone: the rows' gaps tighten for the arrows. */
 @media (max-width: 380px) {
   .item { gap: 8px; padding: 8px; }

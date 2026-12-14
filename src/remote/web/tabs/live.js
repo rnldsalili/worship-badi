@@ -1,4 +1,4 @@
-/* The Live tab: what the audience sees and what comes next, Black, Clear, Logo and Clear all, and the loaded item's
+/* The Live tab: what the audience sees, Black, Clear and Logo, and the loaded item's
    slides: tap one to show it. Draws the `stage` event (words, badges), `slides` (the list) and `live` (which slide
    is on screen and which is cued). */
 (function () {
@@ -23,18 +23,12 @@
     head.appendChild(nodes.title = el('span', 'now-title'));
     now.appendChild(head);
     now.appendChild(nodes.text = el('div', 'now-text'));
-    var next = el('div', 'up-next');
-    next.appendChild(el('b', '', t('Up next')));
-    next.appendChild(nodes.nextSection = el('span', 'next-section'));
-    now.appendChild(next);
-    now.appendChild(nodes.nextText = el('div', 'next-text'));
     pane.appendChild(now);
 
     var controls = el('div', 'controls');
     controls.appendChild(nodes.black = button('control', t('Black'), 'black', false));
     controls.appendChild(nodes.clear = button('control', t('Clear'), 'clear', true));
     controls.appendChild(nodes.logo = button('control', t('Logo'), 'logo', true));
-    controls.appendChild(button('control', t('Clear all'), 'clear_all', true));
     pane.appendChild(controls);
 
     var listHead = nodes.listHead = el('div', 'list-head');
@@ -79,16 +73,11 @@
     nodes.black.classList.toggle('on', badge === 'black');
     nodes.clear.classList.toggle('on', badge === 'cleared');
     nodes.logo.classList.toggle('on', badge === 'logo');
-    R.setText(nodes.nextSection, stage.next_section);
     if (ticker) clearInterval(ticker);
     ticker = null;
-    var counting = stage.now_slide.count !== null || stage.next_slide.count !== null;
-    var draw = function () {
-      R.setText(nodes.text, text(stage.now_slide));
-      R.setText(nodes.nextText, text(stage.next_slide));
-    };
+    var draw = function () { R.setText(nodes.text, text(stage.now_slide)); };
     draw();
-    if (counting) ticker = setInterval(draw, 500);
+    if (stage.now_slide.count !== null) ticker = setInterval(draw, 500);
   }
 
   /* A slide's words, or a running countdown's time left. */

@@ -1,105 +1,107 @@
 /* The Tools tab: timers, the message to the stage, the audience messages, the overlay and captions, the themes. */
-.tools-tab { padding-bottom: 16px; }
-.tools-section { margin-bottom: 22px; }
-.tools-head { margin: 0 0 8px; font-size: 20px; }
-.tools-note { margin: -4px 0 10px; color: var(--dim); font-size: 14px; }
-.tools-label { color: var(--dim); font-size: 13px; font-weight: 800; letter-spacing: .05em; }
+.tools-tab { padding-bottom: 12px; }
+.tools-section { margin-bottom: 14px; }
+.tools-head { margin: 0 0 6px; color: var(--dim); font-size: 13px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
+.tools-note { margin: 6px 0 0; color: var(--dim); font-size: 13px; }
+.tools-label { color: var(--dim); font-size: 11px; font-weight: 800; letter-spacing: .05em; }
 
-.timer { display: flex; align-items: stretch; gap: 12px; margin-bottom: 8px; padding: 12px 12px 8px 14px; border-radius: 14px; background: var(--panel); }
-.timer-left { flex: 1; min-width: 0; }
-.timer-head { display: flex; align-items: center; gap: 8px; }
-.timer-state { color: var(--cue); font-size: 13px; font-weight: 700; }
-.timer-time { font-size: 40px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+/* One line: the time and Reset, with Start at the right; the timer's name and target above. */
+.timer { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; padding: 6px 8px 6px 12px; border-radius: 10px; background: var(--panel); }
+.timer-left { flex: 1; min-width: 0; display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; gap: 0 6px; }
+.timer-head { grid-area: 1 / 1; display: flex; align-items: center; gap: 8px; }
+.timer-state { color: var(--cue); font-size: 12px; font-weight: 700; }
+.timer-time { grid-area: 2 / 1; font-size: 26px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .timer.paused .timer-time, .timer:not(.running):not(.paused) .timer-time { color: var(--dim); }
 .timer-time[data-pace=closing] { color: var(--cue) !important; }
 .timer-time[data-pace=over] { color: var(--danger) !important; }
-.timer-target { color: var(--dim); font-size: 13px; }
+.timer-target { grid-area: 1 / 2 / auto / span 2; min-width: 0; color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .timer-target:empty { display: none; }
-/* Small and out of the way: under the time, never beside Start. */
-.reset { min-height: 48px; margin-left: -14px; padding: 0 14px; background: none; color: var(--dim); font-size: 15px; font-weight: 600; }
-.go { flex: none; align-self: center; width: 116px; height: 72px; font-size: 22px; font-weight: 700; background: var(--fill); color: var(--on-accent); }
+/* Small and out of the way: beside the time, never beside Start. */
+.reset { grid-area: 2 / 2; min-height: 36px; padding: 0 8px; background: none; color: var(--dim); font-size: 13px; font-weight: 600; }
+.go { flex: none; width: 84px; height: 44px; font-size: 16px; font-weight: 700; background: var(--fill); color: var(--on-accent); }
 .timer.running .go { background: var(--text); color: var(--bg); }
 
-.stage-now { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; padding: 10px 10px 10px 14px; border-radius: 14px; background: var(--panel); }
+.stage-now { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; padding: 6px 8px 6px 12px; border-radius: 10px; background: var(--panel); }
 .stage-now-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.stage-text { font-size: 19px; font-weight: 700; color: var(--cue); overflow-wrap: anywhere; }
-.stage-text.none { color: var(--dim); font-size: 16px; font-weight: 400; }
-.stage-form, .fill { display: flex; gap: 8px; margin-bottom: 8px; }
+.stage-text { font-size: 16px; font-weight: 700; color: var(--cue); overflow-wrap: anywhere; }
+.stage-text.none { color: var(--dim); font-size: 14px; font-weight: 400; }
+.stage-form, .fill { display: flex; gap: 6px; margin-bottom: 6px; }
 .stage-field {
   flex: 1;
   min-width: 0;
-  min-height: 48px;
-  padding: 0 12px;
+  min-height: 40px;
+  padding: 0 10px;
   border: 2px solid var(--edge);
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--bg);
   color: var(--text);
   /* 16 px or more: iOS zooms the page into a smaller field. */
   font: inherit;
-  font-size: 17px;
+  font-size: 16px;
   -webkit-user-select: text;
   user-select: text;
 }
 .stage-field:focus { outline: none; border-color: var(--accent); }
-.stage-form .control, .fill .control { flex: none; min-width: 88px; }
-.presets { display: flex; flex-wrap: wrap; gap: 8px; }
-.preset { font-weight: 600; }
+.stage-form .control, .fill .control { flex: none; min-width: 76px; }
+.presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.preset { min-height: 36px; font-size: 14px; font-weight: 600; }
 
-.messages { margin-bottom: 8px; }
-.message { margin-bottom: 6px; }
+.messages { margin-bottom: 6px; }
+.message { margin-bottom: 4px; }
 .message-pick {
   display: flex;
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-height: 60px;
-  padding: 8px 12px;
+  min-height: 44px;
+  padding: 4px 10px;
   text-align: left;
   border: 2px solid transparent;
 }
 .message-pick .names { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .message-pick .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.message-pick .detail { color: var(--dim); font-size: 13px; max-height: 2.6em; overflow: hidden; }
+.message-pick .detail { color: var(--dim); font-size: 12px; max-height: 2.6em; overflow: hidden; }
 .message-pick .tag { flex: none; color: var(--live); }
 .message.up .message-pick { border-color: var(--live); background: var(--live-bg); }
 .fill { margin: 6px 0 0; }
 .wide { width: 100%; }
 
-.toggles { display: flex; gap: 8px; }
-.toggle { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 72px; }
+.toggles { display: flex; gap: 6px; }
+.toggle { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 52px; }
 .toggle-name { font-weight: 700; }
-.toggle-state { color: var(--dim); font-size: 13px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
+.toggle-state { color: var(--dim); font-size: 11px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
 .toggle.on { background: var(--text); color: var(--bg); }
 .toggle.on .toggle-state { color: var(--bg); }
 
 /* A theme picker: its name on the left, the phone's own picker on the right, its caret drawn here. */
-.theme-row { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; padding: 6px 6px 6px 14px; border-radius: 14px; background: var(--panel); }
+.theme-row { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; padding: 4px 4px 4px 12px; border-radius: 10px; background: var(--panel); }
 .theme-row .names { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .theme-row .theme-name { font-weight: 600; }
-.theme-row .detail { color: var(--dim); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.theme-row .detail { color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .theme-row .detail:empty { display: none; }
 .theme-pick { position: relative; flex: none; width: 60%; }
 .theme-pick::after { content: '▾'; position: absolute; right: 14px; top: 50%; transform: translateY(-50%); color: var(--dim); pointer-events: none; }
 .theme-pick select {
   width: 100%;
-  min-height: 48px;
-  padding: 0 34px 0 12px;
+  min-height: 40px;
+  padding: 0 34px 0 10px;
   border: 2px solid var(--edge);
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--bg);
   color: var(--text);
   font: inherit;
-  font-size: 17px;
+  font-size: 16px;
   text-overflow: ellipsis;
   -webkit-appearance: none;
   appearance: none;
 }
 .theme-pick select:focus { outline: none; border-color: var(--accent); }
 .theme-pick select:disabled { opacity: .3; }
-/* A small phone: a picker under its name, at full width, so a theme's name isn't cut; the stage field's hint fits. */
+/* A small phone: a picker under its name, at full width, so a theme's name isn't cut; a timer's target on its own
+   line, so its minutes aren't. */
 @media (max-width: 380px) {
-  .theme-row { flex-wrap: wrap; gap: 4px 12px; padding: 10px 6px 6px 14px; }
+  .timer-target { grid-area: 3 / 1 / auto / -1; }
+  .theme-row { flex-wrap: wrap; gap: 4px 12px; padding: 6px 4px 4px 12px; }
   .theme-row .names { flex-basis: 100%; }
   .theme-pick { width: calc(100% - 8px); }
-  .stage-field { padding: 0 10px; font-size: 16px; }
 }

@@ -130,7 +130,7 @@ impl Operator {
                     return Err(Refusal::NoCaptions);
                 }
             }
-            Hello | Next | Previous | First | Last | Black | Clear | Logo | ClearAll | NextItem | PreviousItem
+            Hello | Next | Previous | First | Last | Black | Clear | Logo | NextItem | PreviousItem
             | HideMessage | Overlay => {
                 // The operator's own commands, as a key or a link runs them.
                 if let Some(url) = command.url() {

@@ -18,10 +18,9 @@
     return node;
   }
 
-  function section(pane, title, note) {
+  function section(pane, title) {
     var box = el('section', 'tools-section');
     box.appendChild(el('h2', 'tools-head', title));
-    if (note) box.appendChild(el('p', 'tools-note', note));
     pane.appendChild(box);
     return box;
   }
@@ -34,7 +33,7 @@
     nodes.sermon = timer(timers, 'sermon', t('SERMON'));
     nodes.service = timer(timers, 'service', t('SERVICE'));
 
-    var toStage = section(scroll, t('Message to the stage'), t('Only the band and the preacher see it.'));
+    var toStage = section(scroll, t('Message to the stage'));
     var now = el('div', 'stage-now');
     var names = el('div', 'stage-now-text');
     names.appendChild(el('span', 'tools-label', t('On the stage now')));

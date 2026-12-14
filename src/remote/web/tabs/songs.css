@@ -1,7 +1,7 @@
 /* The Songs tab: the found songs; the one tapped opens its three buttons. The field and the buttons: bible.css. */
 .song-list { padding-bottom: 12px; }
-.song { margin-bottom: 6px; border-radius: 12px; background: var(--panel); border: 2px solid transparent; }
-.song.open { border-color: var(--accent); padding: 0 10px 10px; }
+.song { margin-bottom: 4px; border-radius: 10px; background: var(--panel); border: 2px solid transparent; }
+.song.open { border-color: var(--accent); padding: 0 8px 8px; }
 .song.open .actions { margin-top: 2px; }
 .song-names {
   display: flex;
@@ -9,11 +9,11 @@
   align-items: flex-start;
   justify-content: center;
   width: 100%;
-  min-height: 60px;
-  padding: 8px 12px;
+  min-height: 48px;
+  padding: 5px 10px;
   text-align: left;
   background: none;
 }
-.song.open .song-names { padding: 8px 2px; }
+.song.open .song-names { padding: 5px 2px; }
 .song-title { max-width: 100%; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.song-detail { max-width: 100%; margin-top: 2px; color: var(--dim); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.song-detail { max-width: 100%; color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

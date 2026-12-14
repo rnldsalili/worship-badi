@@ -27,7 +27,6 @@ pub enum Command {
     Black,
     Clear,
     Logo,
-    ClearAll,
     /// Shows slide `index` of the loaded item, while `token` (`wire::Live::token`) still names what the phone saw.
     Slide { index: usize, token: u32 },
 
@@ -128,7 +127,6 @@ impl Command {
             Black => UrlCommand::Black,
             Clear => UrlCommand::Clear,
             Logo => UrlCommand::Logo,
-            ClearAll => UrlCommand::ClearAll,
             NextItem => UrlCommand::NextItem,
             PreviousItem => UrlCommand::PreviousItem,
             HideMessage => UrlCommand::HideMessage,
@@ -145,7 +143,7 @@ impl Command {
         use Command::*;
         matches!(
             self,
-            Next | Previous | First | Last | Clear | Logo | ClearAll | Slide { .. } | HideMessage | Overlay | Captions
+            Next | Previous | First | Last | Clear | Logo | Slide { .. } | HideMessage | Overlay | Captions
                 | ShowMessage { .. } | Passage { to: To::Show, .. } | Song { to: To::Show, .. } | MoreVerse
                 | ItemTheme { .. } | SongTheme { .. } | BibleTheme { .. }
         )
@@ -205,7 +203,6 @@ mod tests {
             (r#"{"cmd":"black"}"#, Black),
             (r#"{"cmd":"clear"}"#, Clear),
             (r#"{"cmd":"logo"}"#, Logo),
-            (r#"{"cmd":"clear_all"}"#, ClearAll),
             (r#"{"cmd":"slide","index":3,"token":99}"#, Slide { index: 3, token: 99 }),
             (r#"{"cmd":"next_item"}"#, NextItem),
             (r#"{"cmd":"previous_item"}"#, PreviousItem),
@@ -304,7 +301,7 @@ mod tests {
     fn the_lock_refuses_what_changes_the_screen() {
         let message = ShowMessage { name: "N".into(), value: "".into() };
         for command in
-            [Next, Previous, First, Last, Clear, Logo, ClearAll, Slide { index: 0, token: 0 }, HideMessage, Overlay, Captions, message]
+            [Next, Previous, First, Last, Clear, Logo, Slide { index: 0, token: 0 }, HideMessage, Overlay, Captions, message]
         {
             assert!(command.shows(), "{command:?}");
         }

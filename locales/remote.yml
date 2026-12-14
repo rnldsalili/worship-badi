@@ -113,13 +113,6 @@ _version: 2
   pt-BR: "Entrando…"
   ko: "로그인하는 중…"
   id: "Sedang masuk…"
-"Up next":
-  en: "Up next"
-  fil: "Susunod"
-  es: "A continuación"
-  pt-BR: "A seguir"
-  ko: "다음 순서"
-  id: "Berikutnya"
 "First":
   en: "First"
   fil: "Una"
@@ -314,13 +307,6 @@ _version: 2
   pt-BR: "Mensagem para o palco"
   ko: "무대에 보낼 메시지"
   id: "Pesan ke panggung"
-"Only the band and the preacher see it.":
-  en: "Only the band and the preacher see it."
-  fil: "Ang banda at ang mangangaral lang ang nakakakita nito."
-  es: "Solo lo ven la banda y el predicador."
-  pt-BR: "Só a banda e o pregador veem."
-  ko: "밴드와 설교자만 봅니다."
-  id: "Hanya band dan pengkhotbah yang melihatnya."
 "On the stage now":
   en: "On the stage now"
   fil: "Nasa stage ngayon"

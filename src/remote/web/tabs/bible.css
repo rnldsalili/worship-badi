@@ -1,17 +1,17 @@
 /* The Bible tab: the translation and Books, the search field, the list (pinned and recent, a result, the pickers)
    and the loaded passage's bar. The field (.find) and the three buttons (.actions) are the Songs tab's too. */
-.find { flex: none; position: relative; margin-bottom: 10px; }
+.find { flex: none; position: relative; margin-bottom: 6px; }
 .find input {
   box-sizing: border-box;
   width: 100%;
-  height: 52px;
-  padding: 0 52px 0 14px;
+  height: 44px;
+  padding: 0 44px 0 12px;
   border: 2px solid var(--edge);
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--panel);
   color: var(--text);
   font: inherit;
-  font-size: 18px; /* 16 px or more: iOS doesn't zoom in */
+  font-size: 16px; /* 16 px or more: iOS doesn't zoom in */
   -webkit-user-select: text;
   user-select: text;
   -webkit-appearance: none;
@@ -19,46 +19,45 @@
 }
 .find input:focus { outline: none; border-color: var(--accent); }
 .find input::-webkit-search-cancel-button { display: none; }
-.find .clear { position: absolute; top: 2px; right: 2px; width: 48px; padding: 0; background: none; color: var(--dim); font-size: 26px; }
-.actions { display: flex; gap: 8px; margin-top: 12px; }
+.find .clear { position: absolute; top: 2px; right: 2px; width: 44px; padding: 0; background: none; color: var(--dim); font-size: 22px; }
+.actions { display: flex; gap: 6px; margin-top: 8px; }
 .actions .act { flex: 1; font-weight: 700; background: var(--raised); }
 .actions .act.show { background: var(--fill); color: var(--on-accent); }
 
-.bible-head { flex: none; display: flex; gap: 8px; margin-bottom: 10px; }
+.bible-head { flex: none; display: flex; gap: 6px; margin-bottom: 6px; }
 .bible-head .translation { flex: 1; min-width: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bible-head .translation:disabled { opacity: 1; color: var(--dim); }
 .bible-list { padding-bottom: 12px; }
-.list-title { margin: 14px 2px 8px; color: var(--dim); font-size: 13px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
+.list-title { margin: 10px 2px 6px; color: var(--dim); font-size: 11px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
 .list-title:first-child { margin-top: 2px; }
-.grid { display: grid; gap: 6px; }
+.grid { display: grid; gap: 4px; }
 .grid.books { grid-template-columns: repeat(3, 1fr); }
-.grid.numbers { grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); }
-.grid .cell { padding: 0 4px; font-size: 15px; font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; }
-.grid.books .cell { min-height: 52px; }
+.grid.numbers { grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); }
+.grid .cell { padding: 0 4px; font-size: 14px; font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; }
+.grid.books .cell { min-height: 44px; }
 .grid .cell.current { background: var(--fill); color: var(--on-accent); }
-.row { display: block; width: 100%; margin-bottom: 6px; text-align: left; font-weight: 600; }
+.row { display: block; width: 100%; margin-bottom: 4px; text-align: left; font-weight: 600; }
 .row.current { border: 2px solid var(--accent); }
 
-.card { padding: 12px 14px 14px; border-radius: 14px; background: var(--panel); }
+.card { padding: 8px 12px 10px; border-radius: 10px; background: var(--panel); }
 .card-head { display: flex; align-items: center; gap: 8px; }
-.card-title { flex: 1; min-width: 0; margin: 0; font-size: 22px; }
-.card-verses { margin-top: 6px; max-height: 40vh; overflow-y: auto; -webkit-overflow-scrolling: touch; }
-.verse { margin: 6px 0 0; font-size: 16px; line-height: 1.4; }
+.card-title { flex: 1; min-width: 0; margin: 0; font-size: 18px; }
+.card-verses { margin-top: 2px; max-height: 40vh; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.verse { margin: 4px 0 0; line-height: 1.4; }
 .verse sup { color: var(--cue); font-weight: 700; }
-.pin { flex: none; width: 48px; padding: 0; background: none; color: var(--dim); font-size: 24px; }
+.pin { flex: none; width: 44px; padding: 0; background: none; color: var(--dim); font-size: 22px; }
 .pin.on { color: var(--cue); }
 
-.hit { display: flex; flex-direction: column; align-items: flex-start; width: 100%; margin-bottom: 6px; padding: 10px 12px; text-align: left; }
-.hit-label { font-weight: 700; color: var(--cue); font-size: 14px; }
-.hit-text { margin-top: 2px; max-height: 3.9em; overflow: hidden; }
-.recent { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; border-radius: 12px; background: var(--panel); }
+.hit { display: flex; flex-direction: column; align-items: flex-start; width: 100%; margin-bottom: 4px; padding: 6px 10px; text-align: left; }
+.hit-label { font-weight: 700; color: var(--cue); font-size: 12px; }
+.hit-text { max-height: 3.9em; overflow: hidden; }
+.recent { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; border-radius: 10px; background: var(--panel); }
 .recent-name { flex: 1; min-width: 0; text-align: left; font-weight: 600; background: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.loaded-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line); }
-.loaded-name { flex: 1; min-width: 0; max-height: 2.6em; overflow: hidden; color: var(--dim); font-size: 14px; overflow-wrap: anywhere; }
+.loaded-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
+.loaded-name { flex: 1; min-width: 0; max-height: 2.6em; overflow: hidden; color: var(--dim); font-size: 13px; overflow-wrap: anywhere; }
 .loaded-bar .small { padding: 0 12px; }
 /* A small phone: Load, Show and Add fit on one row in every language. */
 @media (max-width: 380px) {
-  .actions { gap: 6px; }
-  .actions .act { padding: 0 6px; font-size: 15px; }
+  .actions .act { padding: 0 6px; font-size: 14px; }
 }

@@ -36,7 +36,7 @@
   --bottom: env(safe-area-inset-bottom, 0px);
   --left: env(safe-area-inset-left, 0px);
   --right: env(safe-area-inset-right, 0px);
-  --go: 64px;
+  --go: 52px;
 }
 /* Light: designed for a bright room or outdoors, not inverted. The accent, live, cue and danger colours are darker
    than the dark look's, which would not reach 4.5:1 on white; a press darkens instead of brightening. */
@@ -72,7 +72,7 @@ html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: 
 body {
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, "Noto Sans", Ubuntu, Arial, sans-serif;
-  font-size: 17px;
+  font-size: 15px;
   line-height: 1.3;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
@@ -89,10 +89,10 @@ button {
   color: inherit;
   margin: 0;
   border: 0;
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--panel);
-  min-height: 48px;
-  padding: 0 14px;
+  min-height: 40px;
+  padding: 0 10px;
   cursor: pointer;
   touch-action: manipulation;
   -webkit-appearance: none;
@@ -171,7 +171,7 @@ body.waiting #keypad .key { opacity: .3; }
 #tabs { display: flex; }
 #tabs .tab {
   flex: 1;
-  min-height: 52px;
+  min-height: 44px;
   border-radius: 0;
   background: none;
   padding: 0 6px;
@@ -189,12 +189,12 @@ body.waiting #keypad .key { opacity: .3; }
   top: 0; right: 0; bottom: 0; left: 0;
   display: flex;
   flex-direction: column;
-  padding: 12px calc(var(--right) + 12px) 0 calc(var(--left) + 12px);
+  padding: 8px calc(var(--right) + 12px) 0 calc(var(--left) + 12px);
 }
 /* A list that scrolls inside its tab, under the finger, without moving the page. */
 .pane .scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 .empty { color: var(--dim); text-align: center; padding: 24px 12px; margin: 0; }
-.small { min-height: 48px; font-size: 15px; font-weight: 600; }
+.small { min-height: 36px; font-size: 14px; font-weight: 600; }
 .small.on { background: var(--fill); color: var(--on-accent); }
 .control { flex: 1; font-weight: 600; }
 .control.on { background: var(--text); color: var(--bg); }
@@ -203,12 +203,12 @@ body.waiting #keypad .key { opacity: .3; }
 #go {
   flex: none;
   display: flex;
-  gap: 10px;
-  padding: 10px calc(var(--right) + 12px) calc(var(--bottom) + 10px) calc(var(--left) + 12px);
+  gap: 8px;
+  padding: 6px calc(var(--right) + 12px) calc(var(--bottom) + 10px) calc(var(--left) + 12px);
   border-top: 1px solid var(--line);
   background: var(--bg);
 }
-#go .big { height: var(--go); font-size: 22px; font-weight: 700; }
+#go .big { height: var(--go); font-size: 19px; font-weight: 700; }
 #previous { flex: 1; }
 #next { flex: 2; background: var(--fill); color: var(--on-accent); }
 
@@ -220,9 +220,9 @@ body.waiting #keypad .key { opacity: .3; }
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 8px 8px 16px;
-  min-height: 48px;
-  border-radius: 12px;
+  padding: 6px 6px 6px 14px;
+  min-height: 44px;
+  border-radius: 10px;
   background: var(--toast-bg);
   color: var(--toast-text);
   font-weight: 600;
@@ -238,13 +238,13 @@ body.waiting #keypad .key { opacity: .3; }
 }
 /* A small phone: five tabs fit in every language (a two-word label wraps), and the six boxes fit. */
 @media (max-width: 380px) {
-  #tabs .tab { padding: 0 4px; font-size: 14px; line-height: 1.15; }
+  #tabs .tab { padding: 0 4px; font-size: 13px; line-height: 1.15; }
   #boxes { gap: 6px; }
   #boxes i { width: 38px; }
 }
 /* A short screen: the keypad fits without scrolling. */
 @media (max-height: 600px) {
-  :root { --go: 56px; }
+  :root { --go: 48px; }
   #signin { padding-top: calc(var(--top) + 12px); }
   #signin-icon { width: 48px; height: 48px; margin-bottom: 8px; }
   #signin-title { font-size: 22px; margin-bottom: 14px; }
@@ -259,11 +259,11 @@ body.waiting #keypad .key { opacity: .3; }
   #keypad { flex: 1; }
   #app { display: grid; grid-template-columns: 1fr 22%; grid-template-rows: auto 1fr; }
   #top { grid-column: 1 / 3; }
-  #tabs .tab { min-height: 44px; }
+  #tabs .tab { min-height: 40px; }
   .pane { padding: 8px 12px 0 calc(var(--left) + 12px); }
   #go {
     flex-direction: column;
-    padding: 10px calc(var(--right) + 12px) calc(var(--bottom) + 10px) 10px;
+    padding: 8px calc(var(--right) + 12px) calc(var(--bottom) + 8px) 8px;
     border-top: 0;
     border-left: 1px solid var(--line);
   }
