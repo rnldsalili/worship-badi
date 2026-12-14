@@ -124,6 +124,8 @@ struct PreviewOf {
     order: String,
     max_lines: Option<u32>,
     default_lines: usize,
+    /// The problems are worded in it (`t!`).
+    locale: String,
 }
 
 /// What *Clean up* did: its note for the operator, the lyrics before and after, and the fields it
@@ -908,6 +910,7 @@ impl Operator {
             order: ed.arrangement.read(cx).value().to_string(),
             max_lines: song.max_lines,
             default_lines,
+            locale: rust_i18n::locale().to_string(),
         };
         match &ed.preview {
             Some(p) if p.of == of => (p.slides.clone(), p.problems.clone()),
