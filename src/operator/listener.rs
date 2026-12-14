@@ -7,7 +7,7 @@ use super::stage::time_of_day;
 use super::*;
 use crate::bible::STANDARD_BOOKS;
 use crate::layers::Captions;
-use crate::listener::{self, BookNames, Queue};
+use crate::listener::{self, BookNames, Queue, Transcript};
 use gpui_kit::component::speech::{SpeechError, SpeechEvent, SpeechState, SpeechStatus, SystemRecognizer};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::Disableable;
@@ -75,6 +75,8 @@ pub(super) struct Listener {
     fast_ends: u32,
     /// Book names to look for, and the Bible they came from.
     names: Option<(Option<i64>, BookNames)>,
+    /// `previous` and `current` as `detect` reads them.
+    transcript: Transcript,
     /// Renews the request at a pause.
     ticker: Option<Task<()>>,
 }
@@ -306,10 +308,12 @@ impl Operator {
         if self.listener.names.as_ref().is_none_or(|(id, _)| *id != bible) {
             self.listener.names = Some((bible, BookNames::new(&self.books)));
         }
-        let Listener { names: Some((_, names)), queue, previous, current, .. } = &mut self.listener else { return };
-        let text = format!("{previous} {current}");
+        let Listener { names: Some((_, names)), queue, previous, current, transcript, .. } = &mut self.listener else {
+            return;
+        };
+        let (text, hits) = transcript.detect(previous, current, names);
         let now = Instant::now();
-        for hit in listener::detect(&text, names) {
+        for hit in hits {
             if queue.is_new(&hit.reference, now) {
                 queue.push(hit.reference, listener::snippet(&text, hit.span), time_of_day(crate::platform::now()), now);
             }
