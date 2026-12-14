@@ -38,6 +38,7 @@ Every command but the last three takes `--session NAME`, so several apps can run
 | `window` | The output is an ordinary window titled *QA Output*, so `output` opens one without a second display |
 | `display` | The output follows a display, titled *QA Output*: on the only display a 960×540 window |
 | `video` | A looping test clip (needs `ffmpeg`) as the song theme's background; not in `all` |
+| `grid` | Slides as a grid of thumbnails (`slide_view`); not in `all` |
 | `logo` | A logo theme, so `logo` has something to show |
 | `overlay` | A corner overlay image, so `overlay` has something to show |
 | `remote` | The phone and screen server on (port automatic) with the PIN *123456*; not in `all`, as it listens on the network |

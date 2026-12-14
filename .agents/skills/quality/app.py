@@ -842,6 +842,7 @@ SEEDS: dict = {
     'overlay': ({'overlay': json.dumps({'image': 'QA Overlay.png'})}, seed_overlay),
     # Not in `all`: it makes the app listen on the network.
     'remote': ({'remote': 'on', 'remote_pin': '123456'}, None),
+    'grid': ({'slide_view': 'thumbnails'}, None),
 }
 SEED_SETS = {'all': ['window', 'logo', 'overlay', 'songs', 'bible', 'service']}
 
@@ -1908,6 +1909,19 @@ def suite_app(release: bool = True) -> dict:
             if use['wakeups_per_s'] is not None:
                 metrics['app_video_wakeups_per_s'] = [use['wakeups_per_s'], 'per_s']
             ended(app, 'the video launch')
+            # The same song in the grid view: its thumbnails and NEXT show stills, only the LIVE preview plays.
+            app = App.start(dir, seed='display,songs,video,grid', exe=exe, front=True)
+            app.send('output', wait={'outputs_open': 1})
+            app.send('song/Amazing Grace', 'next')
+            time.sleep(SETTLE_S)
+            before = app.state()
+            use = idle(app, VIDEO_S)
+            renders = counted(before, app.state())
+            notes.append(f'video background, grid view: {use} renders {renders}')
+            metrics['app_grid_video_cpu_pct'] = [use['cpu_pct'], 'pct']
+            for view in ('center', 'preview'):
+                metrics[f'app_grid_video_{view}_renders_per_s'] = [round(renders[view] / use['seconds'], 1), 'per_s']
+            ended(app, 'the grid video launch')
         shutil.rmtree(dir, ignore_errors=True)
     except QaError as e:
         return {'metrics': {}, 'failures': [f'app could not be measured: {e}'], 'log': short(log)}
