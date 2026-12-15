@@ -1083,7 +1083,9 @@ def s_video_background(t: Run) -> None:
 def s_cued_unseen(t: Run) -> None:
     """The slide Go shows next is laid out on the output ahead, unseen (`output::cue`, docs/agents/rendering.md): the
     output with a slide cued is pixel for pixel the output with nothing cued, and differs once the cued slide is
-    live. macOS only (`sips`); elsewhere nothing is checked. In front, so the operator's preview sets the cue."""
+    live. And nothing is laid out while a slide comes in: the preview draws once for it, and again for the slide after
+    NEXT only past the transition, and only if it never drew that one. macOS only (`sips`); elsewhere nothing is
+    checked. In front, so the operator's preview sets the cue."""
     if sys.platform != 'darwin':
         return
     app = t.start('window', front=True)
@@ -1091,11 +1093,13 @@ def s_cued_unseen(t: Run) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     (folder / 'Cue None.txt').write_text(f'Cue None\n\n[Verse 1]\n{VERSE[0]}\n', encoding='utf-8')
     (folder / 'Cue One.txt').write_text(f'Cue One\n\n[Verse 1]\n{VERSE[0]}\n\n[Verse 2]\nMMMM WWWW\n', encoding='utf-8')
-    t.do(f'import/{folder}', wait={'songs': 2})
+    verses = '\n\n'.join(f'[Verse {n}]\nLine {n} of its own' for n in range(1, 5))
+    (folder / 'Cue Long.txt').write_text(f'Cue Long\n\n{verses}\n', encoding='utf-8')
+    t.do(f'import/{folder}', wait={'songs': 3})
     t.do('output', wait={'outputs_open': 1})
 
     def pixels(name: str) -> bytes:
-        time.sleep(1.5)  # past the fade and the frame after it that lays the cue out
+        time.sleep(1.5)  # past the 0.4 s fade and the beat after it, when the cue is laid out
         png, _ = app.shot('output', out=HOME / 'shots' / f'{name}.png', full=True)
         bmp = png.with_suffix('.bmp')
         run(['sips', '-s', 'format', 'bmp', str(png), '--out', str(bmp)])
@@ -1109,6 +1113,23 @@ def s_cued_unseen(t: Run) -> None:
     t.check(alone == cued, 'the output with a slide cued differs from the output with nothing cued: the cue shows')
     t.do('next', text='MMMM WWWW', live_ix=1)
     t.check(pixels('cued-live') != alone, 'the grab does not see the slide text, so the check above proves nothing')
+
+    t.do('song/Cue Long', 'next', live_ix=0)
+    time.sleep(1.5)
+    before, start = app.state(), time.monotonic()
+    t.do('next', live_ix=1)
+    time.sleep(0.2)
+    drawn = counted(before, app.state())
+    if time.monotonic() - start < 0.4:  # a slow machine may be past the fade by now
+        t.check(drawn['preview'] == 1, f'the preview drew something more than the new slide in its fade: {drawn}')
+    time.sleep(1.5)
+    after = app.state()
+    drawn = counted(before, after)
+    t.check(drawn['preview'] == 2, f'the slide after NEXT was not laid out once, past the fade: {drawn}')
+    t.do('previous', live_ix=0)
+    time.sleep(1.5)
+    drawn = counted(after, app.state())
+    t.check(drawn['preview'] == 1, f'the preview drew again for a slide it had drawn before: {drawn}')
 
 
 def s_video_under_media(t: Run) -> None:

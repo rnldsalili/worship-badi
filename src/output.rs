@@ -93,7 +93,7 @@ struct Parts {
 impl Parts {
     fn new(cx: &mut Context<OutputView>) -> Self {
         let view = cx.weak_entity();
-        let mut part = |kind| cx.new(|_| Part { kind, view: view.clone(), drawn: None });
+        let mut part = |kind| cx.new(|_| Part { kind, view: view.clone() });
         let (text, message, captions) = (part(PartKind::Text), part(PartKind::Message), part(PartKind::Captions));
         let parts = Self { text, message, captions };
         // A new cue is laid out unseen (`Part::render`), so Go finds its lines shaped and its glyphs drawn.
@@ -106,29 +106,46 @@ impl Parts {
 struct Part {
     kind: PartKind,
     view: WeakEntity<OutputView>,
-    /// The text part's slide as it drew it last: the cue is laid out only once that is on screen.
-    drawn: Option<SharedString>,
 }
 
-/// What Go shows next (`cue`): as the operator's NEXT shows it, and through each output's look.
-struct Cued {
-    next: Option<Live>,
-    /// By the `Live` entity that feeds the output (`OutputView::feed`).
-    outputs: Vec<(EntityId, Live)>,
+/// What Go shows next on one output, through its look (`cue`).
+#[derive(PartialEq)]
+pub struct Cue {
+    /// The `Live` entity that feeds the output (`OutputView::feed`).
+    feed: EntityId,
+    /// What was up on that output when the cue was made (`standing`). Once another slide is up the cue is an old one,
+    /// so it is not laid out in that slide's first frame, its transition or its last frame.
+    over: SharedString,
+    next: Live,
 }
+
+impl Cue {
+    pub fn new(feed: &Entity<Live>, next: Live, cx: &App) -> Self {
+        Self { feed: feed.entity_id(), over: standing(feed.read(cx)), next }
+    }
+
+    /// Whether the output fed by `feed` has this to lay out while `shown` is up, at rest.
+    fn fits(&self, feed: EntityId, shown: &Live) -> bool {
+        self.feed == feed && self.over == standing(shown) && self.next.text != shown.text
+    }
+}
+
+/// The text of `live`, but not a countdown's: each tick would make the cue an old one.
+fn standing(live: &Live) -> SharedString {
+    if live.countdown.is_some() { SharedString::default() } else { live.text.clone() }
+}
+
+struct Cued(Vec<Cue>);
 
 impl Global for Cued {}
 
-/// `next` is what Go shows next (None: nothing); `outputs` makes it as each output draws it, by the `Live` entity
-/// feeding that output. Each output lays that text out unseen once it is at rest, so the first frame of Go finds
-/// its lines shaped and its glyphs drawn instead of making them, which cost a slide never shown before 5 to 15 ms.
-pub fn cue(next: Option<&Live>, outputs: impl FnOnce(&Live, &App) -> Vec<(EntityId, Live)>, cx: &mut App) {
-    // The outputs too: one opened, or given another look, after the cue was set is laid out for as well.
-    let outputs = next.map_or_else(Vec::new, |next| outputs(next, cx));
-    if cx.try_global::<Cued>().map_or(next.is_none(), |c| c.next.as_ref() == next && c.outputs == outputs) {
-        return;
+/// Each output lays its cue's text out unseen, so the first frame of Go finds its lines shaped and its glyphs drawn
+/// instead of making them, which cost a slide never shown before 5 to 15 ms. Called while nothing moves
+/// (`Operator::look_ahead`): the layout costs the output a frame.
+pub fn cue(cues: Vec<Cue>, cx: &mut App) {
+    if cx.try_global::<Cued>().map_or(!cues.is_empty(), |c| c.0 != cues) {
+        cx.set_global(Cued(cues));
     }
-    cx.set_global(Cued { next: next.cloned(), outputs });
 }
 
 #[derive(Clone, Copy)]
@@ -446,7 +463,7 @@ fn line_progress(t: f32, line: usize, lines: usize) -> f32 {
 /// leaves the text alone: the message fades on its own. An edit to the theme on screen (the same
 /// theme, the same slide: Settings → Themes) repaints at once, rather than fading at every step
 /// of a slider.
-fn fades(old: &Live, new: &Live) -> (bool, bool) {
+pub fn fades(old: &Live, new: &Live) -> (bool, bool) {
     let edited = old.theme.id == new.theme.id
         && old.theme != new.theme
         && (Live { theme: new.theme.clone(), black: new.black, layers: new.layers.clone(), ..old.clone() }) == *new;
@@ -694,16 +711,9 @@ impl Render for Part {
                 }
                 let new = this.arrival(cx.reduce_motion());
                 let at_rest = this.arriving.is_none() && this.leaving.is_empty();
-                let settled = self.drawn.as_ref() == Some(&this.shown.text);
-                if !settled {
-                    // One more frame lays out the cue once this slide is up (with a fade, the fade's last).
-                    self.drawn = Some(this.shown.text.clone());
-                    window.request_animation_frame();
-                }
-                // Not in the frame that brings a slide in: that one is to be quick.
-                let cued = cx.try_global::<Cued>().and_then(|c| c.outputs.iter().find(|(feed, _)| *feed == this.feed));
-                let warm = cued.map(|(_, c)| c).filter(|c| at_rest && settled && c.text != this.shown.text);
-                root.children(warm.map(|c| layer(render_text_at(c, size, window, Moment::REST)).opacity(0.)))
+                let cued = cx.try_global::<Cued>().filter(|_| at_rest);
+                let cue = cued.and_then(|c| c.0.iter().find(|c| c.fits(this.feed, &this.shown)));
+                root.children(cue.map(|c| layer(render_text_at(&c.next, size, window, Moment::REST)).opacity(0.)))
                     .children(this.leaving.iter().map(|l| {
                         let moment = Moment { gone: progress(l.start, l.length), ..l.moment };
                         layer(render_text_at(&l.live, size, window, moment))
@@ -1427,8 +1437,8 @@ pub fn render_test_pattern(size: Size<Pixels>) -> Div {
 #[cfg(test)]
 mod tests {
     use super::{
-        Live, Moment, Motion, OutputView, Pose, effect_copies, faded_copy, fades, fit_font, footer_room, fraction, holds,
-        line_progress, media_change, motion, plain_text, sound, transition, videos,
+        Cue, Live, Moment, Motion, OutputView, Pose, effect_copies, faded_copy, fades, fit_font, footer_room, fraction,
+        holds, line_progress, media_change, motion, plain_text, sound, standing, transition, videos,
     };
     use crate::theme::{Background, Outline, Shadow, Theme, TransitionStyle};
     use std::sync::Arc;
@@ -1452,6 +1462,21 @@ mod tests {
         let rows = (150.0 * size / 1440.0).ceil() + (120.0 * size / 1440.0).ceil() * 0.8;
         assert!(rows * size * 1.2 <= 900.0);
         assert_eq!(plain_text("one\n\u{1f}uno"), "one\nuno");
+    }
+
+    #[test]
+    fn a_cue_is_laid_out_only_over_the_slide_it_was_made_for() {
+        let feed = gpui_kit::EntityId::from(1);
+        let slide = |text: &str| Live { text: text.into(), ..Live::default() };
+        let cue = Cue { feed, over: standing(&slide("one")), next: slide("two") };
+        assert!(cue.fits(feed, &slide("one")));
+        // Another output's; the cued slide itself; a slide gone to instead, before its own cue is made.
+        assert!(!cue.fits(gpui_kit::EntityId::from(2), &slide("one")));
+        assert!(!cue.fits(feed, &slide("two")) && !cue.fits(feed, &slide("three")));
+        // A countdown's ticks leave its cue standing.
+        let tick = |text: &str| Live { countdown: Some(std::time::Instant::now()), ..slide(text) };
+        let cue = Cue { feed, over: standing(&tick("0:10")), next: slide("two") };
+        assert!(cue.fits(feed, &tick("0:09")));
     }
 
     #[test]
