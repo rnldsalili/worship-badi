@@ -231,7 +231,7 @@ pub struct Db {
 
 /// The `user_version` this version leaves a library at: 1, plus one per migration. A library at a
 /// higher one was saved by a newer version and is refused (`NewerLibrary`).
-pub const SCHEMA_VERSION: i32 = 3;
+pub const SCHEMA_VERSION: i32 = 4;
 
 /// The library's schema is newer than `SCHEMA_VERSION`: opening it is refused before anything is written.
 #[derive(Debug)]
@@ -384,8 +384,15 @@ INSERT INTO verses_fts (rowid, text)
 PRAGMA user_version = 3;
 ";
 
+/// The song list's order as an index that holds what a list row shows (`HEAD_COLUMNS`): a blank search, every song
+/// by title, reads it in order and neither sorts nor reads a song's row (lyrics and all).
+const MIGRATE_V4: &str = "
+CREATE INDEX songs_by_title ON songs (title COLLATE NOCASE, id, author, key, tags);
+PRAGMA user_version = 4;
+";
+
 /// The migrations after `SCHEMA_V1`, in order: (the `user_version` each leaves, its SQL).
-const MIGRATIONS: [(i32, &str); 2] = [(2, MIGRATE_V2), (3, MIGRATE_V3)];
+const MIGRATIONS: [(i32, &str); 3] = [(2, MIGRATE_V2), (3, MIGRATE_V3), (4, MIGRATE_V4)];
 
 /// A verse's `verses_fts` rowid, from a `verses` row: its Bible in the top 33 bits, then 10 bits each for book,
 /// chapter and verse, so one Bible's rows are one rowid range (`verse_rowids`) in Bible order. Not wider: FTS5 finds
@@ -822,9 +829,9 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Every song tag once (first spelling wins, case ignored), sorted.
+    /// Every song tag once (the oldest song's spelling wins, case ignored), sorted.
     pub fn song_tags(&self) -> Result<Vec<String>> {
-        let mut stmt = self.conn.prepare("SELECT tags FROM songs WHERE tags != ''")?;
+        let mut stmt = self.conn.prepare("SELECT tags FROM songs WHERE tags != '' ORDER BY id")?;
         let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
         let (mut tags, mut seen) = (Vec::new(), std::collections::HashSet::new());
         for row in rows {
@@ -2768,6 +2775,17 @@ mod tests {
             let db = Db::open(&path)?;
             assert_eq!(titles(db.search_songs("grace")?), ["Amazing Grace"]);
         }
+        Ok(())
+    }
+
+    /// The blank search reads `songs_by_title` alone: a column added to `HEAD_COLUMNS` and not to the index (a new
+    /// migration) brings back the sort and the read of every song's row.
+    #[test]
+    fn the_blank_song_search_reads_only_its_index() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let sql = format!("EXPLAIN QUERY PLAN SELECT {HEAD_COLUMNS} FROM songs ORDER BY title COLLATE NOCASE, id LIMIT 9");
+        let plan: Vec<String> = db.conn.prepare(&sql)?.query_map([], |r| r.get(3))?.collect::<rusqlite::Result<_>>()?;
+        assert_eq!(plan, ["SCAN songs USING COVERING INDEX songs_by_title"]);
         Ok(())
     }
 

@@ -1028,7 +1028,8 @@ fn migrated_bibles_search_as_before() {
     // What is left, imported once: its index has no row of a replaced or deleted Bible.
     let once = Db::open(&dir.0.join("once.db")).unwrap();
     once.import_bible(&changed).unwrap();
-    for version in 1..crate::db::SCHEMA_VERSION {
+    // The versions whose verse index `import_bible_before_v3` can write: migration 3 is the one that changed it.
+    for version in 1..3 {
         let path = dir.0.join(format!("v{version}.db"));
         let old = Db::open_at_version(&path, version).unwrap();
         assert_eq!(import_bible_before_v3(&old, &BIBLE), first);
