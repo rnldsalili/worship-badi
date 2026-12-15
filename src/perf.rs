@@ -549,13 +549,13 @@ fn perf_migrate() {
     };
     let db = Db::open_at_version(&old, 1).unwrap();
     db.add_songs(&SONGS).unwrap();
-    import_bible_before_v3(&db, &BIBLE);
+    import_bible_before_v2(&db, &BIBLE);
     size("library_bytes_v1_3000_1_bible", library_bytes(&db, &dir.0));
     copy(&dir.0.join("one").join("library.db"));
     let one = Db::open(&dir.0.join("one").join("library.db")).unwrap();
     size("library_bytes_3000_1_bible", library_bytes(&one, &dir.0));
     for n in 2..=5 {
-        import_bible_before_v3(&db, &ParsedBible { name: format!("Bible {n}"), ..BIBLE.clone() });
+        import_bible_before_v2(&db, &ParsedBible { name: format!("Bible {n}"), ..BIBLE.clone() });
         if n == 3 {
             size("library_bytes_v1_3000_3_bibles", library_bytes(&db, &dir.0));
             copy(&dir.0.join("three").join("library.db"));
@@ -936,8 +936,8 @@ fn songs_work_out_as_before() {
     }
 }
 
-/// `import_bible` as it was up to schema version 2, for a library left at one of those.
-fn import_bible_before_v3(db: &Db, bible: &ParsedBible) -> i64 {
+/// `import_bible` as it was at schema version 1, for a library left there.
+fn import_bible_before_v2(db: &Db, bible: &ParsedBible) -> i64 {
     let tx = db.conn().unchecked_transaction().unwrap();
     let old: Option<i64> = tx.query_row("SELECT id FROM bibles WHERE name = ?1", [&bible.name], |r| r.get(0)).ok();
     if let Some(old) = old {
@@ -965,9 +965,9 @@ fn import_bible_before_v3(db: &Db, bible: &ParsedBible) -> i64 {
     id
 }
 
-/// The verse search's first version, one sorted query on the index up to schema version 2: the exact phrase first,
+/// The verse search's first version, one sorted query on the index at schema version 1: the exact phrase first,
 /// then Bible order, the limit applied last.
-fn search_verses_before_v3(db: &Db, bible: i64, query: &str, limit: usize) -> Vec<bible::Verse> {
+fn search_verses_before_v2(db: &Db, bible: i64, query: &str, limit: usize) -> Vec<bible::Verse> {
     let Some(words) = crate::db::fts_prefix_query(query) else { return vec![] };
     let phrase = format!("\"{}\"", query.split_whitespace().collect::<Vec<_>>().join(" ").replace('"', "\"\""));
     let mut stmt = db
@@ -1028,16 +1028,16 @@ fn migrated_bibles_search_as_before() {
     // What is left, imported once: its index has no row of a replaced or deleted Bible.
     let once = Db::open(&dir.0.join("once.db")).unwrap();
     once.import_bible(&changed).unwrap();
-    // The versions whose verse index `import_bible_before_v3` can write: migration 3 is the one that changed it.
-    for version in 1..3 {
+    // The one version whose verse index `import_bible_before_v2` can write: migration 2 changed it.
+    for version in 1..2 {
         let path = dir.0.join(format!("v{version}.db"));
         let old = Db::open_at_version(&path, version).unwrap();
-        assert_eq!(import_bible_before_v3(&old, &BIBLE), first);
+        assert_eq!(import_bible_before_v2(&old, &BIBLE), first);
         old.conn().pragma_update(None, "reverse_unordered_selects", true).unwrap();
-        assert_eq!(import_bible_before_v3(&old, &backwards), second);
+        assert_eq!(import_bible_before_v2(&old, &backwards), second);
         old.conn().pragma_update(None, "reverse_unordered_selects", false).unwrap();
         let before: Vec<Vec<Vec<bible::Verse>>> = [first, second]
-            .map(|bible| VERSE_QUERIES.iter().map(|&(q, limit)| search_verses_before_v3(&old, bible, q, limit)).collect())
+            .map(|bible| VERSE_QUERIES.iter().map(|&(q, limit)| search_verses_before_v2(&old, bible, q, limit)).collect())
             .into();
         assert!(before[1][0].len() == 200 && before[1][4].len() > 200 && before[1][6].len() == 6);
         let content = library_content(&old);

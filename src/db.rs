@@ -231,7 +231,7 @@ pub struct Db {
 
 /// The `user_version` this version leaves a library at: 1, plus one per migration. A library at a
 /// higher one was saved by a newer version and is refused (`NewerLibrary`).
-pub const SCHEMA_VERSION: i32 = 4;
+pub const SCHEMA_VERSION: i32 = 2;
 
 /// The library's schema is newer than `SCHEMA_VERSION`: opening it is refused before anything is written.
 #[derive(Debug)]
@@ -351,11 +351,18 @@ CREATE VIRTUAL TABLE verses_fts USING fts5(
 PRAGMA user_version = 1;
 ";
 
-/// The song index without its own copy of the text: search reads only its rowids (song ids), and `index_song` deletes
-/// by rowid (`contentless_delete`). Prefix indexes for one and two letters, the search box's first keystrokes, where a
-/// prefix query otherwise merges every word starting with them. Its tokens are copied from the old index, so it finds
-/// exactly what that found. Only rows of songs that exist: a row left over in a damaged index would sit under the next
-/// new song's id, and `index_song` does not delete before indexing a new song.
+/// Both search indexes rebuilt and the song list's index added, in one step (the versions between were never in a
+/// release).
+/// - The song index without its own copy of the text: search reads only its rowids (song ids), and `index_song`
+///   deletes by rowid (`contentless_delete`). Prefix indexes for one and two letters, the search box's first
+///   keystrokes, where a prefix query otherwise merges every word starting with them. Its tokens are copied from the
+///   old index, so it finds exactly what that found. Only rows of songs that exist: a row left over in a damaged
+///   index would sit under the next new song's id, and `index_song` does not delete before indexing a new song.
+/// - The verse index without its own copy of the text (search reads it from `verses`) and without per-verse sizes
+///   (nothing ranks by them), its rowid the verse's reference (`VERSE_ROWID`, `VERSE_INDEXED`, spelled out here
+///   because a shipped migration never changes), so a Bible's rows are one rowid range in Bible order.
+/// - `songs_by_title`, the song list's order as an index that holds what a list row shows (`HEAD_COLUMNS`): a blank
+///   search, every song by title, reads it in order and neither sorts nor reads a song's row (lyrics and all).
 const MIGRATE_V2: &str = "
 ALTER TABLE songs_fts RENAME TO songs_fts_v1;
 CREATE VIRTUAL TABLE songs_fts USING fts5(
@@ -366,13 +373,6 @@ INSERT INTO songs_fts (rowid, title, alt_title, author, tags, songbook_number, l
     SELECT rowid, title, alt_title, author, tags, songbook_number, lyrics FROM songs_fts_v1
     WHERE rowid IN (SELECT id FROM songs);
 DROP TABLE songs_fts_v1;
-PRAGMA user_version = 2;
-";
-
-/// The verse index without its own copy of the text (search reads it from `verses`) and without per-verse sizes
-/// (nothing ranks by them), its rowid the verse's reference (`VERSE_ROWID`, `VERSE_INDEXED`, spelled out here
-/// because a shipped migration never changes), so a Bible's rows are one rowid range in Bible order.
-const MIGRATE_V3: &str = "
 DROP TABLE verses_fts;
 CREATE VIRTUAL TABLE verses_fts USING fts5(
     text, content = '', columnsize = 0, tokenize = 'unicode61 remove_diacritics 2'
@@ -381,18 +381,12 @@ INSERT INTO verses_fts (rowid, text)
     SELECT (bible_id << 30) | (book << 20) | (chapter << 10) | verse, text FROM verses
     WHERE bible_id < 8589934592 AND book < 1024 AND chapter < 1024 AND verse < 1024
     ORDER BY bible_id, book, chapter, verse;
-PRAGMA user_version = 3;
-";
-
-/// The song list's order as an index that holds what a list row shows (`HEAD_COLUMNS`): a blank search, every song
-/// by title, reads it in order and neither sorts nor reads a song's row (lyrics and all).
-const MIGRATE_V4: &str = "
 CREATE INDEX songs_by_title ON songs (title COLLATE NOCASE, id, author, key, tags);
-PRAGMA user_version = 4;
+PRAGMA user_version = 2;
 ";
 
 /// The migrations after `SCHEMA_V1`, in order: (the `user_version` each leaves, its SQL).
-const MIGRATIONS: [(i32, &str); 3] = [(2, MIGRATE_V2), (3, MIGRATE_V3), (4, MIGRATE_V4)];
+const MIGRATIONS: [(i32, &str); 1] = [(2, MIGRATE_V2)];
 
 /// A verse's `verses_fts` rowid, from a `verses` row: its Bible in the top 33 bits, then 10 bits each for book,
 /// chapter and verse, so one Bible's rows are one rowid range (`verse_rowids`) in Bible order. Not wider: FTS5 finds
