@@ -123,10 +123,11 @@ impl Global for Cued {}
 /// feeding that output. Each output lays that text out unseen once it is at rest, so the first frame of Go finds
 /// its lines shaped and its glyphs drawn instead of making them, which cost a slide never shown before 5 to 15 ms.
 pub fn cue(next: Option<&Live>, outputs: impl FnOnce(&Live, &App) -> Vec<(EntityId, Live)>, cx: &mut App) {
-    if cx.try_global::<Cued>().map_or(next.is_none(), |c| c.next.as_ref() == next) {
+    // The outputs too: one opened, or given another look, after the cue was set is laid out for as well.
+    let outputs = next.map_or_else(Vec::new, |next| outputs(next, cx));
+    if cx.try_global::<Cued>().map_or(next.is_none(), |c| c.next.as_ref() == next && c.outputs == outputs) {
         return;
     }
-    let outputs = next.map_or_else(Vec::new, |next| outputs(next, cx));
     cx.set_global(Cued { next: next.cloned(), outputs });
 }
 

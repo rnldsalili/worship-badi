@@ -1080,6 +1080,37 @@ def s_video_background(t: Run) -> None:
     playing(t, 'the video background back after Clear background')
 
 
+def s_cued_unseen(t: Run) -> None:
+    """The slide Go shows next is laid out on the output ahead, unseen (`output::cue`, docs/agents/rendering.md): the
+    output with a slide cued is pixel for pixel the output with nothing cued, and differs once the cued slide is
+    live. macOS only (`sips`); elsewhere nothing is checked. In front, so the operator's preview sets the cue."""
+    if sys.platform != 'darwin':
+        return
+    app = t.start('window', front=True)
+    folder = app.dir / 'seed' / 'cued'
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / 'Cue None.txt').write_text(f'Cue None\n\n[Verse 1]\n{VERSE[0]}\n', encoding='utf-8')
+    (folder / 'Cue One.txt').write_text(f'Cue One\n\n[Verse 1]\n{VERSE[0]}\n\n[Verse 2]\nMMMM WWWW\n', encoding='utf-8')
+    t.do(f'import/{folder}', wait={'songs': 2})
+    t.do('output', wait={'outputs_open': 1})
+
+    def pixels(name: str) -> bytes:
+        time.sleep(1.5)  # past the fade and the frame after it that lays the cue out
+        png, _ = app.shot('output', out=HOME / 'shots' / f'{name}.png', full=True)
+        bmp = png.with_suffix('.bmp')
+        run(['sips', '-s', 'format', 'bmp', str(png), '--out', str(bmp)])
+        data = bmp.read_bytes()
+        return data[int.from_bytes(data[10:14], 'little'):]
+
+    t.do('song/Cue None', 'next', text=VERSE[0], live_ix=0, cue_ix=None)
+    alone = pixels('cued-none')
+    t.do('song/Cue One', 'next', text=VERSE[0], live_ix=0)
+    cued = pixels('cued-one')
+    t.check(alone == cued, 'the output with a slide cued differs from the output with nothing cued: the cue shows')
+    t.do('next', text='MMMM WWWW', live_ix=1)
+    t.check(pixels('cued-live') != alone, 'the grab does not see the slide text, so the check above proves nothing')
+
+
 def s_video_under_media(t: Run) -> None:
     """A lobby output (its look shows no media) keeps playing the video background while a picture is live on
     another output (QA Second, under it), which only keeps the player: it must not pause it between its own draws (`Hold`)."""
@@ -1845,7 +1876,7 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,

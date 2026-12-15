@@ -278,8 +278,9 @@ pub struct Operator {
     panes: Panes,
     /// `output_aspect`, until the displays or the prefs change.
     aspect: Cell<Option<f32>>,
-    /// The live slide's text as the preview drew it last, and the slide after NEXT it laid out unseen.
-    preview_live: Cell<Option<SharedString>>,
+    /// The live slide's text as the preview drew it last and when it first did, and the slide after NEXT it laid out
+    /// unseen.
+    preview_live: Cell<Option<(SharedString, Instant)>>,
     preview_warmed: Cell<Option<SharedString>>,
     /// The prefs the slides were built with that change what they say: lines per slide and the CCLI licence.
     slides_built_with: (usize, String),
@@ -1585,15 +1586,21 @@ impl Operator {
         // The slide after NEXT, its text laid out unseen once: Next makes it NEXT, drawn in the key's own frame, and
         // then finds its lines shaped and its glyphs drawn. Not in the frame a slide goes live in, nor in the next
         // ones the output's frames wait behind: a moment later.
-        let settled = self.preview_live.replace(Some(live.text.clone())).as_ref() == Some(&live.text);
-        if !settled {
-            let pane = self.panes.preview.downgrade();
-            cx.spawn(async move |_, cx| {
-                cx.background_executor().timer(WARM_AFTER).await;
-                _ = pane.update(cx, |_, cx| cx.notify());
-            })
-            .detach();
-        }
+        // By the clock, not by the next draw: a video background or a readout redraws this pane within the fade.
+        let since = match self.preview_live.take() {
+            Some((text, since)) if text == live.text => since,
+            _ => {
+                let pane = self.panes.preview.downgrade();
+                cx.spawn(async move |_, cx| {
+                    cx.background_executor().timer(WARM_AFTER).await;
+                    _ = pane.update(cx, |_, cx| cx.notify());
+                })
+                .detach();
+                Instant::now()
+            }
+        };
+        self.preview_live.set(Some((live.text.clone(), since)));
+        let settled = since.elapsed() >= WARM_AFTER;
         let after = match next_target(self.cue, self.live_ix, self.cleared, self.at_item_end(), self.item_at(1)) {
             Next::Slide(ix) if settled => self.slide_live(ix + 1),
             _ => None,
