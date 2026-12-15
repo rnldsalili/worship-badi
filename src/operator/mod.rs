@@ -25,7 +25,7 @@ pub(crate) use shortcuts::{binding, key_label, secondary_label};
 use crate::bible::{Book, Verse};
 use crate::db::{Db, Item, Song, SongHead};
 use crate::library::{Library, Prefs};
-use crate::output::{Live, Motion, plain_text, render_slide, render_slide_as, render_text};
+use crate::output::{self, Live, Motion, plain_text, render_slide, render_slide_as, render_text};
 use crate::outputs;
 use crate::settings::{self, Section};
 use crate::song::{SectionKind, section_kind};
@@ -46,11 +46,11 @@ use gpui_kit::component::resizable::ResizableState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 actions!(
     operator,
@@ -278,10 +278,11 @@ pub struct Operator {
     panes: Panes,
     /// `output_aspect`, until the displays or the prefs change.
     aspect: Cell<Option<f32>>,
-    /// The live slide's text as the preview drew it last and when it first did, and the slide after NEXT it laid out
-    /// unseen.
-    preview_live: Cell<Option<(SharedString, Instant)>>,
-    preview_warmed: Cell<Option<SharedString>>,
+    /// What was live when the preview last drew, and the wait for it to be up on every output (`look_ahead`).
+    preview_live: Option<Live>,
+    coming_in: Option<Task<()>>,
+    /// The slides the preview laid out last, by text and theme: their lines and glyphs need no laying out ahead.
+    preview_drew: VecDeque<(SharedString, Arc<Theme>)>,
     /// The prefs the slides were built with that change what they say: lines per slide and the CCLI licence.
     slides_built_with: (usize, String),
     /// A query-only second connection to the library file for searches off the main thread
@@ -442,8 +443,9 @@ impl Operator {
             pane_sizes: cx.new(|_| ResizableState::default()),
             panes,
             aspect: Cell::default(),
-            preview_live: Cell::default(),
-            preview_warmed: Cell::default(),
+            preview_live: None,
+            coming_in: None,
+            preview_drew: VecDeque::new(),
             slides_built_with: Default::default(),
             reader: Default::default(),
             qa_slow_search: Default::default(),
@@ -1570,6 +1572,44 @@ impl Operator {
         aspect
     }
 
+    /// Starts the wait for `live` to be up, if it is a change that moves on an output: its whole transition and a
+    /// beat (with Cut, a beat). Another change within it starts it over, and the last one's never ends.
+    fn wait_for_transition(&mut self, live: &Live, cx: &mut Context<Self>) {
+        let old = self.preview_live.replace(live.clone());
+        if old.is_some_and(|old| output::fades(&old, live) == (false, false)) {
+            return;
+        }
+        let length = self.longest_transition(live, cx) + BEAT;
+        self.coming_in = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(length).await;
+            _ = this.update(cx, |this, cx| this.look_ahead(cx));
+        }));
+    }
+
+    /// Once the slide just shown is up: the outputs lay out what Go shows next (`output::cue`), and the preview the
+    /// slide after it, unless it has drawn that one before. Not sooner: a frame of either within a transition makes
+    /// the transition's own frames late, and one in the key's own draw makes the key slower.
+    fn look_ahead(&mut self, cx: &mut Context<Self>) {
+        self.coming_in = None;
+        let next = self.next_slide(cx).map(|(next, _)| next);
+        self.cue_outputs(next.as_ref(), cx);
+        if self.slide_after_next().is_some_and(|after| !self.preview_has_drawn(&after)) {
+            self.panes.preview.update(cx, |_, cx| cx.notify());
+        }
+    }
+
+    /// The slide Next makes NEXT, if NEXT is a slide of the loaded item.
+    fn slide_after_next(&self) -> Option<Live> {
+        match next_target(self.cue, self.live_ix, self.cleared, self.at_item_end(), self.item_at(1)) {
+            Next::Slide(ix) => self.slide_live(ix + 1),
+            Next::Item(_) => None,
+        }
+    }
+
+    fn preview_has_drawn(&self, slide: &Live) -> bool {
+        self.preview_drew.iter().any(|(text, theme)| *text == slide.text && *theme == slide.theme)
+    }
+
     fn render_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let preview = size(px(320.), px(320. / self.output_aspect(cx)));
         let live = self.live.read(cx).clone();
@@ -1579,33 +1619,25 @@ impl Operator {
         // What Go shows next (a cue, a loaded item's first slide, the next item's): its picture is
         // decoded for the outputs now, so it goes up sharp in the first frame.
         crate::media::warm(next.media.as_deref(), cx);
-        self.cue_outputs((!nothing_next).then_some(&next), cx);
+        self.wait_for_transition(&live, cx);
+        let settled = self.coming_in.is_none();
+        if settled {
+            self.cue_outputs((!nothing_next).then_some(&next), cx);
+        }
         let open = self.output_open(cx);
         let live_slide = render_slide_as(&live, preview, Motion::Preview, window, cx);
         let next_slide = render_slide_as(&next, preview, Motion::Next, window, cx);
         // The slide after NEXT, its text laid out unseen once: Next makes it NEXT, drawn in the key's own frame, and
-        // then finds its lines shaped and its glyphs drawn. Not in the frame a slide goes live in, nor in the next
-        // ones the output's frames wait behind: a moment later.
-        // By the clock, not by the next draw: a video background or a readout redraws this pane within the fade.
-        let since = match self.preview_live.take() {
-            Some((text, since)) if text == live.text => since,
-            _ => {
-                let pane = self.panes.preview.downgrade();
-                cx.spawn(async move |_, cx| {
-                    cx.background_executor().timer(WARM_AFTER).await;
-                    _ = pane.update(cx, |_, cx| cx.notify());
-                })
-                .detach();
-                Instant::now()
+        // then finds its lines shaped and its glyphs drawn.
+        let after = self.slide_after_next().filter(|a| settled && !self.preview_has_drawn(a));
+        for slide in [&live, &next].into_iter().chain(&after) {
+            if !self.preview_has_drawn(slide) {
+                self.preview_drew.push_back((slide.text.clone(), slide.theme.clone()));
             }
-        };
-        self.preview_live.set(Some((live.text.clone(), since)));
-        let settled = since.elapsed() >= WARM_AFTER;
-        let after = match next_target(self.cue, self.live_ix, self.cleared, self.at_item_end(), self.item_at(1)) {
-            Next::Slide(ix) if settled => self.slide_live(ix + 1),
-            _ => None,
-        };
-        let after = after.filter(|a| self.preview_warmed.replace(Some(a.text.clone())).as_ref() != Some(&a.text));
+        }
+        while self.preview_drew.len() > PREVIEW_DREW {
+            self.preview_drew.pop_front();
+        }
         let (media_times, audio) = (self.render_media_times(cx), self.render_audio(cx));
         let frame = |el: Div, highlight: Option<Hsla>| {
             div()
@@ -1823,8 +1855,11 @@ enum PaneKind {
     Preview,
 }
 
-/// How long after a slide goes live the preview lays out the slide after NEXT (`render_preview`).
-const WARM_AFTER: std::time::Duration = std::time::Duration::from_millis(100);
+/// Past a transition's length before anything is laid out ahead (`Operator::look_ahead`): an output starts its
+/// transition a frame or two after the key, and draws a last frame when it is over.
+const BEAT: Duration = Duration::from_millis(100);
+/// How many slides `preview_drew` keeps: GPUI holds the last 16,384 glyphs it shaped, a hundred slides or so.
+const PREVIEW_DREW: usize = 64;
 
 struct Panes {
     toolbar: Entity<Pane>,

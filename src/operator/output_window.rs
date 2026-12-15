@@ -3,7 +3,7 @@
 //! projector power cycling mid-service). The stage display (stage.rs) opens its window the same way.
 use super::{Operator, ToggleOutput};
 use crate::library::Prefs;
-use crate::output::{ByHand, Live, OutputView};
+use crate::output::{ByHand, Cue, Live, OutputView, transition};
 use crate::outputs::{self, Backdrop, Target};
 use gpui_kit::component::WindowExt;
 use gpui_kit::component::notification::Notification;
@@ -634,14 +634,23 @@ impl Operator {
         }
     }
 
-    /// `next`, what Go shows next, through each output's look as `feed_outputs` feeds it: laid out ahead (`cue`).
+    /// `next`, what Go shows next (None: nothing), through each output's look as `feed_outputs` feeds it: laid out
+    /// ahead (`output::cue`).
     pub(super) fn cue_outputs(&self, next: Option<&Live>, cx: &mut App) {
-        crate::output::cue(next, |next, cx| {
-            let prefs = self.prefs.read(cx);
-            let looks = prefs.all_looks();
+        let prefs = self.prefs.read(cx);
+        let looks = prefs.all_looks();
+        let cues = next.map_or_else(Vec::new, |next| {
             let looked = prefs.outputs.iter().map(|o| outputs::find(&looks, &o.look).apply(next, &prefs.themes));
-            self.outputs.iter().zip(looked).filter_map(|(w, live)| Some((w.live.as_ref()?.entity_id(), live))).collect()
-        }, cx);
+            let outputs = self.outputs.iter().zip(looked);
+            outputs.filter_map(|(w, next)| Some(Cue::new(w.live.as_ref()?, next, cx))).collect()
+        });
+        crate::output::cue(cues, cx);
+    }
+
+    /// How long `live`, just shown, takes to come in: in the preview's theme or an output's, whichever is slowest.
+    pub(super) fn longest_transition(&self, live: &Live, cx: &App) -> Duration {
+        let outputs = self.outputs.iter().filter_map(|w| Some(transition(&w.live.as_ref()?.read(cx).theme)));
+        outputs.fold(transition(&live.theme), Duration::max)
     }
 
     /// The names of the enabled outputs each display shows, or opens them on next, by index into
