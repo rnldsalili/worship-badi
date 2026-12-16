@@ -73,7 +73,8 @@ pub fn add(db: &Db) -> Result<(i64, bool)> {
     // The Bible first: without it the service's passage becomes a custom slide. One of that name stays as it is.
     let mut new = !db.bibles()?.iter().any(|b| b.1 == BIBLE_NAME);
     if new {
-        db.import_bible(&bible()?)?;
+        // Reading it takes a while: the church's own may have come in meanwhile.
+        new = db.add_bible(&bible()?)?.1;
     }
     let package = sample_service()?;
     db.in_transaction(|| {
@@ -119,6 +120,10 @@ fn plain_items(db: &Db, service: i64) -> Result<Vec<ServiceItem>> {
     Ok(db.service_items(service)?.into_iter().map(|item| ServiceItem { id: 0, ..item }).collect())
 }
 
+fn item_ids(db: &Db, service: i64) -> Result<Vec<i64>> {
+    Ok(db.service_items(service)?.iter().map(|item| item.id).collect())
+}
+
 /// What `remove` took.
 #[derive(Debug, Default, PartialEq)]
 pub struct Removed {
@@ -131,17 +136,20 @@ pub struct Removed {
 }
 
 /// Removes the sample service and the hymns `add` added, each only if it is as it was added, and a hymn only if no
-/// other service names it. `song` and `service` are being edited and stay. Hymns go to the deleted songs; the Bible
-/// stays.
-pub fn remove(db: &Db, song: Option<i64>, service: Option<i64>) -> Result<Removed> {
+/// other service names it. `song` and the service `service` or with item `item` are being edited and stay. Hymns go to
+/// the deleted songs; the Bible stays.
+pub fn remove(db: &Db, song: Option<i64>, service: Option<i64>, item: Option<i64>) -> Result<Removed> {
     db.in_transaction(|| {
         let mut added = Added::load(db)?;
         let mut removed = Removed::default();
         match db.services()?.into_iter().find(|s| s.0 == added.service) {
             Some((id, name, None, None))
-                if name == added.name && service != Some(id) && plain_items(db, id)? == added.items =>
+                if name == added.name
+                    && service != Some(id)
+                    && item_ids(db, id)?.iter().all(|id| item != Some(*id))
+                    && plain_items(db, id)? == added.items =>
             {
-                removed.items = db.service_items(id)?.iter().map(|item| item.id).collect();
+                removed.items = item_ids(db, id)?;
                 removed.service = true;
                 db.drop_service(id)?;
                 added.service = 0;
@@ -250,18 +258,18 @@ mod tests {
         assert_eq!((db.song_keys()?.len(), db.services()?.len(), db.bibles()?.len()), (17, 1, 1));
 
         let ids: Vec<i64> = db.songs(&db.song_keys()?.into_values().collect::<Vec<_>>())?.into_keys().collect();
-        let removed = remove(&db, None, None)?;
+        let removed = remove(&db, None, None, None)?;
         assert_eq!((removed.songs.len(), removed.items.len(), removed.service, removed.kept), (17, 7, true, false));
         assert!(titles(&db).is_empty() && db.services()?.is_empty() && !added(&db));
         assert_eq!((db.bibles()?, db.deleted_songs()?.len()), (bibles.clone(), 17), "the Bible stays");
-        assert_eq!(remove(&db, None, None)?, Removed::default());
+        assert_eq!(remove(&db, None, None, None)?, Removed::default());
 
         // Added again, the same songs come back, and none waits among the deleted ones to be restored beside its copy.
         db.delete_bible(bibles[0].0)?;
         assert!(add(&db)?.1);
         assert_eq!((db.song_keys()?.len(), db.deleted_songs()?.len(), db.bibles()?), (17, 0, bibles));
         assert!(ids.iter().all(|id| matches!(db.song(*id), Ok(Some(_)))));
-        assert_eq!(remove(&db, None, None)?.songs.len(), 17);
+        assert_eq!(remove(&db, None, None, None)?.songs.len(), 17);
         // The copies forgotten after 30 days: new ones.
         db.conn().execute("UPDATE deleted_songs SET day = '2020-01-01'", [])?;
         db.purge_deleted_songs()?;
@@ -288,7 +296,7 @@ mod tests {
         let words = db.verses(db.bibles()?[0].0, 43, 3)?;
         assert_eq!((words.len(), words[0].text.as_str()), (1, "The church's own words"), "their Bible is not replaced");
 
-        let removed = remove(&db, None, None)?;
+        let removed = remove(&db, None, None, None)?;
         assert!(removed.service && !removed.kept && removed.songs.len() == 16);
         assert_eq!(db.search_songs("")?.iter().map(|s| s.id).collect::<Vec<_>>(), [own, other]);
         assert_eq!((db.services()?.len(), db.services()?[0].0, db.service_items(service)?.len()), (1, service, 1));
@@ -320,7 +328,7 @@ mod tests {
 
         let stay = ["Amazing Grace", "Be Thou My Vision", "Blessed Assurance", "Come, Thou Fount", "Doxology",
             "Joy to the World", "Just As I Am", "Rock of Ages", "Silent Night"];
-        let removed = remove(&db, Some(open), None)?;
+        let removed = remove(&db, Some(open), None, None)?;
         assert!(removed.service && removed.kept && removed.songs.len() == 17 - stay.len());
         assert_eq!(titles(&db), stay);
         assert_eq!(db.services()?.len(), 1);
@@ -334,7 +342,7 @@ mod tests {
         assert!(sung(grace.id));
         // No longer used, nor open: those two go now, the others stay.
         db.delete_service(sunday)?;
-        remove(&db, None, None)?;
+        remove(&db, None, None, None)?;
         let gone = ["Blessed Assurance", "Come, Thou Fount"];
         assert_eq!(titles(&db), stay.into_iter().filter(|t| !gone.contains(t)).collect::<Vec<_>>());
         Ok(())
@@ -362,7 +370,7 @@ mod tests {
             let (db, service) = with_samples()?;
             change(&db, service)?;
             let before = db.service_items(service)?;
-            let removed = remove(&db, None, None)?;
+            let removed = remove(&db, None, None, None)?;
             assert!(!removed.service && removed.items.is_empty() && removed.kept && removed.songs.len() == 15);
             assert_eq!(db.service_items(service)?, before);
             assert_eq!(titles(&db), ["Amazing Grace", "Holy, Holy, Holy"]);
@@ -370,8 +378,10 @@ mod tests {
         // Saved again as it was, and its hymns only looked at: not a change.
         let (db, service) = with_samples()?;
         db.save_service_items(service, &db.service_items(service)?)?;
-        assert!(!remove(&db, None, Some(service))?.service, "while one of its items is being edited");
-        assert!(remove(&db, None, None)?.service);
+        assert!(!remove(&db, None, Some(service), None)?.service, "while one of its items is being edited");
+        let item = db.service_items(service)?[4].id;
+        assert!(!remove(&db, None, None, Some(item))?.service, "while another service is open");
+        assert!(remove(&db, None, None, None)?.service);
         Ok(())
     }
 
@@ -384,11 +394,11 @@ mod tests {
         let own = db.create_service("Sample service")?;
         db.save_service_items(own, &items)?;
         assert_eq!(own, service);
-        assert!(!remove(&db, None, None)?.service);
+        assert!(!remove(&db, None, None, None)?.service);
         assert_eq!((db.services()?.len(), titles(&db).len()), (1, 2));
         // A record that can't be read takes nothing.
         db.set_setting(SETTING, "{")?;
-        assert_eq!(remove(&db, None, None)?, Removed::default());
+        assert_eq!(remove(&db, None, None, None)?, Removed::default());
         Ok(())
     }
 }

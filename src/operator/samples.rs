@@ -19,7 +19,7 @@ pub fn adding_samples(cx: &App) -> bool {
 
 impl Operator {
     /// Adds the samples in the background and opens their service, with nothing loaded: the output doesn't change. While
-    /// a slide is up, the open service stays open.
+    /// a slide is up or something is being typed, the open service and the keyboard stay where they are.
     pub(super) fn add_samples(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if std::mem::replace(&mut cx.default_global::<Adding>().0, true) {
             return;
@@ -47,9 +47,19 @@ impl Operator {
                 this.db.wrote_songs();
                 // The prefs observer reads the songs again.
                 this.prefs.update(cx, |_, cx| cx.notify());
-                let open = if this.on_screen() { this.service_id } else { Some(service) };
+                // The next letters typed would go to the screen as keys, and a new slide into this service.
+                let searching = [&this.song_search, &this.reference, &this.bin.search];
+                let typing = this.editor.is_some()
+                    || this.item_editor.is_some()
+                    || this.renaming
+                    || window.has_active_dialog(cx)
+                    || searching.iter().any(|field| {
+                        let field = field.read(cx);
+                        !field.value().is_empty() && field.focus_handle(cx).is_focused(window)
+                    });
+                let open = if typing || this.on_screen() { this.service_id } else { Some(service) };
                 this.reload_services(open, window, cx);
-                if open == Some(service) {
+                if open == Some(service) && !typing {
                     this.set_tab(2, window, cx);
                 }
                 let done = match new {
@@ -70,9 +80,11 @@ impl Operator {
         // A name being typed for the service counts as a change.
         self.finish_rename(true, window, cx);
         let song = self.editor.as_ref().filter(|ed| ed.value(cx) != ed.original).map(|ed| ed.original.id);
-        // Edits to one of its items, in the editor or in a dialog (a note), count too.
-        let editing = self.item_editor.as_ref().is_some_and(|ed| ed.dirty(cx)) || window.has_active_dialog(cx);
-        let removed = match samples::remove(&self.db, song, self.service_id.filter(|_| editing)) {
+        // Edits to one of its items count too: in the editor, maybe with another service open by now, or in a dialog (a
+        // note). A new item (0) goes into the open service.
+        let item = self.item_editor.as_ref().filter(|ed| ed.dirty(cx)).map(|ed| ed.id);
+        let service = self.service_id.filter(|_| item == Some(0) || window.has_active_dialog(cx));
+        let removed = match samples::remove(&self.db, song, service, item) {
             Ok(removed) => removed,
             Err(e) => return self.tell(Err(e), window, cx),
         };

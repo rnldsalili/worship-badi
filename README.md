@@ -1048,7 +1048,8 @@ you kept. Older ones are gone for good the next time the app starts.
 #### Samples
 
 *Add* puts the sample service, its 17 hymns and the King James Version in your library. A Bible or a hymn
-you already have stays as it is.
+you already have stays as it is. Nothing appears on screen. While a slide is up or you are typing, the
+service you have open stays open, and *Sample service* waits in your list of services.
 
 *Remove* takes out the sample service and the hymns, but only what you haven't changed. A hymn you
 edited or use in another service stays, and so does the Bible. The removed hymns wait in

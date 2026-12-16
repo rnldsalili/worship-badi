@@ -133,13 +133,15 @@ impl Operator {
 
     /// Imports the Bible file at `path` and selects it: the menu's import, and a dropped file.
     pub(super) fn import_bible_file(&mut self, path: std::path::PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        self.import_read_bible(move || bible::read_bible(&path), window, cx);
+        self.import_read_bible(move || bible::read_bible(&path), true, window, cx);
     }
 
-    /// Imports the Bible `read` gives, on a background thread, and selects it.
+    /// Imports the Bible `read` gives, on a background thread, and selects it. One here under its name is replaced, or
+    /// with `replace` off only selected.
     fn import_read_bible(
         &mut self,
         read: impl FnOnce() -> anyhow::Result<bible::ParsedBible> + Send + 'static,
+        replace: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -150,11 +152,15 @@ impl Operator {
                 .background_spawn(async move {
                     let parsed = read()?;
                     let db = crate::db::Db::open(&file.ok_or_else(|| anyhow::anyhow!("the library isn't a file"))?)?;
-                    anyhow::Ok((db.import_bible(&parsed)?, parsed))
+                    let added = if replace { (db.import_bible(&parsed)?, true) } else { db.add_bible(&parsed)? };
+                    anyhow::Ok((added, parsed))
                 })
                 .await;
             _ = this.update_in(cx, |this, window, cx| {
-                let Some((id, parsed)) = this.report(imported, window, cx) else { return };
+                let Some(((id, new), parsed)) = this.report(imported, window, cx) else { return };
+                if !new {
+                    return this.reload_bibles(Some(id), window, cx);
+                }
                 // It may have replaced one under its id: the Listen tab's verses are read again.
                 this.forget_heard_texts();
                 let (name, licence) = (parsed.name, parsed.copyright);
@@ -460,7 +466,7 @@ impl Operator {
             let add = Button::new("add-included-bible")
                 .icon(IconName::BookOpen)
                 .label(t!("Add the included Bible"))
-                .on_click(cx.listener(|this, _, window, cx| this.import_read_bible(samples::bible, window, cx)));
+                .on_click(cx.listener(|this, _, window, cx| this.import_read_bible(samples::bible, false, window, cx)));
             let import = Button::new("import-first")
                 .icon(IconName::FileUp)
                 .label(t!("Import Bible…"))

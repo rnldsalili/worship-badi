@@ -2329,17 +2329,27 @@ def s_samples(t: Run) -> None:
 
 
 def s_samples_kept(t: Run) -> None:
-    """*Remove* for the samples leaves the church's songs and services, a hymn it changed and the words on screen; *Add*
-    during a service leaves the open one open."""
+    """*Remove* for the samples leaves the church's songs and services, a hymn it changed, the service of an open edit and
+    the words on screen; *Add* during a service or while typing leaves the open one open."""
     t.start('songs,service')
     add, remove = 'action/operator::AddSamples', 'action/operator::RemoveSamples'
+    # What is being typed stays where it is: none of its letters become keys for the screen.
+    t.do('key/secondary-1', 'key/secondary-n', 'type/Draft', editor='song', songs=4)
+    t.do(add, wait={'songs': 21}, service_items=4, tab='songs')
+    t.do('type/ 2 c', 'key/secondary-s', songs=22, service_items=4, item_title='Draft 2 c', live_ix=None)
+    t.do(remove, songs=5, item_title='Draft 2 c')
     # The church has its own Amazing Grace, Doxology and service; a slide is up.
-    t.do('item/1', 'next', live_ix=0, text=VERSE[0], songs=4)
-    t.do(add, wait={'songs': 21}, service_items=4, item=1, live_ix=0, text=VERSE[0])
+    t.do('item/1', 'next', live_ix=0, text=VERSE[0])
+    t.do(add, wait={'songs': 22}, service_items=4, item=1, live_ix=0, text=VERSE[0])
     t.do('song/Rock of Ages', 'next', item_title='Rock of Ages', live_ix=0)
     words = t.app.state()['text']
-    t.do(remove, songs=4, service_items=4, item_title='', live_ix=None, text=words)
+    t.do(remove, songs=5, service_items=4, item_title='', live_ix=None, text=words)
     t.do('item/1', 'next', live_ix=0, text=VERSE[0])
+    # An open edit keeps the sample service too, with another one open by now.
+    t.do(add, wait={'songs': 22}, service_items=4, live_ix=0)
+    t.do('service/Sample service', 'edit/5', 'type/XYZ ', editor='item', service_items=5)
+    t.do('service/QA Service', remove, editor='item', service_items=4)
+    t.do('service/Sample service', service_items=5, editor='item')
 
 
 def s_package_import(t: Run) -> None:

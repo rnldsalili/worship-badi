@@ -1377,10 +1377,22 @@ impl Db {
 
     /// Replaces any bible with the same name. Returns its id.
     pub fn import_bible(&self, bible: &ParsedBible) -> Result<i64> {
+        Ok(self.put_bible(bible, true)?.0)
+    }
+
+    /// As `import_bible`, but a bible with the same name stays as it is. Returns its id, and whether `bible` went in.
+    pub fn add_bible(&self, bible: &ParsedBible) -> Result<(i64, bool)> {
+        self.put_bible(bible, false)
+    }
+
+    fn put_bible(&self, bible: &ParsedBible, replace: bool) -> Result<(i64, bool)> {
         let tx = write_tx(&self.conn)?;
         let old: Option<i64> =
             tx.query_row("SELECT id FROM bibles WHERE name = ?1", [&bible.name], |r| r.get(0)).optional()?;
         if let Some(old) = old {
+            if !replace {
+                return Ok((old, false));
+            }
             unindex_bible(&tx, old)?;
             tx.execute("DELETE FROM bibles WHERE id = ?1", [old])?;
         }
@@ -1420,7 +1432,7 @@ impl Db {
             [id],
         )?;
         tx.commit()?;
-        Ok(id)
+        Ok((id, true))
     }
 
     /// (id, name) sorted by name.
@@ -2269,6 +2281,9 @@ mod tests {
         };
         assert_eq!(indexed()?, n);
         assert!(db.search_verses(kjv, "old", 10)?.is_empty());
+        assert_eq!(db.search_verses(kjv, "new", 1000)?.len(), 2 * 3 * 4);
+        // `add_bible` leaves one that is here alone.
+        assert_eq!(db.add_bible(&bible("KJV", 1, 1, "other"))?, (kjv, false));
         assert_eq!(db.search_verses(kjv, "new", 1000)?.len(), 2 * 3 * 4);
 
         assert_eq!(db.books(kjv)?.iter().map(|b| b.number).collect::<Vec<_>>(), [1, 2]);
