@@ -55,6 +55,7 @@ impl Operator {
         self.hide_outputs(cx);
         // The slide that really was on screen last: practice changes neither it nor the `resume` setting.
         self.save_place();
+        self.leave_recent();
         self.practice = Some(Practice {
             black: self.live.read(cx).black,
             countdowns: self.countdowns.clone(),

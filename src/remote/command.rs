@@ -4,6 +4,7 @@
 //! A new command is a variant here (under its tab's heading, so tabs added side by side don't touch the same
 //! lines), its arm in `remote_command`, and a test. One that sends data back returns it as `Ok(Some(value))`, which
 //! the phone reads as `data`. None of these is a `worshipbadi://` link: any web page can open one of those.
+use crate::bible::Reference;
 use crate::command_url::UrlCommand;
 use serde::{Deserialize, Serialize};
 
@@ -49,7 +50,17 @@ pub enum Command {
     /// Songs for a search; an empty one lists the first songs.
     FindSongs { text: String },
     /// A passage of translation `bible`, still the Bible tab's: loaded cued, shown, or added to the service.
-    Passage { bible: i64, book: u32, chapter: u32, start: Option<u32>, end: Option<u32>, to: To },
+    /// `more`: the parts after the first (`bible::Reference::more`); a page from before it sends none.
+    Passage {
+        bible: i64,
+        book: u32,
+        chapter: u32,
+        start: Option<u32>,
+        end: Option<u32>,
+        #[serde(default)]
+        more: Vec<(u32, u32, u32)>,
+        to: To,
+    },
     /// Library song `id`: loaded cued, shown, or added to the service. Never edited.
     Song { id: i64, to: To },
     /// Grows the passage on screen by one verse, as the `+` key does.
@@ -103,6 +114,12 @@ pub fn parse(body: &[u8]) -> Option<Command> {
     match command {
         Command::Move { by, .. } if by != -1 && by != 1 => None,
         Command::StageMessage { ref text } if !typed(text.trim()) => None,
+        // Only parts the Bible tab's own parser gives.
+        Command::Passage { book, chapter, start, end, ref more, .. }
+            if !(Reference { book, chapter, verse_start: start, verse_end: end, more: more.clone() }).is_sound() =>
+        {
+            None
+        }
         command => Some(command),
     }
 }
@@ -218,11 +235,15 @@ mod tests {
             (r#"{"cmd":"find_songs","text":""}"#, FindSongs { text: "".into() }),
             (
                 r#"{"cmd":"passage","bible":2,"book":43,"chapter":3,"start":16,"end":18,"to":"show"}"#,
-                Passage { bible: 2, book: 43, chapter: 3, start: Some(16), end: Some(18), to: To::Show },
+                Passage { bible: 2, book: 43, chapter: 3, start: Some(16), end: Some(18), more: vec![], to: To::Show },
             ),
             (
                 r#"{"cmd":"passage","bible":2,"book":19,"chapter":23,"start":null,"to":"add"}"#,
-                Passage { bible: 2, book: 19, chapter: 23, start: None, end: None, to: To::Add },
+                Passage { bible: 2, book: 19, chapter: 23, start: None, end: None, more: vec![], to: To::Add },
+            ),
+            (
+                r#"{"cmd":"passage","bible":2,"book":43,"chapter":3,"start":36,"end":4294967295,"more":[[4,1,2]],"to":"load"}"#,
+                Passage { bible: 2, book: 43, chapter: 3, start: Some(36), end: Some(u32::MAX), more: vec![(4, 1, 2)], to: To::Load },
             ),
             (r#"{"cmd":"song","id":5,"to":"load"}"#, Song { id: 5, to: To::Load }),
             (r#"{"cmd":"more_verse"}"#, MoreVerse),
@@ -263,6 +284,11 @@ mod tests {
             r#"{"cmd":"item_theme","id":4,"version":7,"theme":"Light"}"#, r#"{"cmd":"song_theme"}"#,
             r#"{"cmd":"song_theme","theme":null}"#, r#"{"cmd":"bible_theme","theme":"2"}"#, r#"{"cmd":"theme","theme":2}"#,
             r#"{"cmd":"save_theme","theme":2}"#,
+            // Parts over one another, out of order, or without end.
+            r#"{"cmd":"passage","bible":1,"book":43,"chapter":3,"start":16,"more":[[3,16,18]],"to":"load"}"#,
+            r#"{"cmd":"passage","bible":1,"book":43,"chapter":3,"start":16,"more":[[2,1,1]],"to":"load"}"#,
+            r#"{"cmd":"passage","bible":1,"book":43,"chapter":3,"start":16,"more":[[4000000000,1,1]],"to":"load"}"#,
+            r#"{"cmd":"passage","bible":1,"book":43,"chapter":3,"start":16,"more":[[3,18]],"to":"load"}"#,
         ];
         for body in bad {
             assert_eq!(parse(body.as_bytes()), None, "{body}");
@@ -299,7 +325,7 @@ mod tests {
         {
             assert!(command.shows(), "{command:?}");
         }
-        let passage = |to| Passage { bible: 1, book: 43, chapter: 3, start: Some(16), end: None, to };
+        let passage = |to| Passage { bible: 1, book: 43, chapter: 3, start: Some(16), end: None, more: vec![], to };
         let themes = [ItemTheme { id: 1, version: 1, theme: None }, SongTheme { theme: 1 }, BibleTheme { theme: 1 }];
         for command in [passage(To::Show), Song { id: 1, to: To::Show }, MoreVerse].into_iter().chain(themes) {
             assert!(command.shows(), "{command:?}");

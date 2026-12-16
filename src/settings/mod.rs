@@ -8,12 +8,12 @@ mod outputs;
 mod overlay;
 mod remote;
 mod themes;
+mod usage;
 
 use crate::db::Db;
 use crate::i18n;
 use crate::library::{Library, Prefs};
 use crate::listener::{DEFAULT_LOCALE, INPUT_SETTING, LOCALE_SETTING};
-use anyhow::Context as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputEvent, InputState, NumberInput};
@@ -30,6 +30,7 @@ use themes::ThemesPage;
 
 pub use library::{backup_folder_chosen, check_auto_backup, import_song_files, import_songs, restore_song, start_auto_backups};
 pub use remote::open_connect_dialog;
+pub use usage::export as export_song_usage;
 
 actions!(settings, [ShowSettings, CloseSettings]);
 
@@ -438,28 +439,6 @@ impl SettingsView {
         }
     }
 
-    fn export_song_usage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let dir = dirs::document_dir().or_else(dirs::home_dir).unwrap_or_default();
-        let path = cx.prompt_for_new_path(&dir, Some("Song usage.csv"));
-        cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(path))) = path.await else { return };
-            let Ok(file) = this.update(cx, |_, cx| library(cx).0.file()) else { return };
-            // Through a connection of its own, off this thread: the outputs share it.
-            let written = cx
-                .background_spawn(async move {
-                    let csv = Db::open_read_only(&file.context("the library isn't a file")?)?.song_usage_csv()?;
-                    std::fs::write(&path, csv).with_context(|| format!("can't write {}", path.display()))
-                })
-                .await;
-            _ = this.update_in(cx, |_, window, cx| {
-                if report(written, window, cx).is_some() {
-                    window.push_notification(Notification::success(t!("Song usage exported")), cx);
-                }
-            });
-        })
-        .detach();
-    }
-
     fn set_appearance(&mut self, appearance: Appearance, window: &mut Window, cx: &mut Context<Self>) {
         if report(library(cx).0.set_setting("appearance", appearance.key()), window, cx).is_some() {
             self.appearance = appearance;
@@ -718,7 +697,7 @@ impl SettingsView {
                     .label(t!("Export…"))
                     .small()
                     .outline()
-                    .on_click(cx.listener(|this, _, window, cx| this.export_song_usage(window, cx))),
+                    .on_click(|_, window, cx| usage::open(window, cx)),
                 cx,
             )
             .into_any_element()],

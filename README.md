@@ -162,7 +162,8 @@ Was blind, but now I see
 - `[Verse 1]`, `[Chorus]`, `[Bridge]`… start a section.
 - A blank line starts a new slide.
 - *Order* (for example `V1 C V2 C B C`) repeats sections. Sections left out of it are skipped.
-- Copyright and the CCLI song number go in the footer of the first slide.
+- Copyright and the CCLI song number go in the footer of the first slide. Write "Public domain"
+  for a song nobody owns: it shows without ©.
 - *Theme* picks the song's look. *Default* follows the default song theme. The preview beside
   the editor shows each slide in that theme.
 
@@ -262,6 +263,15 @@ window. The translation menu shows the licence line the Bible came with.
 | `jn 3:16-18` | verses 16 to 18 |
 | `ps 23` | Psalm 23 |
 | `1 cor 13:4-` | verse 4 to the end of the chapter |
+| `jn 3:16,18` | verse 16, then verse 18 |
+| `jn 3:16-18, 20-22` | verses 16 to 18, then 20 to 22 |
+| `jn 3:36-4:2` | from 3:36 to 4:2 |
+| `jn 3:16; 4:2` | 3:16, then 4:2 |
+
+The line under the box names everything that will load and shows its first words, or says that the
+translation has no such verse. ⌘K shows them too. In a list, each part starts a new slide and
+*Next* goes straight from one to the next. Give the verses in Bible order. `3:16a` shows the whole
+of verse 16.
 
 Some translations join verses: there, asking for verse 18 shows the joined verse 17–18.
 
@@ -270,6 +280,9 @@ slides where it fits.
 
 **Search the text.** Anything that isn't a reference searches the text. Every word matches the
 start of a word, case and accents are ignored, and verses with the exact phrase come first.
+
+**Go back to a passage.** The clock beside the search box lists the passages that were on screen
+earlier. Pick one to load it as it was, cued.
 
 **Show two translations.** With two or more translations installed, *Second translation* beside
 the translation menu shows another one under each verse. The caption names both. It applies to
@@ -341,6 +354,9 @@ default order and *Check service…* says so.
   Nothing goes live on its own. A song or slide you are editing stays open, with what you typed.
 - Pressed *Next* once too often, or opened something else by mistake? *Previous* goes back to the
   item and slide on screen. The screen doesn't change.
+- *R* goes back to what was on screen before this: item 3 after a verse that was asked for, say. It
+  is loaded with the slide it was left at cued, and nothing shows until you press *Next*. Press *R*
+  again to return. ⌘K lists the last twelve under *Recent*.
 - A custom slide, passage, PDF or set of pictures loaded again opens at the slide it showed last,
   or from the start if that was its last one. A song always starts at the top. Hiding the output
   forgets this, so a rehearsal doesn't change where the service starts.
@@ -402,8 +418,16 @@ Give items a planned length (right-click → *Length…*) and give the service a
 
 #### Check service
 
-*Check service…* lists what would go wrong, before it does. Each line's button selects the item
-and opens its editor.
+*Check service…* lists what would go wrong, before it does: first in the room, then in the items.
+Each line's button leads to it: the item's editor, *Show output*, or the page in Settings.
+
+This room:
+
+- an output without its projector or screen, or every output off
+- a hidden output
+- a stage display that isn't connected
+- fonts that aren't on this computer (another font would show)
+- no backup in the last 14 days
 
 Problems:
 
@@ -508,6 +532,8 @@ Press ⌘K (it works while typing too) for one search over everything:
   new song, print, Settings, the tabs, messages, hide message, overlay, clear background, clear
   all, keyboard shortcuts
 
+Before you type, it starts with *Recent*: what was on screen earlier, newest first.
+
 Type a title, a reference (`jn 3:16`) or words from a verse. ↑/↓ and Enter load it with its
 first slide cued (a song found by its lyrics: the slide with the matching line), so nothing reaches
 the screen until you press *Next*. Esc clears what you typed, then closes the palette. On the
@@ -523,9 +549,13 @@ Press ⌘P, or choose *Print…* in the services menu. You can print:
 - **Lyric sheets** for every song in the service.
 - **One song:** the song loaded or being edited. Lyrics are in the song's order, without chords,
   with its copyright and CCLI line.
+- **The song index:** every song in your library by title, with its author and key.
+- **The one-page guide** for a new volunteer: the keys that matter, and what to do when the screen
+  is wrong.
 
-Pick A4 or US Letter (the default follows your region), margins, text size, one or two columns
-for lyrics, and whether each song starts a page. Your choices are remembered.
+Pick A4 or US Letter (the default follows your region), margins, text size (18 and 24 pt read well
+from a music stand), one or two columns for lyrics and the index, and whether each song starts a
+page. Your choices are remembered. The guide picks the largest text that fits its page.
 
 *Open in Preview* opens the PDF in Preview, where you print it. *Save PDF…* saves it.
 
@@ -860,8 +890,8 @@ on stage. It uses the phone's web browser; there is nothing to install.
   order* gives arrows to move items and × to remove one; *Undo* brings it back. The computer shows
   what a phone changed.
 - **Bible** finds a passage: type a reference such as `jn 3:16`, `ps 23` or `1 cor 13:4-` (no
-  colon needed: `jn 3 16` works too), or words such as `the lord is my shepherd`. Or tap *Books*,
-  then a book, a chapter and a verse. Each result has three buttons: *Load* gets it ready on the
+  colon needed: `jn 3 16` works too; so do lists such as `jn 3:16,18`), or words such as `the lord
+  is my shepherd`. Or tap *Books*, then a book, a chapter and a verse. Each result has three buttons: *Load* gets it ready on the
   computer (the next *Next* shows it), *Show* puts it on screen at once, and *Add* puts it at the
   end of the service. While a passage is up, *+ verse* adds the next verse to the screen and *All
   verses* opens its verses on the Live tab. The translation's name at the top switches the
@@ -966,7 +996,7 @@ Open Settings with ⌘, or the gear. Changes show on the output straight away.
 
 | Page | Holds |
 | --- | --- |
-| *General* | Light or dark appearance, the interface language, lines per song slide, CCLI licence number. |
+| *General* | Light or dark appearance, the interface language, lines per song slide, CCLI licence number (another licence with its name: "OneLicense A-701234"). |
 | *Outputs* | Outputs and looks, the logo theme, the corner overlay's image, corner, size, margin and opacity. |
 | *Sermon Listener* | Its language and microphone, and how captions look. |
 | *Library* | The library's files and backups, the song usage report. |
@@ -1109,8 +1139,14 @@ files. *Turn off* stops it. See [Inbox](#inbox).
 ### Song usage
 
 Each song shown on the output is noted once per day. *Export…* under *Settings → Library → Song
-usage* saves the list as a CSV file (date, title, author, CCLI song number, copyright) for your
-CCLI report.
+usage* saves a CSV file for your CCLI report:
+
+- Pick the days, from and to. It starts with this year; *Last year* is one click.
+- *Export…* saves one row per song: title, author, CCLI song number, copyright, the number of days
+  it was shown, and the first and last of them.
+- *Only days with a service dated that day* leaves out rehearsals. Date your services for it
+  (*Set date…*). The dialog says how many days it leaves out.
+- *Every use…* saves every song and day on record.
 
 ## Keys
 
@@ -1137,6 +1173,8 @@ CCLI report.
 | C B P T I E | next chorus, bridge, pre-chorus, tag, intro, ending |
 | 1–9 | verse n |
 | + | add the next verse to the passage on screen |
+| - | add the verse before to the passage on screen |
+| R | back to what was on screen before, with its slide cued; again to return |
 | ] / [ | load the next / previous service item, first slide cued |
 | ⌥↑ / ⌥↓ | move the selected service item up / down |
 | Enter | Service tab: load the selected item, first slide cued |

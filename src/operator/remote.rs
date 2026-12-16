@@ -229,15 +229,15 @@ impl Operator {
             // ---- Bible and Songs tabs
             // Here only for a library without a file (tests): else the server's thread answers them itself.
             Books { .. } | FindVerses { .. } | FindSongs { .. } => return remote::search::run(&self.db, &command),
-            Passage { bible, book, chapter, start, end, to } => {
+            Passage { bible, book, chapter, start, end, more, to } => {
                 // The phone has the new translation from its stream.
                 if self.bibles.get(self.bible_ix).map(|b| b.0) != Some(bible) {
                     return Err(Refusal::Stale);
                 }
-                let r = crate::bible::Reference { book, chapter, verse_start: start, verse_end: end };
+                let r = crate::bible::Reference { book, chapter, verse_start: start, verse_end: end, more };
                 // A chapter or first verse this Bible doesn't have loads and adds nothing, as on the computer.
-                let verses = self.db.verses(bible, book, chapter).inspect_err(|e| log::error!("a phone's passage: {e:#}"));
-                if !verses.is_ok_and(|verses| r.is_in(&verses)) {
+                let verses = self.db.passage_verses(bible, &r).inspect_err(|e| log::error!("a phone's passage: {e:#}"));
+                if !verses.is_ok_and(|verses| r.missing(&verses).is_none()) {
                     return Err(Refusal::NotFound);
                 }
                 if to == To::Add {
@@ -248,7 +248,7 @@ impl Operator {
                 if self.remote.asking == Some(true) {
                     return Ok(None);
                 }
-                let loaded = self.chapter.as_ref().is_some_and(|c| (c.bible, c.book, c.chapter) == (bible, book, chapter));
+                let loaded = self.chapter.as_ref().is_some_and(|c| (c.bible, c.reference.book, c.reference.chapter) == (bible, book, chapter));
                 if !loaded {
                     return Err(Refusal::NotFound);
                 }
@@ -273,7 +273,7 @@ impl Operator {
                 if self.chapter.is_none() || !on_verse {
                     return Err(Refusal::NotFound);
                 }
-                self.extend_passage(cx);
+                self.extend_passage(false, cx);
             }
             Translation { bible } => {
                 // As the translation menu does, so the Bible tab follows.
@@ -449,21 +449,9 @@ impl Operator {
         serde_json::json!({
             "id": self.bibles.get(self.bible_ix).map(|b| b.0),
             "bibles": self.bibles,
-            "passage": self.chapter.as_ref().map(|ch| self.passage_label(ch)),
+            "passage": self.chapter.as_ref().map(|ch| crate::bible::reference_label(&ch.book_name, &ch.reference)),
             "more": self.chapter.is_some() && on_verse,
         })
-    }
-
-    /// The loaded passage as the Bible tab's bar names it: its verses ("John 3:16–17", grown by + verse), else the
-    /// chapter.
-    fn passage_label(&self, ch: &super::scripture::Chapter) -> String {
-        match ch.shown() {
-            Some((start, end)) => {
-                let r = crate::bible::Reference { book: ch.book, chapter: ch.chapter, verse_start: Some(start), verse_end: Some(end) };
-                crate::bible::reference_label(&ch.book_name, &r)
-            }
-            None => self.item_title.to_string(),
-        }
     }
 
     /// What the Tools tab shows besides the stage: the overlay and captions on the output, the presets.

@@ -24,8 +24,10 @@ pub(super) struct Palette {
     songs: Vec<(SongHead, Option<SharedString>)>,
     /// The songs only come close to what was typed: their group goes last, so Enter never takes a guess first.
     close: bool,
-    /// Reference label, verse excerpt (empty for a typed reference), reference.
+    /// Reference label, verse excerpt, reference.
     passages: Vec<(SharedString, SharedString, Reference)>,
+    /// What was on screen before, as the palette opened.
+    recent: Vec<(place::Recent, service::Entry)>,
     /// What each row does, by group and row, as last rendered.
     targets: Vec<Vec<Target>>,
 }
@@ -35,6 +37,7 @@ enum Target {
     /// A song by id, read whole when it is cued, and the lyric line it was found by.
     Song(i64, Option<SharedString>),
     Passage(Reference),
+    Recent(place::Recent),
     /// Service item by index.
     Entry(usize),
     Black,
@@ -61,7 +64,7 @@ fn shortcut(key: &str) -> &'static str {
 }
 
 /// First `max` characters of `text`, with an ellipsis when cut.
-fn excerpt(text: &str, max: usize) -> String {
+pub(super) fn excerpt(text: &str, max: usize) -> String {
     match text.char_indices().nth(max) {
         Some((at, _)) => format!("{}…", text[..at].trim_end()),
         None => text.to_string(),
@@ -93,7 +96,9 @@ impl Operator {
         let state = cx.new(|cx| CommandState::new(window, cx));
         state.update(cx, |state, cx| state.focus(window, cx));
         let focus = cx.focus_handle();
-        self.palette = Some(Palette { state, focus, query: String::new(), songs: vec![], close: false, passages: vec![], targets: vec![] });
+        let recent = self.recent_entries();
+        self.palette =
+            Some(Palette { state, focus, query: String::new(), songs: vec![], close: false, passages: vec![], recent, targets: vec![] });
         cx.notify();
     }
 
@@ -119,7 +124,9 @@ impl Operator {
             Some(&(bible, _)) => match bible::parse_reference(query, &self.books) {
                 Some(r) => {
                     let book = self.books.iter().find(|b| b.number == r.book).map_or("", |b| &b.name);
-                    vec![(reference_label(book, &r).into(), "".into(), r)]
+                    // Its first words, or why Enter won't find it.
+                    let words = self.opening_words(bible, &r).unwrap_or_else(|missing| missing);
+                    vec![(reference_label(book, &r).into(), words.into(), r)]
                 }
                 None if query.chars().count() < MIN_VERSE_QUERY => vec![],
                 None => {
@@ -129,7 +136,7 @@ impl Operator {
                         .map(|v| {
                             let book = self.books.iter().find(|b| b.number == v.book).map_or("", |b| &b.name);
                             let label = format!("{book} {}:{}", v.chapter, v.label());
-                            let r = Reference { book: v.book, chapter: v.chapter, verse_start: Some(v.verse), verse_end: None };
+                            let r = Reference { book: v.book, chapter: v.chapter, verse_start: Some(v.verse), ..Reference::default() };
                             (label.into(), excerpt(&v.text, 70).into(), r)
                         })
                         .collect()
@@ -164,6 +171,7 @@ impl Operator {
                 }
             }
             Some(Target::Passage(r)) => self.cue_passage(r, window, cx),
+            Some(Target::Recent(recent)) => self.go_back_to(recent, window, cx),
             Some(Target::Entry(ix)) => self.load_entry(ix, window, cx),
             Some(Target::Black) => self.toggle_black(cx),
             Some(Target::Logo) => self.toggle_logo(window, cx),
@@ -176,6 +184,16 @@ impl Operator {
         let Some(p) = &self.palette else { return (vec![], vec![]) };
         let q = p.query.as_str();
         let mut groups: Vec<(SharedString, Vec<(CommandItem, Target)>)> = vec![];
+        // Until something is typed: what `r` goes back to first, then what was there before it.
+        let recent = p.recent.iter().filter(|_| q.is_empty()).map(|(recent, e)| {
+            let icon = match e.item {
+                Item::Song { .. } => IconName::Music,
+                Item::Passage { .. } => IconName::BookOpen,
+                _ => IconName::ListOrdered,
+            };
+            (palette_row(icon, e.label.clone(), e.detail.clone(), q), Target::Recent(recent.clone()))
+        });
+        groups.push((t!("Recent").into(), recent.collect()));
         let songs = p.songs.iter().map(|(s, line)| {
             let more = line.clone().unwrap_or_else(|| s.author.clone().into());
             (palette_row(IconName::Music, s.title.clone().into(), more, q), Target::Song(s.id, line.clone()))
@@ -324,7 +342,7 @@ mod tests {
 
     #[test]
     fn labels_and_excerpts() {
-        let r = |verse_start, verse_end| Reference { book: 43, chapter: 3, verse_start, verse_end };
+        let r = |verse_start, verse_end| Reference { book: 43, chapter: 3, verse_start, verse_end, ..Reference::default() };
         assert_eq!(reference_label("John", &r(None, None)), "John 3");
         assert_eq!(reference_label("John", &r(Some(16), None)), "John 3:16");
         assert_eq!(reference_label("John", &r(Some(16), Some(18))), "John 3:16–18");

@@ -591,6 +591,7 @@ impl Operator {
                             window.push_notification(Notification::warning(message), cx);
                         } else {
                             crate::media::forget(&path, cx);
+                            this.places.media_deleted(id);
                         }
                         this.reload_media(window, cx);
                     });
@@ -611,6 +612,7 @@ impl Operator {
             audio.player.repeat = *repeat;
         }
         self.custom = Some(item);
+        self.recent_changed();
         self.restyle(cx);
         // Its slide on screen: the slide show starts, takes the new interval, or stops. Locked, the
         // output stays as it is.

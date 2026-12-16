@@ -470,12 +470,7 @@ impl Operator {
         {
             *song_id = id;
         }
-        // Read again when Previous goes back to it.
-        if let Some(song) = self.places.on_air.as_mut().and_then(|on_air| on_air.item.song.as_mut())
-            && let Some(&id) = merged.get(&song.id)
-        {
-            song.id = id;
-        }
+        self.places.songs_merged(&merged);
         if let Some(ed) = &mut self.editor
             && kept(ed.original.id).is_some()
         {
@@ -1560,18 +1555,32 @@ pub(super) fn built(song: &Song, prefs: &Prefs) -> Built {
     }
 }
 
+/// "Public domain" as a copyright field says it in the app's languages.
+const PUBLIC_DOMAIN: [&str; 5] = ["public domain", "dominio público", "domínio público", "퍼블릭 도메인", "domain publik"];
+
 /// CCLI asks for title, writers, copyright and the church's licence number at least once.
 pub(super) fn copyright_line(song: &Song, licence: &str) -> String {
-    if song.copyright.trim().is_empty() && song.ccli.trim().is_empty() {
+    let copyright = song.copyright.trim();
+    if copyright.is_empty() && song.ccli.trim().is_empty() {
         return String::new();
     }
-    let copyright = (!song.copyright.trim().is_empty()).then(|| format!("© {}", song.copyright.trim()));
+    let unsigned = copyright.trim_start_matches(['©', ' ']);
+    let said = unsigned.to_lowercase();
+    // Where the field says "public domain", if it does: first, or beside an owner of the music alone.
+    let copyright = match PUBLIC_DOMAIN.iter().find_map(|words| said.find(words)) {
+        Some(0) => unsigned.to_string(),
+        None if !copyright.is_empty() && !copyright.contains('©') => format!("© {copyright}"),
+        _ => copyright.to_string(),
+    };
     // Licensing wants "CCLI" and the numbers as they are: translations keep both.
     let ccli = (!song.ccli.trim().is_empty()).then(|| t!("CCLI Song # %{number}", number = song.ccli.trim()).into_owned());
-    let licence = (!licence.is_empty()).then(|| t!("CCLI Licence # %{number}", number = licence).into_owned());
-    [Some(song.title.trim().to_string()), Some(song.author.trim().to_string()), copyright, ccli, licence]
+    // CCLI's are numbers; another licence ("OneLicense A-701234") names itself.
+    let licence = match licence.chars().any(char::is_alphabetic) {
+        false if !licence.is_empty() => t!("CCLI Licence # %{number}", number = licence).into_owned(),
+        _ => licence.to_string(),
+    };
+    [song.title.trim().to_string(), song.author.trim().to_string(), copyright, ccli.unwrap_or_default(), licence]
         .into_iter()
-        .flatten()
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
         .join(" · ")
@@ -1639,8 +1648,27 @@ pub(crate) fn day_label(secs: i64, locale: Option<&str>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Item, ShownToday, Song, slide_with, song_slides};
+    use super::{Item, ShownToday, Song, copyright_line, slide_with, song_slides};
     use crate::db::Db;
+
+    #[test]
+    fn the_copyright_line_says_only_what_is_true() {
+        let line = |copyright: &str, licence| {
+            copyright_line(&Song { title: "Joy".into(), copyright: copyright.into(), ..Song::default() }, licence)
+        };
+        assert_eq!(line("2004 Someone", "12345"), "Joy · © 2004 Someone · CCLI Licence # 12345");
+        // Nobody owns a song in the public domain, however its field says so.
+        assert_eq!(line("Public Domain", ""), "Joy · Public Domain");
+        assert_eq!(line(" © Public domain ", ""), "Joy · Public domain");
+        assert_eq!(line("Dominio público", ""), "Joy · Dominio público");
+        // One sign is enough, and an owner of the music alone keeps theirs.
+        assert_eq!(line("© 2004 Someone", ""), "Joy · © 2004 Someone");
+        for own in ["Words: public domain. Music © 2004 Someone", "© 2004 Someone (words: public domain)", "Words: Public Domain"] {
+            assert_eq!(line(own, ""), format!("Joy · {own}"));
+        }
+        // Another licence than CCLI's names itself.
+        assert_eq!(line("2004 Someone", "OneLicense A-701234"), "Joy · © 2004 Someone · OneLicense A-701234");
+    }
 
     #[test]
     fn a_song_is_recorded_once_a_day() -> anyhow::Result<()> {
