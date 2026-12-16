@@ -22,8 +22,8 @@ pub use databases::read_database;
 pub const MAX_LARGE: u64 = 64 << 20;
 
 /// What a folder import picks up besides song databases and files with no extension (OpenSong).
-const EXTENSIONS: [&str; 13] =
-    ["txt", "usr", "xml", "cho", "chordpro", "chopro", "pro", "pro6", "show", "json", "vpc", "pptx", "docx"];
+const EXTENSIONS: [&str; 14] =
+    ["txt", "usr", "xml", "cho", "chordpro", "chopro", "onsong", "pro", "pro6", "show", "json", "vpc", "pptx", "docx"];
 
 /// Reads a VideoPsalm songbook, a file of many songs; None if it isn't one.
 pub fn songbook(name: &str, bytes: &[u8]) -> Option<Result<Vec<Song>>> {

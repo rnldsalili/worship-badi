@@ -1239,14 +1239,16 @@ def s_bible_zip(t: Run) -> None:
 
 def s_song_files(t: Run) -> None:
     """A folder of other apps' song files imports every song it can read: a VideoPsalm songbook (bare keys, raw line
-    breaks) brings its sections, chords and order."""
+    breaks) brings its sections, chords and order, and an OnSong file its own section labels."""
     app = t.start('songs')
     folder = app.dir / 'seed' / 'files'
     folder.mkdir(parents=True, exist_ok=True)
     (folder / 'Book.json').write_text(
         '{Songs:[{ID:1,Author:"Ana Cruz",Sequence:"V1 C1 V2 C1",Verses:[{Text:"First [G]verse"},{ID:2,\nText:"The chorus,\nits second line"},'
         '{ID:3,Text:"Second verse"}],\nText:"Songbook Song"},{Verses:[{Text:"Only verse"}],Text:"Other Song"}],Text:"Book"}', encoding='utf-8')
-    t.do(f'import/{folder}', wait={'songs': 5})
+    (folder / 'Chart.onsong').write_text('OnSong Song\nAna Cruz\nKey: G\n\nRefrein:\n[G]Sung words\n', encoding='utf-8')
+    t.do(f'import/{folder}', wait={'songs': 6})
+    t.do('song/OnSong Song', 'next', slides=1, live_ix=0, text='Sung words')
     t.do('song/Songbook Song', 'next', slides=4, live_ix=0, text='First verse')
     t.do('next', text='The chorus,\nits second line')
     t.do('last', live_ix=3, text='The chorus,\nits second line')

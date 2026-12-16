@@ -44,7 +44,7 @@ never connects to the internet. Built with Rust and [GPUI](https://gpui-kit.com)
   It can also show live captions.
 - **Live controls**: clear, black, logo, lock, quick text and messages to the audience.
 - **Imports** from ProPresenter, EasyWorship, OpenLP, FreeShow, VideoPsalm, SongSelect, OpenLyrics,
-  ChordPro, PowerPoint and Word.
+  ChordPro, OnSong, PowerPoint and Word.
 
 Worship Badi comes with no songs and no Bible text. You bring your own.
 
@@ -862,7 +862,8 @@ you pick. *Import songs…* in an empty song list does the same.
 | CCLI SongSelect lyrics `.txt` | Song number, writers and copyright come from the footer. |
 | CCLI SongSelect `.usr` | The same, plus key and themes (as tags). |
 | OpenLyrics `.xml` | With its verse order and chords. Verses in a second language become the song's translation. |
-| ChordPro (`.cho`, `.chordpro`, `.chopro`, `.pro`) | Chords are kept, tabs are dropped. |
+| ChordPro (`.cho`, `.chordpro`, `.chopro`, `.pro`) | Chords are kept, tabs are dropped. `{transpose}` moves the chords and the key; `{capo}` goes in the notes. |
+| OnSong `.onsong` | With its key, tempo, CCLI number and section labels. The capo goes in the notes. |
 
 OpenSong song files are read too.
 

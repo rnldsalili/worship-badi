@@ -1,4 +1,4 @@
-//! Song files: plain text, CCLI SongSelect (.txt and .usr), OpenLyrics, ChordPro and OpenSong
+//! Song files: plain text, CCLI SongSelect (.txt and .usr), OpenLyrics, ChordPro, OnSong and OpenSong
 //! in; OpenLyrics and ChordPro out. Conversions are pure text <-> `Song`; only `read_all` and `export_all`
 //! touch the disk.
 use crate::db::Song;
@@ -83,6 +83,8 @@ pub fn parse(name: &str, bytes: &[u8]) -> Result<Song> {
         usr(&text)
     } else if CHORDPRO.contains(&ext.as_str()) || text.lines().any(|l| is_directive(l.trim())) {
         chordpro(&text)
+    } else if ext == "onsong" {
+        onsong(&text)
     } else if let Some(song) = songselect(&text) {
         song
     } else {
@@ -633,12 +635,15 @@ fn without_annotations(line: &str) -> String {
 }
 
 /// ChordPro: `{title: …}`-style directives, `[G]` chords inline (kept), `{soc}`…`{eoc}` choruses.
-/// Lyrics outside any section, before or between them, become "Verse 1", "Verse 2"…
+/// Lyrics outside any section, before or between them, become "Verse 1", "Verse 2"… `{transpose: 2}` moves the chords
+/// after it and adds to the ones before it; without a number it takes the last one back.
 fn chordpro(text: &str) -> Song {
     let mut song = Song::default();
     let (mut lines, mut authors) = (Vec::new(), Vec::<String>::new());
     // `open`: the lines so far belong to a labelled section that hasn't ended.
     let (mut verses, mut open, mut in_tab) = (0, false, false);
+    // `shifts`: the line each `{transpose}` starts at, and the semitones from there.
+    let (mut shifts, mut earlier, mut by) = (Vec::new(), Vec::new(), 0);
     for raw in text.lines() {
         let line = raw.trim();
         let Some(inner) = line.strip_prefix('{').and_then(|l| l.strip_suffix('}')) else {
@@ -682,6 +687,19 @@ fn chordpro(text: &str) -> Song {
             "ccli" => song.ccli = value.into(),
             "key" => song.key = value.into(),
             "tempo" => song.tempo = value.parse().unwrap_or(0),
+            "capo" if !value.is_empty() => song.notes = format!("Capo {value}"),
+            "transpose" => {
+                // "2f" and "2s" pick flats or sharps, which the key decides here.
+                match value.trim_end_matches(|c: char| c.is_ascii_alphabetic()).parse::<i32>() {
+                    Ok(n) => {
+                        earlier.push(by);
+                        by = (by + n % 12) % 12;
+                    }
+                    Err(_) if value.is_empty() => by = earlier.pop().unwrap_or(0),
+                    Err(_) => continue,
+                }
+                shifts.push((lines.len(), by));
+            }
             "soc" | "start_of_chorus" => start(named("Chorus")),
             "sob" | "start_of_bridge" => start(named("Bridge")),
             "sov" | "start_of_verse" => {
@@ -703,7 +721,68 @@ fn chordpro(text: &str) -> Song {
         }
     }
     song.author = authors.join(", ");
+    let key = song.key.clone();
+    let first = lines.iter().position(|l| chords::has_chords(l));
+    for (i, &(from, by)) in shifts.iter().enumerate() {
+        let to = shifts.get(i + 1).map_or(lines.len(), |next| next.0);
+        let flats = chords::flats_after(&key, &lines[from..to].join("
+"), by);
+        for line in &mut lines[from..to] {
+            *line = chords::transpose_line(line, by, flats);
+        }
+        // The song's key is the one its first chords are in.
+        if first.is_some_and(|first| (from..to).contains(&first)) {
+            song.key = chords::transpose_key(&key, by).unwrap_or_else(|| key.clone());
+        }
+    }
     song.lyrics = tidy(lines);
+    song
+}
+
+/// OnSong: the title line, the artist line and "Key: G" lines up to the first blank line, then
+/// lyrics like a text file's, whose sections may have any name ("Refrein 2:").
+fn onsong(text: &str) -> Song {
+    let mut song = Song::default();
+    let (mut artist, mut at) = (String::new(), 0);
+    let lines: Vec<&str> = text.trim_start().lines().map(str::trim_end).collect();
+    while let Some(line) = lines.get(at).filter(|l| !l.is_empty() && heading(l).is_none()) {
+        let (name, value) = line.split_once(':').unwrap_or_default();
+        let value = value.trim();
+        match name.trim().to_ascii_lowercase().as_str() {
+            "title" => song.title = value.into(),
+            "artist" => artist = value.into(),
+            "author" => song.author = value.into(),
+            "key" => song.key = value.trim_matches(['[', ']']).into(),
+            "tempo" => song.tempo = value.parse().unwrap_or(0),
+            "capo" if !value.is_empty() => song.notes = format!("Capo {value}"),
+            "ccli" => song.ccli = value.into(),
+            "copyright" | "footer" | "f" => song.copyright = value.into(),
+            "book" => song.songbook = value.into(),
+            "number" => song.songbook_number = value.into(),
+            "keywords" | "topic" => song.tags = value.into(),
+            "capo" | "transposedkey" | "in" | "time" | "duration" | "flow" | "midi" | "midi-index" | "restrictions" | "pitch"
+            | "subdivision" | "beat" | "transpose" | "tuning" | "scene" => {}
+            // Any other line by its place; a third one starts the lyrics.
+            _ if at == 0 => song.title = line.trim().into(),
+            _ if at == 1 => artist = line.trim().into(),
+            _ => break,
+        }
+        at += 1;
+    }
+    // Their author is whoever made the chart, so the artist comes first.
+    if !artist.is_empty() {
+        song.author = artist.split(';').map(str::trim).filter(|a| !a.is_empty()).collect::<Vec<_>>().join(", ");
+    }
+    let body = &lines[at..];
+    let marked: Vec<String> = (0..body.len())
+        .map(|i| match body[i].trim().strip_suffix(':') {
+            Some(label) if !label.is_empty() && label.len() <= 40 && (i == 0 || body[i - 1].trim().is_empty()) => format!("[{label}]"),
+            _ => body[i].to_string(),
+        })
+        // A lone chord would read as a section.
+        .filter(|l| !chords::is_section(l) || !chords::strip(l).is_empty())
+        .collect();
+    song.lyrics = lyrics(marked.iter().map(String::as_str));
     song
 }
 
@@ -1155,6 +1234,45 @@ CCLI License # 1234567
         // Lyrics right above the footer in the same block stay lyrics.
         let s = song("tight.txt", "Title\n\nline one\nline two\nCCLI Song # 9\nWriter\n");
         assert_eq!((s.lyrics.as_str(), s.ccli.as_str(), s.author.as_str()), ("line one\nline two", "9", "Writer"));
+    }
+
+    #[test]
+    fn chordpro_transpose_and_capo() {
+        let s = song("t.cho", "{title: T}\n{key: G}\n{capo: 2}\n{transpose: 2}\n[G]One [D/F#]two\n[C] [G]\n\
+                               {soc}\n{transpose: +1}\n[G]Three\n{transpose}\n[G]Four\n{eoc}\n{transpose}\n[G]Five\n");
+        assert_eq!((s.key.as_str(), s.notes.as_str()), ("A", "Capo 2"));
+        assert_eq!(s.lyrics, "[Verse 1]\n[A]One [E/G#]two\n[D] [A]\n\n[Chorus]\n[Bb]Three\n[A]Four\n\n[Verse 2]\n[G]Five");
+        // Down to a flat key, the number with a letter, and no key given.
+        let s = song("t.cho", "{transpose: -2s}\n[C]One [F]two\n");
+        assert_eq!((s.key.as_str(), s.lyrics.as_str()), ("", "[Verse 1]\n[Bb]One [Eb]two"));
+        // Nonsense, and numbers no music needs, move nothing and never overflow.
+        let s = song("t.cho", "{key: G}\n{transpose: up}\n{transpose: 2147483640}\n{transpose: 4}\n{transpose}\n{capo}\n{transpose}\n{transpose}\n[G]One\n");
+        assert_eq!((s.key.as_str(), s.lyrics.as_str(), s.notes.as_str()), ("G", "[Verse 1]\n[G]One", ""));
+    }
+
+    #[test]
+    fn onsong_files() {
+        let text = "Morning Song\r\nAna Cruz; Ben Diaz\r\nKey: [Bb]\r\nTempo: 76\r\nTime: 4/4\r\nCapo: 3\r\nCCLI: 12345\r\n\
+                    Copyright: 2026 Nobody\r\nKeywords: grace, hope\r\nBook: Hymns\r\nNumber: 7\r\nFlow: V1, C\r\n\r\n\
+                    Verse 1:\r\nNew [Bb]every morning\r\n\r\n[Eb]second slide\r\n\r\nRefrein 2:\r\nSing, he said:\r\n\
+                    sing\r\n[F]\r\n[F] [Bb]\r\n";
+        let s = song("x.onsong", text);
+        assert_eq!((s.title.as_str(), s.author.as_str(), s.key.as_str()), ("Morning Song", "Ana Cruz, Ben Diaz", "Bb"));
+        assert_eq!((s.tempo, s.notes.as_str(), s.ccli.as_str()), (76, "Capo 3", "12345"));
+        assert_eq!((s.copyright.as_str(), s.tags.as_str()), ("2026 Nobody", "grace, hope"));
+        assert_eq!((s.songbook.as_str(), s.songbook_number.as_str()), ("Hymns", "7"));
+        assert_eq!(
+            s.lyrics,
+            "[Verse 1]\nNew [Bb]every morning\n\n[Eb]second slide\n\n[Refrein 2]\nSing, he said:\nsing\n[F] [Bb]"
+        );
+        // Tags first, a title with a colon, and lyrics right under the tags.
+        let s = song("x.onsong", "Title: Psalm 23: Rest\nAuthor: Ana\nHe leads me\nLord: hear\n");
+        assert_eq!((s.title.as_str(), s.author.as_str(), s.lyrics.as_str()), ("Psalm 23: Rest", "Ana", "He leads me\nLord: hear"));
+        let s = song("x.onsong", "Psalm 23: Rest\n\nVerse 1\nla\n");
+        assert_eq!((s.title.as_str(), s.author.as_str(), s.lyrics.as_str()), ("Psalm 23: Rest", "", "[Verse 1]\nla"));
+        // OnSong reads ChordPro too, told by its directives.
+        assert_eq!(song("x.onsong", "{title: T}\n[G]la\n").title, "T");
+        assert!(parse("x.onsong", b"Title\nArtist\nKey: G\n").is_err());
     }
 
     #[test]
