@@ -151,12 +151,12 @@ fn main() -> anyhow::Result<()> {
         };
         let opened = gpui_kit::open_window(options, cx, move |window, cx| {
             settings::follow_system_appearance(window);
-            // Not for a driven app: its library may be a copy of a real one, still naming that one's backup folder.
-            if qa.is_none() {
-                settings::start_auto_backups(window.window_handle(), cx);
-            }
             inbox::start(window.window_handle(), cx);
             let operator = cx.new(|cx| operator::Operator::new(db, window, cx));
+            // Not for a driven app: its library may be a copy of a real one, still naming that one's backup folder.
+            if qa.is_none() {
+                settings::start_auto_backups(window.window_handle(), operator.downgrade(), cx);
+            }
             if let Some(qa) = qa {
                 qa.start(&operator, window);
             }

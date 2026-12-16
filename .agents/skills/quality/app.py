@@ -922,6 +922,14 @@ class Run:
         if not ok:
             raise Failed(problem)
 
+    def eventually(self, ok, problem: str, timeout: float = 10) -> None:
+        """Waits for something the state doesn't show (a file, a row in the library)."""
+        deadline = time.monotonic() + timeout
+        while not ok():
+            if time.monotonic() > deadline:
+                raise Failed(f'after {timeout:g} s {problem}')
+            time.sleep(0.02)
+
     def finish(self) -> list[str]:
         """Stops the app; what was wrong with how it ended."""
         if not self.app:
@@ -1515,6 +1523,38 @@ def s_update_copy(t: Run) -> None:
     t.check(len(list((app.dir / 'backups').iterdir())) == kept, 'a library up to date was copied again')
 
 
+def s_auto_backup(t: Run) -> None:
+    """Automatic backups are on by themselves, into backups/, the database alone; the notice about the folder comes
+    once, not while an output is open; turned off stays off, and a chosen folder is never a test's to write to."""
+    app = t.start('window,service')
+    zips = lambda: [f.name for f in (app.dir / 'backups').glob('*.zip')]
+    setting = lambda key: query(app.library, f"SELECT value FROM settings WHERE key = '{key}'")
+    t.do('output', wait={'outputs_open': 1})
+    t.check(setting('last_backup') is None and not (app.dir / 'backups').exists(), 'a backup before any check')
+    t.do('auto_backup')
+    t.eventually(lambda: setting('last_backup'), 'last_backup is not set')
+    t.check(setting('last_backup') == time.strftime('%Y-%m-%d'), f'last_backup is {setting("last_backup")!r}')
+    t.check(len(zips()) == 1 and zips()[0].startswith('Worship Badi backup '), f'backups/ holds {zips()}')
+    with zipfile.ZipFile(app.dir / 'backups' / zips()[0]) as z:
+        t.check(z.namelist() == ['Worship Badi backup/', 'Worship Badi backup/library.db'], f'the backup holds {z.namelist()}')
+    # The notice would follow within a turn of the app.
+    time.sleep(0.3)
+    t.check(setting('backup_offer') is None, 'the notice came while an output was open')
+    t.do('output', wait={'outputs_open': 0})
+    t.do('auto_backup')
+    t.eventually(lambda: setting('backup_offer') == 'shown', 'the notice never came')
+    t.check(len(zips()) == 1, f'a second backup within a day: {zips()}')
+    for key, value, allow_bad in (('auto_backup', 'off', False), ('auto_backup_dir', str(app.dir / 'chosen'), True)):
+        t.step = f'{key} = {value}'
+        app.stop()
+        shutil.rmtree(app.dir / 'backups', ignore_errors=True)
+        app.settings(**{key: value})
+        app.launch()
+        t.do('auto_backup', allow_bad=allow_bad, bad=int(allow_bad))
+        time.sleep(0.3)
+        t.check(not (app.dir / 'backups').exists() and not (app.dir / 'chosen').exists(), 'a backup was written')
+
+
 def s_bad_command(t: Run) -> None:
     """Lines the app cannot run are counted in `bad` and harm nothing; a song that is not there is not bad."""
     t.start('songs')
@@ -1953,7 +1993,7 @@ SCENARIOS = {fn.__name__[2:]: fn for fn in (
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,
-    s_package_import, s_restart, s_update_copy, s_bad_command, s_quit_clean,
+    s_package_import, s_restart, s_update_copy, s_auto_backup, s_bad_command, s_quit_clean,
 )}
 
 

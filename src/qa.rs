@@ -10,7 +10,7 @@
 //! and the stage always do, and Settings is not activated when asked for again; they open on top of the user's
 //! windows without the keyboard. Linux: not yet tried.
 //! With it on, the app also starts no automatic backups (`main`): a driven library may be a copy of a real one,
-//! still naming its owner's backup folder.
+//! still naming its owner's backup folder. `auto_backup` runs one check on demand.
 //!
 //! # Commands in: `<folder>/commands.txt`
 //!
@@ -30,8 +30,9 @@
 //! | `window/<operator, settings, output or stage>` | Makes that window the key window (`output`: the first open one). It is not brought to the front. The operator window at launch, and again once the chosen window closes |
 //! | `quiet/<ms>` | The channel sleeps that long after this line's state is written: no look at `commands.txt`, no state written, so a measurement of the idle app does not measure the channel's own 30 ms look. At most 600000 |
 //! | `slow_search/<ms>` | From now on a song search running off the main thread lands its answer no sooner than that after it starts (0: off), so a step can act while one is still running. At most 60000 |
+//! | `auto_backup` | The check the app otherwise makes after 10 s and then hourly: an automatic backup if one is due, then the notice about the folder if it is time for it. Bad when the library names a backup folder. The settings `last_backup` and `backup_offer` say what it did |
 //!
-//! `quit` and the commands with a `/` in this table exist only here: a `worshipbadi://` link can't
+//! `quit`, `auto_backup` and the commands with a `/` in this table exist only here: a `worshipbadi://` link can't
 //! reach them, since any web page can open one. An empty line does nothing. A line that is none of
 //! these, a keystroke or action name GPUI doesn't know, a path that isn't there and a window that isn't
 //! open are counted in `bad` and do nothing else. A command that is understood but finds nothing (no
@@ -232,6 +233,7 @@ enum Command {
     Window(Target),
     Quiet(Duration),
     SlowSearch(Duration),
+    AutoBackup,
 }
 
 /// Reads a line; `os` says what `secondary-` is. The names here are tried first and never reach the URL
@@ -241,6 +243,7 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
     let given = |arg: &str| (!arg.is_empty()).then(|| arg.to_string());
     Some(match name.to_ascii_lowercase().as_str() {
         "quit" if line.trim().eq_ignore_ascii_case("quit") => Command::Quit,
+        "auto_backup" if line.trim().eq_ignore_ascii_case("auto_backup") => Command::AutoBackup,
         "key" => Command::Keys(
             given(arg.trim())?.split_whitespace().map(|key| Keystroke::parse_with_os(key, os).ok()).collect::<Option<_>>()?,
         ),
@@ -322,6 +325,13 @@ impl Channel {
                 true
             }
             Command::SlowSearch(time) => cx.update(|cx| self.operate(cx, |operator, _, _| operator.qa_slow_search = time)),
+            Command::AutoBackup => cx.update(|cx| {
+                let allowed = !crate::settings::backup_folder_chosen(cx);
+                if allowed {
+                    crate::settings::check_auto_backup(self.window, self.operator.clone(), cx);
+                }
+                allowed
+            }),
         }
     }
 
@@ -650,7 +660,8 @@ mod tests {
         assert_eq!(parse(&format!("import/{}", path.display())), Some(Command::Import(path)));
         assert_eq!(parse("quiet/2500"), Some(Command::Quiet(std::time::Duration::from_millis(2500))));
         assert_eq!(parse("slow_search/300"), Some(Command::SlowSearch(std::time::Duration::from_millis(300))));
-        let bad = ["", "jump", "quit/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1"];
+        assert_eq!(parse("auto_backup"), Some(Command::AutoBackup));
+        let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1"];
         let bad = bad.into_iter().chain(["quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001"]);
         for bad in bad {
             assert_eq!(parse(bad), None, "{bad}");
@@ -662,7 +673,7 @@ mod tests {
     fn no_link_reaches_a_qa_command() {
         // An absolute path of this system, the only kind `import/` takes: `/tmp/x` is not one on Windows.
         let import = format!("import/{}", std::env::temp_dir().join("x").display());
-        for line in ["quit", "key/escape", "type/a", "action/app::Quit", &import, "window/operator", "quiet/100", "slow_search/100"] {
+        for line in ["quit", "key/escape", "type/a", "action/app::Quit", &import, "window/operator", "quiet/100", "slow_search/100", "auto_backup"] {
             assert!(!matches!(parse(line), None | Some(Command::Url(_))), "{line}");
             assert_eq!(parse_command_url(&format!("worshipbadi://{line}")), None, "{line}");
         }

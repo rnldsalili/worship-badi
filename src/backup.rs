@@ -28,7 +28,7 @@ const UNPACKED: &str = "restore-unpacked";
 const MAX_BACKUP_BYTES: u64 = 1 << 40;
 const MAX_BACKUP_ENTRIES: usize = 200_000;
 
-/// In the library folder: the copies `before_update` makes.
+/// In the library folder: the copies `before_update` makes, and automatic backups until the user chooses a folder.
 const OWN_FOLDER: &str = "backups";
 /// The copies made before an update are "Worship Badi before update 2026-12-16 0930.zip" (`AUTO_STAMP`); the
 /// newest `KEEP_UPDATES` stay.
@@ -37,7 +37,12 @@ const KEEP_UPDATES: usize = 3;
 
 /// "Worship Badi backup 2026-12-12.zip", dated today.
 pub fn default_name() -> String {
-    format!("Worship Badi backup {}.zip", local_time("%Y-%m-%d"))
+    format!("Worship Badi backup {}.zip", today())
+}
+
+/// The local date, "2026-12-12".
+pub fn today() -> String {
+    local_time("%Y-%m-%d")
 }
 
 /// The local date and time through SQLite's strftime, which knows the time zone.
@@ -73,9 +78,10 @@ fn stamp<'a>(prefix: &str, name: &'a str) -> Option<&'a str> {
 }
 
 /// Whether an automatic backup is due: none of `names` is one made after `since`, the stamp of
-/// 24 hours ago. Stamps sort as text.
-fn auto_due(names: &[String], since: &str) -> bool {
-    !names.iter().filter_map(|n| auto_stamp(n)).any(|stamp| stamp > since)
+/// 24 hours ago, and by `now`: one from a day when the clock was ahead would stop backups until that date.
+/// Stamps sort as text.
+fn auto_due(names: &[String], since: &str, now: &str) -> bool {
+    !names.iter().filter_map(|n| auto_stamp(n)).any(|stamp| stamp > since && stamp <= now)
 }
 
 /// The zips named with `prefix` and a stamp among `names` beyond the newest `keep` (at least one), oldest first.
@@ -133,7 +139,7 @@ fn file_names(dir: &Path) -> Result<Vec<String>> {
 /// Whether the folder `dir` has no automatic backup from the last 24 hours. An error if the
 /// folder can't be read, e.g. a disconnected drive.
 pub fn auto_backup_due(dir: &Path) -> Result<bool> {
-    Ok(auto_due(&file_names(dir)?, &local_time_at(AUTO_STAMP, "-1 day")))
+    Ok(auto_due(&file_names(dir)?, &local_time_at(AUTO_STAMP, "-1 day"), &local_time(AUTO_STAMP)))
 }
 
 /// The app's own backup folder, `backups/` beside the library file `library`: always there to write to, and no
@@ -143,7 +149,7 @@ pub fn own_folder(library: &Path) -> PathBuf {
 }
 
 /// Makes `own_folder`. Only this one is ever made: a folder the user chose may be on an unplugged drive.
-fn make_own_folder(library: &Path) -> Result<PathBuf> {
+pub fn make_own_folder(library: &Path) -> Result<PathBuf> {
     let dir = own_folder(library);
     match std::fs::create_dir(&dir) {
         Err(e) if e.kind() != ErrorKind::AlreadyExists => Err(e).with_context(|| format!("can't create {}", dir.display())),
@@ -583,6 +589,10 @@ fn reuse(object: &Path, len: u64) -> bool {
 /// list any. Only ever deletes names `mirror_file` gives. Returns the name of a zip that couldn't
 /// be read: the operator should know, as no media file goes until it is fixed or moved away.
 fn prune_mirror(dir: &Path) -> Option<String> {
+    // Backups of the database alone: no media to delete, so a damaged zip is nobody's business here.
+    if !dir.join(MIRROR).is_dir() {
+        return None;
+    }
     let lists = match zip_lists(dir) {
         Ok(lists) => lists,
         Err(e) => {
@@ -678,6 +688,7 @@ impl Snapshot {
     /// Through a short-lived read-only connection of its own to the library file `library`, so on
     /// any thread (automatic backups): WAL lets it read beside the app's connection, and it sees
     /// every change committed before it starts.
+    /// An empty `media` backs up the database alone.
     pub fn take_file(library: &Path, media: PathBuf) -> Result<Snapshot> {
         let conn = Connection::open_with_flags(library, OpenFlags::SQLITE_OPEN_READ_ONLY)
             .with_context(|| format!("can't open {}", library.display()))?;
@@ -1248,11 +1259,13 @@ mod tests {
         assert_eq!(auto_stamp("Worship Badi backup 2026-12-12 0930.zip"), Some("2026-12-12 0930"));
 
         let mut all = names(&others);
-        assert!(auto_due(&all, "2026-12-11 1000"), "only manual backups and other files");
+        let due = |names: &[String], since| auto_due(names, since, "2026-12-13 1000");
+        assert!(due(&all, "2026-12-11 1000"), "only manual backups and other files");
         all.extend(names(&["Worship Badi backup 2026-12-10 0800.zip", "Worship Badi backup 2026-12-11 1200.zip"]));
-        assert!(!auto_due(&all, "2026-12-11 1000"), "one from 22 hours ago");
-        assert!(auto_due(&all, "2026-12-11 1200"), "the newest is exactly 24 hours old");
-        assert!(auto_due(&all, "2026-12-13 0900"));
+        assert!(!due(&all, "2026-12-11 1000"), "one from 22 hours ago");
+        assert!(due(&all, "2026-12-11 1200"), "the newest is exactly 24 hours old");
+        assert!(due(&all, "2026-12-13 0900"));
+        assert!(auto_due(&all, "2026-12-09 1000", "2026-12-10 0700"), "both from when the clock was ahead");
 
         all.extend(names(&["Worship Badi backup 2026-12-12 0930.zip", "Worship Badi backup 2025-01-31 2359.zip"]));
         assert_eq!(old_zips(&all, AUTO_PREFIX, 2), ["Worship Badi backup 2025-01-31 2359.zip", "Worship Badi backup 2026-12-10 0800.zip"]);
@@ -1807,6 +1820,30 @@ mod tests {
         assert!(aside.join(DB_NAME).is_file() && !aside.join("media").exists());
         let db = Db::open(&live)?;
         assert_eq!((db.search_songs("")?.len(), tree(&db.media_dir())), (1, media));
+        drop(db);
+        Ok(())
+    }
+
+    /// Automatic backups beside the library: the database alone, and a damaged zip there is no media's problem.
+    #[test]
+    fn an_automatic_backup_beside_the_library_holds_no_media() -> Result<()> {
+        let base = temp("auto-own");
+        let db = library_with_media(&base)?;
+        let live = db.file().expect("a file");
+        let folder = make_own_folder(&live)?;
+        assert_eq!(make_own_folder(&live)?, folder, "there already");
+        let update = format!("{UPDATE_PREFIX}2020-01-01 0900.zip");
+        for name in [update.clone(), format!("{AUTO_PREFIX}2020-01-01 0900.zip"), format!("{AUTO_PREFIX}2020-01-02 0900.zip")] {
+            fs::write(folder.join(name), "damaged")?;
+        }
+        let written = Snapshot::take_file(&live, PathBuf::new())?.write_auto(&folder, 2)?;
+        assert_eq!(written.unreadable, None);
+        let zip = written.zip.file_name().unwrap().to_string_lossy().into_owned();
+        let mut want = vec![update, format!("{AUTO_PREFIX}2020-01-02 0900.zip"), zip];
+        want.sort();
+        assert_eq!(own(&live), want, "the copy before an update isn't counted, and no media folder is made");
+        let unpacked = unpack(&written.zip, &base, SCHEMA_VERSION)?;
+        assert_eq!((unpacked.songs, unpacked.media), (1, false));
         drop(db);
         Ok(())
     }

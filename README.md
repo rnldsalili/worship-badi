@@ -915,17 +915,23 @@ using it.
   replaces is kept in a `before-restore-…` folder next to `library.db`. Backups from a newer
   version of Worship Badi are refused. Theme backgrounds come back too, even on another Mac. If the
   backup holds no media files, the ones you have now stay in place.
-- *Automatic backups* (off until you turn it on) saves a backup once a day into a folder you
-  choose, when the app starts or while it stays open. Files are named
-  `Worship Badi backup <date time>.zip` and hold the library; backgrounds and media files are
-  copied once into a `Worship Badi backup media` folder beside them, which every automatic backup
-  shares, so a big video is stored once, not once a day. Restore an automatic backup from that
-  folder, with the media folder beside it; if some media files are missing or damaged there, the
-  restore names them before you confirm and brings back everything else. *Keep the last* (10 by default) deletes older automatic
-  backups in that folder, and media files no backup there uses (one you renamed or copied to keep
-  counts); nothing else there is touched. If
-  the folder is missing (say, an unplugged drive) you get one warning and the app carries on.
-  Automatic backups made before this version hold their media themselves and still restore.
+- *Automatic backups* (on until you turn it off) saves a backup once a day, when the app starts or
+  while it stays open. Files are named `Worship Badi backup <date time>.zip`; *Show* opens their
+  folder. *Keep the last* (10 by default) deletes older automatic backups there; nothing else in the
+  folder is touched.
+  - Until you choose a folder, backups stay on this computer, in the `backups` folder next to the
+    library. They hold songs, Bibles, themes, services and settings, not backgrounds and media files.
+    A notice reminds you of this once.
+  - *Choose…* picks another folder. An external or cloud-synced one still has your backups if the
+    computer fails. Backgrounds and media files are then backed up too: copied once into a
+    `Worship Badi backup media` folder beside the backups, which they all share, so a big video is
+    stored once, not once a day. Media files no backup there uses any more are deleted (one you
+    renamed or copied to keep counts).
+  - Restore an automatic backup from that folder, with the media folder beside it. If some media files
+    are missing or damaged there, the restore names them before you confirm and brings back everything
+    else.
+  - If the folder is missing (say, an unplugged drive) you get one warning and the app carries on.
+  - Automatic backups made by earlier versions hold their media themselves and still restore.
 
 #### Go back to an earlier version
 
@@ -1047,7 +1053,7 @@ and a phone with the PIN can run the slides; the app only answers them. The Serm
 
 Your library lives in `~/Library/Application Support/worship-badi/library.db` (on Windows in
 `%LOCALAPPDATA%\worship-badi`, on Linux in `~/.local/share/worship-badi`). Next to it are
-two logs: crashes are written to `crash.log` and errors to `errors.log`. Attach them to a
+the `backups` folder and two logs: crashes are written to `crash.log` and errors to `errors.log`. Attach them to a
 bug report if you like. A log over 1 MB is renamed to `.log.old` at the next launch.
 
 ## For developers
