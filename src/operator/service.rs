@@ -405,13 +405,13 @@ impl Operator {
         .detach();
         let days = calendar.read(cx).focus_handle.clone();
         let this = cx.entity().downgrade();
-        window.open_dialog(cx, move |dialog, _, _| {
+        window.open_dialog(cx, move |dialog, _, cx| {
             let this = this.clone();
             let enter = |_: &ClickEvent, window: &mut Window, cx: &mut App| {
                 press_focused(window, cx);
                 false
             };
-            dialog.title(t!("Service date")).w(px(320.)).on_ok(enter).child(Calendar::new(&calendar)).footer(
+            dialog.title(t!("Service date")).w(scaled_px(320., cx)).on_ok(enter).child(Calendar::new(&calendar)).footer(
                 h_flex()
                     .gap_2()
                     .child(Button::new("no-date").ghost().label(t!("No date")).on_click(move |_, window, cx| {
@@ -440,7 +440,7 @@ impl Operator {
         let time = cx.new(|cx| time_field(start, window, cx));
         time.update(cx, |t, cx| t.focus(window, cx));
         let this = cx.entity().downgrade();
-        window.open_dialog(cx, move |dialog, _, _| {
+        window.open_dialog(cx, move |dialog, _, cx| {
             let (this, clear, time) = (this.clone(), this.clone(), time.clone());
             // Typing in it must not move slides: the slide keys are off inside an `Input` context.
             let field = div().key_context("Input").child(TimeField::new(&time));
@@ -455,7 +455,7 @@ impl Operator {
                 enter(event, window, cx);
                 false
             };
-            dialog.title(t!("Service start time")).w(px(340.)).on_ok(enter).child(field).footer(
+            dialog.title(t!("Service start time")).w(scaled_px(340., cx)).on_ok(enter).child(field).footer(
                 h_flex()
                     .gap_2()
                     .child(Button::new("no-start").ghost().label(t!("No start time")).on_click(move |_, window, cx| {
@@ -549,9 +549,9 @@ impl Operator {
         })
         .detach();
         let this = cx.entity().downgrade();
-        window.open_dialog(cx, move |dialog, _, _| {
+        window.open_dialog(cx, move |dialog, _, cx| {
             let (this, done, input) = (this.clone(), done.clone(), input.clone());
-            dialog.title(t!(title)).w(px(380.)).child(Input::new(&input)).footer(
+            dialog.title(t!(title)).w(scaled_px(380., cx)).child(Input::new(&input)).footer(
                 h_flex()
                     .gap_2()
                     .justify_end()
@@ -1821,7 +1821,7 @@ impl Operator {
             // A header is a divider: its title over a rule, without number or tags, with
             // more room above than below so the rows under it read as its group.
             .when(header, |d| {
-                d.pb_0p5().when(dots, |d| d.pr(row_menu::ROOM + px(8.))).child(
+                d.pb_0p5().when(dots, |d| d.pr(scaled(row_menu::ROOM + 8.))).child(
                     h_flex()
                         .flex_1()
                         .min_w_0()
@@ -1886,7 +1886,7 @@ impl Operator {
                         h_flex()
                             .gap_1()
                             .min_w_0()
-                            .when(dots, |d| d.pr(row_menu::ROOM))
+                            .when(dots, |d| d.pr(scaled(row_menu::ROOM)))
                             .children(arrangements::song_item_badges(e, &shared.themes, cx))
                             .child(
                                 div()
@@ -1930,9 +1930,10 @@ impl Operator {
             // above. The padding gives back the extra border, so the row keeps its height.
             .drag_over::<DraggedItem>(move |style, drag, _, cx| {
                 let line = cx.theme().drag_border;
+                let line_gap = scaled_px(4., cx) - px(1.);
                 match drag.ix.cmp(&ix) {
-                    Ordering::Less => style.border_b_2().pb(px(3.)).border_color(line),
-                    Ordering::Greater => style.border_t_2().pt(px(3.)).border_color(line),
+                    Ordering::Less => style.border_b_2().pb(line_gap).border_color(line),
+                    Ordering::Greater => style.border_t_2().pt(line_gap).border_color(line),
                     Ordering::Equal => style,
                 }
             })
@@ -2027,6 +2028,13 @@ impl Operator {
                 .child(input)
                 .when(!hint.is_empty(), |d| d.child(div().text_xs().text_color(theme.muted_foreground).child(t!(hint))))
         };
+        // Beside the Text label; under it with larger text, which leaves no room there.
+        let large = large_text(cx);
+        let hint = || {
+            div().text_xs().text_color(theme.muted_foreground).child(t!(
+                "Blank line starts a slide · leave empty to show just the theme's image or video"
+            ))
+        };
         let heading = match (ed.id == 0, countdown) {
             (true, false) => t!("New custom slide"),
             (false, false) => t!("Edit custom slide"),
@@ -2040,7 +2048,7 @@ impl Operator {
             .flex_none()
             .border_b_1()
             .border_color(theme.border)
-            .child(div().font_semibold().child(heading))
+            .child(div().when(large, |d| d.min_w_0().truncate()).font_semibold().child(heading))
             .child(div().flex_1())
             .child(
                 Button::new("cancel")
@@ -2097,10 +2105,10 @@ impl Operator {
                         .items_start()
                         .gap_3()
                         .child(labeled(tk!("Count down"), "", mode.into_any_element()))
-                        .child(v_flex().w(px(140.)).gap_1().child(length).when_some(error, |d, error| {
+                        .child(v_flex().w(scaled(140.)).gap_1().child(length).when_some(error, |d, error| {
                             d.child(div().text_xs().text_color(theme.danger).child(t!(error)))
                         }))
-                        .child(div().w(px(200.)).child(labeled(tk!("Theme"), "", theme_select.into_any_element()))),
+                        .child(div().w(scaled(200.)).child(labeled(tk!("Theme"), "", theme_select.into_any_element()))),
                 )
                 .child(div().text_xs().text_color(theme.muted_foreground).child(hint))
                 .child(note)
@@ -2115,31 +2123,21 @@ impl Operator {
                         .flex_wrap()
                         .items_start()
                         .gap_3()
-                        .child(div().w(px(200.)).child(labeled(tk!("Theme"), "", theme_select.into_any_element())))
-                        .child(div().w(px(240.)).child(labeled(tk!("Several slides"), "", advance_select.into_any_element()))),
+                        .child(div().w(scaled(200.)).child(labeled(tk!("Theme"), "", theme_select.into_any_element())))
+                        .child(div().w(scaled(240.)).child(labeled(tk!("Several slides"), "", advance_select.into_any_element()))),
                 )
                 .child(note)
                 .child(
                     v_flex()
                         .flex_1()
-                        .min_h(px(120.))
+                        .min_h(scaled(120.))
                         .gap_1()
                         .child(
                             h_flex()
                                 .items_start()
                                 .gap_2()
                                 .child(div().text_xs().font_medium().child(t!("Text")))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .text_xs()
-                                        .text_color(theme.muted_foreground)
-                                        .child(t!(
-                                            "Blank line starts a slide · leave empty to show just the \
-                                             theme's image or video"
-                                        )),
-                                )
+                                .child(div().flex_1().min_w_0().when(!large, |d| d.child(hint())))
                                 .child(
                                     Button::new("split")
                                         .xsmall()
@@ -2149,6 +2147,7 @@ impl Operator {
                                         .on_click(cx.listener(|this, _, window, cx| this.split_item_text(window, cx))),
                                 ),
                         )
+                        .when(large, |d| d.child(hint()))
                         .child(div().flex_1().min_h_0().child(Textarea::new(&ed.text).h_full())),
                 )
         };
@@ -2183,7 +2182,7 @@ impl Operator {
             }));
 
         // Beside the form when there is room for both, else under it in one scrolling column.
-        let narrow = ed.narrow.clone();
+        let (narrow, form_w) = (ed.narrow.clone(), scaled_px(320., cx));
         let body = if narrow.get() {
             v_flex().id("item-body").flex_1().min_h_0().overflow_y_scroll().gap_4().p_3().child(form.flex_none()).child(preview)
         } else {
@@ -2191,7 +2190,7 @@ impl Operator {
         };
         let measure = canvas(
             move |bounds, window, _| {
-                let now = bounds.size.width < card.width + px(320.);
+                let now = bounds.size.width < card.width + form_w;
                 if narrow.replace(now) != now {
                     window.on_next_frame(|window, _| window.refresh());
                 }

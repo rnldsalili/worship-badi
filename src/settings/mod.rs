@@ -52,9 +52,13 @@ pub enum Section {
     Themes(Option<i64>),
 }
 
-const SIDEBAR_W: f32 = 180.;
 /// Most lines per song slide the setting accepts.
 const MAX_LINES: usize = 20;
+
+/// The pages' list: 180 pt, and 215 with larger text, which is room for its words and leaves the pages theirs.
+fn sidebar_w(cx: &App) -> Pixels {
+    px(40.) + scaled_px(140., cx)
+}
 
 /// The one Settings window: being opened (on this section), or open.
 enum Open {
@@ -275,6 +279,77 @@ pub fn follow_system_appearance(window: &Window) {
         .detach();
 }
 
+/// How large the app's own windows write, from the `text_size` setting. Never what the audience, the stage display,
+/// phones or print show: their windows don't use the kit's root, which is what reads this size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TextSize {
+    Normal,
+    Large,
+}
+
+impl TextSize {
+    const ALL: [TextSize; 2] = [TextSize::Normal, TextSize::Large];
+
+    fn parse(value: Option<&str>) -> TextSize {
+        match value {
+            Some("large") => TextSize::Large,
+            _ => TextSize::Normal,
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            TextSize::Normal => "normal",
+            TextSize::Large => "large",
+        }
+    }
+
+    fn label(self) -> Cow<'static, str> {
+        match self {
+            TextSize::Normal => t!("Normal"),
+            TextSize::Large => t!("Large"),
+        }
+    }
+
+    /// One rem, which every `text_…`, gap and button of the kit is a share of.
+    fn rem(self) -> Pixels {
+        match self {
+            TextSize::Normal => px(NORMAL_REM),
+            TextSize::Large => px(20.),
+        }
+    }
+
+    fn load(cx: &App) -> TextSize {
+        TextSize::parse(library(cx).0.setting("text_size").ok().flatten().as_deref())
+    }
+}
+
+/// The kit's own rem.
+const NORMAL_REM: f32 = 16.;
+
+/// Applies the `text_size` setting to the app's windows, open ones included. Needs the `Library` global and the kit's
+/// theme (`apply_appearance` first).
+pub fn apply_text_size(cx: &mut App) {
+    let rem = TextSize::load(cx).rem();
+    UiTheme::update(cx, |theme| theme.font_size = rem);
+}
+
+/// `pt` points at the Normal text size, more with Large: for a fixed size that has to hold text. Only in the app's own
+/// windows, never in an output or the stage display.
+pub(crate) fn scaled(pt: f32) -> Rems {
+    rems(pt / NORMAL_REM)
+}
+
+/// `scaled`, in pixels.
+pub(crate) fn scaled_px(pt: f32, cx: &App) -> Pixels {
+    cx.theme().font_size * (pt / NORMAL_REM)
+}
+
+/// Whether the app's windows write larger than Normal.
+pub(crate) fn large_text(cx: &App) -> bool {
+    cx.theme().font_size > px(NORMAL_REM)
+}
+
 fn library(cx: &App) -> (Rc<Db>, Entity<Prefs>) {
     let library = cx.global::<Library>();
     (library.db.clone(), library.prefs.clone())
@@ -311,9 +386,10 @@ pub struct SettingsView {
     overlay: Option<Entity<overlay::OverlayGroup>>,
     /// Settings → Sermon Listener → Captions, made when first shown.
     captions: Option<Entity<captions::CaptionsGroup>>,
-    /// The `appearance`, `i18n::SETTING`, `LOCALE_SETTING` and `INPUT_SETTING` settings, read once, not at every render;
-    /// only this window changes them.
+    /// The `appearance`, `text_size`, `i18n::SETTING`, `LOCALE_SETTING` and `INPUT_SETTING` settings, read once, not at
+    /// every render; only this window changes them.
     appearance: Appearance,
+    text_size: TextSize,
     ui_language: String,
     listener_locale: String,
     /// Empty: the system's default microphone.
@@ -389,6 +465,7 @@ impl SettingsView {
             overlay: None,
             captions: None,
             appearance: Appearance::load(cx),
+            text_size: TextSize::load(cx),
             ui_language: library(cx).0.setting(i18n::SETTING).ok().flatten().unwrap_or_default(),
             listener_locale: library(cx).0.setting(LOCALE_SETTING).ok().flatten().filter(|s| !s.is_empty())
                 .unwrap_or_else(|| DEFAULT_LOCALE.to_string()),
@@ -447,6 +524,14 @@ impl SettingsView {
         cx.notify();
     }
 
+    fn set_text_size(&mut self, text_size: TextSize, window: &mut Window, cx: &mut Context<Self>) {
+        if report(library(cx).0.set_setting("text_size", text_size.key()), window, cx).is_some() {
+            self.text_size = text_size;
+            apply_text_size(cx);
+        }
+        cx.notify();
+    }
+
     fn set_language(&mut self, code: &str, window: &mut Window, cx: &mut Context<Self>) {
         if report(library(cx).0.set_setting(i18n::SETTING, code), window, cx).is_some() {
             self.ui_language = code.to_string();
@@ -464,7 +549,7 @@ impl SettingsView {
             .small()
             .outline()
             .label(if chosen.is_empty() { system.clone() } else { i18n::name(chosen).into() })
-            .max_w(px(240.))
+            .max_w(scaled(240.))
             .dropdown_caret(true)
             .accessibility_label(t!("Language"))
             .dropdown_menu(move |menu, _, _| {
@@ -501,7 +586,7 @@ impl SettingsView {
             .small()
             .outline()
             .label(logo.map_or(SharedString::from(t!("None")), |t| t.name.clone().into()))
-            .max_w(px(240.))
+            .max_w(scaled(240.))
             .dropdown_caret(true)
             .accessibility_label(t!("Logo theme"))
             .dropdown_menu(move |menu, _, _| {
@@ -525,7 +610,7 @@ impl SettingsView {
             .small()
             .outline()
             .label(crate::platform::language_name(&saved))
-            .max_w(px(240.))
+            .max_w(scaled(240.))
             .dropdown_caret(true)
             .accessibility_label(t!("Sermon Listener language"))
             .dropdown_menu(move |menu, _, _| {
@@ -558,7 +643,7 @@ impl SettingsView {
             .small()
             .outline()
             .label(label(&saved))
-            .max_w(px(240.))
+            .max_w(scaled(240.))
             .dropdown_caret(true)
             .accessibility_label(t!("Sermon Listener microphone"))
             .dropdown_menu(move |menu, _, _| {
@@ -585,6 +670,13 @@ impl SettingsView {
             .selected_index(Appearance::ALL.iter().position(|a| *a == appearance).unwrap_or(0))
             .children(Appearance::ALL.map(|a| Tab::new().label(a.label())))
             .on_click(cx.listener(|this, ix: &usize, window, cx| this.set_appearance(Appearance::ALL[*ix], window, cx)));
+        let text_size = self.text_size;
+        let sizes = TabBar::new("text-size")
+            .segmented()
+            .small()
+            .selected_index(TextSize::ALL.iter().position(|s| *s == text_size).unwrap_or(0))
+            .children(TextSize::ALL.map(|s| Tab::new().label(s.label())))
+            .on_click(cx.listener(|this, ix: &usize, window, cx| this.set_text_size(TextSize::ALL[*ix], window, cx)));
         page("general", t!("General"))
             .child(section(
                 t!("Interface"),
@@ -592,6 +684,13 @@ impl SettingsView {
                     [
                         setting_row(t!("Appearance"), t!("How Worship Badi's own windows look. Slides use their theme."), tabs, cx)
                             .into_any_element(),
+                        setting_row(
+                            t!("Text size"),
+                            t!("For Worship Badi's own windows. The output, the stage display and print stay the same."),
+                            h_flex().child(sizes),
+                            cx,
+                        )
+                        .into_any_element(),
                         setting_row(
                             t!("Language"),
                             if crate::platform::MAC_CONVENTIONS {
@@ -617,14 +716,14 @@ impl SettingsView {
                         setting_row(
                             t!("Lines per slide"),
                             t!("Longer song slides are split evenly. 0 = no limit."),
-                            div().w(px(120.)).child(NumberInput::new(&self.lines).small().accessibility_label(t!("Lines per slide"))),
+                            div().w(scaled(120.)).child(NumberInput::new(&self.lines).small().accessibility_label(t!("Lines per slide"))),
                             cx,
                         )
                         .into_any_element(),
                         setting_row(
                             t!("CCLI licence number"),
                             t!("Shown in the copyright line on each song's first slide."),
-                            div().w(px(200.)).child(Input::new(&self.ccli).small()),
+                            div().w(scaled(200.)).child(Input::new(&self.ccli).small()),
                             cx,
                         )
                         .into_any_element(),
@@ -724,7 +823,7 @@ impl SettingsView {
         };
         Sidebar::new("settings-nav")
             .collapsible(false)
-            .w(px(SIDEBAR_W))
+            .w(sidebar_w(cx))
             .child(
                 // `SidebarMenu::children` replaces the items, so one list, the Listener only where speech works.
                 SidebarMenu::new().children(
@@ -768,7 +867,7 @@ impl Render for SettingsView {
 
 /// A Settings page: its title over sections, scrolling.
 fn page(id: &'static str, title: impl Into<SharedString>) -> Stateful<Div> {
-    v_flex().id(id).size_full().overflow_y_scroll().p_6().gap_5().child(div().text_xl().font_semibold().child(title.into()))
+    v_flex().id(id).size_full().overflow_y_scroll().p(px(24.)).gap_5().child(div().text_xl().font_semibold().child(title.into()))
 }
 
 /// A page's group of settings under a small heading.
@@ -806,9 +905,10 @@ fn setting_row(title: impl Into<SharedString>, help: impl Into<SharedString>, co
 
 #[cfg(test)]
 mod tests {
-    use super::{Appearance, Unsaved, parse_lines, write_unsaved};
+    use super::{Appearance, TextSize, Unsaved, parse_lines, scaled, write_unsaved};
     use crate::db::Db;
     use crate::library::Prefs;
+    use gpui_kit::px;
 
     #[test]
     fn a_held_write_skips_a_deleted_theme_and_keeps_what_failed() -> anyhow::Result<()> {
@@ -839,6 +939,23 @@ mod tests {
         assert_eq!(parse_lines("99"), Some(20));
         assert_eq!(parse_lines(""), None);
         assert_eq!(parse_lines("-1"), None);
+    }
+
+    #[test]
+    fn text_size_setting_round_trips() {
+        for s in TextSize::ALL {
+            assert_eq!(TextSize::parse(Some(s.key())), s);
+        }
+        assert_eq!(TextSize::parse(None), TextSize::Normal);
+        assert_eq!(TextSize::parse(Some("huge")), TextSize::Normal);
+    }
+
+    #[test]
+    fn fixed_sizes_are_theirs_at_normal_and_grow_with_large() {
+        for pt in [10., 47.5, 340.] {
+            assert_eq!(scaled(pt).to_pixels(TextSize::Normal.rem()), px(pt));
+            assert_eq!(scaled(pt).to_pixels(TextSize::Large.rem()), px(pt * 1.25));
+        }
     }
 
     #[test]

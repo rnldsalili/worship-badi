@@ -1,6 +1,6 @@
 //! The Themes page: a card per theme and an editor with a live preview. Every change is saved
 //! straight away and shared through `Prefs`, so a theme in use changes on the output too.
-use super::{SIDEBAR_W, library, report};
+use super::{large_text, library, report, scaled, scaled_px, sidebar_w};
 use crate::library::Prefs;
 use crate::output::{Live, progress, render_slide, render_transition, transition};
 use crate::theme::{Background, CaptionPosition, HAlign, Outline, Shadow, Theme, TransitionStyle, VAlign};
@@ -34,8 +34,8 @@ const SYSTEM_FONT: &str = tk!("System");
 const TABS: [&str; 5] = [tk!("Text"), tk!("Layout"), tk!("Effects"), tk!("Caption"), tk!("Background")];
 
 /// The editor's preview: as wide as the editor column, short enough to leave the controls room.
-fn preview_size(viewport: Size<Pixels>) -> Size<Pixels> {
-    let wide = f32::from(viewport.width) - SIDEBAR_W - LIST_W - 2. * PAD;
+fn preview_size(viewport: Size<Pixels>, cx: &App) -> Size<Pixels> {
+    let wide = f32::from(viewport.width - sidebar_w(cx)) - LIST_W - 2. * PAD;
     let w = wide.min((f32::from(viewport.height) - 380.) * 16. / 9.).max(240.).floor();
     size(px(w), px((w * 9. / 16.).floor()))
 }
@@ -385,7 +385,7 @@ impl SlidePreview {
 
 impl Render for SlidePreview {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let size = if self.big { preview_size(window.viewport_size()) } else { THUMB };
+        let size = if self.big { preview_size(window.viewport_size(), cx) } else { THUMB };
         let live = sample(self.theme.clone(), self.sample, self.big);
         if let Some(start) = self.playing {
             let t = progress(start, transition(&self.theme));
@@ -605,9 +605,9 @@ impl ThemesPage {
                 }
             }
         };
-        window.open_dialog(cx, move |dialog, _, _| {
+        window.open_dialog(cx, move |dialog, _, cx| {
             let commit = commit.clone();
-            dialog.title(t!("Rename theme")).w(px(380.)).child(Input::new(&input)).footer(
+            dialog.title(t!("Rename theme")).w(scaled_px(380., cx)).child(Input::new(&input)).footer(
                 h_flex()
                     .gap_2()
                     .justify_end()
@@ -731,7 +731,7 @@ impl ThemesPage {
 
     fn slider_row(&self, knob: Knob, label: impl Into<SharedString>, t: &Theme, cx: &App) -> AnyElement {
         let label = label.into();
-        let value = div().w(px(52.)).text_xs().text_right().font_features(tabular_digits()).child(knob.format(knob.get(t)));
+        let value = div().w(scaled(52.)).text_xs().text_right().font_features(tabular_digits()).child(knob.format(knob.get(t)));
         let slider = Slider::new(self.slider(knob)).accessibility_label(label.clone());
         row(label, h_flex().gap_3().child(div().flex_1().child(slider)).child(value), cx)
             .into_any_element()
@@ -778,7 +778,9 @@ impl ThemesPage {
                         h_flex()
                             .gap_1()
                             .px_0p5()
-                            .child(div().flex_1().min_w_0().text_sm().truncate().child(t.name.clone()))
+                            // Larger badges go under the name when they would leave it no room.
+                            .when(large_text(cx), |d| d.flex_wrap())
+                            .child(div().flex_1().min_w(if large_text(cx) { px(72.) } else { px(0.) }).text_sm().truncate().child(t.name.clone()))
                             .when(prefs.song_theme == Some(id), |d| d.child(badge(t!("Songs"), cx)))
                             .when(prefs.bible_theme == Some(id), |d| d.child(badge(t!("Bible"), cx))),
                     ),
@@ -836,7 +838,7 @@ impl ThemesPage {
             let tip = SharedString::from(tip);
             h_flex()
                 .id(key)
-                .h(px(24.))
+                .h(scaled(24.))
                 .gap_1()
                 .text_sm()
                 .text_color(cx.theme().muted_foreground)
@@ -904,6 +906,7 @@ impl ThemesPage {
             )
             .child(
                 h_flex()
+                    .when(large_text(cx), |d| d.flex_wrap())
                     .gap_2()
                     .child(songs)
                     .child(bible)
@@ -942,6 +945,7 @@ impl ThemesPage {
                 row(
                     t!("Style"),
                     h_flex()
+                        .when(large_text(cx), |d| d.flex_wrap())
                         .gap_1()
                         .child(style_toggle("bold", t!("Bold"), t.bold, |t, on| t.bold = on, cx))
                         .child(style_toggle("italic", t!("Italic"), t.italic, |t, on| t.italic = on, cx))
@@ -1171,7 +1175,7 @@ impl Render for ThemesPage {
         let Some(t) = self.theme(cx) else {
             return h_flex().size_full().child(list).into_any_element();
         };
-        let preview = preview_size(window.viewport_size());
+        let preview = preview_size(window.viewport_size(), cx);
         let theme = cx.theme().clone();
         let sample_tabs = TabBar::new("sample")
             .segmented()
@@ -1186,7 +1190,8 @@ impl Render for ThemesPage {
             }));
         let tabs = TabBar::new("theme-tabs")
             .underline()
-            .small()
+            // With larger text the smaller tabs: five of them fit in every language.
+            .with_size(if large_text(cx) { gpui_kit::component::Size::XSmall } else { gpui_kit::component::Size::Small })
             .selected_index(self.tab)
             .children(TABS.map(|label| Tab::new().label(t!(label))))
             .on_click(cx.listener(|this, ix: &usize, _, cx| {
@@ -1216,7 +1221,15 @@ impl Render for ThemesPage {
             // The sample switch sits beside the tabs, not on the preview, so it hides nothing.
             // Below the tabs, right-aligned, when both don't fit on one line. The tab bar hugs its tabs, so its rule
             // ends with the last one and not at a stub short of the switch.
-            .child(h_flex().flex_wrap().justify_end().gap_x_3().gap_y_2().child(h_flex().flex_grow(1.).child(tabs)).child(sample_tabs))
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .justify_end()
+                    .gap_x_3()
+                    .gap_y_2()
+                    .child(h_flex().flex_grow(1.).when(large_text(cx), |d| d.max_w_full()).child(tabs))
+                    .child(sample_tabs),
+            )
             .child(
                 v_flex()
                     .id("theme-controls")
@@ -1252,7 +1265,7 @@ fn share(theme: Arc<Theme>, cx: &mut App) {
 
 fn row(label: impl Into<SharedString>, control: impl IntoElement, cx: &App) -> Div {
     h_flex()
-        .min_h(px(34.))
+        .min_h(scaled(34.))
         .gap_3()
         .child(div().w(px(LABEL_W)).flex_shrink_0().text_sm().text_color(cx.theme().muted_foreground).child(label.into()))
         .child(div().flex_1().min_w_0().child(control))

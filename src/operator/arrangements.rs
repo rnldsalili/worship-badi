@@ -210,6 +210,9 @@ impl Operator {
         let (theme_select, lines_select) = (select("item-theme", themes), select("item-lines", lines));
         let translation_select = select("item-translation", translation);
 
+        // With larger text the preview goes under the form when the pane has no room for both.
+        let pane = window.viewport_size().width - px(PREVIEW_W) - self.library_w(cx);
+        let under = large_text(cx) && pane < card.width + scaled_px(560., cx);
         let theme = cx.theme();
         let labeled = |label: &'static str, input: AnyElement| {
             v_flex().gap_1().min_w_0().child(div().text_xs().font_medium().child(t!(label))).child(input)
@@ -245,12 +248,13 @@ impl Operator {
             .gap_3()
             .child(
                 h_flex()
+                    .when(under, |d| d.flex_wrap())
                     .gap_3()
-                    .child(div().w(px(180.)).child(labeled(tk!("Arrangement"), arrangement_select.into_any_element())))
-                    .child(div().w(px(180.)).child(labeled(tk!("Theme"), theme_select.into_any_element())))
-                    .child(div().w(px(160.)).child(labeled(tk!("Lines per slide"), lines_select.into_any_element())))
+                    .child(div().w(scaled(180.)).child(labeled(tk!("Arrangement"), arrangement_select.into_any_element())))
+                    .child(div().w(scaled(180.)).child(labeled(tk!("Theme"), theme_select.into_any_element())))
+                    .child(div().w(scaled(160.)).child(labeled(tk!("Lines per slide"), lines_select.into_any_element())))
                     .when(translated, |d| {
-                        d.child(div().w(px(160.)).child(labeled(tk!("Translation"), translation_select.into_any_element())))
+                        d.child(div().w(scaled(160.)).child(labeled(tk!("Translation"), translation_select.into_any_element())))
                     }),
             )
             .when_some(missing, |d, name| {
@@ -302,12 +306,13 @@ impl Operator {
                     )
             }));
 
-        div().size_full().child(
-            v_flex()
-                .size_full()
-                .child(header)
-                .child(h_flex().flex_1().min_h_0().items_start().gap_4().p_3().child(form.h_full()).child(preview.h_full())),
-        )
+        let body = if under {
+            v_flex().id("song-options-body").flex_1().min_h_0().overflow_y_scroll().gap_4().p_3().child(form.flex_none()).child(preview)
+        } else {
+            let body = h_flex().id("song-options-body").flex_1().min_h_0().items_start().gap_4().p_3();
+            body.child(form.h_full()).child(preview.h_full())
+        };
+        div().size_full().child(v_flex().size_full().child(header).child(body))
     }
 }
 

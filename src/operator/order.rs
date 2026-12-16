@@ -234,7 +234,7 @@ impl Operator {
                 .gap_2()
                 .child(div().text_sm().text_color(cx.theme().muted_foreground).child(hint))
                 .child(Textarea::new(&list).h(px(280.)).aria_label(t!("Order of service")));
-            dialog.title(t!("New service from a list")).w(px(520.)).child(body).footer(
+            dialog.title(t!("New service from a list")).w(scaled_px(520., cx)).child(body).footer(
                 h_flex()
                     .gap_2()
                     .justify_end()

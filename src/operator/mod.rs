@@ -36,7 +36,7 @@ use crate::db::{Db, Item, Song, SongHead};
 use crate::library::{Library, Prefs};
 use crate::output::{self, Live, Motion, plain_text, render_slide, render_slide_as, render_text};
 use crate::outputs;
-use crate::settings::{self, Section};
+use crate::settings::{self, Section, large_text, scaled, scaled_px};
 use crate::song::{SectionKind, section_kind};
 use crate::theme::{self, Theme};
 use gpui_kit::assets::IconName;
@@ -49,7 +49,7 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{
-    ActiveTheme, Disableable, Icon, Selectable, Sizable, StyledExt, TitleBar, WindowExt, h_flex, h_resizable,
+    ActiveTheme, Disableable, Icon, Selectable, Sizable, StyledExt, Theme as UiTheme, TitleBar, WindowExt, h_flex, h_resizable,
     resizable_panel, v_flex,
 };
 use gpui_kit::component::resizable::ResizableState;
@@ -483,7 +483,7 @@ impl Operator {
             // Only rows in view and 200 pt past it are measured: measuring 3,000 after each search took a 40-60 ms
             // frame. Up/Down's next row is always in that overdraw, so it is revealed from its real height; the rest
             // count as a two-line row, the tallest there is, so a reveal from far off errs toward showing the row.
-            song_rows: ListState::new(0, ListAlignment::Top, px(200.)).with_uniform_item_height(px(songs::SONG_ROW_H)),
+            song_rows: ListState::new(0, ListAlignment::Top, px(200.)).with_uniform_item_height(scaled_px(songs::SONG_ROW_H, cx)),
             song: None,
             editor: None,
             song_list: songs::SongList::default(),
@@ -578,6 +578,14 @@ impl Operator {
         cx.observe_global_in::<crate::library::MediaAdded>(window, |this, window, cx| this.reload_media(window, cx)).detach();
         // The connect dialog's count of screens.
         cx.observe_global::<crate::remote::Status>(|_, cx| cx.notify()).detach();
+        // The text size is the theme's: every row may have another height.
+        cx.observe_global::<UiTheme>(|this, cx| {
+            this.measure_song_rows(cx);
+            for rows in [&this.slide_rows, &this.service_rows, &this.hit_rows] {
+                rows.remeasure();
+            }
+        })
+        .detach();
         this
     }
 
@@ -1012,11 +1020,14 @@ impl Operator {
         let output_label = if shown { hide.clone() } else { show.clone() };
         // Labels give way to icons, lowest priority first, so the row never clips: Lock and Listen, then Stage
         // and the display menu (a message shortens), then the output button (the message and the timers lose
-        // their words); Clear, Black and Logo keep theirs. A step is taken only when what the row really shows,
-        // measured in the language showing, doesn't fit. Fixed parts (pt): traffic lights 80, an icon button 24
-        // (a label adds 10 and its text), a separator and its gaps 17, the status group's gaps, padding 8, and 12
-        // for the rounding of laid-out text.
-        let label = |text: &str| 10. + text_width(text, 0.875, FontWeight::NORMAL, window, cx);
+        // their words). Clear, Black and Logo keep theirs, except with larger text when a message or a timer leaves
+        // them no room: an icon there beats the status and Settings off the window's edge. A step is taken only when
+        // what the row really shows, measured in the language showing, doesn't fit. Fixed parts (pt): traffic lights
+        // 80, an icon button 24 (a label adds 10 and its text), a separator and its gaps 17, the status group's gaps,
+        // padding 8, and 12 for the rounding of laid-out text. All but the traffic lights and that 12 grow with the
+        // text size, `k`.
+        let k = f32::from(scaled_px(1., cx));
+        let label = |text: &str| 10. * k + text_width(text, 0.875, FontWeight::NORMAL, window, cx);
         let widest = |texts: &[SharedString]| texts.iter().map(|t| label(t)).fold(0., f32::max);
         let small = |text: &str, weight| text_width(text, 0.75, weight, window, cx);
         let lock_listen = label(&t!("Lock")) + if crate::platform::SPEECH { label(&t!("Listen")) } else { 0. };
@@ -1024,27 +1035,27 @@ impl Operator {
         let output_words = widest(&[show.clone(), hide.clone()]);
         let message = self.layers(cx).message.map(|m| {
             // Pill: padding 8, icon 12, gaps, then "Message:", the text (at most 160, or 80) and Hide (or its icon, 20).
-            let (text, hide) = (small(&m.text, FontWeight::NORMAL), 8. + small(&t!("Hide"), FontWeight::NORMAL));
-            let full = 24. + small(&t!("Message:"), FontWeight::MEDIUM) + 4. + text.min(160.) + 4. + hide;
-            [full, full, 24. + text.min(80.) + 4. + hide, 44.]
+            let (text, hide) = (small(&m.text, FontWeight::NORMAL), 8. * k + small(&t!("Hide"), FontWeight::NORMAL));
+            let full = 32. * k + small(&t!("Message:"), FontWeight::MEDIUM) + text.min(160. * k) + hide;
+            [full, full, 28. * k + text.min(80. * k) + hide, 44. * k]
         });
         // Status badge at its widest: padding 16, border 2, dot 8, two gaps 12, the no-background icon 12.
-        let badge_slot = 50. + status_states().iter().map(|s| small(&t!(*s), FontWeight::MEDIUM)).fold(0., f32::max);
+        let badge_slot = 50. * k + status_states().iter().map(|s| small(&t!(*s), FontWeight::MEDIUM)).fold(0., f32::max);
         // The readout with its words: an icon button with a label, in the digits it is drawn in.
-        let timers = self.timers_label(false).map_or(0., |text| {
+        let [timers, timers_short] = [false, true].map(|short| self.timers_label(short).map_or(0., |text| {
             let font = Font { features: TABULAR.clone(), ..font(cx.theme().font_family.clone()) };
-            24. + 10. + line_width(&text, 0.875, font, window) + 8.
-        });
+            42. * k + line_width(&text, 0.875, font, window)
+        }));
         let inbox = cx.try_global::<crate::inbox::Inbox>().is_some_and(|i| i.dir.is_some());
         let listen_icon = if crate::platform::SPEECH { 24. } else { 0. };
-        let fixed = 12. + 80. + 3. * 24. + 8. + 34. + 3. * 24. + 20. + 8. + 24. + listen_icon + 4. + 8. + badge_slot + 8.
-            + 24. + 8.
-            + label(&t!("Clear")) + label(&t!("Black")) + label(&t!("Logo"))
+        let parts = 3. * 24. + 8. + 34. + 3. * 24. + 20. + 8. + 24. + listen_icon + 4. + 8. + 8. + 24. + 8.
             + if inbox { 32. } else { 0. };
+        let fixed = 12. + 80. + parts * k + badge_slot
+            + label(&t!("Clear")) + label(&t!("Black")) + label(&t!("Logo"));
         let need = |step: usize| {
             fixed
-                + timers
-                + message.map_or(0., |m| m[step] + 4.)
+                + if step < 3 { timers } else { timers_short }
+                + message.map_or(0., |m| m[step] + 4. * k)
                 + if step < 1 { lock_listen } else { 0. }
                 + if step < 2 { stage_display } else { 0. }
                 + if step < 3 { output_words } else { 0. }
@@ -1052,6 +1063,7 @@ impl Operator {
         let width = f32::from(window.viewport_size().width);
         let step = (0..3).find(|&step| need(step) <= width).unwrap_or(3);
         let (short_1, short_2, short_3) = (step >= 1, step >= 2, step >= 3);
+        let short_4 = large_text(cx) && short_3 && need(3) > width;
         let border = cx.theme().border;
         let separator = || div().w(px(1.)).h_4().mx_1().bg(border);
 
@@ -1103,7 +1115,11 @@ impl Operator {
                     PopupMenuItem::new(t!("Outputs and looks…")).on_click(|_, _, cx| settings::open(Section::Outputs, cx)),
                 )
             });
-        let clear = Button::new("clear").small().icon(IconName::EyeOff).label(t!("Clear"));
+        let clear = Button::new("clear")
+            .small()
+            .icon(IconName::EyeOff)
+            .when(!short_4, |b| b.label(t!("Clear")))
+            .accessibility_label(t!("Clear"));
         let clear = filled(clear, self.cleared, cx.theme().warning, black(), cx)
             .toggled(self.cleared)
             .rounded_r_none()
@@ -1113,7 +1129,11 @@ impl Operator {
                 t!("Hide the text on the output, keeping your place (Esc)")
             })
             .on_click(cx.listener(|this, _, window, cx| this.toggle_clear(&ToggleClear, window, cx)));
-        let black_button = Button::new("black").small().icon(IconName::Square).label(t!("Black"));
+        let black_button = Button::new("black")
+            .small()
+            .icon(IconName::Square)
+            .when(!short_4, |b| b.label(t!("Black")))
+            .accessibility_label(t!("Black"));
         let black_button = filled(black_button, live.black, cx.theme().foreground, cx.theme().background, cx)
             .toggled(live.black)
             .tooltip(if live.black {
@@ -1122,7 +1142,7 @@ impl Operator {
                 t!("Fade everything to black, background included (.)")
             })
             .on_click(cx.listener(|this, _, _, cx| this.toggle_black(cx)));
-        let (logo, lock) = self.render_live_controls(short_1, cx);
+        let (logo, lock) = self.render_live_controls(short_1, short_4, cx);
         let (stage, clear_menu) = (self.render_stage_menu(short_2, cx), self.render_clear_menu(cx));
         let listen = crate::platform::SPEECH.then(|| self.render_listen_toggle(short_1, cx));
         let pill = self.render_message_pill(short_2, short_3, cx);
@@ -1181,11 +1201,11 @@ impl Operator {
             .segmented()
             .large()
             .selected_index(self.tab - skip(self.tab) as usize)
-            .child(library_tab(tk!("Songs"), tk!("Songs|library tab"), IconName::Music))
-            .child(library_tab(tk!("Bible"), tk!("Bible"), IconName::BookOpen))
-            .child(library_tab(tk!("Service"), tk!("Service"), IconName::ListOrdered))
-            .children(crate::platform::SPEECH.then(|| library_tab(tk!("Listen"), tk!("Listen"), IconName::Ear)))
-            .child(library_tab(tk!("Media|tab"), tk!("Media|tab"), IconName::Images))
+            .child(library_tab(tk!("Songs"), tk!("Songs|library tab"), IconName::Music, cx))
+            .child(library_tab(tk!("Bible"), tk!("Bible"), IconName::BookOpen, cx))
+            .child(library_tab(tk!("Service"), tk!("Service"), IconName::ListOrdered, cx))
+            .children(crate::platform::SPEECH.then(|| library_tab(tk!("Listen"), tk!("Listen"), IconName::Ear, cx)))
+            .child(library_tab(tk!("Media|tab"), tk!("Media|tab"), IconName::Images, cx))
             .on_click(cx.listener(move |this, &ix: &usize, window, cx| {
                 this.set_tab(ix + skip(ix + 1) as usize, window, cx)
             }));
@@ -1201,7 +1221,7 @@ impl Operator {
             .bg(cx.theme().sidebar)
             // Esc in a search box gives the keys back to the slides (the field passes it on); the next one clears.
             .on_action(cx.listener(|this, _: &Escape, window, cx| window.focus(&this.focus, cx)))
-            .child(div().p_2().child(tabs))
+            .child(div().p(px(TAB_PAD)).child(tabs))
             .child(body)
     }
 
@@ -1217,6 +1237,13 @@ impl Operator {
             _ => window.focus(&self.focus, cx),
         }
         cx.notify();
+    }
+
+    /// The library pane's width. The kit's own number can be under the pane's smallest after the window got smaller:
+    /// larger text, whose smallest is wider, counts with that.
+    fn library_w(&self, cx: &App) -> Pixels {
+        let width = self.pane_sizes.read(cx).sizes().first().copied().unwrap_or(px(300.));
+        if large_text(cx) { width.max(library_min_w(cx)) } else { width }
     }
 
     fn render_center(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -1236,20 +1263,20 @@ impl Operator {
         // The header's buttons drop their labels (keeping tooltips) when the pane is too narrow for them and
         // 120 pt of title. Widths as in the toolbar: an icon button 24, a label adds 10 and its text, a caret 18;
         // the media options keep their label. Each child adds a gap of 8.
-        let label = |text: &str| 10. + text_width(text, 0.875, FontWeight::NORMAL, window, cx);
+        let k = f32::from(scaled_px(1., cx));
+        let label = |text: &str| 10. * k + text_width(text, 0.875, FontWeight::NORMAL, window, cx);
         let media_words = [t!("Letterbox"), t!("Fill"), t!("Every %{seconds} s", seconds = 10)];
         let buttons = [
-            (self.chapter.is_some(), 2. * 24. + 8.),
-            (addable, 24. + label(&t!("Add to service"))),
-            (media_options.is_some(), 42. + media_words.iter().map(|w| label(w)).fold(0., f32::max)),
-            (media_options.is_none(), 42. + label(&self.theme.name)),
-            (true, 48.),
-            (self.song.is_some() || edit_item.is_some(), 24. + label(&t!("Edit"))),
-            (matches!(self.custom, Some(Item::Countdown { until: None, .. })), 24.),
+            (self.chapter.is_some(), 56. * k),
+            (addable, 24. * k + label(&t!("Add to service"))),
+            (media_options.is_some(), 42. * k + media_words.iter().map(|w| label(w)).fold(0., f32::max)),
+            (media_options.is_none(), 42. * k + label(&self.theme.name)),
+            (true, 48. * k),
+            (self.song.is_some() || edit_item.is_some(), 24. * k + label(&t!("Edit"))),
+            (matches!(self.custom, Some(Item::Countdown { until: None, .. })), 24. * k),
         ];
-        let library = self.pane_sizes.read(cx).sizes().first().map_or(300., |w| f32::from(*w));
-        let pane = f32::from(window.viewport_size().width) - PREVIEW_W - library;
-        let need = 24. + 120. + buttons.iter().filter(|b| b.0).map(|b| b.1 + 8.).sum::<f32>();
+        let pane = f32::from(window.viewport_size().width - self.library_w(cx)) - PREVIEW_W;
+        let need = 144. * k + buttons.iter().filter(|b| b.0).map(|b| b.1 + 8. * k).sum::<f32>();
         let compact = pane < need;
         let theme_menu = media_options.is_none().then(|| self.render_theme_menu(compact, cx));
         let view_toggle = ButtonGroup::new("slide-view")
@@ -1472,7 +1499,7 @@ impl Operator {
             empty_state(IconName::Presentation, t!("Nothing loaded"), t!("To put something on the screen:"), cx)
                 .flex_1()
                 .justify_center()
-                .child(v_flex().w_full().max_w(px(340.)).gap_1().text_sm().text_left().text_color(muted).children(
+                .child(v_flex().w_full().max_w(scaled(340.)).gap_1().text_sm().text_left().text_color(muted).children(
                     steps.enumerate().map(|(ix, step)| {
                         let number = div().flex_none().w_4().child(format!("{}.", ix + 1));
                         h_flex().items_start().gap_1().child(number).child(div().flex_1().min_w_0().child(step))
@@ -1536,9 +1563,9 @@ impl Operator {
                         .text_color(cx.theme().muted_foreground)
                         .border_t_1()
                         .border_color(cx.theme().border)
-                        .child(h_flex().flex_wrap().h(px(16.)).overflow_hidden().gap_x_3().children(
+                        .child(h_flex().flex_wrap().h(scaled(16.)).overflow_hidden().gap_x_3().children(
                             hints.iter().chain(item_hints).map(|&(key, what)| {
-                                h_flex().h(px(16.)).gap_1().child(Kbd::label(key)).child(t!(what))
+                                h_flex().h(scaled(16.)).gap_1().child(Kbd::label(key)).child(t!(what))
                             }),
                         )),
                 )
@@ -1675,7 +1702,7 @@ impl Operator {
                 Some(c) => d.border_color(c).bg(c.opacity(0.08)).hover(move |d| d.bg(c.opacity(0.14))),
                 None => d.bg(theme.background).hover(|d| d.bg(theme.list_hover)),
             })
-            .child(gutter.w(px(76.)).flex_none().items_start())
+            .child(gutter.w(scaled(76.)).flex_none().items_start())
             .child(div().flex_1().min_w_0().text_sm().map(|d| match slide.text.is_empty() {
                 true => d.italic().text_color(theme.muted_foreground).child(t!("Background only")),
                 false => d.child(plain_text(&slide.text)),
@@ -1848,6 +1875,8 @@ impl Operator {
     }
 
     fn render_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        /// Of the small text, at any size: GPUI's own at Normal's 12 pt.
+        const LINE: Pixels = px(12. * std::f32::consts::GOLDEN_RATIO);
         // Inside the frame's border: fitted at the frame's own size, a full row would wrap again.
         let preview = size(px(316.), px(316. / self.output_aspect(cx)));
         let live = self.live.read(cx).clone();
@@ -1888,7 +1917,7 @@ impl Operator {
                 .child(el)
         };
         let heading = |label: &'static str| {
-            div().text_xs().font_semibold().text_color(cx.theme().muted_foreground).child(t!(label))
+            div().text_xs().line_height(LINE).font_semibold().text_color(cx.theme().muted_foreground).child(t!(label))
         };
         let live_red: Hsla = rgb(LIVE_RED).into();
         let practice = self.practice.as_ref().map(|_| cx.theme().warning);
@@ -1913,10 +1942,15 @@ impl Operator {
             &live,
         );
         let next_name = preview_name(t!("NEXT"), nothing_next.then(|| t!("NOTHING NEXT")), &next);
+        // Two previews and the buttons fill the smallest window: with large text only the words grow here, not the space,
+        // and the line under LIVE, which the toolbar's status says too, stays out when it would push Next off the window
+        // (an output less wide than 16:9). 177: the toolbar, the headings, Next's row and the space between.
+        let hint = !large_text(cx)
+            || window.viewport_size().height >= px(177.) + (preview.height + px(4.)) * 2. + LINE * 2. + px(8.);
         v_flex()
             .w_full()
-            .gap_2()
-            .p_3()
+            .gap(px(8.))
+            .p(px(12.))
             .child(match live_border {
                 Some(amber) if practice.is_some() => h_flex()
                     .gap_1p5()
@@ -1938,10 +1972,11 @@ impl Operator {
             )
             .children(media_times)
             // In practice the strip under the title bar says it.
-            .when(!open && practice.is_none(), |d| {
+            .when(hint && !open && practice.is_none(), |d| {
                 d.child(
                     div()
                         .text_xs()
+                        .line_height(LINE)
                         .text_color(cx.theme().muted_foreground)
                         .child(if self.output_waiting() {
                             t!("Waiting for the projector. The output comes back black when it reconnects.")
@@ -1951,7 +1986,7 @@ impl Operator {
                 )
             })
             // The note beside it, not under: this column is full in the smallest window.
-            .child(h_flex().pt_2().gap_3().child(heading(tk!("NEXT")).flex_none()).children(
+            .child(h_flex().pt(px(8.)).gap_3().child(heading(tk!("NEXT")).flex_none()).children(
                 self.next_note().map(|note| service::note_line("next-note", note, cx)),
             ))
             // Dimmed with an overlay: `.opacity()` doesn't fade a video background.
@@ -1983,11 +2018,13 @@ impl Operator {
             (n, Some(ix)) => format!("{} / {n}", ix + 1),
             (n, None) => format!("– / {n}"),
         };
+        // Larger text needs the arrows' room for the words: Indonesian's push the position out of the pane.
+        let arrows = !large_text(cx);
         h_flex()
             .gap_2()
             .child(
                 Button::new("prev-slide")
-                    .icon(IconName::ChevronLeft)
+                    .when(arrows, |b| b.icon(IconName::ChevronLeft))
                     .label(t!("Previous"))
                     .disabled(empty && self.places.on_air.is_none())
                     .tooltip(t!("Previous slide (← or ↑)"))
@@ -1998,7 +2035,7 @@ impl Operator {
                     .primary()
                     .flex_1()
                     .label(t!("Next"))
-                    .child(Icon::new(IconName::ChevronRight))
+                    .when(arrows, |b| b.child(Icon::new(IconName::ChevronRight)))
                     .disabled(empty)
                     .tooltip(t!("Next slide; at an item's end, the next item (→ or Space)"))
                     .on_click(cx.listener(|this, _, window, cx| this.step(1, window, cx))),
@@ -2100,8 +2137,8 @@ impl Render for Operator {
                                 .with_state(&self.pane_sizes)
                                 .child(
                                     resizable_panel()
-                                        .size(px(300.))
-                                        .size_range(px(270.)..px(480.))
+                                        .size(library_min_w(cx) + px(30.))
+                                        .size_range(library_min_w(cx)..px(480.))
                                         .child(cached_pane(&self.panes.library, window)),
                                 )
                                 .child(resizable_panel().child(cached_pane(&self.panes.center, window))),
@@ -2378,9 +2415,11 @@ fn small_text_icon(ix: usize, cx: &App) -> impl IntoElement {
 
 /// A library tab: one of five equal segments, its icon over a small label, so no tab moves when another is
 /// picked. `label` is a translation key; `short` its tab label, when shorter. Children, not a label: Tab centres
-/// them. Each label fits the 270 pt minimum panel in every language: 270 − 2 × 8 (panel padding) − 2 × 4 (bar
-/// padding) − 4 × 2 (gaps) = 238, 47 a tab; the longest label, "Escuchar", is 45 pt at 10 pt.
-fn library_tab(label: &'static str, short: &'static str, icon: IconName) -> Tab {
+/// them. Each label fits the minimum panel (`library_min_w`) in every language: 47 pt a tab at the Normal text size,
+/// and the longest label, "Escuchar", is 45 pt at 10 pt. The kit's tab is 28 pt high inside whatever the text size, so
+/// only the label grows with it, into the gap under the icon.
+fn library_tab(label: &'static str, short: &'static str, icon: IconName, cx: &App) -> Tab {
+    let line = scaled_px(12., cx);
     Tab::new()
         .flex_1()
         .aria_label(t!(label))
@@ -2395,10 +2434,19 @@ fn library_tab(label: &'static str, short: &'static str, icon: IconName) -> Tab 
                 .inset_0()
                 .items_center()
                 .justify_center()
-                .gap_0p5()
-                .child(Icon::new(icon).small())
-                .child(div().text_size(px(10.)).line_height(px(12.)).child(t!(short))),
+                .gap((px(14.) - line).max(px(0.)))
+                .child(Icon::new(icon).size(px(14.)))
+                .child(div().text_size(scaled(10.)).line_height(line).child(t!(short))),
         )
+}
+
+/// Around the library's tab bar.
+const TAB_PAD: f32 = 8.;
+
+/// The library's smallest width, 270 pt at the Normal text size: what `library_tab`'s five labels need, with the
+/// panel's padding, the bar's (4 a side) and four gaps of 2.
+fn library_min_w(cx: &App) -> Pixels {
+    px(2. * TAB_PAD + 2. * 4. + 4. * 2.) + scaled_px(238., cx)
 }
 
 /// Scrolls a list measured whole (`ListState::measure_all`) the least that shows row `ix`. A list reset and not drawn

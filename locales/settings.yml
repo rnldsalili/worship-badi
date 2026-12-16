@@ -27,6 +27,14 @@ _version: 2
   ko: "Worship Badi 창의 모양입니다. 슬라이드는 각자의 테마를 따릅니다."
   id: "Tampilan jendela Worship Badi sendiri. Slide memakai temanya masing-masing."
 
+"For Worship Badi's own windows. The output, the stage display and print stay the same.":
+  en: "For Worship Badi's own windows. The output, the stage display and print stay the same."
+  fil: "Para sa mga window ng Worship Badi. Hindi nagbabago ang output, ang stage display at ang print."
+  es: "Para las ventanas de Worship Badi. La salida, la pantalla de escenario y lo impreso no cambian."
+  pt-BR: "Para as janelas do Worship Badi. A saída, a tela de palco e a impressão não mudam."
+  ko: "Worship Badi 창에 적용됩니다. 출력, 무대 화면, 인쇄는 그대로입니다."
+  id: "Untuk jendela Worship Badi sendiri. Output, layar panggung, dan cetakan tetap sama."
+
 "Dark":
   en: "Dark"
   fil: "Madilim"

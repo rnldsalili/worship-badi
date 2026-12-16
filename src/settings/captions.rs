@@ -1,7 +1,7 @@
 //! Settings → Sermon Listener → Captions: how live captions of the sermon look on the output (lines, text
 //! size, top or bottom, background) and whether the stage display shows them (`captions` setting).
 //! The operator turns them on and off; shown captions follow changes here.
-use super::{group, library, report, setting_row};
+use super::{group, library, report, setting_row, scaled};
 use crate::layers::CaptionStyle;
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::switch::Switch;
@@ -83,10 +83,10 @@ impl Render for CaptionsGroup {
             .on_click(|ix: &usize, window, cx| save(window, cx, |s| s.top = *ix == 0));
         let slider = |state: &Entity<SliderState>, label: SharedString, value: String| {
             h_flex()
-                .w(px(240.))
+                .w(scaled(240.))
                 .gap_3()
                 .child(div().flex_1().child(Slider::new(state).accessibility_label(label)))
-                .child(div().w(px(40.)).text_xs().text_right().font_features(super::themes::tabular_digits()).child(value))
+                .child(div().w(scaled(40.)).text_xs().text_right().font_features(super::themes::tabular_digits()).child(value))
         };
         let stage = Switch::new("captions-stage")
             .checked(s.stage)

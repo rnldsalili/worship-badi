@@ -262,6 +262,7 @@ impl Operator {
         state.outputs = self.prefs.read(cx).outputs.len();
         state.output_themes = self.qa_outputs(cx).map(|shown| shown.theme.name.clone()).collect();
         state.output_texts = self.qa_outputs(cx).map(|shown| crate::output::plain_text(&shown.text)).collect();
+        state.song_row_height = self.song_rows.bounds_for_item(0).map(|row| f32::from(row.size.height));
         let numbers = service::item_numbers(&self.service);
         let entry = |id: Option<i64>| self.service.iter().position(|e| Some(e.id) == id);
         state.tab = ["songs", "bible", "service", "listen", "media"].get(self.tab).copied().unwrap_or_default();

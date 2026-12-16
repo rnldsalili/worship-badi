@@ -432,7 +432,7 @@ impl Operator {
         .detach();
         let this = cx.entity().downgrade();
         let showing = self.stage_controls.message.is_some();
-        window.open_dialog(cx, move |dialog, _, _| {
+        window.open_dialog(cx, move |dialog, _, cx| {
             let send = |text: SharedString, this: WeakEntity<Operator>| {
                 move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
                     _ = this.update(cx, |this, cx| this.send_stage_message(&text, cx));
@@ -454,7 +454,7 @@ impl Operator {
             };
             dialog
                 .title(t!("Stage message"))
-                .w(px(440.))
+                .w(scaled_px(440., cx))
                 .child(
                     v_flex()
                         .gap_3()
@@ -794,6 +794,11 @@ impl Operator {
             .accessibility_label(state.clone())
             .tooltip(format!("{state}\n{tip}"))
             .dropdown_menu(move |menu, window, cx| {
+                // With larger text it is taller than the smallest window: there it scrolls.
+                let menu = match large_text(cx) {
+                    true => menu.scrollable(true).max_h(window.viewport_size().height - px(48.)),
+                    false => menu,
+                };
                 let off = entity.clone();
                 let menu = menu.item(PopupMenuItem::new(t!("Off")).checked(chosen.is_none()).on_click(move |_, window, cx| {
                     _ = off.update(cx, |this, cx| this.choose_stage(None, window, cx));

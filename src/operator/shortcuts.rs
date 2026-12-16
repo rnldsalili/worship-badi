@@ -302,7 +302,7 @@ impl Operator {
             if first.replace(false) {
                 query.update(cx, |q, cx| q.focus(window, cx));
             }
-            dialog.title(t!("Keyboard Shortcuts")).w(px(560.)).child(sheet.clone())
+            dialog.title(t!("Keyboard Shortcuts")).w(scaled_px(560., cx)).child(sheet.clone())
         });
     }
 }

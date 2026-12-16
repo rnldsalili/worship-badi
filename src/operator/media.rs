@@ -1148,7 +1148,7 @@ impl Operator {
                     )
                     .child(
                         div()
-                            .when(dots, |d| d.pr(row_menu::ROOM))
+                            .when(dots, |d| d.pr(scaled(row_menu::ROOM)))
                             .child(div().text_xs().text_color(theme.muted_foreground).truncate().child(detail(m))),
                     ),
             )
@@ -1158,7 +1158,7 @@ impl Operator {
                     let name = name.clone();
                     // The full name, which the row may cut short, then what a click does.
                     Tooltip::element(move |_, cx| {
-                        v_flex().max_w(px(360.)).child(name.clone()).child(
+                        v_flex().max_w(scaled(360.)).child(name.clone()).child(
                             div()
                                 .text_xs()
                                 .text_color(cx.theme().muted_foreground)

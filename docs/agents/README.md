@@ -27,7 +27,7 @@ Don't read every doc: search a symbol or path, then read its section.
 | Startup, windows, globals, `Library`/`Prefs`, how a change reaches the output, logs | [architecture.md](architecture.md) | `src/main.rs`, `src/library.rs`, `src/diag.rs` |
 | Table, column, migration, settings key, media folder, queries, full-text search (FTS5), CSV | [data.md](data.md) | `src/db.rs` |
 | What the output shows, fades, black/clear, layer order, font fitting, previews, thumbnails, projector window, projector disconnect/reconnect, video backgrounds | [rendering.md](rendering.md) | `src/output.rs`, `src/layers.rs`, `src/video.rs` |
-| Operator window, key bindings, Keyboard Shortcuts sheet (⌘/), slide list, cue/live, Settings window, notifications, appearance, accessibility | [ui.md](ui.md) | `src/operator/`, `src/settings/mod.rs` |
+| Operator window, key bindings, Shortcuts sheet (⌘/), slide list, cue/live, Settings window, notices, appearance, accessibility | [ui.md](ui.md); [text size](../features/text-size.md) | `src/operator/`, `src/settings/mod.rs` |
 | User-visible text, `t!`/`tk!`, `locales/`, translations, Language setting, glossary, add a language | [i18n.md](i18n.md) | `src/i18n.rs`, `locales/` |
 | Build, run, tests, clippy, formatting, scratch library, video test, Windows cross-check, Windows or Linux builds, CI, project skills | [development.md](development.md) | `Cargo.toml`, `tests/`, `examples/`, `.github/workflows/` |
 | OS calls (dates, times, locale, window tweaks, PDF pages, relaunch), one running copy / single instance, feature availability per OS, `cfg(target_os)`, Windows port, Linux port (Wayland layer shell, GStreamer) | [platform.md](platform.md) | `src/platform/` |
@@ -36,7 +36,7 @@ Don't read every doc: search a symbol or path, then read its section.
 | Landing page, `site/`, `PRODUCT.md`, `DESIGN.md` | [development.md](development.md#landing-page) | `site/public/` |
 | Update context, classify docs, fix stale information | [maintain-docs skill](../../.agents/skills/maintain-docs/SKILL.md), [documentation.md](documentation.md) | `docs/agents`, `docs/features` |
 
-Cross-cutting tasks: a new setting → data + ui (+ i18n for its labels); a new theme field → [themes](../features/themes.md) + data + rendering; a new key → ui (its `SHORTCUTS` row) + the root `README.md` key table.
+Cross-cutting tasks: a new setting → data + ui (+ i18n); a new theme field → [themes](../features/themes.md) + data + rendering; a new key → ui (its `SHORTCUTS` row) + the root `README.md` key table.
 
 ## Feature docs
 

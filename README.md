@@ -1111,7 +1111,7 @@ Open Settings with ⌘, or the gear. Changes show on the output straight away.
 
 | Page | Holds |
 | --- | --- |
-| *General* | Light or dark appearance, the interface language, lines per song slide, CCLI licence number (another licence with its name: "OneLicense A-701234"). |
+| *General* | Light or dark appearance, [text size](#larger-text), the interface language, lines per song slide, CCLI licence number (another licence with its name: "OneLicense A-701234"). |
 | *Outputs* | Outputs and looks, the logo theme, the corner overlay's image, corner, size, margin and opacity. |
 | *Sermon Listener* | Its language and microphone, and how captions look (Mac only). |
 | *Library* | The library's files and backups, the song usage report. |
@@ -1120,6 +1120,15 @@ Open Settings with ⌘, or the gear. Changes show on the output straight away.
 
 The interface language can be System, English, Filipino, Español, Português (Brasil), 한국어 or
 Bahasa Indonesia. The translations are machine-made, so wording may be rough.
+
+#### Larger text
+
+*Settings → General → Text size → Large* makes the words, buttons and lists in Worship Badi's own
+windows a quarter larger, at once. What the audience, the stage display and the phones show and what
+you print stay the same.
+
+In a small window some buttons then show only their icon; point at one to read what it does. A
+larger window brings the words back.
 
 ### Library
 

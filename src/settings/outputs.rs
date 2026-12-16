@@ -1,7 +1,7 @@
 //! Settings → Outputs: the output windows (name, where, on or off, look) and the user's own looks
 //! (`outputs` and `looks` settings, [outputs](crate::outputs)). Changes save at once; the operator
 //! reopens or redraws the outputs they touch.
-use super::{group, library, report};
+use super::{group, library, report, scaled, scaled_px};
 use crate::operator::lines_label;
 use crate::outputs::{self, Backdrop, KEY_COLOURS, Look, Output, Target};
 use gpui_kit::assets::IconName;
@@ -18,7 +18,7 @@ use std::borrow::Cow;
 
 /// Output row columns, shared with their headings.
 const SWITCH_W: f32 = 36.;
-const TARGET_W: f32 = 176.;
+const TARGET_W: f32 = 130.;
 /// The display menu's width when the row has room: a display's full name fits.
 const TARGET_WIDE: f32 = 264.;
 const NAME_MIN_W: f32 = 96.;
@@ -101,9 +101,9 @@ fn ask_name(
             }
         })
         .detach();
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, _, cx| {
         let commit = commit.clone();
-        dialog.title(title.clone()).w(px(380.)).child(Input::new(&input)).footer(
+        dialog.title(title.clone()).w(scaled_px(380., cx)).child(Input::new(&input)).footer(
             h_flex()
                 .gap_2()
                 .justify_end()
@@ -295,9 +295,10 @@ fn output_row(i: usize, o: &Output, displays: &[(Option<String>, String)], looks
         });
     let name = o.name.clone();
     h_flex()
-        .px_4()
+        // Fixed, so larger text leaves the columns their room.
+        .px(px(16.))
         .py_2()
-        .gap_3()
+        .gap(px(12.))
         .child(
             div().w(px(SWITCH_W)).child(
                 Switch::new(("output-on", i)).checked(o.enabled).accessibility_label(t!("%{name} on", name = o.name)).on_click(
@@ -313,7 +314,7 @@ fn output_row(i: usize, o: &Output, displays: &[(Option<String>, String)], looks
         .child(look)
         .child(
             h_flex()
-                .w(px(ACTIONS_W))
+                .w(scaled(ACTIONS_W))
                 .gap_1()
                 .child(icon_button(("output-rename", i), IconName::Pencil, t!("Rename…")).on_click(move |_, window, cx| {
                     // The dialog is modal: the list can't change under it.
@@ -346,14 +347,14 @@ fn quiet_danger(cx: &App) -> ButtonCustomVariant {
 fn output_header(cx: &App) -> AnyElement {
     let heading = |text: Cow<'static, str>| div().text_xs().text_color(cx.theme().muted_foreground).truncate().child(text);
     h_flex()
-        .px_4()
+        .px(px(16.))
         .py_1p5()
-        .gap_3()
+        .gap(px(12.))
         .child(div().w(px(SWITCH_W)))
         .child(div().flex_1().min_w(px(NAME_MIN_W)).child(heading(t!("Name"))))
         .child(target_cell().child(heading(t!("Where it shows"))))
         .child(div().w(px(LOOK_W)).child(heading(t!("Look"))))
-        .child(div().w(px(ACTIONS_W)))
+        .child(div().w(scaled(ACTIONS_W)))
         .into_any_element()
 }
 
@@ -377,7 +378,7 @@ fn choice<T: Copy + PartialEq + 'static>(
         .small()
         .outline()
         .label(shown)
-        .max_w(px(220.))
+        .max_w(scaled(220.))
         .dropdown_caret(true)
         .accessibility_label(label)
         .dropdown_menu(move |menu, _, _| {
@@ -408,7 +409,7 @@ fn look_row(ix: usize, l: &Look, themes: &[std::sync::Arc<crate::theme::Theme>],
         .small()
         .outline()
         .label(t!(l.background.label()))
-        .max_w(px(200.))
+        .max_w(scaled(200.))
         .dropdown_caret(true)
         .accessibility_label(t!("Background"))
         .dropdown_menu(move |menu, _, _| {
@@ -424,7 +425,7 @@ fn look_row(ix: usize, l: &Look, themes: &[std::sync::Arc<crate::theme::Theme>],
         .small()
         .outline()
         .label(key_name(l.chroma))
-        .max_w(px(120.))
+        .max_w(scaled(120.))
         .dropdown_caret(true)
         .accessibility_label(t!("Key colour"))
         .dropdown_menu(move |menu, _, _| {

@@ -140,6 +140,7 @@ fn main() -> anyhow::Result<()> {
         let prefs = cx.new(|_| prefs);
         cx.set_global(library::Library { db: db.clone(), prefs });
         settings::apply_appearance(None, cx);
+        settings::apply_text_size(cx);
         // Not at the top right, the kit's place for them: the LIVE preview is there.
         gpui_kit::component::Theme::global_mut(cx).notification.placement = gpui_kit::Anchor::BottomCenter;
         operator::bind_keys(cx);

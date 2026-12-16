@@ -1,7 +1,7 @@
 //! Settings → Remote and the "Connect a phone or screen" dialog ([remote](crate::remote)): one switch turns the
 //! local-network server on; everything else has a working default. The operator runs the server and keeps
 //! `remote::Status`, which these read.
-use super::{group, library, page, report, section, setting_row};
+use super::{group, library, page, report, section, setting_row, scaled};
 use crate::db::{Media, MediaKind};
 use crate::library::MediaAdded;
 use crate::remote::{self, Status};
@@ -230,7 +230,7 @@ pub fn render(port: &Entity<InputState>, cx: &mut App) -> AnyElement {
         t!("Port"),
         t!("Leave it empty to choose one by itself. Change it only if another program needs the same one; screens then \
             need the new address."),
-        div().w(px(120.)).child(Input::new(port).small()),
+        div().w(scaled(120.)).child(Input::new(port).small()),
         cx,
     );
     page("remote", t!("Remote"))

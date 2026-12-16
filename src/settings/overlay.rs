@@ -1,7 +1,7 @@
 //! Settings → Outputs → Overlay: the corner overlay's image, corner, size, margin and opacity
 //! (`overlay` setting). The operator toggles it on the output; a shown overlay follows changes here.
 use super::themes::Media;
-use super::{group, library, report, setting_row};
+use super::{group, library, report, setting_row, scaled};
 use crate::layers::{Corner, Overlay};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
@@ -100,7 +100,7 @@ impl Render for OverlayGroup {
         let name = o.image.file_name().map_or(t!("None").into_owned(), |n| n.to_string_lossy().into_owned());
         let image = h_flex()
             .gap_2()
-            .child(div().max_w(px(180.)).truncate().text_sm().child(name))
+            .child(div().max_w(scaled(180.)).truncate().text_sm().child(name))
             .child(Button::new("overlay-choose").small().outline().label(t!("Choose…")).on_click(
                 cx.listener(|this, _, window, cx| this.choose_image(window, cx)),
             ))
@@ -124,10 +124,10 @@ impl Render for OverlayGroup {
             });
         let slider = |state: &Entity<SliderState>, label: SharedString, value: String| {
             h_flex()
-                .w(px(240.))
+                .w(scaled(240.))
                 .gap_3()
                 .child(div().flex_1().child(Slider::new(state).accessibility_label(label)))
-                .child(div().w(px(40.)).text_xs().text_right().font_features(super::themes::tabular_digits()).child(value))
+                .child(div().w(scaled(40.)).text_xs().text_right().font_features(super::themes::tabular_digits()).child(value))
         };
         let size = slider(&self.size, t!("Overlay size").into(), format!("{:.0}%", o.size));
         let margin = slider(&self.margin, t!("Overlay margin").into(), format!("{:.1}%", o.margin));

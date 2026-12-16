@@ -477,6 +477,7 @@ impl Operator {
         };
         let heard = listener::tail(heard, 90);
         let theme = cx.theme();
+        let large = large_text(cx);
         let status: SharedString = match listening {
             true => t!("Listening in %{language}", language = self.listener.language).into(),
             false => t!("Not listening. Audio stays on this Mac; nothing is recorded.").into(),
@@ -490,7 +491,9 @@ impl Operator {
                     .pb_2()
                     .gap_1()
                     .child(
+                        // With larger text the bin goes under the switch when the words leave it no room.
                         h_flex()
+                            .when(large, |d| d.flex_wrap())
                             .gap_1()
                             .child(
                                 Button::new("listen-toggle")
@@ -509,9 +512,10 @@ impl Operator {
                                     .tooltip(t!(CAPTIONS_TIP))
                                     .on_click(cx.listener(|this, _: &bool, window, cx| this.toggle_captions(window, cx))),
                             )
-                            .child(div().flex_1())
+                            .when(!large, |d| d.child(div().flex_1()))
                             .child(
                                 Button::new("listen-clear")
+                                    .when(large, |b| b.ml_auto())
                                     .small()
                                     .ghost()
                                     .icon(IconName::Trash)
