@@ -230,7 +230,11 @@ pick another. When no song matches, Enter does nothing.
 - Opening a search box with its key or tab (⌘1, ⌘2, ⌘F) selects the old text, so you just type
   the next search. Esc leaves the box for the slides; only the next Esc clears the screen. The
   *Bible* and *Media* boxes work the same way.
-- Right-click a song to add it to the service, edit it or delete it.
+- Right-click a song to add it to the service, edit it or delete it. *Undo* brings a deleted song
+  back, and so does [Recently deleted](#recently-deleted) for 30 days.
+- *Theme for all … listed songs* in the same menu gives every song in the list one theme, or the
+  default one. Search or click a tag first to pick which songs. A theme chosen for a song in a
+  service stays.
 
 ### Bible
 
@@ -335,7 +339,7 @@ What the list tells you:
 - Items are numbered, and the ones already done are dimmed. The header shows "Item 3 of 9".
 - An item is marked *Live* while on screen, *Loaded* when loaded, and *Up next* for what `]`
   loads when you have loaded something else.
-- A deleted song or a removed translation shows as unavailable.
+- A deleted song or a removed translation shows as unavailable. A restored song shows again.
 
 Editing during a service is safe. Saving never changes what the next press shows while a slide
 is on screen: an edited loaded item updates in place, and a new one is only selected. A
@@ -940,9 +944,15 @@ using it.
 2. Compare the lyrics side by side.
 3. *Merge…* shows what will happen before you confirm. The others' service items, song usage
    and named arrangements move to the kept song, its empty details are filled from them, and
-   they are deleted.
+   they are deleted. [Recently deleted](#recently-deleted) keeps them for 30 days.
 
 *Not duplicates* hides the group for good, until another song joins it.
+
+#### Recently deleted
+
+Songs you delete or merge stay here for 30 days. *Restore* puts one back as it was, in the services
+it was in too. A merged song comes back on its own: its service items and usage stay with the song
+you kept. Older ones are gone for good the next time the app starts.
 
 #### Export songs
 

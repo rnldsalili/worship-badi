@@ -28,7 +28,7 @@ use std::borrow::Cow;
 use std::rc::Rc;
 use themes::ThemesPage;
 
-pub use library::{backup_folder_chosen, check_auto_backup, import_song_files, import_songs, start_auto_backups};
+pub use library::{backup_folder_chosen, check_auto_backup, import_song_files, import_songs, restore_song, start_auto_backups};
 pub use remote::open_connect_dialog;
 
 actions!(settings, [ShowSettings, CloseSettings]);

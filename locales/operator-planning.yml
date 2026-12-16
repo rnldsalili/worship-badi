@@ -1042,13 +1042,13 @@ _version: 2
   ko: "정리함: %{changes}."
   id: "Dirapikan: %{changes}."
 
-"The song is removed from the library. This can't be undone.":
-  en: "The song is removed from the library. This can't be undone."
-  fil: "Aalisin ang kanta sa library. Hindi na ito maibabalik."
-  es: "La canción se elimina de la biblioteca. No se puede deshacer."
-  pt-BR: "A música é apagada da biblioteca. Isso não pode ser desfeito."
-  ko: "곡이 라이브러리에서 삭제됩니다. 되돌릴 수 없습니다."
-  id: "Lagu dihapus dari pustaka. Tindakan ini tidak dapat diurungkan."
+"You can restore it for 30 days in Settings → Library → Recently deleted.":
+  en: "You can restore it for 30 days in Settings → Library → Recently deleted."
+  fil: "Maibabalik mo ito sa loob ng 30 araw sa Mga Setting → Library → Kamakailang na-delete."
+  es: "Puedes restaurarla durante 30 días en Ajustes → Biblioteca → Eliminadas recientemente."
+  pt-BR: "Você pode restaurá-la por 30 dias em Ajustes → Biblioteca → Apagadas recentemente."
+  ko: "30일 동안 설정 → 라이브러리 → 최근 삭제된 곡에서 복원할 수 있습니다."
+  id: "Anda dapat memulihkannya selama 30 hari di Pengaturan → Pustaka → Baru dihapus."
 
 "Deleted \"%{name}\"":
   en: "Deleted \"%{name}\""
@@ -1057,6 +1057,46 @@ _version: 2
   pt-BR: "Apagado: \"%{name}\""
   ko: "\"%{name}\" 삭제됨"
   id: "\"%{name}\" dihapus"
+
+"Theme for all %{count} listed songs":
+  en: "Theme for all %{count} listed songs"
+  fil: "Tema para sa lahat ng %{count} kantang nakalista"
+  es: "Tema para las %{count} canciones de la lista"
+  pt-BR: "Tema para as %{count} músicas da lista"
+  ko: "목록의 %{count}곡 모두의 테마"
+  id: "Tema untuk semua %{count} lagu dalam daftar"
+
+"Change the theme of %{count} songs?":
+  en: "Change the theme of %{count} songs?"
+  fil: "Palitan ang tema ng %{count} kanta?"
+  es: "¿Cambiar el tema de %{count} canciones?"
+  pt-BR: "Mudar o tema de %{count} músicas?"
+  ko: "%{count}곡의 테마를 바꿀까요?"
+  id: "Ubah tema %{count} lagu?"
+
+"They will use \"%{theme}\" instead of the theme each has now. A song on the screen changes at once. This can't be undone.":
+  en: "They will use \"%{theme}\" instead of the theme each has now. A song on the screen changes at once. This can't be undone."
+  fil: "Gagamitin ng mga ito ang \"%{theme}\" sa halip na ang kasalukuyang tema ng bawat isa. Magbabago agad ang kantang nasa screen. Hindi na ito maibabalik."
+  es: "Usarán \"%{theme}\" en lugar del tema que tiene cada una ahora. Una canción que esté en pantalla cambia al instante. No se puede deshacer."
+  pt-BR: "Elas usarão \"%{theme}\" em vez do tema que cada uma tem agora. Uma música que esteja na tela muda na hora. Isso não pode ser desfeito."
+  ko: "각 곡의 현재 테마 대신 \"%{theme}\" 테마를 사용합니다. 화면에 나온 곡은 바로 바뀝니다. 되돌릴 수 없습니다."
+  id: "Lagu-lagu ini akan memakai \"%{theme}\" sebagai ganti temanya masing-masing sekarang. Lagu yang sedang di layar langsung berubah. Tindakan ini tidak dapat diurungkan."
+
+"Change theme":
+  en: "Change theme"
+  fil: "Palitan ang tema"
+  es: "Cambiar tema"
+  pt-BR: "Mudar tema"
+  ko: "테마 바꾸기"
+  id: "Ubah tema"
+
+"Changed the theme of %{count} songs":
+  en: "Changed the theme of %{count} songs"
+  fil: "Napalitan ang tema ng %{count} kanta"
+  es: "Se cambió el tema de %{count} canciones"
+  pt-BR: "Tema de %{count} músicas mudado"
+  ko: "%{count}곡의 테마를 바꿈"
+  id: "Tema %{count} lagu diubah"
 
 "Discard changes to this slide?":
   en: "Discard changes to this slide?"

@@ -20,7 +20,7 @@ mod stage;
 
 pub use remote::ConnectDevices;
 pub use shortcuts::ShowShortcuts;
-pub(crate) use songs::lines_label;
+pub(crate) use songs::{day_label, lines_label};
 pub(crate) use shortcuts::{binding, key_label, secondary_label};
 
 use crate::bible::{Book, Verse};
@@ -349,13 +349,15 @@ impl Operator {
         })
         .detach();
         let prefs = cx.global::<Library>().prefs.clone();
-        // Settings also notifies after adding songs (an import), merging duplicates or deleting a theme
-        // (its songs lose it): the song list is read again only then, not on every slider tick.
+        // Settings also notifies after adding songs (an import), merging duplicates, restoring a deleted song or
+        // deleting a theme (its songs lose it): the song list and the open service, whose items may have their song
+        // again, are read again only then, not on every slider tick.
         cx.observe_in(&prefs, window, |this, _, window, cx| {
             this.aspect.set(None);
             let merged = this.follow_merged_songs(window, cx);
             if this.db.song_writes() != this.song_list.writes {
                 this.reload_songs(cx);
+                this.refresh_service(window, cx);
             }
             // A theme, the overlay or the captions (each tick of a slider) leave the slides as they are: only their
             // look changes, and the loaded song isn't parsed again.
@@ -656,13 +658,8 @@ impl Operator {
     fn choose_theme(&mut self, id: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
         if self.item_theme_chosen() {
             self.choose_song_item_theme(id, window, cx);
-        } else if let Some(song) = self.song.clone() {
-            let song = Song { theme_id: id, ..song };
-            if self.report(self.db.save_song(&song), window, cx).is_some() {
-                self.song = Some(song);
-                self.reload_songs(cx);
-                self.restyle(cx);
-            }
+        } else if let Some(song) = &self.song {
+            self.set_song_themes(&[song.id], id, window, cx);
         } else if self.custom.is_some() {
             self.choose_item_theme(id, window, cx);
         } else if let Some(id) = id {

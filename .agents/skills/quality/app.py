@@ -1397,6 +1397,38 @@ def s_service_items(t: Run) -> None:
     t.do('item/9', item=4, bad=0)
 
 
+def s_deleted_song(t: Run) -> None:
+    """A deleted song leaves the screen alone and the library; its service item never shows the song added next,
+    and shows its own again once it is restored."""
+    app = t.start('songs,service')
+    t.do('item/2', 'next', songs=4, live_ix=0, text='Holy holy holy\nLord God Almighty')
+    t.do('key/secondary-1', 'delete_song/Bilingual Hymn', songs=4)
+    t.do('key/escape', songs=4, item_title='Bilingual Hymn')
+    t.do('delete_song/Bilingual Hymn', 'key/enter', songs=3, item_title='', slides=0, live_ix=None, text='Holy holy holy\nLord God Almighty')
+    song = app.dir / 'seed' / 'Newcomer.txt'
+    song.write_text('Newcomer\n\n[Verse 1]\nA new song\n', encoding='utf-8')
+    t.do(f'import/{song}', wait={'songs': 4})
+    t.do('item/2', item_title='Bilingual Hymn', slides=0)
+    t.do('restore_song/Bilingual Hymn', songs=5, text='Holy holy holy\nLord God Almighty', bad=0)
+    t.do('item/2', 'next', item_title='Bilingual Hymn', slides=1, live_ix=0, live_item=2)
+    t.do('restore_song/Bilingual Hymn', allow_bad=True, bad=1, songs=5)
+
+
+def s_song_themes(t: Run) -> None:
+    """One theme for every listed song: asked first, the live song changes look at once and not its words or place,
+    songs the search leaves out keep theirs."""
+    t.start('songs')
+    t.do('song/Amazing Grace', 'next', 'next', songs=3, live_ix=1, theme_name='Default')
+    t.do('song_themes/Light', 'key/escape', theme_name='Default')
+    t.do('song_themes/Light', 'key/enter', theme_name='Light', live_ix=1, text=VERSE[1])
+    # Only the two songs of this search: Lantern Road keeps Light.
+    t.do('key/secondary-f', 'type/al', wait={'songs': 2})
+    listed = t.do('song_themes/', 'key/enter', theme_name='Default', live_ix=1, text=VERSE[1])
+    t.check(listed['songs'] == 2, 'the search changed')
+    t.do('song/Lantern Road', 'next', theme_name='Light')
+    t.do('song/Doxology', 'next', theme_name='Default')
+
+
 def s_media_image(t: Run) -> None:
     """A picture of the media bin, as a service item, goes to the output as media, not text."""
     app = t.start('service')
@@ -2218,7 +2250,7 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_look_themes, s_look_lines, s_small_text, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_media_image,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_look_themes, s_look_lines, s_small_text, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_deleted_song, s_song_themes, s_media_image,
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_find_focus, s_search_boxes, s_clicker, s_draft_kept, s_quit_asks, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,
