@@ -32,14 +32,14 @@ The logo screen, quick text, the output lock, the way back to the item on air, t
 - ⌘L / toolbar *Lock* (`ToggleLock`) flips `output_locked`; not saved. While locked the toolbar button keeps its *Lock* label, filled in the danger colour ([ui](../agents/ui.md#toolbar)).
 - `locked_out` is the gate: called at the start of every action that changes the audience's screen (next/previous, first/last, slide clicks, section keys, `+`, Esc, logo, quick text, test pattern, identify, show/hide output, picking the output display, restarting a countdown). It shows one replaceable warning and returns true.
 - Not gated: Black (`.`), unlocking, cueing, loading items, searching, editing, the stage display, a running countdown's ticks, and display loss/return (`sync_output`).
-- `restyle` leaves `Live` alone while locked, and Settings → Outputs changes wait too; unlocking calls `restyle` and `outputs_changed`, so edits made meanwhile reach the outputs then.
+- `restyle` leaves `Live` alone while locked, and Settings → Outputs changes wait too; unlocking calls `restyle` and `outputs_changed`, so edits made meanwhile (corrected words too) reach the outputs then.
 
 ## Places
 
 `Operator.places` is everything the operator can come back to, in memory only; `Places::default()` forgets it all.
 
 - **One way in:** `load(Loaded)` puts another item in the slide pane, `unload` empties it when its song or Bible is deleted. Never set `song`, `song_item`, `chapter` and `custom` by hand for another item.
-- **`on_air`:** `load` keeps the item, its slides and the live slide when one is live; `show` drops them. Until then Previous goes back there (`step_target`, `back_on_air`), from an overshoot at an item's end or a lookup. `back_on_air` reads the song and the service item again and never touches `Live`, so nothing fades and a video plays on; a slide show has moved on, so its own slide counts.
+- **`on_air`:** `load` keeps the item, its slides and the live slide when one is live; `show` drops them. Until then Previous goes back there (`step_target`, `back_on_air`), from an overshoot at an item's end or a lookup. `back_on_air` reads the song and the service item again and never touches `Live`, so nothing fades and a video plays on; a slide show has moved on, so its own slide counts. A `restyle` that rebuilds reaches the song or custom slide kept there too (`on_air_live`), so a correction saved after the overshoot still goes up.
 - **Going stale:** `live_item` says which service item it is, so whatever maintains that covers it (removal, Undo). What else deletes or renumbers must reach `on_air` too: a deleted song or Bible, merged songs, another service opened (no item, no resume point).
 
 ## Transitions

@@ -121,7 +121,7 @@ Open the *Songs* tab with ⌘1.
 #### Write a song
 
 Press ⌘N or *+* for a new song. The editor's *Lyrics* tab holds the title, writers and lyrics;
-*Details* holds the rest. ⌘S saves.
+*Details* holds the rest. ⌘S saves. If the song is on screen, the corrected words show at once.
 
 ```
 [Verse 1]
@@ -306,9 +306,10 @@ What the list tells you:
 - A deleted song or a removed translation shows as unavailable.
 
 Editing during a service is safe. Saving never changes what the next press shows while a slide
-is on screen: an edited loaded item updates in place, and a new one is only selected. A
-countdown keeps running when you load it again; *Restart* (in the slide header) starts a *For*
-countdown over.
+is on screen. Corrected words of the song or custom slide on screen go up as soon as you save
+(with the output locked, when you unlock it), and the same slide stays up, even when you add or
+remove others. A new item is only selected, and another song isn't loaded. A countdown keeps
+running when you load it again; *Restart* (in the slide header) starts a *For* countdown over.
 
 #### Reorder, edit and remove
 

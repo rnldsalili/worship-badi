@@ -29,6 +29,32 @@ pub(super) struct OnAir {
     loaded_at: Option<(i64, Instant, f64)>,
 }
 
+/// An item's slides and what they share, built without loading it.
+pub(super) struct Built {
+    pub slides: Vec<SlideItem>,
+    /// As `Operator`'s fields of these names.
+    pub group: Arc<[SharedString]>,
+    pub footer: SharedString,
+    pub theme: Arc<Theme>,
+}
+
+impl Built {
+    /// Slide `ix` as the output shows it.
+    pub fn live(&self, ix: usize) -> Option<Live> {
+        let slide = self.slides.get(ix)?;
+        Some(Live {
+            text: slide.text.clone(),
+            caption: slide.caption.clone(),
+            footer: if ix == 0 { self.footer.clone() } else { "".into() },
+            footer_room: !self.footer.is_empty(),
+            group: self.group.clone(),
+            prose: slide.verses.is_some(),
+            theme: self.theme.clone(),
+            ..Live::default()
+        })
+    }
+}
+
 impl Operator {
     /// Puts `item` in the slide pane, from its top, with nothing live or cued: every load comes here. Never changes the
     /// output; the item on air is kept for Previous. Whoever loads a service item marks it loaded afterwards.
@@ -62,20 +88,9 @@ impl Operator {
     /// The output isn't touched, so a video plays on and nothing fades. Does nothing when no item is on air.
     pub(super) fn back_on_air(&mut self, cx: &mut Context<Self>) {
         let Some(OnAir { mut item, slides, ix, resume, loaded_at }) = self.places.on_air.take() else { return };
-        // Edited since: the song, or the service item's own choices.
-        if let Some(song) = &mut item.song
-            && let Some(saved) = self.full_song(song.id)
-        {
-            *song = saved;
-        }
-        let entry = self.service.iter().find(|e| Some(e.id) == self.live_item);
-        match entry.map(|e| &e.item) {
-            Some(it @ Item::Song { .. }) if item.song.is_some() => item.song_item = Some(it.clone()),
-            Some(it) if item.custom.is_some() => item.custom = Some(it.clone()),
-            _ => {}
-        }
+        self.read_again(&mut item);
         // Another service is open since: there it is no item.
-        let listed = entry.is_some();
+        let listed = self.service.iter().any(|e| Some(e.id) == self.live_item);
         let loaded_item = self.live_item.filter(|&id| listed || id == service::REMOVED);
         self.reset_position();
         Loaded { song: self.song, song_item: self.song_item, chapter: self.chapter, custom: self.custom } = item;
@@ -90,5 +105,171 @@ impl Operator {
         self.build_slides(cx);
         self.scroll_target = self.live_ix;
         cx.notify();
+    }
+
+    /// The item on air behind the loaded one as it is saved now: its song, and its service item's own choices.
+    fn read_again(&self, item: &mut Loaded) {
+        if let Some(song) = &mut item.song
+            && let Some(saved) = self.full_song(song.id)
+        {
+            *song = saved;
+        }
+        let entry = self.service.iter().find(|e| Some(e.id) == self.live_item);
+        match entry.map(|e| &e.item) {
+            Some(it @ Item::Song { .. }) if item.song.is_some() => item.song_item = Some(it.clone()),
+            Some(it) if item.custom.is_some() => item.custom = Some(it.clone()),
+            _ => {}
+        }
+    }
+
+    /// The slide on air behind the loaded item, built again for a restyle. None when there is none, and for what has
+    /// no editor or keeps its look until the next slide: a passage, a countdown or media.
+    pub(super) fn on_air_live(&mut self, cx: &App) -> Option<Live> {
+        let mut on_air = self.places.on_air.take()?;
+        self.read_again(&mut on_air.item);
+        let prefs = self.prefs.read(cx);
+        let built = match &on_air.item {
+            Loaded { song: Some(song), song_item: Some(item), .. } => Some(songs::built(&item.present(song.clone()), prefs)),
+            Loaded { song: Some(song), .. } => Some(songs::built(song, prefs)),
+            Loaded { custom: Some(item @ Item::Custom { .. }), .. } => Some(service::built(item, prefs)),
+            _ => None,
+        };
+        let live = built.and_then(|built| {
+            on_air.ix = same_place(&on_air.slides, &built.slides, on_air.ix)?;
+            let live = built.live(on_air.ix);
+            on_air.slides = built.slides;
+            live
+        });
+        self.places.on_air = Some(on_air);
+        live
+    }
+
+    /// Whether a slide went up and nothing was unloaded since: of the loaded item, or of the one on air behind it.
+    pub(super) fn on_screen(&self) -> bool {
+        self.live_ix.is_some() || self.places.on_air.is_some()
+    }
+}
+
+/// Where slide `ix` of `old` is in `new`, the same item built again after an edit or for other lines per slide: the
+/// slide whose words are on screen, else the one that took its place. None when `new` is empty.
+pub(super) fn same_place(old: &[SlideItem], new: &[SlideItem], ix: usize) -> Option<usize> {
+    let last = new.len().checked_sub(1)?;
+    if ix >= old.len() {
+        return Some(ix.min(last));
+    }
+    let (start, end) = unchanged_ends(old, new);
+    if let Some(at) = unchanged(old.len(), new.len(), (start, end), ix) {
+        return Some(at);
+    }
+    // In the part that changed: the same section, and in it the same slide.
+    let (was, now) = (section_runs(old), section_runs(new));
+    let r = was.iter().position(|run| run.contains(&ix))?;
+    let label = &old[ix].label;
+    let nth = was[..r].iter().filter(|run| run.end > start && old[run.start].label == *label).count();
+    let named = |run: &Range<usize>| run.end > start && run.start < new.len() - end && new[run.start].label == *label;
+    let as_many = now.get(r).filter(|_| was.len() == now.len());
+    // As many sections as before: the same one, also under a new name, unless they were put in another order.
+    let to = as_many.filter(|run| new[run.start].label == *label).or(now.iter().filter(|run| named(run)).nth(nth)).or(as_many);
+    let Some(to) = to else {
+        return Some(ix.clamp(start, (new.len() - end).max(start + 1) - 1).min(last));
+    };
+    let (a, b) = (&old[was[r].clone()], &new[to.clone()]);
+    let offset = ix - was[r].start;
+    Some(to.start + unchanged(a.len(), b.len(), unchanged_ends(a, b), offset).unwrap_or(offset.min(b.len() - 1)))
+}
+
+/// How many slides at the start and at the end say the same in `old` and `new`, none counted twice.
+fn unchanged_ends(old: &[SlideItem], new: &[SlideItem]) -> (usize, usize) {
+    let same = |(a, b): &(&SlideItem, &SlideItem)| a.text == b.text;
+    let start = old.iter().zip(new).take_while(same).count();
+    let end = old[start..].iter().rev().zip(new[start..].iter().rev()).take_while(same).count();
+    (start, end)
+}
+
+/// Where slide `ix` of `old` went among `new` slides, if it is in one of the unchanged ends.
+fn unchanged(old: usize, new: usize, (start, end): (usize, usize), ix: usize) -> Option<usize> {
+    let from_end = old - ix;
+    if ix < start { Some(ix) } else { (from_end <= end).then(|| new - from_end) }
+}
+
+/// The slides of each section in a row ([section_starts]).
+fn section_runs(slides: &[SlideItem]) -> Vec<Range<usize>> {
+    section_starts(slides).chunk_by(|a, b| a == b).map(|run| run[0]..run[0] + run.len()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SlideItem, same_place};
+
+    /// "Label: words" per slide.
+    fn slides(list: &[&str]) -> Vec<SlideItem> {
+        let slide = |s: &&str| {
+            let (label, text) = s.split_once(": ").unwrap_or(("", s));
+            SlideItem {
+                label: label.to_string().into(),
+                text: text.to_string().into(),
+                caption: "".into(),
+                verses: None,
+                chords: "".into(),
+            }
+        };
+        list.iter().map(slide).collect()
+    }
+
+    /// The words slide `ix` of `old` is on in `new`.
+    fn after(old: &[&str], new: &[&str], ix: usize) -> Option<usize> {
+        same_place(&slides(old), &slides(new), ix)
+    }
+
+    #[test]
+    fn a_corrected_slide_keeps_its_place() {
+        let old = ["V1: a", "V1: b", "C: c", "V2: d"];
+        assert_eq!(after(&old, &["V1: a", "V1: B", "C: c", "V2: d"], 1), Some(1));
+        assert_eq!(after(&old, &old, 3), Some(3));
+        // Corrected, and a verse put before it and one after it.
+        assert_eq!(after(&old, &["V0: z", "V1: a", "V1: b", "C: C", "V2: d", "V3: e"], 2), Some(3));
+        assert_eq!(after(&old, &["V0: z", "V1: a", "V1: B", "C: C", "V2: d", "V3: e"], 1), Some(2));
+        // Corrected under another name.
+        assert_eq!(after(&old, &["V1: a", "V1: b", "B: C", "V2: d"], 2), Some(2));
+    }
+
+    #[test]
+    fn a_split_verse_moves_what_follows_it() {
+        let old = ["V1: ab", "C: c", "V2: d"];
+        let new = ["V1: a", "V1: b", "C: c", "V2: d"];
+        assert_eq!([0, 1, 2].map(|ix| after(&old, &new, ix)), [Some(0), Some(2), Some(3)]);
+        // And joined again: both halves are the one slide.
+        assert_eq!([0, 1, 2, 3].map(|ix| after(&new, &old, ix)), [Some(0), Some(0), Some(1), Some(2)]);
+        // A line put in before the words on screen.
+        assert_eq!(after(&["V1: a", "V1: b", "C: c"], &["V1: a", "V1: x", "V1: b", "C: C"], 1), Some(2));
+    }
+
+    #[test]
+    fn a_repeated_chorus_gaining_a_slide_stays_the_same_chorus() {
+        let old = ["C: c", "C: c", "C: c", "V1: v"];
+        let new = ["C: c", "C: d", "C: c", "C: d", "C: c", "C: d", "V1: v"];
+        assert_eq!([0, 1, 2, 3].map(|ix| after(&old, &new, ix)), [Some(0), Some(2), Some(4), Some(6)]);
+        let first = ["C: b", "C: c", "C: b", "C: c", "C: b", "C: c", "V1: v"];
+        assert_eq!([0, 1, 2, 3].map(|ix| after(&old, &first, ix)), [Some(1), Some(3), Some(5), Some(6)]);
+    }
+
+    #[test]
+    fn a_removed_section_gives_way_to_the_next() {
+        let old = ["V1: a", "C: c", "V2: d", "C: c"];
+        assert_eq!([0, 1, 2, 3].map(|ix| after(&old, &["V1: a", "C: c", "C: c"], ix)), [Some(0), Some(1), Some(2), Some(2)]);
+        // The last one: the new last one. Nothing left: no place.
+        assert_eq!(after(&["V1: a", "V2: b"], &["V1: a"], 1), Some(0));
+        assert_eq!(after(&old, &[], 1), None);
+        // Put in another order.
+        assert_eq!(after(&old, &["V1: a", "V2: d", "C: c", "C: c"], 1), Some(2));
+    }
+
+    #[test]
+    fn unnamed_slides_keep_their_place() {
+        let old = ["a", "b", "c", "d"];
+        assert_eq!([1, 2, 3].map(|ix| after(&old, &["a", "x", "b", "c", "d"], ix)), [Some(2), Some(3), Some(4)]);
+        // Two made one, corrected.
+        assert_eq!([1, 2, 3].map(|ix| after(&old, &["a", "B C", "d"], ix)), [Some(1), Some(1), Some(2)]);
+        assert_eq!(after(&old, &["a", "B", "C", "d"], 2), Some(2));
     }
 }

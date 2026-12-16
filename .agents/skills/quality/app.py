@@ -919,6 +919,8 @@ class Run:
 VERSE = ['Amazing grace how sweet the sound\nThat saved a wretch like me',
          'Twas grace that taught my heart to fear\nAnd grace my fears relieved',
          'Through many dangers toils and snares\nI have already come']
+# From the slide editor's title to its text: the theme and the note are between.
+TO_SLIDE_TEXT = ['key/tab'] * 3
 DOXOLOGY = 'Praise God from whom all blessings flow\nPraise Him all creatures here below'
 
 
@@ -1278,6 +1280,45 @@ def s_overshoot(t: Run) -> None:
     t.do('item/2', item_title='Welcome', live_ix=None)
     t.do('previous', item=None, item_title='Bilingual Hymn', live_ix=0, text='Holy holy holy\nLord God Almighty')
     t.do('item/next', item=2, item_title='Welcome')
+
+
+def s_edit_live_song(t: Run) -> None:
+    """Saving an edit to the song on screen puts the corrected words up at once and keeps its slide, also when the edit
+    adds slides, when another item is loaded by then, and, on unlocking, while the output is locked."""
+    t.start('service')
+    t.do('item/1', 'next', 'next', live_ix=1, text=VERSE[1])
+    # A verse put in before the one on screen: the same words stay up, one slide further on.
+    t.do('edit/1', 'type/[Intro]', 'key/enter', 'type/Oh', 'key/enter', editor='song', text=VERSE[1])
+    t.do('key/secondary-s', editor=None, item=1, slides=4, live_ix=2, live_item=1, text=VERSE[1])
+    t.do('previous', live_ix=1, text=VERSE[0])
+    t.do('previous', live_ix=0, text='Oh')
+    # A word corrected on screen; Next goes on from there.
+    t.do('edit/1', 'key/down', 'type/Ah ', 'key/secondary-s', live_ix=0, text='Ah Oh')
+    t.do('next', live_ix=1, text=VERSE[0])
+    # Locked, it goes up on unlocking.
+    t.do('previous', 'lock', 'edit/1', 'key/down', 'type/La ', 'key/secondary-s', locked=True, live_ix=0, text='Ah Oh')
+    t.do('lock', locked=False, live_ix=0, text='La Ah Oh')
+    # Another item is loaded, its first slide next: the song on screen is still corrected, and the press after shows
+    # that slide.
+    t.do('last', 'next', item=2, cue_ix=0, live_ix=None, text=VERSE[2])
+    t.do('edit/1', *['key/down'] * 12, 'key/end', 'type/ ok', 'key/secondary-s', item=2, cue_ix=0, live_ix=None,
+         live_item=1, text=VERSE[2] + ' ok')
+    t.do('previous', item=1, live_ix=3, text=VERSE[2] + ' ok')
+    # Another song saved during a service isn't loaded over it.
+    t.do('edit/2', 'key/down', 'type/Very ', 'key/secondary-s', item=1, live_ix=3, text=VERSE[2] + ' ok')
+    t.do('next', 'next', item=2, live_ix=0, text='Very Holy holy holy\nLord God Almighty')
+
+
+def s_edit_live_slide(t: Run) -> None:
+    """Saving an edit to the custom slide on screen does the same; cleared words stay cleared."""
+    t.start('service')
+    t.do('item/3', 'next', 'next', live_ix=1, text='Please stand')
+    # The title has the focus: Tab goes to the theme, the note and the text.
+    t.do('edit/3', *TO_SLIDE_TEXT, 'type/Hello', 'key/enter', 'key/enter', editor='item', text='Please stand')
+    t.do('key/secondary-s', editor=None, item=3, slides=3, live_ix=2, text='Please stand')
+    t.do('first', 'edit/3', *TO_SLIDE_TEXT, 'type/Oh ', 'key/secondary-s', live_ix=0, text='Oh Hello')
+    t.do('clear', 'edit/3', *TO_SLIDE_TEXT, 'type/Well ', 'key/secondary-s', cleared=True, text='')
+    t.do('next', cleared=False, live_ix=0, text='Well Oh Hello')
 
 
 def s_media_image(t: Run) -> None:
@@ -1930,7 +1971,7 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_overshoot, s_media_image,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_overshoot, s_edit_live_song, s_edit_live_slide, s_media_image,
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,

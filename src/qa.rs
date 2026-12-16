@@ -27,6 +27,7 @@
 //! | `type/<text>` | Types the rest of the line into the key window, one key per character, as a keyboard would: into the field that has the focus, or as the slide keys (`c`, `.`, `l`…) when none has |
 //! | `action/<name>` | Dispatches a GPUI action by its full name to the key window's focus: `action/operator::ToggleOutput`, `action/settings::ShowSettings` |
 //! | `import/<absolute path>` | Imports the file or folder as if dropped on the operator window (songs, Bibles, service packages, media): `import//home/me/Song.txt`, `import/C:\Songs\Song.txt` |
+//! | `edit/<n>` | Opens the editor of the open service's item n (as `item/<n>` counts), as its pencil does |
 //! | `window/<operator, settings, output or stage>` | Makes that window the key window (`output`: the first open one). It is not brought to the front. The operator window at launch, and again once the chosen window closes |
 //! | `quiet/<ms>` | The channel sleeps that long after this line's state is written: no look at `commands.txt`, no state written, so a measurement of the idle app does not measure the channel's own 30 ms look. At most 600000 |
 //! | `slow_search/<ms>` | From now on a song search running off the main thread lands its answer no sooner than that after it starts (0: off), so a step can act while one is still running. At most 60000 |
@@ -63,6 +64,7 @@
 //! | `key_window` | Where `key/`, `type/` and `action/` go: `operator`, `settings`, `output` or `stage` |
 //! | `tab` | `songs`, `bible`, `service`, `listen` or `media` |
 //! | `item_title`, `item`, `slides` | The item in the slide list: its title, its number in the service as `item/<n>` counts (null when it came from Songs, Bible or Media), how many slides it has |
+//! | `editor` | The editor open in place of the slide list: `song`, `item` (a custom slide, a countdown or a song's options), or null |
 //! | `cue_ix`, `live_ix` | The slide `next` shows first, and the slide on the output, counted from 0; null for none |
 //! | `live_row_shown` | Whether the live slide's row is in view in the slide list as drawn last; null with nothing live or before the list drew (the grid view, another window in front) |
 //! | `live_item`, `live_item_title` | The service item whose slide went to the output last: its number and row label, or null |
@@ -229,6 +231,8 @@ enum Command {
     Keys(Vec<Keystroke>),
     Action(String),
     Import(PathBuf),
+    /// The number of a service item.
+    Edit(usize),
     Window(Target),
     Quiet(Duration),
     SlowSearch(Duration),
@@ -248,6 +252,7 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
         "type" => Command::Keys(given(arg)?.chars().map(typed).collect()),
         "action" => Command::Action(given(arg.trim())?),
         "import" => Command::Import(Some(PathBuf::from(arg.trim())).filter(|path| path.is_absolute())?),
+        "edit" => Command::Edit(arg.trim().parse().ok()?),
         "window" => Command::Window(match arg.trim().to_ascii_lowercase().as_str() {
             "operator" => Target::Operator,
             "settings" => Target::Settings,
@@ -310,6 +315,7 @@ impl Channel {
                 path.exists()
                     && cx.update(|cx| self.operate(cx, |operator, window, cx| operator.import_dropped(&[path], window, cx)))
             }
+            Command::Edit(n) => cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_edit(n, window, cx))),
             Command::Window(target) => {
                 let open = cx.update(|cx| self.find(target, cx)).is_some();
                 if open {
@@ -409,6 +415,7 @@ pub struct State {
     pub item_title: String,
     pub item: Option<usize>,
     pub slides: usize,
+    pub editor: Option<&'static str>,
     pub cue_ix: Option<usize>,
     pub live_ix: Option<usize>,
     pub live_row_shown: Option<bool>,
@@ -648,9 +655,10 @@ mod tests {
         assert_eq!(parse("window/Settings"), Some(Command::Window(Target::Settings)));
         let path = std::env::temp_dir().join("Amazing Grace.txt");
         assert_eq!(parse(&format!("import/{}", path.display())), Some(Command::Import(path)));
+        assert_eq!(parse("edit/3"), Some(Command::Edit(3)));
         assert_eq!(parse("quiet/2500"), Some(Command::Quiet(std::time::Duration::from_millis(2500))));
         assert_eq!(parse("slow_search/300"), Some(Command::SlowSearch(std::time::Duration::from_millis(300))));
-        let bad = ["", "jump", "quit/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1"];
+        let bad = ["", "jump", "quit/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1", "edit/", "edit/x"];
         let bad = bad.into_iter().chain(["quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001"]);
         for bad in bad {
             assert_eq!(parse(bad), None, "{bad}");
@@ -662,7 +670,7 @@ mod tests {
     fn no_link_reaches_a_qa_command() {
         // An absolute path of this system, the only kind `import/` takes: `/tmp/x` is not one on Windows.
         let import = format!("import/{}", std::env::temp_dir().join("x").display());
-        for line in ["quit", "key/escape", "type/a", "action/app::Quit", &import, "window/operator", "quiet/100", "slow_search/100"] {
+        for line in ["quit", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "window/operator", "quiet/100", "slow_search/100"] {
             assert!(!matches!(parse(line), None | Some(Command::Url(_))), "{line}");
             assert_eq!(parse_command_url(&format!("worshipbadi://{line}")), None, "{line}");
         }
@@ -704,7 +712,7 @@ mod tests {
         let mut keys: Vec<&str> = state.as_object().unwrap().keys().map(String::as_str).collect();
         keys.sort_unstable();
         let mut expected = [
-            "seq", "bad", "last_bad", "pid", "startup_ms", "key_window", "tab", "item_title", "item", "slides", "cue_ix",
+            "seq", "bad", "last_bad", "pid", "startup_ms", "key_window", "tab", "item_title", "item", "slides", "editor", "cue_ix",
             "live_ix", "live_row_shown", "live_item", "live_item_title", "service_items", "service_top", "songs", "bibles", "text", "second_text", "caption",
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "theme_id", "theme_name", "media", "message",

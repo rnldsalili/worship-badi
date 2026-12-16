@@ -869,13 +869,9 @@ impl Operator {
     /// loading it. None when there is nothing to show; a failed read is reported on loading.
     pub(super) fn first_slide(&self, entry: &Entry, cx: &App) -> Option<(Live, SharedString)> {
         let prefs = self.prefs.read(cx);
-        let (slides, ix, group, footer, theme) = match &entry.item {
+        let (built, ix) = match &entry.item {
             Item::Song { song_id, .. } => {
-                let song = entry.item.present(self.db.song(*song_id).ok().flatten()?);
-                let slides = songs::song_slides(&song, prefs.max_lines);
-                let group = slides.iter().map(|s| s.text.clone()).collect();
-                let footer: SharedString = songs::copyright_line(&song, &prefs.ccli_licence).into();
-                (slides, 0, group, footer, theme::pick(&prefs.themes, &[song.theme_id, prefs.song_theme]))
+                (songs::built(&entry.item.present(self.db.song(*song_id).ok().flatten()?), prefs), 0)
             }
             &Item::Passage { bible_id, book, chapter, verse_start, verse_end, second_bible_id, .. } if entry.available => {
                 let verses = self.db.verses(bible_id, book, chapter).ok()?;
@@ -892,12 +888,10 @@ impl Operator {
                 let second = second.as_ref().map(|s| s.0.as_slice());
                 let slides = scripture::chapter_slides(&verses, merged.clone(), &place, &version, second);
                 let ix = merged.and_then(|m| scripture::slide_with_verse(&slides, m.start)).unwrap_or(0);
-                (slides, ix, Arc::default(), "".into(), theme::pick(&prefs.themes, &[prefs.bible_theme]))
+                let theme = theme::pick(&prefs.themes, &[prefs.bible_theme]);
+                (Built { slides, group: Arc::default(), footer: "".into(), theme }, ix)
             }
-            Item::Custom { .. } | Item::Countdown { .. } => {
-                let theme = theme::pick(&prefs.themes, &[item_theme(&entry.item), prefs.song_theme]);
-                (item_slides(&entry.item), 0, Arc::default(), "".into(), theme)
-            }
+            Item::Custom { .. } | Item::Countdown { .. } => (built(&entry.item, prefs), 0),
             // The first file shows as itself; audio shows the background it plays over.
             Item::Media { .. } => {
                 let media = self.media_shown(&entry.item).into_iter().next()?;
@@ -907,14 +901,12 @@ impl Operator {
             }
             Item::Passage { .. } | Item::Header { .. } | Item::Unknown(_) => return None,
         };
-        let slide = slides.get(ix)?;
-        let (footer_room, footer) = (!footer.is_empty(), if ix == 0 { footer } else { "".into() });
+        let mut live = built.live(ix)?;
         // A countdown shown earlier resumes when loaded.
-        let text = self.countdowns.get(&entry.id).map_or(slide.text.clone(), |&end| clock(end).into());
-        let caption = slide.caption.clone();
-        let prose = slide.verses.is_some();
-        let live = Live { text, caption, footer, footer_room, group, prose, theme, ..Live::default() };
-        Some((live, slide.label.clone()))
+        if let Some(&end) = self.countdowns.get(&entry.id) {
+            live.text = clock(end).into();
+        }
+        Some((live, built.slides[ix].label.clone()))
     }
 
     /// Whether the loaded service item has nothing left for Next to show. A passage ends with
@@ -939,12 +931,10 @@ impl Operator {
             Item::Media { .. } => return self.build_media(item, prefs),
             _ => return,
         };
-        self.slides = item_slides(item);
-        self.group = Arc::default();
-        self.footer = "".into();
         self.item_title = if title.trim().is_empty() { t!(kind).into() } else { title.clone().into() };
         self.item_subtitle = t!(kind).into();
-        self.theme = theme::pick(&prefs.themes, &[item_theme(item), prefs.song_theme]);
+        let Built { slides, group, footer, theme } = built(item, prefs);
+        (self.slides, self.group, self.footer, self.theme) = (slides, group, footer, theme);
     }
 
     /// Theme menu for a custom slide or countdown: saved with its service item, if it still has one.
@@ -1127,8 +1117,9 @@ impl Operator {
     }
 
     /// Saves the editor's item without taking over the next press: the loaded item is rebuilt in
-    /// place, another one is only selected while a slide is on screen, else it is loaded. The
-    /// output keeps what it shows until the next slide.
+    /// place, another one is only selected while a slide is on screen, else it is loaded. A custom
+    /// slide's corrected words are on screen at once, like a song's (`save_song`); for a countdown
+    /// or a song's choices the output keeps what it shows until the next slide.
     pub(super) fn save_item(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ed) = &self.item_editor else { return };
         if ed.error(cx).is_some() {
@@ -1172,8 +1163,16 @@ impl Operator {
                 Item::Song { .. } => self.song_item = Some(item),
                 _ => self.custom = Some(item),
             }
-            self.build_slides(cx);
-        } else if self.live_ix.is_some() {
+            // Never a countdown: with a new length its end is forgotten, so running digits would freeze.
+            match self.custom {
+                Some(Item::Custom { .. }) => self.restyle(cx),
+                _ => self.build_slides(cx),
+            }
+        } else if self.on_screen() {
+            // On air behind the loaded item.
+            if self.live_item == Some(id) && matches!(item, Item::Custom { .. }) {
+                self.restyle(cx);
+            }
             self.service_sel = Some(id);
             if let Some(ix) = ix {
                 self.service_reveal = Some(ix);
@@ -2111,6 +2110,12 @@ fn passage_item(ch: &scripture::Chapter, place: &str) -> Item {
         label,
         second_bible_id: ch.second.as_ref().map(|s| s.0),
     }
+}
+
+/// `item`, a custom slide or countdown, built for the output.
+pub(super) fn built(item: &Item, prefs: &Prefs) -> Built {
+    let theme = theme::pick(&prefs.themes, &[item_theme(item), prefs.song_theme]);
+    Built { slides: item_slides(item), group: Arc::default(), footer: "".into(), theme }
 }
 
 /// A custom slide's or countdown's slides. A countdown shows the time it would have left if it

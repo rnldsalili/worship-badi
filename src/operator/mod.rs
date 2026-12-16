@@ -46,7 +46,7 @@ use gpui_kit::component::{
 use gpui_kit::component::resizable::ResizableState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use place::Loaded;
+use place::{Built, Loaded};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
@@ -498,9 +498,9 @@ impl Operator {
     }
 
     /// Rebuilds the loaded song's or passage's slides, footer and theme from the prefs,
-    /// keeping the live slide and the cue where they were.
+    /// keeping the live slide and the cue on the words they were on ([place::same_place]).
     fn build_slides(&mut self, cx: &App) {
-        let before = self.slides.clone();
+        let before = std::mem::take(&mut self.slides);
         self.bin.slides.clear();
         let prefs = self.prefs.read(cx);
         if let Some(song) = self.song.take() {
@@ -516,9 +516,8 @@ impl Operator {
         }
         debug_assert_eq!(self.loaded_theme(prefs).id, self.theme.id, "loaded_theme picks as the builders do");
         self.slides_built_with = (prefs.max_lines, prefs.ccli_licence.clone());
-        let last = self.slides.len().checked_sub(1);
-        let clamp = |ix: Option<usize>| Some(ix?.min(last?));
-        (self.live_ix, self.cue) = (clamp(self.live_ix), clamp(self.cue));
+        let moved = |ix: Option<usize>| place::same_place(&before, &self.slides, ix?);
+        (self.live_ix, self.cue) = (moved(self.live_ix), moved(self.cue));
         if self.slides != before {
             self.reset_slide_rows();
         }
@@ -548,8 +547,8 @@ impl Operator {
         theme::pick(&prefs.themes, &ids)
     }
 
-    /// The prefs or the song's theme changed: rebuild the loaded item in place and restyle the
-    /// output and previews without moving the live slide.
+    /// The prefs, the song or its theme changed: rebuild the loaded item, and the one on air behind it, in place and
+    /// restyle the output and previews without moving the live slide.
     fn restyle(&mut self, cx: &mut Context<Self>) {
         self.restyle_as(true, cx);
     }
@@ -561,7 +560,12 @@ impl Operator {
             true => self.build_slides(cx),
             false => self.theme = self.loaded_theme(self.prefs.read(cx)),
         }
-        let slide = self.live_ix.filter(|_| !self.cleared).and_then(|ix| self.slide_live(ix));
+        let slide = match self.live_ix {
+            Some(ix) => self.slide_live(ix),
+            None if rebuild => self.on_air_live(cx),
+            None => None,
+        };
+        let slide = slide.filter(|_| !self.cleared);
         // Cleared text keeps the item's background. Anything else on screen belongs to an item
         // that is no longer loaded: it gets the new version of its own theme.
         let item_theme = self.live_ix.map(|_| self.theme.clone());
@@ -2120,10 +2124,9 @@ fn tally_tag(is_live: bool, is_cue: bool) -> Option<Div> {
     tally_color(is_live, is_cue).map(|c| tag(text, c, white()))
 }
 
-/// For each slide, (n, of) when it is one of several slides of one section in a row (a verse
-/// split by lines per slide). A slide repeating the run's first one starts a new run (C C).
-fn section_parts(slides: &[SlideItem]) -> Vec<Option<(usize, usize)>> {
-    // Index of the first slide of each slide's run; never decreases.
+/// For each slide, the index of the first one of its run: the slides of one section in a row (a verse split by lines
+/// per slide). A slide repeating the run's first one starts a new run (C C). Never decreases.
+fn section_starts(slides: &[SlideItem]) -> Vec<usize> {
     let mut starts: Vec<usize> = Vec::with_capacity(slides.len());
     for (ix, s) in slides.iter().enumerate() {
         let start = match starts.last() {
@@ -2132,6 +2135,12 @@ fn section_parts(slides: &[SlideItem]) -> Vec<Option<(usize, usize)>> {
         };
         starts.push(start);
     }
+    starts
+}
+
+/// For each slide, (n, of) when it is one of several slides of one section in a row ([section_starts]).
+fn section_parts(slides: &[SlideItem]) -> Vec<Option<(usize, usize)>> {
+    let starts = section_starts(slides);
     starts
         .iter()
         .enumerate()

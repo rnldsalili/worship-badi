@@ -388,12 +388,10 @@ impl Operator {
         // A song loaded from the service follows its item's arrangement, theme and lines per slide.
         let presented = self.song_item.as_ref().map(|item| item.present(song.clone()));
         let song = presented.as_ref().unwrap_or(song);
-        self.slides = song_slides(song, prefs.max_lines);
-        self.group = self.slides.iter().map(|s| s.text.clone()).collect();
-        self.footer = copyright_line(song, &prefs.ccli_licence).into();
         self.item_title = song.title.clone().into();
         self.item_subtitle = song.author.clone().into();
-        self.theme = theme::pick(&prefs.themes, &[song.theme_id, prefs.song_theme]);
+        let Built { slides, group, footer, theme } = built(song, prefs);
+        (self.slides, self.group, self.footer, self.theme) = (slides, group, footer, theme);
     }
 
     /// After Settings merged duplicate songs ([crate::library::MergedSongs]): nothing here points at
@@ -503,22 +501,25 @@ impl Operator {
         });
     }
 
+    /// Saves the editor's song without taking over the next press. The loaded one is rebuilt in place, so corrected
+    /// words on screen change at once (when unlocked, if the output is locked), also behind another item loaded since.
+    /// A new song is loaded; another saved one only while nothing is on screen.
     pub(super) fn save_song(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(editor) = &self.editor else { return };
         let song = editor.value(cx);
         let Some(id) = self.report(self.db.save_song(&song), window, cx) else { return };
-        // A song loaded from the service stays that service item.
-        let item = self.loaded_item.filter(|_| self.song.as_ref().is_some_and(|s| s.id == id));
-        let song_item = self.song_item.clone().filter(|_| item.is_some());
+        let new = song.id == 0;
+        let song = Song { id, title: song.title.trim().into(), ..song };
         self.editor = None;
         self.reload_songs(cx);
         self.refresh_service(window, cx);
-        self.load_song(Song { id, title: song.title.trim().into(), ..song }, cx);
-        self.loaded_item = item;
-        // Still that service item, in its choices.
-        if song_item.is_some() {
-            self.song_item = song_item;
-            self.build_slides(cx);
+        if self.song.as_ref().is_some_and(|s| s.id == id) {
+            self.song = Some(song);
+            self.restyle(cx);
+        } else if !new && self.on_screen() {
+            self.restyle(cx);
+        } else {
+            self.load_song(song, cx);
         }
         window.focus(&self.focus, cx);
     }
@@ -1364,6 +1365,17 @@ pub(super) fn song_slides(song: &Song, max_lines: usize) -> Vec<SlideItem> {
             SlideItem { label: s.label.into(), text: s.text.into(), caption: "".into(), verses: None, chords }
         })
         .collect()
+}
+
+/// `song` (as its service item presents it) built for the output.
+pub(super) fn built(song: &Song, prefs: &Prefs) -> Built {
+    let slides = song_slides(song, prefs.max_lines);
+    Built {
+        group: slides.iter().map(|s| s.text.clone()).collect(),
+        slides,
+        footer: copyright_line(song, &prefs.ccli_licence).into(),
+        theme: theme::pick(&prefs.themes, &[song.theme_id, prefs.song_theme]),
+    }
 }
 
 /// CCLI asks for title, writers, copyright and the church's licence number at least once.
