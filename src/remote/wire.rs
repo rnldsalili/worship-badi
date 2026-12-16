@@ -11,6 +11,9 @@ use serde::Serialize;
 pub struct Stage {
     /// `lyrics`, `large`, `next`, `timer` or `chords`: the `stage_layout` setting's values.
     pub layout: &'static str,
+    /// The languages shown of slides in two, `both`, `first` or `second`: the `stage_language` setting's values. The
+    /// lines sent are always both, so a device can choose for itself.
+    pub language: &'static str,
     /// The live item's title and section: "Amazing Grace · Verse 1".
     pub title: String,
     /// Practice mode: the audience sees none of this.

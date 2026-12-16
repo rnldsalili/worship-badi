@@ -3,7 +3,7 @@
 //! output never changes because of it.
 use super::output_window::{Placement, display_uuid, projection_window, screen_list};
 use super::*;
-use crate::output::{ByHand, render_text};
+use crate::output::{ByHand, SECONDARY, plain_text, render_text};
 use gpui_kit::component::Disableable;
 use gpui_kit::component::input::InputEvent;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -110,6 +110,39 @@ impl StageLayout {
     }
 }
 
+/// Which languages the stage shows of slides in two, picked in the Stage menu (`stage_language` setting).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum StageLanguage {
+    #[default]
+    Both,
+    First,
+    Second,
+}
+
+impl StageLanguage {
+    /// Each choice, its settings value and its menu label.
+    const ALL: [(StageLanguage, &str, &str); 3] = [
+        (StageLanguage::Both, "both", tk!("Both")),
+        (StageLanguage::First, "first", tk!("First only")),
+        (StageLanguage::Second, "second", tk!("Second only")),
+    ];
+
+    /// A saved setting's choice; missing or unknown is Both.
+    fn parse(value: Option<&str>) -> Self {
+        Self::ALL.iter().find(|(_, key, _)| Some(*key) == value).map_or(Self::Both, |l| l.0)
+    }
+
+    /// `text`'s lines in this language, the second alone set as the first is. A slide without it shows what it has. As
+    /// `spoken` in stage.js.
+    fn of(self, text: &SharedString) -> SharedString {
+        if self == Self::Both || !text.contains(SECONDARY) {
+            return text.clone();
+        }
+        let lines: Vec<&str> = text.lines().filter(|l| l.starts_with(SECONDARY) == (self == Self::Second)).collect();
+        if lines.is_empty() { text.clone() } else { plain_text(&lines.join("\n")).into() }
+    }
+}
+
 /// A saved sermon length in minutes; missing or unusable is 30.
 fn sermon_minutes(value: Option<&str>) -> u32 {
     value.and_then(|v| v.trim().parse().ok()).filter(|m| (1..=600).contains(m)).unwrap_or(30)
@@ -181,10 +214,11 @@ fn item_left_text(left_secs: i64) -> (String, Pace) {
     }
 }
 
-/// Stage timers, message and layout: session state, except the layout and sermon length,
+/// Stage timers, message and layout: session state, except the layout, language and sermon length,
 /// which are settings. None of it touches `Live` or the audience output.
 pub(super) struct StageControls {
     layout: StageLayout,
+    language: StageLanguage,
     sermon_minutes: u32,
     service: Stopwatch,
     sermon: Stopwatch,
@@ -205,9 +239,10 @@ impl StageControls {
         Aside(self.service, self.sermon, self.message.clone(), self.transpose)
     }
 
-    pub(super) fn new(layout: Option<String>, sermon: Option<String>) -> Self {
+    pub(super) fn new(layout: Option<String>, language: Option<String>, sermon: Option<String>) -> Self {
         Self {
             layout: StageLayout::parse(layout.as_deref()),
+            language: StageLanguage::parse(language.as_deref()),
             sermon_minutes: sermon_minutes(sermon.as_deref()),
             service: Stopwatch::default(),
             sermon: Stopwatch::default(),
@@ -240,6 +275,14 @@ impl Operator {
         let saved = self.db.set_setting("stage_layout", key);
         self.report(saved, window, cx);
         self.stage_controls.layout = layout;
+        cx.notify();
+    }
+
+    fn set_stage_language(&mut self, language: StageLanguage, window: &mut Window, cx: &mut Context<Self>) {
+        let key = StageLanguage::ALL.iter().find(|l| l.0 == language).map_or("both", |l| l.1);
+        let saved = self.db.set_setting("stage_language", key);
+        self.report(saved, window, cx);
+        self.stage_controls.language = language;
         cx.notify();
     }
 
@@ -382,6 +425,7 @@ impl Operator {
         let Some(op) = entity.upgrade() else { return menu };
         let controls = &op.read(cx).stage_controls;
         let (layout, minutes, showing) = (controls.layout, controls.sermon_minutes, controls.message.is_some());
+        let (language, transpose) = (controls.language, controls.transpose);
         let timers = [(false, controls.service), (true, controls.sermon)];
         let menu = StageLayout::ALL.iter().fold(menu.separator().label(t!("Layout")), |menu, &(l, _, label)| {
             let entity = entity.clone();
@@ -389,9 +433,18 @@ impl Operator {
                 _ = entity.update(cx, |this, cx| this.set_stage_layout(l, window, cx));
             }))
         });
+        let languages = entity.clone();
+        let name = StageLanguage::ALL.iter().find(|l| l.0 == language).map_or("Both", |l| l.2);
+        let menu = menu.submenu(t!("Language · %{name}", name = t!(name)), window, cx, move |menu, _, _| {
+            StageLanguage::ALL.iter().fold(menu, |menu, &(l, _, label)| {
+                let entity = languages.clone();
+                menu.item(PopupMenuItem::new(t!(label)).checked(language == l).on_click(move |_, window, cx| {
+                    _ = entity.update(cx, |this, cx| this.set_stage_language(l, window, cx));
+                }))
+            })
+        });
         let menu = {
             // Session only, and only the stage's chords: the song itself is transposed in its editor.
-            let transpose = controls.transpose;
             let step = |label: &'static str, to: i32| {
                 let entity = entity.clone();
                 PopupMenuItem::new(t!(label)).disabled(to == transpose).on_click(move |_, _, cx| {
@@ -734,6 +787,7 @@ impl Operator {
             next_chords,
             transpose,
             layout: self.stage_controls.layout,
+            language: self.stage_controls.language,
             service_timer,
             sermon_timer,
             message: self.stage_controls.message.clone(),
@@ -772,6 +826,14 @@ impl Operator {
 }
 
 impl Operator {
+    /// The QA channel's `stage_menu/<layout or language>/<value>`: that choice in the Stage menu, by its settings value.
+    pub fn qa_stage_menu(&mut self, what: &str, value: &str, window: &mut Window, cx: &mut Context<Self>) {
+        match what {
+            "layout" => self.set_stage_layout(StageLayout::parse(Some(value)), window, cx),
+            _ => self.set_stage_language(StageLanguage::parse(Some(value)), window, cx),
+        }
+    }
+
     /// The QA channel's `sermon_timer`, `service_timer` and `stage_message` ([qa](crate::qa)).
     pub(super) fn qa_stage(&self, state: &mut crate::qa::State) {
         let controls = &self.stage_controls;
@@ -812,6 +874,7 @@ impl Operator {
         let controls = &self.stage_controls;
         wire::Stage {
             layout: StageLayout::ALL.iter().find(|l| l.0 == info.layout).map_or("lyrics", |l| l.1),
+            language: StageLanguage::ALL.iter().find(|l| l.0 == info.language).map_or("both", |l| l.1),
             title: joined([&info.title, &info.section]),
             practice: info.practice,
             badge: badge(&info),
@@ -900,6 +963,7 @@ struct StageInfo {
     /// The loaded service item's planned time left (or overtime) and pace; None without a length.
     item_left: Option<(SharedString, Pace)>,
     layout: StageLayout,
+    language: StageLanguage,
     /// The timers once started; the sermon one with its pace.
     service_timer: Option<SharedString>,
     sermon_timer: Option<(SharedString, Pace)>,
@@ -1189,10 +1253,19 @@ struct Slides {
 
 impl Slides {
     fn of(info: &StageInfo) -> Self {
+        let spoken = |live: &Live| match info.language {
+            StageLanguage::Both => live.clone(),
+            // The item's other slides too, or the size would still fit the hidden lines.
+            language => Live {
+                text: language.of(&live.text),
+                group: live.group.iter().map(|text| language.of(text)).collect(),
+                ..live.clone()
+            },
+        };
         Self {
             layout: info.layout,
-            now: info.now.clone(),
-            next: info.next.clone(),
+            now: spoken(&info.now),
+            next: spoken(&info.next),
             now_chords: info.now_chords.clone(),
             next_chords: info.next_chords.clone(),
             next_section: info.next_section.clone(),
@@ -1276,11 +1349,11 @@ impl Render for StageSlides {
 #[cfg(test)]
 mod tests {
     use super::{
-        Pace, StageInfo, StageLayout, Stopwatch, elapsed_text, item_left_text, sermon_minutes, sermon_text, stage_screen,
+        Pace, Slides, StageInfo, StageLanguage, StageLayout, Stopwatch, elapsed_text, item_left_text, sermon_minutes, sermon_text, stage_screen,
         tick_every, time_of_day, until_next_minute, until_next_second, wait_for,
     };
     use crate::media::{Shown, Source};
-    use crate::output::Live;
+    use crate::output::{Live, SECONDARY};
     use std::sync::Arc;
     use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -1371,6 +1444,28 @@ mod tests {
         assert_eq!(sermon_minutes(Some("0")), 30);
         assert_eq!(sermon_minutes(Some("soon")), 30);
         assert_eq!(sermon_minutes(None), 30);
+    }
+
+    #[test]
+    fn the_stage_shows_one_language_of_a_slide_in_two() {
+        let (first, second) = ("Holy holy\nLord God", "Santo santo\nSeñor Dios");
+        let both = format!("Holy holy\n{SECONDARY}Santo santo\nLord God\n{SECONDARY}Señor Dios");
+        let only_second = format!("{SECONDARY}Santo santo");
+        let now = Live { text: both.clone().into(), group: [both.clone().into(), first.into()].into(), ..Live::default() };
+        let shown = |language, live: &Live| Slides::of(&StageInfo { language, now: live.clone(), ..StageInfo::default() }).now;
+        assert!(shown(StageLanguage::Both, &now) == now);
+        let one = shown(StageLanguage::First, &now);
+        // The words the size is fitted to as well.
+        assert_eq!((one.text.as_ref(), one.group.iter().map(|t| t.as_ref()).collect::<Vec<&str>>()), (first, vec![first, first]));
+        let one = shown(StageLanguage::Second, &now);
+        assert_eq!((one.text.as_ref(), one.group.iter().map(|t| t.as_ref()).collect::<Vec<&str>>()), (second, vec![second, first]));
+        // A slide without the language shows what it has.
+        for (language, text) in [(StageLanguage::Second, first), (StageLanguage::First, &only_second), (StageLanguage::Second, "")] {
+            let live = Live { text: text.to_string().into(), ..Live::default() };
+            assert_eq!(shown(language, &live).text.as_ref(), text, "{language:?}");
+        }
+        assert_eq!(StageLanguage::parse(Some("second")), StageLanguage::Second);
+        assert_eq!([StageLanguage::parse(None), StageLanguage::parse(Some("latin"))], [StageLanguage::Both; 2]);
     }
 
     fn screens(list: &[(&str, bool)]) -> Vec<(Option<String>, bool)> {

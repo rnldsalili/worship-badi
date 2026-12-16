@@ -7,7 +7,7 @@ A confidence monitor for the band, singers and preacher: the slide on screen now
 | Concern | Source |
 |---|---|
 | Stage window, view, display choice, display sync, clock | [operator/stage.rs](../../src/operator/stage.rs) (`stage_screen`, `choose_stage`, `sync_stage`) |
-| Layouts, timers, message, their menu items and toolbar readout | `StageControls`, `StageLayout`, `Stopwatch`, `sermon_text`, `stage_controls_menu`, `render_stage_timers` in [operator/stage.rs](../../src/operator/stage.rs) |
+| Layouts, timers, message, their menu items and toolbar readout | `StageControls`, `StageLayout`, `StageLanguage`, `Stopwatch`, `sermon_text`, `stage_controls_menu`, `render_stage_timers` in [operator/stage.rs](../../src/operator/stage.rs) |
 | Chords layout drawing, the chord text for now and next | `chord_chart`, `Operator::stage_chords` in [operator/chord_chart.rs](../../src/operator/chord_chart.rs) |
 | What's next (shared with the NEXT preview) | `up_next` and pure `next_target` in [operator/mod.rs](../../src/operator/mod.rs); `first_slide`, `item_at` in [operator/service.rs](../../src/operator/service.rs) |
 | Shared window plumbing with the output | `projection_window`, `screen_list`, `from_outside` in [operator/output_window.rs](../../src/operator/output_window.rs) |
@@ -35,6 +35,7 @@ A confidence monitor for the band, singers and preacher: the slide on screen now
 ## Layouts, timers and message
 
 - **Layouts** (`stage_layout` setting, default `lyrics`; an unknown value falls back to it): *Lyrics* (now, then NEXT below), *Lyrics, large* (the slide alone, `large_theme`), *Next up* (now and next at equal height), *Timer* (huge clock and timers, no words) and *Chords* (below). Every layout keeps the CLEARED/BLACK badge, the countdown and the message banner in its header or body. Layouts ending in words leave the side margin (2 vh) below them (`edge`, taken from the last slide's height).
+- **Language** (`stage_language` setting: `both`, `first`, `second`; default and unknown: both): `StageLanguage::of` drops the other language's lines in `Slides::of`, from the slide and from its `group`, or the size would still fit the hidden lines. The second alone is drawn as the first is; a slide without the language shows what it has; chord charts are in the original only. The wire keeps both languages and names the choice, so `spoken` in `stage.js` mirrors this.
 - **Timers** are session state (`Stopwatch`, lost at quit): *Service* and *Sermon*, counting up as m:ss, h:mm:ss from an hour. Started, paused and reset from the Stage menu; ⌘⇧T (`ToggleSermonTimer`, `Operator` context, works while typing) and the toolbar readout start/pause the sermon timer. A timer shows once started.
 - **Item time left**: with a planned length on the loaded service item ([services](services.md#run-down-timing)), `item_left_text` shows "Item 3:12 left" in the header (an *ITEM* readout in *Timer*), amber in its last minute, then "+0:40 over" in red: the sermon colours. The next item's name carries its length ("Then: Offering · 5 min"); *Lyrics, large* and *Timer*, which have no NEXT bar, show it in the header.
 - **Sermon target** (`stage_sermon_minutes` setting, default 30, picked from `SERMON_LENGTHS`): `sermon_text` turns amber in the last 5 minutes (target included), red past it, then shows overtime as `+m:ss`.

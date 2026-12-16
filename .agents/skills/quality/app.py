@@ -2683,6 +2683,29 @@ def s_remote_stage(t: Run) -> None:
     t.app.wait({'remote_screens': 0})
 
 
+def stage_events(address: tuple[str, int], kept: list):
+    """A stage screen's event stream, open as long as `kept` is (a generator alone would close its socket)."""
+    kept.append(socket.create_connection(address, timeout=10))
+    kept[-1].sendall(b'GET /events HTTP/1.1\r\nHost: tv\r\nAccept: text/event-stream\r\n\r\n')
+    return events(kept[-1])
+
+
+def s_stage_language(t: Run) -> None:
+    """*Language* in the Stage menu (docs/features/stage.md): the stage is told which one to show and still gets both, so
+    a device can choose its own; the audience's slide is untouched, and the choice is saved."""
+    t.start('service,remote')
+    address, kept = remote_address(t), []
+    stream = stage_events(address, kept)
+    t.do('item/2', 'next', text='Holy holy holy\nLord God Almighty', second_text='Santo santo santo\nSeñor Dios Todopoderoso')
+    both = [['Holy holy holy', False], ['Santo santo santo', True], ['Lord God Almighty', False], ['Señor Dios Todopoderoso', True]]
+    shown = until(t, stream, 'stage', lambda s: s['now_slide']['lines'] == both)
+    t.check(shown['language'] == 'both', f'it starts with {shown["language"]}')
+    for language in ('second', 'first'):
+        t.do(f'stage_menu/language/{language}', second_text='Santo santo santo\nSeñor Dios Todopoderoso')
+        until(t, stream, 'stage', lambda s: s['language'] == language and s['now_slide']['lines'] == both)
+    t.check(query(t.app.dir / 'library.db', "select value from settings where key = 'stage_language'") == 'first', 'not saved')
+
+
 REMOTE_PIN = '123456'
 
 

@@ -834,6 +834,12 @@ When you clear the text or go black, the band still sees the words, marked *CLEA
 | *Timer* | A huge clock and the timers, for the pulpit. |
 | *Chords* | The slide now and the next one, with each chord in blue above the syllable it is played on. Slides without chords look as in *Lyrics*. |
 
+#### One language
+
+For songs and passages in two languages, *Stage → Language* picks what the stage shows: *Both*,
+*First only* or *Second only*. The audience still sees both. A slide without the language you
+picked shows what it has, and *Chords* always shows the original words.
+
 #### Transpose for the band
 
 *Stage → Transpose for the band*: *Down a semitone*, *Up a semitone* and *Reset* move the chords

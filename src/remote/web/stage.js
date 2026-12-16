@@ -159,9 +159,17 @@
 
   /* ---- slides ---------------------------------------------------------------------------------- */
 
+  /* A slide's lines in the language shown, the second alone set as the first is. A slide without it shows what it has.
+     As `StageLanguage::of`. */
+  function spoken(lines) {
+    if (stage.language === 'both') return lines;
+    var kept = lines.filter(function (line) { return line[1] === (stage.language === 'second'); });
+    return kept.length ? kept.map(function (line) { return [line[0], false]; }) : lines;
+  }
+
   /* What a slide box shows, as a key: redrawn and refitted only when it changed. */
   function slideKey(slide, chords) {
-    return JSON.stringify([chords && slide.chords ? slide.chords : slide.lines, slide.count !== null, slide.prose]);
+    return JSON.stringify([chords && slide.chords ? slide.chords : spoken(slide.lines), slide.count !== null, slide.prose]);
   }
 
   function drawSlides() {
@@ -193,7 +201,7 @@
     }
     var text = document.createElement('div');
     text.className = 'text nowrap';
-    var lines = slide.count !== null ? [[countText(slide.count), false]] : slide.lines;
+    var lines = slide.count !== null ? [[countText(slide.count), false]] : spoken(slide.lines);
     for (var i = 0; i < lines.length; i++) {
       var line = document.createElement('div');
       if (lines[i][1]) line.className = 'second';
