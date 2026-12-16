@@ -57,6 +57,10 @@ struct Content {
     passages: Vec<Passage>,
     /// The media-bin files the media items show.
     media: Vec<PackedMedia>,
+    /// An item has something 0.1.0 to 0.1.2 would leave out without a word (a passage's `more`): they warn of a field
+    /// here that they don't know, never of an item's.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    newer_items: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -173,6 +177,7 @@ pub fn pack(db: &Db, id: i64) -> Result<Packed> {
                 value
             }
         };
+        content.newer_items |= matches!(&it.item, Item::Passage { more, .. } if !more.is_empty());
         if let (&Item::Passage { bible_id, second_bible_id, .. }, Some(r)) = (&it.item, it.item.reference())
             && let Some((_, translation)) = bibles.iter().find(|b| b.0 == bible_id)
         {
@@ -274,6 +279,11 @@ impl Package {
     pub fn name(&self) -> &str {
         &self.content.name
     }
+
+    /// The songs in it that can be read, with their ids in the exporting library.
+    pub fn songs(&self) -> impl Iterator<Item = Song> {
+        self.content.songs.iter().filter_map(|raw| Song::deserialize(raw).ok())
+    }
 }
 
 /// Unpacks the package at `path` and reads its manifest and service.
@@ -290,7 +300,7 @@ pub fn read(path: &Path) -> Result<Package> {
     let newer = manifest.format > FORMAT
         || unknown_fields(&manifest_json, &manifest)
         // Its keys from an empty one: the whole service serialized again was a third copy of it.
-        || unknown_fields(&content_json, &Content { start: Some(0), ..Content::default() });
+        || unknown_fields(&content_json, &Content { start: Some(0), newer_items: true, ..Content::default() });
     Ok(Package { tmp, content, newer })
 }
 
@@ -480,11 +490,17 @@ pub fn import_prepared(db: &Db, package: &Package, mut prepared: Prepared, name:
     if Here::of(db)? != prepared.here {
         return Ok(None);
     }
-    let imported = db.in_transaction(|| import_into(db, package, &prepared, name));
+    let imported = db.in_transaction(|| import_into(db, package, &prepared, name, db.song_keys()?));
     if imported.is_ok() {
         prepared.copied.clear();
     }
     imported.map(Some)
+}
+
+/// Adds `package`, which brings no files, as a service called `name` inside the caller's transaction. `songs`: the song
+/// here for each `song_key`, as `Db::song_keys` gives them.
+pub fn import_plain(db: &Db, package: &Package, name: &str, songs: HashMap<(String, String), i64>) -> Result<(i64, Summary)> {
+    import_into(db, package, &prepare(package, Here::of(db)?)?, name, songs)
 }
 
 /// The ids here for packed ones: an existing theme or media file (`import_prepared` checked the
@@ -494,14 +510,19 @@ fn saved_ids<T>(planned: &HashMap<i64, i64>, new: &[T], save: impl FnMut(&T) -> 
     Ok(planned.iter().map(|(&packed, &id)| (packed, usize::try_from(-id - 1).map_or(id, |ix| saved[ix]))).collect())
 }
 
-fn import_into(db: &Db, package: &Package, prepared: &Prepared, name: &str) -> Result<(i64, Summary)> {
+fn import_into(
+    db: &Db,
+    package: &Package,
+    prepared: &Prepared,
+    name: &str,
+    mut keys: HashMap<(String, String), i64>,
+) -> Result<(i64, Summary)> {
     let Package { content, .. } = package;
     let mut summary = Summary { missing_translations: vec![], ..prepared.summary };
     let themes = saved_ids(&prepared.themes, &prepared.new_themes, |t| db.save_theme(t))?;
     let media = saved_ids(&prepared.media, &prepared.new_media, |m| db.add_media(m))?;
 
     // Songs: the import's duplicate rule picks one already here, else the song is added.
-    let mut keys: HashMap<(String, String), i64> = db.song_keys()?;
     let mut songs = HashMap::new();
     for raw in &content.songs {
         let song = match Song::deserialize(raw) {
@@ -970,6 +991,9 @@ mod tests {
         a.save_service_items(service, &[list.clone()]).unwrap();
         let package = round_trip(&a, service);
         assert_eq!(package.content.passages[0].verses.iter().map(|v| v.0).collect::<Vec<_>>(), [15, 17]);
+        // Said at the top, where older versions look for what they don't know, and only then.
+        assert!(package.content.newer_items && !package.newer);
+        assert_eq!(serde_json::to_value(Content::default()).unwrap().get("newer_items"), None);
 
         let b = Db::open_in_memory().unwrap();
         b.import_bible(&bible("ADB")).unwrap();

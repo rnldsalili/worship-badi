@@ -46,7 +46,8 @@ never connects to the internet. Built with Rust and [GPUI](https://gpui-kit.com)
 - **Imports** from ProPresenter, EasyWorship, OpenLP, FreeShow, VideoPsalm, FreeWorship, SongSelect,
   OpenLyrics, ChordPro, OnSong, PowerPoint and Word.
 
-Worship Badi comes with no songs and no Bible text. You bring your own.
+Worship Badi comes with one Bible, the King James Version, and a sample service with 17 old hymns to
+try it with. Nothing is added until you ask for it. Your own songs and Bibles you bring yourself.
 
 ## Install
 
@@ -113,6 +114,11 @@ Three words you will see everywhere:
 | **Live** | What the audience sees right now. |
 
 Nothing goes live on its own. You always press a key or click a slide.
+
+**New here? Try it first.** On an empty library, the middle of the window offers *Try a sample service*.
+It adds the King James Version, 17 old hymns and a short service, and opens that service. Nothing goes
+on screen. Double-click an item to load it and press → to show a slide. When you are done, remove the
+samples in [*Settings → Library → Samples*](#samples).
 
 1. **Add your songs.** Open *Songs* (⌘1) and press ⌘N to type one, or bring in the ones you
    already have with *Settings → Library → Import…* ([formats](#import-songs)).
@@ -255,6 +261,10 @@ eBible.org has free Bibles in over a thousand languages. Open a translation ther
 licence, and download *USFX*. Import the zip as it is; if Safari unpacked it, drop the folder on the
 window. The translation menu shows the licence line the Bible came with.
 
+**Add the included Bible.** The King James Version comes with the app. While you have no Bible, the tab
+has a button for it. It is in the public domain, except in the United Kingdom, where the Crown holds
+the right to print it ([details](NOTICES.md)).
+
 **Look up a passage.** Type a reference and press Enter, or click a book and chapter.
 
 | You type | It finds |
@@ -392,9 +402,9 @@ closes it.
 - Songs you show don't count in *Song usage*, and *Shown* dates stay as they were.
 - *End practice* on the bar ends it and keeps the output hidden. *Show output* (⌘⇧O) ends it and
   opens the output, empty. What you practised never appears there.
-- Ending it clears what you loaded and showed, messages, the lock, and timers you started.
-  *Black*, countdowns and timers from before come back. If you were in the middle of a service,
-  *Resume* takes you back to your place.
+- Ending it clears what you loaded and showed, messages, the corner overlay, the lock, and timers
+  you started. *Black*, countdowns, timers and *Transpose for the band* are as before. If you were
+  in the middle of a service, *Resume* takes you back to your place.
 - Changes you make to songs and to the service are real and stay.
 - Background music you play can still be heard from this computer. Videos are silent.
 
@@ -1072,6 +1082,15 @@ Songs you delete or merge stay here for 30 days. *Restore* puts one back as it w
 it was in too. A merged song comes back on its own: its service items and usage stay with the song
 you kept. Older ones are gone for good the next time the app starts.
 
+#### Samples
+
+*Add* puts the sample service, its 17 hymns and the King James Version in your library. A Bible or a hymn
+you already have stays as it is.
+
+*Remove* takes out the sample service and the hymns, but only what you haven't changed. A hymn you
+edited or use in another service stays, and so does the Bible. The removed hymns wait in
+[Recently deleted](#recently-deleted) for 30 days.
+
 #### Export songs
 
 *Export songs* saves every song in a folder you pick, for other software or as a readable copy.
@@ -1287,4 +1306,5 @@ on GitHub Actions. See [docs/release.md](docs/release.md#linux).
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The included Bible and hymns are in the public domain, except that the Crown holds the
+right to print the King James Version in the United Kingdom: [NOTICES.md](NOTICES.md).

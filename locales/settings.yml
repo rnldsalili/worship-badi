@@ -2207,3 +2207,26 @@ _version: 2
   pt-BR: "%{count} pessoas acompanhando a letra"
   ko: "%{count}명이 따라 보는 중"
   id: "%{count} orang ikut membaca"
+# The samples (src/settings/library.rs)
+
+"Samples":
+  en: "Samples"
+  fil: "Mga sample"
+  es: "Ejemplos"
+  pt-BR: "Exemplos"
+  ko: "샘플"
+  id: "Contoh"
+"Sample service":
+  en: "Sample service"
+  fil: "Sample na serbisyo"
+  es: "Culto de ejemplo"
+  pt-BR: "Culto de exemplo"
+  ko: "샘플 예배"
+  id: "Contoh ibadah"
+"A short service, 17 hymns and the King James Version, to try the app with. Remove takes out the service and the hymns, but nothing you changed or use in another service. The Bible stays: the Bible tab removes it.":
+  en: "A short service, 17 hymns and the King James Version, to try the app with. Remove takes out the service and the hymns, but nothing you changed or use in another service. The Bible stays: the Bible tab removes it."
+  fil: "Isang maikling serbisyo, 17 himno at ang King James Version, para masubukan ang app. Inaalis ng Alisin ang serbisyo at ang mga himno, pero hindi ang anumang binago mo o ginagamit mo sa ibang serbisyo. Mananatili ang Bibliya: sa tab na Bibliya ito inaalis."
+  es: "Un culto corto, 17 himnos y la King James Version, para probar la app. Quitar elimina el culto y los himnos, pero nada que hayas cambiado o uses en otro culto. La Biblia se queda: se quita en la pestaña Biblia."
+  pt-BR: "Um culto curto, 17 hinos e a King James Version, para experimentar o app. Remover tira o culto e os hinos, mas nada que você alterou ou usa em outro culto. A Bíblia fica: ela é removida na aba Bíblia."
+  ko: "앱을 사용해 볼 수 있는 짧은 예배와 찬송가 17곡, King James Version입니다. 제거를 누르면 예배와 찬송가가 제거되지만, 변경했거나 다른 예배에서 사용하는 것은 그대로 남습니다. 성경도 남으며 성경 탭에서 제거할 수 있습니다."
+  id: "Ibadah singkat, 17 himne, dan King James Version untuk mencoba aplikasi. Hapus mengeluarkan ibadah dan himnenya, tetapi bukan yang Anda ubah atau gunakan di ibadah lain. Alkitab tetap ada: hapus di tab Alkitab."

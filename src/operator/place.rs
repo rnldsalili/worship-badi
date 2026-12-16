@@ -48,7 +48,8 @@ pub(super) struct Places {
 /// Something that was on screen, to go back to (`Operator::go_back_to`).
 #[derive(Clone)]
 pub(super) struct Recent {
-    /// As a service item. A listed one is read again, but for a passage, which may have grown on screen.
+    /// As a service item. One of a service is kept up with it (`item_changed`), but for a passage, which may have grown
+    /// on screen.
     item: Item,
     /// The service item it was.
     entry: Option<i64>,
@@ -88,9 +89,21 @@ impl Places {
         on_air_changed
     }
 
-    /// Media file `id` was deleted: an id can come back as another file's.
+    /// Media file `id` was deleted: an id can come back as another file's. An item left with no file is passed over, but
+    /// stays: the first is what is on screen.
     pub fn media_deleted(&mut self, id: i64) {
-        self.recent.retain(|r| !matches!(&r.item, Item::Media { ids, .. } if ids.contains(&id)));
+        for r in &mut self.recent {
+            if let Item::Media { ids, .. } = &mut r.item {
+                ids.retain(|&other| other != id);
+            }
+        }
+    }
+
+    /// Service item `id` is `item` now: gone back to, it has its corrected words and choices.
+    pub fn item_changed(&mut self, id: i64, item: &Item) {
+        if !matches!(item, Item::Passage { .. }) {
+            self.recent.iter_mut().filter(|r| r.entry == Some(id)).for_each(|r| r.item = item.clone());
+        }
     }
 
     /// Songs were merged into others (`MergedSongs`).
@@ -440,20 +453,18 @@ impl Operator {
     }
 
     /// What was on screen before, newest first: not what is there now from the loaded item. In practice, all that was
-    /// before it.
+    /// before it but what is still there.
     fn recent(&self) -> &[Recent] {
         let recent = &self.places.recent;
-        let now = self.live_ix.is_some() && self.practice.is_none();
+        let loaded = || Some(Recent { item: self.loaded_as_item()?, entry: self.loaded_item, slide: 0 });
+        let now = self.live_ix.is_some()
+            && (self.practice.is_none() || recent.first().zip(loaded()).is_some_and(|(first, loaded)| first.same(&loaded)));
         &recent[usize::from(now).min(recent.len())..]
     }
 
     /// `recent` as the service list would show it. None when it can't be loaded any more: its song was deleted.
     fn recent_entry(&self, recent: &Recent) -> Option<service::Entry> {
-        let listed = self.service.iter().find(|e| Some(e.id) == recent.entry);
-        let item = match listed.map(|e| &e.item) {
-            Some(item) if !matches!(item, Item::Passage { .. }) => item.clone(),
-            _ => recent.item.clone(),
-        };
+        let item = recent.item.clone();
         let songs = match item {
             Item::Song { song_id, .. } => self.db.songs(&[song_id]).inspect_err(|e| log::error!("{e:#}")).unwrap_or_default(),
             _ => HashMap::new(),

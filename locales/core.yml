@@ -720,3 +720,12 @@ _version: 2
   pt-BR: "Texto maior"
   ko: "글자 크게"
   id: "Teks lebih besar"
+# The included Bible's rights (src/samples.rs)
+
+"King James Version: public domain, except in the United Kingdom, where the Crown holds the right to print it (letters patent).":
+  en: "King James Version: public domain, except in the United Kingdom, where the Crown holds the right to print it (letters patent)."
+  fil: "King James Version: public domain, maliban sa United Kingdom, kung saan hawak ng Korona ang karapatang mag-imprenta nito (letters patent)."
+  es: "King James Version: de dominio público, excepto en el Reino Unido, donde la Corona tiene el derecho de imprimirla (letters patent)."
+  pt-BR: "King James Version: domínio público, exceto no Reino Unido, onde a Coroa detém o direito de imprimi-la (letters patent)."
+  ko: "King James Version: 퍼블릭 도메인입니다. 단, 영국에서는 왕실이 인쇄할 권리를 가집니다(letters patent)."
+  id: "King James Version: domain publik, kecuali di Britania Raya, tempat Kerajaan memegang hak untuk mencetaknya (letters patent)."

@@ -29,6 +29,7 @@
 //! | `import/<absolute path>` | Imports the file or folder as if dropped on the operator window (songs, Bibles, service packages, media): `import//home/me/Song.txt`, `import/C:\Songs\Song.txt` |
 //! | `edit/<n>` | Opens the editor of the open service's item n (as `item/<n>` counts), as its pencil does |
 //! | `lines/<n>/<lines>` | *Lines per slide* in the row menu of the open service's item n, a song (0: no limit) |
+//! | `header/<add or restart>` | *Add to service* or a countdown's *Restart* in the slide header |
 //! | `service/<name>` | Opens the service of that name, as the services menu does |
 //! | `second_bible/<name>` | Picks that Bible as the second translation, as the Bible tab's menu does (nothing after the `/`: none) |
 //! | `window/<operator, settings, output or stage>` | Makes that window the key window (`output`: the first open one). It is not brought to the front. The operator window at launch, and again once the chosen window closes |
@@ -256,6 +257,8 @@ enum Command {
     /// The number of a service item.
     Edit(usize),
     Lines(usize, u32),
+    /// Restart, else Add to service.
+    Header(bool),
     Window(Target),
     Quiet(Duration),
     Hear(String),
@@ -308,6 +311,11 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
             let (n, lines) = arg.trim().split_once('/')?;
             Command::Lines(n.parse().ok()?, lines.parse().ok()?)
         }
+        "header" => Command::Header(match arg.trim() {
+            "restart" => true,
+            "add" => false,
+            _ => return None,
+        }),
         "window" => Command::Window(match arg.trim().to_ascii_lowercase().as_str() {
             "operator" => Target::Operator,
             "settings" => Target::Settings,
@@ -379,6 +387,9 @@ impl Channel {
             Command::Edit(n) => cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_edit(n, window, cx))),
             Command::Lines(n, lines) => {
                 cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_lines(n, lines, window, cx)))
+            }
+            Command::Header(restart) => {
+                cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_header(restart, window, cx)))
             }
             Command::Window(target) => {
                 let open = cx.update(|cx| self.find(target, cx)).is_some();
@@ -772,6 +783,7 @@ mod tests {
         assert_eq!(parse(&format!("import/{}", path.display())), Some(Command::Import(path)));
         assert_eq!(parse("edit/3"), Some(Command::Edit(3)));
         assert_eq!(parse("lines/3/2"), Some(Command::Lines(3, 2)));
+        assert_eq!(parse("header/restart"), Some(Command::Header(true)));
         assert_eq!(parse("quiet/2500"), Some(Command::Quiet(std::time::Duration::from_millis(2500))));
         assert_eq!(parse("slow_search/300"), Some(Command::SlowSearch(std::time::Duration::from_millis(300))));
         assert_eq!(parse("hear/John 3:16 and/or"), Some(Command::Hear("John 3:16 and/or".into())));
@@ -786,7 +798,7 @@ mod tests {
         let path = std::env::temp_dir().join("Song usage.csv");
         let span = UsageSpan { from: "2026-01-01".into(), to: "2026-12-31".into(), service_days: true };
         assert_eq!(parse(&format!("usage/2026-01-01/2026-12-31/services/{}", path.display())), Some(Command::Usage(span, path)));
-        let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1", "edit/", "edit/x", "lines/1", "lines/1/x"];
+        let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1", "edit/", "edit/x", "lines/1", "lines/1/x", "header/", "header/edit"];
         let bad = bad.into_iter().chain(["hear/", "quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001", "service/", "delete_song/", "restore_song/ ", "usage/2026-01-01/2026-12-31/all/usage.csv", "usage/2026-01-01/all", "print/guide", "print/guide/x.pdf"]);
         for bad in bad {
             assert_eq!(parse(bad), None, "{bad}");
@@ -798,7 +810,7 @@ mod tests {
     fn no_link_reaches_a_qa_command() {
         // An absolute path of this system, the only kind `import/` takes: `/tmp/x` is not one on Windows.
         let import = format!("import/{}", std::env::temp_dir().join("x").display());
-        for line in ["quit", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "lines/1/1", "window/operator", "quiet/100", "hear/John 3:16 says", "slow_search/100", "auto_backup", "check_service", "service/x", "second_bible/x", "delete_song/x", "restore_song/x", "song_themes/x"] {
+        for line in ["quit", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "lines/1/1", "header/add", "window/operator", "quiet/100", "hear/John 3:16 says", "slow_search/100", "auto_backup", "check_service", "service/x", "second_bible/x", "delete_song/x", "restore_song/x", "song_themes/x"] {
             assert!(!matches!(parse(line), None | Some(Command::Url(_))), "{line}");
             assert_eq!(parse_command_url(&format!("worshipbadi://{line}")), None, "{line}");
         }

@@ -86,7 +86,7 @@ impl ShownToday {
 }
 
 pub(super) struct SongEditor {
-    original: Song,
+    pub(super) original: Song,
     title: Entity<InputState>,
     author: Entity<InputState>,
     copyright: Entity<InputState>,

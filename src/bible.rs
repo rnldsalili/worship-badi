@@ -773,7 +773,7 @@ fn resolve_book<'a>(input: &'a str, books: &[Book]) -> Option<(u32, &'a str)> {
 /// "jn 3:16-18", "1 Cor 13", "Genesis 1:1" -> Reference, matching names/prefixes of `books`.
 /// Also "john 3.16", "john 3 16", "matt 1 2 3" (1:2-3), "john 3:16–18" and "john 3:16-" (to the end of the chapter);
 /// lists and ranges over chapters ("john 3:16,18", "john 3:36-4:2", "john 3:16; 4:2"), "john 3,16" (3:16) and
-/// "john 3:16a" (verse 16: the file doesn't say where a verse divides). A backward range is turned round; parts out of
+/// "john 3:16a" (verse 16: the file doesn't say where a verse divides). A backward range is its first verse; parts out of
 /// Bible order are no reference.
 pub fn parse_reference(input: &str, books: &[Book]) -> Option<Reference> {
     let input = without_verse_letters(input);
@@ -829,7 +829,7 @@ pub fn parse_reference(input: &str, books: &[Book]) -> Option<Reference> {
             _ => return None,
         };
         if to == at {
-            parts.push((at, first.min(last), first.max(last)));
+            parts.push((at, first, first.max(last)));
         } else if (at..at.saturating_add(MAX_CHAPTERS)).contains(&to) {
             parts.push((at, first, u32::MAX));
             parts.extend((at + 1..to).map(|c| (c, 1, u32::MAX)));
@@ -1275,8 +1275,8 @@ More words</p></statement></copyright><promotion><promoVersionInfo>&lt;a href="h
         assert_eq!(r("jud 1"), Some((65, 1, None, None)));
         assert_eq!(r("rev"), Some((66, 1, None, None)));
         assert_eq!(r("1 john 4:8"), Some((62, 4, Some(8), None)));
-        // Turned round.
-        assert_eq!(r("john 3:18-16"), Some((43, 3, Some(16), Some(18))));
+        // The first verse of a backward range, as someone typing 3:16-18 or 3:16-4:2 sees it on the way.
+        assert_eq!(r("john 3:18-16"), Some((43, 3, Some(18), None)));
         for bad in ["", "hello 3:16", "3:16", "john 0", "john 3:16:1:2", "john x3", "john 3-4:2", "john 3:0", "john 3:16ff"] {
             assert_eq!(r(bad), None, "{bad}");
         }
@@ -1313,7 +1313,7 @@ More words</p></statement></copyright><promotion><promoVersionInfo>&lt;a href="h
             ("John 3:16, 4:2-5, 7", john(&[(3, 16, 16), (4, 2, 5), (4, 7, 7)])),
             ("John 3:16; 18", john(&[(3, 16, 16), (3, 18, 18)])),
             ("John 3:16, 18-", john(&[(3, 16, 16), (3, 18, END)])),
-            ("John 3:16, 20-18", john(&[(3, 16, 16), (3, 18, 20)])),
+            ("John 3:16, 20-18", john(&[(3, 16, 16), (3, 20, 20)])),
             // A comma after a chapter marks its verse.
             ("John 3,16", john(&[(3, 16, 16)])),
             ("John 3,16-18", john(&[(3, 16, 18)])),

@@ -121,6 +121,8 @@ gzip -9n <assets/linux/worship-badi.1 >"$root/usr/share/man/man1/$EXE.1.gz"
   echo "License: MIT"
   sed '1,/^Copyright/d' LICENSE | sed -e 's/^$/./' -e 's/^/ /' | sed '1{/^ \.$/d}'
 } >"$doc/copyright"
+# Credits the Bible and the hymns the app holds; it goes wherever the app goes.
+cp NOTICES.md "$doc/NOTICES.md"
 {
   echo "$PKG ($DEB_VERSION) stable; urgency=medium"
   echo
@@ -185,7 +187,8 @@ Description: song lyrics and Bible passages on your church's screen
  for the band and extra outputs for a lobby screen or a livestream.
  .
  It sends nothing anywhere and never updates itself in the middle of a
- service. It comes with no songs and no Bible text.
+ service. It comes with the King James Version and a few old hymns to try it
+ with, added when you ask for them; the rest you bring yourself.
 EOF
 chmod 0644 "$root/DEBIAN/control" "$root/DEBIAN/md5sums"
 stamp "$root"
@@ -200,7 +203,7 @@ mkdir -p "$dir"
 cp "$BIN" "$dir/$EXE"
 cp scripts/linux/install.sh scripts/linux/uninstall.sh "$dir/"
 cp scripts/linux/README.txt "$dir/README.txt"
-cp LICENSE "$dir/LICENSE"
+cp LICENSE NOTICES.md "$dir/"
 put_share "$dir/share"
 normalize "$dir"
 chmod 0755 "$dir/$EXE" "$dir/install.sh" "$dir/uninstall.sh"

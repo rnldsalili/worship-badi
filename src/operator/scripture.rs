@@ -3,6 +3,7 @@
 use super::*;
 use crate::bible::{self, BOOK_ABBREVIATIONS, Reference};
 use crate::output::SECONDARY;
+use crate::samples;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::input::InputEvent;
@@ -38,6 +39,14 @@ impl Chapter {
                 Some(part) => part.2 = last,
                 None => self.reference.verse_end = Some(last),
             }
+            // The parts before the last end inside their chapters too (`u32::MAX`: at its end, whatever that is).
+            let end = |chapter: u32, end: u32| {
+                let verses = self.verses.iter().filter(|v| v.chapter == chapter && v.verse <= end);
+                verses.map(|v| v.last).max().filter(|_| end != u32::MAX).map_or(end, |last| end.min(last))
+            };
+            self.reference.verse_end = self.reference.verse_end.map(|last| end(self.reference.chapter, last));
+            let more = self.reference.more.iter().map(|&(chapter, first, last)| (chapter, first, end(chapter, last))).collect();
+            self.reference.more = more;
         }
         self.merged = merged;
     }
@@ -124,12 +133,22 @@ impl Operator {
 
     /// Imports the Bible file at `path` and selects it: the menu's import, and a dropped file.
     pub(super) fn import_bible_file(&mut self, path: std::path::PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.import_read_bible(move || bible::read_bible(&path), window, cx);
+    }
+
+    /// Imports the Bible `read` gives, on a background thread, and selects it.
+    fn import_read_bible(
+        &mut self,
+        read: impl FnOnce() -> anyhow::Result<bible::ParsedBible> + Send + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let file = self.db.file();
         cx.spawn_in(window, async move |this, cx| {
             // Read and written off this thread, through a connection of its own: the outputs draw on this one.
             let imported = cx
                 .background_spawn(async move {
-                    let parsed = bible::read_bible(&path)?;
+                    let parsed = read()?;
                     let db = crate::db::Db::open(&file.ok_or_else(|| anyhow::anyhow!("the library isn't a file"))?)?;
                     anyhow::Ok((db.import_bible(&parsed)?, parsed))
                 })
@@ -361,8 +380,7 @@ impl Operator {
             ch.second = verses;
         }
         self.live_waits |= self.live_ix.is_some();
-        let passage = |id| self.service.iter().any(|e| e.id == id && matches!(e.item, Item::Passage { .. }));
-        if let Some(id) = self.loaded_item.filter(|&id| passage(id)) {
+        if let Some(id) = self.loaded_item {
             self.update_item(id, |it| {
                 if let Item::Passage { second_bible_id, .. } = &mut it.item {
                     *second_bible_id = second;
@@ -439,12 +457,18 @@ impl Operator {
 
     pub(super) fn render_bible(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.bibles.is_empty() {
+            let add = Button::new("add-included-bible")
+                .icon(IconName::BookOpen)
+                .label(t!("Add the included Bible"))
+                .on_click(cx.listener(|this, _, window, cx| this.import_read_bible(samples::bible, window, cx)));
             let import = Button::new("import-first")
                 .icon(IconName::FileUp)
                 .label(t!("Import Bible…"))
                 .on_click(cx.listener(|this, _, window, cx| this.import_bible(window, cx)));
             let body = t!("Import a Bible to get started: a USFX zip from eBible.org, or a Zefania, OSIS, Beblia or OpenSong XML file.");
-            return v_flex().flex_1().child(super::songs::library_empty(IconName::BookOpen, t!("No Bibles yet"), body, vec![import], cx));
+            let rights = div().text_xs().text_color(cx.theme().muted_foreground).child(samples::bible_rights());
+            let empty = super::songs::library_empty(IconName::BookOpen, t!("No Bibles yet"), body, vec![add, import], cx);
+            return v_flex().flex_1().child(empty.child(rights));
         }
 
         let entity = cx.entity().downgrade();
