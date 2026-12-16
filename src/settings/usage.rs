@@ -1,6 +1,6 @@
 //! Settings → Library → Song usage → Export…: the CCLI report. One row per song with its totals between two
 //! days, or every use as recorded.
-use super::{library, report};
+use super::{library, report, scaled_px};
 use crate::db::{Db, UsageSpan};
 use anyhow::Context as _;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -57,7 +57,7 @@ pub(super) fn open(window: &mut Window, cx: &mut App) {
         this.count(window, cx);
         this
     });
-    window.open_dialog(cx, move |d, _, _| {
+    window.open_dialog(cx, move |d, _, cx| {
         let export = || {
             let dialog = dialog.clone();
             move |_: &ClickEvent, window: &mut Window, cx: &mut App| ask_where(Some(dialog.read(cx).span.clone()), window, cx)
@@ -68,7 +68,7 @@ pub(super) fn open(window: &mut Window, cx: &mut App) {
             enter(e, window, cx);
             false
         };
-        d.title(t!("Song usage report")).w(px(480.)).on_ok(on_enter).child(dialog.clone()).footer(
+        d.title(t!("Song usage report")).w(scaled_px(480., cx)).on_ok(on_enter).child(dialog.clone()).footer(
             h_flex()
                 .gap_2()
                 .child(Button::new("every-use").label(t!("Every use…")).on_click(|_, window, cx| ask_where(None, window, cx)))

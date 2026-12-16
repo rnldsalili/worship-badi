@@ -58,7 +58,7 @@ impl Render for PrintDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
         let row = |label: &'static str, control: AnyElement| {
-            h_flex().gap_3().child(div().w(px(120.)).text_sm().text_color(muted).child(t!(label))).child(control)
+            h_flex().gap_3().child(div().w(scaled(120.)).text_sm().text_color(muted).child(t!(label))).child(control)
         };
         let choice = |id: &'static str, labels: &[&'static str], selected: usize, set: fn(&mut Setup, usize)| {
             ButtonGroup::new(id)
@@ -151,7 +151,7 @@ impl Operator {
         let setup = self.print_setup();
         let dialog = cx.new(|_| PrintDialog { what, setup, enabled });
         let this = cx.entity().downgrade();
-        window.open_dialog(cx, move |d, _, _| {
+        window.open_dialog(cx, move |d, _, cx| {
             let go = |preview: bool| {
                 let (this, dialog) = (this.clone(), dialog.clone());
                 move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
@@ -168,7 +168,7 @@ impl Operator {
                 enter(event, window, cx);
                 false
             };
-            d.title(t!("Print")).w(px(480.)).on_ok(enter).child(dialog.clone()).footer(
+            d.title(t!("Print")).w(scaled_px(480., cx)).on_ok(enter).child(dialog.clone()).footer(
                 h_flex()
                     .gap_2()
                     .justify_end()

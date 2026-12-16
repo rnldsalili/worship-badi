@@ -136,7 +136,7 @@ impl Operator {
     pub(super) fn open_messages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let operator = cx.entity().downgrade();
         let panel = cx.new(|cx| MessagesPanel::new(operator, &self.db, window, cx));
-        window.open_dialog(cx, move |dialog, _, _| dialog.title(t!("Messages")).w(px(560.)).child(panel.clone()));
+        window.open_dialog(cx, move |dialog, _, cx| dialog.title(t!("Messages")).w(scaled_px(560., cx)).child(panel.clone()));
     }
 
     // ---- rendering ---------------------------------------------------------------------
@@ -177,7 +177,7 @@ impl Operator {
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
         let message = self.layers(cx).message?;
-        let text = div().max_w(px(if short { 80. } else { 160. })).truncate().font_normal().child(message.text.clone());
+        let text = div().max_w(scaled(if short { 80. } else { 160. })).truncate().font_normal().child(message.text.clone());
         let theme = cx.theme();
         Some(
             h_flex()
@@ -412,7 +412,7 @@ impl Render for MessagesPanel {
         });
         let saved = v_flex()
             .id("saved-messages")
-            .max_h(px(168.))
+            .max_h(scaled(168.))
             .overflow_y_scroll()
             .gap_0p5()
             .children(rows)
@@ -427,13 +427,13 @@ impl Render for MessagesPanel {
                 this.set_style(cx, |s| s.top = clicked.contains(&1))
             }));
         let labelled = |label: &'static str, control: AnyElement| {
-            h_flex().gap_3().child(div().w(px(136.)).text_sm().child(t!(label))).child(div().flex_1().child(control))
+            h_flex().gap_3().child(div().w(scaled(136.)).text_sm().child(t!(label))).child(div().flex_1().child(control))
         };
         let slider = |state: &Entity<SliderState>, label: &'static str, value: String, off: bool| {
             h_flex()
                 .gap_3()
                 .child(Slider::new(state).disabled(off).accessibility_label(t!(label)))
-                .child(div().w(px(56.)).text_xs().text_right().child(value))
+                .child(div().w(scaled(56.)).text_xs().text_right().child(value))
                 .into_any_element()
         };
         let divider = || div().h_px().bg(theme.border);
@@ -503,7 +503,7 @@ impl Render for MessagesPanel {
                 h_flex()
                     .gap_2()
                     .child(
-                        div().w(px(120.)).child(NumberInput::new(&self.minutes).small().accessibility_label(t!("Auto-hide minutes"))),
+                        div().w(scaled(120.)).child(NumberInput::new(&self.minutes).small().accessibility_label(t!("Auto-hide minutes"))),
                     )
                     .child(div().text_xs().text_color(muted).child(t!("minutes, 0 = stays until hidden")))
                     .into_any_element(),

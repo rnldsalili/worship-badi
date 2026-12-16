@@ -8,7 +8,7 @@ pub(super) type RowKey = (&'static str, u64);
 
 /// What "⋯" takes at the end of a row's line. The text there gives way, so neither the row's height nor a tag on
 /// another line changes.
-pub(super) const ROOM: Pixels = px(20.);
+pub(super) const ROOM: f32 = 20.;
 
 pub(super) struct RowMenu {
     hovered: Option<RowKey>,

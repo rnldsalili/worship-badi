@@ -315,6 +315,13 @@ impl Operator {
         self.song_rows.scroll_to(top);
     }
 
+    /// `reset_song_rows` for another text size.
+    pub(super) fn measure_song_rows(&self, cx: &App) {
+        let top = self.song_rows.logical_scroll_top();
+        self.song_rows.reset_with_uniform_height(self.songs.len(), scaled_px(SONG_ROW_H, cx));
+        self.song_rows.scroll_to(top);
+    }
+
     /// Reads the song list's "last shown" dates again.
     pub(super) fn refresh_last_shown(&mut self) {
         if let Ok(days) = self.db.last_shown() {
@@ -1044,7 +1051,7 @@ impl Operator {
             .child(
                 h_flex()
                     .gap_2()
-                    .when(dots && one_line, |d| d.pr(row_menu::ROOM))
+                    .when(dots && one_line, |d| d.pr(scaled(row_menu::ROOM)))
                     .child(div().flex_1().min_w_0().text_sm().truncate().child(song.title.clone()))
                     .when(!song.key.is_empty(), |d| {
                         d.child(
@@ -1059,7 +1066,7 @@ impl Operator {
             )
             // One line, whichever it is: a taller row needs `SONG_ROW_H` raised.
             .map(|d| {
-                let second = h_flex().gap_2().text_xs().text_color(theme.muted_foreground).when(dots, |d| d.pr(row_menu::ROOM));
+                let second = h_flex().gap_2().text_xs().text_color(theme.muted_foreground).when(dots, |d| d.pr(scaled(row_menu::ROOM)));
                 let text = div().flex_1().min_w_0().truncate();
                 match line {
                     Some(line) => d.child(second.child(text.child(line))),
@@ -1076,7 +1083,7 @@ impl Operator {
                 let lines = operator.upgrade().map_or(vec![], |operator| operator.read(cx).first_lines(id));
                 Tooltip::element(move |_, _| {
                     let line = |(ix, line): (usize, &SharedString)| div().when(ix == 0, |d| d.font_medium()).child(line.clone());
-                    v_flex().max_w(px(360.)).children(lines.iter().enumerate().map(line))
+                    v_flex().max_w(scaled(360.)).children(lines.iter().enumerate().map(line))
                 })
                 .build(window, cx)
             })
@@ -1097,7 +1104,7 @@ impl Operator {
             .flex_wrap()
             .gap_1()
             // Three whole rows of 20 pt chips at most, the rest a scroll away: never a row cut in half.
-            .max_h(px(3. * 20. + 2. * 4. + 8.))
+            .max_h(scaled(3. * 20. + 2. * 4. + 8.))
             .content_start()
             .overflow_y_scroll()
             .children(self.song_list.tags.iter().enumerate().map(|(ix, tag)| {
@@ -1171,7 +1178,9 @@ impl Operator {
 
         // Preview cards look like the output: the chosen theme and its text sizes, copyright first. They
         // shrink from 220 pt to 120 pt in a narrow window, past padding, gap and 240 pt of form.
-        let card_w = (ed.width.get() - px(24. + 16. + 240.)).clamp(px(120.), px(220.));
+        // Large text leaves the form no room beside them there: they go under it, a scroll away.
+        let under = large_text(cx) && ed.width.get() < px(24. + 16. + 120.) + scaled_px(200., cx);
+        let card_w = if under { px(220.) } else { (ed.width.get() - px(24. + 16. + 240.)).clamp(px(120.), px(220.)) };
         let card = size(card_w, card_w / self.output_aspect(cx));
         let group: Arc<[SharedString]> = slides.iter().map(|s| s.text.clone()).collect();
         let slide_theme = theme::pick(&prefs.themes, &[song.theme_id, prefs.song_theme]);
@@ -1275,7 +1284,7 @@ impl Operator {
         };
         // Two equal columns, so labels and fields line up row after row; one column when narrow.
         let pair = |a: Div, b: Div| {
-            let cell = |d: Div| d.flex_1().min_w(px(140.));
+            let cell = |d: Div| d.flex_1().min_w(scaled(140.));
             h_flex().flex_wrap().gap_3().items_start().child(cell(a)).child(cell(b))
         };
 
@@ -1303,7 +1312,7 @@ impl Operator {
                         .custom(quiet_danger)
                         .icon(IconName::Trash)
                         // An icon in a narrow window, so the heading isn't cut short.
-                        .map(|b| match ed.width.get() < px(420.) {
+                        .map(|b| match ed.width.get() < scaled_px(420., cx) {
                             true => b.tooltip(t!("Delete…")).accessibility_label(t!("Delete…")),
                             false => b.label(t!("Delete…")),
                         })
@@ -1366,7 +1375,7 @@ impl Operator {
                     div()
                         .id("lyrics-hint")
                         .flex_1()
-                        .min_w(px(120.))
+                        .min_w(scaled(120.))
                         .truncate()
                         .text_xs()
                         .text_color(theme.muted_foreground)
@@ -1422,7 +1431,7 @@ impl Operator {
                         // Side by side while the form has room for two lines of lyrics, else the translation under.
                         div()
                             .flex()
-                            .when(ed.width.get() - px(24. + 16.) - card_w < px(400.), |d| d.flex_col())
+                            .when(ed.width.get() - px(24. + 16.) - card_w < scaled_px(400., cx), |d| d.flex_col())
                             .flex_1()
                             .min_h_0()
                             .gap_3()
@@ -1491,7 +1500,7 @@ impl Operator {
                     labeled(tk!("Copyright"), input(&ed.copyright)),
                     labeled(tk!("CCLI song number"), input(&ed.ccli)),
                 ))
-                .child(labeled(tk!("Notes"), Textarea::new(&ed.notes).h(px(96.)).into_any_element()))
+                .child(labeled(tk!("Notes"), Textarea::new(&ed.notes).h(scaled(96.)).into_any_element()))
                 .into_any_element()
         };
         let form = v_flex().flex_1().min_w_0().gap_3().child(tabs).child(body);
@@ -1548,12 +1557,14 @@ impl Operator {
             },
             |_, _, _, _| {},
         );
-        div().size_full().relative().child(measure.absolute().size_full()).child(
-            v_flex()
-                .size_full()
-                .child(header)
-                .child(h_flex().flex_1().min_h_0().items_start().gap_4().p_3().child(form.h_full()).child(preview.h_full())),
-        )
+        let body = if under {
+            let body = v_flex().id("editor-body").flex_1().min_h_0().overflow_y_scroll().gap_4().p_3();
+            body.child(form.w_full().h_full().flex_none()).child(preview)
+        } else {
+            let body = h_flex().id("editor-body").flex_1().min_h_0().items_start().gap_4().p_3();
+            body.child(form.h_full()).child(preview.h_full())
+        };
+        div().size_full().relative().child(measure.absolute().size_full()).child(v_flex().size_full().child(header).child(body))
     }
 }
 
@@ -1570,13 +1581,14 @@ pub(super) fn library_empty(
     let buttons = actions.into_iter().enumerate().map(|(ix, b)| if ix == 0 { b.small().primary() } else { b.small().outline() });
     empty_state(icon, title, body, cx)
         .w_full()
-        .max_w(px(260.))
+        .max_w(scaled(260.))
         .mx_auto()
         .when(has_actions, |d| d.child(h_flex().mt_2().gap_2().flex_wrap().justify_center().children(buttons)))
 }
 
 /// A song row's height with its second line (author, Shown date), the tallest it gets: the song list's estimate for
-/// rows it has not measured (`Operator::song_rows`). Rows never wrap, so it changes only with their style.
+/// rows it has not measured (`Operator::song_rows`). Rows never wrap, so it changes only with their
+/// style. At the Normal text size.
 pub(super) const SONG_ROW_H: f32 = 52.;
 
 /// A row of a library list (Songs, Bible results, Service, Listen, Media): selected is a primary

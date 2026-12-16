@@ -2278,6 +2278,50 @@ def s_song_text_size(t: Run) -> None:
     t.check(all(abs(size - min(own)) < 0.15 for size in one), f'one size per song gave {one}; on their own {own}')
 
 
+def s_window_text_size(t: Run) -> None:
+    """Settings → General → *Text size* scales the app's own windows at once and after a restart, and the panes follow;
+    the output and the stage keep theirs (docs/agents/ui.md#text-size)."""
+    app = t.start('window,songs')
+    # The output and the stage open in turn: a machine with one screen has no place for both.
+    t.do('stage', wait={'stage_open': True})
+    state = app.state()
+    t.check(state['rem_sizes'] == [16, None, None, 16], f'the windows start at {state["rem_sizes"]}')
+    t.do('key/secondary-1', 'resize/1000/600')
+    app._poll(lambda s: s['song_row_height'], 5, 'the song list drew no row')
+    row = app.state()['song_row_height']
+    # At its smallest, so the places of the two words are known.
+    t.do('key/secondary-,', wait={'settings_open': True})
+    t.do('window/settings', 'resize/820/560', 'click/left/747/238', 'window/operator')
+    # A covered window draws no frame of its own: the new size does.
+    t.do('resize/980/600', wait={'rem_sizes': [20, 20, None, 16]})
+    t.step = 'the song list after Large'
+    app._poll(lambda s: s['song_row_height'] > row * 1.2, 5, f'a song row kept its height, {row}')
+    t.check(query(app.dir / 'library.db', "select value from settings where key = 'text_size'") == 'large', 'not saved')
+    t.do('stage', wait={'stage_open': False})
+
+    def on_output() -> float:
+        """The text size of Amazing Grace's first slide, drawn anew."""
+        t.do('output', wait={'outputs_open': 1})
+        before = app.state()['output_renders']
+        t.do('song/Amazing Grace', 'next', text=VERSE[0])
+        t.step = 'the first slide on the output'
+        app._poll(lambda s: s['output_renders'] > before and s['text_size'], 5, 'the output never drew it')
+        return settled_renders(app, 'output_text')['text_size']
+
+    large = on_output()
+    t.check(app.state()['rem_sizes'][2] == 16, f'the output grew too: {app.state()["rem_sizes"]}')
+    result = app.stop()
+    t.check(result['exit_code'] == 0 and not result['killed'], f'the first run ended with {result}')
+    app.launch()
+    t.step = 'after a restart'
+    app.wait({'rem_sizes': [20, None, None, None]})
+    t.do('key/secondary-,', wait={'settings_open': True})
+    t.do('window/settings', 'resize/820/560', 'click/left/666/291', 'window/operator')
+    t.do('resize/980/600', wait={'rem_sizes': [16, 16, None, None]})
+    normal = on_output()
+    t.check(large == normal, f'the output drew {large} with large text, {normal} with normal')
+
+
 def s_display_output(t: Run) -> None:
     """An output that follows a display opens, draws, closes and opens again with no errors.log line: on a second
     display it covers it borderless (`platform::cover_screen`), else it is a 960×540 window."""

@@ -164,9 +164,9 @@ impl Operator {
         })
         .detach();
         let this = cx.entity().downgrade();
-        window.open_dialog(cx, move |dialog, _, _| {
+        window.open_dialog(cx, move |dialog, _, cx| {
             let (this, field) = (this.clone(), input.clone());
-            dialog.title(t!("Quick text")).w(px(460.)).child(Input::new(&input)).footer(
+            dialog.title(t!("Quick text")).w(scaled_px(460., cx)).child(Input::new(&input)).footer(
                 h_flex()
                     .gap_2()
                     .justify_end()
@@ -267,11 +267,16 @@ impl Operator {
 
     // ---- rendering ---------------------------------------------------------------------
 
-    /// The toolbar's Logo button and output lock, filled while on. `short`: the lock shows only its icon.
-    pub(super) fn render_live_controls(&self, short: bool, cx: &mut Context<Self>) -> (Button, Button) {
+    /// The toolbar's Logo button and output lock, filled while on. `short`: the lock shows only its icon;
+    /// `short_logo`: the logo too.
+    pub(super) fn render_live_controls(&self, short: bool, short_logo: bool, cx: &mut Context<Self>) -> (Button, Button) {
         let (logo, locked) = (self.logo_up(), self.output_locked);
         let theme = cx.theme();
-        let button = Button::new("logo").small().icon(IconName::Image).label(t!("Logo"));
+        let button = Button::new("logo")
+            .small()
+            .icon(IconName::Image)
+            .when(!short_logo, |b| b.label(t!("Logo")))
+            .accessibility_label(t!("Logo"));
         let logo = filled(button, logo, theme.info, black(), cx)
             .toggled(logo)
             .tooltip(match logo {

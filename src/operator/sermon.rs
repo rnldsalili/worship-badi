@@ -59,7 +59,7 @@ impl Operator {
                 });
             dialog
                 .title(t!("What is \"%{name}\"?", name = name))
-                .w(px(440.))
+                .w(scaled_px(440., cx))
                 .child(body)
                 .on_ok(move |_, window, cx| {
                     confirm(window, cx);

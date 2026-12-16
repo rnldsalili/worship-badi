@@ -297,7 +297,7 @@ impl Operator {
                         .child(heading(t!("Service").into()))
                 })
                 .child(service);
-            dialog.title(t!("Check \"%{name}\"", name = name)).w(px(480.)).child(body).footer(
+            dialog.title(t!("Check \"%{name}\"", name = name)).w(scaled_px(480., cx)).child(body).footer(
                 h_flex()
                     .justify_end()
                     .child(Button::new("done").primary().label(t!("Done")).on_click(|_, window, cx| window.close_dialog(cx))),

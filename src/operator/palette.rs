@@ -370,7 +370,7 @@ impl Operator {
                     div()
                         .track_focus(&palette.focus)
                         .mt(px(72.))
-                        .w(px(600.))
+                        .w(scaled(600.))
                         .h_auto()
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .child(command),

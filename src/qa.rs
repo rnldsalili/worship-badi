@@ -36,6 +36,7 @@
 //! | `service/<name>` | Opens the service of that name, as the services menu does |
 //! | `second_bible/<name>` | Picks that Bible as the second translation, as the Bible tab's menu does (nothing after the `/`: none) |
 //! | `window/<operator, settings, output or stage>` | Makes that window the key window (`output`: the first open one). It is not brought to the front. The operator window at launch, and again once the chosen window closes |
+//! | `resize/<width>/<height>` | Makes the key window's content that many points large, no smaller than its user could (the operator window: 980×600) |
 //! | `quiet/<ms>` | The channel sleeps that long after this line's state is written: no look at `commands.txt`, no state written, so a measurement of the idle app does not measure the channel's own 30 ms look. At most 600000 |
 //! | `hear/<text>` | What the speech recognizer has heard so far, as a partial result brings it: the whole text of the running request each time, not only its new words. It goes to the Sermon Listener's detection (`heard`) without a microphone, whether listening is on or not |
 //! | `slow_search/<ms>` | From now on a song search running off the main thread lands its answer no sooner than that after it starts (0: off), so a step can act while one is still running. At most 60000 |
@@ -100,6 +101,8 @@
 //! | `dialog` | A dialog or question is open in the operator window |
 //! | `theme_id`, `theme_name`, `media` | The live slide's theme; the live media file's path, or null |
 //! | `text_size` | The size an output last drew a live slide's text at, % of the output's height to a tenth; null until one did. Cleared text leaves it |
+//! | `rem_sizes` | What 1 rem is in the operator window, Settings, the first output and the stage, in points: 16, or 20 in the first two with Settings' *Text size* at *Large*; null for a window that isn't open |
+//! | `song_row_height` | The height the first row of the song list was laid out at last, in points; null before it was, or when it is scrolled off |
 //! | `video_volume` | The live video's volume, 0 to 1, or null with no video on screen |
 //! | `media_details` | What each row of the Media tab says under its file's name, in the bin's order, whatever is searched for: `Video · 0:12–1:05 of 3:20` |
 //! | `media_times` | The line under LIVE: the live video's time left, the slide show's next slide, the audio's time left; empty with none |
@@ -278,6 +281,7 @@ enum Command {
     /// Restart, else Add to service.
     Header(bool),
     Window(Target),
+    Resize(Size<Pixels>),
     Quiet(Duration),
     Hear(String),
     SlowSearch(Duration),
@@ -365,6 +369,10 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
             "stage" => Target::Stage,
             _ => return None,
         }),
+        "resize" => {
+            let (w, h) = arg.trim().split_once('/')?;
+            Command::Resize(size(px(f32::from(w.parse::<u16>().ok()?)), px(f32::from(h.parse::<u16>().ok()?))))
+        }
         "quiet" => Command::Quiet(Duration::from_millis(arg.trim().parse().ok().filter(|ms| *ms <= 600_000)?)),
         "hear" => Command::Hear(given(arg.trim())?),
         "slow_search" => Command::SlowSearch(Duration::from_millis(arg.trim().parse().ok().filter(|ms| *ms <= 60_000)?)),
@@ -457,6 +465,11 @@ impl Channel {
                     self.target = target;
                 }
                 open
+            }
+            Command::Resize(size) => {
+                let sent = cx.update(|cx| self.key_window(cx).update(cx, |_, window, _| window.resize(size)).is_ok());
+                self.draw(cx);
+                sent
             }
             Command::Quiet(time) => {
                 self.quiet = Some(time);
@@ -552,6 +565,10 @@ impl Channel {
                 Target::Stage => "stage",
             },
             settings_open: crate::settings::window(cx).is_some(),
+            rem_sizes: [Target::Operator, Target::Settings, Target::Output, Target::Stage].map(|target| {
+                let window = self.find(target, cx)?;
+                window.update(cx, |_, window, _| f32::from(window.rem_size())).ok()
+            }),
             ..self.counts.clone()
         };
         PROBE.with_borrow(|probe| {
@@ -630,6 +647,8 @@ pub struct State {
     pub theme_id: i64,
     pub theme_name: String,
     pub text_size: Option<f64>,
+    pub rem_sizes: [Option<f32>; 4],
+    pub song_row_height: Option<f32>,
     pub media: Option<String>,
     pub video_volume: Option<f32>,
     pub media_details: Vec<String>,
@@ -878,6 +897,7 @@ mod tests {
         let path = std::env::temp_dir().join("Amazing Grace.txt");
         assert_eq!(parse(&format!("import/{}", path.display())), Some(Command::Import(path)));
         assert_eq!(parse("click/right/20/300"), Some(Command::Click(MouseButton::Right, point(px(20.), px(300.)))));
+        assert_eq!(parse("resize/980/600"), Some(Command::Resize(gpui_kit::size(px(980.), px(600.)))));
         assert_eq!(parse("edit/3"), Some(Command::Edit(3)));
         assert_eq!(parse("inbox/A B.txt"), Some(Command::Inbox("A B.txt".into())));
         assert_eq!(parse("replace/3"), Some(Command::Replace(3)));
@@ -902,7 +922,7 @@ mod tests {
         let path = std::env::temp_dir().join("Song usage.csv");
         let span = UsageSpan { from: "2026-01-01".into(), to: "2026-12-31".into(), service_days: true };
         assert_eq!(parse(&format!("usage/2026-01-01/2026-12-31/services/{}", path.display())), Some(Command::Usage(span, path)));
-        let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1", "edit/", "edit/x", "replace/x", "lines/1", "lines/1/x", "header/", "header/edit", "click/left", "click/left/1", "click/middle/1/1", "click/left/1/-1"];
+        let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1", "edit/", "edit/x", "replace/x", "lines/1", "lines/1/x", "header/", "header/edit", "click/left", "click/left/1", "click/middle/1/1", "click/left/1/-1", "resize/900", "resize/900/x", "resize/-1/600"];
         let bad = bad.into_iter().chain(["hear/", "quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001", "service/", "delete_song/", "restore_song/ ", "video_times/", "usage/2026-01-01/2026-12-31/all/usage.csv", "usage/2026-01-01/all", "print/guide", "print/guide/x.pdf"]);
         for bad in bad {
             assert_eq!(parse(bad), None, "{bad}");
@@ -914,7 +934,7 @@ mod tests {
     fn no_link_reaches_a_qa_command() {
         // An absolute path of this system, the only kind `import/` takes: `/tmp/x` is not one on Windows.
         let import = format!("import/{}", std::env::temp_dir().join("x").display());
-        for line in ["quit", "click/left/1/1", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "replace/1", "lines/1/1", "header/add", "window/operator", "quiet/100", "hear/John 3:16 says", "slow_search/100", "auto_backup", "check_service", "add_passages", "service/x", "second_bible/x", "delete_song/x", "restore_song/x", "video_times/x", "song_themes/x"] {
+        for line in ["quit", "click/left/1/1", "resize/980/600", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "replace/1", "lines/1/1", "header/add", "window/operator", "quiet/100", "hear/John 3:16 says", "slow_search/100", "auto_backup", "check_service", "add_passages", "service/x", "second_bible/x", "delete_song/x", "restore_song/x", "video_times/x", "song_themes/x"] {
             assert!(!matches!(parse(line), None | Some(Command::Url(_))), "{line}");
             assert_eq!(parse_command_url(&format!("worshipbadi://{line}")), None, "{line}");
         }
@@ -959,7 +979,7 @@ mod tests {
             "seq", "bad", "last_bad", "pid", "startup_ms", "key_window", "tab", "item_title", "item", "slides", "editor", "small_slides", "cue_ix",
             "live_ix", "live_row_shown", "live_slide_tag", "live_item_tag", "live_item", "live_item_title", "note", "next_note", "service_items", "service_top", "songs", "songs_close", "dialog", "bibles", "bible", "bible_copyright", "bible_hint", "text", "second_text", "caption",
             "footer",
-            "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "text_size", "media", "message",
+            "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "text_size", "rem_sizes", "song_row_height", "media", "message",
             "video_volume", "media_details", "media_times", "audio", "audio_playing", "audio_at", "audio_volume",
             "overlay", "hide_background", "captions", "inbox", "heard", "outputs", "outputs_open", "stage_open", "settings_open", "output_themes", "output_texts",
             "remote_url", "remote_screens", "remote_phones", "remote_readers", "sermon_timer", "service_timer", "stage_message", "stage_song", "check", "output_renders", "transition_frames", "transition_ms",

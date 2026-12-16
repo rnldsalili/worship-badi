@@ -1,6 +1,6 @@
 //! The Library page: songs in and out as files, and the whole library backed up and restored,
 //! by hand or automatically once a day.
-use super::{group, library, report, setting_row};
+use super::{group, library, report, scaled, scaled_px, setting_row};
 use crate::db::{Db, DeletedSong, OtherWords, Words};
 use crate::inbox::Found;
 use crate::library::{ChangedSongs, OperatorWindow};
@@ -256,7 +256,7 @@ fn auto_backup_rows(keep: &Entity<InputState>, cx: &App) -> Div {
                 },
                 h_flex()
                     .gap_2()
-                    .max_w(px(380.))
+                    .max_w(scaled(380.))
                     .child(div().min_w_0().text_xs().truncate().text_color(cx.theme().muted_foreground).child(folder))
                     .child(
                         Button::new("auto-backup-show")
@@ -279,7 +279,7 @@ fn auto_backup_rows(keep: &Entity<InputState>, cx: &App) -> Div {
                 t!("Keep the last"),
                 t!("Older automatic backups in the folder are deleted, and media files no kept backup uses. Other files \
                     there are never touched."),
-                div().w(px(120.)).child(NumberInput::new(keep).small().accessibility_label(t!("Automatic backups to keep"))),
+                div().w(scaled(120.)).child(NumberInput::new(keep).small().accessibility_label(t!("Automatic backups to keep"))),
                 cx,
             )
             .into_any_element(),
@@ -348,7 +348,7 @@ fn inbox_rows(cx: &App) -> Div {
                 Syncthing) are listed in the toolbar's Inbox to import. Files there are never changed or deleted."),
             h_flex()
                 .gap_2()
-                .max_w(px(360.))
+                .max_w(scaled(360.))
                 .child(div().min_w_0().text_xs().truncate().text_color(cx.theme().muted_foreground).child(folder))
                 .child(
                     Button::new("inbox-folder")
@@ -699,7 +699,7 @@ pub fn ask_other_words(songs: &[OtherWords], window: &mut Window, cx: &mut App) 
         let list = v_flex().id("other-words").max_h(px(160.)).overflow_y_scroll().text_sm().gap_1().children(titles.clone());
         dialog
             .title(heading.clone())
-            .w(px(480.))
+            .w(scaled_px(480., cx))
             .overlay_closable(false)
             .close_button(false)
             .child(v_flex().gap_3().child(list).children(about.iter().map(|a| div().text_sm().text_color(muted).child(a.clone()))))
