@@ -1,6 +1,5 @@
 //! Service orders: the Service tab, running through a service, custom slides and countdowns.
 use super::*;
-use crate::bible::Reference;
 use crate::db::ServiceItem;
 use gpui_kit::component::Disableable;
 use gpui_kit::component::button::ButtonVariant;
@@ -629,7 +628,7 @@ impl Operator {
         let item = match (&self.song, &self.chapter, &self.custom) {
             // Taken out of the service and put back: with its choices.
             (Some(song), ..) => self.song_item.clone().unwrap_or_else(|| Item::song(song.id, song.title.clone())),
-            (None, Some(ch), _) => passage_item(ch, &self.item_title),
+            (None, Some(ch), _) => passage_item(ch),
             (None, None, Some(media @ Item::Media { .. })) => media.clone(),
             _ => return,
         };
@@ -809,11 +808,11 @@ impl Operator {
                 }
                 None => false,
             },
-            &Item::Passage { bible_id, book, chapter, verse_start, verse_end, second_bible_id, .. } if entry.available => {
+            &Item::Passage { bible_id, second_bible_id, .. } if entry.available => match entry.item.reference() {
                 // In its own translations; the Bible tab keeps the ones picked there.
-                let r = Reference { book, chapter, verse_start, verse_end };
-                self.load_passage(bible_id, second_bible_id, &r, window, cx)
-            }
+                Some(r) => self.load_passage(bible_id, second_bible_id, &r, window, cx),
+                None => false,
+            },
             Item::Custom { .. } | Item::Countdown { .. } | Item::Media { .. } if entry.available => {
                 self.load(Loaded { custom: Some(entry.item.clone()), ..Loaded::default() }, cx);
                 true
@@ -886,22 +885,11 @@ impl Operator {
             Item::Song { song_id, .. } => {
                 (songs::built(&entry.item.present(self.db.song(*song_id).ok().flatten()?), prefs), 0)
             }
-            &Item::Passage { bible_id, book, chapter, verse_start, verse_end, second_bible_id, .. } if entry.available => {
-                let verses = self.db.verses(bible_id, book, chapter).ok()?;
-                // Book names as loading it would show them: from its own translation.
-                let books = self.db.books(bible_id).ok()?;
-                let name = books.iter().find(|b| b.number == book).map_or("", |b| &b.name);
-                let merged = scripture::merged_range(&verses, verse_start, verse_end);
-                let place = format!("{name} {chapter}");
-                // Its second translation as loading it would show it: none when no longer installed.
-                let second = second_bible_id
-                    .filter(|&id| id != bible_id && self.bibles.iter().any(|b| b.0 == id))
-                    .and_then(|id| Some((self.db.verses(id, book, chapter).ok()?, self.bible_name(id))));
-                let version = scripture::versions(self.bible_name(bible_id), second.as_ref().map(|s| s.1));
-                let second = second.as_ref().map(|s| s.0.as_slice());
-                let slides = scripture::chapter_slides(&verses, merged.clone(), &place, &version, second);
-                let first = merged.as_ref().and_then(|m| scripture::slide_with_verse(&slides, m.start)).unwrap_or(0);
-                let ix = self.reopens_at(entry.id, first, last_slide(&slides, merged.as_ref()));
+            &Item::Passage { bible_id, second_bible_id, .. } if entry.available => {
+                let ch = self.read_passage(bible_id, second_bible_id, &entry.item.reference()?).ok()?.ok()?;
+                let (slides, _) = self.passage_slides(&ch);
+                let first = ch.merged.as_ref().and_then(|m| scripture::slide_with_verse(&slides, m.start)).unwrap_or(0);
+                let ix = self.reopens_at(entry.id, first, last_slide(&slides, ch.merged.as_ref()));
                 let theme = theme::pick(&prefs.themes, &[prefs.bible_theme]);
                 (Built { slides, group: Arc::default(), footer: "".into(), theme }, ix)
             }
@@ -2121,17 +2109,17 @@ pub(super) fn item_theme(item: &Item) -> Option<i64> {
 }
 
 /// The loaded passage as a service item: its merged verses, else the whole chapter.
-fn passage_item(ch: &scripture::Chapter, place: &str) -> Item {
-    let range = ch.shown();
-    let label = range.map_or_else(|| place.to_string(), |(first, last)| format!("{place}:{}", crate::bible::numbers(first, last)));
+fn passage_item(ch: &scripture::Chapter) -> Item {
+    let r = ch.reference.clone();
     Item::Passage {
         bible_id: ch.bible,
-        book: ch.book,
-        chapter: ch.chapter,
-        verse_start: range.map(|r| r.0),
-        verse_end: range.map(|r| r.1),
-        label,
+        book: r.book,
+        chapter: r.chapter,
+        verse_start: r.verse_start,
+        verse_end: r.verse_end.or(r.verse_start),
+        label: crate::bible::reference_label(&ch.book_name, &r),
         second_bible_id: ch.second.as_ref().map(|s| s.0),
+        more: r.more,
     }
 }
 

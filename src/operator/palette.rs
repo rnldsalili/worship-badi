@@ -126,7 +126,7 @@ impl Operator {
                         .map(|v| {
                             let book = self.books.iter().find(|b| b.number == v.book).map_or("", |b| &b.name);
                             let label = format!("{book} {}:{}", v.chapter, v.label());
-                            let r = Reference { book: v.book, chapter: v.chapter, verse_start: Some(v.verse), verse_end: None };
+                            let r = Reference { book: v.book, chapter: v.chapter, verse_start: Some(v.verse), ..Reference::default() };
                             (label.into(), excerpt(&v.text, 70).into(), r)
                         })
                         .collect()
@@ -305,7 +305,7 @@ mod tests {
 
     #[test]
     fn labels_and_excerpts() {
-        let r = |verse_start, verse_end| Reference { book: 43, chapter: 3, verse_start, verse_end };
+        let r = |verse_start, verse_end| Reference { book: 43, chapter: 3, verse_start, verse_end, ..Reference::default() };
         assert_eq!(reference_label("John", &r(None, None)), "John 3");
         assert_eq!(reference_label("John", &r(Some(16), None)), "John 3:16");
         assert_eq!(reference_label("John", &r(Some(16), Some(18))), "John 3:16–18");

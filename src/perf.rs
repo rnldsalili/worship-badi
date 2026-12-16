@@ -426,6 +426,7 @@ fn file_library(dir: &Path) -> FileLibrary {
         verse_end,
         label: label.into(),
         second_bible_id: None,
+        more: vec![],
     };
     let mut items = vec![Item::Header { title: "Worship".into() }];
     items.extend(songs.iter().step_by(600).map(|s| Item::song(s.id, s.title.clone())));

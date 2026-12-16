@@ -237,7 +237,7 @@ fn numbers(t: &[Token], at: usize, book: u32) -> Option<(Reference, usize)> {
     {
         (verse_end, i) = (Some(end), next);
     }
-    Some((Reference { book, chapter, verse_start: verse, verse_end }, i))
+    Some((Reference { book, chapter, verse_start: verse, verse_end, ..Reference::default() }, i))
 }
 
 /// A reference found in a transcript, with the bytes it spans.
@@ -401,7 +401,7 @@ mod tests {
     use super::*;
 
     fn r(book: u32, chapter: u32, verse_start: Option<u32>, verse_end: Option<u32>) -> Reference {
-        Reference { book, chapter, verse_start, verse_end }
+        Reference { book, chapter, verse_start, verse_end, ..Reference::default() }
     }
 
     /// The references in a finished sentence, against the English names only.

@@ -257,6 +257,14 @@ window. The translation menu shows the licence line the Bible came with.
 | `jn 3:16-18` | verses 16 to 18 |
 | `ps 23` | Psalm 23 |
 | `1 cor 13:4-` | verse 4 to the end of the chapter |
+| `jn 3:16,18` | verse 16, then verse 18 |
+| `jn 3:16-18, 20-22` | verses 16 to 18, then 20 to 22 |
+| `jn 3:36-4:2` | from 3:36 to 4:2 |
+| `jn 3:16; 4:2` | 3:16, then 4:2 |
+
+The line under the box names everything that will load. In a list, each part starts a new slide and
+*Next* goes straight from one to the next. Give the verses in Bible order. `3:16a` shows the whole
+of verse 16.
 
 Some translations join verses: there, asking for verse 18 shows the joined verse 17–18.
 
@@ -797,8 +805,8 @@ on stage. It uses the phone's web browser; there is nothing to install.
   order* gives arrows to move items and × to remove one; *Undo* brings it back. The computer shows
   what a phone changed.
 - **Bible** finds a passage: type a reference such as `jn 3:16`, `ps 23` or `1 cor 13:4-` (no
-  colon needed: `jn 3 16` works too), or words such as `the lord is my shepherd`. Or tap *Books*,
-  then a book, a chapter and a verse. Each result has three buttons: *Load* gets it ready on the
+  colon needed: `jn 3 16` works too; so do lists such as `jn 3:16,18`), or words such as `the lord
+  is my shepherd`. Or tap *Books*, then a book, a chapter and a verse. Each result has three buttons: *Load* gets it ready on the
   computer (the next *Next* shows it), *Show* puts it on screen at once, and *Add* puts it at the
   end of the service. While a passage is up, *+ verse* adds the next verse to the screen and *All
   verses* opens its verses on the Live tab. The translation's name at the top switches the

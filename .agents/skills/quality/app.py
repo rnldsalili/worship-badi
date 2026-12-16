@@ -1277,6 +1277,42 @@ def s_bible_passage(t: Run) -> None:
     t.do('bible/not a book 9', item_title='Psalms 23', live_ix=1, bad=0)
 
 
+GOSPEL = [
+    (43, 'John', 3, {15: 'Fifteen', 16: 'Sixteen', 17: 'Seventeen', 18: 'Eighteen', 19: 'Nineteen', 36: 'Thirty-six'}),
+    (43, 'John', 4, {1: 'One', 2: 'Two', 3: 'Three'}),
+]
+
+
+def s_bible_parts(t: Run) -> None:
+    """A list of verses and a range over chapters (docs/features/bible.md): Next goes from one part to the next, each
+    with its own caption, + grows the last part, and in a service the item ends with it, as NEXT said. A part this
+    Bible lacks loads nothing."""
+    t.start('remote')
+    seed_bible(t.app, 'QAG', GOSPEL)
+    t.do('bible/jn 3:16,18', item_title='John 3:16, 18', cue_ix=1, live_ix=None)
+    t.do('next', caption='John 3:16 (QAG)', text='Sixteen')
+    t.check(stage_next(t) == 'Eighteen', f'NEXT is {stage_next(t)!r}, not the next part')
+    t.do('next', caption='John 3:18 (QAG)', text='Eighteen')
+    t.do('previous', 'type/+', item_title='John 3:16, 18–19', caption='John 3:18–19 (QAG)', text='¹⁸ Eighteen ¹⁹ Nineteen')
+    # The verse before the list, grown: a passage of its own, with the verses the list left out.
+    t.do('first', caption='John 3:15 (QAG)')
+    t.do('type/+', 'type/+', item_title='John 3', caption='John 3:15–17 (QAG)', text='¹⁵ Fifteen ¹⁶ Sixteen ¹⁷ Seventeen')
+    t.do('bible/jn 3:36-4:2', item_title='John 3:36–4:2')
+    t.do('next', caption='John 3:36 (QAG)', text='Thirty-six')
+    t.do('next', caption='John 4:1–2 (QAG)', text='¹ One ² Two')
+    t.do('next', caption='John 4:3 (QAG)')
+    t.expected_log = ["isn't a reference"]
+    t.do('bible/jn 3:16, 20', 'bible/jn 3:18,16', item_title='John 3:36–4:2', caption='John 4:3 (QAG)')
+    parts = {'kind': 'passage', 'bible_id': 1, 'book': 43, 'chapter': 3, 'verse_start': 16, 'verse_end': 17,
+             'label': 'John 3:16–17; 4:2', 'more': [[4, 2, 2]]}
+    import_service(t, 'Parts', [parts, custom('Welcome', 'Welcome home')], passages=[{'item': 0, 'translation': 'QAG', 'verses': []}])
+    t.do('item/1', 'next', item_title='John 3:16–17; 4:2', caption='John 3:16–17 (QAG)')
+    t.do('next', caption='John 4:2 (QAG)', text='Two')
+    t.check(stage_next(t) == 'Welcome home', f'NEXT is {stage_next(t)!r}, not the next item')
+    t.do('next', item=2, cue_ix=0, text='Two')
+    t.do('key/[', item=1, cue_ix=1)
+
+
 def s_look_themes(t: Run) -> None:
     """An output's look draws songs in its theme and passages in its Bible theme, whose background stays when the
     passage is cleared, also from under the logo."""
@@ -2296,6 +2332,16 @@ def s_remote_bible(t: Run) -> None:
     t.step = 'more verse'
     t.check(ok({'cmd': 'more_verse'}) == (200, {'ok': True}), '+ verse was refused')
     t.app.wait({'caption': 'John 3:16–17 (QAV)'})
+    t.step = 'list'
+    status, answer = ok({'cmd': 'find_verses', 'bible': bible, 'text': 'jn 3:16,17'})
+    found = answer.get('data', {}).get('reference') or {}
+    t.check(found.get('label') == 'John 3:16, 17' and found.get('more') == [[3, 17, 17]], f'{status} {answer}')
+    t.check(ok({**passage, 'more': found['more'], 'to': 'show'}) == (200, {'ok': True}), 'show of a list was refused')
+    t.app.wait({'item_title': 'John 3:16, 17', 'live_ix': 0, 'caption': 'John 3:16 (QAV)'})
+    t.check(ok({**passage, 'more': [[3, 19, 19]], 'to': 'show'})[1] == {'ok': False, 'error': 'not_found'}, 'a missing part was shown')
+    t.check(ok({**passage, 'more': [[3, 2, 2]], 'to': 'show'})[0] == 400, 'parts out of order were a command')
+    ok({**passage, 'end': 17, 'to': 'show'})
+    t.app.wait({'item_title': 'John 3', 'caption': 'John 3:16–17 (QAV)'})
     t.step = 'past the end'
     # John 3 has 17 verses here: no verse 1 stands in for verse 40, on the phone or through a link.
     for to in ('show', 'load', 'add'):
@@ -2483,7 +2529,7 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_look_themes, s_look_lines, s_small_text, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_overshoot, s_edit_live_song, s_edit_live_slide, s_next_keeps_draft, s_reopen_place, s_deleted_song, s_restored_song, s_choices_wait, s_song_themes, s_media_image,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_bible_parts, s_look_themes, s_look_lines, s_small_text, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_overshoot, s_edit_live_song, s_edit_live_slide, s_next_keeps_draft, s_reopen_place, s_deleted_song, s_restored_song, s_choices_wait, s_song_themes, s_media_image,
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_find_focus, s_search_boxes, s_clicker, s_draft_kept, s_quit_asks, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,
