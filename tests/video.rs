@@ -73,6 +73,11 @@ fn colour(player: &Player) -> Option<&'static str> {
 
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 fn colour(player: &Player) -> Option<&'static str> {
+    // Held, the app keeps the copy it has.
+    #[cfg(target_os = "windows")]
+    if player.held {
+        return None;
+    }
     if player.frames == 0 {
         return None;
     }

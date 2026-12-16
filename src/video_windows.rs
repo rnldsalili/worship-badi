@@ -662,7 +662,7 @@ pub(crate) struct Player {
     /// The part of the file it plays (`Clip`), if not all of it, once loaded.
     part: Option<Part>,
     /// The engine isn't at a frame of its part yet, or any more: what it has now may not be seen or heard.
-    held: bool,
+    pub(crate) held: bool,
     /// How long what it plays is, in seconds, once loaded.
     length: Option<f64>,
     /// Played once to its end: it holds there until `play`.
@@ -683,6 +683,9 @@ struct Part {
     /// The time of the newest frame counted.
     last: f64,
 }
+
+/// How much later than a frame's time a seek in a part goes, in seconds, so rounding can't land it on the frame before.
+const LATER: f64 = 0.001;
 
 impl Player {
     /// Opens `path` and starts it playing, muted. Call it on the main thread: its engine is used there.
@@ -795,10 +798,7 @@ impl Player {
     fn poll_part(&mut self, mut part: Part) -> Result<()> {
         // SAFETY: plain Media Foundation calls, on the thread that made the engine.
         unsafe {
-            // Asked now, the engine could hand over the frame it was sent to, which it does only once, before it has arrived.
-            if self.held && self.engine.IsSeeking().as_bool() {
-                return Ok(());
-            }
+            // Asked while it seeks too: paused, the engine arrives only once it is asked for the frame it was sent to.
             let new = self.new_frame();
             if part.first.is_none() {
                 let Some(first) = new else { return Ok(()) };
@@ -809,7 +809,8 @@ impl Player {
                     return Ok(self.go(part.from)?);
                 }
             }
-            if let Some(at) = new.filter(|at| *at < part.to) {
+            // Sent somewhere, the engine may hand over a frame of where it was first.
+            if let Some(at) = new.filter(|at| (part.from..part.to).contains(at)) {
                 self.part = Some(Part { last: at, ..part });
                 self.frames += 1;
                 if std::mem::take(&mut self.held) && !self.paused && !self.ended {
@@ -820,7 +821,9 @@ impl Player {
                 return Ok(());
             }
             let past = new.is_some_and(|at| at >= part.to);
-            if !self.ended && (past || self.engine.GetCurrentTime() >= part.to || self.engine.IsEnded().as_bool()) {
+            // Mid-seek the engine may still report the end it is leaving.
+            let file_ended = self.engine.IsEnded().as_bool() && !self.engine.IsSeeking().as_bool();
+            if !self.ended && (past || self.engine.GetCurrentTime() >= part.to || file_ended) {
                 if self.repeat {
                     self.go(part.from)?;
                     if !self.paused {
@@ -842,9 +845,8 @@ impl Player {
     /// Sends the engine to the frame at `at` on its clock; until it is there, `held`.
     fn go(&mut self, at: f64) -> windows::core::Result<()> {
         self.held = true;
-        // A little later, so rounding can't land it on the frame before.
         // SAFETY: plain Media Foundation call, on the thread that made the engine.
-        unsafe { self.engine.SetCurrentTime(at + 0.001) }
+        unsafe { self.engine.SetCurrentTime(at + LATER) }
     }
 
     pub(crate) fn set_muted(&mut self, muted: bool) {
@@ -924,7 +926,7 @@ impl Player {
     /// seek mode; `SetCurrentTimeEx` with the approximate mode would be the fast one). Not while `held`.
     pub(crate) fn seek(&self, to: f64) {
         let Some(length) = self.length.filter(|_| !self.held) else { return };
-        let from = self.part.map_or(0.0, |part| part.from);
+        let from = self.part.map_or(0.0, |part| part.from + LATER);
         // SAFETY: plain Media Foundation call, on the thread that made the engine.
         check("SetCurrentTime", unsafe { self.engine.SetCurrentTime(from + to.clamp(0.0, length)) });
     }
