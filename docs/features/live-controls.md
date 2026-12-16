@@ -1,6 +1,6 @@
 # Live output controls
 
-The logo screen, quick text, the output lock, the test pattern, identifying displays, the per-theme transition length and style, and the output layers: audience messages, the corner overlay, live captions ([listener](listener.md#captions)) and the clear groups. Output state and fades: [rendering.md](../agents/rendering.md). Keys and toolbar: [ui.md](../agents/ui.md).
+The logo screen, quick text, the output lock, the way back to the item on air and resuming after a restart, the test pattern, identifying displays, the per-theme transition length and style, and the output layers: audience messages, the corner overlay, live captions ([listener](listener.md#captions)) and the clear groups. Output state and fades: [rendering.md](../agents/rendering.md). Keys and toolbar: [ui.md](../agents/ui.md).
 
 ## Source
 
@@ -8,6 +8,7 @@ The logo screen, quick text, the output lock, the test pattern, identifying disp
 |---|---|
 | Logo, quick text, lock, test pattern, identify, their actions and toolbar buttons | [operator/controls.rs](../../src/operator/controls.rs) |
 | `Override` state, gating at each entry point, restyle with an override up | `over`, `output_locked`, `step`, `toggle_clear`, `on_key`, `restyle` in [operator/mod.rs](../../src/operator/mod.rs) |
+| Loading an item, the way back to the one on air, reopening at a slide, resuming after a restart | `load`, `back_on_air`, `Places` in [operator/place.rs](../../src/operator/place.rs); `step_target` in [operator/mod.rs](../../src/operator/mod.rs) |
 | Test pattern drawing, `Live.test_pattern`, fade length | `render_test_pattern`, `transition`, `fraction` in [output.rs](../../src/output.rs) |
 | Identify badge windows | `badge_window`, `borderless` in [output_window.rs](../../src/operator/output_window.rs) |
 | Logo theme setting | `Prefs::logo` in [library.rs](../../src/library.rs); picker in [settings/mod.rs](../../src/settings/mod.rs) |
@@ -31,7 +32,17 @@ The logo screen, quick text, the output lock, the test pattern, identifying disp
 - ⌘L / toolbar *Lock* (`ToggleLock`) flips `output_locked`; not saved. While locked the toolbar button keeps its *Lock* label, filled in the danger colour ([ui](../agents/ui.md#toolbar)).
 - `locked_out` is the gate: called at the start of every action that changes the audience's screen (next/previous, first/last, slide clicks, section keys, `+`, Esc, logo, quick text, test pattern, identify, show/hide output, picking the output display, restarting a countdown). It shows one replaceable warning and returns true.
 - Not gated: Black (`.`), unlocking, cueing, loading items, searching, editing, the stage display, a running countdown's ticks, and display loss/return (`sync_output`).
-- `restyle` leaves `Live` alone while locked, and Settings → Outputs changes wait too; unlocking calls `restyle` and `outputs_changed`, so edits made meanwhile reach the outputs then.
+- `restyle` leaves `Live` alone while locked, and Settings → Outputs changes wait too; unlocking calls `restyle` and `outputs_changed`, so edits made meanwhile (corrected words too) reach the outputs then.
+
+## Places
+
+`Operator.places` is everything the operator can come back to; `Places::default()` forgets it all. Only `stopped` is saved.
+
+- **One way in:** `load(Loaded)` puts another item in the slide pane, `unload` empties it when its song or Bible is deleted. Never set `song`, `song_item`, `chapter` and `custom` by hand for another item.
+- **`on_air`:** `load` keeps the item, its slides and the live slide when one is live; `show` drops them. Until then Previous goes back there (`step_target`, `back_on_air`), from an overshoot at an item's end or a lookup. `back_on_air` reads the song and the service item again and never touches `Live`, so nothing fades and a video plays on; a slide show has moved on, so its own slide counts. A `restyle` that rebuilds reaches the song or custom slide kept there too (`on_air_live`), so a correction saved after the overshoot still goes up.
+- **`shown`:** the slide each service item but a song showed last, by item id, recorded only while an output is open (`note_shown`). `load_item` cues it again, or the first slide once its last one was shown (`reopens_at`); `first_slide` asks the same, so NEXT agrees. `toggle_output` forgets it, so a rehearsal doesn't set where the service starts.
+- **`stopped` and `offer`:** `note_shown` also keeps the slide of the open service that went up last, songs included; a task writes it to the `resume` setting 1 s later (and at quit), never in the key's frame. Hiding the outputs empties the setting. At launch, `offer_resume` offers it in a notification and a palette row when it is from today and the item is still there; `Resume` opens the service and loads the item with that slide cued. Nothing goes live and no output opens.
+- **Going stale:** `live_item` says which service item it is, so whatever maintains that covers it (removal, Undo). What else deletes or renumbers must reach `on_air` too: a deleted song or Bible, merged songs, another service opened (no item, no resume point). Service item ids are reused: whatever deletes items calls `forget_items`, Undo gives `shown` to the new id, and a saved custom slide moves it (`same_place`).
 
 ## Transitions
 

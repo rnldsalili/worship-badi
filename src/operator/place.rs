@@ -1,0 +1,406 @@
+//! Where the operator is: loading an item, the way back to the one on air, and where each item and the service
+//! stopped.
+use super::*;
+
+actions!(operator, [Resume]);
+
+/// The slide on screen is written this long after it went up, with the ones shown meanwhile: never in a key's own frame.
+const SAVE_AFTER: Duration = Duration::from_secs(1);
+
+/// The offer to resume, so *Resume* from the palette takes it down too.
+struct ResumeOffer;
+
+/// What fills the slide pane: one of a song, a chapter, or a service or media item.
+#[derive(Default)]
+pub(super) struct Loaded {
+    pub song: Option<Song>,
+    /// `Operator.song_item`.
+    pub song_item: Option<Item>,
+    pub chapter: Option<scripture::Chapter>,
+    pub custom: Option<Item>,
+}
+
+/// The places the operator can come back to, all in memory. Its default is a fresh start.
+#[derive(Default)]
+pub(super) struct Places {
+    /// What is on air while another item, not shown yet, is loaded. None once a slide of the loaded one shows.
+    pub on_air: Option<OnAir>,
+    /// The slide each service item but a song showed last, by item id, while an output was open: it opens there again
+    /// (`reopens_at`). Forgotten when the outputs are hidden or shown, so a rehearsal doesn't set where Sunday starts.
+    pub shown: HashMap<i64, usize>,
+    /// The service item's slide that went up last while an output was open, for the next launch; forgotten when the
+    /// outputs are hidden.
+    stopped: Option<Stopped>,
+    /// `stopped` waits to be written (`save_place`).
+    saving: bool,
+    /// Where the app stopped before this launch, until *Resume* goes there.
+    pub offer: Option<Stopped>,
+}
+
+/// The `resume` setting, as JSON: a slide of a service item, and the local day it was on screen (`service::local_day`).
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+pub(super) struct Stopped {
+    day: i64,
+    service: i64,
+    item: i64,
+    slide: usize,
+}
+
+/// The item on air behind the loaded one. Which service item it is, is `Operator.live_item`.
+pub(super) struct OnAir {
+    pub item: Loaded,
+    /// Its slides as they were, and the one on screen.
+    slides: Vec<SlideItem>,
+    ix: usize,
+    /// `Operator.service_resume` and `loaded_at` while it was loaded.
+    pub resume: Option<i64>,
+    loaded_at: Option<(i64, Instant, f64)>,
+}
+
+/// An item's slides and what they share, built without loading it.
+pub(super) struct Built {
+    pub slides: Vec<SlideItem>,
+    /// As `Operator`'s fields of these names.
+    pub group: Arc<[SharedString]>,
+    pub footer: SharedString,
+    pub theme: Arc<Theme>,
+}
+
+impl Built {
+    /// Slide `ix` as the output shows it.
+    pub fn live(&self, ix: usize) -> Option<Live> {
+        let slide = self.slides.get(ix)?;
+        Some(Live {
+            text: slide.text.clone(),
+            caption: slide.caption.clone(),
+            footer: if ix == 0 { self.footer.clone() } else { "".into() },
+            footer_room: !self.footer.is_empty(),
+            group: self.group.clone(),
+            prose: slide.verses.is_some(),
+            theme: self.theme.clone(),
+            ..Live::default()
+        })
+    }
+}
+
+impl Operator {
+    /// Puts `item` in the slide pane, from its top, with nothing live or cued: every load comes here. Never changes the
+    /// output; the item on air is kept for Previous. Whoever loads a service item marks it loaded afterwards.
+    pub(super) fn load(&mut self, item: Loaded, cx: &mut Context<Self>) {
+        let was = Loaded {
+            song: std::mem::replace(&mut self.song, item.song),
+            song_item: std::mem::replace(&mut self.song_item, item.song_item),
+            chapter: std::mem::replace(&mut self.chapter, item.chapter),
+            custom: std::mem::replace(&mut self.custom, item.custom),
+        };
+        let slides = std::mem::take(&mut self.slides);
+        // Nothing shown since the load before this one: that item isn't on air, the one kept then still is.
+        if let Some(ix) = self.live_ix {
+            let (resume, loaded_at) = (self.service_resume, self.loaded_at);
+            self.places.on_air = Some(OnAir { item: was, slides, ix, resume, loaded_at });
+        }
+        self.reset_position();
+        self.build_slides(cx);
+        cx.notify();
+    }
+
+    /// The loaded item is gone from the library: nothing is loaded, and Previous has no way back to it.
+    pub(super) fn unload(&mut self, cx: &mut Context<Self>) {
+        self.live_ix = None;
+        self.load(Loaded::default(), cx);
+        self.item_title = "".into();
+        self.item_subtitle = "".into();
+    }
+
+    /// Previous before the loaded item has shown anything: loads the item on air again, at its slide, as both are now.
+    /// The output isn't touched, so a video plays on and nothing fades. Does nothing when no item is on air.
+    pub(super) fn back_on_air(&mut self, cx: &mut Context<Self>) {
+        let Some(OnAir { mut item, slides, ix, resume, loaded_at }) = self.places.on_air.take() else { return };
+        self.read_again(&mut item);
+        // Another service is open since: there it is no item.
+        let listed = self.service.iter().any(|e| Some(e.id) == self.live_item);
+        let loaded_item = self.live_item.filter(|&id| listed || id == service::REMOVED);
+        self.reset_position();
+        Loaded { song: self.song, song_item: self.song_item, chapter: self.chapter, custom: self.custom } = item;
+        (self.loaded_item, self.service_resume, self.loaded_at) = (loaded_item, resume, loaded_at);
+        if listed {
+            self.service_sel = loaded_item;
+        }
+        // A countdown taken out of the service since runs on only on the output.
+        self.countdown_end = self.live.read(cx).countdown.filter(|_| loaded_item == Some(service::REMOVED));
+        self.slides = slides;
+        self.live_ix = Some(self.slideshow_at().unwrap_or(ix));
+        self.build_slides(cx);
+        self.scroll_target = self.live_ix;
+        cx.notify();
+    }
+
+    /// The item on air behind the loaded one as it is saved now: its song, and its service item's own choices.
+    fn read_again(&self, item: &mut Loaded) {
+        if let Some(song) = &mut item.song
+            && let Some(saved) = self.full_song(song.id)
+        {
+            *song = saved;
+        }
+        let entry = self.service.iter().find(|e| Some(e.id) == self.live_item);
+        match entry.map(|e| &e.item) {
+            Some(it @ Item::Song { .. }) if item.song.is_some() => item.song_item = Some(it.clone()),
+            Some(it) if item.custom.is_some() => item.custom = Some(it.clone()),
+            _ => {}
+        }
+    }
+
+    /// The slide on air behind the loaded item, built again for a restyle. None when there is none, and for what has
+    /// no editor or keeps its look until the next slide: a passage, a countdown or media.
+    pub(super) fn on_air_live(&mut self, cx: &App) -> Option<Live> {
+        let mut on_air = self.places.on_air.take()?;
+        self.read_again(&mut on_air.item);
+        let prefs = self.prefs.read(cx);
+        let built = match &on_air.item {
+            Loaded { song: Some(song), song_item: Some(item), .. } => Some(songs::built(&item.present(song.clone()), prefs)),
+            Loaded { song: Some(song), .. } => Some(songs::built(song, prefs)),
+            Loaded { custom: Some(item @ Item::Custom { .. }), .. } => Some(service::built(item, prefs)),
+            _ => None,
+        };
+        let live = built.and_then(|built| {
+            on_air.ix = same_place(&on_air.slides, &built.slides, on_air.ix)?;
+            let live = built.live(on_air.ix);
+            on_air.slides = built.slides;
+            live
+        });
+        self.places.on_air = Some(on_air);
+        live
+    }
+
+    /// Slide `ix` of the item on screen went up: noted if that is an item of the open service.
+    pub(super) fn note_shown(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(entry) = self.service.iter().find(|e| Some(e.id) == self.live_item) else { return };
+        // A song sung again starts at its top.
+        let (item, song) = (entry.id, matches!(entry.item, Item::Song { .. }));
+        let Some(service) = self.service_id.filter(|_| self.output_in_use(cx)) else { return };
+        if !song {
+            self.places.shown.insert(item, ix);
+        }
+        self.places.stopped = Some(Stopped { day: service::local_day(), service, item, slide: ix });
+        if !std::mem::replace(&mut self.places.saving, true) {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(SAVE_AFTER).await;
+                _ = this.update(cx, |this, _| this.save_place());
+            })
+            .detach();
+        }
+    }
+
+    /// Writes the place `note_shown` left to write; also at quit.
+    pub(super) fn save_place(&mut self) {
+        if std::mem::take(&mut self.places.saving) {
+            self.write_place();
+        }
+    }
+
+    fn write_place(&self) {
+        let place = self.places.stopped.and_then(|stopped| serde_json::to_string(&stopped).ok()).unwrap_or_default();
+        if let Err(e) = self.db.set_setting("resume", &place) {
+            log::error!("where the service is wasn't saved: {e:#}");
+        }
+    }
+
+    /// The outputs are hidden or shown. Forgotten when showing too: an output window can also be closed by itself.
+    pub(super) fn forget_shown(&mut self, hidden: bool) {
+        self.places.shown.clear();
+        // Kept when showing: after a crash the outputs are often shown before *Resume* is pressed.
+        if hidden {
+            self.places.stopped = None;
+            self.write_place();
+        }
+    }
+
+    /// The service items that are `gone` were deleted: their ids can come back as other items'.
+    pub(super) fn forget_items(&mut self, gone: impl Fn(i64) -> bool) {
+        let places = &mut self.places;
+        places.shown.retain(|&id, _| !gone(id));
+        let stopped = places.stopped.take_if(|s| gone(s.item));
+        let offer = places.offer.take_if(|s| gone(s.item));
+        if stopped.or(offer).is_some() {
+            self.write_place();
+        }
+    }
+
+    /// At launch: offers to go back to the slide that was on screen when the app stopped, if that was today and its
+    /// item is still there.
+    pub(super) fn offer_resume(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let saved = self.db.setting("resume").ok().flatten().and_then(|json| serde_json::from_str::<Stopped>(&json).ok());
+        let Some(stopped) = saved.filter(|s| s.day == service::local_day()) else { return };
+        let items = self.db.service_items(stopped.service).unwrap_or_default();
+        // Numbered as the service list numbers them.
+        let Some(ix) = items.iter().filter(|it| it.item.is_presentable()).position(|it| it.id == stopped.item) else { return };
+        self.places.offer = Some(stopped);
+        let this = cx.entity().downgrade();
+        let note = t!("You were at item %{item}, slide %{slide}.", item = ix + 1, slide = stopped.slide + 1);
+        let note = Notification::info(note).id::<ResumeOffer>().autohide(false).action(move |_, _, _| {
+            let this = this.clone();
+            let resume = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                _ = this.update(cx, |this, cx| this.resume(&Resume, window, cx));
+            };
+            Button::new("resume").small().primary().label(t!("Resume")).on_click(resume)
+        });
+        // The window's notification layer isn't up while the operator is being built.
+        cx.defer_in(window, move |_, window, cx| window.push_notification(note, cx));
+    }
+
+    /// *Resume*: opens the service and the item offered, its slide cued. Shows nothing and opens no output.
+    pub(super) fn resume(&mut self, _: &Resume, window: &mut Window, cx: &mut Context<Self>) {
+        if self.places.offer.is_none() {
+            return;
+        }
+        self.unless_unsaved(window, cx, |this, window, cx| {
+            window.remove_notification::<ResumeOffer>(cx);
+            let Some(Stopped { service, item, slide, .. }) = this.places.offer.take() else { return };
+            if this.service_id != Some(service) {
+                this.reload_services(Some(service), window, cx);
+            }
+            let Some(ix) = this.service.iter().position(|e| e.id == item) else { return };
+            this.set_tab(2, window, cx);
+            this.editor = None;
+            this.load_behind_editor(ix, window, cx);
+            // It may have fewer slides by now.
+            this.cue = this.slides.len().checked_sub(1).map(|last| slide.min(last));
+            this.scroll_target = this.cue;
+        });
+    }
+
+    /// The slide service item `id` is cued at when loaded, its own slides being `first` to `last`: the one shown last,
+    /// or from the start again once it was through.
+    pub(super) fn reopens_at(&self, id: i64, first: usize, last: usize) -> usize {
+        self.places.shown.get(&id).copied().filter(|ix| (first..last).contains(ix)).unwrap_or(first)
+    }
+
+    /// Whether a slide went up and nothing was unloaded since: of the loaded item, or of the one on air behind it.
+    pub(super) fn on_screen(&self) -> bool {
+        self.live_ix.is_some() || self.places.on_air.is_some()
+    }
+}
+
+/// Where slide `ix` of `old` is in `new`, the same item built again after an edit or for other lines per slide: the
+/// slide whose words are on screen, else the one that took its place. None when `new` is empty.
+pub(super) fn same_place(old: &[SlideItem], new: &[SlideItem], ix: usize) -> Option<usize> {
+    let last = new.len().checked_sub(1)?;
+    if ix >= old.len() {
+        return Some(ix.min(last));
+    }
+    let (start, end) = unchanged_ends(old, new);
+    if let Some(at) = unchanged(old.len(), new.len(), (start, end), ix) {
+        return Some(at);
+    }
+    // In the part that changed: the same section, and in it the same slide.
+    let (was, now) = (section_runs(old), section_runs(new));
+    let r = was.iter().position(|run| run.contains(&ix))?;
+    let label = &old[ix].label;
+    let nth = was[..r].iter().filter(|run| run.end > start && old[run.start].label == *label).count();
+    let named = |run: &Range<usize>| run.end > start && run.start < new.len() - end && new[run.start].label == *label;
+    let as_many = now.get(r).filter(|_| was.len() == now.len());
+    // As many sections as before: the same one, also under a new name, unless they were put in another order.
+    let to = as_many.filter(|run| new[run.start].label == *label).or(now.iter().filter(|run| named(run)).nth(nth)).or(as_many);
+    let Some(to) = to else {
+        return Some(ix.clamp(start, (new.len() - end).max(start + 1) - 1).min(last));
+    };
+    let (a, b) = (&old[was[r].clone()], &new[to.clone()]);
+    let offset = ix - was[r].start;
+    Some(to.start + unchanged(a.len(), b.len(), unchanged_ends(a, b), offset).unwrap_or(offset.min(b.len() - 1)))
+}
+
+/// How many slides at the start and at the end say the same in `old` and `new`, none counted twice.
+fn unchanged_ends(old: &[SlideItem], new: &[SlideItem]) -> (usize, usize) {
+    let same = |(a, b): &(&SlideItem, &SlideItem)| a.text == b.text;
+    let start = old.iter().zip(new).take_while(same).count();
+    let end = old[start..].iter().rev().zip(new[start..].iter().rev()).take_while(same).count();
+    (start, end)
+}
+
+/// Where slide `ix` of `old` went among `new` slides, if it is in one of the unchanged ends.
+fn unchanged(old: usize, new: usize, (start, end): (usize, usize), ix: usize) -> Option<usize> {
+    let from_end = old - ix;
+    if ix < start { Some(ix) } else { (from_end <= end).then(|| new - from_end) }
+}
+
+/// The slides of each section in a row ([section_starts]).
+fn section_runs(slides: &[SlideItem]) -> Vec<Range<usize>> {
+    section_starts(slides).chunk_by(|a, b| a == b).map(|run| run[0]..run[0] + run.len()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SlideItem, same_place};
+
+    /// "Label: words" per slide.
+    fn slides(list: &[&str]) -> Vec<SlideItem> {
+        let slide = |s: &&str| {
+            let (label, text) = s.split_once(": ").unwrap_or(("", s));
+            SlideItem {
+                label: label.to_string().into(),
+                text: text.to_string().into(),
+                caption: "".into(),
+                verses: None,
+                chords: "".into(),
+            }
+        };
+        list.iter().map(slide).collect()
+    }
+
+    /// The words slide `ix` of `old` is on in `new`.
+    fn after(old: &[&str], new: &[&str], ix: usize) -> Option<usize> {
+        same_place(&slides(old), &slides(new), ix)
+    }
+
+    #[test]
+    fn a_corrected_slide_keeps_its_place() {
+        let old = ["V1: a", "V1: b", "C: c", "V2: d"];
+        assert_eq!(after(&old, &["V1: a", "V1: B", "C: c", "V2: d"], 1), Some(1));
+        assert_eq!(after(&old, &old, 3), Some(3));
+        // Corrected, and a verse put before it and one after it.
+        assert_eq!(after(&old, &["V0: z", "V1: a", "V1: b", "C: C", "V2: d", "V3: e"], 2), Some(3));
+        assert_eq!(after(&old, &["V0: z", "V1: a", "V1: B", "C: C", "V2: d", "V3: e"], 1), Some(2));
+        // Corrected under another name.
+        assert_eq!(after(&old, &["V1: a", "V1: b", "B: C", "V2: d"], 2), Some(2));
+    }
+
+    #[test]
+    fn a_split_verse_moves_what_follows_it() {
+        let old = ["V1: ab", "C: c", "V2: d"];
+        let new = ["V1: a", "V1: b", "C: c", "V2: d"];
+        assert_eq!([0, 1, 2].map(|ix| after(&old, &new, ix)), [Some(0), Some(2), Some(3)]);
+        // And joined again: both halves are the one slide.
+        assert_eq!([0, 1, 2, 3].map(|ix| after(&new, &old, ix)), [Some(0), Some(0), Some(1), Some(2)]);
+        // A line put in before the words on screen.
+        assert_eq!(after(&["V1: a", "V1: b", "C: c"], &["V1: a", "V1: x", "V1: b", "C: C"], 1), Some(2));
+    }
+
+    #[test]
+    fn a_repeated_chorus_gaining_a_slide_stays_the_same_chorus() {
+        let old = ["C: c", "C: c", "C: c", "V1: v"];
+        let new = ["C: c", "C: d", "C: c", "C: d", "C: c", "C: d", "V1: v"];
+        assert_eq!([0, 1, 2, 3].map(|ix| after(&old, &new, ix)), [Some(0), Some(2), Some(4), Some(6)]);
+        let first = ["C: b", "C: c", "C: b", "C: c", "C: b", "C: c", "V1: v"];
+        assert_eq!([0, 1, 2, 3].map(|ix| after(&old, &first, ix)), [Some(1), Some(3), Some(5), Some(6)]);
+    }
+
+    #[test]
+    fn a_removed_section_gives_way_to_the_next() {
+        let old = ["V1: a", "C: c", "V2: d", "C: c"];
+        assert_eq!([0, 1, 2, 3].map(|ix| after(&old, &["V1: a", "C: c", "C: c"], ix)), [Some(0), Some(1), Some(2), Some(2)]);
+        // The last one: the new last one. Nothing left: no place.
+        assert_eq!(after(&["V1: a", "V2: b"], &["V1: a"], 1), Some(0));
+        assert_eq!(after(&old, &[], 1), None);
+        // Put in another order.
+        assert_eq!(after(&old, &["V1: a", "V2: d", "C: c", "C: c"], 1), Some(2));
+    }
+
+    #[test]
+    fn unnamed_slides_keep_their_place() {
+        let old = ["a", "b", "c", "d"];
+        assert_eq!([1, 2, 3].map(|ix| after(&old, &["a", "x", "b", "c", "d"], ix)), [Some(2), Some(3), Some(4)]);
+        // Two made one, corrected.
+        assert_eq!([1, 2, 3].map(|ix| after(&old, &["a", "B C", "d"], ix)), [Some(1), Some(1), Some(2)]);
+        assert_eq!(after(&old, &["a", "B", "C", "d"], 2), Some(2));
+    }
+}
