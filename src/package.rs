@@ -57,8 +57,8 @@ struct Content {
     passages: Vec<Passage>,
     /// The media-bin files the media items show.
     media: Vec<PackedMedia>,
-    /// An item has something 0.1.0 to 0.1.2 would leave out without a word (a passage's `more`): they warn of a field
-    /// here that they don't know, never of an item's.
+    /// An item has something 0.1.0 to 0.1.2 would leave out without a word (a passage's `more`, a custom slide's
+    /// `advance`): they warn of a field here that they don't know, never of an item's.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     newer_items: bool,
 }
@@ -180,7 +180,11 @@ pub fn pack(db: &Db, id: i64) -> Result<Packed> {
                 value
             }
         };
-        content.newer_items |= matches!(&it.item, Item::Passage { more, .. } if !more.is_empty());
+        content.newer_items |= match &it.item {
+            Item::Passage { more, .. } => !more.is_empty(),
+            Item::Custom { advance, .. } => advance.is_some(),
+            _ => false,
+        };
         if let (&Item::Passage { bible_id, second_bible_id, .. }, Some(r)) = (&it.item, it.item.reference())
             && let Some((_, translation)) = bibles.iter().find(|b| b.0 == bible_id)
         {
@@ -1002,6 +1006,12 @@ mod tests {
         // Said at the top, where older versions look for what they don't know, and only then.
         assert!(package.content.newer_items && !package.newer);
         assert_eq!(serde_json::to_value(Content::default()).unwrap().get("newer_items"), None);
+        for advance in [None, Some(8)] {
+            let notices = Item::Custom { title: "".into(), text: "One\n\nTwo".into(), theme_id: None, advance };
+            let service = a.create_service("Notices").unwrap();
+            a.save_service_items(service, &[ServiceItem::new(notices)]).unwrap();
+            assert_eq!(round_trip(&a, service).content.newer_items, advance.is_some());
+        }
 
         let b = Db::open_in_memory().unwrap();
         b.import_bible(&bible("ADB")).unwrap();

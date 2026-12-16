@@ -431,7 +431,7 @@ PRAGMA user_version = 2;
 /// - `songs.changed`: when the song's text was last saved, in unix seconds (0 = before this version).
 /// - `songs.track_id`: the `media` audio file that starts with the song (NULL = none).
 /// - `bibles.copyright`: the publisher's licence line, shown with the translation.
-/// - `media.volume` (1 = as recorded), and `start_ms` / `end_ms`, the part that plays (0 = the file's own start / end).
+/// - `media.volume` (1 = as recorded).
 /// - `deleted_songs`: songs deleted in the last 30 days, each a `Song` (and its `changed`) as JSON under the id it had, so a restored
 ///   song's service items and usage fit again. Its highest `song_id` is also the mark `NEXT_SONG_ID` counts on from:
 ///   a row with the data `{}` holds only an id, as the one added here does for songs deleted before this version,
@@ -443,8 +443,6 @@ ALTER TABLE songs ADD COLUMN track_id INTEGER;
 ALTER TABLE bibles ADD COLUMN copyright TEXT NOT NULL DEFAULT '';
 ALTER TABLE verses ADD COLUMN last INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE media ADD COLUMN volume REAL NOT NULL DEFAULT 1;
-ALTER TABLE media ADD COLUMN start_ms INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE media ADD COLUMN end_ms INTEGER NOT NULL DEFAULT 0;
 CREATE TABLE deleted_songs (
     id INTEGER PRIMARY KEY,
     song_id INTEGER NOT NULL,
