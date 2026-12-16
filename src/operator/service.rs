@@ -214,6 +214,9 @@ impl Operator {
             items.iter().filter_map(|it| if let Item::Song { song_id, .. } = it.item { Some(song_id) } else { None }).collect();
         let songs = self.db.songs(&ids).inspect_err(|e| log::error!("{e:#}")).unwrap_or_default();
         self.service = items.into_iter().map(|it| self.entry(it, &songs)).collect();
+        for e in &self.service {
+            self.places.item_changed(e.id, &e.item);
+        }
         self.reset_service_rows();
         cx.notify();
     }
@@ -530,7 +533,9 @@ impl Operator {
     fn edit_note(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
         let Some(note) = self.service.iter().find(|e| e.id == id).map(|e| e.note.clone()) else { return };
         let labels = (tk!("Note"), tk!("e.g. Key of G, skip verse 2"), tk!("Save"));
-        self.ask_text(labels, note, move |this, note, window, cx| this.update_item(id, |it| it.note = note, window, cx), window, cx);
+        self.ask_text(labels, note, move |this, note, window, cx| {
+            this.update_item(id, |it| it.note = note, window, cx);
+        }, window, cx);
     }
 
     /// Header in the + menu: names it, then adds it after the selected item.
@@ -556,13 +561,23 @@ impl Operator {
         }, window, cx);
     }
 
-    /// Changes item `id` of the open service in place and saves the service.
-    pub(super) fn update_item(&mut self, id: i64, change: impl FnOnce(&mut ServiceItem), window: &mut Window, cx: &mut Context<Self>) {
+    /// Changes item `id` in place and saves it, also when another service than the one it is in is open. Some(false)
+    /// when no service holds it (any more), None when saving failed.
+    pub(super) fn update_item(&mut self, id: i64, change: impl FnOnce(&mut ServiceItem), window: &mut Window, cx: &mut Context<Self>) -> Option<bool> {
         let mut items = self.service_items();
-        if let Some(it) = items.iter_mut().find(|it| it.id == id) {
-            change(it);
-            self.save_service(items, window, cx);
-        }
+        let Some(it) = items.iter_mut().find(|it| it.id == id) else {
+            let mut changed = None;
+            let saved = self.db.change_item(id, |it| {
+                change(it);
+                changed = Some(it.item.clone());
+            });
+            if let Some(item) = &changed {
+                self.places.item_changed(id, item);
+            }
+            return self.report(saved, window, cx);
+        };
+        change(it);
+        self.save_service(items, window, cx).map(|_| true)
     }
 
     fn confirm_delete_service(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -622,13 +637,15 @@ impl Operator {
     }
 
     /// "Add to service" in the slide header: the loaded song, passage or media, which then counts
-    /// as loaded from the service. Also puts it back once it was taken out.
+    /// as loaded from the service. Also puts it back once it was taken out. An item of another service stays that
+    /// one's, with its place in it: the open service gets a copy.
     pub(super) fn add_loaded(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Taken out of the service and put back: with its choices.
         let Some(item) = self.loaded_as_item().filter(|it| !matches!(it, Item::Custom { .. } | Item::Countdown { .. })) else {
             return;
         };
-        if let Some(id) = self.add_to_service(item, window, cx) {
+        let elsewhere = self.loaded_item.is_some_and(|id| self.report(self.db.holds_item(id), window, cx) != Some(false));
+        if let Some(id) = self.add_to_service(item, window, cx).filter(|_| !elsewhere) {
             self.loaded_item = Some(id);
             self.service_resume = Some(id);
             // A live slide belongs to the loaded item.
@@ -992,10 +1009,17 @@ impl Operator {
         self.countdowns.remove(&id);
         // Also with the time it had before a new length was saved.
         if self.live_item == Some(id) && self.live.read(cx).countdown.is_some() {
-            self.show(self.live_ix.unwrap_or(0), cx);
-        } else {
-            cx.notify();
+            return self.show(self.live_ix.unwrap_or(0), cx);
         }
+        // The logo covers it: it runs from now, and is what comes back.
+        if self.live_item == Some(id) && self.logo_countdown().is_some() {
+            self.start_countdown();
+            let end = self.countdown();
+            if let Some(under) = self.logo_countdown() {
+                *under = end;
+            }
+        }
+        cx.notify();
     }
 
     /// Rewrites the countdown's digits on the output each second until 0:00, or until something
@@ -1135,15 +1159,14 @@ impl Operator {
             return;
         }
         let (edited, item, original, note) = (ed.id, ed.value(cx), ed.original.clone(), ed.note(cx));
-        // A new item, or one taken out of the open service, is added.
-        let saved = if self.ix_of(Some(edited)).is_none() {
-            self.add_item(ServiceItem { note, ..ServiceItem::new(item.clone()) }, window, cx)
-        } else {
-            let mut items = self.service_items();
-            items.iter_mut().filter(|it| it.id == edited).for_each(|it| (it.item, it.note) = (item.clone(), note.clone()));
-            self.save_service(items, window, cx).map(|_| edited)
+        let saved = self.update_item(edited, |it| (it.item, it.note) = (item.clone(), note.clone()), window, cx);
+        let id = match saved {
+            Some(true) => Some(edited),
+            // A new item, or one taken out of its service, is added to the open one.
+            Some(false) => self.add_item(ServiceItem { note, ..ServiceItem::new(item.clone()) }, window, cx),
+            None => None,
         };
-        let Some(id) = saved else { return };
+        let Some(id) = id else { return };
         self.item_editor = None;
         // Added back with a new id (Undo may still bring the one taken out): it is the loaded item or the one on screen
         // if that one was.
@@ -1192,9 +1215,8 @@ impl Operator {
             if self.live_item == Some(id) && matches!(item, Item::Custom { .. }) {
                 self.restyle(cx);
             }
-            self.service_sel = Some(id);
             if let Some(ix) = ix {
-                self.service_reveal = Some(ix);
+                (self.service_sel, self.service_reveal) = (Some(id), Some(ix));
             }
         } else if let Some(ix) = ix {
             self.load_entry(ix, window, cx);

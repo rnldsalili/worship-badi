@@ -38,6 +38,14 @@ impl Chapter {
                 Some(part) => part.2 = last,
                 None => self.reference.verse_end = Some(last),
             }
+            // The parts before the last end inside their chapters too (`u32::MAX`: at its end, whatever that is).
+            let end = |chapter: u32, end: u32| {
+                let verses = self.verses.iter().filter(|v| v.chapter == chapter && v.verse <= end);
+                verses.map(|v| v.last).max().filter(|_| end != u32::MAX).map_or(end, |last| end.min(last))
+            };
+            self.reference.verse_end = self.reference.verse_end.map(|last| end(self.reference.chapter, last));
+            let more = self.reference.more.iter().map(|&(chapter, first, last)| (chapter, first, end(chapter, last))).collect();
+            self.reference.more = more;
         }
         self.merged = merged;
     }
@@ -361,8 +369,7 @@ impl Operator {
             ch.second = verses;
         }
         self.live_waits |= self.live_ix.is_some();
-        let passage = |id| self.service.iter().any(|e| e.id == id && matches!(e.item, Item::Passage { .. }));
-        if let Some(id) = self.loaded_item.filter(|&id| passage(id)) {
+        if let Some(id) = self.loaded_item {
             self.update_item(id, |it| {
                 if let Item::Passage { second_bible_id, .. } = &mut it.item {
                     *second_bible_id = second;

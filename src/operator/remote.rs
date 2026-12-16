@@ -200,9 +200,12 @@ impl Operator {
             }
             Remove { id, version } => {
                 let ix = self.phone_entry(id, version)?;
-                let selected = self.service_sel.filter(|&selected| selected != id);
+                // The computer's selection stays, none included: its own Remove must not take the next row along.
+                let selected = self.service_sel;
                 let undo = self.remove_at(ix, tk!("A phone removed \"%{name}\""), window, cx).ok_or(Refusal::NotFound)?;
-                self.service_sel = selected.or(self.service_sel);
+                if selected != Some(id) {
+                    self.service_sel = selected;
+                }
                 self.remote.removals += 1;
                 let removal = self.remote.removals;
                 self.remote.undos.push((removal, undo));
@@ -219,7 +222,7 @@ impl Operator {
                 if !self.undo_removal(&undo, window, cx) {
                     return Err(Refusal::NotFound);
                 }
-                self.service_sel = selected.or(self.service_sel);
+                self.service_sel = selected;
             }
             // ---- Bible and Songs tabs
             // Here only for a library without a file (tests): else the server's thread answers them itself.

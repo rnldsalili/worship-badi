@@ -1789,6 +1789,24 @@ impl Db {
         tx.commit()?;
         Ok(ids)
     }
+
+    /// Whether service item `id` is in any service.
+    pub fn holds_item(&self, id: i64) -> Result<bool> {
+        Ok(self.conn.query_row("SELECT EXISTS (SELECT 1 FROM service_items WHERE id = ?1)", [id], |r| r.get(0))?)
+    }
+
+    /// Changes service item `id` in whichever service holds it. False when none does.
+    pub fn change_item(&self, id: i64, change: impl FnOnce(&mut ServiceItem)) -> Result<bool> {
+        let data = "SELECT data FROM service_items WHERE id = ?1";
+        let data: Option<String> = self.conn.query_row(data, [id], |r| r.get(0)).optional()?;
+        let Some(data) = data else { return Ok(false) };
+        // Of an unknown kind: nothing here can change it.
+        let Ok(mut item) = serde_json::from_str::<ServiceItem>(&data) else { return Ok(true) };
+        change(&mut item);
+        let data = serde_json::to_string(&item)?;
+        self.conn.execute("UPDATE service_items SET data = ?1 WHERE id = ?2", params![data, id])?;
+        Ok(true)
+    }
 }
 
 /// What `Db::merge_songs` did, or would do: service items repointed, usage days moved, named

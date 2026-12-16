@@ -125,6 +125,14 @@ impl Operator {
         }
     }
 
+    /// The QA channel's `header/<add or restart>`: that button of the slide header.
+    pub fn qa_header(&mut self, restart: bool, window: &mut Window, cx: &mut Context<Self>) {
+        match restart {
+            true => self.restart_countdown(cx),
+            false => self.add_loaded(window, cx),
+        }
+    }
+
     /// The QA channel's `service/<name>`: that service in the services menu.
     pub fn qa_service(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(id) = self.services.iter().find(|s| s.1 == name).map(|s| s.0) {
