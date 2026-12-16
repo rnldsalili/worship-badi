@@ -7,8 +7,8 @@
 
 **Worship Badi puts song lyrics and Bible verses on the projector during a church service.**
 
-It is a free app for macOS (Windows and Linux are in progress), made for volunteers: you find a song or a
-verse, press a key, and the room sees it. It works without the internet, needs no account and
+It is a free, cross-platform app for **macOS, Windows and Linux**, made for volunteers: you find a song
+or a verse, press a key, and the room sees it. It works without the internet, needs no account and
 never connects to the internet. Built with Rust and [GPUI](https://gpui-kit.com).
 
 ![The Worship Badi window during the song Amazing Grace: the service order on the left, the song's slides in the middle with verse 2 marked Live, and the live and next slides on the right.](site/public/img/operator-service-1280.f9f00f3c.webp)
@@ -41,7 +41,7 @@ never connects to the internet. Built with Rust and [GPUI](https://gpui-kit.com)
 - **Several screens**: the audience output, a stage display for the band, extra outputs for a
   lobby TV or a livestream (lower third, green screen).
 - **Sermon Listener**: hears the Bible references the preacher says and queues them for you.
-  It can also show live captions.
+  It can also show live captions. Mac only.
 - **Live controls**: clear, black, logo, lock, quick text and messages to the audience.
 - **Imports** from ProPresenter, EasyWorship, OpenLP, FreeShow, SongSelect, OpenLyrics, ChordPro,
   PowerPoint and Word.
@@ -50,9 +50,12 @@ Worship Badi comes with no songs and no Bible text. You bring your own.
 
 ## Install
 
+Download the file for your system from the
+[latest release](https://github.com/rnldsalili/worship-badi/releases/latest).
+
 ### Mac
 
-1. Open `Worship Badi <version>.dmg`.
+1. Open `Worship-Badi-<version>-macos-universal.dmg`.
 2. Drag *Worship Badi* to *Applications*.
 
 It needs macOS 12 or later.
@@ -64,9 +67,24 @@ Open Anyway*.
 **To update:** quit the app and replace it in *Applications* with the new one. Your library and
 logs stay where they are. There is no auto-update, so nothing can interrupt a live service.
 
+### Windows
+
+1. Download `Worship-Badi-<version>-x64-setup.exe` and open it. If the browser holds the file back,
+   choose *Keep*.
+2. Windows shows *Windows protected your PC*, because the app isn't signed. Click *More info*, then
+   *Run anyway*. This comes back with every new version.
+3. Follow the installer. It needs no administrator password.
+
+It needs 64-bit Windows 10 or later. A PC with *Smart App Control* on may refuse unsigned apps.
+
+**To update,** run the new installer over the old version. Updating or uninstalling never removes your
+library, media, backups or logs in `%LOCALAPPDATA%\worship-badi`.
+
 ### Linux
 
-Each release has two kinds of package, for 64-bit PCs (x86_64) and ARM computers (arm64):
+No release has Linux packages yet (0.1.2 has none). Until one does,
+[build it from source](#run-from-source). There will be two kinds, for 64-bit PCs (x86_64) and ARM
+computers (arm64):
 
 - **Debian 12, Ubuntu 22.04, Linux Mint 21, LMDE 6 or later:** open
   `Worship-Badi-<version>-amd64.deb` (or `-arm64.deb`) with your software installer, or run
@@ -80,8 +98,7 @@ Each release has two kinds of package, for 64-bit PCs (x86_64) and ARM computers
 
 Both add Worship Badi to your app menu and make `worshipbadi://` links open it. **To update,**
 install the new package the same way. Removing the app never removes your library, media,
-backups or logs in `~/.local/share/worship-badi/`. The Sermon Listener and live captions need a
-Mac.
+backups or logs in `~/.local/share/worship-badi/`.
 
 ## Your first service
 
@@ -94,6 +111,9 @@ Three words you will see everywhere:
 | **Live** | What the audience sees right now. |
 
 Nothing goes live on its own. You always press a key or click a slide.
+
+This guide writes keys the Mac way. On Windows and Linux, ⌘ is Ctrl, ⌥ is Alt and ⇧ is Shift, so ⌘⇧O
+is Ctrl+Shift+O.
 
 1. **Add your songs.** Open *Songs* (⌘1) and press ⌘N to type one, or bring in the ones you
    already have with *Settings → Library → Import…* ([formats](#import-songs)).
@@ -412,7 +432,7 @@ and the app carries on.
 
 ### Drag and drop
 
-Drop files from Finder onto the window to import them.
+Drop files from Finder, File Explorer or your file manager onto the window to import them.
 
 | You drop | What happens |
 | --- | --- |
@@ -452,7 +472,8 @@ Press ⌘P, or choose *Print…* in the services menu. You can print:
 Pick A4 or US Letter (the default follows your region), margins, text size, one or two columns
 for lyrics, and whether each song starts a page. Your choices are remembered.
 
-*Open in Preview* opens the PDF in Preview, where you print it. *Save PDF…* saves it.
+*Open in Preview* (*Open in PDF viewer* on Windows and Linux) opens the PDF there, where you print
+it. *Save PDF…* saves it.
 
 ### Slides and themes
 
@@ -579,7 +600,7 @@ black: drag it onto the projector and click *Fill screen* again. On X11 the app 
 a projector unplugged, so none of this happens there.
 
 Picking another display meanwhile opens the output there. A change of resolution, or waking the
-Mac, refits the output to its display. Any other output whose display disconnects closes and
+computer, refits the output to its display. Any other output whose display disconnects closes and
 comes back when that display does, without turning anything black.
 
 ### More outputs
@@ -625,8 +646,8 @@ To put lyrics over your camera picture in OBS:
 1. In *Settings → Outputs*, add an output with *Window, for screen capture* and a look such as
    *Lower third on green*.
 2. Turn on the outputs (⌘⇧O).
-3. In OBS, add a *macOS Screen Capture* (or *Window Capture*) source and pick the Worship Badi
-   window with the output's name.
+3. In OBS, add a *Window Capture* source (on a Mac, *macOS Screen Capture* works too) and pick the
+   Worship Badi window with the output's name.
 4. Add a *Chroma Key* filter to it, with the key colour type set to the look's colour (Green by
    default).
 5. Put it above your camera source.
@@ -636,7 +657,7 @@ the capture. If OBS shows them black instead, use a chroma-key look.
 
 Keep the window at the size you want to capture, and not fully covered (macOS pauses drawing a
 window nobody can see). Worship Badi sends nothing over the network for this: OBS reads the
-window from macOS.
+window from your computer.
 
 ### Stage display
 
@@ -710,8 +731,8 @@ audience never sees it.
 A TV, tablet or phone can show the stage display in its web browser, with no cable and nothing
 to install. It shows the same layout, slides, timers and message as the stage display.
 
-1. Open *Connect a phone or screen* from the app menu, ⌘K, or *Settings → Remote*, and click
-   *Turn on*.
+1. Open *Connect a phone or screen* from ⌘K or *Settings → Remote* (on a Mac, also the app menu),
+   and click *Turn on*.
 2. On the device, scan the code with its camera, or type the address shown (for example
    `192.168.1.20`) into its browser. On a Mac, `name.local` works too and keeps working when the
    address changes.
@@ -732,7 +753,7 @@ to install. It shows the same layout, slides, timers and message as the stage di
 A phone can run the slides from anywhere in the room: a volunteer at the back, the worship leader
 on stage. It uses the phone's web browser; there is nothing to install.
 
-1. Open *Connect a phone or screen* (app menu, ⌘K or *Settings → Remote*) and click *Turn on*.
+1. Open *Connect a phone or screen* (⌘K or *Settings → Remote*) and click *Turn on*.
 2. Scan the **Phone remote** code with the phone's camera and open the link. That's all: the
    phone is signed in and remembers it, also after the computer restarts.
 3. Without the code, open the address shown with `/remote` after it (for example
@@ -782,7 +803,8 @@ on stage. It uses the phone's web browser; there is nothing to install.
 
 ### Sermon Listener
 
-The Sermon Listener hears the Bible references the preacher says and lists them for you.
+The Sermon Listener hears the Bible references the preacher says and lists them for you. It needs a
+Mac: on Windows and Linux the app hides it, and [Captions](#captions) too.
 
 **Turn it on** with ⌘⇧L, or *Listen* in the toolbar (it works while typing too). *Listen* turns
 red while it is on, and its tooltip names the language. Press ⌘⇧L or click it to stop. It is off
@@ -810,7 +832,7 @@ The same reference heard again within two minutes stays one row. *Clear queue* e
 
 ### Captions
 
-Captions show what the preacher says, as they say it. The last lines appear on the output and
+Captions (Mac only) show what the preacher says, as they say it. The last lines appear on the output and
 in the *LIVE* preview, with older words scrolling off the top.
 
 **Turn them on** with ⌘⇧C, the *Captions* switch in the *Listen* tab, ⌘K, or
@@ -837,7 +859,7 @@ Open Settings with ⌘, or the gear. Changes show on the output straight away.
 | --- | --- |
 | *General* | Light or dark appearance, the interface language, lines per song slide, CCLI licence number. |
 | *Outputs* | Outputs and looks, the logo theme, the corner overlay's image, corner, size, margin and opacity. |
-| *Sermon Listener* | Its language, and how captions look. |
+| *Sermon Listener* | Its language, and how captions look (Mac only). |
 | *Library* | The library's files and backups, the song usage report. |
 | *Remote* | Letting phones and screens connect ([Wireless stage display](#wireless-stage-display), [Phone remote](#phone-remote)), the PIN for phones, and the port. |
 | *Themes* | The theme editor. |
@@ -916,7 +938,7 @@ using it.
 - *Back up…* saves songs, Bibles, themes, settings and backgrounds in one `.zip` file.
 - *Restore…* checks a backup, then replaces the library with it and restarts. The library it
   replaces is kept in a `before-restore-…` folder next to `library.db`. Backups from a newer
-  version of Worship Badi are refused. Theme backgrounds come back too, even on another Mac.
+  version of Worship Badi are refused. Theme backgrounds come back too, even on another computer.
 - *Automatic backups* (off until you turn it on) saves a backup once a day into a folder you
   choose, when the app starts or while it stays open. Files are named
   `Worship Badi backup <date time>.zip` and hold the library; backgrounds and media files are
@@ -942,11 +964,12 @@ CCLI report.
 
 ## Keys
 
-*Help → Keyboard Shortcuts* (⌘/) lists every key in the app, grouped, with a search field.
+⌘/ (on a Mac, also *Help → Keyboard Shortcuts*) lists every key in the app, grouped, with a search
+field.
 
 - Keys with ⌘, and PgUp/PgDn (clickers send them), work while you type in a field. The others
   work only while nothing is being typed.
-- On Windows (and later Linux) every ⌘ key is Ctrl and ⌥ is Alt (⌘⇧O is Ctrl+Shift+O), and the
+- On Windows and Linux every ⌘ key is Ctrl and ⌥ is Alt (⌘⇧O is Ctrl+Shift+O), and the
   app shows keys that way. There is no Ctrl+Q: close the window or press Alt+F4. Keys for
   features that system lacks, such as the Sermon Listener, are absent.
 
@@ -983,18 +1006,18 @@ CCLI report.
 | ⌘N / ⌘S | new song / save the song |
 | ⌘, | Settings; ⌘W closes it |
 | ⌘/ | keyboard shortcuts |
-| ⌘Q | quit |
+| ⌘Q | quit (Mac) |
 
 ## Command URLs
 
-The app answers `worshipbadi://` links, so a Stream Deck, a macOS Shortcut or a script can
+The app answers `worshipbadi://` links, so a Stream Deck, a script or a macOS Shortcut can
 drive it.
 
 | From | How |
 | --- | --- |
 | Stream Deck | A *Website* action with the URL. Untick *GET request in background* if your version shows it. |
-| Shortcuts | An *Open URLs* action. |
-| Terminal | `open worshipbadi://next` (on Windows, `start worshipbadi://next`). |
+| Shortcuts (Mac) | An *Open URLs* action. |
+| Terminal | Mac: `open worshipbadi://next`. Windows: `start worshipbadi://next`. Linux: `xdg-open worshipbadi://next`. |
 
 | URL | Does |
 | --- | --- |
@@ -1022,11 +1045,18 @@ installer, or a Linux package. `cargo run` does not receive clicked links, but t
 
 Worship Badi never connects to the internet. Its only network use is optional: with *Let phones and
 screens connect* on (off until you turn it on), devices on your own Wi-Fi can open the stage display,
-and a phone with the PIN can run the slides; the app only answers them. The Sermon Listener recognizes speech on this Mac and keeps no audio or text.
+and a phone with the PIN can run the slides; the app only answers them. The Sermon Listener
+(Mac only) recognizes speech on the Mac itself and keeps no audio or text.
 
-Your library lives in `~/Library/Application Support/worship-badi/library.db` (on Windows in
-`%LOCALAPPDATA%\worship-badi`, on Linux in `~/.local/share/worship-badi`). Next to it are
-two logs: crashes are written to `crash.log` and errors to `errors.log`. Attach them to a
+Your library, `library.db`, lives in:
+
+| System | Folder |
+| --- | --- |
+| macOS | `~/Library/Application Support/worship-badi` |
+| Windows | `%LOCALAPPDATA%\worship-badi` |
+| Linux | `~/.local/share/worship-badi` |
+
+Next to it are two logs: crashes are written to `crash.log` and errors to `errors.log`. Attach them to a
 bug report if you like. A log over 1 MB is renamed to `.log.old` at the next launch.
 
 ## For developers
@@ -1038,11 +1068,21 @@ cargo run --release
 ```
 
 - The Rust toolchain is pinned in `rust-toolchain.toml` (rustup installs it on first build).
-- The Sermon Listener needs the built app (below): macOS gives microphone and speech permission
-  only to an app bundle.
+- **macOS:** the Sermon Listener needs the built app (below), since macOS gives microphone and speech
+  permission only to an app bundle.
+- **Windows** needs the Visual Studio 2022 Build Tools with *Desktop development with C++*
+  ([details](docs/agents/development.md#building-on-windows)).
+- **Linux** needs a C compiler, `pkg-config` and a few development packages; to run, a Vulkan driver,
+  GStreamer for video and audio, and Poppler's tools for PDF slides
+  ([package names](docs/agents/development.md#building-on-linux)).
 - Set `WORSHIP_BADI_DB=/path/to.db` to use another library file.
 
 ### Build a release
+
+Pushing a `v<version>` tag builds the packages for all three systems on GitHub Actions. The version
+comes from `Cargo.toml`. Details: [docs/release.md](docs/release.md).
+
+#### macOS
 
 ```sh
 scripts/bundle.sh               # this Mac's architecture
@@ -1050,7 +1090,7 @@ scripts/bundle.sh --universal   # Apple silicon and Intel (adds the Rust targets
 ```
 
 This writes `target/bundle/Worship Badi.app` and `target/bundle/Worship Badi <version>.dmg`,
-using only the Xcode command-line tools and rustup. The version comes from `Cargo.toml`.
+using only the Xcode command-line tools and rustup.
 
 Optional environment variables:
 
@@ -1061,15 +1101,20 @@ Optional environment variables:
 | `BUNDLE_ID` | Default `org.worshipbadi.WorshipBadi`. |
 | `BUILD_NUMBER` | Default: the version. |
 
-**Icon.** The icon is `assets/icon/icon.svg`. After changing it, render `icon.png` (1024×1024)
+#### Windows
+
+The tag builds a per-user installer (no admin prompt). It can only be built on Windows
+([steps](docs/release.md#windows)).
+
+#### Linux
+
+`scripts/linux/package.sh` builds the `.deb` and the `.tar.gz` for this machine's architecture in
+`target/linux/` (needs `dpkg-dev`); the tag builds both architectures ([steps](docs/release.md#linux)).
+
+#### Icon
+
+The icon is `assets/icon/icon.svg`. After changing it, render `icon.png` (1024×1024)
 and run `scripts/make-icon.sh` to rebuild the checked-in `AppIcon.icns`, `app.ico` and Linux icons.
-
-**Windows (in progress).** Pushing a `v<version>` tag builds a per-user installer (no admin
-prompt) on GitHub Actions. See [docs/release.md](docs/release.md#windows).
-
-**Linux (in progress).** `scripts/linux/package.sh` builds the `.deb` and the `.tar.gz` for this
-machine's architecture in `target/linux/` (needs `dpkg-dev`); the tag builds both architectures
-on GitHub Actions. See [docs/release.md](docs/release.md#linux).
 
 ## License
 
