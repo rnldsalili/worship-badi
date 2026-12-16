@@ -395,8 +395,9 @@ fn main() {
     // A first frame arrives and copies, opaque and not black, at the sizes it is drawn.
     let mut player = Player::open_here(&clip, true).unwrap();
     let opened = Instant::now();
-    run(&mut player, Duration::from_secs(5), |p| p.frames == 0).unwrap();
-    assert!(player.frames > 0, "no frame within 5 s");
+    // The first video of a Windows session loads the decoder and Direct3D: over 5 s on a slow CI machine.
+    run(&mut player, Duration::from_secs(30), |p| p.frames == 0).unwrap();
+    assert!(player.frames > 0, "no frame within 30 s");
     println!("video: first frame after {:?}", opened.elapsed());
     for size in [(320, 180), (160, 90)] {
         let pixels = copy(&player, size).unwrap();
