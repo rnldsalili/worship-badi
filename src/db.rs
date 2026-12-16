@@ -231,7 +231,7 @@ pub struct Db {
 
 /// The `user_version` this version leaves a library at: 1, plus one per migration. A library at a
 /// higher one was saved by a newer version and is refused (`NewerLibrary`).
-pub const SCHEMA_VERSION: i32 = 2;
+pub const SCHEMA_VERSION: i32 = 3;
 
 /// The library's schema is newer than `SCHEMA_VERSION`: opening it is refused before anything is written.
 #[derive(Debug)]
@@ -385,8 +385,32 @@ CREATE INDEX songs_by_title ON songs (title COLLATE NOCASE, id, author, key, tag
 PRAGMA user_version = 2;
 ";
 
+/// Columns and a table for the features after it; nothing already stored changes.
+/// - `songs.changed`: when the song's text was last saved, in unix seconds (0 = before this version).
+/// - `songs.track_id`: the `media` audio file that starts with the song (NULL = none).
+/// - `bibles.copyright`: the publisher's licence line, shown with the translation.
+/// - `media.volume` (1 = as recorded), and `start_ms` / `end_ms`, the part that plays (0 = the file's own start / end).
+/// - `deleted_songs`: songs deleted in the last 30 days, each a `Song` as JSON under the id it had, so a restored
+///   song's service items and usage fit again.
+const MIGRATE_V3: &str = "
+ALTER TABLE songs ADD COLUMN changed INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE songs ADD COLUMN track_id INTEGER;
+ALTER TABLE bibles ADD COLUMN copyright TEXT NOT NULL DEFAULT '';
+ALTER TABLE media ADD COLUMN volume REAL NOT NULL DEFAULT 1;
+ALTER TABLE media ADD COLUMN start_ms INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE media ADD COLUMN end_ms INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE deleted_songs (
+    id INTEGER PRIMARY KEY,
+    song_id INTEGER NOT NULL,
+    day TEXT NOT NULL,
+    data TEXT NOT NULL
+);
+CREATE INDEX deleted_songs_song ON deleted_songs (song_id);
+PRAGMA user_version = 3;
+";
+
 /// The migrations after `SCHEMA_V1`, in order: (the `user_version` each leaves, its SQL).
-const MIGRATIONS: [(i32, &str); 1] = [(2, MIGRATE_V2)];
+const MIGRATIONS: [(i32, &str); 2] = [(2, MIGRATE_V2), (3, MIGRATE_V3)];
 
 /// A verse's `verses_fts` rowid, from a `verses` row: its Bible in the top 33 bits, then 10 bits each for book,
 /// chapter and verse, so one Bible's rows are one rowid range (`verse_rowids`) in Bible order. Not wider: FTS5 finds
@@ -669,6 +693,31 @@ impl Db {
         }
         let media = path.parent().unwrap_or(Path::new("")).join("media");
         Ok(Db { conn, media, song_writes: Default::default() })
+    }
+
+    /// Songs added to a library left at an earlier version (`open_at_version`), in the first release's columns:
+    /// `save_song` and `add_songs` write this version's. Returns their ids. For tests of the migrations.
+    #[cfg(test)]
+    pub(crate) fn add_songs_v1(&self, songs: &[Song]) -> Result<Vec<i64>> {
+        let tx = write_tx(&self.conn)?;
+        let mut ids = vec![];
+        for s in songs {
+            tx.prepare_cached(
+                "INSERT INTO songs (title, author, lyrics, arrangement, copyright, ccli, theme_id, key, tempo, tags,
+                 songbook, songbook_number, alt_title, notes, max_lines, translation)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+            )?
+            .execute(params![
+                s.title.trim(), s.author, s.lyrics, s.arrangement, s.copyright, s.ccli, s.theme_id, s.key, s.tempo, s.tags,
+                s.songbook, s.songbook_number, s.alt_title, s.notes, s.max_lines, s.translation
+            ])?;
+            let id = tx.last_insert_rowid();
+            index_song(&tx, id, Some(s), true)?;
+            self.write_arrangements(id, &s.arrangements)?;
+            ids.push(id);
+        }
+        tx.commit()?;
+        Ok(ids)
     }
 
     #[cfg(test)]
@@ -2761,7 +2810,7 @@ mod tests {
         for (to, sql) in MIGRATIONS {
             let path = dir.join(format!("v{}.db", to - 1));
             let db = Db::open_at_version(&path, to - 1)?;
-            db.save_song(&song("Amazing Grace", "how sweet the sound"))?;
+            db.add_songs_v1(&[song("Amazing Grace", "how sweet the sound")])?;
             let before = schema(&db)?;
             assert!(migrate(&db.conn, to, &format!("{sql}\nSELECT no_such_function();")).is_err());
             assert_eq!(schema(&db)?, before, "migration {to}");
@@ -2790,7 +2839,7 @@ mod tests {
         let dir = crate::package::TempDir::new("db-test-leftover-index-row")?;
         let path = dir.join("library.db");
         let old = Db::open_at_version(&path, 1)?;
-        let id = old.save_song(&song("Amazing Grace", "how sweet the sound"))?;
+        let id = old.add_songs_v1(&[song("Amazing Grace", "how sweet the sound")])?[0];
         old.conn.execute("INSERT INTO songs_fts (rowid, title, lyrics) VALUES (?1, 'Ghost', 'phantom words')", [id + 1])?;
         drop(old);
         let db = Db::open(&path)?;
@@ -2807,7 +2856,7 @@ mod tests {
         use crate::backup::{Snapshot, apply_staged, unpack};
         let dir = crate::package::TempDir::new("db-test-old-backup")?;
         let old = Db::open_at_version(&dir.join("old/library.db"), 1)?;
-        let id = old.save_song(&song("Old Hymn", "[G]grace upon grace"))?;
+        let id = old.add_songs_v1(&[song("Old Hymn", "[G]grace upon grace")])?[0];
         let service = old.create_service("Sunday")?;
         old.save_service_items(service, &[ServiceItem::new(Item::song(id, "Old Hymn".into()))])?;
         let zip = dir.join("backup.zip");

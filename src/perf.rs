@@ -548,7 +548,7 @@ fn perf_migrate() {
         rusqlite::Connection::open(&old).unwrap().execute("VACUUM INTO ?1", [path.to_str().unwrap()]).unwrap();
     };
     let db = Db::open_at_version(&old, 1).unwrap();
-    db.add_songs(&SONGS).unwrap();
+    db.add_songs_v1(&SONGS).unwrap();
     import_bible_before_v2(&db, &BIBLE);
     size("library_bytes_v1_3000_1_bible", library_bytes(&db, &dir.0));
     copy(&dir.0.join("one").join("library.db"));
@@ -1040,13 +1040,14 @@ fn migrated_bibles_search_as_before() {
             .map(|bible| VERSE_QUERIES.iter().map(|&(q, limit)| search_verses_before_v2(&old, bible, q, limit)).collect())
             .into();
         assert!(before[1][0].len() == 200 && before[1][4].len() > 200 && before[1][6].len() == 6);
-        let content = library_content(&old);
+        let tables = library_tables(&old);
+        let content = library_content(&old, &tables);
         drop(old);
 
         let db = Db::open(&path).unwrap();
         assert_eq!(db.schema_version().unwrap(), crate::db::SCHEMA_VERSION);
         assert_eq!([found(&db, first), found(&db, second)], *before, "from version {version}");
-        assert_eq!(library_content(&db), content, "from version {version}");
+        assert_eq!(library_content(&db, &tables), content, "from version {version}");
         let (import, search) = (Db::open(&path).unwrap(), Db::open_read_only(&path).unwrap());
         assert_eq!((found(&import, second), found(&search, second)), (before[1].clone(), before[1].clone()));
         drop((import, search));
@@ -1099,15 +1100,10 @@ const TYPED_SONG_QUERIES: [&str; 38] = [
 ];
 
 /// Every row of every table but the search indexes, as text: a migration must leave them as they were.
-fn library_content(db: &Db) -> Vec<String> {
-    let conn = db.conn();
-    let mut stmt = conn
-        .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE '%fts%' ORDER BY name")
-        .unwrap();
-    let tables: Vec<String> = stmt.query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+fn library_content(db: &Db, tables: &[(String, String)]) -> Vec<String> {
     let mut rows = vec![];
-    for table in tables {
-        let mut stmt = conn.prepare(&format!("SELECT * FROM {table}")).unwrap();
+    for (table, columns) in tables {
+        let mut stmt = db.conn().prepare(&format!("SELECT {columns} FROM {table}")).unwrap();
         let n = stmt.column_count();
         let mut read = stmt.query([]).unwrap();
         while let Some(r) = read.next().unwrap() {
@@ -1117,6 +1113,21 @@ fn library_content(db: &Db) -> Vec<String> {
     }
     rows.sort();
     rows
+}
+
+/// The library's tables but the search indexes, each with its columns: what `library_content` reads of a later
+/// version of it, whose migrations may have added to both.
+fn library_tables(db: &Db) -> Vec<(String, String)> {
+    db.conn()
+        .prepare(
+            "SELECT t.name, group_concat(c.name, ', ') FROM sqlite_schema t, pragma_table_info(t.name) c
+             WHERE t.type = 'table' AND t.name NOT LIKE '%fts%' GROUP BY t.name ORDER BY t.name",
+        )
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
 }
 
 fn song_ids(db: &Db) -> Vec<Vec<i64>> {
@@ -1151,8 +1162,9 @@ fn migrated_libraries_search_as_before() {
     for version in 1..crate::db::SCHEMA_VERSION {
         let path = dir.0.join(format!("v{version}.db"));
         let old = Db::open_at_version(&path, version).unwrap();
-        assert_eq!(old.add_songs(&songs).unwrap(), songs.len());
-        let (ids, content) = (song_ids(&old), library_content(&old));
+        assert_eq!(old.add_songs_v1(&songs).unwrap().len(), songs.len());
+        let tables = library_tables(&old);
+        let (ids, content) = (song_ids(&old), library_content(&old, &tables));
         assert!(ids.iter().filter(|ids| !ids.is_empty()).count() > 30, "the queries find something");
         // A search connection refuses a library it has no queries for; the app opens it only after `open`.
         assert!(Db::open_read_only(&path).is_err());
@@ -1161,7 +1173,7 @@ fn migrated_libraries_search_as_before() {
         let db = Db::open(&path).unwrap();
         assert_eq!(db.schema_version().unwrap(), crate::db::SCHEMA_VERSION);
         assert_eq!(song_ids(&db), ids, "from version {version}");
-        assert_eq!(library_content(&db), content, "from version {version}");
+        assert_eq!(library_content(&db, &tables), content, "from version {version}");
         song_index_is_sound(&db);
         let (import, search) = (Db::open(&path).unwrap(), Db::open_read_only(&path).unwrap());
         assert_eq!((song_ids(&import), song_ids(&search)), (ids.clone(), ids));
