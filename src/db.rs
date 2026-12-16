@@ -1059,10 +1059,27 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The deleted song that was exactly `song` (its id aside), if it can still be put back.
+    pub fn deleted_copy(&self, song: &Song) -> Result<Option<i64>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT song_id, data FROM deleted_songs WHERE data ->> 'title' = ?1 AND song_id NOT IN (SELECT id FROM songs)
+             ORDER BY id DESC",
+        )?;
+        let rows = stmt.query_map([&song.title], |r| Ok((r.get(0)?, r.get::<_, String>(1)?)))?;
+        let rows = rows.collect::<rusqlite::Result<Vec<(i64, String)>>>()?;
+        let same = |data: &str| serde_json::from_str::<Song>(data).is_ok_and(|s| Song { id: song.id, ..s } == *song);
+        Ok(rows.into_iter().find(|(_, data)| same(data)).map(|(id, _)| id))
+    }
+
     /// Puts deleted song `id` back as it was, under its old id: its service items and usage fit again. Returns its
     /// title.
     pub fn restore_song(&self, id: i64) -> Result<String> {
-        let tx = write_tx(&self.conn)?;
+        self.in_transaction(|| self.put_back(id))
+    }
+
+    /// `restore_song` inside the caller's transaction.
+    pub fn put_back(&self, id: i64) -> Result<String> {
+        let tx = &self.conn;
         let data = tx
             .query_row("SELECT data FROM deleted_songs WHERE song_id = ?1 AND data != '{}'", [id], |r| r.get::<_, String>(0))
             .optional()?
@@ -1073,9 +1090,13 @@ impl Db {
         self.write_arrangements(id, &song.arrangements)?;
         tx.execute("UPDATE songs SET changed = ?2 ->> 'changed' WHERE id = ?1", params![id, data])?;
         tx.execute("DELETE FROM deleted_songs WHERE song_id = ?1", [id])?;
-        tx.commit()?;
         self.wrote_songs();
         Ok(song.title)
+    }
+
+    /// Whether song `id` starts an audio file of the media bin (`songs.track_id`, which `Song` doesn't carry).
+    pub fn song_has_track(&self, id: i64) -> Result<bool> {
+        Ok(self.conn.query_row("SELECT track_id IS NOT NULL FROM songs WHERE id = ?1", [id], |r| r.get(0))?)
     }
 
     /// Forgets songs deleted over 30 days ago, at launch. The newest song's row stays, emptied: its id must not be
@@ -1146,6 +1167,8 @@ impl Db {
                 report.items += 1;
             }
         }
+        // The church's song too from now on, whatever it was before.
+        crate::samples::keep_song(self, keep)?;
         // Saved only when it gained something: `songs.changed` says when its text last changed.
         if !report.filled.is_empty() || !report.arrangements.is_empty() {
             self.save_song(&kept)?;
@@ -1534,6 +1557,8 @@ impl Db {
 
     /// Its items go with it.
     pub fn delete_service(&self, id: i64) -> Result<()> {
+        // The next service may get this id.
+        crate::samples::forget_service(self, id)?;
         self.conn.execute("DELETE FROM services WHERE id = ?1", [id])?;
         Ok(())
     }

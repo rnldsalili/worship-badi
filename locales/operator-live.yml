@@ -210,6 +210,34 @@ _version: 2
   pt-BR: "Escolha uma música ou procure uma passagem da Bíblia."
   ko: "곡을 고르거나 성경 본문을 찾아보세요."
   id: "Pilih lagu, atau cari bacaan Alkitab."
+"To put something on the screen:":
+  en: "To put something on the screen:"
+  fil: "Para may maipakita sa screen:"
+  es: "Para mostrar algo en la pantalla:"
+  pt-BR: "Para mostrar algo na tela:"
+  ko: "화면에 띄우는 방법:"
+  id: "Untuk menampilkan sesuatu di layar:"
+"Double-click an item in the Service tab.":
+  en: "Double-click an item in the Service tab."
+  fil: "I-double-click ang isang item sa tab na Serbisyo."
+  es: "Haz doble clic en un elemento de la pestaña Culto."
+  pt-BR: "Clique duas vezes em um item na aba Culto."
+  ko: "예배 탭에서 항목을 두 번 클릭하세요."
+  id: "Klik dua kali sebuah item di tab Ibadah."
+"Press → to show its first slide.":
+  en: "Press → to show its first slide."
+  fil: "Pindutin ang → para ipakita ang unang slide nito."
+  es: "Pulsa → para mostrar su primera diapositiva."
+  pt-BR: "Pressione → para mostrar o primeiro slide."
+  ko: "→ 키를 눌러 첫 슬라이드를 띄우세요."
+  id: "Tekan → untuk menampilkan slide pertamanya."
+"Press %{keys} to show the output on the projector.":
+  en: "Press %{keys} to show the output on the projector."
+  fil: "Pindutin ang %{keys} para ipakita ang output sa projector."
+  es: "Pulsa %{keys} para mostrar la salida en el proyector."
+  pt-BR: "Pressione %{keys} para mostrar a saída no projetor."
+  ko: "%{keys} 키를 눌러 프로젝터에 출력을 표시하세요."
+  id: "Tekan %{keys} untuk menampilkan output di proyektor."
 "next":
   en: "next"
   fil: "susunod"
@@ -2366,13 +2394,20 @@ _version: 2
   pt-BR: "Boas-vindas ao Worship Badi"
   ko: "Worship Badi에 오신 것을 환영합니다"
   id: "Selamat datang di Worship Badi"
-"Bring in your songs and a Bible to get started, or drop their files on this window.":
-  en: "Bring in your songs and a Bible to get started, or drop their files on this window."
-  fil: "Magdala ng iyong mga kanta at isang Bibliya para makapagsimula, o i-drop ang kanilang mga file sa window na ito."
-  es: "Trae tus canciones y una Biblia para empezar, o suelta sus archivos en esta ventana."
-  pt-BR: "Traga suas músicas e uma Bíblia para começar, ou solte os arquivos nesta janela."
-  ko: "곡과 성경을 가져와 시작하세요. 파일을 이 창에 끌어다 놓아도 됩니다."
-  id: "Masukkan lagu dan Alkitab Anda untuk memulai, atau letakkan berkasnya di jendela ini."
+"Try it with a sample service: hymns, the King James Version and a short plan, easy to remove later. Or bring in your own songs and Bible: drop their files on this window.":
+  en: "Try it with a sample service: hymns, the King James Version and a short plan, easy to remove later. Or bring in your own songs and Bible: drop their files on this window."
+  fil: "Subukan ito gamit ang sample na serbisyo: mga himno, ang King James Version at isang maikling plano, na madaling alisin sa ibang pagkakataon. O dalhin ang sarili mong mga kanta at Bibliya: i-drop ang kanilang mga file sa window na ito."
+  es: "Pruébala con un culto de ejemplo: himnos, la King James Version y un plan corto, fácil de quitar después. O trae tus propias canciones y tu Biblia: suelta sus archivos en esta ventana."
+  pt-BR: "Experimente com um culto de exemplo: hinos, a King James Version e um plano curto, fácil de remover depois. Ou traga suas próprias músicas e Bíblia: solte os arquivos nesta janela."
+  ko: "샘플 예배로 먼저 사용해 보세요. 찬송가, King James Version, 짧은 순서가 들어 있고 나중에 쉽게 제거할 수 있습니다. 또는 가지고 있는 곡과 성경 파일을 이 창에 끌어다 놓으세요."
+  id: "Cobalah dengan contoh ibadah: himne, King James Version, dan rencana singkat, mudah dihapus nanti. Atau masukkan lagu dan Alkitab Anda sendiri: letakkan berkasnya di jendela ini."
+"Try a sample service":
+  en: "Try a sample service"
+  fil: "Subukan ang sample na serbisyo"
+  es: "Probar un culto de ejemplo"
+  pt-BR: "Experimentar um culto de exemplo"
+  ko: "샘플 예배 사용해 보기"
+  id: "Coba contoh ibadah"
 
 "Rename media":
   en: "Rename media"
@@ -2454,3 +2489,41 @@ _version: 2
   pt-BR: "Numa janela de saída ou de palco que você posiciona: preencher a tela, ou voltar a uma janela"
   ko: "직접 배치하는 출력 창이나 무대 화면 창에서: 화면 채우기, 또는 창으로 돌아가기"
   id: "Di jendela output atau layar panggung yang Anda tempatkan sendiri: penuhi layarnya, atau kembali ke jendela"
+
+# The samples (src/operator/samples.rs)
+
+"The sample service is ready. To remove it later: Settings → Library → Samples.":
+  en: "The sample service is ready. To remove it later: Settings → Library → Samples."
+  fil: "Handa na ang sample na serbisyo. Para alisin ito sa ibang pagkakataon: Mga Setting → Library → Mga sample."
+  es: "El culto de ejemplo está listo. Para quitarlo después: Ajustes → Biblioteca → Ejemplos."
+  pt-BR: "O culto de exemplo está pronto. Para removê-lo depois: Ajustes → Biblioteca → Exemplos."
+  ko: "샘플 예배가 준비되었습니다. 나중에 제거하려면: 설정 → 라이브러리 → 샘플."
+  id: "Contoh ibadah sudah siap. Untuk menghapusnya nanti: Pengaturan → Pustaka → Contoh."
+"The samples are already in your library.":
+  en: "The samples are already in your library."
+  fil: "Nasa library mo na ang mga sample."
+  es: "Los ejemplos ya están en tu biblioteca."
+  pt-BR: "Os exemplos já estão na sua biblioteca."
+  ko: "샘플이 이미 라이브러리에 있습니다."
+  id: "Contoh sudah ada di pustaka Anda."
+"The samples were removed.":
+  en: "The samples were removed."
+  fil: "Inalis ang mga sample."
+  es: "Se quitaron los ejemplos."
+  pt-BR: "Os exemplos foram removidos."
+  ko: "샘플을 제거했습니다."
+  id: "Contoh telah dihapus."
+"The samples were removed, except what you changed or use in a service.":
+  en: "The samples were removed, except what you changed or use in a service."
+  fil: "Inalis ang mga sample, maliban sa mga binago mo o ginagamit mo sa isang serbisyo."
+  es: "Se quitaron los ejemplos, excepto lo que cambiaste o usas en un culto."
+  pt-BR: "Os exemplos foram removidos, exceto o que você alterou ou usa em um culto."
+  ko: "변경했거나 예배에서 사용 중인 것을 제외하고 샘플을 제거했습니다."
+  id: "Contoh telah dihapus, kecuali yang Anda ubah atau gunakan dalam ibadah."
+"Nothing was removed: you changed the samples that are left, or use them in a service.":
+  en: "Nothing was removed: you changed the samples that are left, or use them in a service."
+  fil: "Walang inalis: binago mo ang mga natitirang sample, o ginagamit mo sila sa isang serbisyo."
+  es: "No se quitó nada: cambiaste los ejemplos que quedan o los usas en un culto."
+  pt-BR: "Nada foi removido: você alterou os exemplos que restam ou os usa em um culto."
+  ko: "제거한 것이 없습니다. 남은 샘플은 변경했거나 예배에서 사용 중입니다."
+  id: "Tidak ada yang dihapus: contoh yang tersisa sudah Anda ubah atau digunakan dalam ibadah."

@@ -13,6 +13,7 @@ mod place;
 mod print;
 mod readiness;
 mod remote;
+mod samples;
 mod scripture;
 mod service;
 mod shortcuts;
@@ -20,6 +21,8 @@ mod songs;
 mod stage;
 
 pub use remote::ConnectDevices;
+pub use samples::{AddSamples, RemoveSamples, adding_samples};
+pub(crate) use service::unique_name;
 pub use shortcuts::ShowShortcuts;
 pub(crate) use songs::{day_label, lines_label};
 pub(crate) use shortcuts::{binding, key_label, secondary_label};
@@ -324,6 +327,11 @@ impl Operator {
             cx.stop_propagation();
             cx.defer(quit.clone())
         });
+        // Settings' buttons for the samples. Deferred: they are pressed while its window is being updated.
+        let add = Self::from_outside(window, cx, Self::add_samples);
+        let remove = Self::from_outside(window, cx, Self::remove_samples);
+        App::on_action(cx, move |_: &AddSamples, cx| cx.defer(add.clone()));
+        App::on_action(cx, move |_: &RemoveSamples, cx| cx.defer(remove.clone()));
         // The window's close button: it never closes by itself, `ask_quit` quits.
         let this = cx.entity().downgrade();
         window.on_window_should_close(cx, move |window, cx| this.update(cx, |this, cx| this.ask_quit(window, cx)).is_err());
@@ -1320,8 +1328,9 @@ impl Operator {
                 .justify_center()
                 .into_any_element()
         } else if self.slides.is_empty() && self.songs.is_empty() && self.bibles.is_empty() && search_empty {
-            // A new library: the first things a church does, one primary action, the others outline.
-            let body = t!("Bring in your songs and a Bible to get started, or drop their files on this window.");
+            // A new library: something to try at once, then the first things a church does.
+            let body = t!("Try it with a sample service: hymns, the King James Version and a short plan, easy to remove \
+                later. Or bring in your own songs and Bible: drop their files on this window.");
             empty_state(IconName::Presentation, t!("Welcome to Worship Badi"), body, cx)
                 .flex_1()
                 .justify_center()
@@ -1332,9 +1341,19 @@ impl Operator {
                         .gap_2()
                         .pt_2()
                         .child(
-                            Button::new("welcome-import-songs")
+                            Button::new("welcome-samples")
                                 .small()
                                 .primary()
+                                .icon(IconName::Presentation)
+                                .label(t!("Try a sample service"))
+                                .tooltip(crate::samples::bible_rights())
+                                .loading(adding_samples(cx))
+                                .on_click(cx.listener(|this, _, window, cx| this.add_samples(window, cx))),
+                        )
+                        .child(
+                            Button::new("welcome-import-songs")
+                                .small()
+                                .outline()
                                 .icon(IconName::FileUp)
                                 .label(t!("Import songs…"))
                                 .on_click(|_, window, cx| settings::import_songs(window, cx)),
@@ -1358,9 +1377,22 @@ impl Operator {
                 )
                 .into_any_element()
         } else if self.slides.is_empty() {
-            empty_state(IconName::Presentation, t!("Nothing loaded"), t!("Pick a song, or look up a Bible passage."), cx)
+            // What a volunteer does next, until something is on the projector.
+            let planned = self.service.iter().any(|e| e.available && e.item.is_presentable());
+            let load = match planned {
+                true => t!("Double-click an item in the Service tab."),
+                false => t!("Pick a song, or look up a Bible passage."),
+            };
+            let output = (!self.output_in_use(cx))
+                .then(|| t!("Press %{keys} to show the output on the projector.", keys = key_label("secondary-shift-o")));
+            let steps = [Some(load), Some(t!("Press → to show its first slide.")), output].into_iter().flatten();
+            let muted = cx.theme().muted_foreground;
+            empty_state(IconName::Presentation, t!("Nothing loaded"), t!("To put something on the screen:"), cx)
                 .flex_1()
                 .justify_center()
+                .child(v_flex().gap_1().text_sm().text_left().text_color(muted).children(steps.enumerate().map(|(ix, step)| {
+                    h_flex().items_start().gap_2().child(format!("{}.", ix + 1)).child(div().flex_1().min_w_0().child(step))
+                })))
                 .into_any_element()
         } else if self.thumbnails {
             self.render_grid(cx)

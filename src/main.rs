@@ -33,6 +33,7 @@ mod perf;
 mod platform;
 mod qa;
 mod remote;
+mod samples;
 mod settings;
 mod song;
 mod songfile;

@@ -25,6 +25,7 @@ Bible import (Zefania, OSIS, Beblia, OpenSong XML, eBible.org's USFX zip), trans
 - Translation name: Zefania `biblename` or first title, OSIS work title, Beblia `translation`, USFX its metadata file, else the file name.
 - Encodings: UTF-8 with or without BOM, UTF-16 with a BOM, Latin-1 and any encoding named in the XML declaration (`decode`, shared with song import).
 - Bible names are unique in the library. Removing a translation cascade-deletes its books and verses.
+- **The included Bible:** with none in the library, the tab offers *Add the included Bible* (`samples::bible`, the King James Version) above *Import Bible…*, with its rights line ([packages](packages.md#starter-pack)).
 - The selected translation is remembered in the `bible` setting.
 
 ## References

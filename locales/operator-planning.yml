@@ -2109,6 +2109,13 @@ _version: 2
   pt-BR: "Importe uma Bíblia para começar: um zip USFX do eBible.org, ou um arquivo XML Zefania, OSIS, Beblia ou OpenSong."
   ko: "시작하려면 성경을 가져오세요: eBible.org의 USFX zip 파일 또는 Zefania, OSIS, Beblia, OpenSong XML 파일."
   id: "Impor Alkitab untuk memulai: zip USFX dari eBible.org, atau berkas XML Zefania, OSIS, Beblia, atau OpenSong."
+"Add the included Bible":
+  en: "Add the included Bible"
+  fil: "Idagdag ang kasamang Bibliya"
+  es: "Agregar la Biblia incluida"
+  pt-BR: "Adicionar a Bíblia incluída"
+  ko: "포함된 성경 추가"
+  id: "Tambah Alkitab yang disertakan"
 
 "Import Bible…":
   en: "Import Bible…"

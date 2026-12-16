@@ -98,7 +98,7 @@ pub(super) type Service = crate::db::ServiceRow;
 /// Editor for a custom slide or a countdown.
 pub(super) struct ItemEditor {
     /// Service item being edited; 0 = a new one.
-    id: i64,
+    pub(super) id: i64,
     original: Item,
     /// Custom slide title, or countdown label.
     title: Entity<InputState>,
@@ -328,7 +328,7 @@ impl Operator {
 
     /// Back to the title. `commit` (Enter, leaving the field) saves the typed name, unless it is
     /// empty; Esc keeps the old one.
-    fn finish_rename(&mut self, commit: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn finish_rename(&mut self, commit: bool, window: &mut Window, cx: &mut Context<Self>) {
         if !std::mem::take(&mut self.renaming) {
             return;
         }
@@ -581,18 +581,21 @@ impl Operator {
                 .on_ok(move |_, window, cx| {
                     _ = this.update(cx, |this, cx| {
                         if this.report(this.db.delete_service(id), window, cx).is_some() {
-                            // Its items' ids can come back as another service's.
-                            if this.ix_of(this.live_item).is_some() {
-                                this.live_item = None;
-                            }
                             let items: Vec<i64> = this.service.iter().map(|e| e.id).collect();
-                            this.forget_items(|id| items.contains(&id));
-                            this.reload_services(None, window, cx);
+                            this.service_deleted(&items, window, cx);
                         }
                     });
                     true
                 })
         });
+    }
+
+    /// A service was deleted with its `items`: their ids can come back as another service's. The open service stays
+    /// open, or the first one opens in its place.
+    pub(super) fn service_deleted(&mut self, items: &[i64], window: &mut Window, cx: &mut Context<Self>) {
+        self.live_item.take_if(|id| items.contains(id));
+        self.forget_items(|id| items.contains(&id));
+        self.reload_services(self.service_id, window, cx);
     }
 
     // ---- items -------------------------------------------------------------------------
@@ -2218,7 +2221,7 @@ fn today_label() -> String {
 }
 
 /// `name`, or `name (2)`, `name (3)`… if a service is already called that.
-pub(super) fn unique_name(name: &str, services: &[Service]) -> String {
+pub(crate) fn unique_name(name: &str, services: &[Service]) -> String {
     let taken = |n: &str| services.iter().any(|s| s.1 == n);
     if !taken(name) {
         return name.to_string();
