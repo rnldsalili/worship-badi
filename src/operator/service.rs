@@ -910,12 +910,12 @@ impl Operator {
             Item::Passage { .. } | Item::Header { .. } | Item::Unknown(_) => return None,
         };
         let slide = slides.get(ix)?;
-        let (footer_room, footer) = (!footer.is_empty(), if ix == 0 { footer } else { "".into() });
+        let (item_footer, footer) = (footer.clone(), if ix == 0 { footer } else { "".into() });
         // A countdown shown earlier resumes when loaded.
         let text = self.countdowns.get(&entry.id).map_or(slide.text.clone(), |&end| clock(end).into());
         let caption = slide.caption.clone();
         let prose = slide.verses.is_some();
-        let live = Live { text, caption, footer, footer_room, group, prose, theme, ..Live::default() };
+        let live = Live { text, caption, footer, item_footer, group, prose, theme, ..Live::default() };
         Some((live, slide.label.clone()))
     }
 

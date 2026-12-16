@@ -2,6 +2,8 @@
 //! the operator (`Operator::stage_wire`); the main thread serializes one per change and the server shares it.
 //! Times are ms on the operator's clock (`super::ms`); each message carries that clock's `now`, so a page with
 //! a wrong clock still ticks timers right.
+use crate::output::{self, SECONDARY};
+use crate::theme::{CaptionPosition, HAlign, Outline, Shadow, Theme, VAlign};
 use serde::Serialize;
 
 /// One `stage` event: what the wired stage display shows.
@@ -102,6 +104,144 @@ pub struct Captions {
     pub top: bool,
     /// The strip behind the text, 0 to 1.
     pub opacity: f32,
+}
+
+/// Slide text as lines, each with whether it is a second-language one. None while a countdown runs: its text is its
+/// time left, which the page ticks itself.
+pub fn lines(live: &output::Live) -> Vec<(String, bool)> {
+    if live.countdown.is_some() {
+        return vec![];
+    }
+    let line = |line: &str| match line.strip_prefix(SECONDARY) {
+        Some(second) => (second.to_string(), true),
+        None => (line.to_string(), false),
+    };
+    live.text.lines().map(line).collect()
+}
+
+/// `words`, for people's phones, and `stream`, for a video stream: what the audience sees as words, made from `Live`
+/// alone. Anybody on the network may read it, so it never holds what `Live` knows beyond that: other slides (`group`),
+/// file names, the theme's background.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Words {
+    /// `words`, `picture` (a picture, PDF page or video covers them) or `nothing`.
+    pub state: &'static str,
+    /// Each line, and whether it is a second-language line.
+    pub lines: Vec<(String, bool)>,
+    /// A running countdown's end, on the clock of the `now` event: the page shows its time left in place of the lines.
+    pub count: Option<i64>,
+    pub prose: bool,
+    /// The passage's reference.
+    pub caption: String,
+    /// The copyright line.
+    pub footer: String,
+    /// The audience message on screen.
+    pub message: Option<String>,
+    /// How the stream page draws them; None for phones, whose reader chooses.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub style: Option<Style>,
+    /// The interface language and the pages' build: a page made for others reloads.
+    pub lang: String,
+    pub v: u32,
+}
+
+/// A theme's text style and layout, picked field by field: the theme itself also names its background's file. Sizes
+/// and margins are the theme's, in % of the screen.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Style {
+    pub font: String,
+    pub bold: bool,
+    pub italic: bool,
+    pub upper: bool,
+    pub color: u32,
+    pub size: f32,
+    pub spacing: f32,
+    pub align: HAlign,
+    pub position: VAlign,
+    pub margin_x: f32,
+    pub margin_y: f32,
+    pub shadow: Option<Shadow>,
+    pub outline: Option<Outline>,
+    pub caption_color: u32,
+    pub caption_size: f32,
+    pub caption_position: CaptionPosition,
+    pub caption_align: HAlign,
+    pub second_size: f32,
+    pub second_color: u32,
+    pub second_italic: bool,
+    /// The item has a footer: its room stays free on the slides that don't show it.
+    pub footer_room: bool,
+}
+
+impl Words {
+    /// For people's phones: the copyright line under every slide, the audience message too.
+    pub fn for_phones(live: &output::Live) -> Words {
+        let words = Words::of(live);
+        let footer = if words.state == "words" { live.item_footer.to_string() } else { String::new() };
+        let message = live.layers.message.as_ref().filter(|_| !hidden(live)).map(|m| m.text.to_string());
+        Words { footer, message, ..words }
+    }
+
+    /// For a video stream: `live` as its look draws it (`Look::apply`), with nothing but the words, the copyright
+    /// line where the output shows it.
+    pub fn for_stream(live: &output::Live) -> Words {
+        let words = Words::of(live);
+        let footer = if words.state == "words" { live.footer.to_string() } else { String::new() };
+        Words { footer, style: Some(Style::of(&live.theme, output::footer_room(live))), ..words }
+    }
+
+    fn of(live: &output::Live) -> Words {
+        let state = match () {
+            _ if hidden(live) => "nothing",
+            _ if live.media.is_some() => "picture",
+            _ if live.text.trim().is_empty() => "nothing",
+            _ => "words",
+        };
+        let empty = Words { state, lang: rust_i18n::locale().to_string(), v: super::http::VERSION, ..Words::default() };
+        if state != "words" {
+            return empty;
+        }
+        Words {
+            lines: lines(live),
+            count: live.countdown.map(super::ms),
+            prose: live.prose,
+            caption: live.caption.to_string(),
+            ..empty
+        }
+    }
+}
+
+/// Black or the test pattern covers everything, message and captions too.
+pub fn hidden(live: &output::Live) -> bool {
+    live.black || live.test_pattern
+}
+
+impl Style {
+    fn of(t: &Theme, footer_room: bool) -> Style {
+        Style {
+            font: t.font_family.trim().to_string(),
+            bold: t.bold,
+            italic: t.italic,
+            upper: t.uppercase,
+            color: t.text_color,
+            size: t.max_text_size,
+            spacing: t.line_spacing.max(0.5),
+            align: t.align,
+            position: t.position,
+            margin_x: t.margin_x,
+            margin_y: t.margin_y,
+            shadow: t.shadow,
+            outline: t.outline,
+            caption_color: t.caption_color,
+            caption_size: t.caption_size,
+            caption_position: t.caption_position,
+            caption_align: t.caption_align.unwrap_or(t.align),
+            second_size: t.secondary_size.max(10.),
+            second_color: t.secondary_color.unwrap_or(t.text_color),
+            second_italic: t.secondary_italic,
+            footer_room,
+        }
+    }
 }
 
 /// `live`, for signed-in phones only: where the loaded item stands, for the Live tab's slide list. The words on
@@ -320,6 +460,90 @@ mod tests {
             })
         );
         assert_eq!(serde_json::to_value(Tools { captions: Some(false), ..tools }).unwrap()["captions"], json!(false));
+    }
+
+    /// A slide with everything on it that a reader must not learn beside what they may read.
+    fn busy() -> crate::output::Live {
+        use crate::layers::{Layers, Message, MessageStyle};
+        use crate::theme::{Background, Theme};
+        let message = Message { text: "Car <1>".into(), style: MessageStyle::default(), since: std::time::Instant::now() };
+        crate::output::Live {
+            text: "Amazing <b>grace</b>\n\u{1f}Sublime gracia".into(),
+            caption: "John 3:16".into(),
+            item_footer: "© 1779 Newton".into(),
+            group: ["Amazing grace".into(), "THE NEXT SLIDE".into()].into(),
+            theme: std::sync::Arc::new(Theme {
+                name: "SECRET THEME".into(),
+                background: Background::Image("/Users/pastor/SECRET.jpg".into()),
+                uppercase: true,
+                ..Theme::default()
+            }),
+            layers: Layers { message: Some(std::sync::Arc::new(message)), ..Layers::default() },
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn readers_get_what_is_on_screen_and_nothing_else() {
+        use super::Words;
+        let json = |words: &Words| serde_json::to_value(words).unwrap();
+        let live = busy();
+        let phones = json(&Words::for_phones(&live));
+        assert_eq!(phones["state"], "words");
+        assert_eq!(phones["lines"], json!([["Amazing <b>grace</b>", false], ["Sublime gracia", true]]));
+        // The copyright line on a slide that isn't the item's first, where the output has none.
+        assert_eq!((&phones["caption"], &phones["footer"]), (&json!("John 3:16"), &json!("© 1779 Newton")));
+        assert_eq!((&phones["message"], phones.get("style")), (&json!("Car <1>"), None));
+        let stream = json(&Words::for_stream(&live));
+        assert_eq!((&stream["footer"], &stream["message"]), (&json!(""), &json!(null)));
+        assert_eq!((&stream["style"]["upper"], &stream["style"]["footer_room"]), (&json!(true), &json!(true)));
+        let first = crate::output::Live { footer: live.item_footer.clone(), ..live.clone() };
+        assert_eq!(json(&Words::for_stream(&first))["footer"], "© 1779 Newton");
+        // The exact fields: a new one is a decision, since anybody on the network reads them.
+        let keys = |v: &serde_json::Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>().join(" ");
+        assert_eq!(keys(&phones), "state lines count prose caption footer message lang v");
+        assert_eq!(keys(&stream), "state lines count prose caption footer message style lang v");
+        for sent in [phones, stream] {
+            let sent = sent.to_string();
+            assert!(!sent.contains("SECRET") && !sent.contains("NEXT SLIDE"), "{sent}");
+        }
+    }
+
+    #[test]
+    fn covered_words_are_not_sent() {
+        use super::Words;
+        use crate::media::{Shown, Source};
+        use crate::output::Live;
+        let live = busy();
+        let picture = Shown { name: "SECRET".into(), source: Source::Image("/m/SECRET.jpg".into()), fill: false, repeat: false, take: 0 };
+        let picture = Live { text: "".into(), media: Some(std::sync::Arc::new(picture)), ..live.clone() };
+        let cases = [
+            ("black", Live { black: true, ..live.clone() }, "nothing", false),
+            ("test pattern", Live { test_pattern: true, ..live.clone() }, "nothing", false),
+            ("cleared", Live { text: "".into(), ..live.clone() }, "nothing", true),
+            ("picture", picture, "picture", true),
+        ];
+        for (name, live, state, message) in cases {
+            for words in [Words::for_phones(&live), Words::for_stream(&live)] {
+                assert_eq!((words.state, words.lines.len()), (state, 0), "{name}");
+                assert_eq!((words.caption.as_str(), words.footer.as_str(), words.count), ("", "", None), "{name}");
+                assert!(!serde_json::to_string(&words).unwrap().contains("SECRET"), "{name}");
+            }
+            assert_eq!(Words::for_phones(&live).message.is_some(), message, "{name}");
+        }
+    }
+
+    /// A countdown goes as its end alone: its digits, rewritten every second, send nothing.
+    #[test]
+    fn a_countdown_goes_as_its_end() {
+        use super::Words;
+        use crate::output::Live;
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(90);
+        let at = |text: &'static str| Words::for_phones(&Live { text: text.into(), countdown: Some(end), ..Live::default() });
+        assert_eq!(at("1:30"), at("1:29"));
+        assert_eq!((at("1:30").count, at("1:30").lines.len()), (Some(crate::remote::ms(end)), 0));
+        // A cleared one is gone.
+        assert_eq!((at("").state, at("").count), ("nothing", None));
     }
 
     #[test]

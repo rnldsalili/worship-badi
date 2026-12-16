@@ -890,6 +890,7 @@ SEEDS: dict = {
     'overlay': ({'overlay': json.dumps({'image': 'QA Overlay.png'})}, seed_overlay),
     # Not in `all`: it makes the app listen on the network.
     'remote': ({'remote': 'on', 'remote_pin': '123456'}, None),
+    'words': ({'remote_words': 'on'}, None),
     'grid': ({'slide_view': 'thumbnails'}, None),
     'old_library': (seed_old_library, None),
 }
@@ -2253,11 +2254,90 @@ def s_remote_themes(t: Run) -> None:
         t.expect(theme_name='Lower third', locked=True)
 
 
+def words_stream(address: tuple[str, int], query: str) -> socket.socket:
+    stream = socket.create_connection(address, timeout=10)
+    stream.sendall(f'GET /events?{query} HTTP/1.1\r\nHost: phone\r\nAccept: text/event-stream\r\n\r\n'.encode())
+    return stream
+
+
+def s_remote_words(t: Run) -> None:
+    """The words on people's phones and for a video stream (docs/features/words-pages.md): nothing of the phones' page
+    while its switch is off; on, both follow the screen through Clear, Black, the logo, a picture, a message and the
+    output lock, and get no event but their own; a room of 200 phones is counted and doesn't hold the slides up."""
+    def status(path: str) -> int:
+        connection = http.client.HTTPConnection(*address, timeout=10)
+        try:
+            connection.request('GET', path)
+            return connection.getresponse().status
+        finally:
+            connection.close()
+    app = t.start('songs,service,logo,remote')
+    address = remote_address(t)
+    t.step = 'switched off'
+    for path in ('/words', '/events?for=words'):
+        t.check(status(path) == 404, f'{path} answered with the switch off')
+    t.check(status('/stream') == 200, 'the page for a video stream needs no switch')
+    app.stop()
+    app.settings(remote_words='on')
+    app.launch()
+    address = remote_address(t)
+    t.check(status('/words') == 200, '/words is refused with the switch on')
+    lines = lambda text: [[line, False] for line in text.split('\n')]
+    with words_stream(address, 'for=words&page=1') as reader, words_stream(address, 'for=stream') as video:
+        got = set()
+
+        def seen(stream):
+            for name, data in stream:
+                got.add(name)
+                yield name, data
+        phones, obs = seen(events(reader)), seen(events(video))
+        both = lambda ok: (until(t, phones, 'words', ok), until(t, obs, 'stream', ok))
+
+        def step(name: str, state: str, *commands: str, text: str | None = None) -> tuple[dict, dict]:
+            t.step = name
+            t.do(*commands)
+            t.step = name
+            want = lines(text) if text else []
+            return both(lambda w: w['state'] == state and w['lines'] == want)
+        step('nothing live', 'nothing')
+        step('a slide', 'words', 'song/Amazing Grace', 'next', text=VERSE[0])
+        for command in ('clear', 'black', 'logo'):
+            step(command, 'nothing', command)
+            step(f'{command} off', 'words', command, text=VERSE[0])
+        t.step = 'a message'
+        t.do('key/secondary-j', 'type/Car <b>AB</b>', 'key/enter', message='Car <b>AB</b>')
+        until(t, phones, 'words', lambda w: w['message'] == 'Car <b>AB</b>' and w['lines'] == lines(VERSE[0]))
+        _, stream = step('next, with the message up', 'words', 'next', text=VERSE[1])
+        t.check(stream['message'] is None, f'the video stream got the message: {stream["message"]!r}')
+        t.do('message/hide')
+        t.step = 'a picture'
+        t.do('item/4', 'next')
+        words = until(t, phones, 'words', lambda w: w['state'] == 'picture')
+        t.check('QA Picture' not in json.dumps(words), f'the file\'s name was sent: {words}')
+        # Its look shows no media, so there is nothing for the stream.
+        until(t, obs, 'stream', lambda w: w['state'] == 'nothing')
+        step('locked', 'words', 'song/Amazing Grace', 'next', 'lock', 'next', text=VERSE[0])
+        t.do('lock', locked=False)
+        t.step = 'a full room'
+        room = [words_stream(address, f'for=words&page={n:x}') for n in range(100, 299)]
+        try:
+            app.wait({'remote_readers': 200, 'remote_screens': 1})
+            step('next in a full room', 'words', 'next', text=VERSE[1])
+            for phone_ in (room[0], room[-1]):
+                until(t, events(phone_), 'words', lambda w: w['lines'] == lines(VERSE[1]))
+        finally:
+            for phone_ in room:
+                phone_.close()
+        t.step = 'the room empties'
+        app.wait({'remote_readers': 1})
+        t.check(got <= {'now', 'ping', 'words', 'stream'}, f'the words pages got {sorted(got)}')
+
+
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
     s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_look_themes, s_look_lines, s_small_text, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_deleted_song, s_song_themes, s_media_image,
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_find_focus, s_search_boxes, s_clicker, s_draft_kept, s_quit_asks, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
-    s_remote_themes,
+    s_remote_themes, s_remote_words,
     s_package_import, s_restart, s_update_copy, s_auto_backup, s_bad_command, s_quit_clean,
 )}
 

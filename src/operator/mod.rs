@@ -491,6 +491,7 @@ impl Operator {
         // The stage display comes back on its display at launch, and the server if it is on.
         cx.defer_in(window, Self::sync_stage);
         cx.defer_in(window, |this, window, cx| this.sync_remote(window, cx));
+        cx.observe_global_in::<crate::library::MediaAdded>(window, |this, window, cx| this.reload_media(window, cx)).detach();
         // The connect dialog's count of screens.
         cx.observe_global::<crate::remote::Status>(|_, cx| cx.notify()).detach();
         this
@@ -686,7 +687,7 @@ impl Operator {
             },
             caption: slide.caption.clone(),
             footer: if ix == 0 { self.footer.clone() } else { "".into() },
-            footer_room: !self.footer.is_empty(),
+            item_footer: self.footer.clone(),
             group: self.group.clone(),
             prose: slide.verses.is_some(),
             rows: 0,

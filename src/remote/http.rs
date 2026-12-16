@@ -11,6 +11,8 @@ pub const MAX_HEAD: usize = 8 * 1024;
 const STAGE_HTML: &str = include_str!("web/stage.html");
 const REMOTE_HTML: &str = include_str!("web/remote.html");
 const CHOOSER_HTML: &str = include_str!("web/index.html");
+const WORDS_HTML: &str = include_str!("web/words.html");
+const STREAM_HTML: &str = include_str!("web/stream.html");
 
 const CSS: &str = "text/css; charset=utf-8";
 const JS: &str = "text/javascript; charset=utf-8";
@@ -20,7 +22,10 @@ const JS: &str = "text/javascript; charset=utf-8";
 /// registers it (`Remote.tab`).
 const FILES: &[(&str, &str, &[u8])] = &[
     ("/stage.css", CSS, include_bytes!("web/stage.css")),
-    ("/stage.js", JS, include_bytes!("web/stage.js")),
+    ("/stage.js", JS, concat!(include_str!("web/fit.js"), include_str!("web/stage.js")).as_bytes()),
+    // Both pages of the words: people's phones' and the one for a video stream.
+    ("/words.css", CSS, include_bytes!("web/words.css")),
+    ("/words.js", JS, concat!(include_str!("web/fit.js"), include_str!("web/words.js")).as_bytes()),
     ("/index.css", CSS, include_bytes!("web/index.css")),
     ("/index.js", JS, include_bytes!("web/index.js")),
     (
@@ -59,8 +64,13 @@ const FILES: &[(&str, &str, &[u8])] = &[
 /// The pages' build: an open page whose build differs reloads (`Stage.v`). FNV-1a of the files, folded to 32 bits
 /// so JavaScript reads it exactly.
 pub const VERSION: u32 = {
-    let mut hash = fnv(STAGE_HTML.as_bytes(), fnv(REMOTE_HTML.as_bytes(), fnv(CHOOSER_HTML.as_bytes(), 0xcbf2_9ce4_8422_2325)));
-    let mut i = 0;
+    let pages = [STAGE_HTML, REMOTE_HTML, CHOOSER_HTML, WORDS_HTML, STREAM_HTML];
+    let (mut hash, mut i) = (0xcbf2_9ce4_8422_2325, 0);
+    while i < pages.len() {
+        hash = fnv(pages[i].as_bytes(), hash);
+        i += 1;
+    }
+    i = 0;
     while i < FILES.len() {
         hash = fnv(FILES[i].2, hash);
         i += 1;
@@ -251,6 +261,10 @@ pub enum Reply {
     PhoneEvents { key: String },
     /// The event stream of a phone in the room, once its switch and places are checked: the words alone.
     Words { captions: bool, page: Option<u64> },
+    /// The event stream of the page for a video stream: the words as its look draws them.
+    Stream,
+    /// The page for people's phones, once its switch is checked.
+    WordsPage(Answer),
     /// A phone's command, once its body of `length` bytes is read and its PIN checked.
     Command { pin: Option<String>, length: usize },
 }
@@ -280,11 +294,12 @@ pub fn reply(parsed: Parse) -> Reply {
         ("GET", _) => {}
         _ => return Reply::Bytes(status_only(405)),
     }
-    let page = |page: fn(&Pages) -> &Page| {
+    let html = |page: fn(&Pages) -> &Page| {
         let pages = pages(&rust_i18n::locale());
         let page = page(&pages);
-        Reply::Bytes(file("text/html; charset=utf-8", &page.html, page.gz.as_deref(), page.tag, &request, false))
+        file("text/html; charset=utf-8", &page.html, page.gz.as_deref(), page.tag, &request, false)
     };
+    let page = |page| Reply::Bytes(html(page));
     match path {
         "/" => page(|p| &p.chooser),
         "/events" => match (request.query_for, request.query_key) {
@@ -292,11 +307,14 @@ pub fn reply(parsed: Parse) -> Reply {
                 captions: request.query_captions,
                 page: request.query_page.and_then(|page| u64::from_str_radix(page, 16).ok()),
             },
+            (Some("stream"), _) => Reply::Stream,
             (Some(_), _) => Reply::Bytes(status_only(404)),
             (None, Some(key)) => Reply::PhoneEvents { key: key.to_string() },
             (None, None) => Reply::Events,
         },
         "/stage" => page(|p| &p.stage),
+        "/words" => Reply::WordsPage(html(|p| &p.words)),
+        "/stream" => page(|p| &p.stream),
         // `/remote/123456`: the QR code's address, which signs in. The page keeps the PIN and drops it from the
         // address bar.
         "/remote" => page(|p| &p.remote),
@@ -310,11 +328,13 @@ pub fn reply(parsed: Parse) -> Reply {
     }
 }
 
-/// The three pages in one language, filled in once (`pages`).
+/// The pages in one language, filled in once (`pages`).
 struct Pages {
     chooser: Page,
     stage: Page,
     remote: Page,
+    words: Page,
+    stream: Page,
 }
 
 struct Page {
@@ -355,7 +375,9 @@ fn pages(lang: &str) -> Arc<Pages> {
     let pages = Arc::new(Pages {
         chooser: Page::new(chooser_page(lang)),
         stage: Page::new(stage_page(lang)),
-        remote: Page::new(remote_page(lang)),
+        remote: Page::new(scripted_page(REMOTE_HTML, "/remote.js", &t!("Remote", locale = lang), lang)),
+        words: Page::new(words_page(lang)),
+        stream: Page::new(fill(STREAM_HTML, &t!("Words for a video stream", locale = lang), serde_json::Map::new(), lang)),
     });
     cache.push((lang.to_string(), pages.clone()));
     pages
@@ -401,20 +423,25 @@ fn stage_page(lang: &str) -> String {
     fill(STAGE_HTML, &t!("Stage display", locale = lang), words, lang)
 }
 
-/// The phone remote with its words: every `t('…')` in its scripts, so a tab's new words need no line here.
-fn remote_page(lang: &str) -> String {
-    static WORDS: OnceLock<Vec<String>> = OnceLock::new();
-    let words = WORDS
-        .get_or_init(remote_words)
-        .iter()
-        .map(|key| (key.clone(), t!(key.as_str(), locale = lang).into_owned().into()))
-        .collect();
-    fill(REMOTE_HTML, &t!("Remote", locale = lang), words, lang)
+/// A page with the words its script shows: every `t('…')` in it, so new ones need no line here.
+fn scripted_page(html: &str, script: &str, title: &str, lang: &str) -> String {
+    let words = words_of(script).into_iter().map(|key| {
+        let text = t!(key.as_str(), locale = lang).into_owned().into();
+        (key, text)
+    });
+    fill(html, title, words.collect(), lang)
 }
 
-/// The keys the phone remote's scripts look up: `remote.js` and the tabs'.
-pub fn remote_words() -> Vec<String> {
-    let script = FILES.iter().find(|f| f.0 == "/remote.js").map_or(&[][..], |f| f.2);
+/// The page for people's phones, with a captions button only where this computer can make captions.
+fn words_page(lang: &str) -> String {
+    let page = scripted_page(WORDS_HTML, "/words.js", &t!("Words on screen", locale = lang), lang);
+    page.replace("{{no_captions}}", if crate::platform::SPEECH { "" } else { "hidden" })
+        .replace("{{stuck}}", &escape(&t!("If nothing shows here in a few seconds, load this page again.", locale = lang)))
+}
+
+/// The keys the script at `path` looks up by `t('…')`; `/remote.js` holds the tabs' too.
+pub fn words_of(path: &str) -> Vec<String> {
+    let script = FILES.iter().find(|f| f.0 == path).map_or(&[][..], |f| f.2);
     let mut words: Vec<String> = vec![];
     for word in script_words(&String::from_utf8_lossy(script)) {
         if !words.contains(&word) {
@@ -681,7 +708,13 @@ Content-Length: 15\r\n\r\n{\"cmd\":\"next\"}";
             // One script and one style sheet: the tabs' are joined to the remote's.
             assert!(!page.contains("/tabs/") && page.matches("<script src=").count() == 1, "{page}");
         }
-        for page in [get("/"), get("/stage"), get("/remote")] {
+        let phones = match reply(parse(b"GET /Words/ HTTP/1.1\r\n\r\n")) {
+            Reply::WordsPage(page) => text(Reply::Bytes(page)),
+            other => panic!("the server must check the switch first: {other:?}"),
+        };
+        assert!(phones.contains(&format!("src=\"/words.js?v={VERSION}\"")) && phones.contains("\"Larger text\":\"Larger text\""));
+        assert!(get("/stream").starts_with("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"));
+        for page in [get("/"), get("/stage"), get("/remote"), get("/stream"), phones] {
             assert!(!page.contains("{{"), "a placeholder was left: {page}");
         }
         for (path, kind, _) in FILES {
@@ -695,6 +728,7 @@ Content-Length: 15\r\n\r\n{\"cmd\":\"next\"}";
         for odd in ["xyz", "", "-1", "11112222333344445"] {
             assert_eq!(get(&format!("/events?for=words&page={odd}&captions=yes")), "Words { captions: false, page: None }");
         }
+        assert_eq!(get("/events?for=stream&captions=1"), "Stream");
         for other in ["", "stage", "WORDS", "words%20"] {
             assert!(get(&format!("/events?for={other}")).starts_with("HTTP/1.1 404 "), "{other}");
         }
@@ -789,7 +823,7 @@ Content-Length: 15\r\n\r\n{\"cmd\":\"next\"}";
     fn the_remotes_words_are_read_from_its_scripts() {
         let js = r#"t('Next'); R.t("That's it"); split('%{'); t(label); t('It\'s \\ here', { n: 1 }); at('x'); t('unended"#;
         assert_eq!(super::script_words(js), ["Next", "That's it", "It's \\ here"]);
-        let words = super::remote_words();
+        let words = super::words_of("/remote.js");
         for word in ["Next", "Locked by the operator", "Type the PIN", "Live", "Service", "Undo"] {
             assert!(words.iter().any(|w| w == word), "{word} in {words:?}");
         }

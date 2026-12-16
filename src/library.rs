@@ -102,6 +102,11 @@ pub struct MergedSongs(pub std::collections::HashMap<i64, i64>);
 
 impl Global for MergedSongs {}
 
+/// Set when Settings added a file to the media bin: the operator, which observes it, reads the bin again.
+pub struct MediaAdded;
+
+impl Global for MediaAdded {}
+
 #[cfg(test)]
 mod tests {
     use super::Prefs;

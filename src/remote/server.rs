@@ -69,6 +69,8 @@ pub struct Counts {
     pub phones: usize,
     pub readers: usize,
     pub captioned: usize,
+    /// Pages for a video stream (OBS, vMix).
+    pub streams: usize,
 }
 
 impl Counts {
@@ -77,6 +79,7 @@ impl Counts {
         match name {
             "words" => self.readers > 0,
             "words_captions" => self.captioned > 0,
+            "stream" => self.streams > 0,
             name if public(name) => self.screens + self.phones > 0,
             _ => self.phones > 0,
         }
@@ -190,15 +193,19 @@ enum Kind {
     /// A phone in the room, with no PIN: the words and nothing else. `page` names the open page, so its new stream
     /// replaces one it lost without the computer hearing of it.
     Reader { captions: bool, page: Option<u64> },
+    /// A video stream's: the words as its look draws them and nothing else. No PIN, as for a screen, and a place among
+    /// the connections as one.
+    Stream,
 }
 
 /// Whether event `name` goes to a stream: a screen gets the public ones, a phone every one but what only the stage
-/// page draws (no caption at speech rate wakes a phone's radio) and the readers' own, a reader its own alone.
+/// page draws (no caption at speech rate wakes a phone's radio) and the words pages' own, those each their own alone.
 fn wants(kind: Kind, name: &str) -> bool {
     match kind {
         Kind::Screen => public(name),
-        Kind::Phone => !matches!(name, "clock" | "captions" | "words" | "words_captions"),
+        Kind::Phone => !matches!(name, "clock" | "captions" | "words" | "words_captions" | "stream"),
         Kind::Reader { captions, .. } => name == "words" || captions && name == "words_captions",
+        Kind::Stream => name == "stream",
     }
 }
 
@@ -301,6 +308,7 @@ impl Hub {
             match client.kind {
                 Kind::Screen => counts.screens += 1,
                 Kind::Phone => counts.phones += 1,
+                Kind::Stream => counts.streams += 1,
                 Kind::Reader { captions, .. } => {
                     counts.readers += 1;
                     counts.captioned += usize::from(captions);
@@ -560,6 +568,8 @@ async fn connection(mut stream: TcpStream, from: IpAddr, open: Open) {
                 true => Err(Kind::Phone),
                 false => Ok(http::json(401, r#"{"ok":false,"error":"key"}"#)),
             },
+            Reply::Stream => Err(Kind::Stream),
+            Reply::WordsPage(page) => Ok(if hub.borrow().words { page } else { http::status_only(404) }),
             Reply::Words { captions, page } => match hub.borrow().seat(from, page) {
                 Ok(()) => Err(Kind::Reader { captions, page }),
                 Err(answer) => Ok(answer),
@@ -692,6 +702,10 @@ async fn events(stream: TcpStream, hub: &Rc<RefCell<Hub>>, from: IpAddr, kind: K
         _ = hub.first.try_send(());
     }
     let mut out = EVENTS_HEAD.to_vec();
+    // The clock a countdown's end is on, told as the stream opens: what is replayed to it may be minutes old.
+    if matches!(kind, Kind::Reader { .. } | Kind::Stream) {
+        out.extend_from_slice(&http::event("now", &super::ms(Instant::now()).to_string()));
+    }
     // Handles to one socket: a read waits for the page to hang up while a write sends.
     let (mut writer, mut reader) = (stream.clone(), stream);
     let mut scratch = [0u8; 256];
@@ -842,11 +856,11 @@ pub(crate) mod tests {
         stream_at(port, &format!("/events?key={}", key(port)))
     }
 
-    /// The next event's name and data, pings left out (`KEEPALIVE` is short under test).
+    /// The next event's name and data, pings (`KEEPALIVE` is short under test) and a words page's clock left out.
     pub(crate) fn next_event(reader: &mut BufReader<TcpStream>) -> (String, String) {
         loop {
             let event = next_event_or_ping(reader);
-            if event.0 != "ping" {
+            if !matches!(event.0.as_str(), "ping" | "now") {
                 return event;
             }
         }
@@ -1328,7 +1342,9 @@ pub(crate) mod tests {
     fn a_reader_gets_only_the_words_and_only_while_they_are_on() {
         let (server, mut counts, _) = serve();
         let path = "/events?for=words&page=0a1b";
-        assert!(get(&server, path).starts_with("HTTP/1.1 404 "), "off as it starts");
+        for off in [path, "/words", "/WORDS"] {
+            assert!(get(&server, off).starts_with("HTTP/1.1 404 "), "{off}: off as it starts");
+        }
         server.set_words(true);
         let readers = |readers, captioned| Counts { readers, captioned, ..Counts::default() };
         let mut reader = words(server.port(), path);
@@ -1362,11 +1378,34 @@ pub(crate) mod tests {
         assert_eq!(next_event(&mut later), ("words".into(), "{\"n\":1}".into()));
         // It was the same page, so its old stream ended rather than hold a second place.
         closed(reader.get_mut());
+        assert!(get(&server, "/words").starts_with("HTTP/1.1 200 "));
         // Off: every reader's stream ends at once, and no new one opens.
         server.set_words(false);
         closed(later.get_mut());
         closed(captioned.get_mut());
         assert!(get(&server, path).starts_with("HTTP/1.1 404 "));
+    }
+
+    /// The page for a video stream needs no switch, gets its own event alone, and counts as no reader. Both words pages
+    /// hear the clock as they connect: a countdown's end in an event replayed to them says nothing without it.
+    #[test]
+    fn a_video_stream_gets_only_its_own_words() {
+        let (server, mut counts, _) = serve();
+        let mut obs = stream_at(server.port(), "/events?for=stream");
+        assert_eq!(count(&mut counts), Counts { streams: 1, ..Counts::default() });
+        let (name, now) = next_event_or_ping(&mut obs);
+        let late = super::super::ms(std::time::Instant::now()) - now.parse::<i64>().unwrap();
+        assert!(name == "now" && (0..5000).contains(&late), "{name} {now}");
+        for name in ["stage", "clock", "captions", "words", "words_captions", "slides", "live", "anything new"] {
+            server.publish(name, "{}".into());
+        }
+        server.publish("stream", "{\"n\":1}".into());
+        assert_eq!(next_event(&mut obs), ("stream".into(), "{\"n\":1}".into()));
+        let mut screen = stream(server.port());
+        server.publish("stream", "{\"n\":2}".into());
+        server.publish("stage", "{}".into());
+        assert_eq!(next_event(&mut screen).0, "stage");
+        assert!(get(&server, "/stream").starts_with("HTTP/1.1 200 "));
     }
 
     /// Readers hold no place of the others': past `PER_ADDRESS` of them behind one router, that address still loads
@@ -1380,7 +1419,7 @@ pub(crate) mod tests {
         let (mut screen, mut phone) = (stream(server.port()), phone_stream(server.port()));
         server.publish("stage", "{}".into());
         assert_eq!((next_event(&mut screen).0, next_event(&mut phone).0), ("stage".into(), "stage".into()));
-        assert_eq!(server.counts(), Counts { screens: 1, phones: 1, readers: readers.len(), captioned: 0 });
+        assert_eq!(server.counts(), Counts { screens: 1, phones: 1, readers: readers.len(), ..Counts::default() });
     }
 
     /// With every place taken: refused, unless one address holds several, whose oldest then makes way.
