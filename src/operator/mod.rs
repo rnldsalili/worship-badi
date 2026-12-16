@@ -9,6 +9,7 @@ mod output_layers;
 mod output_window;
 mod packages;
 mod palette;
+mod place;
 mod print;
 mod readiness;
 mod remote;
@@ -47,6 +48,7 @@ use gpui_kit::component::{
 use gpui_kit::component::resizable::ResizableState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use place::{Built, Loaded};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
@@ -148,8 +150,8 @@ struct SlideItem {
     chords: SharedString,
 }
 
-/// A following service item's id, the item, and its first slide with its section label.
-type NextSlideCache = Option<(i64, Item, Option<(Live, SharedString)>)>;
+/// A following service item's id, the item and where it reopens, and the slide it opens at with its section label.
+type NextSlideCache = Option<((i64, Item, Option<usize>), Option<(Live, SharedString)>)>;
 
 pub struct Operator {
     db: Rc<Db>,
@@ -214,6 +216,8 @@ pub struct Operator {
     service_reveal: Option<usize>,
     /// Selected service item: moving, removing and editing act on it, new items go after it.
     service_sel: Option<i64>,
+    /// Where Previous goes back to ([place]).
+    places: place::Places,
     /// Service item loaded last: `]`, `[` and Next at an item's end move on from it. It stays put
     /// while the operator loads something from Songs or Bible, or selects another item.
     service_resume: Option<i64>,
@@ -221,6 +225,9 @@ pub struct Operator {
     loaded_item: Option<i64>,
     /// Service item whose slide went to the output last.
     live_item: Option<i64>,
+    /// New choices for the item on screen (a song's lines per slide, a countdown's length) wait for the next slide:
+    /// until then a restyle changes only the look of what is up.
+    live_waits: bool,
     /// The service item loaded last from the service, when (for its planned time left) and at what
     /// local second of the day (for the service's pace against its start time).
     loaded_at: Option<(i64, Instant, f64)>,
@@ -339,14 +346,16 @@ impl Operator {
             this.refresh_hint(cx);
         })
         .detach();
-        // A song use noted just before quitting is still written.
+        // A song use and a place noted just before quitting are still written.
         cx.on_release(|this, cx| {
             this.record_song_uses(cx);
+            this.save_place();
             cx.quit()
         })
         .detach();
         cx.on_app_quit(|this, cx| {
             this.record_song_uses(cx);
+            this.save_place();
             async {}
         })
         .detach();
@@ -360,6 +369,7 @@ impl Operator {
             if this.db.song_writes() != this.song_list.writes {
                 this.reload_songs(cx);
                 this.refresh_service(window, cx);
+                this.song_back(window, cx);
             }
             // A theme, the overlay or the captions (each tick of a slider) leave the slides as they are: only their
             // look changes, and the loaded song isn't parsed again.
@@ -433,9 +443,11 @@ impl Operator {
             service_rows_new: false,
             service_reveal: None,
             service_sel: None,
+            places: Default::default(),
             service_resume: None,
             loaded_item: None,
             live_item: None,
+            live_waits: false,
             loaded_at: None,
             next_slide: RefCell::default(),
             custom: None,
@@ -487,6 +499,7 @@ impl Operator {
         // The service is read once, by `open_first_service`.
         this.load_bibles(last_bible, window, cx);
         this.open_first_service(last_service, window, cx);
+        this.offer_resume(window, cx);
         cx.observe(&this.live, |this, _, cx| this.feed_outputs(cx)).detach();
         Self::watch_displays(window, cx);
         let operator = cx.entity().downgrade();
@@ -548,8 +561,7 @@ impl Operator {
         });
     }
 
-    /// Back to the top with nothing live or cued, after loading another item. Whoever loads a
-    /// service item marks it loaded afterwards.
+    /// Back to the top with nothing live or cued, for loading another item.
     fn reset_position(&mut self) {
         self.live_ix = None;
         self.cue = None;
@@ -561,9 +573,9 @@ impl Operator {
     }
 
     /// Rebuilds the loaded song's or passage's slides, footer and theme from the prefs,
-    /// keeping the live slide and the cue where they were.
+    /// keeping the live slide and the cue on the words they were on ([place::same_place]).
     fn build_slides(&mut self, cx: &App) {
-        let before = self.slides.clone();
+        let before = std::mem::take(&mut self.slides);
         self.bin.slides.clear();
         let prefs = self.prefs.read(cx);
         if let Some(song) = self.song.take() {
@@ -579,9 +591,8 @@ impl Operator {
         }
         debug_assert_eq!(self.loaded_theme(prefs).id, self.theme.id, "loaded_theme picks as the builders do");
         self.slides_built_with = (prefs.max_lines, prefs.ccli_licence.clone());
-        let last = self.slides.len().checked_sub(1);
-        let clamp = |ix: Option<usize>| Some(ix?.min(last?));
-        (self.live_ix, self.cue) = (clamp(self.live_ix), clamp(self.cue));
+        let moved = |ix: Option<usize>| place::same_place(&before, &self.slides, ix?);
+        (self.live_ix, self.cue) = (moved(self.live_ix), moved(self.cue));
         if self.slides != before {
             self.reset_slide_rows();
         }
@@ -611,8 +622,8 @@ impl Operator {
         theme::pick(&prefs.themes, &ids)
     }
 
-    /// The prefs or the song's theme changed: rebuild the loaded item in place and restyle the
-    /// output and previews without moving the live slide.
+    /// The prefs, the song or its theme changed: rebuild the loaded item, and the one on air behind it, in place and
+    /// restyle the output and previews without moving the live slide.
     fn restyle(&mut self, cx: &mut Context<Self>) {
         self.restyle_as(true, cx);
     }
@@ -624,10 +635,15 @@ impl Operator {
             true => self.build_slides(cx),
             false => self.theme = self.loaded_theme(self.prefs.read(cx)),
         }
-        let slide = self.live_ix.filter(|_| !self.cleared).and_then(|ix| self.slide_live(ix));
-        // Cleared text keeps the item's background. Anything else on screen belongs to an item
-        // that is no longer loaded: it gets the new version of its own theme.
-        let item_theme = self.live_ix.map(|_| self.theme.clone());
+        let slide = match self.live_ix {
+            Some(ix) => self.slide_live(ix),
+            None if rebuild => self.on_air_live(cx),
+            None => None,
+        };
+        // Cleared text, and words that wait for the next slide, keep the item's background. Anything else on screen
+        // belongs to an item that is no longer loaded: it gets the new version of its own theme.
+        let item_theme = self.live_ix.map(|_| self.theme.clone()).or(slide.as_ref().map(|s| s.theme.clone()));
+        let slide = slide.filter(|_| !self.cleared && !self.live_waits);
         let prefs = self.prefs.read(cx);
         let (themes, song_theme) = (prefs.themes.clone(), prefs.song_theme);
         // Locked: the output keeps its look until unlocking restyles it.
@@ -709,6 +725,8 @@ impl Operator {
         let live = self.show_media(ix, live, cx);
         self.live_ix = Some(ix);
         self.live_item = self.loaded_item;
+        self.live_waits = false;
+        self.places.shown_another();
         self.cue = None;
         self.cleared = false;
         self.over = None;
@@ -722,6 +740,7 @@ impl Operator {
         }
         // After the slide: the output's frame doesn't wait for the song usage report.
         self.note_song_use(cx);
+        self.note_shown(ix, cx);
         self.scroll_target = Some(ix);
         // `Live`'s change redraws the preview, the stage, the phones, and the toolbar and library if they show
         // what changed of it. Of the rest, the toolbar shows Clear and the logo, the library which service item
@@ -743,23 +762,18 @@ impl Operator {
         }
     }
 
-    /// Where next/previous moves from: the cue, else the live slide. Next past the end of a
-    /// service item loads the following item with its first slide cued.
+    /// Next (`delta` 1) and Previous (-1), from a key, a clicker, a link or a phone ([step_target]).
     fn step(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
         if self.locked_out(window, cx) {
             return;
         }
-        if delta > 0 && self.at_item_end() && self.step_item(1, window, cx) {
-            return;
+        let following = (delta > 0 && self.at_item_end()).then(|| self.item_at(1)).flatten();
+        let on_air = self.places.on_air.is_some();
+        match step_target(delta, self.cue, self.live_ix, self.cleared, following, on_air) {
+            Step::Following(ix) => self.load_behind_editor(ix, window, cx),
+            Step::Back => self.back_on_air(cx),
+            Step::Show(ix) => self.show(ix.min(self.slides.len().saturating_sub(1)), cx),
         }
-        let last = self.slides.len().saturating_sub(1) as isize;
-        let ix = match (self.cue, self.live_ix) {
-            (Some(cue), _) => cue,
-            (None, Some(ix)) if self.cleared => ix,
-            (None, Some(ix)) => (ix as isize + delta).clamp(0, last) as usize,
-            (None, None) => 0,
-        };
-        self.show(ix, cx);
     }
 
     /// What NEXT previews, and the stage display shows as next, with its section label: the
@@ -1818,7 +1832,7 @@ impl Operator {
                 Button::new("prev-slide")
                     .icon(IconName::ChevronLeft)
                     .label(t!("Previous"))
-                    .disabled(empty)
+                    .disabled(empty && self.places.on_air.is_none())
                     .tooltip(t!("Previous slide (← or ↑)"))
                     .on_click(cx.listener(|this, _, window, cx| this.step(-1, window, cx))),
             )
@@ -1857,6 +1871,7 @@ impl Render for Operator {
             .on_action(cx.listener(Self::last))
             .on_action(cx.listener(Self::toggle_clear))
             .on_action(cx.listener(Self::toggle_output))
+            .on_action(cx.listener(Self::resume))
             .on_action(cx.listener(|this, _: &ToggleStage, window, cx| this.toggle_stage(window, cx)))
             .on_action(cx.listener(|this, _: &ToggleSermonTimer, _, cx| this.toggle_timer(true, cx)))
             .on_action(cx.listener(|_, _: &OpenSettings, _, cx| settings::open(Section::General, cx)))
@@ -2117,6 +2132,36 @@ enum Next {
     Item(usize),
 }
 
+/// What a press of Next or Previous does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Step {
+    /// Loads this service item, the following one, its first slide cued.
+    Following(usize),
+    /// Loads the item on air again: the loaded one hasn't shown anything.
+    Back,
+    Show(usize),
+}
+
+/// Where Next (`delta` 1) or Previous (-1) goes, from the cue, else the live slide. `following`: the item after
+/// a service item Next is at the end of; `on_air`: another item is on air. A slide past the last one means the last.
+fn step_target(
+    delta: isize,
+    cue: Option<usize>,
+    live: Option<usize>,
+    cleared: bool,
+    following: Option<usize>,
+    on_air: bool,
+) -> Step {
+    match (following, cue, live) {
+        (Some(item), ..) => Step::Following(item),
+        (_, _, None) if delta < 0 && on_air => Step::Back,
+        (_, Some(cue), _) => Step::Show(cue),
+        (_, None, Some(ix)) if cleared => Step::Show(ix),
+        (_, None, Some(ix)) => Step::Show(ix.saturating_add_signed(delta)),
+        (_, None, None) => Step::Show(0),
+    }
+}
+
 /// What NEXT previews. `at_end`: the loaded service item has nothing left (`at_item_end`);
 /// `following`: the service item `]` loads. Cleared text comes back before anything moves on.
 fn next_target(cue: Option<usize>, live: Option<usize>, cleared: bool, at_end: bool, following: Option<usize>) -> Next {
@@ -2210,10 +2255,9 @@ fn tally_tag(is_live: bool, is_cue: bool) -> Option<Div> {
     tally_color(is_live, is_cue).map(|c| tag(text, c, white()))
 }
 
-/// For each slide, (n, of) when it is one of several slides of one section in a row (a verse
-/// split by lines per slide). A slide repeating the run's first one starts a new run (C C).
-fn section_parts(slides: &[SlideItem]) -> Vec<Option<(usize, usize)>> {
-    // Index of the first slide of each slide's run; never decreases.
+/// For each slide, the index of the first one of its run: the slides of one section in a row (a verse split by lines
+/// per slide). A slide repeating the run's first one starts a new run (C C). Never decreases.
+fn section_starts(slides: &[SlideItem]) -> Vec<usize> {
     let mut starts: Vec<usize> = Vec::with_capacity(slides.len());
     for (ix, s) in slides.iter().enumerate() {
         let start = match starts.last() {
@@ -2222,6 +2266,12 @@ fn section_parts(slides: &[SlideItem]) -> Vec<Option<(usize, usize)>> {
         };
         starts.push(start);
     }
+    starts
+}
+
+/// For each slide, (n, of) when it is one of several slides of one section in a row ([section_starts]).
+fn section_parts(slides: &[SlideItem]) -> Vec<Option<(usize, usize)>> {
+    let starts = section_starts(slides);
     starts
         .iter()
         .enumerate()
@@ -2367,7 +2417,8 @@ fn grid_layout(width: f32) -> (usize, f32) {
 #[cfg(test)]
 mod tests {
     use super::{
-        GRID_GAP, Live, MIN_THUMB, Next, PaneKind, SlideItem, grid_layout, next_target, section_parts, shown_of_live,
+        GRID_GAP, Live, MIN_THUMB, Next, PaneKind, SlideItem, Step, grid_layout, next_target, section_parts, shown_of_live,
+        step_target,
     };
     use crate::layers::{Captions, Layers};
     use std::sync::Arc;
@@ -2410,6 +2461,24 @@ mod tests {
         assert_eq!(next_target(None, Some(4), false, true, Some(2)), Next::Item(2));
         // The last item: past the end, which shows the background only.
         assert_eq!(next_target(None, Some(4), false, true, None), Next::Slide(5));
+    }
+
+    #[test]
+    fn previous_goes_back_to_the_item_on_air_until_the_loaded_one_shows() {
+        let (next, previous) = (1, -1);
+        // Loaded after an overshoot, or looked up: cued or not, nothing of it shown.
+        assert_eq!(step_target(previous, Some(0), None, false, None, true), Step::Back);
+        assert_eq!(step_target(previous, None, None, true, None, true), Step::Back);
+        assert_eq!(step_target(next, Some(0), None, false, None, true), Step::Show(0));
+        // Nothing is on air, or the loaded item is.
+        assert_eq!(step_target(previous, Some(3), None, false, None, false), Step::Show(3));
+        assert_eq!(step_target(previous, None, Some(2), false, None, false), Step::Show(1));
+        assert_eq!(step_target(previous, None, Some(0), false, None, false), Step::Show(0));
+        // Cleared text comes back first, both ways.
+        assert_eq!(step_target(previous, None, Some(2), true, None, false), Step::Show(2));
+        assert_eq!(step_target(next, None, Some(2), true, None, false), Step::Show(2));
+        assert_eq!(step_target(next, None, Some(2), false, Some(4), false), Step::Following(4));
+        assert_eq!(step_target(next, None, Some(2), false, None, false), Step::Show(3));
     }
 
     #[test]

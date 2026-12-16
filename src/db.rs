@@ -1,5 +1,6 @@
 //! SQLite library: songs, imported bibles, themes, services, settings.
 use crate::bible::{Book, ParsedBible, Verse};
+use crate::listener::{Bibles, MAX_RUN_VERSES, Place};
 pub use crate::media::MediaKind;
 use crate::theme::{Background, Theme, VAlign};
 use anyhow::{Context, Result, anyhow, bail};
@@ -404,7 +405,8 @@ PRAGMA user_version = 2;
 /// - `deleted_songs`: songs deleted in the last 30 days, each a `Song` (and its `changed`) as JSON under the id it had, so a restored
 ///   song's service items and usage fit again. Its highest `song_id` is also the mark `NEXT_SONG_ID` counts on from:
 ///   a row with the data `{}` holds only an id, as the one added here does for songs deleted before this version,
-///   which only song usage and service items still name (an id over 32 bits there came from a damaged package).
+///   which only song usage, service items and the groups marked *Not duplicates* still name (an id over 32 bits there
+///   came from a damaged package).
 const MIGRATE_V3: &str = "
 ALTER TABLE songs ADD COLUMN changed INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE songs ADD COLUMN track_id INTEGER;
@@ -427,6 +429,9 @@ INSERT INTO deleted_songs (song_id, day, data) SELECT MAX(id), '', '{}' FROM (
         CASE WHEN json_extract(data, '$.kind') = 'song' AND json_type(data, '$.song_id') = 'integer'
             THEN json_extract(data, '$.song_id') END
         END FROM service_items
+    UNION ALL
+    SELECT ids.value FROM settings, json_tree(CASE WHEN json_valid(settings.value) THEN settings.value ELSE '[]' END) AS ids
+        WHERE settings.key = 'duplicates_dismissed' AND ids.type = 'integer'
 ) WHERE id BETWEEN 1 AND 4294967295 HAVING MAX(id) IS NOT NULL;
 PRAGMA user_version = 3;
 ";
@@ -1220,8 +1225,8 @@ impl Db {
         }
         // A replaced Bible keeps its id, and one removed before gets its own back: the passages in services name it by that.
         tx.execute(
-            "WITH removed AS (SELECT r.key AS name, r.value AS id FROM settings, json_each(settings.value) AS r
-                 WHERE settings.key = ?4 AND json_valid(settings.value))
+            "WITH removed AS (SELECT r.key AS name, r.value AS id FROM settings,
+                 json_each(CASE WHEN json_valid(settings.value) THEN settings.value ELSE '{}' END) AS r WHERE settings.key = ?4)
              INSERT INTO bibles (id, name, copyright) VALUES (COALESCE(?1, (SELECT id FROM removed WHERE name = ?2),
                  1 + MAX(IFNULL((SELECT MAX(id) FROM bibles), 0), IFNULL((SELECT MAX(id) FROM removed), 0))), ?2, ?3)",
             params![old, bible.name, bible.copyright, REMOVED_BIBLES],
@@ -1313,6 +1318,35 @@ impl Db {
             Ok(Verse { book, chapter, verse: r.get(0)?, last: r.get(1)?, text: r.get(2)? })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The number of a chapter's last verse, also one joined to those before it; None where the Bible has no such
+    /// chapter.
+    pub fn last_verse(&self, bible: i64, book: u32, chapter: u32) -> Result<Option<u32>> {
+        let mut stmt =
+            self.conn.prepare_cached("SELECT MAX(max(verse, last)) FROM verses WHERE bible_id = ?1 AND book = ?2 AND chapter = ?3")?;
+        Ok(stmt.query_row(params![bible, book, chapter], |r| r.get(0))?)
+    }
+
+    /// The verses of every Bible with the phrase `words` (case and accents ignored), at most `limit`, by Bible in Bible
+    /// order: (Bible, (book, chapter, verse)).
+    pub fn verses_with_phrase(&self, words: &str, limit: usize) -> Result<Vec<(i64, Place)>> {
+        // `VERSE_ROWID`, taken apart.
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT rowid >> 30, (rowid >> 20) & 1023, (rowid >> 10) & 1023, rowid & 1023 FROM verses_fts
+             WHERE verses_fts MATCH ?1 LIMIT ?2",
+        )?;
+        let phrase = format!("\"{}\"", words.replace('"', "\"\""));
+        let rows = stmt.query_map(params![phrase, limit as i64], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?))))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// One verse's text; None where the Bible has no such verse.
+    pub fn verse_text(&self, bible: i64, (book, chapter, verse): Place) -> Result<Option<String>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT text FROM verses WHERE bible_id = ?1 AND book = ?2 AND chapter = ?3 AND verse = ?4",
+        )?;
+        Ok(stmt.query_row(params![bible, book, chapter, verse], |r| r.get(0)).optional()?)
     }
 
     /// Verses with every word of `query` as a word prefix (case and accents ignored): those with
@@ -1904,6 +1938,17 @@ pub fn import_media(dir: &Path, src: &Path) -> Result<PathBuf> {
     unreachable!()
 }
 
+/// What the Sermon Listener asks while someone speaks: a failed read finds nothing.
+impl Bibles for Db {
+    fn with_phrase(&self, phrase: &str) -> Vec<(i64, Place)> {
+        self.verses_with_phrase(phrase, MAX_RUN_VERSES).unwrap_or_default()
+    }
+
+    fn text(&self, bible: i64, place: Place) -> String {
+        self.verse_text(bible, place).ok().flatten().unwrap_or_default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2005,6 +2050,10 @@ mod tests {
         assert_eq!(db.chapter_count(kjv, 1)?, 3);
         assert_eq!(db.chapter_count(kjv, 40)?, 0);
         assert_eq!(db.chapter_counts(kjv)?, [(1, 3), (2, 3)].into());
+        assert_eq!((db.last_verse(kjv, 2, 3)?, db.last_verse(kjv, 2, 9)?), (Some(4), None));
+        db.conn.execute("UPDATE verses SET last = 5 WHERE bible_id = ?1 AND book = 2 AND chapter = 3 AND verse = 4", [kjv])?;
+        assert_eq!(db.last_verse(kjv, 2, 3)?, Some(5), "verses 4 and 5 joined");
+        db.conn.execute("UPDATE verses SET last = 4 WHERE bible_id = ?1 AND book = 2 AND chapter = 3 AND verse = 4", [kjv])?;
         let vs = db.verses(kjv, 2, 3)?;
         assert_eq!(vs.iter().map(|v| v.verse).collect::<Vec<_>>(), [1, 2, 3, 4]);
         assert_eq!(vs[0], Verse { book: 2, chapter: 3, verse: 1, last: 1, text: "new 2:3:1".into() });
@@ -2206,6 +2255,15 @@ mod tests {
             drop(old);
             let next = Db::open(&path)?.save_song(&song("New", "new words"))?;
             assert_eq!(next, item.max(used).unwrap_or(1) + 1);
+        }
+        // Or a group marked *Not duplicates*, which would hide the new song too.
+        for (dismissed, next) in [("[[1,2],[1,12]]", 13), ("not json", 2)] {
+            let path = dir.join(format!("dismissed-{next}.db"));
+            let old = Db::open_at_version(&path, 2)?;
+            old.add_songs_v1(&[song("Kept", "kept words")])?;
+            old.set_setting("duplicates_dismissed", dismissed)?;
+            drop(old);
+            assert_eq!(Db::open(&path)?.save_song(&song("New", "new words"))?, next);
         }
         Ok(())
     }

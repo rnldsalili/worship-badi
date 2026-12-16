@@ -474,7 +474,9 @@ impl Operator {
         if self.locked_out(window, cx) {
             return;
         }
-        if self.output_open(cx) || self.output_waiting() {
+        let hide = self.output_open(cx) || self.output_waiting();
+        self.forget_shown(hide);
+        if hide {
             for i in 0..self.outputs.len() {
                 self.close_output(i, cx);
                 self.outputs[i].waiting = false;

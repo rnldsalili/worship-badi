@@ -84,7 +84,7 @@ impl Operator {
             UrlCommand::NextItem => _ = self.step_item(1, window, cx),
             UrlCommand::PreviousItem => _ = self.step_item(-1, window, cx),
             // Numbered as the service list numbers them: headers don't count.
-            UrlCommand::Item(n) => match service::item_numbers(&self.service).iter().position(|&m| m == Some(n)) {
+            UrlCommand::Item(n) => match self.numbered(n) {
                 Some(ix) => self.load_entry(ix, window, cx),
                 None => self.not_found(t!("The service has no item %{n}", n = n).into(), window, cx),
             },
@@ -100,6 +100,28 @@ impl Operator {
             UrlCommand::Overlay => self.toggle_overlay(window, cx),
             UrlCommand::ClearAll => self.clear_all(window, cx),
             UrlCommand::Captions => self.toggle_captions(window, cx),
+        }
+    }
+
+    /// The index of the open service's item `n`, as the service list numbers them.
+    fn numbered(&self, n: usize) -> Option<usize> {
+        service::item_numbers(&self.service).iter().position(|&m| m == Some(n))
+    }
+
+    /// The QA channel's `edit/<n>`: item `n`'s pencil.
+    pub fn qa_edit(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(ix) = self.numbered(n) {
+            self.edit_service_item(self.service[ix].id, window, cx);
+        }
+    }
+
+    /// The QA channel's `lines/<n>/<lines>`: *Lines per slide* in song item `n`'s row menu.
+    pub fn qa_lines(&mut self, n: usize, lines: u32, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ix) = self.numbered(n) else { return };
+        let mut item = self.service[ix].item.clone();
+        if let Item::Song { max_lines, .. } = &mut item {
+            *max_lines = Some(lines);
+            self.save_song_item(self.service[ix].id, item, window, cx);
         }
     }
 
@@ -195,6 +217,7 @@ impl Operator {
         state.item_title = self.item_title.to_string();
         state.item = entry(self.loaded_item).and_then(|ix| numbers[ix]);
         state.slides = self.slides.len();
+        state.editor = self.editor.as_ref().map(|_| "song").or(self.item_editor.as_ref().map(|_| "item"));
         (state.cue_ix, state.live_ix) = (self.cue, self.live_ix);
         state.live_row_shown = self.live_ix.filter(|_| !self.thumbnails).and_then(|ix| {
             Some(!self.slide_rows.item_is_above_viewport(ix)? && !self.slide_rows.item_is_below_viewport(ix)?)
@@ -226,6 +249,7 @@ impl Operator {
         (state.overlay, state.hide_background, state.captions) =
             (layers.overlay.is_some(), layers.hide_background, layers.captions.is_some());
         state.check.clone_from(&self.qa_check);
+        state.heard = self.qa_heard();
         Self::qa_remote(state, cx);
         self.qa_stage(state);
     }
