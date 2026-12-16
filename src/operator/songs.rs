@@ -623,7 +623,7 @@ impl Operator {
         });
     }
 
-    /// Delete… in the editor and on a song row: asks, then removes song `id` from the library.
+    /// Delete… in the editor and on a song row: asks, then removes song `id` from the library, with Undo.
     fn confirm_delete(&mut self, id: i64, title: String, window: &mut Window, cx: &mut Context<Self>) {
         let this = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |alert, _, _| {
@@ -632,7 +632,7 @@ impl Operator {
             alert
                 .confirm()
                 .title(t!("Delete \"%{name}\"?", name = title))
-                .description(t!("The song is removed from the library. This can't be undone."))
+                .description(t!("You can restore it for 30 days in Settings → Library → Recently deleted."))
                 .ok_text(t!("Delete"))
                 .ok_variant(ButtonVariant::Danger)
                 .on_ok(move |_, window, cx| {
@@ -650,12 +650,95 @@ impl Operator {
                             }
                             this.reload_songs(cx);
                             this.refresh_service(window, cx);
-                            window.push_notification(t!("Deleted \"%{name}\"", name = title).into_owned(), cx);
+                            let note = Notification::info(t!("Deleted \"%{name}\"", name = title));
+                            let note = note.action(move |_, _, cx| {
+                                Button::new("undo").small().label(t!("Undo")).on_click(cx.listener(move |note, _, window, cx| {
+                                    settings::restore_song(id, window, cx);
+                                    note.dismiss(window, cx);
+                                }))
+                            });
+                            // An action keeps a notification up until closed; this one goes like the others.
+                            window.push_notification(note.autohide(true), cx);
                         }
                     });
                     true
                 })
         });
+    }
+
+    /// Gives songs `ids` the theme `theme` (None = the default song theme), the loaded one included: only the theme is
+    /// written, never the loaded copy of the song, whose words may have changed in the library since. False when it
+    /// failed.
+    pub(super) fn set_song_themes(
+        &mut self,
+        ids: &[i64],
+        theme: Option<i64>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.report(self.db.set_song_themes(ids, theme), window, cx).is_none() {
+            return false;
+        }
+        if let Some(song) = self.song.as_mut().filter(|s| ids.contains(&s.id)) {
+            song.theme_id = theme;
+        }
+        // An open editor would save the old theme back, unless another was picked in it.
+        if let Some(ed) = self.editor.as_mut().filter(|ed| ids.contains(&ed.original.id)) {
+            if ed.theme_id == ed.original.theme_id {
+                ed.theme_id = theme;
+            }
+            ed.original.theme_id = theme;
+        }
+        self.reload_songs(cx);
+        self.restyle(cx);
+        true
+    }
+
+    /// *Theme for all … listed songs* on a song row: asks, then gives `ids`, the songs listed when the menu opened,
+    /// the theme `theme` (None = the default song theme).
+    fn confirm_song_themes(&mut self, ids: Rc<[i64]>, theme: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((_, name)) = song_theme_choices(self.prefs.read(cx)).into_iter().find(|c| c.0 == theme) else { return };
+        let this = cx.entity().downgrade();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let (this, ids) = (this.clone(), ids.clone());
+            alert
+                .confirm()
+                .title(t!("Change the theme of %{count} songs?", count = ids.len()))
+                .description(t!("They will use \"%{theme}\" instead of the theme each has now. A song on the screen \
+                    changes at once. This can't be undone.", theme = name))
+                .ok_text(t!("Change theme"))
+                .cancel_text(t!("Cancel"))
+                .on_ok(move |_, window, cx| {
+                    _ = this.update(cx, |this, cx| {
+                        if this.set_song_themes(&ids, theme, window, cx) {
+                            let done = t!("Changed the theme of %{count} songs", count = ids.len());
+                            window.push_notification(Notification::success(done), cx);
+                        }
+                    });
+                    true
+                })
+        });
+    }
+
+    /// The songs listed now, for what a row's menu does to all of them.
+    fn listed_ids(&self) -> Rc<[i64]> {
+        self.songs.iter().map(|s| s.id).collect()
+    }
+
+    /// `song_themes/<theme>` from the QA channel: *Theme for all … listed songs* with the theme of that name, or the
+    /// default song theme for none.
+    pub fn qa_song_themes(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let theme = self.prefs.read(cx).themes.iter().find(|t| t.name == name).map(|t| t.id);
+        if theme.is_some() || name.is_empty() {
+            self.confirm_song_themes(self.listed_ids(), theme, window, cx);
+        }
+    }
+
+    /// `delete_song/<title>` from the QA channel: a row's Delete… for the listed song of that title.
+    pub fn qa_delete_song(&mut self, title: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((id, title)) = self.songs.iter().find(|s| s.title == title).map(|s| (s.id, s.title.clone())) {
+            self.confirm_delete(id, title, window, cx);
+        }
     }
 
     /// The title, maybe empty, of the song, custom slide or countdown being edited while its edits aren't saved.
@@ -836,9 +919,9 @@ impl Operator {
         let entity = cx.entity().downgrade();
         let theme = cx.theme();
         // Add to service adds it without loading it.
-        let menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
+        let menu = move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| {
             let (e1, e2, e3) = (entity.clone(), entity.clone(), entity.clone());
-            menu.item(PopupMenuItem::new(t!("Add to service")).on_click(move |_, window, cx| {
+            let menu = menu.item(PopupMenuItem::new(t!("Add to service")).on_click(move |_, window, cx| {
                 _ = e1.update(cx, |this, cx| {
                     if let Some(s) = this.listed_song(id) {
                         this.add_to_service(Item::song(id, s.title.clone()), window, cx);
@@ -859,7 +942,8 @@ impl Operator {
                         this.confirm_delete(id, s.title.clone(), window, cx);
                     }
                 });
-            }))
+            }));
+            listed_theme_menu(&entity, menu, window, cx)
         };
         // A list item is laid out on its own, not stretched like a child of a column: as wide as the list.
         list_row(v_flex().id(("song", id as u64)).w_full(), is_selected, cx)
@@ -1417,7 +1501,7 @@ fn same_tag(a: &str, b: &str) -> bool {
 }
 
 /// "No limit", "1 line", "4 lines".
-pub(super) fn lines_label(n: u32) -> String {
+pub(crate) fn lines_label(n: u32) -> String {
     match n {
         0 => t!("No limit").into(),
         1 => t!("1 line").into(),
@@ -1425,12 +1509,50 @@ pub(super) fn lines_label(n: u32) -> String {
     }
 }
 
+/// What a song's theme can be: the default song theme (None), then every theme, each as a menu names it.
+fn song_theme_choices(prefs: &Prefs) -> Vec<(Option<i64>, SharedString)> {
+    let default = t!("Default (%{theme})", theme = theme::pick(&prefs.themes, &[prefs.song_theme]).name);
+    std::iter::once((None, default.into())).chain(prefs.themes.iter().map(|t| (Some(t.id), t.name.clone().into()))).collect()
+}
+
+/// The song row menu's submenu that gives every listed song one theme; none for a single song, whose own theme menu
+/// does it.
+fn listed_theme_menu(
+    operator: &WeakEntity<Operator>,
+    menu: PopupMenu,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    let Some((ids, choices)) = operator.upgrade().map(|op| {
+        let op = op.read(cx);
+        (op.listed_ids(), song_theme_choices(op.prefs.read(cx)))
+    }) else {
+        return menu;
+    };
+    if ids.len() < 2 {
+        return menu;
+    }
+    let (operator, label) = (operator.clone(), t!("Theme for all %{count} listed songs", count = ids.len()));
+    menu.separator().submenu(label, window, cx, move |menu, _, _| {
+        choices.iter().fold(menu, |menu, (theme, name)| {
+            let (operator, ids, theme) = (operator.clone(), ids.clone(), *theme);
+            menu.item(PopupMenuItem::new(name.clone()).on_click(move |_, window, cx| {
+                _ = operator.update(cx, |this, cx| this.confirm_song_themes(ids.clone(), theme, window, cx));
+            }))
+        })
+    })
+}
+
 /// A song list's "Shown 7 Dec 2026" for the day starting at UTC midnight `secs` (as `Db::last_shown` gives it).
 fn shown_label(secs: i64, locale: Option<&str>) -> SharedString {
+    t!("Shown %{day}", day = day_label(secs, locale)).into()
+}
+
+/// The day `secs` (unix seconds at UTC midnight, as `Db::last_shown`) falls on: "7 Dec 2026" in `locale`.
+pub(crate) fn day_label(secs: i64, locale: Option<&str>) -> String {
     // That day's local noon has the same date.
     let noon = super::service::local_noon(secs.div_euclid(86_400));
-    let day = crate::platform::date(noon, crate::platform::DateStyle::Medium, locale);
-    t!("Shown %{day}", day = day).into()
+    crate::platform::date(noon, crate::platform::DateStyle::Medium, locale)
 }
 
 #[cfg(test)]

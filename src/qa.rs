@@ -30,6 +30,9 @@
 //! | `window/<operator, settings, output or stage>` | Makes that window the key window (`output`: the first open one). It is not brought to the front. The operator window at launch, and again once the chosen window closes |
 //! | `quiet/<ms>` | The channel sleeps that long after this line's state is written: no look at `commands.txt`, no state written, so a measurement of the idle app does not measure the channel's own 30 ms look. At most 600000 |
 //! | `slow_search/<ms>` | From now on a song search running off the main thread lands its answer no sooner than that after it starts (0: off), so a step can act while one is still running. At most 60000 |
+//! | `delete_song/<title>` | A song row's *Delete…* for the listed song of exactly that title: opens the question, which `key/enter` answers |
+//! | `restore_song/<title>` | *Restore* in Settings → Library → Recently deleted, or *Undo* on a deletion's notice, for the song of that title deleted last |
+//! | `song_themes/<theme>` | A song row's *Theme for all … listed songs* with the theme of that name (nothing after the `/`: the default song theme): opens the question, which `key/enter` answers |
 //! | `auto_backup` | The check the app otherwise makes after 10 s and then hourly: an automatic backup if one is due, then the notice about the folder if it is time for it. Bad when the library names a backup folder. The settings `last_backup` and `backup_offer` say what it did |
 //!
 //! `quit`, `auto_backup` and the commands with a `/` in this table exist only here: a `worshipbadi://` link can't
@@ -64,6 +67,7 @@
 //! | `key_window` | Where `key/`, `type/` and `action/` go: `operator`, `settings`, `output` or `stage` |
 //! | `tab` | `songs`, `bible`, `service`, `listen` or `media` |
 //! | `item_title`, `item`, `slides` | The item in the slide list: its title, its number in the service as `item/<n>` counts (null when it came from Songs, Bible or Media), how many slides it has |
+//! | `small_slides` | How many of those have the small-text warning, in the list or the grid |
 //! | `cue_ix`, `live_ix` | The slide `next` shows first, and the slide on the output, counted from 0; null for none |
 //! | `live_row_shown` | Whether the live slide's row is in view in the slide list as drawn last; null with nothing live or before the list drew (the grid view, another window in front) |
 //! | `live_item`, `live_item_title` | The service item whose slide went to the output last: its number and row label, or null |
@@ -77,6 +81,8 @@
 //! | `outputs`, `outputs_open`, `stage_open`, `settings_open` | Outputs in Settings → Outputs; output windows open now; whether the stage display and Settings windows are open |
 //! | `remote_url`, `remote_screens`, `remote_phones` | The local-network server as this computer reaches it (`http://127.0.0.1:<port>`; a driven app takes any free port and listens on this computer only), or null while it is off or couldn't start; stage event streams open on it (screens) and signed-in phones' streams |
 //! | `sermon_timer`, `service_timer`, `stage_message` | The stage display's timers, each `running`, `paused` or null (never started, or reset), and its message or null |
+//! | `output_themes` | The theme each open output window draws in, by name, in the order of Settings → Outputs |
+//! | `output_texts` | The slide text each of those draws, its look applied (lines joined to the look's most; empty when it hides text), second-language lines included; where a long line wraps is not in it |
 //! | `output_renders` | Experimental: times an output window drew, all outputs together |
 //! | `transition_frames`, `transition_ms`, `transition_max_gap_ms`, `transition_gaps_ms` | Experimental: the latest run of output draws with a fade or move under way (one more draw ends it): draws, first to last, the longest wait between two, and every wait. With several outputs their draws are mixed; GPUI draws an inactive app's windows less often |
 //! | `renders` | Experimental: times each view rendered since launch, by name: `operator` (the window's root), its panes `toolbar`, `library`, `center` and `preview`, `stage` (the stage display), and `remote_feed` (the local-network feed's refresh, run or not) |
@@ -234,6 +240,9 @@ enum Command {
     Window(Target),
     Quiet(Duration),
     SlowSearch(Duration),
+    DeleteSong(String),
+    RestoreSong(String),
+    SongThemes(String),
     AutoBackup,
 }
 
@@ -261,6 +270,9 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
         }),
         "quiet" => Command::Quiet(Duration::from_millis(arg.trim().parse().ok().filter(|ms| *ms <= 600_000)?)),
         "slow_search" => Command::SlowSearch(Duration::from_millis(arg.trim().parse().ok().filter(|ms| *ms <= 60_000)?)),
+        "delete_song" => Command::DeleteSong(given(arg.trim())?),
+        "restore_song" => Command::RestoreSong(given(arg.trim())?),
+        "song_themes" => Command::SongThemes(arg.trim().to_string()),
         _ => Command::Url(parse_command_url(&format!("worshipbadi://{line}"))?),
     })
 }
@@ -326,6 +338,17 @@ impl Channel {
                 true
             }
             Command::SlowSearch(time) => cx.update(|cx| self.operate(cx, |operator, _, _| operator.qa_slow_search = time)),
+            Command::DeleteSong(title) => {
+                cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_delete_song(&title, window, cx)))
+            }
+            Command::SongThemes(name) => {
+                cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_song_themes(&name, window, cx)))
+            }
+            Command::RestoreSong(title) => cx.update(|cx| {
+                let deleted = cx.global::<crate::library::Library>().db.deleted_songs().unwrap_or_default();
+                let Some(song) = deleted.into_iter().find(|s| s.title == title) else { return false };
+                self.window.update(cx, |_, window, cx| crate::settings::restore_song(song.id, window, cx)).is_ok()
+            }),
             Command::AutoBackup => cx.update(|cx| {
                 let allowed = !crate::settings::backup_folder_chosen(cx);
                 if allowed {
@@ -391,7 +414,7 @@ impl Channel {
             (state.key_operator_ms, state.key_render_ms, state.key_present_ms) =
                 (press.operator.map(ms), press.render.map(ms), press.present.map(ms));
         });
-        if self.operator.update(cx, |operator, cx| operator.qa_state(&mut state, cx)).is_err() {
+        if !self.operate(cx, |operator, window, cx| operator.qa_state(&mut state, window, cx)) {
             return false;
         }
         let json = serde_json::to_string_pretty(&state).unwrap_or_default();
@@ -420,6 +443,7 @@ pub struct State {
     pub item_title: String,
     pub item: Option<usize>,
     pub slides: usize,
+    pub small_slides: usize,
     pub cue_ix: Option<usize>,
     pub live_ix: Option<usize>,
     pub live_row_shown: Option<bool>,
@@ -452,6 +476,8 @@ pub struct State {
     pub outputs_open: usize,
     pub stage_open: bool,
     pub settings_open: bool,
+    pub output_themes: Vec<String>,
+    pub output_texts: Vec<String>,
     pub remote_url: Option<String>,
     pub remote_screens: usize,
     pub remote_phones: usize,
@@ -663,9 +689,11 @@ mod tests {
         assert_eq!(parse(&format!("import/{}", path.display())), Some(Command::Import(path)));
         assert_eq!(parse("quiet/2500"), Some(Command::Quiet(std::time::Duration::from_millis(2500))));
         assert_eq!(parse("slow_search/300"), Some(Command::SlowSearch(std::time::Duration::from_millis(300))));
+        assert_eq!(parse("delete_song/A/V"), Some(Command::DeleteSong("A/V".into())));
+        assert_eq!(parse("restore_song/Amazing Grace"), Some(Command::RestoreSong("Amazing Grace".into())));
         assert_eq!(parse("auto_backup"), Some(Command::AutoBackup));
         let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1"];
-        let bad = bad.into_iter().chain(["quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001"]);
+        let bad = bad.into_iter().chain(["quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001", "delete_song/", "restore_song/ "]);
         for bad in bad {
             assert_eq!(parse(bad), None, "{bad}");
         }
@@ -676,7 +704,7 @@ mod tests {
     fn no_link_reaches_a_qa_command() {
         // An absolute path of this system, the only kind `import/` takes: `/tmp/x` is not one on Windows.
         let import = format!("import/{}", std::env::temp_dir().join("x").display());
-        for line in ["quit", "key/escape", "type/a", "action/app::Quit", &import, "window/operator", "quiet/100", "slow_search/100", "auto_backup"] {
+        for line in ["quit", "key/escape", "type/a", "action/app::Quit", &import, "window/operator", "quiet/100", "slow_search/100", "auto_backup", "delete_song/x", "restore_song/x", "song_themes/x"] {
             assert!(!matches!(parse(line), None | Some(Command::Url(_))), "{line}");
             assert_eq!(parse_command_url(&format!("worshipbadi://{line}")), None, "{line}");
         }
@@ -718,11 +746,11 @@ mod tests {
         let mut keys: Vec<&str> = state.as_object().unwrap().keys().map(String::as_str).collect();
         keys.sort_unstable();
         let mut expected = [
-            "seq", "bad", "last_bad", "pid", "startup_ms", "key_window", "tab", "item_title", "item", "slides", "cue_ix",
+            "seq", "bad", "last_bad", "pid", "startup_ms", "key_window", "tab", "item_title", "item", "slides", "small_slides", "cue_ix",
             "live_ix", "live_row_shown", "live_item", "live_item_title", "service_items", "service_top", "songs", "bibles", "bible", "bible_copyright", "text", "second_text", "caption",
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "theme_id", "theme_name", "media", "message",
-            "overlay", "hide_background", "captions", "outputs", "outputs_open", "stage_open", "settings_open",
+            "overlay", "hide_background", "captions", "outputs", "outputs_open", "stage_open", "settings_open", "output_themes", "output_texts",
             "remote_url", "remote_screens", "remote_phones", "sermon_timer", "service_timer", "stage_message", "output_renders", "transition_frames", "transition_ms",
             "transition_max_gap_ms", "transition_gaps_ms", "first_frame_ms", "renders", "key_operator_ms", "key_render_ms",
             "key_present_ms",

@@ -230,7 +230,11 @@ pick another. When no song matches, Enter does nothing.
 - Opening a search box with its key or tab (⌘1, ⌘2, ⌘F) selects the old text, so you just type
   the next search. Esc leaves the box for the slides; only the next Esc clears the screen. The
   *Bible* and *Media* boxes work the same way.
-- Right-click a song to add it to the service, edit it or delete it.
+- Right-click a song to add it to the service, edit it or delete it. *Undo* brings a deleted song
+  back, and so does [Recently deleted](#recently-deleted) for 30 days.
+- *Theme for all … listed songs* in the same menu gives every song in the list one theme, or the
+  default one. Search or click a tag first to pick which songs. A theme chosen for a song in a
+  service stays.
 
 ### Bible
 
@@ -335,7 +339,7 @@ What the list tells you:
 - Items are numbered, and the ones already done are dimmed. The header shows "Item 3 of 9".
 - An item is marked *Live* while on screen, *Loaded* when loaded, and *Up next* for what `]`
   loads when you have loaded something else.
-- A deleted song or a removed translation shows as unavailable.
+- A deleted song or a removed translation shows as unavailable. A restored song shows again.
 
 Editing during a service is safe. Saving never changes what the next press shows while a slide
 is on screen: an edited loaded item updates in place, and a new one is only selected. A
@@ -493,6 +497,9 @@ for lyrics, and whether each song starts a page. Your choices are remembered.
 **Slides.** The toggle in the slide header switches between a text list and thumbnails, each
 slide drawn as it will look on the output. Click a slide to show it.
 
+Text is as large as the theme allows and fits. A line too long for the screen breaks into rows of
+similar length. A ⚠ on a slide means its text is small on the screen: split it with a blank line.
+
 **Themes.** The theme menu in the slide header changes the look of what is loaded, the live
 slide included. What it sets depends on what is loaded:
 
@@ -502,7 +509,8 @@ slide included. What it sets depends on what is loaded:
 | A Bible passage | the theme every passage uses |
 | A song whose service item has its own theme | that item's theme |
 
-*Edit themes…* opens the theme editor.
+*Edit themes…* opens the theme editor. *New* there starts a theme from the default look, or from
+*Easy to read*: large bold white text on dark blue, from the left, with no italics or shadow.
 
 ### Output
 
@@ -641,7 +649,12 @@ A look decides how an output draws what is live:
 | *Lower third on green* | The words in the *Lower third* theme on green, with captions. |
 | *Text only* | The words on black. |
 
-*New look* copies any look for you to change, rename or delete.
+*New look* copies any look for you to change, rename or delete. It also sets:
+
+- *Bible passages*: another theme for passages on that output
+- *Lines*: at most 1, 2 or 3 lines of a song on that output, for a stream. A longer slide's lines are
+  joined, "line one / line two", and shrink to fit. You press no extra keys, and passages stay as
+  they are.
 
 Black, Clear, Clear all, the logo, quick text, the test pattern and the lock act on every
 output. On a chroma-key or transparent look, Black takes the words away and leaves the key
@@ -840,7 +853,8 @@ The same reference heard again within two minutes stays one row. *Clear queue* e
 ### Captions
 
 Captions show what the preacher says, as they say it. The last lines appear on the output and
-in the *LIVE* preview, with older words scrolling off the top.
+in the *LIVE* preview, with older words scrolling off the top. Chinese and Japanese, which have no
+spaces, break into lines between characters.
 
 **Turn them on** with ⌘⇧C, the *Captions* switch in the *Listen* tab, ⌘K, or
 `worshipbadi://captions` (the key works while typing too). They are off at every launch.
@@ -930,9 +944,15 @@ using it.
 2. Compare the lyrics side by side.
 3. *Merge…* shows what will happen before you confirm. The others' service items, song usage
    and named arrangements move to the kept song, its empty details are filled from them, and
-   they are deleted.
+   they are deleted. [Recently deleted](#recently-deleted) keeps them for 30 days.
 
 *Not duplicates* hides the group for good, until another song joins it.
+
+#### Recently deleted
+
+Songs you delete or merge stay here for 30 days. *Restore* puts one back as it was, in the services
+it was in too. A merged song comes back on its own: its service items and usage stay with the song
+you kept. Older ones are gone for good the next time the app starts.
 
 #### Export songs
 

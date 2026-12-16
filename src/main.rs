@@ -118,7 +118,12 @@ fn main() -> anyhow::Result<()> {
     let opened = backup::open_library(&path, restored.is_some()).and_then(|db| Ok((library::Prefs::load(&db)?, db)));
     let app = gpui_kit::application().with_assets(AppAssets);
     let (prefs, db) = match opened {
-        Ok((prefs, db)) => (prefs, std::rc::Rc::new(db)),
+        Ok((prefs, db)) => {
+            if let Err(e) = db.purge_deleted_songs() {
+                log::error!("can't forget old deleted songs: {e:#}");
+            }
+            (prefs, std::rc::Rc::new(db))
+        }
         Err(e) => {
             log::error!("can't open the library {}: {e:#}", path.display());
             app.run(move |cx| show_startup_error(&e, &path, url_rx, cx));
