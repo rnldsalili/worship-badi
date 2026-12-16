@@ -719,6 +719,7 @@ impl Operator {
         self.start_countdown();
         let Some(live) = self.slide_live(ix) else { return };
         let was = (self.cleared, self.over.is_some(), self.live_item);
+        let track = self.track_to_start();
         let live = self.show_media(ix, live, cx);
         self.live_ix = Some(ix);
         self.live_item = self.loaded_item;
@@ -735,8 +736,11 @@ impl Operator {
         if let Some(end) = countdown {
             self.tick_countdown(end, cx);
         }
-        // After the slide: the output's frame doesn't wait for the song usage report.
+        // After the slide: the output's frame doesn't wait for the song usage report or the song's track.
         self.note_song_use(cx);
+        if let Some(track) = track {
+            self.start_track(track, cx);
+        }
         self.note_shown(ix, cx);
         self.scroll_target = Some(ix);
         // `Live`'s change redraws the preview, the stage, the phones, and the toolbar and library if they show
@@ -1767,7 +1771,7 @@ impl Operator {
             None
         };
         v_flex()
-            .size_full()
+            .w_full()
             .gap_2()
             .p_3()
             .child(match live_border {
@@ -2050,7 +2054,10 @@ impl Render for Pane {
             PaneKind::Toolbar => h_flex().size_full().child(this.render_toolbar(window, cx)).into_any_element(),
             PaneKind::Library => div().flex().size_full().child(this.render_library(window, cx)).into_any_element(),
             PaneKind::Center => div().flex().size_full().child(this.render_center(window, cx)).into_any_element(),
-            PaneKind::Preview => this.render_preview(window, cx).into_any_element(),
+            // The audio panel is past the end of a small window.
+            PaneKind::Preview => {
+                div().id("preview-pane").size_full().overflow_y_scroll().child(this.render_preview(window, cx)).into_any_element()
+            }
         })
     }
 }

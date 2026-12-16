@@ -20,10 +20,11 @@ A `.wbservice` file carries one service with everything it needs, so a worship l
 - A zip made and read by `backup::zip_to`/`unzip` ([zip files](backups.md#zip-files)), files at the top: `manifest.json` (format, app version, export time), `service.json` (`Content`: name, date, start time, items, songs, themes, passages, media; item lengths ride in the item JSON) and `media/` (background and media-bin files, flat, zipped straight from where they are; `Packed::write` keeps the sorted order zipping a folder gave).
 - Items are the stored `ServiceItem` JSON, notes and headers included; an `Item::Unknown` row travels as its raw JSON. Songs are `Song` JSON (serde on `Song`, `#[serde(default)]`), so a field added to `Song` with a default travels with no package change.
 - Themes: every theme an item's `theme_id` (any kind, read from the JSON so new item fields come along) or a song names; `data` is `Theme` JSON whose image or video path is a file name in `media/` (`media_name` numbers clashes).
-- Media: every media-bin file a media item names (id, name, kind as text, how it plays, file name in `media/`, numbered by `media_name` with the backgrounds).
+- Media: every media-bin file a media item names or a song has as its backing track (id, name, kind as text, how it plays, file name in `media/`, numbered by `media_name` with the backgrounds).
 - Passages carry the translation's name, the second translation's name when the item has one (`second`), and the verses of their range (no start = the whole chapter, no end = one verse), keyed by item index.
 - `FORMAT` is 1. Bump it only for a change an older reader would get wrong; new optional fields need no bump (see tolerance below).
 - Named arrangements travel as `Song.arrangements` in the song JSON; a song item's own choices (arrangement name, `theme_id`, `max_lines`) ride along in its JSON, its theme mapped like any other. A reused song keeps this library's arrangements, so an item naming one it lacks plays the default order (*Check service…* says so).
+- A song's backing track (`track_id`) is mapped like its theme. A reused song keeps the track it has here, and takes the package's when it has none (`fill_song_track`). An older version drops the track and says the package is newer.
 
 ## Import
 

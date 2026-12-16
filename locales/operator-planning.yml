@@ -1866,6 +1866,14 @@ _version: 2
   ko: "라이브러리 폴더에 \"%{name}\"의 파일이 없습니다"
   id: "Berkas \"%{name}\" tidak ada di folder pustaka"
 
+"The file of its backing track \"%{name}\" is missing from the library folder":
+  en: "The file of its backing track \"%{name}\" is missing from the library folder"
+  fil: "Nawawala sa library folder ang file ng backing track nitong \"%{name}\""
+  es: "Falta el archivo de su pista de acompañamiento \"%{name}\" en la carpeta de la biblioteca"
+  pt-BR: "O arquivo do playback \"%{name}\" está faltando na pasta da biblioteca"
+  ko: "라이브러리 폴더에 반주 \"%{name}\"의 파일이 없습니다"
+  id: "Berkas iringannya \"%{name}\" tidak ada di folder pustaka"
+
 "Order: %{problem}":
   en: "Order: %{problem}"
   fil: "Pagkakasunod: %{problem}"

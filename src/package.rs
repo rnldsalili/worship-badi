@@ -194,6 +194,7 @@ pub fn pack(db: &Db, id: i64) -> Result<Packed> {
     for id in song_ids {
         if let Some(song) = db.song(id)? {
             theme_ids.extend(song.theme_id);
+            media_ids.extend(song.track_id);
             content.songs.push(serde_json::to_value(&song)?);
         }
     }
@@ -518,14 +519,17 @@ fn import_into(db: &Db, package: &Package, prepared: &Prepared, name: &str) -> R
         };
         summary.newer |= unknown_fields(raw, &song);
         let key = db::song_key(&song.title, &song.lyrics);
+        let track_id = song.track_id.and_then(|t| media.get(&t).copied());
         let id = match keys.get(&key) {
             Some(&id) => {
                 summary.songs_reused += 1;
+                // The song stays as it is here, but a track planned for it isn't lost.
+                track_id.map_or(Ok(()), |track| db.fill_song_track(id, track))?;
                 id
             }
             None => {
                 let theme_id = song.theme_id.and_then(|t| themes.get(&t).copied());
-                let id = db.save_song(&Song { id: 0, theme_id, ..song.clone() })?;
+                let id = db.save_song(&Song { id: 0, theme_id, track_id, ..song.clone() })?;
                 keys.insert(key, id);
                 summary.songs_added += 1;
                 id
@@ -1024,6 +1028,37 @@ mod tests {
         let content = r#"{"items":[],"media":[{"id":1,"name":"x","kind":"image","file":"../../etc/hosts"}]}"#;
         let zip = crafted(&[("manifest.json", MANIFEST_V1), ("service.json", content)]);
         assert!(import(&b, &read(&zip).unwrap(), "Bad").is_err());
+    }
+
+    #[test]
+    fn songs_bring_their_backing_tracks() {
+        // Pictures stand in for audio files: nothing here plays them, and a picture needs no probing.
+        let file = |db: &Db, name: &str, bytes: &[u8]| {
+            let path = db.media_dir().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            db.add_media(&Media { id: 0, name: name.into(), path, kind: MediaKind::Image, duration_ms: 0, pages: 0, clip: Clip::default() }).unwrap()
+        };
+        let a = Db::open_in_memory().unwrap();
+        _ = file(&a, "other.png", b"other");
+        let track_id = Some(file(&a, "click.png", b"click"));
+        let service = a.create_service("Sunday").unwrap();
+        let items = ["New", "Here", "Here with its own"].map(|title| {
+            let id = a.save_song(&Song { track_id, ..song(title, "words") }).unwrap();
+            ServiceItem::new(Item::song(id, title.into()))
+        });
+        a.save_service_items(service, &items).unwrap();
+        let package = round_trip(&a, service);
+
+        let b = Db::open_in_memory().unwrap();
+        let own = Some(file(&b, "own.png", b"own"));
+        b.save_song(&song("Here", "words")).unwrap();
+        b.save_song(&Song { track_id: own, ..song("Here with its own", "words") }).unwrap();
+        let (_, summary) = import(&b, &package, "Sunday").unwrap();
+        assert_eq!((summary.songs_added, summary.songs_reused, summary.media, summary.newer), (1, 2, 1, false));
+        let click = b.media().unwrap().iter().find(|m| m.name == "click.png").map(|m| m.id);
+        assert!(click.is_some());
+        let tracks: Vec<_> = b.search_songs("").unwrap().into_iter().map(|s| (s.title, s.track_id)).collect();
+        assert_eq!(tracks, [("Here".into(), click), ("Here with its own".into(), own), ("New".into(), click)]);
     }
 
     #[test]

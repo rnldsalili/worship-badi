@@ -155,6 +155,14 @@ _version: 2
   ko: "템포"
   id: "tempo"
 
+"backing track":
+  en: "backing track"
+  fil: "backing track"
+  es: "pista de acompañamiento"
+  pt-BR: "playback"
+  ko: "반주"
+  id: "iringan"
+
 "Same title":
   en: "Same title"
   fil: "Parehong pamagat"
@@ -518,6 +526,14 @@ _version: 2
   pt-BR: "culto \"%{name}\""
   ko: "예배 \"%{name}\""
   id: "ibadah \"%{name}\""
+
+"song \"%{name}\"":
+  en: "song \"%{name}\""
+  fil: "kanta \"%{name}\""
+  es: "canción \"%{name}\""
+  pt-BR: "música \"%{name}\""
+  ko: "찬양 \"%{name}\""
+  id: "lagu \"%{name}\""
 
 # layers.rs: the two example saved messages, shown until the list is first saved. Keep the `{}`.
 "Nursery":

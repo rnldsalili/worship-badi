@@ -96,6 +96,7 @@ pub(super) struct SongEditor {
     notes: Entity<TextareaState>,
     /// None = the `max_lines` setting.
     max_lines: Option<u32>,
+    track_id: Option<i64>,
     /// Every order by name: Default (the song's `arrangement`) first, then the named ones. The
     /// Order field holds the text of `order_ix`; the others wait here (see `arrangements.rs`).
     pub(super) orders: Vec<(String, String)>,
@@ -166,6 +167,7 @@ impl SongEditor {
             alt_title: text(&self.alt_title),
             notes: self.notes.read(cx).value().to_string(),
             max_lines: self.max_lines,
+            track_id: self.track_id,
             arrangements: orders,
             translation: self.translation.read(cx).value().to_string(),
         }
@@ -491,6 +493,7 @@ impl Operator {
                         .default_value(notes)
                 }),
                 max_lines: song.max_lines,
+                track_id: song.track_id,
                 orders: std::iter::once(("Default".to_string(), song.arrangement.clone()))
                     .chain(song.arrangements.iter().cloned())
                     .collect(),
@@ -1142,6 +1145,33 @@ impl Operator {
                 })
             });
 
+        let tracks = self.audio_files();
+        let track = tracks.iter().find(|(id, _)| song.track_id == Some(*id));
+        let entity = cx.entity().downgrade();
+        let track_select = Button::new("song-track")
+            .outline()
+            .w_full()
+            .dropdown_caret(true)
+            .label(track.map_or(t!("None").into(), |(_, name)| name.clone()))
+            .dropdown_menu(move |menu, _, _| {
+                let choose = |menu: PopupMenu, id: Option<i64>, name: SharedString| {
+                    let entity = entity.clone();
+                    menu.item(PopupMenuItem::new(name).checked(song.track_id == id).on_click(move |_, _, cx| {
+                        _ = entity.update(cx, |this, cx| {
+                            if let Some(ed) = &mut this.editor {
+                                ed.track_id = id;
+                            }
+                            cx.notify();
+                        });
+                    }))
+                };
+                let menu = choose(menu.max_h(px(320.)).scrollable(true), None, t!("None").into());
+                if tracks.is_empty() {
+                    return menu.item(PopupMenuItem::new(t!("Add audio files in the Media tab first")).disabled(true));
+                }
+                tracks.iter().fold(menu, |menu, (id, name)| choose(menu, Some(*id), name.clone()))
+            });
+
         let order_picker = self.render_order_picker(cx);
         let theme = cx.theme();
         let labeled = |label: &'static str, input: AnyElement| {
@@ -1337,7 +1367,8 @@ impl Operator {
                         .child(pair(
                             labeled(tk!("Theme"), theme_select.into_any_element()),
                             labeled(tk!("Lines per slide"), lines_select.into_any_element()),
-                        )),
+                        ))
+                        .child(labeled(tk!("Backing track (starts with the song's first slide)"), track_select.into_any_element())),
                 )
                 .child(
                     v_flex()

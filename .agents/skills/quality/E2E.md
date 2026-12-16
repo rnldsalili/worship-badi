@@ -92,7 +92,7 @@ A new URL command needs a scenario: `qa::tests::every_url_command_has_an_e2e_sce
 
 ## Gaps: what the channel cannot reach or see
 
-- **Clicks and drags.** Adding a song to a service, reordering, right-click menus, the Media and Listen tabs (no key), picking a display, the theme editor, drag and drop. A service comes from a generated `.wbservice` package (`seed_service`); media reaches the output only as a service item.
+- **Clicks and drags.** Adding a song to a service, reordering, right-click menus, the Media and Listen tabs (no key), picking a display, the theme editor, drag and drop. A service comes from a generated `.wbservice` package (`seed_service`); media reaches the output only as a service item, a song's backing track only with a package.
 - **No state for:** which dialog or the palette is open, a notification's text, how many services or media files exist, the song editor's fields, the cued slide's text, what the stage display shows, where a video is, what is heard (the volume and the background audio are there).
 - **Pixels.** Nothing asserts on drawing; `output_renders` only says the output drew.
 - **System panels and devices:** file pickers, Print, the Sermon Listener and captions (microphone, bundled app only), a real second display, unplugging one.

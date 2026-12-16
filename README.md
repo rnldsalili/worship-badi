@@ -174,6 +174,7 @@ In *Details* a song can also keep:
 - an alternate title
 - notes for you (never shown on the output)
 - its own *Lines per slide* (*Default* follows Settings)
+- a [backing track](#backing-tracks)
 
 #### Chords
 
@@ -386,7 +387,7 @@ Problems:
 - song orders with problems
 - arrangements a song no longer has
 - missing background files
-- media files deleted from the media bin, or missing
+- media files deleted from the media bin, or missing, and missing backing tracks
 - empty custom slides without an image or video
 - *Until* countdowns already past on the service day
 
@@ -403,8 +404,8 @@ The *Media* tab is the fifth tab. It holds pictures, videos, audio and PDFs.
 - **Find files** by name. Each one shows a thumbnail and its length or page count.
 - **Load** one with a click (first slide cued). ⌘-click several and *Load* or *Add to service*
   them as one slide show.
-- **Right-click** for *Add to service* and *Delete…*. A file that a theme or service still uses
-  is kept, and the notice says where.
+- **Right-click** for *Add to service* and *Delete…*. A file that a theme, song or service still
+  uses is kept, and the notice says where.
 
 How each kind plays:
 
@@ -428,6 +429,18 @@ The menu in the slide header sets:
 The time left shows under the *LIVE* preview and on the stage display, which shows the file's
 name instead of words.
 
+#### Backing tracks
+
+A song can start its own music: a click track, pads or a full recording.
+
+1. Add the audio file in the *Media* tab.
+2. Edit the song, open *Details* and pick the file in *Backing track*.
+
+The track starts when you show the song's first slide, not when you load it. It plays on through
+the other slides, *Black*, *Clear* and the next song, until it ends, you press stop in the audio
+panel, or a song with another track goes on screen. Jumping to a verse or loading the same song
+again doesn't start it over.
+
 ### Service packages
 
 A service package is one `.wbservice` file with everything a service needs. Plan at home, send
@@ -435,13 +448,14 @@ the file, and the operator gets it all.
 
 **Export:** *Export service…* in the services menu saves the open service, named after the
 service and its date. The file holds its songs, themes, background pictures and videos, media
-files, and the text of its Bible passages.
+files, the songs' backing tracks, and the text of its Bible passages.
 
 **Import:** *Import service…* (also in an empty Service tab), or drop the file on the window. It
 is added as a new service with its date and opened. Nothing goes on screen. A notice says what
 was added.
 
-- Songs already in the library (same title and lyrics) are reused.
+- Songs already in the library (same title and lyrics) are reused. One without a backing track
+  gets the one in the package.
 - A theme that looks the same is reused. One with the same name but another look comes in as
   `<name> (imported)`.
 - A passage whose translation isn't installed becomes a custom slide with its verses.

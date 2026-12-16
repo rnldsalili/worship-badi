@@ -114,6 +114,15 @@ fn advance(at: usize, len: usize, due: Instant, now: Instant, every: Duration) -
     (len > 0 && now >= due).then(|| ((at + 1) % len, now + every))
 }
 
+/// Whether a song going on screen starts its backing track. `paused`: the state of that very file if it is on (None:
+/// nothing, another file, or over); `again`: the song was on screen already and was only loaded again.
+fn starts_track(paused: Option<bool>, again: bool) -> bool {
+    match paused {
+        None => true,
+        Some(paused) => paused && !again,
+    }
+}
+
 /// A volume slider at `volume`.
 fn volume_slider(volume: f32, cx: &mut App) -> Entity<SliderState> {
     cx.new(|_| SliderState::new().min(0.).max(1.).step(0.05).default_value(volume))
@@ -383,6 +392,34 @@ impl Operator {
 
     // ---- audio ---------------------------------------------------------------------------
 
+    /// The media bin's audio files, by name.
+    pub(super) fn audio_files(&self) -> Rc<[(i64, SharedString)]> {
+        self.bin.files.iter().filter(|m| m.kind == MediaKind::Audio).map(|m| (m.id, m.name.clone().into())).collect()
+    }
+
+    /// The loaded song's backing track (its media id), when the slide about to show is the song's first since it was
+    /// loaded and the track isn't on already. For `show`, before it changes anything.
+    pub(super) fn track_to_start(&self) -> Option<i64> {
+        let song = self.song.as_ref().filter(|_| self.live_ix.is_none())?;
+        let track = self.media_file(song.track_id?).filter(|m| m.kind == MediaKind::Audio)?;
+        let playing = self.bin.audio.as_ref().filter(|a| a.path == track.path && !a.player.ended());
+        let again = self.song_on_screen() == Some(song.id);
+        starts_track(playing.map(|a| a.player.paused()), again).then_some(track.id)
+    }
+
+    /// Starts backing track `id` once the outputs have drawn the slide it comes with: opening a player takes a while.
+    pub(super) fn start_track(&mut self, id: i64, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(20)).await;
+            _ = this.update(cx, |this, cx| {
+                let Some(m) = this.media_file(id) else { return };
+                let (path, name) = (m.path.clone(), m.name.clone().into());
+                this.play_audio(path, name, false, cx);
+            });
+        })
+        .detach();
+    }
+
     fn play_audio(&mut self, path: PathBuf, name: SharedString, repeat: bool, cx: &mut Context<Self>) {
         let player = match Player::open_here(&path, repeat) {
             Ok(player) => player,
@@ -414,16 +451,22 @@ impl Operator {
         ];
         let window = self.bin.window;
         let poll = cx.spawn(async move |this, cx| {
+            // For two seconds at most.
+            let mut loading = 100;
             loop {
                 // Looks four times a second, so a loop's restart, a short looping file's queue, an error and the end
-                // are seen in time; `poll_audio` redraws only when the readout's second changes.
-                cx.background_executor().timer(Duration::from_millis(250)).await;
+                // are seen in time; `poll_audio` redraws only when the readout's second changes. Until the file has
+                // loaded, far more often: on macOS it starts at the first look after that.
+                let wait = if loading > 0 { 20 } else { 250 };
+                cx.background_executor().timer(Duration::from_millis(wait)).await;
                 let polled = cx.update_window(window, |_, window, cx| {
                     this.update(cx, |this, cx| this.poll_audio(window, cx))
                 });
                 if !matches!(polled, Ok(Ok(true))) {
                     break;
                 }
+                let loaded = this.read_with(cx, |this, _| this.bin.audio.as_ref().is_none_or(|a| a.player.duration().is_some()));
+                loading = if loaded.unwrap_or(true) { 0 } else { loading - 1 };
             }
         });
         let mut player = player;
@@ -1111,7 +1154,7 @@ fn copy_in(dir: &std::path::Path, src: &std::path::Path) -> anyhow::Result<Media
 
 #[cfg(test)]
 mod tests {
-    use super::{Duration, Instant, advance, item_of, keep_take};
+    use super::{starts_track, Duration, Instant, advance, item_of, keep_take};
     use crate::db::{Item, Media, MediaKind};
     use crate::media::{Shown, Source};
     use std::sync::Arc;
@@ -1142,6 +1185,16 @@ mod tests {
         // Another file starts as new.
         assert_eq!(keep_take(&video("/m/b.mp4", 0, false), &video("/m/a.mp4", 7, false)).unwrap().take, 0);
         assert_eq!(keep_take(&None, &video("/m/a.mp4", 7, false)), None);
+    }
+
+    #[test]
+    fn a_song_starts_its_track_unless_it_is_on() {
+        // Nothing plays, or something else does; the same song shown again after its track ended too.
+        assert!(starts_track(None, false) && starts_track(None, true));
+        // It plays already, from another song or this one.
+        assert!(!starts_track(Some(false), false) && !starts_track(Some(false), true));
+        // The operator paused it: the same song loaded again leaves it, another song starts it from the top.
+        assert!(!starts_track(Some(true), true) && starts_track(Some(true), false));
     }
 
     #[test]

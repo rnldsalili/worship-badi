@@ -1678,6 +1678,32 @@ def s_media_volume(t: Run) -> None:
     t.do('item/1', 'next', wait={'video_volume': 0.4}, audio='Quiet', audio_playing=True)
 
 
+def s_song_track(t: Run) -> None:
+    """A song's backing track starts with its first slide, not when it is loaded, and plays on through its other slides,
+    Black, Clear and the next song; another song's track takes its place."""
+    t.start('songs,window')
+    media = [{'id': n, 'name': name, 'kind': 'audio', 'file': f'{name}.wav'} for n, name in ((1, 'One'), (2, 'Two'))]
+    songs = [{'id': n, 'title': f'Song {n}', 'lyrics': '[Verse 1]\nfirst\n[Verse 2]\nsecond', 'track_id': track}
+             for n, track in ((1, 1), (2, None), (3, 2))]
+    items = [{'kind': 'song', 'song_id': n, 'title': f'Song {n}'} for n in (1, 2, 3)]
+    import_service(t, 'Tracks', items, files={f'{m["name"]}.wav': silence(60) for m in media}, media=media, songs=songs)
+    t.do('output', wait={'outputs_open': 1})
+    t.do('item/1', item=1, live_ix=None, audio=None)
+    t.do('next', live_ix=0, wait={'audio': 'One', 'audio_playing': True})
+    t.app.wait({'audio_at': 2})
+    t.do('next', live_ix=1)
+    t.do('black', black=True)
+    t.do('black', 'key/escape', black=False, cleared=True)
+    # Loaded again and shown from the top: the music goes on, it doesn't start over.
+    state = t.do('item/1', 'next', live_ix=0, cleared=False, audio='One', audio_playing=True)
+    time.sleep(.5)
+    state = t.app.state()
+    t.check(state['audio'] == 'One' and state['audio_at'] >= 2, f'the track started over: {state["audio"]} at {state["audio_at"]} s')
+    t.do('item/2', 'next', live_item=2, audio='One', audio_playing=True)
+    t.do('item/3', live_item=2, audio='One')
+    t.do('next', live_item=3, wait={'audio': 'Two', 'audio_playing': True})
+
+
 def s_output_window(t: Run) -> None:
     """An output opens, draws the live slide and closes."""
     app = t.start('window,songs')
@@ -2517,7 +2543,7 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_look_themes, s_look_lines, s_small_text, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_overshoot, s_edit_live_song, s_edit_live_slide, s_next_keeps_draft, s_reopen_place, s_deleted_song, s_restored_song, s_choices_wait, s_song_themes, s_media_image, s_media_volume,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_look_themes, s_look_lines, s_small_text, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_overshoot, s_edit_live_song, s_edit_live_slide, s_next_keeps_draft, s_reopen_place, s_deleted_song, s_restored_song, s_choices_wait, s_song_themes, s_media_image, s_media_volume, s_song_track,
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_find_focus, s_search_boxes, s_clicker, s_draft_kept, s_quit_asks, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,
