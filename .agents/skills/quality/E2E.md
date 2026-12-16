@@ -49,7 +49,7 @@ Every command but the last three takes `--session NAME`, so several apps can run
 
 ## State worth knowing
 
-`live_ix` and `text` (the live slide; the audience sees it unless `black`, `cleared`, `logo` or `test_pattern` says otherwise), `cue_ix` (what `next` shows first), `item_title`/`item`/`slides` (the loaded item), `editor` (the editor open), `live_item`, `caption` (a passage's reference), `second_text`, `black`, `cleared`, `locked`, `message`, `media`, `tab`, `outputs_open`, `stage_open`, `settings_open`, `key_window`, `bad`/`last_bad`. The whole table: [src/qa.rs](../../../src/qa.rs). `send` hides `seq` and the counters (`output_renders`, `transition_*`, `renders`, `key_*`); `state` shows them. `quiet/<ms>` stops the channel for that long, for a measurement of the idle app; `edit/<n>` opens a service item's editor (its pencil): type, then `key/secondary-s`; `lines/<n>/<lines>` is *Lines per slide* in a song item's row menu; `slow_search/<ms>` holds the song search's answers that long, so a step can act while one runs. `auto_backup` runs the automatic backup check, which a driven app never makes by itself.
+`live_ix` and `text` (the live slide; the audience sees it unless `black`, `cleared`, `logo` or `test_pattern` says otherwise), `cue_ix` (what `next` shows first), `item_title`/`item`/`slides` (the loaded item), `editor` (the editor open), `live_item`, `caption` (a passage's reference), `second_text`, `black`, `cleared`, `locked`, `message`, `media`, `tab`, `outputs_open`, `stage_open`, `settings_open`, `key_window`, `bad`/`last_bad`. The whole table: [src/qa.rs](../../../src/qa.rs). `send` hides `seq` and the counters (`output_renders`, `transition_*`, `renders`, `key_*`); `state` shows them. `quiet/<ms>` stops the channel for that long, for a measurement of the idle app; `edit/<n>` opens a service item's editor (its pencil): type, then `key/secondary-s`; `lines/<n>/<lines>` is *Lines per slide* in a song item's row menu; `slow_search/<ms>` holds the song search's answers that long, so a step can act while one runs. `hear/<text>` is what the speech recognizer has heard so far (send the whole grown text each time); `heard` is the Listen tab's queue. `auto_backup` runs the automatic backup check, which a driven app never makes by itself.
 
 ## What has no command
 
@@ -95,7 +95,7 @@ A new URL command needs a scenario: `qa::tests::every_url_command_has_an_e2e_sce
 - **Clicks and drags.** Adding a song to a service, reordering, right-click menus, the Media and Listen tabs (no key), picking a display, the theme editor, drag and drop. A service comes from a generated `.wbservice` package (`seed_service`); media reaches the output only as a service item, a song's backing track only with a package.
 - **No state for:** which dialog or the palette is open, a notification's text, how many services or media files exist, the song editor's fields, the cued slide's text, what the stage display shows, where a video is, what is heard (the volume and the background audio are there).
 - **Pixels.** Nothing asserts on drawing; `output_renders` only says the output drew.
-- **System panels and devices:** file pickers, Print, the Sermon Listener and captions (microphone, bundled app only), a real second display, unplugging one.
+- **System panels and devices:** file pickers, Print, the microphone and captions (bundled app only; `hear/` stands in for what the Sermon Listener heard), a real second display, unplugging one.
 
 ## Windows verified, Linux unverified
 

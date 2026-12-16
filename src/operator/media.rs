@@ -67,6 +67,8 @@ struct Audio {
     seeking: bool,
     /// What the operator last drew of it (`readout`): polling redraws only when that changes.
     shown: Readout,
+    /// Started in practice: it stops when practice ends.
+    practice: bool,
     _poll: Task<()>,
     _sliders: [Subscription; 2],
 }
@@ -103,6 +105,12 @@ impl Bin {
             slideshow: None,
             window: window.window_handle(),
         }
+    }
+
+    /// Practice ended: the slide show stops, and the audio started in it. Music that played before plays on.
+    pub(super) fn leave_practice(&mut self) {
+        self.slideshow = None;
+        self.audio.take_if(|audio| audio.practice);
     }
 }
 
@@ -514,6 +522,7 @@ impl Operator {
             volume,
             seeking: false,
             shown: Readout::default(),
+            practice: self.practice.is_some(),
             _poll: poll,
             _sliders: sliders,
         });

@@ -210,6 +210,10 @@ impl Operator {
         if self.locked_out(window, cx) {
             return;
         }
+        if self.practice.is_some() {
+            let notice = t!("The audience would see the numbers. End practice first.");
+            return window.push_notification(Notification::warning(notice), cx);
+        }
         // A badge would open wherever the desktop puts it, not on its display.
         if !crate::platform::places_windows(cx) {
             let notice = t!(

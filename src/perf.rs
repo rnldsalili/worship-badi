@@ -499,6 +499,16 @@ fn perf_bible() {
     db.import_bible(&ParsedBible { name: "Second".into(), ..BIBLE.clone() }).unwrap();
     let third = db.import_bible(&ParsedBible { name: "Third".into(), ..BIBLE.clone() }).unwrap();
     assert_eq!(bench("bible_search_common_3_bibles", "us", || db.search_verses(third, "lord", 200).unwrap()).len(), 200);
+    // What a partial result of two new words costs the Sermon Listener: here, the words of a verse read aloud.
+    let names = crate::listener::BookNames::new(&books);
+    let words: Vec<&str> = BIBLE.verses[1000..1060].iter().flat_map(|v| v.text.split(' ')).collect();
+    let (mut transcript, mut n, mut quotes) = (crate::listener::Transcript::default(), 0, 0);
+    bench("listener_partial_3_bibles", "us", || {
+        n = if n + 2 > words.len() { 2 } else { n + 2 };
+        transcript.detect("", &words[..n].join(" "), None, &names, &|_, _| None);
+        quotes += transcript.quotes(false, &db).len();
+    });
+    assert!(quotes > 0);
 }
 
 /// Importing a Bible file: parsing the XML, then into a new library file each time.
