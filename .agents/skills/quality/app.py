@@ -26,6 +26,7 @@ import statistics
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import zipfile
 import zlib
@@ -61,6 +62,17 @@ def detached() -> dict:
         # No console of its own (a child console app would otherwise open one) and no Ctrl+C from ours.
         return {'creationflags': subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}
     return {'start_new_session': True}
+
+
+def take_turn():
+    """Waits until no other run on this machine (another checkout's) has its app in front, then has the turn until the
+    returned file is closed or this process ends. Two apps that come to the front cover and redraw each other."""
+    if os.name == 'nt':
+        return None  # shortcut: no turns on Windows; use msvcrt.locking if two checkouts ever run there at once
+    import fcntl
+    turn = open(Path(tempfile.gettempdir()) / 'worship-badi-qa-front.lock', 'w')
+    fcntl.flock(turn, fcntl.LOCK_EX)
+    return turn
 
 
 def alive(pid: int) -> bool:
@@ -479,16 +491,20 @@ class App:
         # Sizes of errors.log and crash.log when the session began: anything after is this session's.
         self.marks = marks or {}
         self.proc: subprocess.Popen | None = None
+        self.turn = None  # `take_turn`'s, until `stop`
         self.wall_ms = 0.0
 
     # -- setting up --
 
     @classmethod
     def start(cls, dir: Path, release: bool = False, library: Path | None = None, seed: str = '', detach: bool = False,
-              exe: Path | None = None, front: bool = False) -> 'App':
+              exe: Path | None = None, front: bool = False, turn: bool = False) -> 'App':
         """A fresh scratch folder, a library (a copy of `library`, else empty in English), the seeds, the app
-        ready: behind the windows of whoever is working on the machine unless `front`."""
+        ready: behind the windows of whoever is working on the machine unless `front`, which waits for its turn
+        (`take_turn`), as `turn` alone does for an app that must stay behind the same windows."""
         app = cls(dir, exe or build(release))
+        if (front or turn) and not detach:  # a detached app outlives this process, and the turn with it
+            app.turn = take_turn()
         app.reset()
         names = [n for part in seed.split(',') for n in SEED_SETS.get(part.strip(), [part.strip()]) if n]
         unknown = [n for n in names if n not in SEEDS]
@@ -699,6 +715,8 @@ class App:
             deadline = time.monotonic() + 3
             while not (self.dir / 'exit_code').is_file() and time.monotonic() < deadline:
                 time.sleep(0.01)
+        if self.turn:
+            self.turn.close()
         lines = [f'{name}: {line}' for name in ('errors.log', 'crash.log') for line in new_lines(self.dir / name, self.marks.get(name, 0))]
         return {'exit_code': self.exit_code(), 'killed': killed, 'log_lines': lines}
 
@@ -902,8 +920,8 @@ class Run:
         # Pieces of the errors.log lines this scenario causes on purpose; any other new line fails it.
         self.expected_log: list[str] = []
 
-    def start(self, seed: str = '', front: bool = False) -> App:
-        self.app = App.start(self.dir, seed=seed, exe=self.exe, front=front)
+    def start(self, seed: str = '', front: bool = False, turn: bool = False) -> App:
+        self.app = App.start(self.dir, seed=seed, exe=self.exe, front=front, turn=turn)
         return self.app
 
     def do(self, *lines: str, wait: dict | None = None, allow_bad: bool = False, **expect) -> dict:
@@ -1185,7 +1203,7 @@ def s_video_covered(t: Run) -> None:
     when another app's window covers it (the app starts behind whoever works on the machine)."""
     if sys.platform != 'darwin':
         return
-    app = t.start('window,songs,video')
+    app = t.start('window,songs,video', turn=True)
     t.do('output', wait={'outputs_open': 1})
     t.do('song/Amazing Grace', 'next', text=VERSE[0])
     time.sleep(1.0)
