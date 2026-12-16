@@ -319,7 +319,9 @@ service is coming up, that one opens instead, and a notice says so.
 A notice says where the new item went.
 
 Any item can carry a **note** for you (right-click → *Note…*, or in the custom slide and
-countdown editor). A note icon shows it on hover. It never reaches the output.
+countdown editor). A note icon in the list shows it on hover. While the item is loaded, its note
+is under the slide header; when *Next* is about to load the next item, that item's note is beside
+*NEXT*. Hover a long one to read the rest. Notes never reach the output or the stage display.
 
 #### Options for one service
 
@@ -365,6 +367,24 @@ is on screen. Corrected words of the song or custom slide on screen go up as soo
 (with the output locked, when you unlock it), and the same slide stays up, even when you add or
 remove others. A new item is only selected, and another song isn't loaded. A countdown keeps
 running when you load it again; *Restart* (in the slide header) starts a *For* countdown over.
+
+#### Practice
+
+*Practice* in the menu beside the service's name (or in ⌘K) lets you try a service, or teach
+someone, with nothing on the audience's screen. If the output is on, the app asks first, then
+closes it.
+
+- Everything works as in a service: the slides, the previews, the stage display and the phones.
+  A yellow bar says *PRACTICE · The audience sees nothing* the whole time, and the stage display
+  and the phones say it is practice too.
+- Songs you show don't count in *Song usage*, and *Shown* dates stay as they were.
+- *End practice* on the bar ends it and keeps the output hidden. *Show output* (⌘⇧O) ends it and
+  opens the output, empty. What you practised never appears there.
+- Ending it clears what you loaded and showed, messages, the lock, and timers you started.
+  *Black*, countdowns and timers from before come back. If you were in the middle of a service,
+  *Resume* takes you back to your place.
+- Changes you make to songs and to the service are real and stay.
+- Background music you play can still be heard from this computer. Videos are silent.
 
 #### Reorder, edit and remove
 
@@ -488,7 +508,7 @@ Press ⌘K (it works while typing too) for one search over everything:
 - Bible passages
 - the open service's items
 - actions, each with its key: Black, Clear, logo, quick text, output lock, test pattern,
-  identify displays, output, stage display, sermon timer, Sermon Listener, next/previous item,
+  identify displays, output, practice, stage display, sermon timer, Sermon Listener, next/previous item,
   new song, print, Settings, the tabs, messages, hide message, overlay, clear background, clear
   all, keyboard shortcuts
 
@@ -1097,7 +1117,7 @@ CCLI report.
 | Enter | Service tab: load the selected item, first slide cued |
 | Enter | Listen tab: load the selected (else newest) reference, verse cued |
 | Backspace / Delete | Service tab: remove the selected item (Undo in the notice) |
-| ⌘⇧O | show or hide every output that is on |
+| ⌘⇧O | show or hide every output that is on; in practice, end it and show the output empty |
 | ⌘⇧M | turn the stage display on or off |
 | F11 · Esc | in an output or stage window you place yourself (some Linux desktops): fill its screen / back to a window |
 | ⌘K | command palette |
@@ -1130,7 +1150,7 @@ drive it.
 | --- | --- |
 | `worshipbadi://next`, `previous`, `first`, `last` | slide controls, like → ← Home End |
 | `worshipbadi://clear`, `black` | clear the text / fade to black, again to bring it back |
-| `worshipbadi://output`, `stage` | show or hide the output / the stage display |
+| `worshipbadi://output`, `stage` | show or hide the output (ends practice) / the stage display |
 | `worshipbadi://logo`, `lock` | show or leave the logo screen / lock or unlock the output, like L and ⌘L |
 | `worshipbadi://message/hide` | hide the audience message |
 | `worshipbadi://overlay` | show or hide the corner overlay |
