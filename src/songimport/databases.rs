@@ -202,9 +202,10 @@ fn openlp_text(text: &str) -> String {
     out.split('\n').filter(|l| !lone_chord(l) || l.trim().is_empty()).collect::<Vec<_>>().join("\n")
 }
 
-/// EasyWorship 6 and 7: `song` (rowid, title, author, copyright, vendor_id = CCLI number) in
-/// Songs.db and `word` (song_id, words in RTF) in SongWords.db. Headings in the words
-/// ("Verse 1", "Chorus") start sections, as in a text file.
+/// EasyWorship 6 and 7: `song` (rowid, title, author, copyright, and the CCLI number in
+/// reference_number or else vendor_id) in Songs.db and `word` (song_id, words in RTF) in
+/// SongWords.db. Headings in the words ("Verse 1", "Chorus") start sections, as in a text file,
+/// and so do the labels the RTF marks (`rtf::text`).
 fn easyworship(songs: &Connection, words: &Connection) -> Result<Vec<Song>> {
     let mut by_song: HashMap<i64, String> = HashMap::new();
     let mut stmt = words.prepare("SELECT song_id, words FROM word ORDER BY rowid")?;
@@ -212,11 +213,19 @@ fn easyworship(songs: &Connection, words: &Connection) -> Result<Vec<Song>> {
         let (id, text) = row?;
         by_song.entry(id).or_insert(text);
     }
-    let mut stmt = songs.prepare("SELECT rowid, title, author, copyright, vendor_id FROM song ORDER BY rowid")?;
-    let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, cell(r, 1)?, cell(r, 2)?, cell(r, 3)?, cell(r, 4)?)))?;
+    // The song number's column differs between versions and libraries, so a missing one reads as empty.
+    let column = |name: &'static str| if songs.prepare(&format!("SELECT {name} FROM song")).is_ok() { name } else { "''" };
+    let (number, vendor) = (column("reference_number"), column("vendor_id"));
+    let mut stmt =
+        songs.prepare(&format!("SELECT rowid, title, author, copyright, {number}, {vendor} FROM song ORDER BY rowid"))?;
+    let rows =
+        stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, cell(r, 1)?, cell(r, 2)?, cell(r, 3)?, cell(r, 4)?, cell(r, 5)?)))?;
     let mut out = Vec::new();
     for row in rows {
-        let (id, title, author, copyright, ccli) = row?;
+        let (id, title, author, copyright, number, vendor) = row?;
+        // reference_number also holds other notes ("Hymnal 12"), and vendor_id says 1 in songs with no CCLI number.
+        let is_number = |s: &String| s.bytes().all(|b| b.is_ascii_digit()) && !matches!(s.as_str(), "" | "0" | "1");
+        let ccli = [number, vendor].into_iter().find(is_number).unwrap_or_default();
         let text = by_song.get(&id).map_or("", String::as_str);
         let text = if text.starts_with("{\\rtf") { rtf::text(text) } else { text.to_string() };
         out.push(Song { title, author, copyright, ccli, lyrics: lyrics(text.lines()), ..Song::default() });
@@ -266,6 +275,26 @@ pub(super) mod tests {
         let err = read_database(&dir.join("SongWords.db")).unwrap().unwrap_err();
         assert!(err.to_string().contains("pick Songs.db"), "{err}");
         assert!(read_database(&dir.join("missing.db")).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn easyworship_song_numbers() -> Result<()> {
+        let words = Connection::open_in_memory()?;
+        words.execute_batch("CREATE TABLE word (song_id, words); INSERT INTO word VALUES (1, 'la'), (2, 'la'), (3, 'la'), (4, 'la');")?;
+        let numbers = |columns: &str, values: [&str; 4]| -> Result<Vec<String>> {
+            let songs = Connection::open_in_memory()?;
+            songs.execute_batch(&format!("CREATE TABLE song (rowid INTEGER PRIMARY KEY, title, author, copyright{columns});"))?;
+            for value in values {
+                songs.execute_batch(&format!("INSERT INTO song VALUES (NULL, 'Song', '', ''{value});"))?;
+            }
+            Ok(super::easyworship(&songs, &words)?.into_iter().map(|s| s.ccli).collect())
+        };
+        let both = [", '22025', 1", ", '', 4639462", ", 'Hymnal 12', 1", ", ' ', 0"];
+        assert_eq!(numbers(", reference_number, vendor_id", both)?, ["22025", "4639462", "", ""]);
+        assert_eq!(numbers(", vendor_id", [", 22025", ", 1", ", 0", ", NULL"])?, ["22025", "", "", ""]);
+        assert_eq!(numbers(", reference_number", [", 22025", ", ''", ", '0'", ", NULL"])?, ["22025", "", "", ""]);
+        assert_eq!(numbers("", [""; 4])?, [""; 4]);
         Ok(())
     }
 

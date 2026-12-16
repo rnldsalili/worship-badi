@@ -872,7 +872,7 @@ and, where the app keeps one, the section order:
 | App | What to pick |
 | --- | --- |
 | OpenLP | The library, `songs.sqlite`. Chords are kept. |
-| EasyWorship 6 or 7 | `Songs.db`. `SongWords.db` must be in the same folder. |
+| EasyWorship 6 or 7 | `Songs.db`. `SongWords.db` must be in the same folder. Section labels are kept in any language. |
 | ProPresenter 6 and 7 | `.pro6` and `.pro` presentations. |
 | FreeShow | `.show` files. |
 | PowerPoint `.pptx` | One song per file, a slide per slide. The file name is the title. |
