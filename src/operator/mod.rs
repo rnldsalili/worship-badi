@@ -1793,7 +1793,13 @@ impl Render for Operator {
                 (2, Some(_)) => this.remove_item(window, cx),
                 _ => cx.propagate(),
             }))
-            .on_action(cx.listener(|this, _: &FindFocus, window, cx| this.set_tab(this.tab, window, cx)))
+            .on_action(cx.listener(|this, _: &FindFocus, window, cx| match this.tab {
+                // The palette is a search already.
+                _ if this.palette.is_some() => {}
+                // No search box of their own: letters typed after ⌘F must not reach the slides.
+                2 | listener::TAB => this.toggle_palette(window, cx),
+                tab => this.set_tab(tab, window, cx),
+            }))
             .on_key_down(cx.listener(Self::on_key))
             .on_action(cx.listener(|this, _: &palette::TogglePalette, window, cx| this.toggle_palette(window, cx)))
             .on_action(cx.listener(|this, _: &print::Print, window, cx| this.open_print(window, cx)))

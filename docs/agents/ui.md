@@ -35,6 +35,7 @@ Read when: the operator window, key bindings, slide list, cue and live, the Sett
 - Every ⌘ key is bound in `Operator` (Settings' ⌘, globally, ⌘W in `Settings`), not `NOT_TYPING`, so it works while a field has focus. ⌘T and ⌘L live in `controls::bind_keys`, ⌘J in `output_layers::bind_keys`, ⌘P in `print::bind_keys`, ⌘⇧L and ⌘⇧C in `listener::bind_keys`.
 - ⇧Esc (Clear all) is a `NOT_TYPING` binding in `output_layers::bind_keys`, like Esc.
 - ⌘K (command palette) is bound in `Operator` too. The palette renders inside the operator's tree so its search field keeps slide keys off and its action rows reach the operator ([operator-access](../features/operator-access.md)).
+- **⌘F always opens a search** (`FindFocus`): the Songs, Bible and Media tabs' own box, the palette on Service and Listen, which have none, so letters typed next never run as slide keys. ⌘3 and a click on those tabs leave the keys to the slides. A new tab needs a place in that match.
 - **PageUp/PageDown are bound in `Operator` only, on purpose:** presentation clickers send them, and they must work while a search field has focus.
 - `]`/`[` (next/previous service item) and ⌥↑/⌥↓ (move the selected item) are bindings in `NOT_TYPING`.
 - Enter (load the selected service item) and Backspace/Delete (remove it) are `NOT_TYPING` bindings that act only while the Service tab shows; elsewhere their handler calls `cx.propagate()`, so the key reaches whatever had it before (a focused button's Enter). On the Listen tab Enter loads a queued reference (`load_heard`), propagating when the queue is empty.

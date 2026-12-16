@@ -974,7 +974,7 @@ CCLI report.
 | ⌘P | print a run sheet or lyric sheets, or save them as a PDF |
 | ⌘⇧L | start or stop the Sermon Listener |
 | ⌘⇧C | captions of the sermon on the output, on or off |
-| ⌘F | jump to the search box |
+| ⌘F | jump to the tab's search box; on the Service and Listen tabs, open the ⌘K search |
 | ⌘1 ⌘2 ⌘3 | Songs, Bible, Service |
 | ⌘N / ⌘S | new song / save the song |
 | ⌘, | Settings; ⌘W closes it |
