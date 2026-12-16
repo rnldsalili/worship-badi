@@ -879,6 +879,10 @@ SEEDS: dict = {
     'lobby': ({'outputs': json.dumps([{'name': 'QA Second', 'target': 'window', 'enabled': True, 'look': 'Full'},
                                       {'name': TITLES['output'], 'target': 'window', 'enabled': True, 'look': 'Lobby'}]),
                'looks': json.dumps([{'name': 'Lobby', 'media': False}])}, None),
+    # One output with a look of its own (a stream's): the preset themes Lower third for songs and Light for passages,
+    # and at most two lines.
+    'stream': ({'outputs': json.dumps([{'name': TITLES['output'], 'target': 'window', 'enabled': True, 'look': 'Stream'}]),
+                'looks': json.dumps([{'name': 'Stream', 'theme': 2, 'bible_theme': 3, 'max_lines': 2}])}, None),
     'songs': (None, seed_songs),
     'bible': (None, seed_bible),
     'service': (None, seed_service),
@@ -1269,6 +1273,63 @@ def s_bible_passage(t: Run) -> None:
     t.do('next', live_ix=1, caption='Psalms 23:2 (QAV)', text='He maketh me to lie down in green pastures.', second_text=None)
     t.expected_log = ["isn't a reference"]
     t.do('bible/not a book 9', item_title='Psalms 23', live_ix=1, bad=0)
+
+
+def s_look_themes(t: Run) -> None:
+    """An output's look draws songs in its theme and passages in its Bible theme, whose background stays when the
+    passage is cleared, also from under the logo."""
+    t.start('stream,songs,bible,logo')
+    t.do('output', wait={'outputs_open': 1}, output_themes=['Lower third'])
+    passage, song = ['Light'], ['Lower third']
+    t.do('bible/jn 3:16', 'next', live_ix=0, theme_name='Default', output_themes=passage)
+    t.do('key/escape', cleared=True, output_themes=passage)
+    t.do('next', cleared=False, output_themes=passage)
+    t.do('logo', logo=True, output_themes=song)
+    t.do('key/escape', logo=False, cleared=True, output_themes=passage)
+    t.do('next', 'clearall', cleared=True, output_themes=passage)
+    t.do('song/Amazing Grace', output_themes=passage)
+    t.do('next', live_ix=0, text=VERSE[0], output_themes=song)
+    t.do('key/escape', cleared=True, output_themes=song)
+
+
+def s_look_lines(t: Run) -> None:
+    """An output's look keeps it to two lines: a longer slide's lines are joined there, a line and its translation as
+    one, with no more keys to press; passages and slides short enough stay as they are, and so does the shared slide."""
+    app = t.start('stream,songs,bible')
+    folder = app.dir / 'seed' / 'lines'
+    folder.mkdir(parents=True, exist_ok=True)
+    four, two = ['One one', 'Two two', 'Three three', 'Four four'], ['Five', 'Six']
+    (folder / 'Four Lines.txt').write_text('Four Lines\n\n' + '\n\n'.join('\n'.join(v) for v in (four, two)) + '\n', encoding='utf-8')
+    second = [f'Salin {n}' for n in range(1, 5)]
+    verse = lambda lang, lines: f'<verse name="v1" lang="{lang}"><lines>{"<br/>".join(lines)}</lines></verse>'
+    (folder / 'Two Languages.xml').write_text(
+        '<?xml version="1.0" encoding="UTF-8"?><song xmlns="http://openlyrics.info/namespace/2009/song" version="0.9">'
+        '<properties><titles><title>Two Languages</title></titles></properties>'
+        f'<lyrics>{verse("en", four)}{verse("fil", second)}</lyrics></song>', encoding='utf-8')
+    t.do(f'import/{folder}', wait={'songs': len(SONGS) + 2})
+    t.do('output', wait={'outputs_open': 1})
+    t.do('song/Four Lines', slides=2)
+    t.do('next', live_ix=0, text='\n'.join(four), output_texts=['One one / Two two\nThree three / Four four'])
+    t.do('next', live_ix=1, output_texts=['Five\nSix'])
+    t.do('previous', live_ix=0, output_texts=['One one / Two two\nThree three / Four four'])
+    t.do('song/Two Languages', 'next', live_ix=0, second_text='\n'.join(second), output_texts=[
+        'One one / Two two\nSalin 1 / Salin 2\nThree three / Four four\nSalin 3 / Salin 4'])
+    t.do('bible/jn 3:16', 'next', live_ix=0, output_texts=[VERSES[2][3][16]])
+
+
+def s_small_text(t: Run) -> None:
+    """A slide with so much text that it is drawn small carries the warning, alone in its item; short ones and a Bible
+    passage don't."""
+    app = t.start('songs,bible')
+    folder = app.dir / 'seed' / 'small'
+    folder.mkdir(parents=True, exist_ok=True)
+    # One long line: Lines per slide would split several.
+    long = ' '.join([VERSE[1].replace('\n', ' ')] * 20)
+    (folder / 'Small Text.txt').write_text(f'Small Text\n\n{VERSE[0]}\n\n{long}\n', encoding='utf-8')
+    t.do(f'import/{folder}', wait={'songs': len(SONGS) + 1})
+    t.do('song/Small Text', slides=2, small_slides=1)
+    t.do('song/Amazing Grace', slides=3, small_slides=0)
+    t.do('bible/jn 3:16', slides=2, small_slides=0)
 
 
 def s_bible_zip(t: Run) -> None:
@@ -2157,7 +2218,7 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_media_image,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_look_themes, s_look_lines, s_small_text, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_media_image,
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_find_focus, s_search_boxes, s_clicker, s_draft_kept, s_quit_asks, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,

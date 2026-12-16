@@ -493,6 +493,9 @@ for lyrics, and whether each song starts a page. Your choices are remembered.
 **Slides.** The toggle in the slide header switches between a text list and thumbnails, each
 slide drawn as it will look on the output. Click a slide to show it.
 
+Text is as large as the theme allows and fits. A line too long for the screen breaks into rows of
+similar length. A ⚠ on a slide means its text is small on the screen: split it with a blank line.
+
 **Themes.** The theme menu in the slide header changes the look of what is loaded, the live
 slide included. What it sets depends on what is loaded:
 
@@ -502,7 +505,8 @@ slide included. What it sets depends on what is loaded:
 | A Bible passage | the theme every passage uses |
 | A song whose service item has its own theme | that item's theme |
 
-*Edit themes…* opens the theme editor.
+*Edit themes…* opens the theme editor. *New* there starts a theme from the default look, or from
+*Easy to read*: large bold white text on dark blue, from the left, with no italics or shadow.
 
 ### Output
 
@@ -641,7 +645,12 @@ A look decides how an output draws what is live:
 | *Lower third on green* | The words in the *Lower third* theme on green, with captions. |
 | *Text only* | The words on black. |
 
-*New look* copies any look for you to change, rename or delete.
+*New look* copies any look for you to change, rename or delete. It also sets:
+
+- *Bible passages*: another theme for passages on that output
+- *Lines*: at most 1, 2 or 3 lines of a song on that output, for a stream. A longer slide's lines are
+  joined, "line one / line two", and shrink to fit. You press no extra keys, and passages stay as
+  they are.
 
 Black, Clear, Clear all, the logo, quick text, the test pattern and the lock act on every
 output. On a chroma-key or transparent look, Black takes the words away and leaves the key
@@ -840,7 +849,8 @@ The same reference heard again within two minutes stays one row. *Clear queue* e
 ### Captions
 
 Captions show what the preacher says, as they say it. The last lines appear on the output and
-in the *LIVE* preview, with older words scrolling off the top.
+in the *LIVE* preview, with older words scrolling off the top. Chinese and Japanese, which have no
+spaces, break into lines between characters.
 
 **Turn them on** with ⌘⇧C, the *Captions* switch in the *Listen* tab, ⌘K, or
 `worshipbadi://captions` (the key works while typing too). They are off at every launch.

@@ -1417,7 +1417,7 @@ fn same_tag(a: &str, b: &str) -> bool {
 }
 
 /// "No limit", "1 line", "4 lines".
-pub(super) fn lines_label(n: u32) -> String {
+pub(crate) fn lines_label(n: u32) -> String {
     match n {
         0 => t!("No limit").into(),
         1 => t!("1 line").into(),

@@ -343,6 +343,14 @@ _version: 2
   pt-BR: "TEXTO E FUNDO LIMPOS"
   ko: "텍스트와 배경 지워짐"
   id: "TEKS DAN LATAR DIBERSIHKAN"
+"Small on the screen. Split this slide with a blank line.":
+  en: "Small on the screen. Split this slide with a blank line."
+  fil: "Maliit sa screen. Hatiin ang slide na ito gamit ang blangkong linya."
+  es: "Se ve pequeño en la pantalla. Divide esta diapositiva con una línea en blanco."
+  pt-BR: "Fica pequeno na tela. Divida este slide com uma linha em branco."
+  ko: "화면에 작게 보입니다. 빈 줄로 이 슬라이드를 나누세요."
+  id: "Kecil di layar. Pisahkan slide ini dengan baris kosong."
+
 "NOTHING NEXT":
   en: "NOTHING NEXT"
   fil: "WALANG SUSUNOD"

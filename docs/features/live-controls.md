@@ -41,7 +41,7 @@ The logo screen, quick text, the output lock, the test pattern, identifying disp
 - Backgrounds keep the crossfade rules in [rendering](../agents/rendering.md#current-contracts); caption, footer, media and output layers never move. A caption or footer that both slides have, the same text in the same place and theme (`holds`: a caption only when pinned or on the edge the text keeps to), stays at full strength instead of fading against itself.
 - Reduce Motion: `motion` turns Slide, Zoom and Rise into Fade; Cut and 0 ms still cut. Fades play.
 - Zoom: GPUI has no glyph transform, so it draws the text at other sizes. Sizes keep to a 0.5% grid (`ZOOM_STEPS`): at most 25 per fitted size, the same every time, so glyphs are rasterised once (GPUI's glyph atlas never evicts). While scaled, each line is cut where it wraps at rest (`wrapped`, from GPUI's own wrap points), drawn unwrapped in a row of the rest line height times the scale, in a block of the rest height: no re-wrapping, no vertical wobble, caption in place.
-- Rise draws one block per text line while it plays (second-language lines count as lines), and the whole block at rest, so the end state matches the previews.
+- Rise draws one block per row of text while it plays (a wrapped line's rows and second-language lines each count), and the whole block at rest, so the end state matches the previews.
 - Editor: Effects tab, *Transition* style picker with *Preview* (`SlidePreview::play` → `render_transition`, from a fixed stanza to the sample; both share the sample as their `group`, so the stanza takes the sample's size and the sample ends at its resting size), and the *Length* slider (`Knob::Transition`, clamped 0–2000 ms; hidden for Cut).
 
 ## Output layers
