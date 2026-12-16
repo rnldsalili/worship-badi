@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import http.client
+import io
 import itertools
 import json
 import math
@@ -26,7 +27,9 @@ import statistics
 import struct
 import subprocess
 import sys
+import tempfile
 import time
+import wave
 import zipfile
 import zlib
 from pathlib import Path
@@ -61,6 +64,17 @@ def detached() -> dict:
         # No console of its own (a child console app would otherwise open one) and no Ctrl+C from ours.
         return {'creationflags': subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}
     return {'start_new_session': True}
+
+
+def take_turn():
+    """Waits until no other run on this machine (another checkout's) has its app in front, then has the turn until the
+    returned file is closed or this process ends. Two apps that come to the front cover and redraw each other."""
+    if os.name == 'nt':
+        return None  # shortcut: no turns on Windows; use msvcrt.locking if two checkouts ever run there at once
+    import fcntl
+    turn = open(Path(tempfile.gettempdir()) / 'worship-badi-qa-front.lock', 'w')
+    fcntl.flock(turn, fcntl.LOCK_EX)
+    return turn
 
 
 def alive(pid: int) -> bool:
@@ -479,16 +493,20 @@ class App:
         # Sizes of errors.log and crash.log when the session began: anything after is this session's.
         self.marks = marks or {}
         self.proc: subprocess.Popen | None = None
+        self.turn = None  # `take_turn`'s, until `stop`
         self.wall_ms = 0.0
 
     # -- setting up --
 
     @classmethod
     def start(cls, dir: Path, release: bool = False, library: Path | None = None, seed: str = '', detach: bool = False,
-              exe: Path | None = None, front: bool = False) -> 'App':
+              exe: Path | None = None, front: bool = False, turn: bool = False) -> 'App':
         """A fresh scratch folder, a library (a copy of `library`, else empty in English), the seeds, the app
-        ready: behind the windows of whoever is working on the machine unless `front`."""
+        ready: behind the windows of whoever is working on the machine unless `front`, which waits for its turn
+        (`take_turn`), as `turn` alone does for an app that must stay behind the same windows."""
         app = cls(dir, exe or build(release))
+        if (front or turn) and not detach:  # a detached app outlives this process, and the turn with it
+            app.turn = take_turn()
         app.reset()
         names = [n for part in seed.split(',') for n in SEED_SETS.get(part.strip(), [part.strip()]) if n]
         unknown = [n for n in names if n not in SEEDS]
@@ -699,6 +717,8 @@ class App:
             deadline = time.monotonic() + 3
             while not (self.dir / 'exit_code').is_file() and time.monotonic() < deadline:
                 time.sleep(0.01)
+        if self.turn:
+            self.turn.close()
         lines = [f'{name}: {line}' for name in ('errors.log', 'crash.log') for line in new_lines(self.dir / name, self.marks.get(name, 0))]
         return {'exit_code': self.exit_code(), 'killed': killed, 'log_lines': lines}
 
@@ -770,16 +790,16 @@ def seed_songs(app: App) -> None:
     app.send(f'import/{folder}', wait={'songs': len(SONGS)})
 
 
-def seed_bible(app: App) -> None:
+def seed_bible(app: App, name: str = 'QAV', verses: list = VERSES) -> None:
     books = ''.join(
-        f'<BIBLEBOOK bnumber="{number}" bname="{name}"><CHAPTER cnumber="{chapter}">'
-        + ''.join(f'<VERS vnumber="{n}">{text}</VERS>' for n, text in verses.items())
+        f'<BIBLEBOOK bnumber="{number}" bname="{book}"><CHAPTER cnumber="{chapter}">'
+        + ''.join(f'<VERS vnumber="{n}">{text}</VERS>' for n, text in texts.items())
         + '</CHAPTER></BIBLEBOOK>'
-        for number, name, chapter, verses in VERSES
+        for number, book, chapter, texts in verses
     )
-    path = app.dir / 'seed' / 'QAV.xml'
+    path = app.dir / 'seed' / f'{name}.xml'
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(f'<?xml version="1.0" encoding="utf-8"?><XMLBIBLE biblename="QAV">{books}</XMLBIBLE>', encoding='utf-8')
+    path.write_text(f'<?xml version="1.0" encoding="utf-8"?><XMLBIBLE biblename="{name}">{books}</XMLBIBLE>', encoding='utf-8')
     # The import runs in the background: a reference tried before it ends would only warn (an errors.log line).
     app.send(f'import/{path}', wait={'bibles': app.state()['bibles'] + 1})
 
@@ -826,17 +846,36 @@ def edit_song_theme(app: App, **fields) -> None:
     db.close()
 
 
-def seed_video(app: App, seconds: float = 5) -> None:
-    """A looping 1280×720 30 fps test clip (`seconds` long) (ffmpeg's testsrc, made as tests/video.rs makes its clips) as the default
-    song theme's background."""
-    media = app.dir / 'media'
-    media.mkdir(parents=True, exist_ok=True)
+def make_clip(path: Path, seconds: float) -> None:
+    """A 1280×720 30 fps test clip without sound (ffmpeg's testsrc, made as tests/video.rs makes its clips)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
     try:
         run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=1280x720:rate=30', '-t', str(seconds),
-             '-pix_fmt', 'yuv420p', str(media / 'QA Video.mp4')], timeout=60)
+             '-pix_fmt', 'yuv420p', str(path)], timeout=60)
     except QaError as e:
-        raise QaError(f'the video seed needs ffmpeg: {e}') from None
+        raise QaError(f'the test clip needs ffmpeg: {e}') from None
+
+
+def seed_video(app: App, seconds: float = 5) -> None:
+    """A looping test clip, `seconds` long, as the default song theme's background."""
+    media = app.dir / 'media'
+    make_clip(media / 'QA Video.mp4', seconds)
     edit_song_theme(app, background={'Video': 'QA Video.mp4'})  # relative to media/ (src/theme.rs)
+
+
+def seed_old_library(app: App) -> None:
+    """The library as the version before left it: what migration 3 adds taken out again (MIGRATE_V3 in src/db.rs),
+    with a song and a file in the media folder."""
+    db = sqlite3.connect(app.library)
+    with db:
+        for table, column in (('songs', 'changed'), ('songs', 'track_id'), ('bibles', 'copyright'), ('verses', 'last'),
+                              ('media', 'volume')):
+            db.execute(f'ALTER TABLE {table} DROP COLUMN {column}')
+        db.execute('DROP TABLE deleted_songs')
+        db.execute("INSERT INTO songs (title, lyrics) VALUES ('Old Hymn', 'Grace upon grace')")
+        db.execute('PRAGMA user_version = 2')
+    db.close()
+    seed_overlay(app)
 
 
 # name -> (settings written before the launch, or a function run then; what to do once the app is ready)
@@ -850,6 +889,10 @@ SEEDS: dict = {
     'lobby': ({'outputs': json.dumps([{'name': 'QA Second', 'target': 'window', 'enabled': True, 'look': 'Full'},
                                       {'name': TITLES['output'], 'target': 'window', 'enabled': True, 'look': 'Lobby'}]),
                'looks': json.dumps([{'name': 'Lobby', 'media': False}])}, None),
+    # One output with a look of its own (a stream's): the preset themes Lower third for songs and Light for passages,
+    # and at most two lines.
+    'stream': ({'outputs': json.dumps([{'name': TITLES['output'], 'target': 'window', 'enabled': True, 'look': 'Stream'}]),
+                'looks': json.dumps([{'name': 'Stream', 'theme': 2, 'bible_theme': 3, 'max_lines': 2}])}, None),
     'songs': (None, seed_songs),
     'bible': (None, seed_bible),
     'service': (None, seed_service),
@@ -857,7 +900,9 @@ SEEDS: dict = {
     'overlay': ({'overlay': json.dumps({'image': 'QA Overlay.png'})}, seed_overlay),
     # Not in `all`: it makes the app listen on the network.
     'remote': ({'remote': 'on', 'remote_pin': '123456'}, None),
+    'words': ({'remote_words': 'on'}, None),
     'grid': ({'slide_view': 'thumbnails'}, None),
+    'old_library': (seed_old_library, None),
     'long_slides': ({'max_lines': '0'}, None),
 }
 SEED_SETS = {'all': ['window', 'logo', 'overlay', 'songs', 'bible', 'service']}
@@ -865,6 +910,15 @@ SEED_SETS = {'all': ['window', 'logo', 'overlay', 'songs', 'bible', 'service']}
 
 
 # ---- the scripted suite --------------------------------------------------------------------------
+
+
+def query(file: Path, sql: str):
+    """The first value of `sql` on a library file."""
+    db = sqlite3.connect(file)
+    try:
+        return (db.execute(sql).fetchone() or [None])[0]
+    finally:
+        db.close()
 
 
 class Failed(Exception):
@@ -882,8 +936,8 @@ class Run:
         # Pieces of the errors.log lines this scenario causes on purpose; any other new line fails it.
         self.expected_log: list[str] = []
 
-    def start(self, seed: str = '', front: bool = False) -> App:
-        self.app = App.start(self.dir, seed=seed, exe=self.exe, front=front)
+    def start(self, seed: str = '', front: bool = False, turn: bool = False) -> App:
+        self.app = App.start(self.dir, seed=seed, exe=self.exe, front=front, turn=turn)
         return self.app
 
     def do(self, *lines: str, wait: dict | None = None, allow_bad: bool = False, **expect) -> dict:
@@ -901,6 +955,14 @@ class Run:
     def check(self, ok: bool, problem: str) -> None:
         if not ok:
             raise Failed(problem)
+
+    def eventually(self, ok, problem: str, timeout: float = 10) -> None:
+        """Waits for something the state doesn't show (a file, a row in the library)."""
+        deadline = time.monotonic() + timeout
+        while not ok():
+            if time.monotonic() > deadline:
+                raise Failed(f'after {timeout:g} s {problem}')
+            time.sleep(0.02)
 
     def finish(self) -> list[str]:
         """Stops the app; what was wrong with how it ended."""
@@ -924,6 +986,12 @@ class Run:
 VERSE = ['Amazing grace how sweet the sound\nThat saved a wretch like me',
          'Twas grace that taught my heart to fear\nAnd grace my fears relieved',
          'Through many dangers toils and snares\nI have already come']
+# From a dropped Word or PowerPoint file's question (*Sermon* has the focus) to its *Song* button, pressed.
+SONG_BUTTON = ['key/shift-tab', 'key/enter']
+# From the slide editor's title to its text: the theme, how it advances, the note and *Split into slides* are between.
+TO_SLIDE_TEXT = ['key/tab'] * 5
+# Tab presses from the song editor's title to its lyrics box.
+LYRICS_TABS = 4
 DOXOLOGY = 'Praise God from whom all blessings flow\nPraise Him all creatures here below'
 
 
@@ -1010,7 +1078,8 @@ def s_video_stills(t: Run) -> None:
     before = settled_renders(app, 'center', quiet=1.0, timeout=10)
     time.sleep(2.0)
     drawn = counted(before, app.state())
-    t.check(drawn['center'] == 0, f'the grid redrew for the video: {drawn}')
+    # One redraw of the whole window now and then is none of the video's: it would make about 30.
+    t.check(drawn['center'] <= 1, f'the grid redrew for the video: {drawn}')
     t.check(10 <= drawn['preview'] <= 40, f'the LIVE preview did not play at about 15 fps (30 frames in 2 s): {drawn}')
 
 
@@ -1172,7 +1241,7 @@ def s_video_covered(t: Run) -> None:
     when another app's window covers it (the app starts behind whoever works on the machine)."""
     if sys.platform != 'darwin':
         return
-    app = t.start('window,songs,video')
+    app = t.start('window,songs,video', turn=True)
     t.do('output', wait={'outputs_open': 1})
     t.do('song/Amazing Grace', 'next', text=VERSE[0])
     time.sleep(1.0)
@@ -1228,6 +1297,32 @@ def s_song_use(t: Run) -> None:
     t.check(uses() == ['Amazing Grace', 'Doxology'], f'song_usage: {uses()}')
 
 
+def s_usage_report(t: Run) -> None:
+    """The song usage report: a song shown on an output is in it once with its days; with the filter, only the days
+    a service is dated."""
+    app = t.start('window,songs')
+    today, year = time.strftime('%Y-%m-%d'), time.strftime('%Y')
+
+    def report(days: str) -> list[str]:
+        path = app.dir / f'{days}.csv'
+        path.unlink(missing_ok=True)
+        t.do(f'usage/{year}-01-01/{year}-12-31/{days}/{path}')
+        t.eventually(lambda: path.is_file() and path.read_text(encoding='utf-8').endswith('\n'), f'no {path.name}')
+        return path.read_text(encoding='utf-8').splitlines()[1:]
+
+    t.do('output', wait={'outputs_open': 1})
+    t.do('song/Amazing Grace', 'next', 'next', live_ix=1)
+    t.eventually(lambda: query(app.library, 'SELECT COUNT(*) FROM song_usage') == 1, 'the use was not recorded')
+    row = f'Amazing Grace,,,,1,{today},{today}'
+    t.check(report('all') == [row], f'the report holds {report("all")}')
+    t.check(report('services') == [], f'with no service that day it holds {report("services")}')
+    db = sqlite3.connect(app.library, timeout=5)
+    with db:
+        db.execute("INSERT INTO services (name, date) VALUES ('Sunday', ?)", (today,))
+    db.close()
+    t.check(report('services') == [row], f'with a service that day it holds {report("services")}')
+
+
 def s_bible_passage(t: Run) -> None:
     """A reference loads its chapter cued at the verse; live, the caption is the reference and translation."""
     t.start('bible')
@@ -1236,8 +1331,183 @@ def s_bible_passage(t: Run) -> None:
     t.do('next', live_ix=1, caption='John 3:17 (QAV)')
     t.do('bible/ps 23:2', item_title='Psalms 23', cue_ix=1, live_ix=None, caption='John 3:17 (QAV)')
     t.do('next', live_ix=1, caption='Psalms 23:2 (QAV)', text='He maketh me to lie down in green pastures.', second_text=None)
+    # The words show before anything loads.
+    t.do('key/secondary-2', 'type/jn 3:16', live_ix=1, item_title='Psalms 23',
+         bible_hint='↵  John 3:16 · For God so loved the world, that he gave his only begotten Son.')
+    t.do('type/0', bible_hint='John 3 has no verse 160')
     t.expected_log = ["isn't a reference"]
     t.do('bible/not a book 9', item_title='Psalms 23', live_ix=1, bad=0)
+
+
+GOSPEL = [
+    (43, 'John', 3, {15: 'Fifteen', 16: 'Sixteen', 17: 'Seventeen', 18: 'Eighteen', 19: 'Nineteen', 36: 'Thirty-six'}),
+    (43, 'John', 4, {1: 'One', 2: 'Two', 3: 'Three'}),
+]
+
+
+def s_bible_parts(t: Run) -> None:
+    """A list of verses and a range over chapters (docs/features/bible.md): Next goes from one part to the next, each
+    with its own caption, + and - grow the list at its ends, and in a service the item ends with it, as NEXT said. A part this
+    Bible lacks loads nothing."""
+    t.start('remote')
+    seed_bible(t.app, 'QAG', GOSPEL)
+    t.do('bible/jn 3:16,18', item_title='John 3:16, 18', cue_ix=1, live_ix=None)
+    t.do('next', caption='John 3:16 (QAG)', text='Sixteen')
+    t.check(stage_next(t) == 'Eighteen', f'NEXT is {stage_next(t)!r}, not the next part')
+    t.do('next', caption='John 3:18 (QAG)', text='Eighteen')
+    t.do('previous', 'type/+', item_title='John 3:16, 18–19', caption='John 3:18–19 (QAG)', text='¹⁸ Eighteen ¹⁹ Nineteen')
+    # The verse before the list, grown: a passage of its own, with the verses the list left out.
+    t.do('first', caption='John 3:15 (QAG)')
+    t.do('type/+', 'type/+', item_title='John 3', caption='John 3:15–17 (QAG)', text='¹⁵ Fifteen ¹⁶ Sixteen ¹⁷ Seventeen')
+    # - adds the verse before, to a list before its first part; not past the chapter's start, nor while locked.
+    t.do('bible/jn 3:17', 'next', 'type/-', item_title='John 3', caption='John 3:16–17 (QAG)', text='¹⁶ Sixteen ¹⁷ Seventeen')
+    t.do('lock', 'type/-', caption='John 3:16–17 (QAG)')
+    t.do('lock', 'type/-', 'type/-', caption='John 3:15–17 (QAG)')
+    t.do('bible/jn 3:16,18', 'next', 'next', 'type/-', item_title='John 3:15–16, 18', caption='John 3:15–16 (QAG)')
+    t.do('bible/jn 3:18-99, 4:2', item_title='John 3:18–36; 4:2')
+    t.do('bible/jn 3:36-4:2', item_title='John 3:36–4:2')
+    t.do('next', caption='John 3:36 (QAG)', text='Thirty-six')
+    t.do('next', caption='John 4:1–2 (QAG)', text='¹ One ² Two')
+    # The Sermon Listener goes on from the chapter on screen, not the one the passage starts in.
+    t.do('hear/and the next verse says', heard=['John 4:3'])
+    t.do('next', caption='John 4:3 (QAG)')
+    t.expected_log = ["isn't a reference"]
+    t.do('bible/jn 3:16, 20', 'bible/jn 3:18,16', item_title='John 3:36–4:2', caption='John 4:3 (QAG)')
+    parts = {'kind': 'passage', 'bible_id': 1, 'book': 43, 'chapter': 3, 'verse_start': 16, 'verse_end': 17,
+             'label': 'John 3:16–17; 4:2', 'more': [[4, 2, 2]]}
+    import_service(t, 'Parts', [parts, custom('Welcome', 'Welcome home')], passages=[{'item': 0, 'translation': 'QAG', 'verses': []}])
+    t.do('item/1', 'next', item_title='John 3:16–17; 4:2', caption='John 3:16–17 (QAG)')
+    t.do('next', caption='John 4:2 (QAG)', text='Two')
+    t.check(stage_next(t) == 'Welcome home', f'NEXT is {stage_next(t)!r}, not the next item')
+    t.do('next', item=2, cue_ix=0, text='Two')
+    t.do('key/[', item=1, cue_ix=1)
+
+
+def s_listener(t: Run) -> None:
+    """Words the recognizer heard queue their references, newest first; nothing is cued or shown until one is loaded."""
+    t.start('bible')
+    t.do('hear/Turn with me to John three', heard=[])
+    t.do('hear/Turn with me to John three sixteen please', heard=['John 3:16'], item_title='', cue_ix=None, live_ix=None)
+    # Read again with more words: still one entry.
+    t.do('hear/Turn with me to John three sixteen please and Psalm 23 verse 2 says', heard=['Psalms 23:2', 'John 3:16'])
+    t.do('action/operator::ShowListener', tab='listen')
+    t.do('key/enter', item_title='Psalms 23', cue_ix=1, live_ix=None, text='')
+    t.do('next', caption='Psalms 23:2 (QAV)')
+    # "Verse 17" follows the last reference heard, "next verse" only to a verse that is there.
+    text = 'Turn with me to John three sixteen please and Psalm 23 verse 2 says. Back to John 3 16 and verse 17 says'
+    t.do(f'hear/{text}', heard=['John 3:17', 'Psalms 23:2', 'John 3:16'], caption='Psalms 23:2 (QAV)')
+    t.do(f'hear/{text} so, and the next verse says', heard=['John 3:17', 'Psalms 23:2', 'John 3:16'])
+
+
+def s_listener_loaded(t: Run) -> None:
+    """The loaded passage is where "next verse" starts; a verse quoted without its reference queues, marked, unshown."""
+    t.start('songs,bible')
+    t.do('bible/jn 3:16', 'hear/and the next verse says', heard=['John 3:17'], item_title='John 3', cue_ix=0, live_ix=None)
+    # A verse of the loaded chapter is in the slide list already.
+    t.do('hear/For God so loved the world, that he gave his only begotten Son, amen', heard=['John 3:17'])
+    t.do('song/Amazing Grace', 'next', text=VERSE[0])
+    # Seven of its words; the last one heard may still change.
+    t.do('hear/As it is written, he maketh me to lie down in', heard=['John 3:17'])
+    t.do('hear/As it is written, he maketh me to lie down in green', heard=['Psalms 23:2 (quoted)', 'John 3:17'],
+         item_title='Amazing Grace', live_ix=0, text=VERSE[0])
+    t.do('action/operator::ShowListener', 'key/enter', item_title='Psalms 23', cue_ix=1, live_ix=None, text=VERSE[0])
+
+
+def s_look_themes(t: Run) -> None:
+    """An output's look draws songs in its theme and passages in its Bible theme, whose background stays when the
+    passage is cleared, also from under the logo."""
+    t.start('stream,songs,bible,logo')
+    t.do('output', wait={'outputs_open': 1}, output_themes=['Lower third'])
+    passage, song = ['Light'], ['Lower third']
+    t.do('bible/jn 3:16', 'next', live_ix=0, theme_name='Default', output_themes=passage)
+    t.do('key/escape', cleared=True, output_themes=passage)
+    t.do('next', cleared=False, output_themes=passage)
+    t.do('logo', logo=True, output_themes=song)
+    t.do('key/escape', logo=False, cleared=True, output_themes=passage)
+    t.do('next', 'clearall', cleared=True, output_themes=passage)
+    t.do('song/Amazing Grace', output_themes=passage)
+    t.do('next', live_ix=0, text=VERSE[0], output_themes=song)
+    t.do('key/escape', cleared=True, output_themes=song)
+
+
+def s_look_lines(t: Run) -> None:
+    """An output's look keeps it to two lines: a longer slide's lines are joined there, a line and its translation as
+    one, with no more keys to press; passages and slides short enough stay as they are, and so does the shared slide."""
+    app = t.start('stream,songs,bible')
+    folder = app.dir / 'seed' / 'lines'
+    folder.mkdir(parents=True, exist_ok=True)
+    four, two = ['One one', 'Two two', 'Three three', 'Four four'], ['Five', 'Six']
+    (folder / 'Four Lines.txt').write_text('Four Lines\n\n' + '\n\n'.join('\n'.join(v) for v in (four, two)) + '\n', encoding='utf-8')
+    second = [f'Salin {n}' for n in range(1, 5)]
+    verse = lambda lang, lines: f'<verse name="v1" lang="{lang}"><lines>{"<br/>".join(lines)}</lines></verse>'
+    (folder / 'Two Languages.xml').write_text(
+        '<?xml version="1.0" encoding="UTF-8"?><song xmlns="http://openlyrics.info/namespace/2009/song" version="0.9">'
+        '<properties><titles><title>Two Languages</title></titles></properties>'
+        f'<lyrics>{verse("en", four)}{verse("fil", second)}</lyrics></song>', encoding='utf-8')
+    t.do(f'import/{folder}', wait={'songs': len(SONGS) + 2})
+    t.do('output', wait={'outputs_open': 1})
+    t.do('song/Four Lines', slides=2)
+    t.do('next', live_ix=0, text='\n'.join(four), output_texts=['One one / Two two\nThree three / Four four'])
+    t.do('next', live_ix=1, output_texts=['Five\nSix'])
+    t.do('previous', live_ix=0, output_texts=['One one / Two two\nThree three / Four four'])
+    t.do('song/Two Languages', 'next', live_ix=0, second_text='\n'.join(second), output_texts=[
+        'One one / Two two\nSalin 1 / Salin 2\nThree three / Four four\nSalin 3 / Salin 4'])
+    t.do('bible/jn 3:16', 'next', live_ix=0, output_texts=[VERSES[2][3][16]])
+
+
+def s_small_text(t: Run) -> None:
+    """A slide with so much text that it is drawn small carries the warning, alone in its item; short ones and a Bible
+    passage don't."""
+    app = t.start('songs,bible')
+    folder = app.dir / 'seed' / 'small'
+    folder.mkdir(parents=True, exist_ok=True)
+    # One long line: Lines per slide would split several.
+    long = ' '.join([VERSE[1].replace('\n', ' ')] * 20)
+    (folder / 'Small Text.txt').write_text(f'Small Text\n\n{VERSE[0]}\n\n{long}\n', encoding='utf-8')
+    t.do(f'import/{folder}', wait={'songs': len(SONGS) + 1})
+    t.do('song/Small Text', slides=2, small_slides=1)
+    t.do('song/Amazing Grace', slides=3, small_slides=0)
+    t.do('bible/jn 3:16', slides=2, small_slides=0)
+
+
+def s_bible_zip(t: Run) -> None:
+    """A Bible zip as eBible.org makes them (USFX) imports with its name and licence line, and a verse joined with the
+    one before is found by its own number, also late in a chapter; one in a heading's paragraph is there too."""
+    app = t.start('bible')
+    text = ('<?xml version="1.0" encoding="utf-8"?><usfx><languageCode>xxx</languageCode><book id="JHN"><h>Juan</h><c id="3"/>'
+            '<s style="s1">A heading</s><p><v id="16"/>First words<f caller="+"><ft>a note</ft></f>.<ve/>'
+            '<v id="17-18"/>Joined words.<ve/><v id="19"/>Next words.<ve/><v id="20-21"/>Last words.<ve/></p>'
+            '<p sfm="qa">BETH. <v id="22"/>Words in a heading,<ve/></p><p sfm="qm">and their last line.</p></book></usfx>')
+    details = ('<?xml version="1.0"?><DBLMetadata><identification><name>Test Bible</name></identification><copyright><statement><p>'
+               'Copyright © 2026 Nobody</p></statement></copyright><x>http://creativecommons.org/licenses/by/4.0/</x></DBLMetadata>')
+    path = app.dir / 'seed' / 'test_usfx.zip'
+    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
+        z.writestr('test_usfx.xml', text)
+        z.writestr('testmetadata.xml', details)
+    t.do(f'import/{path}', wait={'bibles': 2}, bible='Test Bible', bible_copyright='Copyright © 2026 Nobody, CC BY 4.0')
+    t.do('bible/jn 3:18', item_title='Juan 3', slides=5, cue_ix=1)
+    t.do('next', live_ix=1, text='Joined words.', caption='Juan 3:17–18 (Test Bible)')
+    t.do('bible/jn 3:21', 'next', live_ix=3, text='Last words.', caption='Juan 3:20–21 (Test Bible)')
+    t.do('bible/jn 3:22', 'next', live_ix=4, text='Words in a heading, and their last line.')
+    # The same file again replaces the Bible.
+    t.do(f'import/{path}', wait={'bible': 'Test Bible'}, bibles=2)
+
+
+def s_song_files(t: Run) -> None:
+    """A folder of other apps' song files imports every song it can read: a VideoPsalm songbook (bare keys, raw line
+    breaks) brings its sections, chords and order, and an OnSong file its own section labels, also one letter long."""
+    app = t.start('songs')
+    folder = app.dir / 'seed' / 'files'
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / 'Book.json').write_text(
+        '{Songs:[{ID:1,Author:"Ana Cruz",Sequence:"V1 C1 V2 C1",Verses:[{Text:"First [G]verse"},{ID:2,\nText:"The chorus,\nits second line"},'
+        '{ID:3,Text:"Second verse"}],\nText:"Songbook Song"},{Verses:[{Text:"Only verse"}],Text:"Other Song"}],Text:"Book"}', encoding='utf-8')
+    (folder / 'Chart.onsong').write_text('OnSong Song\nAna Cruz\nKey: G\n\nRefrein:\n[G]Sung words\n\nC:\nThe chorus\n', encoding='utf-8')
+    t.do(f'import/{folder}', wait={'songs': 6})
+    t.do('song/OnSong Song', 'next', slides=2, live_ix=0, text='Sung words')
+    t.do('song/Songbook Song', 'next', slides=4, live_ix=0, text='First verse')
+    t.do('next', text='The chorus,\nits second line')
+    t.do('last', live_ix=3, text='The chorus,\nits second line')
 
 
 def s_bilingual_song(t: Run) -> None:
@@ -1246,6 +1516,29 @@ def s_bilingual_song(t: Run) -> None:
     t.do('song/Bilingual Hymn', item_title='Bilingual Hymn', slides=1, second_text=None)
     t.do('next', text='Holy holy holy\nLord God Almighty', second_text='Santo santo santo\nSeñor Dios Todopoderoso')
     t.do('song/Amazing Grace', 'next', text=VERSE[0], second_text=None)
+
+
+def custom(title: str, text: str) -> dict:
+    """A custom slide, for `import_service`."""
+    return {'kind': 'custom', 'title': title, 'text': text, 'theme_id': None}
+
+
+def import_service(t: Run, name: str, items: list, files: dict | None = None, answer: tuple = (), **content) -> None:
+    """Opens a new service of `items`, through a package as a user would import it. `files`: the bytes
+    of its media files by name. `answer`: the keys for the question about its songs, when it must ask one."""
+    path = t.app.dir / 'seed' / f'{name}.wbservice'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, 'w') as z:
+        z.writestr('manifest.json', json.dumps({'format': 1, 'app_version': '0.0.0', 'exported': '2026-01-01T00:00:00'}))
+        z.writestr('service.json', json.dumps({'name': name, 'items': items, 'songs': [], 'media': [], **content}))
+        for file, data in (files or {}).items():
+            z.writestr(f'media/{file}', data)
+    shown = {'service_items': sum(item['kind'] != 'header' for item in items)}
+    if answer:
+        t.do(f'import/{path}', wait={'dialog': True})
+        t.do(*answer, wait=shown, dialog=False)
+    else:
+        t.do(f'import/{path}', wait=shown)
 
 
 def s_service_items(t: Run) -> None:
@@ -1269,6 +1562,432 @@ def s_service_items(t: Run) -> None:
     t.do('item/9', item=4, bad=0)
 
 
+def s_check_service(t: Run) -> None:
+    """*Check service…* names what is wrong in the room (a hidden output, missing displays and fonts, an old backup)
+    before what is wrong in the items, and says nothing about a room that is ready."""
+    app = t.start('window,service')
+
+    def check() -> list[str]:
+        t.do('check_service')
+        t.eventually(lambda: app.state()['check'] is not None, 'the check never came')
+        return app.state()['check']
+
+    items = ['1. Amazing Grace: No CCLI song number · No copyright', '2. Bilingual Hymn: No CCLI song number · No copyright']
+    t.expect(check=None)
+    found = check()
+    t.check(found == ['The output is hidden', 'No backup is recorded in this library yet'] + items, f'found {found}')
+    t.do('key/escape')
+    t.do('output', wait={'outputs_open': 1})
+    # Closed and checked again after a backup: only the items are left.
+    t.do('auto_backup')
+    t.eventually(lambda: query(app.library, "SELECT value FROM settings WHERE key = 'last_backup'"), 'last_backup is not set')
+    t.do('check_service', wait={'check': items})
+    t.step = 'another room'
+    app.stop()
+    gone = [{'name': 'Main', 'target': 'window', 'enabled': True, 'look': 'Full'},
+            {'name': 'Foyer', 'target': {'display': 'gone'}, 'enabled': True, 'look': 'Full'}]
+    app.settings(outputs=json.dumps(gone), stage_display='gone', last_backup='2020-01-01')
+    db = sqlite3.connect(app.library)
+    with db:
+        db.execute("UPDATE themes SET data = json_set(data, '$.font_family', 'No Such Font') WHERE id = 1")
+    db.close()
+    app.launch()
+    found = check()
+    t.check(found[:4] == ['No display for "Foyer": its projector or screen isn\'t connected', 'The output is hidden',
+                          'Stage display disconnected. It comes back when the display reconnects.',
+                          'The font "No Such Font" of theme "Default" isn\'t on this computer: another font shows instead'],
+            f'found {found}')
+    t.check(found[4].startswith('The last backup recorded in this library was ') and found[5:] == items, f'found {found}')
+
+
+def s_print(t: Run) -> None:
+    """Every choice of the Print dialog writes a PDF; the guide is one page also when the text is set to the largest."""
+    app = t.start('service')
+    app.stop()
+    app.settings(print_text='24')
+    app.launch()
+
+    def pages(what: str) -> int | None:
+        path = app.dir / f'{what}.pdf'
+        t.do(f'print/{what}/{path}')
+        t.eventually(lambda: path.is_file() and path.read_bytes().rstrip().endswith(b'%%EOF'), f'no {path.name}')
+        pdf = path.read_bytes()
+        t.check(pdf.startswith(b'%PDF'), f'{path.name} is no PDF')
+        count = re.search(rb'/Count (\d+)', pdf)  # in the clear in Core Text's PDFs
+        return int(count[1]) if count else None
+
+    t.do('item/1')
+    found = {what: pages(what) for what in ('run', 'lyrics', 'song', 'index', 'guide')}
+    t.check(found['guide'] in (1, None), f'the guide is not one page: {found}')
+
+
+def s_overshoot(t: Run) -> None:
+    """Previous after one Next too many, or after loading anything else, goes back to the item and slide on air. The
+    screen keeps its words until a press that shows a slide."""
+    t.start('service,bible')
+    on_air = dict(item=1, item_title='Amazing Grace', slides=3, live_ix=2, cue_ix=None, live_item=1, text=VERSE[2])
+    t.do('item/1', 'next', 'next', 'next', 'next', item=2, cue_ix=0, live_ix=None, live_item=1, text=VERSE[2])
+    t.do('previous', **on_air)
+    t.do('next', item=2, cue_ix=0, live_ix=None, text=VERSE[2])
+    t.do('previous', 'previous', live_ix=1, text=VERSE[1])
+    t.do('next', live_ix=2)
+    # A song, then a passage, then the same item again, loaded over it and not shown.
+    t.do('song/Amazing Grace', item=None, cue_ix=0, live_ix=None, live_item=1, text=VERSE[2])
+    t.do('bible/ps 23:2', item_title='Psalms 23', live_ix=None, text=VERSE[2])
+    t.do('item/1', item=1, live_ix=None, text=VERSE[2])
+    t.do('previous', **on_air)
+    # Cleared, it goes back without bringing the words back; the press after does.
+    t.do('item/3', 'clear', cleared=True, text='')
+    t.do('previous', **{**on_air, 'cleared': True, 'text': ''})
+    t.do('previous', **on_air, cleared=False)
+    # Once the other item has shown a slide, Previous is about that one.
+    t.do('song/Amazing Grace', 'next', 'next', item=None, live_ix=1, live_item=None, text=VERSE[1])
+    t.do('previous', item=None, live_ix=0, text=VERSE[0])
+    # Next at its end, item 2 loaded: back to the song, and `]` still goes on to item 2.
+    t.do('item/next', item=2, live_ix=None, text=VERSE[0])
+    t.do('previous', item=None, item_title='Amazing Grace', live_ix=0)
+    t.do('item/next', 'next', item=2, live_item=2)
+    # Taken out of the service while on air: it comes back as no item of it, and `]` goes on to what followed it.
+    t.do('key/backspace', service_items=3, item=None, live_ix=0)
+    t.do('item/2', item_title='Welcome', live_ix=None)
+    t.do('previous', item=None, item_title='Bilingual Hymn', live_ix=0, text='Holy holy holy\nLord God Almighty')
+    t.do('item/next', item=2, item_title='Welcome')
+
+
+def s_edit_live_song(t: Run) -> None:
+    """Saving an edit to the song on screen puts the corrected words up at once and keeps its slide, also when the edit
+    adds slides, when another item is loaded by then, and, on unlocking, while the output is locked."""
+    t.start('service')
+    t.do('item/1', 'next', 'next', live_ix=1, text=VERSE[1])
+    # A verse put in before the one on screen: the same words stay up, one slide further on.
+    t.do('edit/1', 'type/[Intro]', 'key/enter', 'type/Oh', 'key/enter', editor='song', text=VERSE[1])
+    t.do('key/secondary-s', editor=None, item=1, slides=4, live_ix=2, live_item=1, text=VERSE[1])
+    t.do('previous', live_ix=1, text=VERSE[0])
+    t.do('previous', live_ix=0, text='Oh')
+    # A word corrected on screen; Next goes on from there.
+    t.do('edit/1', 'key/down', 'type/Ah ', 'key/secondary-s', live_ix=0, text='Ah Oh')
+    t.do('next', live_ix=1, text=VERSE[0])
+    # Locked, it goes up on unlocking.
+    t.do('previous', 'lock', 'edit/1', 'key/down', 'type/La ', 'key/secondary-s', locked=True, live_ix=0, text='Ah Oh')
+    t.do('lock', locked=False, live_ix=0, text='La Ah Oh')
+    # Another item is loaded, its first slide next: the song on screen is still corrected, and the press after shows
+    # that slide.
+    t.do('last', 'next', item=2, cue_ix=0, live_ix=None, text=VERSE[2])
+    t.do('edit/1', *['key/down'] * 12, 'key/end', 'type/ ok', 'key/secondary-s', item=2, cue_ix=0, live_ix=None,
+         live_item=1, text=VERSE[2] + ' ok')
+    t.do('previous', item=1, live_ix=3, text=VERSE[2] + ' ok')
+    # Another song saved during a service isn't loaded over it.
+    t.do('edit/2', 'key/down', 'type/Very ', 'key/secondary-s', item=1, live_ix=3, text=VERSE[2] + ' ok')
+    t.do('next', 'next', item=2, live_ix=0, text='Very Holy holy holy\nLord God Almighty')
+
+
+def s_edit_live_slide(t: Run) -> None:
+    """Saving an edit to the custom slide on screen does the same; cleared words stay cleared."""
+    t.start('service')
+    t.do('item/3', 'next', 'next', live_ix=1, text='Please stand')
+    # The title has the focus: Tab goes on to the text.
+    t.do('edit/3', *TO_SLIDE_TEXT, 'type/Hello', 'key/enter', 'key/enter', editor='item', text='Please stand')
+    t.do('key/secondary-s', editor=None, item=3, slides=3, live_ix=2, text='Please stand')
+    t.do('first', 'edit/3', *TO_SLIDE_TEXT, 'type/Oh ', 'key/secondary-s', live_ix=0, text='Oh Hello')
+    t.do('clear', 'edit/3', *TO_SLIDE_TEXT, 'type/Well ', 'key/secondary-s', cleared=True, text='')
+    t.do('next', cleared=False, live_ix=0, text='Well Oh Hello')
+
+
+def s_edit_this_slide(t: Run) -> None:
+    """*Edit this slide* opens the editor with the cursor where that slide starts: by a right click on any slide, and by
+    its action on the live one. The live slide stays up, and a passage's slides have no such menu."""
+    t.start('service,bible')
+    # The third of three slides, then the menu's one row.
+    t.do('item/1', 'next', 'click/right/600/260', 'key/down', 'key/enter', editor='song', live_ix=0, text=VERSE[0])
+    t.do('type/Oh ', 'key/secondary-s', editor=None, live_ix=0, text=VERSE[0])
+    t.do('last', live_ix=2, text='Oh ' + VERSE[2])
+    t.do('item/3', 'last', 'action/operator::EditSlide', editor='item', live_ix=1, text='Please stand')
+    t.do('type/Now ', 'key/secondary-s', editor=None, live_ix=1, text='Now Please stand')
+    t.do('bible/jn 3:16', 'next', live_ix=0)
+    t.do('click/right/600/110', 'key/down', 'action/operator::EditSlide', editor=None, live_ix=1)
+
+
+def s_next_keeps_draft(t: Run) -> None:
+    """Next at an item's end loads the next item while a song or slide is being edited: the editor stays open with what
+    was typed, and no question stops the press after it."""
+    t.start('service,bible')
+    t.do('item/1', 'last', 'edit/1', 'key/down', 'type/Oh ', editor='song')
+    t.do('next', item=2, cue_ix=0, live_ix=None, editor='song', text=VERSE[2])
+    t.do('next', item=2, live_ix=0, editor='song', text='Holy holy holy\nLord God Almighty')
+    t.do('next', item=3, editor='song')
+    t.do('key/secondary-s', editor=None, item=3, live_ix=None, text='Holy holy holy\nLord God Almighty')
+    t.do('item/1', 'next', text='Oh ' + VERSE[0])
+    # A custom slide's editor, and a passage as the next item.
+    passage = {'kind': 'passage', 'bible_id': 1, 'book': 43, 'chapter': 3, 'verse_start': 16, 'verse_end': 17, 'label': 'John 3:16'}
+    import_service(t, 'Reading', [custom('Notice', 'Please sit'), passage],
+                   passages=[{'item': 1, 'translation': 'QAV', 'verses': []}])
+    t.do('item/1', 'next', 'edit/1', *TO_SLIDE_TEXT, 'type/Now ', editor='item')
+    t.do('next', item=2, item_title='John 3', editor='item', text='Please sit')
+    t.do('key/secondary-s', editor=None, item=2, cue_ix=0, live_item=1, text='Now Please sit')
+
+
+def s_reopen_place(t: Run) -> None:
+    """A custom slide or passage loaded again during a service is cued at the slide it showed last, as NEXT said, and
+    starts over once it was through; a song starts at its top. Hiding the outputs forgets it all: a rehearsal doesn't
+    set where the service starts."""
+    t.start('service,window,remote')
+    seed_bible(t.app, 'Psalter', [(19, 'Psalms', 117, {1: 'O praise the LORD, all ye nations:', 2: 'For his merciful kindness is great toward us:',
+                                                     3: 'and the truth of the LORD endureth for ever.'})])
+    song = {'id': 1, 'title': 'Amazing Grace', 'lyrics': SONGS['Amazing Grace']}
+    psalm = {'kind': 'passage', 'bible_id': 1, 'book': 19, 'chapter': 117, 'verse_start': None, 'verse_end': None, 'label': 'Psalms 117'}
+    items = [custom('Opening', 'Hello'), custom('Points', 'One\n\nTwo\n\nThree'),
+             {'kind': 'song', 'song_id': 1, 'title': 'Amazing Grace'}, psalm]
+    import_service(t, 'Places', items, songs=[song], passages=[{'item': 3, 'translation': 'Psalter', 'verses': []}])
+    t.do('output', wait={'outputs_open': 1})
+    t.do('item/1', 'next', text='Hello')
+    t.check(stage_next(t) == 'One', f'NEXT is {stage_next(t)!r}, not the first slide')
+    t.do('next', 'next', 'next', item=2, text='Two')
+    t.do('item/3', 'next', 'next', text=VERSE[1])
+    t.do('item/4', item_title='Psalms 117', slides=3, cue_ix=0)
+    t.do('next', 'next', live_ix=1)
+    t.do('item/1', 'next', text='Hello')
+    t.check(stage_next(t) == 'Two', f'NEXT is {stage_next(t)!r}, not the slide shown last')
+    t.do('next', item=2, cue_ix=1, live_ix=None, text='Hello')
+    t.do('next', text='Two')
+    t.do('item/3', cue_ix=0)
+    t.do('item/4', cue_ix=1, live_ix=None, text='Two')
+    # A slide put before the one shown last: still those words.
+    t.do('edit/2', *TO_SLIDE_TEXT, 'type/Zero', 'key/enter', 'key/enter', 'key/secondary-s', 'item/2', slides=4, cue_ix=2)
+    # Its last slide was shown: from the start.
+    t.do('next', 'next', live_ix=3, text='Three')
+    t.do('item/3', 'item/2', cue_ix=0)
+    # The outputs are hidden: nothing is kept, nor recorded while they are.
+    t.do('next', 'next', live_ix=1)
+    t.do('output', wait={'outputs_open': 0})
+    t.do('item/3', 'item/2', cue_ix=0)
+    t.do('next', 'next', live_ix=1)
+    t.do('output', wait={'outputs_open': 1})
+    t.do('item/3', 'item/2', cue_ix=0)
+    t.do('item/4', cue_ix=0)
+
+
+JOHN_316 = 'For God so loved the world, that he gave his only begotten Son.'
+
+
+def s_go_back(t: Run) -> None:
+    """r goes back to what was on screen before, its slide cued and the screen unchanged: to an item of the service,
+    which ] then goes on from, or to a passage as it had grown; as Previous while the loaded item hasn't shown; and
+    ⌘K opens on it. Also under the lock, and never to a deleted song."""
+    t.start('songs,service,bible')
+    t.do('type/r', item=None, item_title='')
+    t.do('item/1', 'next', 'next', live_ix=1, text=VERSE[1])
+    t.do('bible/John 3:16', 'next', text=JOHN_316, live_item=None)
+    t.do('type/r', item=1, cue_ix=1, live_ix=None, live_item=None, text=JOHN_316)
+    # What is loaded hasn't shown: r and Previous both go back to the passage on screen.
+    live = t.do('type/r', item=None, item_title='John 3', cue_ix=None, text=JOHN_316)['live_ix']
+    t.do('type/r', 'previous', item_title='John 3', live_ix=live, text=JOHN_316)
+    # Looked up and never shown: not somewhere to go back to.
+    t.do('song/Doxology', 'type/r', item_title='John 3', live_ix=live)
+    t.do('type/r', 'key/]', item=2, cue_ix=0, text=JOHN_316)
+    t.do('lock', 'key/[', 'next', item=1, live_ix=None, text=JOHN_316)
+    t.do('type/r', item_title='John 3', live_ix=live, locked=True, text=JOHN_316)
+    grown = t.do('lock', 'type/+', live_ix=live)['text']
+    t.check(grown != JOHN_316, f'+ added nothing to {grown!r}')
+    t.do('song/Doxology', 'next', text=DOXOLOGY)
+    # The palette, before anything is typed: the same first, then what was there before it.
+    t.do('key/secondary-k', 'key/enter', item_title='John 3', cue_ix=live, live_ix=None, text=DOXOLOGY)
+    t.do('next', text=grown)
+    t.do('key/secondary-k', 'key/down', 'key/enter', item=1, cue_ix=1, text=grown)
+    t.do('next', text=VERSE[1])
+    # Deleted: what was there before it, until it is restored.
+    t.do('song/Doxology', 'next', 'song/Bilingual Hymn', 'next', 'delete_song/Doxology', 'key/enter', songs=3)
+    t.do('type/r', item=1, cue_ix=1)
+    t.do('type/r', 'restore_song/Doxology', 'type/r', item_title='Doxology', cue_ix=0)
+    # The Bible tab's menu, beside its search box.
+    t.do('key/secondary-2', 'key/tab', 'key/enter', 'key/down', 'key/enter', item_title='John 3', cue_ix=live, live_ix=None)
+
+
+def s_go_back_gone(t: Run) -> None:
+    """r to an item taken out of the service: its slides, as no item of it, with the words it was corrected to on
+    screen; also when its service isn't open. What is shown in practice is nowhere to go back to: r after it is what
+    really was on screen, at its slide, and r at its start what was on screen before that."""
+    t.start('songs,service')
+    t.do('key/secondary-3', 'item/1', 'next', 'next', 'item/3', 'next', live_item=3)
+    t.do('item/1', 'key/backspace', service_items=3)
+    t.do('type/r', 'type/r', item=None, item_title='Amazing Grace', cue_ix=1, live_ix=None, text='Welcome home')
+    t.do('next', 'item/2', 'next', text='Welcome home', live_item=2)
+    toggle = 'action/operator::TogglePractice'
+    t.do(toggle, 'type/r', practice=True, item=None, item_title='Amazing Grace', cue_ix=1)
+    t.do('item/1', 'next', practice=True, live_item=1)
+    t.do('type/r', item=2, cue_ix=0, live_ix=None)
+    t.do(toggle, practice=False, item=None, live_item=None, text='')
+    t.do('type/r', item=2, cue_ix=0, live_ix=None, text='')
+    t.do('key/secondary-k', 'key/down', 'key/enter', item=None, item_title='Amazing Grace', cue_ix=1)
+    import_service(t, 'Other', [custom('Other', 'Other words')])
+    t.do('service/QA Service', 'item/2', 'next', live_item=2, text='Welcome home')
+    t.do('edit/2', *TO_SLIDE_TEXT, 'key/secondary-a', 'type/Corrected', 'key/secondary-s', text='Corrected')
+    t.do('service/Other', 'item/1', 'next', text='Other words')
+    t.do('type/r', 'next', item=None, item_title='Welcome', text='Corrected')
+    t.do('service/QA Service', 'item/2', 'key/backspace', service_items=2)
+    t.do('item/1', 'next', 'type/r', 'next', item=None, item_title='Welcome', text='Corrected')
+
+
+def stage_next(t: Run) -> str:
+    """The words the wireless stage display shows as next, as the operator's NEXT does."""
+    with socket.create_connection(remote_address(t), timeout=10) as screen:
+        screen.sendall(b'GET /events HTTP/1.1\r\nHost: tv\r\nAccept: text/event-stream\r\n\r\n')
+        stage = next(json.loads(data) for name, data in events(screen) if name == 'stage')
+    return '\n'.join(line for line, _ in stage['next_slide']['lines'])
+
+
+def s_deleted_song(t: Run) -> None:
+    """A deleted song leaves the screen alone and the library; its service item never shows the song added next,
+    and shows its own again once it is restored."""
+    app = t.start('songs,service')
+    t.do('item/2', 'next', songs=4, live_ix=0, text='Holy holy holy\nLord God Almighty')
+    t.do('key/secondary-1', 'delete_song/Bilingual Hymn', songs=4)
+    t.do('key/escape', songs=4, item_title='Bilingual Hymn')
+    # Enter presses the button reached with Tab. Back to the last one, then round to the first, *Cancel*: from there, or
+    # from the dialog itself, whose first button gets the focus with a frame that a covered window never draws.
+    t.do('delete_song/Bilingual Hymn', 'key/shift-tab', 'key/tab', 'key/enter', 'quiet/300', songs=4, item_title='Bilingual Hymn')
+    t.do('delete_song/Bilingual Hymn', 'key/enter', songs=3, item_title='', slides=0, live_ix=None, text='Holy holy holy\nLord God Almighty')
+    song = app.dir / 'seed' / 'Newcomer.txt'
+    song.write_text('Newcomer\n\n[Verse 1]\nA new song\n', encoding='utf-8')
+    t.do(f'import/{song}', wait={'songs': 4})
+    t.do('item/2', item_title='Bilingual Hymn', slides=0)
+    t.do('restore_song/Bilingual Hymn', songs=5, text='Holy holy holy\nLord God Almighty', bad=0)
+    t.do('item/2', 'next', item_title='Bilingual Hymn', slides=1, live_ix=0, live_item=2)
+    t.do('restore_song/Bilingual Hymn', allow_bad=True, bad=1, songs=5)
+
+
+def s_restored_song(t: Run) -> None:
+    """Undo (or Restore) of a song deleted while on screen: its item is loaded again at the slide on screen and Next
+    goes on from there; also when its item was pressed meanwhile, or another item was loaded before the deletion. An
+    item loaded while its song was deleted gets its slides."""
+    t.start('service')
+    delete = ('delete_song/Amazing Grace', 'key/enter')
+    on_air = dict(item=1, item_title='Amazing Grace', slides=3, live_ix=1, cue_ix=None, live_item=1, text=VERSE[1])
+    t.do('item/1', 'next', 'next', *delete, item=None, item_title='', slides=0, live_ix=None, text=VERSE[1])
+    t.do('restore_song/Amazing Grace', **on_air)
+    t.do('next', live_ix=2, text=VERSE[2])
+    t.do('previous', *delete, 'item/1', item=1, slides=0, text=VERSE[1])
+    t.do('restore_song/Amazing Grace', **on_air)
+    # Deleted behind another item: that one stays loaded, and Previous goes back.
+    t.do('item/3', *delete, 'restore_song/Amazing Grace', item=3, live_ix=None, cue_ix=0, text=VERSE[1])
+    t.do('previous', **on_air)
+    # Something else has gone up since: the restored song has no slide on screen.
+    t.do(*delete, 'item/3', 'next', live_ix=0, text='Welcome home')
+    t.do('restore_song/Amazing Grace', item=3, live_ix=0, text='Welcome home')
+    t.do('previous', item=3, live_ix=0)
+    # Its item is loaded, next up, while it is deleted.
+    t.do(*delete, 'item/1', slides=0, cue_ix=None, text='Welcome home')
+    t.do('restore_song/Amazing Grace', item=1, slides=3, cue_ix=0, live_ix=None, text='Welcome home')
+    t.do('next', live_ix=0, text=VERSE[0])
+
+
+def corrected(t: Run, word: str = 'TAUGHT', name: str = 'Amazing Grace') -> str:
+    """The line that imports Amazing Grace with that word for "taught" and a fourth verse."""
+    path = t.app.dir / 'seed' / word / f'{name}.txt'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f'{name}\n\n{new_words(word)}\n', encoding='utf-8')
+    return f'import/{path}'
+
+
+def new_words(word: str = 'TAUGHT') -> str:
+    return SONGS['Amazing Grace'].replace('taught', word) + '\n\n[Verse 4]\nPraise God'
+
+
+def s_corrected_song(t: Run) -> None:
+    """A song imported again with other words, while it is on screen, asks once: Esc keeps mine, Enter uses the new
+    words, Keep both adds a song. The words on screen stay until the next slide, and the older ones come back from the
+    deleted songs."""
+    t.start('service')
+    new = VERSE[1].replace('taught', 'TAUGHT')
+    on_air = dict(item=1, songs=2, live_ix=1, live_item=1)
+    t.do('item/1', 'next', 'next', **on_air, slides=3, text=VERSE[1])
+    t.do(corrected(t), wait={'dialog': True}, **on_air, slides=3, text=VERSE[1])
+    t.do('key/escape', dialog=False)
+    t.do('previous', 'next', **on_air, slides=3, text=VERSE[1])
+    # A new look before the next slide doesn't bring the new words up either.
+    t.do(corrected(t), wait={'dialog': True})
+    t.do('key/enter', wait={'slides': 4}, dialog=False, **on_air, text=VERSE[1])
+    t.do('song_themes/Light', 'key/enter', theme_name='Light', **on_air, text=VERSE[1])
+    t.do('previous', 'next', **on_air, text=new)
+    # A second correction is one more older version.
+    t.do(corrected(t, 'shewed'), wait={'dialog': True})
+    t.do('key/enter', dialog=False)
+    t.eventually(lambda: t.app.send('previous', 'next')['text'] == VERSE[1].replace('taught', 'shewed'), 'the second correction is missing')
+    # The latest older version first, then the one it took the place of.
+    t.do('restore_song/Amazing Grace', **on_air, slides=4, text=VERSE[1].replace('taught', 'shewed'))
+    t.do('previous', 'next', **on_air, theme_name='Light', text=new)
+    # Keep both, the last button: the song on screen is left alone.
+    t.do(corrected(t, 'learned'), wait={'dialog': True})
+    t.do('key/shift-tab', 'key/enter', wait={'songs': 3}, dialog=False, live_ix=1, text=new)
+    t.do('previous', 'next', songs=3, text=new)
+    # Two questions at once: Enter answers the upper one and the keys stay with the other, not with the slides.
+    t.do(corrected(t, 'first'), 'quiet/600', corrected(t, 'second'), 'quiet/600', dialog=True)
+    t.do('key/enter', dialog=True, text=new)
+    t.do('key/escape', dialog=False, cleared=False, text=new)
+
+
+def s_corrected_song_draft(t: Run) -> None:
+    """New words for a song that is open in the editor: with nothing typed the editor closes; with unsaved edits it
+    stays, and saving adds a second song, so neither the new words nor the typed ones are lost."""
+    t.start('service')
+    t.do('item/1', 'next', 'edit/1', editor='song', text=VERSE[0])
+    t.do(corrected(t), wait={'dialog': True}, editor='song')
+    t.do('key/enter', wait={'slides': 4}, editor=None, text=VERSE[0])
+    t.do('key/right', live_ix=1, text=VERSE[1].replace('taught', 'TAUGHT'))
+    t.do('edit/1', 'key/down', 'type/Oh ', editor='song')
+    t.do('restore_song/Amazing Grace', slides=3, editor='song', songs=2)
+    t.do('key/secondary-s', editor=None, songs=3)
+    t.do('item/1', 'first', slides=3, text=VERSE[0])
+
+
+def s_corrected_package(t: Run) -> None:
+    """A service package whose song is here with other words asks before it opens: Esc opens it with the church's words,
+    Enter with the new ones."""
+    t.start('songs')
+    song = {'id': 7, 'title': 'Amazing Grace', 'lyrics': new_words()}
+    items = [{'kind': 'song', 'song_id': 7, 'title': 'Amazing Grace'}]
+    t.do('song/Amazing Grace', 'next', 'next', songs=3, text=VERSE[1])
+    import_service(t, 'Mine', items, songs=[song], answer=('key/escape',))
+    t.do('item/1', 'first', 'next', songs=3, slides=3, text=VERSE[1])
+    import_service(t, 'New', [*items, custom('Notice', 'Please sit')], songs=[song], answer=('key/enter',))
+    t.expect(songs=3, text=VERSE[1])
+    t.do('item/1', 'first', 'next', slides=4, text=VERSE[1].replace('taught', 'TAUGHT'))
+    import_service(t, 'Again', items, songs=[song])
+
+
+def s_choices_wait(t: Run) -> None:
+    """New lines per slide for the song on screen wait for the next slide: a theme chosen before it changes the look
+    and not the words, also with another item loaded. A corrected word doesn't wait."""
+    t.start('service')
+    first, second = VERSE[1].split('\n')
+    t.do('item/1', 'next', 'next', live_ix=1, text=VERSE[1])
+    t.do('lines/1/1', slides=6, live_ix=2, text=VERSE[1])
+    t.do('song_themes/Light', 'key/enter', theme_name='Light', live_ix=2, text=VERSE[1])
+    t.do('delete_song/Bilingual Hymn', 'key/enter', 'restore_song/Bilingual Hymn', live_ix=2, text=VERSE[1])
+    t.do('next', live_ix=3, text=second)
+    t.do('previous', 'lines/1/0', 'item/2', item=2, live_ix=None, text=first)
+    t.do('song_themes/', 'key/enter', theme_name='Default', item=2, text=first)
+    t.do('lock', 'lock', text=first)
+    t.do('previous', item=1, slides=3, live_ix=1, text=first)
+    t.do('lines/1/1', 'edit/1', 'key/down', 'type/Oh ', 'key/secondary-s', live_ix=2, text=first)
+    t.do('previous', 'previous', live_ix=0, text='Oh ' + VERSE[0].split('\n')[0])
+    t.do('lines/1/0', 'edit/1', 'key/down', 'type/Ah ', 'key/secondary-s', live_ix=0, text='Ah Oh ' + VERSE[0])
+
+
+def s_song_themes(t: Run) -> None:
+    """One theme for every listed song: asked first, the live song changes look at once and not its words or place,
+    songs the search leaves out keep theirs."""
+    t.start('songs')
+    t.do('song/Amazing Grace', 'next', 'next', songs=3, live_ix=1, theme_name='Default')
+    t.do('song_themes/Light', 'key/escape', theme_name='Default')
+    t.do('song_themes/Light', 'key/enter', theme_name='Light', live_ix=1, text=VERSE[1])
+    # Only the two songs of this search: Lantern Road keeps Light.
+    t.do('key/secondary-f', 'type/al', wait={'songs': 2})
+    listed = t.do('song_themes/', 'key/enter', theme_name='Default', live_ix=1, text=VERSE[1])
+    t.check(listed['songs'] == 2, 'the search changed')
+    t.do('song/Lantern Road', 'next', theme_name='Light')
+    t.do('song/Doxology', 'next', theme_name='Default')
+
+
 def s_media_image(t: Run) -> None:
     """A picture of the media bin, as a service item, goes to the output as media, not text."""
     app = t.start('service')
@@ -1278,6 +1997,145 @@ def s_media_image(t: Run) -> None:
     t.check(bool(state['media']) and Path(state['media']) == picture, f'media: expected {picture}, is {state["media"]}')
     t.check(picture.is_file(), f'the picture was not copied to {picture}')
     t.do('item/1', 'next', media=None, text=VERSE[0])
+
+
+def silence(seconds: int) -> bytes:
+    """A WAV file that plays and is not heard."""
+    out = io.BytesIO()
+    with wave.open(out, 'wb') as w:
+        (w.setnchannels(1), w.setsampwidth(2), w.setframerate(8000), w.writeframes(bytes(seconds * 8000 * 2)))
+    return out.getvalue()
+
+
+def s_media_volume(t: Run) -> None:
+    """A video's and an audio file's volume is the file's own: each plays at the one saved with it, and the slider under
+    LIVE goes with the video."""
+    app = t.start('songs,window')
+    clip = app.dir / 'seed' / 'clip.mp4'
+    make_clip(clip, 5)
+    media = [{'id': 1, 'name': 'Clip', 'kind': 'video', 'file': 'clip.mp4', 'clip': {'volume': 0.4}},
+             {'id': 2, 'name': 'Quiet', 'kind': 'audio', 'file': 'quiet.wav', 'clip': {'volume': 0.25}}]
+    items = [{'kind': 'media', 'ids': [n], 'name': name} for n, name in ((1, 'Clip'), (2, 'Quiet'))]
+    import_service(t, 'Sounds', items, files={'clip.mp4': clip.read_bytes(), 'quiet.wav': silence(30)}, media=media)
+    t.do('output', wait={'outputs_open': 1})
+    t.do('item/1', video_volume=None)
+    t.do('next', wait={'video_volume': 0.4}, live_item=1, audio=None)
+    t.do('item/2', 'next', wait={'audio': 'Quiet', 'audio_playing': True, 'video_volume': None}, audio_volume=0.25)
+    t.do('item/1', 'next', wait={'video_volume': 0.4}, audio='Quiet', audio_playing=True)
+
+
+def s_song_track(t: Run) -> None:
+    """A song's backing track starts with its first slide, not when it is loaded, and plays on through its other slides,
+    Black, Clear and the next song; another song's track takes its place."""
+    t.start('songs,window')
+    media = [{'id': n, 'name': name, 'kind': 'audio', 'file': f'{name}.wav'} for n, name in ((1, 'One'), (2, 'Two'))]
+    songs = [{'id': n, 'title': f'Song {n}', 'lyrics': '[Verse 1]\nfirst\n[Verse 2]\nsecond', 'track_id': track}
+             for n, track in ((1, 1), (2, None), (3, 2))]
+    items = [{'kind': 'song', 'song_id': n, 'title': f'Song {n}'} for n in (1, 2, 3)]
+    import_service(t, 'Tracks', items, files={f'{m["name"]}.wav': silence(60) for m in media}, media=media, songs=songs)
+    t.do('output', wait={'outputs_open': 1})
+    t.do('item/1', item=1, live_ix=None, audio=None)
+    t.do('next', live_ix=0, wait={'audio': 'One', 'audio_playing': True})
+    t.app.wait({'audio_at': 2})
+    t.do('next', live_ix=1)
+    t.do('black', black=True)
+    t.do('black', 'key/escape', black=False, cleared=True)
+    # Loaded again and shown from the top: the music goes on, it doesn't start over.
+    state = t.do('item/1', 'next', live_ix=0, cleared=False, audio='One', audio_playing=True)
+    time.sleep(.5)
+    state = t.app.state()
+    t.check(state['audio'] == 'One' and state['audio_at'] >= 2, f'the track started over: {state["audio"]} at {state["audio_at"]} s')
+    t.do('item/2', 'next', live_item=2, audio='One', audio_playing=True)
+    t.do('item/3', live_item=2, audio='One')
+    t.do('next', live_item=3, wait={'audio': 'Two', 'audio_playing': True})
+
+
+def s_package_track(t: Run) -> None:
+    """A package's track for a song that is loaded and being edited is the song's once the edit is saved."""
+    t.start('songs')
+    t.do('song/Amazing Grace', 'action/operator::EditSlide', 'type/Oh ', editor='song')
+    song = {'id': 1, 'title': 'Amazing Grace', 'lyrics': SONGS['Amazing Grace'], 'track_id': 1}
+    import_service(t, 'Track', [{'kind': 'song', 'song_id': 1, 'title': 'Amazing Grace'}], songs=[song],
+                   files={'one.wav': silence(60)}, media=[{'id': 1, 'name': 'One', 'kind': 'audio', 'file': 'one.wav'}])
+    t.do('key/secondary-s', editor=None, item_title='Amazing Grace', audio=None)
+    t.do('next', live_ix=0, text=f'Oh {VERSE[0]}', wait={'audio': 'One'})
+
+
+def s_slide_loop(t: Run) -> None:
+    """A custom slide that advances by itself loops its slides once shown, also behind another loaded item. Going back
+    lands on the slide that is up, corrected words go round, and whatever is shown instead stops it."""
+    t.start('songs,window')
+    song = {'id': 1, 'title': 'Amazing Grace', 'lyrics': SONGS['Amazing Grace']}
+    items = [{**custom('Notices', 'One\n\nTwo'), 'advance': 1}, {'kind': 'song', 'song_id': 1, 'title': 'Amazing Grace'},
+             custom('By hand', 'Here\n\nThere')]
+    import_service(t, 'Loop', items, songs=[song])
+    t.do('output', 'item/1', wait={'outputs_open': 1})
+    time.sleep(1.2)
+    t.expect(live_ix=None, text='')
+    t.do('next', live_ix=0, text='One')
+    t.app.wait({'live_ix': 1, 'text': 'Two'})
+    t.app.wait({'live_ix': 0, 'text': 'One'})
+    # Another item is loaded, not shown: it goes on, and Previous goes back to the slide that is up.
+    t.do('item/2', item=2, live_ix=None, live_item=1)
+    t.app.wait({'text': 'Two', 'live_ix': None})
+    t.app.wait({'text': 'One'})
+    state = t.do('previous', item=1, live_item=1)
+    t.check(['One', 'Two'][state['live_ix']] == state['text'], f'slide {state["live_ix"]} is marked live, {state["text"]!r} is up')
+    # Corrected words replace the old ones for good.
+    t.do('edit/1', *TO_SLIDE_TEXT, 'type/Now ', 'key/secondary-s', editor=None, item=1)
+    for text in ('Now One', 'Two', 'Now One', 'Two'):
+        t.app.wait({'text': text})
+    # Also while it loops behind another item.
+    t.do('item/2', 'edit/1', *TO_SLIDE_TEXT, 'type/And ', 'key/secondary-s', editor=None, item=2, live_ix=None)
+    for text in ('And Now One', 'Two', 'And Now One'):
+        t.app.wait({'text': text})
+    t.do('next', live_item=2, text=VERSE[0])
+    time.sleep(1.5)
+    t.expect(live_item=2, live_ix=0, text=VERSE[0])
+    # Clear stops it too, until the slide is shown again. An item without the choice stays where it is.
+    t.do('item/1', 'next', live_item=1)
+    live_ix = t.do('clear', cleared=True)['live_ix']
+    time.sleep(1.5)
+    t.expect(live_ix=live_ix, text='')
+    t.do('clear', cleared=False, live_ix=live_ix)
+    t.app.wait({'live_ix': 1 - live_ix})
+    t.do('item/3', 'next', live_item=3, text='Here')
+    time.sleep(1.5)
+    t.expect(text='Here')
+    # The same two the other way round while the output is locked: the one that is up stays marked and up.
+    t.do('item/1', 'next', live_item=1)
+    t.app.wait({'text': 'And Now One'})
+    t.do('lock', 'edit/1', *TO_SLIDE_TEXT, 'key/secondary-a', 'type/Two', 'key/enter', 'key/enter', 'type/And Now One', 'key/secondary-s')
+    for live_ix, text in ((0, 'Two'), (1, 'And Now One')):
+        t.app.wait({'live_ix': live_ix, 'text': text})
+    t.do('lock', locked=False, live_ix=1, text='And Now One')
+    t.do('edit/1', *TO_SLIDE_TEXT, 'key/secondary-a', 'type/And Now One', 'key/enter', 'key/enter', 'type/Two', 'key/secondary-s', live_ix=0)
+    # A slide put before the others while the output is locked: the old ones go round, marked where they are now, and
+    # unlocking brings the new one in without a jump.
+    t.do('item/1', 'next', live_item=1)
+    t.app.wait({'text': 'And Now One'})
+    t.do('lock', 'edit/1', *TO_SLIDE_TEXT, 'type/Zero', 'key/enter', 'key/enter', 'key/secondary-s', slides=3)
+    for live_ix, text in ((1, 'And Now One'), (2, 'Two'), (1, 'And Now One')):
+        t.app.wait({'live_ix': live_ix, 'text': text})
+    t.do('lock', locked=False, live_ix=1, text='And Now One')
+    for live_ix, text in ((2, 'Two'), (0, 'Zero'), (1, 'And Now One')):
+        t.app.wait({'live_ix': live_ix, 'text': text})
+
+
+def s_practice_sound_and_loop(t: Run) -> None:
+    """A slide loop and a song's track started in practice end with it: nothing comes up on the output afterwards."""
+    t.start('songs,window')
+    media = [{'id': 1, 'name': 'One', 'kind': 'audio', 'file': 'one.wav'}]
+    songs = [{'id': 1, 'title': 'Song 1', 'lyrics': 'first', 'track_id': 1}]
+    items = [{'kind': 'song', 'song_id': 1, 'title': 'Song 1'}, {**custom('Notices', 'One\n\nTwo'), 'advance': 1}]
+    import_service(t, 'Try', items, files={'one.wav': silence(60)}, media=media, songs=songs)
+    t.do('action/operator::TogglePractice', practice=True)
+    t.do('item/1', 'next', wait={'audio': 'One', 'audio_playing': True})
+    t.do('item/2', 'next', live_ix=0)
+    t.app.wait({'live_ix': 1, 'text': 'Two'})
+    t.do('output', wait={'outputs_open': 1}, practice=False, audio=None, text='', output_texts=[''])
+    time.sleep(1.5)
+    t.expect(text='', output_texts=[''], live_ix=None, live_item=None, audio=None)
 
 
 def s_output_window(t: Run) -> None:
@@ -1301,7 +2159,7 @@ def s_output_window(t: Run) -> None:
 
 def s_song_text_size(t: Run) -> None:
     """The output sizes each slide of a song on its own; with the theme's *One size per song* every slide has the
-    size of the one that needs the smallest (docs/features/themes.md#text-size)."""
+    size of the one that needs the smallest (docs/features/themes.md#fitting-the-text)."""
     app = t.start('window,long_slides')
     # Twelve short lines are sized by the height they take, whatever the system's font; one long line may wrap instead.
     slides = [VERSE[0], '\n'.join(f'Line {n}' for n in range(1, 13))]
@@ -1382,6 +2240,158 @@ def s_search_enter(t: Run) -> None:
     t.do('key/enter', item_title='Lantern Road', cue_ix=0, live_ix=None, songs=1)
     t.do('key/secondary-f', 'key/secondary-a', 'type/doxo', songs=1, item_title='Lantern Road')
     t.do('key/down', item_title='Doxology', songs=1)
+    # Enter cues what was typed, not the song loaded before; with no match it leaves everything as it is.
+    t.do('slow_search/0', 'key/secondary-f', 'key/secondary-a', 'type/amaz', 'key/enter', item_title='Amazing Grace', cue_ix=0)
+    t.do('key/right', live_ix=0, cue_ix=None)
+    t.do('key/secondary-f', 'key/secondary-a', 'type/zzzz', 'key/enter', item_title='Amazing Grace', live_ix=0, cue_ix=None)
+    # Down takes the first result, then the next one, which Enter keeps; so does Enter in a box not typed in since.
+    t.do('key/secondary-a', 'type/the', 'key/down', 'key/down', songs=2, item_title='Lantern Road')
+    t.do('key/enter', item_title='Lantern Road', cue_ix=0)
+    t.do('song/Doxology', 'key/secondary-f', 'key/enter', item_title='Doxology', cue_ix=0)
+    # An emptied box is no search: the loaded song again, not the first of the whole list.
+    t.do('key/secondary-f', 'key/secondary-a', 'key/backspace', 'key/enter', songs=3, item_title='Doxology', cue_ix=0)
+
+
+def s_search_line(t: Run) -> None:
+    """A song found by its lyrics gets the slide with the matching line cued (docs/features/songs.md), from the Songs
+    tab's Enter and Down and from ⌘K; one found by its title starts at slide 1. Nothing goes live by itself."""
+    t.start('songs')
+    t.do('song/Doxology', 'next', live_ix=0, text=DOXOLOGY)
+    t.do('key/secondary-f', 'type/the light and wa', 'key/enter', songs=1, songs_close=False, item_title='Lantern Road',
+         cue_ix=1, live_ix=None, text=DOXOLOGY)
+    t.do('key/right', live_ix=1, text='Carry the light and walk with me')
+    t.do('key/secondary-f', 'type/dangers', 'key/down', item_title='Amazing Grace', cue_ix=2, live_ix=None)
+    t.do('key/enter', cue_ix=2)
+    t.do('key/secondary-f', 'type/amazing', 'key/enter', item_title='Amazing Grace', cue_ix=0)
+    t.do('key/secondary-k', 'type/walk with me', 'key/enter', item_title='Lantern Road', cue_ix=1, live_ix=None)
+    t.do('key/secondary-k', 'type/lantern', 'key/enter', item_title='Lantern Road', cue_ix=0)
+    # The command URL finds a song by its lyrics too, but always starts it at the top.
+    t.do('song/walk%20with%20me', item_title='Lantern Road', cue_ix=0)
+
+
+def s_search_close(t: Run) -> None:
+    """A search no song matches lists the closest ones (docs/features/songs.md), and Enter cues the first. In ⌘K they
+    come last; a song deleted is never close, and a command URL never guesses."""
+    app = t.start('songs')
+    t.do('key/secondary-f', 'type/amazng grace', wait={'songs_close': True}, songs=1)
+    t.do('key/enter', item_title='Amazing Grace', cue_ix=0)
+    t.do('key/secondary-f', 'type/amazing', 'key/enter', songs=1, songs_close=False)
+    t.do('key/secondary-f', 'type/cary the ligt', 'key/enter', songs_close=True, item_title='Lantern Road', cue_ix=1)
+    t.do('key/secondary-f', 'type/zebra', 'key/enter', songs=0, songs_close=False, item_title='Lantern Road')
+    t.do('key/secondary-k', 'type/doxolgy', 'key/enter', item_title='Doxology', cue_ix=0, live_ix=None)
+    # "black" is close to "blank", but Enter takes the action it names.
+    blank = app.dir / 'seed' / 'Blank Page.txt'
+    blank.write_text('Blank Page\n\n[Verse 1]\nNothing\n', encoding='utf-8')
+    t.do('key/secondary-f', 'key/backspace', wait={'songs': 3})
+    t.do(f'import/{blank}', wait={'songs': 4})
+    t.do('key/secondary-k', 'type/black', 'key/enter', black=True, item_title='Doxology')
+    t.do('black', black=False)
+    t.do('delete_song/Doxology', 'key/enter', wait={'songs': 3})
+    t.do('key/secondary-f', 'type/doxolgy', 'key/enter', songs=0, songs_close=False)
+    t.expected_log = ['No song matches "amazng grace"']
+    t.do('song/amazng%20grace', item_title='')
+
+
+def s_find_focus(t: Run) -> None:
+    """⌘F opens a search on every tab: on Service and Listen, which have no box, the ⌘K palette, so the letters typed
+    after it never drive the projector (`l` is the logo, `c` the chorus, `.` Black)."""
+    t.start('songs,logo')
+    tabs = ['key/secondary-3'] + (['action/operator::ShowListener'] if sys.platform == 'darwin' else [])
+    for tab in tabs:
+        t.do('song/Lantern Road', 'next', live_ix=0)
+        t.do(tab, 'key/secondary-f', 'type/cl.', live_ix=0, logo=False, black=False)
+        # ⌘F again keeps the search open.
+        t.do('key/secondary-a', 'key/secondary-f', 'type/doxo', 'key/enter', item_title='Doxology', cue_ix=0, logo=False)
+    # ⌘3 leaves the keys to the slides.
+    t.do('key/secondary-3', 'type/l', logo=True)
+
+
+def s_search_boxes(t: Run) -> None:
+    """⌘1, ⌘2 and ⌘F select the text a search box holds, so typing replaces it; Esc there gives the keys back to the
+    slides and only the next Esc clears."""
+    t.start('songs,bible')
+    t.do('key/secondary-2', 'type/ps 23:1', 'key/enter', item_title='Psalms 23', cue_ix=0)
+    t.do('key/secondary-2', 'type/jn 3:16', 'key/enter', item_title='John 3', cue_ix=0)
+    t.do('key/right', cleared=False, live_ix=0)
+    t.do('key/secondary-1', 'type/lant', 'key/secondary-f', 'type/amaz', 'key/enter', item_title='Amazing Grace', songs=1)
+    t.do('key/right', live_ix=0)
+    for tab in ('key/secondary-1', 'key/secondary-2'):
+        t.do(tab, 'key/escape', cleared=False, live_ix=0)
+        t.do('key/escape', cleared=True, text='')
+        t.do('key/escape', cleared=False, text=VERSE[0])
+    t.do('key/secondary-1', 'key/escape', 'type/2', live_ix=1)
+
+
+def s_clicker(t: Run) -> None:
+    """A clicker's Page Down and Page Up move the slides whatever has the focus: the lyrics box, a dialog, Settings,
+    an output window."""
+    t.start('songs,window')
+    t.do('output', wait={'outputs_open': 1})
+    t.do('song/Amazing Grace', 'next', live_ix=0)
+
+    def moves() -> None:
+        t.do('key/pagedown', live_ix=1, text=VERSE[1])
+        t.do('key/pageup', live_ix=0, text=VERSE[0])
+
+    t.do('key/secondary-f')
+    moves()
+    # A new song's title, then its lyrics box: what is typed there after the clicker is still the song's text.
+    t.do('key/secondary-n', 'type/New Song')
+    moves()
+    t.do(*['key/tab'] * LYRICS_TABS, 'type/one', 'key/enter', 'type/two')
+    moves()
+    t.do('type/ more', 'key/secondary-s', item_title='New Song', songs=4, slides=1)
+    t.do('key/right', text='one\ntwo more')
+    t.do('song/Amazing Grace', 'next', live_ix=0)
+    # Messages, quick text and the shortcuts sheet are dialogs; the letters stay theirs.
+    for dialog in ('key/secondary-j', 'key/secondary-t', 'key/secondary-/'):
+        t.do(dialog, 'type/l')
+        moves()
+        t.do('key/escape', cleared=False, live_ix=0, logo=False)
+    t.do('key/secondary-,', wait={'settings_open': True})
+    t.do('window/settings', key_window='settings')
+    moves()
+    t.do('window/output', key_window='output')
+    moves()
+    t.do('window/settings', 'key/secondary-w', wait={'settings_open': False})
+
+
+def s_draft_kept(t: Run) -> None:
+    """A Bible reference typed while a song has unsaved edits asks before it drops them."""
+    t.start('songs,bible')
+    t.do('song/Amazing Grace', 'next', live_ix=0)
+    t.do('key/secondary-n', 'type/Draft Song')
+    t.do('key/secondary-2', 'type/jn 3:16', 'key/enter', item_title='Amazing Grace', live_ix=0)
+    t.do('key/escape', item_title='Amazing Grace', songs=3)
+    t.do('key/secondary-s', item_title='Draft Song', songs=4)
+    # Discarded on purpose, the passage loads; with nothing unsaved it loads at once.
+    t.do('key/secondary-n', 'type/Another', 'key/secondary-2', 'type/ps 23:1', 'key/enter', item_title='Draft Song')
+    t.do('key/enter', item_title='Psalms 23', cue_ix=0, songs=4)
+    t.do('key/secondary-n', 'key/secondary-2', 'type/jn 3:16', 'key/enter', item_title='John 3', cue_ix=0)
+
+
+def s_quit_asks(t: Run) -> None:
+    """Quit asks while an output is open or a song has unsaved edits, once however often it is pressed; otherwise it
+    quits at once."""
+    app = t.start('songs,window')
+    quit = 'action/app::Quit'
+    t.do('song/Amazing Grace', 'next', 'output', wait={'outputs_open': 1})
+    t.do(quit, quit, 'key/f19', outputs_open=1, live_ix=0)
+    # One prompt: after one Esc the keys are the slides' again.
+    t.do('key/escape', cleared=False)
+    t.do('key/right', live_ix=1)
+    # From Settings too, where the prompt comes up in the operator window.
+    t.do('key/secondary-,', wait={'settings_open': True})
+    t.do('window/settings', quit, 'window/operator', 'key/f19', 'key/escape', outputs_open=1, cleared=False)
+    t.do('output', wait={'outputs_open': 0})
+    t.do('key/secondary-n', 'type/Draft', quit, 'key/f19', 'key/escape', 'key/secondary-s', songs=4, item_title='Draft')
+    t.step = quit
+    with open(app.dir / 'commands.txt', 'a', encoding='utf-8', newline='\n') as commands:
+        commands.write(quit + '\n')
+    deadline = time.monotonic() + 10
+    while app.exit_code() is None and time.monotonic() < deadline:
+        time.sleep(0.02)
+    t.check(app.exit_code() == 0, f'with nothing open or unsaved, Quit left the app at {app.exit_code()}')
 
 
 def s_palette_enter(t: Run) -> None:
@@ -1413,17 +2423,55 @@ def s_long_list(t: Run) -> None:
     t.do('song/Doxology', 'song/Long Song', 'last', 'key/left', 'key/f19', live_ix=38, live_row_shown=True)
 
 
+def s_row_menu(t: Run) -> None:
+    """A library row's "⋯" opens the row's menu without loading the row, and Shift+F10 opens the selected row's; the
+    keys are the slides' again after it."""
+    t.start('songs,service')
+    t.do('action/operator::ShowSongs', songs=4, item_title='')
+    # "⋯" of the second song, there once the pointer is on its row.
+    t.do('click/left/278/163', item_title='', service_items=4)
+    t.do('key/down', 'key/enter', item_title='', service_items=5)
+    t.do('click/left/100/131', item_title='Amazing Grace')
+    t.do('key/shift-f10', 'key/down', 'key/enter', service_items=6, live_ix=None)
+    t.do('key/right', live_ix=0)
+    # With a menu open the keys it has no use for do nothing: none of them moves the slides or takes the row out.
+    t.do('key/secondary-3', 'key/shift-f10', live_ix=0)
+    for key in ('key/right', 'key/end', 'type/]', 'key/delete', 'key/backspace', 'key/space', 'type/c'):
+        t.do(key, live_ix=0, item_title='Amazing Grace', service_items=6)
+    t.do('key/escape', cleared=False)
+    # The panic key works all the same.
+    t.do('key/shift-f10', 'key/shift-escape', cleared=True, text='')
+    t.do('key/escape', 'first', cleared=False, live_ix=0)
+    # The item added last is selected; its menu's last row takes it out.
+    t.do('key/secondary-3', 'key/shift-f10', 'key/up', 'key/enter', service_items=5, live_ix=0)
+
+
+def s_service_date_and_start(t: Run) -> None:
+    """Enter in *Service start time* saves the time typed, and in *Service date* picks the day the arrows went to."""
+    app = t.start('service')
+
+    def saved() -> tuple:
+        db = sqlite3.connect(app.library)
+        try:
+            return db.execute('SELECT date, start FROM services').fetchone()
+        finally:
+            db.close()
+
+    # Both are in the menu on the service's name, from its end up.
+    t.do('key/secondary-3', 'click/left/120/103', *['key/up'] * 7, 'key/enter', 'quiet/300')
+    t.do('key/1', 'key/1', 'key/enter')
+    t.eventually(lambda: saved() == (None, 11 * 60), 'Enter did not save 11:00')
+    t.do('click/left/120/103', *['key/up'] * 8, 'key/enter', 'quiet/300')
+    t.do('key/right', 'key/enter')
+    tomorrow = time.strftime('%Y-%m-%d', time.localtime(time.time() + 86400))
+    t.eventually(lambda: saved() == (tomorrow, 11 * 60), f'Enter did not pick {tomorrow}')
+
+
 def s_service_edit_stays(t: Run) -> None:
     """A service edit keeps the list where it is when the edited row is in view (docs/agents/ui.md): moving an
     item down must not scroll its row to the top."""
-    app = t.start()
-    items = [{'kind': 'custom', 'title': f'Item {n}', 'text': f'Slide {n}', 'theme_id': None} for n in range(1, 31)]
-    path = app.dir / 'seed' / 'Long Service.wbservice'
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(path, 'w') as z:
-        z.writestr('manifest.json', json.dumps({'format': 1, 'app_version': '0.0.0', 'exported': '2026-01-01T00:00:00'}))
-        z.writestr('service.json', json.dumps({'name': 'Long Service', 'items': items, 'songs': [], 'media': []}))
-    t.do(f'import/{path}', wait={'service_items': 30})
+    t.start()
+    import_service(t, 'Long Service', [custom(f'Item {n}', f'Slide {n}') for n in range(1, 31)])
     t.do('key/secondary-3', tab='service', service_top=0)
     # f19 is bound to nothing: a line that only draws, where a reveal left for the next frame happens.
     t.do('item/3', 'key/alt-down', 'key/f19', item=4, service_top=0)
@@ -1431,6 +2479,78 @@ def s_service_edit_stays(t: Run) -> None:
     # A row out of view still comes into view after an edit, at the bottom: the list scrolls the least it can.
     state = t.do('item/28', 'key/alt-down', 'key/f19', item=29)
     t.check(10 < state['service_top'] < 28, f'the moved row is not at the bottom of the view: top {state["service_top"]}')
+
+
+def s_put_back(t: Run) -> None:
+    """⌘Z puts back the service items removed last, one a press: each once, whoever removed it, never into another
+    service, and never from a text field."""
+    t.start('service,remote')
+    address = remote_address(t)
+    import_service(t, 'Letters', [custom(name, f'Slide {name}') for name in 'ABCD'])
+
+    def titles() -> str:
+        with phone_stream(address) as screen:
+            return ''.join(row['title'] for row in until(t, events(screen), 'service')['rows'])
+
+    def ok(body: dict) -> dict:
+        status, answer = phone(address, body)
+        t.check(status == 200 and answer.get('ok') is True, f'{body} got {status} {answer}')
+        return answer.get('data') or {}
+
+    t.do('item/2', 'key/secondary-3', 'key/backspace', 'item/2', 'key/backspace', service_items=2)
+    # A field's ⌘Z is its own.
+    t.do('key/secondary-1', 'key/secondary-z', service_items=2)
+    t.do('key/secondary-3', 'key/secondary-z', service_items=3)
+    t.step = 'one back'
+    t.check(titles() == 'ACD', f'⌘Z gave {titles()}')
+    t.do('key/secondary-z', 'key/secondary-z', service_items=4)
+    t.step = 'both back'
+    t.check(titles() == 'ABCD', f'two ⌘Z gave {titles()}')
+    # A phone removes B and A, and puts A back itself: ⌘Z is B's then, and the phone's Undo of B is spent.
+    t.step = 'a phone'
+    removals = []
+    for name in 'BA':
+        with phone_stream(address) as screen:
+            service = until(t, events(screen), 'service')
+        ids = {row['title']: row['id'] for row in service['rows']}
+        removals.append(ok({'cmd': 'remove', 'id': ids[name], 'version': service['version']})['removal'])
+    t.app.wait({'service_items': 2})
+    ok({'cmd': 'undo', 'removal': removals[1]})
+    t.app.wait({'service_items': 3})
+    t.do('key/secondary-z', service_items=4)
+    t.check(titles() == 'ABCD', f'⌘Z after a phone gave {titles()}')
+    status, answer = phone(address, {'cmd': 'undo', 'removal': removals[0]})
+    t.check(answer == {'ok': False, 'error': 'not_found'}, f'a spent undo got {status} {answer}')
+    # Another service is open: the item goes back to its own.
+    t.do('item/4', 'key/backspace', service_items=3)
+    t.do('service/QA Service', service_items=4)
+    t.do('key/secondary-z', service_items=4)
+    t.do('service/Letters', service_items=4)
+    t.check(titles() == 'ABCD', f'⌘Z from another service gave {titles()}')
+    # *Replace with…* counts as removing the item it replaces.
+    t.do('replace/1', 'type/Amazing', 'key/enter', service_items=4)
+    t.check(titles() == 'Amazing GraceBCD', f'the replacement gave {titles()}')
+    t.do('key/secondary-z', service_items=4)
+    t.check(titles() == 'ABCD', f'⌘Z after a replacement gave {titles()}')
+
+
+def s_cleared_tag(t: Run) -> None:
+    """While the words are cleared, the live slide's row and its service item's say CLEARED, not LIVE: also under Black
+    and the logo, with another item loaded, and, on the slide only, in practice and with the output hidden."""
+    t.start('service,window,logo')
+    t.do('item/1', 'next', live_slide_tag='LIVE', live_item_tag=None)
+    t.do('output', wait={'outputs_open': 1}, live_item_tag='LIVE')
+    t.do('clear', cleared=True, live_slide_tag='CLEARED', live_item_tag='CLEARED')
+    t.do('black', black=True, live_slide_tag='CLEARED', live_item_tag='CLEARED')
+    t.do('black', 'logo', logo=True, cleared=True, live_slide_tag='CLEARED', live_item_tag='CLEARED')
+    t.do('logo', 'clear', logo=False, cleared=False, live_slide_tag='LIVE', live_item_tag='LIVE')
+    # Another item is loaded: the one on air is cleared, and Esc brings it back.
+    t.do('item/2', 'clear', item=2, live_item=1, live_slide_tag=None, live_item_tag='CLEARED')
+    t.do('clear', item=1, live_slide_tag='LIVE', live_item_tag='LIVE')
+    t.do('clear', 'next', cleared=False, live_slide_tag='LIVE', live_item_tag='LIVE')
+    t.do('output', wait={'outputs_open': 0}, live_item_tag=None)
+    t.do('action/operator::TogglePractice', practice=True)
+    t.do('item/1', 'next', 'clear', live_slide_tag='CLEARED', live_item_tag=None)
 
 
 def s_settings_window(t: Run) -> None:
@@ -1478,6 +2598,117 @@ def s_output_lock(t: Run) -> None:
     t.do('next', live_ix=1, text=VERSE[1])
 
 
+def s_item_notes(t: Run) -> None:
+    """An item's note (docs/features/services.md): the operator sees the loaded item's, and the next one's only once Next
+    loads that item. It never reaches the output or the stage."""
+    app = t.start('window,remote')
+    slides = lambda title, text, note='': {'kind': 'custom', 'title': title, 'text': text, 'theme_id': None, 'note': note}
+    items = [slides('One', 'First\n\nLast', 'Wait for the choir'), slides('Two', 'Second', 'Pastor prays first'), slides('Three', 'Third')]
+    import_service(t, 'Notes', items)
+    t.do('output', wait={'outputs_open': 1}, note=None, next_note=None)
+    seen = []
+    with phone_stream(remote_address(t)) as signed_in:
+        stream = events(signed_in)
+        t.do('item/1', 'next', live_ix=0, note='Wait for the choir', next_note=None)
+        t.do('next', live_ix=1, text='Last', note='Wait for the choir', next_note='Pastor prays first')
+        until(t, stream, 'stage', lambda s: seen.append(json.dumps(s)) or 'Last' in seen[-1])
+    t.check(not any('choir' in s or 'prays' in s for s in seen), f'a note reached the stage: {seen}')
+    t.expect(output_texts=['Last'])
+    # Cleared text comes back before the next item: its note waits.
+    t.do('clear', cleared=True, next_note=None)
+    t.do('next', cleared=False, next_note='Pastor prays first')
+    t.do('next', item=2, live_item=1, text='Last', note='Pastor prays first', next_note=None)
+    t.do('next', live_item=2, note='Pastor prays first', next_note=None)
+    t.do('next', item=3, note=None, next_note=None)
+
+
+def s_practice(t: Run) -> None:
+    """Practice mode (docs/features/live-controls.md): nothing opens an output in it, and ⌘⇧O ends it with an output
+    that is empty from its first frame, whatever was practised: a slide, a quick text, a message, the overlay, Black,
+    the lock, a countdown. Nothing practised counts as used or is offered to resume; phones and screens are told."""
+    app = t.start('service,window,overlay,logo,remote')
+    toggle = 'action/operator::TogglePractice'
+    used = lambda: query(app.library, 'SELECT COUNT(*) FROM song_usage')
+    place = lambda: query(app.library, "SELECT value FROM settings WHERE key = 'resume'")
+    address = remote_address(t)
+    with phone_stream(address) as signed_in:
+        stream = events(signed_in)
+        until(t, stream, 'stage', lambda s: s['practice'] is False)
+        t.do(toggle, practice=True, outputs_open=0)
+        until(t, stream, 'stage', lambda s: s['practice'] is True)
+        t.do('item/1', 'next', 'next', live_ix=1, live_item=1, text=VERSE[1])
+        t.do('overlay', 'action/operator::ToggleClearBackground', 'key/secondary-j', 'type/Practised', 'key/enter',
+             'key/secondary-shift-t', overlay=True, hide_background=True, message='Practised', sermon_timer='running')
+        t.check(phone(address, {'cmd': 'stage_message', 'text': 'Faster'}) == (200, {'ok': True}), 'no stage message')
+        t.app.wait({'stage_message': 'Faster'})
+        # The logo over a quick text, black, all of it locked: ⌘⇧O is still the way out.
+        t.do('key/secondary-t', 'type/Testing', 'key/enter', 'logo', 'black', 'lock', quick_text=False, logo=True,
+             black=True, locked=True)
+        clean = dict(practice=False, text='', item=None, item_title='', live_ix=None, live_item=None, cue_ix=None, logo=False,
+                     quick_text=False, black=False, cleared=False, locked=False, message=None, overlay=False,
+                     hide_background=False, sermon_timer=None, stage_message=None)
+        t.do('output', wait={'outputs_open': 1}, output_texts=[''], **clean)
+        until(t, stream, 'stage', lambda s: s['practice'] is False)
+    t.step = 'nothing recorded'
+    time.sleep(1.5)  # past the song use's and the place's own delays
+    t.expect(text='', output_texts=[''])
+    t.check(used() == 0, f'{used()} song uses were recorded in practice')
+    t.check(not place(), f'a practised slide is the place to resume: {place()}')
+    # Previous has nothing to go back to, and the service starts at its top.
+    t.do('previous', live_ix=None, text='')
+    t.do('item/next', 'next', item=1, live_ix=0, text=VERSE[0], output_texts=[VERSE[0]])
+
+    # With an output open it asks first; Esc leaves everything as it was.
+    t.do('item/3', 'next', 'next', live_ix=1, text='Please stand')
+    t.do(toggle, practice=False, outputs_open=1, text='Please stand')
+    t.do('key/escape', practice=False, outputs_open=1, text='Please stand', cleared=False)
+    t.do(toggle, 'key/enter', wait={'outputs_open': 0}, practice=True, text='Please stand')
+    t.check('"slide":1' in place(), f'the place in the service was lost: {place()}')
+    real = place()
+    t.do('item/1', 'next', 'next', 'next', live_ix=2, text=VERSE[2])
+    t.step = 'killed in practice'
+    time.sleep(1.5)
+    t.check(place() == real, f'practice changed the place to resume: {place()}')
+    kill(app.pid)
+    while app.exit_code() is None:
+        time.sleep(0.01)
+    app.launch()
+    t.expect(practice=False, outputs_open=0, text='', item=None)
+    # Resumed in practice, the place is offered again when practice ends; ending it there opens no output.
+    t.do(toggle, 'action/operator::Resume', practice=True, item=3, cue_ix=1)
+    t.do('next', 'next', toggle, outputs_open=0, **clean)
+    t.do('action/operator::Resume', item=3, cue_ix=1, live_ix=None, text='', outputs_open=0)
+    # Black from before comes back, and a song being written stays open with what was typed.
+    t.do('black', toggle, 'black', 'key/secondary-n', 'type/Draft', practice=True, black=False, editor='song')
+    t.do(toggle, **{**clean, 'black': True}, editor='song')
+    t.do('key/secondary-s', songs=3, item_title='Draft', editor=None)
+
+
+def s_practice_countdown(t: Run) -> None:
+    """A countdown and a sermon timer that ran before practice run on after it, whatever was done to them in it; a
+    countdown first shown in practice starts over."""
+    app = t.start('window')
+    toggle = 'action/operator::TogglePractice'
+    countdown = lambda label: {'kind': 'countdown', 'label': label, 'minutes': 5, 'theme_id': None}
+    import_service(t, 'Two countdowns', [countdown('Doors'), countdown('Start')])
+    left = lambda state: int(state['text'].split(':')[0]) * 60 + int(state['text'].split(':')[1])
+    t.do('output', wait={'outputs_open': 1})
+    began = time.monotonic()
+    t.do('item/1', 'next', 'key/secondary-shift-t', live_item=1, sermon_timer='running')
+    t.do(toggle, 'key/enter', wait={'outputs_open': 0}, practice=True)
+    t.do('item/2', 'next', 'key/secondary-shift-t', live_item=2, sermon_timer='paused')
+    t.step = 'ticking in practice'
+    time.sleep(2.5)
+    t.do('output', wait={'outputs_open': 1}, practice=False, text='', sermon_timer='running')
+    t.step = 'its ticks stopped'
+    time.sleep(1.2)
+    t.expect(text='', output_texts=[''])
+    start = left(t.do('item/2', 'next', live_item=2))
+    t.check(start >= 299, f'a countdown practised with went on: {start} s left')
+    doors, gone = left(t.do('item/1', 'next', live_item=1)), time.monotonic() - began
+    t.check(abs(300 - gone - doors) < 2.5, f'the running countdown has {doors} s left after {gone:.1f} s')
+
+
 def s_quick_text(t: Run) -> None:
     """A quick text goes up at once over the slide; Next carries on from the slide shown before."""
     t.start('songs')
@@ -1495,6 +2726,162 @@ def s_logo(t: Run) -> None:
     t.do('song/Amazing Grace', 'next', text=VERSE[0], logo=False)
     t.do('logo', logo=True, text='')
     t.do('type/l', logo=False, text=VERSE[0], live_ix=0)
+
+
+def s_samples(t: Run) -> None:
+    """The sample service on a new library: the Bible, the hymns and the service go in with nothing loaded or on
+    screen, once however often they are asked for, and come out again except the Bible."""
+    app = t.start()
+    add, remove = 'action/operator::AddSamples', 'action/operator::RemoveSamples'
+    dark = dict(item=None, slides=0, live_ix=None, cue_ix=None, text='', outputs_open=0)
+    t.expect(songs=0, bibles=0, service_items=0)
+    added = dict(bibles=1, songs=17, service_items=5, tab='service')
+    t.do(add, wait=added, bible='King James Version', **dark)
+    # *Next* on it as it opened shows nothing: the operator picks an item first.
+    t.do('item/4', 'next', live_ix=15, caption='John 3:16–17 (King James Version)')
+    t.do('clearall', 'key/secondary-1', add, wait={'tab': 'service'}, songs=17, service_items=5, bibles=1)
+    # A slide of the service is up while it goes: the screen stays as it is.
+    up = t.do('item/4', 'next', live_ix=15)['text']
+    t.do(remove, songs=0, service_items=0, bibles=1, live_ix=15, text=up)
+    library = app.dir / 'library.db'
+    t.check(query(library, 'select count(*) from deleted_songs') == 17, 'the hymns are not in Recently deleted')
+    t.do(add, wait={'songs': 17, 'service_items': 5}, live_ix=15, text=up)
+    t.check(query(library, 'select count(*) from deleted_songs') == 0, 'the hymns came back as copies')
+
+
+def s_samples_kept(t: Run) -> None:
+    """*Remove* for the samples leaves the church's songs and services, a hymn it changed, the service of an open edit and
+    the words on screen; *Add* during a service or while typing leaves the open one open."""
+    t.start('songs,service')
+    add, remove = 'action/operator::AddSamples', 'action/operator::RemoveSamples'
+    # What is being typed stays where it is: none of its letters become keys for the screen.
+    t.do('key/secondary-1', 'key/secondary-n', 'type/Draft', editor='song', songs=4)
+    t.do(add, wait={'songs': 21}, service_items=4, tab='songs')
+    t.do('type/ 2 c', 'key/secondary-s', songs=22, service_items=4, item_title='Draft 2 c', live_ix=None)
+    t.do(remove, songs=5, item_title='Draft 2 c')
+    # The church has its own Amazing Grace, Doxology and service; a slide is up.
+    t.do('item/1', 'next', live_ix=0, text=VERSE[0])
+    t.do(add, wait={'songs': 22}, service_items=4, item=1, live_ix=0, text=VERSE[0])
+    t.do('song/Rock of Ages', 'next', item_title='Rock of Ages', live_ix=0)
+    words = t.app.state()['text']
+    t.do(remove, songs=5, service_items=4, item_title='', live_ix=None, text=words)
+    t.do('item/1', 'next', live_ix=0, text=VERSE[0])
+    # An open edit keeps the sample service too, with another one open by now.
+    t.do(add, wait={'songs': 22}, service_items=4, live_ix=0)
+    t.do('service/Sample service', 'edit/5', 'type/XYZ ', editor='item', service_items=5)
+    t.do('service/QA Service', remove, editor='item', service_items=4)
+    t.do('service/Sample service', service_items=5, editor='item')
+
+
+def service_rows(app) -> list:
+    """The items of the service made last, headers included, as stored."""
+    db = sqlite3.connect(app.library)
+    try:
+        rows = db.execute('SELECT data FROM service_items WHERE service_id = (SELECT MAX(id) FROM services) ORDER BY position')
+        return [json.loads(data) for data, in rows]
+    finally:
+        db.close()
+
+
+def s_service_from_list(t: Run) -> None:
+    """*New service from a list…*: each line is a song, a passage or a header, a guess with the line as its note. Nothing
+    is loaded, and the slide on screen and its place stay."""
+    app = t.start('songs,bible')
+    import_service(t, 'Before', [custom('One', 'First')] * 2)
+    t.do('item/1', 'next', live_item=1, live_ix=0, text='First')
+    lines = ['1. Amazing Grace', '2) 10:15 Lantern Raod', 'Reading: John 3:16-17 (5 min)', '- John 3:99', 'Prayer', '4. Doxology']
+    typed = [step for line in lines for step in (f'type/{line}', 'key/enter')]
+    t.do('action/operator::NewServiceFromList', *typed, service_items=2, live_ix=0, text='First')
+    # Enter is a new line; the keys typed moved no slide.
+    t.do('key/secondary-enter', wait={'service_items': 4, 'tab': 'service', 'item': None}, live_ix=0, live_item=None, text='First')
+    rows = [(row['kind'], row.get('title') or row.get('label'), row.get('note', '')) for row in service_rows(app)]
+    missing = 'Not found in the library'
+    t.check(rows == [
+        ('song', 'Amazing Grace', ''), ('song', 'Lantern Road', 'From the list: 2) 10:15 Lantern Raod'),
+        ('passage', 'John 3:16–17', 'From the list: Reading: John 3:16-17 (5 min)'),
+        ('header', 'John 3:99', missing), ('header', 'Prayer', missing), ('song', 'Doxology', '')], f'the service is {rows}')
+    # The name is being typed: Enter keeps it, and `]` starts at the top.
+    t.do('key/enter', 'item/next', item=1, item_title='Amazing Grace', cue_ix=0, live_ix=None, text='First')
+    t.do('item/3', item=3, cue_ix=0, text='First')
+    # Nothing typed, nothing made.
+    t.do('action/operator::NewServiceFromList', 'key/secondary-enter', 'key/escape', service_items=4, item=3)
+
+
+def s_sermon_notes(t: Run) -> None:
+    """A dropped Word file asks once what it is: a sermon opens split into slides, saved only when asked, and the
+    passages it names are kept for the service; a song is imported, as every file of several is without a question."""
+    app = t.start('songs,bible')
+    sentence = 'God so loved the world that he gave his only Son, and whoever believes in him shall live. '
+    paragraphs = ['Grace upon grace', (sentence * 5).strip(), 'Read John 3:16, and Rom. 8:28 at home.']
+    folder = app.dir / 'seed' / 'office'
+    folder.mkdir(parents=True, exist_ok=True)
+
+    def document(name: str, lines: list) -> Path:
+        body = ''.join(f'<w:p><w:r><w:t>{line}</w:t></w:r></w:p>' for line in lines)
+        with zipfile.ZipFile(folder / name, 'w', zipfile.ZIP_DEFLATED) as z:
+            z.writestr('word/document.xml', f'<w:document xmlns:w="w"><w:body>{body}</w:body></w:document>')
+        return folder / name
+
+    notes = document('Grace.docx', paragraphs)
+    t.do('song/Amazing Grace', 'next', live_ix=0, text=VERSE[0])
+    dark = dict(live_ix=0, text=VERSE[0], item_title='Amazing Grace')
+    # Only a question so far: Esc drops it.
+    t.do(f'import/{notes}', 'quiet/300', 'key/escape', 'quiet/300', editor=None, songs=len(SONGS), service_items=0, **dark)
+    t.do(f'import/{notes}', 'quiet/300', 'key/enter', wait={'editor': 'item'}, songs=len(SONGS), service_items=0, **dark)
+    t.do('key/secondary-s', editor=None, service_items=1, **dark)
+    saved, = service_rows(app)
+    slides = saved['text'].split('\n\n')
+    t.check(saved['title'] == 'Grace' and slides[0] == paragraphs[0] and slides[-1] == paragraphs[2] and len(slides) == 4
+            and ' '.join(slides[1:3]) == paragraphs[1], f'the notes were saved as {saved}')
+    # The passages this Bible has, after the notes.
+    t.do('quiet/300', 'add_passages', service_items=2, **dark)
+    t.check([row.get('label') for row in service_rows(app)] == [None, 'John 3:16'], f'the service is {service_rows(app)}')
+    # As a song: the button before *Sermon*.
+    song = document('Doc Song.docx', ['Doc Song', '', 'First line'])
+    t.do(f'import/{song}', 'quiet/300', *SONG_BUTTON, wait={'songs': len(SONGS) + 1}, editor=None, service_items=2, **dark)
+    # Several: songs, and no question.
+    document('Doc Two.docx', ['Doc Two', '', 'Second line'])
+    t.do(f'import/{folder}', wait={'songs': len(SONGS) + 3}, editor=None, service_items=2, **dark)
+    # What isn't a Word file opens nothing.
+    (folder / 'broken.docx').write_bytes(b'PK\x03\x04 not a zip')
+    t.expected_log = ["can't read"]
+    t.do(f'import/{folder / "broken.docx"}', 'quiet/300', 'key/enter', 'quiet/300', editor=None, service_items=2, **dark)
+    # Slides only their own app can draw are left alone.
+    (folder / 'old.ppt').write_bytes(bytes([0xd0, 0xcf, 0x11, 0xe0, 0, 0]))
+    t.do(f'import/{folder / "old.ppt"}', 'quiet/300', editor=None, songs=len(SONGS) + 3, service_items=2, **dark)
+
+
+def s_replace_item(t: Run) -> None:
+    """*Replace with…* puts the pick in a row's place with its note and length, and loads nothing: the words on screen
+    stay, and Next at their end goes on to the new item. A header that stands for a song not found is filled the same
+    way."""
+    app = t.start('songs,bible')
+    import_service(t, 'Plan', [
+        custom('One', 'First'),
+        {**custom('Two', 'Second\n\nThird'), 'note': 'Stand up', 'planned_minutes': 7, 'band_note': 'Capo 2', 'stage_layout': 'timer'},
+        {'kind': 'header', 'title': 'Prayer', 'note': 'Not found in the library'},
+        custom('Four', 'Fourth'),
+    ])
+    rows = lambda: [(row.get('title') or row.get('label'), row.get('note', ''), row.get('planned_minutes')) for row in service_rows(app)]
+    one, two, header, four = ('One', '', None), ('Two', 'Stand up', 7), ('Prayer', 'Not found in the library', None), ('Four', '', None)
+    doxology = ('Doxology', 'Stand up', 7)
+    t.check(rows() == [one, two, header, four], f'the service is {rows()}')
+    # Dropped with Esc: what ⌘K opens next loads a song again, and replaces nothing.
+    t.do('replace/4', 'key/escape', 'key/secondary-k', 'type/Doxology', 'key/enter', item_title='Doxology', item=None, live_ix=None)
+    t.check(rows() == [one, two, header, four], f'Esc left {rows()}')
+    t.do('item/2', 'next', live_item=2, live_ix=0, text='Second')
+    # On screen: its words stay, and it is out of the service.
+    t.do('replace/2', 'type/Doxology', 'key/enter', live_item=None, live_ix=0, text='Second', item=None, item_title='Two', service_items=3)
+    t.check(rows() == [one, doxology, header, four], f'the service is {rows()}')
+    replaced = service_rows(app)[1]
+    t.check('band_note' not in replaced and 'stage_layout' not in replaced, f'the band was told of the old one: {replaced}')
+    # Next at its end loads the one in its place.
+    t.do('next', text='Third', live_ix=1)
+    t.do('next', item=2, item_title='Doxology', cue_ix=0, text='Third')
+    # A header, by a passage; and one this Bible doesn't have changes nothing.
+    t.do('replace/3', 'type/John 3:99', 'key/enter', service_items=3, text='Third')
+    t.do('replace/3', 'type/John 3:16', 'key/enter', service_items=4, item=2, text='Third')
+    t.check(rows() == [one, doxology, ('John 3:16', '', None), four], f'the service is {rows()}')
 
 
 def s_package_import(t: Run) -> None:
@@ -1519,6 +2906,100 @@ def s_restart(t: Run) -> None:
     t.expect(service_items=4, songs=2, outputs=1, live_ix=None, text='', seq=0)
     t.do('item/2', item_title='Bilingual Hymn', item=2)
     t.do('output', wait={'outputs_open': 1})
+
+
+def s_resume(t: Run) -> None:
+    """After a quit or a crash with an output open, Resume opens the service and the item that were on screen with the
+    slide cued: nothing goes live and no output opens. Hiding the outputs leaves nothing to resume."""
+    app = t.start('service,window')
+    t.do('output', wait={'outputs_open': 1})
+    t.do('item/3', 'next', 'next', live_ix=1, text='Please stand')
+    t.step = 'quit and relaunch'
+    app.stop()
+    app.launch()
+    t.expect(item=None, live_ix=None, text='', outputs_open=0)
+    t.do('key/secondary-1', 'action/operator::Resume', tab='service', item=3, cue_ix=1, live_ix=None, text='', outputs_open=0)
+    t.do('next', live_ix=1, text='Please stand')
+    # A crash, with another service opened by then; the outputs are shown again first, and Resume found with the palette.
+    t.do('output', wait={'outputs_open': 1})
+    t.do('item/1', 'next', 'next', live_ix=1, text=VERSE[1])
+    t.step = 'the place is saved'
+    time.sleep(1.5)
+    import_service(t, 'Evening', [custom('Evening', 'Good evening')])
+    t.step = 'crash and relaunch'
+    kill(app.pid)
+    while app.exit_code() is None:
+        time.sleep(0.01)
+    app.launch()
+    t.expect(service_items=1, item=None)
+    t.do('output', wait={'outputs_open': 1})
+    t.do('key/secondary-k', 'type/resume', 'key/enter', service_items=4, item=1, item_title='Amazing Grace', cue_ix=1, live_ix=None, text='')
+    t.do('next', live_ix=1, text=VERSE[1])
+    # Hidden: the service is over, or it was a rehearsal.
+    t.do('output', wait={'outputs_open': 0})
+    t.step = 'quit hidden and relaunch'
+    app.stop()
+    app.launch()
+    t.do('action/operator::Resume', item=None, cue_ix=None)
+
+
+def s_update_copy(t: Run) -> None:
+    """An older library is copied to backups/ before its update, once; that copy restores and keeps the media folder."""
+    app = t.start('old_library')
+    version = lambda file: query(file, 'PRAGMA user_version')
+    t.expect(songs=1)
+    copies = list((app.dir / 'backups').iterdir())
+    t.check(len(copies) == 1 and copies[0].name.startswith('Worship Badi before update ') and copies[0].suffix == '.zip',
+            f'backups/ holds {[c.name for c in copies]}')
+    t.check(version(app.library) > 2, f'the library is still at version {version(app.library)}')
+    # As *Restore…* leaves it for the next start (src/backup.rs): the copy unpacked beside the library.
+    t.step = 'restore the copy'
+    app.stop()
+    with zipfile.ZipFile(copies[0]) as z:
+        z.extractall(app.dir / 'unpacked')
+    os.rename(app.dir / 'unpacked' / 'Worship Badi backup', app.dir / 'restore-staged')
+    t.check(version(app.dir / 'restore-staged' / 'library.db') == 2, 'the copy is not the library before its update')
+    app.launch()
+    t.expect(songs=1)
+    t.check((app.dir / 'media' / 'QA Overlay.png').is_file(), 'the restore took the media folder away')
+    # The restored library was an old one too.
+    kept = len(list((app.dir / 'backups').iterdir()))
+    t.step = 'start again'
+    app.stop()
+    app.launch()
+    t.check(len(list((app.dir / 'backups').iterdir())) == kept, 'a library up to date was copied again')
+
+
+def s_auto_backup(t: Run) -> None:
+    """Automatic backups are on by themselves, into backups/, the database alone; the notice about the folder comes
+    once, not while an output is open; turned off stays off, and a chosen folder is never a test's to write to."""
+    app = t.start('window,service')
+    zips = lambda: [f.name for f in (app.dir / 'backups').glob('*.zip')]
+    setting = lambda key: query(app.library, f"SELECT value FROM settings WHERE key = '{key}'")
+    t.do('output', wait={'outputs_open': 1})
+    t.check(setting('last_backup') is None and not (app.dir / 'backups').exists(), 'a backup before any check')
+    t.do('auto_backup')
+    t.eventually(lambda: setting('last_backup'), 'last_backup is not set')
+    t.check(setting('last_backup') == time.strftime('%Y-%m-%d'), f'last_backup is {setting("last_backup")!r}')
+    t.check(len(zips()) == 1 and zips()[0].startswith('Worship Badi backup '), f'backups/ holds {zips()}')
+    with zipfile.ZipFile(app.dir / 'backups' / zips()[0]) as z:
+        t.check(z.namelist() == ['Worship Badi backup/', 'Worship Badi backup/library.db'], f'the backup holds {z.namelist()}')
+    # The notice would follow within a turn of the app.
+    time.sleep(0.3)
+    t.check(setting('backup_offer') is None, 'the notice came while an output was open')
+    t.do('output', wait={'outputs_open': 0})
+    t.do('auto_backup')
+    t.eventually(lambda: setting('backup_offer') == 'shown', 'the notice never came')
+    t.check(len(zips()) == 1, f'a second backup within a day: {zips()}')
+    for key, value, allow_bad in (('auto_backup', 'off', False), ('auto_backup_dir', str(app.dir / 'chosen'), True)):
+        t.step = f'{key} = {value}'
+        app.stop()
+        shutil.rmtree(app.dir / 'backups', ignore_errors=True)
+        app.settings(**{key: value})
+        app.launch()
+        t.do('auto_backup', allow_bad=allow_bad, bad=int(allow_bad))
+        time.sleep(0.3)
+        t.check(not (app.dir / 'backups').exists() and not (app.dir / 'chosen').exists(), 'a backup was written')
 
 
 def s_bad_command(t: Run) -> None:
@@ -1598,8 +3079,173 @@ def s_remote_stage(t: Run) -> None:
         after = next(stream)
         t.check(after['now_slide']['lines'] == lines(VERSE[1]), f'it showed {after["now_slide"]["lines"]}')
         t.check(':' in json.loads(seen.get('clock', '""')) and seen.get('captions') == 'null', f'clock and captions: {seen}')
+        # A screen that comes later hears the clock first: the stage it is sent is as old as the last change.
+        t.do('key/escape', 'key/secondary-shift-t', sermon_timer='running')
+        t.step = 'stage event with the timer'
+        next(s for s in stream if s['sermon'])
+        time.sleep(1.2)
+        with socket.create_connection((host, int(port)), timeout=10) as late:
+            late.sendall(b'GET /events HTTP/1.1\r\nHost: tv\r\nAccept: text/event-stream\r\n\r\n')
+            t.step = 'a late screen'
+            got = events(late)
+            first, now = next(got)
+            t.check(first == 'now', f'it got {first} first')
+            ran = json.loads(now) - next(json.loads(data) for name, data in got if name == 'stage')['sermon']['from']
+            t.check(1200 <= ran < 8000, f'its sermon timer would read {ran} ms')
     t.step = 'screen gone'
     t.app.wait({'remote_screens': 0})
+
+
+def stage_events(address: tuple[str, int], kept: list):
+    """A stage screen's event stream, open as long as `kept` is (a generator alone would close its socket)."""
+    kept.append(socket.create_connection(address, timeout=10))
+    kept[-1].sendall(b'GET /events HTTP/1.1\r\nHost: tv\r\nAccept: text/event-stream\r\n\r\n')
+    return events(kept[-1])
+
+
+CHORDED = '[Verse 1]\n[G]Holy [C]holy\n\n[Chorus]\n[D]Sing to the [G]Lord'
+
+
+def import_song(t: Run, title: str, lyrics: str) -> None:
+    path = t.app.dir / f'{title}.txt'
+    path.write_text(lyrics, encoding='utf-8')
+    t.do(f'import/{path}', wait={'songs': t.app.state()['songs'] + 1})
+
+
+def s_stage_song_stays(t: Run) -> None:
+    """The band reads the song on screen until another slide is shown (docs/features/stage.md): its title, section and
+    chords stay while the operator loads the next song, or deletes this one."""
+    t.start('songs,remote')
+    import_song(t, 'Chorded', CHORDED)
+    address, kept = remote_address(t), []
+    stream = stage_events(address, kept)
+    t.do('song/Chorded', 'next', live_ix=0)
+    up = until(t, stream, 'stage', lambda s: s['title'] == 'Chorded · Verse 1')
+    # The computer is on Lyrics; a tablet may have chosen Chords and its own key for itself.
+    t.check(up['layout'] == 'lyrics' and up['now_slide']['chords'] == [{'words': [[['G', 'Holy']], [['C', 'holy']]]}],
+            f'chords in every layout: {up}')
+    t.check(up['now_slide']['flats'] >> 1 & 1 == 1 and up['now_slide']['flats'] >> 2 & 1 == 0,
+            f'G a semitone up is Ab, two up is A: {up["now_slide"]["flats"]:b}')
+    for lines in (['song/Doxology'], ['song/Lantern Road'], ['delete_song/Chorded', 'key/enter', 'stage_menu/language/second']):
+        t.do(*lines, cue_ix=0, live_ix=None, text='Holy holy')
+        # Deleting it changes nothing on the stage, so nothing is sent until the language is.
+        loaded = until(t, stream, 'stage', lambda s: s['language'] == 'second' or len(lines) == 1)
+        t.check((loaded['title'], loaded['now_slide']) == (up['title'], up['now_slide']), f'{lines}: the stage turned to {loaded}')
+    t.do('next', live_ix=0)
+    until(t, stream, 'stage', lambda s: s['title'] == 'Lantern Road · Verse 1')
+
+
+def s_stage_language(t: Run) -> None:
+    """*Language* in the Stage menu (docs/features/stage.md): the stage is told which one to show and still gets both, so
+    a device can choose its own; the audience's slide is untouched, and the choice is saved."""
+    t.start('service,remote')
+    address, kept = remote_address(t), []
+    stream = stage_events(address, kept)
+    t.do('item/2', 'next', text='Holy holy holy\nLord God Almighty', second_text='Santo santo santo\nSeñor Dios Todopoderoso')
+    both = [['Holy holy holy', False], ['Santo santo santo', True], ['Lord God Almighty', False], ['Señor Dios Todopoderoso', True]]
+    shown = until(t, stream, 'stage', lambda s: s['now_slide']['lines'] == both)
+    t.check(shown['language'] == 'both', f'it starts with {shown["language"]}')
+    for language in ('second', 'first'):
+        t.do(f'stage_menu/language/{language}', second_text='Santo santo santo\nSeñor Dios Todopoderoso')
+        until(t, stream, 'stage', lambda s: s['language'] == language and s['now_slide']['lines'] == both)
+    t.check(query(t.app.dir / 'library.db', "select value from settings where key = 'stage_language'") == 'first', 'not saved')
+
+
+def s_stage_whole_song(t: Run) -> None:
+    """*Whole song* (docs/features/stage.md): a stage screen gets every slide of the item on screen once, then only where
+    it is. Loading the next item changes neither; a correction, the next item shown and a slide show that moves by
+    itself do, and a countdown has no song."""
+    t.start('songs,remote')
+    song = {'id': 1, 'title': 'Two Verses', 'lyrics': '[Verse 1]\nHoly holy\n\n[Verse 2]\nWorthy worthy'}
+    items = [{'kind': 'song', 'song_id': 1, 'title': 'Two Verses'}, {**custom('Notices', 'One\n\nTwo'), 'advance': 1},
+             {'kind': 'countdown', 'label': 'Soon', 'minutes': 5}]
+    import_service(t, 'Whole', items, songs=[song])
+    address, kept = remote_address(t), []
+    stream = stage_events(address, kept)
+    t.do('stage_menu/layout/song', 'item/1', 'next', live_item=1, text='Holy holy')
+    whole = until(t, stream, 'song')
+    t.check(whole['slides'] == [['Verse 1', [['Holy holy', False]]], ['Verse 2', [['Worthy worthy', False]]]], f'{whole}')
+    until(t, stream, 'stage', lambda s: s['layout'] == 'song' and s['at'] == [whole['token'], 0])
+    t.do('next', live_ix=1)
+    until(t, stream, 'stage', lambda s: s['at'] == [whole['token'], 1])
+    # The next item is loaded, not shown: the band keeps its song. Nothing to send by itself, so the language is.
+    t.do('item/2', 'stage_menu/language/second', item=2, live_item=1)
+    loaded = until(t, stream, 'stage', lambda s: s['language'] == 'second')
+    t.check(loaded['at'] == [whole['token'], 1], f'loading the next item changed the song: {loaded["at"]}')
+    t.do('item/1', 'next', 'edit/1', 'key/down', 'type/Ever ', 'key/secondary-s', editor=None, live_ix=0)
+    edited = until(t, stream, 'song', lambda s: s['slides'][0][1] == [['Ever Holy holy', False]])
+    until(t, stream, 'stage', lambda s: s['at'] == [edited['token'], 0])
+    t.do('item/2', 'next', live_item=2)
+    notices = until(t, stream, 'song')
+    t.check([lines for _, lines in notices['slides']] == [[['One', False]], [['Two', False]]], f'{notices}')
+    for ix in (0, 1, 0):
+        until(t, stream, 'stage', lambda s: s['at'] == [notices['token'], ix])
+    t.do('item/3', 'next', live_item=3)
+    until(t, stream, 'stage', lambda s: s['at'] is None and s['countdown'])
+    # New lines per slide wait for the next slide: the words up are no slide of the song any more, so none is lit.
+    t.do('item/1', 'first', live_item=1, text='Ever Holy holy')
+    until(t, stream, 'stage', lambda s: s['at'] is not None)
+    t.do('edit/1', 'key/down', 'key/end', 'key/enter', 'type/lord of all', 'key/secondary-s', editor=None, text='Ever Holy holy\nlord of all')
+    t.do('lines/1/1', text='Ever Holy holy\nlord of all')
+    until(t, stream, 'stage', lambda s: s['at'] is None and 'lord of all' in json.dumps(s['now_slide']))
+    t.do('first', text='Ever Holy holy')
+    until(t, stream, 'stage', lambda s: s['at'] is not None and s['at'][1] == 0)
+    # Cleared, and the next item loaded: the band still has the words.
+    t.do('clear', 'item/2', cleared=True, text='')
+    until(t, stream, 'stage', lambda s: s['badge'] == 'cleared' and s['at'] is not None and 'Ever Holy holy' in json.dumps(s['now_slide']))
+
+
+def s_stage_item_choices(t: Run) -> None:
+    """A service item's own note for the band and stage layout (docs/features/stage.md): the stage has them while it is on
+    screen, also while the operator has something else ready or another service open. No phone, stream or page of words
+    gets the note, and nothing at all gets the operator's own."""
+    t.start('service,remote')
+    item = lambda title, **own: {**custom(title, f'Slide {title}'), **own}
+    import_service(t, 'Choices', [
+        item('A', note='For me alone', band_note='Capo 2', stage_layout='large'), item('B', stage_layout='hologram'), item('C')])
+    address, kept, heard = remote_address(t), [], []
+
+    def recorded(stream):
+        for event in stream:
+            heard.append(event)
+            yield event
+
+    stage = recorded(stage_events(address, kept))
+    with phone_stream(address) as signed_in, words_stream(address, 'for=stream') as video:
+        # Loaded, nothing shown yet: the note is there to get ready by, the layout not.
+        t.do('item/1', item=1, live_ix=None)
+        until(t, stage, 'note', lambda note: note == 'Capo 2')
+        t.do('next', live_item=1)
+        until(t, stage, 'stage', lambda s: s['layout'] == 'large' and s['title'] == 'A')
+
+        def stays(*lines: str) -> None:
+            """After `lines` the stage is still A's. They change nothing on it, so the language is, for an event to wait for."""
+            at, language = len(heard), 'second' if len(lines) == 1 else 'first'
+            t.do(*lines, f'stage_menu/language/{language}', text='Slide A')
+            now = until(t, stage, 'stage', lambda s: s['language'] == language)
+            t.check(now['layout'] == 'large', f'{lines}: the layout turned to {now["layout"]}')
+            t.check(not [e for e in heard[at:] if e[0] == 'note'], f'{lines}: the note changed')
+
+        stays('item/2')
+        stays('item/1', 'service/QA Service')
+        t.do('service/Choices', 'item/2', 'next', text='Slide B')
+        until(t, stage, 'note', lambda note: note == '')
+        # A layout of a newer version: the one in the Stage menu.
+        until(t, stage, 'stage', lambda s: s['layout'] == 'lyrics' and s['title'] == 'B')
+        # From the row's menu: Load, Edit, Replace with…, Note…, Note for the band…, Stage layout.
+        t.do('key/secondary-3', 'key/shift-f10', *['key/down'] * 5, 'key/enter', 'type/Twice', 'key/enter', live_item=2)
+        until(t, stage, 'note', lambda note: note == 'Twice')
+        t.do('key/shift-f10', *['key/down'] * 6, 'key/right', *['key/down'] * 4, 'key/enter', live_item=2)
+        until(t, stage, 'stage', lambda s: s['layout'] == 'timer')
+        t.do('item/3', 'next', text='Slide C')
+        until(t, stage, 'stage', lambda s: s['layout'] == 'lyrics' and s['title'] == 'C')
+        for name, stream, last in (('phone', signed_in, 'stage'), ('video stream', video, 'stream')):
+            for got, data in events(stream):
+                t.check(got != 'note' and 'Capo 2' not in data and 'Twice' not in data, f'the {name} got the note: {got} {data}')
+                t.check('For me alone' not in data, f"the {name} got the operator's note: {got}")
+                if got == last and 'Slide C' in data:
+                    break
+    t.check(not [e for e in heard if 'For me alone' in e[1]], "the stage got the operator's note")
 
 
 REMOTE_PIN = '123456'
@@ -1725,9 +3371,9 @@ def s_remote_phone(t: Run) -> None:
         t.step = 'undo'
         t.check(ok({'cmd': 'undo', 'removal': answer['data']['removal']}) == (200, {'ok': True}), 'undo was refused')
         t.app.wait({'service_items': 4})
-        # Put back as a new row of the service: a new id.
+        # Put back as the same item.
         service = until(t, stream, 'service', lambda s: 'Welcome' in [r['title'] for r in s['rows']])
-        ids = {row['title']: row['id'] for row in service['rows']}
+        t.check({row['title']: row['id'] for row in service['rows']} == ids, 'undo gave the item another id')
         status, answer = ok({'cmd': 'undo', 'removal': answer['data']['removal']})
         t.check(answer == {'ok': False, 'error': 'not_found'}, f'a second undo got {status} {answer}')
         t.step = 'load'
@@ -1743,6 +3389,197 @@ def s_remote_phone(t: Run) -> None:
         t.check(ok({'cmd': 'black'}) == (200, {'ok': True}), 'black was refused while locked')
         t.app.wait({'black': True})
         t.expect(live_ix=None, text=VERSE[2], locked=True)
+
+
+def countdown_left(state: dict) -> int:
+    """The seconds a live countdown shows."""
+    minutes, seconds = state['text'].split(':')
+    return int(minutes) * 60 + int(seconds)
+
+
+def s_removed_item_ids(t: Run) -> None:
+    """An item taken out of the service keeps its id to itself: one added after it has neither its countdown's clock nor
+    the edits of an open editor, and each Undo brings back its own item, still the one on screen or loaded. A phone's
+    changes leave the computer's selection alone."""
+    t.start('service,remote')
+    address = remote_address(t)
+    countdown = {'kind': 'countdown', 'label': 'Doors', 'minutes': 5, 'theme_id': None}
+    import_service(t, 'Ids', [custom('One', 'First'), custom('Two', 'Second'), countdown])
+
+    def rows() -> dict:
+        with phone_stream(address) as screen:
+            return until(t, events(screen), 'service')
+
+    def ok(body: dict) -> dict:
+        status, answer = phone(address, body)
+        t.check(status == 200 and answer.get('ok') is True, f'{body} got {status} {answer}')
+        return answer.get('data') or {}
+
+    t.step = 'the songs'
+    song = next(s['id'] for s in ok({'cmd': 'find_songs', 'text': ''}) if s['title'] == 'Amazing Grace')
+    t.do('item/3', 'next', live_item=3, live_item_title='Doors')
+    t.do('item/1', 'next', 'item/3', 'key/backspace', service_items=2, text='First')
+    ok({'cmd': 'song', 'id': song, 'to': 'add'})
+    t.do('item/3', 'next', item_title='Amazing Grace', live_ix=0, text=VERSE[0])
+    # Taken out by a phone while it is being edited, and a song added in its place: saving adds the slide again.
+    t.do('item/2', 'next', text='Second')
+    t.do('item/3', 'key/backspace', 'item/2', 'edit/2', *TO_SLIDE_TEXT, 'type/Oh ', editor='item', service_items=2)
+    service = rows()
+    ids = {row['title']: row['id'] for row in service['rows']}
+    removal = ok({'cmd': 'remove', 'id': ids['Two'], 'version': service['version']})['removal']
+    ok({'cmd': 'song', 'id': song, 'to': 'add'})
+    t.do('key/secondary-s', editor=None, service_items=3, item_title='Two', text='Oh Second')
+    t.check('Amazing Grace' in [row['title'] for row in rows()['rows']], 'the edited slide replaced the song')
+    ok({'cmd': 'undo', 'removal': removal})
+    t.app.wait({'service_items': 4, 'text': 'Oh Second', 'item_title': 'Two'})
+    # Two items removed while loaded: Undo of the first doesn't take the second one's place.
+    import_service(t, 'Pair', [custom('A', 'Slide A'), custom('B', 'Slide B'), custom('C', 'Slide C')])
+    service = rows()
+    ids = {row['title']: row['id'] for row in service['rows']}
+    t.do('item/1', 'next', text='Slide A')
+    first = ok({'cmd': 'remove', 'id': ids['A'], 'version': service['version']})['removal']
+    t.do('item/1', 'next', item_title='B', text='Slide B')
+    ok({'cmd': 'remove', 'id': ids['B'], 'version': rows()['version']})
+    t.app.wait({'service_items': 1, 'item': None, 'live_item': None, 'item_title': 'B'})
+    ok({'cmd': 'undo', 'removal': first})
+    t.app.wait({'service_items': 2, 'item': None, 'live_item': None, 'item_title': 'B'})
+    t.do('item/1', item_title='A', cue_ix=0)
+    t.do('previous', item=None, item_title='B', live_ix=0)
+    # The selection is the computer's.
+    t.do('item/2', item_title='C')
+    service = rows()
+    ok({'cmd': 'move', 'id': ids['A'], 'by': 1, 'version': service['version']})
+    t.do('key/backspace', service_items=1)
+    t.do('item/1', item_title='A')
+    # With nothing selected there, a phone's Remove and Undo select nothing: Backspace takes no other item along.
+    t.do('service/Ids', 'service/Pair', service_items=1)
+    service = rows()
+    removal = ok({'cmd': 'remove', 'id': ids['A'], 'version': service['version']})['removal']
+    ok({'cmd': 'undo', 'removal': removal})
+    t.app.wait({'service_items': 1})
+    t.do('service/QA Service', 'service/Ids', service_items=4)
+    service = rows()
+    removal = ok({'cmd': 'remove', 'id': service['rows'][0]['id'], 'version': service['version']})['removal']
+    t.do('key/backspace', service_items=3)
+    ok({'cmd': 'undo', 'removal': removal})
+    t.do('key/backspace', service_items=4)
+
+
+def s_countdown_runs_on(t: Run) -> None:
+    """A countdown on screen keeps its time when Previous goes back to it: after another service was opened, and after it
+    was taken out."""
+    app = t.start('service,remote')
+    countdown = {'kind': 'countdown', 'label': 'Doors', 'minutes': 5, 'theme_id': None}
+    import_service(t, 'Doors', [countdown, custom('Notice', 'Hello')])
+    t.do('item/1', 'next', live_item=1)
+    t.step = 'ticking'
+    time.sleep(2.2)
+    runs = lambda state: t.check(countdown_left(state) < 299, f'the countdown started over: {state["text"]}')
+    t.do('service/QA Service', 'item/1', item_title='Amazing Grace', live_ix=None)
+    runs(t.do('previous', 'song_themes/Light', 'key/enter', item_title='Doors', live_ix=0))
+    t.step = 'it ticks on'
+    was = app.state()['text']
+    app._poll(lambda s: s['text'] != was, 3, 'the countdown froze')
+    t.do('service/Doors', item=1, live_item=1)
+    t.do('item/1', 'key/backspace', 'item/1', item_title='Notice', live_ix=None)
+    runs(t.do('previous', 'song_themes/', 'key/enter', item_title='Doors', live_ix=0))
+    was = app.state()['text']
+    app._poll(lambda s: s['text'] != was, 3, 'the countdown froze')
+
+
+def s_countdown_restart(t: Run) -> None:
+    """*Restart* starts the countdown on screen over, also under the logo, with the length saved since; it ticks on."""
+    app = t.start('service,logo')
+    countdown = {'kind': 'countdown', 'label': 'Doors', 'minutes': 5, 'theme_id': None}
+    import_service(t, 'Doors', [countdown, custom('Notice', 'Hello')])
+    def full(state: dict, seconds: int = 300) -> None:
+        t.check(countdown_left(state) >= seconds - 1, f'the countdown did not start over: {state["text"]}')
+        was = state['text']
+        app._poll(lambda s: s['text'] != was, 3, 'the countdown froze')
+    t.do('item/1', 'next', live_item=1)
+    time.sleep(2.2)
+    full(t.do('header/restart', live_item=1, live_ix=0))
+    time.sleep(2.2)
+    t.do('logo', logo=True, text='')
+    t.do('header/restart', logo=True, text='')
+    full(t.do('logo', logo=False, live_item=1, live_ix=0))
+    full(t.do('song_themes/Light', 'key/enter', 'header/restart', live_ix=0))
+    t.do('edit/1', *['key/tab'] * 3, 'key/secondary-a', 'type/8', 'key/secondary-s', editor=None)
+    full(t.do('header/restart', live_ix=0), 480)
+
+
+def s_service_reopened(t: Run) -> None:
+    """Looking at another service and coming back: the item on screen is still that service's, so a corrected slide goes
+    up, Next goes on to the item after it and so does `]`. The other service's items are not its next ones."""
+    t.start('service')
+    import_service(t, 'Here', [custom('One', 'First'), custom('Two', 'Second'), custom('Three', 'Third')])
+    t.do('item/2', 'next', live_item=2, text='Second')
+    t.do('service/QA Service', item=None, live_item=None, item_title='Two', live_ix=0)
+    t.do('next', item_title='Two', live_ix=0, text='Second')
+    t.do('service/Here', item=2, live_item=2, live_ix=0)
+    t.do('edit/2', *TO_SLIDE_TEXT, 'type/Oh ', 'key/secondary-s', text='Oh Second', item=2)
+    t.do('next', item=3, cue_ix=0, text='Oh Second')
+    t.do('previous', item=2, live_ix=0)
+    t.do('service/QA Service', 'song/Amazing Grace', 'service/Here', 'item/next', item=3)
+
+
+def s_service_elsewhere(t: Run) -> None:
+    """With another service open, a correction of an item, its theme or its second translation is saved where the item
+    is, and *Add to service* in the slide header puts a copy in the open one: the place in the first stays."""
+    app = t.start('service,bible')
+    seed_bible(app, 'Second', [(43, 'John', 3, {16: 'Second sixteen'})])
+    t.do(f'import/{app.dir / "seed" / "Second.xml"}', wait={'bibles': 2})
+    stored = lambda title: query(app.library, 'SELECT data FROM service_items JOIN services ON services.id = service_id '
+                                              f"WHERE services.name = 'Here' AND data LIKE '%{title}%'")
+    import_service(t, 'Here', [custom('One', 'First'), custom('Two', 'Secnod'), custom('Three', 'Third')])
+    import_service(t, 'There', [custom('Other', 'Other')])
+    t.do('service/Here', 'item/2', 'next', live_item=2, text='Secnod')
+    t.do('edit/2', 'service/There', *TO_SLIDE_TEXT, 'key/secondary-a', 'type/Second', editor='item')
+    t.do('key/secondary-s', editor=None, service_items=1, text='Second', live_ix=0)
+    t.check('Second' in (stored('Two') or ''), f'the correction was not saved: {stored("Two")}')
+    t.do('next', item_title='Two', live_ix=0, text='Second')
+    t.do('service/Here', item=2, live_item=2, service_items=3)
+    t.do('next', item=3, cue_ix=0, text='Second')
+    # A song on screen, copied into another service: Next and `]` go on in its own.
+    t.do('service/QA Service', 'item/1', 'next', live_item=1, text=VERSE[0])
+    t.do('service/There', 'header/add', service_items=2, item=None, live_item=None, item_title='Amazing Grace')
+    t.do('service/QA Service', item=1, live_item=1, service_items=4)
+    t.do('last', 'next', item=2, cue_ix=0)
+    # The second translation of a passage of another service.
+    passage = lambda state: t.check(state['item_title'].startswith('John'), f'no passage: {state["item_title"]}')
+    passage(t.do('bible/jn 3:16', 'service/Here', 'header/add', service_items=4))
+    passage(t.do('item/4', 'service/There', 'second_bible/QAV', item=None))
+    saved = json.loads(stored('John'))
+    t.check(saved['second_bible_id'] is not None, f'the second translation was not saved: {saved}')
+
+
+def s_second_bible_waits(t: Run) -> None:
+    """Another second translation, or none, for the passage on screen waits for the next slide, whatever restyles the
+    output before it."""
+    t.start('bible')
+    seed_bible(t.app, 'Second', [(43, 'John', 3, {16: 'Second sixteen', 17: 'Second seventeen'})])
+    t.do(f'import/{t.app.dir / "seed" / "Second.xml"}', wait={'bibles': 2})
+    t.do('second_bible/', 'bible/jn 3:16', 'next', caption='John 3:16 (Second)', text='Second sixteen', second_text=None)
+    t.do('second_bible/QAV', 'lock', 'lock', caption='John 3:16 (Second)', second_text=None)
+    t.do('next', text='Second seventeen', second_text=VERSES[2][3][17])
+    t.do('second_bible/', 'lock', 'lock', second_text=VERSES[2][3][17])
+    t.do('previous', text='Second sixteen', second_text=None)
+
+
+def s_nowhere_to_go(t: Run) -> None:
+    """Next on the last slide with nothing after it, and Previous on the first, leave the slide on screen as it is (a
+    video in it plays on). Esc twice brings back the words also with another item loaded in between."""
+    t.start('logo,service')
+    before = t.do('song/Amazing Grace', 'last', 'quiet/50', live_ix=2, text=VERSE[2])
+    after = t.do('next', live_ix=2, text=VERSE[2])
+    t.check(counted(before, after)['center'] == 0, 'Next at the end showed the slide again')
+    before = t.do('first', 'quiet/50', live_ix=0)
+    t.check(counted(before, t.do('previous', live_ix=0))['center'] == 0, 'Previous at the start showed the slide again')
+    # From the logo it is the way back.
+    t.do('logo', logo=True, text='')
+    t.do('previous', logo=False, live_ix=0, text=VERSE[0])
+    t.do('clear', 'item/2', item=2, cleared=True, live_ix=None, text='')
+    t.do('clear', cleared=False, text=VERSE[0], item_title='Amazing Grace', live_ix=0)
 
 
 def s_remote_bible(t: Run) -> None:
@@ -1768,6 +3605,16 @@ def s_remote_bible(t: Run) -> None:
     t.step = 'more verse'
     t.check(ok({'cmd': 'more_verse'}) == (200, {'ok': True}), '+ verse was refused')
     t.app.wait({'caption': 'John 3:16–17 (QAV)'})
+    t.step = 'list'
+    status, answer = ok({'cmd': 'find_verses', 'bible': bible, 'text': 'jn 3:16,17'})
+    found = answer.get('data', {}).get('reference') or {}
+    t.check(found.get('label') == 'John 3:16, 17' and found.get('more') == [[3, 17, 17]], f'{status} {answer}')
+    t.check(ok({**passage, 'more': found['more'], 'to': 'show'}) == (200, {'ok': True}), 'show of a list was refused')
+    t.app.wait({'item_title': 'John 3:16, 17', 'live_ix': 0, 'caption': 'John 3:16 (QAV)'})
+    t.check(ok({**passage, 'more': [[3, 19, 19]], 'to': 'show'})[1] == {'ok': False, 'error': 'not_found'}, 'a missing part was shown')
+    t.check(ok({**passage, 'more': [[3, 2, 2]], 'to': 'show'})[0] == 400, 'parts out of order were a command')
+    ok({**passage, 'end': 17, 'to': 'show'})
+    t.app.wait({'item_title': 'John 3', 'caption': 'John 3:16–17 (QAV)'})
     t.step = 'past the end'
     # John 3 has 17 verses here: no verse 1 stands in for verse 40, on the phone or through a link.
     for to in ('show', 'load', 'add'):
@@ -1954,13 +3801,100 @@ def s_remote_themes(t: Run) -> None:
         t.expect(theme_name='Lower third', locked=True)
 
 
-SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
-    s_output_window, s_song_text_size, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
-    s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
-    s_remote_themes,
-    s_package_import, s_restart, s_bad_command, s_quit_clean,
-)}
+def words_stream(address: tuple[str, int], query: str) -> socket.socket:
+    """An event stream, its answer begun: with more requests than that unread at once, one address is refused."""
+    stream = socket.create_connection(address, timeout=10)
+    stream.sendall(f'GET /events?{query} HTTP/1.1\r\nHost: phone\r\nAccept: text/event-stream\r\n\r\n'.encode())
+    stream.recv(1, socket.MSG_PEEK)
+    return stream
+
+
+def s_remote_words(t: Run) -> None:
+    """The words on people's phones and for a video stream (docs/features/words-pages.md): nothing of the phones' page
+    while its switch is off; on, both follow the screen through Clear, Black, the logo, a picture, a message and the
+    output lock, are empty in practice, and get no event but their own; a room of 200 phones is counted and doesn't
+    hold the slides up."""
+    def status(path: str) -> int:
+        connection = http.client.HTTPConnection(*address, timeout=10)
+        try:
+            connection.request('GET', path)
+            return connection.getresponse().status
+        finally:
+            connection.close()
+    app = t.start('songs,service,logo,remote')
+    address = remote_address(t)
+    t.step = 'switched off'
+    for path in ('/words', '/events?for=words'):
+        t.check(status(path) == 404, f'{path} answered with the switch off')
+    t.check(status('/stream') == 200, 'the page for a video stream needs no switch')
+    app.stop()
+    app.settings(remote_words='on')
+    app.launch()
+    address = remote_address(t)
+    t.check(status('/words') == 200, '/words is refused with the switch on')
+    lines = lambda text: [[line, False] for line in text.split('\n')]
+    with words_stream(address, 'for=words&page=1') as reader, words_stream(address, 'for=stream') as video:
+        got, sent = set(), []
+
+        def seen(stream):
+            for name, data in stream:
+                got.add(name)
+                if name in ('words', 'stream'):
+                    sent.append(data)
+                yield name, data
+        phones, obs = seen(events(reader)), seen(events(video))
+        both = lambda ok: (until(t, phones, 'words', ok), until(t, obs, 'stream', ok))
+
+        def step(name: str, state: str, *commands: str, text: str | None = None) -> tuple[dict, dict]:
+            t.step = name
+            t.do(*commands)
+            t.step = name
+            want = lines(text) if text else []
+            return both(lambda w: w['state'] == state and w['lines'] == want)
+        step('nothing live', 'nothing')
+        step('a slide', 'words', 'song/Amazing Grace', 'next', text=VERSE[0])
+        for command in ('clear', 'black', 'logo'):
+            step(command, 'nothing', command)
+            step(f'{command} off', 'words', command, text=VERSE[0])
+        t.step = 'a message'
+        t.do('key/secondary-j', 'type/Car <b>AB</b>', 'key/enter', message='Car <b>AB</b>')
+        until(t, phones, 'words', lambda w: w['message'] == 'Car <b>AB</b>' and w['lines'] == lines(VERSE[0]))
+        _, stream = step('next, with the message up', 'words', 'next', text=VERSE[1])
+        t.check(stream['message'] is None, f'the video stream got the message: {stream["message"]!r}')
+        t.do('message/hide')
+        t.step = 'a picture'
+        t.do('item/4', 'next')
+        words = until(t, phones, 'words', lambda w: w['state'] == 'picture')
+        t.check('QA Picture' not in json.dumps(words), f'the file\'s name was sent: {words}')
+        # Its look shows no media, so there is nothing for the stream.
+        until(t, obs, 'stream', lambda w: w['state'] == 'nothing')
+        step('locked', 'words', 'song/Amazing Grace', 'next', 'lock', 'next', text=VERSE[0])
+        t.do('lock', locked=False)
+        # Nothing practised gets out, a message neither, and nothing of it is left when practice ends.
+        step('practice', 'nothing', 'action/operator::TogglePractice')
+        sent.clear()
+        t.do('song/Amazing Grace', 'next', 'next', 'key/secondary-j', 'type/Practised', 'key/enter', practice=True,
+             text=VERSE[1], message='Practised')
+        t.do('action/operator::TogglePractice', practice=False, text='')
+        step('after practice', 'words', 'song/Amazing Grace', 'next', text=VERSE[0])
+        t.check(len(sent) == 2, f'sent in practice: {sent[:-2]}')
+        t.step = 'a full room'
+        room = [words_stream(address, f'for=words&page={n:x}') for n in range(100, 299)]
+        try:
+            app.wait({'remote_readers': 200, 'remote_screens': 1})
+            step('next in a full room', 'words', 'next', text=VERSE[1])
+            for phone_ in (room[0], room[-1]):
+                until(t, events(phone_), 'words', lambda w: w['lines'] == lines(VERSE[1]))
+        finally:
+            for phone_ in room:
+                phone_.close()
+        t.step = 'the room empties'
+        app.wait({'remote_readers': 1})
+        t.check(got <= {'now', 'ping', 'words', 'stream'}, f'the words pages got {sorted(got)}')
+
+
+# Every `s_…` function above, in order: nothing to register, nothing for two branches to conflict on.
+SCENARIOS = {name[2:]: fn for name, fn in list(globals().items()) if name.startswith('s_')}
 
 
 def suite_e2e(only: list[str] | None = None, release: bool = False, keep: bool = False) -> dict:

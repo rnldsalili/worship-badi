@@ -2,11 +2,10 @@
 //! with a button or by dropping files. A media item loads as slides like a song; audio plays in
 //! the background with its controls in the preview pane; an item may advance by itself, looping.
 use super::*;
-use crate::db::Media;
+use crate::db::{Clip, Media};
 use crate::media::{MediaKind, Shown, Source, clock, new_take};
 use crate::video::Player;
 use gpui_kit::component::button::ButtonVariant;
-use gpui_kit::component::menu::ContextMenuExt;
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -15,7 +14,7 @@ use std::time::Duration;
 pub(super) const TAB: usize = 4;
 
 /// Seconds between slides the options menu offers for a slide show.
-const ADVANCE: [u32; 6] = [5, 8, 10, 15, 20, 30];
+pub(super) const ADVANCE: [u32; 6] = [5, 8, 10, 15, 20, 30];
 
 /// A media time left (`Operator::media_clocks`): its sentence (an English key with `%{time}`), the seconds left and
 /// whether they run down now.
@@ -40,7 +39,7 @@ pub(super) struct Bin {
     files: Vec<Media>,
     /// Each file's name in lower case, for the search, beside `files`.
     lower: Vec<String>,
-    search: Entity<InputState>,
+    pub(super) search: Entity<InputState>,
     /// Rows ⌘-clicked for a slide show, in click order.
     picked: Vec<i64>,
     /// Files being copied in.
@@ -48,6 +47,8 @@ pub(super) struct Bin {
     /// The loaded media item's slides, beside `Operator.slides`; empty for any other item.
     pub(super) slides: Vec<Arc<Shown>>,
     audio: Option<Audio>,
+    /// The volume slider of the video on screen, by its file.
+    video: Option<(PathBuf, Entity<SliderState>, Subscription)>,
     slideshow: Option<Slideshow>,
     /// The operator window, for the audio sliders, which want one to change.
     window: AnyWindowHandle,
@@ -65,20 +66,22 @@ struct Audio {
     seeking: bool,
     /// What the operator last drew of it (`readout`): polling redraws only when that changes.
     shown: Readout,
+    /// Started in practice: it stops when practice ends.
+    practice: bool,
     _poll: Task<()>,
     _sliders: [Subscription; 2],
 }
 
-/// A media item's slides advancing by themselves, round and round, until the operator shows
+/// A media item's or custom slide's slides advancing by themselves, round and round, until the operator shows
 /// something else. Keeps its own slides, so loading another item doesn't stop it.
 struct Slideshow {
     slides: Vec<Live>,
+    /// Where each of them is in the item as it is now: edited while the output is locked, it has other slides already.
+    rows: Vec<usize>,
     at: usize,
     every: Duration,
     /// When the next slide goes up.
     due: Instant,
-    /// The item it plays: the slide list follows it while that item is loaded.
-    item: Item,
     _tick: Task<()>,
 }
 
@@ -99,13 +102,16 @@ impl Bin {
             copying: 0,
             slides: vec![],
             audio: None,
+            video: None,
             slideshow: None,
             window: window.window_handle(),
         }
     }
 
-    pub(super) fn focus_search(&self, window: &mut Window, cx: &mut App) {
-        self.search.update(cx, |s, cx| s.focus(window, cx));
+    /// Practice ended: the slide show stops, and the audio started in it. Music that played before plays on.
+    pub(super) fn leave_practice(&mut self) {
+        self.slideshow = None;
+        self.audio.take_if(|audio| audio.practice);
     }
 }
 
@@ -113,6 +119,43 @@ impl Bin {
 /// slide, back to the first after the last.
 fn advance(at: usize, len: usize, due: Instant, now: Instant, every: Duration) -> Option<(usize, Instant)> {
     (len > 0 && now >= due).then(|| ((at + 1) % len, now + every))
+}
+
+/// The seconds between `item`'s slides when it advances by itself. Never 0, whatever a package says.
+pub(super) fn advances(item: &Item) -> Option<u32> {
+    match item {
+        Item::Media { advance, .. } | Item::Custom { advance, .. } => advance.map(|secs| secs.max(1)),
+        _ => None,
+    }
+}
+
+/// A choice of `ADVANCE`, or by hand.
+pub(super) fn advance_label(advance: Option<u32>) -> SharedString {
+    match advance {
+        Some(s) => t!("Every %{seconds} seconds, looping", seconds = s).into(),
+        None => t!("Advance by hand").into(),
+    }
+}
+
+/// Whether a song going on screen starts its backing track. `paused`: the state of that very file if it is on (None:
+/// nothing, another file, or over); `again`: the song was on screen already and was only loaded again.
+fn starts_track(paused: Option<bool>, again: bool) -> bool {
+    match paused {
+        None => true,
+        Some(paused) => paused && !again,
+    }
+}
+
+/// A volume slider at `volume`.
+fn volume_slider(volume: f32, cx: &mut App) -> Entity<SliderState> {
+    cx.new(|_| SliderState::new().min(0.).max(1.).step(0.05).default_value(volume))
+}
+
+fn volume_row(volume: &Entity<SliderState>, label: impl Into<SharedString>, cx: &App) -> Div {
+    h_flex()
+        .gap_1()
+        .child(Icon::new(IconName::Volume2).small().text_color(cx.theme().muted_foreground))
+        .child(div().flex_1().child(Slider::new(volume).accessibility_label(label)))
 }
 
 /// `m` with a showing of its own if it is a video: opened paused on its first frame where it is drawn
@@ -138,6 +181,11 @@ pub(super) fn keep_take(new: &Option<Arc<Shown>>, old: &Option<Arc<Shown>>) -> O
 
 fn same_source(a: &Option<Arc<Shown>>, b: &Option<Arc<Shown>>) -> bool {
     a.as_ref().map(|m| &m.source) == b.as_ref().map(|m| &m.source)
+}
+
+/// Whether `live` still shows what the slide show put up: the words, or the file.
+fn same_slide(live: &Live, slide: &Live) -> bool {
+    live.text == slide.text && same_source(&live.media, &slide.media)
 }
 
 /// What the media list says under a file's name.
@@ -179,6 +227,9 @@ impl Operator {
         if let Some(files) = self.report(self.db.media(), window, cx) {
             self.bin.picked.retain(|id| files.iter().any(|m| m.id == *id));
             self.bin.lower = files.iter().map(|m| m.name.to_lowercase()).collect();
+            for m in files.iter().filter(|m| m.kind == MediaKind::Video) {
+                crate::video::set_clip(&m.path, m.clip, cx);
+            }
             self.bin.files = files;
         }
         cx.notify();
@@ -187,6 +238,20 @@ impl Operator {
     /// The media bin's file `id`.
     pub(super) fn media_file(&self, id: i64) -> Option<&Media> {
         self.bin.files.iter().find(|m| m.id == id)
+    }
+
+    /// How the media bin's file at `path` plays.
+    fn clip_of(&self, path: &std::path::Path) -> Clip {
+        self.bin.files.iter().find(|m| m.path == path).map_or_else(Clip::default, |m| m.clip)
+    }
+
+    /// The volume slider of the file at `path` was let go: kept with the file, for each time it plays.
+    fn save_volume(&mut self, path: &std::path::Path, volume: f32) {
+        let Some(m) = self.bin.files.iter_mut().find(|m| m.path == path) else { return };
+        m.clip.volume = volume;
+        if let Err(e) = self.db.set_media_clip(m.id, m.clip) {
+            log::error!("the volume of {} wasn't saved: {e:#}", path.display());
+        }
     }
 
     /// What a service row says under a media item's name, and whether it has anything to show:
@@ -264,12 +329,7 @@ impl Operator {
     fn load_media_item(&mut self, item: Item, window: &mut Window, cx: &mut Context<Self>) {
         self.unless_unsaved(window, cx, move |this, window, cx| {
             this.editor = None;
-            this.song = None;
-            this.song_item = None;
-            this.chapter = None;
-            this.custom = Some(item);
-            this.build_slides(cx);
-            this.reset_position();
+            this.load(Loaded { custom: Some(item), ..Loaded::default() }, cx);
             this.cue = (!this.slides.is_empty()).then_some(0);
             window.focus(&this.focus, cx);
             cx.notify();
@@ -295,17 +355,43 @@ impl Operator {
 
     // ---- slide show ----------------------------------------------------------------------
 
-    /// Starts the loaded media item's slide show at slide `ix`, on screen as `live`, when it
-    /// advances by itself; stops any other.
+    /// Starts the loaded item's slide show at slide `ix`, on screen as `live`, when it advances by itself; stops any
+    /// other.
     fn restart_slideshow(&mut self, ix: usize, live: Live, cx: &mut Context<Self>) {
         self.bin.slideshow = None;
-        let Some(item @ Item::Media { advance: Some(secs), .. }) = self.custom.clone() else { return };
+        let Some(secs) = self.custom.as_ref().and_then(advances) else { return };
         let mut slides: Vec<Live> = (0..self.slides.len()).filter_map(|i| self.slide_live(i)).collect();
+        if let Some(slide) = slides.get_mut(ix) {
+            *slide = live;
+            self.run_slideshow(slides, ix, secs, cx);
+        }
+    }
+
+    /// The custom slides on screen changed, or their look or how they advance: their slide show goes on with them as
+    /// they are now, or stops. With `start` it starts if it isn't running.
+    pub(super) fn refresh_slideshow(&mut self, start: bool, cx: &mut Context<Self>) {
+        let Some((item @ Item::Custom { .. }, at)) = self.custom_on_screen() else { return };
+        if self.bin.slideshow.is_none() && !start {
+            return;
+        }
+        let built = service::built(item, self.prefs.read(cx));
+        let slides: Vec<Live> = (0..built.slides.len()).filter_map(|ix| built.live(ix)).collect();
+        match (advances(item), &mut self.bin.slideshow) {
+            (Some(secs), Some(show)) if slides.len() > 1 && show.every == Duration::from_secs(secs.into()) => {
+                (show.rows, show.slides, show.at) = ((0..slides.len()).collect(), slides, at);
+            }
+            (Some(secs), _) => self.run_slideshow(slides, at, secs, cx),
+            (None, _) => self.bin.slideshow = None,
+        }
+    }
+
+    /// Runs `slides` from `ix`, on screen now, every `secs` seconds; one slide alone stays as it is.
+    fn run_slideshow(&mut self, slides: Vec<Live>, ix: usize, secs: u32, cx: &mut Context<Self>) {
+        self.bin.slideshow = None;
         if slides.len() < 2 || ix >= slides.len() {
             return;
         }
-        slides[ix] = live;
-        let every = Duration::from_secs(secs.max(1).into());
+        let every = Duration::from_secs(secs.into());
         let tick = cx.spawn(async move |this, cx| {
             loop {
                 // Wakes at least once a second for the time left, else when the next slide is due.
@@ -321,36 +407,78 @@ impl Operator {
             }
         });
         let due = Instant::now() + every;
-        self.bin.slideshow = Some(Slideshow { slides, at: ix, every, due, item, _tick: tick });
+        self.bin.slideshow = Some(Slideshow { rows: (0..slides.len()).collect(), slides, at: ix, every, due, _tick: tick });
+    }
+
+    /// The item on screen was edited: `to` says where a slide of it is now.
+    pub(super) fn slides_edited(&mut self, to: impl Fn(usize) -> Option<usize>) {
+        if let Some(show) = &mut self.bin.slideshow {
+            show.rows.iter_mut().for_each(|row| *row = to(*row).unwrap_or(0));
+        }
     }
 
     fn tick_slideshow(&mut self, cx: &mut Context<Self>) {
         let Some(show) = &mut self.bin.slideshow else { return };
         // Another slide, Esc, the logo…: the operator moved on, so it stops.
-        if self.cleared || self.over.is_some() || !same_source(&self.live.read(cx).media, &show.slides[show.at].media) {
+        if self.cleared || self.over.is_some() || !same_slide(self.live.read(cx), &show.slides[show.at]) {
             self.bin.slideshow = None;
             return cx.notify();
         }
         if let Some((at, due)) = advance(show.at, show.slides.len(), show.due, Instant::now(), show.every) {
             (show.at, show.due) = (at, due);
+            let row = show.rows[at];
             let mut live = show.slides[at].clone();
             live.media = live.media.map(own_take);
             start_video(&live, cx);
             show.slides[at] = live.clone();
-            let following = self.custom.as_ref() == Some(&show.item);
             self.live.update(cx, |l, cx| {
                 *l = Live { black: l.black, layers: l.layers.clone(), ..live };
                 cx.notify();
             });
-            if following {
-                self.live_ix = Some(at);
-                self.scroll_target = Some(at);
-            }
+            // Also while another item is loaded.
+            self.note_shown(row, cx);
+            self.slide_moved(row);
         }
         cx.notify();
     }
 
     // ---- audio ---------------------------------------------------------------------------
+
+    /// The media bin's audio files, by name.
+    pub(super) fn audio_files(&self) -> Rc<[(i64, SharedString)]> {
+        self.bin.files.iter().filter(|m| m.kind == MediaKind::Audio).map(|m| (m.id, m.name.clone().into())).collect()
+    }
+
+    /// The loaded song's backing track (its media id), when the slide about to show is the song's first since it was
+    /// loaded and the track isn't on already. For `show`, before it changes anything.
+    pub(super) fn track_to_start(&self) -> Option<i64> {
+        let song = self.song.as_ref().filter(|_| self.live_ix.is_none())?;
+        let track = self.media_file(song.track_id?).filter(|m| m.kind == MediaKind::Audio)?;
+        let playing = self.bin.audio.as_ref().filter(|a| a.path == track.path && !a.player.ended());
+        let again = self.song_on_screen() == Some(song.id);
+        starts_track(playing.map(|a| a.player.paused()), again).then_some(track.id)
+    }
+
+    /// Starts backing track `id` once the outputs have drawn the slide it comes with: opening a player takes a while.
+    pub(super) fn start_track(&mut self, id: i64, cx: &mut Context<Self>) {
+        let practice = self.practice.is_some();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(20)).await;
+            _ = this.update(cx, |this, cx| {
+                // Practice that ended meanwhile takes the track with it.
+                let Some(m) = this.media_file(id).filter(|_| this.practice.is_some() == practice) else { return };
+                let (path, name) = (m.path.clone(), m.name.clone().into());
+                this.play_audio(path, name, false, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Slide `ix` is an audio file that ended or was stopped: showing it again plays it again.
+    pub(super) fn audio_over(&self, ix: usize) -> bool {
+        let Some(Source::Audio(path)) = self.bin.slides.get(ix).map(|m| &m.source) else { return false };
+        !self.bin.audio.as_ref().is_some_and(|audio| audio.path == *path && !audio.player.ended())
+    }
 
     fn play_audio(&mut self, path: PathBuf, name: SharedString, repeat: bool, cx: &mut Context<Self>) {
         let player = match Player::open_here(&path, repeat) {
@@ -358,7 +486,9 @@ impl Operator {
             Err(e) => return log::error!("can't play {}: {e:#}", path.display()),
         };
         let position = cx.new(|_| SliderState::new().min(0.).max(1.).step(0.001));
-        let volume = cx.new(|_| SliderState::new().min(0.).max(1.).step(0.05).default_value(1.));
+        let clip = self.clip_of(&path);
+        player.set_volume(clip.volume);
+        let volume = volume_slider(clip.volume, cx);
         let sliders = [
             cx.subscribe(&position, |this, _, event: &SliderEvent, _| {
                 let Some(audio) = &mut this.bin.audio else { return };
@@ -372,27 +502,37 @@ impl Operator {
                 }
             }),
             cx.subscribe(&volume, |this, _, event: &SliderEvent, _| {
-                if let (Some(audio), SliderEvent::Change(v)) = (&this.bin.audio, event) {
-                    audio.player.set_volume(v.start());
+                let Some(audio) = &this.bin.audio else { return };
+                match event {
+                    SliderEvent::Change(v) => audio.player.set_volume(v.start()),
+                    SliderEvent::Release(v) => this.save_volume(&audio.path.clone(), v.start()),
                 }
             }),
         ];
         let window = self.bin.window;
         let poll = cx.spawn(async move |this, cx| {
+            // For two seconds at most.
+            let mut loading = 100;
             loop {
                 // Looks four times a second, so a loop's restart, a short looping file's queue, an error and the end
-                // are seen in time; `poll_audio` redraws only when the readout's second changes.
-                cx.background_executor().timer(Duration::from_millis(250)).await;
+                // are seen in time; `poll_audio` redraws only when the readout's second changes. Until the file has
+                // loaded, far more often: on macOS it starts at the first look after that.
+                let wait = if loading > 0 { 20 } else { 250 };
+                cx.background_executor().timer(Duration::from_millis(wait)).await;
                 let polled = cx.update_window(window, |_, window, cx| {
                     this.update(cx, |this, cx| this.poll_audio(window, cx))
                 });
                 if !matches!(polled, Ok(Ok(true))) {
                     break;
                 }
+                let loaded = this.read_with(cx, |this, _| this.bin.audio.as_ref().is_none_or(|a| a.player.duration().is_some()));
+                loading = if loaded.unwrap_or(true) { 0 } else { loading - 1 };
             }
         });
         let mut player = player;
         player.set_muted(false);
+        // Music that already played before practice is not practice's, shown again in it or not.
+        let before = self.bin.audio.as_ref().is_some_and(|audio| !audio.practice && audio.path == path);
         self.bin.audio = Some(Audio {
             player,
             name,
@@ -401,6 +541,7 @@ impl Operator {
             volume,
             seeking: false,
             shown: Readout::default(),
+            practice: self.practice.is_some() && !before,
             _poll: poll,
             _sliders: sliders,
         });
@@ -583,6 +724,7 @@ impl Operator {
                             window.push_notification(Notification::warning(message), cx);
                         } else {
                             crate::media::forget(&path, cx);
+                            this.places.media_deleted(id);
                         }
                         this.reload_media(window, cx);
                     });
@@ -603,6 +745,7 @@ impl Operator {
             audio.player.repeat = *repeat;
         }
         self.custom = Some(item);
+        self.recent_changed();
         self.restyle(cx);
         // Its slide on screen: the slide show starts, takes the new interval, or stops. Locked, the
         // output stays as it is.
@@ -648,10 +791,9 @@ impl Operator {
                     let menu = choose(menu, t!("Letterbox").into(), !fill, with(false, advance, repeat));
                     let mut menu = choose(menu, t!("Fill the screen").into(), fill, with(true, advance, repeat));
                     if pictures {
-                        menu = choose(menu.separator(), t!("Advance by hand").into(), advance.is_none(), with(fill, None, repeat));
+                        menu = choose(menu.separator(), advance_label(None), advance.is_none(), with(fill, None, repeat));
                         for s in ADVANCE {
-                            let label = t!("Every %{seconds} seconds, looping", seconds = s).into();
-                            menu = choose(menu, label, advance == Some(s), with(fill, Some(s), repeat));
+                            menu = choose(menu, advance_label(Some(s)), advance == Some(s), with(fill, Some(s), repeat));
                         }
                     }
                     if plays {
@@ -696,11 +838,48 @@ impl Operator {
     }
 
     /// Under the LIVE preview: what is playing and the time left.
-    pub(super) fn render_media_times(&self, cx: &App) -> Option<impl IntoElement + use<>> {
+    pub(super) fn render_media_times(&mut self, live: &Live, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let volume = self.render_video_volume(live, cx);
         let times = self.media_times(cx);
-        (!times.is_empty()).then(|| {
+        let times = (!times.is_empty()).then(|| {
             div().text_xs().text_color(cx.theme().muted_foreground).child(SharedString::from(times.join(" · ")))
-        })
+        });
+        // On one line: with audio playing too, a small window has no room under LIVE for another.
+        (times.is_some() || volume.is_some())
+            .then(|| h_flex().gap_3().children(times).children(volume.map(|v| v.flex_1().min_w(px(80.)))))
+    }
+
+    /// While a video is on screen: its volume, as its file was left last. The slider is made
+    /// here rather than when the video goes up, off the key's way to the output.
+    fn render_video_volume(&mut self, live: &Live, cx: &mut Context<Self>) -> Option<Div> {
+        let path = live.media.as_ref().and_then(|m| m.sound()).map(|(path, _)| path);
+        if self.bin.video.as_ref().map(|(shown, ..)| shown.as_path()) != path {
+            self.bin.video = path.map(|path| {
+                let slider = volume_slider(self.clip_of(path).volume, cx);
+                let changed = cx.subscribe(&slider, |this, _, event: &SliderEvent, cx| {
+                    let Some(path) = this.bin.video.as_ref().map(|(path, ..)| path.clone()) else { return };
+                    match event {
+                        SliderEvent::Change(v) => crate::video::set_clip(&path, Clip { volume: v.start() }, cx),
+                        SliderEvent::Release(v) => this.save_volume(&path, v.start()),
+                    }
+                });
+                (path.to_path_buf(), slider, changed)
+            });
+        }
+        let (_, slider, _) = self.bin.video.as_ref()?;
+        Some(volume_row(slider, t!("Video volume"), cx))
+    }
+
+    /// The sound's fields of the QA channel's `state.json`.
+    pub(super) fn qa_media(&self, state: &mut crate::qa::State, cx: &App) {
+        let live = self.live.read(cx);
+        state.video_volume = live.media.as_ref().and_then(|m| m.sound()).map(|(path, _)| self.clip_of(path).volume);
+        if let Some(audio) = &self.bin.audio {
+            state.audio = Some(audio.name.to_string());
+            state.audio_playing = !audio.player.paused() && !audio.player.ended();
+            state.audio_at = audio.player.position() as u64;
+            state.audio_volume = Some(audio.volume.read(cx).value().start());
+        }
     }
 
     /// The audio player in the preview pane: name, play/pause, stop, position and volume.
@@ -750,8 +929,7 @@ impl Operator {
                                     cx.notify();
                                 })),
                         )
-                        .child(Icon::new(IconName::Volume2).small().text_color(theme.muted_foreground))
-                        .child(div().flex_1().child(Slider::new(&audio.volume).accessibility_label(t!("Audio volume")))),
+                        .child(volume_row(&audio.volume, t!("Audio volume"), cx).flex_1()),
                 ),
         )
     }
@@ -932,7 +1110,15 @@ impl Operator {
                 .p_0p5()
                 .child(Icon::new(IconName::Check).xsmall().text_color(theme.primary_foreground))
         });
-        let row = super::songs::list_row(h_flex().id(("media", id as u64)), is_loaded || is_picked, cx)
+        // One selected row for "⋯" and the keyboard: the file picked last, else the loaded item's first.
+        let first = match (&self.custom, self.bin.picked.last()) {
+            (_, Some(&picked)) => Some(picked),
+            (Some(Item::Media { ids, .. }), None) => ids.first().copied(),
+            _ => None,
+        };
+        let (key, is_sel) = (("media", id as u64), first == Some(id));
+        let dots = self.has_dots(key, is_sel);
+        let row = super::songs::list_row(h_flex().id(key), is_loaded || is_picked, cx)
             .role(Role::Button)
             .aria_label(spoken)
             .aria_selected(is_loaded)
@@ -960,7 +1146,11 @@ impl Operator {
                     .child(
                         div().text_sm().overflow_hidden().whitespace_nowrap().text_ellipsis_middle().child(m.name.clone()),
                     )
-                    .child(div().text_xs().text_color(theme.muted_foreground).truncate().child(detail(m))),
+                    .child(
+                        div()
+                            .when(dots, |d| d.pr(row_menu::ROOM))
+                            .child(div().text_xs().text_color(theme.muted_foreground).truncate().child(detail(m))),
+                    ),
             )
             .tooltip({
                 let name = SharedString::from(m.name.clone());
@@ -991,8 +1181,8 @@ impl Operator {
                 }
                 let Some(m) = this.media_file(id).cloned() else { return };
                 this.load_media_item(item_of(&[&m]), window, cx);
-            }))
-            .context_menu(menu);
+            }));
+        let row = self.with_menu(row, key, is_sel, Styled::bottom_0p5, menu, cx);
         // Every row the same height (uniform_list measures the first), with the gap the list had under it.
         div().pb_0p5().child(row).into_any_element()
     }
@@ -1035,12 +1225,12 @@ fn copy_in(dir: &std::path::Path, src: &std::path::Path) -> anyhow::Result<Media
     let path = crate::db::import_media(dir, src)?;
     let (duration_ms, pages) = crate::media::probe(&path, kind).inspect_err(|_| _ = std::fs::remove_file(&path))?;
     let name = src.file_stem().map_or_else(|| "Media".into(), |s| s.to_string_lossy().into_owned());
-    Ok(Media { id: 0, name, path, kind, duration_ms, pages })
+    Ok(Media { id: 0, name, path, kind, duration_ms, pages, clip: Clip::default() })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Duration, Instant, advance, item_of, keep_take};
+    use super::{advances, same_slide, starts_track, Duration, Instant, advance, item_of, keep_take};
     use crate::db::{Item, Media, MediaKind};
     use crate::media::{Shown, Source};
     use std::sync::Arc;
@@ -1074,8 +1264,30 @@ mod tests {
     }
 
     #[test]
+    fn a_slide_show_knows_its_slide_and_its_pace() {
+        let custom = |advance| Item::Custom { title: "".into(), text: "".into(), theme_id: None, advance };
+        assert_eq!((advances(&custom(None)), advances(&custom(Some(8)))), (None, Some(8)));
+        // Out of a package: never a loop without a pause.
+        assert_eq!(advances(&custom(Some(0))), Some(1));
+        assert_eq!(advances(&Item::song(1, "".into())), None);
+        // Two custom slides show no file: their words tell them apart.
+        let words = |text: &str| crate::output::Live { text: text.to_string().into(), ..Default::default() };
+        assert!(same_slide(&words("One"), &crate::output::Live { black: true, ..words("One") }) && !same_slide(&words("One"), &words("Two")));
+    }
+
+    #[test]
+    fn a_song_starts_its_track_unless_it_is_on() {
+        // Nothing plays, or something else does; the same song shown again after its track ended too.
+        assert!(starts_track(None, false) && starts_track(None, true));
+        // It plays already, from another song or this one.
+        assert!(!starts_track(Some(false), false) && !starts_track(Some(false), true));
+        // The operator paused it: the same song loaded again leaves it, another song starts it from the top.
+        assert!(!starts_track(Some(true), true) && starts_track(Some(true), false));
+    }
+
+    #[test]
     fn picked_files_make_one_item_named_after_the_first() {
-        let file = |id, name: &str| Media { id, name: name.into(), path: "/m/x".into(), kind: MediaKind::Image, duration_ms: 0, pages: 0 };
+        let file = |id, name: &str| Media { id, name: name.into(), path: "/m/x".into(), kind: MediaKind::Image, duration_ms: 0, pages: 0, clip: Default::default() };
         let (a, b, c) = (file(3, "Welcome"), file(1, "Coffee"), file(2, "Kids"));
         assert_eq!(item_of(&[&a]), Item::Media { ids: vec![3], name: "Welcome".into(), fill: false, advance: None, repeat: false });
         let Item::Media { ids, name, .. } = item_of(&[&a, &b, &c]) else { unreachable!() };

@@ -121,7 +121,7 @@ impl Operator {
         let Some(mut item) = self.song_item.clone() else { return };
         let Item::Song { theme_id, .. } = &mut item else { return };
         *theme_id = id;
-        // Taken out of the service since (REMOVED): there is no item left to save.
+        // Taken out of the service since: there is no item left to save.
         if let Some(loaded) = self.loaded_item {
             self.update_item(loaded, |it| it.item = item.clone(), window, cx);
         }
@@ -131,8 +131,9 @@ impl Operator {
 
     /// Saves `item` as song item `id`. The loaded one is rebuilt in place, as saving in the item
     /// editor does: the live slide and cue stay, and the output changes at the next slide.
-    fn save_song_item(&mut self, id: i64, item: Item, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn save_song_item(&mut self, id: i64, item: Item, window: &mut Window, cx: &mut Context<Self>) {
         self.update_item(id, |it| it.item = item.clone(), window, cx);
+        self.choices_saved(id, &item);
         if self.loaded_item == Some(id) {
             self.song_item = Some(item);
             self.build_slides(cx);
@@ -175,7 +176,7 @@ impl Operator {
                 let live = Live {
                     text: s.text.clone(),
                     footer: if ix == 0 { footer.clone() } else { "".into() },
-                    footer_room: !footer.is_empty(),
+                    item_footer: footer.clone(),
                     group: group.clone(),
                     theme: slide_theme.clone(),
                     ..Live::default()

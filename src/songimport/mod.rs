@@ -1,14 +1,16 @@
 //! Songs from other presentation apps: OpenLP and EasyWorship databases, ProPresenter 6 and 7,
-//! FreeShow, PowerPoint and Word. Each importer writes the app's lyrics format with `songfile`'s
+//! FreeShow, VideoPsalm songbooks, PowerPoint and Word. Each importer writes the app's lyrics format with `songfile`'s
 //! helpers. `songfile::parse` sends files here first; `songfile::read_all` folders and databases.
 mod databases;
 mod freeshow;
 mod office;
 mod propresenter;
 mod rtf;
+mod videopsalm;
 
 use crate::db::Song;
-use anyhow::{Result, anyhow, bail};
+use crate::songfile::Refused;
+use anyhow::{Context, Result, anyhow, bail};
 use quick_xml::XmlVersion;
 use quick_xml::escape::resolve_predefined_entity;
 use quick_xml::events::{BytesRef, BytesStart};
@@ -16,11 +18,27 @@ use std::path::{Path, PathBuf};
 
 pub use databases::read_database;
 
-/// Word and PowerPoint files may hold pictures and run to megabytes; only their text is read.
-pub const MAX_OFFICE: u64 = 64 << 20;
+/// Word and PowerPoint files may hold pictures, and a zipped songbook other media.
+const MAX_LARGE: u64 = 64 << 20;
+/// A songbook holds only text: thousands of songs are a few megabytes.
+const MAX_SONGBOOK: u64 = 16 << 20;
+
+/// Text of notes, in bytes: a sermon is 30 thousand, and a book would hold up the editor.
+const MAX_NOTES: usize = 200_000;
 
 /// What a folder import picks up besides song databases and files with no extension (OpenSong).
-const EXTENSIONS: [&str; 11] = ["txt", "usr", "xml", "cho", "chordpro", "chopro", "pro", "pro6", "show", "pptx", "docx"];
+const EXTENSIONS: [&str; 14] =
+    ["txt", "usr", "xml", "cho", "chordpro", "chopro", "onsong", "pro", "pro6", "show", "json", "vpc", "pptx", "docx"];
+
+/// Reads a VideoPsalm songbook, a file of many songs; None if it isn't one.
+pub fn songbook(name: &str, bytes: &[u8]) -> Option<Result<Vec<Song>>> {
+    let songs = match extension(name).as_str() {
+        "json" => Ok(videopsalm::songs(bytes)?),
+        "vpc" => videopsalm::unzip(bytes, MAX_SONGBOOK).and_then(|t| videopsalm::songs(&t).context("not a songbook")),
+        _ => return None,
+    };
+    Some(songs.and_then(|songs| if songs.is_empty() { bail!(Refused(tk!("no lyrics found"))) } else { Ok(songs) }))
+}
 
 /// Reads another app's song file: PowerPoint or Word (zip), ProPresenter 7 (`.pro`, binary;
 /// a text `.pro` is ChordPro), ProPresenter 6 or FreeShow. None for the formats `songfile` reads.
@@ -39,8 +57,8 @@ pub fn parse(name: &str, bytes: &[u8]) -> Option<Result<Song>> {
         propresenter::pro6(bytes)
     } else if let Some(show) = freeshow::show(head) {
         freeshow::song(&show)
-    } else if ext == "show" {
-        Err(anyhow!("not a FreeShow show"))
+    } else if matches!(ext.as_str(), "show" | "json") {
+        Err(anyhow!("not a FreeShow show or a VideoPsalm songbook"))
     } else {
         return None;
     };
@@ -77,15 +95,45 @@ fn wanted(path: &Path) -> bool {
 }
 
 /// A dropped path for the song import that isn't text: a folder, an SQLite file (a song database,
-/// or one whose problem the import explains) or a ProPresenter 7, PowerPoint or Word file.
+/// or one whose problem the import explains) or a ProPresenter 7, PowerPoint, Word or zipped VideoPsalm file.
 pub fn takes(path: &Path) -> bool {
     let ext = extension(&path.to_string_lossy());
-    matches!(ext.as_str(), "pro" | "pptx" | "docx") || path.is_dir() || databases::kind(path).is_some()
+    matches!(ext.as_str(), "pro" | "pptx" | "docx" | "vpc") || path.is_dir() || databases::kind(path).is_some()
 }
 
-/// A PowerPoint or Word file, by name.
-pub fn is_office(name: &str) -> bool {
-    matches!(extension(name).as_str(), "pptx" | "docx")
+/// A Word document or a PowerPoint presentation, which may be a song or a sermon's notes.
+pub fn is_office(path: &Path) -> bool {
+    matches!(extension(&path.to_string_lossy()).as_str(), "pptx" | "docx") && path.is_file()
+}
+
+pub fn is_presentation(path: &Path) -> bool {
+    extension(&path.to_string_lossy()) == "pptx"
+}
+
+/// The words of a Word or PowerPoint file (`office::text`), as notes to edit.
+pub fn notes(path: &Path) -> Result<String> {
+    use std::io::Read as _;
+    let mut bytes = Vec::new();
+    let file = std::fs::File::open(path).context(Refused(tk!("can't be opened")))?;
+    file.take(MAX_LARGE + 1).read_to_end(&mut bytes).context(Refused(tk!("can't be opened")))?;
+    if bytes.len() as u64 > MAX_LARGE {
+        bail!(Refused(tk!("too big for notes")));
+    }
+    let text = office::text(&bytes)?;
+    match text.trim().len() {
+        0 => bail!(Refused(tk!("no words found"))),
+        1..=MAX_NOTES => Ok(text),
+        _ => bail!(Refused(tk!("too big for notes"))),
+    }
+}
+
+/// The most a file of this name may hold, when that is more than other song files.
+pub fn max_size(name: &str) -> Option<u64> {
+    match extension(name).as_str() {
+        "pptx" | "docx" | "vpc" => Some(MAX_LARGE),
+        "json" => Some(MAX_SONGBOOK),
+        _ => None,
+    }
 }
 
 fn extension(name: &str) -> String {
@@ -102,7 +150,7 @@ fn finish(name: &str, mut song: Song) -> Result<Song> {
         song.title = Path::new(name).file_stem().map(|s| s.to_string_lossy().trim().to_string()).unwrap_or_default();
     }
     if song.lyrics.trim().is_empty() {
-        bail!("no lyrics found");
+        bail!(Refused(tk!("no lyrics found")));
     }
     Ok(song)
 }
@@ -204,5 +252,30 @@ mod tests {
         assert_eq!((s.title.as_str(), s.lyrics.as_str()), ("Grace", "[Verse 1]\n[G]Amazing grace"));
         assert!(crate::songfile::parse("x.pro", b"\x0a\x00\xff").is_err());
         assert!(crate::songfile::parse("x.show", b"not json").is_err());
+    }
+
+    #[test]
+    fn notes_of_untrusted_files_are_refused_with_a_reason() -> Result<()> {
+        let dir = temp_dir("notes")?;
+        let document = |name: &str, text: &str| -> Result<PathBuf> {
+            let src = dir.join(format!("{name}-src"));
+            std::fs::create_dir_all(src.join("word"))?;
+            std::fs::write(src.join("word/document.xml"), format!("<w:document><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:document>"))?;
+            let file = dir.join(format!("{name}.docx"));
+            crate::backup::zip_dir(&src, false, &file)?;
+            Ok(file)
+        };
+        let good = document("good", "Grace and peace")?;
+        assert!(is_office(&good) && !is_presentation(&good) && !is_office(&dir));
+        assert_eq!(notes(&good)?.trim(), "Grace and peace");
+        let why = |path: &Path| notes(path).unwrap_err().downcast_ref::<Refused>().map(|refused| refused.0);
+        assert_eq!(why(&document("empty", " ")?), Some("no words found"));
+        assert_eq!(why(&document("book", &"word ".repeat(MAX_NOTES / 5 + 1))?), Some("too big for notes"));
+        assert_eq!(why(&dir.join("gone.docx")), Some("can't be opened"));
+        std::fs::write(dir.join("broken.docx"), b"PK\x03\x04 not a zip")?;
+        assert_eq!(why(&dir.join("broken.docx")), None);
+        std::fs::File::create(dir.join("huge.docx"))?.set_len(MAX_LARGE + 1)?;
+        assert_eq!(why(&dir.join("huge.docx")), Some("too big for notes"));
+        Ok(())
     }
 }

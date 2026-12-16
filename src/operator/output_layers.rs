@@ -14,7 +14,8 @@ actions!(operator, [OpenMessages, HideMessage, ToggleOverlay, ToggleClearBackgro
 pub(super) fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         binding("secondary-j", OpenMessages, Some("Operator"), cx),
-        KeyBinding::new("shift-escape", ClearAll, Some(NOT_TYPING)),
+        // With a menu open too, which takes only Esc: the key that empties the screen at once never waits.
+        KeyBinding::new("shift-escape", ClearAll, Some("Operator && !Input")),
     ]);
 }
 
@@ -124,7 +125,8 @@ impl Operator {
         self.message_hide = None;
         self.live.update(cx, |live, cx| {
             let cleared = layers::clear_all(live);
-            *live = Live { theme: beneath.unwrap_or(cleared.theme.clone()), ..cleared };
+            let (theme, prose) = beneath.unwrap_or_else(|| (cleared.theme.clone(), cleared.prose));
+            *live = Live { theme, prose, ..cleared };
             cx.notify();
         });
         cx.notify();

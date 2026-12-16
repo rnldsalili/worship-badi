@@ -16,7 +16,7 @@ For a release the dmg comes from GitHub: the `macos` job of [release.yml](../.gi
 
 ## Sign and notarize
 
-- Ad hoc by default: Gatekeeper warns on other Macs (right-click → Open).
+- Ad hoc by default: Gatekeeper warns on other Macs (*System Settings → Privacy & Security → Open Anyway*; right-click → *Open* only up to macOS 14).
 - Developer ID: set `SIGN_IDENTITY` to the certificate's name. It signs with the hardened runtime and [scripts/entitlements.plist](../scripts/entitlements.plist) (ad hoc too). Its one exception, `com.apple.security.device.audio-input`, lets the Sermon Listener use the microphone; without it the hardened runtime blocks capture. The app is not sandboxed.
 - Notarize: store credentials once with `xcrun notarytool store-credentials <profile>`, then set `NOTARY_PROFILE=<profile>` together with `SIGN_IDENTITY`. The script submits the dmg, waits, and staples it.
 - The summary at the end reports the codesign check and, for a real identity, `spctl`. A Developer ID build that isn't notarized yet is expected to be rejected by `spctl`.
@@ -30,6 +30,7 @@ For a release the dmg comes from GitHub: the `macos` job of [release.yml](../.gi
 - **URL scheme** `worshipbadi`: the Info.plist's `CFBundleURLTypes` registers it (name `<bundle id>.command`) for Stream Deck, Shortcuts and `open worshipbadi://next`. macOS learns it when the app is first opened or copied to Applications; a `cargo run` binary never receives URLs ([operator-access](features/operator-access.md)).
 - **Bundle id** `org.worshipbadi.WorshipBadi` (override with `BUNDLE_ID`). Changing it after a release makes macOS treat the app as a different one.
 - **No auto-update**, by design: an update must never interrupt a live service, and the app makes no network calls ([AGENTS.md](../AGENTS.md)). Users replace the app in Applications.
+- **`NOTICES.md`** credits the Bible and hymns in the binary, so every package carries it: the app bundle (`Contents/Resources/`, with `LICENSE`), the Windows installer (`NOTICES.txt`) and both Linux packages.
 - Data and logs live outside the bundle (`~/Library/Application Support/worship-badi/`), so replacing the app keeps the library.
 
 ## Windows
@@ -62,8 +63,8 @@ Two packages per architecture (x86_64 and arm64), from [scripts/linux/package.sh
 
 | File | For | Contains |
 |---|---|---|
-| `Worship-Badi-<version>-<amd64\|arm64>.deb` | Debian 12+, Ubuntu 22.04+, Mint 21+ and LMDE 6 | `/usr/bin/worship-badi`, the launcher entry, icons, metainfo, man page, `copyright`, `changelog.gz` |
-| `Worship-Badi-<version>-linux-<x86_64\|arm64>.tar.gz` | every other distribution (glibc 2.35+) | the binary, `install.sh`, `uninstall.sh`, `README.txt` (what the system needs), `LICENSE`, `share/` (entry, icons, metainfo) |
+| `Worship-Badi-<version>-<amd64\|arm64>.deb` | Debian 12+, Ubuntu 22.04+, Mint 21+ and LMDE 6 | `/usr/bin/worship-badi`, the launcher entry, icons, metainfo, man page, `copyright`, `NOTICES.md`, `changelog.gz` |
+| `Worship-Badi-<version>-linux-<x86_64\|arm64>.tar.gz` | every other distribution (glibc 2.35+) | the binary, `install.sh`, `uninstall.sh`, `README.txt` (what the system needs), `LICENSE`, `NOTICES.md`, `share/` (entry, icons, metainfo) |
 
 **Desktop files** in [assets/linux/](../assets/linux/): `org.worshipbadi.WorshipBadi.desktop`, named after `APP_ID` in `main.rs` (the Wayland app id and the X11 `WM_CLASS` GPUI sets from it, so `StartupWMClass` matches), `Exec=worship-badi %u` with `MimeType=x-scheme-handler/worshipbadi;`, name and comment in the six languages (machine-written: native speakers should review); `org.worshipbadi.WorshipBadi.metainfo.xml` for software centres (`appstreamcli validate` passes from 0.15, Ubuntu 22.04's, on); `worship-badi.1`. Icons: `assets/icon/hicolor/` (below). Keep `Categories`, the summary and the description in step with `PRODUCT.md`'s claims.
 

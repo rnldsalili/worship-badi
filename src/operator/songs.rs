@@ -1,17 +1,19 @@
 //! Song library panel and song editor.
 use super::*;
-use crate::song;
+use crate::{find, song};
 use gpui_kit::component::Placement;
 use gpui_kit::component::button::{ButtonCustomVariant, ButtonVariant};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::base::input::{MoveDown, MoveUp};
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
-use gpui_kit::component::menu::ContextMenuExt;
+use gpui_kit::component::input::{InputEvent, Position, Textarea, TextareaState};
 use std::cell::Cell;
 use std::rc::Rc;
 
 /// Most lines per slide the editor's menu offers for one song.
 pub(super) const MAX_SONG_LINES: u32 = 10;
+
+/// Lyric lines a song row's tooltip shows.
+const TOOLTIP_LINES: usize = 4;
 
 /// Song list state beside the search box.
 #[derive(Default)]
@@ -28,6 +30,17 @@ pub(super) struct SongList {
     shown_today: ShownToday,
     /// The search running off the main thread for the text typed last; replacing it drops an older one's answer.
     search: Option<Task<()>>,
+    /// The search box holds text typed since a song was last chosen with it or from the list: Enter takes the first
+    /// result, not the loaded song.
+    typed: bool,
+    /// The text of the last search: the kit reports a change after Enter too, with the same text.
+    text: SharedString,
+    /// The text the listed songs were found by: the list keeps them until a newer search's answer lands.
+    found_by: String,
+    /// The listed songs only come close to that text (`Db::close_song_heads`).
+    pub(super) close: bool,
+    /// The lyric line each was found by, by song id, read as its row first draws (`listed_line`).
+    lines: HashMap<i64, Option<SharedString>>,
 }
 
 /// The songs shown on one local day (days after 1970-01-01), and those not written yet.
@@ -72,7 +85,7 @@ impl ShownToday {
 }
 
 pub(super) struct SongEditor {
-    original: Song,
+    pub(super) original: Song,
     title: Entity<InputState>,
     author: Entity<InputState>,
     copyright: Entity<InputState>,
@@ -91,6 +104,7 @@ pub(super) struct SongEditor {
     notes: Entity<TextareaState>,
     /// None = the `max_lines` setting.
     max_lines: Option<u32>,
+    pub(super) track_id: Option<i64>,
     /// Every order by name: Default (the song's `arrangement`) first, then the named ones. The
     /// Order field holds the text of `order_ix`; the others wait here (see `arrangements.rs`).
     pub(super) orders: Vec<(String, String)>,
@@ -161,6 +175,7 @@ impl SongEditor {
             alt_title: text(&self.alt_title),
             notes: self.notes.read(cx).value().to_string(),
             max_lines: self.max_lines,
+            track_id: self.track_id,
             arrangements: orders,
             translation: self.translation.read(cx).value().to_string(),
         }
@@ -177,15 +192,24 @@ impl Operator {
     ) {
         match event {
             // The list keeps the last answer until the new one lands (`find_songs`).
-            InputEvent::Change => self.find_songs(false, cx),
-            // Enter: take the highlighted (or first) song and get ready to go live.
+            InputEvent::Change => {
+                let text = self.song_search.read(cx).value();
+                if text != self.song_list.text {
+                    self.song_list.typed = !text.trim().is_empty();
+                    self.song_list.text = text;
+                    self.find_songs(false, cx);
+                }
+            }
+            // Enter: take the first song found, or the one chosen since typing, and get ready to go live.
             InputEvent::PressEnter { .. } => {
                 self.finish_song_search(cx);
-                let song = self.song.clone().or_else(|| self.full_song(self.songs.first()?.id));
-                if let Some(song) = song {
-                    self.select_song(song, window, cx);
-                    self.cue = (!self.slides.is_empty()).then_some(0);
-                    window.focus(&self.focus, cx);
+                let loaded = self.song.clone().filter(|_| !self.song_list.typed);
+                if let Some(song) = loaded.or_else(|| self.full_song(self.songs.first()?.id)) {
+                    let line = self.listed_line(song.id);
+                    self.unless_unsaved(window, cx, move |this, window, cx| {
+                        this.song_list.typed = false;
+                        this.cue_song(song, line, window, cx);
+                    });
                 }
             }
             _ => {}
@@ -210,7 +234,7 @@ impl Operator {
     /// list shows the answer when it lands and keeps the last one until then.
     fn find_songs(&mut self, now: bool, cx: &mut Context<Self>) {
         let query = self.song_search.read(cx).value().to_string();
-        let search = move |db: &Db| db.search_song_heads(&query, usize::MAX);
+        let search = move |db: &Db| db.find_songs(&query, usize::MAX).map(|(songs, close)| (songs, close, query));
         self.song_list.search = self.search_library(now, search, |this, found, cx| {
             this.song_list.search = None;
             this.show_songs(found, cx);
@@ -224,15 +248,18 @@ impl Operator {
         }
     }
 
-    /// Lists the songs `found` that have every chosen tag. The song list changes, and the centre when the list is
+    /// Lists the songs `found` (whether they only come close, the text they were found by) that have every chosen tag.
+    /// The song list changes, and the centre when the list is
     /// or was empty: its welcome needs an empty list and search.
-    fn show_songs(&mut self, found: anyhow::Result<Vec<SongHead>>, cx: &mut Context<Self>) {
+    fn show_songs(&mut self, found: anyhow::Result<(Vec<SongHead>, bool, String)>, cx: &mut Context<Self>) {
         let was_empty = self.songs.is_empty();
         // A failing search keeps the old list; errors surface on the next action that has a window.
-        if let Ok(mut songs) = found.inspect_err(|e| log::error!("song search: {e:#}")) {
+        if let Ok((mut songs, close, found_by)) = found.inspect_err(|e| log::error!("song search: {e:#}")) {
             let filter = &self.song_list.filter;
             songs.retain(|s| filter.iter().all(|f| s.tag_list().any(|t| same_tag(t, f))));
             self.songs = songs;
+            (self.song_list.close, self.song_list.found_by) = (close, found_by);
+            self.song_list.lines.clear();
         }
         self.reset_song_rows();
         let center = was_empty || self.songs.is_empty();
@@ -349,6 +376,32 @@ impl Operator {
         self.songs.iter().find(|s| s.id == id)
     }
 
+    /// The lyric line listed song `id` was found by; None when its title or another field has what was typed.
+    fn listed_line(&mut self, id: i64) -> Option<SharedString> {
+        if let Some(line) = self.song_list.lines.get(&id) {
+            return line.clone();
+        }
+        let line = self.found_line(self.listed_song(id)?, &self.song_list.found_by, self.song_list.close);
+        self.song_list.lines.insert(id, line.clone());
+        line
+    }
+
+    /// The lyric line the search for `query` found `song` by, if its lyrics did (`close`: only nearly).
+    pub(super) fn found_line(&self, song: &SongHead, query: &str, close: bool) -> Option<SharedString> {
+        if !song.in_lyrics {
+            return None;
+        }
+        let song = self.db.bare_songs(&[song.id]).inspect_err(|e| log::error!("{e:#}")).ok()?.pop()?;
+        find::matching_line(&song, query, close).map(SharedString::from)
+    }
+
+    /// What a song row's tooltip shows: the song's title, which the row may cut short, and its first lines.
+    fn first_lines(&self, id: i64) -> Vec<SharedString> {
+        let Some(song) = self.full_song(id) else { return vec![] };
+        let lines = find::first_lines(&song.lyrics, TOOLTIP_LINES);
+        std::iter::once(song.title).chain(lines).map(SharedString::from).collect()
+    }
+
     /// The whole song `id`, read when it is loaded or edited; None when it is gone.
     pub(super) fn full_song(&self, id: i64) -> Option<Song> {
         self.db.song(id).inspect_err(|e| log::error!("{e:#}")).ok().flatten()
@@ -360,34 +413,32 @@ impl Operator {
         if self.songs.is_empty() {
             return;
         }
-        let current = self.song.as_ref().and_then(|s| self.songs.iter().position(|x| x.id == s.id));
+        // After typing, the first press takes the first result, wherever the loaded song is in the list.
+        let chosen = self.song.as_ref().filter(|_| !self.song_list.typed);
+        let current = chosen.and_then(|s| self.songs.iter().position(|x| x.id == s.id));
         let ix = match current {
             Some(ix) => (ix as isize + delta).clamp(0, self.songs.len() as isize - 1) as usize,
             None => 0,
         };
         self.song_rows.scroll_to_reveal_item(ix);
-        if let Some(song) = self.full_song(self.songs[ix].id) {
-            self.select_song(song, window, cx);
-        }
+        self.select_song(self.songs[ix].id, window, cx);
     }
 
-    /// Loads a song into the slide list (never changes the output).
-    pub(super) fn select_song(&mut self, song: Song, window: &mut Window, cx: &mut Context<Self>) {
+    /// Loads listed song `id` into the slide list (never changes the output), the slide with the line it was found by
+    /// cued.
+    fn select_song(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(song) = self.full_song(id) else { return };
+        let line = self.listed_line(id);
         self.unless_unsaved(window, cx, move |this, _, cx| {
             this.editor = None;
+            this.song_list.typed = false;
             this.load_song(song.clone(), cx);
+            this.cue = line.as_ref().and_then(|line| slide_with(&this.slides, line));
         });
     }
 
     pub(super) fn load_song(&mut self, song: Song, cx: &mut Context<Self>) {
-        self.song = Some(song);
-        // Loading from the service sets it again afterwards.
-        self.song_item = None;
-        self.chapter = None;
-        self.custom = None;
-        self.build_slides(cx);
-        self.reset_position();
-        cx.notify();
+        self.load(Loaded { song: Some(song), ..Loaded::default() }, cx);
     }
 
     /// The loaded song's slides, copyright line and theme.
@@ -395,12 +446,10 @@ impl Operator {
         // A song loaded from the service follows its item's arrangement, theme and lines per slide.
         let presented = self.song_item.as_ref().map(|item| item.present(song.clone()));
         let song = presented.as_ref().unwrap_or(song);
-        self.slides = song_slides(song, prefs.max_lines);
-        self.group = self.slides.iter().map(|s| s.text.clone()).collect();
-        self.footer = copyright_line(song, &prefs.ccli_licence).into();
         self.item_title = song.title.clone().into();
         self.item_subtitle = song.author.clone().into();
-        self.theme = theme::pick(&prefs.themes, &[song.theme_id, prefs.song_theme]);
+        let Built { slides, group, footer, theme } = built(song, prefs);
+        (self.slides, self.group, self.footer, self.theme) = (slides, group, footer, theme);
     }
 
     /// After Settings merged duplicate songs ([crate::library::MergedSongs]): nothing here points at
@@ -422,6 +471,7 @@ impl Operator {
         {
             *song_id = id;
         }
+        self.places.songs_merged(&merged);
         if let Some(ed) = &mut self.editor
             && kept(ed.original.id).is_some()
         {
@@ -435,7 +485,38 @@ impl Operator {
         true
     }
 
+    /// After an import gave songs new words, or Settings an older version back ([crate::library::ChangedSongs]): the
+    /// loaded one is read again, and what is on screen waits for the next slide. An editor with the old words closes, or
+    /// with unsaved edits saves as a new song, so neither they nor the new words are lost. True when songs were changed.
+    pub(super) fn follow_changed_songs(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let changed = std::mem::take(&mut cx.default_global::<crate::library::ChangedSongs>().0);
+        if changed.is_empty() {
+            return false;
+        }
+        let loaded = self.song.as_ref().map(|s| s.id).filter(|id| changed.contains(id));
+        if let Some(song) = loaded.and_then(|id| self.full_song(id)) {
+            self.song = Some(song);
+        }
+        self.live_waits |= self.song_on_screen().is_some_and(|id| changed.contains(&id));
+        if let Some(ed) = self.editor.as_mut().filter(|ed| changed.contains(&ed.original.id)) {
+            if ed.value(cx) == ed.original {
+                self.editor = None;
+            } else {
+                ed.original.id = 0;
+                let message = t!("\"%{name}\" got other words while you were editing it. Saving adds your version as a second song.",
+                    name = ed.original.title);
+                window.push_notification(Notification::warning(message).autohide(false), cx);
+            }
+        }
+        true
+    }
+
     pub(super) fn edit_song(&mut self, song: Song, window: &mut Window, cx: &mut Context<Self>) {
+        self.edit_song_at(song, 0, window, cx);
+    }
+
+    /// `edit_song` with the cursor on line `line` of the lyrics.
+    pub(super) fn edit_song_at(&mut self, song: Song, line: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.unless_unsaved(window, cx, move |this, window, cx| {
             let input = |value: &str, placeholder: &'static str, window: &mut Window, cx: &mut Context<Self>| {
                 let value = value.to_string();
@@ -478,6 +559,7 @@ impl Operator {
                         .default_value(notes)
                 }),
                 max_lines: song.max_lines,
+                track_id: song.track_id,
                 orders: std::iter::once(("Default".to_string(), song.arrangement.clone()))
                     .chain(song.arrangements.iter().cloned())
                     .collect(),
@@ -497,29 +579,36 @@ impl Operator {
             if song.id == 0 {
                 editor.title.update(cx, |s, cx| s.focus(window, cx));
             } else {
-                editor.lyrics.update(cx, |s, cx| s.focus(window, cx));
+                editor.lyrics.update(cx, |s, cx| s.set_cursor_position(Position::new(line as u32, 0), window, cx));
             }
             this.editor = Some(editor);
             cx.notify();
         });
     }
 
+    /// Saves the editor's song without taking over the next press. The loaded one is rebuilt in place, so corrected
+    /// words on screen change at once (when unlocked, if the output is locked), also behind another item loaded since.
+    /// A new song is loaded; another saved one only while nothing is on screen.
     pub(super) fn save_song(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(editor) = &self.editor else { return };
         let song = editor.value(cx);
         let Some(id) = self.report(self.db.save_song(&song), window, cx) else { return };
-        // A song loaded from the service stays that service item.
-        let item = self.loaded_item.filter(|_| self.song.as_ref().is_some_and(|s| s.id == id));
-        let song_item = self.song_item.clone().filter(|_| item.is_some());
+        let new = song.id == 0;
+        let song = Song { id, title: song.title.trim().into(), ..song };
         self.editor = None;
         self.reload_songs(cx);
         self.refresh_service(window, cx);
-        self.load_song(Song { id, title: song.title.trim().into(), ..song }, cx);
-        self.loaded_item = item;
-        // Still that service item, in its choices.
-        if song_item.is_some() {
-            self.song_item = song_item;
-            self.build_slides(cx);
+        // Corrected words on screen don't wait, whatever else does.
+        if self.song_on_screen() == Some(id) {
+            self.live_waits = false;
+        }
+        if self.song.as_ref().is_some_and(|s| s.id == id) {
+            self.song = Some(song);
+            self.restyle(cx);
+        } else if !new && self.on_screen() {
+            self.restyle(cx);
+        } else {
+            self.load_song(song, cx);
         }
         window.focus(&self.focus, cx);
     }
@@ -607,39 +696,134 @@ impl Operator {
         });
     }
 
-    /// Delete… in the editor and on a song row: asks, then removes song `id` from the library.
+    /// Delete… in the editor and on a song row: asks, then removes song `id` from the library, with Undo.
     fn confirm_delete(&mut self, id: i64, title: String, window: &mut Window, cx: &mut Context<Self>) {
         let this = cx.entity().downgrade();
+        let mut about = t!("You can restore it for 30 days in Settings → Library → Recently deleted.").into_owned();
+        if self.editor.as_ref().is_some_and(|ed| ed.original.id == id) && self.draft(cx).is_some() {
+            about = format!("{about} {}", t!("Your unsaved changes to it will be lost."));
+        }
         window.open_alert_dialog(cx, move |alert, _, _| {
             let this = this.clone();
             let title = title.clone();
             alert
                 .confirm()
                 .title(t!("Delete \"%{name}\"?", name = title))
-                .description(t!("The song is removed from the library. This can't be undone."))
+                .description(about.clone())
                 .ok_text(t!("Delete"))
                 .ok_variant(ButtonVariant::Danger)
                 .on_ok(move |_, window, cx| {
                     _ = this.update(cx, |this, cx| {
-                        if this.report(this.db.delete_song(id), window, cx).is_some() {
+                        if let Some(row) = this.report(this.db.delete_song(id), window, cx) {
                             if this.editor.as_ref().is_some_and(|ed| ed.original.id == id) {
                                 this.editor = None;
                             }
-                            if this.song.as_ref().is_some_and(|s| s.id == id) {
-                                this.song = None;
-                                this.item_title = "".into();
-                                this.item_subtitle = "".into();
-                                this.slides.clear();
-                                this.reset_position();
-                            }
+                            this.unload_song(id, cx);
                             this.reload_songs(cx);
                             this.refresh_service(window, cx);
-                            window.push_notification(t!("Deleted \"%{name}\"", name = title).into_owned(), cx);
+                            let note = Notification::info(t!("Deleted \"%{name}\"", name = title));
+                            // None: it was gone already.
+                            let note = match row {
+                                Some(row) => note.action(move |_, _, cx| {
+                                    Button::new("undo").small().label(t!("Undo")).on_click(cx.listener(move |note, _, window, cx| {
+                                        settings::restore_song(row, window, cx);
+                                        note.dismiss(window, cx);
+                                    }))
+                                }),
+                                None => note,
+                            };
+                            // An action keeps a notification up until closed; this one goes like the others.
+                            window.push_notification(note.autohide(true), cx);
                         }
                     });
                     true
                 })
         });
+    }
+
+    /// Gives songs `ids` the theme `theme` (None = the default song theme), the loaded one included: only the theme is
+    /// written, never the loaded copy of the song, whose words may have changed in the library since. False when it
+    /// failed.
+    pub(super) fn set_song_themes(
+        &mut self,
+        ids: &[i64],
+        theme: Option<i64>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.report(self.db.set_song_themes(ids, theme), window, cx).is_none() {
+            return false;
+        }
+        if let Some(song) = self.song.as_mut().filter(|s| ids.contains(&s.id)) {
+            song.theme_id = theme;
+        }
+        // An open editor would save the old theme back, unless another was picked in it.
+        if let Some(ed) = self.editor.as_mut().filter(|ed| ids.contains(&ed.original.id)) {
+            if ed.theme_id == ed.original.theme_id {
+                ed.theme_id = theme;
+            }
+            ed.original.theme_id = theme;
+        }
+        self.reload_songs(cx);
+        self.restyle(cx);
+        true
+    }
+
+    /// *Theme for all … listed songs* on a song row: asks, then gives `ids`, the songs listed when the menu opened,
+    /// the theme `theme` (None = the default song theme).
+    fn confirm_song_themes(&mut self, ids: Rc<[i64]>, theme: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((_, name)) = song_theme_choices(self.prefs.read(cx)).into_iter().find(|c| c.0 == theme) else { return };
+        let this = cx.entity().downgrade();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let (this, ids) = (this.clone(), ids.clone());
+            alert
+                .confirm()
+                .title(t!("Change the theme of %{count} songs?", count = ids.len()))
+                .description(t!("They will use \"%{theme}\" instead of the theme each has now. A song on the screen \
+                    changes at once. This can't be undone.", theme = name))
+                .ok_text(t!("Change theme"))
+                .cancel_text(t!("Cancel"))
+                .on_ok(move |_, window, cx| {
+                    _ = this.update(cx, |this, cx| {
+                        if this.set_song_themes(&ids, theme, window, cx) {
+                            let done = t!("Changed the theme of %{count} songs", count = ids.len());
+                            window.push_notification(Notification::success(done), cx);
+                        }
+                    });
+                    true
+                })
+        });
+    }
+
+    /// The songs listed now, for what a row's menu does to all of them.
+    fn listed_ids(&self) -> Rc<[i64]> {
+        self.songs.iter().map(|s| s.id).collect()
+    }
+
+    /// `song_themes/<theme>` from the QA channel: *Theme for all … listed songs* with the theme of that name, or the
+    /// default song theme for none.
+    pub fn qa_song_themes(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let theme = self.prefs.read(cx).themes.iter().find(|t| t.name == name).map(|t| t.id);
+        if theme.is_some() || name.is_empty() {
+            self.confirm_song_themes(self.listed_ids(), theme, window, cx);
+        }
+    }
+
+    /// `delete_song/<title>` from the QA channel: a row's Delete… for the listed song of that title.
+    pub fn qa_delete_song(&mut self, title: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((id, title)) = self.songs.iter().find(|s| s.title == title).map(|s| (s.id, s.title.clone())) {
+            self.confirm_delete(id, title, window, cx);
+        }
+    }
+
+    /// The title, maybe empty, of the song, custom slide or countdown being edited while its edits aren't saved.
+    pub(super) fn draft(&self, cx: &App) -> Option<String> {
+        if let Some(e) = self.item_editor.as_ref().filter(|e| e.dirty(cx)) {
+            return Some(e.title(cx));
+        }
+        let editor = self.editor.as_ref()?;
+        let song = editor.value(cx);
+        (song != editor.original).then_some(song.title)
     }
 
     /// Runs `then` now, or after the operator agrees to throw away unsaved editor changes. A
@@ -650,12 +834,10 @@ impl Operator {
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) {
-        let dirty = self.editor.as_ref().is_some_and(|e| e.value(cx) != e.original)
-            || self.item_editor.as_ref().is_some_and(|e| e.dirty(cx));
-        if !dirty {
+        let Some(title) = self.draft(cx) else {
             self.item_editor = None;
             return then(self, window, cx);
-        }
+        };
         // A phone's command waits for the operator's answer here (`Refusal::Waiting`), and never opens a second
         // prompt over one already up.
         if let Some(waiting) = self.remote.asking.as_mut() {
@@ -664,9 +846,9 @@ impl Operator {
                 return;
             }
         }
-        let (title, what) = match &self.item_editor {
-            Some(e) => (e.title(cx), tk!("Discard changes to this slide?")),
-            None => (self.editor.as_ref().map(|e| e.value(cx).title).unwrap_or_default(), tk!("Discard changes to this song?")),
+        let what = match &self.item_editor {
+            Some(_) => tk!("Discard changes to this slide?"),
+            None => tk!("Discard changes to this song?"),
         };
         let then = Rc::new(Cell::new(Some(then)));
         let this = cx.entity().downgrade();
@@ -738,6 +920,17 @@ impl Operator {
                     ),
             )
             .children(tag_chips)
+            .when(self.song_list.close && !self.songs.is_empty(), |d| {
+                d.child(
+                    div()
+                        .px_4()
+                        .pt_2()
+                        .text_xs()
+                        .font_medium()
+                        .text_color(theme.muted_foreground)
+                        .child(t!("Closest matches")),
+                )
+            })
             .child(if self.songs.is_empty() {
                 // The empty states: no songs yet, or none matching.
                 v_flex()
@@ -804,17 +997,22 @@ impl Operator {
 
     /// Row `ix` of the song list.
     fn render_song_row(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
-        let Some(song) = self.songs.get(ix) else { return div().into_any_element() };
         // Rows hold the id alone: a click or menu item looks the song up in the list.
-        let id = song.id;
+        let Some(id) = self.songs.get(ix).map(|song| song.id) else { return div().into_any_element() };
+        let line = self.listed_line(id);
+        let song = &self.songs[ix];
         let is_selected = self.song.as_ref().is_some_and(|s| s.id == id);
+        let key = ("song", id as u64);
+        let dots = self.has_dots(key, is_selected);
         let shown = self.song_list.last_shown.get(&id).cloned();
         let entity = cx.entity().downgrade();
+        let operator = entity.clone();
         let theme = cx.theme();
+        let one_line = line.is_none() && song.author.is_empty() && shown.is_none();
         // Add to service adds it without loading it.
-        let menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
+        let menu = move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| {
             let (e1, e2, e3) = (entity.clone(), entity.clone(), entity.clone());
-            menu.item(PopupMenuItem::new(t!("Add to service")).on_click(move |_, window, cx| {
+            let menu = menu.item(PopupMenuItem::new(t!("Add to service")).on_click(move |_, window, cx| {
                 _ = e1.update(cx, |this, cx| {
                     if let Some(s) = this.listed_song(id) {
                         this.add_to_service(Item::song(id, s.title.clone()), window, cx);
@@ -835,16 +1033,18 @@ impl Operator {
                         this.confirm_delete(id, s.title.clone(), window, cx);
                     }
                 });
-            }))
+            }));
+            listed_theme_menu(&entity, menu, window, cx)
         };
         // A list item is laid out on its own, not stretched like a child of a column: as wide as the list.
-        list_row(v_flex().id(("song", id as u64)).w_full(), is_selected, cx)
+        let row = list_row(v_flex().id(key).w_full(), is_selected, cx)
             .role(Role::Button)
             .aria_label(song.title.clone())
             .aria_selected(is_selected)
             .child(
                 h_flex()
                     .gap_2()
+                    .when(dots && one_line, |d| d.pr(row_menu::ROOM))
                     .child(div().flex_1().min_w_0().text_sm().truncate().child(song.title.clone()))
                     .when(!song.key.is_empty(), |d| {
                         d.child(
@@ -857,23 +1057,32 @@ impl Operator {
                         )
                     }),
             )
-            .when(!song.author.is_empty() || shown.is_some(), |d| {
-                d.child(
-                    h_flex()
-                        .gap_2()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(div().flex_1().min_w_0().truncate().child(song.author.clone()))
-                        .children(shown.map(|day| div().flex_none().child(day))),
-                )
-            })
-            .on_click(cx.listener(move |this, _, window, cx| {
-                if let Some(s) = this.full_song(id) {
-                    this.select_song(s, window, cx);
+            // One line, whichever it is: a taller row needs `SONG_ROW_H` raised.
+            .map(|d| {
+                let second = h_flex().gap_2().text_xs().text_color(theme.muted_foreground).when(dots, |d| d.pr(row_menu::ROOM));
+                let text = div().flex_1().min_w_0().truncate();
+                match line {
+                    Some(line) => d.child(second.child(text.child(line))),
+                    None if one_line => d,
+                    None => d.child(
+                        second
+                            .child(text.child(song.author.clone()))
+                            .children(shown.map(|day| div().flex_none().child(day))),
+                    ),
                 }
-            }))
-            .context_menu(menu)
-            .into_any_element()
+            })
+            // Its first lines, read when the pointer rests on the row.
+            .tooltip(move |window, cx| {
+                let lines = operator.upgrade().map_or(vec![], |operator| operator.read(cx).first_lines(id));
+                Tooltip::element(move |_, _| {
+                    let line = |(ix, line): (usize, &SharedString)| div().when(ix == 0, |d| d.font_medium()).child(line.clone());
+                    v_flex().max_w(px(360.)).children(lines.iter().enumerate().map(line))
+                })
+                .build(window, cx)
+            })
+            .on_click(cx.listener(move |this, _, window, cx| this.select_song(id, window, cx)));
+        let at: fn(Div) -> Div = if one_line { Styled::bottom_1 } else { Styled::bottom_0p5 };
+        self.with_menu(row, key, is_selected, at, menu, cx)
     }
 
     /// One chip per tag; songs must have every chosen tag.
@@ -974,7 +1183,7 @@ impl Operator {
                 let live = Live {
                     text: s.text.clone(),
                     footer: if ix == 0 { footer.clone() } else { "".into() },
-                    footer_room: !footer.is_empty(),
+                    item_footer: footer.clone(),
                     group: group.clone(),
                     theme: slide_theme.clone(),
                     ..Live::default()
@@ -1030,6 +1239,33 @@ impl Operator {
                         });
                     }))
                 })
+            });
+
+        let tracks = self.audio_files();
+        let track = tracks.iter().find(|(id, _)| song.track_id == Some(*id));
+        let entity = cx.entity().downgrade();
+        let track_select = Button::new("song-track")
+            .outline()
+            .w_full()
+            .dropdown_caret(true)
+            .label(track.map_or(t!("None").into(), |(_, name)| name.clone()))
+            .dropdown_menu(move |menu, _, _| {
+                let choose = |menu: PopupMenu, id: Option<i64>, name: SharedString| {
+                    let entity = entity.clone();
+                    menu.item(PopupMenuItem::new(name).checked(song.track_id == id).on_click(move |_, _, cx| {
+                        _ = entity.update(cx, |this, cx| {
+                            if let Some(ed) = &mut this.editor {
+                                ed.track_id = id;
+                            }
+                            cx.notify();
+                        });
+                    }))
+                };
+                let menu = choose(menu.max_h(px(320.)).scrollable(true), None, t!("None").into());
+                if tracks.is_empty() {
+                    return menu.item(PopupMenuItem::new(t!("Add audio files in the Media tab first")).disabled(true));
+                }
+                tracks.iter().fold(menu, |menu, (id, name)| choose(menu, Some(*id), name.clone()))
             });
 
         let order_picker = self.render_order_picker(cx);
@@ -1227,7 +1463,8 @@ impl Operator {
                         .child(pair(
                             labeled(tk!("Theme"), theme_select.into_any_element()),
                             labeled(tk!("Lines per slide"), lines_select.into_any_element()),
-                        )),
+                        ))
+                        .child(labeled(tk!("Backing track (starts with the song's first slide)"), track_select.into_any_element())),
                 )
                 .child(
                     v_flex()
@@ -1370,18 +1607,49 @@ pub(super) fn song_slides(song: &Song, max_lines: usize) -> Vec<SlideItem> {
         .collect()
 }
 
+/// The first of `slides` with this lyric line, as `Operator::found_line` gives it; None when the song's order leaves
+/// that line out.
+pub(super) fn slide_with(slides: &[SlideItem], line: &str) -> Option<usize> {
+    slides.iter().position(|s| crate::output::plain_text(&s.text).lines().any(|l| l.trim() == line))
+}
+
+/// `song` (as its service item presents it) built for the output.
+pub(super) fn built(song: &Song, prefs: &Prefs) -> Built {
+    let slides = song_slides(song, prefs.max_lines);
+    Built {
+        group: slides.iter().map(|s| s.text.clone()).collect(),
+        slides,
+        footer: copyright_line(song, &prefs.ccli_licence).into(),
+        theme: theme::pick(&prefs.themes, &[song.theme_id, prefs.song_theme]),
+    }
+}
+
+/// "Public domain" as a copyright field says it in the app's languages.
+const PUBLIC_DOMAIN: [&str; 5] = ["public domain", "dominio público", "domínio público", "퍼블릭 도메인", "domain publik"];
+
 /// CCLI asks for title, writers, copyright and the church's licence number at least once.
 pub(super) fn copyright_line(song: &Song, licence: &str) -> String {
-    if song.copyright.trim().is_empty() && song.ccli.trim().is_empty() {
+    let copyright = song.copyright.trim();
+    if copyright.is_empty() && song.ccli.trim().is_empty() {
         return String::new();
     }
-    let copyright = (!song.copyright.trim().is_empty()).then(|| format!("© {}", song.copyright.trim()));
+    let unsigned = copyright.trim_start_matches(['©', ' ']);
+    let said = unsigned.to_lowercase();
+    // Where the field says "public domain", if it does: first, or beside an owner of the music alone.
+    let copyright = match PUBLIC_DOMAIN.iter().find_map(|words| said.find(words)) {
+        Some(0) => unsigned.to_string(),
+        None if !copyright.is_empty() && !copyright.contains('©') => format!("© {copyright}"),
+        _ => copyright.to_string(),
+    };
     // Licensing wants "CCLI" and the numbers as they are: translations keep both.
     let ccli = (!song.ccli.trim().is_empty()).then(|| t!("CCLI Song # %{number}", number = song.ccli.trim()).into_owned());
-    let licence = (!licence.is_empty()).then(|| t!("CCLI Licence # %{number}", number = licence).into_owned());
-    [Some(song.title.trim().to_string()), Some(song.author.trim().to_string()), copyright, ccli, licence]
+    // CCLI's are numbers; another licence ("OneLicense A-701234") names itself.
+    let licence = match licence.chars().any(char::is_alphabetic) {
+        false if !licence.is_empty() => t!("CCLI Licence # %{number}", number = licence).into_owned(),
+        _ => licence.to_string(),
+    };
+    [song.title.trim().to_string(), song.author.trim().to_string(), copyright, ccli.unwrap_or_default(), licence]
         .into_iter()
-        .flatten()
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
         .join(" · ")
@@ -1393,7 +1661,7 @@ fn same_tag(a: &str, b: &str) -> bool {
 }
 
 /// "No limit", "1 line", "4 lines".
-pub(super) fn lines_label(n: u32) -> String {
+pub(crate) fn lines_label(n: u32) -> String {
     match n {
         0 => t!("No limit").into(),
         1 => t!("1 line").into(),
@@ -1401,18 +1669,75 @@ pub(super) fn lines_label(n: u32) -> String {
     }
 }
 
+/// What a song's theme can be: the default song theme (None), then every theme, each as a menu names it.
+fn song_theme_choices(prefs: &Prefs) -> Vec<(Option<i64>, SharedString)> {
+    let default = t!("Default (%{theme})", theme = theme::pick(&prefs.themes, &[prefs.song_theme]).name);
+    std::iter::once((None, default.into())).chain(prefs.themes.iter().map(|t| (Some(t.id), t.name.clone().into()))).collect()
+}
+
+/// The song row menu's submenu that gives every listed song one theme; none for a single song, whose own theme menu
+/// does it.
+fn listed_theme_menu(
+    operator: &WeakEntity<Operator>,
+    menu: PopupMenu,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    let Some((ids, choices)) = operator.upgrade().map(|op| {
+        let op = op.read(cx);
+        (op.listed_ids(), song_theme_choices(op.prefs.read(cx)))
+    }) else {
+        return menu;
+    };
+    if ids.len() < 2 {
+        return menu;
+    }
+    let (operator, label) = (operator.clone(), t!("Theme for all %{count} listed songs", count = ids.len()));
+    menu.separator().submenu(label, window, cx, move |menu, _, _| {
+        choices.iter().fold(menu, |menu, (theme, name)| {
+            let (operator, ids, theme) = (operator.clone(), ids.clone(), *theme);
+            menu.item(PopupMenuItem::new(name.clone()).on_click(move |_, window, cx| {
+                _ = operator.update(cx, |this, cx| this.confirm_song_themes(ids.clone(), theme, window, cx));
+            }))
+        })
+    })
+}
+
 /// A song list's "Shown 7 Dec 2026" for the day starting at UTC midnight `secs` (as `Db::last_shown` gives it).
 fn shown_label(secs: i64, locale: Option<&str>) -> SharedString {
+    t!("Shown %{day}", day = day_label(secs, locale)).into()
+}
+
+/// The day `secs` (unix seconds at UTC midnight, as `Db::last_shown`) falls on: "7 Dec 2026" in `locale`.
+pub(crate) fn day_label(secs: i64, locale: Option<&str>) -> String {
     // That day's local noon has the same date.
     let noon = super::service::local_noon(secs.div_euclid(86_400));
-    let day = crate::platform::date(noon, crate::platform::DateStyle::Medium, locale);
-    t!("Shown %{day}", day = day).into()
+    crate::platform::date(noon, crate::platform::DateStyle::Medium, locale)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Item, ShownToday, Song, song_slides};
+    use super::{Item, ShownToday, Song, copyright_line, slide_with, song_slides};
     use crate::db::Db;
+
+    #[test]
+    fn the_copyright_line_says_only_what_is_true() {
+        let line = |copyright: &str, licence| {
+            copyright_line(&Song { title: "Joy".into(), copyright: copyright.into(), ..Song::default() }, licence)
+        };
+        assert_eq!(line("2004 Someone", "12345"), "Joy · © 2004 Someone · CCLI Licence # 12345");
+        // Nobody owns a song in the public domain, however its field says so.
+        assert_eq!(line("Public Domain", ""), "Joy · Public Domain");
+        assert_eq!(line(" © Public domain ", ""), "Joy · Public domain");
+        assert_eq!(line("Dominio público", ""), "Joy · Dominio público");
+        // One sign is enough, and an owner of the music alone keeps theirs.
+        assert_eq!(line("© 2004 Someone", ""), "Joy · © 2004 Someone");
+        for own in ["Words: public domain. Music © 2004 Someone", "© 2004 Someone (words: public domain)", "Words: Public Domain"] {
+            assert_eq!(line(own, ""), format!("Joy · {own}"));
+        }
+        // Another licence than CCLI's names itself.
+        assert_eq!(line("2004 Someone", "OneLicense A-701234"), "Joy · © 2004 Someone · OneLicense A-701234");
+    }
 
     #[test]
     fn a_song_is_recorded_once_a_day() -> anyhow::Result<()> {
@@ -1472,6 +1797,21 @@ mod tests {
         assert_eq!(slides(None, Some(0), 1), ["a\nb", "c\nd"]);
         // A name the song no longer has: its default order.
         assert_eq!(slides(Some("Gone"), None, 4), ["a\nb", "c\nd"]);
+    }
+
+    #[test]
+    fn a_found_line_is_on_its_first_slide() {
+        let song = Song {
+            lyrics: "[V1]\n[G]one [C]two\nthree\n[C]\nglo[D]ry\n[V2]\nfour\n[B]\nleft out".into(),
+            translation: "[V1]\nuno dos\n[V2]\ncuatro".into(),
+            arrangement: "V1 C V2 C".into(),
+            ..Song::default()
+        };
+        let slides = song_slides(&song, 1);
+        let on = |query: &str| slide_with(&slides, &crate::find::matching_line(&song, query, false).unwrap());
+        // The slides: one two / uno dos, three, glory, four / cuatro, glory.
+        assert_eq!((slides.len(), on("two"), on("three"), on("glory")), (5, Some(0), Some(1), Some(2)));
+        assert_eq!((on("dos"), on("cuatro"), on("left")), (Some(0), Some(3), None));
     }
 
     #[test]

@@ -174,6 +174,26 @@ impl Default for Theme {
     }
 }
 
+impl Theme {
+    /// A start for a theme people with low vision or dyslexia read more easily: large bold upright text in the plain
+    /// system font, from the left so every row starts in one place, with room between rows, white on a dark blue
+    /// that glares less than black.
+    pub fn easy_to_read() -> Self {
+        Self {
+            max_text_size: 12.0,
+            line_spacing: 1.3,
+            align: HAlign::Left,
+            margin_x: 5.0,
+            shadow: None,
+            caption_color: 0xffffff,
+            caption_size: 6.0,
+            background: Background::Color(0x101820),
+            secondary_italic: false,
+            ..Self::default()
+        }
+    }
+}
+
 impl Default for Shadow {
     fn default() -> Self {
         Self { color: 0x000000, opacity: 0.8, offset: 0.2, blur: 0.0 }
@@ -213,7 +233,7 @@ pub fn pick(themes: &[Arc<Theme>], choices: &[Option<i64>]) -> Arc<Theme> {
 
 #[cfg(test)]
 mod tests {
-    use super::{CaptionPosition, HAlign, Theme, TransitionStyle, pick};
+    use super::{Background, CaptionPosition, HAlign, Theme, TransitionStyle, pick};
     use std::sync::Arc;
 
     #[test]
@@ -223,6 +243,25 @@ mod tests {
         assert_eq!((old.caption_position, old.caption_align), (CaptionPosition::BelowText, None));
         let t = Theme { caption_position: CaptionPosition::Top, caption_align: Some(HAlign::Right), ..Theme::default() };
         assert_eq!(serde_json::from_str::<Theme>(&serde_json::to_string(&t).unwrap()).unwrap(), t);
+    }
+
+    #[test]
+    fn easy_to_read_has_strong_contrast_and_no_italics() {
+        let t = Theme::easy_to_read();
+        assert!(t.bold && !t.italic && !t.secondary_italic && t.font_family.is_empty());
+        assert!(t.max_text_size > Theme::default().max_text_size);
+        let Background::Color(back) = t.background else { panic!("a picture behind the text") };
+        // WCAG's contrast ratio; 7:1 is its stricter level.
+        let light = |c: u32| {
+            let part = |shift: u32| match (c >> shift & 0xff) as f32 / 255. {
+                v if v <= 0.04045 => v / 12.92,
+                v => ((v + 0.055) / 1.055).powf(2.4),
+            };
+            0.2126 * part(16) + 0.7152 * part(8) + 0.0722 * part(0)
+        };
+        for text in [t.text_color, t.caption_color, t.secondary_color.unwrap_or(t.text_color)] {
+            assert!((light(text) + 0.05) / (light(back) + 0.05) >= 7.0, "{text:06x} on {back:06x}");
+        }
     }
 
     #[test]

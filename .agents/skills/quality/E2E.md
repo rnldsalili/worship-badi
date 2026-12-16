@@ -40,29 +40,39 @@ Every command but the last three takes `--session NAME`, so several apps can run
 | `video` | A looping test clip (needs `ffmpeg`) as the song theme's background; not in `all` |
 | `short_video` | `video` with a half-second clip; not in `all` |
 | `lobby` | Two capture windows in one place: *QA Second* (Full look), then *QA Output* over it with a look that shows no media; not in `all` |
+| `stream` | One output window, *QA Output*, with a look that draws songs in *Lower third* and passages in *Light*, in at most two lines; not in `all` |
 | `grid` | Slides as a grid of thumbnails (`slide_view`); not in `all` |
 | `long_slides` | No limit on a song slide's lines (`max_lines` 0; else 4); not in `all` |
 | `logo` | A logo theme, so `logo` has something to show |
 | `overlay` | A corner overlay image, so `overlay` has something to show |
+| `old_library` | The library as the version before left it (schema 2), with one song and a media file; not in `all` |
 | `remote` | The phone and screen server on (port automatic) with the PIN *123456*; not in `all`, as it listens on the network |
+| `words` | With `remote`: the switch for the words on people's phones is on; not in `all` |
 
 ## State worth knowing
 
-`live_ix` and `text` (the live slide; the audience sees it unless `black`, `cleared`, `logo` or `test_pattern` says otherwise), `cue_ix` (what `next` shows first), `item_title`/`item`/`slides` (the loaded item), `live_item`, `caption` (a passage's reference), `second_text`, `black`, `cleared`, `locked`, `message`, `media`, `tab`, `outputs_open`, `stage_open`, `settings_open`, `key_window`, `bad`/`last_bad`. The whole table: [src/qa.rs](../../../src/qa.rs). `send` hides `seq` and the counters (`output_renders`, `transition_*`, `renders`, `key_*`); `state` shows them. `quiet/<ms>` stops the channel for that long, for a measurement of the idle app; `slow_search/<ms>` holds the song search's answers that long, so a step can act while one runs.
+`live_ix` and `text` (the live slide; the audience sees it unless `black`, `cleared`, `logo` or `test_pattern` says otherwise), `cue_ix` (what `next` shows first), `item_title`/`item`/`slides` (the loaded item), `editor` (the editor open), `live_item`, `caption` (a passage's reference), `second_text`, `black`, `cleared`, `locked`, `message`, `media`, `tab`, `outputs_open`, `stage_open`, `settings_open`, `key_window`, `bad`/`last_bad`. The whole table: [src/qa.rs](../../../src/qa.rs). `send` hides `seq` and the counters (`output_renders`, `transition_*`, `renders`, `key_*`); `state` shows them. `quiet/<ms>` stops the channel for that long, for a measurement of the idle app; `edit/<n>` opens a service item's editor (its pencil): type, then `key/secondary-s`; `lines/<n>/<lines>` is *Lines per slide* in a song item's row menu; `header/<add or restart>` presses that button of the slide header; `stage_menu/<layout or language>/<value>` is that choice in the Stage menu; `service/<name>` opens another service and `second_bible/<name>` picks the second translation; `slow_search/<ms>` holds the song search's answers that long, so a step can act while one runs. `hear/<text>` is what the speech recognizer has heard so far (send the whole grown text each time); `heard` is the Listen tab's queue. `auto_backup` runs the automatic backup check, which a driven app never makes by itself.
 
 ## What has no command
 
 - `key/<keystrokes>` presses keys in the key window: `key/secondary-k` (the palette; `secondary-` is ⌘ or Ctrl), `key/enter`, `key/escape`. Bindings: `bind_keys` in [src/operator/mod.rs](../../../src/operator/mod.rs) and its neighbours.
 - `type/<text>` types into the focused field, or as the slide keys when none is (`type/c` chorus, `type/2` verse 2, `type/.` Black, `type/l` logo).
 - `action/<name>` dispatches a GPUI action: `action/operator::ToggleStage`, `action/settings::ShowSettings`. `app.py actions [TEXT]` lists every name (`actions pattern` finds `operator::ShowTestPattern`). The URL commands (`next`, `clearall`, `overlay`, `song/…`) are `UrlCommand` in [src/command_url.rs](../../../src/command_url.rs).
-- `window/settings` (or `output`, `stage`, `operator`) picks the window the three above go to; it is bad when that window isn't open.
+- `click/<left or right>/<x>/<y>` moves the pointer there and clicks, in points from the key window's top left (a `shot`'s pixels), without touching the computer's own.
+- `window/settings` (or `output`, `stage`, `operator`) picks the window these go to; it is bad when that window isn't open.
+- `delete_song/<title>` opens a song row's *Delete…* question (`key/enter` deletes); `restore_song/<title>` is *Undo* and Settings' *Restore*. `song_themes/<theme>` asks to give every listed song that theme (none named: the default).
+- `check_service` opens *Check service…*; the state's `check` then holds its lines, the room's first.
+- `replace/<row>` is *Replace with…* on that row of the open service, headers counted: `type/` and `key/enter` pick.
+- `add_passages` is *Add to service* in the notice after sermon notes are saved.
+- `usage/<from>/<to>/<all or services>/<absolute path>` saves the song usage report of those days, without its dialog and save panel.
+- `print/<run, lyrics, song, index or guide>/<absolute path>` writes that PDF, without the Print dialog.
 - A dialog is driven by its keys: `key/secondary-j`, `type/the message`, `key/enter` shows an audience message; `message/hide` hides it.
 
 ## Screenshots
 
 State answers "what is live, cued, open"; a picture costs far more tokens. Take one only for what state can't say: layout, a theme's look, whether text fits, what a dialog shows. `shot` needs Screen Recording permission for the terminal or agent app (it says so in one line when missing).
 
-The app does not ask to come forward, so on macOS it starts **behind** your windows and on Windows its windows open **on top of** yours without taking the keyboard; on Linux (Hyprland), GPUI's backend ignores `focus: false` so a new window takes the keyboard anyway. On Windows a covered or unfocused window is still drawn and `shot` shows it as it is, cut to its visible frame. macOS stops drawing a window that another app's window covers: output and stage windows still drew when tried, the operator and Settings windows did not, and `shot` then warns that the picture may be stale. For those, `start --front` (the app comes to the front once, at launch, and takes the keyboard): nothing can bring it forward later. On Windows `--front` brought a debug build forward; Windows refused a release build started from a terminal, which stayed behind it.
+The app does not ask to come forward, so on macOS it starts **behind** your windows and on Windows its windows open **on top of** yours without taking the keyboard; on Linux (Hyprland), GPUI's backend ignores `focus: false` so a new window takes the keyboard anyway. On Windows a covered or unfocused window is still drawn and `shot` shows it as it is, cut to its visible frame. macOS stops drawing a window that another app's window covers: output and stage windows still drew when tried, the operator and Settings windows did not, and `shot` then warns that the picture may be stale. For those, `start --front` (the app comes to the front once, at launch, and takes the keyboard): nothing can bring it forward later. Scenarios and measurements that come to the front take turns across checkouts (`take_turn` in `app.py`, not on Windows): two such apps cover and redraw each other, which fails `video_*` and `cued_unseen`. A branch from before 2026-12-16, or your own clicks, still can. On Windows `--front` brought a debug build forward; Windows refused a release build started from a terminal, which stayed behind it.
 
 ## Read a FAIL line
 
@@ -70,9 +80,9 @@ The app does not ask to come forward, so on macOS it starts **behind** your wind
 
 ## Add a scenario
 
-In [app.py](app.py), beside the other `s_` functions (search `SCENARIOS =`): write `def s_<name>(t: Run)` with a one-line docstring and add it to `SCENARIOS`. A setting or file that must exist before the app starts (an overlay image, a logo theme) is a seed: add it to `SEEDS` as the existing ones are, and to the table above. `t.start('songs,window')` gives a fresh app; `t.do('line', …, wait={…}, field=value, …)` sends, waits and asserts the fields; `t.expect(field=value)` asserts without sending; `t.check(ok, 'what is wrong')` for anything else; `t.expected_log = ['piece of the line']` for an `errors.log` line the scenario causes on purpose (any other new line fails it). Assert after every step, on state only. The runner stops the app and checks exit code 0. Run it alone with `e2e --only <name>`.
+In [app.py](app.py), beside the other `s_` functions (search `SCENARIOS =`): write `def s_<name>(t: Run)` with a one-line docstring; every `s_` function is a scenario. A setting or file that must exist before the app starts (an overlay image, a logo theme) is a seed: add it to `SEEDS` as the existing ones are, and to the table above. `t.start('songs,window')` gives a fresh app; `t.do('line', …, wait={…}, field=value, …)` sends, waits and asserts the fields; `t.expect(field=value)` asserts without sending; `t.check(ok, 'what is wrong')` for anything else; `t.expected_log = ['piece of the line']` for an `errors.log` line the scenario causes on purpose (any other new line fails it). Assert after every step, on state only. The runner stops the app and checks exit code 0. Run it alone with `e2e --only <name>`.
 
-A new URL command needs a scenario: `qa::tests::every_url_command_has_an_e2e_scenario` reads the lines each `t.do(…)` sends (its leading string arguments) in the functions `SCENARIOS` lists, runs them through the channel's parser, and fails until one is that `UrlCommand`; a call with `allow_bad=True` doesn't count. A command the channel can't drive goes in its `UNDRIVEN` list with the reason (`captions`: the microphone and the bundled app), and comes out once a scenario sends it.
+A new URL command needs a scenario: `qa::tests::every_url_command_has_an_e2e_scenario` reads the lines each `t.do(…)` sends (its leading string arguments) in the `s_` functions, runs them through the channel's parser, and fails until one is that `UrlCommand`; a call with `allow_bad=True` doesn't count. A command the channel can't drive goes in its `UNDRIVEN` list with the reason (`captions`: the microphone and the bundled app), and comes out once a scenario sends it.
 
 ## Traps
 
@@ -90,10 +100,10 @@ A new URL command needs a scenario: `qa::tests::every_url_command_has_an_e2e_sce
 
 ## Gaps: what the channel cannot reach or see
 
-- **Clicks and drags.** Adding a song to a service, reordering, right-click menus, the Media and Listen tabs (no key), picking a display, the theme editor, drag and drop. A service comes from a generated `.wbservice` package (`seed_service`); media reaches the output only as a service item.
-- **No state for:** which dialog or the palette is open, a notification's text, how many services or media files exist, the song editor's fields, the cued slide's text, what the stage display shows, video and audio playback.
+- **Drags,** and clicks on what moves: `click/` needs a place in the window (1280×800 at launch), so use it only for what has no key, near the top left. A service comes from a generated `.wbservice` package (`seed_service`); media reaches the output only as a service item, a song's backing track only with a package.
+- **No state for:** which dialog is open (`dialog` says that one is) or the palette, a notification's text, how many services or media files exist, the song editor's fields, the cued slide's text, what the stage display shows, where a video is, what is heard (the volume and the background audio are there).
 - **Pixels.** Nothing asserts on drawing; `output_renders` only says the output drew.
-- **System panels and devices:** file pickers, Print, the Sermon Listener and captions (microphone, bundled app only), a real second display, unplugging one.
+- **System panels and devices:** file pickers, Preview, the microphone and captions (bundled app only; `hear/` stands in for what the Sermon Listener heard), a real second display, unplugging one.
 
 ## OS verification
 
@@ -120,7 +130,7 @@ Traps there:
 - Commands, `key/secondary-k` (Ctrl), `import/` with spaces and non-ASCII in the path work.
 - **The keyboard:** Hyprland focuses new toplevel windows (GPUI's Linux backend ignores `focus: false`).
 - `shot`: `grim` found and captured `operator`, `output`, `stage` and `settings` by Hyprland window geometry; on this virgl VM without a Vulkan driver the captured windows are blank white ([development](../../../docs/agents/development.md#building-on-linux)), so pixel rendering under `shot` is unverified here.
-- `e2e` (41/41) and `measure` (release build; `usage` reads `/proc` including thread context switches) pass; `s_pane_redraws` waits for initial tiling-resize spring animations (`TabBar`) to settle via `settled_renders`. Debug probe filtering and Wayland quit synchronization live in [architecture](../../../docs/agents/architecture.md#diagnostics).
+- `e2e` (the 41 scenarios of that day; those added since have not run there) and `measure` (release build; `usage` reads `/proc` including thread context switches) pass; `s_pane_redraws` waits for initial tiling-resize spring animations (`TabBar`) to settle via `settled_renders`. Debug probe filtering and Wayland quit synchronization live in [architecture](../../../docs/agents/architecture.md#diagnostics).
 - Not verified: X11 (on first X11 use, check [app.py](app.py)'s `windows` and `capture` — ImageMagick `import` by window id — along with `start`/`stop`), GNOME/KDE, x86_64, real GPU with Vulkan.
 
 `measure`'s capture-window transition comes from a background app: `keep_drawing` pumps it at the display's rate (45 draws in 400 ms on a 120 Hz MacBook screen, longest gap 11 ms; 13 and 36 ms before 2026-12-15). The display output in front on a 120 Hz MacBook drew 41 frames in a 400 ms fade, 10 ms apart.

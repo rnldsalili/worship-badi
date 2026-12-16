@@ -259,6 +259,14 @@ _version: 2
   ko: "성경"
   id: "Alkitab"
 
+"Bible passages":
+  en: "Bible passages"
+  fil: "Mga sipi sa Bibliya"
+  es: "Pasajes de la Biblia"
+  pt-BR: "Passagens da Bíblia"
+  ko: "성경 본문"
+  id: "Bacaan Alkitab"
+
 "Theme":
   en: "Theme"
   fil: "Tema"

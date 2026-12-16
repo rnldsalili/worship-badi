@@ -44,8 +44,8 @@
   /* The computer's clock (ms) as this device's monotonic clock plus an offset, so a TV set to the wrong time still
      counts right. The largest offset seen is the one that came quickest; a jump means the app restarted. */
   var offset = null;
-  function heardNow(now) {
-    var seen = now - perfNow();
+  function heardNow(event) {
+    var now = Number(event.data), seen = now - perfNow();
     if (offset === null || Math.abs(seen - offset) > 2000 || seen > offset) offset = seen;
   }
   function perfNow() {
@@ -73,25 +73,51 @@
 
   /* ---- state --------------------------------------------------------------------------------- */
 
-  var stage = null, reloading = false;
-  var drawn = { now: null, next: null, layout: null, flashed: null };
+  var stage = null, reloading = false, layout = null;
+  var song = null;
+  var drawn = { now: null, next: null, song: null, at: null, flashed: null };
+
+  /* What this device chose for itself, kept in its browser only (which may have no storage): '' is as the computer
+     has it. `chords`: semitones this device moves the chords by. `size`: steps of Whole song's text size. */
+  var OWN_KEY = 'worship-badi-stage';
+  var LAYOUTS = [['', t('Same as the computer')], ['lyrics', t('Lyrics')], ['large', t('Lyrics, large')], ['next', t('Next up')],
+    ['timer', t('Timer')], ['chords', t('Chords')], ['song', t('Whole song')]];
+  var LANGUAGES = [['', t('Same as the computer')], ['both', t('Both')], ['first', t('First only')], ['second', t('Second only')]];
+  var own = { layout: '', language: '', chords: 0, size: 0 };
+  var SIZES = 5;
+  function within(most, value) { return Math.max(-most, Math.min(most, Math.round(value) || 0)); }
+  function known(choices, value) {
+    return choices.some(function (choice) { return choice[0] === value; }) ? value : '';
+  }
+  try {
+    var saved = JSON.parse(localStorage.getItem(OWN_KEY)) || {};
+    own.layout = known(LAYOUTS, saved.layout);
+    own.language = known(LANGUAGES, saved.language);
+    own.chords = within(11, saved.chords);
+    own.size = within(SIZES, saved.size);
+  } catch (e) { /* no storage, or nothing usable in it */ }
 
   function draw(next) {
-    var old = stage;
+    var was = layout;
     stage = next;
+    layout = own.layout || next.layout;
+    // With no item's words on screen (a countdown, a video), or before its `song` has come, as Lyrics.
+    if (layout === 'song' && !(song && next.at && next.at[0] === song.token)) layout = 'lyrics';
     if ((next.v !== config.v || next.lang !== config.lang) && !reloading) {
       reloading = true;
       // The app was updated or its language changed: load the page it serves now (at most every 5 s).
       setTimeout(function () { location.reload(); }, Math.max(0, 5000 - (Date.now() - loadedAt)));
     }
-    if (!old || old.layout !== next.layout) {
-      page.className = next.layout;
-      drawn.now = drawn.next = null;
+    if (layout !== was) {
+      page.className = layout;
+      drawn.now = drawn.next = drawn.at = null;
     }
     // "Amazing Grace · Verse 1": the section stays whole, the title takes the cut.
-    var title = next.layout === 'timer' ? '' : next.title, cut = title.lastIndexOf(' · ');
+    var title = layout === 'timer' ? '' : next.title, cut = title.lastIndexOf(' · ');
     setText($('title-name'), cut < 0 ? title : title.slice(0, cut));
     setText($('title-section'), cut < 0 ? '' : title.slice(cut));
+    show($('practice'), next.practice);
+    setText($('practice'), t('PRACTICE'));
     var badge = $('badge');
     show(badge, !!next.badge);
     if (next.badge) {
@@ -100,12 +126,15 @@
     }
     show($('on-screen'), !!next.on_screen);
     if (next.on_screen) setText($('on-screen'), t('On screen: %{text}', { text: next.on_screen }));
-    var large = next.layout === 'large' || next.layout === 'timer';
+    var large = layout === 'large' || layout === 'timer' || layout === 'song';
     show($('then'), large && !!next.next_item);
     setText($('then'), t('Then: %{item}', { item: next.next_item }));
-    show($('transpose'), next.layout === 'chords' && next.transpose !== 0);
-    setText($('transpose'), t('Transpose %{steps}', { steps: (next.transpose > 0 ? '+' : '') + next.transpose }));
-    show($('clock'), next.layout !== 'timer');
+    // The band's steps, then this device's own.
+    var steps = next.transpose ? [t('Transpose %{steps}', { steps: signed(next.transpose) })] : [];
+    if (own.chords) steps.push(t('My chords %{steps}', { steps: chordSteps() }));
+    show($('transpose'), layout === 'chords' && steps.length > 0);
+    setText($('transpose'), steps.join(' · '));
+    show($('clock'), layout !== 'timer');
     widths = '';
     setText($('next-label'), t('NEXT'));
     setText($('next-section'), next.next_section);
@@ -135,7 +164,15 @@
   function drawClock(text) {
     setText($('clock'), text);
     setText($('big-clock'), text);
-    if (stage && stage.layout === 'timer') fitWidths();
+    if (layout === 'timer') fitWidths();
+  }
+
+  /* The band's note, its own `note` event (empty without one), so no phone remote gets it. */
+  function drawNote(text) {
+    setText($('note'), text);
+    show($('note'), !!text);
+    // It changes the slides' room.
+    if (stage) drawSlides();
   }
 
   /* Live captions, their own `captions` event (null when off): a word redraws only them. */
@@ -157,13 +194,59 @@
 
   /* ---- slides ---------------------------------------------------------------------------------- */
 
+  /* A slide's lines in the language shown, the second alone set as the first is. A slide without it shows what it has.
+     As `StageLanguage::of`. */
+  function spoken(lines) {
+    var language = own.language || stage.language;
+    if (language === 'both') return lines;
+    var kept = lines.filter(function (line) { return line[1] === (language === 'second'); });
+    return kept.length ? kept.map(function (line) { return [line[0], false]; }) : lines;
+  }
+
   /* What a slide box shows, as a key: redrawn and refitted only when it changed. */
   function slideKey(slide, chords) {
-    return JSON.stringify([chords && slide.chords ? slide.chords : slide.lines, slide.count !== null, slide.prose]);
+    var words = chords && slide.chords ? [slide.chords, own.chords, slide.flats] : spoken(slide.lines);
+    return JSON.stringify([words, slide.count !== null, slide.prose]);
+  }
+
+  /* Whole song: every slide, the one on screen bright. A player may scroll ahead; the next slide brings it back. */
+  function drawSong() {
+    if (stage.at[0] !== song.token) return;
+    var box = $('song'), key = JSON.stringify([song.token, own.language || stage.language]);
+    if (drawn.song !== key) {
+      drawn.song = key;
+      drawn.at = null;
+      while (box.firstChild) box.removeChild(box.firstChild);
+      song.slides.forEach(function (slide, ix) {
+        var verse = document.createElement('div');
+        // A section in several slides is named once.
+        if (slide[0] && (!ix || song.slides[ix - 1][0] !== slide[0])) addLine(verse, 'label', slide[0]);
+        spoken(slide[1]).forEach(function (line) { addLine(verse, line[1] ? 'second' : '', line[0]); });
+        box.appendChild(verse);
+      });
+    }
+    // At least 14 px: 5% of the height is small on a phone held sideways.
+    box.style.fontSize = Math.max(14, innerHeight * 0.05 * Math.pow(1.15, own.size)) + 'px';
+    var at = [stage.at[1], box.style.fontSize, box.clientWidth, box.clientHeight].join();
+    if (drawn.at === at) return;
+    drawn.at = at;
+    for (var i = 0; i < box.children.length; i++) box.children[i].className = i === stage.at[1] ? 'verse on' : 'verse';
+    box.scrollTop = box.children[stage.at[1]].offsetTop - box.clientHeight * 0.25;
+  }
+
+  function addLine(parent, name, text) {
+    var line = document.createElement('div');
+    if (name) line.className = name;
+    line.textContent = text || ' ';
+    parent.appendChild(line);
   }
 
   function drawSlides() {
-    var chords = stage.layout === 'chords';
+    if (layout === 'song') {
+      drawSong();
+      return;
+    }
+    var chords = layout === 'chords';
     var nowKey = slideKey(stage.now_slide, chords), nextKey = slideKey(stage.next_slide, chords);
     var resized = boxSizes() !== boxes;
     if (nowKey !== drawn.now || resized) {
@@ -185,61 +268,50 @@
   function fill(box, slide, chords, isNow) {
     while (box.firstChild) box.removeChild(box.firstChild);
     if (chords && slide.chords && slide.count === null) {
-      box.appendChild(chart(slide.chords));
+      box.appendChild(chart(slide.chords, slide.flats));
       fitChart(box, (isNow ? 0.9 : 0.6) * innerHeight / 10);
       return;
     }
     var text = document.createElement('div');
     text.className = 'text nowrap';
-    var lines = slide.count !== null ? [[countText(slide.count), false]] : slide.lines;
+    var lines = slide.count !== null ? [[countText(slide.count), false]] : spoken(slide.lines);
     for (var i = 0; i < lines.length; i++) {
-      var line = document.createElement('div');
-      if (lines[i][1]) line.className = 'second';
-      line.textContent = lines[i][0] || ' ';
-      text.appendChild(line);
+      addLine(text, lines[i][1] ? 'second' : '', lines[i][0]);
     }
     box.appendChild(text);
-    fit(box, stage.layout === 'large' ? 0.45 : 0.24, slide.prose);
+    fit(box, layout === 'large' ? 0.45 : 0.24, slide.prose);
   }
 
-  /* The size that fits every line in the box, as the wired display picks it: lines stay whole unless that makes
-     them too small (or it is a Bible passage and wrapping sets it bigger). Margins 3% at the sides, 4% above and
-     below, at most `share` of the box's height. */
+  /* The largest size that fits the box (`fitText`): margins 3% at the sides, 4% above and below, at most `share` of the
+     box's height. */
   function fit(box, share, prose) {
-    var text = box.firstChild;
     var w = box.clientWidth * 0.94 * 0.96, h = box.clientHeight * 0.92;
-    if (!text || w <= 0 || h <= 0) return;
-    var max = box.clientHeight * share;
-    text.className = 'text nowrap';
-    text.style.width = '';
-    text.style.fontSize = '100px';
-    var unwrapped = Math.min(max, w * 100 / Math.max(1, text.offsetWidth), h * 100 / Math.max(1, text.offsetHeight));
-    if (!prose && unwrapped >= Math.min(max, h / 14)) {
-      text.style.fontSize = unwrapped + 'px';
-      return;
-    }
-    text.className = 'text wrap';
-    text.style.width = w + 'px';
-    var lo = 6, hi = max;
-    for (var i = 0; i < 12; i++) {
-      var mid = (lo + hi) / 2;
-      text.style.fontSize = mid + 'px';
-      if (text.scrollHeight <= h && text.scrollWidth <= w + 1) lo = mid;
-      else hi = mid;
-    }
-    var size = Math.max(lo, unwrapped);
-    text.style.fontSize = size + 'px';
-    if (size === unwrapped) {
-      text.className = 'text nowrap';
-      text.style.width = '';
-    } else if (text.scrollWidth > w + 1) {
-      // A word wider than the box even at the smallest size: broken, rather than cut off at the edge.
-      text.className = 'text wrap breaking';
-    }
+    if (box.firstChild && w > 0 && h > 0) window.fitText(box.firstChild, w, h, box.clientHeight * share, prose);
+  }
+
+  function signed(n) { return (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n); }
+
+  /* This device's steps as a player reads them: "+2", or "−2 · Capo 2", since a capo there sounds as written. */
+  function chordSteps() {
+    var down = own.chords < 0 ? ' · ' + t('Capo %{fret}', { fret: -own.chords }) : '';
+    return signed(own.chords) + down;
+  }
+
+  var SHARPS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  var FLATS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+  /* A chord's root and bass ("F#m7/C#") moved by this device's steps, spelled as `flats` says for them
+     (`chords::flats_by_step`). */
+  function moved(name, flats) {
+    var by = (own.chords + 12) % 12;
+    if (!by) return name;
+    var names = flats >> by & 1 ? FLATS : SHARPS;
+    return name.replace(/(^|\/)([A-G])([#b]?)/g, function (all, before, note, sign) {
+      return before + names[(SHARPS.indexOf(note) + (sign === '#' ? 1 : sign ? 11 : 0) + by) % 12];
+    });
   }
 
   /* The Chords layout's lines: words that never break apart, each part a chord over its syllable. */
-  function chart(lines) {
+  function chart(lines, flats) {
     var el = document.createElement('div');
     el.className = 'chart';
     for (var i = 0; i < lines.length; i++) {
@@ -250,7 +322,7 @@
         line.textContent = value || ' ';
       } else if (kind === 'chords') {
         line.className = 'cline chords';
-        for (var c = 0; c < value.length; c++) line.appendChild(chord(value[c]));
+        for (var c = 0; c < value.length; c++) line.appendChild(chord(moved(value[c], flats)));
       } else {
         for (var w = 0; w < value.length; w++) {
           if (w > 0) line.appendChild(document.createTextNode(' '));
@@ -259,7 +331,7 @@
           for (var p = 0; p < value[w].length; p++) {
             var part = document.createElement('span');
             part.className = 'part';
-            part.appendChild(chord(value[w][p][0]));
+            part.appendChild(chord(moved(value[w][p][0], flats)));
             part.appendChild(document.createTextNode(value[w][p][1] || ' '));
             word.appendChild(part);
           }
@@ -331,7 +403,7 @@
     if (ticker) clearTimeout(ticker);
     ticker = null;
     if (!stage) return;
-    var s = stage, timer = s.layout === 'timer', soonest = Infinity;
+    var s = stage, timer = layout === 'timer', soonest = Infinity;
     var counting = function (phase) { soonest = Math.min(soonest, ((phase - opNow()) % 1000 + 1000) % 1000); };
 
     show($('countdown'), s.countdown !== null);
@@ -399,7 +471,7 @@
       if (text && text.className.indexOf('text') === 0 && text.firstChild) {
         var before = text.firstChild.textContent;
         setText(text.firstChild, shown);
-        if (before.length !== shown.length) fit(box, s.layout === 'large' ? 0.45 : 0.24, false);
+        if (before.length !== shown.length) fit(box, layout === 'large' ? 0.45 : 0.24, false);
       }
     }
 
@@ -432,13 +504,27 @@
     if (source) source.close();
     var me = source = new EventSource('/events');
     me.addEventListener('open', heard);
-    me.addEventListener('ping', heard);
+    // The clock comes first: the stage sent after it may be minutes old.
+    me.addEventListener('now', heardNow);
+    me.addEventListener('ping', function (event) {
+      heard();
+      heardNow(event);
+    });
     me.addEventListener('stage', function (event) {
       heard();
       var next;
       try { next = JSON.parse(event.data); } catch (e) { return; }
-      heardNow(next.now);
       draw(next);
+    });
+    me.addEventListener('note', function (event) {
+      heard();
+      drawNote(JSON.parse(event.data));
+    });
+    me.addEventListener('song', function (event) {
+      heard();
+      try { song = JSON.parse(event.data); } catch (e) { return; }
+      // The stage that names it comes right after; until then the old one stays up.
+      if (stage && stage.at && stage.at[0] === song.token) draw(stage);
     });
     me.addEventListener('clock', function (event) {
       heard();
@@ -512,29 +598,30 @@
 
   /* Full screen, where the browser has it: a button that fades with the pointer still. */
   var canFull = document.fullscreenEnabled || document.webkitFullscreenEnabled;
+  var buttons = $('buttons'), mine = $('mine'), panel = $('panel');
   var idle = null;
   function isFull() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
   function wake() {
-    full.className = '';
+    buttons.className = '';
     document.body.classList.remove('idle');
     show(full, canFull && !isFull());
     placeFull();
     if (idle) clearTimeout(idle);
     idle = setTimeout(function () {
-      full.className = 'faded';
+      if (chooserOpen()) return;
+      buttons.className = 'faded';
       document.body.classList.add('idle');
     }, 3000);
   }
 
-  /* The Full screen button stays clear of the message banner: above it where the banner is at the bottom (the Timer
-     layout). */
+  /* The buttons stay clear of the message banner: above it where the banner is at the bottom (the Timer layout). */
   function placeFull() {
     var banner = $('banner'), bottom = '';
-    if (!banner.hasAttribute('hidden') && !full.hasAttribute('hidden')) {
+    if (!banner.hasAttribute('hidden')) {
       var r = banner.getBoundingClientRect();
-      if (r.bottom > innerHeight - full.offsetHeight - innerHeight * 0.04) bottom = innerHeight - r.top + innerHeight * 0.02 + 'px';
+      if (r.bottom > innerHeight - buttons.offsetHeight - innerHeight * 0.04) bottom = innerHeight - r.top + innerHeight * 0.02 + 'px';
     }
-    if (full.style.bottom !== bottom) full.style.bottom = bottom;
+    if (buttons.style.bottom !== bottom) buttons.style.bottom = bottom;
   }
   full.textContent = t('Full screen');
   full.addEventListener('click', function () {
@@ -548,7 +635,133 @@
     document.addEventListener(name, function () { wake(); resize(); });
   });
 
+  /* ---- this device's own choices ------------------------------------------------------------------ */
+
+  var choices = [];
+
+  function chooserOpen() { return !panel.hasAttribute('hidden'); }
+
+  function choose(open) {
+    if (open) mark();
+    show(panel, open);
+    (open ? choices[0] : mine).focus();
+    wake();
+  }
+
+  /* A choice was made: kept, marked in the panel and drawn, on this device alone. */
+  function chosen() {
+    try { localStorage.setItem(OWN_KEY, JSON.stringify(own)); } catch (e) { /* no storage: until the page is closed */ }
+    if (stage) draw(stage);
+    mark();
+  }
+
+  function mark() {
+    choices.forEach(function (button) {
+      if (button.group) button.setAttribute('aria-pressed', own[button.group] === button.choice ? 'true' : 'false');
+    });
+    setText($('steps'), chordSteps());
+    show($('size'), layout === 'song');
+  }
+
+  function choice(parent, label, does) {
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.addEventListener('click', does);
+    parent.appendChild(button);
+    choices.push(button);
+    return button;
+  }
+
+  function group(title) {
+    var el = document.createElement('div'), heading = document.createElement('h2');
+    heading.textContent = title;
+    el.setAttribute('role', 'group');
+    el.setAttribute('aria-label', title);
+    el.appendChild(heading);
+    panel.appendChild(el);
+    return el;
+  }
+
+  function oneOf(title, name, values) {
+    var el = group(title);
+    values.forEach(function (value) {
+      var button = choice(el, value[1], function () {
+        own[name] = value[0];
+        chosen();
+      });
+      button.group = name;
+      button.choice = value[0];
+    });
+  }
+
+  function buildChooser() {
+    mine.textContent = t('This screen');
+    setText($('panel-title'), t('These choices change this screen only.'));
+    oneOf(t('Layout'), 'layout', LAYOUTS);
+    var el = group(t('My chords')), value = document.createElement('span');
+    var step = function (name, most, by) {
+      return function () {
+        own[name] = within(most, own[name] + by);
+        chosen();
+      };
+    };
+    choice(el, '−', step('chords', 11, -1)).setAttribute('aria-label', t('Down a semitone'));
+    value.id = 'steps';
+    value.className = 'value';
+    value.setAttribute('role', 'status');
+    el.appendChild(value);
+    choice(el, '+', step('chords', 11, 1)).setAttribute('aria-label', t('Up a semitone'));
+    // Only Whole song has a size to choose: the others fill the screen.
+    el = group(t('Text size'));
+    el.id = 'size';
+    choice(el, 'A−', step('size', SIZES, -1)).setAttribute('aria-label', t('Smaller text'));
+    choice(el, 'A+', step('size', SIZES, 1)).setAttribute('aria-label', t('Larger text'));
+    oneOf(t('Language'), 'language', LANGUAGES);
+    choice(group(''), t('Done'), function () { choose(false); });
+    mark();
+    mine.addEventListener('click', function () { choose(true); });
+  }
+
+  /* A TV remote's arrows move between the buttons: left and right along them, up and down to the nearest in another
+     row. OK presses the one with the focus. */
+  function arrow(key) {
+    var all = (chooserOpen() ? choices : [mine, full]).filter(function (button) { return button.offsetWidth > 0; });
+    var at = all.indexOf(document.activeElement), next = null;
+    if (at < 0) {
+      next = all[0];
+    } else if (key === 37 || key === 39) {
+      next = all[at + (key === 39 ? 1 : -1)];
+    } else {
+      var from = all[at].getBoundingClientRect(), best = Infinity;
+      all.forEach(function (button) {
+        var r = button.getBoundingClientRect(), down = (r.top - from.top) * (key === 40 ? 1 : -1);
+        var far = down * 10 + Math.abs(r.left + r.width / 2 - from.left - from.width / 2);
+        if (down > from.height / 2 && far < best) {
+          best = far;
+          next = button;
+        }
+      });
+    }
+    if (next) next.focus();
+  }
+
+  document.addEventListener('keydown', function (event) {
+    var key = event.keyCode;
+    if (key >= 37 && key <= 40) {
+      event.preventDefault();
+      // Up and down read ahead in Whole song.
+      if (layout === 'song' && !chooserOpen() && (key === 38 || key === 40)) $('song').scrollTop += (key - 39) * innerHeight * 0.3;
+      else arrow(key);
+    } else if ((key === 27 || key === 461 || key === 10009) && chooserOpen()) {
+      // Esc, or Back on a TV's remote.
+      event.preventDefault();
+      choose(false);
+    }
+  });
+
   status.textContent = t('Reconnecting…');
+  buildChooser();
   resize();
   wake();
   connect();

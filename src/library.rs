@@ -37,6 +37,8 @@ pub struct Prefs {
     pub remote_port: Option<u16>,
     /// The six digits a phone signs in to the remote with (`remote_pin` setting); empty until the server is first on.
     pub remote_pin: String,
+    /// People's phones may follow the words on the server's `/words` page (`remote_words` setting, `on`; off by default).
+    pub remote_words: bool,
 }
 
 /// Makes theme `id` the one for songs (`key` `song_theme`) or for Bible passages (`bible_theme`): saved, then
@@ -70,6 +72,7 @@ impl Prefs {
             remote: setting("remote").as_deref() == Some("on"),
             remote_port: setting("remote_port").and_then(|v| v.trim().parse().ok()).filter(|&p: &u16| p > 0),
             remote_pin: setting("remote_pin").unwrap_or_default(),
+            remote_words: setting("remote_words").as_deref() == Some("on"),
         })
     }
 
@@ -98,6 +101,23 @@ impl Global for Library {}
 pub struct MergedSongs(pub std::collections::HashMap<i64, i64>);
 
 impl Global for MergedSongs {}
+
+/// Songs that an import gave new words, or Settings an older version back. The operator takes them when the prefs change:
+/// what it holds of them is out of date.
+#[derive(Default)]
+pub struct ChangedSongs(pub Vec<i64>);
+
+impl Global for ChangedSongs {}
+
+/// The operator's window, for a question whose own window (Settings) closed before it could be asked.
+pub struct OperatorWindow(pub AnyWindowHandle);
+
+impl Global for OperatorWindow {}
+
+/// Set when Settings added a file to the media bin: the operator, which observes it, reads the bin again.
+pub struct MediaAdded;
+
+impl Global for MediaAdded {}
 
 #[cfg(test)]
 mod tests {

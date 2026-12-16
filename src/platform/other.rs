@@ -92,6 +92,9 @@ pub fn os_version() -> String {
     std::env::consts::OS.to_string()
 }
 
+/// More files and sockets for the local-network server, where the system gives an app few (macOS): left as the system gives it.
+pub fn raise_file_limit() {}
+
 /// The name this computer answers to as `<name>.local`: only asked on macOS, where Bonjour always answers it.
 pub fn local_host_name() -> Option<String> {
     None
@@ -120,6 +123,10 @@ pub fn speech_permitted() -> bool {
 
 pub fn microphone_denied() -> bool {
     false
+}
+
+pub fn microphones() -> Vec<String> {
+    vec![]
 }
 
 /// Whether the app puts a projection window over a chosen display itself. Always here: GPUI places it.

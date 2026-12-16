@@ -22,32 +22,32 @@ Worship Badi is a desktop app for macOS, Windows and Linux that projects song ly
 
 ## Positioning
 
-- The app never connects to the internet: no telemetry, no account, no update checks. A neighbouring product with cloud sync or licence checks cannot say this. Its only network use is optional and local: phones on the church's own Wi-Fi can run the slides and screens can show the stage display, off until turned on, and the app only answers them.
+- The app never connects to the internet: no telemetry, no account, no update checks. A neighbouring product with cloud sync or licence checks cannot say this. Its only network use is optional and local: phones on the church's own Wi-Fi can run the slides or show the words, and screens can show the stage display, off until turned on, and the app only answers them.
 - No auto-update, by design, so nothing interrupts a live service.
 - The Sermon Listener hears spoken Bible references ("John three sixteen") and queues them, with recognition on the Mac (macOS only: the listener and live captions are hidden on Windows and Linux); audio and transcripts are never stored or sent.
 - A native app (Rust, GPUI), one library file, no server.
-- Free and open source under the MIT licence (confirmed 2026-12-13; the repository becomes public at launch).
+- Free and open source under the MIT licence (confirmed 2026-12-13; the repository is public).
 
 ## Operating Context
 
-A booth at the back of a church during a live service: operator Mac, projector or TV as the audience output, optionally a stage display for the band, optionally OBS capturing a lower third for a livestream, optionally a Stream Deck. Services are planned ahead (often by someone else) and arrive as a `.wbservice` package. Existing libraries come from ProPresenter, EasyWorship, OpenLP, FreeShow, SongSelect, OpenLyrics, ChordPro, PowerPoint or Word.
+A booth at the back of a church during a live service: operator computer, projector or TV as the audience output, optionally a stage display for the band, optionally OBS capturing a lower third for a livestream, optionally a Stream Deck. Services are planned ahead (often by someone else) and arrive as a `.wbservice` package. Existing libraries come from ProPresenter, EasyWorship, OpenLP, FreeShow, VideoPsalm, FreeWorship, SongSelect, OpenLyrics, ChordPro, OnSong, PowerPoint or Word.
 
 ## Capabilities and Constraints
 
 Confirmed in the repository ([README.md](README.md), [docs/features/](docs/features/)):
 
 - Songs: section markers, arrangements, chords with transpose, a translation under each line, search across title, writers, tags and lyrics, CCLI footer and usage report.
-- Bible: import Zefania, OSIS, Beblia or OpenSong XML; type a reference (`jn 3:16-18`) or search the text; a second translation under each verse.
-- Service: a service order with songs, passages, custom slides, countdowns, headers, notes, dates, run-down timing and a readiness check.
-- Outputs: several outputs with looks (lower third, chroma key, transparent), a capture window for OBS, a stage display with five layouts and timers.
+- Bible: import eBible.org zips (USFX), Zefania, OSIS, Beblia or OpenSong XML; type a reference (`jn 3:16-18`) or search the text; a second translation under each verse.
+- Service: a service order with songs, passages, custom slides, countdowns, headers, notes, dates, run-down timing, a readiness check and a practice mode that keeps the outputs empty.
+- Outputs: several outputs with looks (lower third, chroma key, transparent), a capture window for OBS, a stage display with six layouts, which each player can set on their own tablet, and timers.
 - Live controls: logo, quick text, lock, audience messages, live captions, clear groups.
 - Media bin: images, videos, audio and PDFs as slides.
-- Local network, off until turned on: a phone remote with a PIN, and the stage display in any browser.
-- Print and PDF: run sheet, lyric sheets.
+- Local network, off until turned on: a phone remote with a PIN, the stage display in any browser, the words on people's phones, and the words for a video stream.
+- Print and PDF: run sheet, lyric sheets, song index, a one-page guide for a new volunteer.
 - Command palette (⌘K, Ctrl+K on Windows and Linux), `worshipbadi://` URLs for Stream Deck and Shortcuts.
 - Interface in six languages: English, Filipino, Spanish, Brazilian Portuguese, Korean, Indonesian.
-- macOS 12 or later; 64-bit Windows 10 or later (an unsigned installer, so SmartScreen warns on first run); Linux on x86_64 or arm64 (a `.deb` for Debian 12, Ubuntu 22.04, Linux Mint 21 and LMDE 6 or later, a `.tar.gz` for other distributions with glibc 2.35 or later). Version 0.2.0. Not signed with a Developer ID, so Gatekeeper warns on first open.
-- The app ships no Bible text and no songs; the user imports their own.
+- macOS 12 or later; 64-bit Windows 10 or later (an unsigned installer, so SmartScreen warns on first run); Linux on x86_64 or arm64 (a `.deb` for Debian 12, Ubuntu 22.04, Linux Mint 21 and LMDE 6 or later, a `.tar.gz` for other distributions with glibc 2.35 or later). Version 0.2.0. Not signed with a Developer ID, so Gatekeeper warns on first open; the user decided against code signing (2026-12-16).
+- The app holds the King James Version and a sample service of 17 public-domain hymns, added only when the user asks; the user imports their own songs and other Bibles.
 
 The site says Mac, Windows and Linux since 0.2.0, the first release with Linux packages. Linux has had little use on real desktops, so the site asks people to try it with their projector before a service.
 

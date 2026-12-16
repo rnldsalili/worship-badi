@@ -20,18 +20,26 @@ pub(super) struct Palette {
     /// Around the palette: whether focus is still inside when it closes.
     focus: FocusHandle,
     query: String,
-    songs: Vec<SongHead>,
-    /// Reference label, verse excerpt (empty for a typed reference), reference.
+    /// Each with the lyric line it was found by, if its lyrics did.
+    songs: Vec<(SongHead, Option<SharedString>)>,
+    /// The songs only come close to what was typed: their group goes last, so Enter never takes a guess first.
+    close: bool,
+    /// Reference label, verse excerpt, reference.
     passages: Vec<(SharedString, SharedString, Reference)>,
+    /// What was on screen before, as the palette opened.
+    recent: Vec<(place::Recent, service::Entry)>,
+    /// The service item a song or passage picked here takes the place of (*Replace with…*): nothing else is listed then.
+    replacing: Option<i64>,
     /// What each row does, by group and row, as last rendered.
     targets: Vec<Vec<Target>>,
 }
 
 #[derive(Clone)]
 enum Target {
-    /// A song by id, read whole when it is cued.
-    Song(i64),
+    /// A song by id, read whole when it is cued, and the lyric line it was found by.
+    Song(i64, Option<SharedString>),
     Passage(Reference),
+    Recent(place::Recent),
     /// Service item by index.
     Entry(usize),
     Black,
@@ -58,7 +66,7 @@ fn shortcut(key: &str) -> &'static str {
 }
 
 /// First `max` characters of `text`, with an ellipsis when cut.
-fn excerpt(text: &str, max: usize) -> String {
+pub(super) fn excerpt(text: &str, max: usize) -> String {
     match text.char_indices().nth(max) {
         Some((at, _)) => format!("{}…", text[..at].trim_end()),
         None => text.to_string(),
@@ -87,10 +95,30 @@ impl Operator {
         if self.palette.is_some() {
             return self.close_palette(window, cx);
         }
+        self.open_palette(None, window, cx);
+    }
+
+    /// A row's *Replace with…*: the palette with songs and passages only, for the place of service item `id`.
+    pub(super) fn pick_replacement(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_palette(Some(id), window, cx);
+    }
+
+    fn open_palette(&mut self, replacing: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
         let state = cx.new(|cx| CommandState::new(window, cx));
         state.update(cx, |state, cx| state.focus(window, cx));
         let focus = cx.focus_handle();
-        self.palette = Some(Palette { state, focus, query: String::new(), songs: vec![], passages: vec![], targets: vec![] });
+        let recent = self.recent_entries();
+        self.palette = Some(Palette {
+            state,
+            focus,
+            query: String::new(),
+            songs: vec![],
+            close: false,
+            passages: vec![],
+            recent,
+            replacing,
+            targets: vec![],
+        });
         cx.notify();
     }
 
@@ -107,7 +135,7 @@ impl Operator {
     /// Re-runs the song and Bible searches for what was typed.
     fn palette_query(&mut self, query: &str, cx: &mut Context<Self>) {
         let query = query.trim();
-        let songs = match query {
+        let mut songs = match query {
             "" => vec![],
             q => self.db.search_song_heads(q, MAX_HITS).inspect_err(|e| log::error!("{e:#}")).unwrap_or_default(),
         };
@@ -116,7 +144,9 @@ impl Operator {
             Some(&(bible, _)) => match bible::parse_reference(query, &self.books) {
                 Some(r) => {
                     let book = self.books.iter().find(|b| b.number == r.book).map_or("", |b| &b.name);
-                    vec![(reference_label(book, &r).into(), "".into(), r)]
+                    // Its first words, or why Enter won't find it.
+                    let words = self.opening_words(bible, &r).unwrap_or_else(|missing| missing);
+                    vec![(reference_label(book, &r).into(), words.into(), r)]
                 }
                 None if query.chars().count() < MIN_VERSE_QUERY => vec![],
                 None => {
@@ -125,8 +155,8 @@ impl Operator {
                         .into_iter()
                         .map(|v| {
                             let book = self.books.iter().find(|b| b.number == v.book).map_or("", |b| &b.name);
-                            let label = format!("{book} {}:{}", v.chapter, v.verse);
-                            let r = Reference { book: v.book, chapter: v.chapter, verse_start: Some(v.verse), verse_end: None };
+                            let label = format!("{book} {}:{}", v.chapter, v.label());
+                            let r = Reference { book: v.book, chapter: v.chapter, verse_start: Some(v.verse), ..Reference::default() };
                             (label.into(), excerpt(&v.text, 70).into(), r)
                         })
                         .collect()
@@ -134,9 +164,18 @@ impl Operator {
             },
             None => vec![],
         };
+        let close = songs.is_empty() && passages.is_empty() && !query.is_empty();
+        if close {
+            songs = self.db.close_song_heads(query, MAX_HITS).inspect_err(|e| log::error!("{e:#}")).unwrap_or_default();
+        }
+        let songs = songs.into_iter().map(|song| {
+            let line = self.found_line(&song, query, close);
+            (song, line)
+        }).collect();
         if let Some(p) = &mut self.palette {
             p.query = query.to_string();
             p.songs = songs;
+            p.close = close;
             p.passages = passages;
         }
         cx.notify();
@@ -144,18 +183,38 @@ impl Operator {
 
     fn palette_confirm(&mut self, at: IndexPath, window: &mut Window, cx: &mut Context<Self>) {
         let target = self.palette.as_ref().and_then(|p| p.targets.get(at.section)?.get(at.row).cloned());
+        let replacing = self.palette.as_ref().and_then(|p| p.replacing);
         self.close_palette(window, cx);
+        if let (Some(id), Some(target)) = (replacing, &target) {
+            return self.replace_with(id, target, window, cx);
+        }
         match target {
-            Some(Target::Song(id)) => {
+            Some(Target::Song(id, line)) => {
                 if let Some(song) = self.full_song(id) {
-                    self.cue_song(song, window, cx);
+                    self.cue_song(song, line, window, cx);
                 }
             }
             Some(Target::Passage(r)) => self.cue_passage(r, window, cx),
+            Some(Target::Recent(recent)) => self.go_back_to(recent, window, cx),
             Some(Target::Entry(ix)) => self.load_entry(ix, window, cx),
             Some(Target::Black) => self.toggle_black(cx),
             Some(Target::Logo) => self.toggle_logo(window, cx),
             Some(Target::Action) | None => {}
+        }
+    }
+
+    /// Puts the song or passage picked in the place of service item `id`.
+    fn replace_with(&mut self, id: i64, target: &Target, window: &mut Window, cx: &mut Context<Self>) {
+        let item = match target {
+            Target::Song(song, _) => self.full_song(*song).map(|song| Item::song(song.id, song.title.clone())),
+            Target::Passage(r) => match self.bibles.get(self.bible_ix).map(|b| self.opening_words(b.0, r)) {
+                Some(Err(missing)) => return window.push_notification(Notification::warning(missing), cx),
+                _ => self.passage(r),
+            },
+            _ => None,
+        };
+        if let Some(item) = item {
+            self.replace_item(id, item, window, cx);
         }
     }
 
@@ -164,11 +223,23 @@ impl Operator {
         let Some(p) = &self.palette else { return (vec![], vec![]) };
         let q = p.query.as_str();
         let mut groups: Vec<(SharedString, Vec<(CommandItem, Target)>)> = vec![];
-        let songs = p.songs.iter().map(|s| {
-            let item = palette_row(IconName::Music, s.title.clone().into(), s.author.clone().into(), q);
-            (item, Target::Song(s.id))
+        // Until something is typed: what `r` goes back to first, then what was there before it.
+        let recent = p.recent.iter().filter(|_| q.is_empty()).map(|(recent, e)| {
+            let icon = match e.item {
+                Item::Song { .. } => IconName::Music,
+                Item::Passage { .. } => IconName::BookOpen,
+                _ => IconName::ListOrdered,
+            };
+            (palette_row(icon, e.label.clone(), e.detail.clone(), q), Target::Recent(recent.clone()))
         });
-        groups.push((t!("Songs").into(), songs.collect()));
+        groups.push((t!("Recent").into(), recent.collect()));
+        let songs = p.songs.iter().map(|(s, line)| {
+            let more = line.clone().unwrap_or_else(|| s.author.clone().into());
+            (palette_row(IconName::Music, s.title.clone().into(), more, q), Target::Song(s.id, line.clone()))
+        });
+        let songs: Vec<_> = songs.collect();
+        let (songs, close_songs) = if p.close { (vec![], songs) } else { (songs, vec![]) };
+        groups.push((t!("Songs").into(), songs));
         // The translation once, in the heading, rather than on every row.
         let bible = match self.bibles.get(self.bible_ix) {
             Some((_, version)) => format!("{} · {version}", t!("Bible")).into(),
@@ -186,7 +257,8 @@ impl Operator {
             Some((item, Target::Entry(ix)))
         });
         groups.push((t!("Service").into(), entries.collect()));
-        let actions: [(&str, Option<Box<dyn Action>>); 20] = [
+        let actions: [(&str, Option<Box<dyn Action>>); 25] = [
+            (tk!("Resume where you stopped"), Some(Box::new(place::Resume))),
             (tk!("Black|screen"), None),
             (tk!("Logo"), None),
             (tk!("Quick text"), Some(Box::new(controls::QuickText))),
@@ -195,12 +267,16 @@ impl Operator {
             (tk!("Identify displays"), Some(Box::new(controls::IdentifyDisplays))),
             (tk!("Clear"), Some(Box::new(ToggleClear))),
             (tk!("Show or hide outputs"), Some(Box::new(ToggleOutput))),
+            (tk!("Practice"), Some(Box::new(practice::TogglePractice))),
+            (tk!("End practice"), Some(Box::new(practice::TogglePractice))),
             (tk!("Toggle stage display"), Some(Box::new(ToggleStage))),
             (tk!("Connect a phone or screen…"), Some(Box::new(ConnectDevices))),
             (tk!("Start/pause sermon timer"), Some(Box::new(ToggleSermonTimer))),
             (tk!("Next service item"), Some(Box::new(NextItem))),
             (tk!("Previous service item"), Some(Box::new(PrevItem))),
+            (tk!("Edit this slide"), Some(Box::new(EditSlide))),
             (shortcut("secondary-n"), Some(Box::new(NewSong))),
+            (tk!("New service from a list…"), Some(Box::new(order::NewServiceFromList))),
             (tk!("Open settings"), Some(Box::new(OpenSettings))),
             (tk!("Print…"), Some(Box::new(print::Print))),
             (shortcut("secondary-1"), Some(Box::new(ShowSongs))),
@@ -210,6 +286,14 @@ impl Operator {
         ];
         // Print only where this system can (`platform::PRINT`); elsewhere ⌘P answers with a notice.
         let actions = actions.into_iter().filter(|(label, _)| crate::platform::PRINT || *label != tk!("Print…"));
+        // Resume only while the launch's offer stands.
+        let resumes = self.places.offer.is_some();
+        let actions = actions.filter(move |(label, _)| resumes || *label != tk!("Resume where you stopped"));
+        // The live slide, else the cued one.
+        let editable = self.slides_editable() && self.live_ix.or(self.cue).is_some();
+        let actions = actions.filter(move |(label, _)| editable || *label != tk!("Edit this slide"));
+        let not_now = if self.practice.is_some() { tk!("Practice") } else { tk!("End practice") };
+        let actions = actions.filter(move |(label, _)| *label != not_now);
         let actions = actions.chain(output_layers::palette_actions());
         // Sermon Listener rows.
         let actions = actions.into_iter().chain(listener::palette_actions());
@@ -227,7 +311,13 @@ impl Operator {
             }
         });
         groups.push((t!("Actions").into(), actions.collect()));
+        groups.push((t!("Closest matches").into(), close_songs));
 
+        if p.replacing.is_some() {
+            for (_, rows) in &mut groups {
+                rows.retain(|(_, target)| matches!(target, Target::Song(..) | Target::Passage(_)));
+            }
+        }
         groups
             .into_iter()
             .filter(|(_, rows)| !rows.is_empty())
@@ -241,8 +331,16 @@ impl Operator {
     /// The open palette, drawn over the whole operator window; a click outside closes it.
     pub(super) fn render_palette(&mut self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let (groups, targets) = self.palette_groups();
+        let replaced = self.palette.as_ref()?.replacing.map(|id| self.ix_of(Some(id)).map_or("".into(), |ix| self.service[ix].label.clone()));
         let palette = self.palette.as_mut()?;
         palette.targets = targets;
+        let (placeholder, nothing) = match replaced {
+            Some(name) if palette.query.is_empty() => {
+                (t!("Replace \"%{name}\" with…", name = name), t!("Type a song's title or words, or a Bible reference"))
+            }
+            Some(name) => (t!("Replace \"%{name}\" with…", name = name), t!("Nothing matches")),
+            None => (t!("Search songs, Bible, service items and actions"), t!("Nothing matches")),
+        };
         let this = cx.entity().downgrade();
         let (on_query, on_confirm, on_cancel) = (this.clone(), this.clone(), this);
         let command = groups
@@ -250,11 +348,11 @@ impl Operator {
             .fold(Command::new(&palette.state), Command::group)
             .large()
             .filterable(false)
-            .placeholder(t!("Search songs, Bible, service items and actions"))
+            .placeholder(placeholder)
             .max_h(px(420.))
             .shadow_lg()
-            .empty(|_, _, cx| {
-                div().p_4().text_sm().text_color(cx.theme().muted_foreground).child(t!("Nothing matches"))
+            .empty(move |_, _, cx| {
+                div().p_4().text_sm().text_color(cx.theme().muted_foreground).child(nothing.clone())
             })
             .on_query(move |query, _, cx| _ = on_query.update(cx, |this, cx| this.palette_query(query, cx)))
             .on_confirm(move |at, window, cx| _ = on_confirm.update(cx, |this, cx| this.palette_confirm(at, window, cx)))
@@ -301,7 +399,7 @@ mod tests {
 
     #[test]
     fn labels_and_excerpts() {
-        let r = |verse_start, verse_end| Reference { book: 43, chapter: 3, verse_start, verse_end };
+        let r = |verse_start, verse_end| Reference { book: 43, chapter: 3, verse_start, verse_end, ..Reference::default() };
         assert_eq!(reference_label("John", &r(None, None)), "John 3");
         assert_eq!(reference_label("John", &r(Some(16), None)), "John 3:16");
         assert_eq!(reference_label("John", &r(Some(16), Some(18))), "John 3:16–18");

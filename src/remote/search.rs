@@ -4,7 +4,8 @@
 //! a library without a file (tests) answers them on the main thread instead.
 use super::command::{Answer, Command, Refusal};
 use crate::bible;
-use crate::db::Db;
+use crate::db::{Db, Song};
+use crate::find;
 use serde_json::{Value, json};
 
 /// The most verses and songs one answer lists: a phone's screen shows fewer.
@@ -35,8 +36,9 @@ fn books(db: &Db, bible: i64) -> anyhow::Result<Value> {
     Ok(books.map(|b| json!([b.number, b.name, chapters.get(&b.number).copied().unwrap_or(0)])).collect())
 }
 
-/// A reference: `{"reference": {label, book, chapter, start, end, count, verses: [[n, text]…]}}`, `count` the
-/// chapter's last verse (0: no such chapter; a `start` past it: no such verse, and no verses). A book's start is one
+/// A reference: `{"reference": {label, book, chapter, start, end, more, missing, count, verses: [[n, text]…]}}`:
+/// `more` as `Command::Passage` takes it back, `missing` null or the chapter and verse this Bible doesn't have (nothing
+/// loads then), `count` the chapter's last verse (0: no such chapter), `n` "4:1" in a later chapter. A book's start is one
 /// too (`jo` is Joshua 1, the lowest-numbered book it starts, as `suggest_book` reads it), so the label is the hint
 /// as the phone types. Else words: `{"verses": [{label, book, chapter, verse, text}…]}`, the exact phrase first, as
 /// in the operator's Bible tab.
@@ -44,14 +46,15 @@ fn verses(db: &Db, bible: i64, text: &str) -> anyhow::Result<Value> {
     let books = db.books(bible)?;
     let name = |number: u32| books.iter().find(|b| b.number == number).map_or("", |b| b.name.as_str());
     if let Some(r) = bible::parse_reference(text, &books) {
-        let chapter = db.verses(bible, r.book, r.chapter)?;
-        let first = r.verse_start.unwrap_or(0);
-        let last = r.verse_end.or(r.verse_start).unwrap_or(u32::MAX);
-        let shown: Vec<Value> = chapter
+        let chapters = db.chapters(bible, &r)?;
+        let shown: Vec<Value> = chapters
             .iter()
-            .filter(|v| (first..=last).contains(&v.verse))
+            .filter(|v| r.contains(v))
             .take(MAX_HITS)
-            .map(|v| json!([v.verse, cut(&v.text)]))
+            .map(|v| match v.chapter == r.chapter {
+                true => json!([v.verse, cut(&v.text)]),
+                false => json!([format!("{}:{}", v.chapter, v.verse), cut(&v.text)]),
+            })
             .collect();
         return Ok(json!({ "reference": {
             "label": bible::reference_label(name(r.book), &r),
@@ -59,7 +62,9 @@ fn verses(db: &Db, bible: i64, text: &str) -> anyhow::Result<Value> {
             "chapter": r.chapter,
             "start": r.verse_start,
             "end": r.verse_end,
-            "count": chapter.last().map_or(0, |v| v.verse),
+            "more": r.more,
+            "missing": r.missing(&chapters),
+            "count": chapters.iter().rfind(|v| v.chapter == r.chapter).map_or(0, |v| v.last),
             "verses": shown,
         }}));
     }
@@ -71,7 +76,7 @@ fn verses(db: &Db, bible: i64, text: &str) -> anyhow::Result<Value> {
         .iter()
         .map(|v| {
             json!({
-                "label": format!("{} {}:{}", name(v.book), v.chapter, v.verse),
+                "label": format!("{} {}:{}", name(v.book), v.chapter, v.label()),
                 "book": v.book,
                 "chapter": v.chapter,
                 "verse": v.verse,
@@ -82,18 +87,22 @@ fn verses(db: &Db, bible: i64, text: &str) -> anyhow::Result<Value> {
     Ok(json!({ "verses": hits }))
 }
 
-/// `[{id, title, author, line}…]`: `line` the song's first sung line.
+/// `[{id, title, author, line}…]`: `line` the lyric line it was found by, else the song's first. `"close": true` too
+/// when nothing matches and these only come close.
 fn songs(db: &Db, text: &str) -> anyhow::Result<Value> {
     // The rows, then their lyrics alone: no named arrangements, which a phone never shows.
-    let heads = db.search_song_heads(text, MAX_HITS)?;
-    let lyrics: std::collections::HashMap<i64, String> =
-        db.bare_songs(&heads.iter().map(|h| h.id).collect::<Vec<_>>())?.into_iter().map(|s| (s.id, s.lyrics)).collect();
-    let rows = heads.iter().map(|song| {
-        let line = lyrics.get(&song.id).map_or("", String::as_str).lines().map(str::trim).find(|line| {
-            !line.is_empty() && !crate::chords::is_section(line) && !crate::chords::is_chord_line(line)
-        });
-        let line = line.map_or(String::new(), |line| cut(&crate::chords::strip(line)));
-        json!({ "id": song.id, "title": song.title, "author": song.author, "line": line })
+    let (heads, close) = db.find_songs(text, MAX_HITS)?;
+    let songs: std::collections::HashMap<i64, Song> =
+        db.bare_songs(&heads.iter().map(|h| h.id).collect::<Vec<_>>())?.into_iter().map(|s| (s.id, s)).collect();
+    let rows = heads.iter().map(|head| {
+        let song = songs.get(&head.id);
+        let found = song.filter(|_| head.in_lyrics).and_then(|song| find::matching_line(song, text, close));
+        let line = found.or_else(|| find::first_lines(&song?.lyrics, 1).pop()).unwrap_or_default();
+        let mut row = json!({ "id": head.id, "title": head.title, "author": head.author, "line": cut(&line) });
+        if close {
+            row["close"] = true.into();
+        }
+        row
     });
     Ok(Value::Array(rows.collect()))
 }
@@ -154,7 +163,8 @@ pub(crate) mod tests {
         assert_eq!(
             found,
             json!({ "reference": {
-                "label": "John 3:16–17", "book": 43, "chapter": 3, "start": 16, "end": 17, "count": 18,
+                "label": "John 3:16–17", "book": 43, "chapter": 3, "start": 16, "end": 17, "more": [], "missing": null,
+                "count": 18,
                 "verses": [
                     [16, "For God so loved the world, that he gave his only begotten Son."],
                     [17, "For God sent not his Son into the world to condemn the world."],
@@ -171,6 +181,14 @@ pub(crate) mod tests {
         let past = data(&db, Command::FindVerses { bible, text: "jn 3:40-45".into() });
         assert_eq!((&past["reference"]["start"], &past["reference"]["count"]), (&json!(40), &json!(18)));
         assert_eq!(past["reference"]["verses"], json!([]));
+        assert_eq!(past["reference"]["missing"], json!([3, 40]));
+        // Every part of a list: its numbers back, each verse, and a part this Bible lacks.
+        let list = data(&db, Command::FindVerses { bible, text: "jn 1:1; 3:16,18".into() })["reference"].clone();
+        assert_eq!((&list["label"], &list["more"]), (&json!("John 1:1; 3:16, 18"), &json!([[3, 16, 16], [3, 18, 18]])));
+        let numbers: Vec<&Value> = list["verses"].as_array().unwrap().iter().map(|v| &v[0]).collect();
+        assert_eq!((numbers, &list["count"], &list["missing"]), (vec![&json!(1), &json!("3:16"), &json!("3:18")], &json!(1), &json!(null)));
+        let lacks = data(&db, Command::FindVerses { bible, text: "jn 3:16,19".into() });
+        assert_eq!(lacks["reference"]["missing"], json!([3, 19]));
     }
 
     #[test]
@@ -204,6 +222,11 @@ pub(crate) mod tests {
         assert_eq!(all.as_array().unwrap().len(), 2);
         assert_eq!(all[1]["line"], "Walk the lantern road");
         assert_eq!(data(&db, Command::FindSongs { text: "zebra".into() }), json!([]));
+        // Found by its lyrics, a song shows that line; nothing found, the closest songs do, marked.
+        let wretch = data(&db, Command::FindSongs { text: "a wretch".into() });
+        assert_eq!((&wretch[0]["line"], &wretch[0]["close"]), (&json!("That saved a wretch"), &Value::Null));
+        let close = data(&db, Command::FindSongs { text: "savd a wretch".into() });
+        assert_eq!((&close[0]["line"], &close[0]["close"]), (&json!("That saved a wretch"), &json!(true)));
         assert_eq!(run(&db, &Command::Next), Ok(None));
     }
 
@@ -219,6 +242,7 @@ pub(crate) mod tests {
             Command::FindVerses { bible, text: "jn 3:16".into() },
             Command::FindVerses { bible, text: "for god".into() },
             Command::FindSongs { text: "".into() },
+            Command::FindSongs { text: "savd a wretch".into() },
             Command::Books { bible },
         ];
         for command in commands {

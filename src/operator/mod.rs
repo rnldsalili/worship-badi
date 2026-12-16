@@ -5,21 +5,30 @@ mod commands;
 mod controls;
 mod listener;
 mod media;
+mod order;
 mod output_layers;
 mod output_window;
 mod packages;
 mod palette;
+mod place;
+mod practice;
 mod print;
 mod readiness;
 mod remote;
+mod row_menu;
+mod samples;
 mod scripture;
+mod sermon;
 mod service;
 mod shortcuts;
 mod songs;
 mod stage;
 
 pub use remote::ConnectDevices;
+pub use samples::{AddSamples, RemoveSamples, adding_samples};
+pub(crate) use service::unique_name;
 pub use shortcuts::ShowShortcuts;
+pub(crate) use songs::{day_label, lines_label};
 pub(crate) use shortcuts::{binding, key_label, secondary_label};
 
 use crate::bible::{Book, Verse};
@@ -31,10 +40,11 @@ use crate::settings::{self, Section};
 use crate::song::{SectionKind, section_kind};
 use crate::theme::{self, Theme};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonGroup, ButtonVariants};
+use gpui_kit::base::input::Escape;
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonGroup, ButtonVariant, ButtonVariants};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::kbd::Kbd;
-use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::tooltip::Tooltip;
@@ -45,8 +55,10 @@ use gpui_kit::component::{
 use gpui_kit::component::resizable::ResizableState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use place::{Built, Loaded};
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -75,12 +87,14 @@ actions!(
         MoveItemUp,
         MoveItemDown,
         LoadItem,
-        RemoveItem
+        RemoveItem,
+        PutBackItem,
+        EditSlide
     ]
 );
 
-/// Bindings that must not fire while the operator types in a field.
-const NOT_TYPING: &str = "Operator && !Input";
+/// Bindings that must not fire while the operator types in a field or has a menu open, which takes only some of the keys.
+const NOT_TYPING: &str = "Operator && !Input && !PopupMenu";
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
@@ -92,9 +106,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("home", FirstSlide, Some(NOT_TYPING)),
         KeyBinding::new("end", LastSlide, Some(NOT_TYPING)),
         KeyBinding::new("escape", ToggleClear, Some(NOT_TYPING)),
-        // Clickers send PageUp/PageDown: keep them working while a search field has focus.
-        KeyBinding::new("pagedown", NextSlide, Some("Operator")),
-        KeyBinding::new("pageup", PrevSlide, Some("Operator")),
+        // Clickers send PageUp/PageDown: with no context they win over every field, dialog and window of the app.
+        KeyBinding::new("pagedown", NextSlide, None),
+        KeyBinding::new("pageup", PrevSlide, None),
         binding("secondary-shift-o", ToggleOutput, Some("Operator"), cx),
         binding("secondary-shift-m", ToggleStage, Some("Operator"), cx),
         binding("secondary-shift-t", ToggleSermonTimer, Some("Operator"), cx),
@@ -113,6 +127,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("enter", LoadItem, Some(NOT_TYPING)),
         KeyBinding::new("backspace", RemoveItem, Some(NOT_TYPING)),
         KeyBinding::new("delete", RemoveItem, Some(NOT_TYPING)),
+        // A field has its own undo.
+        binding("secondary-z", PutBackItem, Some(NOT_TYPING), cx),
         // In `Operator`, so it opens while a field has focus.
         binding("secondary-k", palette::TogglePalette, Some("Operator"), cx),
         binding("secondary-/", shortcuts::ShowShortcuts, Some("Operator"), cx),
@@ -121,6 +137,43 @@ pub fn bind_keys(cx: &mut App) {
     print::bind_keys(cx);
     output_layers::bind_keys(cx);
     listener::bind_keys(cx);
+    enter_presses_button(cx);
+}
+
+/// In a dialog, Enter presses the button reached with Tab, as Space does. The kit confirms the dialog instead, so Enter on
+/// *Cancel* would delete. Until Tab is pressed Enter confirms: the kit focuses the first button as a dialog opens.
+fn enter_presses_button(cx: &mut App) {
+    let reached: Rc<RefCell<Option<WeakFocusHandle>>> = Rc::default();
+    cx.intercept_keystrokes(move |event, window, cx| {
+        let stroke = &event.keystroke;
+        if stroke.key == "tab" {
+            let reached = reached.clone();
+            // Once this key has moved the focus.
+            return window.defer(cx, move |window, cx| *reached.borrow_mut() = window.focused(cx).map(|focus| focus.downgrade()));
+        }
+        // A field's own context is deeper than the dialog's.
+        let in_dialog = event.context_stack.last().is_some_and(|context| context.contains("Dialog"));
+        if stroke.key != "enter" || stroke.modifiers.modified() || !in_dialog {
+            return;
+        }
+        if window.focused(cx).is_none_or(|focus| reached.borrow().as_ref() != Some(&focus.downgrade())) {
+            return;
+        }
+        cx.stop_propagation();
+        press_focused(window, cx);
+    })
+    .detach();
+}
+
+/// Presses what has the focus, as Space does, once the key or click being handled is done.
+fn press_focused(window: &mut Window, cx: &mut App) {
+    window.defer(cx, |window, cx| {
+        // Without its character the calendar takes it for a key of an input method.
+        let keystroke = Keystroke { key: "space".into(), key_char: Some(" ".into()), ..Default::default() };
+        let down = KeyDownEvent { keystroke: keystroke.clone(), is_held: false, prefer_character_input: false };
+        window.dispatch_event(PlatformInput::KeyDown(down), cx);
+        window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
+    });
 }
 
 /// Tabular digits: a readout doesn't jitter as its numbers change.
@@ -146,8 +199,8 @@ struct SlideItem {
     chords: SharedString,
 }
 
-/// A following service item's id, the item, and its first slide with its section label.
-type NextSlideCache = Option<(i64, Item, Option<(Live, SharedString)>)>;
+/// A following service item's id, the item and where it reopens, and the slide it opens at with its section label.
+type NextSlideCache = Option<((i64, Item, Option<usize>), Option<(Live, SharedString)>)>;
 
 pub struct Operator {
     db: Rc<Db>,
@@ -180,6 +233,8 @@ pub struct Operator {
 
     bibles: Vec<(i64, String)>,
     bible_ix: usize,
+    /// Its licence line, for the translation menu.
+    bible_copyright: SharedString,
     /// The Bible tab's second translation, shown under each verse (`second_bible` setting).
     second_bible: Option<i64>,
     books: Vec<Book>,
@@ -210,13 +265,23 @@ pub struct Operator {
     service_reveal: Option<usize>,
     /// Selected service item: moving, removing and editing act on it, new items go after it.
     service_sel: Option<i64>,
+    /// Where Previous goes back to ([place]).
+    places: place::Places,
     /// Service item loaded last: `]`, `[` and Next at an item's end move on from it. It stays put
     /// while the operator loads something from Songs or Bible, or selects another item.
     service_resume: Option<i64>,
     /// Service item in the slide pane; None when it came from Songs or Bible.
     loaded_item: Option<i64>,
-    /// Service item whose slide went to the output last.
+    /// Service item whose slide went to the output last. Like `loaded_item`, it stays when the item is removed or
+    /// another service opens: an id is never another item's (`db::NEXT_ITEM_ID`), and Undo gives it back.
     live_item: Option<i64>,
+    /// The items taken out of the open service since it was opened.
+    removed: HashSet<i64>,
+    /// Every removal's Undo since launch, newest last: ⌘Z takes them from the end.
+    undos: Vec<service::Undo>,
+    /// New choices for the item on screen (a song's lines per slide, its words from an import, a countdown's length) wait for the next slide:
+    /// until then a restyle changes only the look of what is up.
+    live_waits: bool,
     /// The service item loaded last from the service, when (for its planned time left) and at what
     /// local second of the day (for the service's pace against its start time).
     loaded_at: Option<(i64, Instant, f64)>,
@@ -228,10 +293,7 @@ pub struct Operator {
     /// and lines per slide, while `song` stays the song as saved. None for a song from Songs.
     song_item: Option<Item>,
     item_editor: Option<service::ItemEditor>,
-    /// When the loaded countdown reaches 0:00, from the first time it is shown.
-    countdown_end: Option<Instant>,
-    /// The same for each countdown in a service, by item id, for the session: loading it again
-    /// resumes it.
+    /// When each countdown shown reaches 0:00, by service item id, for the session: loading it again resumes it.
     countdowns: HashMap<i64, Instant>,
     /// Rewrites a live countdown's digits every second.
     ticker: Option<Task<()>>,
@@ -262,16 +324,22 @@ pub struct Operator {
     palette: Option<palette::Palette>,
     /// The logo, a quick text or the test pattern, while it is on screen instead of the slides.
     over: Option<controls::Override>,
+    /// The question `ask_quit` asks is up.
+    quit_asked: Rc<Cell<bool>>,
     /// Output lock (⌘L): nothing but Black changes what the audience sees. Not saved.
     output_locked: bool,
+    /// Practice mode, while on: no output opens and nothing shown counts ([practice]). Not saved.
+    practice: Option<practice::Practice>,
     /// Hides the audience message after its auto-hide minutes.
     message_hide: Option<Task<()>>,
     /// Sermon Listener (⌘⇧L): the speech session and the queue of heard references. Not saved.
     listener: listener::Listener,
     /// The Media tab's files, the loaded media item's slides, background audio and slide show.
     bin: media::Bin,
-    /// Width of the toolbar's timer readout with its words, measured as drawn; the toolbar's budget.
-    timers_width: Rc<Cell<f32>>,
+    /// Which library row shows "⋯".
+    row_menu: row_menu::RowMenu,
+    /// The slide a right click is on, for the slide list's one menu.
+    menu_slide: Option<usize>,
     /// The library and centre panes' sizes, which the centre header reads to fit its buttons.
     pane_sizes: Entity<ResizableState>,
     /// The toolbar row, library, centre and preview, each drawn in a view of its own.
@@ -291,6 +359,10 @@ pub struct Operator {
     /// QA channel only (`slow_search/<ms>`): a background search's answer lands no sooner than this after it starts,
     /// so a test can act while one is still running. Zero otherwise.
     pub(crate) qa_slow_search: std::time::Duration,
+    /// QA channel only: the lines of the last *Check service…*.
+    qa_check: Option<Vec<String>>,
+    /// The passages the notes saved last name, and their service item (`sermon::show_passages`).
+    passages: Option<(i64, Vec<Item>)>,
 }
 
 impl Operator {
@@ -299,6 +371,26 @@ impl Operator {
         window.focus(&focus, cx);
         // A dialog or menu that closes can take the focus with it, and no key binding reaches an unfocused window.
         cx.on_focus_lost(window, |this, window, cx| window.focus(&this.focus, cx)).detach();
+        // A clicker's keys from a dialog or another window, where no `Operator` element hears them. Deferred: a
+        // dialog's key arrives while this window is being updated.
+        let next = Self::from_outside(window, cx, |this, window, cx| this.step(1, window, cx));
+        let prev = Self::from_outside(window, cx, |this, window, cx| this.step(-1, window, cx));
+        App::on_action(cx, move |_: &NextSlide, cx| cx.defer(next.clone()));
+        App::on_action(cx, move |_: &PrevSlide, cx| cx.defer(prev.clone()));
+        // Quit (⌘Q, the menu) from any window, instead of `main`'s plain one, which runs after it unless stopped.
+        let quit = Self::from_outside(window, cx, Self::ask_quit);
+        App::on_action(cx, move |_: &crate::Quit, cx| {
+            cx.stop_propagation();
+            cx.defer(quit.clone())
+        });
+        // Settings' buttons for the samples. Deferred: they are pressed while its window is being updated.
+        let add = Self::from_outside(window, cx, Self::add_samples);
+        let remove = Self::from_outside(window, cx, Self::remove_samples);
+        App::on_action(cx, move |_: &AddSamples, cx| cx.defer(add.clone()));
+        App::on_action(cx, move |_: &RemoveSamples, cx| cx.defer(remove.clone()));
+        // The window's close button: it never closes by itself, `ask_quit` quits.
+        let this = cx.entity().downgrade();
+        window.on_window_should_close(cx, move |window, cx| this.update(cx, |this, cx| this.ask_quit(window, cx)).is_err());
         let song_search = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Search songs")));
         cx.subscribe_in(&song_search, window, Self::on_song_search).detach();
         let reference = cx.new(|cx| InputState::new(window, cx).placeholder(t!("John 3:16, or words to find")));
@@ -316,30 +408,37 @@ impl Operator {
             this.refresh_hint(cx);
         })
         .detach();
-        // A song use noted just before quitting is still written.
+        // A song use and a place noted just before quitting are still written.
         cx.on_release(|this, cx| {
             this.record_song_uses(cx);
+            this.save_place();
             cx.quit()
         })
         .detach();
         cx.on_app_quit(|this, cx| {
             this.record_song_uses(cx);
+            this.save_place();
             async {}
         })
         .detach();
         let prefs = cx.global::<Library>().prefs.clone();
-        // Settings also notifies after adding songs (an import), merging duplicates or deleting a theme
-        // (its songs lose it): the song list is read again only then, not on every slider tick.
+        // Settings also notifies after adding songs (an import), merging duplicates, restoring a deleted song or
+        // deleting a theme (its songs lose it): the song list and the open service, whose items may have their song
+        // again, are read again only then, not on every slider tick.
         cx.observe_in(&prefs, window, |this, _, window, cx| {
             this.aspect.set(None);
             let merged = this.follow_merged_songs(window, cx);
             if this.db.song_writes() != this.song_list.writes {
                 this.reload_songs(cx);
+                this.refresh_service(window, cx);
+                this.song_back(window, cx);
             }
+            // After `song_back`, which may put the song on screen back.
+            let changed = this.follow_changed_songs(window, cx);
             // A theme, the overlay or the captions (each tick of a slider) leave the slides as they are: only their
             // look changes, and the loaded song isn't parsed again.
             let (p, built) = (this.prefs.read(cx), &this.slides_built_with);
-            let rebuild = merged || (p.max_lines, &p.ccli_licence) != (built.0, &built.1);
+            let rebuild = merged || changed || (p.max_lines, &p.ccli_licence) != (built.0, &built.1);
             this.restyle_as(rebuild, cx);
             this.sync_remote(window, cx);
             // Locked: outputs open, close and change look when unlocking.
@@ -352,7 +451,7 @@ impl Operator {
         let setting = |key: &str| db.setting(key).ok().flatten();
         let stage_display = setting("stage_display").filter(|uuid| !uuid.is_empty());
         let output_layout = output_window::layout(prefs.read(cx));
-        let stage_controls = stage::StageControls::new(setting("stage_layout"), setting("stage_sermon_minutes"));
+        let stage_controls = stage::StageControls::new(setting("stage_layout"), setting("stage_language"), setting("stage_sermon_minutes"));
         let last_bible = setting("bible").and_then(|v| v.parse().ok());
         let second_bible = setting("second_bible").and_then(|v| v.parse().ok());
         let thumbnails = setting("slide_view").as_deref() == Some("thumbnails");
@@ -390,6 +489,7 @@ impl Operator {
             song_list: songs::SongList::default(),
             bibles: vec![],
             bible_ix: 0,
+            bible_copyright: "".into(),
             second_bible,
             books: vec![],
             reference,
@@ -407,15 +507,18 @@ impl Operator {
             service_rows_new: false,
             service_reveal: None,
             service_sel: None,
+            places: Default::default(),
             service_resume: None,
             loaded_item: None,
             live_item: None,
+            removed: HashSet::new(),
+            undos: Vec::new(),
+            live_waits: false,
             loaded_at: None,
             next_slide: RefCell::default(),
             custom: None,
             song_item: None,
             item_editor: None,
-            countdown_end: None,
             countdowns: HashMap::new(),
             ticker: None,
             item_title: "".into(),
@@ -435,11 +538,14 @@ impl Operator {
             scroll_target: None,
             palette: None,
             over: None,
+            quit_asked: Rc::default(),
             output_locked: false,
+            practice: None,
             message_hide: None,
             listener: Default::default(),
             bin: media::Bin::new(window, cx),
-            timers_width: Rc::default(),
+            row_menu: row_menu::RowMenu::new(cx),
+            menu_slide: None,
             pane_sizes: cx.new(|_| ResizableState::default()),
             panes,
             aspect: Cell::default(),
@@ -449,6 +555,8 @@ impl Operator {
             slides_built_with: Default::default(),
             reader: Default::default(),
             qa_slow_search: Default::default(),
+            qa_check: None,
+            passages: None,
         };
         // Before the service: its media items are available when their files are in the bin.
         this.reload_media(window, cx);
@@ -459,6 +567,7 @@ impl Operator {
         // The service is read once, by `open_first_service`.
         this.load_bibles(last_bible, window, cx);
         this.open_first_service(last_service, window, cx);
+        this.offer_resume(window, cx);
         cx.observe(&this.live, |this, _, cx| this.feed_outputs(cx)).detach();
         Self::watch_displays(window, cx);
         let operator = cx.entity().downgrade();
@@ -466,6 +575,7 @@ impl Operator {
         // The stage display comes back on its display at launch, and the server if it is on.
         cx.defer_in(window, Self::sync_stage);
         cx.defer_in(window, |this, window, cx| this.sync_remote(window, cx));
+        cx.observe_global_in::<crate::library::MediaAdded>(window, |this, window, cx| this.reload_media(window, cx)).detach();
         // The connect dialog's count of screens.
         cx.observe_global::<crate::remote::Status>(|_, cx| cx.notify()).detach();
         this
@@ -481,22 +591,59 @@ impl Operator {
             .ok()
     }
 
-    /// Back to the top with nothing live or cued, after loading another item. Whoever loads a
-    /// service item marks it loaded afterwards.
+    /// Quits; asks first while an output is open (its display would show the desktop) or an edit isn't saved.
+    fn ask_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (output, draft) = (self.output_open(cx), self.draft(cx));
+        if !output && draft.is_none() {
+            return cx.quit();
+        }
+        // Asked from Settings, perhaps in front of this window.
+        if !crate::qa::behind() {
+            window.activate_window();
+        }
+        if self.quit_asked.get() && window.has_active_dialog(cx) {
+            return;
+        }
+        self.quit_asked.set(true);
+        let title = if output { t!("Quit while the output is on?") } else { t!("Quit without saving?") };
+        let closes = output.then(|| t!("The output closes and its screen shows what is behind it."));
+        let unsaved = draft.map(|title| match title.trim() {
+            "" => t!("Your edits haven't been saved."),
+            title => t!("Your edits to \"%{name}\" haven't been saved.", name = title),
+        });
+        let description = closes.into_iter().chain(unsaved).collect::<Vec<_>>().join(" ");
+        let asked = self.quit_asked.clone();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let asked = asked.clone();
+            alert
+                .confirm()
+                .title(title.clone())
+                .description(description.clone())
+                .ok_text(t!("Quit"))
+                .ok_variant(ButtonVariant::Danger)
+                .cancel_text(t!("Cancel"))
+                .on_ok(|_, _, cx| {
+                    cx.quit();
+                    true
+                })
+                .on_close(move |_, _, _| asked.set(false))
+        });
+    }
+
+    /// Back to the top with nothing live or cued, for loading another item.
     fn reset_position(&mut self) {
         self.live_ix = None;
         self.cue = None;
         self.loaded_item = None;
-        self.countdown_end = None;
         self.scroll_target = None;
         self.slide_rows.scroll_to(ListOffset::default());
         self.grid_scroll.0.borrow().base_handle.set_offset(point(px(0.), px(0.)));
     }
 
     /// Rebuilds the loaded song's or passage's slides, footer and theme from the prefs,
-    /// keeping the live slide and the cue where they were.
+    /// keeping the live slide and the cue on the words they were on ([place::same_place]).
     fn build_slides(&mut self, cx: &App) {
-        let before = self.slides.clone();
+        let before = std::mem::take(&mut self.slides);
         self.bin.slides.clear();
         let prefs = self.prefs.read(cx);
         if let Some(song) = self.song.take() {
@@ -512,9 +659,8 @@ impl Operator {
         }
         debug_assert_eq!(self.loaded_theme(prefs).id, self.theme.id, "loaded_theme picks as the builders do");
         self.slides_built_with = (prefs.max_lines, prefs.ccli_licence.clone());
-        let last = self.slides.len().checked_sub(1);
-        let clamp = |ix: Option<usize>| Some(ix?.min(last?));
-        (self.live_ix, self.cue) = (clamp(self.live_ix), clamp(self.cue));
+        let moved = |ix: Option<usize>| place::same_place(&before, &self.slides, ix?);
+        (self.live_ix, self.cue) = (moved(self.live_ix), moved(self.cue));
         if self.slides != before {
             self.reset_slide_rows();
         }
@@ -544,8 +690,8 @@ impl Operator {
         theme::pick(&prefs.themes, &ids)
     }
 
-    /// The prefs or the song's theme changed: rebuild the loaded item in place and restyle the
-    /// output and previews without moving the live slide.
+    /// The prefs, the song or its theme changed: rebuild the loaded item, and the one on air behind it, in place and
+    /// restyle the output and previews without moving the live slide.
     fn restyle(&mut self, cx: &mut Context<Self>) {
         self.restyle_as(true, cx);
     }
@@ -557,10 +703,15 @@ impl Operator {
             true => self.build_slides(cx),
             false => self.theme = self.loaded_theme(self.prefs.read(cx)),
         }
-        let slide = self.live_ix.filter(|_| !self.cleared).and_then(|ix| self.slide_live(ix));
-        // Cleared text keeps the item's background. Anything else on screen belongs to an item
-        // that is no longer loaded: it gets the new version of its own theme.
-        let item_theme = self.live_ix.map(|_| self.theme.clone());
+        let slide = match self.live_ix {
+            Some(ix) => self.slide_live(ix),
+            None if rebuild => self.on_air_live(cx),
+            None => None,
+        };
+        // Cleared text, and words that wait for the next slide, keep the item's background. Anything else on screen
+        // belongs to an item that is no longer loaded: it gets the new version of its own theme.
+        let item_theme = self.live_ix.map(|_| self.theme.clone()).or(slide.as_ref().map(|s| s.theme.clone()));
+        let slide = slide.filter(|_| !self.cleared && !self.live_waits);
         let prefs = self.prefs.read(cx);
         let (themes, song_theme) = (prefs.themes.clone(), prefs.song_theme);
         // Locked: the output keeps its look until unlocking restyles it.
@@ -584,6 +735,7 @@ impl Operator {
                 cx.notify();
             }),
         }
+        self.refresh_slideshow(false, cx);
         self.refresh_overlay(cx);
         self.refresh_captions(cx);
         cx.notify();
@@ -594,13 +746,8 @@ impl Operator {
     fn choose_theme(&mut self, id: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
         if self.item_theme_chosen() {
             self.choose_song_item_theme(id, window, cx);
-        } else if let Some(song) = self.song.clone() {
-            let song = Song { theme_id: id, ..song };
-            if self.report(self.db.save_song(&song), window, cx).is_some() {
-                self.song = Some(song);
-                self.reload_songs(cx);
-                self.restyle(cx);
-            }
+        } else if let Some(song) = &self.song {
+            self.set_song_themes(&[song.id], id, window, cx);
         } else if self.custom.is_some() {
             self.choose_item_theme(id, window, cx);
         } else if let Some(id) = id {
@@ -627,9 +774,10 @@ impl Operator {
             },
             caption: slide.caption.clone(),
             footer: if ix == 0 { self.footer.clone() } else { "".into() },
-            footer_room: !self.footer.is_empty(),
+            item_footer: self.footer.clone(),
             group: self.group.clone(),
             prose: slide.verses.is_some(),
+            rows: 0,
             theme: self.theme.clone(),
             black: false,
             countdown: countdown_end,
@@ -643,9 +791,15 @@ impl Operator {
         self.start_countdown();
         let Some(live) = self.slide_live(ix) else { return };
         let was = (self.cleared, self.over.is_some(), self.live_item);
+        let track = self.track_to_start();
         let live = self.show_media(ix, live, cx);
+        if self.live_ix.is_none() {
+            self.note_recent();
+        }
         self.live_ix = Some(ix);
-        self.live_item = self.loaded_item;
+        self.set_live_item(self.loaded_item);
+        self.live_waits = false;
+        self.places.shown_another();
         self.cue = None;
         self.cleared = false;
         self.over = None;
@@ -657,18 +811,22 @@ impl Operator {
         if let Some(end) = countdown {
             self.tick_countdown(end, cx);
         }
-        // After the slide: the output's frame doesn't wait for the song usage report.
+        // After the slide: the output's frame doesn't wait for the song usage report or the song's track.
         self.note_song_use(cx);
+        if let Some(track) = track {
+            self.start_track(track, cx);
+        }
+        self.note_shown(ix, cx);
         self.scroll_target = Some(ix);
         // `Live`'s change redraws the preview, the stage, the phones, and the toolbar and library if they show
         // what changed of it. Of the rest, the toolbar shows Clear and the logo, the library which service item
-        // is live. A media item's audio and slide show are in more places: all of it then.
+        // is live and whether its words are cleared. A media item's audio and slide show are in more places: all of it then.
         if !self.bin.slides.is_empty() {
             return cx.notify();
         }
         let panes = &self.panes;
         let toolbar = (was.0, was.1) != (self.cleared, self.over.is_some());
-        let library = was.2 != self.live_item;
+        let library = was.2 != self.live_item || was.0;
         self.redraw([Some(&panes.center), toolbar.then_some(&panes.toolbar), library.then_some(&panes.library)], cx);
     }
 
@@ -680,23 +838,25 @@ impl Operator {
         }
     }
 
-    /// Where next/previous moves from: the cue, else the live slide. Next past the end of a
-    /// service item loads the following item with its first slide cued.
+    /// Next (`delta` 1) and Previous (-1), from a key, a clicker, a link or a phone ([step_target]).
     fn step(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
         if self.locked_out(window, cx) {
             return;
         }
-        if delta > 0 && self.at_item_end() && self.step_item(1, window, cx) {
-            return;
+        let following = (delta > 0 && self.at_item_end()).then(|| self.item_at(1)).flatten();
+        let on_air = self.places.on_air.is_some();
+        match step_target(delta, self.cue, self.live_ix, self.cleared, following, on_air) {
+            Step::Following(ix) => self.load_behind_editor(ix, window, cx),
+            Step::Back => self.back_on_air(cx),
+            Step::Show(ix) => {
+                let ix = ix.min(self.slides.len().saturating_sub(1));
+                // Nowhere further to go: the slide on screen stays, so a video in it plays on.
+                let up = self.live_ix == Some(ix) && self.cue.is_none() && !self.cleared && !self.live_waits;
+                if !up || self.over.is_some() || self.audio_over(ix) {
+                    self.show(ix, cx);
+                }
+            }
         }
-        let last = self.slides.len().saturating_sub(1) as isize;
-        let ix = match (self.cue, self.live_ix) {
-            (Some(cue), _) => cue,
-            (None, Some(ix)) if self.cleared => ix,
-            (None, Some(ix)) => (ix as isize + delta).clamp(0, last) as usize,
-            (None, None) => 0,
-        };
-        self.show(ix, cx);
     }
 
     /// What NEXT previews, and the stage display shows as next, with its section label: the
@@ -747,12 +907,17 @@ impl Operator {
         let beneath = self.leave_override(cx);
         match self.live_ix {
             Some(ix) if self.cleared && beneath.is_none() => self.show(ix, cx),
+            // Another item is loaded since: the words back are those of the one on air.
+            None if self.cleared && beneath.is_none() && self.places.on_air.is_some() => {
+                self.back_on_air(cx);
+                self.show(self.live_ix.unwrap_or(0), cx);
+            }
             _ => {
                 self.cleared = true;
                 // The background stays up behind the cleared text.
                 self.live.update(cx, |live, cx| {
-                    let theme = beneath.unwrap_or_else(|| live.theme.clone());
-                    *live = Live { theme, black: live.black, layers: live.layers.clone(), ..Live::default() };
+                    let (theme, prose) = beneath.unwrap_or_else(|| (live.theme.clone(), live.prose));
+                    *live = Live { theme, prose, black: live.black, layers: live.layers.clone(), ..Live::default() };
                     cx.notify();
                 });
                 cx.notify();
@@ -771,7 +936,7 @@ impl Operator {
     }
 
     /// Section hotkeys (C chorus, B bridge, P pre-chorus, T tag, I intro, E ending, 1-9 verse),
-    /// + to extend a bible passage, . for black and L for the logo. Only while no field has focus.
+    /// + and - to extend a bible passage, . for black and L for the logo. Only while no field has focus.
     fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let ks = &event.keystroke;
         let m = ks.modifiers;
@@ -786,13 +951,15 @@ impl Operator {
             "t" => (SectionKind::Tag, None),
             "i" => (SectionKind::Intro, None),
             "e" => (SectionKind::Ending, None),
-            "+" | "=" => {
+            // "=" and "_" are on the same keys of most layouts.
+            key @ ("+" | "=" | "-" | "_") => {
                 if !self.locked_out(window, cx) {
-                    self.extend_passage(cx);
+                    self.extend_passage(matches!(key, "-" | "_"), cx);
                 }
                 return;
             }
             "." => return self.toggle_black(cx),
+            "r" => return self.go_back(window, cx),
             "l" => return self.toggle_logo(window, cx),
             k => match k.parse::<u32>() {
                 Ok(n) if n > 0 => (SectionKind::Verse, Some(n)),
@@ -863,7 +1030,11 @@ impl Operator {
         });
         // Status badge at its widest: padding 16, border 2, dot 8, two gaps 12, the no-background icon 12.
         let badge_slot = 50. + status_states().iter().map(|s| small(&t!(*s), FontWeight::MEDIUM)).fold(0., f32::max);
-        let timers = if self.timers_shown() { self.timers_width.get() + 8. } else { 0. };
+        // The readout with its words: an icon button with a label, in the digits it is drawn in.
+        let timers = self.timers_label(false).map_or(0., |text| {
+            let font = Font { features: TABULAR.clone(), ..font(cx.theme().font_family.clone()) };
+            24. + 10. + line_width(&text, 0.875, font, window) + 8.
+        });
         let inbox = cx.try_global::<crate::inbox::Inbox>().is_some_and(|i| i.dir.is_some());
         let listen_icon = if crate::platform::SPEECH { 24. } else { 0. };
         let fixed = 12. + 80. + 3. * 24. + 8. + 34. + 3. * 24. + 20. + 8. + 24. + listen_icon + 4. + 8. + badge_slot + 8.
@@ -890,7 +1061,10 @@ impl Operator {
             .when(!short_3, |b| b.child(steady_label(output_label.clone(), [show, hide])))
             .accessibility_label(output_label)
             .when(!shown, |b| b.primary())
-            .tooltip(t!("Show or hide the projection window (%{keys})", keys = key_label("secondary-shift-o")))
+            .tooltip(match self.practice {
+                Some(_) => t!("End practice and show the output, empty (%{keys})", keys = key_label("secondary-shift-o")),
+                None => t!("Show or hide the projection window (%{keys})", keys = key_label("secondary-shift-o")),
+            })
             .on_click(cx.listener(|this, _, window, cx| this.toggle_output(&ToggleOutput, window, cx)));
         let display = Button::new("display")
             .small()
@@ -953,18 +1127,8 @@ impl Operator {
         let listen = crate::platform::SPEECH.then(|| self.render_listen_toggle(short_1, cx));
         let pill = self.render_message_pill(short_2, short_3, cx);
         let (timers, inbox_menu) = (self.render_stage_timers(short_3, cx), self.render_inbox(cx));
-        // The readout with its words, unseen and off the window: its width is the `timers` budget above.
-        let timers_width = self.timers_width.clone();
-        let measure = self.render_stage_timers(false, cx).map(|t| {
-            div().absolute().top(px(-100.)).invisible().child(t).on_children_prepainted(move |b, window, _| {
-                let w = b.first().map_or(0., |b| f32::from(b.size.width));
-                if (w - timers_width.get()).abs() > 0.5 {
-                    timers_width.set(w);
-                    window.refresh();
-                }
-            })
-        });
         let badge = status_badge(
+            self.practice.is_some(),
             open,
             waiting,
             self.cleared,
@@ -995,7 +1159,6 @@ impl Operator {
             .child(
                 toolbar_group("status-group")
                     .gap_2()
-                    .children(measure)
                     .children(timers)
                     .children(inbox_menu)
                     .child(badge)
@@ -1036,17 +1199,21 @@ impl Operator {
         v_flex()
             .size_full()
             .bg(cx.theme().sidebar)
+            // Esc in a search box gives the keys back to the slides (the field passes it on); the next one clears.
+            .on_action(cx.listener(|this, _: &Escape, window, cx| window.focus(&this.focus, cx)))
             .child(div().p_2().child(tabs))
             .child(body)
     }
 
-    /// Songs, Bible and Media focus their search field; Service leaves the keys to the slides.
+    /// Songs, Bible and Media focus their search field, its text selected so typing replaces it; Service and Listen
+    /// leave the keys to the slides.
     fn set_tab(&mut self, tab: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.tab = tab;
+        self.row_menu.leave();
         match tab {
-            0 => self.song_search.update(cx, |s, cx| s.focus(window, cx)),
-            1 => self.reference.update(cx, |s, cx| s.focus(window, cx)),
-            media::TAB => self.bin.focus_search(window, cx),
+            0 => focus_search(&self.song_search, window, cx),
+            1 => focus_search(&self.reference, window, cx),
+            media::TAB => focus_search(&self.bin.search, window, cx),
             _ => window.focus(&self.focus, cx),
         }
         cx.notify();
@@ -1062,10 +1229,10 @@ impl Operator {
 
         // A media item shows its own file: options instead of a theme.
         let media_options = self.render_media_options(cx);
-        // A song, passage or media from its tab, or one taken out of the service since (REMOVED).
-        let addable = self.loaded_item.is_none_or(|id| id == service::REMOVED)
+        // A song, passage or media from its tab, or an item that isn't in the open service (any more).
+        let addable = self.ix_of(self.loaded_item).is_none()
             && (self.song.is_some() || self.chapter.is_some() || self.media_loaded());
-        let edit_item = self.loaded_item.filter(|_| self.custom.is_some() && !self.media_loaded());
+        let edit_item = self.loaded_item.filter(|&id| self.custom.is_some() && !self.media_loaded() && self.of_service(id));
         // The header's buttons drop their labels (keeping tooltips) when the pane is too narrow for them and
         // 120 pt of title. Widths as in the toolbar: an icon button 24, a label adds 10 and its text, a caret 18;
         // the media options keep their label. Each child adds a gap of 8.
@@ -1243,8 +1410,9 @@ impl Operator {
                 .justify_center()
                 .into_any_element()
         } else if self.slides.is_empty() && self.songs.is_empty() && self.bibles.is_empty() && search_empty {
-            // A new library: the first things a church does, one primary action, the others outline.
-            let body = t!("Bring in your songs and a Bible to get started, or drop their files on this window.");
+            // A new library: something to try at once, then the first things a church does.
+            let body = t!("Try it with a sample service: hymns, the King James Version and a short plan, easy to remove \
+                later. Or bring in your own songs and Bible: drop their files on this window.");
             empty_state(IconName::Presentation, t!("Welcome to Worship Badi"), body, cx)
                 .flex_1()
                 .justify_center()
@@ -1255,9 +1423,19 @@ impl Operator {
                         .gap_2()
                         .pt_2()
                         .child(
-                            Button::new("welcome-import-songs")
+                            Button::new("welcome-samples")
                                 .small()
                                 .primary()
+                                .icon(IconName::Presentation)
+                                .label(t!("Try a sample service"))
+                                .tooltip(crate::samples::bible_rights())
+                                .loading(adding_samples(cx))
+                                .on_click(cx.listener(|this, _, window, cx| this.add_samples(window, cx))),
+                        )
+                        .child(
+                            Button::new("welcome-import-songs")
+                                .small()
+                                .outline()
                                 .icon(IconName::FileUp)
                                 .label(t!("Import songs…"))
                                 .on_click(|_, window, cx| settings::import_songs(window, cx)),
@@ -1281,18 +1459,43 @@ impl Operator {
                 )
                 .into_any_element()
         } else if self.slides.is_empty() {
-            empty_state(IconName::Presentation, t!("Nothing loaded"), t!("Pick a song, or look up a Bible passage."), cx)
+            // What a volunteer does next, until something is on the projector.
+            let planned = self.service.iter().any(|e| e.available && e.item.is_presentable());
+            let load = match planned {
+                true => t!("Double-click an item in the Service tab."),
+                false => t!("Pick a song, or look up a Bible passage."),
+            };
+            let output = (self.practice.is_none() && !self.output_in_use(cx))
+                .then(|| t!("Press %{keys} to show the output on the projector.", keys = key_label("secondary-shift-o")));
+            let steps = [Some(load), Some(t!("Press → to show its first slide.")), output].into_iter().flatten();
+            let muted = cx.theme().muted_foreground;
+            empty_state(IconName::Presentation, t!("Nothing loaded"), t!("To put something on the screen:"), cx)
                 .flex_1()
                 .justify_center()
+                .child(v_flex().w_full().max_w(px(340.)).gap_1().text_sm().text_left().text_color(muted).children(
+                    steps.enumerate().map(|(ix, step)| {
+                        let number = div().flex_none().w_4().child(format!("{}.", ix + 1));
+                        h_flex().items_start().gap_1().child(number).child(div().flex_1().min_w_0().child(step))
+                    }),
+                ))
                 .into_any_element()
-        } else if self.thumbnails {
-            self.render_grid(cx)
         } else {
-            self.render_list(cx)
+            let slides = if self.thumbnails { self.render_grid(cx) } else { self.render_list(cx) };
+            let this = cx.entity().downgrade();
+            // One menu for them all, so a slide costs no more to draw. Nothing to offer, no menu.
+            let menu = move |menu: PopupMenu, _: &mut Window, cx: &mut Context<PopupMenu>| {
+                let slide = this.update(cx, |this, _| this.menu_slide.take().filter(|_| this.slides_editable()));
+                let Some(ix) = slide.ok().flatten() else { return menu };
+                let this = this.clone();
+                menu.item(PopupMenuItem::new(t!("Edit this slide")).on_click(move |_, window, cx| {
+                    _ = this.update(cx, |this, cx| this.edit_slide(ix, window, cx));
+                }))
+            };
+            v_flex().id("slides").flex_1().min_h_0().child(slides).context_menu(menu).into_any_element()
         };
 
         let hints: &[(&str, &str)] = if self.chapter.is_some() {
-            &[("→", tk!("next")), ("←", tk!("previous")), ("+", tk!("add verse")), ("Esc", tk!("clear")), (".", tk!("black"))]
+            &[("→", tk!("next")), ("←", tk!("previous")), ("- +", tk!("add verse")), ("Esc", tk!("clear")), (".", tk!("black"))]
         } else if self.custom.is_some() {
             &[("→", tk!("next")), ("←", tk!("previous")), ("Esc", tk!("clear")), (".", tk!("black"))]
         } else {
@@ -1311,6 +1514,15 @@ impl Operator {
             .min_w_0()
             .overflow_hidden()
             .children(header)
+            .children(self.loaded_note().map(|note| {
+                div()
+                    .flex_none()
+                    .px_3()
+                    .py_1p5()
+                    .border_b_1()
+                    .border_color(cx.theme().border)
+                    .child(service::note_line("item-note", note, cx))
+            }))
             .child(body)
             // The hints do nothing until something is loaded. They wrap onto a second line that is cut off, so
             // a narrow pane drops whole hints from the end.
@@ -1403,34 +1615,53 @@ impl Operator {
             self.scroll_target = reveal_row(&self.slide_rows, ix, new, &self.panes.center, cx);
         }
         // Only the rows in view are built; the rest are measured once per change (`reset_slide_rows`).
-        list(self.slide_rows.clone(), cx.processor(|this, ix, _, cx| this.render_slide_row(ix, cx)))
+        list(self.slide_rows.clone(), cx.processor(|this, ix, window, cx| this.render_slide_row(ix, window, cx)))
             .flex_1()
             .min_h_0()
             .p_2()
             .into_any_element()
     }
 
+    /// Whether slide `ix` has too much text to read well on the first output (`output::too_small`). Not asked of a
+    /// passage: the operator doesn't write it, and the list would measure all of a long psalm as it loads.
+    fn too_small(&self, ix: usize, window: &Window, cx: &App) -> bool {
+        let Some(slide) = self.slide_live(ix).filter(|slide| !slide.prose) else { return false };
+        let prefs = self.prefs.read(cx);
+        let looks = prefs.all_looks();
+        // Alone, so the icon marks the slide that makes the whole song small.
+        let alone = Live { group: Arc::from([]), ..slide };
+        let look = outputs::find(&looks, prefs.outputs.first().map_or(outputs::FULL, |o| &o.look));
+        output::too_small(&look.apply(&alone, &prefs.themes), self.output_aspect(cx), window)
+    }
+
+    /// How many of the loaded slides are marked so, for the QA channel's state.
+    fn qa_small_slides(&self, window: &Window, cx: &App) -> usize {
+        (0..self.slides.len()).filter(|&ix| self.too_small(ix, window, cx)).count()
+    }
+
     /// Row `ix` of the slide list.
-    fn render_slide_row(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+    fn render_slide_row(&mut self, ix: usize, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(slide) = self.slides.get(ix) else { return div().into_any_element() };
+        let small = self.too_small(ix, window, cx);
         let theme = cx.theme();
         let is_live = Some(ix) == self.live_ix;
         let is_cue = Some(ix) == self.cue;
         let (kind, _) = section_kind(&slide.label);
         let starts = ix == 0 || self.slides[ix - 1].label != slide.label;
         let pill = (starts && !slide.label.is_empty()).then(|| section_pill(&slide.label, kind));
-        let tally = tally_tag(is_live, is_cue);
+        let tally = Tally::of(is_live, is_cue, self.cleared);
+        let tag = tally.map(|t| t.tag(cx));
         // One 20 pt slot per line of the gutter: the tag takes the pill's second slot, or the
         // first when there is no pill, so the row's height never changes when it comes or goes.
         let slot = || div().h_5().flex().items_center();
         let gutter = match pill {
-            Some(pill) => v_flex().child(slot().child(pill)).child(slot().children(tally)),
-            None => v_flex().child(slot().children(tally)),
+            Some(pill) => v_flex().child(slot().child(pill)).child(slot().children(tag)),
+            None => v_flex().child(slot().children(tag)),
         };
         let row = h_flex()
             .id(("slide", ix))
             .role(Role::Button)
-            .aria_label(slide_name(slide))
+            .aria_label(slide_name(slide, small, tally))
             .aria_selected(is_live)
             .items_start()
             .gap_3()
@@ -1440,7 +1671,7 @@ impl Operator {
             .border_1()
             .cursor_pointer()
             .border_color(theme.border)
-            .map(|d| match tally_color(is_live, is_cue) {
+            .map(|d| match tally.map(|t| t.color(cx)) {
                 Some(c) => d.border_color(c).bg(c.opacity(0.08)).hover(move |d| d.bg(c.opacity(0.14))),
                 None => d.bg(theme.background).hover(|d| d.bg(theme.list_hover)),
             })
@@ -1449,6 +1680,8 @@ impl Operator {
                 true => d.italic().text_color(theme.muted_foreground).child(t!("Background only")),
                 false => d.child(plain_text(&slide.text)),
             }))
+            .when(small, |d| d.child(small_text_icon(ix, cx)))
+            .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, _, _| this.menu_slide = Some(ix)))
             .on_click(cx.listener(move |this, _, window, cx| {
                 window.focus(&this.focus, cx);
                 if !this.locked_out(window, cx) {
@@ -1513,7 +1746,9 @@ impl Operator {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let (is_live, is_cue) = (Some(ix) == self.live_ix, Some(ix) == self.cue);
+        let is_live = Some(ix) == self.live_ix;
+        let tally = Tally::of(is_live, Some(ix) == self.cue, self.cleared);
+        let small = self.too_small(ix, window, cx);
         let label = self.slides[ix].label.clone();
         let inner = size(px(w - 4.), px((w - 4.) / aspect));
         let slide = render_slide_as(&self.slide_live(ix).unwrap_or_default(), inner, Motion::Still, window, cx);
@@ -1522,7 +1757,7 @@ impl Operator {
         v_flex()
             .id(("thumb", ix))
             .role(Role::Button)
-            .aria_label(slide_name(&self.slides[ix]))
+            .aria_label(slide_name(&self.slides[ix], small, tally))
             .aria_selected(is_live)
             .w(px(w))
             .gap_1()
@@ -1534,7 +1769,7 @@ impl Operator {
                     .rounded_md()
                     .overflow_hidden()
                     .border_2()
-                    .map(|d| match tally_color(is_live, is_cue) {
+                    .map(|d| match tally.map(|t| t.color(cx)) {
                         Some(c) => d.border_color(c),
                         None => d.border_color(theme.border).hover(|d| d.border_color(hover)),
                     })
@@ -1549,8 +1784,10 @@ impl Operator {
                         d.child(div().text_xs().text_color(theme.muted_foreground).child(format!("{n}/{of}")))
                     })
                     .child(div().flex_1())
-                    .children(tally_tag(is_live, is_cue)),
+                    .when(small, |d| d.child(small_text_icon(ix, cx)))
+                    .children(tally.map(|t| t.tag(cx))),
             )
+            .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, _, _| this.menu_slide = Some(ix)))
             .on_click(cx.listener(move |this, _, window, cx| {
                 window.focus(&this.focus, cx);
                 if !this.locked_out(window, cx) {
@@ -1611,7 +1848,8 @@ impl Operator {
     }
 
     fn render_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let preview = size(px(320.), px(320. / self.output_aspect(cx)));
+        // Inside the frame's border: fitted at the frame's own size, a full row would wrap again.
+        let preview = size(px(316.), px(316. / self.output_aspect(cx)));
         let live = self.live.read(cx).clone();
         let next = self.next_slide(cx);
         let nothing_next = next.is_none();
@@ -1638,11 +1876,11 @@ impl Operator {
         while self.preview_drew.len() > PREVIEW_DREW {
             self.preview_drew.pop_front();
         }
-        let (media_times, audio) = (self.render_media_times(cx), self.render_audio(cx));
+        let (media_times, audio) = (self.render_media_times(&live, cx), self.render_audio(cx));
         let frame = |el: Div, highlight: Option<Hsla>| {
             div()
-                .w(preview.width)
-                .h(preview.height)
+                .w(preview.width + px(4.))
+                .h(preview.height + px(4.))
                 .rounded_md()
                 .overflow_hidden()
                 .border_2()
@@ -1653,25 +1891,37 @@ impl Operator {
             div().text_xs().font_semibold().text_color(cx.theme().muted_foreground).child(t!(label))
         };
         let live_red: Hsla = rgb(LIVE_RED).into();
-        let live_border = on_air(open, &live).then_some(live_red);
+        let practice = self.practice.as_ref().map(|_| cx.theme().warning);
+        let live_border = on_air(open, &live).then_some(live_red).or(practice);
+        // Black text on the solid warning and info colours, as in `filled`.
         let overlay = if live.black {
-            Some(tag(t!("BLACK · . to restore"), cx.theme().secondary, cx.theme().secondary_foreground))
-        } else if let Some(tag) = self.override_tag(cx) {
-            Some(tag)
-        } else if self.cleared && live.layers.hide_background {
-            Some(tag(t!("TEXT AND BACKGROUND CLEARED"), cx.theme().warning, cx.theme().warning_foreground))
-        } else if self.cleared {
-            Some(tag(t!("CLEARED · Esc to show"), cx.theme().warning, cx.theme().warning_foreground))
-        } else if live.layers.hide_background {
-            Some(tag(t!("BACKGROUND CLEARED"), cx.theme().warning, cx.theme().warning_foreground))
+            Some((t!("BLACK · . to restore"), cx.theme().secondary, cx.theme().secondary_foreground))
+        } else if let Some(text) = self.override_text() {
+            Some((text, cx.theme().info, black()))
         } else {
-            None
+            let cleared = match (self.cleared, live.layers.hide_background) {
+                (true, true) => Some(t!("TEXT AND BACKGROUND CLEARED")),
+                (true, false) => Some(t!("CLEARED · Esc to show")),
+                (false, true) => Some(t!("BACKGROUND CLEARED")),
+                (false, false) => None,
+            };
+            cleared.map(|text| (text, cx.theme().warning, black()))
         };
+        let live_name = preview_name(
+            if practice.is_some() { t!("PRACTICE") } else { t!("LIVE") },
+            overlay.as_ref().map(|o| o.0.clone()),
+            &live,
+        );
+        let next_name = preview_name(t!("NEXT"), nothing_next.then(|| t!("NOTHING NEXT")), &next);
         v_flex()
-            .size_full()
+            .w_full()
             .gap_2()
             .p_3()
             .child(match live_border {
+                Some(amber) if practice.is_some() => h_flex()
+                    .gap_1p5()
+                    .child(div().size_2().rounded_full().bg(amber))
+                    .child(heading(tk!("PRACTICE")).text_color(cx.theme().foreground)),
                 Some(red) => h_flex()
                     .gap_1p5()
                     .child(div().size_2().rounded_full().bg(red))
@@ -1681,13 +1931,14 @@ impl Operator {
             .child(
                 div()
                     .relative()
-                    .child(frame(live_slide, live_border))
-                    .when_some(overlay, |d, overlay| {
-                        d.child(div().absolute().inset_0().flex().items_center().justify_center().child(overlay))
+                    .child(frame(live_slide, live_border).id("live-preview").role(Role::Image).aria_label(live_name))
+                    .when_some(overlay, |d, (text, bg, fg)| {
+                        d.child(div().absolute().inset_0().flex().items_center().justify_center().child(tag(text, bg, fg)))
                     }),
             )
             .children(media_times)
-            .when(!open, |d| {
+            // In practice the strip under the title bar says it.
+            .when(!open && practice.is_none(), |d| {
                 d.child(
                     div()
                         .text_xs()
@@ -1699,12 +1950,20 @@ impl Operator {
                         }),
                 )
             })
-            .child(div().pt_2().child(heading(tk!("NEXT"))))
+            // The note beside it, not under: this column is full in the smallest window.
+            .child(h_flex().pt_2().gap_3().child(heading(tk!("NEXT")).flex_none()).children(
+                self.next_note().map(|note| service::note_line("next-note", note, cx)),
+            ))
             // Dimmed with an overlay: `.opacity()` doesn't fade a video background.
             .child(
                 div()
                     .relative()
-                    .child(frame(next_slide.child(div().absolute().inset_0().bg(black().opacity(0.15))), self.cue.map(|_| rgb(CUE_GREEN).into())))
+                    .child(
+                        frame(next_slide.child(div().absolute().inset_0().bg(black().opacity(0.15))), self.cue.map(|_| rgb(CUE_GREEN).into()))
+                            .id("next-preview")
+                            .role(Role::Image)
+                            .aria_label(next_name),
+                    )
                     .children(after.map(|a| frame(render_text(&a, preview, window), None).absolute().top_0().opacity(0.)))
                     // A bare background would read as a blank slide coming.
                     .when(nothing_next, |d| {
@@ -1730,7 +1989,7 @@ impl Operator {
                 Button::new("prev-slide")
                     .icon(IconName::ChevronLeft)
                     .label(t!("Previous"))
-                    .disabled(empty)
+                    .disabled(empty && self.places.on_air.is_none())
                     .tooltip(t!("Previous slide (← or ↑)"))
                     .on_click(cx.listener(|this, _, window, cx| this.step(-1, window, cx))),
             )
@@ -1769,10 +2028,18 @@ impl Render for Operator {
             .on_action(cx.listener(Self::last))
             .on_action(cx.listener(Self::toggle_clear))
             .on_action(cx.listener(Self::toggle_output))
+            .on_action(cx.listener(|this, _: &practice::TogglePractice, window, cx| this.toggle_practice(window, cx)))
+            .on_action(cx.listener(Self::resume))
             .on_action(cx.listener(|this, _: &ToggleStage, window, cx| this.toggle_stage(window, cx)))
             .on_action(cx.listener(|this, _: &ToggleSermonTimer, _, cx| this.toggle_timer(true, cx)))
             .on_action(cx.listener(|_, _: &OpenSettings, _, cx| settings::open(Section::General, cx)))
             .on_action(cx.listener(|this, _: &NewSong, window, cx| this.edit_song(Song::default(), window, cx)))
+            .on_action(cx.listener(|this, _: &PutBackItem, window, cx| this.put_back_last(window, cx)))
+            .on_action(cx.listener(|this, _: &EditSlide, window, cx| {
+                if let Some(ix) = this.live_ix.or(this.cue) {
+                    this.edit_slide(ix, window, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &SaveSong, window, cx| match this.item_editor {
                 Some(_) => this.save_item(window, cx),
                 None => this.save_song(window, cx),
@@ -1793,10 +2060,18 @@ impl Render for Operator {
                 (2, Some(_)) => this.remove_item(window, cx),
                 _ => cx.propagate(),
             }))
-            .on_action(cx.listener(|this, _: &FindFocus, window, cx| this.set_tab(this.tab, window, cx)))
+            .on_action(cx.listener(|this, _: &FindFocus, window, cx| match this.tab {
+                // The palette is a search already.
+                _ if this.palette.is_some() => {}
+                // No search box of their own: letters typed after ⌘F must not reach the slides.
+                2 | listener::TAB => this.toggle_palette(window, cx),
+                tab => this.set_tab(tab, window, cx),
+            }))
             .on_key_down(cx.listener(Self::on_key))
+            .on_action(cx.listener(Self::open_row_menu))
             .on_action(cx.listener(|this, _: &palette::TogglePalette, window, cx| this.toggle_palette(window, cx)))
             .on_action(cx.listener(|this, _: &print::Print, window, cx| this.open_print(window, cx)))
+            .on_action(cx.listener(|this, _: &order::NewServiceFromList, window, cx| this.new_from_list(window, cx)))
             .on_action(cx.listener(|this, _: &shortcuts::ShowShortcuts, window, cx| this.show_shortcuts(window, cx)))
             .on_action(cx.listener(|_, _: &ConnectDevices, window, cx| settings::open_connect_dialog(window, cx)))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.import_dropped(paths.paths(), window, cx)))
@@ -1808,7 +2083,13 @@ impl Render for Operator {
             .text_color(cx.theme().foreground)
             // The title bar stays outside the cache: a reused view doesn't replay the window-control
             // areas (drag, minimize, close) it sets on Windows.
-            .child(TitleBar::new().child(cached_pane(&self.panes.toolbar, window)))
+            .child(
+                TitleBar::new()
+                    // The kit's own × (Linux), which would close the window without asking.
+                    .on_close_window(cx.listener(|this, _, window, cx| this.ask_quit(window, cx)))
+                    .child(cached_pane(&self.panes.toolbar, window)),
+            )
+            .children(self.render_practice(cx))
             .child(
                 h_flex()
                     .flex_1()
@@ -1939,7 +2220,10 @@ impl Render for Pane {
             PaneKind::Toolbar => h_flex().size_full().child(this.render_toolbar(window, cx)).into_any_element(),
             PaneKind::Library => div().flex().size_full().child(this.render_library(window, cx)).into_any_element(),
             PaneKind::Center => div().flex().size_full().child(this.render_center(window, cx)).into_any_element(),
-            PaneKind::Preview => this.render_preview(window, cx).into_any_element(),
+            // The audio panel is past the end of a small window.
+            PaneKind::Preview => {
+                div().id("preview-pane").size_full().overflow_y_scroll().child(this.render_preview(window, cx)).into_any_element()
+            }
         })
     }
 }
@@ -1955,6 +2239,14 @@ fn cached_pane(pane: &Entity<Pane>, window: &Window) -> AnyElement {
 }
 
 // ---- small shared pieces ---------------------------------------------------------------
+
+/// Puts the keyboard in a search box with its text selected. Not for a click in it, which places the cursor.
+fn focus_search(field: &Entity<InputState>, window: &mut Window, cx: &mut App) {
+    field.update(cx, |s, cx| {
+        s.focus(window, cx);
+        s.select_all(window, cx);
+    });
+}
 
 /// A section's tint (Tailwind 400) and its light-mode text shade (800, 4.5:1 on the tint).
 fn section_colors(kind: SectionKind) -> (u32, u32) {
@@ -2010,6 +2302,36 @@ enum Next {
     Item(usize),
 }
 
+/// What a press of Next or Previous does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Step {
+    /// Loads this service item, the following one, its first slide cued.
+    Following(usize),
+    /// Loads the item on air again: the loaded one hasn't shown anything.
+    Back,
+    Show(usize),
+}
+
+/// Where Next (`delta` 1) or Previous (-1) goes, from the cue, else the live slide. `following`: the item after
+/// a service item Next is at the end of; `on_air`: another item is on air. A slide past the last one means the last.
+fn step_target(
+    delta: isize,
+    cue: Option<usize>,
+    live: Option<usize>,
+    cleared: bool,
+    following: Option<usize>,
+    on_air: bool,
+) -> Step {
+    match (following, cue, live) {
+        (Some(item), ..) => Step::Following(item),
+        (_, _, None) if delta < 0 && on_air => Step::Back,
+        (_, Some(cue), _) => Step::Show(cue),
+        (_, None, Some(ix)) if cleared => Step::Show(ix),
+        (_, None, Some(ix)) => Step::Show(ix.saturating_add_signed(delta)),
+        (_, None, None) => Step::Show(0),
+    }
+}
+
 /// What NEXT previews. `at_end`: the loaded service item has nothing left (`at_item_end`);
 /// `following`: the service item `]` loads. Cleared text comes back before anything moves on.
 fn next_target(cue: Option<usize>, live: Option<usize>, cleared: bool, at_end: bool, following: Option<usize>) -> Next {
@@ -2022,13 +2344,36 @@ fn next_target(cue: Option<usize>, live: Option<usize>, cleared: bool, at_end: b
     }
 }
 
-/// Spoken name of a slide row or thumbnail.
-fn slide_name(slide: &SlideItem) -> SharedString {
-    match (slide.label.is_empty(), slide.text.is_empty()) {
+/// Spoken name of a preview: its heading, its tag and the words the audience can read.
+fn preview_name(heading: Cow<'static, str>, tag: Option<Cow<'static, str>>, live: &Live) -> SharedString {
+    let words = (!live.black && !live.text.is_empty()).then(|| plain_text(&live.text).into());
+    // A picture or a video has no words to say.
+    let empty = tag.is_none() && words.is_none() && live.media.is_none();
+    let parts = [Some(heading), tag, words, empty.then(|| t!("Background only"))];
+    parts.into_iter().flatten().collect::<Vec<_>>().join(". ").into()
+}
+
+/// Spoken name of a slide row or thumbnail. Which one is live is its selected state.
+fn slide_name(slide: &SlideItem, small: bool, tally: Option<Tally>) -> SharedString {
+    let name = match (slide.label.is_empty(), slide.text.is_empty()) {
         (_, true) => t!("Background only").into(),
-        (true, false) => plain_text(&slide.text).into(),
-        (false, false) => format!("{}: {}", slide.label, plain_text(&slide.text)).into(),
-    }
+        (true, false) => plain_text(&slide.text),
+        (false, false) => format!("{}: {}", slide.label, plain_text(&slide.text)),
+    };
+    let name = if tally == Some(Tally::Cleared) { format!("{name}, {}", t!("cleared")) } else { name };
+    if small { format!("{name}. {}", t!("Small on the screen. Split this slide with a blank line.")).into() } else { name.into() }
+}
+
+/// Marks slide `ix` whose text is drawn small (`Operator::too_small`).
+fn small_text_icon(ix: usize, cx: &App) -> impl IntoElement {
+    let tip = |window: &mut Window, cx: &mut App| {
+        Tooltip::new(SharedString::from(t!("Small on the screen. Split this slide with a blank line."))).build(window, cx)
+    };
+    div()
+        .id(("small-text", ix))
+        .flex_none()
+        .child(Icon::new(IconName::TriangleAlert).small().text_color(cx.theme().warning))
+        .tooltip(tip)
 }
 
 /// A library tab: one of five equal segments, its icon over a small label, so no tab moves when another is
@@ -2075,25 +2420,50 @@ fn on_air(open: bool, live: &Live) -> bool {
     open && (!live.text.is_empty() || live.media.is_some()) && !live.black
 }
 
-/// A slide's tally colour: red when live, green when cued (live wins).
-fn tally_color(is_live: bool, is_cue: bool) -> Option<Hsla> {
-    match (is_live, is_cue) {
-        (true, _) => Some(rgb(LIVE_RED).into()),
-        (false, true) => Some(rgb(CUE_GREEN).into()),
-        _ => None,
+/// A slide's tally, as its row or thumbnail and its service item's row show it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Tally {
+    Live,
+    /// The live slide while its words are cleared: Esc brings them back.
+    Cleared,
+    Cued,
+}
+
+impl Tally {
+    /// Live wins over the cue.
+    fn of(is_live: bool, is_cue: bool, cleared: bool) -> Option<Self> {
+        match (is_live, is_cue) {
+            (true, _) => Some(if cleared { Tally::Cleared } else { Tally::Live }),
+            (false, true) => Some(Tally::Cued),
+            _ => None,
+        }
+    }
+
+    /// Its tag's text, an English key.
+    fn name(self) -> &'static str {
+        match self {
+            Tally::Live => tk!("LIVE"),
+            Tally::Cleared => tk!("CLEARED"),
+            Tally::Cued => tk!("NEXT"),
+        }
+    }
+
+    fn color(self, cx: &App) -> Hsla {
+        match self {
+            Tally::Live => rgb(LIVE_RED).into(),
+            Tally::Cleared => cx.theme().warning,
+            Tally::Cued => rgb(CUE_GREEN).into(),
+        }
+    }
+
+    fn tag(self, cx: &App) -> Div {
+        tag(t!(self.name()), self.color(cx), if self == Tally::Cleared { black() } else { white() })
     }
 }
 
-/// The LIVE or NEXT tag of a slide row or thumbnail.
-fn tally_tag(is_live: bool, is_cue: bool) -> Option<Div> {
-    let text = if is_live { t!("LIVE") } else { t!("NEXT") };
-    tally_color(is_live, is_cue).map(|c| tag(text, c, white()))
-}
-
-/// For each slide, (n, of) when it is one of several slides of one section in a row (a verse
-/// split by lines per slide). A slide repeating the run's first one starts a new run (C C).
-fn section_parts(slides: &[SlideItem]) -> Vec<Option<(usize, usize)>> {
-    // Index of the first slide of each slide's run; never decreases.
+/// For each slide, the index of the first one of its run: the slides of one section in a row (a verse split by lines
+/// per slide). A slide repeating the run's first one starts a new run (C C). Never decreases.
+fn section_starts(slides: &[SlideItem]) -> Vec<usize> {
     let mut starts: Vec<usize> = Vec::with_capacity(slides.len());
     for (ix, s) in slides.iter().enumerate() {
         let start = match starts.last() {
@@ -2102,6 +2472,12 @@ fn section_parts(slides: &[SlideItem]) -> Vec<Option<(usize, usize)>> {
         };
         starts.push(start);
     }
+    starts
+}
+
+/// For each slide, (n, of) when it is one of several slides of one section in a row ([section_starts]).
+fn section_parts(slides: &[SlideItem]) -> Vec<Option<(usize, usize)>> {
+    let starts = section_starts(slides);
     starts
         .iter()
         .enumerate()
@@ -2125,6 +2501,7 @@ fn tag(text: impl Into<SharedString>, bg: Hsla, fg: Hsla) -> Div {
 
 #[allow(clippy::too_many_arguments)]
 fn status_badge(
+    practice: bool,
     open: bool,
     waiting: bool,
     cleared: bool,
@@ -2136,6 +2513,7 @@ fn status_badge(
     cx: &App,
 ) -> impl IntoElement {
     let (color, text): (Hsla, &str) = match (open, black, cleared, empty) {
+        _ if practice => (cx.theme().warning, tk!("Practice")),
         _ if waiting => (cx.theme().warning, tk!("Projector disconnected")),
         (false, ..) => (cx.theme().muted_foreground, tk!("Output hidden")),
         (true, true, ..) => (gpui_kit::black(), tk!("Black")),
@@ -2163,6 +2541,7 @@ fn status_badge(
         .text_xs()
         .font_medium()
         .text_color(cx.theme().foreground)
+        .role(Role::Status)
         .aria_label(label.clone())
         .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
         .child(div().size_2().rounded_full().bg(color).border_1().border_color(cx.theme().muted_foreground.opacity(0.5)))
@@ -2173,8 +2552,9 @@ fn status_badge(
 }
 
 /// Every text of the status badge, the longest of which sets its slot's width.
-fn status_states() -> [&'static str; 7] {
+fn status_states() -> [&'static str; 8] {
     [
+        tk!("Practice"),
         tk!("Projector disconnected"),
         tk!("Output hidden"),
         tk!("Black"),
@@ -2187,7 +2567,11 @@ fn status_states() -> [&'static str; 7] {
 
 /// Width (pt) of `text` on one line in the app's font, `size` rems tall.
 fn text_width(text: &str, size: f32, weight: FontWeight, window: &Window, cx: &App) -> f32 {
-    let font = Font { weight, ..font(cx.theme().font_family.clone()) };
+    line_width(text, size, Font { weight, ..font(cx.theme().font_family.clone()) }, window)
+}
+
+/// `text_width` in any font.
+fn line_width(text: &str, size: f32, font: Font, window: &Window) -> f32 {
     let run = TextRun { len: text.len(), font, color: black(), background_color: None, underline: None, strikethrough: None };
     f32::from(window.text_system().shape_line(text.to_string().into(), window.rem_size() * size, &[run], None).width)
 }
@@ -2247,10 +2631,30 @@ fn grid_layout(width: f32) -> (usize, f32) {
 #[cfg(test)]
 mod tests {
     use super::{
-        GRID_GAP, Live, MIN_THUMB, Next, PaneKind, SlideItem, grid_layout, next_target, section_parts, shown_of_live,
+        GRID_GAP, Live, MIN_THUMB, Next, PaneKind, SlideItem, Step, Tally, grid_layout, next_target, preview_name, section_parts,
+        shown_of_live, step_target,
     };
     use crate::layers::{Captions, Layers};
     use std::sync::Arc;
+
+    #[test]
+    fn a_slide_says_live_only_while_its_words_are_up() {
+        let name = |live, cue, cleared| Tally::of(live, cue, cleared).map(Tally::name);
+        assert_eq!(name(true, true, false), Some("LIVE"));
+        assert_eq!(name(true, true, true), Some("CLEARED"));
+        // Clear says nothing of the cue, or of another slide.
+        assert_eq!(name(false, true, true), Some("NEXT"));
+        assert_eq!(name(false, false, true), None);
+    }
+
+    #[test]
+    fn a_preview_says_what_the_audience_sees() {
+        let live = Live { text: "Amazing\nGrace".into(), ..Live::default() };
+        assert_eq!(preview_name("LIVE".into(), None, &live), "LIVE. Amazing\nGrace");
+        assert_eq!(preview_name("LIVE".into(), Some("BLACK".into()), &Live { black: true, ..live }), "LIVE. BLACK");
+        assert_eq!(preview_name("LIVE".into(), Some("CLEARED".into()), &Live::default()), "LIVE. CLEARED");
+        assert_eq!(preview_name("NEXT".into(), None, &Live::default()), "NEXT. Background only");
+    }
 
     #[test]
     fn panes_redraw_for_the_live_state_they_show() {
@@ -2290,6 +2694,24 @@ mod tests {
         assert_eq!(next_target(None, Some(4), false, true, Some(2)), Next::Item(2));
         // The last item: past the end, which shows the background only.
         assert_eq!(next_target(None, Some(4), false, true, None), Next::Slide(5));
+    }
+
+    #[test]
+    fn previous_goes_back_to_the_item_on_air_until_the_loaded_one_shows() {
+        let (next, previous) = (1, -1);
+        // Loaded after an overshoot, or looked up: cued or not, nothing of it shown.
+        assert_eq!(step_target(previous, Some(0), None, false, None, true), Step::Back);
+        assert_eq!(step_target(previous, None, None, true, None, true), Step::Back);
+        assert_eq!(step_target(next, Some(0), None, false, None, true), Step::Show(0));
+        // Nothing is on air, or the loaded item is.
+        assert_eq!(step_target(previous, Some(3), None, false, None, false), Step::Show(3));
+        assert_eq!(step_target(previous, None, Some(2), false, None, false), Step::Show(1));
+        assert_eq!(step_target(previous, None, Some(0), false, None, false), Step::Show(0));
+        // Cleared text comes back first, both ways.
+        assert_eq!(step_target(previous, None, Some(2), true, None, false), Step::Show(2));
+        assert_eq!(step_target(next, None, Some(2), true, None, false), Step::Show(2));
+        assert_eq!(step_target(next, None, Some(2), false, Some(4), false), Step::Following(4));
+        assert_eq!(step_target(next, None, Some(2), false, None, false), Step::Show(3));
     }
 
     #[test]

@@ -213,6 +213,9 @@ pub fn os_version() -> String {
     format!("Windows {}.{}.{}", info.dwMajorVersion, info.dwMinorVersion, info.dwBuildNumber)
 }
 
+/// More files and sockets for the local-network server, where the system gives an app few (macOS): Windows has no such limit on files and sockets.
+pub fn raise_file_limit() {}
+
 /// The name this computer answers to as `<name>.local`: only asked on macOS, where Bonjour always answers it.
 pub fn local_host_name() -> Option<String> {
     None
@@ -236,6 +239,10 @@ pub fn speech_permitted() -> bool {
 
 pub fn microphone_denied() -> bool {
     false
+}
+
+pub fn microphones() -> Vec<String> {
+    vec![]
 }
 
 // ---- one running copy -------------------------------------------------------------------

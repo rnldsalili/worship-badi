@@ -23,7 +23,7 @@ never connects to the internet. Built with Rust and [GPUI](https://gpui-kit.com)
   - [Service packages](#service-packages) · [Inbox](#inbox) · [Drag and drop](#drag-and-drop)
   - [Command palette](#command-palette) · [Print](#print) · [Slides and themes](#slides-and-themes)
   - [Output](#output) · [More outputs](#more-outputs) · [Streaming and OBS](#streaming-and-obs)
-  - [Stage display](#stage-display) · [Wireless stage display](#wireless-stage-display) · [Phone remote](#phone-remote)
+  - [Stage display](#stage-display) · [Wireless stage display](#wireless-stage-display) · [Words on people's phones](#words-on-peoples-phones) · [Phone remote](#phone-remote)
   - [Sermon Listener](#sermon-listener) · [Captions](#captions)
   - [Settings](#settings) · [Library](#library) · [Song usage](#song-usage)
 - [Keys](#keys)
@@ -44,10 +44,14 @@ never connects to the internet. Built with Rust and [GPUI](https://gpui-kit.com)
 - **Sermon Listener**: hears the Bible references the preacher says and queues them for you.
   It can also show live captions. Mac only.
 - **Live controls**: clear, black, logo, lock, quick text and messages to the audience.
-- **Imports** from ProPresenter, EasyWorship, OpenLP, FreeShow, SongSelect, OpenLyrics, ChordPro,
-  PowerPoint and Word.
+- **Practice**: run a service, or teach someone, while the audience's screen stays empty.
+- **Words on phones**: if you turn it on, people on your Wi-Fi can read along, and a page for OBS
+  puts the words over your stream.
+- **Imports** from ProPresenter, EasyWorship, OpenLP, FreeShow, VideoPsalm, FreeWorship, SongSelect,
+  OpenLyrics, ChordPro, OnSong, PowerPoint and Word.
 
-Worship Badi comes with no songs and no Bible text. You bring your own.
+Worship Badi comes with one Bible, the King James Version, and a sample service with 17 old hymns to
+try it with. Nothing is added until you ask for it. Your own songs and Bibles you bring yourself.
 
 ## Install
 
@@ -61,12 +65,30 @@ Download the file for your system from the
 
 It needs macOS 12 or later.
 
-**If macOS warns the first time you open it** (this happens when the build wasn't signed with a
-Developer ID): right-click the app → *Open*, or go to *System Settings → Privacy & Security →
-Open Anyway*.
+**macOS warns the first time you open it**, because the app isn't signed with a Developer ID.
+Close the warning, go to *System Settings → Privacy & Security*, scroll down and click *Open
+Anyway*. The button is there for about an hour after you tried to open the app. On macOS 14 or
+earlier, right-click the app → *Open* works too.
 
 **To update:** quit the app and replace it in *Applications* with the new one. Your library and
-logs stay where they are. There is no auto-update, so nothing can interrupt a live service.
+logs stay where they are. There is no auto-update, so nothing can interrupt a live service. If the
+new version changes how the library is stored, it keeps a copy of the old one first
+([going back](#go-back-to-an-earlier-version)).
+
+### Windows
+
+1. Download `Worship-Badi-<version>-x64-setup.exe` and open it. If the browser holds the file back,
+   choose *Keep*.
+2. Windows shows *Windows protected your PC*, because the app isn't signed. Click *More info*, then
+   *Run anyway*. This comes back with every new version.
+3. Follow the installer. It needs no administrator password.
+
+It needs 64-bit Windows 10 or later.
+
+**No *Run anyway*?** *Smart App Control* may be on (*Windows Security → App & browser control*). It
+blocks unsigned apps and can't make an exception for one. Use another computer, or ask the person who
+looks after this one: turning it off lowers protection for the whole computer, and it has to stay off
+for Worship Badi to run.
 
 ### Windows
 
@@ -114,10 +136,15 @@ Nothing goes live on its own. You always press a key or click a slide.
 This guide writes keys the Mac way. On Windows and Linux, ⌘ is Ctrl, ⌥ is Alt and ⇧ is Shift, so ⌘⇧O
 is Ctrl+Shift+O.
 
+**New here? Try it first.** On an empty library, the middle of the window offers *Try a sample service*.
+It adds the King James Version, 17 old hymns and a short service, and opens that service. Nothing goes
+on screen. Double-click an item to load it and press → to show a slide. When you are done, remove the
+samples in [*Settings → Library → Samples*](#samples).
+
 1. **Add your songs.** Open *Songs* (⌘1) and press ⌘N to type one, or bring in the ones you
    already have with *Settings → Library → Import…* ([formats](#import-songs)).
-2. **Add a Bible.** Open *Bible* (⌘2), open the translation menu and choose *Import Bible…*
-   ([formats](#bible)).
+2. **Add a Bible.** Open *Bible* (⌘2) and click *Add the included Bible* for the King James Version,
+   or *Import Bible…* for one you have ([formats](#bible)).
 3. **Plan the service.** Right-click a song → *Add to service*. For a passage, look it up and
    press *Add to service* above its slides. Open *Service* (⌘3) to see the order and drag items
    into place.
@@ -126,6 +153,8 @@ is Ctrl+Shift+O.
    and again for each next slide. At the end of an item, the same key loads the next one.
 6. **When you need the screen empty:** Esc hides the words, `.` fades to black. Press the same
    key again to come back.
+7. **When you finish:** hide the output (⌘⇧O) and quit. Quitting or closing the main window while
+   an output is open asks first.
 
 The window has three parts. On the left are the tabs (*Songs*, *Bible*, *Service*, *Listen*,
 *Media*). In the middle are the slides of what you loaded. On the right you see what is *LIVE*
@@ -140,7 +169,13 @@ Open the *Songs* tab with ⌘1.
 #### Write a song
 
 Press ⌘N or *+* for a new song. The editor's *Lyrics* tab holds the title, writers and lyrics;
-*Details* holds the rest. ⌘S saves.
+*Details* holds the rest. ⌘S saves; if the song is on screen, the corrected words show at once.
+To correct a word during a service, right-click its slide → *Edit this slide* (or find it in ⌘K,
+for the live slide): the editor opens with the cursor at that slide's first line. It works for
+songs and custom slides.
+Anything that would close the editor with unsaved edits asks first: opening another song or passage,
+quitting, closing the window. A crash, a shutdown or *Quit* in the Dock doesn't ask, so save before
+you leave the computer.
 
 ```
 [Verse 1]
@@ -157,7 +192,8 @@ Was blind, but now I see
 - `[Verse 1]`, `[Chorus]`, `[Bridge]`… start a section.
 - A blank line starts a new slide.
 - *Order* (for example `V1 C V2 C B C`) repeats sections. Sections left out of it are skipped.
-- Copyright and the CCLI song number go in the footer of the first slide.
+- Copyright and the CCLI song number go in the footer of the first slide. Write "Public domain"
+  for a song nobody owns: it shows without ©.
 - *Theme* picks the song's look. *Default* follows the default song theme. The preview beside
   the editor shows each slide in that theme.
 
@@ -169,6 +205,7 @@ In *Details* a song can also keep:
 - an alternate title
 - notes for you (never shown on the output)
 - its own *Lines per slide* (*Default* follows Settings)
+- a [backing track](#backing-tracks)
 
 #### Chords
 
@@ -216,20 +253,43 @@ Use the same section markers in it.
 
 #### Find a song
 
-Type in the search box, move with ↑/↓ and press Enter to cue a song.
+Type in the search box and press Enter to cue the first song found, or move with ↑/↓ first to
+pick another. When no song matches, Enter does nothing.
 
 - Every word you type matches the start of a word in the title, alternate title, writers, tags,
   song book number, lyrics or translation. Case and accents are ignored. Title matches come first.
-- Each song in the list shows its key and the day it was last shown.
+- When only the lyrics match, the song shows the matching line, and choosing it cues the slide with
+  that line. So type the line the band is singing, and press Enter.
+- When nothing matches, the list shows the *Closest matches*: a small spelling mistake
+  (`amazng grace`) or one wrong word (`a wretch like you`) still finds the song.
+- Each song in the list shows its key and the day it was last shown. Rest the pointer on a song to
+  read its first lines.
 - Click a tag above the list to see only songs with it. Click it again to clear it.
-- Right-click a song to add it to the service, edit it or delete it.
+- Opening a search box with its key or tab (⌘1, ⌘2, ⌘F) selects the old text, so you just type
+  the next search. Esc leaves the box for the slides; only the next Esc clears the screen. The
+  *Bible* and *Media* boxes work the same way.
+- Right-click a song, or click the *⋯* at its end, to add it to the service, edit it or delete it.
+  The *⋯* shows on the row under the pointer and on the selected one, in every list whose rows
+  have a menu. *Undo* brings a deleted song back, and so does [Recently deleted](#recently-deleted) for 30 days.
+- *Theme for all … listed songs* in the same menu gives every song in the list one theme, or the
+  default one. Search or click a tag first to pick which songs. A theme chosen for a song in a
+  service stays.
 
 ### Bible
 
 Open the *Bible* tab with ⌘2.
 
-**Import a translation.** Choose *Import Bible…* in the translation menu. It reads Zefania, OSIS,
-Beblia (Holy-Bible-XML-Format) and OpenSong XML Bibles.
+**Import a translation.** Choose *Import Bible…* in the translation menu. It reads the
+USFX zip files of [eBible.org](https://ebible.org/Scriptures/), and Zefania, OSIS, Beblia
+(Holy-Bible-XML-Format) and OpenSong XML Bibles.
+
+eBible.org has free Bibles in over a thousand languages. Open a translation there, read its
+licence, and download *USFX*. Import the zip as it is; if Safari unpacked it, drop the folder on the
+window. The translation menu shows the licence line the Bible came with.
+
+**Add the included Bible.** The King James Version comes with the app. While you have no Bible, the tab
+has a button for it. It is in the public domain, except in the United Kingdom, where the Crown holds
+the right to print it ([details](NOTICES.md)).
 
 **Look up a passage.** Type a reference and press Enter, or click a book and chapter.
 
@@ -239,12 +299,26 @@ Beblia (Holy-Bible-XML-Format) and OpenSong XML Bibles.
 | `jn 3:16-18` | verses 16 to 18 |
 | `ps 23` | Psalm 23 |
 | `1 cor 13:4-` | verse 4 to the end of the chapter |
+| `jn 3:16,18` | verse 16, then verse 18 |
+| `jn 3:16-18, 20-22` | verses 16 to 18, then 20 to 22 |
+| `jn 3:36-4:2` | from 3:36 to 4:2 |
+| `jn 3:16; 4:2` | 3:16, then 4:2 |
+
+The line under the box names everything that will load and shows its first words, or says that the
+translation has no such verse. ⌘K shows them too. In a list, each part starts a new slide and
+*Next* goes straight from one to the next. Give the verses in Bible order. `3:16a` shows the whole
+of verse 16.
+
+Some translations join verses: there, asking for verse 18 shows the joined verse 17–18.
 
 The whole chapter loads as slides, with the verse you asked for cued. A verse range shares
 slides where it fits.
 
 **Search the text.** Anything that isn't a reference searches the text. Every word matches the
 start of a word, case and accents are ignored, and verses with the exact phrase come first.
+
+**Go back to a passage.** The clock beside the search box lists the passages that were on screen
+earlier. Pick one to load it as it was, cued.
 
 **Show two translations.** With two or more translations installed, *Second translation* beside
 the translation menu shows another one under each verse. The caption names both. It applies to
@@ -265,13 +339,38 @@ The menu beside the name:
 - lists services by date: coming up first (nearest first), then past ones, then undated
 - opens another service
 - starts a new one (named and dated today)
-- duplicates this one, to reuse last week's order (the copy is dated today)
+- makes a new one from your order of service (*New service from a list…*, [below](#service-from-a-list))
+- duplicates this one, to reuse last week's order (the copy is for the next same weekday, and a name
+  that was only the date becomes the new date)
 - sets its date (*Set date…*) and start time (*Set start time…*)
 - checks it (*Check service…*, [below](#check-service))
 - deletes it
 
 The open service is remembered. If its date has passed when you start the app and another
 service is coming up, that one opens instead, and a notice says so.
+
+#### Service from a list
+
+Someone sends you the order of service? Choose *New service from a list…* in the menu beside the
+name (or in ⌘K), paste it, one item on each line, and press *Create*.
+
+- Songs are found by their title and Bible passages by their reference ("Rom. 8:28-39"). Numbers,
+  times and bullets in front don't matter.
+- A line that only comes close, such as a misspelled title, gets the nearest song and a note with
+  the line as you pasted it. Check those.
+- Everything else ("Welcome", "Sermon", a song you don't have) becomes a header, with the note
+  "Not found in the library". Right-click it → *Replace with…* to put a song there.
+
+Nothing is loaded or shown. Passages use the Bible chosen in the *Bible* tab.
+
+#### Sermon notes to slides
+
+Drop the preacher's Word or PowerPoint file on the window and choose *Sermon*. Its words open as a
+new custom slide, split so that no slide is too long to read. Change what you like, then *Save*.
+
+- Bible passages in the notes are listed in a notice: *Add to service* puts them after the sermon.
+- *Split into slides* above the text does the same to notes you pasted. ⌘Z undoes it.
+- Only the words are read. To show slides as they look, save them as PDF and drop the PDF.
 
 #### Add items
 
@@ -282,14 +381,20 @@ service is coming up, that one opens instead, and a notice says so.
 
 | Item | What it is |
 | --- | --- |
-| Custom slide | A name (shown only in the service list), text where a blank line starts a slide, and a theme. Leave the text empty to show only the theme's image or video. |
+| Custom slide | A name (shown only in the service list), text where a blank line starts a slide, and a theme. Leave the text empty to show only the theme's image or video. *Several slides* can move on by themselves every 5 to 30 seconds, for notices before the service: they start when you show one and loop until you show something else. |
 | Countdown | A caption, and either *For* a number of minutes or *Until* a time of day. It starts when you show it and stops at 0:00. A time that has already passed shows 0:00. |
 | Header | A divider such as "Worship" or "Word". It is never loaded, numbered or stepped onto. Double-click renames it. |
 
 A notice says where the new item went.
 
 Any item can carry a **note** for you (right-click → *Note…*, or in the custom slide and
-countdown editor). A note icon shows it on hover. It never reaches the output.
+countdown editor). A note icon in the list shows it on hover. While the item is loaded, its note
+is under the slide header; when *Next* is about to load the next item, that item's note is beside
+*NEXT*. Hover a long one to read the rest. Notes never reach the output or the stage display.
+
+The band can have a note too: right-click → *Note for the band…* ("Capo 2, bridge twice"). The stage
+display shows it on one line under the header while the item is on screen, or while it is loaded
+before anything is shown. Anyone who opens the stage display can read it; the phone remote doesn't show it.
 
 #### Options for one service
 
@@ -311,8 +416,19 @@ default order and *Check service…* says so.
 - `]` and `[` load the next and previous item, counted from the last one you loaded from the
   service, even if you loaded a song from *Songs* in between.
 - *Next* on the last slide of an item loads the following item, so one more press shows it.
-  Nothing goes live on its own.
-- On an item's last slide, the *NEXT* preview already shows the following item's first slide.
+  Nothing goes live on its own. A song or slide you are editing stays open, with what you typed.
+- Pressed *Next* once too often, or opened something else by mistake? *Previous* goes back to the
+  item and slide on screen. The screen doesn't change.
+- *R* goes back to what was on screen before this: item 3 after a verse that was asked for, say. It
+  is loaded with the slide it was left at cued, and nothing shows until you press *Next*. Press *R*
+  again to return. ⌘K lists the last twelve under *Recent*.
+- A custom slide, passage, PDF or set of pictures loaded again opens at the slide it showed last,
+  or from the start if that was its last one. A song always starts at the top. Hiding the output
+  forgets this, so a rehearsal doesn't change where the service starts.
+- If the app closes while the output is open, the next launch that day says where you were, for
+  example "You were at item 3, slide 2." *Resume* there or in ⌘K opens that service and item with
+  the slide cued. Nothing shows until you press *Next*.
+- On an item's last slide, the *NEXT* preview already shows where the following item opens.
 - A passage keeps its own translation; the Bible tab keeps yours.
 
 What the list tells you:
@@ -320,19 +436,44 @@ What the list tells you:
 - Items are numbered, and the ones already done are dimmed. The header shows "Item 3 of 9".
 - An item is marked *Live* while on screen, *Loaded* when loaded, and *Up next* for what `]`
   loads when you have loaded something else.
-- A deleted song or a removed translation shows as unavailable.
+- A deleted song or a removed translation shows as unavailable. A restored song shows again.
 
 Editing during a service is safe. Saving never changes what the next press shows while a slide
-is on screen: an edited loaded item updates in place, and a new one is only selected. A
-countdown keeps running when you load it again; *Restart* (in the slide header) starts a *For*
-countdown over.
+is on screen. Corrected words of the song or custom slide on screen go up as soon as you save
+(with the output locked, when you unlock it), and the same slide stays up, even when you add or
+remove others. A new item is only selected, and another song isn't loaded. A countdown keeps
+running when you load it again; *Restart* (in the slide header) starts a *For* countdown over.
+
+#### Practice
+
+*Practice* in the menu beside the service's name (or in ⌘K) lets you try a service, or teach
+someone, with nothing on the audience's screen. If the output is on, the app asks first, then
+closes it.
+
+- Everything works as in a service: the slides, the previews, the stage display and the phones.
+  A yellow bar says *PRACTICE · The audience sees nothing* the whole time, and the stage display
+  and the phones say it is practice too. The [words on people's phones](#words-on-peoples-phones)
+  and for a video stream stay empty.
+- Songs you show don't count in *Song usage*, and *Shown* dates stay as they were.
+- *End practice* on the bar ends it and keeps the output hidden. *Show output* (⌘⇧O) ends it and
+  opens the output, empty. What you practised never appears there.
+- Ending it clears what you loaded and showed, messages, the corner overlay, the lock, and timers
+  you started. *Black*, countdowns, timers and *Transpose for the band* are as before. If you were
+  in the middle of a service, *Resume* takes you back to your place.
+- Changes you make to songs and to the service are real and stay.
+- Background music you play can still be heard from this computer. Videos are silent.
 
 #### Reorder, edit and remove
 
 - Drag items to reorder them, or use the arrows under the list (⌥↑/⌥↓).
-- The right-click menu also has Move to top/bottom, Load, Edit and Remove.
+- The right-click menu (or *⋯*) also has Move to top/bottom, Load, Edit and Remove.
 - The pencil edits a song, custom slide or countdown.
+- Right-click → *Replace with…* puts another song or Bible passage in its place, with the same note
+  and length (the band's note and the stage layout go with the old one). It works on headers too, such as a song that a pasted list didn't find. Nothing is
+  loaded, and what is on screen stays.
 - × (or Backspace) takes the item out of the service. *Undo* is in the notice.
+- ⌘Z puts back the item removed last, press again for the one before. It doesn't undo moves or
+  edits. An item goes back to the service it came from, also when another one is open.
 
 #### Timing
 
@@ -347,8 +488,16 @@ Give items a planned length (right-click → *Length…*) and give the service a
 
 #### Check service
 
-*Check service…* lists what would go wrong, before it does. Each line's button selects the item
-and opens its editor.
+*Check service…* lists what would go wrong, before it does: first in the room, then in the items.
+Each line's button leads to it: the item's editor, *Show output*, or the page in Settings.
+
+This room:
+
+- an output without its projector or screen, or every output off
+- a hidden output
+- a stage display that isn't connected
+- fonts that aren't on this computer (another font would show)
+- no backup in the last 14 days
 
 Problems:
 
@@ -357,7 +506,7 @@ Problems:
 - song orders with problems
 - arrangements a song no longer has
 - missing background files
-- media files deleted from the media bin, or missing
+- media files deleted from the media bin, or missing, and missing backing tracks
 - empty custom slides without an image or video
 - *Until* countdowns already past on the service day
 
@@ -374,8 +523,8 @@ The *Media* tab is the fifth tab. It holds pictures, videos, audio and PDFs.
 - **Find files** by name. Each one shows a thumbnail and its length or page count.
 - **Load** one with a click (first slide cued). ⌘-click several and *Load* or *Add to service*
   them as one slide show.
-- **Right-click** for *Add to service* and *Delete…*. A file that a theme or service still uses
-  is kept, and the notice says where.
+- **Right-click** for *Add to service* and *Delete…*. A file that a theme, song or service still
+  uses is kept, and the notice says where.
 
 How each kind plays:
 
@@ -383,8 +532,11 @@ How each kind plays:
 | --- | --- |
 | Picture | One slide. |
 | PDF | One slide per page. |
-| Video | One slide that plays full screen. Its sound plays on the output only. *Black* silences it. |
+| Video | One slide that plays full screen. Its sound plays on the output only. *Black* silences it. While it plays, set its volume next to the time left under *LIVE*. |
 | Audio | Nothing on screen. Showing it starts it in the background, with play/pause, stop, position and volume under the previews. It plays on until you stop it. |
+
+The app remembers the volume of each video and audio file, so it plays the same next time. A video
+used as a theme's background never makes a sound.
 
 The menu in the slide header sets:
 
@@ -396,6 +548,18 @@ The menu in the slide header sets:
 The time left shows under the *LIVE* preview and on the stage display, which shows the file's
 name instead of words.
 
+#### Backing tracks
+
+A song can start its own music: a click track, pads or a full recording.
+
+1. Add the audio file in the *Media* tab.
+2. Edit the song, open *Details* and pick the file in *Backing track*.
+
+The track starts when you show the song's first slide, not when you load it. It plays on through
+the other slides, *Black*, *Clear* and the next song, until it ends, you press stop in the audio
+panel, or a song with another track goes on screen. Jumping to a verse or loading the same song
+again doesn't start it over.
+
 ### Service packages
 
 A service package is one `.wbservice` file with everything a service needs. Plan at home, send
@@ -403,13 +567,15 @@ the file, and the operator gets it all.
 
 **Export:** *Export service…* in the services menu saves the open service, named after the
 service and its date. The file holds its songs, themes, background pictures and videos, media
-files, and the text of its Bible passages.
+files, the songs' backing tracks, and the text of its Bible passages.
 
 **Import:** *Import service…* (also in an empty Service tab), or drop the file on the window. It
 is added as a new service with its date and opened. Nothing goes on screen. A notice says what
 was added.
 
-- Songs already in the library (same title and lyrics) are reused.
+- Songs already in the library (same title and lyrics) are reused. If one is there with other words,
+  you are asked first, as when you [import songs](#import-songs). One without a backing track
+  gets the one in the package.
 - A theme that looks the same is reused. One with the same name but another look comes in as
   `<name> (imported)`.
 - A passage whose translation isn't installed becomes a custom slide with its verses.
@@ -435,8 +601,10 @@ Drop files from Finder, File Explorer or your file manager onto the window to im
 
 | You drop | What happens |
 | --- | --- |
-| Song files, song folders, other apps' song libraries | The same import as *Settings → Library*. Songs already here are skipped; unreadable files are listed. |
-| A Bible XML file | Imported like *Import…* in the translation menu. |
+| Song files, song folders, other apps' song libraries | The same import as *Settings → Library*. Songs already here are skipped, or you are asked when the words differ; unreadable files are listed. |
+| One Word `.docx` or PowerPoint `.pptx` file | Asks what it is: a [sermon](#sermon-notes-to-slides) or a song. Several at once, or a folder, are imported as songs. |
+| PowerPoint `.ppt`, Keynote `.key`, OpenDocument `.odp` | Left alone. Save them as PDF and drop the PDF. |
+| A Bible file or an eBible.org zip | Imported like *Import…* in the translation menu. |
 | A `.wbservice` file | Imported like *Import service…*. |
 | Pictures, videos, audio, PDFs | Added to the media bin. |
 | Anything else | Left alone, with a notice naming it. |
@@ -449,13 +617,16 @@ Press ⌘K (it works while typing too) for one search over everything:
 - Bible passages
 - the open service's items
 - actions, each with its key: Black, Clear, logo, quick text, output lock, test pattern,
-  identify displays, output, stage display, sermon timer, Sermon Listener, next/previous item,
+  identify displays, output, practice, stage display, sermon timer, Sermon Listener, next/previous item,
   new song, print, Settings, the tabs, messages, hide message, overlay, clear background, clear
   all, keyboard shortcuts
 
+Before you type, it starts with *Recent*: what was on screen earlier, newest first.
+
 Type a title, a reference (`jn 3:16`) or words from a verse. ↑/↓ and Enter load it with its
-first slide cued, so nothing reaches the screen until you press *Next*. Esc clears what you
-typed, then closes the palette.
+first slide cued (a song found by its lyrics: the slide with the matching line), so nothing reaches
+the screen until you press *Next*. Esc clears what you typed, then closes the palette. On the
+*Service* and *Listen* tabs, ⌘F opens it too.
 
 ### Print
 
@@ -467,9 +638,13 @@ Press ⌘P, or choose *Print…* in the services menu. You can print:
 - **Lyric sheets** for every song in the service.
 - **One song:** the song loaded or being edited. Lyrics are in the song's order, without chords,
   with its copyright and CCLI line.
+- **The song index:** every song in your library by title, with its author and key.
+- **The one-page guide** for a new volunteer: the keys that matter, and what to do when the screen
+  is wrong.
 
-Pick A4 or US Letter (the default follows your region), margins, text size, one or two columns
-for lyrics, and whether each song starts a page. Your choices are remembered.
+Pick A4 or US Letter (the default follows your region), margins, text size (18 and 24 pt read well
+from a music stand), one or two columns for lyrics and the index, and whether each song starts a
+page. Your choices are remembered. The guide picks the largest text that fits its page.
 
 *Open in Preview* (*Open in PDF viewer* on Windows and Linux) opens the PDF there, where you print
 it. *Save PDF…* saves it.
@@ -478,6 +653,9 @@ it. *Save PDF…* saves it.
 
 **Slides.** The toggle in the slide header switches between a text list and thumbnails, each
 slide drawn as it will look on the output. Click a slide to show it.
+
+Text is as large as the theme allows and fits. A line too long for the screen breaks into rows of
+similar length. A ⚠ on a slide means its text is small on the screen: split it with a blank line.
 
 **Themes.** The theme menu in the slide header changes the look of what is loaded, the live
 slide included. What it sets depends on what is loaded:
@@ -488,7 +666,8 @@ slide included. What it sets depends on what is loaded:
 | A Bible passage | the theme every passage uses |
 | A song whose service item has its own theme | that item's theme |
 
-*Edit themes…* opens the theme editor.
+*Edit themes…* opens the theme editor. *New* there starts a theme from the default look, or from
+*Easy to read*: large bold white text on dark blue, from the left, with no italics or shadow.
 
 **Text size.** *Largest size* (*Settings → Themes → Text*) is a limit: text shrinks below it when
 a slide's lines are long or many. Each slide of a song is sized on its own, as large as it fits.
@@ -513,7 +692,8 @@ Your keys keep driving the slides. Hiding and showing the output opens the windo
 during a service use *Black* or *Clear* instead. The stage display works the same way.
 
 The right-hand pane shows what is live and what is next. A red dot marks *LIVE* while the
-audience sees it. Under it are *Previous* and *Next* buttons that work like the arrow keys, and
+audience sees it. While the text is cleared, the slide's row and its item in the service say
+*CLEARED* instead of *LIVE*. Under the previews are *Previous* and *Next* buttons that work like the arrow keys, and
 where you are ("2 / 4").
 
 #### Clear, Black, Logo and Lock
@@ -632,7 +812,12 @@ A look decides how an output draws what is live:
 | *Lower third on green* | The words in the *Lower third* theme on green, with captions. |
 | *Text only* | The words on black. |
 
-*New look* copies any look for you to change, rename or delete.
+*New look* copies any look for you to change, rename or delete. It also sets:
+
+- *Bible passages*: another theme for passages on that output
+- *Lines*: at most 1, 2 or 3 lines of a song on that output, for a stream. A longer slide's lines are
+  joined, "line one / line two", and shrink to fit. You press no extra keys, and passages stay as
+  they are.
 
 Black, Clear, Clear all, the logo, quick text, the test pattern and the lock act on every
 output. On a chroma-key or transparent look, Black takes the words away and leaves the key
@@ -640,7 +825,21 @@ colour, so the camera picture stays clean.
 
 ### Streaming and OBS
 
-To put lyrics over your camera picture in OBS:
+There are two ways to put lyrics over your camera picture. The first needs no window and no chroma
+key, and is ready for OBS, vMix or any mixer that can show a web page:
+
+1. In *Settings → Remote*, turn on *Let phones and screens connect*.
+2. Beside *Words for a video stream*, click *Copy*.
+3. In OBS, add a *Browser* source, paste the address, and set its size to your video's (for example
+   1920 × 1080). Put it above your camera source. In vMix, add a *Web Browser* input.
+
+The words come with nothing behind them, at the bottom of the picture, in the *Lower third* theme:
+edit that theme in *Settings → Themes* to change their look. Black, Clear and the logo take them
+away, and pictures, videos and audience messages never show there. If the connection breaks, the
+words go away after a few seconds instead of staying up over the sermon. On another computer, use the
+second address shown. If OBS was open before Worship Badi, use the source's *Refresh* button once.
+
+The other way captures an output's window:
 
 1. In *Settings → Outputs*, add an output with *Window, for screen capture* and a look such as
    *Lower third on green*.
@@ -655,7 +854,7 @@ With a *Transparent* look you can skip the filter: the window's empty areas are 
 the capture. If OBS shows them black instead, use a chroma-key look.
 
 Keep the window at the size you want to capture, and not fully covered (macOS pauses drawing a
-window nobody can see). Worship Badi sends nothing over the network for this: OBS reads the
+window nobody can see). Worship Badi sends nothing over the network for this way: OBS reads the
 window from your computer.
 
 ### Stage display
@@ -700,6 +899,17 @@ When you clear the text or go black, the band still sees the words, marked *CLEA
 | *Next up* | The slide now and the next one at the same size, for singers. |
 | *Timer* | A huge clock and the timers, for the pulpit. |
 | *Chords* | The slide now and the next one, with each chord in blue above the syllable it is played on. Slides without chords look as in *Lyrics*. |
+| *Whole song* | Every slide of the song in the order it is played, the one on screen bright. It moves along by itself, and stays on the song on screen while you load the next one. Countdowns, pictures and videos look as in *Lyrics*. |
+
+An item can have a layout of its own, such as *Timer* for the sermon: right-click it in the service →
+*Stage layout*. The stage has it while that item is on screen, then goes back to the one chosen in the
+menu. A tablet that chose its own layout ([This screen](#wireless-stage-display)) keeps that.
+
+#### One language
+
+For songs and passages in two languages, *Stage → Language* picks what the stage shows: *Both*,
+*First only* or *Second only*. The audience still sees both. A slide without the language you
+picked shows what it has, and *Chords* always shows the original words.
 
 #### Transpose for the band
 
@@ -741,11 +951,42 @@ to install. It shows the same layout, slides, timers and message as the stage di
   allow it, or screens can't connect.
 - On a tablet or phone used as a stage screen, turn off auto-lock so its screen stays on. Use its
   *Full screen* button where the browser has one.
+- *This screen*, the button in its corner, changes that device only and is remembered there. Pick
+  its own *Layout* (the guitarist reads *Chords* while the singers read *Lyrics*), its own
+  *Language*, and *My chords*: steps up or down for that player alone, on top of *Transpose for the
+  band*. Steps down also read as a capo: *−2 · Capo 2* means put the capo on fret 2 and play the
+  chords shown. On a TV, use the remote's arrows, OK and Back.
+- In *Whole song* a player can scroll ahead; the next slide brings the page back. *This screen*
+  then also has a *Text size*.
 - If the computer goes to sleep or the app quits, the screen shows *Reconnecting…* and catches up
   by itself when the app is back.
 - It is off until you turn it on, and nothing goes to the internet: the app only answers the
   devices on your network. The port is under *Settings → Remote → Advanced*; leave it empty
   unless another program needs the same one.
+
+### Words on people's phones
+
+People in the room can read the words on their own phone or tablet, in its web browser: useful for
+someone who can't see the screen, or who reads better in larger type.
+
+1. In *Settings → Remote*, turn on *Let phones and screens connect*, then *Show the words on people's
+   phones*. It is off until you turn it on.
+2. *Show how to connect…* now has a third code, **People's phones**. Click *Add the code to the media
+   bin* to show it on the big screen like any picture, or tell people the address under it (for
+   example `192.168.1.20/words`). Add it again if the computer's address changes.
+
+- The page shows the live slide with its copyright line, the Bible reference, and messages to the
+  audience. It never shows the next slide, stage messages, timers or notes. During a picture or video
+  it only says that one is on the screen.
+- **It follows the live slide even while the output is hidden.** To click through songs before the
+  service without anyone seeing them, use [*Practice*](#practice).
+- Each person picks the text size, light or dark, and on a Mac whether to read the live captions too.
+- Up to 256 phones can read along. There is no PIN: **anyone on your Wi-Fi can open the page.** They
+  can only read; they can't change anything.
+- **Check your licence first.** A licence to project songs may not cover showing them on people's
+  phones: ask your licence provider.
+- Many guest Wi-Fi networks keep phones from reaching other devices. If the page doesn't open, that is
+  usually why.
 
 ### Phone remote
 
@@ -765,15 +1006,16 @@ on stage. It uses the phone's web browser; there is nothing to install.
   order* gives arrows to move items and × to remove one; *Undo* brings it back. The computer shows
   what a phone changed.
 - **Bible** finds a passage: type a reference such as `jn 3:16`, `ps 23` or `1 cor 13:4-` (no
-  colon needed: `jn 3 16` works too), or words such as `the lord is my shepherd`. Or tap *Books*,
-  then a book, a chapter and a verse. Each result has three buttons: *Load* gets it ready on the
+  colon needed: `jn 3 16` works too; so do lists such as `jn 3:16,18`), or words such as `the lord
+  is my shepherd`. Or tap *Books*, then a book, a chapter and a verse. Each result has three buttons: *Load* gets it ready on the
   computer (the next *Next* shows it), *Show* puts it on screen at once, and *Add* puts it at the
   end of the service. While a passage is up, *+ verse* adds the next verse to the screen and *All
   verses* opens its verses on the Live tab. The translation's name at the top switches the
   translation, on the computer too.
 - Passages you used stay at the top of the Bible tab on that phone. Tap the star to pin one, so a
   preacher can line up the sermon's verses beforehand without changing anything on the computer.
-- **Songs** searches the song library (an empty search lists the songs). Tap a song for *Load*,
+- **Songs** searches the song library (an empty search lists the songs) and shows the matching lyric
+  line, or the closest songs when none matches. Tap a song for *Load*,
   *Show* (its first slide on screen) and *Add* (to the end of the service); after *Load* or *Show*
   the Live tab opens, so you can tap straight to the chorus.
 - **Tools** has the sermon and service timers (*Start*, *Pause*, and a small *Reset* under the
@@ -786,8 +1028,8 @@ on stage. It uses the phone's web browser; there is nothing to install.
 - The phone can choose among the themes you already have, but it can't change how a theme looks,
   edit songs (a song's own theme included) or change any other setting. When you lock the output
   (⌘L) everything the audience would see greys out and does nothing, the theme pickers too;
-  timers and stage messages still work. If a
-  song or slide has unsaved edits, the computer asks about them first and the phone says so.
+  timers and stage messages still work. If a song or slide has unsaved edits, loading something
+  else makes the computer ask about them first, and the phone says so. *Next* never asks.
 - The phone must be on the same Wi-Fi as the computer. If it says *Can't reach the computer*,
   check that first.
 - *New PIN* in *Settings → Remote* signs every phone out; they then scan the new code or type the
@@ -814,6 +1056,15 @@ the Bible tab's translation and the words heard around it.
 **Load one** with Enter (the selected row, else the newest), a double click, or *Load*. The
 passage loads with the verse cued; nothing reaches the screen until you press *Next*.
 
+**Verses without the book.** After a reference, "verse 30", "verses 8 to 10", "chapter 5 verse 3"
+and "the next verse" are listed in full, in the same book (in English). Before any reference is
+heard, they go on from the passage you have loaded.
+
+**Verses quoted without a reference.** When the preacher says about eight words of a verse ("for
+God so loved the world, that he…"), the verse is listed too, marked *Quoted*. It is found in the
+Bibles you have imported, so it needs the translation the preacher quotes, or one close to it. A
+passage read aloud stays one row. Now and then it can be the wrong verse: look before you load it.
+
 The same reference heard again within two minutes stays one row. *Clear queue* empties the list.
 
 #### Microphone, language and privacy
@@ -826,11 +1077,17 @@ The same reference heard again within two minutes stays one row. *Clear queue* e
   installed under *System Settings → Keyboard → Dictation* that work offline (English variants
   on most Macs).
 - A language without an offline model is refused, never sent to a server.
+- Pick the microphone there too: *System default*, or one that is connected, such as a USB mixer.
+  It is used from the next start. If it isn't connected then, the app says so and uses the
+  system's default.
+- While listening, the bar at the top of the *Listen* tab shows how loud the microphone is. If it
+  stays empty while someone speaks, check the microphone.
 
 ### Captions
 
 Captions (Mac only) show what the preacher says, as they say it. The last lines appear on the output and
-in the *LIVE* preview, with older words scrolling off the top.
+in the *LIVE* preview, with older words scrolling off the top. Chinese and Japanese, which have no
+spaces, break into lines between characters.
 
 **Turn them on** with ⌘⇧C, the *Captions* switch in the *Listen* tab, ⌘K, or
 `worshipbadi://captions` (the key works while typing too). They are off at every launch.
@@ -854,11 +1111,11 @@ Open Settings with ⌘, or the gear. Changes show on the output straight away.
 
 | Page | Holds |
 | --- | --- |
-| *General* | Light or dark appearance, the interface language, lines per song slide, CCLI licence number. |
+| *General* | Light or dark appearance, the interface language, lines per song slide, CCLI licence number (another licence with its name: "OneLicense A-701234"). |
 | *Outputs* | Outputs and looks, the logo theme, the corner overlay's image, corner, size, margin and opacity. |
-| *Sermon Listener* | Its language, and how captions look (Mac only). |
+| *Sermon Listener* | Its language and microphone, and how captions look (Mac only). |
 | *Library* | The library's files and backups, the song usage report. |
-| *Remote* | Letting phones and screens connect ([Wireless stage display](#wireless-stage-display), [Phone remote](#phone-remote)), the PIN for phones, and the port. |
+| *Remote* | Letting phones and screens connect ([Wireless stage display](#wireless-stage-display), [Phone remote](#phone-remote)), the PIN for phones, [the words for a video stream](#streaming-and-obs) and [on people's phones](#words-on-peoples-phones), and the port. |
 | *Themes* | The theme editor. |
 
 The interface language can be System, English, Filipino, Español, Português (Brasil), 한국어 or
@@ -879,7 +1136,8 @@ you pick. *Import songs…* in an empty song list does the same.
 | CCLI SongSelect lyrics `.txt` | Song number, writers and copyright come from the footer. |
 | CCLI SongSelect `.usr` | The same, plus key and themes (as tags). |
 | OpenLyrics `.xml` | With its verse order and chords. Verses in a second language become the song's translation. |
-| ChordPro (`.cho`, `.chordpro`, `.chopro`, `.pro`) | Chords are kept, tabs are dropped. |
+| ChordPro (`.cho`, `.chordpro`, `.chopro`, `.pro`) | Chords are kept, tabs are dropped. `{transpose}` moves the chords and the key; `{capo}` goes in the notes. |
+| OnSong `.onsong` | With its key, tempo, CCLI number and section labels. The capo goes in the notes. |
 
 OpenSong song files are read too.
 
@@ -889,16 +1147,33 @@ and, where the app keeps one, the section order:
 | App | What to pick |
 | --- | --- |
 | OpenLP | The library, `songs.sqlite`. Chords are kept. |
-| EasyWorship 6 or 7 | `Songs.db`. `SongWords.db` must be in the same folder. |
+| EasyWorship 6 or 7 | `Songs.db`. `SongWords.db` must be in the same folder. Section labels are kept in any language. |
 | ProPresenter 6 and 7 | `.pro6` and `.pro` presentations. |
 | FreeShow | `.show` files. |
+| VideoPsalm | Songbooks, `.json` or `.vpc`: every song in them, with its songbook and number. |
+| FreeWorship | The song files in `%AppData%\FreeWorship\Data\Songs`, and its King James and American Standard Bibles. Its services and paid Bibles can't be imported. |
 | PowerPoint `.pptx` | One song per file, a slide per slide. The file name is the title. |
 | Word `.docx` | One song per file, read like a text file. |
 
-Pictures and formatting in PowerPoint and Word files are left behind.
+Pictures and formatting in PowerPoint and Word files are left behind. To show a presentation's
+slides as they look, save it as PDF and add the PDF to [Media](#media).
 
 A song whose title and lyrics are already in the library is skipped. Files that can't be read
-are listed afterwards.
+are listed afterwards, each with the reason.
+
+When a song with the same title is already there with other words, such as a corrected verse, you are
+asked once for all of them. "(Live)" in the title makes it another song.
+
+- *Use the new words* changes the words, and the details the file brings. The song stays in its
+  services and keeps your theme, lines per slide, backing track, tags, notes and named orders. If the
+  new words have no chords, the chords you added go with the old words. The question names those songs,
+  and the ones whose section order or translation to check afterwards.
+- *Keep mine* changes nothing. Esc does the same.
+- *Keep both* adds the new ones as songs of their own.
+
+Words on the screen never change by themselves: the new ones show from the next slide you go to. The
+old words wait in [Recently deleted](#recently-deleted) for 30 days. If you were editing the song,
+saving your edits adds them as a second song.
 
 #### Find duplicates
 
@@ -916,9 +1191,28 @@ using it.
 2. Compare the lyrics side by side.
 3. *Merge…* shows what will happen before you confirm. The others' service items, song usage
    and named arrangements move to the kept song, its empty details are filled from them, and
-   they are deleted.
+   they are deleted. [Recently deleted](#recently-deleted) keeps them for 30 days.
 
 *Not duplicates* hides the group for good, until another song joins it.
+
+#### Recently deleted
+
+Songs you delete or merge stay here for 30 days. *Restore* puts one back as it was, in the services
+it was in too. A merged song comes back on its own: its service items and usage stay with the song
+you kept. Older ones are gone for good the next time the app starts.
+
+A song an [import](#import-songs) gave new words is listed too, *as it was before* that day. *Restore*
+puts the old words back, and the newer ones take their place in the list.
+
+#### Samples
+
+*Add* puts the sample service, its 17 hymns and the King James Version in your library. A Bible or a hymn
+you already have stays as it is. Nothing appears on screen. While a slide is up or you are typing, the
+service you have open stays open, and *Sample service* waits in your list of services.
+
+*Remove* takes out the sample service and the hymns, but only what you haven't changed. A hymn you
+edited or use in another service stays, and so does the Bible. The removed hymns wait in
+[Recently deleted](#recently-deleted) for 30 days.
 
 #### Export songs
 
@@ -933,20 +1227,51 @@ using it.
 #### Back up and restore
 
 - *Back up…* saves songs, Bibles, themes, settings and backgrounds in one `.zip` file.
-- *Restore…* checks a backup, then replaces the library with it and restarts. The library it
+- *Restore…* checks a backup, then replaces the library with it and restarts, which closes the
+  output and loses unsaved edits: the question before it says so. The library it
   replaces is kept in a `before-restore-…` folder next to `library.db`. Backups from a newer
-  version of Worship Badi are refused. Theme backgrounds come back too, even on another computer.
-- *Automatic backups* (off until you turn it on) saves a backup once a day into a folder you
-  choose, when the app starts or while it stays open. Files are named
-  `Worship Badi backup <date time>.zip` and hold the library; backgrounds and media files are
-  copied once into a `Worship Badi backup media` folder beside them, which every automatic backup
-  shares, so a big video is stored once, not once a day. Restore an automatic backup from that
-  folder, with the media folder beside it; if some media files are missing or damaged there, the
-  restore names them before you confirm and brings back everything else. *Keep the last* (10 by default) deletes older automatic
-  backups in that folder, and media files no backup there uses (one you renamed or copied to keep
-  counts); nothing else there is touched. If
-  the folder is missing (say, an unplugged drive) you get one warning and the app carries on.
-  Automatic backups made before this version hold their media themselves and still restore.
+  version of Worship Badi are refused. Theme backgrounds come back too, even on another computer. If the
+  backup holds no media files, the ones you have now stay in place.
+- *Automatic backups* (on until you turn it off) saves a backup once a day, when the app starts or
+  while it stays open. Files are named `Worship Badi backup <date time>.zip`; *Show* opens their
+  folder. *Keep the last* (10 by default) deletes older automatic backups there; nothing else in the
+  folder is touched.
+  - Until you choose a folder, backups stay on this computer, in the `backups` folder next to the
+    library. They hold songs, Bibles, themes, services and settings, not backgrounds and media files.
+    A notice reminds you of this once.
+  - *Choose…* picks another folder. An external or cloud-synced one still has your backups if the
+    computer fails. Backgrounds and media files are then backed up too: copied once into a
+    `Worship Badi backup media` folder beside the backups, which they all share, so a big video is
+    stored once, not once a day. Media files no backup there uses any more are deleted (one you
+    renamed or copied to keep counts).
+  - Restore an automatic backup from that folder, with the media folder beside it. If some media files
+    are missing or damaged there, the restore names them before you confirm and brings back everything
+    else.
+  - If the folder is missing (say, an unplugged drive) you get one warning and the app carries on.
+  - Automatic backups made by earlier versions hold their media themselves and still restore.
+
+#### Go back to an earlier version
+
+Some new versions change how the library is stored, and an earlier version can't use the changed
+library. Before such a change Worship Badi copies your library into the `backups` folder next to
+`library.db` ([where that is](#privacy-and-diagnostics)), as `Worship Badi before update <date time>.zip`.
+It keeps the newest 3. The copy holds songs, Bibles, themes, services and settings; pictures, videos
+and sounds stay in the `media` folder, which an update doesn't change. If the copy can't be made (a full
+disk, say), the reason goes to `errors.log` and the update goes on without it.
+
+To go back:
+
+1. Quit Worship Badi and install the earlier version, but don't open it yet.
+2. Open the folder that holds `library.db`. On a Mac: in the Finder, *Go → Go to Folder…*, then
+   `~/Library/Application Support/worship-badi`.
+3. Make a folder named `newer` there and move `library.db` into it, so you can still return to it. Move
+   `library.db-wal` and `library.db-shm` with it if they are there.
+4. In `backups`, unzip the newest `Worship Badi before update` file and move the `library.db` inside it
+   next to the `media` folder. Leave the `media` folder as it is.
+5. Open Worship Badi.
+
+Songs and services added since the update are only in the library in `newer`. Don't use *Restore…* in
+version 0.2.0 or earlier for this copy: those versions would put your backgrounds aside.
 
 #### Inbox folder
 
@@ -956,16 +1281,25 @@ files. *Turn off* stops it. See [Inbox](#inbox).
 ### Song usage
 
 Each song shown on the output is noted once per day. *Export…* under *Settings → Library → Song
-usage* saves the list as a CSV file (date, title, author, CCLI song number, copyright) for your
-CCLI report.
+usage* saves a CSV file for your CCLI report:
+
+- Pick the days, from and to. It starts with this year; *Last year* is one click.
+- *Export…* saves one row per song: title, author, CCLI song number, copyright, the number of days
+  it was shown, and the first and last of them.
+- *Only days with a service dated that day* leaves out rehearsals. Date your services for it
+  (*Set date…*). The dialog says how many days it leaves out.
+- *Every use…* saves every song and day on record.
 
 ## Keys
 
 ⌘/ (on a Mac, also *Help → Keyboard Shortcuts*) lists every key in the app, grouped, with a search
 field.
 
-- Keys with ⌘, and PgUp/PgDn (clickers send them), work while you type in a field. The others
-  work only while nothing is being typed.
+- PgUp and PgDn, which presentation clickers send, move the slides in every window of the app,
+  whatever you are doing: typing lyrics, in a dialog or in Settings. They don't scroll a text box.
+  A clicker button that sends another key, such as `.` or F5, can't do that.
+- Keys with ⌘ work while you type in a field of the main window. All other keys are text while
+  you type, and belong to the dialog while one is open.
 - On Windows and Linux every ⌘ key is Ctrl and ⌥ is Alt (⌘⇧O is Ctrl+Shift+O), and the
   app shows keys that way. There is no Ctrl+Q: close the window or press Alt+F4. Keys for
   features that system lacks, such as the Sermon Listener, are absent.
@@ -973,21 +1307,24 @@ field.
 | Key | Action |
 | --- | --- |
 | → ↓ Space · PgDn | next slide; on the last slide of a service item, load the next item |
-| ← ↑ · PgUp | previous slide |
+| ← ↑ · PgUp | previous slide; before the loaded item has shown one, back to the item on screen |
 | Home / End | first / last slide |
-| Esc | clear the text, press again to bring it back |
+| Esc | clear the text, press again to bring it back; in a search box, first back to the slides |
 | ⇧Esc | clear all: text, background, message, overlay and captions (Black stays) |
 | . | fade to black, background included; press again to bring it back |
 | L | show the logo, press again to leave it |
 | C B P T I E | next chorus, bridge, pre-chorus, tag, intro, ending |
 | 1–9 | verse n |
 | + | add the next verse to the passage on screen |
+| - | add the verse before to the passage on screen |
+| R | back to what was on screen before, with its slide cued; again to return |
 | ] / [ | load the next / previous service item, first slide cued |
 | ⌥↑ / ⌥↓ | move the selected service item up / down |
 | Enter | Service tab: load the selected item, first slide cued |
 | Enter | Listen tab: load the selected (else newest) reference, verse cued |
 | Backspace / Delete | Service tab: remove the selected item (Undo in the notice) |
-| ⌘⇧O | show or hide every output that is on |
+| ⌘Z | put back the service item removed last |
+| ⌘⇧O | show or hide every output that is on; in practice, end it and show the output empty |
 | ⌘⇧M | turn the stage display on or off |
 | F11 · Esc | in an output or stage window you place yourself (some Linux desktops): fill its screen / back to a window |
 | ⌘K | command palette |
@@ -998,12 +1335,13 @@ field.
 | ⌘P | print a run sheet or lyric sheets, or save them as a PDF |
 | ⌘⇧L | start or stop the Sermon Listener |
 | ⌘⇧C | captions of the sermon on the output, on or off |
-| ⌘F | jump to the search box |
+| ⌘F | jump to the tab's search box; on the Service and Listen tabs, open the ⌘K search |
 | ⌘1 ⌘2 ⌘3 | Songs, Bible, Service |
+| ⇧F10 | the selected row's menu, as a right click opens it |
 | ⌘N / ⌘S | new song / save the song |
 | ⌘, | Settings; ⌘W closes it |
 | ⌘/ | keyboard shortcuts |
-| ⌘Q | quit (Mac) |
+| ⌘Q | quit (Mac); asks first while an output is open or an edit isn't saved |
 
 ## Command URLs
 
@@ -1020,7 +1358,7 @@ drive it.
 | --- | --- |
 | `worshipbadi://next`, `previous`, `first`, `last` | slide controls, like → ← Home End |
 | `worshipbadi://clear`, `black` | clear the text / fade to black, again to bring it back |
-| `worshipbadi://output`, `stage` | show or hide the output / the stage display |
+| `worshipbadi://output`, `stage` | show or hide the output (ends practice) / the stage display |
 | `worshipbadi://logo`, `lock` | show or leave the logo screen / lock or unlock the output, like L and ⌘L |
 | `worshipbadi://message/hide` | hide the audience message |
 | `worshipbadi://overlay` | show or hide the corner overlay |
@@ -1060,9 +1398,10 @@ attach `library.db` or a backup: they hold your whole library.
 ## Privacy and diagnostics
 
 Worship Badi never connects to the internet. Its only network use is optional: with *Let phones and
-screens connect* on (off until you turn it on), devices on your own Wi-Fi can open the stage display,
-and a phone with the PIN can run the slides; the app only answers them. The Sermon Listener
-(Mac only) recognizes speech on the Mac itself and keeps no audio or text.
+screens connect* on (off until you turn it on), devices on your own Wi-Fi can open the stage display
+and the words for a video stream, people's phones can read the words if you turn that on too, and a phone with the
+PIN can run the slides; the app only answers them. The Sermon Listener (Mac only) recognizes speech on the Mac itself
+and keeps no audio or text.
 
 Your library, `library.db`, lives in:
 
@@ -1072,7 +1411,7 @@ Your library, `library.db`, lives in:
 | Windows | `%LOCALAPPDATA%\worship-badi` |
 | Linux | `~/.local/share/worship-badi` |
 
-Next to it are two logs: crashes are written to `crash.log` and errors to `errors.log`. Nothing sends them
+Next to it are the `backups` folder and two logs: crashes are written to `crash.log` and errors to `errors.log`. Nothing sends them
 anywhere; you can attach them when you [report a problem](#report-a-problem). A log over 1 MB is renamed to `.log.old` at the next launch.
 
 ## For developers
@@ -1134,4 +1473,5 @@ and run `scripts/make-icon.sh` to rebuild the checked-in `AppIcon.icns`, `app.ic
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The included Bible and hymns are in the public domain, except that the Crown holds the
+right to print the King James Version in the United Kingdom: [NOTICES.md](NOTICES.md).

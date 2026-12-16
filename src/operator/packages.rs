@@ -2,7 +2,9 @@
 //! menu. The format and the import are in `package.rs`, the folder watching in `inbox.rs`.
 use super::*;
 use crate::inbox::{self, Found};
+use crate::db::Words;
 use crate::package;
+use anyhow::Context as _;
 use gpui_kit::component::badge::Badge;
 use std::path::PathBuf;
 
@@ -49,9 +51,23 @@ impl Operator {
         .detach();
     }
 
+    /// The import gave a track to songs that had none: the loaded copy and the editor's have it too, or the next save would
+    /// take it away again.
+    fn tracks_filled(&mut self) {
+        let db = self.db.clone();
+        let saved = |id: i64| db.song(id).ok().flatten().and_then(|song| song.track_id);
+        if let Some(song) = self.song.as_mut().filter(|song| song.track_id.is_none()) {
+            song.track_id = saved(song.id);
+        }
+        if let Some(ed) = self.editor.as_mut().filter(|ed| ed.original.track_id.is_none()) {
+            ed.original.track_id = saved(ed.original.id);
+            ed.track_id = ed.track_id.or(ed.original.track_id);
+        }
+    }
+
     /// Unpacks the package at `path` in the background, adds it to the library and opens its
-    /// service, with nothing loaded: the output doesn't change. An inbox file is remembered once
-    /// imported.
+    /// service, with nothing loaded: the output doesn't change. Songs here with other words are asked about first, once
+    /// for all. An inbox file is remembered once imported.
     pub(super) fn import_package(
         &mut self,
         path: PathBuf,
@@ -59,11 +75,24 @@ impl Operator {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(mut here) = self.report(package::Here::of(&self.db), window, cx) else { return };
+        let library = self.db.file();
         let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         cx.spawn_in(window, async move |this, cx| {
-            let read = cx.background_spawn(async move { package::read(&path) }).await;
-            let Ok(Some(mut package)) = this.update_in(cx, |this, window, cx| this.report(read, window, cx)) else { return };
+            let read = cx.background_spawn(async move {
+                let package = package::read(&path)?;
+                let library = Db::open_read_only(&library.context("the library isn't a file")?)?;
+                let other = library.sort_songs(&package.songs().collect::<Vec<_>>())?.1;
+                Ok((package, other))
+            });
+            let read = read.await;
+            let Ok(Some((mut package, other))) = this.update_in(cx, |this, window, cx| this.report(read, window, cx)) else { return };
+            let mut words = Words::Mine;
+            if !other.is_empty() {
+                let Ok(answer) = cx.update(|window, cx| settings::ask_other_words(&other, window, cx)) else { return };
+                words = answer.await;
+            }
+            let here = this.update_in(cx, |this, window, cx| this.report(package::Here::of(&this.db), window, cx));
+            let Ok(Some(mut here)) = here else { return };
             for tries in 1.. {
                 // Its files compared with the library's and copied in, off this thread: a video can be big.
                 let (prepared, back) = cx.background_spawn(async move { (package::prepare(&package, here), package) }).await;
@@ -77,13 +106,14 @@ impl Operator {
                     };
                     let name = service::unique_name(name, &this.services);
                     // None: another package or an edit changed the themes or media bin meanwhile.
-                    let Some((id, summary)) = this.report(package::import_prepared(&this.db, &package, prepared, &name), window, cx)?
-                    else {
+                    let imported = package::import_prepared(&this.db, &package, prepared, &name, &other, words);
+                    let Some((id, summary)) = this.report(imported, window, cx)? else {
                         return this.report(package::Here::of(&this.db), window, cx);
                     };
                     if let Some(file) = from_inbox.take() {
                         this.report(inbox::remember(&file, cx), window, cx);
                     }
+                    cx.default_global::<crate::library::ChangedSongs>().0.extend(&summary.songs_changed);
                     // New themes reach the previews, and new songs the song list, through the prefs observer.
                     if let Some(themes) = this.report(this.db.themes(), window, cx) {
                         this.prefs.update(cx, |prefs, cx| {
@@ -91,6 +121,7 @@ impl Operator {
                             cx.notify();
                         });
                     }
+                    this.tracks_filled();
                     // Before the service, whose media items look their files up in the bin.
                     this.reload_media(window, cx);
                     this.reload_services(Some(id), window, cx);

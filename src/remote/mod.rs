@@ -9,7 +9,7 @@ pub mod search;
 mod server;
 pub mod wire;
 
-pub use server::{ANSWER_TIMEOUT, Asked, Counts, Server};
+pub use server::{ANSWER_TIMEOUT, Asked, Counts, Server, screens_only};
 #[cfg(test)]
 pub(crate) use server::tests as server_tests;
 use std::net::{IpAddr, Ipv4Addr, TcpListener, UdpSocket};
@@ -71,6 +71,11 @@ pub fn stage_qr(host: &str, port: u16) -> String {
     format!("HTTP://{}/STAGE", typed(host, port)).to_uppercase()
 }
 
+/// The address of the words on people's phones, for a QR code.
+pub fn words_qr(host: &str, port: u16) -> String {
+    format!("HTTP://{}/WORDS", typed(host, port)).to_uppercase()
+}
+
 /// The phone remote's address for a QR code, with the PIN in it: one scan signs the phone in. In the path, not after
 /// a `?`, which would cost the code its compact capitals-and-digits mode.
 pub fn remote_qr(host: &str, port: u16, pin: &str) -> String {
@@ -106,17 +111,19 @@ pub struct Status {
     pub port: Option<u16>,
     /// Why it doesn't run although it is on, in the interface language.
     pub error: Option<String>,
-    /// Screens showing the stage display now.
+    /// Screens showing the stage display, and pages for a video stream, now.
     pub screens: usize,
     /// Phones signed in to the remote now.
     pub phones: usize,
+    /// People's phones following the words, at most a second ago.
+    pub readers: usize,
 }
 
 impl gpui_kit::Global for Status {}
 
 #[cfg(test)]
 mod tests {
-    use super::{bind, grouped, ms, ports, remote_qr, stage_qr, typed};
+    use super::{bind, grouped, ms, ports, remote_qr, stage_qr, typed, words_qr};
     use std::path::Path;
     use std::time::{Duration, Instant};
 
@@ -131,6 +138,7 @@ mod tests {
         assert_eq!(typed("192.168.1.20", 4747), "192.168.1.20:4747");
         assert_eq!(stage_qr("192.168.1.20", 80), "HTTP://192.168.1.20/STAGE");
         assert_eq!(stage_qr("10.0.0.5", 4747), "HTTP://10.0.0.5:4747/STAGE");
+        assert_eq!(words_qr("10.0.0.5", 4747), "HTTP://10.0.0.5:4747/WORDS");
         assert_eq!(remote_qr("192.168.1.20", 80, "042117"), "HTTP://192.168.1.20/REMOTE/042117");
         assert_eq!(remote_qr("10.0.0.5", 4747, "042117"), "HTTP://10.0.0.5:4747/REMOTE/042117");
         assert_eq!((grouped("042117"), grouped("12")), ("042 117".into(), "12".into()));

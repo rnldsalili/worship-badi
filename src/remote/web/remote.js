@@ -177,7 +177,12 @@
   function open(key) {
     var me = source = new EventSource('/events?key=' + encodeURIComponent(key));
     me.addEventListener('open', heard);
-    me.addEventListener('ping', heard);
+    // The clock comes first: the stage sent after it may be minutes old.
+    me.addEventListener('now', heardNow);
+    me.addEventListener('ping', function (event) {
+      heard();
+      heardNow(event);
+    });
     for (var name in listeners) {
       if (listeners.hasOwnProperty(name)) listen(name);
     }
@@ -210,6 +215,10 @@
       if (!$('app').hasAttribute('hidden') && !asleep) connect();
     }, after);
   }
+
+  /* The computer's clock (ms), which the times it sends are on, as this phone's plus an offset. */
+  var offset = 0;
+  function heardNow(event) { offset = Number(event.data) - Date.now(); }
 
   function heard() {
     lastHeard = Date.now();
@@ -254,7 +263,7 @@
     }
   });
 
-  /* The line under the tabs: the connection first, then the lock. `body.offline` while the computer can't be
+  /* The line under the tabs: the connection first, then practice and the lock. `body.offline` while the computer can't be
      reached (presses are refused with a toast). */
   function banner() {
     var box = $('banner'), text = '', cls = '';
@@ -264,6 +273,10 @@
     } else if (locked()) {
       text = REASONS.locked;
       cls = 'locked';
+    }
+    if (state.stage && state.stage.practice && cls !== 'offline' && cls !== 'reconnecting') {
+      text = t('PRACTICE · The audience sees nothing') + (text && ' · ' + text);
+      cls = 'practice';
     }
     setText(box, text);
     box.className = cls;
@@ -480,6 +493,7 @@
 
   window.Remote = {
     t: t,
+    now: function () { return Date.now() + offset; },
     el: el,
     show: show,
     setText: setText,
@@ -506,6 +520,7 @@
 
   Remote.on('stage', follow);
   Remote.on('live', banner);
+  Remote.on('stage', banner);
 
   document.addEventListener('DOMContentLoaded', function () {
     buildKeypad();

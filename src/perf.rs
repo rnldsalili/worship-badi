@@ -5,7 +5,7 @@
 //! seeds, so every run measures the same work: changing a generator or renaming a metric starts its
 //! history over.
 use crate::bible::{self, ParsedBible};
-use crate::db::{Db, Item, Media, MediaKind, ServiceItem, Song};
+use crate::db::{Db, Item, Media, MediaKind, ServiceItem, Song, SongHead};
 use std::fmt::Write as _;
 use std::hint::black_box;
 use std::path::{Path, PathBuf};
@@ -411,10 +411,10 @@ struct FileLibrary {
 fn file_library(dir: &Path) -> FileLibrary {
     let path = dir.join("library").join("library.db");
     let db = Db::open(&path).unwrap();
-    assert_eq!(db.add_songs(&SONGS).unwrap(), SONG_COUNT);
+    assert_eq!(db.add_songs(&SONGS).unwrap().0, SONG_COUNT);
     let bible = db.import_bible(&BIBLE).unwrap();
     let picture = crate::db::import_media(&db.media_dir(), &jpeg(dir)).unwrap();
-    let media = Media { id: 0, name: "Sunrise".into(), path: picture, kind: MediaKind::Image, duration_ms: 0, pages: 0 };
+    let media = Media { id: 0, name: "Sunrise".into(), path: picture, kind: MediaKind::Image, duration_ms: 0, pages: 0, clip: Default::default() };
     let media = db.add_media(&media).unwrap();
     let service = db.create_service("Sunday").unwrap();
     let songs = db.search_songs("").unwrap();
@@ -426,12 +426,13 @@ fn file_library(dir: &Path) -> FileLibrary {
         verse_end,
         label: label.into(),
         second_bible_id: None,
+        more: vec![],
     };
     let mut items = vec![Item::Header { title: "Worship".into() }];
     items.extend(songs.iter().step_by(600).map(|s| Item::song(s.id, s.title.clone())));
     items.push(passage(43, 3, Some(16), Some(21), "John 3:16–21"));
     items.push(passage(19, 23, None, None, "Psalms 23"));
-    items.push(Item::Custom { title: "Welcome".into(), text: "Welcome\n\nNotices".into(), theme_id: None });
+    items.push(Item::Custom { title: "Welcome".into(), text: "Welcome\n\nNotices".into(), theme_id: None, advance: None });
     items.push(Item::Media { ids: vec![media], name: "Sunrise".into(), fill: false, advance: None, repeat: false });
     db.save_service_items(service, &items.into_iter().map(ServiceItem::new).collect::<Vec<_>>()).unwrap();
     FileLibrary { db, path, service }
@@ -460,7 +461,7 @@ fn jpeg(dir: &Path) -> PathBuf {
 fn perf_song_search() {
     calibrate("song_search");
     let db = Db::open_in_memory().unwrap();
-    assert_eq!(db.add_songs(&SONGS).unwrap(), SONG_COUNT);
+    assert_eq!(db.add_songs(&SONGS).unwrap().0, SONG_COUNT);
     let hits = |name, query| bench(name, "us", || db.search_song_heads(query, usize::MAX).unwrap()).len();
     assert_eq!(hits("song_search_all_3000", ""), SONG_COUNT);
     assert!(hits("song_search_letter_3000", "g") > 1000);
@@ -468,6 +469,18 @@ fn perf_song_search() {
     assert!(hits("song_search_lyric_phrase_3000", "carry me home") > 0);
     assert!(hits("song_search_words_3000", "great is your mercy") >= 5);
     assert_eq!(hits("song_search_no_hits_3000", "zebra"), 0);
+    // What the list draws after a search found by lyrics: the line of each row in view, read once per answer.
+    let rows = db.search_song_heads("carry me home", 30).unwrap();
+    let lines = bench("song_search_row_lines_30", "us", || {
+        let line = |row: &SongHead| crate::find::matching_line(&db.bare_songs(&[row.id]).unwrap()[0], "carry me home", false);
+        rows.iter().filter_map(line).count()
+    });
+    assert_eq!(lines, rows.len());
+    // Nothing matches, so the closest songs are looked for: a misspelled word, then three with one no song has.
+    let (close, _) = bench("song_search_close_3000", "us", || db.find_songs("grcae", usize::MAX).unwrap());
+    assert_eq!(close.len(), 30);
+    let (close, _) = bench("song_search_close_missing_3000", "us", || db.find_songs("great is your mxxxcy", usize::MAX).unwrap());
+    assert_eq!(close.len(), 30);
     // The ⌘K palette: the first 8.
     assert_eq!(bench("song_search_palette_3000", "us", || db.search_song_heads("gra", 8).unwrap()).len(), 8);
     // Whole songs in the list's order, for export and the other readers of the whole library.
@@ -499,6 +512,16 @@ fn perf_bible() {
     db.import_bible(&ParsedBible { name: "Second".into(), ..BIBLE.clone() }).unwrap();
     let third = db.import_bible(&ParsedBible { name: "Third".into(), ..BIBLE.clone() }).unwrap();
     assert_eq!(bench("bible_search_common_3_bibles", "us", || db.search_verses(third, "lord", 200).unwrap()).len(), 200);
+    // What a partial result of two new words costs the Sermon Listener: here, the words of a verse read aloud.
+    let names = crate::listener::BookNames::new(&books);
+    let words: Vec<&str> = BIBLE.verses[1000..1060].iter().flat_map(|v| v.text.split(' ')).collect();
+    let (mut transcript, mut n, mut quotes) = (crate::listener::Transcript::default(), 0, 0);
+    bench("listener_partial_3_bibles", "us", || {
+        n = if n + 2 > words.len() { 2 } else { n + 2 };
+        transcript.detect("", &words[..n].join(" "), None, &names, &|_, _| None);
+        quotes += transcript.quotes(false, &db).len();
+    });
+    assert!(quotes > 0);
 }
 
 /// Importing a Bible file: parsing the XML, then into a new library file each time.
@@ -548,7 +571,7 @@ fn perf_migrate() {
         rusqlite::Connection::open(&old).unwrap().execute("VACUUM INTO ?1", [path.to_str().unwrap()]).unwrap();
     };
     let db = Db::open_at_version(&old, 1).unwrap();
-    db.add_songs(&SONGS).unwrap();
+    db.add_songs_v1(&SONGS).unwrap();
     import_bible_before_v2(&db, &BIBLE);
     size("library_bytes_v1_3000_1_bible", library_bytes(&db, &dir.0));
     copy(&dir.0.join("one").join("library.db"));
@@ -558,6 +581,11 @@ fn perf_migrate() {
         import_bible_before_v2(&db, &ParsedBible { name: format!("Bible {n}"), ..BIBLE.clone() });
         if n == 3 {
             size("library_bytes_v1_3000_3_bibles", library_bytes(&db, &dir.0));
+            // What the copy made first (`backup::open_library`) adds to that one start.
+            let due = dir.0.join("due").join("library.db");
+            copy(&due);
+            let zip = bench("library_copy_before_update_3000_3_bibles", "ms", || crate::backup::before_update(&due).unwrap());
+            size("library_copy_before_update_bytes", std::fs::metadata(zip.expect("an update is due")).unwrap().len());
             copy(&dir.0.join("three").join("library.db"));
             let three = Db::open(&dir.0.join("three").join("library.db")).unwrap();
             size("library_bytes_3000_3_bibles", library_bytes(&three, &dir.0));
@@ -780,6 +808,75 @@ fn perf_remote_tap() {
     assert!(data.contains(&format!("\"Slide {n}\"")), "{data}");
 }
 
+/// 200 people's phones following the words on this computer (loopback). The phone remote's Next as `remote_tap_next`
+/// times it, but a moment apart (no hand taps every half millisecond), with nobody following and then with all 200
+/// attached and each tap's slide sent to them too; a slide published to the last of them having it. Last, with every
+/// reader's place taken, a phone still signs in and a stage screen connects.
+#[test]
+#[ignore]
+fn perf_remote_readers() {
+    use crate::remote::{server_tests, wire};
+    use futures::StreamExt;
+    use std::io::Read as _;
+    const READERS: usize = 200;
+    calibrate("remote_readers");
+    let words = |n: i32| format!(r#"{{"lines":[["Amazing grace how sweet the sound",false],["That saved a wretch like me",false]],"n":{n}}}"#);
+    let (server, _counts, mut asks) = server_tests::serve();
+    let port = server.port();
+    server.set_words(true);
+    let server = std::sync::Arc::new(server);
+    let main = server.clone();
+    std::thread::spawn(move || {
+        let mut n = 0;
+        while let Some(asked) = futures::executor::block_on(asks.next()) {
+            n += 1;
+            let stage = wire::Stage { title: format!("Slide {n}"), ..Default::default() };
+            main.publish("stage", serde_json::to_string(&stage).unwrap());
+            main.publish("words", words(n));
+            _ = asked.answer.send(Ok(None));
+        }
+    });
+    let mut screen = server_tests::stream(port);
+    let mut n = 0;
+    let mut taps = |name: &str| {
+        measure(name, "us", || std::thread::sleep(Duration::from_millis(2)), |()| {
+            n += 1;
+            let answer = server_tests::post(port, server_tests::PIN, r#"{"cmd":"next"}"#);
+            assert!(answer.ends_with(r#""ok":true}"#), "{answer}");
+            let (name, data) = server_tests::next_event(&mut screen);
+            assert!(name == "stage" && data.contains(&format!("\"Slide {n}\"")), "{name} {data}");
+        })
+    };
+    taps("remote_tap_next_spaced");
+    let mut readers: Vec<_> = (0..READERS).map(|_| server_tests::words(port, "/events?for=words")).collect();
+    let mut sent = 0;
+    bench("remote_push_200_readers", "us", || {
+        sent -= 1;
+        server.publish("words", words(sent));
+        for reader in &mut readers {
+            while !server_tests::next_event(reader).1.ends_with(&format!("\"n\":{sent}}}")) {}
+        }
+    });
+    // Phones elsewhere take what comes by themselves: here a thread reads it away, now and then.
+    let mut taken: Vec<_> = readers.into_iter().map(|reader| reader.into_inner()).collect();
+    taken.iter().for_each(|stream| stream.set_nonblocking(true).unwrap());
+    std::thread::spawn(move || {
+        let mut away = [0; 64 * 1024];
+        loop {
+            for stream in &mut taken {
+                while matches!(stream.read(&mut away), Ok(n) if n > 0) {}
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    });
+    taps("remote_tap_next_200_readers");
+    assert_eq!(server.counts().readers, READERS, "a reader was dropped");
+    let more: Vec<_> = (READERS..256).map(|_| server_tests::stream_at(port, "/events?for=words")).collect();
+    let full = server_tests::get(&server, "/events?for=words");
+    assert!(full.starts_with("HTTP/1.1 503 "), "{full}");
+    drop((server_tests::phone_stream(port), server_tests::stream(port), more));
+}
+
 /// A phone's search as the Bible and Songs tabs send it, keystroke to answer on this computer (loopback): the POST
 /// read and its PIN checked, then the query on the server's own read-only connection of a library file, off the main
 /// thread ([search](crate::remote::search)), and the answer read whole.
@@ -830,7 +927,7 @@ fn perf_package_video() {
     std::fs::write(&video, vec![7u8; 200 << 20]).unwrap();
     let theme = db.save_theme(&Theme { name: "Loop".into(), background: Background::Video(video), ..Theme::default() }).unwrap();
     let service = db.create_service("Sunday").unwrap();
-    let item = Item::Custom { title: "Welcome".into(), text: "Welcome".into(), theme_id: Some(theme) };
+    let item = Item::Custom { title: "Welcome".into(), text: "Welcome".into(), theme_id: Some(theme), advance: None };
     db.save_service_items(service, &[ServiceItem::new(item)]).unwrap();
     let file = dir.0.join("Sunday.wbservice");
     pack(&db, service).unwrap().write(&file).unwrap();
@@ -841,7 +938,7 @@ fn perf_package_video() {
         "package_import_video_200mb_main",
         "ms",
         || prepare(&package, here()).unwrap(),
-        |prepared| import_prepared(&db, &package, prepared, "Imported").unwrap().unwrap(),
+        |prepared| import_prepared(&db, &package, prepared, "Imported", &[], crate::db::Words::Mine).unwrap().unwrap(),
     );
     assert_eq!((summary.themes_reused, summary.media), (1, 0));
 }
@@ -882,7 +979,7 @@ fn perf_data() {
             _ = std::fs::remove_dir_all(file(n.saturating_sub(2)).parent().unwrap());
             Db::open(&file(n)).unwrap()
         },
-        |db| db.add_songs(&SONGS).unwrap(),
+        |db| db.add_songs(&SONGS).unwrap().0,
     );
     assert_eq!(added, SONG_COUNT);
 
@@ -980,7 +1077,7 @@ fn search_verses_before_v2(db: &Db, bible: i64, query: &str, limit: usize) -> Ve
         .unwrap();
     let limit = i64::try_from(limit).unwrap_or(i64::MAX);
     let rows = stmt.query_map(rusqlite::params![words, bible, phrase, limit], |r| {
-        Ok(bible::Verse { book: r.get(0)?, chapter: r.get(1)?, verse: r.get(2)?, text: r.get(3)? })
+        Ok(bible::Verse { book: r.get(0)?, chapter: r.get(1)?, verse: r.get(2)?, last: r.get(2)?, text: r.get(3)? })
     });
     rows.unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap()
 }
@@ -1040,13 +1137,14 @@ fn migrated_bibles_search_as_before() {
             .map(|bible| VERSE_QUERIES.iter().map(|&(q, limit)| search_verses_before_v2(&old, bible, q, limit)).collect())
             .into();
         assert!(before[1][0].len() == 200 && before[1][4].len() > 200 && before[1][6].len() == 6);
-        let content = library_content(&old);
+        let tables = library_tables(&old);
+        let content = library_content(&old, &tables);
         drop(old);
 
         let db = Db::open(&path).unwrap();
         assert_eq!(db.schema_version().unwrap(), crate::db::SCHEMA_VERSION);
         assert_eq!([found(&db, first), found(&db, second)], *before, "from version {version}");
-        assert_eq!(library_content(&db), content, "from version {version}");
+        assert_eq!(library_content(&db, &tables), content, "from version {version}");
         let (import, search) = (Db::open(&path).unwrap(), Db::open_read_only(&path).unwrap());
         assert_eq!((found(&import, second), found(&search, second)), (before[1].clone(), before[1].clone()));
         drop((import, search));
@@ -1099,15 +1197,10 @@ const TYPED_SONG_QUERIES: [&str; 38] = [
 ];
 
 /// Every row of every table but the search indexes, as text: a migration must leave them as they were.
-fn library_content(db: &Db) -> Vec<String> {
-    let conn = db.conn();
-    let mut stmt = conn
-        .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE '%fts%' ORDER BY name")
-        .unwrap();
-    let tables: Vec<String> = stmt.query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+fn library_content(db: &Db, tables: &[(String, String)]) -> Vec<String> {
     let mut rows = vec![];
-    for table in tables {
-        let mut stmt = conn.prepare(&format!("SELECT * FROM {table}")).unwrap();
+    for (table, columns) in tables {
+        let mut stmt = db.conn().prepare(&format!("SELECT {columns} FROM {table}")).unwrap();
         let n = stmt.column_count();
         let mut read = stmt.query([]).unwrap();
         while let Some(r) = read.next().unwrap() {
@@ -1117,6 +1210,21 @@ fn library_content(db: &Db) -> Vec<String> {
     }
     rows.sort();
     rows
+}
+
+/// The library's tables but the search indexes, each with its columns: what `library_content` reads of a later
+/// version of it, whose migrations may have added to both.
+fn library_tables(db: &Db) -> Vec<(String, String)> {
+    db.conn()
+        .prepare(
+            "SELECT t.name, group_concat(c.name, ', ') FROM sqlite_schema t, pragma_table_info(t.name) c
+             WHERE t.type = 'table' AND t.name NOT LIKE '%fts%' GROUP BY t.name ORDER BY t.name",
+        )
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
 }
 
 fn song_ids(db: &Db) -> Vec<Vec<i64>> {
@@ -1151,8 +1259,9 @@ fn migrated_libraries_search_as_before() {
     for version in 1..crate::db::SCHEMA_VERSION {
         let path = dir.0.join(format!("v{version}.db"));
         let old = Db::open_at_version(&path, version).unwrap();
-        assert_eq!(old.add_songs(&songs).unwrap(), songs.len());
-        let (ids, content) = (song_ids(&old), library_content(&old));
+        assert_eq!(old.add_songs_v1(&songs).unwrap().len(), songs.len());
+        let tables = library_tables(&old);
+        let (ids, content) = (song_ids(&old), library_content(&old, &tables));
         assert!(ids.iter().filter(|ids| !ids.is_empty()).count() > 30, "the queries find something");
         // A search connection refuses a library it has no queries for; the app opens it only after `open`.
         assert!(Db::open_read_only(&path).is_err());
@@ -1161,7 +1270,7 @@ fn migrated_libraries_search_as_before() {
         let db = Db::open(&path).unwrap();
         assert_eq!(db.schema_version().unwrap(), crate::db::SCHEMA_VERSION);
         assert_eq!(song_ids(&db), ids, "from version {version}");
-        assert_eq!(library_content(&db), content, "from version {version}");
+        assert_eq!(library_content(&db, &tables), content, "from version {version}");
         song_index_is_sound(&db);
         let (import, search) = (Db::open(&path).unwrap(), Db::open_read_only(&path).unwrap());
         assert_eq!((song_ids(&import), song_ids(&search)), (ids.clone(), ids));

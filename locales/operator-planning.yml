@@ -22,6 +22,30 @@ _version: 2
   ko: "다음 예배인 \"%{name}\"을(를) 열었습니다"
   id: "Membuka \"%{name}\", ibadah berikutnya"
 
+# Resuming after a restart (src/operator/place.rs)
+
+"You were at item %{item}, slide %{slide}.":
+  en: "You were at item %{item}, slide %{slide}."
+  fil: "Nasa item %{item}, slide %{slide} ka."
+  es: "Estabas en el elemento %{item}, diapositiva %{slide}."
+  pt-BR: "Você estava no item %{item}, slide %{slide}."
+  ko: "%{item}번 항목의 %{slide}번 슬라이드에 있었습니다."
+  id: "Anda berada di item %{item}, slide %{slide}."
+"Resume":
+  en: "Resume"
+  fil: "Ipagpatuloy"
+  es: "Reanudar"
+  pt-BR: "Retomar"
+  ko: "이어서 진행"
+  id: "Lanjutkan"
+"Resume where you stopped":
+  en: "Resume where you stopped"
+  fil: "Ipagpatuloy kung saan ka huminto"
+  es: "Reanudar donde te quedaste"
+  pt-BR: "Retomar de onde você parou"
+  ko: "멈춘 곳에서 이어서 진행"
+  id: "Lanjutkan dari tempat terakhir"
+
 "Song deleted":
   en: "Song deleted"
   fil: "Na-delete ang kanta"
@@ -1042,13 +1066,21 @@ _version: 2
   ko: "정리함: %{changes}."
   id: "Dirapikan: %{changes}."
 
-"The song is removed from the library. This can't be undone.":
-  en: "The song is removed from the library. This can't be undone."
-  fil: "Aalisin ang kanta sa library. Hindi na ito maibabalik."
-  es: "La canción se elimina de la biblioteca. No se puede deshacer."
-  pt-BR: "A música é apagada da biblioteca. Isso não pode ser desfeito."
-  ko: "곡이 라이브러리에서 삭제됩니다. 되돌릴 수 없습니다."
-  id: "Lagu dihapus dari pustaka. Tindakan ini tidak dapat diurungkan."
+"You can restore it for 30 days in Settings → Library → Recently deleted.":
+  en: "You can restore it for 30 days in Settings → Library → Recently deleted."
+  fil: "Maibabalik mo ito sa loob ng 30 araw sa Mga Setting → Library → Kamakailang na-delete."
+  es: "Puedes restaurarla durante 30 días en Ajustes → Biblioteca → Eliminadas recientemente."
+  pt-BR: "Você pode restaurá-la por 30 dias em Ajustes → Biblioteca → Apagadas recentemente."
+  ko: "30일 동안 설정 → 라이브러리 → 최근 삭제된 곡에서 복원할 수 있습니다."
+  id: "Anda dapat memulihkannya selama 30 hari di Pengaturan → Pustaka → Baru dihapus."
+
+"Your unsaved changes to it will be lost.":
+  en: "Your unsaved changes to it will be lost."
+  fil: "Mawawala ang mga pagbabago mo rito na hindi pa nase-save."
+  es: "Se perderán los cambios que no hayas guardado."
+  pt-BR: "As alterações não salvas serão perdidas."
+  ko: "저장하지 않은 변경 내용은 사라집니다."
+  id: "Perubahan yang belum disimpan akan hilang."
 
 "Deleted \"%{name}\"":
   en: "Deleted \"%{name}\""
@@ -1057,6 +1089,46 @@ _version: 2
   pt-BR: "Apagado: \"%{name}\""
   ko: "\"%{name}\" 삭제됨"
   id: "\"%{name}\" dihapus"
+
+"Theme for all %{count} listed songs":
+  en: "Theme for all %{count} listed songs"
+  fil: "Tema para sa lahat ng %{count} kantang nakalista"
+  es: "Tema para las %{count} canciones de la lista"
+  pt-BR: "Tema para as %{count} músicas da lista"
+  ko: "목록의 %{count}곡 모두의 테마"
+  id: "Tema untuk semua %{count} lagu dalam daftar"
+
+"Change the theme of %{count} songs?":
+  en: "Change the theme of %{count} songs?"
+  fil: "Palitan ang tema ng %{count} kanta?"
+  es: "¿Cambiar el tema de %{count} canciones?"
+  pt-BR: "Mudar o tema de %{count} músicas?"
+  ko: "%{count}곡의 테마를 바꿀까요?"
+  id: "Ubah tema %{count} lagu?"
+
+"They will use \"%{theme}\" instead of the theme each has now. A song on the screen changes at once. This can't be undone.":
+  en: "They will use \"%{theme}\" instead of the theme each has now. A song on the screen changes at once. This can't be undone."
+  fil: "Gagamitin ng mga ito ang \"%{theme}\" sa halip na ang kasalukuyang tema ng bawat isa. Magbabago agad ang kantang nasa screen. Hindi na ito maibabalik."
+  es: "Usarán \"%{theme}\" en lugar del tema que tiene cada una ahora. Una canción que esté en pantalla cambia al instante. No se puede deshacer."
+  pt-BR: "Elas usarão \"%{theme}\" em vez do tema que cada uma tem agora. Uma música que esteja na tela muda na hora. Isso não pode ser desfeito."
+  ko: "각 곡의 현재 테마 대신 \"%{theme}\" 테마를 사용합니다. 화면에 나온 곡은 바로 바뀝니다. 되돌릴 수 없습니다."
+  id: "Lagu-lagu ini akan memakai \"%{theme}\" sebagai ganti temanya masing-masing sekarang. Lagu yang sedang di layar langsung berubah. Tindakan ini tidak dapat diurungkan."
+
+"Change theme":
+  en: "Change theme"
+  fil: "Palitan ang tema"
+  es: "Cambiar tema"
+  pt-BR: "Mudar tema"
+  ko: "테마 바꾸기"
+  id: "Ubah tema"
+
+"Changed the theme of %{count} songs":
+  en: "Changed the theme of %{count} songs"
+  fil: "Napalitan ang tema ng %{count} kanta"
+  es: "Se cambió el tema de %{count} canciones"
+  pt-BR: "Tema de %{count} músicas mudado"
+  ko: "%{count}곡의 테마를 바꿈"
+  id: "Tema %{count} lagu diubah"
 
 "Discard changes to this slide?":
   en: "Discard changes to this slide?"
@@ -1089,6 +1161,38 @@ _version: 2
   pt-BR: "Suas alterações não foram salvas."
   ko: "편집한 내용이 저장되지 않았습니다."
   id: "Suntingan Anda belum disimpan."
+
+"Your edits to \"%{name}\" haven't been saved.":
+  en: "Your edits to \"%{name}\" haven't been saved."
+  fil: "Hindi pa na-save ang mga binago mo sa \"%{name}\"."
+  es: "Tus cambios en \"%{name}\" no se han guardado."
+  pt-BR: "Suas alterações em \"%{name}\" não foram salvas."
+  ko: "\"%{name}\"에서 편집한 내용이 저장되지 않았습니다."
+  id: "Suntingan Anda pada \"%{name}\" belum disimpan."
+
+"Quit while the output is on?":
+  en: "Quit while the output is on?"
+  fil: "Umalis habang naka-on ang output?"
+  es: "¿Salir con la salida encendida?"
+  pt-BR: "Encerrar com a saída ligada?"
+  ko: "출력이 켜져 있는데 종료할까요?"
+  id: "Keluar saat output menyala?"
+
+"Quit without saving?":
+  en: "Quit without saving?"
+  fil: "Umalis nang hindi nagse-save?"
+  es: "¿Salir sin guardar?"
+  pt-BR: "Encerrar sem salvar?"
+  ko: "저장하지 않고 종료할까요?"
+  id: "Keluar tanpa menyimpan?"
+
+"The output closes and its screen shows what is behind it.":
+  en: "The output closes and its screen shows what is behind it."
+  fil: "Magsasara ang output at makikita sa screen nito ang nasa likod."
+  es: "La salida se cierra y su pantalla muestra lo que hay detrás."
+  pt-BR: "A saída se fecha e sua tela mostra o que está atrás."
+  ko: "출력이 닫히고 그 화면에는 뒤에 있던 것이 보입니다."
+  id: "Output ditutup dan layarnya menampilkan yang ada di belakangnya."
 
 "Discard":
   en: "Discard"
@@ -1137,6 +1241,14 @@ _version: 2
   pt-BR: "Importar músicas…"
   ko: "곡 가져오기…"
   id: "Impor lagu…"
+
+"Closest matches":
+  en: "Closest matches"
+  fil: "Mga pinakamalapit na tugma"
+  es: "Resultados más parecidos"
+  pt-BR: "Resultados mais próximos"
+  ko: "가장 비슷한 결과"
+  id: "Hasil yang paling mirip"
 
 "No songs match your search":
   en: "No songs match your search"
@@ -1762,6 +1874,14 @@ _version: 2
   ko: "라이브러리 폴더에 \"%{name}\"의 파일이 없습니다"
   id: "Berkas \"%{name}\" tidak ada di folder pustaka"
 
+"The file of its backing track \"%{name}\" is missing from the library folder":
+  en: "The file of its backing track \"%{name}\" is missing from the library folder"
+  fil: "Nawawala sa library folder ang file ng backing track nitong \"%{name}\""
+  es: "Falta el archivo de su pista de acompañamiento \"%{name}\" en la carpeta de la biblioteca"
+  pt-BR: "O arquivo do playback \"%{name}\" está faltando na pasta da biblioteca"
+  ko: "라이브러리 폴더에 반주 \"%{name}\"의 파일이 없습니다"
+  id: "Berkas iringannya \"%{name}\" tidak ada di folder pustaka"
+
 "Order: %{problem}":
   en: "Order: %{problem}"
   fil: "Pagkakasunod: %{problem}"
@@ -1833,6 +1953,54 @@ _version: 2
   pt-BR: "Verificar \"%{name}\""
   ko: "\"%{name}\" 점검"
   id: "Periksa \"%{name}\""
+
+"No display for \"%{name}\": its projector or screen isn't connected":
+  en: "No display for \"%{name}\": its projector or screen isn't connected"
+  fil: "Walang display para sa \"%{name}\": hindi nakakonekta ang projector o screen nito"
+  es: "No hay pantalla para \"%{name}\": su proyector o pantalla no está conectado"
+  pt-BR: "Não há tela para \"%{name}\": o projetor ou a tela dela não está conectado"
+  ko: "\"%{name}\"의 디스플레이가 없습니다: 프로젝터나 화면이 연결되어 있지 않습니다"
+  id: "Tidak ada layar untuk \"%{name}\": proyektor atau layarnya tidak terhubung"
+
+"The output is hidden":
+  en: "The output is hidden"
+  fil: "Nakatago ang output"
+  es: "La salida está oculta"
+  pt-BR: "A saída está oculta"
+  ko: "출력이 숨겨져 있습니다"
+  id: "Output disembunyikan"
+
+"The font \"%{font}\" of theme \"%{theme}\" isn't on this computer: another font shows instead":
+  en: "The font \"%{font}\" of theme \"%{theme}\" isn't on this computer: another font shows instead"
+  fil: "Wala sa computer na ito ang font na \"%{font}\" ng temang \"%{theme}\": ibang font ang ipapakita"
+  es: "La fuente \"%{font}\" del tema \"%{theme}\" no está en este equipo: se muestra otra en su lugar"
+  pt-BR: "A fonte \"%{font}\" do tema \"%{theme}\" não está neste computador: outra aparece no lugar"
+  ko: "테마 \"%{theme}\"의 글꼴 \"%{font}\"이(가) 이 컴퓨터에 없어 다른 글꼴로 표시됩니다"
+  id: "Font \"%{font}\" dari tema \"%{theme}\" tidak ada di komputer ini: font lain yang tampil"
+
+"No backup is recorded in this library yet":
+  en: "No backup is recorded in this library yet"
+  fil: "Wala pang naitalang backup sa library na ito"
+  es: "Esta biblioteca aún no tiene registrada ninguna copia de seguridad"
+  pt-BR: "Esta biblioteca ainda não tem nenhum backup registrado"
+  ko: "이 라이브러리에는 아직 기록된 백업이 없습니다"
+  id: "Belum ada cadangan yang tercatat di pustaka ini"
+
+"The last backup recorded in this library was %{days} days ago":
+  en: "The last backup recorded in this library was %{days} days ago"
+  fil: "%{days} araw na ang nakalipas mula sa huling backup na naitala sa library na ito"
+  es: "La última copia de seguridad registrada en esta biblioteca fue hace %{days} días"
+  pt-BR: "O último backup registrado nesta biblioteca foi há %{days} dias"
+  ko: "이 라이브러리에 기록된 마지막 백업은 %{days}일 전입니다"
+  id: "Cadangan terakhir yang tercatat di pustaka ini dibuat %{days} hari lalu"
+
+"This room":
+  en: "This room"
+  fil: "Dito sa lugar"
+  es: "Esta sala"
+  pt-BR: "Esta sala"
+  ko: "이 공간"
+  id: "Ruangan ini"
 
 # Service packages and the Inbox menu (packages.rs)
 
@@ -1942,13 +2110,13 @@ _version: 2
   ko: "\"%{name}\"을(를) 제거할까요?"
   id: "Hapus \"%{name}\"?"
 
-"You can import the XML file again later.":
-  en: "You can import the XML file again later."
-  fil: "Maaari mong i-import muli ang XML file mamaya."
-  es: "Puedes volver a importar el archivo XML más tarde."
-  pt-BR: "Você pode importar o arquivo XML de novo depois."
-  ko: "나중에 XML 파일을 다시 가져올 수 있습니다."
-  id: "Anda dapat mengimpor berkas XML lagi nanti."
+"You can import its file again later.":
+  en: "You can import its file again later."
+  fil: "Maaari mong i-import muli ang file nito mamaya."
+  es: "Puedes volver a importar su archivo más tarde."
+  pt-BR: "Você pode importar o arquivo dela de novo depois."
+  ko: "나중에 파일을 다시 가져올 수 있습니다."
+  id: "Anda dapat mengimpor berkasnya lagi nanti."
 
 "No reference or verse matches \"%{input}\"":
   en: "No reference or verse matches \"%{input}\""
@@ -1998,13 +2166,20 @@ _version: 2
   ko: "아직 성경이 없습니다"
   id: "Belum ada Alkitab"
 
-"Import a Zefania, OSIS, Beblia or OpenSong XML Bible to get started.":
-  en: "Import a Zefania, OSIS, Beblia or OpenSong XML Bible to get started."
-  fil: "Mag-import ng Zefania, OSIS, Beblia o OpenSong XML na Bibliya para makapagsimula."
-  es: "Importa una Biblia XML de Zefania, OSIS, Beblia u OpenSong para empezar."
-  pt-BR: "Importe uma Bíblia XML Zefania, OSIS, Beblia ou OpenSong para começar."
-  ko: "시작하려면 Zefania, OSIS, Beblia 또는 OpenSong XML 성경을 가져오세요."
-  id: "Impor Alkitab XML Zefania, OSIS, Beblia, atau OpenSong untuk memulai."
+"Import a Bible to get started: a USFX zip from eBible.org, or a Zefania, OSIS, Beblia or OpenSong XML file.":
+  en: "Import a Bible to get started: a USFX zip from eBible.org, or a Zefania, OSIS, Beblia or OpenSong XML file."
+  fil: "Mag-import ng Bibliya para makapagsimula: isang USFX zip mula sa eBible.org, o isang Zefania, OSIS, Beblia o OpenSong XML file."
+  es: "Importa una Biblia para empezar: un zip USFX de eBible.org, o un archivo XML de Zefania, OSIS, Beblia u OpenSong."
+  pt-BR: "Importe uma Bíblia para começar: um zip USFX do eBible.org, ou um arquivo XML Zefania, OSIS, Beblia ou OpenSong."
+  ko: "시작하려면 성경을 가져오세요: eBible.org의 USFX zip 파일 또는 Zefania, OSIS, Beblia, OpenSong XML 파일."
+  id: "Impor Alkitab untuk memulai: zip USFX dari eBible.org, atau berkas XML Zefania, OSIS, Beblia, atau OpenSong."
+"Add the included Bible":
+  en: "Add the included Bible"
+  fil: "Idagdag ang kasamang Bibliya"
+  es: "Agregar la Biblia incluida"
+  pt-BR: "Adicionar a Bíblia incluída"
+  ko: "포함된 성경 추가"
+  id: "Tambah Alkitab yang disertakan"
 
 "Import Bible…":
   en: "Import Bible…"
@@ -2136,13 +2311,13 @@ _version: 2
   ko: "먼저 성경을 가져오세요"
   id: "Impor Alkitab terlebih dahulu"
 
-"Not imported: %{files}. Drop song files, Bible XML, service packages or media here.":
-  en: "Not imported: %{files}. Drop song files, Bible XML, service packages or media here."
-  fil: "Hindi na-import: %{files}. I-drop dito ang mga song file, Bible XML, service package o media."
-  es: "No importado: %{files}. Suelta aquí archivos de canciones, Biblias XML, paquetes de culto o multimedia."
-  pt-BR: "Não importado: %{files}. Solte aqui arquivos de música, Bíblias XML, pacotes de culto ou mídia."
-  ko: "가져오지 않음: %{files}. 곡 파일, 성경 XML, 예배 패키지 또는 미디어를 여기에 놓으세요."
-  id: "Tidak diimpor: %{files}. Letakkan berkas lagu, XML Alkitab, paket ibadah, atau media di sini."
+"Not imported: %{files}. Drop song files, Bibles, service packages or media here.":
+  en: "Not imported: %{files}. Drop song files, Bibles, service packages or media here."
+  fil: "Hindi na-import: %{files}. I-drop dito ang mga song file, Bibliya, service package o media."
+  es: "No importado: %{files}. Suelta aquí archivos de canciones, Biblias, paquetes de culto o multimedia."
+  pt-BR: "Não importado: %{files}. Solte aqui arquivos de música, Bíblias, pacotes de culto ou mídia."
+  ko: "가져오지 않음: %{files}. 곡 파일, 성경, 예배 패키지 또는 미디어를 여기에 놓으세요."
+  id: "Tidak diimpor: %{files}. Letakkan berkas lagu, Alkitab, paket ibadah, atau media di sini."
 
 # Print dialog, run sheets and lyric sheets (print/)
 
@@ -2258,6 +2433,166 @@ _version: 2
   ko: "%{total}쪽 중 %{n}쪽"
   id: "Halaman %{n} dari %{total}"
 
+"The library has no songs.":
+  en: "The library has no songs."
+  fil: "Walang kanta ang library."
+  es: "La biblioteca no tiene canciones."
+  pt-BR: "A biblioteca não tem músicas."
+  ko: "라이브러리에 곡이 없습니다."
+  id: "Pustaka tidak memiliki lagu."
+
+"Song index":
+  en: "Song index"
+  fil: "Indeks ng mga kanta"
+  es: "Índice de canciones"
+  pt-BR: "Índice de músicas"
+  ko: "곡 색인"
+  id: "Indeks lagu"
+
+"One-page guide":
+  en: "One-page guide"
+  fil: "Gabay na isang pahina"
+  es: "Guía de una página"
+  pt-BR: "Guia de uma página"
+  ko: "한 장 안내서"
+  id: "Panduan satu halaman"
+
+"Keys":
+  en: "Keys"
+  fil: "Mga key"
+  es: "Teclas"
+  pt-BR: "Teclas"
+  ko: "단축키"
+  id: "Tombol"
+
+"When the screen is wrong":
+  en: "When the screen is wrong"
+  fil: "Kapag mali ang nasa screen"
+  es: "Cuando la pantalla está mal"
+  pt-BR: "Quando a tela está errada"
+  ko: "화면이 잘못되었을 때"
+  id: "Saat layar salah"
+
+"The screen is black":
+  en: "The screen is black"
+  fil: "Itim ang screen"
+  es: "La pantalla está en negro"
+  pt-BR: "A tela está preta"
+  ko: "화면이 검습니다"
+  id: "Layar hitam"
+
+"Press . (period) to bring the slide back.":
+  en: "Press . (period) to bring the slide back."
+  fil: "Pindutin ang . (tuldok) para ibalik ang slide."
+  es: "Pulsa . (punto) para que vuelva la diapositiva."
+  pt-BR: "Pressione . (ponto) para trazer o slide de volta."
+  ko: ".(마침표)을 누르면 슬라이드가 다시 나타납니다."
+  id: "Tekan . (titik) untuk menampilkan slide lagi."
+
+"The words are gone":
+  en: "The words are gone"
+  fil: "Nawala ang mga salita"
+  es: "Desapareció la letra"
+  pt-BR: "A letra sumiu"
+  ko: "가사가 사라졌습니다"
+  id: "Kata-katanya hilang"
+
+"Press Esc to bring them back. If a logo is up, press L.":
+  en: "Press Esc to bring them back. If a logo is up, press L."
+  fil: "Pindutin ang Esc para ibalik ang mga ito. Kung may logo, pindutin ang L."
+  es: "Pulsa Esc para que vuelva. Si se ve un logo, pulsa L."
+  pt-BR: "Pressione Esc para trazê-la de volta. Se houver um logo, pressione L."
+  ko: "Esc를 누르면 다시 나타납니다. 로고가 떠 있으면 L을 누르세요."
+  id: "Tekan Esc untuk menampilkannya lagi. Jika logo tampil, tekan L."
+
+"The wrong words are up":
+  en: "The wrong words are up"
+  fil: "Maling salita ang nakikita"
+  es: "Se ve la letra equivocada"
+  pt-BR: "A letra errada está na tela"
+  ko: "잘못된 가사가 나옵니다"
+  id: "Kata-kata yang salah tampil"
+
+"Press Esc: they go at once. Then click the right slide.":
+  en: "Press Esc: they go at once. Then click the right slide."
+  fil: "Pindutin ang Esc: mawawala agad ang mga ito. Pagkatapos, i-click ang tamang slide."
+  es: "Pulsa Esc: desaparece al instante. Luego haz clic en la diapositiva correcta."
+  pt-BR: "Pressione Esc: ela some na hora. Depois clique no slide certo."
+  ko: "Esc를 누르면 바로 사라집니다. 그런 다음 맞는 슬라이드를 클릭하세요."
+  id: "Tekan Esc: langsung hilang. Lalu klik slide yang benar."
+
+"The screen shows the desktop, or nothing":
+  en: "The screen shows the desktop, or nothing"
+  fil: "Desktop ang nasa screen, o walang laman"
+  es: "La pantalla muestra el escritorio, o nada"
+  pt-BR: "A tela mostra a área de trabalho, ou nada"
+  ko: "화면에 바탕화면이 나오거나 아무것도 없습니다"
+  id: "Layar menampilkan desktop, atau kosong"
+
+"Press %{keys} to show the output. Check the projector and its cable.":
+  en: "Press %{keys} to show the output. Check the projector and its cable."
+  fil: "Pindutin ang %{keys} para ipakita ang output. Tingnan ang projector at ang kable nito."
+  es: "Pulsa %{keys} para mostrar la salida. Revisa el proyector y su cable."
+  pt-BR: "Pressione %{keys} para mostrar a saída. Verifique o projetor e o cabo."
+  ko: "%{keys}을(를) 눌러 출력을 표시하세요. 프로젝터와 케이블을 확인하세요."
+  id: "Tekan %{keys} untuk menampilkan output. Periksa proyektor dan kabelnya."
+
+"The projector was unplugged":
+  en: "The projector was unplugged"
+  fil: "Natanggal ang projector"
+  es: "Se desconectó el proyector"
+  pt-BR: "O projetor foi desconectado"
+  ko: "프로젝터 연결이 끊어졌습니다"
+  id: "Proyektor terlepas"
+
+"Plug it in again. The output comes back black: press . (period) to show the slide.":
+  en: "Plug it in again. The output comes back black: press . (period) to show the slide."
+  fil: "Isaksak itong muli. Babalik na itim ang output: pindutin ang . (tuldok) para ipakita ang slide."
+  es: "Vuelve a conectarlo. La salida regresa en negro: pulsa . (punto) para mostrar la diapositiva."
+  pt-BR: "Conecte-o de novo. A saída volta preta: pressione . (ponto) para mostrar o slide."
+  ko: "다시 연결하세요. 출력이 검은 화면으로 돌아오면 .(마침표)을 눌러 슬라이드를 표시하세요."
+  id: "Sambungkan lagi. Output kembali dalam keadaan hitam: tekan . (titik) untuk menampilkan slide."
+
+"The keys do nothing":
+  en: "The keys do nothing"
+  fil: "Walang nangyayari sa mga key"
+  es: "Las teclas no hacen nada"
+  pt-BR: "As teclas não fazem nada"
+  ko: "키가 작동하지 않습니다"
+  id: "Tombol tidak berfungsi"
+
+"Click a slide first: a text field takes the keys. If Lock is on, press %{keys}.":
+  en: "Click a slide first: a text field takes the keys. If Lock is on, press %{keys}."
+  fil: "Mag-click muna ng slide: kinukuha ng text field ang mga key. Kung naka-lock ang output, pindutin ang %{keys}."
+  es: "Primero haz clic en una diapositiva: un campo de texto se queda con las teclas. Si la salida está bloqueada, pulsa %{keys}."
+  pt-BR: "Primeiro clique em um slide: um campo de texto fica com as teclas. Se a saída estiver bloqueada, pressione %{keys}."
+  ko: "먼저 슬라이드를 클릭하세요. 입력란이 키를 가져갑니다. 출력이 잠겨 있으면 %{keys}을(를) 누르세요."
+  id: "Klik slide dulu: kolom teks mengambil tombolnya. Jika output terkunci, tekan %{keys}."
+
+"The app has closed":
+  en: "The app has closed"
+  fil: "Nagsara ang app"
+  es: "La aplicación se cerró"
+  pt-BR: "O aplicativo fechou"
+  ko: "앱이 종료되었습니다"
+  id: "Aplikasi tertutup"
+
+"Open it again and click Resume. Press %{keys} to show the output, then → for the slide.":
+  en: "Open it again and click Resume. Press %{keys} to show the output, then → for the slide."
+  fil: "Buksan itong muli at i-click ang Ipagpatuloy. Pindutin ang %{keys} para ipakita ang output, pagkatapos ang → para sa slide."
+  es: "Ábrela de nuevo y haz clic en Reanudar. Pulsa %{keys} para mostrar la salida y luego → para la diapositiva."
+  pt-BR: "Abra de novo e clique em Retomar. Pressione %{keys} para mostrar a saída e depois → para o slide."
+  ko: "다시 열고 이어서 진행을 클릭하세요. %{keys}을(를) 눌러 출력을 표시한 다음 →를 눌러 슬라이드를 띄우세요."
+  id: "Buka lagi dan klik Lanjutkan. Tekan %{keys} untuk menampilkan output, lalu → untuk slide."
+
+"Every key is listed under %{keys}.":
+  en: "Every key is listed under %{keys}."
+  fil: "Nakalista ang lahat ng key sa %{keys}."
+  es: "Todas las teclas están en %{keys}."
+  pt-BR: "Todas as teclas estão em %{keys}."
+  ko: "모든 단축키는 %{keys}에서 볼 수 있습니다."
+  id: "Semua tombol tercantum di %{keys}."
+
 "Run sheet":
   en: "Run sheet"
   fil: "Run sheet"
@@ -2330,13 +2665,6 @@ _version: 2
   ko: "곡마다 새 페이지에"
   id: "Setiap lagu di halaman baru"
 
-"Nothing to print. Open a service or load a song first.":
-  en: "Nothing to print. Open a service or load a song first."
-  fil: "Walang ipi-print. Magbukas muna ng serbisyo o mag-load ng kanta."
-  es: "No hay nada que imprimir. Abre un culto o carga una canción primero."
-  pt-BR: "Nada para imprimir. Abra um culto ou carregue uma música primeiro."
-  ko: "인쇄할 것이 없습니다. 먼저 예배를 열거나 곡을 불러오세요."
-  id: "Tidak ada yang bisa dicetak. Buka ibadah atau muat lagu terlebih dahulu."
 "Printing isn't available on this system yet.":
   en: "Printing isn't available on this system yet."
   fil: "Hindi pa available ang pag-print sa system na ito."
@@ -2462,3 +2790,241 @@ _version: 2
   pt-BR: "Um celular removeu \"%{name}\""
   ko: "휴대폰에서 \"%{name}\"을(를) 제거했습니다"
   id: "Sebuah ponsel menghapus \"%{name}\""
+
+"\"%{name}\" got other words while you were editing it. Saving adds your version as a second song.":
+  en: "\"%{name}\" got other words while you were editing it. Saving adds your version as a second song."
+  fil: "Nagkaroon ng ibang liriko ang \"%{name}\" habang ine-edit mo ito. Kapag nag-save ka, idaragdag ang bersiyon mo bilang pangalawang kanta."
+  es: "\"%{name}\" recibió otra letra mientras la editabas. Al guardar, tu versión se añade como una segunda canción."
+  pt-BR: "\"%{name}\" recebeu outra letra enquanto você a editava. Ao salvar, a sua versão é adicionada como uma segunda música."
+  ko: "편집하는 동안 \"%{name}\"의 가사가 바뀌었습니다. 저장하면 내 버전이 두 번째 곡으로 추가됩니다."
+  id: "\"%{name}\" mendapat lirik lain saat Anda mengeditnya. Menyimpan akan menambahkan versi Anda sebagai lagu kedua."
+
+# New service from a list (src/operator/order.rs)
+
+"New service from a list…":
+  en: "New service from a list…"
+  fil: "Bagong serbisyo mula sa listahan…"
+  es: "Nuevo culto a partir de una lista…"
+  pt-BR: "Novo culto a partir de uma lista…"
+  ko: "목록으로 새 예배 만들기…"
+  id: "Ibadah baru dari daftar…"
+"New service from a list":
+  en: "New service from a list"
+  fil: "Bagong serbisyo mula sa listahan"
+  es: "Nuevo culto a partir de una lista"
+  pt-BR: "Novo culto a partir de uma lista"
+  ko: "목록으로 새 예배 만들기"
+  id: "Ibadah baru dari daftar"
+"1. Amazing Grace\n2. Reading: John 3:16-18\n3. Sermon":
+  en: "1. Amazing Grace\n2. Reading: John 3:16-18\n3. Sermon"
+  fil: "1. Amazing Grace\n2. Pagbasa: Juan 3:16-18\n3. Sermon"
+  es: "1. Sublime gracia\n2. Lectura: Juan 3:16-18\n3. Sermón"
+  pt-BR: "1. Maravilhosa graça\n2. Leitura: João 3:16-18\n3. Sermão"
+  ko: "1. 나 같은 죄인 살리신\n2. 성경 봉독: 요한복음 3:16-18\n3. 설교"
+  id: "1. Amazing Grace\n2. Pembacaan: Yohanes 3:16-18\n3. Khotbah"
+"Paste the order of service, one item on each line. Songs and Bible passages are looked up; the rest become headers.":
+  en: "Paste the order of service, one item on each line. Songs and Bible passages are looked up; the rest become headers."
+  fil: "I-paste ang ayos ng serbisyo, isang item sa bawat linya. Hahanapin ang mga kanta at sipi sa Bibliya; magiging header ang iba."
+  es: "Pega el orden del culto, un elemento por línea. Se buscan las canciones y los pasajes bíblicos; lo demás queda como encabezado."
+  pt-BR: "Cole a ordem do culto, um item por linha. As músicas e as passagens bíblicas são procuradas; o resto vira cabeçalho."
+  ko: "예배 순서를 한 줄에 한 항목씩 붙여 넣으세요. 곡과 성경 본문은 찾아서 넣고, 나머지는 머리글이 됩니다."
+  id: "Tempelkan urutan ibadah, satu item per baris. Lagu dan bacaan Alkitab akan dicari; sisanya menjadi judul bagian."
+"Order of service":
+  en: "Order of service"
+  fil: "Ayos ng serbisyo"
+  es: "Orden del culto"
+  pt-BR: "Ordem do culto"
+  ko: "예배 순서"
+  id: "Urutan ibadah"
+"Create":
+  en: "Create"
+  fil: "Gumawa"
+  es: "Crear"
+  pt-BR: "Criar"
+  ko: "만들기"
+  id: "Buat"
+"From the list: %{line}":
+  en: "From the list: %{line}"
+  fil: "Mula sa listahan: %{line}"
+  es: "De la lista: %{line}"
+  pt-BR: "Da lista: %{line}"
+  ko: "목록에 적힌 내용: %{line}"
+  id: "Dari daftar: %{line}"
+"Not found in the library":
+  en: "Not found in the library"
+  fil: "Wala sa library"
+  es: "No está en la biblioteca"
+  pt-BR: "Não está na biblioteca"
+  ko: "라이브러리에 없습니다"
+  id: "Tidak ada di pustaka"
+"Items added: %{added}":
+  en: "Items added: %{added}"
+  fil: "Mga item na naidagdag: %{added}"
+  es: "Elementos agregados: %{added}"
+  pt-BR: "Itens adicionados: %{added}"
+  ko: "추가한 항목: %{added}개"
+  id: "Item ditambahkan: %{added}"
+"Items added: %{added}. Not found: %{count} (%{lines})":
+  en: "Items added: %{added}. Not found: %{count} (%{lines})"
+  fil: "Mga item na naidagdag: %{added}. Hindi nahanap: %{count} (%{lines})"
+  es: "Elementos agregados: %{added}. No encontrados: %{count} (%{lines})"
+  pt-BR: "Itens adicionados: %{added}. Não encontrados: %{count} (%{lines})"
+  ko: "추가한 항목: %{added}개. 찾지 못함: %{count}개 (%{lines})"
+  id: "Item ditambahkan: %{added}. Tidak ditemukan: %{count} (%{lines})"
+
+# Dropped Word and PowerPoint files, sermon notes (src/operator/sermon.rs, commands.rs)
+
+"What is \"%{name}\"?":
+  en: "What is \"%{name}\"?"
+  fil: "Ano ang \"%{name}\"?"
+  es: "¿Qué es \"%{name}\"?"
+  pt-BR: "O que é \"%{name}\"?"
+  ko: "\"%{name}\" 파일은 무엇인가요?"
+  id: "Apa isi \"%{name}\"?"
+"A sermon opens as slides that you can change before you save them. A song goes into your library.":
+  en: "A sermon opens as slides that you can change before you save them. A song goes into your library."
+  fil: "Magbubukas ang sermon bilang mga slide na mababago mo bago i-save. Mapupunta sa library mo ang kanta."
+  es: "Un sermón se abre como diapositivas que puedes cambiar antes de guardarlas. Una canción va a tu biblioteca."
+  pt-BR: "Um sermão abre como slides que você pode mudar antes de salvar. Uma música vai para a sua biblioteca."
+  ko: "설교는 슬라이드로 열리며, 저장하기 전에 고칠 수 있습니다. 곡은 라이브러리에 들어갑니다."
+  id: "Khotbah dibuka sebagai slide yang dapat Anda ubah sebelum disimpan. Lagu masuk ke pustaka Anda."
+"Only the words are read. To show these slides as they look, save them as PDF and drop the PDF here.":
+  en: "Only the words are read. To show these slides as they look, save them as PDF and drop the PDF here."
+  fil: "Mga salita lang ang binabasa. Para ipakita ang mga slide ayon sa itsura nila, i-save ang mga ito bilang PDF at i-drop dito ang PDF."
+  es: "Solo se leen las palabras. Para mostrar estas diapositivas tal como se ven, guárdalas como PDF y suelta el PDF aquí."
+  pt-BR: "Só as palavras são lidas. Para mostrar estes slides como eles são, salve-os como PDF e solte o PDF aqui."
+  ko: "글자만 읽습니다. 슬라이드를 모양 그대로 보여 주려면 PDF로 저장한 뒤 그 PDF를 여기에 놓으세요."
+  id: "Hanya kata-katanya yang dibaca. Untuk menampilkan slide ini sesuai tampilannya, simpan sebagai PDF lalu lepaskan PDF itu di sini."
+"Song|dropped file":
+  en: "Song"
+  fil: "Kanta"
+  es: "Canción"
+  pt-BR: "Música"
+  ko: "곡"
+  id: "Lagu"
+"Sermon|dropped file":
+  en: "Sermon"
+  fil: "Sermon"
+  es: "Sermón"
+  pt-BR: "Sermão"
+  ko: "설교"
+  id: "Khotbah"
+"%{file} couldn't be read: %{reason}":
+  en: "%{file} couldn't be read: %{reason}"
+  fil: "Hindi nabasa ang %{file}: %{reason}"
+  es: "No se pudo leer %{file}: %{reason}"
+  pt-BR: "Não foi possível ler %{file}: %{reason}"
+  ko: "%{file}을(를) 읽을 수 없습니다: %{reason}"
+  id: "%{file} tidak dapat dibaca: %{reason}"
+"damaged, or not a Word or PowerPoint file":
+  en: "damaged, or not a Word or PowerPoint file"
+  fil: "sira, o hindi Word o PowerPoint file"
+  es: "está dañado o no es un archivo de Word o PowerPoint"
+  pt-BR: "danificado, ou não é um arquivo do Word ou do PowerPoint"
+  ko: "손상되었거나 Word 또는 PowerPoint 파일이 아닙니다"
+  id: "rusak, atau bukan file Word atau PowerPoint"
+"Not imported: %{files}. To show slides as they look, save them as PDF and drop the PDF here.":
+  en: "Not imported: %{files}. To show slides as they look, save them as PDF and drop the PDF here."
+  fil: "Hindi na-import: %{files}. Para ipakita ang mga slide ayon sa itsura nila, i-save ang mga ito bilang PDF at i-drop dito ang PDF."
+  es: "No se importó: %{files}. Para mostrar las diapositivas tal como se ven, guárdalas como PDF y suelta el PDF aquí."
+  pt-BR: "Não importado: %{files}. Para mostrar os slides como eles são, salve-os como PDF e solte o PDF aqui."
+  ko: "가져오지 않음: %{files}. 슬라이드를 모양 그대로 보여 주려면 PDF로 저장한 뒤 그 PDF를 여기에 놓으세요."
+  id: "Tidak diimpor: %{files}. Untuk menampilkan slide sesuai tampilannya, simpan sebagai PDF lalu lepaskan PDF itu di sini."
+"Bible passages in the notes: %{count} (%{passages})":
+  en: "Bible passages in the notes: %{count} (%{passages})"
+  fil: "Mga sipi sa Bibliya sa notes: %{count} (%{passages})"
+  es: "Pasajes bíblicos en las notas: %{count} (%{passages})"
+  pt-BR: "Passagens bíblicas nas anotações: %{count} (%{passages})"
+  ko: "노트에 나온 성경 본문: %{count}개 (%{passages})"
+  id: "Bacaan Alkitab dalam catatan: %{count} (%{passages})"
+"Split into slides":
+  en: "Split into slides"
+  fil: "Hatiin sa mga slide"
+  es: "Dividir en diapositivas"
+  pt-BR: "Dividir em slides"
+  ko: "슬라이드로 나누기"
+  id: "Bagi menjadi slide"
+"Break text that is too long for one slide: at each line, and after a sentence":
+  en: "Break text that is too long for one slide: at each line, and after a sentence"
+  fil: "Hatiin ang tekstong masyadong mahaba para sa isang slide: sa bawat linya, at pagkatapos ng pangungusap"
+  es: "Divide el texto demasiado largo para una diapositiva: en cada línea y después de una oración"
+  pt-BR: "Divide o texto longo demais para um slide: em cada linha e depois de uma frase"
+  ko: "한 슬라이드에 너무 긴 텍스트를 줄마다, 그리고 문장 뒤에서 나눕니다"
+  id: "Bagi teks yang terlalu panjang untuk satu slide: di setiap baris, dan setelah kalimat"
+# Replace with… in a service row's menu (src/operator/service.rs, palette.rs)
+"Replace with…":
+  en: "Replace with…"
+  fil: "Palitan ng…"
+  es: "Reemplazar por…"
+  pt-BR: "Substituir por…"
+  ko: "다른 항목으로 바꾸기…"
+  id: "Ganti dengan…"
+"Replace \"%{name}\" with…":
+  en: "Replace \"%{name}\" with…"
+  fil: "Palitan ang \"%{name}\" ng…"
+  es: "Reemplazar \"%{name}\" por…"
+  pt-BR: "Substituir \"%{name}\" por…"
+  ko: "\"%{name}\"을(를) 다음으로 바꾸기…"
+  id: "Ganti \"%{name}\" dengan…"
+"Replaced \"%{old}\" with \"%{new}\"":
+  en: "Replaced \"%{old}\" with \"%{new}\""
+  fil: "Pinalitan ang \"%{old}\" ng \"%{new}\""
+  es: "Se reemplazó \"%{old}\" por \"%{new}\""
+  pt-BR: "\"%{old}\" foi substituído por \"%{new}\""
+  ko: "\"%{old}\"을(를) \"%{new}\"(으)로 바꿨습니다"
+  id: "\"%{old}\" diganti dengan \"%{new}\""
+"Type a song's title or words, or a Bible reference":
+  en: "Type a song's title or words, or a Bible reference"
+  fil: "I-type ang pamagat o mga salita ng kanta, o isang sanggunian sa Bibliya"
+  es: "Escribe el título o la letra de una canción, o una referencia bíblica"
+  pt-BR: "Digite o título ou a letra de uma música, ou uma referência bíblica"
+  ko: "곡 제목이나 가사, 또는 성경 장절을 입력하세요"
+  id: "Ketik judul atau kata-kata lagu, atau referensi Alkitab"
+
+"Note for the band…":
+  en: "Note for the band…"
+  fil: "Tala para sa banda…"
+  es: "Nota para la banda…"
+  pt-BR: "Nota para a banda…"
+  ko: "밴드에게 보일 메모…"
+  id: "Catatan untuk band…"
+
+"Note for the band, shown on the stage display":
+  en: "Note for the band, shown on the stage display"
+  fil: "Tala para sa banda, makikita sa stage display"
+  es: "Nota para la banda; se ve en la pantalla de escenario"
+  pt-BR: "Nota para a banda; aparece na tela de palco"
+  ko: "밴드에게 보일 메모 (무대 화면에 표시)"
+  id: "Catatan untuk band, tampil di layar panggung"
+
+"e.g. Capo 2, bridge twice":
+  en: "e.g. Capo 2, bridge twice"
+  fil: "hal. Capo 2, ulitin ang bridge"
+  es: "p. ej., Capo 2, puente dos veces"
+  pt-BR: "ex.: Capo 2, ponte duas vezes"
+  ko: "예: 카포 2, 브리지 두 번"
+  id: "mis. Capo 2, bridge dua kali"
+
+"For the band: %{note}":
+  en: "For the band: %{note}"
+  fil: "Para sa banda: %{note}"
+  es: "Para la banda: %{note}"
+  pt-BR: "Para a banda: %{note}"
+  ko: "밴드에게: %{note}"
+  id: "Untuk band: %{note}"
+
+"Stage layout":
+  en: "Stage layout"
+  fil: "Layout ng stage"
+  es: "Diseño del escenario"
+  pt-BR: "Layout do palco"
+  ko: "무대 레이아웃"
+  id: "Tata letak panggung"
+
+"As chosen in the Stage menu":
+  en: "As chosen in the Stage menu"
+  fil: "Gaya ng pinili sa menu ng Stage"
+  es: "El elegido en el menú Escenario"
+  pt-BR: "Como escolhido no menu Palco"
+  ko: "무대 메뉴에서 고른 대로"
+  id: "Sesuai pilihan di menu Panggung"

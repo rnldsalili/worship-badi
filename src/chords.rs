@@ -185,6 +185,12 @@ pub fn flats_after(key: &str, text: &str, semitones: i32) -> bool {
     flat_key((i32::from(root) + semitones).rem_euclid(12) as u8, is_minor(quality))
 }
 
+/// `flats_after` for `text`'s chords moved up by 0 to 11 semitones: bit n is set when n up is spelled with flats. A
+/// stage screen that moves the chords itself (stage.js, `moved`) spells them by it.
+pub fn flats_by_step(key: &str, text: &str) -> u16 {
+    (0..12).fold(0, |bits, n| bits | u16::from(flats_after(key, text, n)) << n)
+}
+
 /// The key moved by `semitones`, spelled by the rule for keys ("Gb", "C#m"); None if it isn't a key.
 pub fn transpose_key(key: &str, semitones: i32) -> Option<String> {
     transpose(key.trim(), semitones, flats_after(key, "", semitones))
@@ -348,6 +354,14 @@ mod tests {
         assert_eq!(keys("C"), "Db D Eb E F Gb G Ab A Bb B");
         assert_eq!(keys("Am"), "Bbm Bm Cm C#m Dm Ebm Em Fm F#m Gm G#m");
         assert_eq!(transpose_key("G major", 1), None);
+        // A screen moving the chords itself is told the same rule for each step.
+        for (key, text) in [("C", "[Am]x"), ("Am", ""), ("F#", "[C]x"), ("", "[Verse]\n[Em]a [B7]b"), ("H", "[Bb]a"), ("", "no chords")] {
+            let bits = flats_by_step(key, text);
+            for n in 0..12 {
+                assert_eq!(bits >> n & 1 == 1, flats_after(key, text, n), "{key:?} {text:?} +{n}");
+            }
+        }
+        assert_eq!((flats_by_step("C", ""), flats_by_step("", "no chords")), (0b0101_0110_1010, 0));
     }
 
     #[test]

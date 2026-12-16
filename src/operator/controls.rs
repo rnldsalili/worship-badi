@@ -69,6 +69,14 @@ impl Operator {
         matches!(self.over, Some(Override::Logo(_)))
     }
 
+    /// The end of the countdown the logo covers.
+    pub(super) fn logo_countdown(&mut self) -> Option<&mut Option<Instant>> {
+        match &mut self.over {
+            Some(Override::Logo(under)) => Some(&mut under.countdown).filter(|end| end.is_some()),
+            _ => None,
+        }
+    }
+
     /// L and the toolbar's Logo: shows the logo theme's background with no text, or leaves it for
     /// the screen it covered. The place in the item and the cue stay as they are.
     pub(super) fn toggle_logo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -119,11 +127,14 @@ impl Operator {
     }
 
     /// Esc: ends the logo, quick text or test pattern, if one is up, and gives the theme whose
-    /// background stays on screen.
-    pub(super) fn leave_override(&mut self, cx: &App) -> Option<Arc<Theme>> {
+    /// background stays on screen, and whether that is a passage's (`Live.prose`).
+    pub(super) fn leave_override(&mut self, cx: &App) -> Option<(Arc<Theme>, bool)> {
         Some(match self.over.take()? {
-            Override::Logo(under) => under.theme,
-            _ => self.live.read(cx).theme.clone(),
+            Override::Logo(under) => (under.theme, under.prose),
+            _ => {
+                let live = self.live.read(cx);
+                (live.theme.clone(), live.prose)
+            }
         })
     }
 
@@ -206,6 +217,10 @@ impl Operator {
         // The badge shows on the audience's screen too.
         if self.locked_out(window, cx) {
             return;
+        }
+        if self.practice.is_some() {
+            let notice = t!("The audience would see the numbers. End practice first.");
+            return window.push_notification(Notification::warning(notice), cx);
         }
         // A badge would open wherever the desktop puts it, not on its display.
         if !crate::platform::places_windows(cx) {
@@ -294,11 +309,10 @@ impl Operator {
     }
 
     /// The LIVE preview's tag for the logo or the test pattern.
-    pub(super) fn override_tag(&self, cx: &App) -> Option<Div> {
-        let (bg, fg) = (cx.theme().info, cx.theme().info_foreground);
+    pub(super) fn override_text(&self) -> Option<Cow<'static, str>> {
         match self.over {
-            Some(Override::Logo(_)) => Some(tag(t!("LOGO · L to leave"), bg, fg)),
-            Some(Override::TestPattern) => Some(tag(t!("TEST PATTERN · Esc to leave"), bg, fg)),
+            Some(Override::Logo(_)) => Some(t!("LOGO · L to leave")),
+            Some(Override::TestPattern) => Some(t!("TEST PATTERN · Esc to leave")),
             _ => None,
         }
     }

@@ -13,6 +13,8 @@ enum Dropped {
     Bible,
     /// An image, video, audio file or PDF, by its extension: it goes to the media bin.
     Media,
+    /// Slides only their own app can draw: an old PowerPoint, Keynote or Impress file.
+    Slides,
     Other,
 }
 
@@ -24,20 +26,25 @@ fn classify(head: &[u8]) -> Dropped {
         return Dropped::Other;
     }
     let text = String::from_utf8_lossy(head).to_lowercase();
-    // Roots `bible::read_bible` tells apart (Zefania, OSIS, Beblia, OpenSong).
+    // Roots `bible::read_bible` tells apart (Zefania, OSIS, Beblia, OpenSong, USFX).
     // shortcut: a UTF-16 Bible goes to the song importer, which reports it unreadable; sniff decoded text if that matters.
-    if ["<xmlbible", "<osis", "<bible"].iter().any(|root| text.contains(root)) { Dropped::Bible } else { Dropped::Song }
+    if ["<xmlbible", "<osis", "<bible", "<usfx"].iter().any(|root| text.contains(root)) { Dropped::Bible } else { Dropped::Song }
 }
 
-fn file_name(path: &std::path::Path) -> String {
+pub(super) fn file_name(path: &std::path::Path) -> String {
     path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
 
-/// What the dropped `path` is: service packages, then folders, song databases and binary song
+/// What the dropped `path` is: service packages, Bibles from eBible.org (a zip, or its folder), then other folders, song databases and binary song
 /// files (ProPresenter 7, PowerPoint, Word), media by extension, else by its first bytes.
 fn dropped(path: &std::path::Path) -> Dropped {
     if crate::package::is_package(path) {
         Dropped::Package
+    } else if bible::is_usfx(path) {
+        Dropped::Bible
+    } else if path.extension().is_some_and(|ext| ["ppt", "key", "odp"].iter().any(|e| ext.eq_ignore_ascii_case(e))) {
+        // Before the folders: a Keynote file may be one.
+        Dropped::Slides
     } else if crate::songimport::takes(path) {
         Dropped::Song
     } else if crate::media::MediaKind::of(path).is_some() {
@@ -82,12 +89,12 @@ impl Operator {
             UrlCommand::NextItem => _ = self.step_item(1, window, cx),
             UrlCommand::PreviousItem => _ = self.step_item(-1, window, cx),
             // Numbered as the service list numbers them: headers don't count.
-            UrlCommand::Item(n) => match service::item_numbers(&self.service).iter().position(|&m| m == Some(n)) {
+            UrlCommand::Item(n) => match self.numbered(n) {
                 Some(ix) => self.load_entry(ix, window, cx),
                 None => self.not_found(t!("The service has no item %{n}", n = n).into(), window, cx),
             },
             UrlCommand::Song(title) => match self.find_song(&title) {
-                Some(song) => self.cue_song(song, window, cx),
+                Some(song) => self.cue_song(song, None, window, cx),
                 None => self.not_found(t!("No song matches \"%{title}\"", title = title).into(), window, cx),
             },
             UrlCommand::Bible(text) => match bible::parse_reference(&text, &self.books) {
@@ -99,6 +106,55 @@ impl Operator {
             UrlCommand::ClearAll => self.clear_all(window, cx),
             UrlCommand::Captions => self.toggle_captions(window, cx),
         }
+    }
+
+    /// The index of the open service's item `n`, as the service list numbers them.
+    fn numbered(&self, n: usize) -> Option<usize> {
+        service::item_numbers(&self.service).iter().position(|&m| m == Some(n))
+    }
+
+    /// The QA channel's `edit/<n>`: item `n`'s pencil.
+    pub fn qa_edit(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(ix) = self.numbered(n) {
+            self.edit_service_item(self.service[ix].id, window, cx);
+        }
+    }
+
+    /// The QA channel's `replace/<row>`: *Replace with…* in the row menu of row `row`, headers counted.
+    pub fn qa_replace(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = row.checked_sub(1).and_then(|ix| Some(self.service.get(ix)?.id)) {
+            self.pick_replacement(id, window, cx);
+        }
+    }
+
+    /// The QA channel's `lines/<n>/<lines>`: *Lines per slide* in song item `n`'s row menu.
+    pub fn qa_lines(&mut self, n: usize, lines: u32, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ix) = self.numbered(n) else { return };
+        let mut item = self.service[ix].item.clone();
+        if let Item::Song { max_lines, .. } = &mut item {
+            *max_lines = Some(lines);
+            self.save_song_item(self.service[ix].id, item, window, cx);
+        }
+    }
+
+    /// The QA channel's `header/<add or restart>`: that button of the slide header.
+    pub fn qa_header(&mut self, restart: bool, window: &mut Window, cx: &mut Context<Self>) {
+        match restart {
+            true => self.restart_countdown(cx),
+            false => self.add_loaded(window, cx),
+        }
+    }
+
+    /// The QA channel's `service/<name>`: that service in the services menu.
+    pub fn qa_service(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.services.iter().find(|s| s.1 == name).map(|s| s.0) {
+            self.reload_services(Some(id), window, cx);
+        }
+    }
+
+    /// The QA channel's `second_bible/<name>`: that Bible in the second-translation menu, or *None* for no such name.
+    pub fn qa_second_bible(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_second_bible(self.bibles.iter().find(|b| b.1 == name).map(|b| b.0), window, cx);
     }
 
     fn not_found(&self, message: String, window: &mut Window, cx: &mut App) {
@@ -116,12 +172,20 @@ impl Operator {
         songs.into_iter().nth(exact.unwrap_or(0))
     }
 
-    /// Loads a song with its first slide cued, like Enter in the song search.
-    pub(super) fn cue_song(&mut self, song: Song, window: &mut Window, cx: &mut Context<Self>) {
+    /// Loads a song with its first slide cued, or the one with the lyric `line` a search found it by, like Enter in the
+    /// song search.
+    pub(super) fn cue_song(
+        &mut self,
+        song: Song,
+        line: Option<SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.unless_unsaved(window, cx, move |this, window, cx| {
             this.editor = None;
             this.load_song(song.clone(), cx);
-            this.cue = (!this.slides.is_empty()).then_some(0);
+            let found = line.as_ref().and_then(|line| songs::slide_with(&this.slides, line));
+            this.cue = (!this.slides.is_empty()).then_some(found.unwrap_or(0));
             window.focus(&this.focus, cx);
         });
     }
@@ -132,13 +196,14 @@ impl Operator {
             return self.not_found(t!("Import a Bible first").into(), window, cx);
         };
         self.unless_unsaved(window, cx, move |this, window, cx| {
+            this.editor = None;
             this.load_chapter(bible, &r, window, cx);
             window.focus(&this.focus, cx);
         });
     }
 
-    /// Files dropped from Finder: service packages are imported as services, song files go through
-    /// the Library import, Bible XML through the Bible menu's import, images, videos, audio and PDFs
+    /// Files dropped from Finder: service packages are imported as services, a single Word or PowerPoint file asks what
+    /// it is (`ask_office`), other song files go through the Library import, Bible XML through the Bible menu's import, images, videos, audio and PDFs
     /// into the media bin, and anything else is named in a warning.
     pub fn import_dropped(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
         let paths = paths.to_vec();
@@ -151,20 +216,31 @@ impl Operator {
     }
 
     fn import_sorted(&mut self, kinds: Vec<(Dropped, PathBuf)>, window: &mut Window, cx: &mut Context<Self>) {
-        let (mut songs, mut bibles, mut media, mut ignored) = (vec![], vec![], vec![], vec![]);
+        if let [(Dropped::Song, path)] = &kinds[..]
+            && crate::songimport::is_office(path)
+        {
+            return self.ask_office(path.clone(), window, cx);
+        }
+        let (mut songs, mut bibles, mut media, mut slides, mut ignored) = (vec![], vec![], vec![], vec![], vec![]);
         for (kind, path) in kinds {
             match kind {
                 Dropped::Package => self.import_package(path, None, window, cx),
                 Dropped::Song => songs.push(path),
                 Dropped::Bible => bibles.push(path),
                 Dropped::Media => media.push(path),
+                Dropped::Slides => slides.push(file_name(&path)),
                 Dropped::Other => ignored.push(file_name(&path)),
             }
         }
         if !ignored.is_empty() {
             let files = ignored.join(", ");
             let message =
-                t!("Not imported: %{files}. Drop song files, Bible XML, service packages or media here.", files = files);
+                t!("Not imported: %{files}. Drop song files, Bibles, service packages or media here.", files = files);
+            window.push_notification(Notification::warning(message), cx);
+        }
+        if !slides.is_empty() {
+            let files = slides.join(", ");
+            let message = t!("Not imported: %{files}. To show slides as they look, save them as PDF and drop the PDF here.", files = files);
             window.push_notification(Notification::warning(message), cx);
         }
         if !songs.is_empty() {
@@ -179,26 +255,38 @@ impl Operator {
     }
 
     /// The operator's and the live slide's fields of the QA channel's `state.json` ([qa](crate::qa)).
-    pub fn qa_state(&self, state: &mut crate::qa::State, cx: &mut App) {
+    pub fn qa_state(&self, state: &mut crate::qa::State, window: &mut Window, cx: &mut App) {
+        state.small_slides = self.qa_small_slides(window, cx);
         state.outputs_open = self.open_outputs(cx).len();
         state.stage_open = self.stage_window(cx).is_some();
         state.outputs = self.prefs.read(cx).outputs.len();
+        state.output_themes = self.qa_outputs(cx).map(|shown| shown.theme.name.clone()).collect();
+        state.output_texts = self.qa_outputs(cx).map(|shown| crate::output::plain_text(&shown.text)).collect();
         let numbers = service::item_numbers(&self.service);
         let entry = |id: Option<i64>| self.service.iter().position(|e| Some(e.id) == id);
         state.tab = ["songs", "bible", "service", "listen", "media"].get(self.tab).copied().unwrap_or_default();
         state.item_title = self.item_title.to_string();
         state.item = entry(self.loaded_item).and_then(|ix| numbers[ix]);
         state.slides = self.slides.len();
+        state.editor = self.editor.as_ref().map(|_| "song").or(self.item_editor.as_ref().map(|_| "item"));
         (state.cue_ix, state.live_ix) = (self.cue, self.live_ix);
         state.live_row_shown = self.live_ix.filter(|_| !self.thumbnails).and_then(|ix| {
             Some(!self.slide_rows.item_is_above_viewport(ix)? && !self.slide_rows.item_is_below_viewport(ix)?)
         });
+        state.live_slide_tag = self.live_ix.and_then(|_| Tally::of(true, false, self.cleared)).map(Tally::name);
+        state.live_item_tag = entry(self.live_item).and_then(|_| self.live_item_tally(cx)).map(Tally::name);
         state.live_item = entry(self.live_item).and_then(|ix| numbers[ix]);
         state.live_item_title = entry(self.live_item).map(|ix| self.service[ix].label.to_string());
+        (state.note, state.next_note) = (self.loaded_note().map(Into::into), self.next_note().map(Into::into));
         state.service_items = numbers.iter().flatten().count();
         state.service_top = self.service_rows.logical_scroll_top().item_ix;
         (state.songs, state.bibles) = (self.songs.len(), self.bibles.len());
-        (state.cleared, state.locked) = (self.cleared, self.output_locked);
+        state.songs_close = self.song_list.close && !self.songs.is_empty();
+        state.bible = self.bibles.get(self.bible_ix).map(|b| b.1.clone()).unwrap_or_default();
+        state.bible_hint = self.reference_hint.to_string();
+        state.bible_copyright = self.bible_copyright.to_string();
+        (state.cleared, state.locked, state.practice) = (self.cleared, self.output_locked, self.practice.is_some());
+        state.dialog = window.has_active_dialog(cx);
         state.logo = matches!(self.over, Some(controls::Override::Logo(_)));
         state.quick_text = matches!(self.over, Some(controls::Override::QuickText));
         let live = self.live.read(cx);
@@ -217,6 +305,9 @@ impl Operator {
         state.message = layers.message.as_ref().map(|m| m.text.to_string());
         (state.overlay, state.hide_background, state.captions) =
             (layers.overlay.is_some(), layers.hide_background, layers.captions.is_some());
+        state.check.clone_from(&self.qa_check);
+        state.heard = self.qa_heard();
+        self.qa_media(state, cx);
         Self::qa_remote(state, cx);
         self.qa_stage(state);
     }
@@ -229,12 +320,24 @@ impl Operator {
 
 #[cfg(test)]
 mod tests {
-    use super::{Dropped, classify};
+    use super::{Dropped, classify, dropped};
+    use std::path::Path;
+
+    #[test]
+    fn slides_of_other_apps_are_told_apart_by_name() {
+        for name in ["talk.ppt", "Talk.KEY", "talk.odp"] {
+            assert_eq!(dropped(Path::new(name)), Dropped::Slides, "{name}");
+        }
+        for name in ["talk.pptx", "notes.docx"] {
+            assert_eq!(dropped(Path::new(name)), Dropped::Song, "{name}");
+        }
+    }
 
     #[test]
     fn dropped_files_are_sorted_by_content() {
         assert_eq!(classify(b"<?xml version=\"1.0\"?>\n<XMLBIBLE biblename=\"KJV\">"), Dropped::Bible);
         assert_eq!(classify(b"<?xml version='1.0'?><osis><osisText>"), Dropped::Bible);
+        assert_eq!(classify(b"<?xml version=\"1.0\"?><usfx><languageCode>tgl"), Dropped::Bible);
         assert_eq!(classify(b"<?xml version=\"1.0\"?><song xmlns=\"http://openlyrics.info/\">"), Dropped::Song);
         assert_eq!(classify(b"Amazing Grace\n\nVerse 1\nAmazing grace"), Dropped::Song);
         assert_eq!(classify(b"\xff\xfeA\0m\0"), Dropped::Song);

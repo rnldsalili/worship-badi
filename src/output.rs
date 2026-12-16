@@ -27,14 +27,18 @@ pub struct Live {
     pub caption: SharedString,
     /// Small copyright line at the bottom of the screen.
     pub footer: SharedString,
-    /// The item has a footer: this slide keeps its room even when only the first slide draws it, so
-    /// the text stays put between slides.
-    pub footer_room: bool,
+    /// The item's footer, on each of its slides: one keeps its room even when only the first slide draws it, so the
+    /// text stays put between slides, and people's phones show it under every slide ([wire](crate::remote::wire)).
+    pub item_footer: SharedString,
     /// Every slide of the current item (a song). With the theme's `one_size` the font size fits the
     /// largest of them, so it doesn't jump between slides. Empty = fit `text` alone.
     pub group: Arc<[SharedString]>,
-    /// Prose (a Bible passage): its line breaks are not the author's, so it wraps whenever that sets it bigger.
+    /// Prose (a Bible passage): its line breaks are not the author's, so it wraps whenever that sets it bigger, and a
+    /// look may give it a theme of its own. Kept when the text is cleared: its background stays up.
     pub prose: bool,
+    /// The slide text takes at most this many rows, a second language's counted apart; 0 = any number. Only a
+    /// look sets it (`Look::apply`, which joins the lines of `text` and `group` to as many): a slide never has one.
+    pub rows: u8,
     /// How it looks: text style, layout and background.
     pub theme: Arc<Theme>,
     /// Fade everything, background included, to black.
@@ -445,8 +449,8 @@ fn holds(old: &Live, new: &Live) -> [bool; 2] {
 }
 
 /// Whether the text box leaves room at the bottom for a footer.
-fn footer_room(live: &Live) -> bool {
-    live.footer_room || !live.footer.is_empty()
+pub fn footer_room(live: &Live) -> bool {
+    !live.item_footer.is_empty() || !live.footer.is_empty()
 }
 
 /// How far line `line` of `lines` has risen at `t`: each starts a small stagger after the one above
@@ -708,7 +712,7 @@ impl Render for Part {
             PartKind::Text => {
                 if crate::qa::on() && !this.shown.text.is_empty() {
                     let (w, h) = (f32::from(size.width), f32::from(size.height));
-                    crate::qa::text_size(text_size(&this.shown, (w, h), window) / h);
+                    crate::qa::text_size(fitted(&this.shown, (w, h), line_width(window)).size / h);
                 }
                 if this.arriving.is_some() || !this.leaving.is_empty() {
                     window.request_animation_frame();
@@ -1001,7 +1005,7 @@ fn render_text_at(live: &Live, size: Size<Pixels>, window: &mut Window, moment: 
     let (w, h) = (f32::from(size.width), f32::from(size.height));
     let Room { margin_x, margin_y, bottom, caption_size, caption_h } = room(live, w, h);
     let font = slide_font(t);
-    let text_size = text_size(live, (w, h), window);
+    let Fit { size: text_size, text, .. } = fitted(live, (w, h), line_width(window));
     let color = Hsla::from(rgb(t.text_color));
     let shown = !live.text.is_empty();
     let has_caption = shown && !live.caption.is_empty();
@@ -1044,7 +1048,7 @@ fn render_text_at(live: &Live, size: Size<Pixels>, window: &mut Window, moment: 
                 })
                 .when(shown, |d| {
                     let area = (w - 2.0 * margin_x, h);
-                    d.child(slide_text(cased(&live.text, t), text_size, t, area, color, moment, window))
+                    d.child(slide_text(text.clone(), text_size, t, area, color, moment, window))
                 })
                 .when(has_caption && t.caption_position == CaptionPosition::BelowText, |d| {
                     d.child(caption().mt(px(caption_size * 0.6)))
@@ -1079,6 +1083,25 @@ fn render_text_at(live: &Live, size: Size<Pixels>, window: &mut Window, moment: 
         })
 }
 
+/// A line's width in px in a font at a size, as the fit asks for it.
+fn line_width(window: &Window) -> impl Fn(&str, &Font, f32) -> f32 {
+    |line, font, at| {
+        let (font, color) = (font.clone(), white());
+        let run = TextRun { len: line.len(), font, color, background_color: None, underline: None, strikethrough: None };
+        f32::from(window.text_system().shape_line(line.to_string().into(), px(at), &[run], None).width)
+    }
+}
+
+/// Text smaller than this share of the screen's height (43 px of 1080) is hard to read from the back of a room.
+const SMALL: f32 = 0.04;
+
+/// Whether `live`'s own text (not its `group`'s) is so long that it is drawn small on a screen of this `aspect`. Small
+/// because the theme says so is not.
+pub fn too_small(live: &Live, aspect: f32, window: &Window) -> bool {
+    let alone = Live { group: Arc::from([]), ..live.clone() };
+    !live.text.is_empty() && fitted(&alone, (1080. * aspect, 1080.), line_width(window)).small(&live.theme)
+}
+
 /// Where the slide text's box sits on a screen `w`×`h` px, in px: side and top margins, the room
 /// at the bottom (a footer's included), and the caption's size and the height it takes.
 struct Room {
@@ -1098,55 +1121,65 @@ fn room(live: &Live, w: f32, h: f32) -> Room {
     Room { margin_x, margin_y, bottom, caption_size, caption_h }
 }
 
-/// The slide text's size in px on a `w`×`h` screen, measured with the window's text system.
-fn text_size(live: &Live, screen: (f32, f32), window: &Window) -> f32 {
-    fitted(live, screen, |line: &str, font: &Font, at: f32| {
-        let (font, color) = (font.clone(), white());
-        let run = TextRun { len: line.len(), font, color, background_color: None, underline: None, strikethrough: None };
-        f32::from(window.text_system().shape_line(line.to_string().into(), px(at), &[run], None).width)
-    })
+/// How the slide text is set on a screen: its size in px, and the text as drawn, in the theme's case and with each
+/// line that wraps cut into rows (`balanced`).
+#[derive(Clone, Debug, PartialEq)]
+struct Fit {
+    size: f32,
+    text: SharedString,
+    /// The size as a share of the screen's height, before `fit_text` shrinks it for a small screen's wider letters.
+    share: f32,
 }
 
-/// The slide text's size in px on a `w`×`h` screen (`fit_text`), worked out once app-wide: every
-/// window draws on the main thread and the size depends only on `FitKey`, so a repeated frame,
+impl Fit {
+    /// See `too_small`.
+    fn small(&self, t: &Theme) -> bool {
+        self.share < SMALL.min(t.max_text_size / 100. * 0.999)
+    }
+}
+
+/// How the slide text is set on a `w`×`h` screen (`fit_text`), worked out once app-wide: every
+/// window draws on the main thread and it depends only on `FitKey`, so a repeated frame,
 /// another output or a preview of the same slide costs one lookup. `width` as for `fit_text`.
-fn fitted(live: &Live, (w, h): (f32, f32), width: impl Fn(&str, &Font, f32) -> f32) -> f32 {
+fn fitted(live: &Live, (w, h): (f32, f32), width: impl Fn(&str, &Font, f32) -> f32) -> Fit {
     let key = FitKey {
         text: live.text.clone(),
         group: live.group.clone(),
         theme: live.theme.clone(),
         prose: live.prose,
+        rows: live.rows,
         footer_room: footer_room(live),
         caption: !live.caption.is_empty(),
         size: (w.to_bits(), h.to_bits()),
     };
-    if let Some(size) = FITS.with_borrow(|fits| fits.get(&key).copied()) {
-        return size;
+    if let Some(fit) = FITS.with_borrow(|fits| fits.get(&key).cloned()) {
+        return fit;
     }
-    let size = fit_text(live, (w, h), width);
+    let fit = fit_text(live, (w, h), width);
     FITS.with_borrow_mut(|fits| {
         // A theme edit makes a new key at every slider step: forget them all now and then.
         if fits.len() >= FITS_KEPT {
             fits.clear();
         }
-        fits.insert(key, size);
+        fits.insert(key, fit.clone());
     });
-    size
+    fit
 }
 
 thread_local! {
-    static FITS: std::cell::RefCell<std::collections::HashMap<FitKey, f32>> = Default::default();
+    static FITS: std::cell::RefCell<std::collections::HashMap<FitKey, Fit>> = Default::default();
 }
 const FITS_KEPT: usize = 256;
 
 /// All `fit_text` reads: the slide and its group, the whole theme (fonts, sizes, margins, outline,
-/// case), whether a caption and a footer take room, prose, and the screen size.
+/// case), whether a caption and a footer take room, prose, the most rows, and the screen size.
 #[derive(PartialEq)]
 struct FitKey {
     text: SharedString,
     group: Arc<[SharedString]>,
     theme: Arc<Theme>,
     prose: bool,
+    rows: u8,
     footer_room: bool,
     caption: bool,
     size: (u32, u32),
@@ -1163,29 +1196,163 @@ impl std::hash::Hash for FitKey {
 
 /// The size the slide text is set at on a `w`×`h` screen: the largest at which the slide, or with the
 /// theme's `one_size` every slide of the group, fits the text box (`fit_font`), then shrunk by how much
-/// wider the shown slide sets at that size than at 100 px. `width`: a line's width in px in a font at a size.
-fn fit_text(live: &Live, (w, h): (f32, f32), width: impl Fn(&str, &Font, f32) -> f32) -> f32 {
+/// wider the shown slide sets at that size than at 100 px; and where its long lines break, from their
+/// widths at 100 px, so the same in the output and every preview. `width`: a line's width in px in a
+/// font at a size.
+fn fit_text(live: &Live, (w, h): (f32, f32), width: impl Fn(&str, &Font, f32) -> f32) -> Fit {
     let t = &*live.theme;
     let Room { margin_x, margin_y, bottom, caption_h, .. } = room(live, w, h);
     let max = h * t.max_text_size / 100.;
     // Outline copies stick out this many ems on every side.
     let outline = t.outline.map_or(0.0, |o| o.width.max(0.0) / 100.);
     // 4% slack under the box width absorbs shaping/rounding differences.
-    let box_w = (w - 2.0 * margin_x) * 0.96;
+    let text_w = w - 2.0 * margin_x;
+    let box_w = text_w * 0.96;
     let box_h = h - margin_y - bottom - caption_h - 2.0 * outline * max;
     let fonts = [slide_font(t), secondary_font(t)];
-    let ratios = |text: &SharedString, at: f32| line_ratios(&cased(text, t), t, &fonts, at, &width);
-    let fit = |ratios: Vec<(f32, f32)>| {
-        let lines: Vec<_> = ratios.into_iter().map(|(r, scale)| (r + 2.0 * outline * scale, scale)).collect();
-        fit_font(&lines, box_w, box_h, max, t.line_spacing.max(0.5), live.prose)
+    let ratios = |text: &str, at: f32| line_ratios(text, t, &fonts, at, &width);
+    // Widths in ems of the slide text, as `ratios`'.
+    let pieces = |line: &str| {
+        let (mark, body) = marked(line);
+        let (font, scale) = if mark.is_empty() { (&fonts[0], 1.0) } else { (&fonts[1], secondary_scale(t)) };
+        Pieces::of(body, |text| width(text, font, 100.) / 100. * scale)
     };
-    let shown = ratios(&live.text, 100.);
+    let fit = |text: &str, ratios: &[(f32, f32)]| {
+        let lines: Vec<_> = ratios.iter().map(|(r, scale)| (r + 2.0 * outline * scale, *scale)).collect();
+        // Measured only where a slide with a limit has to wrap.
+        let mut measured = None;
+        let within = |size: f32| {
+            live.rows == 0 || {
+                let lines = measured.get_or_insert_with(|| text.lines().map(|l| (l.starts_with(SECONDARY), pieces(l))).collect::<Vec<_>>());
+                [false, true].iter().all(|second| {
+                    let rows = lines.iter().filter(|l| l.0 == *second).map(|l| l.1.rows(text_w / size));
+                    rows.sum::<Option<usize>>().is_some_and(|rows| rows <= live.rows.into())
+                })
+            }
+        };
+        fit_font(&lines, box_w, box_h, max, t.line_spacing.max(0.5), live.prose, within)
+    };
+    let mut text = cased(&live.text, t);
+    let mut shown = ratios(&text, 100.);
     let group: &[SharedString] = if t.one_size { &live.group } else { &[] };
-    let size = group.iter().map(|text| fit(ratios(text, 100.))).fold(fit(shown.clone()), f32::min);
+    let group = group.iter().map(|text| cased(text, t)).map(|text| fit(&text, &ratios(&text, 100.)));
+    let mut size = group.fold(fit(&text, &shown), f32::min);
+    if shown.iter().any(|(ems, _)| ems * size > text_w) {
+        let mut rows = String::new();
+        for (line, (ems, _)) in text.lines().zip(&shown) {
+            let (mark, body) = marked(line);
+            let cut = if ems * size > text_w { pieces(line).balanced(body, text_w / size) } else { None };
+            for row in cut.unwrap_or_else(|| vec![body]) {
+                rows.extend([mark, row, "\n"]);
+            }
+        }
+        rows.pop();
+        text = rows.into();
+        shown = ratios(&text, 100.);
+        // Where the only cut has a row fuller than `FULL`, up to 1.5% smaller makes room for it.
+        if let Some(ems) = shown.iter().map(|l| l.0).filter(|ems| *ems * size <= text_w).reduce(f32::max) {
+            size = size.min(text_w * FULL / ems);
+        }
+    }
     // The system font sets small sizes wider (about 19% at 6 px): shrink by that so the text
     // takes the same share of the box as at 100 px, and wraps alike in the output and every preview.
     let widest = |ratios: &[(f32, f32)]| ratios.iter().map(|l| l.0).fold(0., f32::max);
-    size / (widest(&ratios(&live.text, size)) / widest(&shown)).max(1.0)
+    let shrunk = |at: f32| size / (widest(&ratios(&text, at)) / widest(&shown)).max(1.0);
+    let mut small = shrunk(size);
+    // And the smaller size sets them wider yet: measured again there, or a full row would wrap in a preview.
+    if small < size * 0.99 {
+        small = shrunk(small);
+    }
+    Fit { size: small, text, share: size / h }
+}
+
+/// A line of slide text as its second-language mark, or "", and the rest.
+fn marked(line: &str) -> (&str, &str) {
+    line.split_at(if line.starts_with(SECONDARY) { SECONDARY.len_utf8() } else { 0 })
+}
+
+/// The widest a cut row may be, as a share of the text box: a fuller one GPUI may wrap again, as it shapes the text
+/// a little wider at some sizes.
+const FULL: f32 = 0.985;
+
+/// A line of slide text measured where it may break.
+struct Pieces {
+    /// Each piece's left edge on one long line, its width without the spaces after it, and its first byte.
+    at: Vec<(f32, f32, usize)>,
+    /// The line's width.
+    end: f32,
+}
+
+impl Pieces {
+    /// `line` (without a mark) measured by `width`: a text's width, in any unit.
+    fn of(line: &str, width: impl Fn(&str) -> f32) -> Pieces {
+        let (space, mut pieces, mut start) = (width(" "), Pieces { at: vec![], end: 0.0 }, 0);
+        for piece in layers::pieces(line) {
+            let word = piece.trim_end_matches(' ');
+            let w = width(word);
+            pieces.at.push((pieces.end, w, start));
+            pieces.end += w + space * (piece.len() - word.len()) as f32;
+            start += piece.len();
+        }
+        pieces
+    }
+
+    /// The rows GPUI wraps the line into, filling each in turn, `max` wide. None: a word is wider than a row, so it
+    /// breaks within one.
+    fn rows(&self, max: f32) -> Option<usize> {
+        let (mut rows, mut first) = (1, 0);
+        for (i, &(_, w, _)) in self.at.iter().enumerate() {
+            if w > max {
+                return None;
+            }
+            // It counts the spaces after a word as part of its row.
+            let right = self.at.get(i + 1).map_or(self.end, |next| next.0);
+            if i > first && right - self.at[first].0 > max {
+                (rows, first) = (rows + 1, i);
+            }
+        }
+        Some(rows)
+    }
+
+    /// `line`, which this measured, cut into as many rows as GPUI would take (`rows`) but about equally long, none of
+    /// a single word where another break avoids it. None = leave it to GPUI: it fits, or holds a word wider than a row.
+    fn balanced<'a>(&self, line: &'a str, max: f32) -> Option<Vec<&'a str>> {
+        let rows = self.rows(max).filter(|rows| *rows > 1)?;
+        let count = self.at.len();
+        // `best[k][j]`: the least cost of the first `j` pieces in `k` rows, and where the last of them starts. Squares
+        // make rows alike; a row fuller than `FULL` costs more than all rows together, and a lone word more than that.
+        let mut best = vec![vec![(f32::INFINITY, 0); count + 1]; rows + 1];
+        best[0][0].0 = 0.0;
+        for k in 1..=rows {
+            for j in k..=count {
+                let right = self.at[j - 1].0 + self.at[j - 1].1;
+                for i in (k - 1..j).rev() {
+                    let filled = (right - self.at[i].0) / max;
+                    if filled > 1.0 {
+                        break;
+                    }
+                    let all = rows as f32 + 1.0;
+                    let full = if filled > FULL { all } else { 0.0 };
+                    let lone = if j - i == 1 { all * all } else { 0.0 };
+                    let cost = best[k - 1][i].0 + filled * filled + full + lone;
+                    if cost < best[k][j].0 {
+                        best[k][j] = (cost, i);
+                    }
+                }
+            }
+        }
+        if best[rows][count].0.is_infinite() {
+            return None;
+        }
+        let (mut cut, mut to, mut end) = (vec![], count, line.len());
+        for k in (1..=rows).rev() {
+            to = best[k][to].1;
+            cut.push(line[self.at[to].2..end].trim_end_matches(' '));
+            end = self.at[to].2;
+        }
+        cut.reverse();
+        Some(cut)
+    }
 }
 
 /// The font slide text is drawn and measured in.
@@ -1380,19 +1547,29 @@ fn line_ratios(text: &str, t: &Theme, fonts: &[Font; 2], at: f32, width: impl Fn
 /// Largest font size (px, at most `max`) at which lines of the given (em width, height in lines)
 /// fit a `w` x `h` box, `line_height` ems apart. Keeps each line unwrapped when that is still
 /// readable, else lets long lines wrap. `prose` keeps no line unwrapped for its own sake: it takes
-/// whichever is bigger, so a short verse doesn't stay smaller on one line than a longer one wraps.
-fn fit_font(lines: &[(f32, f32)], w: f32, h: f32, max: f32, line_height: f32, prose: bool) -> f32 {
+/// whichever is bigger, so a short verse doesn't stay smaller on one line than a longer one wraps. `within`:
+/// whether lines that wrap at a size keep to a look's most rows (`Live.rows`); unwrapped they always do.
+fn fit_font(
+    lines: &[(f32, f32)],
+    w: f32,
+    h: f32,
+    max: f32,
+    line_height: f32,
+    prose: bool,
+    mut within: impl FnMut(f32) -> bool,
+) -> f32 {
     let n = if lines.is_empty() { 1.0 } else { lines.iter().map(|l| l.1).sum() };
     let widest = lines.iter().map(|l| l.0).fold(0.0, f32::max);
     let unwrapped = max.min(h / (n * line_height)).min(if widest > 0.0 { w / widest } else { f32::MAX });
     if !prose && unwrapped >= max.min(h / 14.0) {
         return unwrapped;
     }
-    // Wrapping breaks at words, so leave 10% slack on the width.
+    // Wrapping breaks at words, so leave 10% slack on the width. The least size is a share of the
+    // largest, so a thumbnail stops where the output does.
     let mut size = max;
-    while size > 6.0 {
+    while size > max * 0.05 {
         let rows: f32 = lines.iter().map(|(r, height)| (r * size / (w * 0.9)).ceil().max(1.0) * height).sum();
-        if rows * size * line_height <= h {
+        if rows * size * line_height <= h && within(size) {
             break;
         }
         size *= 0.95;
@@ -1447,7 +1624,7 @@ pub fn render_test_pattern(size: Size<Pixels>) -> Div {
 #[cfg(test)]
 mod tests {
     use super::{
-        Cue, Live, Moment, Motion, OutputView, Pose, effect_copies, faded_copy, fades, fit_font, footer_room, fraction,
+        Cue, Live, Moment, Motion, OutputView, Pieces, Pose, SECONDARY, effect_copies, faded_copy, fades, fit_font, footer_room, fraction,
         holds, line_progress, media_change, motion, plain_text, sound, standing, transition, videos,
     };
     use crate::theme::{Background, Outline, Shadow, Theme, TransitionStyle};
@@ -1456,19 +1633,19 @@ mod tests {
 
     /// `fit_font` for lines of slide text only, of the given em widths.
     fn fit(ratios: &[f32], w: f32, h: f32, max: f32, line_height: f32) -> f32 {
-        fit_font(&ratios.iter().map(|&r| (r, 1.0)).collect::<Vec<_>>(), w, h, max, line_height, false)
+        fit_font(&ratios.iter().map(|&r| (r, 1.0)).collect::<Vec<_>>(), w, h, max, line_height, false, |_| true)
     }
 
     #[test]
     fn second_language_lines_fit_at_their_size() {
         // Height-limited: a line and its 80% translation take 1.8 lines, not 2.
-        let pair = fit_font(&[(1.0, 1.0), (0.8, 0.8)], 1600.0, 900.0, 1000.0, 1.0, false);
+        let pair = fit_font(&[(1.0, 1.0), (0.8, 0.8)], 1600.0, 900.0, 1000.0, 1.0, false, |_| true);
         assert!((pair - 900.0 / 1.8).abs() < 0.01, "{pair}");
         assert!(pair > fit(&[1.0, 1.0], 1600.0, 900.0, 1000.0, 1.0));
         // Width-limited by a long translation, measured at its own size (its width is already scaled).
-        assert!((fit_font(&[(4.0, 1.0), (8.0, 0.8)], 1600.0, 900.0, 1000.0, 1.0, false) - 200.0).abs() < 0.01);
+        assert!((fit_font(&[(4.0, 1.0), (8.0, 0.8)], 1600.0, 900.0, 1000.0, 1.0, false, |_| true) - 200.0).abs() < 0.01);
         // Wrapping counts each translation row at its height too, and still fits.
-        let size = fit_font(&[(150.0, 1.0), (120.0, 0.8)], 1600.0, 900.0, 100.0, 1.2, false);
+        let size = fit_font(&[(150.0, 1.0), (120.0, 0.8)], 1600.0, 900.0, 100.0, 1.2, false, |_| true);
         let rows = (150.0 * size / 1440.0).ceil() + (120.0 * size / 1440.0).ceil() * 0.8;
         assert!(rows * size * 1.2 <= 900.0);
         assert_eq!(plain_text("one\n\u{1f}uno"), "one\nuno");
@@ -1607,13 +1784,13 @@ mod tests {
                 text: format!("slide {ix}").into(),
                 caption: "Jn 3:16".into(),
                 footer: if ix == 0 { "(c) 1779".into() } else { "".into() },
-                footer_room: true,
+                item_footer: "© 1779".into(),
                 theme: pinned.clone(),
                 ..Live::default()
             })
             .collect();
         assert!(slides.iter().all(footer_room));
-        assert!(!footer_room(&Live { footer_room: false, ..slides[1].clone() }));
+        assert!(!footer_room(&Live { item_footer: "".into(), ..slides[1].clone() }));
         // So the pinned caption stays put from the slide with the footer to the next.
         assert_eq!(holds(&slides[0], &slides[1]), [true, false]);
     }
@@ -1823,7 +2000,9 @@ mod tests {
             (wide.clone(), Live { group: Arc::from(["one long line of a hymn that goes on and on and on".into()]), ..wide.clone() }),
             (Live { text: "one line, longer than lyrics would wrap, as a verse is".into(), ..wide.clone() },
              Live { text: "one line, longer than lyrics would wrap, as a verse is".into(), prose: true, ..wide.clone() }),
-            (tall.clone(), Live { footer_room: true, ..tall.clone() }),
+            (Live { text: "two lines of a hymn joined into one by a look / to keep to a single row".into(), ..wide.clone() },
+             Live { text: "two lines of a hymn joined into one by a look / to keep to a single row".into(), rows: 1, ..wide.clone() }),
+            (tall.clone(), Live { item_footer: "© 1779".into(), ..tall.clone() }),
             (tall.clone(), Live { footer: "(c) 1779".into(), ..tall.clone() }),
             (tall.clone(), captioned.clone()),
             (captioned.clone(), themed(&captioned, Theme { caption_size: 9.0, ..theme.clone() })),
@@ -1842,15 +2021,15 @@ mod tests {
             (second.clone(), themed(&second, Theme { secondary_italic: false, ..theme.clone() })),
         ];
         let screens = [(1920.0, 1080.0), (1024.0, 768.0), (320.0, 180.0)];
-        let fits = |live: &Live| screens.map(|screen| super::fitted(live, screen, width));
+        let fits = |live: &Live| screens.map(|screen| super::fitted(live, screen, width).size);
         // Twice round, each slide and screen in turn: the second time every size is remembered.
         for round in 0..2 {
             for live in changes.iter().flat_map(|(a, b)| [a, b]) {
                 for screen in screens {
                     let before = measured.get();
-                    let size = super::fitted(live, screen, width);
+                    let fit = super::fitted(live, screen, width);
                     assert!(round == 0 || measured.get() == before, "{:?} at {screen:?} was measured again", live.text);
-                    assert_eq!(size, super::fit_text(live, screen, width), "{:?} at {screen:?}", live.text);
+                    assert_eq!(fit, super::fit_text(live, screen, width), "{:?} at {screen:?}", live.text);
                 }
             }
         }
@@ -1858,6 +2037,138 @@ mod tests {
         for (i, (a, b)) in changes.iter().enumerate() {
             assert_ne!(fits(a), fits(b), "change {i} fits alike");
         }
+    }
+
+    /// A character is one wide.
+    fn chars(t: &str) -> f32 {
+        t.chars().count() as f32
+    }
+
+    fn balanced(line: &str, max: f32) -> Option<Vec<&str>> {
+        Pieces::of(line, chars).balanced(line, max)
+    }
+
+    #[test]
+    fn long_lines_break_into_even_rows() {
+        // Filled row by row, this leaves "thee" alone on the fourth.
+        let line = "Great is thy faithfulness O God my Father there is no shadow of turning with thee";
+        let filled = crate::layers::wrap(line, 26.0, 1.0, chars);
+        assert_eq!((filled.len(), filled[3].as_str()), (4, "thee"));
+        let rows = balanced(line, 26.0).unwrap();
+        assert_eq!(rows, ["Great is thy faithfulness", "O God my Father", "there is no shadow", "of turning with thee"]);
+        // It fits, or holds a word wider than a row: left as it is.
+        assert_eq!(balanced("Great is thy faithfulness", 39.0), None);
+        assert_eq!(balanced("a word that is incomprehensibilities long", 15.0), None);
+        // Breaks go where GPUI's do: not at a no-break space, and never with a closing mark first on a row.
+        assert_eq!(balanced("Dieu est fidèle\u{a0}!", 12.0).unwrap(), ["Dieu est", "fidèle\u{a0}!"]);
+        let rows = balanced("神は、実に、そのひとり子をお与えになったほどに、世を愛された。", 12.0).unwrap();
+        assert!(rows.len() == 3 && rows.iter().all(|r| !r.starts_with(['、', '。']) && chars(r) >= 8.0), "{rows:?}");
+    }
+
+    #[test]
+    fn even_rows_are_no_more_and_leave_no_word_alone() {
+        let text = "For God so loved the world that he gave his only begotten Son that whosoever believeth in him should \
+                    not perish but have everlasting life";
+        let words: Vec<&str> = text.split(' ').collect();
+        for count in 2..=words.len() {
+            let line = words[..count].join(" ");
+            for max in 14..60 {
+                let filled = crate::layers::wrap(&line, max as f32, 1.0, chars);
+                // Always cut, however tight: left to GPUI, the output and a preview can break apart.
+                let Some(rows) = balanced(&line, max as f32) else {
+                    assert_eq!(Pieces::of(&line, chars).rows(max as f32), Some(1), "{max}: {line}");
+                    continue;
+                };
+                // As many rows (GPUI's way can take one more where a word ends at the very edge), and the same words.
+                assert!(rows.len() <= filled.len() + 1 && rows.join(" ") == line);
+                assert!(rows.iter().all(|r| chars(r) <= max as f32), "{max}: {rows:?}");
+                // One word is alone only where moving a neighbour to it has no room.
+                for (i, row) in rows.iter().enumerate().filter(|(_, r)| !r.contains(' ')) {
+                    let before = i.checked_sub(1).map(|b| rows[b]).filter(|b| b.split(' ').count() > 2);
+                    let grown = before.map(|b| format!("{} {row}", b.rsplit(' ').next().unwrap()));
+                    assert!(grown.is_none_or(|g| chars(&g) > max as f32), "{max}: {rows:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn cut_rows_leave_room_for_wider_small_letters() {
+        let width = |line: &str, _: &gpui_kit::Font, at: f32| chars(line) * 0.5 * at;
+        let verse = "Twas grace that taught my heart to fear and grace my fears relieved ";
+        for repeats in 2..40 {
+            let live = Live { text: verse.repeat(repeats).trim().to_string().into(), ..Live::default() };
+            let fit = super::fit_text(&live, (1920.0, 1080.0), width);
+            let room = 1920.0 * (1.0 - 2.0 * live.theme.margin_x / 100.0);
+            let widest = fit.text.lines().map(chars).fold(0.0, f32::max) * 0.5 * fit.size;
+            assert!(fit.text.contains('\n') && widest <= room * super::FULL + 0.1, "{repeats}: {widest} of {room}");
+        }
+    }
+
+    #[test]
+    fn a_limited_slide_never_takes_more_rows() {
+        let width = |line: &str, _: &gpui_kit::Font, at: f32| chars(line) * 0.5 * at;
+        let words = "Hallelujah unto everlasting lovingkindness abounding righteousness and peace unto all generations";
+        for len in 1..words.len() {
+            let line = words[..len].trim();
+            for rows in 1..=3 {
+                // One line that may wrap, as many lines as rows, and pairs of two languages.
+                let full = vec![line; rows as usize].join("\n");
+                let pairs = vec![format!("{line}\n{SECONDARY}{line}"); rows as usize].join("\n");
+                for text in [line.to_string(), full, pairs, format!("{line}\n{SECONDARY}{line}")] {
+                    let live = Live { text: text.into(), rows, ..Live::default() };
+                    let fit = super::fit_text(&live, (1920.0, 1080.0), width);
+                    let (second, first): (Vec<&str>, Vec<&str>) = fit.text.lines().partition(|l| l.starts_with(SECONDARY));
+                    // As GPUI then draws them: a row cut here is never wider than the box, so it stays one.
+                    let room = 1920.0 * (1.0 - 2.0 * live.theme.margin_x / 100.0);
+                    for (lines, scale) in [(first, 1.0), (second, live.theme.secondary_size / 100.0)] {
+                        let drawn: usize = lines.iter().map(|l| Pieces::of(super::marked(l).1, chars).rows(room / fit.size / scale / 0.5).unwrap()).sum();
+                        assert!(drawn <= rows.into(), "{rows}: {:?}", fit.text);
+                    }
+                }
+            }
+        }
+        // With room for a second row a long line takes it, and sets bigger than on one.
+        let long = |rows| super::fit_text(&Live { text: words.into(), rows, ..Live::default() }, (1920.0, 1080.0), width);
+        assert_eq!((long(1).text.lines().count(), long(2).text.lines().count()), (1, 2));
+        assert!(long(2).size > long(1).size * 1.5 && long(0).size > long(2).size);
+    }
+
+    #[test]
+    fn only_long_slides_are_too_small() {
+        let width = |line: &str, _: &gpui_kit::Font, at: f32| chars(line) * 0.5 * at;
+        let small = |lines: usize, line: &str, theme: Theme| {
+            let live = Live { text: vec![line; lines].join("\n").into(), theme: Arc::new(theme), ..Live::default() };
+            super::fit_text(&live, (1920.0, 1080.0), width).small(&live.theme)
+        };
+        let line = "That saved a wretch like me";
+        assert!(!small(4, line, Theme::default()) && !small(1, &[line; 3].join(" "), Theme::default()));
+        assert!(small(24, line, Theme::default()) && small(1, &[line; 60].join(" "), Theme::default()));
+        // The theme's own largest size is small: not the slide's doing, until it has to go below even that.
+        let quiet = || Theme { max_text_size: 3.0, ..Theme::default() };
+        assert!(!small(4, line, quiet()) && small(40, line, quiet()));
+    }
+
+    /// The operator's previews and the output set the same slide: one size as a share of the screen, the same rows.
+    #[test]
+    fn a_slide_breaks_alike_at_every_size() {
+        let width = |line: &str, _: &gpui_kit::Font, at: f32| chars(line) * 0.5 * at * (1.0 + 2.0 / at);
+        let verse = "And we know that all things work together for good to them that love God to them who are the called";
+        let twice = format!("{verse} {verse} {verse} {verse}");
+        for text in [format!("{verse}\n{SECONDARY}{verse}"), twice.clone(), format!("{twice} {twice} {twice}")] {
+            let live = Live { text: text.clone().into(), prose: true, ..Live::default() };
+            let [output, preview, thumb] = [1080.0, 180.0, 84.0].map(|h| super::fit_text(&live, (h * 16.0 / 9.0, h), width));
+            assert!(output.text.lines().count() > text.lines().count() + 1, "{:?}", output.text);
+            assert_eq!((&preview.text, &thumb.text), (&output.text, &output.text));
+            // Every row of a second-language line is one, and no words are lost.
+            assert_eq!(output.text.contains(SECONDARY), text.contains(SECONDARY));
+            let words = |t: &str| t.replace(SECONDARY, "").split_whitespace().map(String::from).collect::<Vec<_>>();
+            assert_eq!(words(&output.text), words(&text));
+        }
+        let pair = super::fit_text(&Live { text: format!("{verse}\n{SECONDARY}{verse}").into(), ..Live::default() }, (640.0, 360.0), width);
+        let marks: Vec<bool> = pair.text.lines().map(|l| l.starts_with(SECONDARY)).collect();
+        let second = marks.iter().position(|m| *m).unwrap();
+        assert!(second > 1 && marks[second..].len() > 1 && marks[second..].iter().all(|m| *m), "{marks:?}");
     }
 
     #[test]
@@ -1868,7 +2179,7 @@ mod tests {
         let sizes = |one_size| {
             let theme = Arc::new(Theme { one_size, max_text_size: 18.0, ..Theme::default() });
             let slide = |text: &gpui_kit::SharedString| Live { text: text.clone(), group: group.clone(), theme: theme.clone(), ..Live::default() };
-            group.iter().map(|text| super::fit_text(&slide(text), (1920.0, 1080.0), width)).collect::<Vec<_>>()
+            group.iter().map(|text| super::fit_text(&slide(text), (1920.0, 1080.0), width).size).collect::<Vec<_>>()
         };
         let (own, one) = (sizes(false), sizes(true));
         // On its own a slide is as large as it fits, up to the theme's largest size.
@@ -1898,7 +2209,7 @@ mod tests {
 
     #[test]
     fn prose_wraps_when_that_sets_it_bigger() {
-        let prose = |ems: f32| fit_font(&[(ems, 1.0)], 1800.0, 840.0, 100.0, 1.2, true);
+        let prose = |ems: f32| fit_font(&[(ems, 1.0)], 1800.0, 840.0, 100.0, 1.2, true, |_| true);
         // A 29-em verse (Philippians 2:5): just readable on one line, so lyrics would keep it there
         // at 62 px; prose wraps to two lines at the full 100 px.
         assert!((fit(&[29.0], 1800.0, 840.0, 100.0, 1.2) - 1800.0 / 29.0).abs() < 0.01);

@@ -44,6 +44,7 @@ scripts/linux/check.sh cargo test                        # what CI runs: unit te
 ```
 
 - Needs Docker running (`open -ga Docker`). The build lives in named volumes (`worship-badi-linux-*`), never in `target/`; it links with `lld` and no debug info, or Docker Desktop's default 4 GB runs out.
+- **Trap: the volumes are shared by every worktree**, each mounted at `/src`, and cargo compares file times: after a check from another worktree with newer files, yours ends in a second having compiled nothing. Seen 2026-12-16. Use a build folder of your own, and delete it afterwards: `scripts/linux/check.sh sh -c 'CARGO_TARGET_DIR=/target/<name> cargo clippy --all-targets -- -D warnings'`.
 - No display or sound device: the tests pass there (2026-12-15), the video test into GStreamer's silent sink, but the app never runs, so what needs a window (views, the video ticker, outputs) is compiled only. Say so in a handoff.
 
 ## Building on Windows

@@ -2,8 +2,9 @@
 //! titles: the same title or alternate title once case, punctuation, accents, a leading article
 //! and a bracketed "(Live)" are ignored, or the same opening words and largely the same lyrics
 //! (chords and `[Section]` markers ignored). Settings → Library → Find duplicates lists them;
-//! `Db::merge_songs` merges them.
+//! `Db::merge_songs` merges them. `Here` finds the song an import brings with other words.
 use crate::db::Song;
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
 /// Songs likely to be one song: ids ascending, the best pair's confidence (0–100) and why.
@@ -119,6 +120,67 @@ pub fn find(songs: &[Song]) -> Vec<Group> {
     groups
 }
 
+/// The songs of the library with the titles an import brings, to find the one it has with other words: the same title
+/// (`whole_title`), lyrics at least `LYRICS_ALIKE` and no other CCLI number. Compared only within a title, as `find`.
+pub struct Here(HashMap<String, Vec<HereSong>>);
+
+struct HereSong {
+    id: i64,
+    ccli: String,
+    lyrics: String,
+    /// `word_pairs` of the lyrics, worked out at the first comparison.
+    pairs: OnceCell<HashSet<(String, String)>>,
+}
+
+impl Here {
+    /// None yet; `add` takes those with the title of one of `songs`.
+    pub fn new(songs: &[Song]) -> Here {
+        let titles = songs.iter().map(|s| whole_title(&s.title)).filter(|t| !t.is_empty());
+        Here(titles.map(|title| (title, vec![])).collect())
+    }
+
+    pub fn add(&mut self, id: i64, title: &str, ccli: &str, lyrics: &str) {
+        if let Some(songs) = self.0.get_mut(&whole_title(title)) {
+            songs.push(HereSong { id, ccli: digits(ccli), lyrics: lyrics.into(), pairs: OnceCell::new() });
+        }
+    }
+
+    /// The song here most like `song`, the oldest of equals, and how alike they are: whether both have the one CCLI
+    /// number, which counts first, then the share of their word pairs.
+    pub fn other_words(&self, song: &Song) -> Option<(i64, (bool, f32))> {
+        let songs = self.0.get(&whole_title(&song.title)).filter(|s| (1..=MAX_BUCKET).contains(&s.len()))?;
+        let (ccli, pairs) = (digits(&song.ccli), word_pairs(&song.lyrics));
+        songs
+            .iter()
+            .filter(|s| ccli.is_empty() || s.ccli.is_empty() || s.ccli == ccli)
+            .map(|s| {
+                let alike = jaccard(s.pairs.get_or_init(|| word_pairs(&s.lyrics)), &pairs);
+                (s.id, (!ccli.is_empty() && s.ccli == ccli, alike))
+            })
+            .filter(|(_, (_, alike))| *alike >= LYRICS_ALIKE)
+            // `add`ed oldest first, and an equal one doesn't take its place.
+            .reduce(|best, next| if next.1 > best.1 { next } else { best })
+    }
+}
+
+fn digits(s: &str) -> String {
+    s.chars().filter(char::is_ascii_digit).collect()
+}
+
+/// Every two words of the lyrics that follow each other, as `jaccard` compares them. In scripts written without spaces
+/// (Chinese, Japanese, Thai, Lao, Burmese, Khmer) a whole line is one word, so there every two characters.
+fn word_pairs(lyrics: &str) -> HashSet<(String, String)> {
+    let spaceless = |c: char| {
+        matches!(c, '\u{e00}'..='\u{eff}' | '\u{1000}'..='\u{109f}' | '\u{1780}'..='\u{17ff}' | '\u{2e80}'..='\u{9fff}'
+            | '\u{f900}'..='\u{faff}' | '\u{20000}'..='\u{3ffff}')
+    };
+    let words: Vec<String> = lyric_words(lyrics)
+        .into_iter()
+        .flat_map(|w| if w.contains(spaceless) { w.chars().map(String::from).collect() } else { vec![w] })
+        .collect();
+    words.windows(2).map(|w| (w[0].clone(), w[1].clone())).collect()
+}
+
 fn root(parent: &mut [usize], mut ix: usize) -> usize {
     while parent[ix] != ix {
         parent[ix] = parent[parent[ix]];
@@ -146,15 +208,20 @@ pub fn normalize_title(title: &str) -> String {
             _ => {}
         }
     }
-    let words = |s: &str| fold_words(s);
-    let mut w = words(&bare);
-    if w.is_empty() {
-        w = words(title);
+    let words = fold_words(&bare);
+    if words.is_empty() { whole_title(title) } else { without_article(words) }
+}
+
+/// `normalize_title` with the bracketed parts kept: "(Live)" names another version, not other words for the same one.
+fn whole_title(title: &str) -> String {
+    without_article(fold_words(title))
+}
+
+fn without_article(mut words: Vec<String>) -> String {
+    if words.len() > 1 && matches!(words[0].as_str(), "the" | "a" | "an") {
+        words.remove(0);
     }
-    if w.len() > 1 && matches!(w[0].as_str(), "the" | "a" | "an") {
-        w.remove(0);
-    }
-    w.join(" ")
+    words.join(" ")
 }
 
 /// The lyrics' words as compared: no chords, chord-only lines or `[Section]` markers, accents
@@ -171,13 +238,13 @@ fn opening(lyrics: &str) -> Option<String> {
 
 /// The lines of `chords::strip_lyrics` without its `[Section]` markers, one at a time (a line that is a marker once
 /// its chords are gone too).
-fn lyric_lines(lyrics: &str) -> impl Iterator<Item = std::borrow::Cow<'_, str>> {
+pub(crate) fn lyric_lines(lyrics: &str) -> impl Iterator<Item = std::borrow::Cow<'_, str>> {
     use crate::chords::{is_chord_line, is_section, strip};
     lyrics.lines().filter(|l| !is_section(l) && !is_chord_line(l)).map(strip).filter(|l| !is_section(l))
 }
 
 /// Lower-case words of letters and digits, accents folded; an apostrophe joins (`don't` -> `dont`).
-fn fold_words(s: &str) -> Vec<String> {
+pub(crate) fn fold_words(s: &str) -> Vec<String> {
     let mut out = vec![];
     let mut word = String::new();
     for c in s.chars().flat_map(char::to_lowercase) {
@@ -308,6 +375,29 @@ mod tests {
         assert!(is_dismissed(&group, &dismissed));
         assert!(!is_dismissed(&Group { ids: vec![3, 9, 12], ..group.clone() }, &dismissed));
         assert!(parse_dismissed(Some("not json")).is_empty());
+    }
+
+    #[test]
+    fn five_thousand_songs_with_other_words_are_found_fast() -> anyhow::Result<()> {
+        // A whole database imported again, every song with a word changed, and the same title on half a thousand.
+        let word = |n: usize, i: usize| format!("w{}", (n * 31 + i * i * 7) % 3000);
+        let words = |n: usize| format!("s{n} {}", (0..150).map(|i| word(n, i)).collect::<Vec<_>>().join(" "));
+        let title = |n: usize| if n.is_multiple_of(10) { "Untitled".into() } else { format!("Song {n}") };
+        let here: Vec<Song> = (0..5000).map(|n| song(0, &title(n), &words(n))).collect();
+        let fixed: Vec<Song> = here.iter().map(|s| Song { lyrics: format!("{} amen", s.lyrics), ..s.clone() }).collect();
+        let db = crate::db::Db::open_in_memory()?;
+        assert_eq!(db.add_songs(&here)?.0, 5000);
+        let started = std::time::Instant::now();
+        let (new, other) = db.sort_songs(&fixed)?;
+        let took = started.elapsed();
+        println!("5,000 songs here with other words: found in {took:?}");
+        // Too many of one title to compare: added, as before.
+        assert_eq!((new.len(), other.len()), (500, 4500));
+        assert!(took < std::time::Duration::from_secs(20), "took {took:?}");
+        let started = std::time::Instant::now();
+        assert_eq!(db.add_other_words(&other, crate::db::Words::New)?.1.len(), 4500);
+        println!("4,500 songs changed in {:?}", started.elapsed());
+        Ok(())
     }
 
     #[test]

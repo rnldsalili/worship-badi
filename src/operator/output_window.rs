@@ -100,6 +100,17 @@ fn assign(wanted: &[Option<Option<&str>>], displays: &[(Option<String>, bool)]) 
     on
 }
 
+/// Which of the outputs `assign` placed (`wanted` and `on` as there) have no screen of their own: none at all,
+/// or the operator's own though it isn't the one chosen.
+fn without_display(wanted: &[Option<Option<&str>>], on: &[Option<usize>], displays: &[(Option<String>, bool)]) -> Vec<usize> {
+    let missing = |i: usize| match (wanted[i], on[i]) {
+        (None, _) => false,
+        (_, None) => true,
+        (Some(chosen), Some(ix)) => displays[ix].1 && (chosen.is_none() || displays[ix].0.as_deref() != chosen),
+    };
+    (0..wanted.len()).filter(|&i| missing(i)).collect()
+}
+
 /// `cover`: the UUID of the display the borderless output was opened on and of the one it is on
 /// now, while it is open. `waiting`: the output should be open but its display is missing.
 /// `chosen`: the display picked for the output. `assigned`: the display `assign` gives it now.
@@ -402,6 +413,18 @@ impl Operator {
         assign(&wanted, &screen_list(&cx.displays(), cx))
     }
 
+    /// The names of the outputs that are on but whose display isn't connected, for *Check service…*. None where the
+    /// app can't place windows: X11 offers it one display however many there are.
+    pub(super) fn outputs_without_display(&self, cx: &App) -> Vec<String> {
+        if !crate::platform::places_windows(cx) {
+            return vec![];
+        }
+        let outputs = &self.prefs.read(cx).outputs;
+        let wanted: Vec<_> = outputs.iter().map(|o| o.display()).collect();
+        let missing = without_display(&wanted, &self.output_displays(cx), &screen_list(&cx.displays(), cx));
+        missing.into_iter().map(|i| outputs[i].name.clone()).collect()
+    }
+
     /// The display the first output shows on, or opens on next; None for a window, or when it is off.
     pub(super) fn output_target(&self, cx: &App) -> Option<Rc<dyn PlatformDisplay>> {
         let ix = (*self.output_displays(cx).first()?)?;
@@ -430,6 +453,11 @@ impl Operator {
         (0..self.outputs.len()).any(|i| self.window_open(i, cx))
     }
 
+    /// Whether an output is open or waits for its display to come back: a service may be running.
+    pub fn output_in_use(&self, cx: &mut App) -> bool {
+        self.output_open(cx) || self.output_waiting()
+    }
+
     /// The output windows that are open, in the outputs' order.
     pub(super) fn open_outputs(&self, cx: &mut App) -> Vec<AnyWindowHandle> {
         (0..self.outputs.len()).filter(|&i| self.window_open(i, cx)).filter_map(|i| self.outputs[i].handle).collect()
@@ -440,17 +468,26 @@ impl Operator {
         self.outputs.iter().any(|w| w.waiting)
     }
 
+    /// Closes every output's window, one still opening too, and none waits for its display any more.
+    pub(super) fn hide_outputs(&mut self, cx: &mut App) {
+        for i in 0..self.outputs.len() {
+            self.close_output(i, cx);
+            self.outputs[i].waiting = false;
+        }
+    }
+
     /// ⌘⇧O and the toolbar: hides every output while any is open or waiting for its display, else
-    /// shows every enabled one.
+    /// shows every enabled one. In practice it ends practice first, so they open empty, also while locked: that lock
+    /// was practice.
     pub(super) fn toggle_output(&mut self, _: &ToggleOutput, window: &mut Window, cx: &mut Context<Self>) {
+        self.end_practice(window, cx);
         if self.locked_out(window, cx) {
             return;
         }
-        if self.output_open(cx) || self.output_waiting() {
-            for i in 0..self.outputs.len() {
-                self.close_output(i, cx);
-                self.outputs[i].waiting = false;
-            }
+        let hide = self.output_open(cx) || self.output_waiting();
+        self.forget_shown(hide);
+        if hide {
+            self.hide_outputs(cx);
         } else {
             let enabled: Vec<bool> = self.prefs.read(cx).outputs.iter().map(|o| o.enabled).collect();
             if !enabled.contains(&true) {
@@ -474,8 +511,12 @@ impl Operator {
         cx.notify();
     }
 
-    /// Opens output `i` over its display, or in a capture window. With no display for it, it waits.
+    /// Opens output `i` over its display, or in a capture window. With no display for it, it waits. Never in practice:
+    /// every way to open one comes here.
     fn open_output(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.practice.is_some() {
+            return;
+        }
         let prefs = self.prefs.read(cx);
         let Some(output) = prefs.outputs.get(i).cloned() else { return };
         let looks = prefs.all_looks();
@@ -634,6 +675,11 @@ impl Operator {
         }
     }
 
+    /// What each open output window draws, for the QA channel's state.
+    pub(super) fn qa_outputs<'a>(&'a self, cx: &'a App) -> impl Iterator<Item = &'a Live> {
+        self.outputs.iter().filter(|w| w.handle.is_some()).filter_map(|w| Some(w.live.as_ref()?.read(cx)))
+    }
+
     /// `next`, what Go shows next (None: nothing), through each output's look as `feed_outputs` feeds it: laid out
     /// ahead (`output::cue`).
     pub(super) fn cue_outputs(&self, next: Option<&Live>, cx: &mut App) {
@@ -710,6 +756,24 @@ mod tests {
 
     fn displays(list: &[(&str, bool)]) -> Vec<(Option<String>, bool)> {
         list.iter().map(|(u, primary)| (Some(u.to_string()), *primary)).collect()
+    }
+
+    #[test]
+    fn an_output_left_on_the_operators_screen_has_no_display() {
+        let laptop = displays(&[("laptop", true)]);
+        let both = displays(&[("laptop", true), ("projector", false)]);
+        let missing = |wanted: &[Option<Option<&str>>], on: &[(Option<String>, bool)]| {
+            super::without_display(wanted, &assign(wanted, on), on)
+        };
+        // Nothing chosen, or the chosen one gone: the first output opens over the laptop all the same.
+        assert_eq!(missing(&[Some(None)], &laptop), [0]);
+        assert_eq!(missing(&[Some(Some("projector"))], &laptop), [0]);
+        assert_eq!(missing(&[Some(None)], &both), [0; 0]);
+        // Another projector than the one chosen still shows the words.
+        assert_eq!(missing(&[Some(Some("old projector"))], &both), [0; 0]);
+        // Chosen on purpose, a window, or off: nothing is missing. A second output waits for its own.
+        assert_eq!(missing(&[Some(Some("laptop")), None], &laptop), [0; 0]);
+        assert_eq!(missing(&[Some(None), Some(Some("foyer"))], &both), [1]);
     }
 
     /// `output_fix` for a single output, the way the app had it before several outputs.

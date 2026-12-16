@@ -784,6 +784,7 @@ impl ThemesPage {
                     ),
             )
         });
+        let this = cx.entity().downgrade();
         v_flex()
             .w(px(LIST_W))
             .h_full()
@@ -803,10 +804,20 @@ impl ThemesPage {
                             .label(t!("New"))
                             .small()
                             .ghost()
-                            .tooltip(t!("New theme, starting from the default look"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.add(Theme { name: t!("New theme").into(), ..Theme::default() }, window, cx)
-                            })),
+                            .dropdown_caret(true)
+                            .dropdown_menu(move |menu, _, _| {
+                                let starts: [(_, _, fn() -> Theme); 2] = [
+                                    (t!("Default look"), t!("New theme"), Theme::default),
+                                    (t!("Easy to read"), t!("Easy to read"), Theme::easy_to_read),
+                                ];
+                                starts.into_iter().fold(menu, |menu, (label, name, start)| {
+                                    let (this, name) = (this.clone(), name.into_owned());
+                                    menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                                        let theme = Theme { name: name.clone(), ..start() };
+                                        _ = this.update(cx, |this, cx| this.add(theme, window, cx));
+                                    }))
+                                })
+                            }),
                     ),
             )
             .child(v_flex().id("theme-cards").flex_1().min_h_0().overflow_y_scroll().px_2().pb_3().gap_1().children(cards))
