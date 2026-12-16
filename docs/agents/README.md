@@ -48,7 +48,8 @@ One feature's detail across parsing, storage and UI; topics keep only its cross-
 | Bible import (Zefania, OSIS, Beblia, OpenSong XML), translations, references (`jn 3:16-18`), book names/abbreviations, verse search, verse slides, extending a passage | [bible.md](../features/bible.md) | [data.md](data.md) |
 | Bilingual / two languages: song translation, a passage's second translation, second-language lines (`SECONDARY`), translation style in themes, hiding a song item's translation, OpenLyrics `lang` | [bilingual.md](../features/bilingual.md) | [rendering.md](rendering.md), [songs.md](../features/songs.md), [bible.md](../features/bible.md) |
 | Themes, presets, default song/Bible theme, theme menu, theme editor, captions, shadow/outline, image and video backgrounds, dim | [themes.md](../features/themes.md) | [rendering.md](rendering.md) |
-| Song import (text, SongSelect, OpenLyrics, ChordPro, OpenSong, OpenLP, EasyWorship, ProPresenter, FreeShow, PowerPoint, Word), song export, back up / restore the library, Settings → Library, find and merge duplicate songs | [library-files.md](../features/library-files.md) | [data.md](data.md), [architecture.md](architecture.md) |
+| Song import (text, SongSelect, OpenLyrics, ChordPro, OpenSong, OpenLP, EasyWorship, ProPresenter, FreeShow, PowerPoint, Word), song export, Settings → Library, find and merge duplicate songs | [library-files.md](../features/library-files.md) | [data.md](data.md) |
+| Back up, restore, automatic backups, copy before update, zips | [backups.md](../features/backups.md) | [data.md](data.md) |
 | Stage display, confidence monitor, band screen, ⌘⇧M, what's next (`up_next`), clock, stage layouts, Chords layout, transpose for the band, service/sermon timers, ⌘⇧T, stage message | [stage.md](../features/stage.md) | [rendering.md](rendering.md), [ui.md](ui.md) |
 | Wireless stage, LAN server, phone remote, PIN | [remote.md](../features/remote.md) | [tabs](../features/remote-tabs.md) |
 | Command palette, ⌘K, drag-and-drop import, dropped files, `worshipbadi://` URL scheme, Stream Deck, Shortcuts | [operator-access.md](../features/operator-access.md) | [ui.md](ui.md), [architecture.md](architecture.md) |
@@ -83,7 +84,8 @@ One feature's detail across parsing, storage and UI; topics keep only its cross-
 | `src/package.rs`, `src/inbox.rs`, `src/operator/packages.rs` | [packages.md](../features/packages.md) |
 | `src/listener.rs`, `src/operator/listener.rs`, `src/settings/captions.rs` | [listener.md](../features/listener.md) |
 | `src/media.rs`, `src/operator/media.rs` | [media.md](../features/media.md) |
-| `src/songfile.rs`, `src/songimport/`, `src/backup.rs`, `src/settings/library.rs`, `src/duplicates.rs`, `src/settings/duplicates.rs` | [library-files.md](../features/library-files.md) |
+| `src/songfile.rs`, `src/songimport/`, `src/settings/library.rs`, `src/duplicates.rs`, `src/settings/duplicates.rs` | [library-files.md](../features/library-files.md) |
+| `src/backup.rs` | [backups.md](../features/backups.md) |
 | `src/i18n.rs`, `locales/`, `build.rs` (its Windows resources: [release.md](../release.md#windows)), `assets/lproj/` | [i18n.md](i18n.md) |
 | `Cargo.toml`, `rust-toolchain.toml`, `.github/workflows/` | [development.md](development.md) |
 | `src/qa.rs`, `src/perf.rs`, `.agents/skills/quality/` | [quality skill](../../.agents/skills/quality/SKILL.md) |
@@ -97,5 +99,3 @@ One feature's detail across parsing, storage and UI; topics keep only its cross-
 - Current source + tests: what the checkout implements. A passing test is not proof the app looks right on a projector.
 - `docs/agents`, `docs/features`: fast map, invariants, traps. Fix stale summaries when found.
 - Root `README.md`: what users are told. Must match behavior; it is not an agent rulebook.
-
-Exact field, key and enum lists live in source; these docs give owners, relationships and traps.

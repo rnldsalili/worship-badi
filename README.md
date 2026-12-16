@@ -62,7 +62,9 @@ Developer ID): right-click the app → *Open*, or go to *System Settings → Pri
 Open Anyway*.
 
 **To update:** quit the app and replace it in *Applications* with the new one. Your library and
-logs stay where they are. There is no auto-update, so nothing can interrupt a live service.
+logs stay where they are. There is no auto-update, so nothing can interrupt a live service. If the
+new version changes how the library is stored, it keeps a copy of the old one first
+([going back](#go-back-to-an-earlier-version)).
 
 ### Linux
 
@@ -911,7 +913,8 @@ using it.
 - *Back up…* saves songs, Bibles, themes, settings and backgrounds in one `.zip` file.
 - *Restore…* checks a backup, then replaces the library with it and restarts. The library it
   replaces is kept in a `before-restore-…` folder next to `library.db`. Backups from a newer
-  version of Worship Badi are refused. Theme backgrounds come back too, even on another Mac.
+  version of Worship Badi are refused. Theme backgrounds come back too, even on another Mac. If the
+  backup holds no media files, the ones you have now stay in place.
 - *Automatic backups* (off until you turn it on) saves a backup once a day into a folder you
   choose, when the app starts or while it stays open. Files are named
   `Worship Badi backup <date time>.zip` and hold the library; backgrounds and media files are
@@ -923,6 +926,29 @@ using it.
   counts); nothing else there is touched. If
   the folder is missing (say, an unplugged drive) you get one warning and the app carries on.
   Automatic backups made before this version hold their media themselves and still restore.
+
+#### Go back to an earlier version
+
+Some new versions change how the library is stored, and an earlier version can't use the changed
+library. Before such a change Worship Badi copies your library into the `backups` folder next to
+`library.db` ([where that is](#privacy-and-diagnostics)), as `Worship Badi before update <date time>.zip`.
+It keeps the newest 3. The copy holds songs, Bibles, themes, services and settings; pictures, videos
+and sounds stay in the `media` folder, which an update doesn't change. If the copy can't be made (a full
+disk, say), the reason goes to `errors.log` and the update goes on without it.
+
+To go back:
+
+1. Quit Worship Badi and install the earlier version, but don't open it yet.
+2. Open the folder that holds `library.db`. On a Mac: in the Finder, *Go → Go to Folder…*, then
+   `~/Library/Application Support/worship-badi`.
+3. Make a folder named `newer` there and move `library.db` into it, so you can still return to it. Move
+   `library.db-wal` and `library.db-shm` with it if they are there.
+4. In `backups`, unzip the newest `Worship Badi before update` file and move the `library.db` inside it
+   next to the `media` folder. Leave the `media` folder as it is.
+5. Open Worship Badi.
+
+Songs and services added since the update are only in the library in `newer`. Don't use *Restore…* in
+version 0.1.2 or earlier for this copy: those versions would put your backgrounds aside.
 
 #### Inbox folder
 

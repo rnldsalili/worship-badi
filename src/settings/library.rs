@@ -538,6 +538,10 @@ fn confirm_restore(unpacked: backup::Unpacked, dir: &std::path::Path, window: &m
         n => format!("{} {description}", t!("%{count} media files in the \"%{folder}\" folder beside it are missing or \
             damaged, so they won't come back: %{files}.", count = n, folder = folder, files = files)),
     };
+    let description = match unpacked.media {
+        true => description,
+        false => format!("{description} {}", t!("This backup has no background or media files, so the ones you have now stay in place.")),
+    };
     // Taken by Restore; dropping it otherwise deletes the unpacked copy.
     let unpacked = Rc::new(Cell::new(Some(unpacked)));
     window.open_alert_dialog(cx, move |alert, _, _| {

@@ -835,6 +835,21 @@ def seed_video(app: App, seconds: float = 5) -> None:
     db.close()
 
 
+def seed_old_library(app: App) -> None:
+    """The library as the version before left it: what migration 3 adds taken out again (MIGRATE_V3 in src/db.rs),
+    with a song and a file in the media folder."""
+    db = sqlite3.connect(app.library)
+    with db:
+        for table, column in (('songs', 'changed'), ('songs', 'track_id'), ('bibles', 'copyright'), ('media', 'volume'),
+                              ('media', 'start_ms'), ('media', 'end_ms')):
+            db.execute(f'ALTER TABLE {table} DROP COLUMN {column}')
+        db.execute('DROP TABLE deleted_songs')
+        db.execute("INSERT INTO songs (title, lyrics) VALUES ('Old Hymn', 'Grace upon grace')")
+        db.execute('PRAGMA user_version = 2')
+    db.close()
+    seed_overlay(app)
+
+
 # name -> (settings written before the launch, or a function run then; what to do once the app is ready)
 SEEDS: dict = {
     'window': ({'outputs': WINDOW_OUTPUT}, None),
@@ -854,12 +869,22 @@ SEEDS: dict = {
     # Not in `all`: it makes the app listen on the network.
     'remote': ({'remote': 'on', 'remote_pin': '123456'}, None),
     'grid': ({'slide_view': 'thumbnails'}, None),
+    'old_library': (seed_old_library, None),
 }
 SEED_SETS = {'all': ['window', 'logo', 'overlay', 'songs', 'bible', 'service']}
 
 
 
 # ---- the scripted suite --------------------------------------------------------------------------
+
+
+def query(file: Path, sql: str):
+    """The first value of `sql` on a library file."""
+    db = sqlite3.connect(file)
+    try:
+        return (db.execute(sql).fetchone() or [None])[0]
+    finally:
+        db.close()
 
 
 class Failed(Exception):
@@ -1463,6 +1488,33 @@ def s_restart(t: Run) -> None:
     t.do('output', wait={'outputs_open': 1})
 
 
+def s_update_copy(t: Run) -> None:
+    """An older library is copied to backups/ before its update, once; that copy restores and keeps the media folder."""
+    app = t.start('old_library')
+    version = lambda file: query(file, 'PRAGMA user_version')
+    t.expect(songs=1)
+    copies = list((app.dir / 'backups').iterdir())
+    t.check(len(copies) == 1 and copies[0].name.startswith('Worship Badi before update ') and copies[0].suffix == '.zip',
+            f'backups/ holds {[c.name for c in copies]}')
+    t.check(version(app.library) > 2, f'the library is still at version {version(app.library)}')
+    # As *Restore…* leaves it for the next start (src/backup.rs): the copy unpacked beside the library.
+    t.step = 'restore the copy'
+    app.stop()
+    with zipfile.ZipFile(copies[0]) as z:
+        z.extractall(app.dir / 'unpacked')
+    os.rename(app.dir / 'unpacked' / 'Worship Badi backup', app.dir / 'restore-staged')
+    t.check(version(app.dir / 'restore-staged' / 'library.db') == 2, 'the copy is not the library before its update')
+    app.launch()
+    t.expect(songs=1)
+    t.check((app.dir / 'media' / 'QA Overlay.png').is_file(), 'the restore took the media folder away')
+    # The restored library was an old one too.
+    kept = len(list((app.dir / 'backups').iterdir()))
+    t.step = 'start again'
+    app.stop()
+    app.launch()
+    t.check(len(list((app.dir / 'backups').iterdir())) == kept, 'a library up to date was copied again')
+
+
 def s_bad_command(t: Run) -> None:
     """Lines the app cannot run are counted in `bad` and harm nothing; a song that is not there is not bad."""
     t.start('songs')
@@ -1901,7 +1953,7 @@ SCENARIOS = {fn.__name__[2:]: fn for fn in (
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,
-    s_package_import, s_restart, s_bad_command, s_quit_clean,
+    s_package_import, s_restart, s_update_copy, s_bad_command, s_quit_clean,
 )}
 
 
