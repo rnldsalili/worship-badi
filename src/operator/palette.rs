@@ -28,6 +28,8 @@ pub(super) struct Palette {
     passages: Vec<(SharedString, SharedString, Reference)>,
     /// What was on screen before, as the palette opened.
     recent: Vec<(place::Recent, service::Entry)>,
+    /// The service item a song or passage picked here takes the place of (*Replace with…*): nothing else is listed then.
+    replacing: Option<i64>,
     /// What each row does, by group and row, as last rendered.
     targets: Vec<Vec<Target>>,
 }
@@ -93,12 +95,30 @@ impl Operator {
         if self.palette.is_some() {
             return self.close_palette(window, cx);
         }
+        self.open_palette(None, window, cx);
+    }
+
+    /// A row's *Replace with…*: the palette with songs and passages only, for the place of service item `id`.
+    pub(super) fn pick_replacement(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_palette(Some(id), window, cx);
+    }
+
+    fn open_palette(&mut self, replacing: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
         let state = cx.new(|cx| CommandState::new(window, cx));
         state.update(cx, |state, cx| state.focus(window, cx));
         let focus = cx.focus_handle();
         let recent = self.recent_entries();
-        self.palette =
-            Some(Palette { state, focus, query: String::new(), songs: vec![], close: false, passages: vec![], recent, targets: vec![] });
+        self.palette = Some(Palette {
+            state,
+            focus,
+            query: String::new(),
+            songs: vec![],
+            close: false,
+            passages: vec![],
+            recent,
+            replacing,
+            targets: vec![],
+        });
         cx.notify();
     }
 
@@ -163,7 +183,11 @@ impl Operator {
 
     fn palette_confirm(&mut self, at: IndexPath, window: &mut Window, cx: &mut Context<Self>) {
         let target = self.palette.as_ref().and_then(|p| p.targets.get(at.section)?.get(at.row).cloned());
+        let replacing = self.palette.as_ref().and_then(|p| p.replacing);
         self.close_palette(window, cx);
+        if let (Some(id), Some(target)) = (replacing, &target) {
+            return self.replace_with(id, target, window, cx);
+        }
         match target {
             Some(Target::Song(id, line)) => {
                 if let Some(song) = self.full_song(id) {
@@ -176,6 +200,21 @@ impl Operator {
             Some(Target::Black) => self.toggle_black(cx),
             Some(Target::Logo) => self.toggle_logo(window, cx),
             Some(Target::Action) | None => {}
+        }
+    }
+
+    /// Puts the song or passage picked in the place of service item `id`.
+    fn replace_with(&mut self, id: i64, target: &Target, window: &mut Window, cx: &mut Context<Self>) {
+        let item = match target {
+            Target::Song(song, _) => self.full_song(*song).map(|song| Item::song(song.id, song.title.clone())),
+            Target::Passage(r) => match self.bibles.get(self.bible_ix).map(|b| self.opening_words(b.0, r)) {
+                Some(Err(missing)) => return window.push_notification(Notification::warning(missing), cx),
+                _ => self.passage(r),
+            },
+            _ => None,
+        };
+        if let Some(item) = item {
+            self.replace_item(id, item, window, cx);
         }
     }
 
@@ -218,7 +257,7 @@ impl Operator {
             Some((item, Target::Entry(ix)))
         });
         groups.push((t!("Service").into(), entries.collect()));
-        let actions: [(&str, Option<Box<dyn Action>>); 23] = [
+        let actions: [(&str, Option<Box<dyn Action>>); 24] = [
             (tk!("Resume where you stopped"), Some(Box::new(place::Resume))),
             (tk!("Black|screen"), None),
             (tk!("Logo"), None),
@@ -236,6 +275,7 @@ impl Operator {
             (tk!("Next service item"), Some(Box::new(NextItem))),
             (tk!("Previous service item"), Some(Box::new(PrevItem))),
             (shortcut("secondary-n"), Some(Box::new(NewSong))),
+            (tk!("New service from a list…"), Some(Box::new(order::NewServiceFromList))),
             (tk!("Open settings"), Some(Box::new(OpenSettings))),
             (tk!("Print…"), Some(Box::new(print::Print))),
             (shortcut("secondary-1"), Some(Box::new(ShowSongs))),
@@ -269,6 +309,11 @@ impl Operator {
         groups.push((t!("Actions").into(), actions.collect()));
         groups.push((t!("Closest matches").into(), close_songs));
 
+        if p.replacing.is_some() {
+            for (_, rows) in &mut groups {
+                rows.retain(|(_, target)| matches!(target, Target::Song(..) | Target::Passage(_)));
+            }
+        }
         groups
             .into_iter()
             .filter(|(_, rows)| !rows.is_empty())
@@ -282,8 +327,16 @@ impl Operator {
     /// The open palette, drawn over the whole operator window; a click outside closes it.
     pub(super) fn render_palette(&mut self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let (groups, targets) = self.palette_groups();
+        let replaced = self.palette.as_ref()?.replacing.map(|id| self.ix_of(Some(id)).map_or("".into(), |ix| self.service[ix].label.clone()));
         let palette = self.palette.as_mut()?;
         palette.targets = targets;
+        let (placeholder, nothing) = match replaced {
+            Some(name) if palette.query.is_empty() => {
+                (t!("Replace \"%{name}\" with…", name = name), t!("Type a song's title or words, or a Bible reference"))
+            }
+            Some(name) => (t!("Replace \"%{name}\" with…", name = name), t!("Nothing matches")),
+            None => (t!("Search songs, Bible, service items and actions"), t!("Nothing matches")),
+        };
         let this = cx.entity().downgrade();
         let (on_query, on_confirm, on_cancel) = (this.clone(), this.clone(), this);
         let command = groups
@@ -291,11 +344,11 @@ impl Operator {
             .fold(Command::new(&palette.state), Command::group)
             .large()
             .filterable(false)
-            .placeholder(t!("Search songs, Bible, service items and actions"))
+            .placeholder(placeholder)
             .max_h(px(420.))
             .shadow_lg()
-            .empty(|_, _, cx| {
-                div().p_4().text_sm().text_color(cx.theme().muted_foreground).child(t!("Nothing matches"))
+            .empty(move |_, _, cx| {
+                div().p_4().text_sm().text_color(cx.theme().muted_foreground).child(nothing.clone())
             })
             .on_query(move |query, _, cx| _ = on_query.update(cx, |this, cx| this.palette_query(query, cx)))
             .on_confirm(move |at, window, cx| _ = on_confirm.update(cx, |this, cx| this.palette_confirm(at, window, cx)))

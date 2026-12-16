@@ -22,14 +22,14 @@ Service orders (set lists): the Service tab, running through items, custom slide
 - Tables `services` and `service_items`; `services.date` is nullable (`yyyy-mm-dd`, NULL = undated). An item is JSON in `data`, tagged by `kind` (`Item` with `#[serde(tag = "kind")]`); deleting a service cascades to its items.
 - The row JSON is a `ServiceItem`: the item's fields flattened, plus an optional `note` (`#[serde(default)]`, omitted when empty) and `planned_minutes` (omitted when None), so neither needed a migration. Build new items with `ServiceItem::new`.
 - Trap: `ServiceItem` fields share the JSON object with the item's. Never name one like an item field: `minutes` would swallow a countdown's.
-- `services.start` is nullable (minutes after local midnight, NULL = none). `services()` returns `ServiceRow` (id, name, date, start); *Duplicate service* copies the start.
+- `services.start` is nullable (minutes after local midnight, NULL = none). `services()` returns `ServiceRow` (id, name, date, start).
 - Saving rewrites the service's whole item list in one transaction, keeping item ids: add, reorder, edit, remove and undo all go through that one path (`save_service` in the UI). A phone's move, remove, Undo and Add use the same calls ([remote](remote.md#commands)).
 - **An item's id is never another item's** (`NEXT_ITEM_ID`: above every id there and above the setting `last_service_item`, which `mark_items` raises before a service's rows go). So the operator may hold the id of an item removed or in another service (countdown clocks, the slide it opens at, an open editor), and Undo puts it back under it. Trap: every `INSERT INTO service_items` must use it; `save_service_items` writes kept ids first.
 - Songs and passages are **references**, not copies: edits to the song show up. A song item keeps its title at add time so a deleted song still lists by name, as unavailable; a passage keeps its reference label.
 - An item kind this version doesn't know (or a broken row) loads as `Item::Unknown(raw)`, shown as unavailable and skipped. `save_service_items` writes `raw` back unchanged (its note included, so that note isn't shown or editable), so reordering or editing a service after a downgrade keeps the item. Trap: never serialize `Unknown` with serde (it is `#[serde(skip)]` and fails); fields a newer version adds to a *known* kind are still dropped on save.
 - The open service is remembered in the `service` setting.
 - An imported package writes its items as raw rows in the import's transaction (`insert_service_rows`, [packages](packages.md#import)), so fields a newer version added survive until the service is next saved.
-- *Duplicate service* copies the items in one transaction (`duplicate_service`: new ids, same order and data), so a copy never shares ids with its original.
+- [*Duplicate service*](service-drafts.md#next-week-from-last-week) copies the items (new ids) and the start in one transaction.
 
 ## Headers
 
@@ -63,8 +63,8 @@ Two separate states (`service_sel`, `service_resume` in [operator/mod.rs](../../
 ## Naming and the services menu
 
 - The name is a title (truncating), not a field: double-click it or choose *Rename…* to swap in the `service_name` input, focused and selected (`renaming`). Enter or leaving the field commits, Esc (caught on a wrapper, since the input passes it on) restores; an empty name is never saved. Switching service drops rename mode.
-- New services are named after today's date in the interface language, full date style without time (`today_label`; dates: [i18n](../agents/i18n.md)), with " (2)", " (3)"… when taken (`unique_name`); a duplicate is "<name> copy" in the language showing, made unique the same way. Both are dated today and open in rename mode.
-- The services menu is `scrollable` (opening on the checked service); separators set *Import service…* and *Export service…* ([packages](packages.md)) and then *Delete …* apart from New, Duplicate, Rename, *Set date…*, *Check service…* and *Print…* ([print](print.md)). The empty state (no services) offers *Import service…* beside *New service*. The line under the name reads "Sun, Dec 13 · Starts 9:00 AM", each part when set. Menu rows show the date (`date_label`; the year only when not this year's).
+- New services are named after today's date in the interface language, full date style without time (`today_label`; dates: [i18n](../agents/i18n.md)), with " (2)", " (3)"… when taken (`unique_name`), dated today and open in rename mode.
+- The services menu is `scrollable` (opening on the checked service); separators set *Import service…* and *Export service…* ([packages](packages.md)) and then *Delete …* apart from New, *New service from a list…* ([drafts](service-drafts.md)), Duplicate, Rename, *Set date…*, *Check service…* and *Print…* ([print](print.md)). The empty state (no services) offers *Import service…* beside *New service*. The line under the name reads "Sun, Dec 13 · Starts 9:00 AM", each part when set. Menu rows show the date (`date_label`; the year only when not this year's).
 
 ## Service dates
 
@@ -96,7 +96,7 @@ Two separate states (`service_sel`, `service_resume` in [operator/mod.rs](../../
 
 ## Custom slides and countdowns
 
-- Custom slide: a name (the `title` field; only the Service list shows it, never the output), text (blank line = new slide; empty text = one background-only slide, e.g. an image announcement), a theme (None = default song theme, shown as *Default (X)*) and *Several slides*: by hand, or every 5–30 s (`advance`): the media [slide show](media.md#showing), also started by saving the choice while up.
+- Custom slide: a name (the `title` field; only the Service list shows it, never the output), text (blank line = new slide; empty text = one background-only slide, e.g. an image announcement), a theme (None = default song theme, shown as *Default (X)*) and *Several slides*: by hand, or every 5–30 s (`advance`): the media [slide show](media.md#showing), also started by saving the choice while up. [Split into slides](service-drafts.md#sermon-notes-to-slides).
 - Countdown: label (shown as the caption), `minutes` (1–999) or `until` (minutes after local midnight; None = duration mode) and a theme. `until` has `#[serde(default)]`, so rows saved before it existed parse as duration countdowns.
 - Local time comes from `platform` (as the stage clock), never std. An `until` that has passed shows 0:00: it never rolls over to tomorrow. Before it starts, slides show the time left from now (`ends_at`).
 - End times: `countdowns` holds each one by service item id for the session, so loading it again resumes it (0:00 once ended). It starts when first shown and keeps its time across Esc. *Restart* (slide header, duration countdowns only) and saving a new length or target clear it; Restart reaches the output at once when it shows that countdown, also one still running on its old length; under the logo it is what comes back (`logo_countdown`).
