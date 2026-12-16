@@ -24,20 +24,22 @@ fn classify(head: &[u8]) -> Dropped {
         return Dropped::Other;
     }
     let text = String::from_utf8_lossy(head).to_lowercase();
-    // Roots `bible::read_bible` tells apart (Zefania, OSIS, Beblia, OpenSong).
+    // Roots `bible::read_bible` tells apart (Zefania, OSIS, Beblia, OpenSong, USFX).
     // shortcut: a UTF-16 Bible goes to the song importer, which reports it unreadable; sniff decoded text if that matters.
-    if ["<xmlbible", "<osis", "<bible"].iter().any(|root| text.contains(root)) { Dropped::Bible } else { Dropped::Song }
+    if ["<xmlbible", "<osis", "<bible", "<usfx"].iter().any(|root| text.contains(root)) { Dropped::Bible } else { Dropped::Song }
 }
 
 fn file_name(path: &std::path::Path) -> String {
     path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
 
-/// What the dropped `path` is: service packages, then folders, song databases and binary song
+/// What the dropped `path` is: service packages, Bibles from eBible.org (a zip, or its folder), then other folders, song databases and binary song
 /// files (ProPresenter 7, PowerPoint, Word), media by extension, else by its first bytes.
 fn dropped(path: &std::path::Path) -> Dropped {
     if crate::package::is_package(path) {
         Dropped::Package
+    } else if bible::is_usfx(path) {
+        Dropped::Bible
     } else if crate::songimport::takes(path) {
         Dropped::Song
     } else if crate::media::MediaKind::of(path).is_some() {
@@ -144,6 +146,7 @@ impl Operator {
             return self.not_found(t!("Import a Bible first").into(), window, cx);
         };
         self.unless_unsaved(window, cx, move |this, window, cx| {
+            this.editor = None;
             this.load_chapter(bible, &r, window, cx);
             window.focus(&this.focus, cx);
         });
@@ -176,7 +179,7 @@ impl Operator {
         if !ignored.is_empty() {
             let files = ignored.join(", ");
             let message =
-                t!("Not imported: %{files}. Drop song files, Bible XML, service packages or media here.", files = files);
+                t!("Not imported: %{files}. Drop song files, Bibles, service packages or media here.", files = files);
             window.push_notification(Notification::warning(message), cx);
         }
         if !songs.is_empty() {
@@ -211,6 +214,8 @@ impl Operator {
         state.service_items = numbers.iter().flatten().count();
         state.service_top = self.service_rows.logical_scroll_top().item_ix;
         (state.songs, state.bibles) = (self.songs.len(), self.bibles.len());
+        state.bible = self.bibles.get(self.bible_ix).map(|b| b.1.clone()).unwrap_or_default();
+        state.bible_copyright = self.bible_copyright.to_string();
         (state.cleared, state.locked) = (self.cleared, self.output_locked);
         state.logo = matches!(self.over, Some(controls::Override::Logo(_)));
         state.quick_text = matches!(self.over, Some(controls::Override::QuickText));
@@ -248,6 +253,7 @@ mod tests {
     fn dropped_files_are_sorted_by_content() {
         assert_eq!(classify(b"<?xml version=\"1.0\"?>\n<XMLBIBLE biblename=\"KJV\">"), Dropped::Bible);
         assert_eq!(classify(b"<?xml version='1.0'?><osis><osisText>"), Dropped::Bible);
+        assert_eq!(classify(b"<?xml version=\"1.0\"?><usfx><languageCode>tgl"), Dropped::Bible);
         assert_eq!(classify(b"<?xml version=\"1.0\"?><song xmlns=\"http://openlyrics.info/\">"), Dropped::Song);
         assert_eq!(classify(b"Amazing Grace\n\nVerse 1\nAmazing grace"), Dropped::Song);
         assert_eq!(classify(b"\xff\xfeA\0m\0"), Dropped::Song);

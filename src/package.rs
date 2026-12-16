@@ -177,8 +177,8 @@ pub fn pack(db: &Db, id: i64) -> Result<Packed> {
             && let Some((_, translation)) = bibles.iter().find(|b| b.0 == bible_id)
         {
             // No start = the whole chapter; no end = one verse.
-            let range = verse_start.unwrap_or(0)..=verse_end.or(verse_start).unwrap_or(u32::MAX);
-            let verses = db.verses(bible_id, book, chapter)?.into_iter().filter(|v| range.contains(&v.verse));
+            let (first, last) = (verse_start.unwrap_or(0), verse_end.or(verse_start).unwrap_or(u32::MAX));
+            let verses = db.verses(bible_id, book, chapter)?.into_iter().filter(|v| v.last >= first && v.verse <= last);
             let verses = verses.map(|v| (v.verse, v.text)).collect();
             let second = second_bible_id.and_then(|id| bibles.iter().find(|b| b.0 == id)).map(|b| b.1.clone());
             let (item, translation) = (content.items.len(), translation.clone());
@@ -758,8 +758,9 @@ mod tests {
     use crate::bible::{Book, ParsedBible, Verse};
 
     fn bible(name: &str) -> ParsedBible {
-        let verse = |verse, text: &str| Verse { book: 43, chapter: 3, verse, text: format!("{text} ({name})") };
+        let verse = |verse, text: &str| Verse { book: 43, chapter: 3, verse, last: verse, text: format!("{text} ({name})") };
         ParsedBible {
+            copyright: String::new(),
             name: name.into(),
             books: vec![Book { number: 43, name: "John".into() }],
             verses: vec![verse(15, "Whoever believes"), verse(16, "For God so loved"), verse(17, "Not to condemn")],
@@ -1295,5 +1296,64 @@ mod tests {
         assert_eq!(file_name(" Sunday 12/13: AM ", "2026-12-13"), "Sunday 12-13- AM 2026-12-13.wbservice");
         assert!(is_package(Path::new("/x/Sunday.WBSERVICE")) && !is_package(Path::new("/x/Sunday.zip")));
         assert!(is_iso_date("2026-12-13") && !is_iso_date("2026-12-1x") && !is_iso_date("13.12.2026"));
+    }
+
+    /// The files `scripts/starter.py` builds in `assets/starter/`.
+    #[test]
+    fn the_starter_pack_is_sound() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/starter");
+        let mut xml = vec![];
+        flate2::read::GzDecoder::new(File::open(dir.join("kjv.xml.gz")).unwrap()).read_to_end(&mut xml).unwrap();
+        let kjv = crate::bible::parse_bible(&xml, "").unwrap();
+        assert_eq!((kjv.name.as_str(), kjv.books.len(), kjv.verses.len()), ("King James Version", 66, 31_102));
+        let names: Vec<&str> = kjv.books.iter().map(|b| b.name.as_str()).collect();
+        assert_eq!(names, crate::bible::STANDARD_BOOKS);
+        let text = |book, chapter, verse| {
+            kjv.verses.iter().find(|v| (v.book, v.chapter, v.verse) == (book, chapter, verse)).unwrap().text.as_str()
+        };
+        // No psalm title, no paragraph mark; a word in italics is in its place.
+        assert_eq!(text(19, 23, 1), "The LORD is my shepherd; I shall not want.");
+        assert!(text(1, 1, 2).ends_with("and darkness was upon the face of the deep. And the Spirit of God moved upon the face of the waters."));
+        assert!(!kjv.verses.iter().any(|v| v.text.contains(['¶', '[', '<', '\u{fffd}'])));
+
+        let package = read(&dir.join("sample.wbservice")).unwrap();
+        let db = Db::open_in_memory().unwrap();
+        let bible = db.import_bible(&kjv).unwrap();
+        let (id, summary) = import(&db, &package, package.name()).unwrap();
+        let songs = db.search_songs("").unwrap();
+        assert_eq!(summary, Summary { songs_added: 17, ..Summary::default() });
+        assert_eq!(songs.len(), 17);
+        for song in &songs {
+            assert!(!song.author.is_empty() && song.notes.contains("Link: https://"), "{}", song.title);
+            assert_eq!((song.copyright.as_str(), song.tags.as_str()), ("Public domain", "Sample"), "{}", song.title);
+            assert_eq!(crate::song::arrangement_problems(&song.lyrics, &song.arrangement), [""; 0], "{}", song.title);
+            let slides = crate::song::parse_slides(&song.lyrics, &song.arrangement, 0);
+            assert!(!slides.is_empty() && slides.iter().all(|s| !s.label.is_empty() && s.text.lines().count() <= 4), "{}", song.title);
+        }
+        // An edited hymn needs the script run again.
+        let mut sources = 0;
+        for file in std::fs::read_dir(dir.join("hymns")).unwrap() {
+            let source = std::fs::read_to_string(file.unwrap().path()).unwrap();
+            let (head, lyrics) = source.split_once("\n\n").unwrap();
+            assert!(songs.iter().any(|s| head.starts_with(&format!("Title: {}\n", s.title)) && s.lyrics == lyrics.trim()), "{head}");
+            sources += 1;
+        }
+        assert_eq!(sources, 17);
+
+        let items = db.service_items(id).unwrap();
+        assert_eq!(items.len(), 7);
+        let item_songs: Vec<Song> = items
+            .iter()
+            .filter_map(|i| if let Item::Song { song_id, .. } = i.item { db.song(song_id).unwrap() } else { None })
+            .collect();
+        assert_eq!(item_songs.iter().map(|s| s.title.as_str()).collect::<Vec<_>>(), ["Holy, Holy, Holy", "Amazing Grace"]);
+        let short = item_songs[1].named_arrangement("short").unwrap();
+        let slides = crate::song::parse_slides(&item_songs[1].lyrics, short, 0);
+        assert_eq!(slides.len(), 3);
+        assert_eq!(slides[0].text.lines().next(), Some("Amazing grace! how sweet the sound,"));
+        assert!(slides[0].chords.starts_with("A[G]mazing"));
+        let Item::Passage { bible_id, book, chapter, verse_start, verse_end, .. } = items[5].item else { panic!("{:?}", items[5]) };
+        assert_eq!((bible_id, book, chapter, verse_start, verse_end), (bible, 43, 3, Some(16), Some(17)));
+        assert_eq!(package.content.passages[0].verses, [(16, text(43, 3, 16).into()), (17, text(43, 3, 17).into())]);
     }
 }

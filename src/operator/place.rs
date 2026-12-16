@@ -177,7 +177,7 @@ impl Operator {
         let Some(entry) = self.service.iter().find(|e| Some(e.id) == self.live_item) else { return };
         // A song sung again starts at its top.
         let (item, song) = (entry.id, matches!(entry.item, Item::Song { .. }));
-        let Some(service) = self.service_id.filter(|_| self.output_open(cx)) else { return };
+        let Some(service) = self.service_id.filter(|_| self.output_in_use(cx)) else { return };
         if !song {
             self.places.shown.insert(item, ix);
         }

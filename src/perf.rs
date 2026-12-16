@@ -558,6 +558,11 @@ fn perf_migrate() {
         import_bible_before_v2(&db, &ParsedBible { name: format!("Bible {n}"), ..BIBLE.clone() });
         if n == 3 {
             size("library_bytes_v1_3000_3_bibles", library_bytes(&db, &dir.0));
+            // What the copy made first (`backup::open_library`) adds to that one start.
+            let due = dir.0.join("due").join("library.db");
+            copy(&due);
+            let zip = bench("library_copy_before_update_3000_3_bibles", "ms", || crate::backup::before_update(&due).unwrap());
+            size("library_copy_before_update_bytes", std::fs::metadata(zip.expect("an update is due")).unwrap().len());
             copy(&dir.0.join("three").join("library.db"));
             let three = Db::open(&dir.0.join("three").join("library.db")).unwrap();
             size("library_bytes_3000_3_bibles", library_bytes(&three, &dir.0));
@@ -980,7 +985,7 @@ fn search_verses_before_v2(db: &Db, bible: i64, query: &str, limit: usize) -> Ve
         .unwrap();
     let limit = i64::try_from(limit).unwrap_or(i64::MAX);
     let rows = stmt.query_map(rusqlite::params![words, bible, phrase, limit], |r| {
-        Ok(bible::Verse { book: r.get(0)?, chapter: r.get(1)?, verse: r.get(2)?, text: r.get(3)? })
+        Ok(bible::Verse { book: r.get(0)?, chapter: r.get(1)?, verse: r.get(2)?, last: r.get(2)?, text: r.get(3)? })
     });
     rows.unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap()
 }

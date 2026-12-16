@@ -125,7 +125,7 @@ impl Operator {
                         .into_iter()
                         .map(|v| {
                             let book = self.books.iter().find(|b| b.number == v.book).map_or("", |b| &b.name);
-                            let label = format!("{book} {}:{}", v.chapter, v.verse);
+                            let label = format!("{book} {}:{}", v.chapter, v.label());
                             let r = Reference { book: v.book, chapter: v.chapter, verse_start: Some(v.verse), verse_end: None };
                             (label.into(), excerpt(&v.text, 70).into(), r)
                         })
