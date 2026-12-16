@@ -790,6 +790,10 @@ the Bible tab's translation and the words heard around it.
 **Load one** with Enter (the selected row, else the newest), a double click, or *Load*. The
 passage loads with the verse cued; nothing reaches the screen until you press *Next*.
 
+**Verses without the book.** After a reference, "verse 30", "verses 8 to 10", "chapter 5 verse 3"
+and "the next verse" are listed in full, in the same book (in English). Before any reference is
+heard, they go on from the passage you have loaded.
+
 The same reference heard again within two minutes stays one row. *Clear queue* empties the list.
 
 #### Microphone, language and privacy

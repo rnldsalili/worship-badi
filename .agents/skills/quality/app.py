@@ -1228,6 +1228,13 @@ def s_listener(t: Run) -> None:
     t.do('action/operator::ShowListener', tab='listen')
     t.do('key/enter', item_title='Psalms 23', cue_ix=1, live_ix=None, text='')
     t.do('next', caption='Psalms 23:2 (QAV)')
+    # "Verse 17" follows the last reference heard, "next verse" only to a verse that is there.
+    text = 'Turn with me to John three sixteen please and Psalm 23 verse 2 says. Back to John 3 16 and verse 17 says'
+    t.do(f'hear/{text}', heard=['John 3:17', 'Psalms 23:2', 'John 3:16'], caption='Psalms 23:2 (QAV)')
+    t.do(f'hear/{text} so, and the next verse says', heard=['John 3:17', 'Psalms 23:2', 'John 3:16'])
+    # With none heard, the loaded passage is the start.
+    t.start('bible')
+    t.do('bible/jn 3:16', 'hear/and the next verse says', heard=['John 3:17'], item_title='John 3', cue_ix=0, live_ix=None)
 
 
 def s_bilingual_song(t: Run) -> None:

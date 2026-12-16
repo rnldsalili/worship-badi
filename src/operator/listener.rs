@@ -198,6 +198,7 @@ impl Operator {
         l.ticker = None;
         l.previous.clear();
         l.current.clear();
+        l.transcript = Transcript::default();
         (l.started, l.heard) = (None, None);
         // No words without listening: captions go too (an error stops them even while locked).
         if self.layers(cx).captions.is_some() {
@@ -311,6 +312,14 @@ impl Operator {
         self.detect();
     }
 
+    /// The verses of the live slide, else of the cued one, when a Bible passage is loaded.
+    fn loaded_verses(&self) -> Option<Reference> {
+        let ch = self.chapter.as_ref()?;
+        let range = self.slides.get(self.live_ix.or(self.cue)?)?.verses.clone()?;
+        let (first, last) = (ch.verses.get(range.start)?.verse, ch.verses.get(range.end.checked_sub(1)?)?.verse);
+        Some(Reference { book: ch.book, chapter: ch.chapter, verse_start: Some(first), verse_end: Some(last) })
+    }
+
     /// Queues the references in the rolling transcript. One still being said at the end of a
     /// request queues when the next request adds a word: listening goes on.
     fn detect(&mut self) {
@@ -318,14 +327,17 @@ impl Operator {
         if self.listener.names.as_ref().is_none_or(|(id, _)| *id != bible) {
             self.listener.names = Some((bible, BookNames::new(&self.books)));
         }
+        let loaded = self.loaded_verses();
+        let db = &self.db;
+        let last_verse = |book, chapter| db.last_verse(bible?, book, chapter).ok().flatten();
         let Listener { names: Some((_, names)), queue, previous, current, transcript, .. } = &mut self.listener else {
             return;
         };
-        let (text, hits) = transcript.detect(previous, current, names);
+        let hits = transcript.detect(previous, current, loaded, names, &last_verse);
         let now = Instant::now();
         for hit in hits {
             if queue.is_new(&hit.reference, now) {
-                queue.push(hit.reference, listener::snippet(&text, hit.span), time_of_day(crate::platform::now()), now);
+                queue.push(hit.reference, listener::snippet(&transcript.text, hit.span), time_of_day(crate::platform::now()), now);
             }
         }
     }

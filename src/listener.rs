@@ -231,13 +231,86 @@ fn numbers(t: &[Token], at: usize, book: u32) -> Option<(Reference, usize)> {
         }
     }
     let mut verse_end = None;
-    if let Some(start) = verse
-        && word(t, i).is_some_and(|w| RANGE_LINKS.contains(&w))
-        && let Some((end, next)) = number(t, i + 1).filter(|(end, _)| (start + 1..=MAX_VERSE).contains(end))
-    {
-        (verse_end, i) = (Some(end), next);
+    if let Some(start) = verse {
+        (verse_end, i) = range_end(t, i, start);
     }
     Some((Reference { book, chapter, verse_start: verse, verse_end }, i))
+}
+
+/// The last verse of a range from `start`, when `t[i..]` goes on "to 10", and the index after it; else None and `i`.
+fn range_end(t: &[Token], i: usize, start: u32) -> (Option<u32>, usize) {
+    let end = word(t, i).filter(|w| RANGE_LINKS.contains(w)).and_then(|_| number(t, i + 1));
+    match end.filter(|(end, _)| (start + 1..=MAX_VERSE).contains(end)) {
+        Some((end, next)) => (Some(end), next),
+        None => (None, i),
+    }
+}
+
+/// What words without a book name say about the passage in hand.
+enum Relative {
+    /// "verse 8", "chapter 5 verse 3", "next verse".
+    Verses(Reference),
+    /// "chapter 5" alone: the verses named after it are in that chapter.
+    Chapter(Reference),
+    /// A verse of something else, or of a book still to be named ("verse two of the hymn", "verse 28 of Romans 8").
+    Other,
+}
+
+/// Words before "verse 2" that make the number count something else: "in this verse two things stand out".
+const DETERMINERS: &[&str] = &["a", "another", "any", "each", "every", "first", "last", "same", "that", "the", "this"];
+
+/// What `t[i..]` says about `from`, the last reference heard, and the index after it.
+fn relative(t: &[Token], i: usize, from: &Reference, names: &BookNames) -> Option<(Relative, usize)> {
+    let verses = |chapter, (start, end): (u32, Option<u32>)| {
+        Reference { book: from.book, chapter, verse_start: Some(start), verse_end: end }
+    };
+    let (found, end) = match word_or_first(t, i)? {
+        "next" if word(t, i + 1) == Some("verse") => {
+            let next = from.verse_end.or(from.verse_start)?.checked_add(1)?;
+            (verses(from.chapter, (next, None)), i + 2)
+        }
+        "chapter" => {
+            let (chapter, after) = number(t, i + 1)?;
+            let verse = after + usize::from(matches!(word(t, after), Some("and" | "in")));
+            match verse_numbers(t, verse) {
+                Some((numbers, end)) => (verses(chapter, numbers), end),
+                None => return Some((Relative::Chapter(Reference { book: from.book, chapter, verse_start: None, verse_end: None }), after)),
+            }
+        }
+        "verse" | "verses" if i == 0 || !DETERMINERS.contains(&t[i - 1].word.as_str()) => {
+            // "verse 1 John 4:8": the number is the book's.
+            if names.at(t, i + 1).any(|(book, after)| numbers(t, after, book).is_some()) {
+                return None;
+            }
+            let (numbers, end) = verse_numbers(t, i)?;
+            (verses(from.chapter, numbers), end)
+        }
+        _ => return None,
+    };
+    if word(t, end) != Some("of") {
+        return Some((Relative::Verses(found), end));
+    }
+    // "verse 8 of chapter 5", "of this chapter", "of our text"; anything else has verses of its own.
+    if word(t, end + 1) == Some("chapter")
+        && let Some((chapter, after)) = number(t, end + 2)
+    {
+        return Some((Relative::Verses(Reference { chapter, ..found }), after));
+    }
+    let here = (2..=4).any(|k| matches!(word(t, end + k), Some("chapter" | "passage" | "text")));
+    Some((if here { Relative::Verses(found) } else { Relative::Other }, end))
+}
+
+/// The word at `i`, which may start a sentence.
+fn word_or_first(t: &[Token], i: usize) -> Option<&str> {
+    t.get(i).map(|t| t.word.as_str())
+}
+
+/// "verse 8", "verses 8 to 10" at `t[i..]`: the first verse, the last, and the index after them.
+fn verse_numbers(t: &[Token], i: usize) -> Option<((u32, Option<u32>), usize)> {
+    word_or_first(t, i).filter(|w| matches!(*w, "verse" | "verses"))?;
+    let (start, after) = number(t, i + 1).filter(|(v, _)| (1..=MAX_VERSE).contains(v))?;
+    let (end, after) = range_end(t, after, start);
+    Some(((start, end), after))
 }
 
 /// A reference found in a transcript, with the bytes it spans.
@@ -256,25 +329,56 @@ const STOPS: [char; 4] = ['.', '?', '!', ';'];
 /// speaker may still be saying its verse ("John three…" becoming "John three sixteen").
 #[cfg(test)]
 pub fn detect(text: &str, names: &BookNames) -> Vec<Hit> {
-    detect_in(text, &tokens(text), names)
+    let t = tokens(text);
+    detect_in(text, &t, t.len(), names, &mut None, None, &|_, _| None)
 }
 
-/// `detect` of `text` split into `t`.
-fn detect_in(text: &str, t: &[Token], names: &BookNames) -> Vec<Hit> {
+/// The last verse of a book's chapter (book, chapter) in the Bible in use; None where it has no such chapter.
+pub type LastVerse<'a> = &'a dyn Fn(u32, u32) -> Option<u32>;
+
+/// `detect` of `text` split into `t`. `from` is the reference heard before `text`, which "verse 8", "chapter 5 verse
+/// 3" and "next verse" go on from, left to right; it is left at the last one in `text`. With none heard they go on
+/// from `loaded`, the passage loaded once so many tokens had been heard. They count only when `last_verse` has the
+/// verse. English only, like the number words. References that start at token `until` or later are left out.
+fn detect_in(
+    text: &str,
+    t: &[Token],
+    until: usize,
+    names: &BookNames,
+    from: &mut Option<Reference>,
+    loaded: Option<&(usize, Reference)>,
+    last_verse: LastVerse,
+) -> Vec<Hit> {
     let mut hits = Vec::new();
     let mut i = 0;
-    while i < t.len() {
-        match names.at(t, i).find_map(|(book, after)| numbers(t, after, book)) {
-            Some((reference, end)) => {
-                let ended = text[t[end - 1].span.end..].contains(STOPS);
-                let growing = !ended && t[end..].iter().all(|t| LINKS.contains(&t.word.as_str()));
-                if !growing {
-                    hits.push(Hit { reference, span: t[i].span.start..t[end - 1].span.end });
+    while i < until {
+        let named = names.at(t, i).find_map(|(book, after)| numbers(t, after, book));
+        let (reference, end) = match named {
+            Some(found) => found,
+            None => match from.as_ref().or(loaded.filter(|l| i >= l.0).map(|l| &l.1)).and_then(|f| relative(t, i, f, names)) {
+                Some((Relative::Verses(r), end)) if last_verse(r.book, r.chapter) >= r.verse_start => (r, end),
+                Some((Relative::Chapter(r), end)) if last_verse(r.book, r.chapter).is_some() => {
+                    *from = Some(r);
+                    i = end;
+                    continue;
                 }
-                i = end;
-            }
-            None => i += 1,
+                Some((_, end)) => {
+                    i = end;
+                    continue;
+                }
+                None => {
+                    i += 1;
+                    continue;
+                }
+            },
+        };
+        let ended = text[t[end - 1].span.end..].contains(STOPS);
+        let growing = !ended && t[end..].iter().all(|t| LINKS.contains(&t.word.as_str()));
+        if !growing {
+            *from = Some(reference.clone());
+            hits.push(Hit { reference, span: t[i].span.start..t[end - 1].span.end });
         }
+        i = end;
     }
     hits
 }
@@ -283,28 +387,53 @@ fn detect_in(text: &str, t: &[Token], names: &BookNames) -> Vec<Hit> {
 /// with `previous` split into tokens once: each word heard splits only `current` again.
 #[derive(Default)]
 pub struct Transcript {
+    /// `previous` and `current` as last read.
+    pub text: String,
     previous: String,
     tokens: Vec<Token>,
     /// Tokens of `previous`, and whether a sentence ended after its last.
     kept: usize,
     stop: bool,
+    /// The reference heard last before `text`: every reading starts from it again, so "next verse" read twice is one verse.
+    before: Option<Reference>,
+    /// The one heard last in it.
+    from: Option<Reference>,
+    /// The loaded passage, and how many tokens had been heard when it was: what "verse 8" goes on from while nothing
+    /// was heard. It stays once something went on from it, so loading that verse doesn't move what was already read.
+    loaded: Option<(usize, Reference)>,
 }
 
 impl Transcript {
-    /// `detect` of `format!("{previous} {current}")`, and that text.
-    pub fn detect(&mut self, previous: &str, current: &str, names: &BookNames) -> (String, Vec<Hit>) {
+    /// The references in `{previous} {current}`, also left in `text`. With none heard, `loaded` is the passage "verse
+    /// 8" goes on from.
+    pub fn detect(
+        &mut self,
+        previous: &str,
+        current: &str,
+        loaded: Option<Reference>,
+        names: &BookNames,
+        last_verse: LastVerse,
+    ) -> Vec<Hit> {
         if self.previous != previous {
+            // `previous` is the end of what was heard until now: go on from the last reference before it.
+            let cut = self.text.rfind(previous.trim_start_matches('…')).unwrap_or(self.text.len());
+            let gone = self.tokens.partition_point(|t| t.span.end <= cut);
+            detect_in(&self.text, &self.tokens, gone, names, &mut self.before, self.loaded.as_ref(), last_verse);
+            self.loaded.iter_mut().for_each(|(at, _)| *at = at.saturating_sub(gone));
             self.previous = previous.to_string();
             self.tokens.clear();
             self.stop = tokenize(previous, 0, false, &mut self.tokens);
             self.kept = self.tokens.len();
         }
+        if self.from.is_none() && self.loaded.as_ref().map(|l| &l.1) != loaded.as_ref() {
+            self.loaded = loaded.map(|r| (self.tokens.len(), r));
+        }
         self.tokens.truncate(self.kept);
         // The space between them separates and carries a sentence end on, as in the joined text.
         tokenize(current, previous.len() + 1, self.stop, &mut self.tokens);
-        let text = format!("{previous} {current}");
-        let hits = detect_in(&text, &self.tokens, names);
-        (text, hits)
+        self.text = format!("{previous} {current}");
+        self.from = self.before.clone();
+        detect_in(&self.text, &self.tokens, self.tokens.len(), names, &mut self.from, self.loaded.as_ref(), last_verse)
     }
 }
 
@@ -468,9 +597,9 @@ mod tests {
         for previous in [previous.as_str(), "", "Turn to John"] {
             for n in 0..=current.len() {
                 let current = current[..n].join(" ");
-                let (text, found) = transcript.detect(previous, &current, &names);
+                let found = transcript.detect(previous, &current, None, &names, &|_, _| None);
                 let joined = format!("{previous} {current}");
-                assert_eq!(text, joined);
+                assert_eq!(transcript.text, joined);
                 assert_eq!(found, detect(&joined, &names), "{previous:?} + {n} words");
                 hits += found.len();
             }
@@ -556,6 +685,96 @@ mod tests {
                     the world. Mark my words, Paul says in Romans 8 28 that all things work together. And in \
                     first Corinthians thirteen four through seven love is patient.";
         assert_eq!(refs(text), [r(43, 3, Some(16), None), r(45, 8, Some(28), None), r(46, 13, Some(4), Some(7))]);
+    }
+
+    /// What each reading of a growing text adds, as the queue has it: `loaded` is the loaded passage at each word.
+    fn follow(requests: &[&str], loaded: impl Fn(&str) -> Option<Reference>) -> Vec<Reference> {
+        let (names, mut transcript, mut previous) = (BookNames::new(&[]), Transcript::default(), String::new());
+        // Chapters of 36 verses, Romans 16 chapters.
+        let last = |book: u32, chapter: u32| (chapter <= CHAPTERS[book as usize - 1]).then_some(36);
+        let mut heard: Vec<Reference> = vec![];
+        for request in requests {
+            let words: Vec<&str> = request.split(' ').collect();
+            for n in 1..=words.len() {
+                let current = words[..n].join(" ");
+                let loaded = loaded(&format!("{previous} {current}"));
+                // Read twice, as a partial result that changes nothing is.
+                for _ in 0..2 {
+                    for hit in transcript.detect(&previous, &current, loaded.clone(), &names, &last) {
+                        if !heard.contains(&hit.reference) {
+                            heard.push(hit.reference);
+                        }
+                    }
+                }
+            }
+            previous = tail(request, 60);
+        }
+        heard
+    }
+
+    #[test]
+    fn verses_without_a_book_follow_the_last_reference() {
+        let heard = |text: &str| follow(&[text], |_| None);
+        let romans = |chapter, start, end| r(45, chapter, Some(start), end);
+        assert_eq!(heard("Romans 8 28 says. Now verse 30 tells us"), [romans(8, 28, None), romans(8, 30, None)]);
+        assert_eq!(heard("Romans 8 28. Verses eight to ten, then"), [romans(8, 28, None), romans(8, 8, Some(10))]);
+        assert_eq!(heard("Romans 8 28 and chapter 5 verse 3 says"), [romans(8, 28, None), romans(5, 3, None)]);
+        // A chapter alone is no entry, but the verses after it are in it.
+        assert_eq!(heard("Romans 8 28. In chapter five, we read, verse three says"), [romans(8, 28, None), romans(5, 3, None)]);
+        assert_eq!(heard("Romans 8. Verse 8 of chapter 5 says"), [r(45, 8, None, None), romans(5, 8, None)]);
+        assert_eq!(heard("Romans 8. Verse 8 of this great chapter says"), [r(45, 8, None, None), romans(8, 8, None)]);
+        // Left to right, each once, however often it is read again.
+        assert_eq!(heard("Romans 8 28 is it. The next verse says so. And the next verse too"), [28, 29, 30].map(|v| romans(8, v, None)));
+        assert_eq!(heard("Romans 8 verses 1 to 4. The next verse says"), [romans(8, 1, Some(4)), romans(8, 5, None)]);
+        // The last reference wins.
+        assert_eq!(heard("Romans 8 28. John 3 16. Verse 17 says"), [romans(8, 28, None), r(43, 3, Some(16), None), r(43, 3, Some(17), None)]);
+    }
+
+    #[test]
+    fn verses_that_are_not_there_or_of_something_else_are_not_queued() {
+        let heard = |text: &str| follow(&[&format!("Romans 8 28. {text}")], |_| None)[1..].to_vec();
+        assert_eq!(heard("verse 37 is not there, and the next verse says"), [r(45, 8, Some(29), None)]);
+        assert_eq!(heard("chapter 17 verse 1 is not there"), []);
+        for text in [
+            "In this verse two things stand out to me", "Let us sing verse two of the hymn together now",
+            "the first verse one more time", "he read verse after verse to them all", "chapter five is long and good",
+            "in the next chapter we see", "Verse by verse. Two of them came home",
+        ] {
+            assert_eq!(heard(text), [], "{text}");
+        }
+        // The book said after the verse is the reference.
+        assert_eq!(heard("Look at verse 8 of John 3 with me now"), [r(43, 3, None, None)]);
+        assert_eq!(heard("Read the verse one John four eight today"), [r(62, 4, Some(8), None)]);
+        // Nothing to follow.
+        assert_eq!(follow(&["verse 8 says, and the next verse too, in chapter 5 verse 3 there"], |_| None), []);
+        // After a whole chapter there is no next verse.
+        assert_eq!(follow(&["Romans 8. The next verse says"], |_| None), [r(45, 8, None, None)]);
+    }
+
+    #[test]
+    fn next_verse_holds_still_across_requests() {
+        let requests = [
+            "Turn to Romans 8 28 with me. The next verse says whom he did foreknow he also did predestinate",
+            "to be conformed to the image of his Son. And the next verse says moreover whom he did predestinate them",
+            "he also called and verse 35 asks who shall separate us from the love of Christ",
+            "",
+            "the next verse says for thy sake we are killed all the day long",
+        ];
+        assert_eq!(follow(&requests, |_| None), [28, 29, 30, 35, 36].map(|v| r(45, 8, Some(v), None)));
+    }
+
+    #[test]
+    fn with_nothing_heard_the_loaded_passage_is_the_start() {
+        let romans = |verse| r(45, 8, Some(verse), None);
+        assert_eq!(follow(&["as verse 30 says to us"], |_| Some(romans(28))), [romans(30)]);
+        // The operator loads what was queued: the words already read don't go on from that.
+        let loads = |heard: &str| Some(if heard.contains("whom") { romans(29) } else { romans(28) });
+        assert_eq!(follow(&["and the next verse says whom he did foreknow", "and the next verse too"], loads), [romans(29), romans(30)]);
+        // A passage loaded after the words were said is not what they meant.
+        let later = |heard: &str| heard.contains("evening").then(|| romans(28));
+        assert_eq!(follow(&["so verse 8 told us this evening and verse 9 as well"], later), [romans(9)]);
+        // What is heard goes before what is loaded.
+        assert_eq!(follow(&["John 3 16 and then verse 17 says"], |_| Some(romans(28))), [r(43, 3, Some(16), None), r(43, 3, Some(17), None)]);
     }
 
     #[test]

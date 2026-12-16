@@ -1195,6 +1195,13 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The number of a chapter's last verse; None where the Bible has no such chapter.
+    pub fn last_verse(&self, bible: i64, book: u32, chapter: u32) -> Result<Option<u32>> {
+        let mut stmt =
+            self.conn.prepare_cached("SELECT MAX(verse) FROM verses WHERE bible_id = ?1 AND book = ?2 AND chapter = ?3")?;
+        Ok(stmt.query_row(params![bible, book, chapter], |r| r.get(0))?)
+    }
+
     /// Verses with every word of `query` as a word prefix (case and accents ignored): those with
     /// the exact phrase first, then in Bible order.
     pub fn search_verses(&self, bible: i64, query: &str, limit: usize) -> Result<Vec<Verse>> {
@@ -1824,6 +1831,7 @@ mod tests {
         assert_eq!(db.chapter_count(kjv, 1)?, 3);
         assert_eq!(db.chapter_count(kjv, 40)?, 0);
         assert_eq!(db.chapter_counts(kjv)?, [(1, 3), (2, 3)].into());
+        assert_eq!((db.last_verse(kjv, 2, 3)?, db.last_verse(kjv, 2, 9)?), (Some(4), None));
         let vs = db.verses(kjv, 2, 3)?;
         assert_eq!(vs.iter().map(|v| v.verse).collect::<Vec<_>>(), [1, 2, 3, 4]);
         assert_eq!(vs[0], Verse { book: 2, chapter: 3, verse: 1, text: "new 2:3:1".into() });
