@@ -32,6 +32,7 @@
 //! | `slow_search/<ms>` | From now on a song search running off the main thread lands its answer no sooner than that after it starts (0: off), so a step can act while one is still running. At most 60000 |
 //! | `delete_song/<title>` | A song row's *Delete…* for the listed song of exactly that title: opens the question, which `key/enter` answers |
 //! | `restore_song/<title>` | *Restore* in Settings → Library → Recently deleted, or *Undo* on a deletion's notice, for the song of that title deleted last |
+//! | `song_themes/<theme>` | A song row's *Theme for all … listed songs* with the theme of that name (nothing after the `/`: the default song theme): opens the question, which `key/enter` answers |
 //!
 //! `quit` and the commands with a `/` in this table exist only here: a `worshipbadi://` link can't
 //! reach them, since any web page can open one. An empty line does nothing. A line that is none of
@@ -236,6 +237,7 @@ enum Command {
     SlowSearch(Duration),
     DeleteSong(String),
     RestoreSong(String),
+    SongThemes(String),
 }
 
 /// Reads a line; `os` says what `secondary-` is. The names here are tried first and never reach the URL
@@ -263,6 +265,7 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
         "slow_search" => Command::SlowSearch(Duration::from_millis(arg.trim().parse().ok().filter(|ms| *ms <= 60_000)?)),
         "delete_song" => Command::DeleteSong(given(arg.trim())?),
         "restore_song" => Command::RestoreSong(given(arg.trim())?),
+        "song_themes" => Command::SongThemes(arg.trim().to_string()),
         _ => Command::Url(parse_command_url(&format!("worshipbadi://{line}"))?),
     })
 }
@@ -330,6 +333,9 @@ impl Channel {
             Command::SlowSearch(time) => cx.update(|cx| self.operate(cx, |operator, _, _| operator.qa_slow_search = time)),
             Command::DeleteSong(title) => {
                 cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_delete_song(&title, window, cx)))
+            }
+            Command::SongThemes(name) => {
+                cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_song_themes(&name, window, cx)))
             }
             Command::RestoreSong(title) => cx.update(|cx| {
                 let deleted = cx.global::<crate::library::Library>().db.deleted_songs().unwrap_or_default();
@@ -678,7 +684,7 @@ mod tests {
     fn no_link_reaches_a_qa_command() {
         // An absolute path of this system, the only kind `import/` takes: `/tmp/x` is not one on Windows.
         let import = format!("import/{}", std::env::temp_dir().join("x").display());
-        for line in ["quit", "key/escape", "type/a", "action/app::Quit", &import, "window/operator", "quiet/100", "slow_search/100", "delete_song/x", "restore_song/x"] {
+        for line in ["quit", "key/escape", "type/a", "action/app::Quit", &import, "window/operator", "quiet/100", "slow_search/100", "delete_song/x", "restore_song/x", "song_themes/x"] {
             assert!(!matches!(parse(line), None | Some(Command::Url(_))), "{line}");
             assert_eq!(parse_command_url(&format!("worshipbadi://{line}")), None, "{line}");
         }

@@ -64,6 +64,7 @@ Lyrics → slides, chords, the song editor and search, the copyright footer, and
 - The list shows each song's key and *Shown <date>* (`last_shown`, from song usage; a day's first use sets that one song's label, [usage](#song-usage)). Tag chips above it (`song_tags`, case-insensitive) filter the answer (`show_songs`): a song must have every chosen tag; a chosen tag that disappears stops filtering. A keystroke or a tag chip runs only the search; `reload_songs` (tags and *Shown* dates too) is for changed songs.
 - Right-click a song row for *Add to service* (added without loading it, [services](services.md#adding-items)), *Edit* and *Delete…* (the editor's confirmation; it clears the loaded song and closes the editor only when they are that song; *Undo* or Settings restores it for 30 days, [below](#recently-deleted-songs)).
 - A song's theme is `theme_id` (None = the default song theme); see [themes](themes.md).
+- *Theme for all N listed songs* in the same menu (from two songs on, `listed_theme_menu`) gives the songs listed when the menu opened one theme, after a question. It and the header's theme menu write the theme alone (`set_song_themes` in the operator and `Db`). **Trap:** never `save_song` the loaded `Song` for such a change: it is a copy in memory and would put old words back over a song changed elsewhere. An open editor on one of the songs follows, unless another theme was picked in it.
 
 ## Recently deleted songs
 

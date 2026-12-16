@@ -597,13 +597,8 @@ impl Operator {
     fn choose_theme(&mut self, id: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
         if self.item_theme_chosen() {
             self.choose_song_item_theme(id, window, cx);
-        } else if let Some(song) = self.song.clone() {
-            let song = Song { theme_id: id, ..song };
-            if self.report(self.db.save_song(&song), window, cx).is_some() {
-                self.song = Some(song);
-                self.reload_songs(cx);
-                self.restyle(cx);
-            }
+        } else if let Some(song) = &self.song {
+            self.set_song_themes(&[song.id], id, window, cx);
         } else if self.custom.is_some() {
             self.choose_item_theme(id, window, cx);
         } else if let Some(id) = id {

@@ -205,6 +205,9 @@ Type in the search box, move with ↑/↓ and press Enter to cue a song.
 - Click a tag above the list to see only songs with it. Click it again to clear it.
 - Right-click a song to add it to the service, edit it or delete it. *Undo* brings a deleted song
   back, and so does [Recently deleted](#recently-deleted) for 30 days.
+- *Theme for all … listed songs* in the same menu gives every song in the list one theme, or the
+  default one. Search or click a tag first to pick which songs. A theme chosen for a song in a
+  service stays.
 
 ### Bible
 

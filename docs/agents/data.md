@@ -7,7 +7,7 @@ Read when: tables, columns, migrations, settings keys, media files, queries, the
 | Concern | Source | Notes |
 |---|---|---|
 | Schema and migrations | `SCHEMA_V1`, `MIGRATIONS` and `Db::init` in [db.rs](../../src/db.rs) | The first release's schema; migrations after it ordered by `PRAGMA user_version` |
-| Songs | `Song`, `search_songs`, `search_song_heads` (what a list row shows), `song`, `songs` (several by id in one read; `bare_songs` without arrangements), `save_song`, `delete_song`, `deleted_songs`, `restore_song`, `song_tags`, `last_shown` | Named arrangements in `song_arrangements`; `songs.translation` ([bilingual](../features/bilingual.md)); detail: [songs](../features/songs.md) |
+| Songs | `Song`, `search_songs`, `search_song_heads` (what a list row shows), `song`, `songs` (several by id in one read; `bare_songs` without arrangements), `save_song`, `delete_song`, `deleted_songs`, `restore_song`, `set_song_themes`, `song_tags`, `last_shown` | Named arrangements in `song_arrangements`; `songs.translation` ([bilingual](../features/bilingual.md)); detail: [songs](../features/songs.md) |
 | Bibles | `import_bible`, `books`, `chapter_counts`, `verses`, `search_verses` | Detail: [bible](../features/bible.md) |
 | Themes and media | `themes`, `save_theme`, `delete_theme`, free fn `import_media` | Detail: [themes](../features/themes.md) |
 | Media bin | `Media`, `media`, `add_media`, `rename_media`, `delete_media`; table `media` | Detail: [media](../features/media.md) |

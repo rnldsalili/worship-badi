@@ -1264,6 +1264,21 @@ def s_deleted_song(t: Run) -> None:
     t.do('restore_song/Bilingual Hymn', allow_bad=True, bad=1, songs=5)
 
 
+def s_song_themes(t: Run) -> None:
+    """One theme for every listed song: asked first, the live song changes look at once and not its words or place,
+    songs the search leaves out keep theirs."""
+    t.start('songs')
+    t.do('song/Amazing Grace', 'next', 'next', songs=3, live_ix=1, theme_name='Default')
+    t.do('song_themes/Light', 'key/escape', theme_name='Default')
+    t.do('song_themes/Light', 'key/enter', theme_name='Light', live_ix=1, text=VERSE[1])
+    # Only the two songs of this search: Lantern Road keeps Light.
+    t.do('key/secondary-f', 'type/al', wait={'songs': 2})
+    listed = t.do('song_themes/', 'key/enter', theme_name='Default', live_ix=1, text=VERSE[1])
+    t.check(listed['songs'] == 2, 'the search changed')
+    t.do('song/Lantern Road', 'next', theme_name='Light')
+    t.do('song/Doxology', 'next', theme_name='Default')
+
+
 def s_media_image(t: Run) -> None:
     """A picture of the media bin, as a service item, goes to the output as media, not text."""
     app = t.start('service')
@@ -1914,7 +1929,7 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_deleted_song, s_media_image,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_deleted_song, s_song_themes, s_media_image,
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,

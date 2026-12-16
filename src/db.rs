@@ -1006,6 +1006,16 @@ impl Db {
         Ok(id)
     }
 
+    /// Gives songs `ids` the theme `theme` (None = the default song theme) and changes nothing else of them.
+    pub fn set_song_themes(&self, ids: &[i64], theme: Option<i64>) -> Result<()> {
+        let sql = "UPDATE songs SET theme_id = ?1 WHERE id IN (SELECT value FROM json_each(?2))";
+        if self.conn.execute(sql, params![theme, serde_json::to_string(ids)?])? == 0 {
+            bail!("song not found");
+        }
+        self.wrote_songs();
+        Ok(())
+    }
+
     /// Moves song `id` to `deleted_songs`, where `restore_song` finds it for 30 days (`purge_deleted_songs`).
     pub fn delete_song(&self, id: i64) -> Result<()> {
         // Read before the savepoint, which then writes first: see `write_tx` for what a read before a write meets.
@@ -2082,6 +2092,24 @@ mod tests {
             let next = Db::open(&path)?.save_song(&song("New", "new words"))?;
             assert_eq!(next, item.max(used).unwrap_or(1) + 1);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn setting_songs_themes_changes_nothing_else() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let words = Song { arrangements: vec![("Short".into(), "V1".into())], ..song("A", "first words") };
+        let a = Song { id: db.save_song(&words)?, ..words };
+        let [b, c] = ["B", "C"].map(|title| db.save_song(&song(title, "words")).unwrap());
+        let writes = db.song_writes();
+        db.set_song_themes(&[a.id, b, 999], Some(2))?;
+        assert!(db.song_writes() > writes);
+        assert_eq!(db.song(a.id)?, Some(Song { theme_id: Some(2), ..a.clone() }));
+        let themes = |ids: [i64; 3]| ids.map(|id| db.song(id).unwrap().unwrap().theme_id);
+        assert_eq!(themes([a.id, b, c]), [Some(2), Some(2), None]);
+        db.set_song_themes(&[a.id], None)?;
+        assert_eq!(themes([a.id, b, c]), [None, Some(2), None]);
+        assert!(db.set_song_themes(&[999], None).is_err());
         Ok(())
     }
 
