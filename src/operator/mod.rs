@@ -10,6 +10,7 @@ mod output_window;
 mod packages;
 mod palette;
 mod place;
+mod practice;
 mod print;
 mod readiness;
 mod remote;
@@ -50,7 +51,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use place::{Built, Loaded};
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -223,8 +224,11 @@ pub struct Operator {
     service_resume: Option<i64>,
     /// Service item in the slide pane; None when it came from Songs or Bible.
     loaded_item: Option<i64>,
-    /// Service item whose slide went to the output last.
+    /// Service item whose slide went to the output last. Like `loaded_item`, it stays when the item is removed or
+    /// another service opens: an id is never another item's (`db::NEXT_ITEM_ID`), and Undo gives it back.
     live_item: Option<i64>,
+    /// The items taken out of the open service since it was opened.
+    removed: HashSet<i64>,
     /// New choices for the item on screen (a song's lines per slide, a countdown's length) wait for the next slide:
     /// until then a restyle changes only the look of what is up.
     live_waits: bool,
@@ -239,10 +243,7 @@ pub struct Operator {
     /// and lines per slide, while `song` stays the song as saved. None for a song from Songs.
     song_item: Option<Item>,
     item_editor: Option<service::ItemEditor>,
-    /// When the loaded countdown reaches 0:00, from the first time it is shown.
-    countdown_end: Option<Instant>,
-    /// The same for each countdown in a service, by item id, for the session: loading it again
-    /// resumes it.
+    /// When each countdown shown reaches 0:00, by service item id, for the session: loading it again resumes it.
     countdowns: HashMap<i64, Instant>,
     /// Rewrites a live countdown's digits every second.
     ticker: Option<Task<()>>,
@@ -277,6 +278,8 @@ pub struct Operator {
     quit_asked: Rc<Cell<bool>>,
     /// Output lock (⌘L): nothing but Black changes what the audience sees. Not saved.
     output_locked: bool,
+    /// Practice mode, while on: no output opens and nothing shown counts ([practice]). Not saved.
+    practice: Option<practice::Practice>,
     /// Hides the audience message after its auto-hide minutes.
     message_hide: Option<Task<()>>,
     /// Sermon Listener (⌘⇧L): the speech session and the queue of heard references. Not saved.
@@ -445,13 +448,13 @@ impl Operator {
             service_resume: None,
             loaded_item: None,
             live_item: None,
+            removed: HashSet::new(),
             live_waits: false,
             loaded_at: None,
             next_slide: RefCell::default(),
             custom: None,
             song_item: None,
             item_editor: None,
-            countdown_end: None,
             countdowns: HashMap::new(),
             ticker: None,
             item_title: "".into(),
@@ -473,6 +476,7 @@ impl Operator {
             over: None,
             quit_asked: Rc::default(),
             output_locked: false,
+            practice: None,
             message_hide: None,
             listener: Default::default(),
             bin: media::Bin::new(window, cx),
@@ -563,7 +567,6 @@ impl Operator {
         self.live_ix = None;
         self.cue = None;
         self.loaded_item = None;
-        self.countdown_end = None;
         self.scroll_target = None;
         self.slide_rows.scroll_to(ListOffset::default());
         self.grid_scroll.0.borrow().base_handle.set_offset(point(px(0.), px(0.)));
@@ -772,7 +775,14 @@ impl Operator {
         match step_target(delta, self.cue, self.live_ix, self.cleared, following, on_air) {
             Step::Following(ix) => self.load_behind_editor(ix, window, cx),
             Step::Back => self.back_on_air(cx),
-            Step::Show(ix) => self.show(ix.min(self.slides.len().saturating_sub(1)), cx),
+            Step::Show(ix) => {
+                let ix = ix.min(self.slides.len().saturating_sub(1));
+                // Nowhere further to go: the slide on screen stays, so a video in it plays on.
+                let up = self.live_ix == Some(ix) && self.cue.is_none() && !self.cleared && !self.live_waits;
+                if !up || self.over.is_some() {
+                    self.show(ix, cx);
+                }
+            }
         }
     }
 
@@ -824,6 +834,11 @@ impl Operator {
         let beneath = self.leave_override(cx);
         match self.live_ix {
             Some(ix) if self.cleared && beneath.is_none() => self.show(ix, cx),
+            // Another item is loaded since: the words back are those of the one on air.
+            None if self.cleared && beneath.is_none() && self.places.on_air.is_some() => {
+                self.back_on_air(cx);
+                self.show(self.live_ix.unwrap_or(0), cx);
+            }
             _ => {
                 self.cleared = true;
                 // The background stays up behind the cleared text.
@@ -969,7 +984,10 @@ impl Operator {
             .when(!short_3, |b| b.child(steady_label(output_label.clone(), [show, hide])))
             .accessibility_label(output_label)
             .when(!shown, |b| b.primary())
-            .tooltip(t!("Show or hide the projection window (%{keys})", keys = key_label("secondary-shift-o")))
+            .tooltip(match self.practice {
+                Some(_) => t!("End practice and show the output, empty (%{keys})", keys = key_label("secondary-shift-o")),
+                None => t!("Show or hide the projection window (%{keys})", keys = key_label("secondary-shift-o")),
+            })
             .on_click(cx.listener(|this, _, window, cx| this.toggle_output(&ToggleOutput, window, cx)));
         let display = Button::new("display")
             .small()
@@ -1044,6 +1062,7 @@ impl Operator {
             })
         });
         let badge = status_badge(
+            self.practice.is_some(),
             open,
             waiting,
             self.cleared,
@@ -1144,10 +1163,10 @@ impl Operator {
 
         // A media item shows its own file: options instead of a theme.
         let media_options = self.render_media_options(cx);
-        // A song, passage or media from its tab, or one taken out of the service since (REMOVED).
-        let addable = self.loaded_item.is_none_or(|id| id == service::REMOVED)
+        // A song, passage or media from its tab, or an item that isn't in the open service (any more).
+        let addable = self.ix_of(self.loaded_item).is_none()
             && (self.song.is_some() || self.chapter.is_some() || self.media_loaded());
-        let edit_item = self.loaded_item.filter(|_| self.custom.is_some() && !self.media_loaded());
+        let edit_item = self.loaded_item.filter(|&id| self.custom.is_some() && !self.media_loaded() && self.of_service(id));
         // The header's buttons drop their labels (keeping tooltips) when the pane is too narrow for them and
         // 120 pt of title. Widths as in the toolbar: an icon button 24, a label adds 10 and its text, a caret 18;
         // the media options keep their label. Each child adds a gap of 8.
@@ -1393,6 +1412,15 @@ impl Operator {
             .min_w_0()
             .overflow_hidden()
             .children(header)
+            .children(self.loaded_note().map(|note| {
+                div()
+                    .flex_none()
+                    .px_3()
+                    .py_1p5()
+                    .border_b_1()
+                    .border_color(cx.theme().border)
+                    .child(service::note_line("item-note", note, cx))
+            }))
             .child(body)
             // The hints do nothing until something is loaded. They wrap onto a second line that is cut off, so
             // a narrow pane drops whole hints from the end.
@@ -1757,7 +1785,8 @@ impl Operator {
             div().text_xs().font_semibold().text_color(cx.theme().muted_foreground).child(t!(label))
         };
         let live_red: Hsla = rgb(LIVE_RED).into();
-        let live_border = on_air(open, &live).then_some(live_red);
+        let practice = self.practice.as_ref().map(|_| cx.theme().warning);
+        let live_border = on_air(open, &live).then_some(live_red).or(practice);
         let overlay = if live.black {
             Some(tag(t!("BLACK · . to restore"), cx.theme().secondary, cx.theme().secondary_foreground))
         } else if let Some(tag) = self.override_tag(cx) {
@@ -1776,6 +1805,10 @@ impl Operator {
             .gap_2()
             .p_3()
             .child(match live_border {
+                Some(amber) if practice.is_some() => h_flex()
+                    .gap_1p5()
+                    .child(div().size_2().rounded_full().bg(amber))
+                    .child(heading(tk!("PRACTICE")).text_color(cx.theme().foreground)),
                 Some(red) => h_flex()
                     .gap_1p5()
                     .child(div().size_2().rounded_full().bg(red))
@@ -1791,7 +1824,8 @@ impl Operator {
                     }),
             )
             .children(media_times)
-            .when(!open, |d| {
+            // In practice the strip under the title bar says it.
+            .when(!open && practice.is_none(), |d| {
                 d.child(
                     div()
                         .text_xs()
@@ -1803,7 +1837,10 @@ impl Operator {
                         }),
                 )
             })
-            .child(div().pt_2().child(heading(tk!("NEXT"))))
+            // The note beside it, not under: this column is full in the smallest window.
+            .child(h_flex().pt_2().gap_3().child(heading(tk!("NEXT")).flex_none()).children(
+                self.next_note().map(|note| service::note_line("next-note", note, cx)),
+            ))
             // Dimmed with an overlay: `.opacity()` doesn't fade a video background.
             .child(
                 div()
@@ -1873,6 +1910,7 @@ impl Render for Operator {
             .on_action(cx.listener(Self::last))
             .on_action(cx.listener(Self::toggle_clear))
             .on_action(cx.listener(Self::toggle_output))
+            .on_action(cx.listener(|this, _: &practice::TogglePractice, window, cx| this.toggle_practice(window, cx)))
             .on_action(cx.listener(Self::resume))
             .on_action(cx.listener(|this, _: &ToggleStage, window, cx| this.toggle_stage(window, cx)))
             .on_action(cx.listener(|this, _: &ToggleSermonTimer, _, cx| this.toggle_timer(true, cx)))
@@ -1925,6 +1963,7 @@ impl Render for Operator {
                     .on_close_window(cx.listener(|this, _, window, cx| this.ask_quit(window, cx)))
                     .child(cached_pane(&self.panes.toolbar, window)),
             )
+            .children(self.render_practice(cx))
             .child(
                 h_flex()
                     .flex_1()
@@ -2297,6 +2336,7 @@ fn tag(text: impl Into<SharedString>, bg: Hsla, fg: Hsla) -> Div {
 
 #[allow(clippy::too_many_arguments)]
 fn status_badge(
+    practice: bool,
     open: bool,
     waiting: bool,
     cleared: bool,
@@ -2308,6 +2348,7 @@ fn status_badge(
     cx: &App,
 ) -> impl IntoElement {
     let (color, text): (Hsla, &str) = match (open, black, cleared, empty) {
+        _ if practice => (cx.theme().warning, tk!("Practice")),
         _ if waiting => (cx.theme().warning, tk!("Projector disconnected")),
         (false, ..) => (cx.theme().muted_foreground, tk!("Output hidden")),
         (true, true, ..) => (gpui_kit::black(), tk!("Black")),
@@ -2345,8 +2386,9 @@ fn status_badge(
 }
 
 /// Every text of the status badge, the longest of which sets its slot's width.
-fn status_states() -> [&'static str; 7] {
+fn status_states() -> [&'static str; 8] {
     [
+        tk!("Practice"),
         tk!("Projector disconnected"),
         tk!("Output hidden"),
         tk!("Black"),

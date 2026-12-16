@@ -445,19 +445,26 @@ impl Operator {
         self.outputs.iter().any(|w| w.waiting)
     }
 
+    /// Closes every output's window, one still opening too, and none waits for its display any more.
+    pub(super) fn hide_outputs(&mut self, cx: &mut App) {
+        for i in 0..self.outputs.len() {
+            self.close_output(i, cx);
+            self.outputs[i].waiting = false;
+        }
+    }
+
     /// ⌘⇧O and the toolbar: hides every output while any is open or waiting for its display, else
-    /// shows every enabled one.
+    /// shows every enabled one. In practice it ends practice first, so they open empty, also while locked: that lock
+    /// was practice.
     pub(super) fn toggle_output(&mut self, _: &ToggleOutput, window: &mut Window, cx: &mut Context<Self>) {
+        self.end_practice(window, cx);
         if self.locked_out(window, cx) {
             return;
         }
         let hide = self.output_open(cx) || self.output_waiting();
         self.forget_shown(hide);
         if hide {
-            for i in 0..self.outputs.len() {
-                self.close_output(i, cx);
-                self.outputs[i].waiting = false;
-            }
+            self.hide_outputs(cx);
         } else {
             let enabled: Vec<bool> = self.prefs.read(cx).outputs.iter().map(|o| o.enabled).collect();
             if !enabled.contains(&true) {
@@ -481,8 +488,12 @@ impl Operator {
         cx.notify();
     }
 
-    /// Opens output `i` over its display, or in a capture window. With no display for it, it waits.
+    /// Opens output `i` over its display, or in a capture window. With no display for it, it waits. Never in practice:
+    /// every way to open one comes here.
     fn open_output(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.practice.is_some() {
+            return;
+        }
         let prefs = self.prefs.read(cx);
         let Some(output) = prefs.outputs.get(i).cloned() else { return };
         let looks = prefs.all_looks();

@@ -17,17 +17,11 @@ use std::time::Duration;
 /// A countdown is at most this long, in minutes.
 const MAX_MINUTES: u32 = 999;
 
-/// `loaded_item` / `live_item` of an item taken out of the service. Never a real id (rowids start
-/// at 1), so it can't match an item added later that reuses the old id.
-pub(super) const REMOVED: i64 = 0;
-
-/// A removed service item, where it was, whether it was loaded and live, and the slide it showed last.
+/// A removed service item and where it was.
 pub(super) struct Removed {
     service: i64,
     ix: usize,
     item: ServiceItem,
-    was: (bool, bool),
-    shown: Option<usize>,
 }
 
 /// A removal's Undo: taken by the first press, on the computer or on a phone.
@@ -163,13 +157,10 @@ impl Operator {
         self.services = self.report(self.db.services(), window, cx).unwrap_or_default();
         order_services(&mut self.services, &today_iso());
         let id = open.filter(|id| self.services.iter().any(|s| s.0 == *id)).or(self.services.first().map(|s| s.0));
-        if id != self.service_id {
+        let other = id != self.service_id;
+        if other {
             self.service_sel = None;
-            self.service_resume = None;
-            self.loaded_item = None;
-            if let Some(on_air) = &mut self.places.on_air {
-                on_air.resume = None;
-            }
+            self.removed.clear();
             // The field holds the old service's name: committing it would rename this one.
             self.renaming = false;
         }
@@ -179,6 +170,15 @@ impl Operator {
             self.report(saved, window, cx);
         }
         self.refresh_service(window, cx);
+        if other {
+            // `]` goes on from the item loaded or on screen when it is this service's, else starts at the top.
+            let here = |id: Option<i64>| id.filter(|_| self.ix_of(id).is_some());
+            let live = here(self.live_item);
+            self.service_resume = here(self.loaded_item).or(live);
+            if let Some(on_air) = &mut self.places.on_air {
+                on_air.resume = live;
+            }
+        }
     }
 
     /// At launch: the remembered service, unless its date has passed and one is coming up, which
@@ -267,7 +267,7 @@ impl Operator {
         self.service.iter().map(|e| ServiceItem { id: e.id, item: e.item.clone(), note: e.note.clone(), planned_minutes: e.planned_minutes }).collect()
     }
 
-    fn ix_of(&self, id: Option<i64>) -> Option<usize> {
+    pub(super) fn ix_of(&self, id: Option<i64>) -> Option<usize> {
         id.and_then(|id| self.service.iter().position(|e| e.id == id))
     }
 
@@ -580,12 +580,6 @@ impl Operator {
                 .on_ok(move |_, window, cx| {
                     _ = this.update(cx, |this, cx| {
                         if this.report(this.db.delete_service(id), window, cx).is_some() {
-                            // Its items' ids can come back as another service's.
-                            if this.ix_of(this.live_item).is_some() {
-                                this.live_item = None;
-                            }
-                            let items: Vec<i64> = this.service.iter().map(|e| e.id).collect();
-                            this.forget_items(|id| items.contains(&id));
                             this.reload_services(None, window, cx);
                         }
                     });
@@ -595,6 +589,11 @@ impl Operator {
     }
 
     // ---- items -------------------------------------------------------------------------
+
+    /// Whether `id` is an item of the open service, or was until it was taken out.
+    pub(super) fn of_service(&self, id: i64) -> bool {
+        self.ix_of(Some(id)).is_some() || self.removed.contains(&id)
+    }
 
     /// Adds `item` after the selected one (or at the end), making a service first if there is
     /// none, and selects it. Returns its id.
@@ -623,7 +622,7 @@ impl Operator {
     }
 
     /// "Add to service" in the slide header: the loaded song, passage or media, which then counts
-    /// as loaded from the service. Also puts it back once it was taken out (REMOVED).
+    /// as loaded from the service. Also puts it back once it was taken out.
     pub(super) fn add_loaded(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Taken out of the service and put back: with its choices.
         let Some(item) = self.loaded_as_item().filter(|it| !matches!(it, Item::Custom { .. } | Item::Countdown { .. })) else {
@@ -688,13 +687,7 @@ impl Operator {
         let mut items = self.service_items();
         let removed = items.remove(ix);
         self.save_service(items, window, cx)?;
-        let (was_loaded, was_live) = (self.loaded_item == Some(removed.id), self.live_item == Some(removed.id));
-        if was_loaded {
-            self.loaded_item = Some(REMOVED);
-        }
-        if was_live {
-            self.live_item = Some(REMOVED);
-        }
+        self.removed.insert(removed.id);
         let presentable: Vec<bool> = self.service.iter().map(|e| e.item.is_presentable()).collect();
         let before = resume_after_removal(&presentable, ix).map(|ix| self.service[ix].id);
         // The item on air behind the loaded one goes back to its own resume point.
@@ -707,11 +700,7 @@ impl Operator {
         self.service_sel = self.service.get(ix).or(self.service.last()).map(|e| e.id);
 
         let this = cx.entity().downgrade();
-        let shown = self.places.shown.get(&removed.id).copied();
-        self.places.recent_removed(removed.id, &removed.item);
-        self.forget_items(|id| id == removed.id);
-        let was = (was_loaded, was_live);
-        let undo = Undo(Rc::new(Cell::new(Some(Removed { service, ix, item: removed, was, shown }))));
+        let undo = Undo(Rc::new(Cell::new(Some(Removed { service, ix, item: removed }))));
         let pressed = undo.clone();
         let note = Notification::info(t!(message, name = label)).action(move |_, _, cx| {
             let (this, undo) = (this.clone(), pressed.clone());
@@ -735,34 +724,31 @@ impl Operator {
     }
 
     /// Undo for Remove: puts the item back at its old place (the end, if the list got shorter) in
-    /// the service it came from, even if another is open now.
+    /// the service it came from, even if another is open now. With its old id, so it is the loaded item or the one on
+    /// screen again if it still was.
     fn restore_item(&mut self, removed: Removed, window: &mut Window, cx: &mut Context<Self>) {
-        let Removed { service, ix, item, was: (was_loaded, was_live), shown } = removed;
+        let Removed { service, ix, item } = removed;
         let Some(name) = self.services.iter().find(|s| s.0 == service).map(|s| s.1.clone()) else {
             window.push_notification(Notification::warning(t!("Can't undo: that service was deleted")), cx);
             return;
         };
         let Some(mut items) = self.report(self.db.service_items(service), window, cx) else { return };
-        // A new id: the old one may belong to an item added since.
-        let at = reinsert(&mut items, ix, ServiceItem { id: 0, ..item });
-        let Some(ids) = self.report(self.db.save_service_items(service, &items), window, cx) else { return };
-        let id = ids[at];
-        self.places.shown.extend(shown.map(|ix| (id, ix)));
-        self.places.recent_put_back(id, &items[at].item);
+        let id = item.id;
+        let at = reinsert(&mut items, ix, item);
+        if self.report(self.db.save_service_items(service, &items), window, cx).is_none() {
+            return;
+        }
         if self.service_id != Some(service) {
             window.push_notification(Notification::success(t!("Put back in \"%{name}\"", name = name)), cx);
             return;
         }
+        self.removed.remove(&id);
         self.refresh_service(window, cx);
-        if was_loaded && self.loaded_item == Some(REMOVED) {
-            self.loaded_item = Some(id);
+        if self.loaded_item == Some(id) {
             self.service_resume = Some(id);
         }
-        if was_live && self.live_item == Some(REMOVED) {
-            self.live_item = Some(id);
-            if let Some(on_air) = &mut self.places.on_air {
-                on_air.resume = Some(id);
-            }
+        if let Some(on_air) = self.places.on_air.as_mut().filter(|_| self.live_item == Some(id)) {
+            on_air.resume = Some(id);
         }
         self.service_sel = Some(id);
         self.service_reveal = Some(at);
@@ -789,16 +775,16 @@ impl Operator {
         }
     }
 
-    /// Loads `entry`; one in the open service is the loaded item and the resume point from now on.
+    /// Loads `entry`, an item of any service or (id 0) of none; one in the open service is the resume point from now on.
     pub(super) fn load_listed(&mut self, entry: &Entry, window: &mut Window, cx: &mut Context<Self>) {
         self.load_item(entry, window, cx);
+        self.loaded_item = Some(entry.id).filter(|&id| id != 0);
         cx.notify();
         let Some(ix) = self.ix_of(Some(entry.id)) else { return };
         // Loading it again (or after Songs) keeps when it was first loaded.
         if self.loaded_at.is_none_or(|l| l.0 != entry.id) {
             self.loaded_at = Some((entry.id, Instant::now(), local_secs_of_day()));
         }
-        self.loaded_item = Some(entry.id);
         self.service_sel = Some(entry.id);
         self.service_resume = Some(entry.id);
         self.service_reveal = Some(ix);
@@ -853,9 +839,28 @@ impl Operator {
     /// passing over headers.
     pub(super) fn item_at(&self, delta: isize) -> Option<usize> {
         // The loaded item was taken out and the resume point moved to the one before it: `[` loads that.
-        let delta = if delta < 0 && self.loaded_item == Some(REMOVED) { delta + 1 } else { delta };
+        let out = self.loaded_item.is_some_and(|id| self.removed.contains(&id));
+        let delta = if delta < 0 && out { delta + 1 } else { delta };
         let presentable: Vec<bool> = self.service.iter().map(|e| e.item.is_presentable()).collect();
         step_index(self.ix_of(self.service_resume), delta, &presentable)
+    }
+
+    /// The note of service item `ix`, if it has one.
+    fn item_note(&self, ix: usize) -> Option<SharedString> {
+        self.service.get(ix).filter(|e| !e.note.trim().is_empty()).map(|e| e.note.clone().into())
+    }
+
+    /// The loaded service item's note, for the line under the slide header.
+    pub(super) fn loaded_note(&self) -> Option<SharedString> {
+        self.item_note(self.loaded_item.and_then(|id| self.ix_of(Some(id)))?)
+    }
+
+    /// The following item's note, for the line beside NEXT, once Next loads that item.
+    pub(super) fn next_note(&self) -> Option<SharedString> {
+        match next_target(self.cue, self.live_ix, self.cleared, self.at_item_end(), self.item_at(1)) {
+            Next::Item(ix) => self.item_note(ix),
+            Next::Slide(_) => None,
+        }
     }
 
     /// Service item `id`'s number and the number of items, headers left out: "Item 3 of 9".
@@ -927,7 +932,7 @@ impl Operator {
     /// Whether the loaded service item has nothing left for Next to show. A passage ends with
     /// its verses, not its chapter; an unavailable item has nothing at all.
     pub(super) fn at_item_end(&self) -> bool {
-        if self.loaded_item.is_none() || self.cue.is_some() {
+        if !self.loaded_item.is_some_and(|id| self.of_service(id)) || self.cue.is_some() {
             return false;
         }
         let last = last_slide(&self.slides, self.chapter.as_ref().and_then(|ch| ch.merged.as_ref()));
@@ -968,32 +973,25 @@ impl Operator {
     /// Starts the loaded countdown the first time it is shown. Showing it again (after Esc) or
     /// loading it again keeps its time; Restart and saving a new length start it over.
     pub(super) fn start_countdown(&mut self) {
-        self.countdown_end = self.countdown().or_else(|| ends_at(self.custom.as_ref()?));
-        if let (Some(id), Some(end)) = (self.countdown_id(), self.countdown_end) {
+        if let (Some(id), None) = (self.loaded_item, self.countdown())
+            && let Some(end) = self.custom.as_ref().and_then(ends_at)
+        {
             self.countdowns.insert(id, end);
         }
     }
 
-    /// The loaded item's key in `countdowns`; a removed item has none (REMOVED is shared).
-    fn countdown_id(&self) -> Option<i64> {
-        self.loaded_item.filter(|&id| id != REMOVED)
-    }
-
-    /// When the loaded countdown reaches 0:00, once it has been shown: since it was loaded, or
-    /// an earlier time it was.
+    /// When the loaded countdown reaches 0:00, once it has been shown.
     pub(super) fn countdown(&self) -> Option<Instant> {
-        self.countdown_end.or_else(|| self.countdowns.get(&self.countdown_id()?).copied())
+        self.countdowns.get(&self.loaded_item?).copied()
     }
 
     /// Restart in the slide header: the loaded countdown starts over, at once if the output shows
     /// it (also when it was loaded again since). `show` replaces the ticker, so only one runs.
     pub(super) fn restart_countdown(&mut self, cx: &mut Context<Self>) {
-        let end = self.countdown();
-        self.countdown_end = None;
-        if let Some(id) = self.countdown_id() {
-            self.countdowns.remove(&id);
-        }
-        if end.is_some() && self.live.read(cx).countdown == end {
+        let Some(id) = self.loaded_item else { return };
+        self.countdowns.remove(&id);
+        // Also with the time it had before a new length was saved.
+        if self.live_item == Some(id) && self.live.read(cx).countdown.is_some() {
             self.show(self.live_ix.unwrap_or(0), cx);
         } else {
             cx.notify();
@@ -1034,11 +1032,11 @@ impl Operator {
     // ---- custom slide and countdown editor ---------------------------------------------
 
     /// Opens the editor on service item `id`, if it is a custom slide or countdown. The loaded
-    /// one, taken out of the service since (REMOVED), opens as new: saving adds it back.
+    /// one, taken out of the service since, opens too: saving adds it back.
     pub(super) fn edit_entry(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
         let item = match self.service.iter().find(|e| e.id == id) {
             Some(e) => Some(e.item.clone()),
-            None => self.custom.clone().filter(|_| id == REMOVED && self.loaded_item == Some(REMOVED)),
+            None => self.custom.clone().filter(|_| self.loaded_item == Some(id)),
         };
         if let Some(item) = item {
             self.edit_item(id, item, window, cx);
@@ -1136,30 +1134,35 @@ impl Operator {
         if ed.error(cx).is_some() {
             return;
         }
-        let (id, item, original, note) = (ed.id, ed.value(cx), ed.original.clone(), ed.note(cx));
-        // The loaded item, taken out of the service and now added back: it stays the loaded one.
-        let readded = id == REMOVED && self.loaded_item == Some(REMOVED) && self.custom.as_ref() == Some(&original);
-        // A new item, or one removed from the open service while it was being edited, is added.
-        let saved = if !self.service.iter().any(|e| e.id == id) {
+        let (edited, item, original, note) = (ed.id, ed.value(cx), ed.original.clone(), ed.note(cx));
+        // A new item, or one taken out of the open service, is added.
+        let saved = if self.ix_of(Some(edited)).is_none() {
             self.add_item(ServiceItem { note, ..ServiceItem::new(item.clone()) }, window, cx)
         } else {
             let mut items = self.service_items();
-            items.iter_mut().filter(|it| it.id == id).for_each(|it| (it.item, it.note) = (item.clone(), note.clone()));
-            self.save_service(items, window, cx).map(|_| id)
+            items.iter_mut().filter(|it| it.id == edited).for_each(|it| (it.item, it.note) = (item.clone(), note.clone()));
+            self.save_service(items, window, cx).map(|_| edited)
         };
         let Some(id) = saved else { return };
         self.item_editor = None;
+        // Added back with a new id (Undo may still bring the one taken out): it is the loaded item or the one on screen
+        // if that one was.
+        if self.loaded_item == Some(edited) {
+            (self.loaded_item, self.service_resume) = (Some(id), Some(id));
+        }
+        if self.live_item == Some(edited) {
+            self.live_item = Some(id);
+            if let Some(on_air) = &mut self.places.on_air {
+                on_air.resume = Some(id);
+            }
+        }
+        self.places.recent_added_back(edited, id);
+        if let Some(end) = self.countdowns.get(&edited).copied() {
+            self.countdowns.insert(id, end);
+        }
         // Slides added or removed before the one it opens at.
         let (was, now) = (item_slides(&original), item_slides(&item));
         self.places.slides_moved(id, |ix| place::same_place(&was, &now, ix));
-        if readded {
-            (self.loaded_item, self.service_resume) = (Some(id), Some(id));
-            // A live slide belongs to the loaded item.
-            if self.live_ix.is_some() {
-                self.live_item = Some(id);
-            }
-            self.recent_changed();
-        }
         let length = |item: &Item| match item {
             Item::Countdown { minutes, until, .. } => Some((*minutes, *until)),
             _ => None,
@@ -1167,8 +1170,8 @@ impl Operator {
         // A new length starts over the next time it is shown.
         if length(&item) != length(&original) {
             self.countdowns.remove(&id);
-            if self.loaded_item == Some(id) {
-                self.countdown_end = None;
+            if let Some(practice) = &mut self.practice {
+                practice.countdowns.remove(&id);
             }
         }
         let ix = self.service.iter().position(|e| e.id == id);
@@ -1226,6 +1229,7 @@ impl Operator {
         let entity = cx.entity().downgrade();
         let (services, current, name) = (self.services.clone(), self.service_id, self.service_label());
         let today = today_iso();
+        let practising = self.practice.is_some();
         let switch = Button::new("services")
             .ghost()
             .icon(IconName::ChevronDown)
@@ -1265,6 +1269,8 @@ impl Operator {
                 let menu = item(menu, t!("Set start time…").into(), Self::choose_start);
                 let menu = item(menu, t!("Check service…").into(), Self::check_service);
                 let menu = if platform::PRINT { item(menu, t!("Print…").into(), Self::open_print) } else { menu };
+                let practice = if practising { t!("End practice") } else { t!("Practice") };
+                let menu = item(menu.separator(), practice.into(), Self::toggle_practice);
                 let menu = item(menu.separator(), t!("Import service…").into(), Self::import_service);
                 let menu = item(menu, t!("Export service…").into(), Self::export_service);
                 item(menu.separator(), t!("Delete \"%{name}\"…", name = name).into(), Self::confirm_delete_service)
@@ -1955,6 +1961,25 @@ impl Operator {
         .size_full();
         div().size_full().relative().child(measure).child(v_flex().size_full().child(header).child(body))
     }
+}
+
+/// An item's note on one line, for the operator only; the tooltip has the whole note when the line can't show it.
+pub(super) fn note_line(id: &'static str, note: SharedString, cx: &App) -> impl IntoElement + use<> {
+    let line: SharedString = note.split_whitespace().collect::<Vec<_>>().join(" ").into();
+    let cut = Rc::new(Cell::new(line != note));
+    h_flex()
+        .id(id)
+        .role(Role::Note)
+        .aria_label(t!("note: %{note}", note = note))
+        .min_w_0()
+        .gap_1p5()
+        .text_xs()
+        .child(Icon::new(IconName::MessageSquareText).xsmall().flex_none().text_color(cx.theme().muted_foreground))
+        .child(div().relative().flex_1().min_w_0().truncate().child(line.clone()).child(cut_off(line, cut.clone())))
+        .tooltip(move |window, cx| match cut.get() {
+            true => Tooltip::new(note.clone()).build(window, cx),
+            false => cx.new(|_| EmptyView).into(),
+        })
 }
 
 /// An invisible child that sets `cut` while painting when `text`, in its parent's text style, is

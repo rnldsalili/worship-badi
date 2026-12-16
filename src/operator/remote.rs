@@ -191,13 +191,18 @@ impl Operator {
             Move { id, by, version } => {
                 let ix = self.phone_entry(id, version)?;
                 let name = self.service[ix].label.clone();
+                // The computer's selection stays: its Remove is about that item.
+                let selected = self.service_sel;
                 self.shift_item(id, by.into(), window, cx);
+                self.service_sel = selected;
                 let note = Notification::info(t!("A phone moved \"%{name}\"", name = name)).id::<PhoneMoved>();
                 window.push_notification(note, cx);
             }
             Remove { id, version } => {
                 let ix = self.phone_entry(id, version)?;
+                let selected = self.service_sel.filter(|&selected| selected != id);
                 let undo = self.remove_at(ix, tk!("A phone removed \"%{name}\""), window, cx).ok_or(Refusal::NotFound)?;
+                self.service_sel = selected.or(self.service_sel);
                 self.remote.removals += 1;
                 let removal = self.remote.removals;
                 self.remote.undos.push((removal, undo));
@@ -210,9 +215,11 @@ impl Operator {
                 let at = self.remote.undos.iter().position(|(n, _)| *n == removal).ok_or(Refusal::NotFound)?;
                 let (_, undo) = self.remote.undos.remove(at);
                 // Pressed on the computer already: it is back.
+                let selected = self.service_sel;
                 if !self.undo_removal(&undo, window, cx) {
                     return Err(Refusal::NotFound);
                 }
+                self.service_sel = selected.or(self.service_sel);
             }
             // ---- Bible and Songs tabs
             // Here only for a library without a file (tests): else the server's thread answers them itself.
@@ -250,7 +257,7 @@ impl Operator {
                 if to == To::Add {
                     return self.phone_adds(Item::song(song.id, song.title.clone()), window, cx);
                 }
-                self.cue_song(song, window, cx);
+                self.cue_song(song, None, window, cx);
                 // Behind the unsaved-edits prompt it only loads, once the operator answers: never shown later.
                 if to == To::Show && self.remote.asking == Some(false) && !self.slides.is_empty() {
                     self.show(0, cx);
@@ -321,7 +328,7 @@ impl Operator {
     /// never changed) or a custom slide or countdown. None for a passage, media, a song loaded from Songs or an item
     /// taken out of the service.
     fn phone_item_theme(&self) -> Option<(i64, Option<i64>)> {
-        let id = self.loaded_item.filter(|&id| id != service::REMOVED)?;
+        let id = self.loaded_item.filter(|_| self.ix_of(self.loaded_item).is_some())?;
         Some((id, own_theme(self.song.is_some(), self.song_item.as_ref(), self.custom.as_ref())?))
     }
 
@@ -405,7 +412,8 @@ impl Operator {
 
     /// `service`'s version and JSON, made again only when what it is made from changed (`Kept`).
     fn kept_service(&self) -> (u32, Rc<str>) {
-        let (id, name, loaded) = (self.service_id, self.service_label(), self.loaded_item.filter(|&id| id != service::REMOVED));
+        let loaded = self.loaded_item.filter(|_| self.ix_of(self.loaded_item).is_some());
+        let (id, name) = (self.service_id, self.service_label());
         let mut kept = self.remote.kept.borrow_mut();
         let (version, made) = match &kept.service {
             Some(((was_id, was_name, was_loaded, rows), version, made))

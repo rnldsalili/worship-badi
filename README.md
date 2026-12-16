@@ -226,7 +226,12 @@ pick another. When no song matches, Enter does nothing.
 
 - Every word you type matches the start of a word in the title, alternate title, writers, tags,
   song book number, lyrics or translation. Case and accents are ignored. Title matches come first.
-- Each song in the list shows its key and the day it was last shown.
+- When only the lyrics match, the song shows the matching line, and choosing it cues the slide with
+  that line. So type the line the band is singing, and press Enter.
+- When nothing matches, the list shows the *Closest matches*: a small spelling mistake
+  (`amazng grace`) or one wrong word (`a wretch like you`) still finds the song.
+- Each song in the list shows its key and the day it was last shown. Rest the pointer on a song to
+  read its first lines.
 - Click a tag above the list to see only songs with it. Click it again to clear it.
 - Opening a search box with its key or tab (⌘1, ⌘2, ⌘F) selects the old text, so you just type
   the next search. Esc leaves the box for the slides; only the next Esc clears the screen. The
@@ -321,7 +326,9 @@ service is coming up, that one opens instead, and a notice says so.
 A notice says where the new item went.
 
 Any item can carry a **note** for you (right-click → *Note…*, or in the custom slide and
-countdown editor). A note icon shows it on hover. It never reaches the output.
+countdown editor). A note icon in the list shows it on hover. While the item is loaded, its note
+is under the slide header; when *Next* is about to load the next item, that item's note is beside
+*NEXT*. Hover a long one to read the rest. Notes never reach the output or the stage display.
 
 #### Options for one service
 
@@ -370,6 +377,24 @@ is on screen. Corrected words of the song or custom slide on screen go up as soo
 (with the output locked, when you unlock it), and the same slide stays up, even when you add or
 remove others. A new item is only selected, and another song isn't loaded. A countdown keeps
 running when you load it again; *Restart* (in the slide header) starts a *For* countdown over.
+
+#### Practice
+
+*Practice* in the menu beside the service's name (or in ⌘K) lets you try a service, or teach
+someone, with nothing on the audience's screen. If the output is on, the app asks first, then
+closes it.
+
+- Everything works as in a service: the slides, the previews, the stage display and the phones.
+  A yellow bar says *PRACTICE · The audience sees nothing* the whole time, and the stage display
+  and the phones say it is practice too.
+- Songs you show don't count in *Song usage*, and *Shown* dates stay as they were.
+- *End practice* on the bar ends it and keeps the output hidden. *Show output* (⌘⇧O) ends it and
+  opens the output, empty. What you practised never appears there.
+- Ending it clears what you loaded and showed, messages, the lock, and timers you started.
+  *Black*, countdowns and timers from before come back. If you were in the middle of a service,
+  *Resume* takes you back to your place.
+- Changes you make to songs and to the service are real and stay.
+- Background music you play can still be heard from this computer. Videos are silent.
 
 #### Reorder, edit and remove
 
@@ -493,15 +518,16 @@ Press ⌘K (it works while typing too) for one search over everything:
 - Bible passages
 - the open service's items
 - actions, each with its key: Black, Clear, logo, quick text, output lock, test pattern,
-  identify displays, output, stage display, sermon timer, Sermon Listener, next/previous item,
+  identify displays, output, practice, stage display, sermon timer, Sermon Listener, next/previous item,
   new song, print, Settings, the tabs, messages, hide message, overlay, clear background, clear
   all, keyboard shortcuts
 
 Before you type, it starts with *Recent*: what was on screen earlier, newest first.
 
 Type a title, a reference (`jn 3:16`) or words from a verse. ↑/↓ and Enter load it with its
-first slide cued, so nothing reaches the screen until you press *Next*. Esc clears what you
-typed, then closes the palette. On the *Service* and *Listen* tabs, ⌘F opens it too.
+first slide cued (a song found by its lyrics: the slide with the matching line), so nothing reaches
+the screen until you press *Next*. Esc clears what you typed, then closes the palette. On the
+*Service* and *Listen* tabs, ⌘F opens it too.
 
 ### Print
 
@@ -822,7 +848,8 @@ on stage. It uses the phone's web browser; there is nothing to install.
   translation, on the computer too.
 - Passages you used stay at the top of the Bible tab on that phone. Tap the star to pin one, so a
   preacher can line up the sermon's verses beforehand without changing anything on the computer.
-- **Songs** searches the song library (an empty search lists the songs). Tap a song for *Load*,
+- **Songs** searches the song library (an empty search lists the songs) and shows the matching lyric
+  line, or the closest songs when none matches. Tap a song for *Load*,
   *Show* (its first slide on screen) and *Add* (to the end of the service); after *Load* or *Show*
   the Live tab opens, so you can tap straight to the chorus.
 - **Tools** has the sermon and service timers (*Start*, *Pause*, and a small *Reset* under the
@@ -864,6 +891,15 @@ the Bible tab's translation and the words heard around it.
 **Load one** with Enter (the selected row, else the newest), a double click, or *Load*. The
 passage loads with the verse cued; nothing reaches the screen until you press *Next*.
 
+**Verses without the book.** After a reference, "verse 30", "verses 8 to 10", "chapter 5 verse 3"
+and "the next verse" are listed in full, in the same book (in English). Before any reference is
+heard, they go on from the passage you have loaded.
+
+**Verses quoted without a reference.** When the preacher says about eight words of a verse ("for
+God so loved the world, that he…"), the verse is listed too, marked *Quoted*. It is found in the
+Bibles you have imported, so it needs the translation the preacher quotes, or one close to it. A
+passage read aloud stays one row. Now and then it can be the wrong verse: look before you load it.
+
 The same reference heard again within two minutes stays one row. *Clear queue* empties the list.
 
 #### Microphone, language and privacy
@@ -876,6 +912,11 @@ The same reference heard again within two minutes stays one row. *Clear queue* e
   installed under *System Settings → Keyboard → Dictation* that work offline (English variants
   on most Macs).
 - A language without an offline model is refused, never sent to a server.
+- Pick the microphone there too: *System default*, or one that is connected, such as a USB mixer.
+  It is used from the next start. If it isn't connected then, the app says so and uses the
+  system's default.
+- While listening, the bar at the top of the *Listen* tab shows how loud the microphone is. If it
+  stays empty while someone speaks, check the microphone.
 
 ### Captions
 
@@ -907,7 +948,7 @@ Open Settings with ⌘, or the gear. Changes show on the output straight away.
 | --- | --- |
 | *General* | Light or dark appearance, the interface language, lines per song slide, CCLI licence number. |
 | *Outputs* | Outputs and looks, the logo theme, the corner overlay's image, corner, size, margin and opacity. |
-| *Sermon Listener* | Its language, and how captions look. |
+| *Sermon Listener* | Its language and microphone, and how captions look. |
 | *Library* | The library's files and backups, the song usage report. |
 | *Remote* | Letting phones and screens connect ([Wireless stage display](#wireless-stage-display), [Phone remote](#phone-remote)), the PIN for phones, and the port. |
 | *Themes* | The theme editor. |
@@ -1083,7 +1124,7 @@ CCLI report.
 | Enter | Service tab: load the selected item, first slide cued |
 | Enter | Listen tab: load the selected (else newest) reference, verse cued |
 | Backspace / Delete | Service tab: remove the selected item (Undo in the notice) |
-| ⌘⇧O | show or hide every output that is on |
+| ⌘⇧O | show or hide every output that is on; in practice, end it and show the output empty |
 | ⌘⇧M | turn the stage display on or off |
 | F11 · Esc | in an output or stage window you place yourself (some Linux desktops): fill its screen / back to a window |
 | ⌘K | command palette |
@@ -1116,7 +1157,7 @@ drive it.
 | --- | --- |
 | `worshipbadi://next`, `previous`, `first`, `last` | slide controls, like → ← Home End |
 | `worshipbadi://clear`, `black` | clear the text / fade to black, again to bring it back |
-| `worshipbadi://output`, `stage` | show or hide the output / the stage display |
+| `worshipbadi://output`, `stage` | show or hide the output (ends practice) / the stage display |
 | `worshipbadi://logo`, `lock` | show or leave the logo screen / lock or unlock the output, like L and ⌘L |
 | `worshipbadi://message/hide` | hide the audience message |
 | `worshipbadi://overlay` | show or hide the corner overlay |

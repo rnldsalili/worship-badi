@@ -20,7 +20,10 @@ pub(super) struct Palette {
     /// Around the palette: whether focus is still inside when it closes.
     focus: FocusHandle,
     query: String,
-    songs: Vec<SongHead>,
+    /// Each with the lyric line it was found by, if its lyrics did.
+    songs: Vec<(SongHead, Option<SharedString>)>,
+    /// The songs only come close to what was typed: their group goes last, so Enter never takes a guess first.
+    close: bool,
     /// Reference label, verse excerpt, reference.
     passages: Vec<(SharedString, SharedString, Reference)>,
     /// What was on screen before, as the palette opened.
@@ -31,8 +34,8 @@ pub(super) struct Palette {
 
 #[derive(Clone)]
 enum Target {
-    /// A song by id, read whole when it is cued.
-    Song(i64),
+    /// A song by id, read whole when it is cued, and the lyric line it was found by.
+    Song(i64, Option<SharedString>),
     Passage(Reference),
     Recent(place::Recent),
     /// Service item by index.
@@ -95,7 +98,7 @@ impl Operator {
         let focus = cx.focus_handle();
         let recent = self.recent_entries();
         self.palette =
-            Some(Palette { state, focus, query: String::new(), songs: vec![], passages: vec![], recent, targets: vec![] });
+            Some(Palette { state, focus, query: String::new(), songs: vec![], close: false, passages: vec![], recent, targets: vec![] });
         cx.notify();
     }
 
@@ -112,7 +115,7 @@ impl Operator {
     /// Re-runs the song and Bible searches for what was typed.
     fn palette_query(&mut self, query: &str, cx: &mut Context<Self>) {
         let query = query.trim();
-        let songs = match query {
+        let mut songs = match query {
             "" => vec![],
             q => self.db.search_song_heads(q, MAX_HITS).inspect_err(|e| log::error!("{e:#}")).unwrap_or_default(),
         };
@@ -141,9 +144,18 @@ impl Operator {
             },
             None => vec![],
         };
+        let close = songs.is_empty() && passages.is_empty() && !query.is_empty();
+        if close {
+            songs = self.db.close_song_heads(query, MAX_HITS).inspect_err(|e| log::error!("{e:#}")).unwrap_or_default();
+        }
+        let songs = songs.into_iter().map(|song| {
+            let line = self.found_line(&song, query, close);
+            (song, line)
+        }).collect();
         if let Some(p) = &mut self.palette {
             p.query = query.to_string();
             p.songs = songs;
+            p.close = close;
             p.passages = passages;
         }
         cx.notify();
@@ -153,9 +165,9 @@ impl Operator {
         let target = self.palette.as_ref().and_then(|p| p.targets.get(at.section)?.get(at.row).cloned());
         self.close_palette(window, cx);
         match target {
-            Some(Target::Song(id)) => {
+            Some(Target::Song(id, line)) => {
                 if let Some(song) = self.full_song(id) {
-                    self.cue_song(song, window, cx);
+                    self.cue_song(song, line, window, cx);
                 }
             }
             Some(Target::Passage(r)) => self.cue_passage(r, window, cx),
@@ -182,11 +194,13 @@ impl Operator {
             (palette_row(icon, e.label.clone(), e.detail.clone(), q), Target::Recent(recent.clone()))
         });
         groups.push((t!("Recent").into(), recent.collect()));
-        let songs = p.songs.iter().map(|s| {
-            let item = palette_row(IconName::Music, s.title.clone().into(), s.author.clone().into(), q);
-            (item, Target::Song(s.id))
+        let songs = p.songs.iter().map(|(s, line)| {
+            let more = line.clone().unwrap_or_else(|| s.author.clone().into());
+            (palette_row(IconName::Music, s.title.clone().into(), more, q), Target::Song(s.id, line.clone()))
         });
-        groups.push((t!("Songs").into(), songs.collect()));
+        let songs: Vec<_> = songs.collect();
+        let (songs, close_songs) = if p.close { (vec![], songs) } else { (songs, vec![]) };
+        groups.push((t!("Songs").into(), songs));
         // The translation once, in the heading, rather than on every row.
         let bible = match self.bibles.get(self.bible_ix) {
             Some((_, version)) => format!("{} · {version}", t!("Bible")).into(),
@@ -204,7 +218,7 @@ impl Operator {
             Some((item, Target::Entry(ix)))
         });
         groups.push((t!("Service").into(), entries.collect()));
-        let actions: [(&str, Option<Box<dyn Action>>); 21] = [
+        let actions: [(&str, Option<Box<dyn Action>>); 23] = [
             (tk!("Resume where you stopped"), Some(Box::new(place::Resume))),
             (tk!("Black|screen"), None),
             (tk!("Logo"), None),
@@ -214,6 +228,8 @@ impl Operator {
             (tk!("Identify displays"), Some(Box::new(controls::IdentifyDisplays))),
             (tk!("Clear"), Some(Box::new(ToggleClear))),
             (tk!("Show or hide outputs"), Some(Box::new(ToggleOutput))),
+            (tk!("Practice"), Some(Box::new(practice::TogglePractice))),
+            (tk!("End practice"), Some(Box::new(practice::TogglePractice))),
             (tk!("Toggle stage display"), Some(Box::new(ToggleStage))),
             (tk!("Connect a phone or screen…"), Some(Box::new(ConnectDevices))),
             (tk!("Start/pause sermon timer"), Some(Box::new(ToggleSermonTimer))),
@@ -232,6 +248,8 @@ impl Operator {
         // Resume only while the launch's offer stands.
         let resumes = self.places.offer.is_some();
         let actions = actions.filter(move |(label, _)| resumes || *label != tk!("Resume where you stopped"));
+        let not_now = if self.practice.is_some() { tk!("Practice") } else { tk!("End practice") };
+        let actions = actions.filter(move |(label, _)| *label != not_now);
         let actions = actions.chain(output_layers::palette_actions());
         // Sermon Listener rows.
         let actions = actions.into_iter().chain(listener::palette_actions());
@@ -249,6 +267,7 @@ impl Operator {
             }
         });
         groups.push((t!("Actions").into(), actions.collect()));
+        groups.push((t!("Closest matches").into(), close_songs));
 
         groups
             .into_iter()

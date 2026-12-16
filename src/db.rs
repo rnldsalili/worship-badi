@@ -1,5 +1,6 @@
 //! SQLite library: songs, imported bibles, themes, services, settings.
 use crate::bible::{Book, ParsedBible, Reference, Verse};
+use crate::listener::{Bibles, MAX_RUN_VERSES, Place};
 pub use crate::media::MediaKind;
 use crate::theme::{Background, Theme, VAlign};
 use anyhow::{Context, Result, anyhow, bail};
@@ -70,6 +71,9 @@ pub struct SongHead {
     pub author: String,
     pub key: String,
     pub tags: String,
+    /// The title, writers, tags and number do not hold every word searched for: the lyrics found it (or a close
+    /// search, `find_songs`), so the list shows the line (`find::matching_line`).
+    pub in_lyrics: bool,
 }
 
 impl SongHead {
@@ -476,6 +480,12 @@ const NEXT_SONG_ID: &str =
 
 /// The highest id a deleted theme had: service items, looks and the logo may still name it, so no new theme takes it.
 const LAST_THEME: &str = "last_theme";
+/// The highest id a removed service item had (`mark_items`): no new item takes it, so an id the app still holds, of an
+/// item on screen or one Undo puts back, is never another item's.
+const LAST_SERVICE_ITEM: &str = "last_service_item";
+/// The id of the next new service item, as an expression.
+const NEXT_ITEM_ID: &str = "(SELECT 1 + MAX(IFNULL((SELECT MAX(id) FROM service_items), 0),
+    IFNULL((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'last_service_item'), 0)))";
 /// The ids removed Bibles had, by name (JSON): the passages of services still name them, so no other Bible takes one,
 /// and the same Bible imported again gets its own back.
 const REMOVED_BIBLES: &str = "removed_bibles";
@@ -485,8 +495,21 @@ const SONG_COLUMNS: &str = "songs.id, songs.title, songs.author, songs.lyrics, s
     songs.ccli, songs.theme_id, songs.key, songs.tempo, songs.tags, songs.songbook, songs.songbook_number,
     songs.alt_title, songs.notes, songs.max_lines, songs.translation";
 
-/// The columns of a `SongHead`, in its order.
+/// The columns of a `SongHead` that a song's row holds, in its order.
 const HEAD_COLUMNS: &str = "songs.id, songs.title, songs.author, songs.key, songs.tags";
+
+/// A row of `SELECT {HEAD_COLUMNS}, rank` (`ranked_song_heads`).
+fn song_head(r: &rusqlite::Row) -> rusqlite::Result<SongHead> {
+    let in_lyrics = r.get::<_, i64>(5)? > 2;
+    Ok(SongHead { id: r.get(0)?, title: r.get(1)?, author: r.get(2)?, key: r.get(3)?, tags: r.get(4)?, in_lyrics })
+}
+
+/// At most this many songs are listed for a search nothing matches (`close_song_heads`).
+const MAX_CLOSE_SONGS: usize = 30;
+/// Words of such a search that count, the first ones: each is compared with every word of the library.
+const MAX_CLOSE_WORDS: usize = 12;
+/// Known words a misspelled one may stand for, the nearest.
+const MAX_NEAR_WORDS: usize = 20;
 
 /// A row of `SELECT {SONG_COLUMNS}`.
 fn song_row(r: &rusqlite::Row) -> rusqlite::Result<Song> {
@@ -628,6 +651,16 @@ fn unindex_bible(conn: &Connection, bible: i64) -> Result<()> {
     Ok(())
 }
 
+/// A list's length as SQL's `LIMIT` takes it.
+fn row_limit(limit: usize) -> i64 {
+    i64::try_from(limit).unwrap_or(i64::MAX)
+}
+
+/// `text` with single spaces between its words and none around them.
+fn one_spaced(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// `%`, `_` and `\` taken literally in `LIKE ... ESCAPE '\'`.
 fn like_escape(s: &str) -> String {
     s.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
@@ -643,6 +676,12 @@ pub(crate) fn fts_prefix_query(query: &str) -> Option<String> {
         .map(|w| format!("\"{}\"*", w.replace('"', "\"\"")))
         .collect();
     (!words.is_empty()).then(|| words.join(" "))
+}
+
+/// The words of the song index (`Db::close_song_heads`), in a table of this connection alone: it takes no space and
+/// writes nothing to the library. For a library at this version, before `query_only`, which refuses it.
+fn name_song_words(conn: &Connection) -> Result<()> {
+    Ok(conn.execute_batch("CREATE VIRTUAL TABLE temp.song_words USING fts5vocab(main, songs_fts, row)")?)
 }
 
 /// Settings every connection to the library gets: sorts (the whole song list's) in memory, not through a temp file,
@@ -713,13 +752,14 @@ impl Db {
     /// and `library.db` copied by hand after quitting would miss the latest changes.
     pub fn open_read_only(path: &Path) -> Result<Db> {
         let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
-        conn.pragma_update(None, "query_only", true)?;
         // It runs no migrations, so its queries fit only a library at this version (the app opens it after `open`).
         let version: i32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
         if version != SCHEMA_VERSION {
             bail!("the library's schema version {version} is not this app's {SCHEMA_VERSION}");
         }
         tune(&conn)?;
+        name_song_words(&conn)?;
+        conn.pragma_update(None, "query_only", true)?;
         let media = path.parent().unwrap_or(Path::new("")).join("media");
         Ok(Db { conn, media, song_writes: Default::default() })
     }
@@ -802,6 +842,7 @@ impl Db {
         if version < SCHEMA_VERSION {
             migrate(&conn, &MIGRATIONS)?;
         }
+        name_song_words(&conn)?;
         Ok(Db { conn, media, song_writes: Default::default() })
     }
 
@@ -820,7 +861,7 @@ impl Db {
     /// Songs matching every word of `query` as a word prefix in the title, alternate title,
     /// author, tags, song book number or lyrics (case and accents ignored); a blank query = all.
     /// Ranked: title starts with the query, title has every word, the other fields (lyrics left
-    /// out) have every word, lyrics needed; then by title.
+    /// out) have every word, the lyrics have the words as a phrase, lyrics needed otherwise; then by title.
     pub fn search_songs(&self, query: &str) -> Result<Vec<Song>> {
         self.search_songs_up_to(query, usize::MAX)
     }
@@ -835,34 +876,119 @@ impl Db {
     /// The first `limit` songs `search_songs` finds, in its order, with only what a list row shows: the narrow rows
     /// sort in memory where whole songs (lyrics and all) cost about ten times more.
     pub fn search_song_heads(&self, query: &str, limit: usize) -> Result<Vec<SongHead>> {
-        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-        let head = |r: &rusqlite::Row| {
-            Ok(SongHead { id: r.get(0)?, title: r.get(1)?, author: r.get(2)?, key: r.get(3)?, tags: r.get(4)? })
-        };
         let Some(words) = fts_prefix_query(query) else {
             if !query.trim().is_empty() {
                 return Ok(vec![]);
             }
-            let sql = format!("SELECT {HEAD_COLUMNS} FROM songs ORDER BY title COLLATE NOCASE, id LIMIT ?1");
+            let sql = format!("SELECT {HEAD_COLUMNS}, 0 FROM songs ORDER BY title COLLATE NOCASE, id LIMIT ?1");
             let mut stmt = self.conn.prepare_cached(&sql)?;
-            return Ok(stmt.query_map([limit], head)?.collect::<rusqlite::Result<_>>()?);
+            return Ok(stmt.query_map([row_limit(limit)], song_head)?.collect::<rusqlite::Result<_>>()?);
         };
-        let starts = format!("{}%", like_escape(&query.split_whitespace().collect::<Vec<_>>().join(" ")));
+        let typed = one_spaced(query);
+        // Looked for in every field: the rows left when it counts have it in the lyrics or not at all, and it is
+        // quicker than in one. One word needs no phrase.
+        let phrase = typed.contains(' ').then(|| format!("\"{}\"*", typed.replace('"', "\"\"")));
+        self.ranked_song_heads(&words, &typed, phrase, limit)
+    }
+
+    /// The songs that match `words` (an FTS5 query), in `search_songs` order; `typed` is the query as typed, `phrase`
+    /// the FTS5 query for its words in a row.
+    fn ranked_song_heads(&self, words: &str, typed: &str, phrase: Option<String>, limit: usize) -> Result<Vec<SongHead>> {
         let mut stmt = self.conn.prepare_cached(&format!(
-            "SELECT {HEAD_COLUMNS} FROM songs_fts JOIN songs ON songs.id = songs_fts.rowid
-             WHERE songs_fts MATCH ?1
-             ORDER BY CASE
+            "SELECT {HEAD_COLUMNS}, CASE
                  WHEN songs.title LIKE ?2 ESCAPE '\\' THEN 0
                  WHEN songs.id IN (SELECT rowid FROM songs_fts WHERE songs_fts MATCH ?3) THEN 1
                  WHEN songs.id IN (SELECT rowid FROM songs_fts WHERE songs_fts MATCH ?4) THEN 2
-                 ELSE 3
-             END, songs.title COLLATE NOCASE, songs.id
-             LIMIT ?5"
+                 WHEN ?5 IS NOT NULL AND songs.id IN (SELECT rowid FROM songs_fts WHERE songs_fts MATCH ?5) THEN 3
+                 ELSE 4
+             END AS rank
+             FROM songs_fts JOIN songs ON songs.id = songs_fts.rowid
+             WHERE songs_fts MATCH ?1
+             ORDER BY rank, songs.title COLLATE NOCASE, songs.id
+             LIMIT ?6"
         ))?;
+        let starts = format!("{}%", like_escape(typed));
         let title = format!("{{title}} : ({words})");
         let fields = format!("{{title alt_title author tags songbook_number}} : ({words})");
-        let rows = stmt.query_map(params![words, starts, title, fields, limit], head)?;
+        let rows = stmt.query_map(params![words, starts, title, fields, phrase, row_limit(limit)], song_head)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// `search_song_heads`, and only when it finds nothing the closest songs (`close_song_heads`): true for those.
+    pub fn find_songs(&self, query: &str, limit: usize) -> Result<(Vec<SongHead>, bool)> {
+        let found = self.search_song_heads(query, limit)?;
+        if !found.is_empty() {
+            return Ok((found, false));
+        }
+        let close = self.close_song_heads(query, limit)?;
+        let any = !close.is_empty();
+        Ok((close, any))
+    }
+
+    /// The songs closest to a query no song matches, at most `MAX_CLOSE_SONGS`: a word no song has stands for the
+    /// known words nearest to it (`find::Typed`); when that finds nothing either, any one of three or more words may
+    /// be missing. Reads every word of the library: only for a search that found nothing.
+    pub fn close_song_heads(&self, query: &str, limit: usize) -> Result<Vec<SongHead>> {
+        let mut typed = crate::find::words(query);
+        typed.truncate(MAX_CLOSE_WORDS);
+        let mut known =
+            self.conn.prepare_cached("SELECT EXISTS (SELECT 1 FROM songs_fts WHERE songs_fts MATCH ?1)")?;
+        // Each word's FTS5 query; None when nothing is near it.
+        let mut terms = vec![None; typed.len()];
+        let mut unknown = vec![];
+        for (ix, word) in typed.iter().enumerate() {
+            // Asked of the index: its list of words can still hold those of songs changed or deleted.
+            let prefix = format!("\"{word}\"*");
+            if known.query_row([&prefix], |r| r.get(0))? {
+                terms[ix] = Some(prefix);
+            } else {
+                unknown.push((ix, crate::find::Typed::new(word), vec![]));
+            }
+        }
+        // Words that can't stand for another: more than the one that may be missing, and nothing is close.
+        let may_miss = usize::from(typed.len() > 2);
+        let hopeless = unknown.iter().filter(|(_, typed, _)| !typed.may_be_misspelled()).count();
+        if hopeless > may_miss {
+            return Ok(vec![]);
+        }
+        if unknown.len() > hopeless {
+            let mut stmt = self.conn.prepare_cached("SELECT term FROM temp.song_words")?;
+            let mut rows = stmt.query([])?;
+            while let Some(row) = rows.next()? {
+                let word = row.get_ref(0)?.as_str()?;
+                for (_, typed, near) in &mut unknown {
+                    if let Some(distance) = typed.distance(word) {
+                        near.push((distance, format!("\"{word}\"")));
+                    }
+                }
+            }
+        }
+        for (ix, _, mut near) in unknown {
+            near.sort_unstable();
+            near.truncate(MAX_NEAR_WORDS);
+            let words: Vec<String> = near.into_iter().map(|(_, word)| word).collect();
+            terms[ix] = (!words.is_empty()).then(|| format!("({})", words.join(" OR ")));
+        }
+        // Every word but `missing`.
+        let all_but = |missing: Option<usize>| {
+            let words = terms.iter().enumerate().filter(|(ix, _)| Some(*ix) != missing).map(|(_, term)| term.as_deref());
+            words.collect::<Option<Vec<&str>>>().filter(|words| !words.is_empty()).map(|words| words.join(" AND "))
+        };
+        let (shown, limit) = (one_spaced(query), limit.min(MAX_CLOSE_SONGS));
+        if let Some(words) = all_but(None) {
+            let found = self.ranked_song_heads(&words, &shown, None, limit)?;
+            if !found.is_empty() {
+                return Ok(found);
+            }
+        }
+        if may_miss == 0 {
+            return Ok(vec![]);
+        }
+        let rest: Vec<String> = (0..terms.len()).filter_map(|ix| all_but(Some(ix))).map(|words| format!("({words})")).collect();
+        if rest.is_empty() {
+            return Ok(vec![]);
+        }
+        self.ranked_song_heads(&rest.join(" OR "), &shown, None, limit)
     }
 
     /// `songs` with their named arrangements, in the order they were made.
@@ -1353,6 +1479,35 @@ impl Db {
         Ok(verses)
     }
 
+    /// The number of a chapter's last verse, also one joined to those before it; None where the Bible has no such
+    /// chapter.
+    pub fn last_verse(&self, bible: i64, book: u32, chapter: u32) -> Result<Option<u32>> {
+        let mut stmt =
+            self.conn.prepare_cached("SELECT MAX(max(verse, last)) FROM verses WHERE bible_id = ?1 AND book = ?2 AND chapter = ?3")?;
+        Ok(stmt.query_row(params![bible, book, chapter], |r| r.get(0))?)
+    }
+
+    /// The verses of every Bible with the phrase `words` (case and accents ignored), at most `limit`, by Bible in Bible
+    /// order: (Bible, (book, chapter, verse)).
+    pub fn verses_with_phrase(&self, words: &str, limit: usize) -> Result<Vec<(i64, Place)>> {
+        // `VERSE_ROWID`, taken apart.
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT rowid >> 30, (rowid >> 20) & 1023, (rowid >> 10) & 1023, rowid & 1023 FROM verses_fts
+             WHERE verses_fts MATCH ?1 LIMIT ?2",
+        )?;
+        let phrase = format!("\"{}\"", words.replace('"', "\"\""));
+        let rows = stmt.query_map(params![phrase, limit as i64], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?))))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// One verse's text; None where the Bible has no such verse.
+    pub fn verse_text(&self, bible: i64, (book, chapter, verse): Place) -> Result<Option<String>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT text FROM verses WHERE bible_id = ?1 AND book = ?2 AND chapter = ?3 AND verse = ?4",
+        )?;
+        Ok(stmt.query_row(params![bible, book, chapter, verse], |r| r.get(0)).optional()?)
+    }
+
     /// Verses with every word of `query` as a word prefix (case and accents ignored): those with
     /// the exact phrase first, then in Bible order.
     pub fn search_verses(&self, bible: i64, query: &str, limit: usize) -> Result<Vec<Verse>> {
@@ -1528,8 +1683,11 @@ impl Db {
         // The plan's start time comes along; the date is the caller's.
         tx.execute("UPDATE services SET start = (SELECT start FROM services WHERE id = ?2) WHERE id = ?1", params![copy, id])?;
         tx.execute(
-            "INSERT INTO service_items (service_id, position, data)
-             SELECT ?1, position, data FROM service_items WHERE service_id = ?2 ORDER BY position",
+            &format!(
+                "INSERT INTO service_items (id, service_id, position, data)
+                 SELECT {NEXT_ITEM_ID} - 1 + row_number() OVER (ORDER BY position), ?1, position, data
+                 FROM service_items WHERE service_id = ?2"
+            ),
             params![copy, id],
         )?;
         tx.commit()?;
@@ -1538,7 +1696,20 @@ impl Db {
 
     /// Its items go with it.
     pub fn delete_service(&self, id: i64) -> Result<()> {
-        self.conn.execute("DELETE FROM services WHERE id = ?1", [id])?;
+        let tx = write_tx(&self.conn)?;
+        self.mark_items(id)?;
+        tx.execute("DELETE FROM services WHERE id = ?1", [id])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Items of `service` are about to go: their ids stay taken (`NEXT_ITEM_ID`).
+    fn mark_items(&self, service: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO settings (key, value) SELECT ?1, MAX(id) FROM service_items WHERE service_id = ?2 HAVING MAX(id) > 0
+             ON CONFLICT (key) DO UPDATE SET value = MAX(CAST(value AS INTEGER), CAST(excluded.value AS INTEGER))",
+            params![LAST_SERVICE_ITEM, service],
+        )?;
         Ok(())
     }
 
@@ -1562,12 +1733,14 @@ impl Db {
         if tx.query_row("SELECT COUNT(*) FROM services WHERE id = ?1", [service], |r| r.get::<_, i64>(0))? == 0 {
             bail!("service {service} not found");
         }
+        self.mark_items(service)?;
         tx.execute("DELETE FROM service_items WHERE service_id = ?1", [service])?;
         let mut ids = vec![0; items.len()];
         {
-            let mut stmt =
-                tx.prepare("INSERT INTO service_items (id, service_id, position, data) VALUES (?1, ?2, ?3, ?4)")?;
-            // Kept ids first: a new row takes the highest id + 1, which may be one not yet written back.
+            let mut stmt = tx.prepare(&format!(
+                "INSERT INTO service_items (id, service_id, position, data) VALUES (IFNULL(?1, {NEXT_ITEM_ID}), ?2, ?3, ?4)"
+            ))?;
+            // Kept ids first: one put back may be higher than any now here.
             for new in [false, true] {
                 for (position, it) in items.iter().enumerate().filter(|(_, it)| (it.id == 0) == new) {
                     let id = (it.id != 0).then_some(it.id);
@@ -1676,7 +1849,9 @@ impl Db {
 
     /// Writes item rows, JSON as stored, as the whole list of the new, empty service `service`.
     pub fn insert_service_rows(&self, service: i64, rows: &[String]) -> Result<()> {
-        let mut stmt = self.conn.prepare("INSERT INTO service_items (service_id, position, data) VALUES (?1, ?2, ?3)")?;
+        let mut stmt = self.conn.prepare(&format!(
+            "INSERT INTO service_items (id, service_id, position, data) VALUES ({NEXT_ITEM_ID}, ?1, ?2, ?3)"
+        ))?;
         for (position, data) in rows.iter().enumerate() {
             stmt.execute(params![service, position as i64, data])?;
         }
@@ -1897,6 +2072,17 @@ pub fn import_media(dir: &Path, src: &Path) -> Result<PathBuf> {
     unreachable!()
 }
 
+/// What the Sermon Listener asks while someone speaks: a failed read finds nothing.
+impl Bibles for Db {
+    fn with_phrase(&self, phrase: &str) -> Vec<(i64, Place)> {
+        self.verses_with_phrase(phrase, MAX_RUN_VERSES).unwrap_or_default()
+    }
+
+    fn text(&self, bible: i64, place: Place) -> String {
+        self.verse_text(bible, place).ok().flatten().unwrap_or_default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1998,6 +2184,10 @@ mod tests {
         assert_eq!(db.chapter_count(kjv, 1)?, 3);
         assert_eq!(db.chapter_count(kjv, 40)?, 0);
         assert_eq!(db.chapter_counts(kjv)?, [(1, 3), (2, 3)].into());
+        assert_eq!((db.last_verse(kjv, 2, 3)?, db.last_verse(kjv, 2, 9)?), (Some(4), None));
+        db.conn.execute("UPDATE verses SET last = 5 WHERE bible_id = ?1 AND book = 2 AND chapter = 3 AND verse = 4", [kjv])?;
+        assert_eq!(db.last_verse(kjv, 2, 3)?, Some(5), "verses 4 and 5 joined");
+        db.conn.execute("UPDATE verses SET last = 4 WHERE bible_id = ?1 AND book = 2 AND chapter = 3 AND verse = 4", [kjv])?;
         let vs = db.verses(kjv, 2, 3)?;
         assert_eq!(vs.iter().map(|v| v.verse).collect::<Vec<_>>(), [1, 2, 3, 4]);
         assert_eq!(vs[0], Verse { book: 2, chapter: 3, verse: 1, last: 1, text: "new 2:3:1".into() });
@@ -2608,6 +2798,32 @@ mod tests {
     }
 
     #[test]
+    fn a_removed_service_item_keeps_its_id() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let (s, other) = (db.create_service("Sunday")?, db.create_service("Other")?);
+        let new = |t: &str| ServiceItem::new(custom(t));
+        let mut used = db.save_service_items(s, &[new("a"), new("b")])?;
+        let items = db.service_items(s)?;
+        // Every way to add an item, after the highest one was removed.
+        db.save_service_items(s, &items[..1])?;
+        used.extend(db.save_service_items(other, &[new("x")])?);
+        db.delete_service(other)?;
+        let copy = db.duplicate_service(s, "Copy")?;
+        db.save_service_items(copy, &[])?;
+        let package = db.create_service("Package")?;
+        db.insert_service_rows(package, &[serde_json::to_string(&new("y"))?, serde_json::to_string(&new("z"))?])?;
+        used.extend(db.service_items(package)?.iter().map(|it| it.id));
+        // Undo: b is back under its id.
+        assert_eq!(db.save_service_items(s, &items)?, used[..2]);
+        used.extend(db.save_service_items(copy, &[new("last")])?);
+        let count = used.len();
+        used.sort_unstable();
+        used.dedup();
+        assert_eq!((used.len(), *used.last().unwrap()), (count, 7), "{used:?}");
+        Ok(())
+    }
+
+    #[test]
     fn duplicate_service_copies_items_with_new_ids() -> Result<()> {
         let db = Db::open_in_memory()?;
         let s = db.create_service("Sunday")?;
@@ -3175,6 +3391,69 @@ mod tests {
         assert_eq!(db.search_song_heads("holy", 2)?.into_iter().map(|h| h.id).collect::<Vec<_>>(), [7, 8]);
         let mighty = &db.search_song_heads("mighty", 1)?[0];
         assert_eq!(mighty.tag_list().collect::<Vec<_>>(), ["Holy week"]);
+        Ok(())
+    }
+
+    /// The lyrics' ranks: the words in a row, then scattered; only those rows carry `in_lyrics`.
+    #[test]
+    fn a_phrase_in_the_lyrics_comes_before_scattered_words() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        db.add_songs(&[
+            song("Alpha", "great is the morning\nand a great evening"),
+            song("Beta", "a [G]great mor[D]ning\ncomes"),
+            song("Great Morning", "la"),
+            Song { author: "Morning Great".into(), ..song("Zeta", "great morning") },
+        ])?;
+        let found = |query: &str| -> Result<Vec<(String, bool)>> {
+            Ok(db.search_song_heads(query, 9)?.into_iter().map(|h| (h.title, h.in_lyrics)).collect())
+        };
+        let titles = [("Great Morning", false), ("Zeta", false), ("Beta", true), ("Alpha", true)];
+        assert_eq!(found(" great  morn")?, titles.map(|(t, l)| (t.to_string(), l)));
+        // Quotes in what was typed are no FTS syntax in the phrase either; a blank search finds nothing by lyrics.
+        assert_eq!(found("\"great \"morn")?, titles.map(|(t, l)| (t.to_string(), l)));
+        assert!(found("")?.iter().all(|(_, in_lyrics)| !in_lyrics));
+        Ok(())
+    }
+
+    #[test]
+    fn close_songs_for_a_search_that_finds_none() -> Result<()> {
+        let dir = crate::package::TempDir::new("db-test-close-songs")?;
+        let db = Db::open(&dir.join("library.db"))?;
+        let grace = "Amazing grace how sweet the sound\nThat saved a wretch like me\nThrough many dangers toils and snares";
+        let ids = [
+            db.save_song(&song("Amazing Grace", grace))?,
+            db.save_song(&song("Hosanna", "Hosanna in the highest"))?,
+            db.save_song(&song("Panginoon", "Nagpupuri kami sa iyo, alabanza"))?,
+            db.save_song(&song("은혜", "할렐루야 주를 찬양"))?,
+        ];
+        let reader = Db::open_read_only(&dir.join("library.db"))?;
+        let close = |query: &str| -> Result<Vec<i64>> {
+            let (found, close) = db.find_songs(query, 50)?;
+            assert_eq!(reader.find_songs(query, 50)?, (found.clone(), close), "{query}");
+            assert_eq!(close, !found.is_empty(), "{query}");
+            Ok(found.into_iter().map(|h| h.id).collect())
+        };
+        for (query, ix) in [
+            ("amazng grace", 0), ("savd a wretch", 0), ("a wretch like you", 0), ("thru many dangers", 0),
+            ("hosana", 1), ("hosnana", 1), ("panginon", 2), ("nagpupri", 2), ("alabansa", 2), ("은헤", 3), ("할렐루아", 3),
+        ] {
+            assert_eq!(close(query)?, [ids[ix]], "{query}");
+        }
+        for query in ["zebra", "qqq", "amazng zebra", "a qqq www like", "!", "\"", &"x".repeat(5000)] {
+            assert!(close(query)?.is_empty(), "{query}");
+        }
+        assert_eq!(close(&"amazng ".repeat(500))?, [ids[0]]);
+        // A search that finds something is never a close one.
+        let (found, is_close) = db.find_songs("wretch", 50)?;
+        assert_eq!((found[0].id, found[0].in_lyrics, is_close), (ids[0], true, false));
+        assert!(db.close_song_heads("savd a wretch", 9)?[0].in_lyrics && !db.close_song_heads("amazng", 9)?[0].in_lyrics);
+        assert_eq!(db.close_song_heads("savd a wretch", 0)?, []);
+        // A deleted song is not close to anything, and a misspelling put right is no known word any more.
+        db.delete_song(ids[1])?;
+        assert!(close("hosana")?.is_empty());
+        let wrong = db.save_song(&song("Bleesed", ""))?;
+        db.save_song(&Song { id: wrong, ..song("Blessed", "") })?;
+        assert_eq!(close("bleesed")?, [wrong]);
         Ok(())
     }
 
