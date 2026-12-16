@@ -93,8 +93,8 @@ pub struct Inbox {
     warned: bool,
     /// The operator window: it shows the menu and the warning.
     window: Option<AnyWindowHandle>,
-    /// What the window last drew: whether a folder is set, and the files.
-    drawn: Option<(bool, Vec<Found>)>,
+    /// What the window last drew: whether a folder is set, and the files (starts empty, as the first frame draws it).
+    drawn: (bool, Vec<Found>),
 }
 
 impl Global for Inbox {}
@@ -177,10 +177,10 @@ pub fn remember(file: &Found, cx: &mut App) -> Result<()> {
 fn refresh(cx: &mut App) {
     let inbox = cx.default_global::<Inbox>();
     let now = (inbox.dir.is_some(), inbox.files.clone());
-    if inbox.drawn.as_ref() == Some(&now) {
+    if inbox.drawn == now {
         return;
     }
-    inbox.drawn = Some(now);
+    inbox.drawn = now;
     if let Some(window) = inbox.window {
         _ = window.update(cx, |_, window, _| window.refresh());
     }

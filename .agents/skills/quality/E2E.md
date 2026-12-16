@@ -1,6 +1,6 @@
 # End to end: driving the real app
 
-Read when: trying a change in the running app, adding a scenario, reading a `FAIL` line of `QA e2e`, or running this on Windows or Linux for the first time. The driver is [app.py](app.py); the protocol it speaks (commands in, state out, the seq rule, every state field) is the comment at the top of [src/qa.rs](../../../src/qa.rs). Verified on macOS and Windows 11; [Linux is not](#windows-verified-linux-unverified).
+Read when: trying a change in the running app, adding a scenario, reading a `FAIL` line of `QA e2e`, or running this on Windows or Linux for the first time. The driver is [app.py](app.py); the protocol it speaks (commands in, state out, the seq rule, every state field) is the comment at the top of [src/qa.rs](../../../src/qa.rs). Verified on macOS, Windows 11 and Linux (Hyprland); [OS notes](#os-verification).
 
 ## Try a change by hand
 
@@ -61,7 +61,7 @@ Every command but the last three takes `--session NAME`, so several apps can run
 
 State answers "what is live, cued, open"; a picture costs far more tokens. Take one only for what state can't say: layout, a theme's look, whether text fits, what a dialog shows. `shot` needs Screen Recording permission for the terminal or agent app (it says so in one line when missing).
 
-The app does not ask to come forward, so it never takes your user's keyboard: on macOS it starts **behind** their windows; on Windows its windows open **on top of** theirs, which stay the ones typed in (untried on Linux, where the desktop may hand a new window the keyboard anyway). On Windows a covered or unfocused window is still drawn and `shot` shows it as it is, cut to its visible frame. macOS stops drawing a window that another app's window covers: output and stage windows still drew when tried, the operator and Settings windows did not, and `shot` then warns that the picture may be stale. For those, `start --front` (the app comes to the front once, at launch, and takes the keyboard): nothing can bring it forward later. On Windows `--front` brought a debug build forward; Windows refused a release build started from a terminal, which stayed behind it.
+The app does not ask to come forward, so on macOS it starts **behind** your windows and on Windows its windows open **on top of** yours without taking the keyboard; on Linux (Hyprland), GPUI's backend ignores `focus: false` so a new window takes the keyboard anyway. On Windows a covered or unfocused window is still drawn and `shot` shows it as it is, cut to its visible frame. macOS stops drawing a window that another app's window covers: output and stage windows still drew when tried, the operator and Settings windows did not, and `shot` then warns that the picture may be stale. For those, `start --front` (the app comes to the front once, at launch, and takes the keyboard): nothing can bring it forward later. On Windows `--front` brought a debug build forward; Windows refused a release build started from a terminal, which stayed behind it.
 
 ## Read a FAIL line
 
@@ -94,7 +94,7 @@ A new URL command needs a scenario: `qa::tests::every_url_command_has_an_e2e_sce
 - **Pixels.** Nothing asserts on drawing; `output_renders` only says the output drew.
 - **System panels and devices:** file pickers, Print, the Sermon Listener and captions (microphone, bundled app only), a real second display, unplugging one.
 
-## Windows verified, Linux unverified
+## OS verification
 
 **Windows:** run on Windows 11 ARM64, 2026-12-14 (a QEMU VM: one display at 100%, no GPU, a sound device; Git Bash and Windows PowerShell). Verified there:
 
@@ -111,13 +111,13 @@ Traps there:
 - A debug build writes nothing to `errors.log` for a missing Direct3D debug layer ([architecture](../../../docs/agents/architecture.md#diagnostics)); before that fix every scenario failed `at the end:` with a `0x887A002D` line.
 - `usage` starts PowerShell (about 1 s a call), so `measure`'s idle windows run about 1 s long; the CPU time it reads steps in 1/64 s, and there is no wake-up count.
 
-**Linux:** the driver has not run there. On first use check in this order and fix [app.py](app.py)'s per-OS functions (`detached`, `alive`, `born`, `kill`, `usage`, `windows`, `capture`):
+**Linux:** run on Arch Linux ARM64 (QEMU VM, Hyprland, Wayland, virgl GLES without a Vulkan driver), 2026-12-16. Verified there:
 
-1. `selftest` passes.
-2. `start` returns and the app is still running afterwards (`detached`).
-3. `send next`, `send key/secondary-k` (Ctrl there), `import/` with a native path, `stop`: exit code 0 is reported (the supervisor's `exit_code` file) and the scratch folder is gone. `start` again at once works.
-4. Whether a new window takes the keyboard anyway: the app skips its own requests (coming forward at launch, asking for the focus when a window opens, taking the focus back after an output window opens), but GPUI's Linux backends ignore `focus: false`.
-5. `shot` for each window: `grim` copies the screen, so the window must be visible (a Hyprland session), else ImageMagick `import` by window id (X11).
-6. `e2e`, then `measure`: `usage` reads `/proc` (wake-ups: the threads' context switches); a failed `start` leaves no app running (`selftest` covers a stand-in).
+- `selftest` passes; `start` returns detached and `stop` reports exit code 0 and removes the scratch folder; immediate `start` works; killing the process causes `send` to report exit `-9` and `stop` to report ended and clear the session.
+- Commands, `key/secondary-k` (Ctrl), `import/` with spaces and non-ASCII in the path work.
+- **The keyboard:** Hyprland focuses new toplevel windows (GPUI's Linux backend ignores `focus: false`).
+- `shot`: `grim` found and captured `operator`, `output`, `stage` and `settings` by Hyprland window geometry; on this virgl VM without a Vulkan driver the captured windows are blank white ([development](../../../docs/agents/development.md#building-on-linux)), so pixel rendering under `shot` is unverified here.
+- `e2e` (41/41) and `measure` (release build; `usage` reads `/proc` including thread context switches) pass; `s_pane_redraws` waits for initial tiling-resize spring animations (`TabBar`) to settle via `settled_renders`. Debug probe filtering and Wayland quit synchronization live in [architecture](../../../docs/agents/architecture.md#diagnostics).
+- Not verified: X11 (on first X11 use, check [app.py](app.py)'s `windows` and `capture` — ImageMagick `import` by window id — along with `start`/`stop`), GNOME/KDE, x86_64, real GPU with Vulkan.
 
 `measure`'s capture-window transition comes from a background app: `keep_drawing` pumps it at the display's rate (45 draws in 400 ms on a 120 Hz MacBook screen, longest gap 11 ms; 13 and 36 ms before 2026-12-15). The display output in front on a 120 Hz MacBook drew 41 frames in a 400 ms fade, 10 ms apart.

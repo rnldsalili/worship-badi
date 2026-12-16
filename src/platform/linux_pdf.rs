@@ -635,9 +635,12 @@ mod tests {
         assert_eq!(render.next((1, 1)).unwrap().get_pixel(0, 0).0, [255, 255, 255, 255]);
         assert!(format!("{:#}", render.next((1, 1)).unwrap_err()).contains("fewer pages"));
         // The environment is empty but for the C locale and what fontconfig needs.
-        let env = script(&dir.0, "env", &format!("env > {}", dir.0.join("env").display()));
+        // Output file must differ from the script's own name: bash (/bin/sh on Arch) reads a script lazily, so
+        // redirecting over it executes the tail of `env`'s output as shell commands.
+        let env_out = dir.0.join("env.out");
+        let env = script(&dir.0, "env", &format!("env > {}", env_out.display()));
         info(&env, pdf, false, Duration::from_secs(10)).unwrap();
-        let seen = std::fs::read_to_string(dir.0.join("env")).unwrap();
+        let seen = std::fs::read_to_string(&env_out).unwrap();
         let names: Vec<&str> = seen.lines().filter_map(|l| l.split('=').next()).filter(|n| !["PWD", "SHLVL", "_"].contains(n)).collect();
         assert!(names.contains(&"LC_ALL") && names.iter().all(|n| ["LC_ALL", "HOME"].contains(n) || n.starts_with("XDG_")), "{seen}");
     }

@@ -67,6 +67,12 @@ pub fn pdf_missing() -> Option<String> {
     None
 }
 
+/// Waits for any OS cleanup needed after GPUI closes its windows and before the display connection drops.
+/// Linux's own waits for GPUI's `wgpu-atlas-reclaim` thread so it doesn't call `eglTerminate` after the
+/// Wayland display disconnects.
+#[cfg(not(target_os = "linux"))]
+pub fn finish_quit() {}
+
 /// Now, in seconds since 1970 (UTC).
 pub fn now() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0., |d| d.as_secs_f64())

@@ -916,12 +916,37 @@ pub fn read_picture(path: &Path) -> Result<image::RgbaImage> {
     anyhow::bail!("{} isn't a picture this system can read", path.display())
 }
 
+/// Waits for GPUI's `wgpu-atlas-reclaim` thread to exit after windows drop and before the Wayland display
+/// disconnects: in gpui-pre 0.3.16 `WgpuAtlas::drop` sets `stopped = true` without joining it, and its
+/// `Arc<wgpu::Device>` otherwise runs `eglTerminate` on a freed `wl_display` (SIGSEGV). Deliberately blocks
+/// synchronously up to 500 ms (past GPUI's 200 ms `SHUTDOWN_TIMEOUT`, since the reclaim thread backs off up to
+/// 250 ms and an async timer would be cut off), so other `on_app_quit` handlers must stay ready on their first
+/// poll. Returns at once when no such thread runs; recheck on GPUI upgrades.
+pub fn finish_quit() {
+    wait_for_thread("wgpu-atlas-recl", std::time::Duration::from_millis(500));
+}
+
+/// Waits up to `limit` for any thread of this process named `name` (Linux `/proc/self/task/*/comm`, 15-byte cap)
+/// to exit.
+fn wait_for_thread(name: &str, limit: std::time::Duration) {
+    let deadline = std::time::Instant::now() + limit;
+    while has_thread(name) && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+fn has_thread(name: &str) -> bool {
+    let Ok(tasks) = std::fs::read_dir("/proc/self/task") else { return false };
+    tasks.flatten().any(|e| std::fs::read_to_string(e.path().join("comm")).is_ok_and(|c| c.trim_end() == name))
+}
+
 #[cfg(test)]
 mod tests {
     // Named, not `super::*`: gpui_kit's glob brings GPUI's own `test` macro.
     use super::{
-        CLocale, Claim, Duration, Local, Order, PathBuf, UnixListener, a4, claim, format_for, languages, library_key, listen,
-        local, order_of, os_version, region_twelve_hour, split_tag, tag_of, utc_offset, write,
+        CLocale, Claim, Duration, Local, Order, PathBuf, UnixListener, a4, claim, format_for, has_thread, languages,
+        library_key, listen, local, order_of, os_version, region_twelve_hour, split_tag, tag_of, utc_offset,
+        wait_for_thread, write,
     };
 
     /// Local fields for 2026-12-13 (a Sunday) at `hour`:05.
@@ -1118,5 +1143,26 @@ mod tests {
         let (a, b) = (dir.join("a"), dir.join("b"));
         assert!(matches!(claim(&a, &[], Duration::from_secs(1)), Ok(Claim::Running(_))));
         assert!(matches!(claim(&b, &[], Duration::from_secs(1)), Ok(Claim::Running(_))));
+    }
+
+    #[test]
+    fn wait_for_thread_sees_a_named_thread_exit() {
+        let name = "wb-quit-probe";
+        assert!(!has_thread(name));
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+        let (go_tx, go_rx) = std::sync::mpsc::channel();
+        let handle = std::thread::Builder::new()
+            .name(name.into())
+            .spawn(move || {
+                _ = ready_tx.send(());
+                _ = go_rx.recv();
+            })
+            .unwrap();
+        ready_rx.recv().unwrap();
+        assert!(has_thread(name));
+        _ = go_tx.send(());
+        wait_for_thread(name, Duration::from_secs(1));
+        assert!(!has_thread(name));
+        handle.join().unwrap();
     }
 }
