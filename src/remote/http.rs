@@ -128,6 +128,12 @@ pub struct Request<'a> {
     /// The query's `key`: a signed-in phone's stream key on its event stream, which a browser opens without headers
     /// of its own. Never the PIN: another site's page can send this GET too.
     pub query_key: Option<&'a str>,
+    /// The query's `for`: whose event stream is asked for; none, a screen's or a phone's.
+    pub query_for: Option<&'a str>,
+    /// The query's `page`: the open page's own number, in hex, on a reader's stream.
+    pub query_page: Option<&'a str>,
+    /// The query's `captions=1`: a reader wants the captions too.
+    pub query_captions: bool,
     /// The query's `v`: the pages' build a file's address names (`VERSION`).
     pub query_version: Option<&'a str>,
     /// `Accept-Encoding` takes gzip.
@@ -179,10 +185,19 @@ pub fn parse(buf: &[u8]) -> Parse<'_> {
     };
     let target = target.split('#').next().unwrap_or("/");
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
-    let query_key = query.split('&').find_map(|pair| pair.strip_prefix("key="));
-    let query_version = query.split('&').find_map(|pair| pair.strip_prefix("v="));
-    let close = version == "HTTP/1.0";
-    let mut request = Request { method, path, query_key, query_version, close, head: end + 4, ..Request::default() };
+    let value = |name: &str| query.split('&').find_map(|pair| pair.strip_prefix(name)?.strip_prefix('='));
+    let mut request = Request {
+        method,
+        path,
+        query_key: value("key"),
+        query_version: value("v"),
+        query_for: value("for"),
+        query_page: value("page"),
+        query_captions: value("captions") == Some("1"),
+        close: version == "HTTP/1.0",
+        head: end + 4,
+        ..Request::default()
+    };
     for line in lines {
         let Some((name, value)) = line.split_once(':') else { return Parse::Bad(400) };
         // Folded lines (a leading space) and names with spaces are refused, as RFC 9112 asks.
@@ -234,6 +249,8 @@ pub enum Reply {
     Bytes(Answer),
     /// A phone's event stream, once its stream key is checked: it gets the phone's events too.
     PhoneEvents { key: String },
+    /// The event stream of a phone in the room, once its switch and places are checked: the words alone.
+    Words { captions: bool, page: Option<u64> },
     /// A phone's command, once its body of `length` bytes is read and its PIN checked.
     Command { pin: Option<String>, length: usize },
 }
@@ -270,9 +287,14 @@ pub fn reply(parsed: Parse) -> Reply {
     };
     match path {
         "/" => page(|p| &p.chooser),
-        "/events" => match request.query_key {
-            Some(key) => Reply::PhoneEvents { key: key.to_string() },
-            None => Reply::Events,
+        "/events" => match (request.query_for, request.query_key) {
+            (Some("words"), _) => Reply::Words {
+                captions: request.query_captions,
+                page: request.query_page.and_then(|page| u64::from_str_radix(page, 16).ok()),
+            },
+            (Some(_), _) => Reply::Bytes(status_only(404)),
+            (None, Some(key)) => Reply::PhoneEvents { key: key.to_string() },
+            (None, None) => Reply::Events,
         },
         "/stage" => page(|p| &p.stage),
         // `/remote/123456`: the QR code's address, which signs in. The page keeps the PIN and drops it from the
@@ -510,10 +532,9 @@ fn file(kind: &str, body: &[u8], gz: Option<&[u8]>, tag: u64, request: &Request,
     Answer { head, body: if same { vec![] } else { body.to_vec() }, close }
 }
 
-/// A status with a short plain-text body.
 /// A status with a short plain-text body; the connection closes after it, since the rest of what was sent may be
 /// unread.
-fn status_only(status: u16) -> Answer {
+pub fn status_only(status: u16) -> Answer {
     let reason = reason(status);
     let allow = if status == 405 { "Allow: GET, POST\r\n" } else { "" };
     let head = format!(
@@ -668,6 +689,15 @@ Content-Length: 15\r\n\r\n{\"cmd\":\"next\"}";
         }
         assert_eq!(get("/events"), "Events");
         assert_eq!(get("/events?key=0a1b"), "PhoneEvents { key: \"0a1b\" }");
+        // A reader's stream, whatever else the address says; never a screen's or a phone's by mistake.
+        assert_eq!(get("/events?for=words"), "Words { captions: false, page: None }");
+        assert_eq!(get("/events?captions=1&page=ff&for=words&key=0a1b"), "Words { captions: true, page: Some(255) }");
+        for odd in ["xyz", "", "-1", "11112222333344445"] {
+            assert_eq!(get(&format!("/events?for=words&page={odd}&captions=yes")), "Words { captions: false, page: None }");
+        }
+        for other in ["", "stage", "WORDS", "words%20"] {
+            assert!(get(&format!("/events?for={other}")).starts_with("HTTP/1.1 404 "), "{other}");
+        }
         // A PIN in the address signs nothing in: that stream is a screen's.
         assert_eq!(get("/events?pin=123456"), "Events");
         for path in ["/remote/12345", "/remote/1234567", "/remote/abcdef", "/remote/api", "/favicon.ico", "/../etc/passwd", "/stage.html", "/tabs/live.js"] {

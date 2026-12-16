@@ -68,10 +68,10 @@ fn json(name: &str, value: &impl serde::Serialize) -> Rc<str> {
 
 impl Operator {
     /// Starts, restarts or stops the server to match the `remote` and `remote_port` settings, at once, and gives it
-    /// a new PIN without a restart. The first start makes the PIN.
+    /// a new PIN, or the words on people's phones on or off, without a restart. The first start makes the PIN.
     pub(super) fn sync_remote(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let prefs = self.prefs.read(cx);
-        let (choice, pin) = (prefs.remote.then_some(prefs.remote_port), prefs.remote_pin.clone());
+        let (choice, pin, words) = (prefs.remote.then_some(prefs.remote_port), prefs.remote_pin.clone(), prefs.remote_words);
         if choice.is_some() && pin.is_empty() {
             let pin = remote::guard::new_pin();
             if self.report(self.db.set_setting("remote_pin", &pin), window, cx).is_some() {
@@ -85,7 +85,10 @@ impl Operator {
         }
         if choice == self.remote.choice {
             if let Some(feed) = &self.remote.feed {
-                feed.update(cx, |feed, _| feed.pin(pin));
+                feed.update(cx, |feed, _| {
+                    feed.pin(pin);
+                    feed.words(words);
+                });
             }
             return;
         }
@@ -105,9 +108,10 @@ impl Operator {
                 match started {
                     Ok(server) => {
                         let port = server.port();
+                        server.set_words(words);
                         let answers = self.answer_phones(asks, window, cx);
                         let (operator, live) = (cx.entity(), self.live.clone());
-                        let feed = cx.new(|cx| RemoteFeed::new(&operator, &live, server, pin, counts, answers, cx));
+                        let feed = cx.new(|cx| RemoteFeed::new(&operator, &live, server, (pin, words), counts, answers, cx));
                         self.remote.feed = Some(feed);
                         Status { port: Some(port), ..Status::default() }
                     }
@@ -546,6 +550,8 @@ pub(super) struct RemoteFeed {
     server: Option<Server>,
     /// The PIN the server has.
     pin: String,
+    /// Whether it lets people's phones follow the words.
+    words: bool,
     /// The stage as last sent, its `now` left 0.
     sent: Option<wire::Stage>,
     /// The phones' events as last sent.
@@ -567,7 +573,7 @@ impl RemoteFeed {
         operator: &Entity<Operator>,
         live: &Entity<Live>,
         server: Server,
-        pin: String,
+        (pin, words): (String, bool),
         mut counts: futures::channel::mpsc::UnboundedReceiver<Counts>,
         answers: Task<()>,
         cx: &mut Context<Self>,
@@ -586,6 +592,7 @@ impl RemoteFeed {
             operator,
             server: Some(server),
             pin,
+            words,
             sent: None,
             sent_phone: vec![],
             sent_screens: vec![],
@@ -617,6 +624,14 @@ impl RemoteFeed {
         if let Some(server) = self.server.as_ref().filter(|_| pin != self.pin) {
             server.set_pin(pin.clone());
             self.pin = pin;
+        }
+    }
+
+    /// The switch in Settings for people's phones.
+    fn words(&mut self, on: bool) {
+        if let Some(server) = self.server.as_ref().filter(|_| on != self.words) {
+            server.set_words(on);
+            self.words = on;
         }
     }
 
@@ -652,7 +667,7 @@ impl RemoteFeed {
     fn refresh(&mut self, cx: &mut Context<Self>) {
         crate::qa::render("remote_feed", cx);
         let Some(server) = self.server.as_ref() else { return };
-        let (screens, phones) = (server.screens(), server.phones());
+        let Counts { screens, phones, .. } = server.counts();
         if screens + phones == 0 {
             return;
         }

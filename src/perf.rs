@@ -785,6 +785,75 @@ fn perf_remote_tap() {
     assert!(data.contains(&format!("\"Slide {n}\"")), "{data}");
 }
 
+/// 200 people's phones following the words on this computer (loopback). The phone remote's Next as `remote_tap_next`
+/// times it, but a moment apart (no hand taps every half millisecond), with nobody following and then with all 200
+/// attached and each tap's slide sent to them too; a slide published to the last of them having it. Last, with every
+/// reader's place taken, a phone still signs in and a stage screen connects.
+#[test]
+#[ignore]
+fn perf_remote_readers() {
+    use crate::remote::{server_tests, wire};
+    use futures::StreamExt;
+    use std::io::Read as _;
+    const READERS: usize = 200;
+    calibrate("remote_readers");
+    let words = |n: i32| format!(r#"{{"lines":[["Amazing grace how sweet the sound",false],["That saved a wretch like me",false]],"n":{n}}}"#);
+    let (server, _counts, mut asks) = server_tests::serve();
+    let port = server.port();
+    server.set_words(true);
+    let server = std::sync::Arc::new(server);
+    let main = server.clone();
+    std::thread::spawn(move || {
+        let mut n = 0;
+        while let Some(asked) = futures::executor::block_on(asks.next()) {
+            n += 1;
+            let stage = wire::Stage { title: format!("Slide {n}"), ..Default::default() };
+            main.publish("stage", serde_json::to_string(&stage).unwrap());
+            main.publish("words", words(n));
+            _ = asked.answer.send(Ok(None));
+        }
+    });
+    let mut screen = server_tests::stream(port);
+    let mut n = 0;
+    let mut taps = |name: &str| {
+        measure(name, "us", || std::thread::sleep(Duration::from_millis(2)), |()| {
+            n += 1;
+            let answer = server_tests::post(port, server_tests::PIN, r#"{"cmd":"next"}"#);
+            assert!(answer.ends_with(r#""ok":true}"#), "{answer}");
+            let (name, data) = server_tests::next_event(&mut screen);
+            assert!(name == "stage" && data.contains(&format!("\"Slide {n}\"")), "{name} {data}");
+        })
+    };
+    taps("remote_tap_next_spaced");
+    let mut readers: Vec<_> = (0..READERS).map(|_| server_tests::words(port, "/events?for=words")).collect();
+    let mut sent = 0;
+    bench("remote_push_200_readers", "us", || {
+        sent -= 1;
+        server.publish("words", words(sent));
+        for reader in &mut readers {
+            while !server_tests::next_event(reader).1.ends_with(&format!("\"n\":{sent}}}")) {}
+        }
+    });
+    // Phones elsewhere take what comes by themselves: here a thread reads it away, now and then.
+    let mut taken: Vec<_> = readers.into_iter().map(|reader| reader.into_inner()).collect();
+    taken.iter().for_each(|stream| stream.set_nonblocking(true).unwrap());
+    std::thread::spawn(move || {
+        let mut away = [0; 64 * 1024];
+        loop {
+            for stream in &mut taken {
+                while matches!(stream.read(&mut away), Ok(n) if n > 0) {}
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    });
+    taps("remote_tap_next_200_readers");
+    assert_eq!(server.counts().readers, READERS, "a reader was dropped");
+    let more: Vec<_> = (READERS..256).map(|_| server_tests::stream_at(port, "/events?for=words")).collect();
+    let full = server_tests::get(&server, "/events?for=words");
+    assert!(full.starts_with("HTTP/1.1 503 "), "{full}");
+    drop((server_tests::phone_stream(port), server_tests::stream(port), more));
+}
+
 /// A phone's search as the Bible and Songs tabs send it, keystroke to answer on this computer (loopback): the POST
 /// read and its PIN checked, then the query on the server's own read-only connection of a library file, off the main
 /// thread ([search](crate::remote::search)), and the answer read whole.

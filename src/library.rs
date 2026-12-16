@@ -37,6 +37,8 @@ pub struct Prefs {
     pub remote_port: Option<u16>,
     /// The six digits a phone signs in to the remote with (`remote_pin` setting); empty until the server is first on.
     pub remote_pin: String,
+    /// People's phones may follow the words on the server's `/words` page (`remote_words` setting, `on`; off by default).
+    pub remote_words: bool,
 }
 
 /// Makes theme `id` the one for songs (`key` `song_theme`) or for Bible passages (`bible_theme`): saved, then
@@ -70,6 +72,7 @@ impl Prefs {
             remote: setting("remote").as_deref() == Some("on"),
             remote_port: setting("remote_port").and_then(|v| v.trim().parse().ok()).filter(|&p: &u16| p > 0),
             remote_pin: setting("remote_pin").unwrap_or_default(),
+            remote_words: setting("remote_words").as_deref() == Some("on"),
         })
     }
 

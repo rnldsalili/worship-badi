@@ -198,6 +198,31 @@ pub fn local_host_name() -> Option<String> {
     .clone()
 }
 
+/// Lets this process hold more files and sockets open: apps started from Finder get 256, fewer than the people's
+/// phones the local-network server lets follow the words. 1,024, the most `select` takes, and never less than it was.
+pub fn raise_file_limit() {
+    // <sys/resource.h>: `rlim_t` is 64 bits, RLIMIT_NOFILE 8.
+    #[repr(C)]
+    struct Limit {
+        soft: u64,
+        hard: u64,
+    }
+    unsafe extern "C" {
+        fn getrlimit(resource: i32, limit: *mut Limit) -> i32;
+        fn setrlimit(resource: i32, limit: *const Limit) -> i32;
+    }
+    let mut limit = Limit { soft: 0, hard: 0 };
+    // SAFETY: both calls only read or write `limit`, which has the C struct's layout.
+    unsafe {
+        if getrlimit(8, &mut limit) == 0 && limit.soft < 1024 {
+            limit.soft = limit.hard.min(1024);
+            if setrlimit(8, &limit) != 0 {
+                log::warn!("can't raise the open file limit: {}", std::io::Error::last_os_error());
+            }
+        }
+    }
+}
+
 /// macOS keeps one copy of the app running and hands it `worshipbadi://` links itself (GPUI's
 /// `on_open_urls`), so this process is always the running copy.
 pub fn claim_instance(_library: &Path, _urls: &[String], _later: futures::channel::mpsc::UnboundedSender<Vec<String>>) -> bool {
