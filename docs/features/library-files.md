@@ -20,7 +20,7 @@ Song import and export, and backing up or restoring the whole library. Cross-cut
 
 ## Import and export
 
-- `parse(name, bytes)` detects the format from content as well as extension: plain text, SongSelect `.txt`/`.usr`, OpenLyrics, ChordPro, OnSong (by extension), OpenSong. Each is converted to the app's lyrics format (see [songs](songs.md)); OpenLyrics `verseOrder` becomes the arrangement.
+- `parse(name, bytes)` detects the format from content as well as extension: plain text, SongSelect `.txt`/`.usr`, OpenLyrics, ChordPro, OnSong (by extension), OpenSong. Each is converted to the app's lyrics format (see [songs](songs.md)); OpenLyrics (FreeWorship's songs too) `verseOrder` becomes the arrangement.
 - `parse` asks `songimport::parse` first, for ProPresenter 6 (`.pro6` or an `RVPresentationDocument` root), ProPresenter 7, FreeShow (`.show` or show-shaped JSON), PowerPoint and Word (any zip). Their section orders become the arrangement, as label tokens without spaces (`Verse1`).
 - **`.pro` trap:** it is both ChordPro and ProPresenter 7. The protobuf reader runs first; when it fails on bytes with no NUL, the file is read as ChordPro text.
 - `read_all(paths)` is the entry point for picked or dropped paths: `songimport::expand` swaps a folder for the song files and databases directly inside it (hidden files skipped), and any file with the SQLite header goes to `read_database`. Each file is opened once, a few at a time, results in path order. A folder file with a song extension (`EXTENSIONS`) is taken without opening it; any other is sniffed for the header once while its size and modification time stay (`databases::kind_of_file`).
