@@ -1566,6 +1566,7 @@ CCLI License # 1234567
             max_lines: Some(2),
             arrangements: vec![("Short".into(), "V1 C".into())],
             translation: "[Verse 1]\nSublime gracia\n\n[Chorus]\nMis cadenas".into(),
+            track_id: Some(1),
         };
         let xml = to_openlyrics(&original);
         assert!(xml.contains("<verse name=\"v1\" lang=\"und\">\n      <lines>Sublime gracia</lines>"), "{xml}");
@@ -1575,8 +1576,9 @@ CCLI License # 1234567
         assert!(xml.contains("<verse name=\"o\">") && xml.contains("<lines>Amazing grace<br/>how sweet</lines>"), "{xml}");
         let back = song("x.xml", &xml);
         // Lines per slide is ours alone; OpenLyrics has no field for it, and one verseOrder for
-        // the default order only, so named arrangements stay behind too.
-        assert_eq!(back, Song { id: 0, theme_id: None, max_lines: None, arrangements: vec![], ..original.clone() });
+        // the default order only, so named arrangements stay behind too, and the backing track with its file.
+        let left = Song { id: 0, theme_id: None, max_lines: None, arrangements: vec![], track_id: None, ..original.clone() };
+        assert_eq!(back, left);
         // A song without the optional fields round-trips too.
         let bare = Song { title: "Bare".into(), lyrics: "just words".into(), ..Song::default() };
         assert_eq!(song("bare.xml", &to_openlyrics(&bare)), bare);

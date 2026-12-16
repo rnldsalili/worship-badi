@@ -4,7 +4,7 @@
 //! untrusted: its unpacked size is capped, its JSON is size limited and checked, and no path may
 //! lead out of the folder it was unpacked into.
 use crate::backup::{ZipOut, add_file, add_folder, local_time, unzip, zip_to};
-use crate::db::{self, Db, Item, Media, MediaKind, ServiceItem, Song};
+use crate::db::{self, Clip, Db, Item, Media, MediaKind, ServiceItem, Song};
 use crate::theme::{Background, Theme};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
@@ -57,8 +57,8 @@ struct Content {
     passages: Vec<Passage>,
     /// The media-bin files the media items show.
     media: Vec<PackedMedia>,
-    /// An item has something 0.1.0 to 0.1.2 would leave out without a word (a passage's `more`): they warn of a field
-    /// here that they don't know, never of an item's.
+    /// An item has something 0.1.0 to 0.1.2 would leave out without a word (a passage's `more`, a custom slide's
+    /// `advance`): they warn of a field here that they don't know, never of an item's.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     newer_items: bool,
 }
@@ -72,6 +72,9 @@ struct PackedMedia {
     kind: String,
     /// Its file name in `media/`.
     file: String,
+    /// How it plays; added later.
+    #[serde(default)]
+    clip: Clip,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -177,7 +180,11 @@ pub fn pack(db: &Db, id: i64) -> Result<Packed> {
                 value
             }
         };
-        content.newer_items |= matches!(&it.item, Item::Passage { more, .. } if !more.is_empty());
+        content.newer_items |= match &it.item {
+            Item::Passage { more, .. } => !more.is_empty(),
+            Item::Custom { advance, .. } => advance.is_some(),
+            _ => false,
+        };
         if let (&Item::Passage { bible_id, second_bible_id, .. }, Some(r)) = (&it.item, it.item.reference())
             && let Some((_, translation)) = bibles.iter().find(|b| b.0 == bible_id)
         {
@@ -194,6 +201,7 @@ pub fn pack(db: &Db, id: i64) -> Result<Packed> {
     for id in song_ids {
         if let Some(song) = db.song(id)? {
             theme_ids.extend(song.theme_id);
+            media_ids.extend(song.track_id);
             content.songs.push(serde_json::to_value(&song)?);
         }
     }
@@ -207,7 +215,7 @@ pub fn pack(db: &Db, id: i64) -> Result<Packed> {
     }
     for m in db.media()?.into_iter().filter(|m| media_ids.contains(&m.id)) {
         let file = media_name(&mut media, &m.path);
-        content.media.push(PackedMedia { id: m.id, name: m.name, kind: m.kind.as_str().into(), file });
+        content.media.push(PackedMedia { id: m.id, name: m.name, kind: m.kind.as_str().into(), file, clip: m.clip });
     }
     let tmp = TempDir::new("package")?;
     let manifest = Manifest {
@@ -534,14 +542,17 @@ fn import_into(
         };
         summary.newer |= unknown_fields(raw, &song);
         let key = db::song_key(&song.title, &song.lyrics);
+        let track_id = song.track_id.and_then(|t| media.get(&t).copied());
         let id = match keys.get(&key) {
             Some(&id) => {
                 summary.songs_reused += 1;
+                // The song stays as it is here, but a track planned for it isn't lost.
+                track_id.map_or(Ok(()), |track| db.fill_song_track(id, track))?;
                 id
             }
             None => {
                 let theme_id = song.theme_id.and_then(|t| themes.get(&t).copied());
-                let id = db.save_song(&Song { id: 0, theme_id, ..song.clone() })?;
+                let id = db.save_song(&Song { id: 0, theme_id, track_id, ..song.clone() })?;
                 keys.insert(key, id);
                 summary.songs_added += 1;
                 id
@@ -592,7 +603,7 @@ fn import_into(
                         None => {
                             let text: Vec<String> = p.verses.iter().map(|(n, text)| format!("{n} {text}")).collect();
                             let title = format!("{label} ({})", p.translation);
-                            let item = Item::Custom { title, text: text.join("\n\n"), theme_id: bible_theme };
+                            let item = Item::Custom { title, text: text.join("\n\n"), theme_id: bible_theme, advance: None };
                             value = serde_json::to_value(ServiceItem { item, ..known.clone() })?;
                             summary.converted += 1;
                             if !summary.missing_translations.contains(&p.translation) {
@@ -706,7 +717,7 @@ fn prepare_media_files(prepared: &mut Prepared, root: &Path, packed: &[PackedMed
         copied.push(path.clone());
         let name = if p.name.trim().is_empty() { "Media".into() } else { p.name.clone() };
         ids.insert(p.id, -(new_media.len() as i64) - 1);
-        new_media.push(Media { id: 0, name, path, kind, duration_ms, pages });
+        new_media.push(Media { id: 0, name, path, kind, duration_ms, pages, clip: p.clip });
         summary.media += 1;
     }
     Ok(())
@@ -893,7 +904,7 @@ mod tests {
             // Its second translation isn't installed where it goes: it arrives without one.
             second(passage(kjv, Some(16), Some(17), "John 3:16–17"), niv),
             ServiceItem { note: "Read slowly".into(), ..passage(niv, Some(16), None, "John 3:16") },
-            ServiceItem::new(Item::Custom { title: "Welcome".into(), text: "Hello".into(), theme_id: Some(plain) }),
+            ServiceItem::new(Item::Custom { title: "Welcome".into(), text: "Hello".into(), theme_id: Some(plain), advance: None }),
             ServiceItem::new(Item::Countdown { label: "Starting".into(), minutes: 5, until: None, theme_id: Some(default) }),
             ServiceItem::new(Item::Unknown(unknown.into())),
         ];
@@ -956,6 +967,7 @@ mod tests {
             title: "John 3:16 (NIV)".into(),
             text: "16 For God so loved (NIV)".into(),
             theme_id: Some(b_default),
+            advance: None,
         };
         assert_eq!((&got[4].item, got[4].note.as_str()), (&converted, "Read slowly"));
         let Item::Custom { theme_id, .. } = got[5].item else { panic!("not a custom slide") };
@@ -994,6 +1006,12 @@ mod tests {
         // Said at the top, where older versions look for what they don't know, and only then.
         assert!(package.content.newer_items && !package.newer);
         assert_eq!(serde_json::to_value(Content::default()).unwrap().get("newer_items"), None);
+        for advance in [None, Some(8)] {
+            let notices = Item::Custom { title: "".into(), text: "One\n\nTwo".into(), theme_id: None, advance };
+            let service = a.create_service("Notices").unwrap();
+            a.save_service_items(service, &[ServiceItem::new(notices)]).unwrap();
+            assert_eq!(round_trip(&a, service).content.newer_items, advance.is_some());
+        }
 
         let b = Db::open_in_memory().unwrap();
         b.import_bible(&bible("ADB")).unwrap();
@@ -1042,10 +1060,13 @@ mod tests {
         let file = |db: &Db, name: &str, bytes: &[u8]| {
             let path = db.media_dir().join(name);
             std::fs::write(&path, bytes).unwrap();
-            db.add_media(&Media { id: 0, name: name.into(), path, kind: MediaKind::Image, duration_ms: 0, pages: 0 }).unwrap()
+            db.add_media(&Media { id: 0, name: name.into(), path, kind: MediaKind::Image, duration_ms: 0, pages: 0, clip: Clip::default() }).unwrap()
         };
         let a = Db::open_in_memory().unwrap();
         let (dawn, dusk) = (file(&a, "dawn.png", b"dawn"), file(&a, "dusk.png", b"dusk"));
+        for id in [dawn, dusk] {
+            a.set_media_clip(id, Clip { volume: 0.25 }).unwrap();
+        }
         let service = a.create_service("Sunday").unwrap();
         // 99: deleted from the bin before the export.
         let show = |ids| Item::Media { ids, name: "Welcome".into(), fill: true, advance: Some(8), repeat: false };
@@ -1059,6 +1080,8 @@ mod tests {
         assert_eq!((summary.media, summary.skipped), (1, 0));
         let media = b.media().unwrap();
         let b_dusk = media.iter().find(|m| m.name == "dusk.png").unwrap();
+        // A new file comes at its volume, one here already keeps its own.
+        assert_eq!(media.iter().map(|m| (m.id, m.clip.volume)).collect::<Vec<_>>(), [(b_dawn, 1.), (b_dusk.id, 0.25)]);
         assert_eq!(std::fs::read(&b_dusk.path).unwrap(), b"dusk");
         assert!(b_dusk.path.starts_with(b.media_dir()));
         assert_eq!(b.service_items(id).unwrap()[0].item, show(vec![b_dawn, b_dusk.id, 0]));
@@ -1070,11 +1093,42 @@ mod tests {
     }
 
     #[test]
+    fn songs_bring_their_backing_tracks() {
+        // Pictures stand in for audio files: nothing here plays them, and a picture needs no probing.
+        let file = |db: &Db, name: &str, bytes: &[u8]| {
+            let path = db.media_dir().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            db.add_media(&Media { id: 0, name: name.into(), path, kind: MediaKind::Image, duration_ms: 0, pages: 0, clip: Clip::default() }).unwrap()
+        };
+        let a = Db::open_in_memory().unwrap();
+        _ = file(&a, "other.png", b"other");
+        let track_id = Some(file(&a, "click.png", b"click"));
+        let service = a.create_service("Sunday").unwrap();
+        let items = ["New", "Here", "Here with its own"].map(|title| {
+            let id = a.save_song(&Song { track_id, ..song(title, "words") }).unwrap();
+            ServiceItem::new(Item::song(id, title.into()))
+        });
+        a.save_service_items(service, &items).unwrap();
+        let package = round_trip(&a, service);
+
+        let b = Db::open_in_memory().unwrap();
+        let own = Some(file(&b, "own.png", b"own"));
+        b.save_song(&song("Here", "words")).unwrap();
+        b.save_song(&Song { track_id: own, ..song("Here with its own", "words") }).unwrap();
+        let (_, summary) = import(&b, &package, "Sunday").unwrap();
+        assert_eq!((summary.songs_added, summary.songs_reused, summary.media, summary.newer), (1, 2, 1, false));
+        let click = b.media().unwrap().iter().find(|m| m.name == "click.png").map(|m| m.id);
+        assert!(click.is_some());
+        let tracks: Vec<_> = b.search_songs("").unwrap().into_iter().map(|s| (s.title, s.track_id)).collect();
+        assert_eq!(tracks, [("Here".into(), click), ("Here with its own".into(), own), ("New".into(), click)]);
+    }
+
+    #[test]
     fn files_are_prepared_on_another_thread_and_undone_unless_saved() {
         let file = |db: &Db, name: &str, bytes: &[u8]| {
             let path = db.media_dir().join(name);
             std::fs::write(&path, bytes).unwrap();
-            db.add_media(&Media { id: 0, name: name.into(), path, kind: MediaKind::Image, duration_ms: 0, pages: 0 }).unwrap()
+            db.add_media(&Media { id: 0, name: name.into(), path, kind: MediaKind::Image, duration_ms: 0, pages: 0, clip: Clip::default() }).unwrap()
         };
         let a = Db::open_in_memory().unwrap();
         let (dawn, dusk) = (file(&a, "dawn.png", b"dawn"), file(&a, "dusk.png", b"dusk"));
@@ -1122,7 +1176,7 @@ mod tests {
         let a = Db::open_in_memory().unwrap();
         let path = a.media_dir().join("order of service.pdf");
         std::fs::write(&path, b"not a pdf").unwrap();
-        let pdf = a.add_media(&Media { id: 0, name: "Order".into(), path, kind: MediaKind::Pdf, duration_ms: 0, pages: 1 }).unwrap();
+        let pdf = a.add_media(&Media { id: 0, name: "Order".into(), path, kind: MediaKind::Pdf, duration_ms: 0, pages: 1, clip: Clip::default() }).unwrap();
         let service = a.create_service("Sunday").unwrap();
         let show = Item::Media { ids: vec![pdf], name: "Order".into(), fill: true, advance: None, repeat: false };
         a.save_service_items(service, &[ServiceItem::new(show)]).unwrap();
@@ -1144,7 +1198,7 @@ mod tests {
         std::fs::write(&video, b"a new loop").unwrap();
         let looped = theme(&a, "Loop", 0xffffff, Background::Video(video));
         let service = a.create_service("Sunday").unwrap();
-        let welcome = Item::Custom { title: "".into(), text: "Welcome".into(), theme_id: Some(looped) };
+        let welcome = Item::Custom { title: "".into(), text: "Welcome".into(), theme_id: Some(looped), advance: None };
         a.save_service_items(service, &[ServiceItem::new(welcome)]).unwrap();
         let package = round_trip(&a, service);
         let prepared = prepare(&package, Here::of(&b).unwrap()).unwrap();
@@ -1160,9 +1214,9 @@ mod tests {
         std::fs::write(&video, b"the same background every week").unwrap();
         let looped = theme(&a, "Loop", 0xffffff, Background::Video(video.clone()));
         // As a picture: the import probes a video, and GStreamer (Linux) refuses these bytes as one.
-        let clip = a.add_media(&Media { id: 0, name: "Loop".into(), path: video, kind: MediaKind::Image, duration_ms: 0, pages: 0 });
+        let clip = a.add_media(&Media { id: 0, name: "Loop".into(), path: video, kind: MediaKind::Image, duration_ms: 0, pages: 0, clip: Clip::default() });
         let service = a.create_service("Sunday").unwrap();
-        let welcome = Item::Custom { title: "".into(), text: "Welcome".into(), theme_id: Some(looped) };
+        let welcome = Item::Custom { title: "".into(), text: "Welcome".into(), theme_id: Some(looped), advance: None };
         let show = Item::Media { ids: vec![clip.unwrap()], name: "Loop".into(), fill: true, advance: None, repeat: true };
         a.save_service_items(service, &[ServiceItem::new(welcome), ServiceItem::new(show)]).unwrap();
         let weeks: Vec<Package> = (0..3).map(|_| round_trip(&a, service)).collect();
@@ -1199,11 +1253,11 @@ mod tests {
         let blue = theme(&a, "Blue", 0x0000ff, Background::Image(media.join("dawn.jpg")));
         let add = |path: &str| {
             let file = media.join(path);
-            a.add_media(&Media { id: 0, name: path.into(), path: file, kind: MediaKind::Image, duration_ms: 0, pages: 0 }).unwrap()
+            a.add_media(&Media { id: 0, name: path.into(), path: file, kind: MediaKind::Image, duration_ms: 0, pages: 0, clip: Clip::default() }).unwrap()
         };
         let ids = vec![add("zebra.txt"), add("sub/dawn.jpg"), add("gone.png")];
         let service = a.create_service("Sunday").unwrap();
-        let custom = Item::Custom { title: "".into(), text: "Hi".into(), theme_id: Some(blue) };
+        let custom = Item::Custom { title: "".into(), text: "Hi".into(), theme_id: Some(blue), advance: None };
         let show = Item::Media { ids, name: "Show".into(), fill: false, advance: None, repeat: false };
         a.save_service_items(service, &[ServiceItem::new(custom), ServiceItem::new(show)]).unwrap();
         // A file gone by the time the package is written is left out.
@@ -1235,7 +1289,7 @@ mod tests {
         let a = Db::open_in_memory().unwrap();
         let red = theme(&a, "Stage", 0xff0000, Background::Color(0));
         let service = a.create_service("Evening").unwrap();
-        let custom = Item::Custom { title: "".into(), text: "Hi".into(), theme_id: Some(red) };
+        let custom = Item::Custom { title: "".into(), text: "Hi".into(), theme_id: Some(red), advance: None };
         a.save_service_items(service, &[ServiceItem::new(custom)]).unwrap();
         let package = round_trip(&a, service);
 

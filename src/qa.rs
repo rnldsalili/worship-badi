@@ -93,10 +93,12 @@
 //! | `black`, `cleared`, `logo`, `quick_text`, `test_pattern`, `locked` | Black, text cleared (Esc), the logo screen, a quick text, the test pattern, the output lock |
 //! | `practice` | Practice mode is on |
 //! | `theme_id`, `theme_name`, `media` | The live slide's theme; the live media file's path, or null |
+//! | `video_volume` | The live video's volume, 0 to 1, or null with no video on screen |
+//! | `audio`, `audio_playing`, `audio_at`, `audio_volume` | The background audio's name, whether it plays now, the second it is at and its volume; null, false, 0 and null with none |
 //! | `message`, `overlay`, `hide_background`, `captions` | The audience message's text or null; corner overlay on; Clear background on; live captions on |
 //! | `heard` | The Listen tab's queue, newest first: each entry's reference as the tab shows it, with ` (quoted)` after one found by its words alone |
 //! | `outputs`, `outputs_open`, `stage_open`, `settings_open` | Outputs in Settings → Outputs; output windows open now; whether the stage display and Settings windows are open |
-//! | `remote_url`, `remote_screens`, `remote_phones` | The local-network server as this computer reaches it (`http://127.0.0.1:<port>`; a driven app takes any free port and listens on this computer only), or null while it is off or couldn't start; stage event streams open on it (screens) and signed-in phones' streams |
+//! | `remote_url`, `remote_screens`, `remote_phones`, `remote_readers` | The local-network server as this computer reaches it (`http://127.0.0.1:<port>`; a driven app takes any free port and listens on this computer only), or null while it is off or couldn't start; event streams open on it: the stage's and the video stream page's (screens), signed-in phones' and people's phones' |
 //! | `sermon_timer`, `service_timer`, `stage_message` | The stage display's timers, each `running`, `paused` or null (never started, or reset), and its message or null |
 //! | `output_themes` | The theme each open output window draws in, by name, in the order of Settings → Outputs |
 //! | `output_texts` | The slide text each of those draws, its look applied (lines joined to the look's most; empty when it hides text), second-language lines included; where a long line wraps is not in it |
@@ -588,6 +590,11 @@ pub struct State {
     pub theme_id: i64,
     pub theme_name: String,
     pub media: Option<String>,
+    pub video_volume: Option<f32>,
+    pub audio: Option<String>,
+    pub audio_playing: bool,
+    pub audio_at: u64,
+    pub audio_volume: Option<f32>,
     pub message: Option<String>,
     pub overlay: bool,
     pub hide_background: bool,
@@ -602,6 +609,7 @@ pub struct State {
     pub remote_url: Option<String>,
     pub remote_screens: usize,
     pub remote_phones: usize,
+    pub remote_readers: usize,
     pub sermon_timer: Option<&'static str>,
     pub service_timer: Option<&'static str>,
     pub stage_message: Option<String>,
@@ -886,8 +894,9 @@ mod tests {
             "live_ix", "live_row_shown", "live_slide_tag", "live_item_tag", "live_item", "live_item_title", "note", "next_note", "service_items", "service_top", "songs", "songs_close", "bibles", "bible", "bible_copyright", "bible_hint", "text", "second_text", "caption",
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "media", "message",
+            "video_volume", "audio", "audio_playing", "audio_at", "audio_volume",
             "overlay", "hide_background", "captions", "heard", "outputs", "outputs_open", "stage_open", "settings_open", "output_themes", "output_texts",
-            "remote_url", "remote_screens", "remote_phones", "sermon_timer", "service_timer", "stage_message", "check", "output_renders", "transition_frames", "transition_ms",
+            "remote_url", "remote_screens", "remote_phones", "remote_readers", "sermon_timer", "service_timer", "stage_message", "check", "output_renders", "transition_frames", "transition_ms",
             "transition_max_gap_ms", "transition_gaps_ms", "first_frame_ms", "renders", "key_operator_ms", "key_render_ms",
             "key_present_ms",
         ];

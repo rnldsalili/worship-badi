@@ -1,7 +1,7 @@
 //! The arithmetic of the Windows video backend ([video_windows.rs](video_windows.rs)), kept apart and
 //! free of OS calls so its tests run on every system: what size to copy a frame at, how often a small
 //! copy refreshes, which views to redraw for a new frame, packing a texture's rows; and when a background
-//! nobody draws pauses (`Hold`), which every backend uses. No `crate::` paths: the backends include it
+//! nobody draws pauses (`Hold`) and how a media-bin file plays (`Clip`), which every backend uses. No `crate::` paths: the backends include it
 //! with `#[path]`, and so do the tests that include them.
 use std::time::{Duration, Instant};
 
@@ -86,6 +86,20 @@ impl<V: Copy + PartialEq> Viewers<V> {
     /// Every view, to redraw once more when the video fails.
     pub fn take(&mut self) -> Vec<V> {
         self.0.drain(..).map(|(view, ..)| view).collect()
+    }
+}
+
+/// How a media-bin file plays, wherever it is used: set once, kept with the file.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Clip {
+    /// 0 (silent) to 1 (the file's own level).
+    pub volume: f32,
+}
+
+impl Default for Clip {
+    fn default() -> Self {
+        Clip { volume: 1. }
     }
 }
 

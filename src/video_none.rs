@@ -5,6 +5,11 @@ use gpui_kit::*;
 use std::path::Path;
 use std::time::Duration;
 
+#[allow(dead_code)]
+#[path = "video_frame.rs"]
+mod frame;
+pub use frame::Clip;
+
 /// `video_layer`: frames are drawn in the app here; macOS plays an output's background on an OS layer.
 pub fn video_plane(path: &Path, window: &mut Window, cx: &mut App) -> AnyElement {
     video_layer(path, window, cx)
@@ -40,6 +45,8 @@ pub fn keep(_path: &Path, _take: u64, _repeat: bool, _window: &mut Window, _cx: 
 pub fn start(_path: &Path, _take: u64, _repeat: bool, _cx: &mut App) {}
 
 pub fn set_sound(_sound: Option<(&Path, u64)>, _cx: &mut App) {}
+
+pub fn set_clip(_path: &Path, _clip: Clip, _cx: &mut App) {}
 
 /// Nothing plays, so nothing has progress.
 pub fn progress(_path: &Path, _take: u64, _cx: &App) -> Option<(f64, f64)> {

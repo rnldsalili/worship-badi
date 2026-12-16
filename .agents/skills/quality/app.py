@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import http.client
+import io
 import itertools
 import json
 import math
@@ -28,6 +29,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import wave
 import zipfile
 import zlib
 from pathlib import Path
@@ -834,16 +836,20 @@ def seed_overlay(app: App) -> None:
     (media / 'QA Overlay.png').write_bytes(png(32, 32, (255, 255, 255)))
 
 
-def seed_video(app: App, seconds: float = 5) -> None:
-    """A looping 1280×720 30 fps test clip (`seconds` long) (ffmpeg's testsrc, made as tests/video.rs makes its clips) as the default
-    song theme's background."""
-    media = app.dir / 'media'
-    media.mkdir(parents=True, exist_ok=True)
+def make_clip(path: Path, seconds: float) -> None:
+    """A 1280×720 30 fps test clip without sound (ffmpeg's testsrc, made as tests/video.rs makes its clips)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
     try:
         run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=1280x720:rate=30', '-t', str(seconds),
-             '-pix_fmt', 'yuv420p', str(media / 'QA Video.mp4')], timeout=60)
+             '-pix_fmt', 'yuv420p', str(path)], timeout=60)
     except QaError as e:
-        raise QaError(f'the video seed needs ffmpeg: {e}') from None
+        raise QaError(f'the test clip needs ffmpeg: {e}') from None
+
+
+def seed_video(app: App, seconds: float = 5) -> None:
+    """A looping test clip, `seconds` long, as the default song theme's background."""
+    media = app.dir / 'media'
+    make_clip(media / 'QA Video.mp4', seconds)
     db = sqlite3.connect(app.library)
     with db:
         (theme,) = db.execute("SELECT value FROM settings WHERE key = 'song_theme'").fetchone()
@@ -859,7 +865,7 @@ def seed_old_library(app: App) -> None:
     db = sqlite3.connect(app.library)
     with db:
         for table, column in (('songs', 'changed'), ('songs', 'track_id'), ('bibles', 'copyright'), ('verses', 'last'),
-                              ('media', 'volume'), ('media', 'start_ms'), ('media', 'end_ms')):
+                              ('media', 'volume')):
             db.execute(f'ALTER TABLE {table} DROP COLUMN {column}')
         db.execute('DROP TABLE deleted_songs')
         db.execute("INSERT INTO songs (title, lyrics) VALUES ('Old Hymn', 'Grace upon grace')")
@@ -890,6 +896,7 @@ SEEDS: dict = {
     'overlay': ({'overlay': json.dumps({'image': 'QA Overlay.png'})}, seed_overlay),
     # Not in `all`: it makes the app listen on the network.
     'remote': ({'remote': 'on', 'remote_pin': '123456'}, None),
+    'words': ({'remote_words': 'on'}, None),
     'grid': ({'slide_view': 'thumbnails'}, None),
     'old_library': (seed_old_library, None),
 }
@@ -974,8 +981,8 @@ class Run:
 VERSE = ['Amazing grace how sweet the sound\nThat saved a wretch like me',
          'Twas grace that taught my heart to fear\nAnd grace my fears relieved',
          'Through many dangers toils and snares\nI have already come']
-# From the slide editor's title to its text: the theme and the note are between.
-TO_SLIDE_TEXT = ['key/tab'] * 3
+# From the slide editor's title to its text: the theme, how it advances and the note are between.
+TO_SLIDE_TEXT = ['key/tab'] * 4
 # Tab presses from the song editor's title to its lyrics box.
 LYRICS_TABS = 4
 DOXOLOGY = 'Praise God from whom all blessings flow\nPraise Him all creatures here below'
@@ -1492,13 +1499,16 @@ def custom(title: str, text: str) -> dict:
     return {'kind': 'custom', 'title': title, 'text': text, 'theme_id': None}
 
 
-def import_service(t: Run, name: str, items: list, **content) -> None:
-    """Opens a new service of `items` (none a header), through a package as a user would import it."""
+def import_service(t: Run, name: str, items: list, files: dict | None = None, **content) -> None:
+    """Opens a new service of `items` (none a header), through a package as a user would import it. `files`: the bytes
+    of its media files by name."""
     path = t.app.dir / 'seed' / f'{name}.wbservice'
     path.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(path, 'w') as z:
         z.writestr('manifest.json', json.dumps({'format': 1, 'app_version': '0.0.0', 'exported': '2026-01-01T00:00:00'}))
         z.writestr('service.json', json.dumps({'name': name, 'items': items, 'songs': [], 'media': [], **content}))
+        for file, data in (files or {}).items():
+            z.writestr(f'media/{file}', data)
     t.do(f'import/{path}', wait={'service_items': len(items)})
 
 
@@ -1646,7 +1656,7 @@ def s_edit_live_slide(t: Run) -> None:
     """Saving an edit to the custom slide on screen does the same; cleared words stay cleared."""
     t.start('service')
     t.do('item/3', 'next', 'next', live_ix=1, text='Please stand')
-    # The title has the focus: Tab goes to the theme, the note and the text.
+    # The title has the focus: Tab goes on to the text.
     t.do('edit/3', *TO_SLIDE_TEXT, 'type/Hello', 'key/enter', 'key/enter', editor='item', text='Please stand')
     t.do('key/secondary-s', editor=None, item=3, slides=3, live_ix=2, text='Please stand')
     t.do('first', 'edit/3', *TO_SLIDE_TEXT, 'type/Oh ', 'key/secondary-s', live_ix=0, text='Oh Hello')
@@ -1881,6 +1891,116 @@ def s_media_image(t: Run) -> None:
     t.check(bool(state['media']) and Path(state['media']) == picture, f'media: expected {picture}, is {state["media"]}')
     t.check(picture.is_file(), f'the picture was not copied to {picture}')
     t.do('item/1', 'next', media=None, text=VERSE[0])
+
+
+def silence(seconds: int) -> bytes:
+    """A WAV file that plays and is not heard."""
+    out = io.BytesIO()
+    with wave.open(out, 'wb') as w:
+        (w.setnchannels(1), w.setsampwidth(2), w.setframerate(8000), w.writeframes(bytes(seconds * 8000 * 2)))
+    return out.getvalue()
+
+
+def s_media_volume(t: Run) -> None:
+    """A video's and an audio file's volume is the file's own: each plays at the one saved with it, and the slider under
+    LIVE goes with the video."""
+    app = t.start('songs,window')
+    clip = app.dir / 'seed' / 'clip.mp4'
+    make_clip(clip, 5)
+    media = [{'id': 1, 'name': 'Clip', 'kind': 'video', 'file': 'clip.mp4', 'clip': {'volume': 0.4}},
+             {'id': 2, 'name': 'Quiet', 'kind': 'audio', 'file': 'quiet.wav', 'clip': {'volume': 0.25}}]
+    items = [{'kind': 'media', 'ids': [n], 'name': name} for n, name in ((1, 'Clip'), (2, 'Quiet'))]
+    import_service(t, 'Sounds', items, files={'clip.mp4': clip.read_bytes(), 'quiet.wav': silence(30)}, media=media)
+    t.do('output', wait={'outputs_open': 1})
+    t.do('item/1', video_volume=None)
+    t.do('next', wait={'video_volume': 0.4}, live_item=1, audio=None)
+    t.do('item/2', 'next', wait={'audio': 'Quiet', 'audio_playing': True, 'video_volume': None}, audio_volume=0.25)
+    t.do('item/1', 'next', wait={'video_volume': 0.4}, audio='Quiet', audio_playing=True)
+
+
+def s_song_track(t: Run) -> None:
+    """A song's backing track starts with its first slide, not when it is loaded, and plays on through its other slides,
+    Black, Clear and the next song; another song's track takes its place."""
+    t.start('songs,window')
+    media = [{'id': n, 'name': name, 'kind': 'audio', 'file': f'{name}.wav'} for n, name in ((1, 'One'), (2, 'Two'))]
+    songs = [{'id': n, 'title': f'Song {n}', 'lyrics': '[Verse 1]\nfirst\n[Verse 2]\nsecond', 'track_id': track}
+             for n, track in ((1, 1), (2, None), (3, 2))]
+    items = [{'kind': 'song', 'song_id': n, 'title': f'Song {n}'} for n in (1, 2, 3)]
+    import_service(t, 'Tracks', items, files={f'{m["name"]}.wav': silence(60) for m in media}, media=media, songs=songs)
+    t.do('output', wait={'outputs_open': 1})
+    t.do('item/1', item=1, live_ix=None, audio=None)
+    t.do('next', live_ix=0, wait={'audio': 'One', 'audio_playing': True})
+    t.app.wait({'audio_at': 2})
+    t.do('next', live_ix=1)
+    t.do('black', black=True)
+    t.do('black', 'key/escape', black=False, cleared=True)
+    # Loaded again and shown from the top: the music goes on, it doesn't start over.
+    state = t.do('item/1', 'next', live_ix=0, cleared=False, audio='One', audio_playing=True)
+    time.sleep(.5)
+    state = t.app.state()
+    t.check(state['audio'] == 'One' and state['audio_at'] >= 2, f'the track started over: {state["audio"]} at {state["audio_at"]} s')
+    t.do('item/2', 'next', live_item=2, audio='One', audio_playing=True)
+    t.do('item/3', live_item=2, audio='One')
+    t.do('next', live_item=3, wait={'audio': 'Two', 'audio_playing': True})
+
+
+def s_slide_loop(t: Run) -> None:
+    """A custom slide that advances by itself loops its slides once shown, also behind another loaded item. Going back
+    lands on the slide that is up, corrected words go round, and whatever is shown instead stops it."""
+    t.start('songs,window')
+    song = {'id': 1, 'title': 'Amazing Grace', 'lyrics': SONGS['Amazing Grace']}
+    items = [{**custom('Notices', 'One\n\nTwo'), 'advance': 1}, {'kind': 'song', 'song_id': 1, 'title': 'Amazing Grace'},
+             custom('By hand', 'Here\n\nThere')]
+    import_service(t, 'Loop', items, songs=[song])
+    t.do('output', 'item/1', wait={'outputs_open': 1})
+    time.sleep(1.2)
+    t.expect(live_ix=None, text='')
+    t.do('next', live_ix=0, text='One')
+    t.app.wait({'live_ix': 1, 'text': 'Two'})
+    t.app.wait({'live_ix': 0, 'text': 'One'})
+    # Another item is loaded, not shown: it goes on, and Previous goes back to the slide that is up.
+    t.do('item/2', item=2, live_ix=None, live_item=1)
+    t.app.wait({'text': 'Two', 'live_ix': None})
+    t.app.wait({'text': 'One'})
+    state = t.do('previous', item=1, live_item=1)
+    t.check(['One', 'Two'][state['live_ix']] == state['text'], f'slide {state["live_ix"]} is marked live, {state["text"]!r} is up')
+    # Corrected words replace the old ones for good.
+    t.do('edit/1', *TO_SLIDE_TEXT, 'type/Now ', 'key/secondary-s', editor=None, item=1)
+    for text in ('Now One', 'Two', 'Now One', 'Two'):
+        t.app.wait({'text': text})
+    # Also while it loops behind another item.
+    t.do('item/2', 'edit/1', *TO_SLIDE_TEXT, 'type/And ', 'key/secondary-s', editor=None, item=2, live_ix=None)
+    for text in ('And Now One', 'Two', 'And Now One'):
+        t.app.wait({'text': text})
+    t.do('next', live_item=2, text=VERSE[0])
+    time.sleep(1.5)
+    t.expect(live_item=2, live_ix=0, text=VERSE[0])
+    # Clear stops it too, until the slide is shown again. An item without the choice stays where it is.
+    t.do('item/1', 'next', live_item=1)
+    live_ix = t.do('clear', cleared=True)['live_ix']
+    time.sleep(1.5)
+    t.expect(live_ix=live_ix, text='')
+    t.do('clear', cleared=False, live_ix=live_ix)
+    t.app.wait({'live_ix': 1 - live_ix})
+    t.do('item/3', 'next', live_item=3, text='Here')
+    time.sleep(1.5)
+    t.expect(text='Here')
+
+
+def s_practice_sound_and_loop(t: Run) -> None:
+    """A slide loop and a song's track started in practice end with it: nothing comes up on the output afterwards."""
+    t.start('songs,window')
+    media = [{'id': 1, 'name': 'One', 'kind': 'audio', 'file': 'one.wav'}]
+    songs = [{'id': 1, 'title': 'Song 1', 'lyrics': 'first', 'track_id': 1}]
+    items = [{'kind': 'song', 'song_id': 1, 'title': 'Song 1'}, {**custom('Notices', 'One\n\nTwo'), 'advance': 1}]
+    import_service(t, 'Try', items, files={'one.wav': silence(60)}, media=media, songs=songs)
+    t.do('action/operator::TogglePractice', practice=True)
+    t.do('item/1', 'next', wait={'audio': 'One', 'audio_playing': True})
+    t.do('item/2', 'next', live_ix=0)
+    t.app.wait({'live_ix': 1, 'text': 'Two'})
+    t.do('output', wait={'outputs_open': 1}, practice=False, audio=None, text='', output_texts=[''])
+    time.sleep(1.5)
+    t.expect(text='', output_texts=[''], live_ix=None, live_item=None, audio=None)
 
 
 def s_output_window(t: Run) -> None:
@@ -2425,17 +2545,27 @@ def s_samples(t: Run) -> None:
 
 
 def s_samples_kept(t: Run) -> None:
-    """*Remove* for the samples leaves the church's songs and services, a hymn it changed and the words on screen; *Add*
-    during a service leaves the open one open."""
+    """*Remove* for the samples leaves the church's songs and services, a hymn it changed, the service of an open edit and
+    the words on screen; *Add* during a service or while typing leaves the open one open."""
     t.start('songs,service')
     add, remove = 'action/operator::AddSamples', 'action/operator::RemoveSamples'
+    # What is being typed stays where it is: none of its letters become keys for the screen.
+    t.do('key/secondary-1', 'key/secondary-n', 'type/Draft', editor='song', songs=4)
+    t.do(add, wait={'songs': 21}, service_items=4, tab='songs')
+    t.do('type/ 2 c', 'key/secondary-s', songs=22, service_items=4, item_title='Draft 2 c', live_ix=None)
+    t.do(remove, songs=5, item_title='Draft 2 c')
     # The church has its own Amazing Grace, Doxology and service; a slide is up.
-    t.do('item/1', 'next', live_ix=0, text=VERSE[0], songs=4)
-    t.do(add, wait={'songs': 21}, service_items=4, item=1, live_ix=0, text=VERSE[0])
+    t.do('item/1', 'next', live_ix=0, text=VERSE[0])
+    t.do(add, wait={'songs': 22}, service_items=4, item=1, live_ix=0, text=VERSE[0])
     t.do('song/Rock of Ages', 'next', item_title='Rock of Ages', live_ix=0)
     words = t.app.state()['text']
-    t.do(remove, songs=4, service_items=4, item_title='', live_ix=None, text=words)
+    t.do(remove, songs=5, service_items=4, item_title='', live_ix=None, text=words)
     t.do('item/1', 'next', live_ix=0, text=VERSE[0])
+    # An open edit keeps the sample service too, with another one open by now.
+    t.do(add, wait={'songs': 22}, service_items=4, live_ix=0)
+    t.do('service/Sample service', 'edit/5', 'type/XYZ ', editor='item', service_items=5)
+    t.do('service/QA Service', remove, editor='item', service_items=4)
+    t.do('service/Sample service', service_items=5, editor='item')
 
 
 def s_package_import(t: Run) -> None:
@@ -3188,6 +3318,98 @@ def s_remote_themes(t: Run) -> None:
             status, answer = ok(body)
             t.check(answer == {'ok': False, 'error': 'locked'}, f'{body} while locked got {status} {answer}')
         t.expect(theme_name='Lower third', locked=True)
+
+
+def words_stream(address: tuple[str, int], query: str) -> socket.socket:
+    """An event stream, its answer begun: with more requests than that unread at once, one address is refused."""
+    stream = socket.create_connection(address, timeout=10)
+    stream.sendall(f'GET /events?{query} HTTP/1.1\r\nHost: phone\r\nAccept: text/event-stream\r\n\r\n'.encode())
+    stream.recv(1, socket.MSG_PEEK)
+    return stream
+
+
+def s_remote_words(t: Run) -> None:
+    """The words on people's phones and for a video stream (docs/features/words-pages.md): nothing of the phones' page
+    while its switch is off; on, both follow the screen through Clear, Black, the logo, a picture, a message and the
+    output lock, are empty in practice, and get no event but their own; a room of 200 phones is counted and doesn't
+    hold the slides up."""
+    def status(path: str) -> int:
+        connection = http.client.HTTPConnection(*address, timeout=10)
+        try:
+            connection.request('GET', path)
+            return connection.getresponse().status
+        finally:
+            connection.close()
+    app = t.start('songs,service,logo,remote')
+    address = remote_address(t)
+    t.step = 'switched off'
+    for path in ('/words', '/events?for=words'):
+        t.check(status(path) == 404, f'{path} answered with the switch off')
+    t.check(status('/stream') == 200, 'the page for a video stream needs no switch')
+    app.stop()
+    app.settings(remote_words='on')
+    app.launch()
+    address = remote_address(t)
+    t.check(status('/words') == 200, '/words is refused with the switch on')
+    lines = lambda text: [[line, False] for line in text.split('\n')]
+    with words_stream(address, 'for=words&page=1') as reader, words_stream(address, 'for=stream') as video:
+        got, sent = set(), []
+
+        def seen(stream):
+            for name, data in stream:
+                got.add(name)
+                if name in ('words', 'stream'):
+                    sent.append(data)
+                yield name, data
+        phones, obs = seen(events(reader)), seen(events(video))
+        both = lambda ok: (until(t, phones, 'words', ok), until(t, obs, 'stream', ok))
+
+        def step(name: str, state: str, *commands: str, text: str | None = None) -> tuple[dict, dict]:
+            t.step = name
+            t.do(*commands)
+            t.step = name
+            want = lines(text) if text else []
+            return both(lambda w: w['state'] == state and w['lines'] == want)
+        step('nothing live', 'nothing')
+        step('a slide', 'words', 'song/Amazing Grace', 'next', text=VERSE[0])
+        for command in ('clear', 'black', 'logo'):
+            step(command, 'nothing', command)
+            step(f'{command} off', 'words', command, text=VERSE[0])
+        t.step = 'a message'
+        t.do('key/secondary-j', 'type/Car <b>AB</b>', 'key/enter', message='Car <b>AB</b>')
+        until(t, phones, 'words', lambda w: w['message'] == 'Car <b>AB</b>' and w['lines'] == lines(VERSE[0]))
+        _, stream = step('next, with the message up', 'words', 'next', text=VERSE[1])
+        t.check(stream['message'] is None, f'the video stream got the message: {stream["message"]!r}')
+        t.do('message/hide')
+        t.step = 'a picture'
+        t.do('item/4', 'next')
+        words = until(t, phones, 'words', lambda w: w['state'] == 'picture')
+        t.check('QA Picture' not in json.dumps(words), f'the file\'s name was sent: {words}')
+        # Its look shows no media, so there is nothing for the stream.
+        until(t, obs, 'stream', lambda w: w['state'] == 'nothing')
+        step('locked', 'words', 'song/Amazing Grace', 'next', 'lock', 'next', text=VERSE[0])
+        t.do('lock', locked=False)
+        # Nothing practised gets out, a message neither, and nothing of it is left when practice ends.
+        step('practice', 'nothing', 'action/operator::TogglePractice')
+        sent.clear()
+        t.do('song/Amazing Grace', 'next', 'next', 'key/secondary-j', 'type/Practised', 'key/enter', practice=True,
+             text=VERSE[1], message='Practised')
+        t.do('action/operator::TogglePractice', practice=False, text='')
+        step('after practice', 'words', 'song/Amazing Grace', 'next', text=VERSE[0])
+        t.check(len(sent) == 2, f'sent in practice: {sent[:-2]}')
+        t.step = 'a full room'
+        room = [words_stream(address, f'for=words&page={n:x}') for n in range(100, 299)]
+        try:
+            app.wait({'remote_readers': 200, 'remote_screens': 1})
+            step('next in a full room', 'words', 'next', text=VERSE[1])
+            for phone_ in (room[0], room[-1]):
+                until(t, events(phone_), 'words', lambda w: w['lines'] == lines(VERSE[1]))
+        finally:
+            for phone_ in room:
+                phone_.close()
+        t.step = 'the room empties'
+        app.wait({'remote_readers': 1})
+        t.check(got <= {'now', 'ping', 'words', 'stream'}, f'the words pages got {sorted(got)}')
 
 
 # Every `s_…` function above, in order: nothing to register, nothing for two branches to conflict on.

@@ -70,19 +70,20 @@ Lyrics → slides, chords, the song editor and search, the copyright footer, and
 - The list shows each song's key and *Shown <date>* (`last_shown`, from song usage; a day's first use sets that one song's label, [usage](#song-usage)). Tag chips above it (`song_tags`, case-insensitive) filter the answer (`show_songs`): a song must have every chosen tag; a chosen tag that disappears stops filtering. A keystroke or a tag chip runs only the search; `reload_songs` (tags and *Shown* dates too) is for changed songs.
 - Right-click a song row for *Add to service* (added without loading it, [services](services.md#adding-items)), *Edit* and *Delete…* (the editor's confirmation; it clears the loaded song and closes the editor only when they are that song; *Undo* or Settings restores it for 30 days, [below](#recently-deleted-songs)).
 - A song's theme is `theme_id` (None = the default song theme); see [themes](themes.md).
+- A song's backing track is `track_id`, an audio file of the media bin picked in the editor's Details tab: [when it starts](media.md#backing-tracks).
 - *Theme for all N listed songs* in the same menu (from two songs on, `listed_theme_menu`) gives the songs listed when the menu opened one theme, after a question. It and the header's theme menu write the theme alone (`set_song_themes` in the operator and `Db`). **Trap:** never `save_song` the loaded `Song` for such a change: it is a copy in memory and would put old words back over a song changed elsewhere. An open editor on one of the songs follows, unless another theme was picked in it.
 
 ## Recently deleted songs
 
 - `delete_song` (so a merge too) moves the song, named arrangements included, to `deleted_songs`: the `Song` as JSON, its old id and the local day. A table of its own, not a flag on `songs`: no query over `songs` can show a deleted song by mistake.
-- `restore_song` puts it back under its old id, so its service items and *Shown* date fit again; a merged song's stay with the song kept. `delete_theme` clears the theme in these rows too: the id may go to another theme.
+- `restore_song` puts it back under its old id, so its service items and *Shown* date fit again; a merged song's stay with the song kept. `delete_theme` and `delete_media` clear the theme and the backing track in these rows too: the id may go to another one.
 - *Undo* on the notice (`confirm_delete`) and *Restore* in Settings → Library → *Recently deleted* (`deleted_rows`) both call `settings::restore_song`, which notifies `Prefs`; the operator then reads its songs and the open service again. Neither changes the words on screen. A restored song that was on screen is loaded again at its slide, and an item loaded while its song was deleted gets its slides (`song_back`, [places](live-controls.md#places)). The question says so when unsaved edits to the song would go with it.
 - `purge_deleted_songs` runs at launch (`main`) and drops rows over 30 days old; the row with the highest `song_id` stays, its data emptied to `{}`, so that id is never given again ([data](../agents/data.md#current-contracts)).
 - Backups carry the table; service packages never do (`pack` reads only the songs in the service).
 
 ## Footer
 
-`copyright_line` builds the footer on the **first slide only** (every slide keeps its room, `Live.footer_room`, so the lyrics don't shift): title · author · © copyright · CCLI Song # · CCLI Licence # (the `ccli_licence` setting). No © before "Public domain" (in the app's languages) or a text with its own ©; a licence with a letter in it ("OneLicense A-701234") prints as typed. It is empty when the song has neither copyright nor CCLI number.
+`copyright_line` builds the footer on the **first slide only** (every slide keeps its room, `Live.item_footer`, so the lyrics don't shift): title · author · © copyright · CCLI Song # · CCLI Licence # (the `ccli_licence` setting). No © before "Public domain" (in the app's languages) or a text with its own ©; a licence with a letter in it ("OneLicense A-701234") prints as typed. It is empty when the song has neither copyright nor CCLI number.
 
 ## Song usage
 

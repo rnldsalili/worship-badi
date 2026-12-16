@@ -414,7 +414,7 @@ fn file_library(dir: &Path) -> FileLibrary {
     assert_eq!(db.add_songs(&SONGS).unwrap(), SONG_COUNT);
     let bible = db.import_bible(&BIBLE).unwrap();
     let picture = crate::db::import_media(&db.media_dir(), &jpeg(dir)).unwrap();
-    let media = Media { id: 0, name: "Sunrise".into(), path: picture, kind: MediaKind::Image, duration_ms: 0, pages: 0 };
+    let media = Media { id: 0, name: "Sunrise".into(), path: picture, kind: MediaKind::Image, duration_ms: 0, pages: 0, clip: Default::default() };
     let media = db.add_media(&media).unwrap();
     let service = db.create_service("Sunday").unwrap();
     let songs = db.search_songs("").unwrap();
@@ -432,7 +432,7 @@ fn file_library(dir: &Path) -> FileLibrary {
     items.extend(songs.iter().step_by(600).map(|s| Item::song(s.id, s.title.clone())));
     items.push(passage(43, 3, Some(16), Some(21), "John 3:16–21"));
     items.push(passage(19, 23, None, None, "Psalms 23"));
-    items.push(Item::Custom { title: "Welcome".into(), text: "Welcome\n\nNotices".into(), theme_id: None });
+    items.push(Item::Custom { title: "Welcome".into(), text: "Welcome\n\nNotices".into(), theme_id: None, advance: None });
     items.push(Item::Media { ids: vec![media], name: "Sunrise".into(), fill: false, advance: None, repeat: false });
     db.save_service_items(service, &items.into_iter().map(ServiceItem::new).collect::<Vec<_>>()).unwrap();
     FileLibrary { db, path, service }
@@ -808,6 +808,75 @@ fn perf_remote_tap() {
     assert!(data.contains(&format!("\"Slide {n}\"")), "{data}");
 }
 
+/// 200 people's phones following the words on this computer (loopback). The phone remote's Next as `remote_tap_next`
+/// times it, but a moment apart (no hand taps every half millisecond), with nobody following and then with all 200
+/// attached and each tap's slide sent to them too; a slide published to the last of them having it. Last, with every
+/// reader's place taken, a phone still signs in and a stage screen connects.
+#[test]
+#[ignore]
+fn perf_remote_readers() {
+    use crate::remote::{server_tests, wire};
+    use futures::StreamExt;
+    use std::io::Read as _;
+    const READERS: usize = 200;
+    calibrate("remote_readers");
+    let words = |n: i32| format!(r#"{{"lines":[["Amazing grace how sweet the sound",false],["That saved a wretch like me",false]],"n":{n}}}"#);
+    let (server, _counts, mut asks) = server_tests::serve();
+    let port = server.port();
+    server.set_words(true);
+    let server = std::sync::Arc::new(server);
+    let main = server.clone();
+    std::thread::spawn(move || {
+        let mut n = 0;
+        while let Some(asked) = futures::executor::block_on(asks.next()) {
+            n += 1;
+            let stage = wire::Stage { title: format!("Slide {n}"), ..Default::default() };
+            main.publish("stage", serde_json::to_string(&stage).unwrap());
+            main.publish("words", words(n));
+            _ = asked.answer.send(Ok(None));
+        }
+    });
+    let mut screen = server_tests::stream(port);
+    let mut n = 0;
+    let mut taps = |name: &str| {
+        measure(name, "us", || std::thread::sleep(Duration::from_millis(2)), |()| {
+            n += 1;
+            let answer = server_tests::post(port, server_tests::PIN, r#"{"cmd":"next"}"#);
+            assert!(answer.ends_with(r#""ok":true}"#), "{answer}");
+            let (name, data) = server_tests::next_event(&mut screen);
+            assert!(name == "stage" && data.contains(&format!("\"Slide {n}\"")), "{name} {data}");
+        })
+    };
+    taps("remote_tap_next_spaced");
+    let mut readers: Vec<_> = (0..READERS).map(|_| server_tests::words(port, "/events?for=words")).collect();
+    let mut sent = 0;
+    bench("remote_push_200_readers", "us", || {
+        sent -= 1;
+        server.publish("words", words(sent));
+        for reader in &mut readers {
+            while !server_tests::next_event(reader).1.ends_with(&format!("\"n\":{sent}}}")) {}
+        }
+    });
+    // Phones elsewhere take what comes by themselves: here a thread reads it away, now and then.
+    let mut taken: Vec<_> = readers.into_iter().map(|reader| reader.into_inner()).collect();
+    taken.iter().for_each(|stream| stream.set_nonblocking(true).unwrap());
+    std::thread::spawn(move || {
+        let mut away = [0; 64 * 1024];
+        loop {
+            for stream in &mut taken {
+                while matches!(stream.read(&mut away), Ok(n) if n > 0) {}
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    });
+    taps("remote_tap_next_200_readers");
+    assert_eq!(server.counts().readers, READERS, "a reader was dropped");
+    let more: Vec<_> = (READERS..256).map(|_| server_tests::stream_at(port, "/events?for=words")).collect();
+    let full = server_tests::get(&server, "/events?for=words");
+    assert!(full.starts_with("HTTP/1.1 503 "), "{full}");
+    drop((server_tests::phone_stream(port), server_tests::stream(port), more));
+}
+
 /// A phone's search as the Bible and Songs tabs send it, keystroke to answer on this computer (loopback): the POST
 /// read and its PIN checked, then the query on the server's own read-only connection of a library file, off the main
 /// thread ([search](crate::remote::search)), and the answer read whole.
@@ -858,7 +927,7 @@ fn perf_package_video() {
     std::fs::write(&video, vec![7u8; 200 << 20]).unwrap();
     let theme = db.save_theme(&Theme { name: "Loop".into(), background: Background::Video(video), ..Theme::default() }).unwrap();
     let service = db.create_service("Sunday").unwrap();
-    let item = Item::Custom { title: "Welcome".into(), text: "Welcome".into(), theme_id: Some(theme) };
+    let item = Item::Custom { title: "Welcome".into(), text: "Welcome".into(), theme_id: Some(theme), advance: None };
     db.save_service_items(service, &[ServiceItem::new(item)]).unwrap();
     let file = dir.0.join("Sunday.wbservice");
     pack(&db, service).unwrap().write(&file).unwrap();

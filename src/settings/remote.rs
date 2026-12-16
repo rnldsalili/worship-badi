@@ -2,6 +2,8 @@
 //! local-network server on; everything else has a working default. The operator runs the server and keeps
 //! `remote::Status`, which these read.
 use super::{group, library, page, report, section, setting_row};
+use crate::db::{Media, MediaKind};
+use crate::library::MediaAdded;
 use crate::remote::{self, Status};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
@@ -24,6 +26,46 @@ pub fn set_on(on: bool, window: &mut Window, cx: &mut App) {
             cx.notify();
         });
     }
+}
+
+/// Lets people's phones follow the words, or not; the operator tells the running server as `Prefs` changes.
+fn set_words(on: bool, window: &mut Window, cx: &mut App) {
+    let (db, prefs) = library(cx);
+    if report(db.set_setting("remote_words", if on { "on" } else { "off" }), window, cx).is_some() {
+        prefs.update(cx, |p, cx| {
+            p.remote_words = on;
+            cx.notify();
+        });
+    }
+}
+
+/// Puts the QR code of `address` in the media bin as a picture, so the congregation can scan it off the screen.
+fn add_code(address: &str, window: &mut Window, cx: &mut App) {
+    let (db, _) = library(cx);
+    let added = || -> anyhow::Result<()> {
+        let tmp = crate::package::TempDir::new("code")?;
+        let file = tmp.join(format!("{}.png", t!("Words on phones")));
+        code_picture(address)?.save(&file)?;
+        let path = crate::db::import_media(&db.media_dir(), &file)?;
+        let name = t!("Words on phones").into_owned();
+        db.add_media(&Media { id: 0, name, path, kind: MediaKind::Image, duration_ms: 0, pages: 0, clip: Default::default() })?;
+        Ok(())
+    };
+    if report(added(), window, cx).is_some() {
+        cx.set_global(MediaAdded);
+        window.push_notification(Notification::success(t!("Added 1 file to the media bin.")), cx);
+    }
+}
+
+/// The QR code of `text` as a picture to project: 24 px squares, its quiet zone round it.
+fn code_picture(text: &str) -> anyhow::Result<image::GrayImage> {
+    let code = QrCode::encode_text(text, QrCodeEcc::Medium).map_err(|e| anyhow::anyhow!("no code for {text}: {e:?}"))?;
+    let (module, quiet) = (24, 4);
+    let side = (code.size() + 2 * quiet) as u32 * module;
+    let dark = |at: u32| (at / module) as i32 - quiet;
+    Ok(image::GrayImage::from_fn(side, side, |x, y| {
+        image::Luma([if code.get_module(dark(x), dark(y)) { 0 } else { 255 }])
+    }))
 }
 
 /// Saves the port typed under Advanced: empty is automatic. Anything else that isn't a port is refused, unsaved.
@@ -95,8 +137,17 @@ fn status(cx: &App) -> Status {
     cx.try_global::<Status>().cloned().unwrap_or_default()
 }
 
-/// "1 phone, 2 screens connected", for the dialog and Settings.
+/// "1 phone, 2 screens connected", then people's phones reading along, for the dialog and Settings.
 fn devices_text(status: &Status) -> SharedString {
+    let devices = signed_in_text(status);
+    match status.readers {
+        0 => devices,
+        1 => format!("{devices} · {}", t!("1 person reading along")).into(),
+        n => format!("{devices} · {}", t!("%{count} people reading along", count = n)).into(),
+    }
+}
+
+fn signed_in_text(status: &Status) -> SharedString {
     let phones = match status.phones {
         1 => t!("1 phone"),
         n => t!("%{count} phones", count = n),
@@ -152,6 +203,29 @@ pub fn render(port: &Entity<InputState>, cx: &mut App) -> AnyElement {
                        every phone out.");
         rows.push(setting_row(t!("PIN for phones"), help, control, cx).into_any_element());
     }
+    let mut words = vec![];
+    if let Some(port) = status.port.filter(|_| on) {
+        // This computer's own address: OBS or vMix usually runs on it, and it stays the same on any network.
+        let here = format!("http://{}/stream", remote::typed("127.0.0.1", port));
+        let mut help = t!("In OBS or vMix, add a browser source with this address: %{address}. The words come with no \
+                           background, in the \"Lower third\" theme.", address = here).into_owned();
+        if let Some(ip) = address() {
+            let other = format!("http://{}/stream", remote::typed(&ip, port));
+            help = format!("{help} {}", t!("On another computer, use %{address}.", address = other));
+        }
+        let copy = Button::new("remote-stream-copy").small().outline().label(t!("Copy")).on_click(move |_, window, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(here.clone()));
+            window.push_notification(Notification::success(t!("Address copied")), cx);
+        });
+        words.push(setting_row(t!("Words for a video stream"), help, copy, cx).into_any_element());
+        let switch = Switch::new("remote-words")
+            .checked(library(cx).1.read(cx).remote_words)
+            .accessibility_label(t!("Show the words on people's phones"))
+            .on_click(|on: &bool, window, cx| set_words(*on, window, cx));
+        let help = t!("Anyone on this Wi-Fi can read along, without a PIN. A licence to project songs may not cover showing \
+                       them on people's phones: ask your licence provider.");
+        words.push(setting_row(t!("Show the words on people's phones"), help, switch, cx).into_any_element());
+    }
     let port_row = setting_row(
         t!("Port"),
         t!("Leave it empty to choose one by itself. Change it only if another program needs the same one; screens then \
@@ -161,17 +235,20 @@ pub fn render(port: &Entity<InputState>, cx: &mut App) -> AnyElement {
     );
     page("remote", t!("Remote"))
         .child(section(t!("Phones and screens"), group(rows, cx), cx))
+        .when(!words.is_empty(), |d| d.child(section(t!("Words on other devices"), group(words, cx), cx)))
         .child(section(t!("Advanced"), group([port_row.into_any_element()], cx), cx))
         .into_any_element()
 }
 
 /// The "Connect a phone or screen" dialog: off, one button that turns the server on; on, a card for the phone remote
-/// (a QR code that signs in, or the address and the PIN to type) and one for the stage screen, with what is
-/// connected now. Opened from Settings → Remote, the app menu and the ⌘K palette.
+/// (a QR code that signs in, or the address and the PIN to type), one for the stage screen and, while the words are
+/// shown on people's phones, one for those, with what is connected now. Opened from Settings → Remote, the app menu and the ⌘K palette.
 pub fn open_connect_dialog(window: &mut Window, cx: &mut App) {
-    window.open_dialog(cx, |dialog, _, cx| {
-        let on = library(cx).1.read(cx).remote;
-        let dialog = dialog.title(t!("Connect a phone or screen")).w(px(760.));
+    window.open_dialog(cx, |dialog, window, cx| {
+        let (on, words) = library(cx).1.read_with(cx, |p, _| (p.remote, p.remote && p.remote_words));
+        // A third card, in Settings' smallest window too.
+        let width = if words { px(960.).min(window.viewport_size().width - px(40.)) } else { px(760.) };
+        let dialog = dialog.title(t!("Connect a phone or screen")).w(width);
         if !on {
             // Enter turns it on too, and the dialog stays to show how to connect.
             let body = v_flex()
@@ -221,12 +298,27 @@ pub fn open_connect_dialog(window: &mut Window, cx: &mut App) {
                 let stage = card(t!("Stage screen").into())
                     .child(qr(&remote::stage_qr(&ip, port), 168.))
                     .child(div().text_sm().child(t!("Scan the code, or on the screen's browser, type:")))
-                    .child(div().text_2xl().font_bold().child(typed))
+                    .child(div().map(|d| if words { d.text_lg() } else { d.text_2xl() }).font_bold().child(typed.clone()))
                     .when_some(local, |d, local| d.child(small(t!("or %{address}", address = local).into())));
-                let connected = status.phones + status.screens > 0;
+                let readers = words.then(|| {
+                    let code = remote::words_qr(&ip, port);
+                    card(t!("People's phones").into())
+                        .child(qr(&code, 168.))
+                        .child(div().text_sm().child(t!("Scan the code to read the words along, without a PIN.")))
+                        .child(small(t!("or open %{address}", address = format!("{typed}/words")).into()))
+                        .child(
+                            Button::new("remote-words-code")
+                                .small()
+                                .outline()
+                                .label(t!("Add the code to the media bin"))
+                                .tooltip(t!("Add the code to the media bin"))
+                                .on_click(move |_, window, cx| add_code(&code, window, cx)),
+                        )
+                });
+                let connected = status.phones + status.screens + status.readers > 0;
                 v_flex()
                     .gap_4()
-                    .child(h_flex().gap_4().items_start().child(phone).child(stage))
+                    .child(h_flex().gap_4().items_start().child(phone).child(stage).children(readers))
                     .child(
                         h_flex()
                             .gap_2()
@@ -256,7 +348,7 @@ pub fn open_connect_dialog(window: &mut Window, cx: &mut App) {
 }
 
 /// `text` as a QR code `side` pt wide at most: dark squares on white with the quiet zone round them, in both
-/// appearances, each square a whole number of points so it stays sharp. The dialog's two codes are made once each
+/// appearances, each square a whole number of points so it stays sharp. The dialog's three codes are made once each
 /// and kept while their text (address, port, PIN) stays the same.
 fn qr(text: &str, side: f32) -> AnyElement {
     thread_local! {
@@ -268,7 +360,7 @@ fn qr(text: &str, side: f32) -> AnyElement {
         }
         let code = Rc::new(QrCode::encode_text(text, QrCodeEcc::Medium).ok()?);
         codes.insert(0, (text.to_string(), code.clone()));
-        codes.truncate(2);
+        codes.truncate(3);
         Some(code)
     });
     let Some(code) = code else { return div().into_any_element() };
@@ -327,6 +419,19 @@ mod tests {
         assert!(code.size() <= 29, "version {}", (code.size() - 17) / 4);
     }
 
+    /// The picture for the media bin holds the code's squares as they are, dark on white, its quiet zone round them.
+    #[test]
+    fn the_code_to_project_is_the_code() {
+        let text = crate::remote::words_qr("192.168.1.20", 4747);
+        let (picture, code) = (super::code_picture(&text).unwrap(), QrCode::encode_text(&text, QrCodeEcc::Medium).unwrap());
+        assert_eq!(picture.width(), (code.size() + 8) as u32 * 24);
+        for (x, y) in [(0, 0), (5, 9), (code.size() - 1, 0), (12, 12)] {
+            let at = |n: i32| (n + 4) as u32 * 24 + 12;
+            assert_eq!(picture.get_pixel(at(x), at(y)).0[0] == 0, code.get_module(x, y), "{x} {y}");
+        }
+        assert_eq!((picture.get_pixel(0, 0).0, picture.get_pixel(95, 95).0), ([255], [255]));
+    }
+
     #[test]
     fn what_is_connected_reads_as_one_line() {
         use crate::remote::Status;
@@ -336,5 +441,8 @@ mod tests {
         assert_eq!(text(0, 2), "2 screens connected");
         assert_eq!(text(1, 2), "1 phone, 2 screens connected");
         assert_eq!(text(3, 1), "3 phones, 1 screen connected");
+        let read = |readers| super::devices_text(&Status { readers, screens: 1, ..Status::default() }).to_string();
+        assert_eq!(read(1), "1 screen connected · 1 person reading along");
+        assert_eq!(read(180), "1 screen connected · 180 people reading along");
     }
 }

@@ -1161,6 +1161,13 @@ _version: 2
   pt-BR: "Preencher a tela"
   ko: "화면 채우기"
   id: "Penuhi layar"
+"Several slides":
+  en: "Several slides"
+  fil: "Maraming slide"
+  es: "Varias diapositivas"
+  pt-BR: "Vários slides"
+  ko: "슬라이드가 여러 장일 때"
+  id: "Beberapa slide"
 "Advance by hand":
   en: "Advance by hand"
   fil: "Manwal na paglipat"
@@ -1252,6 +1259,13 @@ _version: 2
   pt-BR: "Volume do áudio"
   ko: "오디오 음량"
   id: "Volume audio"
+"Video volume":
+  en: "Video volume"
+  fil: "Lakas ng video"
+  es: "Volumen del video"
+  pt-BR: "Volume do vídeo"
+  ko: "동영상 음량"
+  id: "Volume video"
 "Add media":
   en: "Add media"
   fil: "Magdagdag ng media"
@@ -1378,6 +1392,22 @@ _version: 2
   pt-BR: "Limpar a seleção"
   ko: "선택한 파일 지우기"
   id: "Bersihkan file yang dipilih"
+
+"Backing track (starts with the song's first slide)":
+  en: "Backing track (starts with the song's first slide)"
+  fil: "Backing track (nagsisimula sa unang slide ng kanta)"
+  es: "Pista de acompañamiento (empieza con la primera diapositiva de la canción)"
+  pt-BR: "Playback (começa com o primeiro slide da música)"
+  ko: "반주 (찬양의 첫 슬라이드와 함께 시작)"
+  id: "Iringan (mulai bersama slide pertama lagu)"
+
+"Add audio files in the Media tab first":
+  en: "Add audio files in the Media tab first"
+  fil: "Magdagdag muna ng mga audio file sa Media tab"
+  es: "Primero agrega archivos de audio en la pestaña Multimedia"
+  pt-BR: "Primeiro adicione arquivos de áudio na aba Mídia"
+  ko: "먼저 미디어 탭에서 오디오 파일을 추가하세요"
+  id: "Tambahkan dulu file audio di tab Media"
 
 # Output windows (src/operator/output_window.rs)
 

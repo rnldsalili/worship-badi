@@ -46,6 +46,7 @@ use std::time::{Duration, Instant};
 
 #[path = "video_frame.rs"]
 mod frame;
+pub use frame::Clip;
 use frame::{Hold, Viewers, copy_size, pack_rows, refresh_every};
 
 /// Players nobody has drawn for this long are stopped and dropped; so are copies at a size nobody drew.
@@ -139,7 +140,7 @@ pub fn keep(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: &mut 
     let players = cx.default_global::<Players>();
     let key = players.key(path, take);
     let loud = players.sound.as_ref() == Some(&key);
-    let entry = players.map.entry(key).or_insert_with(|| Entry::open(path, take, repeat));
+    let entry = players.map.entry(key).or_insert_with(|| Entry::open(path, take, repeat, players.clips.get(path)));
     entry.drawn = Instant::now();
     let Some(player) = &mut entry.player else { return };
     player.repeat = repeat;
@@ -159,7 +160,7 @@ pub fn keep(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: &mut 
 pub fn start(path: &Path, take: u64, repeat: bool, cx: &mut App) {
     let players = cx.default_global::<Players>();
     let key = players.key(path, take);
-    let entry = players.map.entry(key).or_insert_with(|| Entry::open(path, take, repeat));
+    let entry = players.map.entry(key).or_insert_with(|| Entry::open(path, take, repeat, players.clips.get(path)));
     entry.drawn = Instant::now();
     let Some(player) = &mut entry.player else { return };
     player.play();
@@ -179,6 +180,21 @@ pub fn set_sound(sound: Option<(&Path, u64)>, cx: &mut App) {
         }
     }
     players.sound = sound;
+}
+
+/// How every media-bin showing (a take other than 0) of `path` plays from now on, those open included; a theme's
+/// background of the same file is silent and stays as it is. Asks nothing of the disk.
+pub fn set_clip(path: &Path, clip: Clip, cx: &mut App) {
+    let players = cx.default_global::<Players>();
+    // A file a player is open for has its canonical path remembered.
+    if let Some(canonical) = players.canonical.get(path) {
+        for ((_, take), entry) in players.map.iter().filter(|((p, _), _)| p == canonical) {
+            if let Some(player) = entry.player.as_ref().filter(|_| *take != 0) {
+                player.set_volume(clip.volume);
+            }
+        }
+    }
+    players.clips.insert(path.to_path_buf(), clip);
 }
 
 /// Where the shared player of `path`'s showing `take` is, and how long the file is, in seconds.
@@ -257,7 +273,7 @@ fn current_frame(
     let players = cx.default_global::<Players>();
     let key = players.key(path, take);
     let loud = players.sound.as_ref() == Some(&key);
-    let entry = players.map.entry(key).or_insert_with(|| Entry::open(path, take, repeat));
+    let entry = players.map.entry(key).or_insert_with(|| Entry::open(path, take, repeat, players.clips.get(path)));
     entry.drawn = Instant::now();
     if entry.hold.drawn(entry.drawn)
         && let Some(player) = &mut entry.player
@@ -343,6 +359,8 @@ struct Players {
     /// The player `set_sound` let make a sound.
     sound: Option<(PathBuf, u64)>,
     ticking: bool,
+    /// `set_clip`'s, by the path it was given: the media bin's, as its slides name it.
+    clips: HashMap<PathBuf, Clip>,
     /// Each path asked for, canonical: views ask at the frame rate, and resolving a path reads the disk.
     canonical: HashMap<PathBuf, PathBuf>,
 }
@@ -385,13 +403,14 @@ impl Default for Entry {
 impl Entry {
     /// Plays `path`; a file that can't be opened is logged and stays black. Take 0 (backgrounds,
     /// previews, thumbnails) is never heard, so it decodes no sound at all.
-    fn open(path: &Path, take: u64, repeat: bool) -> Self {
+    fn open(path: &Path, take: u64, repeat: bool, clip: Option<&Clip>) -> Self {
         let mut player = Player::open(path, repeat, take != 0).inspect_err(|e| log_error(path, e)).ok();
         // A media take waits on its first frame (for NEXT) until `start`.
         if take != 0
             && let Some(player) = &mut player
         {
             player.pause();
+            player.set_volume(clip.copied().unwrap_or_default().volume);
         }
         Entry { player, ..Entry::default() }
     }

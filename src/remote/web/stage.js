@@ -204,40 +204,11 @@
     fit(box, stage.layout === 'large' ? 0.45 : 0.24, slide.prose);
   }
 
-  /* The size that fits every line in the box, as the wired display picks it: lines stay whole unless that makes
-     them too small (or it is a Bible passage and wrapping sets it bigger). Margins 3% at the sides, 4% above and
-     below, at most `share` of the box's height. */
+  /* The largest size that fits the box (`fitText`): margins 3% at the sides, 4% above and below, at most `share` of the
+     box's height. */
   function fit(box, share, prose) {
-    var text = box.firstChild;
     var w = box.clientWidth * 0.94 * 0.96, h = box.clientHeight * 0.92;
-    if (!text || w <= 0 || h <= 0) return;
-    var max = box.clientHeight * share;
-    text.className = 'text nowrap';
-    text.style.width = '';
-    text.style.fontSize = '100px';
-    var unwrapped = Math.min(max, w * 100 / Math.max(1, text.offsetWidth), h * 100 / Math.max(1, text.offsetHeight));
-    if (!prose && unwrapped >= Math.min(max, h / 14)) {
-      text.style.fontSize = unwrapped + 'px';
-      return;
-    }
-    text.className = 'text wrap';
-    text.style.width = w + 'px';
-    var lo = 6, hi = max;
-    for (var i = 0; i < 12; i++) {
-      var mid = (lo + hi) / 2;
-      text.style.fontSize = mid + 'px';
-      if (text.scrollHeight <= h && text.scrollWidth <= w + 1) lo = mid;
-      else hi = mid;
-    }
-    var size = Math.max(lo, unwrapped);
-    text.style.fontSize = size + 'px';
-    if (size === unwrapped) {
-      text.className = 'text nowrap';
-      text.style.width = '';
-    } else if (text.scrollWidth > w + 1) {
-      // A word wider than the box even at the smallest size: broken, rather than cut off at the edge.
-      text.className = 'text wrap breaking';
-    }
+    if (box.firstChild && w > 0 && h > 0) window.fitText(box.firstChild, w, h, box.clientHeight * share, prose);
   }
 
   /* The Chords layout's lines: words that never break apart, each part a chord over its syllable. */
