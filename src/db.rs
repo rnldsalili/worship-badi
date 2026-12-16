@@ -70,8 +70,8 @@ pub struct SongHead {
     pub author: String,
     pub key: String,
     pub tags: String,
-    /// The title, writers, tags and number do not hold every word searched for: the lyrics found it, so the list
-    /// shows the line (`find::matching_line`).
+    /// The title, writers, tags and number do not hold every word searched for: the lyrics found it (or a close
+    /// search, `find_songs`), so the list shows the line (`find::matching_line`).
     pub in_lyrics: bool,
 }
 
@@ -480,6 +480,13 @@ fn song_head(r: &rusqlite::Row) -> rusqlite::Result<SongHead> {
     Ok(SongHead { id: r.get(0)?, title: r.get(1)?, author: r.get(2)?, key: r.get(3)?, tags: r.get(4)?, in_lyrics })
 }
 
+/// At most this many songs are listed for a search nothing matches (`close_song_heads`).
+const MAX_CLOSE_SONGS: usize = 30;
+/// Words of such a search that count, the first ones: each is compared with every word of the library.
+const MAX_CLOSE_WORDS: usize = 12;
+/// Known words a misspelled one may stand for, the nearest.
+const MAX_NEAR_WORDS: usize = 20;
+
 /// A row of `SELECT {SONG_COLUMNS}`.
 fn song_row(r: &rusqlite::Row) -> rusqlite::Result<Song> {
     Ok(Song {
@@ -647,6 +654,12 @@ pub(crate) fn fts_prefix_query(query: &str) -> Option<String> {
     (!words.is_empty()).then(|| words.join(" "))
 }
 
+/// The words of the song index (`Db::close_song_heads`), in a table of this connection alone: it takes no space and
+/// writes nothing to the library. For a library at this version, before `query_only`, which refuses it.
+fn name_song_words(conn: &Connection) -> Result<()> {
+    Ok(conn.execute_batch("CREATE VIRTUAL TABLE temp.song_words USING fts5vocab(main, songs_fts, row)")?)
+}
+
 /// Settings every connection to the library gets: sorts (the whole song list's) in memory, not through a temp file,
 /// with a 16 MB page cache to hold them.
 /// A transaction holding the write lock from its start (`BEGIN IMMEDIATE`). A deferred one that reads before it writes
@@ -715,13 +728,14 @@ impl Db {
     /// and `library.db` copied by hand after quitting would miss the latest changes.
     pub fn open_read_only(path: &Path) -> Result<Db> {
         let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
-        conn.pragma_update(None, "query_only", true)?;
         // It runs no migrations, so its queries fit only a library at this version (the app opens it after `open`).
         let version: i32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
         if version != SCHEMA_VERSION {
             bail!("the library's schema version {version} is not this app's {SCHEMA_VERSION}");
         }
         tune(&conn)?;
+        name_song_words(&conn)?;
+        conn.pragma_update(None, "query_only", true)?;
         let media = path.parent().unwrap_or(Path::new("")).join("media");
         Ok(Db { conn, media, song_writes: Default::default() })
     }
@@ -804,6 +818,7 @@ impl Db {
         if version < SCHEMA_VERSION {
             migrate(&conn, &MIGRATIONS)?;
         }
+        name_song_words(&conn)?;
         Ok(Db { conn, media, song_writes: Default::default() })
     }
 
@@ -873,6 +888,83 @@ impl Db {
         let fields = format!("{{title alt_title author tags songbook_number}} : ({words})");
         let rows = stmt.query_map(params![words, starts, title, fields, phrase, row_limit(limit)], song_head)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// `search_song_heads`, and only when it finds nothing the closest songs (`close_song_heads`): true for those.
+    pub fn find_songs(&self, query: &str, limit: usize) -> Result<(Vec<SongHead>, bool)> {
+        let found = self.search_song_heads(query, limit)?;
+        if !found.is_empty() {
+            return Ok((found, false));
+        }
+        let close = self.close_song_heads(query, limit)?;
+        let any = !close.is_empty();
+        Ok((close, any))
+    }
+
+    /// The songs closest to a query no song matches, at most `MAX_CLOSE_SONGS`: a word no song has stands for the
+    /// known words nearest to it (`find::Typed`); when that finds nothing either, any one of three or more words may
+    /// be missing. Reads every word of the library: only for a search that found nothing.
+    pub fn close_song_heads(&self, query: &str, limit: usize) -> Result<Vec<SongHead>> {
+        let mut typed = crate::find::words(query);
+        typed.truncate(MAX_CLOSE_WORDS);
+        let mut known =
+            self.conn.prepare_cached("SELECT EXISTS (SELECT 1 FROM songs_fts WHERE songs_fts MATCH ?1)")?;
+        // Each word's FTS5 query; None when nothing is near it.
+        let mut terms = vec![None; typed.len()];
+        let mut unknown = vec![];
+        for (ix, word) in typed.iter().enumerate() {
+            // Asked of the index: its list of words can still hold those of songs changed or deleted.
+            let prefix = format!("\"{word}\"*");
+            if known.query_row([&prefix], |r| r.get(0))? {
+                terms[ix] = Some(prefix);
+            } else {
+                unknown.push((ix, crate::find::Typed::new(word), vec![]));
+            }
+        }
+        // Words that can't stand for another: more than the one that may be missing, and nothing is close.
+        let may_miss = usize::from(typed.len() > 2);
+        let hopeless = unknown.iter().filter(|(_, typed, _)| !typed.may_be_misspelled()).count();
+        if hopeless > may_miss {
+            return Ok(vec![]);
+        }
+        if unknown.len() > hopeless {
+            let mut stmt = self.conn.prepare_cached("SELECT term FROM temp.song_words")?;
+            let mut rows = stmt.query([])?;
+            while let Some(row) = rows.next()? {
+                let word = row.get_ref(0)?.as_str()?;
+                for (_, typed, near) in &mut unknown {
+                    if let Some(distance) = typed.distance(word) {
+                        near.push((distance, format!("\"{word}\"")));
+                    }
+                }
+            }
+        }
+        for (ix, _, mut near) in unknown {
+            near.sort_unstable();
+            near.truncate(MAX_NEAR_WORDS);
+            let words: Vec<String> = near.into_iter().map(|(_, word)| word).collect();
+            terms[ix] = (!words.is_empty()).then(|| format!("({})", words.join(" OR ")));
+        }
+        // Every word but `missing`.
+        let all_but = |missing: Option<usize>| {
+            let words = terms.iter().enumerate().filter(|(ix, _)| Some(*ix) != missing).map(|(_, term)| term.as_deref());
+            words.collect::<Option<Vec<&str>>>().filter(|words| !words.is_empty()).map(|words| words.join(" AND "))
+        };
+        let (shown, limit) = (one_spaced(query), limit.min(MAX_CLOSE_SONGS));
+        if let Some(words) = all_but(None) {
+            let found = self.ranked_song_heads(&words, &shown, None, limit)?;
+            if !found.is_empty() {
+                return Ok(found);
+            }
+        }
+        if may_miss == 0 {
+            return Ok(vec![]);
+        }
+        let rest: Vec<String> = (0..terms.len()).filter_map(|ix| all_but(Some(ix))).map(|words| format!("({words})")).collect();
+        if rest.is_empty() {
+            return Ok(vec![]);
+        }
+        self.ranked_song_heads(&rest.join(" OR "), &shown, None, limit)
     }
 
     /// `songs` with their named arrangements, in the order they were made.
@@ -3137,6 +3229,48 @@ mod tests {
         // Quotes in what was typed are no FTS syntax in the phrase either; a blank search finds nothing by lyrics.
         assert_eq!(found("\"great \"morn")?, titles.map(|(t, l)| (t.to_string(), l)));
         assert!(found("")?.iter().all(|(_, in_lyrics)| !in_lyrics));
+        Ok(())
+    }
+
+    #[test]
+    fn close_songs_for_a_search_that_finds_none() -> Result<()> {
+        let dir = crate::package::TempDir::new("db-test-close-songs")?;
+        let db = Db::open(&dir.join("library.db"))?;
+        let grace = "Amazing grace how sweet the sound\nThat saved a wretch like me\nThrough many dangers toils and snares";
+        let ids = [
+            db.save_song(&song("Amazing Grace", grace))?,
+            db.save_song(&song("Hosanna", "Hosanna in the highest"))?,
+            db.save_song(&song("Panginoon", "Nagpupuri kami sa iyo, alabanza"))?,
+            db.save_song(&song("은혜", "할렐루야 주를 찬양"))?,
+        ];
+        let reader = Db::open_read_only(&dir.join("library.db"))?;
+        let close = |query: &str| -> Result<Vec<i64>> {
+            let (found, close) = db.find_songs(query, 50)?;
+            assert_eq!(reader.find_songs(query, 50)?, (found.clone(), close), "{query}");
+            assert_eq!(close, !found.is_empty(), "{query}");
+            Ok(found.into_iter().map(|h| h.id).collect())
+        };
+        for (query, ix) in [
+            ("amazng grace", 0), ("savd a wretch", 0), ("a wretch like you", 0), ("thru many dangers", 0),
+            ("hosana", 1), ("hosnana", 1), ("panginon", 2), ("nagpupri", 2), ("alabansa", 2), ("은헤", 3), ("할렐루아", 3),
+        ] {
+            assert_eq!(close(query)?, [ids[ix]], "{query}");
+        }
+        for query in ["zebra", "qqq", "amazng zebra", "a qqq www like", "!", "\"", &"x".repeat(5000)] {
+            assert!(close(query)?.is_empty(), "{query}");
+        }
+        assert_eq!(close(&"amazng ".repeat(500))?, [ids[0]]);
+        // A search that finds something is never a close one.
+        let (found, is_close) = db.find_songs("wretch", 50)?;
+        assert_eq!((found[0].id, found[0].in_lyrics, is_close), (ids[0], true, false));
+        assert!(db.close_song_heads("savd a wretch", 9)?[0].in_lyrics && !db.close_song_heads("amazng", 9)?[0].in_lyrics);
+        assert_eq!(db.close_song_heads("savd a wretch", 0)?, []);
+        // A deleted song is not close to anything, and a misspelling put right is no known word any more.
+        db.delete_song(ids[1])?;
+        assert!(close("hosana")?.is_empty());
+        let wrong = db.save_song(&song("Bleesed", ""))?;
+        db.save_song(&Song { id: wrong, ..song("Blessed", "") })?;
+        assert_eq!(close("bleesed")?, [wrong]);
         Ok(())
     }
 

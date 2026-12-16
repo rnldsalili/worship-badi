@@ -471,10 +471,15 @@ fn perf_song_search() {
     // What the list draws after a search found by lyrics: the line of each row in view, read once per answer.
     let rows = db.search_song_heads("carry me home", 30).unwrap();
     let lines = bench("song_search_row_lines_30", "us", || {
-        let line = |row: &SongHead| crate::find::matching_line(&db.bare_songs(&[row.id]).unwrap()[0], "carry me home");
+        let line = |row: &SongHead| crate::find::matching_line(&db.bare_songs(&[row.id]).unwrap()[0], "carry me home", false);
         rows.iter().filter_map(line).count()
     });
     assert_eq!(lines, rows.len());
+    // Nothing matches, so the closest songs are looked for: a misspelled word, then three with one no song has.
+    let (close, _) = bench("song_search_close_3000", "us", || db.find_songs("grcae", usize::MAX).unwrap());
+    assert_eq!(close.len(), 30);
+    let (close, _) = bench("song_search_close_missing_3000", "us", || db.find_songs("great is your mxxxcy", usize::MAX).unwrap());
+    assert_eq!(close.len(), 30);
     // The ⌘K palette: the first 8.
     assert_eq!(bench("song_search_palette_3000", "us", || db.search_song_heads("gra", 8).unwrap()).len(), 8);
     // Whole songs in the list's order, for export and the other readers of the whole library.

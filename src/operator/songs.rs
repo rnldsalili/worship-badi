@@ -35,6 +35,8 @@ pub(super) struct SongList {
     text: SharedString,
     /// The text the listed songs were found by: the list keeps them until a newer search's answer lands.
     found_by: String,
+    /// The listed songs only come close to that text (`Db::close_song_heads`).
+    pub(super) close: bool,
     /// The lyric line each was found by, by song id, read as its row first draws (`listed_line`).
     lines: HashMap<i64, Option<SharedString>>,
 }
@@ -228,7 +230,7 @@ impl Operator {
     /// list shows the answer when it lands and keeps the last one until then.
     fn find_songs(&mut self, now: bool, cx: &mut Context<Self>) {
         let query = self.song_search.read(cx).value().to_string();
-        let search = move |db: &Db| db.search_song_heads(&query, usize::MAX).map(|songs| (songs, query));
+        let search = move |db: &Db| db.find_songs(&query, usize::MAX).map(|(songs, close)| (songs, close, query));
         self.song_list.search = self.search_library(now, search, |this, found, cx| {
             this.song_list.search = None;
             this.show_songs(found, cx);
@@ -242,17 +244,17 @@ impl Operator {
         }
     }
 
-    /// Lists the songs `found` (and the text they were found by) that have every chosen tag.
+    /// Lists the songs `found` (whether they only come close, the text they were found by) that have every chosen tag.
     /// The song list changes, and the centre when the list is
     /// or was empty: its welcome needs an empty list and search.
-    fn show_songs(&mut self, found: anyhow::Result<(Vec<SongHead>, String)>, cx: &mut Context<Self>) {
+    fn show_songs(&mut self, found: anyhow::Result<(Vec<SongHead>, bool, String)>, cx: &mut Context<Self>) {
         let was_empty = self.songs.is_empty();
         // A failing search keeps the old list; errors surface on the next action that has a window.
-        if let Ok((mut songs, found_by)) = found.inspect_err(|e| log::error!("song search: {e:#}")) {
+        if let Ok((mut songs, close, found_by)) = found.inspect_err(|e| log::error!("song search: {e:#}")) {
             let filter = &self.song_list.filter;
             songs.retain(|s| filter.iter().all(|f| s.tag_list().any(|t| same_tag(t, f))));
             self.songs = songs;
-            self.song_list.found_by = found_by;
+            (self.song_list.close, self.song_list.found_by) = (close, found_by);
             self.song_list.lines.clear();
         }
         self.reset_song_rows();
@@ -375,18 +377,18 @@ impl Operator {
         if let Some(line) = self.song_list.lines.get(&id) {
             return line.clone();
         }
-        let line = self.found_line(self.listed_song(id)?, &self.song_list.found_by);
+        let line = self.found_line(self.listed_song(id)?, &self.song_list.found_by, self.song_list.close);
         self.song_list.lines.insert(id, line.clone());
         line
     }
 
-    /// The lyric line the search for `query` found `song` by, if its lyrics did.
-    pub(super) fn found_line(&self, song: &SongHead, query: &str) -> Option<SharedString> {
+    /// The lyric line the search for `query` found `song` by, if its lyrics did (`close`: only nearly).
+    pub(super) fn found_line(&self, song: &SongHead, query: &str, close: bool) -> Option<SharedString> {
         if !song.in_lyrics {
             return None;
         }
         let song = self.db.bare_songs(&[song.id]).inspect_err(|e| log::error!("{e:#}")).ok()?.pop()?;
-        find::matching_line(&song, query).map(SharedString::from)
+        find::matching_line(&song, query, close).map(SharedString::from)
     }
 
     /// The whole song `id`, read when it is loaded or edited; None when it is gone.
@@ -874,6 +876,17 @@ impl Operator {
                     ),
             )
             .children(tag_chips)
+            .when(self.song_list.close && !self.songs.is_empty(), |d| {
+                d.child(
+                    div()
+                        .px_4()
+                        .pt_2()
+                        .text_xs()
+                        .font_medium()
+                        .text_color(theme.muted_foreground)
+                        .child(t!("Closest matches")),
+                )
+            })
             .child(if self.songs.is_empty() {
                 // The empty states: no songs yet, or none matching.
                 v_flex()
@@ -1665,7 +1678,7 @@ mod tests {
             ..Song::default()
         };
         let slides = song_slides(&song, 1);
-        let on = |query: &str| slide_with(&slides, &crate::find::matching_line(&song, query).unwrap());
+        let on = |query: &str| slide_with(&slides, &crate::find::matching_line(&song, query, false).unwrap());
         // The slides: one two / uno dos, three, glory, four / cuatro, glory.
         assert_eq!((slides.len(), on("two"), on("three"), on("glory")), (5, Some(0), Some(1), Some(2)));
         assert_eq!((on("dos"), on("cuatro"), on("left")), (Some(0), Some(3), None));

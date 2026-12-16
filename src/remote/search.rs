@@ -83,17 +83,22 @@ fn verses(db: &Db, bible: i64, text: &str) -> anyhow::Result<Value> {
     Ok(json!({ "verses": hits }))
 }
 
-/// `[{id, title, author, line}…]`: `line` the lyric line it was found by, else the song's first.
+/// `[{id, title, author, line}…]`: `line` the lyric line it was found by, else the song's first. `"close": true` too
+/// when nothing matches and these only come close.
 fn songs(db: &Db, text: &str) -> anyhow::Result<Value> {
     // The rows, then their lyrics alone: no named arrangements, which a phone never shows.
-    let heads = db.search_song_heads(text, MAX_HITS)?;
+    let (heads, close) = db.find_songs(text, MAX_HITS)?;
     let songs: std::collections::HashMap<i64, Song> =
         db.bare_songs(&heads.iter().map(|h| h.id).collect::<Vec<_>>())?.into_iter().map(|s| (s.id, s)).collect();
     let rows = heads.iter().map(|head| {
         let song = songs.get(&head.id);
-        let found = song.filter(|_| head.in_lyrics).and_then(|song| find::matching_line(song, text));
+        let found = song.filter(|_| head.in_lyrics).and_then(|song| find::matching_line(song, text, close));
         let line = found.or_else(|| find::first_lines(&song?.lyrics, 1).pop()).unwrap_or_default();
-        json!({ "id": head.id, "title": head.title, "author": head.author, "line": cut(&line) })
+        let mut row = json!({ "id": head.id, "title": head.title, "author": head.author, "line": cut(&line) });
+        if close {
+            row["close"] = true.into();
+        }
+        row
     });
     Ok(Value::Array(rows.collect()))
 }
@@ -204,9 +209,11 @@ pub(crate) mod tests {
         assert_eq!(all.as_array().unwrap().len(), 2);
         assert_eq!(all[1]["line"], "Walk the lantern road");
         assert_eq!(data(&db, Command::FindSongs { text: "zebra".into() }), json!([]));
-        // Found by its lyrics, a song shows that line.
+        // Found by its lyrics, a song shows that line; nothing found, the closest songs do, marked.
         let wretch = data(&db, Command::FindSongs { text: "a wretch".into() });
-        assert_eq!(wretch[0]["line"], "That saved a wretch");
+        assert_eq!((&wretch[0]["line"], &wretch[0]["close"]), (&json!("That saved a wretch"), &Value::Null));
+        let close = data(&db, Command::FindSongs { text: "savd a wretch".into() });
+        assert_eq!((&close[0]["line"], &close[0]["close"]), (&json!("That saved a wretch"), &json!(true)));
         assert_eq!(run(&db, &Command::Next), Ok(None));
     }
 
@@ -222,7 +229,7 @@ pub(crate) mod tests {
             Command::FindVerses { bible, text: "jn 3:16".into() },
             Command::FindVerses { bible, text: "for god".into() },
             Command::FindSongs { text: "".into() },
-            Command::FindSongs { text: "a wretch".into() },
+            Command::FindSongs { text: "savd a wretch".into() },
             Command::Books { bible },
         ];
         for command in commands {

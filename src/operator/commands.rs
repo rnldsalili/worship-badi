@@ -212,6 +212,7 @@ impl Operator {
         state.service_items = numbers.iter().flatten().count();
         state.service_top = self.service_rows.logical_scroll_top().item_ix;
         (state.songs, state.bibles) = (self.songs.len(), self.bibles.len());
+        state.songs_close = self.song_list.close && !self.songs.is_empty();
         state.bible = self.bibles.get(self.bible_ix).map(|b| b.1.clone()).unwrap_or_default();
         state.bible_copyright = self.bible_copyright.to_string();
         (state.cleared, state.locked) = (self.cleared, self.output_locked);
