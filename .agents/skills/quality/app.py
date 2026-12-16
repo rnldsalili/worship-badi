@@ -840,8 +840,8 @@ def seed_old_library(app: App) -> None:
     with a song and a file in the media folder."""
     db = sqlite3.connect(app.library)
     with db:
-        for table, column in (('songs', 'changed'), ('songs', 'track_id'), ('bibles', 'copyright'), ('media', 'volume'),
-                              ('media', 'start_ms'), ('media', 'end_ms')):
+        for table, column in (('songs', 'changed'), ('songs', 'track_id'), ('bibles', 'copyright'), ('verses', 'last'),
+                              ('media', 'volume'), ('media', 'start_ms'), ('media', 'end_ms')):
             db.execute(f'ALTER TABLE {table} DROP COLUMN {column}')
         db.execute('DROP TABLE deleted_songs')
         db.execute("INSERT INTO songs (title, lyrics) VALUES ('Old Hymn', 'Grace upon grace')")
@@ -1251,6 +1251,42 @@ def s_bible_passage(t: Run) -> None:
     t.do('next', live_ix=1, caption='Psalms 23:2 (QAV)', text='He maketh me to lie down in green pastures.', second_text=None)
     t.expected_log = ["isn't a reference"]
     t.do('bible/not a book 9', item_title='Psalms 23', live_ix=1, bad=0)
+
+
+def s_bible_zip(t: Run) -> None:
+    """A Bible zip as eBible.org makes them (USFX) imports with its name and licence line, and a verse joined with the
+    one before is found by its own number, also at the end of a chapter."""
+    app = t.start('bible')
+    text = ('<?xml version="1.0" encoding="utf-8"?><usfx><languageCode>xxx</languageCode><book id="JHN"><h>Juan</h><c id="3"/>'
+            '<s style="s1">A heading</s><p><v id="16"/>First words<f caller="+"><ft>a note</ft></f>.<ve/>'
+            '<v id="17-18"/>Joined words.<ve/><v id="19"/>Next words.<ve/><v id="20-21"/>Last words.<ve/></p></book></usfx>')
+    details = ('<?xml version="1.0"?><DBLMetadata><identification><name>Test Bible</name></identification><copyright><statement><p>'
+               'Copyright © 2026 Nobody</p></statement></copyright><x>http://creativecommons.org/licenses/by/4.0/</x></DBLMetadata>')
+    path = app.dir / 'seed' / 'test_usfx.zip'
+    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
+        z.writestr('test_usfx.xml', text)
+        z.writestr('testmetadata.xml', details)
+    t.do(f'import/{path}', wait={'bibles': 2}, bible='Test Bible', bible_copyright='Copyright © 2026 Nobody, CC BY 4.0')
+    t.do('bible/jn 3:18', item_title='Juan 3', slides=4, cue_ix=1)
+    t.do('next', live_ix=1, text='Joined words.', caption='Juan 3:17–18 (Test Bible)')
+    t.do('bible/jn 3:21', 'next', live_ix=3, text='Last words.', caption='Juan 3:20–21 (Test Bible)')
+
+
+def s_song_files(t: Run) -> None:
+    """A folder of other apps' song files imports every song it can read: a VideoPsalm songbook (bare keys, raw line
+    breaks) brings its sections, chords and order, and an OnSong file its own section labels."""
+    app = t.start('songs')
+    folder = app.dir / 'seed' / 'files'
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / 'Book.json').write_text(
+        '{Songs:[{ID:1,Author:"Ana Cruz",Sequence:"V1 C1 V2 C1",Verses:[{Text:"First [G]verse"},{ID:2,\nText:"The chorus,\nits second line"},'
+        '{ID:3,Text:"Second verse"}],\nText:"Songbook Song"},{Verses:[{Text:"Only verse"}],Text:"Other Song"}],Text:"Book"}', encoding='utf-8')
+    (folder / 'Chart.onsong').write_text('OnSong Song\nAna Cruz\nKey: G\n\nRefrein:\n[G]Sung words\n', encoding='utf-8')
+    t.do(f'import/{folder}', wait={'songs': 6})
+    t.do('song/OnSong Song', 'next', slides=1, live_ix=0, text='Sung words')
+    t.do('song/Songbook Song', 'next', slides=4, live_ix=0, text='First verse')
+    t.do('next', text='The chorus,\nits second line')
+    t.do('last', live_ix=3, text='The chorus,\nits second line')
 
 
 def s_bilingual_song(t: Run) -> None:
@@ -2103,7 +2139,7 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_media_image,
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_find_focus, s_search_boxes, s_clicker, s_draft_kept, s_quit_asks, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,

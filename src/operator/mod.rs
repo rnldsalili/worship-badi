@@ -181,6 +181,8 @@ pub struct Operator {
 
     bibles: Vec<(i64, String)>,
     bible_ix: usize,
+    /// Its licence line, for the translation menu.
+    bible_copyright: SharedString,
     /// The Bible tab's second translation, shown under each verse (`second_bible` setting).
     second_bible: Option<i64>,
     books: Vec<Book>,
@@ -408,6 +410,7 @@ impl Operator {
             song_list: songs::SongList::default(),
             bibles: vec![],
             bible_ix: 0,
+            bible_copyright: "".into(),
             second_bible,
             books: vec![],
             reference,

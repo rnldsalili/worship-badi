@@ -1,9 +1,9 @@
-//! Song files: plain text, CCLI SongSelect (.txt and .usr), OpenLyrics, ChordPro and OpenSong
+//! Song files: plain text, CCLI SongSelect (.txt and .usr), OpenLyrics, ChordPro, OnSong and OpenSong
 //! in; OpenLyrics and ChordPro out. Conversions are pure text <-> `Song`; only `read_all` and `export_all`
 //! touch the disk.
 use crate::db::Song;
 use crate::{chords, song};
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Error, Result, anyhow, bail};
 use quick_xml::escape::{escape, resolve_predefined_entity};
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
@@ -27,6 +27,32 @@ const HEADINGS: [&str; 15] = [
 
 /// Anything bigger is not a song file (a video picked by mistake, say).
 const MAX_FILE: u64 = 1 << 20;
+
+/// The files named after an import; the rest are counted.
+const NAMED: usize = 5;
+
+/// Why a file gave no songs, as a translation key (marked with `tk!`): the log keeps the English, `reason` shows it
+/// translated.
+#[derive(Debug)]
+pub struct Refused(pub &'static str);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl std::error::Error for Refused {}
+
+/// What the user reads about a file that failed: the reason, when it is one they can act on.
+fn reason(e: &Error) -> String {
+    let key = match e.downcast_ref::<Refused>() {
+        Some(refused) => refused.0,
+        None if e.is::<std::io::Error>() => tk!("can't be opened"),
+        None => tk!("damaged, or not a song file"),
+    };
+    t!(key).into_owned()
+}
 
 /// Reads a song file in any supported format, told apart by its content, then its extension.
 /// `name` is the file name: the extension is a hint and the stem the title if the file has none.
@@ -57,6 +83,8 @@ pub fn parse(name: &str, bytes: &[u8]) -> Result<Song> {
         usr(&text)
     } else if CHORDPRO.contains(&ext.as_str()) || text.lines().any(|l| is_directive(l.trim())) {
         chordpro(&text)
+    } else if ext == "onsong" {
+        onsong(&text)
     } else if let Some(song) = songselect(&text) {
         song
     } else {
@@ -66,14 +94,14 @@ pub fn parse(name: &str, bytes: &[u8]) -> Result<Song> {
         song.title = path.file_stem().map(|s| s.to_string_lossy().trim().to_string()).unwrap_or_default();
     }
     if song.lyrics.trim().is_empty() {
-        bail!("no lyrics found");
+        bail!(Refused(tk!("no lyrics found")));
     }
     Ok(song)
 }
 
 /// Reads and parses each file, and each song file directly inside a folder; a song database
-/// (OpenLP, EasyWorship) gives all its songs. Returns the songs and the names of the files that
-/// failed, in the order given; the reasons go to the error log, and a database's is shown with its name.
+/// (OpenLP, EasyWorship) or songbook (VideoPsalm) gives all its songs. Returns the songs and the files that failed, in the
+/// order given, as "name (reason)"; the error log has the details.
 pub fn read_all(paths: &[PathBuf]) -> (Vec<Song>, Vec<String>) {
     // A few files at a time: a folder on a network share or a cloud drive waits on each file in turn otherwise.
     read_in(paths, std::thread::available_parallelism().map_or(1, |n| n.get()).min(8))
@@ -90,45 +118,42 @@ fn read_in(paths: &[PathBuf], threads: usize) -> (Vec<Song>, Vec<String>) {
         parts.into_iter().flat_map(|part| part.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))).collect()
     });
     let (mut songs, mut failed) = (Vec::new(), Vec::new());
-    for (path, name, database, song) in read {
+    for (path, name, song) in read {
         match song {
             Ok(found) => songs.extend(found),
             Err(e) => {
                 log::error!("can't import {}: {e:#}", path.display());
-                // A database is a whole library, and the fix is often the user's (a missing SongWords.db).
-                failed.push(if database { format!("{name} ({e})") } else { name });
+                failed.push(format!("{name} ({})", reason(&e)));
             }
         }
     }
     (songs, failed)
 }
 
-/// One file's songs, opened once: its first bytes tell a song database from a song file. With its path, name and
-/// whether it was a database.
-fn read_one(path: &Path) -> (&Path, String, bool, Result<Vec<Song>>) {
+/// One file's songs, opened once: its first bytes tell a song database from a song file. With its path and name.
+fn read_one(path: &Path) -> (&Path, String, Result<Vec<Song>>) {
     use std::io::Read as _;
     let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
     let mut bytes = Vec::new();
     let file = match std::fs::File::open(path).and_then(|f| (&f).take(16).read_to_end(&mut bytes).map(|_| f)) {
         Ok(file) => file,
-        Err(e) => return (path, name, false, Err(e.into())),
+        Err(e) => return (path, name, Err(e.into())),
     };
     if bytes == b"SQLite format 3\0"
         && let Some(songs) = crate::songimport::read_database(path)
     {
-        return (path, name, true, songs);
+        return (path, name, songs);
     }
-    // Word and PowerPoint files carry pictures; only their text is read.
-    let max = if crate::songimport::is_office(&name) { crate::songimport::MAX_OFFICE } else { MAX_FILE };
-    let song = match (&file).take(max + 1 - bytes.len() as u64).read_to_end(&mut bytes) {
+    let max = if crate::songimport::is_large(&name) { crate::songimport::MAX_LARGE } else { MAX_FILE };
+    let songs = match (&file).take(max + 1 - bytes.len() as u64).read_to_end(&mut bytes) {
         Err(e) => Err(e.into()),
-        Ok(_) if bytes.len() as u64 > max => Err(anyhow!("too big for a song file")),
-        Ok(_) => parse(&name, &bytes).map(|song| vec![song]),
+        Ok(_) if bytes.len() as u64 > max => Err(Refused(tk!("too big for a song file")).into()),
+        Ok(_) => crate::songimport::songbook(&name, &bytes).unwrap_or_else(|| parse(&name, &bytes).map(|song| vec![song])),
     };
-    (path, name, false, song)
+    (path, name, songs)
 }
 
-/// "Imported 42 songs, skipped 3 duplicates, 2 files couldn't be read: a.txt, b.xml".
+/// "Imported 42 songs, skipped 3 duplicates, 2 files couldn't be read: a.txt (no lyrics found), b.xml (…)".
 pub fn import_summary(added: usize, duplicates: usize, failed: &[String]) -> String {
     let mut parts = vec![if added == 1 { t!("Imported 1 song") } else { t!("Imported %{count} songs", count = added) }];
     if duplicates > 0 {
@@ -138,7 +163,10 @@ pub fn import_summary(added: usize, duplicates: usize, failed: &[String]) -> Str
         });
     }
     if !failed.is_empty() {
-        let files = failed.join(", ");
+        let mut files = failed[..failed.len().min(NAMED)].join(", ");
+        if failed.len() > NAMED {
+            files = t!("%{name} and %{count} more", name = files, count = failed.len() - NAMED).into_owned();
+        }
         parts.push(match failed.len() {
             1 => t!("1 file couldn't be read: %{files}", files = files),
             n => t!("%{count} files couldn't be read: %{files}", count = n, files = files),
@@ -334,7 +362,7 @@ fn ol_chord(el: &El) -> Option<String> {
 // ---- text ----------------------------------------------------------------------------------
 
 /// UTF-8, UTF-16 with a byte order mark, an XML file's declared encoding, or else Latin-1.
-fn decode(bytes: &[u8]) -> String {
+pub(crate) fn decode(bytes: &[u8]) -> String {
     let utf16 = |unit: fn([u8; 2]) -> u16| {
         let units: Vec<u16> = bytes[2..].as_chunks::<2>().0.iter().map(|&c| unit(c)).collect();
         String::from_utf16_lossy(&units)
@@ -363,8 +391,23 @@ fn is_directive(line: &str) -> bool {
     line.starts_with('{') && line.ends_with('}')
 }
 
-fn is_ccli_line(line: &str) -> bool {
-    line.trim_start().starts_with("CCLI Song")
+/// The song number in a footer line of any language ("CCLI Song # 1", "CCLI-Liednummer 1"): the digits after
+/// "CCLI". The licence number, © and web address lines have none.
+fn ccli_number(line: &str) -> Option<String> {
+    let number: String = line.split_once("CCLI")?.1.chars().filter(char::is_ascii_digit).collect();
+    let other = is_licence_line(line) || is_copyright_line(line) || line.contains("ccli.com");
+    (!number.is_empty() && !other).then_some(number)
+}
+
+/// The church's own licence number, or the terms of use ("CCLI License # 1", "Licencia CCLI 1").
+fn is_licence_line(line: &str) -> bool {
+    // shortcut: the spellings SongSelect's languages are likely to use, not seen in real files; add one when a footer line is left in a song.
+    let l = line.to_lowercase();
+    l.starts_with("for use solely") || (l.contains("ccli") && ["licen", "lizenz", "lisens", "라이선스"].iter().any(|w| l.contains(w)))
+}
+
+fn is_copyright_line(line: &str) -> bool {
+    line.starts_with('©') || line.starts_with("Copyright")
 }
 
 /// Lines in the app's lyrics format: trailing spaces trimmed, a blank line before each
@@ -432,12 +475,7 @@ fn rejoin(line: &str, sep: &str) -> String {
 /// A line only a CCLI or copyright footer has.
 fn is_footer_line(line: &str) -> bool {
     let l = line.trim();
-    is_ccli_line(l)
-        || l.starts_with("CCLI Licen")
-        || l.starts_with("For use solely")
-        || l.contains("ccli.com")
-        || l.starts_with('©')
-        || l.starts_with("Copyright")
+    ccli_number(l).is_some() || l.starts_with("CCLI Song") || is_licence_line(l) || l.contains("ccli.com") || is_copyright_line(l)
 }
 
 /// Where a trailing CCLI / copyright footer starts: the last blocks of lines that each have a
@@ -462,9 +500,9 @@ fn footer_start(lines: &[&str]) -> Option<usize> {
 fn read_footer(lines: &[&str], song: &mut Song) {
     let mut copyright: Vec<&str> = Vec::new();
     for line in lines.iter().map(|l| l.trim()).filter(|l| !l.is_empty()) {
-        if is_ccli_line(line) {
-            song.ccli = line.chars().filter(char::is_ascii_digit).collect();
-        } else if line.starts_with("CCLI Licen") || line.starts_with("For use solely") || line.contains("ccli.com") {
+        if let Some(number) = ccli_number(line) {
+            song.ccli = number;
+        } else if line.starts_with("CCLI Song") || is_licence_line(line) || line.contains("ccli.com") {
         } else if let Some(c) = line.strip_prefix("Copyright").or_else(|| line.strip_prefix('©')) {
             copyright.push(c.trim().trim_start_matches('©').trim());
         } else if song.author.is_empty() && copyright.is_empty() {
@@ -480,7 +518,7 @@ fn read_footer(lines: &[&str], song: &mut Song) {
 /// and the licence lines. None unless the text ends in such a footer.
 fn songselect(text: &str) -> Option<Song> {
     let lines: Vec<&str> = text.lines().collect();
-    let start = footer_start(&lines).filter(|&at| lines[at..].iter().any(|l| is_ccli_line(l)))?;
+    let start = footer_start(&lines).filter(|&at| lines[at..].iter().any(|l| ccli_number(l.trim()).is_some()))?;
     let mut song = plain(&lines[..start].join("\n"));
     read_footer(&lines[start..], &mut song);
     Some(song)
@@ -607,12 +645,15 @@ fn without_annotations(line: &str) -> String {
 }
 
 /// ChordPro: `{title: …}`-style directives, `[G]` chords inline (kept), `{soc}`…`{eoc}` choruses.
-/// Lyrics outside any section, before or between them, become "Verse 1", "Verse 2"…
+/// Lyrics outside any section, before or between them, become "Verse 1", "Verse 2"… `{transpose: 2}` moves the chords
+/// after it and adds to the ones before it; without a number it takes the last one back.
 fn chordpro(text: &str) -> Song {
     let mut song = Song::default();
     let (mut lines, mut authors) = (Vec::new(), Vec::<String>::new());
     // `open`: the lines so far belong to a labelled section that hasn't ended.
     let (mut verses, mut open, mut in_tab) = (0, false, false);
+    // `shifts`: the line each `{transpose}` starts at, and the semitones from there.
+    let (mut shifts, mut earlier, mut by) = (Vec::new(), Vec::new(), 0);
     for raw in text.lines() {
         let line = raw.trim();
         let Some(inner) = line.strip_prefix('{').and_then(|l| l.strip_suffix('}')) else {
@@ -656,6 +697,19 @@ fn chordpro(text: &str) -> Song {
             "ccli" => song.ccli = value.into(),
             "key" => song.key = value.into(),
             "tempo" => song.tempo = value.parse().unwrap_or(0),
+            "capo" if !value.is_empty() => song.notes = format!("Capo {value}"),
+            "transpose" => {
+                // "2f" and "2s" pick flats or sharps, which the key decides here.
+                match value.trim_end_matches(|c: char| c.is_ascii_alphabetic()).parse::<i32>() {
+                    Ok(n) => {
+                        earlier.push(by);
+                        by = (by + n % 12) % 12;
+                    }
+                    Err(_) if value.is_empty() => by = earlier.pop().unwrap_or(0),
+                    Err(_) => continue,
+                }
+                shifts.push((lines.len(), by));
+            }
             "soc" | "start_of_chorus" => start(named("Chorus")),
             "sob" | "start_of_bridge" => start(named("Bridge")),
             "sov" | "start_of_verse" => {
@@ -677,7 +731,68 @@ fn chordpro(text: &str) -> Song {
         }
     }
     song.author = authors.join(", ");
+    let key = song.key.clone();
+    let first = lines.iter().position(|l| chords::has_chords(l));
+    for (i, &(from, by)) in shifts.iter().enumerate() {
+        let to = shifts.get(i + 1).map_or(lines.len(), |next| next.0);
+        let flats = chords::flats_after(&key, &lines[from..to].join("
+"), by);
+        for line in &mut lines[from..to] {
+            *line = chords::transpose_line(line, by, flats);
+        }
+        // The song's key is the one its first chords are in.
+        if first.is_some_and(|first| (from..to).contains(&first)) {
+            song.key = chords::transpose_key(&key, by).unwrap_or_else(|| key.clone());
+        }
+    }
     song.lyrics = tidy(lines);
+    song
+}
+
+/// OnSong: the title line, the artist line and "Key: G" lines up to the first blank line, then
+/// lyrics like a text file's, whose sections may have any name ("Refrein 2:").
+fn onsong(text: &str) -> Song {
+    let mut song = Song::default();
+    let (mut artist, mut at) = (String::new(), 0);
+    let lines: Vec<&str> = text.trim_start().lines().map(str::trim_end).collect();
+    while let Some(line) = lines.get(at).filter(|l| !l.is_empty() && heading(l).is_none()) {
+        let (name, value) = line.split_once(':').unwrap_or_default();
+        let value = value.trim();
+        match name.trim().to_ascii_lowercase().as_str() {
+            "title" => song.title = value.into(),
+            "artist" => artist = value.into(),
+            "author" => song.author = value.into(),
+            "key" => song.key = value.trim_matches(['[', ']']).into(),
+            "tempo" => song.tempo = value.parse().unwrap_or(0),
+            "capo" if !value.is_empty() => song.notes = format!("Capo {value}"),
+            "ccli" => song.ccli = value.into(),
+            "copyright" | "footer" | "f" => song.copyright = value.into(),
+            "book" => song.songbook = value.into(),
+            "number" => song.songbook_number = value.into(),
+            "keywords" | "topic" => song.tags = value.into(),
+            "capo" | "transposedkey" | "in" | "time" | "duration" | "flow" | "midi" | "midi-index" | "restrictions" | "pitch"
+            | "subdivision" | "beat" | "transpose" | "tuning" | "scene" => {}
+            // Any other line by its place; a third one starts the lyrics.
+            _ if at == 0 => song.title = line.trim().into(),
+            _ if at == 1 => artist = line.trim().into(),
+            _ => break,
+        }
+        at += 1;
+    }
+    // Their author is whoever made the chart, so the artist comes first.
+    if !artist.is_empty() {
+        song.author = artist.split(';').map(str::trim).filter(|a| !a.is_empty()).collect::<Vec<_>>().join(", ");
+    }
+    let body = &lines[at..];
+    let marked: Vec<String> = (0..body.len())
+        .map(|i| match body[i].trim().strip_suffix(':') {
+            Some(label) if !label.is_empty() && label.len() <= 40 && (i == 0 || body[i - 1].trim().is_empty()) => format!("[{label}]"),
+            _ => body[i].to_string(),
+        })
+        // A lone chord would read as a section.
+        .filter(|l| !chords::is_section(l) || !chords::strip(l).is_empty())
+        .collect();
+    song.lyrics = lyrics(marked.iter().map(String::as_str));
     song
 }
 
@@ -1132,6 +1247,66 @@ CCLI License # 1234567
     }
 
     #[test]
+    fn chordpro_transpose_and_capo() {
+        let s = song("t.cho", "{title: T}\n{key: G}\n{capo: 2}\n{transpose: 2}\n[G]One [D/F#]two\n[C] [G]\n\
+                               {soc}\n{transpose: +1}\n[G]Three\n{transpose}\n[G]Four\n{eoc}\n{transpose}\n[G]Five\n");
+        assert_eq!((s.key.as_str(), s.notes.as_str()), ("A", "Capo 2"));
+        assert_eq!(s.lyrics, "[Verse 1]\n[A]One [E/G#]two\n[D] [A]\n\n[Chorus]\n[Bb]Three\n[A]Four\n\n[Verse 2]\n[G]Five");
+        // Down to a flat key, the number with a letter, and no key given.
+        let s = song("t.cho", "{transpose: -2s}\n[C]One [F]two\n");
+        assert_eq!((s.key.as_str(), s.lyrics.as_str()), ("", "[Verse 1]\n[Bb]One [Eb]two"));
+        // Nonsense, and numbers no music needs, move nothing and never overflow.
+        let s = song("t.cho", "{key: G}\n{transpose: up}\n{transpose: 2147483640}\n{transpose: 4}\n{transpose}\n{capo}\n{transpose}\n{transpose}\n[G]One\n");
+        assert_eq!((s.key.as_str(), s.lyrics.as_str(), s.notes.as_str()), ("G", "[Verse 1]\n[G]One", ""));
+    }
+
+    #[test]
+    fn onsong_files() {
+        let text = "Morning Song\r\nAna Cruz; Ben Diaz\r\nKey: [Bb]\r\nTempo: 76\r\nTime: 4/4\r\nCapo: 3\r\nCCLI: 12345\r\n\
+                    Copyright: 2026 Nobody\r\nKeywords: grace, hope\r\nBook: Hymns\r\nNumber: 7\r\nFlow: V1, C\r\n\r\n\
+                    Verse 1:\r\nNew [Bb]every morning\r\n\r\n[Eb]second slide\r\n\r\nRefrein 2:\r\nSing, he said:\r\n\
+                    sing\r\n[F]\r\n[F] [Bb]\r\n";
+        let s = song("x.onsong", text);
+        assert_eq!((s.title.as_str(), s.author.as_str(), s.key.as_str()), ("Morning Song", "Ana Cruz, Ben Diaz", "Bb"));
+        assert_eq!((s.tempo, s.notes.as_str(), s.ccli.as_str()), (76, "Capo 3", "12345"));
+        assert_eq!((s.copyright.as_str(), s.tags.as_str()), ("2026 Nobody", "grace, hope"));
+        assert_eq!((s.songbook.as_str(), s.songbook_number.as_str()), ("Hymns", "7"));
+        assert_eq!(
+            s.lyrics,
+            "[Verse 1]\nNew [Bb]every morning\n\n[Eb]second slide\n\n[Refrein 2]\nSing, he said:\nsing\n[F] [Bb]"
+        );
+        // Tags first, a title with a colon, and lyrics right under the tags.
+        let s = song("x.onsong", "Title: Psalm 23: Rest\nAuthor: Ana\nHe leads me\nLord: hear\n");
+        assert_eq!((s.title.as_str(), s.author.as_str(), s.lyrics.as_str()), ("Psalm 23: Rest", "Ana", "He leads me\nLord: hear"));
+        let s = song("x.onsong", "Psalm 23: Rest\n\nVerse 1\nla\n");
+        assert_eq!((s.title.as_str(), s.author.as_str(), s.lyrics.as_str()), ("Psalm 23: Rest", "", "[Verse 1]\nla"));
+        // OnSong reads ChordPro too, told by its directives.
+        assert_eq!(song("x.onsong", "{title: T}\n[G]la\n").title, "T");
+        assert!(parse("x.onsong", b"Title\nArtist\nKey: G\n").is_err());
+    }
+
+    #[test]
+    fn footers_in_other_languages() {
+        let footers = [
+            "CCLI-Liednummer 4768151\nAna Cruz\n© 2006 Verlag\nCCLI-Lizenznummer 99",
+            "Canción CCLI # 4768151\nAna Cruz\n© 2006 Verlag\nLicencia CCLI # 99",
+            "Música CCLI nº 4768151\nAna Cruz\n© 2006 Verlag\nNúmero da Licença CCLI 99",
+            "CCLI 곡 번호 4768151\nAna Cruz\n© 2006 Verlag\nCCLI 라이선스 번호 99",
+            "Lagu CCLI # 4768151\nAna Cruz\n© 2006 Verlag\nLisensi CCLI # 99",
+        ];
+        for footer in footers {
+            let s = song("t.txt", &format!("Titel\n\nVerse 1\nline 99\n\n{footer}\nwww.ccli.com\n"));
+            assert_eq!((s.ccli.as_str(), s.author.as_str(), s.copyright.as_str()), ("4768151", "Ana Cruz", "2006 Verlag"), "{footer}");
+            assert_eq!(s.lyrics, "[Verse 1]\nline 99", "{footer}");
+        }
+        // A licence number alone, a © line naming CCLI, and lyrics about licences or numbers are no song number.
+        for text in ["CCLI-Lizenznummer 99", "© 2006 Verlag, CCLI 99", "la licencia 99", "die Lizenz 99"] {
+            let s = song("t.txt", &format!("Titel\n\nline\n\n{text}\n"));
+            assert_eq!((s.ccli.as_str(), s.lyrics.as_str()), ("", format!("line\n\n{text}").as_str()));
+        }
+    }
+
+    #[test]
     fn plain_text_chord_sheets() {
         let sheet = "Grace\n\nVerse 1\nG       C\nAmazing grace\n    D         G\nhow sweet the sound\n";
         assert_eq!(song("g.txt", sheet).lyrics, "[Verse 1]\n[G]Amazing [C]grace\nhow [D]sweet the [G]sound");
@@ -1373,6 +1548,9 @@ CCLI License # 1234567
             "Imported 42 songs, skipped 3 duplicates, 2 files couldn't be read: a.txt, b.xml"
         );
         assert_eq!(import_summary(0, 1, &["c".into()]), "Imported 0 songs, skipped 1 duplicate, 1 file couldn't be read: c");
+        let many: Vec<String> = (1..=8).map(|n| format!("{n}.txt")).collect();
+        let summary = import_summary(0, 0, &many);
+        assert!(summary.ends_with("8 files couldn't be read: 1.txt, 2.txt, 3.txt, 4.txt, 5.txt and 3 more"), "{summary}");
         assert_eq!(file_stem("AC/DC: Live\n"), "AC-DC- Live");
         assert_eq!(file_stem(" ..hidden"), "hidden");
         assert_eq!(file_stem("  "), "Song");
@@ -1390,8 +1568,29 @@ CCLI License # 1234567
         assert_eq!(std::fs::read_to_string(dir.join("Oceans.xml"))?, "mine");
         let (songs, failed) = read_all(&[dir.join("Oceans (2).xml"), dir.join("Oceans (3).xml"), dir.join("missing.txt")]);
         assert_eq!(songs, [s.clone(), s]);
-        assert_eq!(failed, ["missing.txt"]);
+        assert_eq!(failed, ["missing.txt (can't be opened)"]);
         std::fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn files_that_fail_say_why_in_plain_words() -> Result<()> {
+        let dir = crate::package::TempDir::new("import-reasons")?;
+        let files: [(&str, &[u8], &str); 7] = [
+            ("empty.txt", b"Only a title", "no lyrics found"),
+            ("empty.show", br#"{"name":"A","slides":{},"layouts":{}}"#, "no lyrics found"),
+            ("broken.xml", b"<song><lyrics", "damaged, or not a song file"),
+            ("broken.pptx", b"PK\x03\x04 not a zip", "damaged, or not a song file"),
+            ("broken.pro", b"\x0a\x00\xff", "damaged, or not a song file"),
+            ("broken.db", b"SQLite format 3\0 and nothing else", "not an OpenLP or EasyWorship song database"),
+            ("video.txt", &[b'x'; MAX_FILE as usize + 1], "too big for a song file"),
+        ];
+        for (name, bytes, why) in files {
+            std::fs::write(dir.join(name), bytes)?;
+            let (songs, failed) = read_all(&[dir.join(name)]);
+            assert!(songs.is_empty(), "{name}");
+            assert_eq!(failed, [format!("{name} ({why})")]);
+        }
         Ok(())
     }
 
@@ -1405,13 +1604,13 @@ CCLI License # 1234567
         }
         std::fs::write(dir.join("big.txt"), vec![b'a'; MAX_FILE as usize + 1])?;
         let titles: Vec<String> = (0..50).filter(|n| n % 7 != 3).map(|n| format!("Song {n:02}")).collect();
-        let empty: Vec<String> = (0..50).filter(|n| n % 7 == 3).map(|n| format!("{n:02}.txt")).collect();
+        let empty: Vec<String> = (0..50).filter(|n| n % 7 == 3).map(|n| format!("{n:02}.txt (no lyrics found)")).collect();
         // More threads than files too: the chunks must still come back in order.
         for threads in [1, 2, 3, 8, 64] {
             let (songs, failed) = read_in(std::slice::from_ref(&dir), threads);
             assert_eq!(songs.iter().map(|s| s.title.clone()).collect::<Vec<_>>(), titles, "{threads} threads");
             assert_eq!(songs[0].lyrics, "Words 0");
-            assert_eq!(failed, [empty.clone(), vec!["big.txt".to_string()]].concat(), "{threads} threads");
+            assert_eq!(failed, [empty.clone(), vec!["big.txt (too big for a song file)".to_string()]].concat(), "{threads} threads");
         }
         std::fs::remove_dir_all(dir)?;
         Ok(())

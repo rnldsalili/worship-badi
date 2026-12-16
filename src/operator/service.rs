@@ -2097,13 +2097,8 @@ pub(super) fn item_theme(item: &Item) -> Option<i64> {
 
 /// The loaded passage as a service item: its merged verses, else the whole chapter.
 fn passage_item(ch: &scripture::Chapter, place: &str) -> Item {
-    let verse = |ix: usize| ch.verses.get(ix).map(|v| v.verse);
-    let range = ch.merged.as_ref().and_then(|m| Some((verse(m.start)?, verse(m.end.checked_sub(1)?)?)));
-    let label = match range {
-        None => place.to_string(),
-        Some((first, last)) if first == last => format!("{place}:{first}"),
-        Some((first, last)) => format!("{place}:{first}–{last}"),
-    };
+    let range = ch.shown();
+    let label = range.map_or_else(|| place.to_string(), |(first, last)| format!("{place}:{}", crate::bible::numbers(first, last)));
     Item::Passage {
         bible_id: ch.bible,
         book: ch.book,

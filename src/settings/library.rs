@@ -77,8 +77,9 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> Stateful<Div> {
                 [
                     setting_row(
                         t!("Import songs"),
-                        t!("Song files or a folder of them: text, SongSelect, OpenLyrics, ChordPro, OpenSong, ProPresenter, \
-                            FreeShow, PowerPoint, Word, or an OpenLP or EasyWorship library. Songs already here are skipped."),
+                        t!("Song files or a folder of them: text, SongSelect, OpenLyrics, ChordPro, OnSong, OpenSong, ProPresenter, \
+                            FreeShow, VideoPsalm, FreeWorship, PowerPoint, Word, or an OpenLP or EasyWorship library. \
+                            Songs already here are skipped."),
                         button("import-songs", t!("Import…"), import_songs),
                         cx,
                     )

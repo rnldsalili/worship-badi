@@ -985,7 +985,7 @@ fn search_verses_before_v2(db: &Db, bible: i64, query: &str, limit: usize) -> Ve
         .unwrap();
     let limit = i64::try_from(limit).unwrap_or(i64::MAX);
     let rows = stmt.query_map(rusqlite::params![words, bible, phrase, limit], |r| {
-        Ok(bible::Verse { book: r.get(0)?, chapter: r.get(1)?, verse: r.get(2)?, text: r.get(3)? })
+        Ok(bible::Verse { book: r.get(0)?, chapter: r.get(1)?, verse: r.get(2)?, last: r.get(2)?, text: r.get(3)? })
     });
     rows.unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap()
 }

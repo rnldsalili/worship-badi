@@ -635,13 +635,13 @@ _version: 2
   ko: "곡 가져오기"
   id: "Impor lagu"
 
-"Song files or a folder of them: text, SongSelect, OpenLyrics, ChordPro, OpenSong, ProPresenter, FreeShow, PowerPoint, Word, or an OpenLP or EasyWorship library. Songs already here are skipped.":
-  en: "Song files or a folder of them: text, SongSelect, OpenLyrics, ChordPro, OpenSong, ProPresenter, FreeShow, PowerPoint, Word, or an OpenLP or EasyWorship library. Songs already here are skipped."
-  fil: "Mga file ng kanta o isang folder ng mga ito: text, SongSelect, OpenLyrics, ChordPro, OpenSong, ProPresenter, FreeShow, PowerPoint, Word, o isang library ng OpenLP o EasyWorship. Nilalaktawan ang mga kantang narito na."
-  es: "Archivos de canciones o una carpeta con ellos: texto, SongSelect, OpenLyrics, ChordPro, OpenSong, ProPresenter, FreeShow, PowerPoint, Word, o una biblioteca de OpenLP o EasyWorship. Se omiten las canciones que ya están."
-  pt-BR: "Arquivos de músicas ou uma pasta com eles: texto, SongSelect, OpenLyrics, ChordPro, OpenSong, ProPresenter, FreeShow, PowerPoint, Word, ou uma biblioteca do OpenLP ou do EasyWorship. Músicas que já estão aqui são ignoradas."
-  ko: "곡 파일 또는 곡 파일이 든 폴더: 텍스트, SongSelect, OpenLyrics, ChordPro, OpenSong, ProPresenter, FreeShow, PowerPoint, Word, 또는 OpenLP나 EasyWorship 라이브러리. 이미 있는 곡은 건너뜁니다."
-  id: "File lagu atau folder berisi file lagu: teks, SongSelect, OpenLyrics, ChordPro, OpenSong, ProPresenter, FreeShow, PowerPoint, Word, atau pustaka OpenLP atau EasyWorship. Lagu yang sudah ada dilewati."
+"Song files or a folder of them: text, SongSelect, OpenLyrics, ChordPro, OnSong, OpenSong, ProPresenter, FreeShow, VideoPsalm, FreeWorship, PowerPoint, Word, or an OpenLP or EasyWorship library. Songs already here are skipped.":
+  en: "Song files or a folder of them: text, SongSelect, OpenLyrics, ChordPro, OnSong, OpenSong, ProPresenter, FreeShow, VideoPsalm, FreeWorship, PowerPoint, Word, or an OpenLP or EasyWorship library. Songs already here are skipped."
+  fil: "Mga file ng kanta o isang folder ng mga ito: text, SongSelect, OpenLyrics, ChordPro, OnSong, OpenSong, ProPresenter, FreeShow, VideoPsalm, FreeWorship, PowerPoint, Word, o isang library ng OpenLP o EasyWorship. Nilalaktawan ang mga kantang narito na."
+  es: "Archivos de canciones o una carpeta con ellos: texto, SongSelect, OpenLyrics, ChordPro, OnSong, OpenSong, ProPresenter, FreeShow, VideoPsalm, FreeWorship, PowerPoint, Word, o una biblioteca de OpenLP o EasyWorship. Se omiten las canciones que ya están."
+  pt-BR: "Arquivos de músicas ou uma pasta com eles: texto, SongSelect, OpenLyrics, ChordPro, OnSong, OpenSong, ProPresenter, FreeShow, VideoPsalm, FreeWorship, PowerPoint, Word, ou uma biblioteca do OpenLP ou do EasyWorship. Músicas que já estão aqui são ignoradas."
+  ko: "곡 파일 또는 곡 파일이 든 폴더: 텍스트, SongSelect, OpenLyrics, ChordPro, OnSong, OpenSong, ProPresenter, FreeShow, VideoPsalm, FreeWorship, PowerPoint, Word, 또는 OpenLP나 EasyWorship 라이브러리. 이미 있는 곡은 건너뜁니다."
+  id: "File lagu atau folder berisi file lagu: teks, SongSelect, OpenLyrics, ChordPro, OnSong, OpenSong, ProPresenter, FreeShow, VideoPsalm, FreeWorship, PowerPoint, Word, atau pustaka OpenLP atau EasyWorship. Lagu yang sudah ada dilewati."
 
 "Find duplicates":
   en: "Find duplicates"

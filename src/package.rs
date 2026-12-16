@@ -177,8 +177,8 @@ pub fn pack(db: &Db, id: i64) -> Result<Packed> {
             && let Some((_, translation)) = bibles.iter().find(|b| b.0 == bible_id)
         {
             // No start = the whole chapter; no end = one verse.
-            let range = verse_start.unwrap_or(0)..=verse_end.or(verse_start).unwrap_or(u32::MAX);
-            let verses = db.verses(bible_id, book, chapter)?.into_iter().filter(|v| range.contains(&v.verse));
+            let (first, last) = (verse_start.unwrap_or(0), verse_end.or(verse_start).unwrap_or(u32::MAX));
+            let verses = db.verses(bible_id, book, chapter)?.into_iter().filter(|v| v.last >= first && v.verse <= last);
             let verses = verses.map(|v| (v.verse, v.text)).collect();
             let second = second_bible_id.and_then(|id| bibles.iter().find(|b| b.0 == id)).map(|b| b.1.clone());
             let (item, translation) = (content.items.len(), translation.clone());
@@ -758,8 +758,9 @@ mod tests {
     use crate::bible::{Book, ParsedBible, Verse};
 
     fn bible(name: &str) -> ParsedBible {
-        let verse = |verse, text: &str| Verse { book: 43, chapter: 3, verse, text: format!("{text} ({name})") };
+        let verse = |verse, text: &str| Verse { book: 43, chapter: 3, verse, last: verse, text: format!("{text} ({name})") };
         ParsedBible {
+            copyright: String::new(),
             name: name.into(),
             books: vec![Book { number: 43, name: "John".into() }],
             verses: vec![verse(15, "Whoever believes"), verse(16, "For God so loved"), verse(17, "Not to condemn")],
