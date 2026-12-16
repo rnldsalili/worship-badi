@@ -7,7 +7,7 @@
 
 **Worship Badi puts song lyrics and Bible verses on the projector during a church service.**
 
-It is a free app for macOS (Windows and Linux are in progress), made for volunteers: you find a song or a
+It is a free app for macOS and Windows (Linux is coming), made for volunteers: you find a song or a
 verse, press a key, and the room sees it. It works without the internet, needs no account and
 never connects to the internet. Built with Rust and [GPUI](https://gpui-kit.com).
 
@@ -52,23 +52,40 @@ Worship Badi comes with no songs and no Bible text. You bring your own.
 
 ### Mac
 
-1. Open `Worship Badi <version>.dmg`.
+1. Open `Worship-Badi-<version>-macos-universal.dmg`.
 2. Drag *Worship Badi* to *Applications*.
 
 It needs macOS 12 or later.
 
-**If macOS warns the first time you open it** (this happens when the build wasn't signed with a
-Developer ID): right-click the app → *Open*, or go to *System Settings → Privacy & Security →
-Open Anyway*.
+**macOS warns the first time you open it**, because the app isn't signed with a Developer ID.
+Close the warning, go to *System Settings → Privacy & Security*, scroll down and click *Open
+Anyway*. The button is there for about an hour after you tried to open the app. On macOS 14 or
+earlier, right-click the app → *Open* works too.
 
 **To update:** quit the app and replace it in *Applications* with the new one. Your library and
 logs stay where they are. There is no auto-update, so nothing can interrupt a live service. If the
 new version changes how the library is stored, it keeps a copy of the old one first
 ([going back](#go-back-to-an-earlier-version)).
 
+### Windows
+
+1. Download `Worship-Badi-<version>-x64-setup.exe` and open it. If the browser holds the file back,
+   choose *Keep*.
+2. Windows shows *Windows protected your PC*, because the app isn't signed. Click *More info*, then
+   *Run anyway*. This comes back with every new version.
+3. Follow the installer. It needs no administrator password.
+
+It needs 64-bit Windows 10 or later.
+
+**No *Run anyway*?** *Smart App Control* may be on (*Windows Security → App & browser control*). It
+blocks unsigned apps and can't make an exception for one. Use another computer, or ask the person who
+looks after this one: turning it off lowers protection for the whole computer, and it has to stay off
+for Worship Badi to run.
+
 ### Linux
 
-Each release has two kinds of package, for 64-bit PCs (x86_64) and ARM computers (arm64):
+No release has Linux packages yet (0.1.2 has none). When one does, there are two kinds, for 64-bit
+PCs (x86_64) and ARM computers (arm64):
 
 - **Debian 12, Ubuntu 22.04, Linux Mint 21, LMDE 6 or later:** open
   `Worship-Badi-<version>-amd64.deb` (or `-arm64.deb`) with your software installer, or run
@@ -109,6 +126,8 @@ Nothing goes live on its own. You always press a key or click a slide.
    and again for each next slide. At the end of an item, the same key loads the next one.
 6. **When you need the screen empty:** Esc hides the words, `.` fades to black. Press the same
    key again to come back.
+7. **When you finish:** hide the output (⌘⇧O) and quit. Quitting or closing the main window while
+   an output is open asks first.
 
 The window has three parts. On the left are the tabs (*Songs*, *Bible*, *Service*, *Listen*,
 *Media*). In the middle are the slides of what you loaded. On the right you see what is *LIVE*
@@ -123,7 +142,9 @@ Open the *Songs* tab with ⌘1.
 #### Write a song
 
 Press ⌘N or *+* for a new song. The editor's *Lyrics* tab holds the title, writers and lyrics;
-*Details* holds the rest. ⌘S saves.
+*Details* holds the rest. ⌘S saves. Anything that would close the editor with unsaved edits asks
+first: opening another song or passage, quitting, closing the window. A crash, a shutdown or
+*Quit* in the Dock doesn't ask, so save before you leave the computer.
 
 ```
 [Verse 1]
@@ -199,12 +220,16 @@ Use the same section markers in it.
 
 #### Find a song
 
-Type in the search box, move with ↑/↓ and press Enter to cue a song.
+Type in the search box and press Enter to cue the first song found, or move with ↑/↓ first to
+pick another. When no song matches, Enter does nothing.
 
 - Every word you type matches the start of a word in the title, alternate title, writers, tags,
   song book number, lyrics or translation. Case and accents are ignored. Title matches come first.
 - Each song in the list shows its key and the day it was last shown.
 - Click a tag above the list to see only songs with it. Click it again to clear it.
+- Opening a search box with its key or tab (⌘1, ⌘2, ⌘F) selects the old text, so you just type
+  the next search. Esc leaves the box for the slides; only the next Esc clears the screen. The
+  *Bible* and *Media* boxes work the same way.
 - Right-click a song to add it to the service, edit it or delete it.
 
 ### Bible
@@ -438,7 +463,7 @@ Press ⌘K (it works while typing too) for one search over everything:
 
 Type a title, a reference (`jn 3:16`) or words from a verse. ↑/↓ and Enter load it with its
 first slide cued, so nothing reaches the screen until you press *Next*. Esc clears what you
-typed, then closes the palette.
+typed, then closes the palette. On the *Service* and *Listen* tabs, ⌘F opens it too.
 
 ### Print
 
@@ -633,7 +658,7 @@ the capture. If OBS shows them black instead, use a chroma-key look.
 
 Keep the window at the size you want to capture, and not fully covered (macOS pauses drawing a
 window nobody can see). Worship Badi sends nothing over the network for this: OBS reads the
-window from macOS.
+window from your computer.
 
 ### Stage display
 
@@ -873,7 +898,8 @@ and, where the app keeps one, the section order:
 | PowerPoint `.pptx` | One song per file, a slide per slide. The file name is the title. |
 | Word `.docx` | One song per file, read like a text file. |
 
-Pictures and formatting in PowerPoint and Word files are left behind.
+Pictures and formatting in PowerPoint and Word files are left behind. To show a presentation's
+slides as they look, save it as PDF and add the PDF to [Media](#media).
 
 A song whose title and lyrics are already in the library is skipped. Files that can't be read
 are listed afterwards.
@@ -911,7 +937,8 @@ using it.
 #### Back up and restore
 
 - *Back up…* saves songs, Bibles, themes, settings and backgrounds in one `.zip` file.
-- *Restore…* checks a backup, then replaces the library with it and restarts. The library it
+- *Restore…* checks a backup, then replaces the library with it and restarts, which closes the
+  output and loses unsaved edits: the question before it says so. The library it
   replaces is kept in a `before-restore-…` folder next to `library.db`. Backups from a newer
   version of Worship Badi are refused. Theme backgrounds come back too, even on another Mac. If the
   backup holds no media files, the ones you have now stay in place.
@@ -971,9 +998,12 @@ CCLI report.
 
 *Help → Keyboard Shortcuts* (⌘/) lists every key in the app, grouped, with a search field.
 
-- Keys with ⌘, and PgUp/PgDn (clickers send them), work while you type in a field. The others
-  work only while nothing is being typed.
-- On Windows (and later Linux) every ⌘ key is Ctrl and ⌥ is Alt (⌘⇧O is Ctrl+Shift+O), and the
+- PgUp and PgDn, which presentation clickers send, move the slides in every window of the app,
+  whatever you are doing: typing lyrics, in a dialog or in Settings. They don't scroll a text box.
+  A clicker button that sends another key, such as `.` or F5, can't do that.
+- Keys with ⌘ work while you type in a field of the main window. All other keys are text while
+  you type, and belong to the dialog while one is open.
+- On Windows and Linux every ⌘ key is Ctrl and ⌥ is Alt (⌘⇧O is Ctrl+Shift+O), and the
   app shows keys that way. There is no Ctrl+Q: close the window or press Alt+F4. Keys for
   features that system lacks, such as the Sermon Listener, are absent.
 
@@ -982,7 +1012,7 @@ CCLI report.
 | → ↓ Space · PgDn | next slide; on the last slide of a service item, load the next item |
 | ← ↑ · PgUp | previous slide |
 | Home / End | first / last slide |
-| Esc | clear the text, press again to bring it back |
+| Esc | clear the text, press again to bring it back; in a search box, first back to the slides |
 | ⇧Esc | clear all: text, background, message, overlay and captions (Black stays) |
 | . | fade to black, background included; press again to bring it back |
 | L | show the logo, press again to leave it |
@@ -1005,12 +1035,12 @@ CCLI report.
 | ⌘P | print a run sheet or lyric sheets, or save them as a PDF |
 | ⌘⇧L | start or stop the Sermon Listener |
 | ⌘⇧C | captions of the sermon on the output, on or off |
-| ⌘F | jump to the search box |
+| ⌘F | jump to the tab's search box; on the Service and Listen tabs, open the ⌘K search |
 | ⌘1 ⌘2 ⌘3 | Songs, Bible, Service |
 | ⌘N / ⌘S | new song / save the song |
 | ⌘, | Settings; ⌘W closes it |
 | ⌘/ | keyboard shortcuts |
-| ⌘Q | quit |
+| ⌘Q | quit; asks first while an output is open or an edit isn't saved |
 
 ## Command URLs
 
@@ -1091,7 +1121,7 @@ Optional environment variables:
 **Icon.** The icon is `assets/icon/icon.svg`. After changing it, render `icon.png` (1024×1024)
 and run `scripts/make-icon.sh` to rebuild the checked-in `AppIcon.icns`, `app.ico` and Linux icons.
 
-**Windows (in progress).** Pushing a `v<version>` tag builds a per-user installer (no admin
+**Windows.** Pushing a `v<version>` tag builds a per-user installer (no admin
 prompt) on GitHub Actions. See [docs/release.md](docs/release.md#windows).
 
 **Linux (in progress).** `scripts/linux/package.sh` builds the `.deb` and the `.tar.gz` for this

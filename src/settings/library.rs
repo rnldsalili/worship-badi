@@ -645,6 +645,9 @@ fn confirm_restore(unpacked: backup::Unpacked, dir: &std::path::Path, window: &m
         true => description,
         false => format!("{description} {}", t!("This backup has no background or media files, so the ones you have now stay in place.")),
     };
+    // Restarting doesn't ask about these (`Operator::ask_quit`): said here.
+    let description =
+        format!("{description} {}", t!("The output closes while it restarts, and unsaved edits to a song or slide are lost."));
     // Taken by Restore; dropping it otherwise deletes the unpacked copy.
     let unpacked = Rc::new(Cell::new(Some(unpacked)));
     window.open_alert_dialog(cx, move |alert, _, _| {

@@ -952,6 +952,8 @@ class Run:
 VERSE = ['Amazing grace how sweet the sound\nThat saved a wretch like me',
          'Twas grace that taught my heart to fear\nAnd grace my fears relieved',
          'Through many dangers toils and snares\nI have already come']
+# Tab presses from the song editor's title to its lyrics box.
+LYRICS_TABS = 4
 DOXOLOGY = 'Praise God from whom all blessings flow\nPraise Him all creatures here below'
 
 
@@ -1357,6 +1359,118 @@ def s_search_enter(t: Run) -> None:
     t.do('key/enter', item_title='Lantern Road', cue_ix=0, live_ix=None, songs=1)
     t.do('key/secondary-f', 'key/secondary-a', 'type/doxo', songs=1, item_title='Lantern Road')
     t.do('key/down', item_title='Doxology', songs=1)
+    # Enter cues what was typed, not the song loaded before; with no match it leaves everything as it is.
+    t.do('slow_search/0', 'key/secondary-f', 'key/secondary-a', 'type/amaz', 'key/enter', item_title='Amazing Grace', cue_ix=0)
+    t.do('key/right', live_ix=0, cue_ix=None)
+    t.do('key/secondary-f', 'key/secondary-a', 'type/zzzz', 'key/enter', item_title='Amazing Grace', live_ix=0, cue_ix=None)
+    # Down takes the first result, then the next one, which Enter keeps; so does Enter in a box not typed in since.
+    t.do('key/secondary-a', 'type/the', 'key/down', 'key/down', songs=2, item_title='Lantern Road')
+    t.do('key/enter', item_title='Lantern Road', cue_ix=0)
+    t.do('song/Doxology', 'key/secondary-f', 'key/enter', item_title='Doxology', cue_ix=0)
+    # An emptied box is no search: the loaded song again, not the first of the whole list.
+    t.do('key/secondary-f', 'key/secondary-a', 'key/backspace', 'key/enter', songs=3, item_title='Doxology', cue_ix=0)
+
+
+def s_find_focus(t: Run) -> None:
+    """⌘F opens a search on every tab: on Service and Listen, which have no box, the ⌘K palette, so the letters typed
+    after it never drive the projector (`l` is the logo, `c` the chorus, `.` Black)."""
+    t.start('songs,logo')
+    tabs = ['key/secondary-3'] + (['action/operator::ShowListener'] if sys.platform == 'darwin' else [])
+    for tab in tabs:
+        t.do('song/Lantern Road', 'next', live_ix=0)
+        t.do(tab, 'key/secondary-f', 'type/cl.', live_ix=0, logo=False, black=False)
+        # ⌘F again keeps the search open.
+        t.do('key/secondary-a', 'key/secondary-f', 'type/doxo', 'key/enter', item_title='Doxology', cue_ix=0, logo=False)
+    # ⌘3 leaves the keys to the slides.
+    t.do('key/secondary-3', 'type/l', logo=True)
+
+
+def s_search_boxes(t: Run) -> None:
+    """⌘1, ⌘2 and ⌘F select the text a search box holds, so typing replaces it; Esc there gives the keys back to the
+    slides and only the next Esc clears."""
+    t.start('songs,bible')
+    t.do('key/secondary-2', 'type/ps 23:1', 'key/enter', item_title='Psalms 23', cue_ix=0)
+    t.do('key/secondary-2', 'type/jn 3:16', 'key/enter', item_title='John 3', cue_ix=0)
+    t.do('key/right', cleared=False, live_ix=0)
+    t.do('key/secondary-1', 'type/lant', 'key/secondary-f', 'type/amaz', 'key/enter', item_title='Amazing Grace', songs=1)
+    t.do('key/right', live_ix=0)
+    for tab in ('key/secondary-1', 'key/secondary-2'):
+        t.do(tab, 'key/escape', cleared=False, live_ix=0)
+        t.do('key/escape', cleared=True, text='')
+        t.do('key/escape', cleared=False, text=VERSE[0])
+    t.do('key/secondary-1', 'key/escape', 'type/2', live_ix=1)
+
+
+def s_clicker(t: Run) -> None:
+    """A clicker's Page Down and Page Up move the slides whatever has the focus: the lyrics box, a dialog, Settings,
+    an output window."""
+    t.start('songs,window')
+    t.do('output', wait={'outputs_open': 1})
+    t.do('song/Amazing Grace', 'next', live_ix=0)
+
+    def moves() -> None:
+        t.do('key/pagedown', live_ix=1, text=VERSE[1])
+        t.do('key/pageup', live_ix=0, text=VERSE[0])
+
+    t.do('key/secondary-f')
+    moves()
+    # A new song's title, then its lyrics box: what is typed there after the clicker is still the song's text.
+    t.do('key/secondary-n', 'type/New Song')
+    moves()
+    t.do(*['key/tab'] * LYRICS_TABS, 'type/one', 'key/enter', 'type/two')
+    moves()
+    t.do('type/ more', 'key/secondary-s', item_title='New Song', songs=4, slides=1)
+    t.do('key/right', text='one\ntwo more')
+    t.do('song/Amazing Grace', 'next', live_ix=0)
+    # Messages, quick text and the shortcuts sheet are dialogs; the letters stay theirs.
+    for dialog in ('key/secondary-j', 'key/secondary-t', 'key/secondary-/'):
+        t.do(dialog, 'type/l')
+        moves()
+        t.do('key/escape', cleared=False, live_ix=0, logo=False)
+    t.do('key/secondary-,', wait={'settings_open': True})
+    t.do('window/settings', key_window='settings')
+    moves()
+    t.do('window/output', key_window='output')
+    moves()
+    t.do('window/settings', 'key/secondary-w', wait={'settings_open': False})
+
+
+def s_draft_kept(t: Run) -> None:
+    """A Bible reference typed while a song has unsaved edits asks before it drops them."""
+    t.start('songs,bible')
+    t.do('song/Amazing Grace', 'next', live_ix=0)
+    t.do('key/secondary-n', 'type/Draft Song')
+    t.do('key/secondary-2', 'type/jn 3:16', 'key/enter', item_title='Amazing Grace', live_ix=0)
+    t.do('key/escape', item_title='Amazing Grace', songs=3)
+    t.do('key/secondary-s', item_title='Draft Song', songs=4)
+    # Discarded on purpose, the passage loads; with nothing unsaved it loads at once.
+    t.do('key/secondary-n', 'type/Another', 'key/secondary-2', 'type/ps 23:1', 'key/enter', item_title='Draft Song')
+    t.do('key/enter', item_title='Psalms 23', cue_ix=0, songs=4)
+    t.do('key/secondary-n', 'key/secondary-2', 'type/jn 3:16', 'key/enter', item_title='John 3', cue_ix=0)
+
+
+def s_quit_asks(t: Run) -> None:
+    """Quit asks while an output is open or a song has unsaved edits, once however often it is pressed; otherwise it
+    quits at once."""
+    app = t.start('songs,window')
+    quit = 'action/app::Quit'
+    t.do('song/Amazing Grace', 'next', 'output', wait={'outputs_open': 1})
+    t.do(quit, quit, 'key/f19', outputs_open=1, live_ix=0)
+    # One prompt: after one Esc the keys are the slides' again.
+    t.do('key/escape', cleared=False)
+    t.do('key/right', live_ix=1)
+    # From Settings too, where the prompt comes up in the operator window.
+    t.do('key/secondary-,', wait={'settings_open': True})
+    t.do('window/settings', quit, 'window/operator', 'key/f19', 'key/escape', outputs_open=1, cleared=False)
+    t.do('output', wait={'outputs_open': 0})
+    t.do('key/secondary-n', 'type/Draft', quit, 'key/f19', 'key/escape', 'key/secondary-s', songs=4, item_title='Draft')
+    t.step = quit
+    with open(app.dir / 'commands.txt', 'a', encoding='utf-8', newline='\n') as commands:
+        commands.write(quit + '\n')
+    deadline = time.monotonic() + 10
+    while app.exit_code() is None and time.monotonic() < deadline:
+        time.sleep(0.02)
+    t.check(app.exit_code() == 0, f'with nothing open or unsaved, Quit left the app at {app.exit_code()}')
 
 
 def s_palette_enter(t: Run) -> None:
@@ -1990,7 +2104,7 @@ def s_remote_themes(t: Run) -> None:
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
     s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
-    s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
+    s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_find_focus, s_search_boxes, s_clicker, s_draft_kept, s_quit_asks, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,
     s_package_import, s_restart, s_update_copy, s_auto_backup, s_bad_command, s_quit_clean,

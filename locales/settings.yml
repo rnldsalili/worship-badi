@@ -923,6 +923,13 @@ _version: 2
   ko: "Worship Badi가 자동 백업 폴더의 %{file} 파일을 읽을 수 없어 그곳의 오래된 미디어 파일을 지우지 않습니다. 백업이 아니라면 폴더 밖으로 옮기세요."
   id: "Worship Badi tidak bisa membaca %{file} di folder cadangan otomatis, jadi tidak ada file media lama di sana yang dihapus. Pindahkan keluar dari folder jika itu bukan cadangan."
 
+"The output closes while it restarts, and unsaved edits to a song or slide are lost.":
+  en: "The output closes while it restarts, and unsaved edits to a song or slide are lost."
+  fil: "Magsasara ang output habang nagre-restart, at mawawala ang mga hindi na-save na pagbabago sa kanta o slide."
+  es: "La salida se cierra mientras se reinicia y se pierden los cambios sin guardar de una canción o diapositiva."
+  pt-BR: "A saída se fecha durante o reinício, e as alterações não salvas de uma música ou slide são perdidas."
+  ko: "다시 시작하는 동안 출력이 닫히고, 저장하지 않은 곡이나 슬라이드의 편집 내용은 사라집니다."
+  id: "Output ditutup selama mulai ulang, dan suntingan lagu atau slide yang belum disimpan akan hilang."
 "Restore this backup?":
   en: "Restore this backup?"
   fil: "I-restore ang backup na ito?"

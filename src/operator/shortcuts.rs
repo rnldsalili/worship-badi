@@ -97,7 +97,7 @@ pub(super) const SHORTCUTS: &[Shortcut] = &[
     row(MOVING, &["c", "b", "p", "t", "i", "e"], tk!("Next chorus, bridge, pre-chorus, tag, intro, ending"), &[]), // on_key
     row(MOVING, &["1–9"], tk!("Verse n"), &[]),                                          // on_key
     row(MOVING, &["+"], tk!("Add the next verse to the passage on screen"), &[]), // on_key
-    row(LIBRARY, &["secondary-f"], tk!("Jump to the search box"), &["FindFocus"]),
+    row(LIBRARY, &["secondary-f"], tk!("Jump to the search box, or search everything on a tab without one"), &["FindFocus"]),
     row(LIBRARY, &["secondary-1"], tk!("Songs tab"), &["ShowSongs"]),
     row(LIBRARY, &["secondary-2"], tk!("Bible tab"), &["ShowBible"]),
     row(LIBRARY, &["secondary-3"], tk!("Service tab"), &["ShowService"]),
