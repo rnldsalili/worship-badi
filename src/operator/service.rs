@@ -102,6 +102,8 @@ pub(super) struct ItemEditor {
     time: Entity<TimeFieldState>,
     /// None = the default song theme.
     theme_id: Option<i64>,
+    /// A custom slide's seconds between its slides; None = by hand.
+    advance: Option<u32>,
     /// The operator's note on the item, and what it was when the editor opened.
     note: Entity<InputState>,
     original_note: String,
@@ -128,7 +130,10 @@ impl ItemEditor {
                     theme_id: self.theme_id,
                 }
             }
-            _ => Item::Custom { title, text: self.text.read(cx).value().to_string(), theme_id: self.theme_id },
+            _ => {
+                let text = self.text.read(cx).value().to_string();
+                Item::Custom { title, text, theme_id: self.theme_id, advance: self.advance }
+            }
         }
     }
 
@@ -1094,7 +1099,7 @@ impl Operator {
     pub(super) fn edit_item(&mut self, id: i64, item: Item, window: &mut Window, cx: &mut Context<Self>) {
         self.unless_unsaved(window, cx, move |this, window, cx| {
             let (title, text, minutes, until, theme_id, title_hint) = match &item {
-                Item::Custom { title, text, theme_id } => {
+                Item::Custom { title, text, theme_id, .. } => {
                     (title.clone(), text.clone(), 5, None, *theme_id, tk!("e.g. Welcome"))
                 }
                 Item::Countdown { label, minutes, until, theme_id } => {
@@ -1139,11 +1144,12 @@ impl Operator {
                 until: until.is_some(),
                 time: cx.new(|cx| time_field(time, window, cx)),
                 theme_id,
+                advance: media::advances(&item),
                 narrow: Rc::default(),
                 note: input(note.clone(), tk!("e.g. Leave up during the offering"), window, cx),
                 original_note: note,
                 // Notes from a file count as typed: leaving them asks.
-                original: if notes { Item::Custom { title: String::new(), text: String::new(), theme_id: None } } else { item.clone() },
+                original: if notes { Item::Custom { title: String::new(), text: String::new(), theme_id: None, advance: None } } else { item.clone() },
                 song,
             };
             // Keep the preview beside the editor in step with typing.
@@ -1216,9 +1222,9 @@ impl Operator {
         self.choices_saved(id, &item);
         if self.loaded_item == Some(id) {
             // Like a theme change: the live slide and the cue stay where they were.
-            match item {
-                Item::Song { .. } => self.song_item = Some(item),
-                _ => self.custom = Some(item),
+            match item.clone() {
+                item @ Item::Song { .. } => self.song_item = Some(item),
+                item => self.custom = Some(item),
             }
             // Never a countdown: with a new length its end is forgotten, so running digits would freeze.
             match self.custom {
@@ -1235,6 +1241,11 @@ impl Operator {
             }
         } else if let Some(ix) = ix {
             self.load_entry(ix, window, cx);
+        }
+        // Chosen for the slides on screen: the loop starts now. Locked, or under the logo, they stay as they are.
+        let as_is = self.cleared || self.over.is_some() || self.output_locked;
+        if !as_is && self.live_item == Some(id) && media::advances(&item) != media::advances(&original) {
+            self.refresh_slideshow(true, cx);
         }
         window.focus(&self.focus, cx);
         cx.notify();
@@ -1337,7 +1348,7 @@ impl Operator {
                         _ = entity.update(cx, |this, cx| this.edit_item(0, item.clone(), window, cx));
                     }))
                 };
-                let custom = Item::Custom { title: String::new(), text: String::new(), theme_id: None };
+                let custom = Item::Custom { title: String::new(), text: String::new(), theme_id: None, advance: None };
                 // A default name, in the language showing; the operator's own text from then on.
                 let label = t!("Service starts in").into();
                 let countdown = Item::Countdown { label, minutes: 5, until: None, theme_id: None };
@@ -1835,6 +1846,27 @@ impl Operator {
                 })
             });
 
+        let advance = ed.advance;
+        let entity = cx.entity().downgrade();
+        let advance_select = Button::new("item-advance")
+            .outline()
+            .w_full()
+            .dropdown_caret(true)
+            .label(media::advance_label(advance))
+            .dropdown_menu(move |menu, _, _| {
+                std::iter::once(None).chain(media::ADVANCE.map(Some)).fold(menu, |menu, choice| {
+                    let entity = entity.clone();
+                    menu.item(PopupMenuItem::new(media::advance_label(choice)).checked(advance == choice).on_click(move |_, _, cx| {
+                        _ = entity.update(cx, |this, cx| {
+                            if let Some(ed) = &mut this.item_editor {
+                                ed.advance = choice;
+                            }
+                            cx.notify();
+                        });
+                    }))
+                })
+            });
+
         let theme = cx.theme();
         // A hint goes under its field and wraps: never cut mid-sentence.
         let labeled = |label: &'static str, hint: &'static str, input: AnyElement| {
@@ -1928,7 +1960,14 @@ impl Operator {
                 .min_w_0()
                 .gap_3()
                 .child(labeled(tk!("Name"), tk!("Only shown in the service list"), Input::new(&ed.title).into_any_element()))
-                .child(div().w(px(200.)).child(labeled(tk!("Theme"), "", theme_select.into_any_element())))
+                .child(
+                    h_flex()
+                        .flex_wrap()
+                        .items_start()
+                        .gap_3()
+                        .child(div().w(px(200.)).child(labeled(tk!("Theme"), "", theme_select.into_any_element())))
+                        .child(div().w(px(240.)).child(labeled(tk!("Several slides"), "", advance_select.into_any_element()))),
+                )
                 .child(note)
                 .child(
                     v_flex()
@@ -2485,7 +2524,7 @@ mod tests {
             planned_minutes: None,
         };
         let header = || entry(Item::Header { title: "Word".into() });
-        let custom = || entry(Item::Custom { title: String::new(), text: String::new(), theme_id: None });
+        let custom = || entry(Item::Custom { title: String::new(), text: String::new(), theme_id: None, advance: None });
         let entries = [header(), custom(), custom(), header(), custom(), entry(Item::Unknown(String::new()))];
         assert_eq!(item_numbers(&entries), [None, Some(1), Some(2), None, Some(3), Some(4)]);
     }
@@ -2615,7 +2654,7 @@ mod tests {
             translated: false,
             planned_minutes: minutes,
         };
-        let custom = |minutes| entry(Item::Custom { title: String::new(), text: String::new(), theme_id: None }, minutes);
+        let custom = |minutes| entry(Item::Custom { title: String::new(), text: String::new(), theme_id: None, advance: None }, minutes);
         // A length on a header (e.g. from a package) doesn't count: its section takes its items' time.
         let header = entry(Item::Header { title: "Word".into() }, Some(30));
         let entries = [header, custom(Some(5)), custom(None), custom(Some(20)), custom(Some(3))];

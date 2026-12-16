@@ -87,6 +87,9 @@ pub(super) fn problems(entries: &[Entry], lookup: &Lookup) -> Vec<Problem> {
             }
         }
         if let Some(song) = &song {
+            if let Some(m) = song.track_id.and_then(lookup.media).filter(|m| !(lookup.exists)(&m.path)) {
+                add(false, t!("The file of its backing track \"%{name}\" is missing from the library folder", name = m.name).into());
+            }
             for problem in arrangement_problems(&song.lyrics, &song.arrangement) {
                 add(false, t!("Order: %{problem}", problem = problem).into());
             }
@@ -380,7 +383,7 @@ mod tests {
     }
 
     fn custom(text: &str, theme_id: Option<i64>) -> Item {
-        Item::Custom { title: String::new(), text: text.into(), theme_id }
+        Item::Custom { title: String::new(), text: text.into(), theme_id, advance: None }
     }
 
     fn found(entries: &[Entry], now: Option<u32>) -> Vec<(usize, bool, String)> {
@@ -397,7 +400,8 @@ mod tests {
         };
         let song = |id| match id {
             1 => Some(Song { id, lyrics: "[V1]\nla".into(), arrangement: "V1 X".into(), ..Song::default() }),
-            2 => Some(Song { id, ccli: "123".into(), copyright: "© Someone".into(), ..Song::default() }),
+            2 => Some(Song { id, ccli: "123".into(), copyright: "© Someone".into(), track_id: Some(1), ..Song::default() }),
+            4 => Some(Song { id, ccli: "123".into(), copyright: "© Someone".into(), track_id: Some(2), ..Song::default() }),
             3 => Some(Song {
                 id,
                 lyrics: "[V1]\nla\n[Chorus]\nlo".into(),
@@ -412,7 +416,7 @@ mod tests {
         let media = |id| {
             let path = if id == 1 { "/media/here.mp4" } else { "/media/gone.png" };
             let kind = if id == 1 { MediaKind::Video } else { MediaKind::Image };
-            (id < 3).then(|| Media { id, name: format!("M{id}"), path: path.into(), kind, duration_ms: 0, pages: 0 })
+            (id < 3).then(|| Media { id, name: format!("M{id}"), path: path.into(), kind, duration_ms: 0, pages: 0, clip: Default::default() })
         };
         let bibles = [(9, "KJV".to_string())];
         let lookup = Lookup { song: &song, prefs: &prefs, exists: &exists, media: &media, now, bibles: &bibles };
@@ -443,6 +447,7 @@ mod tests {
             entry(custom("Hello", Some(2)), true),
             entry(passage(Some(4)), true),
             entry(passage(Some(9)), true),
+            entry(song(4), true),
         ];
         let texts: Vec<(usize, bool, String)> = found(&entries, None);
         let at = |ix: usize| texts.iter().filter(|t| t.0 == ix).map(|t| (t.1, t.2.as_str())).collect::<Vec<_>>();
@@ -451,8 +456,9 @@ mod tests {
             (true, "No CCLI song number"),
             (true, "No copyright"),
         ]);
-        // Complete, in a theme without media: nothing.
+        // Complete, in a theme without media, its track there: nothing.
         assert_eq!(at(1), []);
+        assert_eq!(at(10), [(false, "The file of its backing track \"M2\" is missing from the library folder")]);
         assert_eq!(at(2), [(false, "The song was deleted")]);
         // The removed translation, and the Bible theme's missing image.
         assert_eq!(at(3), [

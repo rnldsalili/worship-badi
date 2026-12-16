@@ -23,7 +23,7 @@ never connects to the internet. Built with Rust and [GPUI](https://gpui-kit.com)
   - [Service packages](#service-packages) · [Inbox](#inbox) · [Drag and drop](#drag-and-drop)
   - [Command palette](#command-palette) · [Print](#print) · [Slides and themes](#slides-and-themes)
   - [Output](#output) · [More outputs](#more-outputs) · [Streaming and OBS](#streaming-and-obs)
-  - [Stage display](#stage-display) · [Wireless stage display](#wireless-stage-display) · [Phone remote](#phone-remote)
+  - [Stage display](#stage-display) · [Wireless stage display](#wireless-stage-display) · [Words on people's phones](#words-on-peoples-phones) · [Phone remote](#phone-remote)
   - [Sermon Listener](#sermon-listener) · [Captions](#captions)
   - [Settings](#settings) · [Library](#library) · [Song usage](#song-usage)
 - [Keys](#keys)
@@ -43,6 +43,9 @@ never connects to the internet. Built with Rust and [GPUI](https://gpui-kit.com)
 - **Sermon Listener**: hears the Bible references the preacher says and queues them for you.
   It can also show live captions.
 - **Live controls**: clear, black, logo, lock, quick text and messages to the audience.
+- **Practice**: run a service, or teach someone, while the audience's screen stays empty.
+- **Words on phones**: if you turn it on, people on your Wi-Fi can read along, and a page for OBS
+  puts the words over your stream.
 - **Imports** from ProPresenter, EasyWorship, OpenLP, FreeShow, VideoPsalm, FreeWorship, SongSelect,
   OpenLyrics, ChordPro, OnSong, PowerPoint and Word.
 
@@ -122,8 +125,8 @@ samples in [*Settings → Library → Samples*](#samples).
 
 1. **Add your songs.** Open *Songs* (⌘1) and press ⌘N to type one, or bring in the ones you
    already have with *Settings → Library → Import…* ([formats](#import-songs)).
-2. **Add a Bible.** Open *Bible* (⌘2), open the translation menu and choose *Import Bible…*
-   ([formats](#bible)).
+2. **Add a Bible.** Open *Bible* (⌘2) and click *Add the included Bible* for the King James Version,
+   or *Import Bible…* for one you have ([formats](#bible)).
 3. **Plan the service.** Right-click a song → *Add to service*. For a passage, look it up and
    press *Add to service* above its slides. Open *Service* (⌘3) to see the order and drag items
    into place.
@@ -181,6 +184,7 @@ In *Details* a song can also keep:
 - an alternate title
 - notes for you (never shown on the output)
 - its own *Lines per slide* (*Default* follows Settings)
+- a [backing track](#backing-tracks)
 
 #### Chords
 
@@ -354,7 +358,7 @@ new custom slide, split so that no slide is too long to read. Change what you li
 
 | Item | What it is |
 | --- | --- |
-| Custom slide | A name (shown only in the service list), text where a blank line starts a slide, and a theme. Leave the text empty to show only the theme's image or video. |
+| Custom slide | A name (shown only in the service list), text where a blank line starts a slide, and a theme. Leave the text empty to show only the theme's image or video. *Several slides* can move on by themselves every 5 to 30 seconds, for notices before the service: they start when you show one and loop until you show something else. |
 | Countdown | A caption, and either *For* a number of minutes or *Until* a time of day. It starts when you show it and stops at 0:00. A time that has already passed shows 0:00. |
 | Header | A divider such as "Worship" or "Word". It is never loaded, numbered or stepped onto. Double-click renames it. |
 
@@ -421,7 +425,8 @@ closes it.
 
 - Everything works as in a service: the slides, the previews, the stage display and the phones.
   A yellow bar says *PRACTICE · The audience sees nothing* the whole time, and the stage display
-  and the phones say it is practice too.
+  and the phones say it is practice too. The [words on people's phones](#words-on-peoples-phones)
+  and for a video stream stay empty.
 - Songs you show don't count in *Song usage*, and *Shown* dates stay as they were.
 - *End practice* on the bar ends it and keeps the output hidden. *Show output* (⌘⇧O) ends it and
   opens the output, empty. What you practised never appears there.
@@ -469,7 +474,7 @@ Problems:
 - song orders with problems
 - arrangements a song no longer has
 - missing background files
-- media files deleted from the media bin, or missing
+- media files deleted from the media bin, or missing, and missing backing tracks
 - empty custom slides without an image or video
 - *Until* countdowns already past on the service day
 
@@ -486,8 +491,8 @@ The *Media* tab is the fifth tab. It holds pictures, videos, audio and PDFs.
 - **Find files** by name. Each one shows a thumbnail and its length or page count.
 - **Load** one with a click (first slide cued). ⌘-click several and *Load* or *Add to service*
   them as one slide show.
-- **Right-click** for *Add to service* and *Delete…*. A file that a theme or service still uses
-  is kept, and the notice says where.
+- **Right-click** for *Add to service* and *Delete…*. A file that a theme, song or service still
+  uses is kept, and the notice says where.
 
 How each kind plays:
 
@@ -495,8 +500,11 @@ How each kind plays:
 | --- | --- |
 | Picture | One slide. |
 | PDF | One slide per page. |
-| Video | One slide that plays full screen. Its sound plays on the output only. *Black* silences it. |
+| Video | One slide that plays full screen. Its sound plays on the output only. *Black* silences it. While it plays, set its volume next to the time left under *LIVE*. |
 | Audio | Nothing on screen. Showing it starts it in the background, with play/pause, stop, position and volume under the previews. It plays on until you stop it. |
+
+The app remembers the volume of each video and audio file, so it plays the same next time. A video
+used as a theme's background never makes a sound.
 
 The menu in the slide header sets:
 
@@ -508,6 +516,18 @@ The menu in the slide header sets:
 The time left shows under the *LIVE* preview and on the stage display, which shows the file's
 name instead of words.
 
+#### Backing tracks
+
+A song can start its own music: a click track, pads or a full recording.
+
+1. Add the audio file in the *Media* tab.
+2. Edit the song, open *Details* and pick the file in *Backing track*.
+
+The track starts when you show the song's first slide, not when you load it. It plays on through
+the other slides, *Black*, *Clear* and the next song, until it ends, you press stop in the audio
+panel, or a song with another track goes on screen. Jumping to a verse or loading the same song
+again doesn't start it over.
+
 ### Service packages
 
 A service package is one `.wbservice` file with everything a service needs. Plan at home, send
@@ -515,13 +535,14 @@ the file, and the operator gets it all.
 
 **Export:** *Export service…* in the services menu saves the open service, named after the
 service and its date. The file holds its songs, themes, background pictures and videos, media
-files, and the text of its Bible passages.
+files, the songs' backing tracks, and the text of its Bible passages.
 
 **Import:** *Import service…* (also in an empty Service tab), or drop the file on the window. It
 is added as a new service with its date and opened. Nothing goes on screen. A notice says what
 was added.
 
-- Songs already in the library (same title and lyrics) are reused.
+- Songs already in the library (same title and lyrics) are reused. One without a backing track
+  gets the one in the package.
 - A theme that looks the same is reused. One with the same name but another look comes in as
   `<name> (imported)`.
 - A passage whose translation isn't installed becomes a custom slide with its verses.
@@ -764,7 +785,21 @@ colour, so the camera picture stays clean.
 
 ### Streaming and OBS
 
-To put lyrics over your camera picture in OBS:
+There are two ways to put lyrics over your camera picture. The first needs no window and no chroma
+key, and is ready for OBS, vMix or any mixer that can show a web page:
+
+1. In *Settings → Remote*, turn on *Let phones and screens connect*.
+2. Beside *Words for a video stream*, click *Copy*.
+3. In OBS, add a *Browser* source, paste the address, and set its size to your video's (for example
+   1920 × 1080). Put it above your camera source. In vMix, add a *Web Browser* input.
+
+The words come with nothing behind them, at the bottom of the picture, in the *Lower third* theme:
+edit that theme in *Settings → Themes* to change their look. Black, Clear and the logo take them
+away, and pictures, videos and audience messages never show there. If the connection breaks, the
+words go away after a few seconds instead of staying up over the sermon. On another computer, use the
+second address shown. If OBS was open before Worship Badi, use the source's *Refresh* button once.
+
+The other way captures an output's window:
 
 1. In *Settings → Outputs*, add an output with *Window, for screen capture* and a look such as
    *Lower third on green*.
@@ -779,7 +814,7 @@ With a *Transparent* look you can skip the filter: the window's empty areas are 
 the capture. If OBS shows them black instead, use a chroma-key look.
 
 Keep the window at the size you want to capture, and not fully covered (macOS pauses drawing a
-window nobody can see). Worship Badi sends nothing over the network for this: OBS reads the
+window nobody can see). Worship Badi sends nothing over the network for this way: OBS reads the
 window from your computer.
 
 ### Stage display
@@ -870,6 +905,28 @@ to install. It shows the same layout, slides, timers and message as the stage di
 - It is off until you turn it on, and nothing goes to the internet: the app only answers the
   devices on your network. The port is under *Settings → Remote → Advanced*; leave it empty
   unless another program needs the same one.
+
+### Words on people's phones
+
+People in the room can read the words on their own phone or tablet, in its web browser: useful for
+someone who can't see the screen, or who reads better in larger type.
+
+1. In *Settings → Remote*, turn on *Let phones and screens connect*, then *Show the words on people's
+   phones*. It is off until you turn it on.
+2. *Show how to connect…* now has a third code, **People's phones**. Click *Add the code to the media
+   bin* to show it on the big screen like any picture, or tell people the address under it (for
+   example `192.168.1.20/words`). Add it again if the computer's address changes.
+
+- The page shows the slide on screen with its copyright line, the Bible reference, and messages to the
+  audience. It never shows the next slide, stage messages, timers or notes. During a picture or video
+  it only says that one is on the screen.
+- Each person picks the text size, light or dark, and on a Mac whether to read the live captions too.
+- Up to 256 phones can read along. There is no PIN: **anyone on your Wi-Fi can open the page.** They
+  can only read; they can't change anything.
+- **Check your licence first.** A licence to project songs may not cover showing them on people's
+  phones: ask your licence provider.
+- Many guest Wi-Fi networks keep phones from reaching other devices. If the page doesn't open, that is
+  usually why.
 
 ### Phone remote
 
@@ -999,7 +1056,7 @@ Open Settings with ⌘, or the gear. Changes show on the output straight away.
 | *Outputs* | Outputs and looks, the logo theme, the corner overlay's image, corner, size, margin and opacity. |
 | *Sermon Listener* | Its language and microphone, and how captions look. |
 | *Library* | The library's files and backups, the song usage report. |
-| *Remote* | Letting phones and screens connect ([Wireless stage display](#wireless-stage-display), [Phone remote](#phone-remote)), the PIN for phones, and the port. |
+| *Remote* | Letting phones and screens connect ([Wireless stage display](#wireless-stage-display), [Phone remote](#phone-remote)), the PIN for phones, [the words for a video stream](#streaming-and-obs) and [on people's phones](#words-on-peoples-phones), and the port. |
 | *Themes* | The theme editor. |
 
 The interface language can be System, English, Filipino, Español, Português (Brasil), 한국어 or
@@ -1074,7 +1131,8 @@ you kept. Older ones are gone for good the next time the app starts.
 #### Samples
 
 *Add* puts the sample service, its 17 hymns and the King James Version in your library. A Bible or a hymn
-you already have stays as it is.
+you already have stays as it is. Nothing appears on screen. While a slide is up or you are typing, the
+service you have open stays open, and *Sample service* waits in your list of services.
 
 *Remove* takes out the sample service and the hymns, but only what you haven't changed. A hymn you
 edited or use in another service stays, and so does the Bible. The removed hymns wait in
@@ -1242,8 +1300,9 @@ installer, or a Linux package. `cargo run` does not receive clicked links, but t
 ## Privacy and diagnostics
 
 Worship Badi never connects to the internet. Its only network use is optional: with *Let phones and
-screens connect* on (off until you turn it on), devices on your own Wi-Fi can open the stage display,
-and a phone with the PIN can run the slides; the app only answers them. The Sermon Listener recognizes speech on this Mac and keeps no audio or text.
+screens connect* on (off until you turn it on), devices on your own Wi-Fi can open the stage display
+and the words for a video stream, people's phones can read the words if you turn that on too, and a phone with the
+PIN can run the slides; the app only answers them. The Sermon Listener recognizes speech on this Mac and keeps no audio or text.
 
 Your library lives in `~/Library/Application Support/worship-badi/library.db` (on Windows in
 `%LOCALAPPDATA%\worship-badi`, on Linux in `~/.local/share/worship-badi`). Next to it are

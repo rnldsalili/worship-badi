@@ -297,6 +297,7 @@ impl Operator {
             (layers.overlay.is_some(), layers.hide_background, layers.captions.is_some());
         state.check.clone_from(&self.qa_check);
         state.heard = self.qa_heard();
+        self.qa_media(state, cx);
         Self::qa_remote(state, cx);
         self.qa_stage(state);
     }

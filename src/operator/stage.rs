@@ -796,18 +796,7 @@ impl Operator {
             None => (!w.banked.is_zero()).then_some(wire::Watch::Paused { ms: w.banked.as_millis() as i64 }),
         };
         let slide = |live: &Live, chords: &SharedString| wire::Slide {
-            // A running countdown's text is its time left, which the page ticks itself.
-            lines: match live.countdown {
-                Some(_) => vec![],
-                None => live
-                    .text
-                    .lines()
-                    .map(|line| match line.strip_prefix(crate::output::SECONDARY) {
-                        Some(second) => (second.to_string(), true),
-                        None => (line.to_string(), false),
-                    })
-                    .collect(),
-            },
+            lines: wire::lines(live),
             count: live.countdown.map(ms),
             prose: live.prose,
             chords: crate::chords::has_chords(chords).then(|| chord_chart::chart_lines(chords)),
@@ -855,7 +844,7 @@ impl Operator {
 }
 
 /// The captions a page shows: the end of what was heard, enough for three lines on a phone.
-fn caption_text(previous: &str, current: &str) -> String {
+pub(super) fn caption_text(previous: &str, current: &str) -> String {
     let text = format!("{previous} {current}");
     let text = text.trim();
     match text.char_indices().rev().nth(399) {

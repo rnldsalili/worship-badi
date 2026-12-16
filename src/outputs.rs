@@ -13,7 +13,8 @@ use std::sync::Arc;
 // (`look_label`).
 /// The look every output starts with: the slides as they are.
 pub const FULL: &str = tk!("Full");
-const LOWER_THIRD: &str = tk!("Lower third on green");
+/// Also what the page for a video stream draws the words as ([remote](crate::remote)).
+pub const LOWER_THIRD: &str = tk!("Lower third on green");
 const TEXT_ONLY: &str = tk!("Text only");
 /// The preset theme "Lower third on green" draws in, found by name: renamed or deleted, the look
 /// keeps the slide's own theme.

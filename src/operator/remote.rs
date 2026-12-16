@@ -48,17 +48,18 @@ fn row_from(e: &service::Entry) -> RowFrom {
     (e.id, e.label.clone(), e.detail.clone(), std::mem::discriminant(&e.item), e.available)
 }
 
-/// Publishes event `name` unless it is what `sent` says was sent last (or empty, an error).
-fn send(sent: &mut Vec<(&'static str, Rc<str>)>, server: &Server, name: &'static str, json: Rc<str>) {
+/// Publishes event `name`, and says so, unless it is what `sent` says was sent last (or empty, an error).
+fn send(sent: &mut Vec<(&'static str, Rc<str>)>, server: &Server, name: &'static str, json: Rc<str>) -> bool {
     if json.is_empty() {
-        return;
+        return false;
     }
     match sent.iter_mut().find(|(n, _)| *n == name) {
-        Some((_, was)) if *was == json => return,
+        Some((_, was)) if *was == json => return false,
         Some((_, was)) => *was = json.clone(),
         None => sent.push((name, json.clone())),
     }
     server.publish(name, json.to_string());
+    true
 }
 
 /// `value` as JSON; an error (none is expected) is logged and sent as nothing.
@@ -68,10 +69,10 @@ fn json(name: &str, value: &impl serde::Serialize) -> Rc<str> {
 
 impl Operator {
     /// Starts, restarts or stops the server to match the `remote` and `remote_port` settings, at once, and gives it
-    /// a new PIN without a restart. The first start makes the PIN.
+    /// a new PIN, or the words on people's phones on or off, without a restart. The first start makes the PIN.
     pub(super) fn sync_remote(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let prefs = self.prefs.read(cx);
-        let (choice, pin) = (prefs.remote.then_some(prefs.remote_port), prefs.remote_pin.clone());
+        let (choice, pin, words) = (prefs.remote.then_some(prefs.remote_port), prefs.remote_pin.clone(), prefs.remote_words);
         if choice.is_some() && pin.is_empty() {
             let pin = remote::guard::new_pin();
             if self.report(self.db.set_setting("remote_pin", &pin), window, cx).is_some() {
@@ -85,7 +86,10 @@ impl Operator {
         }
         if choice == self.remote.choice {
             if let Some(feed) = &self.remote.feed {
-                feed.update(cx, |feed, _| feed.pin(pin));
+                feed.update(cx, |feed, _| {
+                    feed.pin(pin);
+                    feed.words(words);
+                });
             }
             return;
         }
@@ -105,9 +109,10 @@ impl Operator {
                 match started {
                     Ok(server) => {
                         let port = server.port();
+                        server.set_words(words);
                         let answers = self.answer_phones(asks, window, cx);
                         let (operator, live) = (cx.entity(), self.live.clone());
-                        let feed = cx.new(|cx| RemoteFeed::new(&operator, &live, server, pin, counts, answers, cx));
+                        let feed = cx.new(|cx| RemoteFeed::new(&operator, &live, server, (pin, words), counts, answers, cx));
                         self.remote.feed = Some(feed);
                         Status { port: Some(port), ..Status::default() }
                     }
@@ -533,10 +538,39 @@ fn own_theme(song: bool, song_item: Option<&Item>, custom: Option<&Item>) -> Opt
     }
 }
 
+impl Operator {
+    /// What the words pages show, people's phones' and the one for a video stream: `Live`, the screen itself, so they
+    /// follow Clear, Black, the logo and the output lock as it does, with the outputs on or off; nothing in practice,
+    /// which is not for the audience. The one place either page gets it from: whatever else must be kept off them
+    /// belongs here.
+    fn pages_live(&self, cx: &App) -> Live {
+        if self.practice.is_some() { Live::default() } else { self.live.read(cx).clone() }
+    }
+
+    /// The captions as a reader who asked for them gets them: None when off, or hidden on the screen.
+    fn pages_captions(&self, cx: &App) -> Option<String> {
+        let live = self.pages_live(cx);
+        let captions = live.layers.captions.as_ref().filter(|_| !wire::hidden(&live))?;
+        Some(super::stage::caption_text(&captions.previous, &captions.current))
+    }
+
+    /// The `stream` event: the words as the built-in "Lower third on green" look draws them, so editing its theme
+    /// restyles the page.
+    fn stream_words(&self, cx: &App) -> wire::Words {
+        let prefs = self.prefs.read(cx);
+        let looks = prefs.all_looks();
+        let look = crate::outputs::find(&looks, crate::outputs::LOWER_THIRD);
+        wire::Words::for_stream(&look.apply(&self.pages_live(cx), &prefs.themes))
+    }
+}
+
 /// The notification of a phone's move: each replaces the one before.
 struct PhoneMoved;
 
-/// Sends the stage to connected screens and phones, and the phones' own events to phones: after every change of the
+/// Readers' captions go out at most this often: each is a small write to every phone that asked, at speech rate.
+const CAPTIONS_EVERY: Duration = Duration::from_millis(500);
+
+/// Sends the stage to connected screens and phones, the phones' own events to phones, and the words pages theirs: after every change of the
 /// operator or `Live`, and once a second for what changes by itself (the clock's minute, a media file's position).
 /// Sends only what changed.
 pub(super) struct RemoteFeed {
@@ -545,12 +579,20 @@ pub(super) struct RemoteFeed {
     server: Option<Server>,
     /// The PIN the server has.
     pin: String,
+    /// Whether it lets people's phones follow the words.
+    words: bool,
     /// The stage as last sent, its `now` left 0.
     sent: Option<wire::Stage>,
     /// The phones' events as last sent.
     sent_phone: Vec<(&'static str, Rc<str>)>,
     /// `clock` and `captions` as last sent.
     sent_screens: Vec<(&'static str, Rc<str>)>,
+    /// `words`, `words_captions` and `stream` as last sent.
+    sent_pages: Vec<(&'static str, Rc<str>)>,
+    /// Readers' captions were sent less than `CAPTIONS_EVERY` ago: the newest go when it ends.
+    captions_wait: Option<Task<()>>,
+    /// `Status.readers` follows soon: a room joining at once redraws the operator's windows once a second, not 200 times.
+    readers_wait: Option<Task<()>>,
     /// The once-a-second look, while a screen or phone is connected.
     tick: Option<Task<()>>,
     /// A refresh is due at the end of this effect cycle (`soon`).
@@ -566,7 +608,7 @@ impl RemoteFeed {
         operator: &Entity<Operator>,
         live: &Entity<Live>,
         server: Server,
-        pin: String,
+        (pin, words): (String, bool),
         mut counts: futures::channel::mpsc::UnboundedReceiver<Counts>,
         answers: Task<()>,
         cx: &mut Context<Self>,
@@ -585,9 +627,13 @@ impl RemoteFeed {
             operator,
             server: Some(server),
             pin,
+            words,
             sent: None,
             sent_phone: vec![],
             sent_screens: vec![],
+            sent_pages: vec![],
+            captions_wait: None,
+            readers_wait: None,
             tick: None,
             due: false,
             _subscriptions: subscriptions,
@@ -619,22 +665,49 @@ impl RemoteFeed {
         }
     }
 
+    /// The switch in Settings for people's phones.
+    fn words(&mut self, on: bool) {
+        if let Some(server) = self.server.as_ref().filter(|_| on != self.words) {
+            server.set_words(on);
+            self.words = on;
+        }
+    }
+
     fn counted(&mut self, counts: Counts, cx: &mut Context<Self>) {
         // A count still on its way from a server just stopped must not land on the next one's status.
         if self.server.is_none() {
             return;
         }
-        cx.update_global::<Status, _>(|status, _| (status.screens, status.phones) = (counts.screens, counts.phones));
+        let (screens, phones) = (counts.screens + counts.streams, counts.phones);
+        let status = cx.global::<Status>();
+        let (devices, readers) = ((status.screens, status.phones) != (screens, phones), status.readers != counts.readers);
+        if devices {
+            cx.update_global::<Status, _>(|status, _| (status.screens, status.phones) = (screens, phones));
+        }
+        if readers && self.readers_wait.is_none() {
+            self.readers_wait = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                _ = this.update(cx, |this, cx| {
+                    this.readers_wait = None;
+                    let Some(server) = &this.server else { return };
+                    let readers = server.counts().readers;
+                    cx.update_global::<Status, _>(|status, _| status.readers = readers);
+                });
+            }));
+        }
         // The server forgot what it sent to those gone; the next to come gets it all again.
         if counts.phones == 0 {
             self.sent_phone.clear();
         }
+        self.sent_pages.retain(|(name, _)| match *name {
+            "words" => counts.readers > 0,
+            "words_captions" => counts.captioned > 0,
+            _ => counts.streams > 0,
+        });
         if counts.screens + counts.phones == 0 {
             (self.tick, self.sent) = (None, None);
             self.sent_screens.clear();
-            return;
-        }
-        if self.tick.is_none() {
+        } else if self.tick.is_none() {
             self.tick = Some(cx.spawn(async move |this, cx| {
                 loop {
                     cx.background_executor().timer(super::stage::until_next_second()).await;
@@ -650,12 +723,48 @@ impl RemoteFeed {
     /// Sends what changed to whoever is connected. Nothing is gathered for nobody.
     fn refresh(&mut self, cx: &mut Context<Self>) {
         crate::qa::render("remote_feed", cx);
-        let Some(server) = self.server.as_ref() else { return };
-        let (screens, phones) = (server.screens(), server.phones());
-        if screens + phones == 0 {
+        let Some(counts) = self.server.as_ref().map(Server::counts) else { return };
+        if counts.screens + counts.phones > 0 {
+            self.refresh_stage(counts.phones, cx);
+        }
+        // Last, so a room full of readers never holds back the stage or a phone's answer.
+        if counts.readers + counts.streams > 0 {
+            self.refresh_pages(counts, cx);
+        }
+    }
+
+    /// What people's phones and the pages for a video stream show.
+    fn refresh_pages(&mut self, counts: Counts, cx: &mut Context<Self>) {
+        let (Some(server), Some(operator)) = (&self.server, self.operator.upgrade()) else { return };
+        let operator = operator.read(cx);
+        if counts.streams > 0 {
+            send(&mut self.sent_pages, server, "stream", json("stream", &operator.stream_words(cx)));
+        }
+        if counts.readers > 0 {
+            send(&mut self.sent_pages, server, "words", json("words", &wire::Words::for_phones(&operator.pages_live(cx))));
+        }
+        if counts.captioned == 0 {
             return;
         }
-        let Some(operator) = self.operator.upgrade() else { return };
+        let captions = operator.pages_captions(cx);
+        // Gone at once, whatever is waited for.
+        if self.captions_wait.is_some() && captions.is_some() {
+            return;
+        }
+        if send(&mut self.sent_pages, server, "words_captions", json("words_captions", &captions)) {
+            self.captions_wait = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(CAPTIONS_EVERY).await;
+                _ = this.update(cx, |this, cx| {
+                    this.captions_wait = None;
+                    this.refresh(cx);
+                });
+            }));
+        }
+    }
+
+    /// The stage display for screens and phones, and the phones' own events.
+    fn refresh_stage(&mut self, phones: usize, cx: &mut Context<Self>) {
+        let (Some(server), Some(operator)) = (&self.server, self.operator.upgrade()) else { return };
         let operator = operator.read(cx);
         let mut stage = operator.stage_wire(cx);
         // The time of day and the captions go as events of their own: a minute or a word doesn't send the slides.
@@ -688,13 +797,14 @@ impl RemoteFeed {
 }
 
 impl Operator {
-    /// The QA channel's `remote_url`, `remote_screens` and `remote_phones` ([qa](crate::qa)): the server as this
-    /// computer reaches it.
+    /// The QA channel's `remote_url`, `remote_screens`, `remote_phones` and `remote_readers` ([qa](crate::qa)): the
+    /// server as this computer reaches it.
     pub(super) fn qa_remote(state: &mut crate::qa::State, cx: &App) {
         let status = cx.try_global::<Status>().cloned().unwrap_or_default();
         state.remote_url = status.port.map(|port| format!("http://127.0.0.1:{port}"));
         state.remote_screens = status.screens;
         state.remote_phones = status.phones;
+        state.remote_readers = status.readers;
     }
 }
 
@@ -712,7 +822,7 @@ mod tests {
         }
         assert_eq!(super::own_theme(true, Some(&song), None), Some(Some(3)));
         assert_eq!(super::own_theme(true, Some(&Item::song(1, "Joy".into())), None), Some(None));
-        let custom = Item::Custom { title: "Welcome".into(), text: "Hi".into(), theme_id: Some(2) };
+        let custom = Item::Custom { title: "Welcome".into(), text: "Hi".into(), theme_id: Some(2), advance: None };
         assert_eq!(super::own_theme(false, None, Some(&custom)), Some(Some(2)));
         let countdown = Item::Countdown { label: "Soon".into(), minutes: 5, until: None, theme_id: None };
         assert_eq!(super::own_theme(false, None, Some(&countdown)), Some(None));
