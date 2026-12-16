@@ -1,7 +1,7 @@
 //! The Library page: songs in and out as files, and the whole library backed up and restored,
 //! by hand or automatically once a day.
 use super::{group, library, report, setting_row};
-use crate::db::{Db, OtherWords, Words};
+use crate::db::{Db, DeletedSong, OtherWords, Words};
 use crate::library::{ChangedSongs, OperatorWindow};
 use crate::operator::{AddSamples, Operator, RemoveSamples, adding_samples};
 use crate::songfile::{self, Imported};
@@ -11,6 +11,7 @@ use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::input::{InputState, NumberInput};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::switch::Switch;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme, Disableable, Sizable, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -167,28 +168,46 @@ fn deleted_rows(cx: &App) -> Div {
     let locale = crate::i18n::formatter_locale();
     let about = t!("Songs you delete or merge into another stay here for 30 days, and so does a song as it was before an \
         import gave it new words. Restoring an older version puts the present one here in its place.");
-    let rows: Vec<Div> = deleted
-        .into_iter()
-        .map(|song| {
-            let day = crate::operator::day_label(song.day, locale.as_deref());
-            let (title, about) = match song.older {
-                true => (t!("%{name}, as it was before %{day}", name = song.title, day = day).into_owned(), t!("Older version")),
-                false => (song.title, t!("Deleted %{day}", day = day)),
-            };
-            let about = if song.author.is_empty() { about.into_owned() } else { format!("{} · {about}", song.author) };
-            let restore = Button::new(("restore-song", song.id as u64))
-                .label(t!("Restore"))
-                .small()
-                .outline()
-                .accessibility_label(t!("Restore \"%{name}\"", name = title))
-                .on_click(move |_, window, cx| restore_song(song.id, window, cx));
-            setting_row(title, about, restore, cx).py_2().border_t_1().border_color(border)
+    let row = move |song: &DeletedSong, cx: &App| {
+        let id = song.id;
+        let day = crate::operator::day_label(song.day, locale.as_deref());
+        let (title, about) = match song.older {
+            true => (t!("%{name}, as it was before %{day}", name = song.title, day = day).into_owned(), t!("Older version")),
+            false => (song.title.clone(), t!("Deleted %{day}", day = day)),
+        };
+        let about = if song.author.is_empty() { about.into_owned() } else { format!("{} · {about}", song.author) };
+        let restore = Button::new(("restore-song", id as u64))
+            .label(t!("Restore"))
+            .small()
+            .outline()
+            .accessibility_label(t!("Restore \"%{name}\"", name = title))
+            .on_click(move |_, window, cx| restore_song(id, window, cx));
+        let full = SharedString::from(title.clone());
+        // One line each: the list measures its first row for all of them.
+        setting_row(title, about, restore, cx)
+            .id(("deleted-song", id as u64))
+            .w_full()
+            .truncate()
+            .py_2()
+            .border_t_1()
+            .border_color(border)
+            .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx))
+    };
+    // About five rows, the rest a scroll away. Past some hundred only those in view are drawn: an import can put thousands
+    // here. Fewer are all there, for Tab and a screen reader, which reach nothing that isn't drawn.
+    let rows = match deleted.len() {
+        0..=200 => {
+            let rows = deleted.iter().map(|song| row(song, cx));
+            div().id("deleted-songs").max_h(px(270.)).overflow_y_scroll().children(rows).into_any_element()
+        }
+        many => uniform_list("deleted-songs", many, move |range, _, cx| {
+            deleted[range].iter().map(|song| row(song, cx)).collect::<Vec<_>>()
         })
-        .collect();
-    group([div().px_4().py_3().text_xs().text_color(muted).child(about).into_any_element()], cx)
-        // About five rows, the rest a scroll away: merging duplicates can put hundreds here.
-        // shortcut: every row is read and drawn (4,500 take some 70 ms a frame), a virtual list when imports correct that many.
-        .child(div().id("deleted-songs").max_h(px(270.)).overflow_y_scroll().children(rows))
+        .with_sizing_behavior(ListSizingBehavior::Infer)
+        .max_h(px(270.))
+        .into_any_element(),
+    };
+    group([div().px_4().py_3().text_xs().text_color(muted).child(about).into_any_element()], cx).child(rows)
 }
 
 /// Puts the song of row `row` of the deleted songs back and says so in `window`: *Restore* above, and Undo after a
