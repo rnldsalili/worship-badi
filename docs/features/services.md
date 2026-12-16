@@ -8,7 +8,7 @@ Service orders (set lists): the Service tab, running through items, custom slide
 |---|---|
 | Service tab, run-through, item editor, countdown ticker, dates and their order | [operator/service.rs](../../src/operator/service.rs) |
 | Run-down timing: start time, lengths, planned starts, pace | `choose_start`, `edit_length`, `planned_starts`, `service_pace`, `planned_left`, `pace` in [operator/service.rs](../../src/operator/service.rs) |
-| *Check service…* (problem finder and its dialog) | `problems`, `check_service` in [operator/readiness.rs](../../src/operator/readiness.rs) |
+| *Check service…* (problem finder and its dialog) | `problems`, `room_problems`, `check_service` in [operator/readiness.rs](../../src/operator/readiness.rs) |
 | `Item`, `ServiceItem`, storage and queries | `Item`, `services`, `create_service`, `set_service_date`, `set_service_start`, `duplicate_service`, `service_items`, `save_service_items` and neighbours in [db.rs](../../src/db.rs) |
 | Adding from Songs and Bible (right-click) | `render_songs` in [operator/songs.rs](../../src/operator/songs.rs), `add_menu` in [operator/scripture.rs](../../src/operator/scripture.rs) |
 | Next at an item's end, `]`/`[`, Enter, Backspace actions and bindings | `step`, `bind_keys` in [operator/mod.rs](../../src/operator/mod.rs) |
@@ -115,9 +115,11 @@ Two separate states (`service_sel`, `service_resume` in [operator/mod.rs](../../
 
 ## Check service
 
-- `problems` is pure over the entries and a `Lookup` (song by id, `Prefs` themes, a file-exists check, the installed Bibles, media-bin files by id, and the minutes since midnight only when the service is dated today). It presents each song item in its choices, then reports deleted songs, a named arrangement the song no longer has, removed translations (the entry's `available`) and second translations, `arrangement_problems` of the order it plays, a theme image or video missing on disk (theme picked as loading would), empty custom slides whose theme has no image or video, media files deleted from the bin or missing from `media/`, `until` countdowns already past on the service day and unknown items; missing CCLI number or copyright, and items without a length in a service where some have one, are warnings.
-- `check_service` lists each item once ("3. Amazing Grace", its problems joined by " · ") with a button that selects it and opens its editor when `edit_label` has one (else *Select*); nothing found shows an all-good line. A snapshot at opening.
+- `problems` is pure over the entries and a `Lookup` (songs, `Prefs`, a file-exists check, Bibles, media files, and the time only when the service is dated today). It checks songs in their choices and themes as loading picks them: gone songs, arrangements, translations and files, empty slides, orders with problems, past *until* countdowns. Missing CCLI number or copyright, and items without a length in a service where some have one, are warnings.
+- `room_problems` is pure too, over a `Room`: outputs without a display (`outputs_without_display`; the operator's own counts only if chosen), off or hidden, a stage display that can't show (`stage_missing`), missing fonts (the items' themes, the outputs' looks: GPUI replaces one silently), and `last_backup` missing or over 14 days old ([backups](backups.md#automatic-backups)).
+- `check_service` reads the disk in the background: a dead drive must not stop the outputs. **Never list the backup folder here.**
+- One line per item, its problems joined by " · ", under *This room* when any is wrong. Its button is an `Act`: the item's editor (else *Select*), *Show output* or a Settings page.
 
 ## Tests
 
-Unit tests: `db.rs` (CRUD with every item kind, ids, unknown items, duplicating), the pure helpers of `operator/service.rs`, `operator/readiness.rs` and `operator/arrangements.rs`, and `output.rs` (countdown ticks don't fade). Drawing, menus, dialogs, drag and drop and the editor are untested. Start time and *Length…* dialogs and pace: not checked in the app.
+Unit tests: `db.rs` (every item kind, ids, duplicating), the pure helpers of `operator/service.rs`, `operator/readiness.rs` (and e2e `check_service`) and `operator/arrangements.rs`, and `output.rs` (countdown ticks). Untested: drawing, menus, dialogs, dragging, the editor; start time, *Length…* and pace, in the app too.

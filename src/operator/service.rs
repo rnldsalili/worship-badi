@@ -2105,7 +2105,7 @@ fn iso_date(days: i64) -> String {
 }
 
 /// Days after 1970-01-01 of a `yyyy-mm-dd` date (Hinnant's `days_from_civil`); None if it isn't one.
-fn iso_days(date: &str) -> Option<i64> {
+pub(super) fn iso_days(date: &str) -> Option<i64> {
     let mut parts = date.splitn(3, '-').map(|p| p.parse::<i64>().ok());
     let (year, month, day) = (parts.next()??, parts.next()??, parts.next()??);
     if !(1..=12).contains(&month) || !(1..=31).contains(&day) {

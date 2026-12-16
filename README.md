@@ -162,7 +162,8 @@ Was blind, but now I see
 - `[Verse 1]`, `[Chorus]`, `[Bridge]`… start a section.
 - A blank line starts a new slide.
 - *Order* (for example `V1 C V2 C B C`) repeats sections. Sections left out of it are skipped.
-- Copyright and the CCLI song number go in the footer of the first slide.
+- Copyright and the CCLI song number go in the footer of the first slide. Write "Public domain"
+  for a song nobody owns: it shows without ©.
 - *Theme* picks the song's look. *Default* follows the default song theme. The preview beside
   the editor shows each slide in that theme.
 
@@ -401,8 +402,16 @@ Give items a planned length (right-click → *Length…*) and give the service a
 
 #### Check service
 
-*Check service…* lists what would go wrong, before it does. Each line's button selects the item
-and opens its editor.
+*Check service…* lists what would go wrong, before it does: first in the room, then in the items.
+Each line's button leads to it: the item's editor, *Show output*, or the page in Settings.
+
+This room:
+
+- an output without its projector or screen, or every output off
+- a hidden output
+- a stage display that isn't connected
+- fonts that aren't on this computer (another font would show)
+- no backup in the last 14 days
 
 Problems:
 
@@ -522,9 +531,13 @@ Press ⌘P, or choose *Print…* in the services menu. You can print:
 - **Lyric sheets** for every song in the service.
 - **One song:** the song loaded or being edited. Lyrics are in the song's order, without chords,
   with its copyright and CCLI line.
+- **The song index:** every song in your library by title, with its author and key.
+- **The one-page guide** for a new volunteer: the keys that matter, and what to do when the screen
+  is wrong.
 
-Pick A4 or US Letter (the default follows your region), margins, text size, one or two columns
-for lyrics, and whether each song starts a page. Your choices are remembered.
+Pick A4 or US Letter (the default follows your region), margins, text size (18 and 24 pt read well
+from a music stand), one or two columns for lyrics and the index, and whether each song starts a
+page. Your choices are remembered. The guide picks the largest text that fits its page.
 
 *Open in Preview* opens the PDF in Preview, where you print it. *Save PDF…* saves it.
 
@@ -929,7 +942,7 @@ Open Settings with ⌘, or the gear. Changes show on the output straight away.
 
 | Page | Holds |
 | --- | --- |
-| *General* | Light or dark appearance, the interface language, lines per song slide, CCLI licence number. |
+| *General* | Light or dark appearance, the interface language, lines per song slide, CCLI licence number (another licence with its name: "OneLicense A-701234"). |
 | *Outputs* | Outputs and looks, the logo theme, the corner overlay's image, corner, size, margin and opacity. |
 | *Sermon Listener* | Its language and microphone, and how captions look. |
 | *Library* | The library's files and backups, the song usage report. |
@@ -1072,8 +1085,14 @@ files. *Turn off* stops it. See [Inbox](#inbox).
 ### Song usage
 
 Each song shown on the output is noted once per day. *Export…* under *Settings → Library → Song
-usage* saves the list as a CSV file (date, title, author, CCLI song number, copyright) for your
-CCLI report.
+usage* saves a CSV file for your CCLI report:
+
+- Pick the days, from and to. It starts with this year; *Last year* is one click.
+- *Export…* saves one row per song: title, author, CCLI song number, copyright, the number of days
+  it was shown, and the first and last of them.
+- *Only days with a service dated that day* leaves out rehearsals. Date your services for it
+  (*Set date…*). The dialog says how many days it leaves out.
+- *Every use…* saves every song and day on record.
 
 ## Keys
 

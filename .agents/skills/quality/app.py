@@ -1265,6 +1265,32 @@ def s_song_use(t: Run) -> None:
     t.check(uses() == ['Amazing Grace', 'Doxology'], f'song_usage: {uses()}')
 
 
+def s_usage_report(t: Run) -> None:
+    """The song usage report: a song shown on an output is in it once with its days; with the filter, only the days
+    a service is dated."""
+    app = t.start('window,songs')
+    today, year = time.strftime('%Y-%m-%d'), time.strftime('%Y')
+
+    def report(days: str) -> list[str]:
+        path = app.dir / f'{days}.csv'
+        path.unlink(missing_ok=True)
+        t.do(f'usage/{year}-01-01/{year}-12-31/{days}/{path}')
+        t.eventually(lambda: path.is_file() and path.read_text(encoding='utf-8').endswith('\n'), f'no {path.name}')
+        return path.read_text(encoding='utf-8').splitlines()[1:]
+
+    t.do('output', wait={'outputs_open': 1})
+    t.do('song/Amazing Grace', 'next', 'next', live_ix=1)
+    t.eventually(lambda: query(app.library, 'SELECT COUNT(*) FROM song_usage') == 1, 'the use was not recorded')
+    row = f'Amazing Grace,,,,1,{today},{today}'
+    t.check(report('all') == [row], f'the report holds {report("all")}')
+    t.check(report('services') == [], f'with no service that day it holds {report("services")}')
+    db = sqlite3.connect(app.library, timeout=5)
+    with db:
+        db.execute("INSERT INTO services (name, date) VALUES ('Sunday', ?)", (today,))
+    db.close()
+    t.check(report('services') == [row], f'with a service that day it holds {report("services")}')
+
+
 def s_bible_passage(t: Run) -> None:
     """A reference loads its chapter cued at the verse; live, the caption is the reference and translation."""
     t.start('bible')
@@ -1446,6 +1472,65 @@ def s_service_items(t: Run) -> None:
     t.do('next', item=4, live_ix=0, live_item=4)
     t.expected_log = ['The service has no item 9']
     t.do('item/9', item=4, bad=0)
+
+
+def s_check_service(t: Run) -> None:
+    """*Check service…* names what is wrong in the room (a hidden output, missing displays and fonts, an old backup)
+    before what is wrong in the items, and says nothing about a room that is ready."""
+    app = t.start('window,service')
+
+    def check() -> list[str]:
+        t.do('check_service')
+        t.eventually(lambda: app.state()['check'] is not None, 'the check never came')
+        return app.state()['check']
+
+    items = ['1. Amazing Grace: No CCLI song number · No copyright', '2. Bilingual Hymn: No CCLI song number · No copyright']
+    t.expect(check=None)
+    found = check()
+    t.check(found == ['The output is hidden', 'No backup is recorded in this library yet'] + items, f'found {found}')
+    t.do('key/escape')
+    t.do('output', wait={'outputs_open': 1})
+    # Closed and checked again after a backup: only the items are left.
+    t.do('auto_backup')
+    t.eventually(lambda: query(app.library, "SELECT value FROM settings WHERE key = 'last_backup'"), 'last_backup is not set')
+    t.do('check_service', wait={'check': items})
+    t.step = 'another room'
+    app.stop()
+    gone = [{'name': 'Main', 'target': 'window', 'enabled': True, 'look': 'Full'},
+            {'name': 'Foyer', 'target': {'display': 'gone'}, 'enabled': True, 'look': 'Full'}]
+    app.settings(outputs=json.dumps(gone), stage_display='gone', last_backup='2020-01-01')
+    db = sqlite3.connect(app.library)
+    with db:
+        db.execute("UPDATE themes SET data = json_set(data, '$.font_family', 'No Such Font') WHERE id = 1")
+    db.close()
+    app.launch()
+    found = check()
+    t.check(found[:4] == ['No display for "Foyer": its projector or screen isn\'t connected', 'The output is hidden',
+                          'Stage display disconnected. It comes back when the display reconnects.',
+                          'The font "No Such Font" of theme "Default" isn\'t on this computer: another font shows instead'],
+            f'found {found}')
+    t.check(found[4].startswith('The last backup recorded in this library was ') and found[5:] == items, f'found {found}')
+
+
+def s_print(t: Run) -> None:
+    """Every choice of the Print dialog writes a PDF; the guide is one page also when the text is set to the largest."""
+    app = t.start('service')
+    app.stop()
+    app.settings(print_text='24')
+    app.launch()
+
+    def pages(what: str) -> int | None:
+        path = app.dir / f'{what}.pdf'
+        t.do(f'print/{what}/{path}')
+        t.eventually(lambda: path.is_file() and path.read_bytes().rstrip().endswith(b'%%EOF'), f'no {path.name}')
+        pdf = path.read_bytes()
+        t.check(pdf.startswith(b'%PDF'), f'{path.name} is no PDF')
+        count = re.search(rb'/Count (\d+)', pdf)  # in the clear in Core Text's PDFs
+        return int(count[1]) if count else None
+
+    t.do('item/1')
+    found = {what: pages(what) for what in ('run', 'lyrics', 'song', 'index', 'guide')}
+    t.check(found['guide'] in (1, None), f'the guide is not one page: {found}')
 
 
 def s_overshoot(t: Run) -> None:

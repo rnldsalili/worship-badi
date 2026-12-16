@@ -1573,6 +1573,39 @@ impl Db {
         self.conn.path().filter(|p| !p.is_empty()).map(PathBuf::from)
     }
 
+    /// The songs shown in `span` as CSV, by title: one row each, with the number of days it was shown, the first and
+    /// the last. A song is its id and its title: up to version 0.1.2 a new song could take a deleted one's id.
+    pub fn song_usage_report(&self, span: &UsageSpan) -> Result<String> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT song_id, title, author, ccli, copyright, day FROM song_usage
+             WHERE day BETWEEN ?1 AND ?2 AND (NOT ?3 OR {ON_SERVICE_DAY})
+             ORDER BY title COLLATE NOCASE, song_id, day"
+        ))?;
+        let rows = stmt.query_map(params![span.from, span.to, span.service_days], |r| {
+            let text = [r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?];
+            Ok((r.get(0)?, text, r.get(5)?))
+        })?;
+        let uses: Vec<(i64, [String; 4], String)> = rows.collect::<rusqlite::Result<_>>()?;
+        let mut csv = String::from("Title,Author,CCLI Song Number,Copyright,Times Used,First Used,Last Used\r\n");
+        for song in uses.chunk_by(|a, b| a.0 == b.0 && a.1[0].eq_ignore_ascii_case(&b.1[0])) {
+            // The words of its last use: a number added later is the right one.
+            let (Some((.., first)), Some((_, text, last))) = (song.first(), song.last()) else { continue };
+            let text: Vec<String> = text.iter().map(|f| csv_field(f)).collect();
+            csv.push_str(&format!("{},{},{first},{last}\r\n", text.join(","), song.len()));
+        }
+        Ok(csv)
+    }
+
+    /// The days in `span` with a song use that its report counts, and how many more it leaves out for having no service.
+    pub fn usage_days(&self, span: &UsageSpan) -> Result<(i64, i64)> {
+        let sql = format!(
+            "SELECT COUNT(DISTINCT day), COUNT(DISTINCT CASE WHEN {ON_SERVICE_DAY} THEN day END) FROM song_usage
+             WHERE day BETWEEN ?1 AND ?2"
+        );
+        let (all, dated) = self.conn.query_row(&sql, [&span.from, &span.to], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(if span.service_days { (dated, all - dated) } else { (all, 0) })
+    }
+
     /// Every recorded song use as CSV, oldest first.
     pub fn song_usage_csv(&self) -> Result<String> {
         let mut stmt = self.conn.prepare(
@@ -1831,6 +1864,18 @@ pub(crate) fn vacuum_into(conn: &Connection, path: &Path) -> Result<()> {
     conn.execute("VACUUM INTO ?1", [path]).with_context(|| format!("can't copy the library to {path}"))?;
     Ok(())
 }
+
+/// What a song usage report counts: the days `from` to `to` (yyyy-mm-dd, both included), with `service_days` only
+/// those a service is dated.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UsageSpan {
+    pub from: String,
+    pub to: String,
+    pub service_days: bool,
+}
+
+/// SQL: a `song_usage` row's day is a service's date.
+const ON_SERVICE_DAY: &str = "song_usage.day IN (SELECT date FROM services WHERE date IS NOT NULL)";
 
 /// Quoted when it holds a comma, quote or line break (RFC 4180).
 fn csv_field(s: &str) -> String {
@@ -2616,6 +2661,48 @@ mod tests {
         assert_eq!(lines.len(), 2, "{csv}");
         assert_eq!(lines[0], "Date,Title,Author,CCLI Song Number,Copyright");
         assert!(lines[1].ends_with(",\"Holy, \"\"Holy\"\"\",,1234,"), "{csv}");
+        Ok(())
+    }
+
+    #[test]
+    fn the_usage_report_totals_each_song_between_two_days() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let used = |id: i64, day: &str, title: &str, ccli: &str| {
+            let sql = "INSERT INTO song_usage (song_id, day, title, author, copyright, ccli) VALUES (?1, ?2, ?3, 'A, B', '', ?4)";
+            db.conn.execute(sql, params![id, day, title, ccli])
+        };
+        used(1, "2025-12-31", "Joy", "")?;
+        used(1, "2026-01-01", "Joy", "")?;
+        // Capitals and number corrected between two uses: the same song, as it was last.
+        used(1, "2026-03-08", "JOY", "77")?;
+        used(1, "2026-12-31", "Joy", "77")?;
+        used(1, "2027-01-01", "Joy", "77")?;
+        // A song of version 0.1.2 that took the id of one deleted, and another with the same title.
+        used(2, "2026-03-01", "Deleted", "")?;
+        used(2, "2026-03-08", "Newer", "")?;
+        used(3, "2026-03-08", "Joy", "5")?;
+        let dated = db.create_service("Sunday")?;
+        db.set_service_date(dated, Some("2026-03-08"))?;
+        db.create_service("Undated")?;
+
+        let span = |service_days| UsageSpan { from: "2026-01-01".into(), to: "2026-12-31".into(), service_days };
+        let rows = |span: &UsageSpan| -> Result<Vec<String>> { Ok(db.song_usage_report(span)?.lines().skip(1).map(String::from).collect()) };
+        assert_eq!(rows(&span(false))?, [
+            "Deleted,\"A, B\",,,1,2026-03-01,2026-03-01",
+            "Joy,\"A, B\",77,,3,2026-01-01,2026-12-31",
+            "Joy,\"A, B\",5,,1,2026-03-08,2026-03-08",
+            "Newer,\"A, B\",,,1,2026-03-08,2026-03-08",
+        ]);
+        assert_eq!(db.usage_days(&span(false))?, (4, 0));
+        // The rehearsals on other days are left out, and counted.
+        assert_eq!(rows(&span(true))?, [
+            "JOY,\"A, B\",77,,1,2026-03-08,2026-03-08",
+            "Joy,\"A, B\",5,,1,2026-03-08,2026-03-08",
+            "Newer,\"A, B\",,,1,2026-03-08,2026-03-08",
+        ]);
+        assert_eq!(db.usage_days(&span(true))?, (1, 3));
+        let none = UsageSpan { from: "2024-01-01".into(), to: "2024-12-31".into(), service_days: true };
+        assert_eq!((rows(&none)?.len(), db.usage_days(&none)?), (0, (0, 0)));
         Ok(())
     }
 

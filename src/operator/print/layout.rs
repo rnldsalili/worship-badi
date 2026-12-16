@@ -1,6 +1,6 @@
 //! What goes on which page, and where: the run sheet and lyric sheets as paragraphs, and their
 //! pagination into columns and pages. Pure; `pdf` measures and draws.
-use crate::db::{Item, Song};
+use crate::db::{Item, Song, SongHead};
 use crate::song;
 
 /// Paper sizes: setting value, label, width and height in points.
@@ -9,9 +9,15 @@ pub(crate) const PAPERS: [(&str, &str, f64, f64); 2] = [("a4", "A4", 595.28, 841
 /// Margins on every side: setting value, label, points.
 pub(crate) const MARGINS: [(&str, &str, f64); 3] =
     [("narrow", tk!("Narrow"), 36.), ("normal", tk!("Normal"), 54.), ("wide", tk!("Wide"), 72.)];
-/// Body text sizes: setting value, label, points.
-pub(crate) const SIZES: [(&str, &str, f64); 3] =
-    [("small", tk!("Small"), 10.), ("normal", tk!("Normal"), 12.), ("large", tk!("Large"), 14.)];
+/// Body text sizes: setting value, label, points. The last two are for reading from a stand or with weak eyes; their
+/// labels are in no locale file, like "A4".
+pub(crate) const SIZES: [(&str, &str, f64); 5] = [
+    ("small", tk!("Small"), 10.),
+    ("normal", tk!("Normal"), 12.),
+    ("large", tk!("Large"), 14.),
+    ("18", "18 pt", 18.),
+    ("24", "24 pt", 24.),
+];
 
 /// Page setup, saved in the `print_*` settings. Margin and size are indexes into their tables.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -87,12 +93,14 @@ impl Style {
 
     /// Point size at body size `base`.
     pub fn size(self, base: f64) -> f64 {
-        base * match self {
-            Style::Title => 1.6,
-            Style::Section => 1.3,
-            Style::Heading => 1.1,
-            Style::Subtitle | Style::Body | Style::Note => 1.,
-            Style::Label | Style::Small => 0.8,
+        match self {
+            Style::Title => base * 1.6,
+            Style::Section => base * 1.3,
+            Style::Heading => base * 1.1,
+            Style::Subtitle | Style::Body | Style::Note => base,
+            Style::Label => base * 0.8,
+            // The footer's two halves share one line, at 24 pt too.
+            Style::Small => (base * 0.8).min(14.),
         }
     }
 
@@ -231,6 +239,48 @@ pub(crate) fn lyric_sheets(songs: &[(Song, String)], new_page: bool) -> Vec<Para
     out
 }
 
+/// The song index: every song in `songs`' order, its author and key under its title.
+pub(crate) fn song_index(songs: &[SongHead]) -> Vec<Para> {
+    let mut out = vec![para(t!("Song index"), Style::Title, 0., true)];
+    for s in songs {
+        let key = (!s.key.trim().is_empty()).then(|| t!("Key %{key}", key = s.key.trim()).into_owned());
+        let author = Some(s.author.trim().to_string()).filter(|a| !a.is_empty());
+        let detail = [author, key].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+        out.push(para(s.title.trim(), Style::Body, 0.5, !detail.is_empty()));
+        if !detail.is_empty() {
+            out.push(para(detail, Style::Small, 0., false));
+        }
+    }
+    out
+}
+
+/// The one-page guide: each key with what it does, then what to do when the screen is wrong. `more` names the rest.
+pub(crate) fn guide(keys: &[(String, String)], help: &[(String, String)], more: &str) -> Vec<Para> {
+    let mut out = vec![para("Worship Badi", Style::Title, 0., true), para(t!("One-page guide"), Style::Subtitle, 0.1, true)];
+    for (title, rows) in [(t!("Keys"), keys), (t!("When the screen is wrong"), help)] {
+        out.push(para(title, Style::Section, 1., true));
+        for (what, then) in rows {
+            out.push(para(what, Style::Heading, 0.5, true));
+            out.push(para(then, Style::Body, 0., false));
+        }
+    }
+    out.push(para(more, Style::Note, 1., false));
+    out
+}
+
+/// `text` in pieces that each fit a column: its lines, and a line too tall for one halved at its spaces.
+fn pieces<'a>(text: &'a str, fits: &dyn Fn(&str) -> bool) -> Vec<&'a str> {
+    text.lines()
+        .flat_map(|line| {
+            let spaces = line.char_indices().filter(|(_, c)| c.is_whitespace()).map(|(at, _)| at);
+            match spaces.min_by_key(|at| at.abs_diff(line.len() / 2)).map(|at| (line[..at].trim(), line[at..].trim())) {
+                Some((a, b)) if !a.is_empty() && !b.is_empty() && !fits(line) => [pieces(a, fits), pieces(b, fits)].concat(),
+                _ => vec![line],
+            }
+        })
+        .collect()
+}
+
 /// Lays `paras` out on pages of `setup` in `columns` columns. `measure(text, style, width)` is a
 /// paragraph's height in points and the text shaped (kept in its `Placed`); `printed` goes in every page's footer.
 pub(crate) fn layout<T>(
@@ -247,16 +297,16 @@ pub(crate) fn layout<T>(
     let col_w = (page_w - 2. * margin - col_gap * (columns - 1) as f64) / columns as f64;
     let (top, bottom) = (margin, page_h - margin - footer_height(base));
 
-    // A paragraph taller than a whole column is split into its lines, so it can break.
+    // A paragraph taller than a whole column is split, so it can break.
     let (mut blocks, mut shaped): (Vec<(Para, f64)>, Vec<T>) = (vec![], vec![]);
     for p in paras {
         let (h, whole) = measure(&p.text, p.style, col_w);
-        if h <= bottom - top || !p.text.contains('\n') {
+        if h <= bottom - top {
             blocks.push((p.clone(), h));
             shaped.push(whole);
             continue;
         }
-        let lines: Vec<&str> = p.text.lines().collect();
+        let lines = pieces(&p.text, &|line| measure(line, p.style, col_w).0 <= bottom - top);
         for (i, line) in lines.iter().enumerate() {
             let piece = Para {
                 text: line.to_string(),
@@ -353,6 +403,9 @@ mod tests {
         };
         let setup = Setup::load(all, true);
         assert_eq!(setup, Setup { paper: 0, margin: 2, size: 2, columns: 2, new_page: true });
+        // Sizes of later versions are named by their number; an older app reads them as Normal.
+        let big = |k: &str| (k == "print_text").then(|| "24".to_string());
+        assert_eq!(Setup::load(big, true).base(), 24.);
         let saved = setup.settings();
         assert_eq!(Setup::load(|k| saved.iter().find(|s| s.0 == k).map(|s| s.1.clone()), false), setup);
     }
@@ -489,6 +542,30 @@ mod tests {
         let pages = layout(&[para(long, Style::Body, 0., false)], &SETUP, 1, "", &measure);
         assert_eq!(pages.len(), 2);
         assert_eq!(pages[1].items[0].text, "l35");
+        // Nor can 50 lines of one long note: it breaks at spaces, and loses no word.
+        let long = (0..800).map(|i| format!("{i:04}")).collect::<Vec<_>>().join(" ");
+        let pages = layout(&[para(&long, Style::Note, 0., false)], &SETUP, 1, "", &measure);
+        assert!(pages.len() > 1);
+        let bottom = 841.89 - 54. - footer_height(12.);
+        assert!(pages.iter().flat_map(|p| &p.items).all(|p| p.y + p.h <= bottom));
+        assert_eq!(pages.iter().flat_map(texts).collect::<Vec<_>>().join(" "), long);
+    }
+
+    #[test]
+    fn the_song_index_lists_title_author_and_key() {
+        let song = |title: &str, author: &str, key: &str| SongHead {
+            id: 1,
+            title: title.into(),
+            author: author.into(),
+            key: key.into(),
+            tags: String::new(),
+            in_lyrics: false,
+        };
+        let paras = song_index(&[song("Amazing Grace", "John Newton", "G"), song("Doxology", "", ""), song("Joy", "", "D")]);
+        let got: Vec<&str> = paras.iter().map(|p| p.text.as_str()).collect();
+        assert_eq!(got, ["Song index", "Amazing Grace", "John Newton · Key G", "Doxology", "Joy", "Key D"]);
+        // A title stays with its author; a bare title doesn't hold the next song.
+        assert!(paras[1].keep && !paras[2].keep && !paras[3].keep);
     }
 
     #[test]
