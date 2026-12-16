@@ -811,7 +811,6 @@ impl Operator {
         });
         let controls = &self.stage_controls;
         wire::Stage {
-            now: 0,
             layout: StageLayout::ALL.iter().find(|l| l.0 == info.layout).map_or("lyrics", |l| l.1),
             title: joined([&info.title, &info.section]),
             practice: info.practice,

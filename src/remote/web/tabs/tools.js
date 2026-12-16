@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   var R = window.Remote, t = R.t, el = R.el;
-  var nodes = {}, stage = null, tools = null, offset = 0, ticker = null;
+  var nodes = {}, stage = null, tools = null, ticker = null;
 
   R.tab({ id: 'tools', label: t('Tools'), build: build });
 
@@ -130,9 +130,9 @@
     var soonest = Infinity;
     ['sermon', 'service'].forEach(function (which) {
       var watch = stage[which], n = nodes[which];
-      var secs = watch ? Math.floor((watch.from !== undefined ? Date.now() + offset - watch.from : watch.ms) / 1000) : 0;
+      var secs = watch ? Math.floor((watch.from !== undefined ? R.now() - watch.from : watch.ms) / 1000) : 0;
       if (watch && watch.from !== undefined) {
-        soonest = Math.min(soonest, ((watch.from - Date.now() - offset) % 1000 + 1000) % 1000);
+        soonest = Math.min(soonest, ((watch.from - R.now()) % 1000 + 1000) % 1000);
       }
       var text = clockText(secs), paceName = '';
       if (which === 'sermon' && watch) {
@@ -152,7 +152,6 @@
 
   function drawStage(next) {
     stage = next;
-    offset = next.now - Date.now();
     ['sermon', 'service'].forEach(function (which) {
       var watch = next[which], n = nodes[which];
       var running = !!watch && watch.from !== undefined;

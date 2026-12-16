@@ -2667,6 +2667,18 @@ def s_remote_stage(t: Run) -> None:
         after = next(stream)
         t.check(after['now_slide']['lines'] == lines(VERSE[1]), f'it showed {after["now_slide"]["lines"]}')
         t.check(':' in json.loads(seen.get('clock', '""')) and seen.get('captions') == 'null', f'clock and captions: {seen}')
+        # A screen that comes later hears the clock first: the stage it is sent is as old as the last change.
+        t.do('key/escape', 'key/secondary-shift-t', sermon_timer='running')
+        t.step = 'stage event with the timer'
+        next(s for s in stream if s['sermon'])
+        time.sleep(1.2)
+        with socket.create_connection((host, int(port)), timeout=10) as late:
+            late.sendall(b'GET /events HTTP/1.1\r\nHost: tv\r\nAccept: text/event-stream\r\n\r\n')
+            t.step = 'a late screen'
+            came = [next(got) for got in [events(late)] for _ in range(2)]
+            t.check([name for name, _ in came] == ['now', 'stage'], f'it got {[name for name, _ in came]}')
+            ran = json.loads(came[0][1]) - json.loads(came[1][1])['sermon']['from']
+            t.check(1200 <= ran < 8000, f'its sermon timer would read {ran} ms')
     t.step = 'screen gone'
     t.app.wait({'remote_screens': 0})
 

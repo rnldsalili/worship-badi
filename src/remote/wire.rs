@@ -1,7 +1,7 @@
 //! What the server sends: small JSON messages the pages draw (send state, not pixels). Plain data, filled by
 //! the operator (`Operator::stage_wire`); the main thread serializes one per change and the server shares it.
-//! Times are ms on the operator's clock (`super::ms`); each message carries that clock's `now`, so a page with
-//! a wrong clock still ticks timers right.
+//! Times are ms on the operator's clock (`super::ms`), which each stream hears as it opens (`now`) and with each `ping`,
+//! so a page with a wrong clock still ticks timers right.
 use crate::output::{self, SECONDARY};
 use crate::theme::{CaptionPosition, HAlign, Outline, Shadow, Theme, VAlign};
 use serde::Serialize;
@@ -9,8 +9,6 @@ use serde::Serialize;
 /// One `stage` event: what the wired stage display shows.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Stage {
-    /// The operator's clock when this was sent. Left 0 while comparing, so only a real change is sent.
-    pub now: i64,
     /// `lyrics`, `large`, `next`, `timer` or `chords`: the `stage_layout` setting's values.
     pub layout: &'static str,
     /// The live item's title and section: "Amazing Grace · Verse 1".
@@ -382,7 +380,6 @@ mod tests {
     #[test]
     fn a_stage_message_is_flat_json_the_page_reads() {
         let stage = Stage {
-            now: 1_700_000_000_000,
             layout: "chords",
             title: "Amazing Grace · Verse 1".into(),
             practice: true,

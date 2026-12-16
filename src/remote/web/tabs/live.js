@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   var R = window.Remote, t = R.t, el = R.el;
-  var nodes = {}, rows = [], slides = null, live = null, offset = 0, ticker = null, touched = 0;
+  var nodes = {}, rows = [], slides = null, live = null, ticker = null, touched = 0;
 
   R.tab({ id: 'live', label: t('Live'), build: build, show: function () { scrollToLive(true); } });
 
@@ -62,7 +62,6 @@
   }
 
   function drawStage(stage) {
-    offset = stage.now - Date.now();
     var badge = stage.badge;
     R.show(nodes.badge, !!badge);
     if (badge) {
@@ -79,7 +78,7 @@
       R.setText(nodes.text, text(stage.now_slide));
       // Once a second, just after the countdown's second turns (its end's ms within the second).
       var count = stage.now_slide.count;
-      if (count !== null) ticker = setTimeout(draw, ((count - Date.now() - offset) % 1000 + 1000) % 1000 + 8);
+      if (count !== null) ticker = setTimeout(draw, ((count - R.now()) % 1000 + 1000) % 1000 + 8);
     };
     draw();
   }
@@ -87,7 +86,7 @@
   /* A slide's words, or a running countdown's time left. */
   function text(slide) {
     if (slide.count === null) return words(slide);
-    var secs = Math.max(0, Math.ceil((slide.count - (Date.now() + offset)) / 1000));
+    var secs = Math.max(0, Math.ceil((slide.count - R.now()) / 1000));
     return Math.floor(secs / 60) + ':' + (secs % 60 < 10 ? '0' : '') + (secs % 60);
   }
 

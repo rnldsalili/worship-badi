@@ -5,7 +5,7 @@
 use super::command::{self, Answer, Command, Refusal};
 use super::search;
 use super::guard::{Denied, Guard};
-use super::http::{self, EVENTS_HEAD, PING, Parse, Reply};
+use super::http::{self, EVENTS_HEAD, Parse, Reply};
 use futures::channel::mpsc::UnboundedSender;
 use futures::channel::oneshot;
 use smol::channel::{Receiver, Sender};
@@ -413,15 +413,21 @@ async fn run(
     }
 }
 
+/// The operator's clock now (`super::ms`) as event `name`.
+fn clock_event(name: &str) -> Vec<u8> {
+    http::event(name, &super::ms(Instant::now()).to_string())
+}
+
 /// Puts a ping in every stream every `KEEPALIVE`, while any is open: one timer for all, rather than one per stream
-/// woken for each of its events.
+/// woken for each of its events. It keeps the connection open through routers that drop quiet ones, tells the page's
+/// watchdog the computer is still there (a comment would reach no script) and carries the clock its times are on.
 async fn ping(hub: Rc<RefCell<Hub>>, first: Receiver<()>) {
-    let bytes: Rc<[u8]> = PING.into();
     loop {
         if hub.borrow().clients.is_empty() && first.recv().await.is_err() {
             return;
         }
         Timer::after(KEEPALIVE).await;
+        let bytes: Rc<[u8]> = clock_event("ping").into();
         for client in &hub.borrow().clients {
             put(&mut client.pending.borrow_mut(), "ping", &bytes);
             _ = client.bell.try_send(());
@@ -702,10 +708,8 @@ async fn events(stream: TcpStream, hub: &Rc<RefCell<Hub>>, from: IpAddr, kind: K
         _ = hub.first.try_send(());
     }
     let mut out = EVENTS_HEAD.to_vec();
-    // The clock a countdown's end is on, told as the stream opens: what is replayed to it may be minutes old.
-    if matches!(kind, Kind::Reader { .. } | Kind::Stream) {
-        out.extend_from_slice(&http::event("now", &super::ms(Instant::now()).to_string()));
-    }
+    // The clock every time sent is on, told as the stream opens: what is replayed to it may be minutes old.
+    out.extend_from_slice(&clock_event("now"));
     // Handles to one socket: a read waits for the page to hang up while a write sends.
     let (mut writer, mut reader) = (stream.clone(), stream);
     let mut scratch = [0u8; 256];
@@ -856,7 +860,7 @@ pub(crate) mod tests {
         stream_at(port, &format!("/events?key={}", key(port)))
     }
 
-    /// The next event's name and data, pings (`KEEPALIVE` is short under test) and a words page's clock left out.
+    /// The next event's name and data, pings (`KEEPALIVE` is short under test) and the clock left out.
     pub(crate) fn next_event(reader: &mut BufReader<TcpStream>) -> (String, String) {
         loop {
             let event = next_event_or_ping(reader);
@@ -883,15 +887,16 @@ pub(crate) mod tests {
         }
     }
 
-    /// The server closed `stream` with nothing more said (a stream's pings aside): an end, or a reset, but not the
-    /// read timing out.
+    /// The server closed `stream` with nothing more said (a stream's clock and pings aside): an end, or a reset, but not
+    /// the read timing out.
     fn closed(stream: &mut TcpStream) {
         let mut rest = vec![];
         if let Err(error) = stream.read_to_end(&mut rest) {
             assert_eq!(error.kind(), std::io::ErrorKind::ConnectionReset, "{error}");
         }
-        let rest = String::from_utf8_lossy(&rest).replace(std::str::from_utf8(super::http::PING).unwrap(), "");
-        assert!(rest.is_empty(), "{rest}");
+        let rest = String::from_utf8_lossy(&rest);
+        let told = |event: &str| !event.is_empty() && !event.starts_with("event: ping\n") && !event.starts_with("event: now\n");
+        assert!(!rest.split("\n\n").any(told), "{rest}");
     }
 
     fn count(counts: &mut UnboundedReceiver<Counts>) -> Counts {
@@ -1118,7 +1123,8 @@ pub(crate) mod tests {
         }
         let started = std::time::Instant::now();
         for stream in &mut streams {
-            assert_eq!(next_event_or_ping(stream), ("ping".into(), "1".into()));
+            assert_eq!(next_event_or_ping(stream).0, "now");
+            assert_eq!(next_event_or_ping(stream).0, "ping");
         }
         assert!(started.elapsed() < super::KEEPALIVE + Duration::from_secs(1));
     }
@@ -1386,16 +1392,35 @@ pub(crate) mod tests {
         assert!(get(&server, path).starts_with("HTTP/1.1 404 "));
     }
 
-    /// The page for a video stream needs no switch, gets its own event alone, and counts as no reader. Both words pages
-    /// hear the clock as they connect: a countdown's end in an event replayed to them says nothing without it.
+    /// What is replayed to a stream may be minutes old, and its times say nothing without the clock they are on: every
+    /// kind of stream hears it first, and again with each ping.
+    #[test]
+    fn a_late_stream_hears_the_clock_before_what_is_replayed() {
+        let (server, mut counts, _) = serve();
+        server.set_words(true);
+        let _early = stream(server.port());
+        assert_eq!(count(&mut counts), screens(1));
+        server.publish("stage", "{\"n\":1}".into());
+        let near = |now: &str| (0..5000).contains(&(super::super::ms(std::time::Instant::now()) - now.parse::<i64>().unwrap()));
+        let phones = format!("/events?key={}", key(server.port()));
+        for path in ["/events", &phones, "/events?for=words", "/events?for=stream"] {
+            let mut late = words(server.port(), path);
+            let (name, now) = next_event_or_ping(&mut late);
+            assert!(name == "now" && near(&now), "{path}: {name} {now}");
+            if !path.contains("for=") {
+                assert_eq!(next_event_or_ping(&mut late), ("stage".into(), "{\"n\":1}".into()), "{path}");
+            }
+            let (name, now) = next_event_or_ping(&mut late);
+            assert!(name == "ping" && near(&now), "{path}: {name} {now}");
+        }
+    }
+
+    /// The page for a video stream needs no switch, gets its own event alone, and counts as no reader.
     #[test]
     fn a_video_stream_gets_only_its_own_words() {
         let (server, mut counts, _) = serve();
         let mut obs = stream_at(server.port(), "/events?for=stream");
         assert_eq!(count(&mut counts), Counts { streams: 1, ..Counts::default() });
-        let (name, now) = next_event_or_ping(&mut obs);
-        let late = super::super::ms(std::time::Instant::now()) - now.parse::<i64>().unwrap();
-        assert!(name == "now" && (0..5000).contains(&late), "{name} {now}");
         for name in ["stage", "clock", "captions", "words", "words_captions", "slides", "live", "anything new"] {
             server.publish(name, "{}".into());
         }

@@ -44,8 +44,8 @@
   /* The computer's clock (ms) as this device's monotonic clock plus an offset, so a TV set to the wrong time still
      counts right. The largest offset seen is the one that came quickest; a jump means the app restarted. */
   var offset = null;
-  function heardNow(now) {
-    var seen = now - perfNow();
+  function heardNow(event) {
+    var now = Number(event.data), seen = now - perfNow();
     if (offset === null || Math.abs(seen - offset) > 2000 || seen > offset) offset = seen;
   }
   function perfNow() {
@@ -405,12 +405,16 @@
     if (source) source.close();
     var me = source = new EventSource('/events');
     me.addEventListener('open', heard);
-    me.addEventListener('ping', heard);
+    // The clock comes first: the stage sent after it may be minutes old.
+    me.addEventListener('now', heardNow);
+    me.addEventListener('ping', function (event) {
+      heard();
+      heardNow(event);
+    });
     me.addEventListener('stage', function (event) {
       heard();
       var next;
       try { next = JSON.parse(event.data); } catch (e) { return; }
-      heardNow(next.now);
       draw(next);
     });
     me.addEventListener('clock', function (event) {

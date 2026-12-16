@@ -409,10 +409,6 @@ impl Answer {
 pub const EVENTS_HEAD: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\n\
 Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: keep-alive\r\n\r\nretry: 2000\n\n";
 
-/// Sent every 10 s with nothing else to send: it keeps the connection open through routers that drop quiet ones
-/// and tells the page's watchdog the computer is still there (a comment would reach no script).
-pub const PING: &[u8] = b"event: ping\ndata: 1\n\n";
-
 /// One event's bytes, the same for every screen.
 pub fn event(name: &str, data: &str) -> Vec<u8> {
     format!("event: {name}\ndata: {data}\n\n").into_bytes()

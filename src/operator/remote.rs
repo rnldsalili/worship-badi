@@ -581,7 +581,7 @@ pub(super) struct RemoteFeed {
     pin: String,
     /// Whether it lets people's phones follow the words.
     words: bool,
-    /// The stage as last sent, its `now` left 0.
+    /// The stage as last sent.
     sent: Option<wire::Stage>,
     /// The phones' events as last sent.
     sent_phone: Vec<(&'static str, Rc<str>)>,
@@ -778,12 +778,11 @@ impl RemoteFeed {
             None => true,
         };
         if changed {
-            self.sent = Some(stage.clone());
-            stage.now = remote::ms(std::time::Instant::now());
             match serde_json::to_string(&stage) {
                 Ok(json) => server.publish("stage", json),
                 Err(e) => log::error!("can't send the stage: {e}"),
             }
+            self.sent = Some(stage);
         }
         send(&mut self.sent_screens, server, "clock", clock);
         send(&mut self.sent_screens, server, "captions", captions);

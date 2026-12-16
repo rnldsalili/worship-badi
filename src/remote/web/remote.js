@@ -177,7 +177,12 @@
   function open(key) {
     var me = source = new EventSource('/events?key=' + encodeURIComponent(key));
     me.addEventListener('open', heard);
-    me.addEventListener('ping', heard);
+    // The clock comes first: the stage sent after it may be minutes old.
+    me.addEventListener('now', heardNow);
+    me.addEventListener('ping', function (event) {
+      heard();
+      heardNow(event);
+    });
     for (var name in listeners) {
       if (listeners.hasOwnProperty(name)) listen(name);
     }
@@ -210,6 +215,10 @@
       if (!$('app').hasAttribute('hidden') && !asleep) connect();
     }, after);
   }
+
+  /* The computer's clock (ms), which the times it sends are on, as this phone's plus an offset. */
+  var offset = 0;
+  function heardNow(event) { offset = Number(event.data) - Date.now(); }
 
   function heard() {
     lastHeard = Date.now();
@@ -484,6 +493,7 @@
 
   window.Remote = {
     t: t,
+    now: function () { return Date.now() + offset; },
     el: el,
     show: show,
     setText: setText,
