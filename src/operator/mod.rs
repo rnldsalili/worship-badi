@@ -320,14 +320,16 @@ impl Operator {
             this.refresh_hint(cx);
         })
         .detach();
-        // A song use noted just before quitting is still written.
+        // A song use and a place noted just before quitting are still written.
         cx.on_release(|this, cx| {
             this.record_song_uses(cx);
+            this.save_place();
             cx.quit()
         })
         .detach();
         cx.on_app_quit(|this, cx| {
             this.record_song_uses(cx);
+            this.save_place();
             async {}
         })
         .detach();
@@ -464,6 +466,7 @@ impl Operator {
         // The service is read once, by `open_first_service`.
         this.load_bibles(last_bible, window, cx);
         this.open_first_service(last_service, window, cx);
+        this.offer_resume(window, cx);
         cx.observe(&this.live, |this, _, cx| this.feed_outputs(cx)).detach();
         Self::watch_displays(window, cx);
         let operator = cx.entity().downgrade();
@@ -668,10 +671,7 @@ impl Operator {
         }
         // After the slide: the output's frame doesn't wait for the song usage report.
         self.note_song_use(cx);
-        // A song sung again starts at its top.
-        if self.song.is_none() {
-            self.note_shown(ix, cx);
-        }
+        self.note_shown(ix, cx);
         self.scroll_target = Some(ix);
         // `Live`'s change redraws the preview, the stage, the phones, and the toolbar and library if they show
         // what changed of it. Of the rest, the toolbar shows Clear and the logo, the library which service item
@@ -1777,6 +1777,7 @@ impl Render for Operator {
             .on_action(cx.listener(Self::last))
             .on_action(cx.listener(Self::toggle_clear))
             .on_action(cx.listener(Self::toggle_output))
+            .on_action(cx.listener(Self::resume))
             .on_action(cx.listener(|this, _: &ToggleStage, window, cx| this.toggle_stage(window, cx)))
             .on_action(cx.listener(|this, _: &ToggleSermonTimer, _, cx| this.toggle_timer(true, cx)))
             .on_action(cx.listener(|_, _: &OpenSettings, _, cx| settings::open(Section::General, cx)))

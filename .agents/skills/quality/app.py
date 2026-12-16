@@ -1613,6 +1613,41 @@ def s_restart(t: Run) -> None:
     t.do('output', wait={'outputs_open': 1})
 
 
+def s_resume(t: Run) -> None:
+    """After a quit or a crash with an output open, Resume opens the service and the item that were on screen with the
+    slide cued: nothing goes live and no output opens. Hiding the outputs leaves nothing to resume."""
+    app = t.start('service,window')
+    t.do('output', wait={'outputs_open': 1})
+    t.do('item/3', 'next', 'next', live_ix=1, text='Please stand')
+    t.step = 'quit and relaunch'
+    app.stop()
+    app.launch()
+    t.expect(item=None, live_ix=None, text='', outputs_open=0)
+    t.do('key/secondary-1', 'action/operator::Resume', tab='service', item=3, cue_ix=1, live_ix=None, text='', outputs_open=0)
+    t.do('next', live_ix=1, text='Please stand')
+    # A crash, with another service opened by then; the outputs are shown again first, and Resume found with the palette.
+    t.do('output', wait={'outputs_open': 1})
+    t.do('item/1', 'next', 'next', live_ix=1, text=VERSE[1])
+    t.step = 'the place is saved'
+    time.sleep(1.5)
+    import_service(t, 'Evening', [custom('Evening', 'Good evening')])
+    t.step = 'crash and relaunch'
+    kill(app.pid)
+    while app.exit_code() is None:
+        time.sleep(0.01)
+    app.launch()
+    t.expect(service_items=1, item=None)
+    t.do('output', wait={'outputs_open': 1})
+    t.do('key/secondary-k', 'type/resume', 'key/enter', service_items=4, item=1, item_title='Amazing Grace', cue_ix=1, live_ix=None, text='')
+    t.do('next', live_ix=1, text=VERSE[1])
+    # Hidden: the service is over, or it was a rehearsal.
+    t.do('output', wait={'outputs_open': 0})
+    t.step = 'quit hidden and relaunch'
+    app.stop()
+    app.launch()
+    t.do('action/operator::Resume', item=None, cue_ix=None)
+
+
 def s_bad_command(t: Run) -> None:
     """Lines the app cannot run are counted in `bad` and harm nothing; a song that is not there is not bad."""
     t.start('songs')
@@ -2051,7 +2086,7 @@ SCENARIOS = {fn.__name__[2:]: fn for fn in (
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,
-    s_package_import, s_restart, s_bad_command, s_quit_clean,
+    s_package_import, s_restart, s_resume, s_bad_command, s_quit_clean,
 )}
 
 

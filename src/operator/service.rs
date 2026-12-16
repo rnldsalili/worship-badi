@@ -586,7 +586,8 @@ impl Operator {
                             if this.ix_of(this.live_item).is_some() {
                                 this.live_item = None;
                             }
-                            this.places.shown.retain(|id, _| !this.service.iter().any(|e| e.id == *id));
+                            let items: Vec<i64> = this.service.iter().map(|e| e.id).collect();
+                            this.forget_items(|id| items.contains(&id));
                             this.reload_services(None, window, cx);
                         }
                     });
@@ -710,8 +711,8 @@ impl Operator {
         self.service_sel = self.service.get(ix).or(self.service.last()).map(|e| e.id);
 
         let this = cx.entity().downgrade();
-        // Its id can come back as another item's.
-        let shown = self.places.shown.remove(&removed.id);
+        let shown = self.places.shown.get(&removed.id).copied();
+        self.forget_items(|id| id == removed.id);
         let was = (was_loaded, was_live);
         let undo = Undo(Rc::new(Cell::new(Some(Removed { service, ix, item: removed, was, shown }))));
         let pressed = undo.clone();

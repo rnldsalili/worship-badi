@@ -1,5 +1,14 @@
-//! Where the operator is: loading an item, and the way back to the one on air.
+//! Where the operator is: loading an item, the way back to the one on air, and where each item and the service
+//! stopped.
 use super::*;
+
+actions!(operator, [Resume]);
+
+/// The slide on screen is written this long after it went up, with the ones shown meanwhile: never in a key's own frame.
+const SAVE_AFTER: Duration = Duration::from_secs(1);
+
+/// The offer to resume, so *Resume* from the palette takes it down too.
+struct ResumeOffer;
 
 /// What fills the slide pane: one of a song, a chapter, or a service or media item.
 #[derive(Default)]
@@ -19,6 +28,22 @@ pub(super) struct Places {
     /// The slide each service item but a song showed last, by item id, while an output was open: it opens there again
     /// (`reopens_at`). Forgotten when the outputs are hidden or shown, so a rehearsal doesn't set where Sunday starts.
     pub shown: HashMap<i64, usize>,
+    /// The service item's slide that went up last while an output was open, for the next launch; forgotten when the
+    /// outputs are hidden.
+    stopped: Option<Stopped>,
+    /// `stopped` waits to be written (`save_place`).
+    saving: bool,
+    /// Where the app stopped before this launch, until *Resume* goes there.
+    pub offer: Option<Stopped>,
+}
+
+/// The `resume` setting, as JSON: a slide of a service item, and the local day it was on screen (`service::local_day`).
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+pub(super) struct Stopped {
+    day: i64,
+    service: i64,
+    item: i64,
+    slide: usize,
 }
 
 /// The item on air behind the loaded one. Which service item it is, is `Operator.live_item`.
@@ -147,13 +172,101 @@ impl Operator {
         live
     }
 
-    /// Slide `ix` of the service item on screen went up.
-    pub(super) fn note_shown(&mut self, ix: usize, cx: &mut App) {
-        if let Some(id) = self.live_item.filter(|&id| id != service::REMOVED)
-            && self.output_open(cx)
-        {
-            self.places.shown.insert(id, ix);
+    /// Slide `ix` of the item on screen went up: noted if that is an item of the open service.
+    pub(super) fn note_shown(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(entry) = self.service.iter().find(|e| Some(e.id) == self.live_item) else { return };
+        // A song sung again starts at its top.
+        let (item, song) = (entry.id, matches!(entry.item, Item::Song { .. }));
+        let Some(service) = self.service_id.filter(|_| self.output_open(cx)) else { return };
+        if !song {
+            self.places.shown.insert(item, ix);
         }
+        self.places.stopped = Some(Stopped { day: service::local_day(), service, item, slide: ix });
+        if !std::mem::replace(&mut self.places.saving, true) {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(SAVE_AFTER).await;
+                _ = this.update(cx, |this, _| this.save_place());
+            })
+            .detach();
+        }
+    }
+
+    /// Writes the place `note_shown` left to write; also at quit.
+    pub(super) fn save_place(&mut self) {
+        if std::mem::take(&mut self.places.saving) {
+            self.write_place();
+        }
+    }
+
+    fn write_place(&self) {
+        let place = self.places.stopped.and_then(|stopped| serde_json::to_string(&stopped).ok()).unwrap_or_default();
+        if let Err(e) = self.db.set_setting("resume", &place) {
+            log::error!("where the service is wasn't saved: {e:#}");
+        }
+    }
+
+    /// The outputs are hidden or shown. Forgotten when showing too: an output window can also be closed by itself.
+    pub(super) fn forget_shown(&mut self, hidden: bool) {
+        self.places.shown.clear();
+        // Kept when showing: after a crash the outputs are often shown before *Resume* is pressed.
+        if hidden {
+            self.places.stopped = None;
+            self.write_place();
+        }
+    }
+
+    /// The service items that are `gone` were deleted: their ids can come back as other items'.
+    pub(super) fn forget_items(&mut self, gone: impl Fn(i64) -> bool) {
+        let places = &mut self.places;
+        places.shown.retain(|&id, _| !gone(id));
+        let stopped = places.stopped.take_if(|s| gone(s.item));
+        let offer = places.offer.take_if(|s| gone(s.item));
+        if stopped.or(offer).is_some() {
+            self.write_place();
+        }
+    }
+
+    /// At launch: offers to go back to the slide that was on screen when the app stopped, if that was today and its
+    /// item is still there.
+    pub(super) fn offer_resume(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let saved = self.db.setting("resume").ok().flatten().and_then(|json| serde_json::from_str::<Stopped>(&json).ok());
+        let Some(stopped) = saved.filter(|s| s.day == service::local_day()) else { return };
+        let items = self.db.service_items(stopped.service).unwrap_or_default();
+        // Numbered as the service list numbers them.
+        let Some(ix) = items.iter().filter(|it| it.item.is_presentable()).position(|it| it.id == stopped.item) else { return };
+        self.places.offer = Some(stopped);
+        let this = cx.entity().downgrade();
+        let note = t!("You were at item %{item}, slide %{slide}.", item = ix + 1, slide = stopped.slide + 1);
+        let note = Notification::info(note).id::<ResumeOffer>().autohide(false).action(move |_, _, _| {
+            let this = this.clone();
+            let resume = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                _ = this.update(cx, |this, cx| this.resume(&Resume, window, cx));
+            };
+            Button::new("resume").small().primary().label(t!("Resume")).on_click(resume)
+        });
+        // The window's notification layer isn't up while the operator is being built.
+        cx.defer_in(window, move |_, window, cx| window.push_notification(note, cx));
+    }
+
+    /// *Resume*: opens the service and the item offered, its slide cued. Shows nothing and opens no output.
+    pub(super) fn resume(&mut self, _: &Resume, window: &mut Window, cx: &mut Context<Self>) {
+        if self.places.offer.is_none() {
+            return;
+        }
+        self.unless_unsaved(window, cx, |this, window, cx| {
+            window.remove_notification::<ResumeOffer>(cx);
+            let Some(Stopped { service, item, slide, .. }) = this.places.offer.take() else { return };
+            if this.service_id != Some(service) {
+                this.reload_services(Some(service), window, cx);
+            }
+            let Some(ix) = this.service.iter().position(|e| e.id == item) else { return };
+            this.set_tab(2, window, cx);
+            this.editor = None;
+            this.load_behind_editor(ix, window, cx);
+            // It may have fewer slides by now.
+            this.cue = this.slides.len().checked_sub(1).map(|last| slide.min(last));
+            this.scroll_target = this.cue;
+        });
     }
 
     /// The slide service item `id` is cued at when loaded, its own slides being `first` to `last`: the one shown last,

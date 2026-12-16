@@ -186,7 +186,8 @@ impl Operator {
             Some((item, Target::Entry(ix)))
         });
         groups.push((t!("Service").into(), entries.collect()));
-        let actions: [(&str, Option<Box<dyn Action>>); 20] = [
+        let actions: [(&str, Option<Box<dyn Action>>); 21] = [
+            (tk!("Resume where you stopped"), Some(Box::new(place::Resume))),
             (tk!("Black|screen"), None),
             (tk!("Logo"), None),
             (tk!("Quick text"), Some(Box::new(controls::QuickText))),
@@ -210,6 +211,9 @@ impl Operator {
         ];
         // Print only where this system can (`platform::PRINT`); elsewhere ⌘P answers with a notice.
         let actions = actions.into_iter().filter(|(label, _)| crate::platform::PRINT || *label != tk!("Print…"));
+        // Resume only while the launch's offer stands.
+        let resumes = self.places.offer.is_some();
+        let actions = actions.filter(move |(label, _)| resumes || *label != tk!("Resume where you stopped"));
         let actions = actions.chain(output_layers::palette_actions());
         // Sermon Listener rows.
         let actions = actions.into_iter().chain(listener::palette_actions());

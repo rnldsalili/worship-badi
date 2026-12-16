@@ -298,6 +298,9 @@ default order and *Check service…* says so.
 - A custom slide, passage, PDF or set of pictures loaded again opens at the slide it showed last,
   or from the start if that was its last one. A song always starts at the top. Hiding the output
   forgets this, so a rehearsal doesn't change where the service starts.
+- If the app closes while the output is open, the next launch that day says where you were, for
+  example "You were at item 3, slide 2." *Resume* there or in ⌘K opens that service and item with
+  the slide cued. Nothing shows until you press *Next*.
 - On an item's last slide, the *NEXT* preview already shows where the following item opens.
 - A passage keeps its own translation; the Bible tab keeps yours.
 
