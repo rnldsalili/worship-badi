@@ -5,7 +5,7 @@
 //! seeds, so every run measures the same work: changing a generator or renaming a metric starts its
 //! history over.
 use crate::bible::{self, ParsedBible};
-use crate::db::{Db, Item, Media, MediaKind, ServiceItem, Song};
+use crate::db::{Db, Item, Media, MediaKind, ServiceItem, Song, SongHead};
 use std::fmt::Write as _;
 use std::hint::black_box;
 use std::path::{Path, PathBuf};
@@ -468,6 +468,13 @@ fn perf_song_search() {
     assert!(hits("song_search_lyric_phrase_3000", "carry me home") > 0);
     assert!(hits("song_search_words_3000", "great is your mercy") >= 5);
     assert_eq!(hits("song_search_no_hits_3000", "zebra"), 0);
+    // What the list draws after a search found by lyrics: the line of each row in view, read once per answer.
+    let rows = db.search_song_heads("carry me home", 30).unwrap();
+    let lines = bench("song_search_row_lines_30", "us", || {
+        let line = |row: &SongHead| crate::find::matching_line(&db.bare_songs(&[row.id]).unwrap()[0], "carry me home");
+        rows.iter().filter_map(line).count()
+    });
+    assert_eq!(lines, rows.len());
     // The ⌘K palette: the first 8.
     assert_eq!(bench("song_search_palette_3000", "us", || db.search_song_heads("gra", 8).unwrap()).len(), 8);
     // Whole songs in the list's order, for export and the other readers of the whole library.

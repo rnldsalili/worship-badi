@@ -1522,6 +1522,23 @@ def s_search_enter(t: Run) -> None:
     t.do('key/secondary-f', 'key/secondary-a', 'key/backspace', 'key/enter', songs=3, item_title='Doxology', cue_ix=0)
 
 
+def s_search_line(t: Run) -> None:
+    """A song found by its lyrics gets the slide with the matching line cued (docs/features/songs.md), from the Songs
+    tab's Enter and Down and from ⌘K; one found by its title starts at slide 1. Nothing goes live by itself."""
+    t.start('songs')
+    t.do('song/Doxology', 'next', live_ix=0, text=DOXOLOGY)
+    t.do('key/secondary-f', 'type/the light and wa', 'key/enter', songs=1, item_title='Lantern Road',
+         cue_ix=1, live_ix=None, text=DOXOLOGY)
+    t.do('key/right', live_ix=1, text='Carry the light and walk with me')
+    t.do('key/secondary-f', 'type/dangers', 'key/down', item_title='Amazing Grace', cue_ix=2, live_ix=None)
+    t.do('key/enter', cue_ix=2)
+    t.do('key/secondary-f', 'type/amazing', 'key/enter', item_title='Amazing Grace', cue_ix=0)
+    t.do('key/secondary-k', 'type/walk with me', 'key/enter', item_title='Lantern Road', cue_ix=1, live_ix=None)
+    t.do('key/secondary-k', 'type/lantern', 'key/enter', item_title='Lantern Road', cue_ix=0)
+    # The command URL finds a song by its lyrics too, but always starts it at the top.
+    t.do('song/walk%20with%20me', item_title='Lantern Road', cue_ix=0)
+
+
 def s_find_focus(t: Run) -> None:
     """⌘F opens a search on every tab: on Service and Listen, which have no box, the ⌘K palette, so the letters typed
     after it never drive the projector (`l` is the logo, `c` the chorus, `.` Black)."""
@@ -2255,7 +2272,7 @@ def s_remote_themes(t: Run) -> None:
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
     s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_look_themes, s_look_lines, s_small_text, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_deleted_song, s_song_themes, s_media_image,
-    s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_find_focus, s_search_boxes, s_clicker, s_draft_kept, s_quit_asks, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
+    s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_search_line, s_find_focus, s_search_boxes, s_clicker, s_draft_kept, s_quit_asks, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,
     s_package_import, s_restart, s_update_copy, s_auto_backup, s_bad_command, s_quit_clean,

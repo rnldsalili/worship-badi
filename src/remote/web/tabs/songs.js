@@ -1,5 +1,5 @@
 /* The Songs tab: the library's songs as the operator's song search finds them (an empty field lists the first
-   ones), each with its author and first line. Tap a song for Load (cued), Show (its first slide on screen at once)
+   ones), each with its author and the line it was found by, else its first. Tap a song for Load (cued), Show (its first slide on screen at once)
    and Add (to the end of the service); after Load or Show the Live tab opens, to jump to the chorus. Songs are never
    edited here. Asks `find_songs` as the field changes (docs/features/remote-tabs.md); the field's look is bible.css's. */
 (function () {

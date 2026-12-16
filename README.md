@@ -225,6 +225,8 @@ pick another. When no song matches, Enter does nothing.
 
 - Every word you type matches the start of a word in the title, alternate title, writers, tags,
   song book number, lyrics or translation. Case and accents are ignored. Title matches come first.
+- When only the lyrics match, the song shows the matching line, and choosing it cues the slide with
+  that line. So type the line the band is singing, and press Enter.
 - Each song in the list shows its key and the day it was last shown.
 - Click a tag above the list to see only songs with it. Click it again to clear it.
 - Opening a search box with its key or tab (⌘1, ⌘2, ⌘F) selects the old text, so you just type
@@ -473,8 +475,9 @@ Press ⌘K (it works while typing too) for one search over everything:
   all, keyboard shortcuts
 
 Type a title, a reference (`jn 3:16`) or words from a verse. ↑/↓ and Enter load it with its
-first slide cued, so nothing reaches the screen until you press *Next*. Esc clears what you
-typed, then closes the palette. On the *Service* and *Listen* tabs, ⌘F opens it too.
+first slide cued (a song found by its lyrics: the slide with the matching line), so nothing reaches
+the screen until you press *Next*. Esc clears what you typed, then closes the palette. On the
+*Service* and *Listen* tabs, ⌘F opens it too.
 
 ### Print
 
@@ -795,7 +798,8 @@ on stage. It uses the phone's web browser; there is nothing to install.
   translation, on the computer too.
 - Passages you used stay at the top of the Bible tab on that phone. Tap the star to pin one, so a
   preacher can line up the sermon's verses beforehand without changing anything on the computer.
-- **Songs** searches the song library (an empty search lists the songs). Tap a song for *Load*,
+- **Songs** searches the song library (an empty search lists the songs) and shows the matching lyric
+  line. Tap a song for *Load*,
   *Show* (its first slide on screen) and *Add* (to the end of the service); after *Load* or *Show*
   the Live tab opens, so you can tap straight to the chorus.
 - **Tools** has the sermon and service timers (*Start*, *Pause*, and a small *Reset* under the

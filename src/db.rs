@@ -70,6 +70,9 @@ pub struct SongHead {
     pub author: String,
     pub key: String,
     pub tags: String,
+    /// The title, writers, tags and number do not hold every word searched for: the lyrics found it, so the list
+    /// shows the line (`find::matching_line`).
+    pub in_lyrics: bool,
 }
 
 impl SongHead {
@@ -468,8 +471,14 @@ const SONG_COLUMNS: &str = "songs.id, songs.title, songs.author, songs.lyrics, s
     songs.ccli, songs.theme_id, songs.key, songs.tempo, songs.tags, songs.songbook, songs.songbook_number,
     songs.alt_title, songs.notes, songs.max_lines, songs.translation";
 
-/// The columns of a `SongHead`, in its order.
+/// The columns of a `SongHead` that a song's row holds, in its order.
 const HEAD_COLUMNS: &str = "songs.id, songs.title, songs.author, songs.key, songs.tags";
+
+/// A row of `SELECT {HEAD_COLUMNS}, rank` (`ranked_song_heads`).
+fn song_head(r: &rusqlite::Row) -> rusqlite::Result<SongHead> {
+    let in_lyrics = r.get::<_, i64>(5)? > 2;
+    Ok(SongHead { id: r.get(0)?, title: r.get(1)?, author: r.get(2)?, key: r.get(3)?, tags: r.get(4)?, in_lyrics })
+}
 
 /// A row of `SELECT {SONG_COLUMNS}`.
 fn song_row(r: &rusqlite::Row) -> rusqlite::Result<Song> {
@@ -609,6 +618,16 @@ fn unindex_bible(conn: &Connection, bible: i64) -> Result<()> {
         [bible],
     )?;
     Ok(())
+}
+
+/// A list's length as SQL's `LIMIT` takes it.
+fn row_limit(limit: usize) -> i64 {
+    i64::try_from(limit).unwrap_or(i64::MAX)
+}
+
+/// `text` with single spaces between its words and none around them.
+fn one_spaced(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// `%`, `_` and `\` taken literally in `LIKE ... ESCAPE '\'`.
@@ -803,7 +822,7 @@ impl Db {
     /// Songs matching every word of `query` as a word prefix in the title, alternate title,
     /// author, tags, song book number or lyrics (case and accents ignored); a blank query = all.
     /// Ranked: title starts with the query, title has every word, the other fields (lyrics left
-    /// out) have every word, lyrics needed; then by title.
+    /// out) have every word, the lyrics have the words as a phrase, lyrics needed otherwise; then by title.
     pub fn search_songs(&self, query: &str) -> Result<Vec<Song>> {
         self.search_songs_up_to(query, usize::MAX)
     }
@@ -818,33 +837,41 @@ impl Db {
     /// The first `limit` songs `search_songs` finds, in its order, with only what a list row shows: the narrow rows
     /// sort in memory where whole songs (lyrics and all) cost about ten times more.
     pub fn search_song_heads(&self, query: &str, limit: usize) -> Result<Vec<SongHead>> {
-        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
-        let head = |r: &rusqlite::Row| {
-            Ok(SongHead { id: r.get(0)?, title: r.get(1)?, author: r.get(2)?, key: r.get(3)?, tags: r.get(4)? })
-        };
         let Some(words) = fts_prefix_query(query) else {
             if !query.trim().is_empty() {
                 return Ok(vec![]);
             }
-            let sql = format!("SELECT {HEAD_COLUMNS} FROM songs ORDER BY title COLLATE NOCASE, id LIMIT ?1");
+            let sql = format!("SELECT {HEAD_COLUMNS}, 0 FROM songs ORDER BY title COLLATE NOCASE, id LIMIT ?1");
             let mut stmt = self.conn.prepare_cached(&sql)?;
-            return Ok(stmt.query_map([limit], head)?.collect::<rusqlite::Result<_>>()?);
+            return Ok(stmt.query_map([row_limit(limit)], song_head)?.collect::<rusqlite::Result<_>>()?);
         };
-        let starts = format!("{}%", like_escape(&query.split_whitespace().collect::<Vec<_>>().join(" ")));
+        let typed = one_spaced(query);
+        // Looked for in every field: the rows left when it counts have it in the lyrics or not at all, and it is
+        // quicker than in one. One word needs no phrase.
+        let phrase = typed.contains(' ').then(|| format!("\"{}\"*", typed.replace('"', "\"\"")));
+        self.ranked_song_heads(&words, &typed, phrase, limit)
+    }
+
+    /// The songs that match `words` (an FTS5 query), in `search_songs` order; `typed` is the query as typed, `phrase`
+    /// the FTS5 query for its words in a row.
+    fn ranked_song_heads(&self, words: &str, typed: &str, phrase: Option<String>, limit: usize) -> Result<Vec<SongHead>> {
         let mut stmt = self.conn.prepare_cached(&format!(
-            "SELECT {HEAD_COLUMNS} FROM songs_fts JOIN songs ON songs.id = songs_fts.rowid
-             WHERE songs_fts MATCH ?1
-             ORDER BY CASE
+            "SELECT {HEAD_COLUMNS}, CASE
                  WHEN songs.title LIKE ?2 ESCAPE '\\' THEN 0
                  WHEN songs.id IN (SELECT rowid FROM songs_fts WHERE songs_fts MATCH ?3) THEN 1
                  WHEN songs.id IN (SELECT rowid FROM songs_fts WHERE songs_fts MATCH ?4) THEN 2
-                 ELSE 3
-             END, songs.title COLLATE NOCASE, songs.id
-             LIMIT ?5"
+                 WHEN ?5 IS NOT NULL AND songs.id IN (SELECT rowid FROM songs_fts WHERE songs_fts MATCH ?5) THEN 3
+                 ELSE 4
+             END AS rank
+             FROM songs_fts JOIN songs ON songs.id = songs_fts.rowid
+             WHERE songs_fts MATCH ?1
+             ORDER BY rank, songs.title COLLATE NOCASE, songs.id
+             LIMIT ?6"
         ))?;
+        let starts = format!("{}%", like_escape(typed));
         let title = format!("{{title}} : ({words})");
         let fields = format!("{{title alt_title author tags songbook_number}} : ({words})");
-        let rows = stmt.query_map(params![words, starts, title, fields, limit], head)?;
+        let rows = stmt.query_map(params![words, starts, title, fields, phrase, row_limit(limit)], song_head)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -3089,6 +3116,27 @@ mod tests {
         assert_eq!(db.search_song_heads("holy", 2)?.into_iter().map(|h| h.id).collect::<Vec<_>>(), [7, 8]);
         let mighty = &db.search_song_heads("mighty", 1)?[0];
         assert_eq!(mighty.tag_list().collect::<Vec<_>>(), ["Holy week"]);
+        Ok(())
+    }
+
+    /// The lyrics' ranks: the words in a row, then scattered; only those rows carry `in_lyrics`.
+    #[test]
+    fn a_phrase_in_the_lyrics_comes_before_scattered_words() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        db.add_songs(&[
+            song("Alpha", "great is the morning\nand a great evening"),
+            song("Beta", "a [G]great mor[D]ning\ncomes"),
+            song("Great Morning", "la"),
+            Song { author: "Morning Great".into(), ..song("Zeta", "great morning") },
+        ])?;
+        let found = |query: &str| -> Result<Vec<(String, bool)>> {
+            Ok(db.search_song_heads(query, 9)?.into_iter().map(|h| (h.title, h.in_lyrics)).collect())
+        };
+        let titles = [("Great Morning", false), ("Zeta", false), ("Beta", true), ("Alpha", true)];
+        assert_eq!(found(" great  morn")?, titles.map(|(t, l)| (t.to_string(), l)));
+        // Quotes in what was typed are no FTS syntax in the phrase either; a blank search finds nothing by lyrics.
+        assert_eq!(found("\"great \"morn")?, titles.map(|(t, l)| (t.to_string(), l)));
+        assert!(found("")?.iter().all(|(_, in_lyrics)| !in_lyrics));
         Ok(())
     }
 

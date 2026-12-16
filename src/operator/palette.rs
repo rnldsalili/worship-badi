@@ -20,7 +20,8 @@ pub(super) struct Palette {
     /// Around the palette: whether focus is still inside when it closes.
     focus: FocusHandle,
     query: String,
-    songs: Vec<SongHead>,
+    /// Each with the lyric line it was found by, if its lyrics did.
+    songs: Vec<(SongHead, Option<SharedString>)>,
     /// Reference label, verse excerpt (empty for a typed reference), reference.
     passages: Vec<(SharedString, SharedString, Reference)>,
     /// What each row does, by group and row, as last rendered.
@@ -29,8 +30,8 @@ pub(super) struct Palette {
 
 #[derive(Clone)]
 enum Target {
-    /// A song by id, read whole when it is cued.
-    Song(i64),
+    /// A song by id, read whole when it is cued, and the lyric line it was found by.
+    Song(i64, Option<SharedString>),
     Passage(Reference),
     /// Service item by index.
     Entry(usize),
@@ -134,6 +135,10 @@ impl Operator {
             },
             None => vec![],
         };
+        let songs = songs.into_iter().map(|song| {
+            let line = self.found_line(&song, query);
+            (song, line)
+        }).collect();
         if let Some(p) = &mut self.palette {
             p.query = query.to_string();
             p.songs = songs;
@@ -146,9 +151,9 @@ impl Operator {
         let target = self.palette.as_ref().and_then(|p| p.targets.get(at.section)?.get(at.row).cloned());
         self.close_palette(window, cx);
         match target {
-            Some(Target::Song(id)) => {
+            Some(Target::Song(id, line)) => {
                 if let Some(song) = self.full_song(id) {
-                    self.cue_song(song, window, cx);
+                    self.cue_song(song, line, window, cx);
                 }
             }
             Some(Target::Passage(r)) => self.cue_passage(r, window, cx),
@@ -164,9 +169,9 @@ impl Operator {
         let Some(p) = &self.palette else { return (vec![], vec![]) };
         let q = p.query.as_str();
         let mut groups: Vec<(SharedString, Vec<(CommandItem, Target)>)> = vec![];
-        let songs = p.songs.iter().map(|s| {
-            let item = palette_row(IconName::Music, s.title.clone().into(), s.author.clone().into(), q);
-            (item, Target::Song(s.id))
+        let songs = p.songs.iter().map(|(s, line)| {
+            let more = line.clone().unwrap_or_else(|| s.author.clone().into());
+            (palette_row(IconName::Music, s.title.clone().into(), more, q), Target::Song(s.id, line.clone()))
         });
         groups.push((t!("Songs").into(), songs.collect()));
         // The translation once, in the heading, rather than on every row.

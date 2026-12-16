@@ -89,7 +89,7 @@ impl Operator {
                 None => self.not_found(t!("The service has no item %{n}", n = n).into(), window, cx),
             },
             UrlCommand::Song(title) => match self.find_song(&title) {
-                Some(song) => self.cue_song(song, window, cx),
+                Some(song) => self.cue_song(song, None, window, cx),
                 None => self.not_found(t!("No song matches \"%{title}\"", title = title).into(), window, cx),
             },
             UrlCommand::Bible(text) => match bible::parse_reference(&text, &self.books) {
@@ -118,12 +118,20 @@ impl Operator {
         songs.into_iter().nth(exact.unwrap_or(0))
     }
 
-    /// Loads a song with its first slide cued, like Enter in the song search.
-    pub(super) fn cue_song(&mut self, song: Song, window: &mut Window, cx: &mut Context<Self>) {
+    /// Loads a song with its first slide cued, or the one with the lyric `line` a search found it by, like Enter in the
+    /// song search.
+    pub(super) fn cue_song(
+        &mut self,
+        song: Song,
+        line: Option<SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.unless_unsaved(window, cx, move |this, window, cx| {
             this.editor = None;
             this.load_song(song.clone(), cx);
-            this.cue = (!this.slides.is_empty()).then_some(0);
+            let found = line.as_ref().and_then(|line| songs::slide_with(&this.slides, line));
+            this.cue = (!this.slides.is_empty()).then_some(found.unwrap_or(0));
             window.focus(&this.focus, cx);
         });
     }
