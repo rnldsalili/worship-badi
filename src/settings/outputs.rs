@@ -80,7 +80,6 @@ fn ask_name(
     done: impl Fn(String, &mut Window, &mut App) -> bool + 'static,
 ) {
     let input = cx.new(|cx| InputState::new(window, cx).default_value(current.to_string()));
-    input.update(cx, |s, cx| s.focus(window, cx));
     let done = std::rc::Rc::new(done);
     let commit = {
         let input = input.clone();
@@ -101,6 +100,7 @@ fn ask_name(
             }
         })
         .detach();
+    let field = input.clone();
     window.open_dialog(cx, move |dialog, _, cx| {
         let commit = commit.clone();
         dialog.title(title.clone()).w(scaled_px(380., cx)).child(Input::new(&input)).footer(
@@ -111,6 +111,7 @@ fn ask_name(
                 .child(Button::new("ok").primary().label(t!("OK")).on_click(move |_, window, cx| commit(window, cx))),
         )
     });
+    field.update(cx, |s, cx| s.focus(window, cx));
 }
 
 /// The look name `wanted`, or with " 2", " 3"… added until no look has it.

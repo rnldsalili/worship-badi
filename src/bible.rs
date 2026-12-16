@@ -745,9 +745,11 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
     Ok(ParsedBible { name, copyright: String::new(), books, verses })
 }
 
-/// Lowercase, without accents, spaces or dots: "1 Cor." -> "1cor", "Isaías" -> "isaias".
+/// Lowercase, without accents, spaces or dots: "1 Cor." -> "1cor", "Isaías" -> "isaias". Two letters keep theirs: in
+/// Portuguese "Jó" is Job and "Jo" is short for João.
 fn key(s: &str) -> String {
-    s.chars().filter(|c| !c.is_whitespace() && *c != '.').flat_map(char::to_lowercase).map(fold).collect()
+    let key: String = s.chars().filter(|c| !c.is_whitespace() && *c != '.').flat_map(char::to_lowercase).collect();
+    if key.chars().count() > 2 { key.chars().map(fold).collect() } else { key }
 }
 
 /// Splits off the book part (everything up to the last letter: "1 cor", "song of solomon") and
@@ -767,6 +769,7 @@ fn resolve_book<'a>(input: &'a str, books: &[Book]) -> Option<(u32, &'a str)> {
         .find(|(_, name)| *name == book)
         .map(|(n, _)| n)
         .or_else(|| ALIASES.iter().find(|(a, n)| *a == book && books.iter().any(|b| b.number == *n)).map(|(_, n)| *n))
+        .or_else(|| names().find(|(_, name)| book == "jo" && name == "joao").map(|(n, _)| n))
         .or_else(|| names().filter(|(_, name)| name.starts_with(&book)).map(|(n, _)| n).min())?;
     Some((number, &input[split..]))
 }
@@ -907,9 +910,11 @@ mod tests {
 
     #[test]
     fn a_book_is_found_without_its_accents() {
-        let books = [(6, "Josué"), (18, "Jó"), (23, "Isaías"), (43, "João")].map(|(number, name)| Book { number, name: name.into() });
+        let books = [(6, "Josué"), (18, "Jó"), (23, "Isaías"), (43, "João"), (62, "1 João")];
+        let books = books.map(|(number, name)| Book { number, name: name.into() });
         let book = |s| parse_reference(s, &books).map(|r| r.book);
-        assert_eq!(["Isaias 53:5", "isaías 53:5", "Joao 3:16", "Jó 1:1", "jos 1:9"].map(book), [23, 23, 43, 18, 6].map(Some));
+        assert_eq!(["Isaias 53:5", "isaías 53:5", "Joao 3:16", "jos 1:9"].map(book), [23, 23, 43, 6].map(Some));
+        assert_eq!(["Jó 1:1", "Jo 3:16", "1 Jo 4:8"].map(book), [18, 43, 62].map(Some));
     }
 
     const SAMPLE: &str = r#"<?xml version="1.0" encoding="utf-8"?>

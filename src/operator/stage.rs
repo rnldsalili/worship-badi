@@ -435,7 +435,6 @@ impl Operator {
     /// The Stage menu's message dialog: type a message, or send a preset with one click.
     fn open_stage_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Message for the stage")));
-        input.update(cx, |s, cx| s.focus(window, cx));
         cx.subscribe_in(&input, window, |this, input, event, window, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
                 this.send_stage_message(&input.read(cx).value(), cx);
@@ -445,6 +444,7 @@ impl Operator {
         .detach();
         let this = cx.entity().downgrade();
         let showing = self.stage_controls.message.is_some();
+        let field = input.clone();
         window.open_dialog(cx, move |dialog, _, cx| {
             let send = |text: SharedString, this: WeakEntity<Operator>| {
                 move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
@@ -488,6 +488,7 @@ impl Operator {
                         .child(Button::new("stage-message-send").primary().label(t!("Send")).on_click(typed)),
                 )
         });
+        field.update(cx, |s, cx| s.focus(window, cx));
     }
 
     /// The Stage menu's layout, timer and message items, after the displays.
@@ -1508,10 +1509,13 @@ fn whole_song(slides: &[SongSlide], at: usize, width: Pixels, height: f32, vh: f
     let size = SONG_TEXT * vh;
     // shortcut: rows are estimated from an average letter's width, so the slide on screen stands a row or two higher or
     // lower than meant with very wide or narrow text; measure the text if a band notices.
-    let letters = (f32::from(width) - 8. * vh) / (0.5 * size);
-    let rows: Vec<f32> = slides.iter().map(|slide| song_rows(slide, letters)).collect();
+    let rows_at = |smaller: f32| {
+        let letters = (f32::from(width) - 8. * vh) / (0.5 * size * smaller);
+        slides.iter().map(move |slide| song_rows(slide, letters))
+    };
     let seen = height / (SONG_TEXT * 1.25);
-    let smaller = song_scale(&rows, seen * 0.85);
+    let smaller = song_scale(seen * 0.85, |smaller| rows_at(smaller).fold(0., f32::max));
+    let rows: Vec<f32> = rows_at(smaller).collect();
     let (size, seen) = (size * smaller, seen / smaller);
     // Some room to spare, or a wrong estimate would cut the song's last line.
     let first = first_shown(&rows, at, seen * 0.4, seen * 0.85);
@@ -1556,10 +1560,13 @@ fn letter_width(c: char) -> f32 {
 }
 
 /// How much smaller *Whole song*'s text is, for the tallest slide to fit in `seen` rows: one size for all of them, as no
-/// one can scroll this display. `rows` is each slide's height.
-fn song_scale(rows: &[f32], seen: f32) -> f32 {
-    let tallest = rows.iter().copied().fold(0., f32::max);
-    if tallest > seen { seen / tallest } else { 1. }
+/// one can scroll this display. `tallest` is its height at a size, as smaller text wraps into fewer rows.
+fn song_scale(seen: f32, tallest: impl Fn(f32) -> f32) -> f32 {
+    let mut scale = 1.;
+    while tallest(scale) * scale > seen && scale > 0.1 {
+        scale *= 0.95;
+    }
+    scale
 }
 
 /// The first slide to draw so that slide `at` starts at most `above` rows down: higher where it would not fit whole in the
@@ -1702,13 +1709,15 @@ mod tests {
         let slides: Vec<SongSlide> = (0..14).map(|n| slide(if n % 5 == 3 { &long } else { short })).collect();
         let rows: Vec<f32> = slides.iter().map(|s| song_rows(s, 40.)).collect();
         for seen in [10., 12.5, 30.] {
-            let seen = seen / song_scale(&rows, seen);
+            let seen = seen / song_scale(seen, |_| rows.iter().copied().fold(0., f32::max));
             for at in 0..slides.len() {
                 let end: f32 = rows[first_shown(&rows, at, seen * 0.4, seen)..=at].iter().sum();
                 assert!(end <= seen + 1e-3, "slide {at} ends {end} rows down of {seen}");
             }
         }
-        assert_eq!([song_scale(&[3., 11.], 12.), song_scale(&[3., 24.], 12.)], [1., 0.5]);
+        assert_eq!(song_scale(12., |_| 11.), 1.);
+        // Lines that don't wrap, and a paragraph, whose rows get fewer as well.
+        assert!((0.47..=0.5).contains(&song_scale(12., |_| 24.)) && (0.67..=0.71).contains(&song_scale(12., |scale| 24. * scale)));
     }
 
     #[test]

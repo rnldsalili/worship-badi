@@ -459,8 +459,8 @@ impl Operator {
         let Some(id) = self.service_id else { return };
         let start = self.services.iter().find(|s| s.0 == id).and_then(|s| s.3).unwrap_or(10 * 60);
         let time = cx.new(|cx| time_field(start, window, cx));
-        time.update(cx, |t, cx| t.focus(window, cx));
         let this = cx.entity().downgrade();
+        let field = time.clone();
         window.open_dialog(cx, move |dialog, _, cx| {
             let (this, clear, time) = (this.clone(), this.clone(), time.clone());
             // Typing in it must not move slides: the slide keys are off inside an `Input` context.
@@ -488,6 +488,7 @@ impl Operator {
                     .child(Button::new("ok").primary().label(t!("Save")).on_click(save)),
             )
         });
+        field.update(cx, |t, cx| t.focus(window, cx));
     }
 
     fn set_start(&mut self, id: i64, start: Option<u32>, window: &mut Window, cx: &mut Context<Self>) {
@@ -554,10 +555,6 @@ impl Operator {
         cx: &mut Context<Self>,
     ) {
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(t!(placeholder)).default_value(value));
-        input.update(cx, |s, cx| {
-            s.focus(window, cx);
-            s.select_all(window, cx);
-        });
         let done = Rc::new(done);
         cx.subscribe_in(&input, window, {
             let done = done.clone();
@@ -570,6 +567,7 @@ impl Operator {
         })
         .detach();
         let this = cx.entity().downgrade();
+        let field = input.clone();
         window.open_dialog(cx, move |dialog, _, cx| {
             let (this, done, input) = (this.clone(), done.clone(), input.clone());
             dialog.title(t!(title)).w(scaled_px(380., cx)).child(Input::new(&input)).footer(
@@ -583,6 +581,10 @@ impl Operator {
                         window.close_dialog(cx);
                     })),
             )
+        });
+        field.update(cx, |s, cx| {
+            s.focus(window, cx);
+            s.select_all(window, cx);
         });
     }
 

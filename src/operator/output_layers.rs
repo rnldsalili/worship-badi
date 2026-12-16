@@ -136,7 +136,9 @@ impl Operator {
     pub(super) fn open_messages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let operator = cx.entity().downgrade();
         let panel = cx.new(|cx| MessagesPanel::new(operator, &self.db, window, cx));
+        let field = panel.read(cx).text.clone();
         window.open_dialog(cx, move |dialog, _, cx| dialog.title(t!("Messages")).w(scaled_px(560., cx)).child(panel.clone()));
+        field.update(cx, |s, cx| s.focus(window, cx));
     }
 
     // ---- rendering ---------------------------------------------------------------------
@@ -239,7 +241,6 @@ impl MessagesPanel {
         let slider = |(min, max): (f32, f32), v: f32| SliderState::new().min(min).max(max).step(1.).default_value(v);
         let size = cx.new(|_| slider(MessageStyle::SIZES, style.size));
         let speed = cx.new(|_| slider(MessageStyle::SPEEDS, style.speed));
-        text.update(cx, |s, cx| s.focus(window, cx));
         let typed = |this: &mut Self, event: &InputEvent, window: &mut Window, cx: &mut Context<Self>| match event {
             InputEvent::Change => cx.notify(),
             InputEvent::PressEnter { .. } => this.show(window, cx),

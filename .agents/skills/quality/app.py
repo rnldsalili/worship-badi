@@ -2120,7 +2120,7 @@ def s_video_times(t: Run) -> None:
     trimmed = ['Video · 0:05–0:15 of 0:30']
     t.do('key/secondary-a', 'type/0:15', 'key/enter', dialog=False, media_details=trimmed)
     t.do('video_times/Clip', 'key/enter', dialog=False, media_details=trimmed)
-    t.do('next', live_ix=0, wait={'media_times': 'Video 0:10 left'})
+    t.do('video_times/Clip', 'key/escape', 'key/right', dialog=False, live_ix=0, wait={'media_times': 'Video 0:10 left'})
     # Whole again while it plays: this showing still has only its ten seconds.
     clear = ('key/secondary-a', 'key/backspace')
     t.do('video_times/Clip', *clear, 'key/tab', *clear, 'key/enter', dialog=False, media_details=['Video · 0:30'])
@@ -2516,6 +2516,25 @@ def s_draft_kept(t: Run) -> None:
     t.do('key/secondary-n', 'type/Another', 'key/secondary-2', 'type/ps 23:1', 'key/enter', item_title='Draft Song')
     t.do('key/enter', item_title='Psalms 23', cue_ix=0, songs=4)
     t.do('key/secondary-n', 'key/secondary-2', 'type/jn 3:16', 'key/enter', item_title='John 3', cue_ix=0)
+
+
+def s_keys_after_a_dialog(t: Run) -> None:
+    """Esc in a dialog with a text field gives the keys back to the slides, at once and from wherever it was opened."""
+    t.start('service,window')
+    t.do('item/1', 'next', live_ix=0)
+    menu = ['key/secondary-3', 'key/shift-f10']
+    # The menu on the service's name, from its end up: Set start time, New service from a list.
+    button = ['quiet/300', 'key/secondary-3', 'click/left/120/103']
+    for opens in (['key/secondary-t'], ['key/secondary-j'], ['action/operator::NewServiceFromList'],
+                  [*menu, *['key/down'] * 4, 'key/enter'], [*menu, *['key/down'] * 5, 'key/enter'],
+                  *([*button, *['key/up'] * n, 'key/enter'] for n in (7, 11))):
+        t.do(*opens, dialog=True)
+        t.do('key/escape', 'key/right', dialog=False, live_ix=1)
+        t.do('key/left', live_ix=0)
+    # Nobody types in an empty search box, nor in the fields of an editor that a link closes.
+    t.do('key/secondary-1', 'song/Bilingual Hymn', 'key/right', item_title='Bilingual Hymn', live_ix=0)
+    t.do('edit/1', 'song/Amazing Grace', 'key/right', editor=None, item_title='Amazing Grace', live_ix=0)
+    t.do('key/secondary-1', 'type/Holy', 'song/Bilingual Hymn', 'key/space', item_title='Bilingual Hymn', live_ix=None, text=VERSE[0])
 
 
 def s_link_while_typing(t: Run) -> None:

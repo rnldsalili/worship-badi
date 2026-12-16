@@ -2,6 +2,7 @@
 //! in; OpenLyrics and ChordPro out. Conversions are pure text <-> `Song`; only `read_all` and `export_all`
 //! touch the disk.
 use crate::db::Song;
+use crate::duplicates::fold;
 use crate::{chords, song};
 use anyhow::{Context, Error, Result, anyhow, bail};
 use quick_xml::escape::{escape, resolve_predefined_entity};
@@ -20,12 +21,12 @@ const NAMES: [(char, &str); 7] =
     [('v', "Verse"), ('c', "Chorus"), ('b', "Bridge"), ('p', "Pre-Chorus"), ('i', "Intro"), ('e', "Ending"), ('o', "Other")];
 
 /// Words that make a line of their own a section heading ("Verse 1", "CHORUS:", "Pre-Chorus 2").
-const HEADINGS: [&str; 36] = [
+const HEADINGS: [&str; 39] = [
     "verse", "chorus", "refrain", "prechorus", "bridge", "tag", "intro", "ending", "outro", "interlude", "instrumental",
     "vamp", "coda", "misc", "turnaround",
-    // Spanish, Portuguese, Korean, Indonesian and Filipino.
-    "verso", "estrofa", "coro", "estribillo", "precoro", "puente", "estrofe", "refrão", "prérefrão", "ponte", "절",
-    "후렴", "프리코러스", "브릿지", "브리지", "간주", "bait", "reff", "prareff", "berso", "koro",
+    // Spanish, Portuguese, Korean, Indonesian and Filipino, without their accents.
+    "verso", "estrofa", "coro", "estribillo", "precoro", "puente", "final", "estrofe", "refrao", "prerefrao", "ponte", "절",
+    "후렴", "프리코러스", "브릿지", "브리지", "간주", "bait", "reff", "prareff", "jembatan", "berso", "koro", "tulay",
 ];
 
 /// Deepest an XML song file may nest: far more than any does, and reading a tree goes down by calls.
@@ -499,8 +500,11 @@ fn heading(line: &str) -> Option<String> {
         return Some(inner.trim().to_string());
     }
     let t = t.strip_suffix(':').unwrap_or(t).trim_end();
-    let words = t.trim_end_matches(|c: char| c.is_ascii_digit() || c.is_whitespace());
-    let key: String = words.chars().filter(|c| c.is_alphabetic()).flat_map(char::to_lowercase).collect();
+    // "Chorus (x2)"
+    let times = |n: &str| n.trim_matches(['x', 'X', '×', ')']).parse::<u8>().is_ok();
+    let words = t.split_once(" (").filter(|(_, n)| times(n)).map_or(t, |(words, _)| words);
+    let words = words.trim_end_matches(|c: char| c.is_ascii_digit() || c.is_whitespace());
+    let key: String = words.chars().filter(|c| c.is_alphabetic()).flat_map(char::to_lowercase).map(fold).collect();
     (t.len() <= 24 && HEADINGS.contains(&key.as_str())).then(|| t.to_string())
 }
 
@@ -1220,8 +1224,8 @@ mod tests {
         let s = song("Oceans.txt", "Verse 1\nYou call me out\n");
         assert_eq!((s.title.as_str(), s.lyrics.as_str()), ("Oceans", "[Verse 1]\nYou call me out"));
         // As SongSelect names them in its other languages.
-        let s = song("a.txt", "Grande\n\nVerso 1\na\n\nPré-Refrão\nb\n\n후렴\nc\n\n2절\nd\n");
-        assert_eq!(s.lyrics, "[Verso 1]\na\n\n[Pré-Refrão]\nb\n\n[후렴]\nc\n\n[2절]\nd");
+        let s = song("a.txt", "Grande\n\nVerso 1\na\n\nPré-Refrão\nb\n\n후렴\nc\n\n2절\nd\n\nCoro (x2)\ne\n");
+        assert_eq!(s.lyrics, "[Verso 1]\na\n\n[Pré-Refrão]\nb\n\n[후렴]\nc\n\n[2절]\nd\n\n[Coro (x2)]\ne");
         // Windows line endings, a UTF-8 BOM and UTF-16 all read.
         assert_eq!(song("a.txt", "\u{feff}Title\r\n\r\nline one\r\nline two\r\n").lyrics, "line one\nline two");
         let utf16: Vec<u8> = [0xFF, 0xFE].into_iter().chain("Título\nlínea".encode_utf16().flat_map(u16::to_le_bytes)).collect();

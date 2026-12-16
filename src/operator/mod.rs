@@ -2281,6 +2281,14 @@ fn cached_pane(pane: &Entity<Pane>, window: &Window) -> AnyElement {
     pane.clone().cached(StyleRefinement::default().size_full()).into_any_element()
 }
 
+impl Operator {
+    /// Whether one of the library's search boxes has the keys with nothing typed in it.
+    fn empty_search_has_keys(&self, window: &Window, cx: &App) -> bool {
+        let boxes = [&self.song_search, &self.reference, &self.bin.search];
+        boxes.iter().any(|b| b.read(cx).value().is_empty() && b.focus_handle(cx).is_focused(window))
+    }
+}
+
 // ---- small shared pieces ---------------------------------------------------------------
 
 /// Puts the keyboard in a search box with its text selected. Not for a click in it, which places the cursor.

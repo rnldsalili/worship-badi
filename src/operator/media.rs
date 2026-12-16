@@ -746,12 +746,9 @@ impl Operator {
         };
         let start = field(clip.start_ms, tk!("The beginning"));
         let end = field(clip.end_ms, tk!("The end"));
-        start.update(cx, |s, cx| {
-            s.focus(window, cx);
-            s.select_all(window, cx);
-        });
         let refused = cx.new(|_| None::<SharedString>);
         let this = cx.entity().downgrade();
+        let field = start.clone();
         window.open_dialog(cx, move |dialog, _, cx| {
             let save = {
                 let (this, start, end, refused) = (this.clone(), start.clone(), end.clone(), refused.clone());
@@ -792,6 +789,10 @@ impl Operator {
                     .child(Button::new("cancel").label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
                     .child(Button::new("ok").primary().label(t!("Save")).on_click(save)),
             )
+        });
+        field.update(cx, |s, cx| {
+            s.focus(window, cx);
+            s.select_all(window, cx);
         });
     }
 

@@ -165,7 +165,6 @@ impl Operator {
             return;
         }
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Words to show now")));
-        input.update(cx, |s, cx| s.focus(window, cx));
         cx.subscribe_in(&input, window, |this, input, event, window, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
                 this.submit_quick_text(&input.read(cx).value(), window, cx);
@@ -173,6 +172,7 @@ impl Operator {
         })
         .detach();
         let this = cx.entity().downgrade();
+        let field = input.clone();
         window.open_dialog(cx, move |dialog, _, cx| {
             let (this, field) = (this.clone(), input.clone());
             dialog.title(t!("Quick text")).w(scaled_px(460., cx)).child(Input::new(&input)).footer(
@@ -186,6 +186,7 @@ impl Operator {
                     })),
             )
         });
+        field.update(cx, |s, cx| s.focus(window, cx));
     }
 
     fn submit_quick_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {

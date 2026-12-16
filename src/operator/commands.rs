@@ -174,7 +174,7 @@ impl Operator {
 
     /// Loads a song with its first slide cued, or the one with the lyric `line` a search found it by, like Enter in the
     /// song search. `here`: picked in this window, whose keys move its slides from now on. A link or a phone leaves the
-    /// keys where they are: the operator may be typing.
+    /// keys where they are, as the operator may be typing, but not in an empty search box.
     pub(super) fn cue_song(
         &mut self,
         song: Song,
@@ -188,7 +188,7 @@ impl Operator {
             this.load_song(song.clone(), cx);
             let found = line.as_ref().and_then(|line| songs::slide_with(&this.slides, line));
             this.cue = (!this.slides.is_empty()).then_some(found.unwrap_or(0));
-            if here {
+            if here || this.empty_search_has_keys(window, cx) {
                 window.focus(&this.focus, cx);
             }
         });
@@ -202,7 +202,7 @@ impl Operator {
         self.unless_unsaved(window, cx, move |this, window, cx| {
             this.editor = None;
             this.load_chapter(bible, &r, window, cx);
-            if here {
+            if here || this.empty_search_has_keys(window, cx) {
                 window.focus(&this.focus, cx);
             }
         });

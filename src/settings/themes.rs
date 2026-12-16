@@ -588,7 +588,6 @@ impl ThemesPage {
     fn rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(theme) = self.theme(cx) else { return };
         let input = cx.new(|cx| InputState::new(window, cx).default_value(theme.name.clone()));
-        input.update(cx, |s, cx| s.focus(window, cx));
         cx.subscribe_in(&input, window, |this, input, event, window, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) && this.rename_to(&input.read(cx).value(), window, cx) {
                 window.close_dialog(cx);
@@ -605,6 +604,7 @@ impl ThemesPage {
                 }
             }
         };
+        let field = input.clone();
         window.open_dialog(cx, move |dialog, _, cx| {
             let commit = commit.clone();
             dialog.title(t!("Rename theme")).w(scaled_px(380., cx)).child(Input::new(&input)).footer(
@@ -615,6 +615,7 @@ impl ThemesPage {
                     .child(Button::new("rename").primary().label(t!("Rename")).on_click(move |_, window, cx| commit(window, cx))),
             )
         });
+        field.update(cx, |s, cx| s.focus(window, cx));
     }
 
     fn rename_to(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {

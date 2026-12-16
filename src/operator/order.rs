@@ -221,7 +221,6 @@ impl Operator {
     /// *New service from a list…* in the services menu and the palette: the dialog the list is pasted into.
     pub(super) fn new_from_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let list = cx.new(|cx| TextareaState::new(window, cx).placeholder(t!("1. Amazing Grace\n2. Reading: John 3:16-18\n3. Sermon")));
-        list.update(cx, |s, cx| s.focus(window, cx));
         cx.subscribe_in(&list, window, |this, list, event, window, cx| {
             if matches!(event, InputEvent::PressEnter { secondary: true, .. }) {
                 this.read_order(list.read(cx).value().to_string(), window, cx);
@@ -229,6 +228,7 @@ impl Operator {
         })
         .detach();
         let this = cx.entity().downgrade();
+        let field = list.clone();
         window.open_dialog(cx, move |dialog, _, cx| {
             let (this, text) = (this.clone(), list.clone());
             let hint = t!("Paste the order of service, one item on each line. Songs and Bible passages are looked up; the rest become headers.");
@@ -249,6 +249,7 @@ impl Operator {
                     )),
             )
         });
+        field.update(cx, |s, cx| s.focus(window, cx));
     }
 
     /// Looks the pasted `list` up in the background and makes a service of it.

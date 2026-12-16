@@ -80,7 +80,11 @@ fn tokenize(text: &str, base: usize, mut stop: bool, out: &mut Vec<Token>) -> bo
                 end = i + c.len_utf8();
                 chars.next();
             }
-            let word: String = text[at..end].to_lowercase().chars().map(|c| if c == '’' { '\'' } else { fold(c) }).collect();
+            let mut word = text[at..end].to_lowercase().replace('’', "'");
+            // As `bible::key` reads a name: "Jó" is not "Jo".
+            if !word.is_ascii() && word.chars().count() > 2 {
+                word = word.chars().map(fold).collect();
+            }
             // "1samuel" is "1" "samuel", but "1st" stays one word.
             let digits = word.find(|c: char| !c.is_ascii_digit()).unwrap_or(word.len());
             if digits > 0 && digits < word.len() && !matches!(&word[digits..], "st" | "nd" | "rd" | "th") {
@@ -185,13 +189,14 @@ impl BookNames {
         Self(by_first)
     }
 
-    /// The names a person writes (`written`): the short ones too ("Rom 8"), and "Salmo 23" of the book "Salmos", but
-    /// never "song" alone, as "Song 1" in a service order is no chapter of Song of Solomon.
+    /// The names a person writes (`written`): the short ones too ("Rom 8"), "Salmo 23" of the book "Salmos" and "1 Jo" of
+    /// "1 João", but never "song" alone, as "Song 1" in a service order is no chapter of Song of Solomon.
     pub fn written(books: &[Book]) -> Self {
         let short = BOOK_ABBREVIATIONS.iter().zip(1..).map(|(name, number)| Book { number, name: name.to_string() });
         let psalm = books.iter().filter(|b| b.number == 19).filter_map(|b| b.name.strip_suffix('s'));
         let psalm = psalm.map(|name| Book { number: 19, name: name.to_string() });
-        let mut names = Self::new(&books.iter().cloned().chain(short).chain(psalm).collect::<Vec<_>>());
+        let john = books.iter().filter_map(|b| Some(Book { number: b.number, name: format!("{}Jo", b.name.strip_suffix("João")?) }));
+        let mut names = Self::new(&books.iter().cloned().chain(short).chain(psalm).chain(john).collect::<Vec<_>>());
         names.0.values_mut().for_each(|names| names.retain(|(words, _)| words.len() > 1 || words[0] != "song"));
         names
     }
@@ -1079,6 +1084,9 @@ mod tests {
         let books = [Book { number: 23, name: "Isaías".into() }, Book { number: 19, name: "Salmos".into() }];
         let found: Vec<_> = written("Isaias 53:5; Salmo 23", &BookNames::written(&books), &books).into_iter().map(|h| h.reference).collect();
         assert_eq!(found, [r(23, 53, Some(5), None), r(19, 23, None, None)]);
+        let books = [(18, "Jó"), (43, "João"), (62, "1 João")].map(|(number, name)| Book { number, name: name.into() });
+        let found: Vec<_> = written("Jo 3:16, Jó 1:1, 1 Jo 4:8", &BookNames::written(&books), &books).into_iter().map(|h| h.reference).collect();
+        assert_eq!(found, [r(43, 3, Some(16), None), r(18, 1, Some(1), None), r(62, 4, Some(8), None)]);
     }
 
     #[test]
