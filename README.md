@@ -142,9 +142,10 @@ Open the *Songs* tab with ⌘1.
 #### Write a song
 
 Press ⌘N or *+* for a new song. The editor's *Lyrics* tab holds the title, writers and lyrics;
-*Details* holds the rest. ⌘S saves. Anything that would close the editor with unsaved edits asks
-first: opening another song or passage, quitting, closing the window. A crash, a shutdown or
-*Quit* in the Dock doesn't ask, so save before you leave the computer.
+*Details* holds the rest. ⌘S saves; if the song is on screen, the corrected words show at once.
+Anything that would close the editor with unsaved edits asks first: opening another song or passage,
+quitting, closing the window. A crash, a shutdown or *Quit* in the Dock doesn't ask, so save before
+you leave the computer.
 
 ```
 [Verse 1]
@@ -335,8 +336,16 @@ default order and *Check service…* says so.
 - `]` and `[` load the next and previous item, counted from the last one you loaded from the
   service, even if you loaded a song from *Songs* in between.
 - *Next* on the last slide of an item loads the following item, so one more press shows it.
-  Nothing goes live on its own.
-- On an item's last slide, the *NEXT* preview already shows the following item's first slide.
+  Nothing goes live on its own. A song or slide you are editing stays open, with what you typed.
+- Pressed *Next* once too often, or opened something else by mistake? *Previous* goes back to the
+  item and slide on screen. The screen doesn't change.
+- A custom slide, passage, PDF or set of pictures loaded again opens at the slide it showed last,
+  or from the start if that was its last one. A song always starts at the top. Hiding the output
+  forgets this, so a rehearsal doesn't change where the service starts.
+- If the app closes while the output is open, the next launch that day says where you were, for
+  example "You were at item 3, slide 2." *Resume* there or in ⌘K opens that service and item with
+  the slide cued. Nothing shows until you press *Next*.
+- On an item's last slide, the *NEXT* preview already shows where the following item opens.
 - A passage keeps its own translation; the Bible tab keeps yours.
 
 What the list tells you:
@@ -347,9 +356,10 @@ What the list tells you:
 - A deleted song or a removed translation shows as unavailable. A restored song shows again.
 
 Editing during a service is safe. Saving never changes what the next press shows while a slide
-is on screen: an edited loaded item updates in place, and a new one is only selected. A
-countdown keeps running when you load it again; *Restart* (in the slide header) starts a *For*
-countdown over.
+is on screen. Corrected words of the song or custom slide on screen go up as soon as you save
+(with the output locked, when you unlock it), and the same slide stays up, even when you add or
+remove others. A new item is only selected, and another song isn't loaded. A countdown keeps
+running when you load it again; *Restart* (in the slide header) starts a *For* countdown over.
 
 #### Reorder, edit and remove
 
@@ -817,8 +827,8 @@ on stage. It uses the phone's web browser; there is nothing to install.
 - The phone can choose among the themes you already have, but it can't change how a theme looks,
   edit songs (a song's own theme included) or change any other setting. When you lock the output
   (⌘L) everything the audience would see greys out and does nothing, the theme pickers too;
-  timers and stage messages still work. If a
-  song or slide has unsaved edits, the computer asks about them first and the phone says so.
+  timers and stage messages still work. If a song or slide has unsaved edits, loading something
+  else makes the computer ask about them first, and the phone says so. *Next* never asks.
 - The phone must be on the same Wi-Fi as the computer. If it says *Can't reach the computer*,
   check that first.
 - *New PIN* in *Settings → Remote* signs every phone out; they then scan the new code or type the
@@ -844,6 +854,15 @@ the Bible tab's translation and the words heard around it.
 **Load one** with Enter (the selected row, else the newest), a double click, or *Load*. The
 passage loads with the verse cued; nothing reaches the screen until you press *Next*.
 
+**Verses without the book.** After a reference, "verse 30", "verses 8 to 10", "chapter 5 verse 3"
+and "the next verse" are listed in full, in the same book (in English). Before any reference is
+heard, they go on from the passage you have loaded.
+
+**Verses quoted without a reference.** When the preacher says about eight words of a verse ("for
+God so loved the world, that he…"), the verse is listed too, marked *Quoted*. It is found in the
+Bibles you have imported, so it needs the translation the preacher quotes, or one close to it. A
+passage read aloud stays one row. Now and then it can be the wrong verse: look before you load it.
+
 The same reference heard again within two minutes stays one row. *Clear queue* empties the list.
 
 #### Microphone, language and privacy
@@ -856,6 +875,11 @@ The same reference heard again within two minutes stays one row. *Clear queue* e
   installed under *System Settings → Keyboard → Dictation* that work offline (English variants
   on most Macs).
 - A language without an offline model is refused, never sent to a server.
+- Pick the microphone there too: *System default*, or one that is connected, such as a USB mixer.
+  It is used from the next start. If it isn't connected then, the app says so and uses the
+  system's default.
+- While listening, the bar at the top of the *Listen* tab shows how loud the microphone is. If it
+  stays empty while someone speaks, check the microphone.
 
 ### Captions
 
@@ -887,7 +911,7 @@ Open Settings with ⌘, or the gear. Changes show on the output straight away.
 | --- | --- |
 | *General* | Light or dark appearance, the interface language, lines per song slide, CCLI licence number. |
 | *Outputs* | Outputs and looks, the logo theme, the corner overlay's image, corner, size, margin and opacity. |
-| *Sermon Listener* | Its language, and how captions look. |
+| *Sermon Listener* | Its language and microphone, and how captions look. |
 | *Library* | The library's files and backups, the song usage report. |
 | *Remote* | Letting phones and screens connect ([Wireless stage display](#wireless-stage-display), [Phone remote](#phone-remote)), the PIN for phones, and the port. |
 | *Themes* | The theme editor. |
@@ -1047,7 +1071,7 @@ CCLI report.
 | Key | Action |
 | --- | --- |
 | → ↓ Space · PgDn | next slide; on the last slide of a service item, load the next item |
-| ← ↑ · PgUp | previous slide |
+| ← ↑ · PgUp | previous slide; before the loaded item has shown one, back to the item on screen |
 | Home / End | first / last slide |
 | Esc | clear the text, press again to bring it back; in a search box, first back to the slides |
 | ⇧Esc | clear all: text, background, message, overlay and captions (Black stays) |

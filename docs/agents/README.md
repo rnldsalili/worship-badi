@@ -70,7 +70,7 @@ One feature's detail across parsing, storage and UI; topics keep only its cross-
 | `src/db.rs` | [data.md](data.md) |
 | `src/output.rs`, `src/video.rs`, `src/video_windows.rs`, `src/video_linux.rs`, `src/video_frame.rs`, `src/operator/output_window.rs`, `tests/video.rs`, `examples/video_demo.rs` | [rendering.md](rendering.md) |
 | `src/outputs.rs`, `src/settings/outputs.rs` (and the outputs half of `output_window.rs`) | [outputs.md](../features/outputs.md) |
-| `src/operator/mod.rs`, `src/operator/shortcuts.rs`, `src/settings/mod.rs` | [ui.md](ui.md) |
+| `src/operator/{mod,place,shortcuts}.rs`, `src/settings/mod.rs` | [ui.md](ui.md) |
 | `src/{song,chords,find}.rs`, `src/operator/songs.rs` | [songs.md](../features/songs.md) |
 | `src/operator/arrangements.rs` | [songs.md](../features/songs.md#named-arrangements), [services.md](../features/services.md#song-items-own-choices) |
 | `src/bible.rs`, `src/operator/scripture.rs` | [bible.md](../features/bible.md) |
