@@ -1,6 +1,5 @@
 //! Service orders: the Service tab, running through a service, custom slides and countdowns.
 use super::*;
-use crate::bible::Reference;
 use crate::db::ServiceItem;
 use gpui_kit::component::Disableable;
 use gpui_kit::component::button::ButtonVariant;
@@ -92,7 +91,7 @@ pub(super) type Service = crate::db::ServiceRow;
 /// Editor for a custom slide or a countdown.
 pub(super) struct ItemEditor {
     /// Service item being edited; 0 = a new one.
-    id: i64,
+    pub(super) id: i64,
     original: Item,
     /// Custom slide title, or countdown label.
     title: Entity<InputState>,
@@ -220,6 +219,9 @@ impl Operator {
             items.iter().filter_map(|it| if let Item::Song { song_id, .. } = it.item { Some(song_id) } else { None }).collect();
         let songs = self.db.songs(&ids).inspect_err(|e| log::error!("{e:#}")).unwrap_or_default();
         self.service = items.into_iter().map(|it| self.entry(it, &songs)).collect();
+        for e in &self.service {
+            self.places.item_changed(e.id, &e.item);
+        }
         self.reset_service_rows();
         cx.notify();
     }
@@ -233,7 +235,7 @@ impl Operator {
     }
 
     /// Item `item` as the service list shows it, its song (if it has one) taken from `songs`.
-    fn entry(&self, ServiceItem { id, item, note, planned_minutes }: ServiceItem, songs: &HashMap<i64, Song>) -> Entry {
+    pub(super) fn entry(&self, ServiceItem { id, item, note, planned_minutes }: ServiceItem, songs: &HashMap<i64, Song>) -> Entry {
         let named = |s: &str, fallback: &str| if s.trim().is_empty() { fallback.to_string() } else { s.to_string() };
         let (mut arrangements, mut translated) = (vec![], false);
         let (label, detail, available) = match &item {
@@ -333,7 +335,7 @@ impl Operator {
 
     /// Back to the title. `commit` (Enter, leaving the field) saves the typed name, unless it is
     /// empty; Esc keeps the old one.
-    fn finish_rename(&mut self, commit: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn finish_rename(&mut self, commit: bool, window: &mut Window, cx: &mut Context<Self>) {
         if !std::mem::take(&mut self.renaming) {
             return;
         }
@@ -536,7 +538,9 @@ impl Operator {
     fn edit_note(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
         let Some(note) = self.service.iter().find(|e| e.id == id).map(|e| e.note.clone()) else { return };
         let labels = (tk!("Note"), tk!("e.g. Key of G, skip verse 2"), tk!("Save"));
-        self.ask_text(labels, note, move |this, note, window, cx| this.update_item(id, |it| it.note = note, window, cx), window, cx);
+        self.ask_text(labels, note, move |this, note, window, cx| {
+            this.update_item(id, |it| it.note = note, window, cx);
+        }, window, cx);
     }
 
     /// Header in the + menu: names it, then adds it after the selected item.
@@ -562,13 +566,23 @@ impl Operator {
         }, window, cx);
     }
 
-    /// Changes item `id` of the open service in place and saves the service.
-    pub(super) fn update_item(&mut self, id: i64, change: impl FnOnce(&mut ServiceItem), window: &mut Window, cx: &mut Context<Self>) {
+    /// Changes item `id` in place and saves it, also when another service than the one it is in is open. Some(false)
+    /// when no service holds it (any more), None when saving failed.
+    pub(super) fn update_item(&mut self, id: i64, change: impl FnOnce(&mut ServiceItem), window: &mut Window, cx: &mut Context<Self>) -> Option<bool> {
         let mut items = self.service_items();
-        if let Some(it) = items.iter_mut().find(|it| it.id == id) {
-            change(it);
-            self.save_service(items, window, cx);
-        }
+        let Some(it) = items.iter_mut().find(|it| it.id == id) else {
+            let mut changed = None;
+            let saved = self.db.change_item(id, |it| {
+                change(it);
+                changed = Some(it.item.clone());
+            });
+            if let Some(item) = &changed {
+                self.places.item_changed(id, item);
+            }
+            return self.report(saved, window, cx);
+        };
+        change(it);
+        self.save_service(items, window, cx).map(|_| true)
     }
 
     fn confirm_delete_service(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -628,22 +642,22 @@ impl Operator {
     }
 
     /// "Add to service" in the slide header: the loaded song, passage or media, which then counts
-    /// as loaded from the service. Also puts it back once it was taken out.
+    /// as loaded from the service. Also puts it back once it was taken out. An item of another service stays that
+    /// one's, with its place in it: the open service gets a copy.
     pub(super) fn add_loaded(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let item = match (&self.song, &self.chapter, &self.custom) {
-            // Taken out of the service and put back: with its choices.
-            (Some(song), ..) => self.song_item.clone().unwrap_or_else(|| Item::song(song.id, song.title.clone())),
-            (None, Some(ch), _) => passage_item(ch, &self.item_title),
-            (None, None, Some(media @ Item::Media { .. })) => media.clone(),
-            _ => return,
+        // Taken out of the service and put back: with its choices.
+        let Some(item) = self.loaded_as_item().filter(|it| !matches!(it, Item::Custom { .. } | Item::Countdown { .. })) else {
+            return;
         };
-        if let Some(id) = self.add_to_service(item, window, cx) {
+        let elsewhere = self.loaded_item.is_some_and(|id| self.report(self.db.holds_item(id), window, cx) != Some(false));
+        if let Some(id) = self.add_to_service(item, window, cx).filter(|_| !elsewhere) {
             self.loaded_item = Some(id);
             self.service_resume = Some(id);
             // A live slide belongs to the loaded item.
             if self.live_ix.is_some() {
                 self.live_item = Some(id);
             }
+            self.recent_changed();
         }
     }
 
@@ -778,17 +792,24 @@ impl Operator {
     /// `load_entry` for Next at an item's end: an open editor stays open over it with what was typed. A press in the
     /// middle of a song must neither stop at a question nor throw edits away.
     pub(super) fn load_behind_editor(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(entry) = self.service.get(ix).cloned() else { return };
-        self.load_item(&entry, window, cx);
+        if let Some(entry) = self.service.get(ix).cloned() {
+            self.load_listed(&entry, window, cx);
+        }
+    }
+
+    /// Loads `entry`, an item of any service or (id 0) of none; one in the open service is the resume point from now on.
+    pub(super) fn load_listed(&mut self, entry: &Entry, window: &mut Window, cx: &mut Context<Self>) {
+        self.load_item(entry, window, cx);
+        self.loaded_item = Some(entry.id).filter(|&id| id != 0);
+        cx.notify();
+        let Some(ix) = self.ix_of(Some(entry.id)) else { return };
         // Loading it again (or after Songs) keeps when it was first loaded.
         if self.loaded_at.is_none_or(|l| l.0 != entry.id) {
             self.loaded_at = Some((entry.id, Instant::now(), local_secs_of_day()));
         }
-        self.loaded_item = Some(entry.id);
         self.service_sel = Some(entry.id);
         self.service_resume = Some(entry.id);
         self.service_reveal = Some(ix);
-        cx.notify();
     }
 
     fn load_item(&mut self, entry: &Entry, window: &mut Window, cx: &mut Context<Self>) {
@@ -802,11 +823,11 @@ impl Operator {
                 }
                 None => false,
             },
-            &Item::Passage { bible_id, book, chapter, verse_start, verse_end, second_bible_id, .. } if entry.available => {
+            &Item::Passage { bible_id, second_bible_id, .. } if entry.available => match entry.item.reference() {
                 // In its own translations; the Bible tab keeps the ones picked there.
-                let r = Reference { book, chapter, verse_start, verse_end };
-                self.load_passage(bible_id, second_bible_id, &r, window, cx)
-            }
+                Some(r) => self.load_passage(bible_id, second_bible_id, &r, window, cx),
+                None => false,
+            },
             Item::Custom { .. } | Item::Countdown { .. } | Item::Media { .. } if entry.available => {
                 self.load(Loaded { custom: Some(entry.item.clone()), ..Loaded::default() }, cx);
                 true
@@ -898,22 +919,11 @@ impl Operator {
             Item::Song { song_id, .. } => {
                 (songs::built(&entry.item.present(self.db.song(*song_id).ok().flatten()?), prefs), 0)
             }
-            &Item::Passage { bible_id, book, chapter, verse_start, verse_end, second_bible_id, .. } if entry.available => {
-                let verses = self.db.verses(bible_id, book, chapter).ok()?;
-                // Book names as loading it would show them: from its own translation.
-                let books = self.db.books(bible_id).ok()?;
-                let name = books.iter().find(|b| b.number == book).map_or("", |b| &b.name);
-                let merged = scripture::merged_range(&verses, verse_start, verse_end);
-                let place = format!("{name} {chapter}");
-                // Its second translation as loading it would show it: none when no longer installed.
-                let second = second_bible_id
-                    .filter(|&id| id != bible_id && self.bibles.iter().any(|b| b.0 == id))
-                    .and_then(|id| Some((self.db.verses(id, book, chapter).ok()?, self.bible_name(id))));
-                let version = scripture::versions(self.bible_name(bible_id), second.as_ref().map(|s| s.1));
-                let second = second.as_ref().map(|s| s.0.as_slice());
-                let slides = scripture::chapter_slides(&verses, merged.clone(), &place, &version, second);
-                let first = merged.as_ref().and_then(|m| scripture::slide_with_verse(&slides, m.start)).unwrap_or(0);
-                let ix = self.reopens_at(entry.id, first, last_slide(&slides, merged.as_ref()));
+            &Item::Passage { bible_id, second_bible_id, .. } if entry.available => {
+                let ch = self.read_passage(bible_id, second_bible_id, &entry.item.reference()?).ok()?.ok()?;
+                let (slides, _) = self.passage_slides(&ch);
+                let first = ch.merged.as_ref().and_then(|m| scripture::slide_with_verse(&slides, m.start)).unwrap_or(0);
+                let ix = self.reopens_at(entry.id, first, last_slide(&slides, ch.merged.as_ref()));
                 let theme = theme::pick(&prefs.themes, &[prefs.bible_theme]);
                 (Built { slides, group: Arc::default(), footer: "".into(), theme }, ix)
             }
@@ -1004,10 +1014,17 @@ impl Operator {
         self.countdowns.remove(&id);
         // Also with the time it had before a new length was saved.
         if self.live_item == Some(id) && self.live.read(cx).countdown.is_some() {
-            self.show(self.live_ix.unwrap_or(0), cx);
-        } else {
-            cx.notify();
+            return self.show(self.live_ix.unwrap_or(0), cx);
         }
+        // The logo covers it: it runs from now, and is what comes back.
+        if self.live_item == Some(id) && self.logo_countdown().is_some() {
+            self.start_countdown();
+            let end = self.countdown();
+            if let Some(under) = self.logo_countdown() {
+                *under = end;
+            }
+        }
+        cx.notify();
     }
 
     /// Rewrites the countdown's digits on the output each second until 0:00, or until something
@@ -1148,15 +1165,14 @@ impl Operator {
             return;
         }
         let (edited, item, original, note) = (ed.id, ed.value(cx), ed.original.clone(), ed.note(cx));
-        // A new item, or one taken out of the open service, is added.
-        let saved = if self.ix_of(Some(edited)).is_none() {
-            self.add_item(ServiceItem { note, ..ServiceItem::new(item.clone()) }, window, cx)
-        } else {
-            let mut items = self.service_items();
-            items.iter_mut().filter(|it| it.id == edited).for_each(|it| (it.item, it.note) = (item.clone(), note.clone()));
-            self.save_service(items, window, cx).map(|_| edited)
+        let saved = self.update_item(edited, |it| (it.item, it.note) = (item.clone(), note.clone()), window, cx);
+        let id = match saved {
+            Some(true) => Some(edited),
+            // A new item, or one taken out of its service, is added to the open one.
+            Some(false) => self.add_item(ServiceItem { note, ..ServiceItem::new(item.clone()) }, window, cx),
+            None => None,
         };
-        let Some(id) = saved else { return };
+        let Some(id) = id else { return };
         self.item_editor = None;
         // Added back with a new id (Undo may still bring the one taken out): it is the loaded item or the one on screen
         // if that one was.
@@ -1169,15 +1185,13 @@ impl Operator {
                 on_air.resume = Some(id);
             }
         }
+        self.places.recent_added_back(edited, id);
         if let Some(end) = self.countdowns.get(&edited).copied() {
             self.countdowns.insert(id, end);
         }
         // Slides added or removed before the one it opens at.
-        if let Some(ix) = self.places.shown.remove(&id)
-            && let Some(ix) = place::same_place(&item_slides(&original), &item_slides(&item), ix)
-        {
-            self.places.shown.insert(id, ix);
-        }
+        let (was, now) = (item_slides(&original), item_slides(&item));
+        self.places.slides_moved(id, |ix| place::same_place(&was, &now, ix));
         let length = |item: &Item| match item {
             Item::Countdown { minutes, until, .. } => Some((*minutes, *until)),
             _ => None,
@@ -1207,9 +1221,8 @@ impl Operator {
             if self.live_item == Some(id) && matches!(item, Item::Custom { .. }) {
                 self.restyle(cx);
             }
-            self.service_sel = Some(id);
             if let Some(ix) = ix {
-                self.service_reveal = Some(ix);
+                (self.service_sel, self.service_reveal) = (Some(id), Some(ix));
             }
         } else if let Some(ix) = ix {
             self.load_entry(ix, window, cx);
@@ -2144,7 +2157,7 @@ fn iso_date(days: i64) -> String {
 }
 
 /// Days after 1970-01-01 of a `yyyy-mm-dd` date (Hinnant's `days_from_civil`); None if it isn't one.
-fn iso_days(date: &str) -> Option<i64> {
+pub(super) fn iso_days(date: &str) -> Option<i64> {
     let mut parts = date.splitn(3, '-').map(|p| p.parse::<i64>().ok());
     let (year, month, day) = (parts.next()??, parts.next()??, parts.next()??);
     if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
@@ -2187,17 +2200,17 @@ pub(super) fn item_theme(item: &Item) -> Option<i64> {
 }
 
 /// The loaded passage as a service item: its merged verses, else the whole chapter.
-fn passage_item(ch: &scripture::Chapter, place: &str) -> Item {
-    let range = ch.shown();
-    let label = range.map_or_else(|| place.to_string(), |(first, last)| format!("{place}:{}", crate::bible::numbers(first, last)));
+pub(super) fn passage_item(ch: &scripture::Chapter) -> Item {
+    let r = ch.reference.clone();
     Item::Passage {
         bible_id: ch.bible,
-        book: ch.book,
-        chapter: ch.chapter,
-        verse_start: range.map(|r| r.0),
-        verse_end: range.map(|r| r.1),
-        label,
+        book: r.book,
+        chapter: r.chapter,
+        verse_start: r.verse_start,
+        verse_end: r.verse_end.or(r.verse_start),
+        label: crate::bible::reference_label(&ch.book_name, &r),
         second_bible_id: ch.second.as_ref().map(|s| s.0),
+        more: r.more,
     }
 }
 
@@ -2284,7 +2297,7 @@ fn today_label() -> String {
 }
 
 /// `name`, or `name (2)`, `name (3)`… if a service is already called that.
-pub(super) fn unique_name(name: &str, services: &[Service]) -> String {
+pub(crate) fn unique_name(name: &str, services: &[Service]) -> String {
     let taken = |n: &str| services.iter().any(|s| s.1 == n);
     if !taken(name) {
         return name.to_string();

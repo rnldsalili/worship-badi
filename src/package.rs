@@ -57,6 +57,10 @@ struct Content {
     passages: Vec<Passage>,
     /// The media-bin files the media items show.
     media: Vec<PackedMedia>,
+    /// An item has something 0.1.0 to 0.1.2 would leave out without a word (a passage's `more`): they warn of a field
+    /// here that they don't know, never of an item's.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    newer_items: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -90,7 +94,7 @@ struct Passage {
     /// The second translation's name (`second_bible_id`), matched the same way; added later.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     second: Option<String>,
-    /// (verse number, text) of each verse in its range.
+    /// (verse number, text) of each verse in its range or ranges.
     verses: Vec<(u32, String)>,
 }
 
@@ -176,12 +180,11 @@ pub fn pack(db: &Db, id: i64) -> Result<Packed> {
                 value
             }
         };
-        if let &Item::Passage { bible_id, book, chapter, verse_start, verse_end, second_bible_id, .. } = &it.item
+        content.newer_items |= matches!(&it.item, Item::Passage { more, .. } if !more.is_empty());
+        if let (&Item::Passage { bible_id, second_bible_id, .. }, Some(r)) = (&it.item, it.item.reference())
             && let Some((_, translation)) = bibles.iter().find(|b| b.0 == bible_id)
         {
-            // No start = the whole chapter; no end = one verse.
-            let (first, last) = (verse_start.unwrap_or(0), verse_end.or(verse_start).unwrap_or(u32::MAX));
-            let verses = db.verses(bible_id, book, chapter)?.into_iter().filter(|v| v.last >= first && v.verse <= last);
+            let verses = db.chapters(bible_id, &r)?.into_iter().filter(|v| r.contains(v));
             let verses = verses.map(|v| (v.verse, v.text)).collect();
             let second = second_bible_id.and_then(|id| bibles.iter().find(|b| b.0 == id)).map(|b| b.1.clone());
             let (item, translation) = (content.items.len(), translation.clone());
@@ -280,6 +283,11 @@ impl Package {
     pub fn name(&self) -> &str {
         &self.content.name
     }
+
+    /// The songs in it that can be read, with their ids in the exporting library.
+    pub fn songs(&self) -> impl Iterator<Item = Song> {
+        self.content.songs.iter().filter_map(|raw| Song::deserialize(raw).ok())
+    }
 }
 
 /// Unpacks the package at `path` and reads its manifest and service.
@@ -296,7 +304,7 @@ pub fn read(path: &Path) -> Result<Package> {
     let newer = manifest.format > FORMAT
         || unknown_fields(&manifest_json, &manifest)
         // Its keys from an empty one: the whole service serialized again was a third copy of it.
-        || unknown_fields(&content_json, &Content { start: Some(0), ..Content::default() });
+        || unknown_fields(&content_json, &Content { start: Some(0), newer_items: true, ..Content::default() });
     Ok(Package { tmp, content, newer })
 }
 
@@ -486,11 +494,17 @@ pub fn import_prepared(db: &Db, package: &Package, mut prepared: Prepared, name:
     if Here::of(db)? != prepared.here {
         return Ok(None);
     }
-    let imported = db.in_transaction(|| import_into(db, package, &prepared, name));
+    let imported = db.in_transaction(|| import_into(db, package, &prepared, name, db.song_keys()?));
     if imported.is_ok() {
         prepared.copied.clear();
     }
     imported.map(Some)
+}
+
+/// Adds `package`, which brings no files, as a service called `name` inside the caller's transaction. `songs`: the song
+/// here for each `song_key`, as `Db::song_keys` gives them.
+pub fn import_plain(db: &Db, package: &Package, name: &str, songs: HashMap<(String, String), i64>) -> Result<(i64, Summary)> {
+    import_into(db, package, &prepare(package, Here::of(db)?)?, name, songs)
 }
 
 /// The ids here for packed ones: an existing theme or media file (`import_prepared` checked the
@@ -500,14 +514,19 @@ fn saved_ids<T>(planned: &HashMap<i64, i64>, new: &[T], save: impl FnMut(&T) -> 
     Ok(planned.iter().map(|(&packed, &id)| (packed, usize::try_from(-id - 1).map_or(id, |ix| saved[ix]))).collect())
 }
 
-fn import_into(db: &Db, package: &Package, prepared: &Prepared, name: &str) -> Result<(i64, Summary)> {
+fn import_into(
+    db: &Db,
+    package: &Package,
+    prepared: &Prepared,
+    name: &str,
+    mut keys: HashMap<(String, String), i64>,
+) -> Result<(i64, Summary)> {
     let Package { content, .. } = package;
     let mut summary = Summary { missing_translations: vec![], ..prepared.summary };
     let themes = saved_ids(&prepared.themes, &prepared.new_themes, |t| db.save_theme(t))?;
     let media = saved_ids(&prepared.media, &prepared.new_media, |m| db.add_media(m))?;
 
     // Songs: the import's duplicate rule picks one already here, else the song is added.
-    let mut keys: HashMap<(String, String), i64> = db.song_keys()?;
     let mut songs = HashMap::new();
     for raw in &content.songs {
         let song = match Song::deserialize(raw) {
@@ -776,7 +795,7 @@ mod tests {
 
     fn passage(bible_id: i64, verse_start: Option<u32>, verse_end: Option<u32>, label: &str) -> ServiceItem {
         let label = label.into();
-        ServiceItem::new(Item::Passage { bible_id, book: 43, chapter: 3, verse_start, verse_end, label, second_bible_id: None })
+        ServiceItem::new(Item::Passage { bible_id, book: 43, chapter: 3, verse_start, verse_end, label, second_bible_id: None, more: vec![] })
     }
 
     fn song(title: &str, lyrics: &str) -> Song {
@@ -966,6 +985,38 @@ mod tests {
             *second_bible_id = Some(bible);
         }
         it
+    }
+
+    #[test]
+    fn a_passage_in_parts_travels_whole() {
+        let a = Db::open_in_memory().unwrap();
+        let kjv = a.import_bible(&bible("KJV")).unwrap();
+        let service = a.create_service("Sunday").unwrap();
+        let mut list = passage(kjv, Some(15), Some(15), "John 3:15, 17");
+        if let Item::Passage { more, .. } = &mut list.item {
+            *more = vec![(3, 17, 17)];
+        }
+        a.save_service_items(service, &[list.clone()]).unwrap();
+        let package = round_trip(&a, service);
+        assert_eq!(package.content.passages[0].verses.iter().map(|v| v.0).collect::<Vec<_>>(), [15, 17]);
+        // Said at the top, where older versions look for what they don't know, and only then.
+        assert!(package.content.newer_items && !package.newer);
+        assert_eq!(serde_json::to_value(Content::default()).unwrap().get("newer_items"), None);
+
+        let b = Db::open_in_memory().unwrap();
+        b.import_bible(&bible("ADB")).unwrap();
+        let b_kjv = b.import_bible(&bible("KJV")).unwrap();
+        let (id, summary) = import(&b, &package, "Sunday").unwrap();
+        if let Item::Passage { bible_id, .. } = &mut list.item {
+            *bible_id = b_kjv;
+        }
+        assert_eq!((&b.service_items(id).unwrap()[0].item, summary.newer), (&list.item, false));
+
+        // Without its Bible: the verses of both parts, named by the whole list.
+        let c = Db::open_in_memory().unwrap();
+        let (id, _) = import(&c, &package, "Sunday").unwrap();
+        let Item::Custom { title, text, .. } = &c.service_items(id).unwrap()[0].item else { panic!("not a custom slide") };
+        assert_eq!((title.as_str(), text.as_str()), ("John 3:15, 17 (KJV)", "15 Whoever believes (KJV)\n\n17 Not to condemn (KJV)"));
     }
 
     #[test]

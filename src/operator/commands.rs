@@ -125,6 +125,14 @@ impl Operator {
         }
     }
 
+    /// The QA channel's `header/<add or restart>`: that button of the slide header.
+    pub fn qa_header(&mut self, restart: bool, window: &mut Window, cx: &mut Context<Self>) {
+        match restart {
+            true => self.restart_countdown(cx),
+            false => self.add_loaded(window, cx),
+        }
+    }
+
     /// The QA channel's `service/<name>`: that service in the services menu.
     pub fn qa_service(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(id) = self.services.iter().find(|s| s.1 == name).map(|s| s.0) {
@@ -250,6 +258,7 @@ impl Operator {
         (state.songs, state.bibles) = (self.songs.len(), self.bibles.len());
         state.songs_close = self.song_list.close && !self.songs.is_empty();
         state.bible = self.bibles.get(self.bible_ix).map(|b| b.1.clone()).unwrap_or_default();
+        state.bible_hint = self.reference_hint.to_string();
         state.bible_copyright = self.bible_copyright.to_string();
         (state.cleared, state.locked, state.practice) = (self.cleared, self.output_locked, self.practice.is_some());
         state.logo = matches!(self.over, Some(controls::Override::Logo(_)));
@@ -270,6 +279,7 @@ impl Operator {
         state.message = layers.message.as_ref().map(|m| m.text.to_string());
         (state.overlay, state.hide_background, state.captions) =
             (layers.overlay.is_some(), layers.hide_background, layers.captions.is_some());
+        state.check.clone_from(&self.qa_check);
         state.heard = self.qa_heard();
         self.qa_media(state, cx);
         Self::qa_remote(state, cx);

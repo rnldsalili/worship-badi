@@ -1,6 +1,7 @@
 //! Where the operator is: loading an item, the way back to the one on air, and where each item and the service
 //! stopped.
 use super::*;
+use crate::db::ServiceItem;
 
 actions!(operator, [Resume]);
 
@@ -9,6 +10,9 @@ const SAVE_AFTER: Duration = Duration::from_secs(1);
 
 /// The offer to resume, so *Resume* from the palette takes it down too.
 struct ResumeOffer;
+
+/// What `Places.recent` keeps at most.
+const MAX_RECENT: usize = 12;
 
 /// What fills the slide pane: one of a song, a chapter, or a service or media item.
 #[derive(Default)]
@@ -37,17 +41,110 @@ pub(super) struct Places {
     saving: bool,
     /// Where the app stopped before this launch, until *Resume* goes there.
     pub offer: Option<Stopped>,
+    /// What was on screen, newest first. The first one is what is on screen, but for a song deleted since.
+    recent: Vec<Recent>,
+}
+
+/// Something that was on screen, to go back to (`Operator::go_back_to`).
+#[derive(Clone)]
+pub(super) struct Recent {
+    /// As a service item. One of a service is kept up with it (`item_changed`), but for a passage, which may have grown
+    /// on screen.
+    item: Item,
+    /// The service item it was.
+    entry: Option<i64>,
+    /// The slide it was left at; not kept up while it is on screen.
+    slide: usize,
+}
+
+impl Recent {
+    /// The same service item, or the same thing from the library.
+    fn same(&self, other: &Recent) -> bool {
+        self.entry == other.entry && (self.entry.is_some() || self.item == other.item)
+    }
 }
 
 impl Places {
+    /// `recent` is the newest, listed once.
+    fn put_first(&mut self, recent: Recent) {
+        self.recent.retain(|r| !r.same(&recent));
+        self.recent.insert(0, recent);
+        self.recent.truncate(MAX_RECENT);
+    }
+
+    /// Bible `id` was removed: its passages go, and those with it as second translation go on in one language. True when
+    /// the one on air does.
+    pub fn bible_removed(&mut self, id: i64) -> bool {
+        let mut on_air_changed = false;
+        self.on_air.take_if(|on_air| {
+            let Some(ch) = &mut on_air.item.chapter else { return false };
+            on_air_changed = ch.second.take_if(|s| s.0 == id).is_some();
+            ch.bible == id
+        });
+        self.recent.retain_mut(|r| {
+            let Item::Passage { bible_id, second_bible_id, .. } = &mut r.item else { return true };
+            second_bible_id.take_if(|second| *second == id);
+            *bible_id != id
+        });
+        on_air_changed
+    }
+
+    /// Media file `id` was deleted: an id can come back as another file's. An item left with no file is passed over, but
+    /// stays: the first is what is on screen.
+    pub fn media_deleted(&mut self, id: i64) {
+        for r in &mut self.recent {
+            if let Item::Media { ids, .. } = &mut r.item {
+                ids.retain(|&other| other != id);
+            }
+        }
+    }
+
+    /// Service item `id` is `item` now: gone back to, it has its corrected words and choices.
+    pub fn item_changed(&mut self, id: i64, item: &Item) {
+        if !matches!(item, Item::Passage { .. }) {
+            self.recent.iter_mut().filter(|r| r.entry == Some(id)).for_each(|r| r.item = item.clone());
+        }
+    }
+
+    /// Songs were merged into others (`MergedSongs`).
+    pub fn songs_merged(&mut self, merged: &HashMap<i64, i64>) {
+        // Read again when Previous goes back to it.
+        if let Some(song) = self.on_air.as_mut().and_then(|on_air| on_air.item.song.as_mut())
+            && let Some(&id) = merged.get(&song.id)
+        {
+            song.id = id;
+        }
+        for mut recent in std::mem::take(&mut self.recent).into_iter().rev() {
+            if let Item::Song { song_id, .. } = &mut recent.item {
+                *song_id = merged.get(song_id).copied().unwrap_or(*song_id);
+            }
+            self.put_first(recent);
+        }
+    }
+
+    /// Service item `was`, taken out while it was edited, was added back as `id`.
+    pub fn recent_added_back(&mut self, was: i64, id: i64) {
+        self.recent.iter_mut().filter(|r| r.entry == Some(was)).for_each(|r| r.entry = Some(id));
+    }
+
+    /// The slides of service item `id` were edited: `to` is where each went.
+    pub fn slides_moved(&mut self, id: i64, to: impl Fn(usize) -> Option<usize>) {
+        if let Some(ix) = self.shown.remove(&id).and_then(&to) {
+            self.shown.insert(id, ix);
+        }
+        for r in self.recent.iter_mut().filter(|r| r.entry == Some(id)) {
+            r.slide = to(r.slide).unwrap_or(r.slide);
+        }
+    }
+
     /// A slide of the loaded item is on screen: what was on air before it no longer is.
     pub fn shown_another(&mut self) {
         (self.on_air, self.deleted) = (None, None);
     }
 
-    /// Practice ended: only the slide that really was on screen last is kept, which practice never changes.
+    /// Practice ended: only what really was on screen is kept, which practice never changes.
     pub fn leave_practice(&mut self) {
-        *self = Self { stopped: self.stopped, ..Self::default() };
+        *self = Self { stopped: self.stopped, recent: std::mem::take(&mut self.recent), ..Self::default() };
     }
 }
 
@@ -330,6 +427,117 @@ impl Operator {
         }
     }
 
+    // ---- recent ------------------------------------------------------------------------
+
+    /// What is loaded, as a service item: one from the service with its choices.
+    pub(super) fn loaded_as_item(&self) -> Option<Item> {
+        match (&self.song, &self.chapter, &self.custom) {
+            (Some(song), ..) => Some(self.song_item.clone().unwrap_or_else(|| Item::song(song.id, song.title.clone()))),
+            (None, Some(ch), _) => Some(service::passage_item(ch)),
+            (None, None, custom) => custom.clone(),
+        }
+    }
+
+    /// What is on screen makes way: it is gone back to at the slide it is on now.
+    pub(super) fn leave_recent(&mut self) {
+        let behind = self.places.on_air.as_ref().or(self.places.deleted.as_ref()).map(|on_air| on_air.ix);
+        if let Some((slide, first)) = self.live_ix.or(behind).zip(self.places.recent.first_mut()) {
+            first.slide = slide;
+        }
+    }
+
+    /// The first slide since loading goes up: the loaded item is the newest of `recent`. Only then, never at every
+    /// slide, and not in practice.
+    pub(super) fn note_recent(&mut self) {
+        if self.practice.is_some() {
+            return;
+        }
+        self.leave_recent();
+        self.put_loaded_first();
+    }
+
+    fn put_loaded_first(&mut self) {
+        if let Some(item) = self.loaded_as_item() {
+            self.places.put_first(Recent { item, entry: self.loaded_item, slide: 0 });
+        }
+    }
+
+    /// The loaded item changed into another one while on screen: a passage grew or has another second translation, or
+    /// what was loaded was added to the service.
+    pub(super) fn recent_changed(&mut self) {
+        if self.live_ix.is_some() && self.practice.is_none() && !self.places.recent.is_empty() {
+            self.places.recent.remove(0);
+            self.put_loaded_first();
+        }
+    }
+
+    /// What was on screen before, newest first: not what is there now from the loaded item. In practice, all that was
+    /// before it but what is still there.
+    fn recent(&self) -> &[Recent] {
+        let recent = &self.places.recent;
+        let loaded = || Some(Recent { item: self.loaded_as_item()?, entry: self.loaded_item, slide: 0 });
+        let now = self.live_ix.is_some()
+            && (self.practice.is_none() || recent.first().zip(loaded()).is_some_and(|(first, loaded)| first.same(&loaded)));
+        &recent[usize::from(now).min(recent.len())..]
+    }
+
+    /// `recent` as the service list would show it. None when it can't be loaded any more: its song was deleted.
+    fn recent_entry(&self, recent: &Recent) -> Option<service::Entry> {
+        let item = recent.item.clone();
+        let songs = match item {
+            Item::Song { song_id, .. } => self.db.songs(&[song_id]).inspect_err(|e| log::error!("{e:#}")).unwrap_or_default(),
+            _ => HashMap::new(),
+        };
+        let id = recent.entry.unwrap_or(0);
+        let entry = self.entry(ServiceItem { id, ..ServiceItem::new(item) }, &songs);
+        entry.available.then_some(entry)
+    }
+
+    /// What the palette lists as *Recent*.
+    pub(super) fn recent_entries(&self) -> Vec<(Recent, service::Entry)> {
+        self.recent().iter().filter_map(|r| Some((r.clone(), self.recent_entry(r)?))).collect()
+    }
+
+    /// The passages among `recent`, with their translations' names, for the Bible tab's menu.
+    pub(super) fn recent_passages(&self) -> Vec<(Recent, String)> {
+        let named = |r: &Recent| match &r.item {
+            Item::Passage { label, bible_id, .. } => Some((r.clone(), format!("{label} · {}", self.bible_name(*bible_id)))),
+            _ => None,
+        };
+        self.recent().iter().filter_map(named).collect()
+    }
+
+    /// `r`: back to what was on screen before. The item on air, before the loaded one has shown anything, as Previous.
+    pub(super) fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.places.on_air.is_some() {
+            return self.unless_unsaved(window, cx, |this, _, cx| {
+                this.editor = None;
+                this.back_on_air(cx);
+            });
+        }
+        if let Some(recent) = self.recent().iter().find(|r| self.recent_entry(r).is_some()).cloned() {
+            self.go_back_to(recent, window, cx);
+        }
+    }
+
+    /// Loads `recent` with the slide it was left at cued; what is still on air is loaded at its slide, as Previous does
+    /// (`back_on_air`). Never changes the output. Only a service item becomes the resume point.
+    pub(super) fn go_back_to(&mut self, recent: Recent, window: &mut Window, cx: &mut Context<Self>) {
+        self.unless_unsaved(window, cx, move |this, window, cx| {
+            this.editor = None;
+            window.focus(&this.focus, cx);
+            let on_air = this.places.on_air.is_some() && this.practice.is_none();
+            if on_air && this.places.recent.first().is_some_and(|r| r.same(&recent)) {
+                return this.back_on_air(cx);
+            }
+            let Some(entry) = this.recent_entry(&recent) else { return };
+            this.load_listed(&entry, window, cx);
+            // It may have fewer slides by now.
+            this.cue = this.slides.len().checked_sub(1).map(|last| recent.slide.min(last));
+            this.scroll_target = this.cue;
+        });
+    }
+
     /// Whether a slide went up and nothing was unloaded since: of the loaded item, or of the one on air behind it.
     pub(super) fn on_screen(&self) -> bool {
         self.live_ix.is_some() || self.places.on_air.is_some()
@@ -385,7 +593,7 @@ fn section_runs(slides: &[SlideItem]) -> Vec<Range<usize>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{SlideItem, same_place};
+    use super::{HashMap, Item, MAX_RECENT, Places, Recent, SlideItem, same_place};
 
     /// "Label: words" per slide.
     fn slides(list: &[&str]) -> Vec<SlideItem> {
@@ -405,6 +613,63 @@ mod tests {
     /// The words slide `ix` of `old` is on in `new`.
     fn after(old: &[&str], new: &[&str], ix: usize) -> Option<usize> {
         same_place(&slides(old), &slides(new), ix)
+    }
+
+    fn song(id: i64, entry: Option<i64>) -> Recent {
+        Recent { item: Item::song(id, String::new()), entry, slide: 1 }
+    }
+
+    fn passage(bible_id: i64, second_bible_id: Option<i64>) -> Recent {
+        let (label, more) = ("John 3:16".to_string(), vec![]);
+        let item = Item::Passage { bible_id, book: 43, chapter: 3, verse_start: Some(16), verse_end: Some(16), label, second_bible_id, more };
+        Recent { item, entry: None, slide: 0 }
+    }
+
+    fn places(recent: Vec<Recent>) -> Places {
+        Places { recent, ..Places::default() }
+    }
+
+    /// Song ids and service item ids, newest first.
+    fn songs(places: &Places) -> Vec<(i64, Option<i64>)> {
+        let id = |r: &Recent| match r.item {
+            Item::Song { song_id, .. } => song_id,
+            _ => 0,
+        };
+        places.recent.iter().map(|r| (id(r), r.entry)).collect()
+    }
+
+    #[test]
+    fn recent_lists_each_thing_once_newest_first() {
+        let mut p = places(vec![]);
+        for r in [song(1, None), song(2, None), song(1, Some(7)), song(1, None)] {
+            p.put_first(r);
+        }
+        // The song from the library and its service item are two places.
+        assert_eq!(songs(&p), [(1, None), (1, Some(7)), (2, None)]);
+        for id in 10..40 {
+            p.put_first(song(id, None));
+        }
+        assert_eq!((p.recent.len(), songs(&p)[0]), (MAX_RECENT, (39, None)));
+    }
+
+    #[test]
+    fn recent_follows_what_is_deleted_merged_or_moved() {
+        let mut p = places(vec![passage(1, Some(2)), passage(2, None), song(5, None)]);
+        p.bible_removed(2);
+        assert_eq!(p.recent.len(), 2);
+        assert!(matches!(p.recent[0].item, Item::Passage { bible_id: 1, second_bible_id: None, .. }));
+
+        let mut p = places(vec![song(1, None), song(2, None), song(3, None)]);
+        p.songs_merged(&HashMap::from([(1, 2)]));
+        assert_eq!(songs(&p), [(2, None), (3, None)]);
+
+        let mut p = places(vec![song(1, Some(7)), song(1, Some(8))]);
+        p.recent_added_back(7, 9);
+        assert_eq!(songs(&p), [(1, Some(9)), (1, Some(8))]);
+
+        p.slides_moved(8, |ix| Some(ix + 2));
+        p.slides_moved(9, |_| None);
+        assert_eq!([p.recent[0].slide, p.recent[1].slide], [1, 3]);
     }
 
     #[test]

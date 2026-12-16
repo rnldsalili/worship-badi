@@ -71,7 +71,7 @@ One feature's detail across parsing, storage and UI; topics keep only its cross-
 | `src/output.rs`, `src/video.rs`, `src/video_windows.rs`, `src/video_linux.rs`, `src/video_frame.rs`, `src/operator/output_window.rs`, `tests/video.rs`, `examples/video_demo.rs` | [rendering.md](rendering.md) |
 | `src/outputs.rs`, `src/settings/outputs.rs` (and the outputs half of `output_window.rs`) | [outputs.md](../features/outputs.md) |
 | `src/operator/{mod,place,shortcuts}.rs`, `src/settings/mod.rs` | [ui.md](ui.md) |
-| `src/{song,chords,find}.rs`, `src/operator/songs.rs` | [songs.md](../features/songs.md) |
+| `src/{song,chords,find}.rs`, `src/operator/songs.rs`, `src/settings/usage.rs` | [songs.md](../features/songs.md) |
 | `src/operator/arrangements.rs` | [songs.md](../features/songs.md#named-arrangements), [services.md](../features/services.md#song-items-own-choices) |
 | `src/bible.rs`, `src/operator/scripture.rs` | [bible.md](../features/bible.md) |
 | `src/theme.rs`, `src/settings/themes.rs` | [themes.md](../features/themes.md) |
@@ -81,7 +81,7 @@ One feature's detail across parsing, storage and UI; topics keep only its cross-
 | `src/operator/palette.rs`, `src/operator/commands.rs`, `src/command_url.rs` | [operator-access.md](../features/operator-access.md) |
 | `src/operator/{controls,output_layers,practice}.rs`, `src/layers.rs`, `src/settings/overlay.rs` | [live-controls.md](../features/live-controls.md) |
 | `src/operator/print/` | [print.md](../features/print.md) |
-| `src/package.rs`, `src/inbox.rs`, `src/operator/packages.rs` | [packages.md](../features/packages.md) |
+| `src/{package,inbox,samples}.rs`, `src/operator/{packages,samples}.rs` | [packages.md](../features/packages.md) |
 | `src/listener.rs`, `src/operator/listener.rs`, `src/settings/captions.rs` | [listener.md](../features/listener.md) |
 | `src/media.rs`, `src/operator/media.rs` | [media.md](../features/media.md) |
 | `src/songfile.rs`, `src/songimport/`, `src/settings/library.rs`, `src/duplicates.rs`, `src/settings/duplicates.rs` | [library-files.md](../features/library-files.md) |
@@ -91,7 +91,7 @@ One feature's detail across parsing, storage and UI; topics keep only its cross-
 | `src/qa.rs`, `src/perf.rs`, `.agents/skills/quality/` | [quality skill](../../.agents/skills/quality/SKILL.md) |
 | `scripts/`, `assets/icon/`, `assets/linux/`, `assets/logo/`, `.github/workflows/release.yml` | [release.md](../release.md) |
 | `site/`, `PRODUCT.md`, `DESIGN.md`, `.impeccable/` | [development.md](development.md#landing-page) |
-| `README.md` (repo root) | User-facing usage; update its *Keys* table and *User guide* when behavior changes |
+| `README.md` (repo root) | Update its *Keys* table and *User guide* when behavior changes |
 
 ## Evidence and conflicts
 

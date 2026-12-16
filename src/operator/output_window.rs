@@ -100,6 +100,17 @@ fn assign(wanted: &[Option<Option<&str>>], displays: &[(Option<String>, bool)]) 
     on
 }
 
+/// Which of the outputs `assign` placed (`wanted` and `on` as there) have no screen of their own: none at all,
+/// or the operator's own though it isn't the one chosen.
+fn without_display(wanted: &[Option<Option<&str>>], on: &[Option<usize>], displays: &[(Option<String>, bool)]) -> Vec<usize> {
+    let missing = |i: usize| match (wanted[i], on[i]) {
+        (None, _) => false,
+        (_, None) => true,
+        (Some(chosen), Some(ix)) => displays[ix].1 && (chosen.is_none() || displays[ix].0.as_deref() != chosen),
+    };
+    (0..wanted.len()).filter(|&i| missing(i)).collect()
+}
+
 /// `cover`: the UUID of the display the borderless output was opened on and of the one it is on
 /// now, while it is open. `waiting`: the output should be open but its display is missing.
 /// `chosen`: the display picked for the output. `assigned`: the display `assign` gives it now.
@@ -400,6 +411,18 @@ impl Operator {
     fn output_displays(&self, cx: &App) -> Vec<Option<usize>> {
         let wanted: Vec<_> = self.prefs.read(cx).outputs.iter().map(|o| o.display()).collect();
         assign(&wanted, &screen_list(&cx.displays(), cx))
+    }
+
+    /// The names of the outputs that are on but whose display isn't connected, for *Check service…*. None where the
+    /// app can't place windows: X11 offers it one display however many there are.
+    pub(super) fn outputs_without_display(&self, cx: &App) -> Vec<String> {
+        if !crate::platform::places_windows(cx) {
+            return vec![];
+        }
+        let outputs = &self.prefs.read(cx).outputs;
+        let wanted: Vec<_> = outputs.iter().map(|o| o.display()).collect();
+        let missing = without_display(&wanted, &self.output_displays(cx), &screen_list(&cx.displays(), cx));
+        missing.into_iter().map(|i| outputs[i].name.clone()).collect()
     }
 
     /// The display the first output shows on, or opens on next; None for a window, or when it is off.
@@ -733,6 +756,24 @@ mod tests {
 
     fn displays(list: &[(&str, bool)]) -> Vec<(Option<String>, bool)> {
         list.iter().map(|(u, primary)| (Some(u.to_string()), *primary)).collect()
+    }
+
+    #[test]
+    fn an_output_left_on_the_operators_screen_has_no_display() {
+        let laptop = displays(&[("laptop", true)]);
+        let both = displays(&[("laptop", true), ("projector", false)]);
+        let missing = |wanted: &[Option<Option<&str>>], on: &[(Option<String>, bool)]| {
+            super::without_display(wanted, &assign(wanted, on), on)
+        };
+        // Nothing chosen, or the chosen one gone: the first output opens over the laptop all the same.
+        assert_eq!(missing(&[Some(None)], &laptop), [0]);
+        assert_eq!(missing(&[Some(Some("projector"))], &laptop), [0]);
+        assert_eq!(missing(&[Some(None)], &both), [0; 0]);
+        // Another projector than the one chosen still shows the words.
+        assert_eq!(missing(&[Some(Some("old projector"))], &both), [0; 0]);
+        // Chosen on purpose, a window, or off: nothing is missing. A second output waits for its own.
+        assert_eq!(missing(&[Some(Some("laptop")), None], &laptop), [0; 0]);
+        assert_eq!(missing(&[Some(None), Some(Some("foyer"))], &both), [1]);
     }
 
     /// `output_fix` for a single output, the way the app had it before several outputs.

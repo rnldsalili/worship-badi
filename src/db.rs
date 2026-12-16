@@ -1,5 +1,5 @@
 //! SQLite library: songs, imported bibles, themes, services, settings.
-use crate::bible::{Book, ParsedBible, Verse};
+use crate::bible::{Book, ParsedBible, Reference, Verse};
 use crate::listener::{Bibles, MAX_RUN_VERSES, Place};
 pub use crate::media::MediaKind;
 pub use crate::video::Clip;
@@ -122,7 +122,9 @@ pub enum Item {
     },
     /// Verses `verse_start..=verse_end` of a chapter (None = the whole chapter); `label` is the
     /// reference, e.g. "John 3:16–18". `second_bible_id` shows a second translation under each
-    /// verse (added later: None is not written, so older rows and passages without one match).
+    /// verse (added later: None is not written, so older rows and passages without one match). `more`
+    /// are the parts after the first of "3:16, 18" or "3:36–4:2" (`Reference::more`; added later too, not
+    /// written when empty): read them all with `Item::reference`.
     Passage {
         bible_id: i64,
         book: u32,
@@ -132,6 +134,8 @@ pub enum Item {
         label: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         second_bible_id: Option<i64>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        more: Vec<(u32, u32, u32)>,
     },
     /// Free text, a blank line starts a slide. `theme_id` None = the default song theme. `advance` moves on every so
     /// many seconds, looping.
@@ -180,6 +184,15 @@ impl Item {
     /// Whether it has slides to load: false for a header, which only divides the list.
     pub fn is_presentable(&self) -> bool {
         !matches!(self, Item::Header { .. })
+    }
+
+    /// The verses a passage shows; None for any other item.
+    pub fn reference(&self) -> Option<Reference> {
+        let Item::Passage { book, chapter, verse_start, verse_end, more, .. } = self else { return None };
+        let (book, chapter, verse_start, verse_end) = (*book, *chapter, *verse_start, *verse_end);
+        let r = Reference { book, chapter, verse_start, verse_end, more: more.clone() };
+        // A package says anything: parts no one can type are left out.
+        Some(if r.is_sound() { r } else { Reference { more: vec![], ..r } })
     }
 
     /// A song item without choices of its own.
@@ -1203,10 +1216,27 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The deleted song that was exactly `song` (its id aside), if it can still be put back.
+    pub fn deleted_copy(&self, song: &Song) -> Result<Option<i64>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT song_id, data FROM deleted_songs WHERE data ->> 'title' = ?1 AND song_id NOT IN (SELECT id FROM songs)
+             ORDER BY id DESC",
+        )?;
+        let rows = stmt.query_map([&song.title], |r| Ok((r.get(0)?, r.get::<_, String>(1)?)))?;
+        let rows = rows.collect::<rusqlite::Result<Vec<(i64, String)>>>()?;
+        let same = |data: &str| serde_json::from_str::<Song>(data).is_ok_and(|s| Song { id: song.id, ..s } == *song);
+        Ok(rows.into_iter().find(|(_, data)| same(data)).map(|(id, _)| id))
+    }
+
     /// Puts deleted song `id` back as it was, under its old id: its service items and usage fit again. Returns its
     /// title.
     pub fn restore_song(&self, id: i64) -> Result<String> {
-        let tx = write_tx(&self.conn)?;
+        self.in_transaction(|| self.put_back(id))
+    }
+
+    /// `restore_song` inside the caller's transaction.
+    pub fn put_back(&self, id: i64) -> Result<String> {
+        let tx = &self.conn;
         let data = tx
             .query_row("SELECT data FROM deleted_songs WHERE song_id = ?1 AND data != '{}'", [id], |r| r.get::<_, String>(0))
             .optional()?
@@ -1217,7 +1247,6 @@ impl Db {
         self.write_arrangements(id, &song.arrangements)?;
         tx.execute("UPDATE songs SET changed = ?2 ->> 'changed' WHERE id = ?1", params![id, data])?;
         tx.execute("DELETE FROM deleted_songs WHERE song_id = ?1", [id])?;
-        tx.commit()?;
         self.wrote_songs();
         Ok(song.title)
     }
@@ -1294,6 +1323,8 @@ impl Db {
                 report.items += 1;
             }
         }
+        // The church's song too from now on, whatever it was before.
+        crate::samples::keep_song(self, keep)?;
         // Saved only when it gained something: `songs.changed` says when its text last changed.
         if !report.filled.is_empty() || !report.arrangements.is_empty() {
             self.save_song(&kept)?;
@@ -1468,6 +1499,27 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Every verse of the chapters `r` names, in order.
+    pub fn chapters(&self, bible: i64, r: &Reference) -> Result<Vec<Verse>> {
+        let mut verses = vec![];
+        let mut chapters: Vec<u32> = r.parts().map(|part| part.0).collect();
+        chapters.dedup();
+        for chapter in chapters {
+            verses.extend(self.verses(bible, r.book, chapter)?);
+        }
+        Ok(verses)
+    }
+
+    /// `chapters` without the verses between the parts of `r`: what loading it shows as slides.
+    pub fn passage_verses(&self, bible: i64, r: &Reference) -> Result<Vec<Verse>> {
+        let mut verses = self.chapters(bible, r)?;
+        if let Some(&(chapter, _, last)) = r.more.last() {
+            let first = (r.chapter, r.verse_start.unwrap_or(0));
+            verses.retain(|v| r.contains(v) || (v.chapter, v.last) < first || (v.chapter, v.verse) > (chapter, last));
+        }
+        Ok(verses)
+    }
+
     /// The number of a chapter's last verse, also one joined to those before it; None where the Bible has no such
     /// chapter.
     pub fn last_verse(&self, bible: i64, book: u32, chapter: u32) -> Result<Option<u32>> {
@@ -1596,6 +1648,39 @@ impl Db {
         self.conn.path().filter(|p| !p.is_empty()).map(PathBuf::from)
     }
 
+    /// The songs shown in `span` as CSV, by title: one row each, with the number of days it was shown, the first and
+    /// the last. A song is its id and its title: up to version 0.1.2 a new song could take a deleted one's id.
+    pub fn song_usage_report(&self, span: &UsageSpan) -> Result<String> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT song_id, title, author, ccli, copyright, day FROM song_usage
+             WHERE day BETWEEN ?1 AND ?2 AND (NOT ?3 OR {ON_SERVICE_DAY})
+             ORDER BY title COLLATE NOCASE, song_id, day"
+        ))?;
+        let rows = stmt.query_map(params![span.from, span.to, span.service_days], |r| {
+            let text = [r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?];
+            Ok((r.get(0)?, text, r.get(5)?))
+        })?;
+        let uses: Vec<(i64, [String; 4], String)> = rows.collect::<rusqlite::Result<_>>()?;
+        let mut csv = String::from("Title,Author,CCLI Song Number,Copyright,Times Used,First Used,Last Used\r\n");
+        for song in uses.chunk_by(|a, b| a.0 == b.0 && a.1[0].eq_ignore_ascii_case(&b.1[0])) {
+            // The words of its last use: a number added later is the right one.
+            let (Some((.., first)), Some((_, text, last))) = (song.first(), song.last()) else { continue };
+            let text: Vec<String> = text.iter().map(|f| csv_field(f)).collect();
+            csv.push_str(&format!("{},{},{first},{last}\r\n", text.join(","), song.len()));
+        }
+        Ok(csv)
+    }
+
+    /// The days in `span` with a song use that its report counts, and how many more it leaves out for having no service.
+    pub fn usage_days(&self, span: &UsageSpan) -> Result<(i64, i64)> {
+        let sql = format!(
+            "SELECT COUNT(DISTINCT day), COUNT(DISTINCT CASE WHEN {ON_SERVICE_DAY} THEN day END) FROM song_usage
+             WHERE day BETWEEN ?1 AND ?2"
+        );
+        let (all, dated) = self.conn.query_row(&sql, [&span.from, &span.to], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(if span.service_days { (dated, all - dated) } else { (all, 0) })
+    }
+
     /// Every recorded song use as CSV, oldest first.
     pub fn song_usage_csv(&self) -> Result<String> {
         let mut stmt = self.conn.prepare(
@@ -1685,10 +1770,15 @@ impl Db {
 
     /// Its items go with it.
     pub fn delete_service(&self, id: i64) -> Result<()> {
-        let tx = write_tx(&self.conn)?;
+        self.in_transaction(|| self.drop_service(id))
+    }
+
+    /// `delete_service` inside the caller's transaction.
+    pub fn drop_service(&self, id: i64) -> Result<()> {
+        // The next service may get this id.
+        crate::samples::forget_service(self, id)?;
         self.mark_items(id)?;
-        tx.execute("DELETE FROM services WHERE id = ?1", [id])?;
-        tx.commit()?;
+        self.conn.execute("DELETE FROM services WHERE id = ?1", [id])?;
         Ok(())
     }
 
@@ -1744,6 +1834,24 @@ impl Db {
         }
         tx.commit()?;
         Ok(ids)
+    }
+
+    /// Whether service item `id` is in any service.
+    pub fn holds_item(&self, id: i64) -> Result<bool> {
+        Ok(self.conn.query_row("SELECT EXISTS (SELECT 1 FROM service_items WHERE id = ?1)", [id], |r| r.get(0))?)
+    }
+
+    /// Changes service item `id` in whichever service holds it. False when none does.
+    pub fn change_item(&self, id: i64, change: impl FnOnce(&mut ServiceItem)) -> Result<bool> {
+        let data = "SELECT data FROM service_items WHERE id = ?1";
+        let data: Option<String> = self.conn.query_row(data, [id], |r| r.get(0)).optional()?;
+        let Some(data) = data else { return Ok(false) };
+        // Of an unknown kind: nothing here can change it.
+        let Ok(mut item) = serde_json::from_str::<ServiceItem>(&data) else { return Ok(true) };
+        change(&mut item);
+        let data = serde_json::to_string(&item)?;
+        self.conn.execute("UPDATE service_items SET data = ?1 WHERE id = ?2", params![data, id])?;
+        Ok(true)
     }
 }
 
@@ -1854,6 +1962,18 @@ pub(crate) fn vacuum_into(conn: &Connection, path: &Path) -> Result<()> {
     conn.execute("VACUUM INTO ?1", [path]).with_context(|| format!("can't copy the library to {path}"))?;
     Ok(())
 }
+
+/// What a song usage report counts: the days `from` to `to` (yyyy-mm-dd, both included), with `service_days` only
+/// those a service is dated.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UsageSpan {
+    pub from: String,
+    pub to: String,
+    pub service_days: bool,
+}
+
+/// SQL: a `song_usage` row's day is a service's date.
+const ON_SERVICE_DAY: &str = "song_usage.day IN (SELECT date FROM services WHERE date IS NOT NULL)";
 
 /// Quoted when it holds a comma, quote or line break (RFC 4180).
 fn csv_field(s: &str) -> String {
@@ -2680,6 +2800,48 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn the_usage_report_totals_each_song_between_two_days() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let used = |id: i64, day: &str, title: &str, ccli: &str| {
+            let sql = "INSERT INTO song_usage (song_id, day, title, author, copyright, ccli) VALUES (?1, ?2, ?3, 'A, B', '', ?4)";
+            db.conn.execute(sql, params![id, day, title, ccli])
+        };
+        used(1, "2025-12-31", "Joy", "")?;
+        used(1, "2026-01-01", "Joy", "")?;
+        // Capitals and number corrected between two uses: the same song, as it was last.
+        used(1, "2026-03-08", "JOY", "77")?;
+        used(1, "2026-12-31", "Joy", "77")?;
+        used(1, "2027-01-01", "Joy", "77")?;
+        // A song of version 0.1.2 that took the id of one deleted, and another with the same title.
+        used(2, "2026-03-01", "Deleted", "")?;
+        used(2, "2026-03-08", "Newer", "")?;
+        used(3, "2026-03-08", "Joy", "5")?;
+        let dated = db.create_service("Sunday")?;
+        db.set_service_date(dated, Some("2026-03-08"))?;
+        db.create_service("Undated")?;
+
+        let span = |service_days| UsageSpan { from: "2026-01-01".into(), to: "2026-12-31".into(), service_days };
+        let rows = |span: &UsageSpan| -> Result<Vec<String>> { Ok(db.song_usage_report(span)?.lines().skip(1).map(String::from).collect()) };
+        assert_eq!(rows(&span(false))?, [
+            "Deleted,\"A, B\",,,1,2026-03-01,2026-03-01",
+            "Joy,\"A, B\",77,,3,2026-01-01,2026-12-31",
+            "Joy,\"A, B\",5,,1,2026-03-08,2026-03-08",
+            "Newer,\"A, B\",,,1,2026-03-08,2026-03-08",
+        ]);
+        assert_eq!(db.usage_days(&span(false))?, (4, 0));
+        // The rehearsals on other days are left out, and counted.
+        assert_eq!(rows(&span(true))?, [
+            "JOY,\"A, B\",77,,1,2026-03-08,2026-03-08",
+            "Joy,\"A, B\",5,,1,2026-03-08,2026-03-08",
+            "Newer,\"A, B\",,,1,2026-03-08,2026-03-08",
+        ]);
+        assert_eq!(db.usage_days(&span(true))?, (1, 3));
+        let none = UsageSpan { from: "2024-01-01".into(), to: "2024-12-31".into(), service_days: true };
+        assert_eq!((rows(&none)?.len(), db.usage_days(&none)?), (0, (0, 0)));
+        Ok(())
+    }
+
     fn custom(title: &str) -> Item {
         Item::Custom { title: title.into(), text: String::new(), theme_id: None, advance: None }
     }
@@ -2716,8 +2878,9 @@ mod tests {
                 chapter: 3,
                 verse_start: Some(16),
                 verse_end: Some(18),
-                label: "John 3:16–18".into(),
+                label: "John 3:16–18, 20".into(),
                 second_bible_id: Some(2),
+                more: vec![(3, 20, 20)],
             },
             Item::Custom { title: "Welcome".into(), text: "Hello\n\nNotices".into(), theme_id: Some(2), advance: None },
             Item::Countdown { label: "Service starts in".into(), minutes: 5, until: None, theme_id: None },
@@ -3251,10 +3414,48 @@ mod tests {
         // Without a second translation the JSON is byte for byte what older versions wrote.
         assert_eq!(serde_json::to_string(&item).unwrap(), older);
         let Item::Passage { bible_id, book, chapter, verse_start, verse_end, label, .. } = item else { panic!() };
-        let both = Item::Passage { bible_id, book, chapter, verse_start, verse_end, label, second_bible_id: Some(4) };
+        let both = Item::Passage { bible_id, book, chapter, verse_start, verse_end, label, second_bible_id: Some(4), more: vec![] };
         let json = serde_json::to_string(&both).unwrap();
         assert!(json.ends_with(r#""label":"John 3:16","second_bible_id":4}"#), "{json}");
         assert_eq!(serde_json::from_str::<Item>(&json).unwrap(), both);
+    }
+
+    #[test]
+    fn passage_parts_json() {
+        // Written only when there are any: an older row and what is written for it stay byte for byte the same, which
+        // `passage_second_translation_json` checks too.
+        let list = r#"{"kind":"passage","bible_id":1,"book":43,"chapter":3,"verse_start":36,"verse_end":4294967295,"label":"John 3:36–4:2","more":[[4,1,2]]}"#;
+        let item: Item = serde_json::from_str(list).unwrap();
+        assert_eq!(serde_json::to_string(&item).unwrap(), list);
+        assert_eq!(item.reference().unwrap().more, [(4, 1, 2)]);
+        // A package says anything: a million chapters are never read.
+        let wild = list.replace("[4,1,2]", "[4,1,2],[4000000,1,2]");
+        let item: Item = serde_json::from_str(&wild).unwrap();
+        assert_eq!(item.reference().unwrap().more, []);
+        assert_eq!(Item::Header { title: "x".into() }.reference(), None);
+    }
+
+    #[test]
+    fn a_passages_verses_leave_out_those_between_its_parts() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let verse = |chapter, verse| Verse { book: 43, chapter, verse, last: verse, text: "x".into() };
+        let bible = ParsedBible {
+            name: "T".into(),
+            copyright: String::new(),
+            books: vec![Book { number: 43, name: "John".into() }],
+            verses: [3, 4, 5].iter().flat_map(|&c| (1..=5).map(move |v| verse(c, v))).collect(),
+        };
+        let id = db.import_bible(&bible)?;
+        let of = |input: &str| {
+            let r = crate::bible::parse_reference(input, &bible.books).unwrap();
+            db.passage_verses(id, &r).unwrap().iter().map(|v| v.chapter * 10 + v.verse).collect::<Vec<_>>()
+        };
+        assert_eq!(of("john 4"), [41, 42, 43, 44, 45]);
+        assert_eq!(of("john 4:3"), [41, 42, 43, 44, 45]);
+        assert_eq!(of("john 3:2,4"), [31, 32, 34, 35]);
+        assert_eq!(of("john 3:2; 5:4"), [31, 32, 54, 55]);
+        assert_eq!(of("john 3:4-5:1, 3"), [31, 32, 33, 34, 35, 41, 42, 43, 44, 45, 51, 53, 54, 55]);
+        Ok(())
     }
 
     #[test]

@@ -14,6 +14,7 @@ mod practice;
 mod print;
 mod readiness;
 mod remote;
+mod samples;
 mod scripture;
 mod service;
 mod shortcuts;
@@ -21,6 +22,8 @@ mod songs;
 mod stage;
 
 pub use remote::ConnectDevices;
+pub use samples::{AddSamples, RemoveSamples, adding_samples};
+pub(crate) use service::unique_name;
 pub use shortcuts::ShowShortcuts;
 pub(crate) use songs::{day_label, lines_label};
 pub(crate) use shortcuts::{binding, key_label, secondary_label};
@@ -307,6 +310,8 @@ pub struct Operator {
     /// QA channel only (`slow_search/<ms>`): a background search's answer lands no sooner than this after it starts,
     /// so a test can act while one is still running. Zero otherwise.
     pub(crate) qa_slow_search: std::time::Duration,
+    /// QA channel only: the lines of the last *Check service…*.
+    qa_check: Option<Vec<String>>,
 }
 
 impl Operator {
@@ -327,6 +332,11 @@ impl Operator {
             cx.stop_propagation();
             cx.defer(quit.clone())
         });
+        // Settings' buttons for the samples. Deferred: they are pressed while its window is being updated.
+        let add = Self::from_outside(window, cx, Self::add_samples);
+        let remove = Self::from_outside(window, cx, Self::remove_samples);
+        App::on_action(cx, move |_: &AddSamples, cx| cx.defer(add.clone()));
+        App::on_action(cx, move |_: &RemoveSamples, cx| cx.defer(remove.clone()));
         // The window's close button: it never closes by itself, `ask_quit` quits.
         let this = cx.entity().downgrade();
         window.on_window_should_close(cx, move |window, cx| this.update(cx, |this, cx| this.ask_quit(window, cx)).is_err());
@@ -490,6 +500,7 @@ impl Operator {
             slides_built_with: Default::default(),
             reader: Default::default(),
             qa_slow_search: Default::default(),
+            qa_check: None,
         };
         // Before the service: its media items are available when their files are in the bin.
         this.reload_media(window, cx);
@@ -725,6 +736,9 @@ impl Operator {
         let was = (self.cleared, self.over.is_some(), self.live_item);
         let track = self.track_to_start();
         let live = self.show_media(ix, live, cx);
+        if self.live_ix.is_none() {
+            self.note_recent();
+        }
         self.live_ix = Some(ix);
         self.live_item = self.loaded_item;
         self.live_waits = false;
@@ -781,7 +795,7 @@ impl Operator {
                 let ix = ix.min(self.slides.len().saturating_sub(1));
                 // Nowhere further to go: the slide on screen stays, so a video in it plays on.
                 let up = self.live_ix == Some(ix) && self.cue.is_none() && !self.cleared && !self.live_waits;
-                if !up || self.over.is_some() {
+                if !up || self.over.is_some() || self.audio_over(ix) {
                     self.show(ix, cx);
                 }
             }
@@ -865,7 +879,7 @@ impl Operator {
     }
 
     /// Section hotkeys (C chorus, B bridge, P pre-chorus, T tag, I intro, E ending, 1-9 verse),
-    /// + to extend a bible passage, . for black and L for the logo. Only while no field has focus.
+    /// + and - to extend a bible passage, . for black and L for the logo. Only while no field has focus.
     fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let ks = &event.keystroke;
         let m = ks.modifiers;
@@ -880,13 +894,15 @@ impl Operator {
             "t" => (SectionKind::Tag, None),
             "i" => (SectionKind::Intro, None),
             "e" => (SectionKind::Ending, None),
-            "+" | "=" => {
+            // "=" and "_" are on the same keys of most layouts.
+            key @ ("+" | "=" | "-" | "_") => {
                 if !self.locked_out(window, cx) {
-                    self.extend_passage(cx);
+                    self.extend_passage(matches!(key, "-" | "_"), cx);
                 }
                 return;
             }
             "." => return self.toggle_black(cx),
+            "r" => return self.go_back(window, cx),
             "l" => return self.toggle_logo(window, cx),
             k => match k.parse::<u32>() {
                 Ok(n) if n > 0 => (SectionKind::Verse, Some(n)),
@@ -1344,8 +1360,9 @@ impl Operator {
                 .justify_center()
                 .into_any_element()
         } else if self.slides.is_empty() && self.songs.is_empty() && self.bibles.is_empty() && search_empty {
-            // A new library: the first things a church does, one primary action, the others outline.
-            let body = t!("Bring in your songs and a Bible to get started, or drop their files on this window.");
+            // A new library: something to try at once, then the first things a church does.
+            let body = t!("Try it with a sample service: hymns, the King James Version and a short plan, easy to remove \
+                later. Or bring in your own songs and Bible: drop their files on this window.");
             empty_state(IconName::Presentation, t!("Welcome to Worship Badi"), body, cx)
                 .flex_1()
                 .justify_center()
@@ -1356,9 +1373,19 @@ impl Operator {
                         .gap_2()
                         .pt_2()
                         .child(
-                            Button::new("welcome-import-songs")
+                            Button::new("welcome-samples")
                                 .small()
                                 .primary()
+                                .icon(IconName::Presentation)
+                                .label(t!("Try a sample service"))
+                                .tooltip(crate::samples::bible_rights())
+                                .loading(adding_samples(cx))
+                                .on_click(cx.listener(|this, _, window, cx| this.add_samples(window, cx))),
+                        )
+                        .child(
+                            Button::new("welcome-import-songs")
+                                .small()
+                                .outline()
                                 .icon(IconName::FileUp)
                                 .label(t!("Import songs…"))
                                 .on_click(|_, window, cx| settings::import_songs(window, cx)),
@@ -1382,9 +1409,25 @@ impl Operator {
                 )
                 .into_any_element()
         } else if self.slides.is_empty() {
-            empty_state(IconName::Presentation, t!("Nothing loaded"), t!("Pick a song, or look up a Bible passage."), cx)
+            // What a volunteer does next, until something is on the projector.
+            let planned = self.service.iter().any(|e| e.available && e.item.is_presentable());
+            let load = match planned {
+                true => t!("Double-click an item in the Service tab."),
+                false => t!("Pick a song, or look up a Bible passage."),
+            };
+            let output = (self.practice.is_none() && !self.output_in_use(cx))
+                .then(|| t!("Press %{keys} to show the output on the projector.", keys = key_label("secondary-shift-o")));
+            let steps = [Some(load), Some(t!("Press → to show its first slide.")), output].into_iter().flatten();
+            let muted = cx.theme().muted_foreground;
+            empty_state(IconName::Presentation, t!("Nothing loaded"), t!("To put something on the screen:"), cx)
                 .flex_1()
                 .justify_center()
+                .child(v_flex().w_full().max_w(px(340.)).gap_1().text_sm().text_left().text_color(muted).children(
+                    steps.enumerate().map(|(ix, step)| {
+                        let number = div().flex_none().w_4().child(format!("{}.", ix + 1));
+                        h_flex().items_start().gap_1().child(number).child(div().flex_1().min_w_0().child(step))
+                    }),
+                ))
                 .into_any_element()
         } else if self.thumbnails {
             self.render_grid(cx)
@@ -1393,7 +1436,7 @@ impl Operator {
         };
 
         let hints: &[(&str, &str)] = if self.chapter.is_some() {
-            &[("→", tk!("next")), ("←", tk!("previous")), ("+", tk!("add verse")), ("Esc", tk!("clear")), (".", tk!("black"))]
+            &[("→", tk!("next")), ("←", tk!("previous")), ("- +", tk!("add verse")), ("Esc", tk!("clear")), (".", tk!("black"))]
         } else if self.custom.is_some() {
             &[("→", tk!("next")), ("←", tk!("previous")), ("Esc", tk!("clear")), (".", tk!("black"))]
         } else {

@@ -242,7 +242,7 @@ fn numbers(t: &[Token], at: usize, book: u32) -> Option<(Reference, usize)> {
     if let Some(start) = verse {
         (verse_end, i) = range_end(t, i, start);
     }
-    Some((Reference { book, chapter, verse_start: verse, verse_end }, i))
+    Some((Reference { book, chapter, verse_start: verse, verse_end, ..Reference::default() }, i))
 }
 
 /// The last verse of a range from `start`, when `t[i..]` goes on "to 10", and the index after it; else None and `i`.
@@ -270,7 +270,7 @@ const DETERMINERS: &[&str] = &["a", "another", "any", "each", "every", "first", 
 /// What `t[i..]` says about `from`, the last reference heard, and the index after it.
 fn relative(t: &[Token], i: usize, from: &Reference, names: &BookNames) -> Option<(Relative, usize)> {
     let verses = |chapter, (start, end): (u32, Option<u32>)| {
-        Reference { book: from.book, chapter, verse_start: Some(start), verse_end: end }
+        Reference { book: from.book, chapter, verse_start: Some(start), verse_end: end, ..Reference::default() }
     };
     let (found, end) = match word_or_first(t, i)? {
         "next" if word(t, i + 1) == Some("verse") => {
@@ -282,7 +282,7 @@ fn relative(t: &[Token], i: usize, from: &Reference, names: &BookNames) -> Optio
             let verse = after + usize::from(matches!(word(t, after), Some("and" | "in")));
             match verse_numbers(t, verse) {
                 Some((numbers, end)) => (verses(chapter, numbers), end),
-                None => return Some((Relative::Chapter(Reference { book: from.book, chapter, verse_start: None, verse_end: None }), after)),
+                None => return Some((Relative::Chapter(Reference { book: from.book, chapter, ..Reference::default() }), after)),
             }
         }
         "verse" | "verses" if i == 0 || !DETERMINERS.contains(&t[i - 1].word.as_str()) => {
@@ -727,7 +727,7 @@ impl Queue {
             }
         }
         let &(book, chapter, verse) = places.first()?;
-        Some(Reference { book, chapter, verse_start: Some(verse), verse_end: None })
+        Some(Reference { book, chapter, verse_start: Some(verse), ..Reference::default() })
     }
 
     pub fn push(&mut self, reference: Reference, quoted: bool, snippet: String, clock: String, now: Instant) {
@@ -743,7 +743,7 @@ mod tests {
     use super::*;
 
     fn r(book: u32, chapter: u32, verse_start: Option<u32>, verse_end: Option<u32>) -> Reference {
-        Reference { book, chapter, verse_start, verse_end }
+        Reference { book, chapter, verse_start, verse_end, ..Reference::default() }
     }
 
     /// The references in a finished sentence, against the English names only.

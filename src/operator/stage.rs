@@ -36,6 +36,15 @@ fn stage_screen(chosen: Option<&str>, output_on: Option<&str>, screens: &[(Optio
     }
 }
 
+/// Why the stage display doesn't show on `chosen`, the display it is set to.
+fn stage_notice(chosen: &str, screens: &[(Option<String>, bool)]) -> SharedString {
+    match screens.iter().any(|(u, _)| u.as_deref() == Some(chosen)) {
+        true => t!("Stage display hidden: its display now shows the audience output."),
+        false => t!("Stage display disconnected. It comes back when the display reconnects."),
+    }
+    .into()
+}
+
 /// The time of day at `at` (Unix seconds) in the user's own locale and time zone, short style
 /// ("9:41 AM", "09:41").
 pub(super) fn time_of_day(at: f64) -> String {
@@ -188,12 +197,12 @@ pub(super) struct StageControls {
     transpose: i32,
 }
 
-/// The timers and the message as they were before practice.
-pub(super) struct Aside(Stopwatch, Stopwatch, Option<(SharedString, usize)>);
+/// The timers, the message and the band's transpose as they were before practice.
+pub(super) struct Aside(Stopwatch, Stopwatch, Option<(SharedString, usize)>, i32);
 
 impl StageControls {
     pub(super) fn aside(&self) -> Aside {
-        Aside(self.service, self.sermon, self.message.clone())
+        Aside(self.service, self.sermon, self.message.clone(), self.transpose)
     }
 
     pub(super) fn new(layout: Option<String>, sermon: Option<String>) -> Self {
@@ -251,9 +260,9 @@ impl Operator {
     }
 
     /// Practice ended: the timers and the message are as before it, a timer that ran then having run on.
-    pub(super) fn restore_stage(&mut self, Aside(service, sermon, message): Aside, cx: &mut Context<Self>) {
+    pub(super) fn restore_stage(&mut self, Aside(service, sermon, message, transpose): Aside, cx: &mut Context<Self>) {
         let controls = &mut self.stage_controls;
-        (controls.service, controls.sermon, controls.message) = (service, sermon, message);
+        (controls.service, controls.sermon, controls.message, controls.transpose) = (service, sermon, message, transpose);
         self.tick_timers(cx);
     }
 
@@ -495,6 +504,13 @@ impl Operator {
         self.stage.as_ref()?.handle.filter(|handle| handle.update(cx, |_, _, _| ()).is_ok())
     }
 
+    /// Why the stage display, though turned on, has no display to show on, for *Check service…*.
+    pub(super) fn stage_missing(&self, cx: &mut App) -> Option<SharedString> {
+        let chosen = self.stage_display.as_deref()?;
+        let (screens, output_on) = self.screens(&cx.displays(), cx);
+        stage_screen(Some(chosen), output_on.as_deref(), &screens).is_none().then(|| stage_notice(chosen, &screens))
+    }
+
     /// The toolbar's stage menu: a display's UUID, or None for off. Remembered in settings.
     pub(super) fn choose_stage(&mut self, uuid: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let (screens, output_on) = self.screens(&cx.displays(), cx);
@@ -550,10 +566,7 @@ impl Operator {
                     _ = handle.update(cx, |_, window, _| window.remove_window());
                 }
                 if let (Some(Ok(_)), None, Some(chosen)) = (&now_on, want, &self.stage_display) {
-                    let notice = match screens.iter().any(|(u, _)| u.as_ref() == Some(chosen)) {
-                        true => t!("Stage display hidden: its display now shows the audience output."),
-                        false => t!("Stage display disconnected. It comes back when the display reconnects."),
-                    };
+                    let notice = stage_notice(chosen, &screens);
                     window.push_notification(Notification::warning(notice).id::<StageNotice>(), cx);
                 }
             }
