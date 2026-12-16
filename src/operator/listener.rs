@@ -84,6 +84,12 @@ pub(super) struct Listener {
     ticker: Option<Task<()>>,
 }
 
+impl Listener {
+    pub(super) fn listening(&self) -> bool {
+        self.speech.is_some()
+    }
+}
+
 impl Operator {
     /// The handlers of this module's actions, on the operator's root element.
     pub(super) fn listener_actions(root: Div, cx: &mut Context<Self>) -> Div {
@@ -190,7 +196,7 @@ impl Operator {
     }
 
     /// Stops listening at once; what was heard is dropped, the queue stays.
-    fn stop_listening(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn stop_listening(&mut self, cx: &mut Context<Self>) {
         let l = &mut self.listener;
         if let Some((speech, _events)) = l.speech.take() {
             speech.update(cx, |speech, cx| speech.cancel(cx));

@@ -1174,6 +1174,9 @@ impl Operator {
         // A new length starts over the next time it is shown.
         if length(&item) != length(&original) {
             self.countdowns.remove(&id);
+            if let Some(practice) = &mut self.practice {
+                practice.countdowns.remove(&id);
+            }
             if self.loaded_item == Some(id) {
                 self.countdown_end = None;
             }
@@ -1233,6 +1236,7 @@ impl Operator {
         let entity = cx.entity().downgrade();
         let (services, current, name) = (self.services.clone(), self.service_id, self.service_label());
         let today = today_iso();
+        let practising = self.practice.is_some();
         let switch = Button::new("services")
             .ghost()
             .icon(IconName::ChevronDown)
@@ -1272,6 +1276,8 @@ impl Operator {
                 let menu = item(menu, t!("Set start time…").into(), Self::choose_start);
                 let menu = item(menu, t!("Check service…").into(), Self::check_service);
                 let menu = if platform::PRINT { item(menu, t!("Print…").into(), Self::open_print) } else { menu };
+                let practice = if practising { t!("End practice") } else { t!("Practice") };
+                let menu = item(menu.separator(), practice.into(), Self::toggle_practice);
                 let menu = item(menu.separator(), t!("Import service…").into(), Self::import_service);
                 let menu = item(menu, t!("Export service…").into(), Self::export_service);
                 item(menu.separator(), t!("Delete \"%{name}\"…", name = name).into(), Self::confirm_delete_service)

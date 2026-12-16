@@ -229,7 +229,7 @@ impl Operator {
         (state.songs, state.bibles) = (self.songs.len(), self.bibles.len());
         state.bible = self.bibles.get(self.bible_ix).map(|b| b.1.clone()).unwrap_or_default();
         state.bible_copyright = self.bible_copyright.to_string();
-        (state.cleared, state.locked) = (self.cleared, self.output_locked);
+        (state.cleared, state.locked, state.practice) = (self.cleared, self.output_locked, self.practice.is_some());
         state.logo = matches!(self.over, Some(controls::Override::Logo(_)));
         state.quick_text = matches!(self.over, Some(controls::Override::QuickText));
         let live = self.live.read(cx);

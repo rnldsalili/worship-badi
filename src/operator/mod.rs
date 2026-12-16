@@ -10,6 +10,7 @@ mod output_window;
 mod packages;
 mod palette;
 mod place;
+mod practice;
 mod print;
 mod readiness;
 mod remote;
@@ -277,6 +278,8 @@ pub struct Operator {
     quit_asked: Rc<Cell<bool>>,
     /// Output lock (⌘L): nothing but Black changes what the audience sees. Not saved.
     output_locked: bool,
+    /// Practice mode, while on: no output opens and nothing shown counts ([practice]). Not saved.
+    practice: Option<practice::Practice>,
     /// Hides the audience message after its auto-hide minutes.
     message_hide: Option<Task<()>>,
     /// Sermon Listener (⌘⇧L): the speech session and the queue of heard references. Not saved.
@@ -473,6 +476,7 @@ impl Operator {
             over: None,
             quit_asked: Rc::default(),
             output_locked: false,
+            practice: None,
             message_hide: None,
             listener: Default::default(),
             bin: media::Bin::new(window, cx),
@@ -964,7 +968,10 @@ impl Operator {
             .when(!short_3, |b| b.child(steady_label(output_label.clone(), [show, hide])))
             .accessibility_label(output_label)
             .when(!shown, |b| b.primary())
-            .tooltip(t!("Show or hide the projection window (%{keys})", keys = key_label("secondary-shift-o")))
+            .tooltip(match self.practice {
+                Some(_) => t!("End practice and show the output, empty (%{keys})", keys = key_label("secondary-shift-o")),
+                None => t!("Show or hide the projection window (%{keys})", keys = key_label("secondary-shift-o")),
+            })
             .on_click(cx.listener(|this, _, window, cx| this.toggle_output(&ToggleOutput, window, cx)));
         let display = Button::new("display")
             .small()
@@ -1039,6 +1046,7 @@ impl Operator {
             })
         });
         let badge = status_badge(
+            self.practice.is_some(),
             open,
             waiting,
             self.cleared,
@@ -1752,7 +1760,8 @@ impl Operator {
             div().text_xs().font_semibold().text_color(cx.theme().muted_foreground).child(t!(label))
         };
         let live_red: Hsla = rgb(LIVE_RED).into();
-        let live_border = on_air(open, &live).then_some(live_red);
+        let practice = self.practice.as_ref().map(|_| cx.theme().warning);
+        let live_border = on_air(open, &live).then_some(live_red).or(practice);
         let overlay = if live.black {
             Some(tag(t!("BLACK · . to restore"), cx.theme().secondary, cx.theme().secondary_foreground))
         } else if let Some(tag) = self.override_tag(cx) {
@@ -1771,6 +1780,10 @@ impl Operator {
             .gap_2()
             .p_3()
             .child(match live_border {
+                Some(amber) if practice.is_some() => h_flex()
+                    .gap_1p5()
+                    .child(div().size_2().rounded_full().bg(amber))
+                    .child(heading(tk!("PRACTICE")).text_color(cx.theme().foreground)),
                 Some(red) => h_flex()
                     .gap_1p5()
                     .child(div().size_2().rounded_full().bg(red))
@@ -1786,7 +1799,8 @@ impl Operator {
                     }),
             )
             .children(media_times)
-            .when(!open, |d| {
+            // In practice the strip under the title bar says it.
+            .when(!open && practice.is_none(), |d| {
                 d.child(
                     div()
                         .text_xs()
@@ -1868,6 +1882,7 @@ impl Render for Operator {
             .on_action(cx.listener(Self::last))
             .on_action(cx.listener(Self::toggle_clear))
             .on_action(cx.listener(Self::toggle_output))
+            .on_action(cx.listener(|this, _: &practice::TogglePractice, window, cx| this.toggle_practice(window, cx)))
             .on_action(cx.listener(Self::resume))
             .on_action(cx.listener(|this, _: &ToggleStage, window, cx| this.toggle_stage(window, cx)))
             .on_action(cx.listener(|this, _: &ToggleSermonTimer, _, cx| this.toggle_timer(true, cx)))
@@ -1920,6 +1935,7 @@ impl Render for Operator {
                     .on_close_window(cx.listener(|this, _, window, cx| this.ask_quit(window, cx)))
                     .child(cached_pane(&self.panes.toolbar, window)),
             )
+            .children(self.render_practice(cx))
             .child(
                 h_flex()
                     .flex_1()
@@ -2292,6 +2308,7 @@ fn tag(text: impl Into<SharedString>, bg: Hsla, fg: Hsla) -> Div {
 
 #[allow(clippy::too_many_arguments)]
 fn status_badge(
+    practice: bool,
     open: bool,
     waiting: bool,
     cleared: bool,
@@ -2303,6 +2320,7 @@ fn status_badge(
     cx: &App,
 ) -> impl IntoElement {
     let (color, text): (Hsla, &str) = match (open, black, cleared, empty) {
+        _ if practice => (cx.theme().warning, tk!("Practice")),
         _ if waiting => (cx.theme().warning, tk!("Projector disconnected")),
         (false, ..) => (cx.theme().muted_foreground, tk!("Output hidden")),
         (true, true, ..) => (gpui_kit::black(), tk!("Black")),
@@ -2340,8 +2358,9 @@ fn status_badge(
 }
 
 /// Every text of the status badge, the longest of which sets its slot's width.
-fn status_states() -> [&'static str; 7] {
+fn status_states() -> [&'static str; 8] {
     [
+        tk!("Practice"),
         tk!("Projector disconnected"),
         tk!("Output hidden"),
         tk!("Black"),
