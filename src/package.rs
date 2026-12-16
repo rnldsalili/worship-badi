@@ -4,7 +4,7 @@
 //! untrusted: its unpacked size is capped, its JSON is size limited and checked, and no path may
 //! lead out of the folder it was unpacked into.
 use crate::backup::{ZipOut, add_file, add_folder, local_time, unzip, zip_to};
-use crate::db::{self, Clip, Db, Item, Media, MediaKind, ServiceItem, Song};
+use crate::db::{self, Clip, Db, Item, Media, MediaKind, OtherWords, ServiceItem, Song, Words};
 use crate::theme::{Background, Theme};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
@@ -352,6 +352,8 @@ fn unknown_fields(raw: &Value, parsed: &impl Serialize) -> bool {
 pub struct Summary {
     pub songs_added: usize,
     pub songs_reused: usize,
+    /// The songs here that have the package's words now.
+    pub songs_changed: Vec<i64>,
     pub themes_added: usize,
     pub themes_reused: usize,
     /// Background and media-bin files copied into the media folder.
@@ -375,6 +377,10 @@ impl Summary {
             (songs_reused, match songs_reused {
                 1 => t!("1 song already in the library"),
                 n => t!("%{count} songs already in the library", count = n),
+            }),
+            (self.songs_changed.len(), match self.songs_changed.len() {
+                1 => t!("new words for 1 song"),
+                n => t!("new words for %{count} songs", count = n),
             }),
             (themes_added, match themes_added {
                 1 => t!("1 theme added"),
@@ -486,19 +492,33 @@ pub fn prepare(package: &Package, here: Here) -> Result<Prepared> {
 /// `prepare` and `import_prepared` in one go, on this thread.
 #[cfg(test)]
 pub fn import(db: &Db, package: &Package, name: &str) -> Result<(i64, Summary)> {
-    import_prepared(db, package, prepare(package, Here::of(db)?)?, name)?.context("the library changed while it was prepared")
+    import_asked(db, package, name, &[], Words::Mine)
+}
+
+/// `import` with the operator's answer about the songs here with other words.
+#[cfg(test)]
+fn import_asked(db: &Db, package: &Package, name: &str, other: &[OtherWords], words: Words) -> Result<(i64, Summary)> {
+    let prepared = prepare(package, Here::of(db)?)?;
+    import_prepared(db, package, prepared, name, other, words)?.context("the library changed while it was prepared")
 }
 
 /// Adds `package`, prepared on any thread, to the library in one transaction, as a new service
-/// called `name` (made unique by the caller) with the package's date. Returns the service's id and
-/// what was done; None, with nothing done, if the library's themes or media bin changed since
-/// `prepare` read them (another package imported meanwhile, a theme edited): prepare it again, so
-/// that packages imported together end as if imported one after another.
-pub fn import_prepared(db: &Db, package: &Package, mut prepared: Prepared, name: &str) -> Result<Option<(i64, Summary)>> {
+/// called `name` (made unique by the caller) with the package's date. `other`: its songs that are here with other words
+/// (`Db::sort_songs`), and `words` what to do with them. Returns the service's id and what was done; None, with nothing
+/// done, if the library's themes or media bin changed since `prepare` read them (another package imported meanwhile, a
+/// theme edited): prepare it again, so that packages imported together end as if imported one after another.
+pub fn import_prepared(
+    db: &Db,
+    package: &Package,
+    mut prepared: Prepared,
+    name: &str,
+    other: &[OtherWords],
+    words: Words,
+) -> Result<Option<(i64, Summary)>> {
     if Here::of(db)? != prepared.here {
         return Ok(None);
     }
-    let imported = db.in_transaction(|| import_into(db, package, &prepared, name, db.song_keys()?));
+    let imported = db.in_transaction(|| import_into(db, package, &prepared, name, db.song_keys()?, other, words));
     if imported.is_ok() {
         prepared.copied.clear();
     }
@@ -508,7 +528,7 @@ pub fn import_prepared(db: &Db, package: &Package, mut prepared: Prepared, name:
 /// Adds `package`, which brings no files, as a service called `name` inside the caller's transaction. `songs`: the song
 /// here for each `song_key`, as `Db::song_keys` gives them.
 pub fn import_plain(db: &Db, package: &Package, name: &str, songs: HashMap<(String, String), i64>) -> Result<(i64, Summary)> {
-    import_into(db, package, &prepare(package, Here::of(db)?)?, name, songs)
+    import_into(db, package, &prepare(package, Here::of(db)?)?, name, songs, &[], Words::Mine)
 }
 
 /// The ids here for packed ones: an existing theme or media file (`import_prepared` checked the
@@ -524,13 +544,16 @@ fn import_into(
     prepared: &Prepared,
     name: &str,
     mut keys: HashMap<(String, String), i64>,
+    other: &[OtherWords],
+    words: Words,
 ) -> Result<(i64, Summary)> {
     let Package { content, .. } = package;
-    let mut summary = Summary { missing_translations: vec![], ..prepared.summary };
+    let mut summary = Summary { missing_translations: vec![], songs_changed: vec![], ..prepared.summary };
     let themes = saved_ids(&prepared.themes, &prepared.new_themes, |t| db.save_theme(t))?;
     let media = saved_ids(&prepared.media, &prepared.new_media, |m| db.add_media(m))?;
 
-    // Songs: the import's duplicate rule picks one already here, else the song is added.
+    // Songs: the import's duplicate rule picks one already here, or the operator did; else the song is added.
+    let other: HashMap<_, i64> = other.iter().map(|o| (db::song_key(&o.song.title, &o.song.lyrics), o.id)).collect();
     let mut songs = HashMap::new();
     for raw in &content.songs {
         let song = match Song::deserialize(raw) {
@@ -543,16 +566,26 @@ fn import_into(
         summary.newer |= unknown_fields(raw, &song);
         let key = db::song_key(&song.title, &song.lyrics);
         let track_id = song.track_id.and_then(|t| media.get(&t).copied());
-        let id = match keys.get(&key) {
-            Some(&id) => {
+        let theme_id = song.theme_id.and_then(|t| themes.get(&t).copied());
+        let new = Song { id: 0, theme_id, track_id, ..song.clone() };
+        let mine = other.get(&key).copied();
+        let same = match (keys.get(&key), mine) {
+            (None, Some(mine)) if words == Words::Mine && db.song(mine)?.is_some() => Some(mine),
+            (same, _) => same.copied(),
+        };
+        let id = match (same, mine) {
+            (Some(id), _) => {
                 summary.songs_reused += 1;
                 // The song stays as it is here, but a track planned for it isn't lost.
                 track_id.map_or(Ok(()), |track| db.fill_song_track(id, track))?;
                 id
             }
-            None => {
-                let theme_id = song.theme_id.and_then(|t| themes.get(&t).copied());
-                let id = db.save_song(&Song { id: 0, theme_id, track_id, ..song.clone() })?;
+            (_, Some(mine)) if words == Words::New && db.change_words(mine, &new, &mut summary.songs_changed)? => {
+                keys.insert(key, mine);
+                mine
+            }
+            _ => {
+                let id = db.save_song(&new)?;
                 keys.insert(key, id);
                 summary.songs_added += 1;
                 id
@@ -925,6 +958,7 @@ mod tests {
         let expected = Summary {
             songs_added: 1,
             songs_reused: 1,
+            songs_changed: vec![],
             themes_added: 2,
             themes_reused: 1,
             media: 1,
@@ -1154,21 +1188,89 @@ mod tests {
         // again, maybe), or a theme edited: nothing done, its copies go, and it is prepared again.
         let (prepared, package) = prepare_beside(&b, package);
         b.delete_media(b_dawn).unwrap();
-        assert!(import_prepared(&b, &package, prepared, "Sunday").unwrap().is_none());
+        assert!(import_prepared(&b, &package, prepared, "Sunday", &[], Words::Mine).unwrap().is_none());
         assert_eq!((listing(&b), b.media().unwrap().len(), b.services().unwrap().len()), (0, 0, 0));
         let (prepared, package) = prepare_beside(&b, package);
         let mut plain = b.themes().unwrap()[0].clone();
         plain.text_color ^= 1;
         b.save_theme(&plain).unwrap();
-        assert!(import_prepared(&b, &package, prepared, "Sunday").unwrap().is_none());
+        assert!(import_prepared(&b, &package, prepared, "Sunday", &[], Words::Mine).unwrap().is_none());
         assert_eq!((listing(&b), b.services().unwrap().len()), (0, 0));
 
         // Saved: the copy stays.
         let (prepared, package) = prepare_beside(&b, package);
-        let (id, summary) = import_prepared(&b, &package, prepared, "Sunday").unwrap().unwrap();
+        let (id, summary) = import_prepared(&b, &package, prepared, "Sunday", &[], Words::Mine).unwrap().unwrap();
         assert_eq!((summary.media, listing(&b)), (2, 2));
         let ids: Vec<i64> = b.media().unwrap().iter().map(|m| m.id).collect();
         assert_eq!(b.service_items(id).unwrap()[0].item, show(ids));
+    }
+
+    #[test]
+    fn a_packages_other_words_follow_the_answer() {
+        const GRACE: &str = "Amazing grace how sweet the sound that saved a wretch like me I once was lost but now am found";
+        let a = Db::open_in_memory().unwrap();
+        // The sender has two versions: both are other words for the one here.
+        let sent = ["one", "two"].map(|end| song("Amazing Grace", &format!("{GRACE} {end}")));
+        let ids = sent.clone().map(|s| a.save_song(&s).unwrap());
+        let service = a.create_service("Sunday").unwrap();
+        a.save_service_items(service, &ids.map(|id| ServiceItem::new(Item::song(id, "AG".into())))).unwrap();
+        let package = round_trip(&a, service);
+
+        for words in [Words::New, Words::Mine, Words::Both] {
+            let b = Db::open_in_memory().unwrap();
+            let look = theme(&b, "Hymns", 0xffffff, Background::Color(0));
+            let mine = Song { tags: "Hymn".into(), theme_id: Some(look), ..song("Amazing grace", GRACE) };
+            let mine = Song { id: b.save_song(&mine).unwrap(), ..mine };
+            let other = b.sort_songs(&package.songs().collect::<Vec<_>>()).unwrap().1;
+            assert_eq!(other.iter().map(|o| o.id).collect::<Vec<_>>(), [mine.id; 2]);
+
+            let (id, summary) = import_asked(&b, &package, "Sunday", &other, words).unwrap();
+            // What each of the service's items shows.
+            let shown: Vec<(i64, String)> = b.service_items(id).unwrap().into_iter().map(|item| {
+                let Item::Song { song_id, .. } = item.item else { panic!("{item:?}") };
+                (song_id, b.song(song_id).unwrap().unwrap().lyrics)
+            }).collect();
+            let counts = (summary.songs_added, summary.songs_reused, summary.songs_changed.len());
+            let lyrics = |ix: usize| sent[ix].lyrics.clone();
+            match words {
+                // The first takes the place of the one here; the other is a song of its own, as it was there.
+                Words::New => {
+                    assert_eq!(counts, (1, 0, 1));
+                    assert_eq!((shown[0].clone(), &shown[1].1), ((mine.id, lyrics(0)), &lyrics(1)));
+                    let now = b.song(mine.id).unwrap().unwrap();
+                    assert_eq!((now.tags.as_str(), now.theme_id), ("Hymn", Some(look)));
+                    assert!(summary.message("Sunday").contains("new words for 1 song"));
+                    let old = b.deleted_songs().unwrap().remove(0);
+                    assert_eq!(b.restore_song(old.id).unwrap(), mine);
+                }
+                Words::Mine => {
+                    assert_eq!(counts, (0, 2, 0));
+                    assert_eq!(shown, [(mine.id, GRACE.to_string()), (mine.id, GRACE.to_string())]);
+                }
+                Words::Both => {
+                    assert_eq!(counts, (2, 0, 0));
+                    assert_eq!([&shown[0].1, &shown[1].1], [&lyrics(0), &lyrics(1)]);
+                    assert_eq!(b.song(mine.id).unwrap(), Some(mine));
+                }
+            }
+        }
+
+        // Deleted while the question was open: the service has its song all the same.
+        for words in [Words::New, Words::Mine] {
+            let b = Db::open_in_memory().unwrap();
+            let mine = b.save_song(&song("Amazing Grace", GRACE)).unwrap();
+            let other = b.sort_songs(&package.songs().collect::<Vec<_>>()).unwrap().1;
+            b.delete_song(mine).unwrap();
+            let (_, summary) = import_asked(&b, &package, "Sunday", &other, words).unwrap();
+            assert_eq!((summary.songs_added, b.deleted_songs().unwrap().len()), (2, 1));
+        }
+
+        // The song here is in the package too, as it is: nothing to ask, the other version is added beside it.
+        let b = Db::open_in_memory().unwrap();
+        let mine = b.save_song(&sent[0]).unwrap();
+        assert!(b.sort_songs(&package.songs().collect::<Vec<_>>()).unwrap().1.is_empty());
+        let (_, summary) = import(&b, &package, "Sunday").unwrap();
+        assert_eq!((summary.songs_added, summary.songs_reused, b.song(mine).unwrap().unwrap().lyrics), (1, 1, sent[0].lyrics.clone()));
     }
 
     #[test]
@@ -1202,7 +1304,7 @@ mod tests {
         a.save_service_items(service, &[ServiceItem::new(welcome)]).unwrap();
         let package = round_trip(&a, service);
         let prepared = prepare(&package, Here::of(&b).unwrap()).unwrap();
-        let (_, summary) = import_prepared(&b, &package, prepared, "Sunday").unwrap().expect("imported the first time");
+        let (_, summary) = import_prepared(&b, &package, prepared, "Sunday", &[], Words::Mine).unwrap().expect("imported the first time");
         assert_eq!((summary.themes_added, summary.media), (1, 1));
         assert_eq!(std::fs::read(b.media_dir().join("loop.mp4")).unwrap(), b"a new loop");
     }
@@ -1234,7 +1336,7 @@ mod tests {
         let mut waiting: Vec<(usize, Prepared)> =
             weeks.iter().enumerate().map(|(n, week)| (n, prepare(week, Here::of(&together).unwrap()).unwrap())).collect();
         while let Some((n, prepared)) = waiting.pop() {
-            if import_prepared(&together, &weeks[n], prepared, &format!("Week {n}")).unwrap().is_none() {
+            if import_prepared(&together, &weeks[n], prepared, &format!("Week {n}"), &[], Words::Mine).unwrap().is_none() {
                 waiting.push((n, prepare(&weeks[n], Here::of(&together).unwrap()).unwrap()));
             }
         }

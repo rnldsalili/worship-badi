@@ -232,7 +232,7 @@ impl Operator {
     }
 
     /// The operator's and the live slide's fields of the QA channel's `state.json` ([qa](crate::qa)).
-    pub fn qa_state(&self, state: &mut crate::qa::State, window: &Window, cx: &mut App) {
+    pub fn qa_state(&self, state: &mut crate::qa::State, window: &mut Window, cx: &mut App) {
         state.small_slides = self.qa_small_slides(window, cx);
         state.outputs_open = self.open_outputs(cx).len();
         state.stage_open = self.stage_window(cx).is_some();
@@ -261,6 +261,7 @@ impl Operator {
         state.bible_hint = self.reference_hint.to_string();
         state.bible_copyright = self.bible_copyright.to_string();
         (state.cleared, state.locked, state.practice) = (self.cleared, self.output_locked, self.practice.is_some());
+        state.dialog = window.has_active_dialog(cx);
         state.logo = matches!(self.over, Some(controls::Override::Logo(_)));
         state.quick_text = matches!(self.over, Some(controls::Override::QuickText));
         let live = self.live.read(cx);

@@ -232,7 +232,7 @@ pub struct Operator {
     live_item: Option<i64>,
     /// The items taken out of the open service since it was opened.
     removed: HashSet<i64>,
-    /// New choices for the item on screen (a song's lines per slide, a countdown's length) wait for the next slide:
+    /// New choices for the item on screen (a song's lines per slide, its words from an import, a countdown's length) wait for the next slide:
     /// until then a restyle changes only the look of what is up.
     live_waits: bool,
     /// The service item loaded last from the service, when (for its planned time left) and at what
@@ -382,10 +382,12 @@ impl Operator {
                 this.refresh_service(window, cx);
                 this.song_back(window, cx);
             }
+            // After `song_back`, which may put the song on screen back.
+            let changed = this.follow_changed_songs(window, cx);
             // A theme, the overlay or the captions (each tick of a slider) leave the slides as they are: only their
             // look changes, and the loaded song isn't parsed again.
             let (p, built) = (this.prefs.read(cx), &this.slides_built_with);
-            let rebuild = merged || (p.max_lines, &p.ccli_licence) != (built.0, &built.1);
+            let rebuild = merged || changed || (p.max_lines, &p.ccli_licence) != (built.0, &built.1);
             this.restyle_as(rebuild, cx);
             this.sync_remote(window, cx);
             // Locked: outputs open, close and change look when unlocking.

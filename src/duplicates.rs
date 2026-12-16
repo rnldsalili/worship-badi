@@ -2,8 +2,9 @@
 //! titles: the same title or alternate title once case, punctuation, accents, a leading article
 //! and a bracketed "(Live)" are ignored, or the same opening words and largely the same lyrics
 //! (chords and `[Section]` markers ignored). Settings → Library → Find duplicates lists them;
-//! `Db::merge_songs` merges them.
+//! `Db::merge_songs` merges them. `Here` finds the song an import brings with other words.
 use crate::db::Song;
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
 /// Songs likely to be one song: ids ascending, the best pair's confidence (0–100) and why.
@@ -117,6 +118,54 @@ pub fn find(songs: &[Song]) -> Vec<Group> {
         .collect();
     groups.sort_by(|a, b| b.confidence.cmp(&a.confidence).then(a.ids.cmp(&b.ids)));
     groups
+}
+
+/// The songs of the library with the titles an import brings, to find the one it has with other words: the same
+/// normalized title, lyrics at least `LYRICS_ALIKE` and no other CCLI number. Compared only within a title, as `find`.
+pub struct Here(HashMap<String, Vec<HereSong>>);
+
+struct HereSong {
+    id: i64,
+    ccli: String,
+    lyrics: String,
+    /// `word_pairs` of the lyrics, worked out at the first comparison.
+    pairs: OnceCell<HashSet<(String, String)>>,
+}
+
+impl Here {
+    /// None yet; `add` takes those with the title of one of `songs`.
+    pub fn new(songs: &[Song]) -> Here {
+        let titles = songs.iter().map(|s| normalize_title(&s.title)).filter(|t| !t.is_empty());
+        Here(titles.map(|title| (title, vec![])).collect())
+    }
+
+    pub fn add(&mut self, id: i64, title: &str, ccli: &str, lyrics: &str) {
+        if let Some(songs) = self.0.get_mut(&normalize_title(title)) {
+            songs.push(HereSong { id, ccli: digits(ccli), lyrics: lyrics.into(), pairs: OnceCell::new() });
+        }
+    }
+
+    /// The song here most like `song`, the oldest of equals.
+    pub fn other_words(&self, song: &Song) -> Option<i64> {
+        let songs = self.0.get(&normalize_title(&song.title)).filter(|s| (1..=MAX_BUCKET).contains(&s.len()))?;
+        let (ccli, pairs) = (digits(&song.ccli), word_pairs(&song.lyrics));
+        songs
+            .iter()
+            .filter(|s| ccli.is_empty() || s.ccli.is_empty() || s.ccli == ccli)
+            .map(|s| (jaccard(s.pairs.get_or_init(|| word_pairs(&s.lyrics)), &pairs), s.id))
+            .filter(|(alike, _)| *alike >= LYRICS_ALIKE)
+            .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
+            .map(|(_, id)| id)
+    }
+}
+
+fn digits(s: &str) -> String {
+    s.chars().filter(char::is_ascii_digit).collect()
+}
+
+/// Every two words of the lyrics that follow each other, as `jaccard` compares them.
+fn word_pairs(lyrics: &str) -> HashSet<(String, String)> {
+    lyric_words(lyrics).windows(2).map(|w| (w[0].clone(), w[1].clone())).collect()
 }
 
 fn root(parent: &mut [usize], mut ix: usize) -> usize {
@@ -308,6 +357,29 @@ mod tests {
         assert!(is_dismissed(&group, &dismissed));
         assert!(!is_dismissed(&Group { ids: vec![3, 9, 12], ..group.clone() }, &dismissed));
         assert!(parse_dismissed(Some("not json")).is_empty());
+    }
+
+    #[test]
+    fn five_thousand_songs_with_other_words_are_found_fast() -> anyhow::Result<()> {
+        // A whole database imported again, every song with a word changed, and the same title on half a thousand.
+        let word = |n: usize, i: usize| format!("w{}", (n * 31 + i * i * 7) % 3000);
+        let words = |n: usize| format!("s{n} {}", (0..150).map(|i| word(n, i)).collect::<Vec<_>>().join(" "));
+        let title = |n: usize| if n.is_multiple_of(10) { "Untitled".into() } else { format!("Song {n}") };
+        let here: Vec<Song> = (0..5000).map(|n| song(0, &title(n), &words(n))).collect();
+        let fixed: Vec<Song> = here.iter().map(|s| Song { lyrics: format!("{} amen", s.lyrics), ..s.clone() }).collect();
+        let db = crate::db::Db::open_in_memory()?;
+        assert_eq!(db.add_songs(&here)?.0, 5000);
+        let started = std::time::Instant::now();
+        let (new, other) = db.sort_songs(&fixed)?;
+        let took = started.elapsed();
+        println!("5,000 songs here with other words: found in {took:?}");
+        // Too many of one title to compare: added, as before.
+        assert_eq!((new.len(), other.len()), (500, 4500));
+        assert!(took < std::time::Duration::from_secs(20), "took {took:?}");
+        let started = std::time::Instant::now();
+        assert_eq!(db.add_other_words(&other, crate::db::Words::New)?.1.len(), 4500);
+        println!("4,500 songs changed in {:?}", started.elapsed());
+        Ok(())
     }
 
     #[test]

@@ -799,14 +799,6 @@ _version: 2
   ko: "최근 삭제된 곡"
   id: "Baru dihapus"
 
-"Songs you delete or merge into another stay here for 30 days.":
-  en: "Songs you delete or merge into another stay here for 30 days."
-  fil: "Mananatili rito nang 30 araw ang mga kantang i-delete mo o pagsasamahin sa iba."
-  es: "Las canciones que eliminas o combinas con otra quedan aquí 30 días."
-  pt-BR: "As músicas que você apaga ou mescla em outra ficam aqui por 30 dias."
-  ko: "삭제하거나 다른 곡에 합친 곡은 30일 동안 여기에 남습니다."
-  id: "Lagu yang Anda hapus atau gabungkan ke lagu lain tetap di sini selama 30 hari."
-
 "Deleted %{day}":
   en: "Deleted %{day}"
   fil: "Na-delete noong %{day}"
@@ -2230,3 +2222,91 @@ _version: 2
   pt-BR: "Um culto curto, 17 hinos e a King James Version, para experimentar o app. Remover tira o culto e os hinos, mas nada que você alterou ou usa em outro culto. A Bíblia fica: ela é removida na aba Bíblia."
   ko: "앱을 사용해 볼 수 있는 짧은 예배와 찬송가 17곡, King James Version입니다. 제거를 누르면 예배와 찬송가가 제거되지만, 변경했거나 다른 예배에서 사용하는 것은 그대로 남습니다. 성경도 남으며 성경 탭에서 제거할 수 있습니다."
   id: "Ibadah singkat, 17 himne, dan King James Version untuk mencoba aplikasi. Hapus mengeluarkan ibadah dan himnenya, tetapi bukan yang Anda ubah atau gunakan di ibadah lain. Alkitab tetap ada: hapus di tab Alkitab."
+
+"%{name}, as it was before %{day}":
+  en: "%{name}, as it was before %{day}"
+  fil: "%{name}, bago ang %{day}"
+  es: "%{name}, como estaba antes del %{day}"
+  pt-BR: "%{name}, como estava antes de %{day}"
+  ko: "%{name} (%{day} 이전의 곡)"
+  id: "%{name}, seperti sebelum %{day}"
+
+"Older version":
+  en: "Older version"
+  fil: "Mas lumang bersiyon"
+  es: "Versión anterior"
+  pt-BR: "Versão anterior"
+  ko: "이전 버전"
+  id: "Versi lama"
+
+"1 song is already here with other words":
+  en: "1 song is already here with other words"
+  fil: "Narito na ang 1 kanta pero iba ang liriko"
+  es: "1 canción ya está aquí con otra letra"
+  pt-BR: "1 música já está aqui com outra letra"
+  ko: "1곡이 다른 가사로 이미 있습니다"
+  id: "1 lagu sudah ada di sini dengan lirik lain"
+
+"%{count} songs are already here with other words":
+  en: "%{count} songs are already here with other words"
+  fil: "Narito na ang %{count} kanta pero iba ang liriko"
+  es: "%{count} canciones ya están aquí con otra letra"
+  pt-BR: "%{count} músicas já estão aqui com outra letra"
+  ko: "%{count}곡이 다른 가사로 이미 있습니다"
+  id: "%{count} lagu sudah ada di sini dengan lirik lain"
+
+"Use the new words":
+  en: "Use the new words"
+  fil: "Gamitin ang bagong liriko"
+  es: "Usar la letra nueva"
+  pt-BR: "Usar a letra nova"
+  ko: "새 가사 사용"
+  id: "Pakai lirik baru"
+
+"Keep mine":
+  en: "Keep mine"
+  fil: "Panatilihin ang sa akin"
+  es: "Conservar la mía"
+  pt-BR: "Manter a minha"
+  ko: "내 것 유지"
+  id: "Simpan milik saya"
+
+"Keep both":
+  en: "Keep both"
+  fil: "Panatilihin ang pareho"
+  es: "Conservar ambas"
+  pt-BR: "Manter as duas"
+  ko: "둘 다 유지"
+  id: "Simpan keduanya"
+
+"Use the new words changes only the words and what comes with them. The theme, tags and notes you gave a song stay, and so does what is on the screen now. For 30 days you can put the old words back in Settings → Library → Recently deleted.":
+  en: "Use the new words changes only the words and what comes with them. The theme, tags and notes you gave a song stay, and so does what is on the screen now. For 30 days you can put the old words back in Settings → Library → Recently deleted."
+  fil: "Binabago lang ng Gamitin ang bagong liriko ang liriko at ang kasama nito. Mananatili ang tema, mga tag at mga tala na ibinigay mo sa kanta, pati ang nasa screen ngayon. Sa loob ng 30 araw, maibabalik mo ang dating liriko sa Mga Setting → Library → Kamakailang na-delete."
+  es: "Usar la letra nueva cambia solo la letra y lo que viene con ella. El tema, las etiquetas y las notas que diste a una canción se conservan, y también lo que está ahora en pantalla. Durante 30 días puedes recuperar la letra anterior en Ajustes → Biblioteca → Eliminadas recientemente."
+  pt-BR: "Usar a letra nova muda só a letra e o que vem com ela. O tema, as tags e as notas que você deu a uma música ficam, e também o que está na tela agora. Por 30 dias você pode recuperar a letra antiga em Ajustes → Biblioteca → Apagadas recentemente."
+  ko: "새 가사 사용은 가사와 함께 온 정보만 바꿉니다. 곡에 지정한 테마, 태그, 메모는 그대로이고 지금 화면에 나온 내용도 그대로입니다. 30일 동안 설정 → 라이브러리 → 최근 삭제된 곡에서 이전 가사를 되돌릴 수 있습니다."
+  id: "Pakai lirik baru hanya mengubah lirik dan yang menyertainya. Tema, tag, dan catatan yang Anda berikan pada lagu tetap, begitu juga yang sedang tampil di layar. Selama 30 hari Anda dapat mengembalikan lirik lama di Pengaturan → Pustaka → Baru dihapus."
+
+"The new words have no chords, yours do: %{songs}.":
+  en: "The new words have no chords, yours do: %{songs}."
+  fil: "Walang chord ang bagong liriko, mayroon ang sa iyo: %{songs}."
+  es: "La letra nueva no tiene acordes y la tuya sí: %{songs}."
+  pt-BR: "A letra nova não tem acordes e a sua tem: %{songs}."
+  ko: "새 가사에는 코드가 없고 내 가사에는 있습니다: %{songs}."
+  id: "Lirik baru tidak punya akor, milik Anda punya: %{songs}."
+
+"The new words have other sections, so check the section order afterwards: %{songs}.":
+  en: "The new words have other sections, so check the section order afterwards: %{songs}."
+  fil: "Iba ang mga bahagi ng bagong liriko, kaya tingnan pagkatapos ang pagkakasunod-sunod ng mga bahagi: %{songs}."
+  es: "La letra nueva tiene otras secciones, así que revisa después el orden de las secciones: %{songs}."
+  pt-BR: "A letra nova tem outras seções, então confira depois a ordem das seções: %{songs}."
+  ko: "새 가사는 섹션이 다르므로 나중에 섹션 순서를 확인하세요: %{songs}."
+  id: "Lirik baru punya bagian lain, jadi periksa urutan bagiannya sesudahnya: %{songs}."
+
+"Songs you delete or merge into another stay here for 30 days, and so does a song as it was before an import gave it new words. Restoring an older version puts the present one here in its place.":
+  en: "Songs you delete or merge into another stay here for 30 days, and so does a song as it was before an import gave it new words. Restoring an older version puts the present one here in its place."
+  fil: "Mananatili rito nang 30 araw ang mga kantang i-delete mo o pagsasamahin sa iba, pati ang kanta bago ito binigyan ng bagong liriko ng isang import. Kapag ibinalik mo ang mas lumang bersiyon, ang kasalukuyan ang papalit dito."
+  es: "Las canciones que eliminas o combinas con otra quedan aquí 30 días, y también una canción como estaba antes de que una importación le diera letra nueva. Al restaurar una versión anterior, la actual pasa a ocupar su lugar aquí."
+  pt-BR: "As músicas que você apaga ou mescla em outra ficam aqui por 30 dias, e também uma música como estava antes de uma importação lhe dar letra nova. Ao restaurar uma versão anterior, a atual vem para cá no lugar dela."
+  ko: "삭제하거나 다른 곡에 합친 곡은 30일 동안 여기에 남고, 가져오기로 가사가 바뀌기 전의 곡도 남습니다. 이전 버전을 복원하면 지금 버전이 대신 여기로 옵니다."
+  id: "Lagu yang Anda hapus atau gabungkan ke lagu lain tetap di sini selama 30 hari, begitu juga lagu seperti sebelum impor memberinya lirik baru. Memulihkan versi lama menaruh versi sekarang di sini sebagai gantinya."

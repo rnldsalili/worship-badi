@@ -91,12 +91,37 @@ impl SongHead {
 /// A song in `deleted_songs`, as Settings lists it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeletedSong {
-    /// The id it had, and gets back when restored.
+    /// Its row there, for `Db::restore_song`.
     pub id: i64,
+    /// The id it had, and gets back when restored.
+    pub song_id: i64,
     pub title: String,
     pub author: String,
-    /// The local day it was deleted, as unix seconds at UTC midnight (as `Db::last_shown`).
+    /// The local day it was deleted or replaced, as unix seconds at UTC midnight (as `Db::last_shown`).
     pub day: i64,
+    /// The song as it was before it changed, not as it was deleted: it is still here, or was deleted later.
+    pub older: bool,
+}
+
+/// A song of an import that is here with other words (`Db::sort_songs`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct OtherWords {
+    /// The song here and its title.
+    pub id: i64,
+    pub title: String,
+    pub song: Song,
+    /// The song here has chords, the import's has none.
+    pub loses_chords: bool,
+    /// The song here has a section order, the import's has none and other sections: the order may leave some out.
+    pub check_order: bool,
+}
+
+/// What the operator wants done with an import's `OtherWords`, one answer for all of them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Words {
+    New,
+    Mine,
+    Both,
 }
 
 /// One entry of a service order, stored as JSON in `service_items.data`.
@@ -433,7 +458,8 @@ PRAGMA user_version = 2;
 /// - `bibles.copyright`: the publisher's licence line, shown with the translation.
 /// - `media.volume` (1 = as recorded).
 /// - `deleted_songs`: songs deleted in the last 30 days, each a `Song` (and its `changed`) as JSON under the id it had, so a restored
-///   song's service items and usage fit again. Its highest `song_id` is also the mark `NEXT_SONG_ID` counts on from:
+///   song's service items and usage fit again; also a song as it was before an import gave it new words, so one song can
+///   have several rows. Their own ids are never used again: a notice's *Undo* may still hold one. Its highest `song_id` is also the mark `NEXT_SONG_ID` counts on from:
 ///   a row with the data `{}` holds only an id, as the one added here does for songs deleted before this version,
 ///   which only song usage, service items and the groups marked *Not duplicates* still name (an id over 32 bits there
 ///   came from a damaged package).
@@ -444,7 +470,7 @@ ALTER TABLE bibles ADD COLUMN copyright TEXT NOT NULL DEFAULT '';
 ALTER TABLE verses ADD COLUMN last INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE media ADD COLUMN volume REAL NOT NULL DEFAULT 1;
 CREATE TABLE deleted_songs (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     song_id INTEGER NOT NULL,
     day TEXT NOT NULL,
     data TEXT NOT NULL
@@ -1181,81 +1207,94 @@ impl Db {
         Ok(())
     }
 
-    /// Moves song `id` to `deleted_songs`, where `restore_song` finds it for 30 days (`purge_deleted_songs`).
-    pub fn delete_song(&self, id: i64) -> Result<()> {
+    /// Moves song `id` to `deleted_songs`, where `restore_song` finds it for 30 days (`purge_deleted_songs`). Returns its
+    /// row there; None if the song was gone.
+    pub fn delete_song(&self, id: i64) -> Result<Option<i64>> {
         // Read before the savepoint, which then writes first: see `write_tx` for what a read before a write meets.
-        let Some(song) = self.song(id)? else { return Ok(()) };
-        let data = serde_json::to_string(&song)?;
+        let Some(song) = self.song(id)? else { return Ok(None) };
         // A savepoint, not a transaction: `merge_songs` deletes inside its own.
         self.conn.execute_batch("SAVEPOINT delete_song")?;
-        // `changed` goes along: it is no `Song` field, and a restored song is as old as it was.
-        let trashed = "INSERT INTO deleted_songs (song_id, day, data)
-            SELECT id, date('now', 'localtime'), json_set(?2, '$.changed', changed) FROM songs WHERE id = ?1";
-        let deleted = self
-            .conn
-            .execute(trashed, params![id, data])
-            .and_then(|_| self.conn.execute("DELETE FROM songs WHERE id = ?1", [id]));
-        let deleted = deleted.map_err(Into::into).and_then(|_| index_song(&self.conn, id, None, false));
+        let deleted = self.keep_version(&song).and_then(|row| {
+            self.conn.execute("DELETE FROM songs WHERE id = ?1", [id])?;
+            index_song(&self.conn, id, None, false)?;
+            Ok(Some(row))
+        });
         let end = if deleted.is_ok() { "RELEASE delete_song" } else { "ROLLBACK TO delete_song; RELEASE delete_song" };
         self.conn.execute_batch(end)?;
         self.wrote_songs();
         deleted
     }
 
-    /// The deleted songs that can be restored, newest first.
+    /// Writes `song`, as it is in the library, to `deleted_songs`. Returns the row's id.
+    fn keep_version(&self, song: &Song) -> Result<i64> {
+        // `changed` goes along: it is no `Song` field, and a restored song is as old as it was.
+        let sql = "INSERT INTO deleted_songs (song_id, day, data)
+            SELECT id, date('now', 'localtime'), json_set(?2, '$.changed', changed) FROM songs WHERE id = ?1";
+        self.conn.prepare_cached(sql)?.execute(params![song.id, serde_json::to_string(song)?])?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    /// The deleted songs and older versions that can be restored, newest first.
     pub fn deleted_songs(&self) -> Result<Vec<DeletedSong>> {
         let mut stmt = self.conn.prepare(
-            "SELECT song_id, data ->> 'title', data ->> 'author', unixepoch(day) FROM deleted_songs
-             WHERE data != '{}' ORDER BY id DESC",
+            "SELECT id, song_id, data ->> 'title', data ->> 'author', unixepoch(day), song_id IN (SELECT id FROM songs)
+                 OR EXISTS (SELECT 1 FROM deleted_songs AS later WHERE later.song_id = gone.song_id AND later.id > gone.id)
+             FROM deleted_songs AS gone WHERE data != '{}' ORDER BY id DESC",
         )?;
         let rows = stmt.query_map([], |r| {
-            Ok(DeletedSong { id: r.get(0)?, title: r.get(1)?, author: r.get(2)?, day: r.get(3)? })
+            let (id, song_id, title, author) = (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?);
+            Ok(DeletedSong { id, song_id, title, author, day: r.get(4)?, older: r.get(5)? })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The deleted song that was exactly `song` (its id aside), if it can still be put back.
+    /// The row of the deleted song that was exactly `song` (its id aside), if it can still be put back.
     pub fn deleted_copy(&self, song: &Song) -> Result<Option<i64>> {
         let mut stmt = self.conn.prepare(
-            "SELECT song_id, data FROM deleted_songs WHERE data ->> 'title' = ?1 AND song_id NOT IN (SELECT id FROM songs)
+            "SELECT id, data FROM deleted_songs WHERE data ->> 'title' = ?1 AND song_id NOT IN (SELECT id FROM songs)
              ORDER BY id DESC",
         )?;
         let rows = stmt.query_map([&song.title], |r| Ok((r.get(0)?, r.get::<_, String>(1)?)))?;
         let rows = rows.collect::<rusqlite::Result<Vec<(i64, String)>>>()?;
         let same = |data: &str| serde_json::from_str::<Song>(data).is_ok_and(|s| Song { id: song.id, ..s } == *song);
-        Ok(rows.into_iter().find(|(_, data)| same(data)).map(|(id, _)| id))
+        Ok(rows.into_iter().find(|(_, data)| same(data)).map(|(row, _)| row))
     }
 
-    /// Puts deleted song `id` back as it was, under its old id: its service items and usage fit again. Returns its
-    /// title.
-    pub fn restore_song(&self, id: i64) -> Result<String> {
-        self.in_transaction(|| self.put_back(id))
+    /// Puts the song of row `row` of `deleted_songs` back as it was, under its old id: its service items and usage fit
+    /// again. If the song is here, the two swap: as it is now, it takes a place in `deleted_songs`. Returns the song.
+    pub fn restore_song(&self, row: i64) -> Result<Song> {
+        self.in_transaction(|| self.put_back(row))
     }
 
     /// `restore_song` inside the caller's transaction.
-    pub fn put_back(&self, id: i64) -> Result<String> {
+    pub fn put_back(&self, row: i64) -> Result<Song> {
         let tx = &self.conn;
-        let data = tx
-            .query_row("SELECT data FROM deleted_songs WHERE song_id = ?1 AND data != '{}'", [id], |r| r.get::<_, String>(0))
+        let (id, data): (i64, String) = tx
+            .query_row("SELECT song_id, data FROM deleted_songs WHERE id = ?1 AND data != '{}'", [row], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
             .optional()?
             .context("the song is no longer among the deleted songs")?;
-        let song: Song = serde_json::from_str(&data)?;
-        tx.execute("INSERT INTO songs (id, title, lyrics) VALUES (?1, '', '')", [id])?;
+        let song = Song { id, ..serde_json::from_str(&data)? };
+        match self.song(id)? {
+            Some(now) => _ = self.keep_version(&now)?,
+            None => _ = tx.execute("INSERT INTO songs (id, title, lyrics) VALUES (?1, '', '')", [id])?,
+        }
         self.write_song(id, &song)?;
         self.write_arrangements(id, &song.arrangements)?;
         tx.execute("UPDATE songs SET changed = ?2 ->> 'changed' WHERE id = ?1", params![id, data])?;
-        tx.execute("DELETE FROM deleted_songs WHERE song_id = ?1", [id])?;
+        tx.execute("DELETE FROM deleted_songs WHERE id = ?1", [row])?;
         self.wrote_songs();
-        Ok(song.title)
+        Ok(song)
     }
 
-    /// Forgets songs deleted over 30 days ago, at launch. The newest song's row stays, emptied: its id must not be
-    /// used again (`NEXT_SONG_ID`).
+    /// Forgets what went to `deleted_songs` over 30 days ago, at launch. The last row of the newest song stays, emptied:
+    /// the song's id must not be used again (`NEXT_SONG_ID`).
     pub fn purge_deleted_songs(&self) -> Result<()> {
         let tx = write_tx(&self.conn)?;
         let old = "day < date('now', 'localtime', '-30 days')";
-        let newest = "(SELECT MAX(song_id) FROM deleted_songs)";
-        tx.execute(&format!("DELETE FROM deleted_songs WHERE {old} AND song_id < {newest}"), [])?;
+        let newest = "(SELECT id FROM deleted_songs ORDER BY song_id DESC, id DESC LIMIT 1)";
+        tx.execute(&format!("DELETE FROM deleted_songs WHERE {old} AND id != {newest}"), [])?;
         tx.execute(&format!("UPDATE deleted_songs SET data = '{{}}' WHERE {old} AND data != '{{}}'"), [])?;
         tx.commit()?;
         Ok(())
@@ -1362,33 +1401,141 @@ impl Db {
         Ok(by_song)
     }
 
-    /// Adds new songs in one transaction, skipping any whose title and lyrics match a song
-    /// already there or earlier in `songs` (ignoring case and surrounding whitespace). Returns
-    /// how many were added.
-    pub fn add_songs(&self, songs: &[Song]) -> Result<usize> {
-        let key = song_key;
+    /// Adds the new ones of `songs` in one transaction, skipping any whose title and lyrics match a song already there
+    /// or earlier in `songs` (ignoring case and surrounding whitespace). Returns how many were added, and those here
+    /// with other words, which wait for the operator's answer (`add_other_words`).
+    pub fn add_songs(&self, songs: &[Song]) -> Result<(usize, Vec<OtherWords>)> {
         let tx = write_tx(&self.conn)?;
+        let (new, other) = self.sort_songs(songs)?;
+        for song in &new {
+            self.add_song(song)?;
+        }
+        tx.commit()?;
+        Ok((new.len(), other))
+    }
+
+    /// `save_song` for a new song without its savepoint, for a batch whose transaction rolls back as a whole: FTS5
+    /// writes its pending index out at every savepoint, a segment per song.
+    fn add_song(&self, song: &Song) -> Result<i64> {
+        self.wrote_songs();
+        let id = self.write_song(0, song)?;
+        self.write_arrangements(id, &song.arrangements)?;
+        Ok(id)
+    }
+
+    /// The songs of an import that aren't here: the new ones, and those here with other words (`duplicates::Here`). Left
+    /// out: one with the `song_key` of a song here or of one before it. A song here that the import brings too, as it
+    /// is, is not asked about: another version beside it there is a song of its own.
+    pub fn sort_songs<'a>(&self, songs: &'a [Song]) -> Result<(Vec<&'a Song>, Vec<OtherWords>)> {
+        let keys: Vec<(String, String)> = songs.iter().map(|s| song_key(&s.title, &s.lyrics)).collect();
+        let brought: std::collections::HashSet<&(String, String)> = keys.iter().collect();
+        let mut here = crate::duplicates::Here::new(songs);
         let mut seen = std::collections::HashSet::new();
-        {
-            let mut stmt = tx.prepare("SELECT title, lyrics FROM songs")?;
-            let mut rows = stmt.query([])?;
-            while let Some(r) = rows.next()? {
-                seen.insert(key(&r.get::<_, String>(0)?, &r.get::<_, String>(1)?));
+        let mut stmt = self.conn.prepare("SELECT id, title, ccli, lyrics FROM songs ORDER BY id")?;
+        let mut rows = stmt.query([])?;
+        while let Some(r) = rows.next()? {
+            let (title, lyrics) = (r.get_ref(1)?.as_str()?, r.get_ref(3)?.as_str()?);
+            let key = song_key(title, lyrics);
+            match brought.get(&key) {
+                Some(&key) => _ = seen.insert(key),
+                None => here.add(r.get(0)?, title, r.get_ref(2)?.as_str()?, lyrics),
             }
         }
-        let mut added = 0;
-        for song in songs {
-            if seen.insert(key(&song.title, &song.lyrics)) {
-                // `save_song` without its savepoint: this transaction rolls the whole batch back on an error, and
-                // FTS5 writes its pending index out at every savepoint, a segment per song.
-                self.wrote_songs();
-                let id = self.write_song(0, song)?;
-                self.write_arrangements(id, &song.arrangements)?;
+        let (mut new, mut other) = (vec![], vec![]);
+        for (song, key) in songs.iter().zip(&keys) {
+            if seen.insert(key) {
+                match here.other_words(song) {
+                    Some(id) => other.push((id, song)),
+                    None => new.push(song),
+                }
+            }
+        }
+        let mine = self.bare_songs(&other.iter().map(|o| o.0).collect::<Vec<_>>())?;
+        let mine: std::collections::HashMap<i64, Song> = mine.into_iter().map(|s| (s.id, s)).collect();
+        let sections = |lyrics: &str| -> std::collections::BTreeSet<String> {
+            crate::song::parse_slides(lyrics, "", 0).into_iter().map(|slide| slide.label.to_lowercase()).collect()
+        };
+        let other = other.into_iter().map(|(id, song)| {
+            let mine = &mine[&id];
+            OtherWords {
+                id,
+                title: mine.title.clone(),
+                song: song.clone(),
+                loses_chords: crate::chords::has_chords(&mine.lyrics) && !crate::chords::has_chords(&song.lyrics),
+                check_order: !mine.arrangement.trim().is_empty()
+                    && song.arrangement.trim().is_empty()
+                    && sections(&mine.lyrics) != sections(&song.lyrics),
+            }
+        });
+        Ok((new, other.collect()))
+    }
+
+    /// Does with the songs `add_songs` left as the operator answered, in one transaction: all of them or none. Returns
+    /// how many were added, and the songs that have new words now. Added as songs of their own with `Words::New`: one
+    /// whose song was deleted since, and a second one for the same song.
+    pub fn add_other_words(&self, songs: &[OtherWords], words: Words) -> Result<(usize, Vec<i64>)> {
+        if words == Words::Mine {
+            return Ok((0, vec![]));
+        }
+        let tx = write_tx(&self.conn)?;
+        // The library may have changed while the question was open.
+        let mut keys = self.song_keys()?;
+        let (mut added, mut changed) = (0, vec![]);
+        for OtherWords { id, song, .. } in songs {
+            let key = song_key(&song.title, &song.lyrics);
+            if keys.contains_key(&key) {
+                continue;
+            }
+            if words == Words::New && self.change_words(*id, song, &mut changed)? {
+                keys.insert(key, *id);
+            } else {
+                keys.insert(key, self.add_song(song)?);
                 added += 1;
             }
         }
         tx.commit()?;
-        Ok(added)
+        Ok((added, changed))
+    }
+
+    /// Gives song `id` the words of `song`, an import's version of it, inside the caller's transaction, and keeps it as
+    /// it was in `deleted_songs`. What is the church's own stays: its theme, lines per slide, backing track, tags, notes
+    /// and named arrangements, and every field `song` leaves empty. False, with nothing done, if the song is gone or is
+    /// in `changed`, the songs this import has changed, to which it is added.
+    pub fn change_words(&self, id: i64, song: &Song, changed: &mut Vec<i64>) -> Result<bool> {
+        if changed.contains(&id) {
+            return Ok(false);
+        }
+        let Some(mine) = self.song(id)? else { return Ok(false) };
+        self.keep_version(&mine)?;
+        let theirs = |theirs: &String, mine: &String| if theirs.trim().is_empty() { mine.clone() } else { theirs.clone() };
+        let mut arrangements = mine.arrangements.clone();
+        arrangements.extend(song.arrangements.iter().filter(|(name, _)| mine.named_arrangement(name).is_none()).cloned());
+        let song = Song {
+            id,
+            title: song.title.clone(),
+            lyrics: song.lyrics.clone(),
+            author: theirs(&song.author, &mine.author),
+            copyright: theirs(&song.copyright, &mine.copyright),
+            ccli: theirs(&song.ccli, &mine.ccli),
+            arrangement: theirs(&song.arrangement, &mine.arrangement),
+            key: theirs(&song.key, &mine.key),
+            tempo: if song.tempo == 0 { mine.tempo } else { song.tempo },
+            songbook: theirs(&song.songbook, &mine.songbook),
+            songbook_number: theirs(&song.songbook_number, &mine.songbook_number),
+            alt_title: theirs(&song.alt_title, &mine.alt_title),
+            translation: theirs(&song.translation, &mine.translation),
+            tags: theirs(&mine.tags, &song.tags),
+            notes: theirs(&mine.notes, &song.notes),
+            track_id: mine.track_id.or(song.track_id),
+            theme_id: mine.theme_id,
+            max_lines: mine.max_lines,
+            arrangements,
+        };
+        self.write_song(id, &song)?;
+        self.write_arrangements(id, &song.arrangements)?;
+        self.wrote_songs();
+        changed.push(id);
+        Ok(true)
     }
 
     /// Replaces any bible with the same name. Returns its id.
@@ -2454,9 +2601,9 @@ mod tests {
             song("OCEANS", " you call me out "),
             song("Oceans", "a different song"),
         ];
-        assert_eq!(db.add_songs(&batch)?, 2);
+        assert_eq!(db.add_songs(&batch)?.0, 2);
         assert_eq!(titles(db.search_songs("")?), ["Amazing Grace", "Oceans", "Oceans"]);
-        assert_eq!(db.add_songs(&batch)?, 0);
+        assert_eq!(db.add_songs(&batch)?.0, 0);
         Ok(())
     }
 
@@ -2581,8 +2728,8 @@ mod tests {
         assert!(recent(a) && recent(b));
         long_ago(a);
         db.set_song_themes(&[a], Some(1))?;
-        db.delete_song(a)?;
-        db.restore_song(a)?;
+        let row = db.delete_song(a)?.unwrap();
+        db.restore_song(row)?;
         db.merge_songs(a, &[b], true)?;
         assert_eq!(changed(a), 7);
         db.save_song(&Song { id: a, ..song("A", "other words") })?;
@@ -2613,11 +2760,12 @@ mod tests {
         let grace = Song { track_id: Some(track), ..grace };
         db.save_song(&grace)?;
 
-        db.delete_song(grace.id)?;
+        let row = db.delete_song(grace.id)?.unwrap();
         assert!(db.song(grace.id)?.is_none() && db.song_tags()?.is_empty() && db.song_keys()?.is_empty());
         assert!(db.search_songs("")?.is_empty() && db.search_songs("sweet")?.is_empty());
         let today: i64 = db.conn.query_row("SELECT unixepoch(date('now', 'localtime'))", [], |r| r.get(0))?;
-        let listed = DeletedSong { id: grace.id, title: "Amazing Grace".into(), author: "Newton".into(), day: today };
+        let (title, author) = ("Amazing Grace".into(), "Newton".into());
+        let listed = DeletedSong { id: row, song_id: grace.id, title, author, day: today, older: false };
         assert_eq!(db.deleted_songs()?, [listed]);
         // A backup carries it; a service package never does.
         let copy = dir.join("backup.db");
@@ -2630,32 +2778,185 @@ mod tests {
         assert!(other.search_songs("")?.is_empty() && other.deleted_songs()?.is_empty());
 
         let before = db.song_writes();
-        assert_eq!(db.restore_song(grace.id)?, "Amazing Grace");
+        assert_eq!(db.restore_song(row)?, grace);
         assert!(db.song_writes() > before);
         assert_eq!(db.song(grace.id)?, Some(grace.clone()));
         assert_eq!(db.search_songs("sublime")?, std::slice::from_ref(&grace));
         assert_eq!(db.song_services()?[&grace.id], ["Sunday"]);
         assert!(db.last_shown()?.contains_key(&grace.id) && db.deleted_songs()?.is_empty());
         // Pressed twice, or an id that never was: refused, and nothing is left half done.
-        assert!(db.restore_song(grace.id).is_err() && db.restore_song(999).is_err());
+        assert!(db.restore_song(row).is_err() && db.restore_song(999).is_err());
 
         // Its theme is deleted meanwhile.
-        db.delete_song(grace.id)?;
+        let row = db.delete_song(grace.id)?.unwrap();
         db.delete_theme(theme)?;
-        db.restore_song(grace.id)?;
+        db.restore_song(row)?;
         assert_eq!(db.song(grace.id)?, Some(Song { theme_id: None, ..grace.clone() }));
         // Its track's file too: not while the song has it.
         assert_eq!(db.delete_media(track)?, ["song \"Amazing Grace\""]);
-        db.delete_song(grace.id)?;
+        let row = db.delete_song(grace.id)?.unwrap();
         assert!(db.delete_media(track)?.is_empty());
-        db.restore_song(grace.id)?;
+        db.restore_song(row)?;
         assert_eq!(db.song(grace.id)?, Some(Song { theme_id: None, track_id: None, ..grace.clone() }));
         // An editor still open with it saves the song without it.
         db.save_song(&grace)?;
         assert_eq!(db.song(grace.id)?.and_then(|s| s.track_id), None);
         // Deleting a song that is gone is nothing, not an error.
-        db.delete_song(999)?;
+        assert_eq!(db.delete_song(999)?, None);
         assert!(db.deleted_songs()?.is_empty());
+        // The row an *Undo* holds is never another song's.
+        let other = db.save_song(&song("Other", "words"))?;
+        assert!(db.delete_song(other)?.unwrap() > row);
+        Ok(())
+    }
+
+    const GRACE: &str = "[Verse 1]\nAmazing grace how sweet the sound\nThat saved a wretch like me\nI once was lost but now \
+        am found\nWas blind but now I see";
+
+    /// A library with Amazing Grace as a church keeps it, and that song.
+    fn with_grace() -> Result<(Db, Song)> {
+        let db = Db::open_in_memory()?;
+        let theme = db.save_theme(&Theme { id: 0, name: "Spare".into(), ..Theme::default() })?;
+        let grace = Song { arrangement: "V1 V1".into(), arrangements: vec![("Short".into(), "V1".into())], tags: "Hymn".into(),
+            notes: "Maria leads".into(), key: "G".into(), tempo: 72, max_lines: Some(2), theme_id: Some(theme),
+            author: "Newton".into(), translation: "Sublime gracia".into(), ..song("Amazing Grace", &GRACE.replace("how", "[G]how")) };
+        let grace = Song { id: db.save_song(&grace)?, ..grace };
+        Ok((db, grace))
+    }
+
+    /// The words of every song here and in `deleted_songs`, sorted.
+    fn all_words(db: &Db) -> Vec<String> {
+        let mut words: Vec<String> = db.search_songs("").unwrap().into_iter().map(|s| s.lyrics).collect();
+        let mut kept = db.conn.prepare("SELECT data ->> 'lyrics' FROM deleted_songs WHERE data != '{}'").unwrap();
+        words.extend(kept.query_map([], |r| r.get::<_, String>(0)).unwrap().map(Result::unwrap));
+        words.sort();
+        words
+    }
+
+    #[test]
+    fn a_song_here_with_other_words_waits_for_an_answer() -> Result<()> {
+        let fixed = || Song { author: "John Newton".into(), tags: "Theirs".into(), notes: "Theirs".into(), tempo: 60,
+            ..song("AMAZING GRACE (Live)", &format!("{GRACE}\n[Verse 2]\nTwas grace that taught")) };
+        let batch = [fixed(), song("New song", "New words")];
+        for words in [Words::New, Words::Mine, Words::Both] {
+            let (db, mine) = with_grace()?;
+            let (added, other) = db.add_songs(&batch)?;
+            assert_eq!((added, other.len()), (1, 1), "the new one goes in at once");
+            assert_eq!((other[0].id, other[0].title.as_str(), &other[0].song), (mine.id, "Amazing Grace", &batch[0]));
+            assert!(other[0].loses_chords && other[0].check_order);
+            assert_eq!(db.song(mine.id)?, Some(mine.clone()), "nothing changed before the answer");
+            db.conn.execute("UPDATE songs SET changed = 7 WHERE id = ?1", [mine.id])?;
+
+            let (added, changed) = db.add_other_words(&other, words)?;
+            let now = db.song(mine.id)?.unwrap();
+            match words {
+                Words::New => {
+                    assert_eq!((added, changed), (0, vec![mine.id]));
+                    let Song { title, lyrics, author, tempo, .. } = fixed();
+                    assert_eq!(now, Song { title, lyrics, author, tempo, ..mine.clone() }, "the rest is the church's");
+                    assert!(db.search_songs("taught")?.iter().any(|s| s.id == mine.id), "found by its new words");
+                    let old = db.deleted_songs()?.remove(0);
+                    assert!((old.song_id, old.older, old.title.as_str()) == (mine.id, true, "Amazing Grace"));
+                    // Restored, the older version and the present one swap, and swap back.
+                    assert_eq!(db.restore_song(old.id)?, mine);
+                    assert_eq!(db.song(mine.id)?, Some(mine.clone()));
+                    let changed: i64 = db.conn.query_row("SELECT changed FROM songs WHERE id = ?1", [mine.id], |r| r.get(0))?;
+                    assert_eq!(changed, 7);
+                    assert!(db.restore_song(old.id).is_err(), "its row is gone");
+                    let newer = db.deleted_songs()?.remove(0);
+                    assert!(newer.older && db.deleted_songs()?.len() == 1);
+                    db.restore_song(newer.id)?;
+                    assert_eq!(db.song(mine.id)?, Some(now));
+                    assert_eq!(db.deleted_songs()?.len(), 1);
+                }
+                Words::Mine | Words::Both => {
+                    assert_eq!((added, changed), (usize::from(words == Words::Both), vec![]));
+                    assert_eq!((now, db.deleted_songs()?.len()), (mine, 0));
+                }
+            }
+            assert_eq!(db.search_songs("")?.len(), if words == Words::Both { 3 } else { 2 });
+            // The same files again: with the answer they got, there is nothing more to ask.
+            assert_eq!(db.add_songs(&batch)?.1.len(), usize::from(words == Words::Mine));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn songs_that_only_look_alike_stay_apart() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let with_ccli = |ccli: &str, lyrics: &str| Song { ccli: ccli.into(), ..song("Amazing Grace", lyrics) };
+        db.add_songs(&[song("Holy", "Holy holy holy Lord God Almighty early in the morning"), with_ccli("22025", GRACE)])?;
+        let changed = format!("{GRACE} at last");
+        let apart = [song("Holy", "You are holy and we will sing of your love for ever"), with_ccli("1037882", &changed)];
+        let (added, other) = db.add_songs(&apart)?;
+        assert_eq!((added, other.len()), (2, 0));
+        // The same number, and none, are no conflict. Of the two here now, the one most alike.
+        for (ccli, alike) in [("CCLI 22025", format!("{GRACE} today")), ("", format!("{changed} today"))] {
+            let (added, other) = db.add_songs(&[with_ccli(ccli, &alike)])?;
+            let here = db.song(other[0].id)?.unwrap();
+            assert_eq!((added, here.ccli.as_str()), (0, if ccli.is_empty() { "1037882" } else { "22025" }));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn no_words_are_lost_however_many_versions_come() -> Result<()> {
+        let (db, mine) = with_grace()?;
+        let version = |end: &str| song("Amazing Grace", &format!("{GRACE} {end}"));
+        // Two files for one song: the first gives it its words, the second becomes a song of its own.
+        let (_, other) = db.add_songs(&[version("one"), version("two")])?;
+        assert_eq!((other.len(), db.add_other_words(&other, Words::New)?), (2, (1, vec![mine.id])));
+        assert_eq!(db.song(mine.id)?.unwrap().lyrics, version("one").lyrics);
+        let mut all = vec![mine.lyrics.clone(), version("one").lyrics, version("two").lyrics];
+        all.sort();
+        assert_eq!(all_words(&db), all);
+
+        // Corrected again: both older versions can come back, in any order.
+        let (db, mine) = with_grace()?;
+        for end in ["one", "two"] {
+            let (_, other) = db.add_songs(&[version(end)])?;
+            assert_eq!(db.add_other_words(&other, Words::New)?, (0, vec![mine.id]));
+        }
+        assert_eq!(all_words(&db), all);
+        let oldest = db.deleted_songs()?.pop().unwrap();
+        db.restore_song(oldest.id)?;
+        assert_eq!((db.song(mine.id)?, all_words(&db)), (Some(mine.clone()), all.clone()));
+        // Deleted: that is listed as deleted, the versions before as older ones; an older one comes back too.
+        let row = db.delete_song(mine.id)?.unwrap();
+        let listed = db.deleted_songs()?;
+        assert_eq!(listed.iter().map(|s| (s.id == row, s.older)).collect::<Vec<_>>(), [(true, false), (false, true), (false, true)]);
+        db.restore_song(listed[2].id)?;
+        assert_eq!((db.search_songs("")?.len(), all_words(&db)), (1, all));
+        assert!(db.deleted_songs()?.iter().all(|s| s.older));
+        Ok(())
+    }
+
+    #[test]
+    fn an_answer_meets_the_library_as_it_is_by_then() -> Result<()> {
+        let version = |end: &str| song("Amazing Grace", &format!("{GRACE} {end}"));
+        // Edited while the question was open: the edit is kept.
+        let (db, mine) = with_grace()?;
+        let (_, other) = db.add_songs(&[version("fixed")])?;
+        db.save_song(&Song { lyrics: "typed meanwhile".into(), ..mine.clone() })?;
+        assert_eq!(db.add_other_words(&other, Words::New)?, (0, vec![mine.id]));
+        assert_eq!(all_words(&db), [version("fixed").lyrics, "typed meanwhile".into()]);
+        // Deleted: the new words come as a song of their own. There by then: nothing is added twice.
+        let (db, mine) = with_grace()?;
+        let (_, other) = db.add_songs(&[version("fixed")])?;
+        db.delete_song(mine.id)?;
+        assert_eq!(db.add_other_words(&other, Words::New)?, (1, vec![]));
+        assert_eq!(db.add_other_words(&other, Words::Both)?, (0, vec![]));
+        // One that can't be written: none is.
+        let (db, mine) = with_grace()?;
+        db.save_song(&song("Oceans", &GRACE.replace("grace", "sea")))?;
+        let twice = vec![("Short".into(), "V1".into()), ("short".into(), "C".into())];
+        let bad = Song { arrangements: twice, ..song("Oceans", &format!("{} x", GRACE.replace("grace", "sea"))) };
+        let (_, other) = db.add_songs(&[version("fixed"), bad])?;
+        let before = all_words(&db);
+        assert_eq!(other.len(), 2);
+        assert!(db.add_other_words(&other, Words::New).is_err());
+        assert_eq!((db.song(mine.id)?, all_words(&db)), (Some(mine), before));
+        assert!(db.search_songs("fixed")?.is_empty() && db.deleted_songs()?.is_empty());
         Ok(())
     }
 
@@ -2664,16 +2965,23 @@ mod tests {
         let db = Db::open_in_memory()?;
         db.purge_deleted_songs()?;
         let ids = ["a", "b", "c", "d"].map(|title| db.save_song(&song(title, title)).unwrap());
+        // The last one corrected before it was deleted: that older version goes too.
+        let (_, other) = db.add_songs(&[song("Newest", GRACE)])?;
+        assert!(other.is_empty());
+        let ids = [ids[0], ids[1], ids[2], db.search_songs("Newest")?[0].id];
+        let (_, other) = db.add_songs(&[song("Newest", &format!("{GRACE} fixed"))])?;
+        db.add_other_words(&other, Words::New)?;
+        let mut rows = vec![];
         for (id, days) in ids.into_iter().zip([31, 30, 0, 31]) {
-            db.delete_song(id)?;
+            rows.push(db.delete_song(id)?.unwrap());
             let day = "UPDATE deleted_songs SET day = date('now', 'localtime', ?1) WHERE song_id = ?2";
             db.conn.execute(day, params![format!("-{days} days"), id])?;
         }
         db.purge_deleted_songs()?;
-        let left: Vec<i64> = db.deleted_songs()?.iter().map(|s| s.id).collect();
+        let left: Vec<i64> = db.deleted_songs()?.iter().map(|s| s.song_id).collect();
         assert_eq!(left, [ids[2], ids[1]]);
         // The newest song's words are gone, not its id.
-        assert!(db.restore_song(ids[3]).is_err());
+        assert!(db.restore_song(rows[3]).is_err());
         let rows: Vec<(i64, String)> = db
             .conn
             .prepare("SELECT song_id, data FROM deleted_songs WHERE song_id IN (?1, ?2)")?
@@ -2764,7 +3072,7 @@ mod tests {
             let indexed: i64 = db.conn.query_row("SELECT COUNT(*) FROM songs_fts", [], |r| r.get(0))?;
             assert_eq!((left, indexed), (0, 1));
             // The library is not left inside a transaction.
-            assert_eq!(db.add_songs(&[song("After", "after words")])?, 1);
+            assert_eq!(db.add_songs(&[song("After", "after words")])?.0, 1);
             db.delete_song(db.search_songs("after")?[0].id)?;
         }
         Ok(())
@@ -2777,7 +3085,7 @@ mod tests {
         let mut moved = || std::mem::replace(&mut seen, db.song_writes()) != db.song_writes();
         let a = db.save_song(&song("A", "a"))?;
         assert!(moved());
-        assert_eq!(db.add_songs(&[song("B", "b"), song("A", "a")])?, 1);
+        assert_eq!(db.add_songs(&[song("B", "b"), song("A", "a")])?.0, 1);
         assert!(moved());
         let b = db.search_songs("b")?[0].id;
         db.merge_songs(a, &[b], true)?;
@@ -3262,7 +3570,7 @@ mod tests {
 
         // Saved inside an import's transaction too.
         let imported = Song { arrangements: named(&[("Short", "C")]), ..song("Other", "y") };
-        assert_eq!(db.add_songs(std::slice::from_ref(&imported))?, 1);
+        assert_eq!(db.add_songs(std::slice::from_ref(&imported))?.0, 1);
         assert_eq!(db.search_songs("other")?[0].arrangements, imported.arrangements);
 
         // Deleting a song deletes its arrangements.
@@ -3377,8 +3685,9 @@ mod tests {
         assert!(db.search_songs("unique")?.is_empty());
         assert!(db.merge_songs(keep, &[gone], true).is_err());
         // The dry run deleted nothing; the merged song can be restored, its items and usage stay with the kept one.
-        assert_eq!(db.deleted_songs()?.iter().map(|s| s.id).collect::<Vec<_>>(), [gone]);
-        db.restore_song(gone)?;
+        let deleted = db.deleted_songs()?;
+        assert_eq!(deleted.iter().map(|s| s.song_id).collect::<Vec<_>>(), [gone]);
+        db.restore_song(deleted[0].id)?;
         assert_eq!(db.song(gone)?.map(|s| s.ccli), Some("22025".into()));
         assert_eq!((rows(&db)?, db.song_use_counts()?.get(&gone)), (after, None));
         Ok(())

@@ -745,3 +745,35 @@ _version: 2
   pt-BR: "King James Version: domínio público, exceto no Reino Unido, onde a Coroa detém o direito de imprimi-la (letters patent)."
   ko: "King James Version: 퍼블릭 도메인입니다. 단, 영국에서는 왕실이 인쇄할 권리를 가집니다(letters patent)."
   id: "King James Version: domain publik, kecuali di Britania Raya, tempat Kerajaan memegang hak untuk mencetaknya (letters patent)."
+
+"new words for 1 song":
+  en: "new words for 1 song"
+  fil: "bagong liriko para sa 1 kanta"
+  es: "letra nueva en 1 canción"
+  pt-BR: "letra nova em 1 música"
+  ko: "1곡의 가사 바뀜"
+  id: "lirik baru untuk 1 lagu"
+
+"new words for %{count} songs":
+  en: "new words for %{count} songs"
+  fil: "bagong liriko para sa %{count} kanta"
+  es: "letra nueva en %{count} canciones"
+  pt-BR: "letra nova em %{count} músicas"
+  ko: "%{count}곡의 가사 바뀜"
+  id: "lirik baru untuk %{count} lagu"
+
+"kept 1 song as it was":
+  en: "kept 1 song as it was"
+  fil: "hindi binago ang 1 kanta"
+  es: "1 canción quedó como estaba"
+  pt-BR: "1 música ficou como estava"
+  ko: "1곡은 그대로 둠"
+  id: "1 lagu dibiarkan seperti semula"
+
+"kept %{count} songs as they were":
+  en: "kept %{count} songs as they were"
+  fil: "hindi binago ang %{count} kanta"
+  es: "%{count} canciones quedaron como estaban"
+  pt-BR: "%{count} músicas ficaram como estavam"
+  ko: "%{count}곡은 그대로 둠"
+  id: "%{count} lagu dibiarkan seperti semula"
