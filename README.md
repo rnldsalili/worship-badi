@@ -197,7 +197,8 @@ Use the same section markers in it.
 
 #### Find a song
 
-Type in the search box, move with ↑/↓ and press Enter to cue a song.
+Type in the search box and press Enter to cue the first song found, or move with ↑/↓ first to
+pick another. When no song matches, Enter does nothing.
 
 - Every word you type matches the start of a word in the title, alternate title, writers, tags,
   song book number, lyrics or translation. Case and accents are ignored. Title matches come first.

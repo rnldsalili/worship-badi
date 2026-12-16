@@ -28,6 +28,11 @@ pub(super) struct SongList {
     shown_today: ShownToday,
     /// The search running off the main thread for the text typed last; replacing it drops an older one's answer.
     search: Option<Task<()>>,
+    /// The search box holds text typed since a song was last chosen with it or from the list: Enter takes the first
+    /// result, not the loaded song.
+    typed: bool,
+    /// The text of the last search: the kit reports a change after Enter too, with the same text.
+    text: SharedString,
 }
 
 /// The songs shown on one local day (days after 1970-01-01), and those not written yet.
@@ -177,15 +182,23 @@ impl Operator {
     ) {
         match event {
             // The list keeps the last answer until the new one lands (`find_songs`).
-            InputEvent::Change => self.find_songs(false, cx),
-            // Enter: take the highlighted (or first) song and get ready to go live.
+            InputEvent::Change => {
+                let text = self.song_search.read(cx).value();
+                if text != self.song_list.text {
+                    self.song_list.typed = !text.trim().is_empty();
+                    self.song_list.text = text;
+                    self.find_songs(false, cx);
+                }
+            }
+            // Enter: take the first song found, or the one chosen since typing, and get ready to go live.
             InputEvent::PressEnter { .. } => {
                 self.finish_song_search(cx);
-                let song = self.song.clone().or_else(|| self.full_song(self.songs.first()?.id));
-                if let Some(song) = song {
-                    self.select_song(song, window, cx);
-                    self.cue = (!self.slides.is_empty()).then_some(0);
-                    window.focus(&self.focus, cx);
+                let loaded = self.song.clone().filter(|_| !self.song_list.typed);
+                if let Some(song) = loaded.or_else(|| self.full_song(self.songs.first()?.id)) {
+                    self.unless_unsaved(window, cx, move |this, window, cx| {
+                        this.song_list.typed = false;
+                        this.cue_song(song, window, cx);
+                    });
                 }
             }
             _ => {}
@@ -360,7 +373,9 @@ impl Operator {
         if self.songs.is_empty() {
             return;
         }
-        let current = self.song.as_ref().and_then(|s| self.songs.iter().position(|x| x.id == s.id));
+        // After typing, the first press takes the first result, wherever the loaded song is in the list.
+        let chosen = self.song.as_ref().filter(|_| !self.song_list.typed);
+        let current = chosen.and_then(|s| self.songs.iter().position(|x| x.id == s.id));
         let ix = match current {
             Some(ix) => (ix as isize + delta).clamp(0, self.songs.len() as isize - 1) as usize,
             None => 0,
@@ -375,6 +390,7 @@ impl Operator {
     pub(super) fn select_song(&mut self, song: Song, window: &mut Window, cx: &mut Context<Self>) {
         self.unless_unsaved(window, cx, move |this, _, cx| {
             this.editor = None;
+            this.song_list.typed = false;
             this.load_song(song.clone(), cx);
         });
     }

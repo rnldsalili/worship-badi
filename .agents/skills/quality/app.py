@@ -1324,6 +1324,16 @@ def s_search_enter(t: Run) -> None:
     t.do('key/enter', item_title='Lantern Road', cue_ix=0, live_ix=None, songs=1)
     t.do('key/secondary-f', 'key/secondary-a', 'type/doxo', songs=1, item_title='Lantern Road')
     t.do('key/down', item_title='Doxology', songs=1)
+    # Enter cues what was typed, not the song loaded before; with no match it leaves everything as it is.
+    t.do('slow_search/0', 'key/secondary-f', 'key/secondary-a', 'type/amaz', 'key/enter', item_title='Amazing Grace', cue_ix=0)
+    t.do('key/right', live_ix=0, cue_ix=None)
+    t.do('key/secondary-f', 'key/secondary-a', 'type/zzzz', 'key/enter', item_title='Amazing Grace', live_ix=0, cue_ix=None)
+    # Down takes the first result, then the next one, which Enter keeps; so does Enter in a box not typed in since.
+    t.do('key/secondary-a', 'type/the', 'key/down', 'key/down', songs=2, item_title='Lantern Road')
+    t.do('key/enter', item_title='Lantern Road', cue_ix=0)
+    t.do('song/Doxology', 'key/secondary-f', 'key/enter', item_title='Doxology', cue_ix=0)
+    # An emptied box is no search: the loaded song again, not the first of the whole list.
+    t.do('key/secondary-f', 'key/secondary-a', 'key/backspace', 'key/enter', songs=3, item_title='Doxology', cue_ix=0)
 
 
 def s_palette_enter(t: Run) -> None:
