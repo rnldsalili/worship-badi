@@ -711,7 +711,17 @@ impl Operator {
         // An action keeps a notification up until closed; this one goes like the others.
         window.push_notification(note.autohide(true), cx);
         cx.notify();
+        self.undos.push(undo.clone());
         Some(undo)
+    }
+
+    /// ⌘Z: the Undo of the last removal nobody has undone yet, on the computer or on a phone.
+    pub(super) fn put_back_last(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        while let Some(undo) = self.undos.pop() {
+            if self.undo_removal(&undo, window, cx) {
+                return;
+            }
+        }
     }
 
     /// Puts back what a removal took out, once: false when its Undo was pressed already.
@@ -751,6 +761,10 @@ impl Operator {
         }
         self.service_sel = Some(id);
         self.service_reveal = Some(at);
+        // The row is not there to see.
+        if self.tab != 2 {
+            window.push_notification(Notification::success(t!("Put back in \"%{name}\"", name = name)), cx);
+        }
     }
 
     /// Loads service item `ix` into the slide pane with its first slide cued, selects it and

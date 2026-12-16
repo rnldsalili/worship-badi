@@ -123,6 +123,7 @@ pub(super) const SHORTCUTS: &[Shortcut] = &[
         &["LoadItem"],
     ),
     row(SERVICES, &["backspace", "delete"], tk!("Remove the selected service item"), &["RemoveItem"]),
+    row(SERVICES, &["secondary-z"], tk!("Put back the service item removed last"), &["PutBackItem"]),
     row_if(
         platform::PRINT,
         SERVICES,

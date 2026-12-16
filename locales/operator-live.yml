@@ -2585,3 +2585,11 @@ _version: 2
   pt-BR: "Editar este slide"
   ko: "이 슬라이드 편집"
   id: "Edit slide ini"
+
+"Put back the service item removed last":
+  en: "Put back the service item removed last"
+  fil: "Ibalik ang item ng serbisyo na huling inalis"
+  es: "Devolver el último elemento quitado del culto"
+  pt-BR: "Devolver o último item removido do culto"
+  ko: "마지막으로 제거한 예배 항목 되돌리기"
+  id: "Kembalikan item ibadah yang terakhir dihapus"

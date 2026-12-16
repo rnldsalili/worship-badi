@@ -82,6 +82,7 @@ actions!(
         MoveItemDown,
         LoadItem,
         RemoveItem,
+        PutBackItem,
         EditSlide
     ]
 );
@@ -120,6 +121,8 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("enter", LoadItem, Some(NOT_TYPING)),
         KeyBinding::new("backspace", RemoveItem, Some(NOT_TYPING)),
         KeyBinding::new("delete", RemoveItem, Some(NOT_TYPING)),
+        // A field has its own undo.
+        binding("secondary-z", PutBackItem, Some(NOT_TYPING), cx),
         // In `Operator`, so it opens while a field has focus.
         binding("secondary-k", palette::TogglePalette, Some("Operator"), cx),
         binding("secondary-/", shortcuts::ShowShortcuts, Some("Operator"), cx),
@@ -231,6 +234,8 @@ pub struct Operator {
     live_item: Option<i64>,
     /// The items taken out of the open service since it was opened.
     removed: HashSet<i64>,
+    /// Every removal's Undo since launch, newest last: ⌘Z takes them from the end.
+    undos: Vec<service::Undo>,
     /// New choices for the item on screen (a song's lines per slide, a countdown's length) wait for the next slide:
     /// until then a restyle changes only the look of what is up.
     live_waits: bool,
@@ -457,6 +462,7 @@ impl Operator {
             loaded_item: None,
             live_item: None,
             removed: HashSet::new(),
+            undos: Vec::new(),
             live_waits: false,
             loaded_at: None,
             next_slide: RefCell::default(),
@@ -1939,6 +1945,7 @@ impl Render for Operator {
             .on_action(cx.listener(|this, _: &ToggleSermonTimer, _, cx| this.toggle_timer(true, cx)))
             .on_action(cx.listener(|_, _: &OpenSettings, _, cx| settings::open(Section::General, cx)))
             .on_action(cx.listener(|this, _: &NewSong, window, cx| this.edit_song(Song::default(), window, cx)))
+            .on_action(cx.listener(|this, _: &PutBackItem, window, cx| this.put_back_last(window, cx)))
             .on_action(cx.listener(|this, _: &EditSlide, window, cx| {
                 if let Some(ix) = this.live_ix.or(this.cue) {
                     this.edit_slide(ix, window, cx);

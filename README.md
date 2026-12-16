@@ -407,6 +407,8 @@ closes it.
 - The right-click menu (or *⋯*) also has Move to top/bottom, Load, Edit and Remove.
 - The pencil edits a song, custom slide or countdown.
 - × (or Backspace) takes the item out of the service. *Undo* is in the notice.
+- ⌘Z puts back the item removed last, press again for the one before. It doesn't undo moves or
+  edits. An item goes back to the service it came from, also when another one is open.
 
 #### Timing
 
@@ -1147,6 +1149,7 @@ usage* saves a CSV file for your CCLI report:
 | Enter | Service tab: load the selected item, first slide cued |
 | Enter | Listen tab: load the selected (else newest) reference, verse cued |
 | Backspace / Delete | Service tab: remove the selected item (Undo in the notice) |
+| ⌘Z | put back the service item removed last |
 | ⌘⇧O | show or hide every output that is on; in practice, end it and show the output empty |
 | ⌘⇧M | turn the stage display on or off |
 | F11 · Esc | in an output or stage window you place yourself (some Linux desktops): fill its screen / back to a window |

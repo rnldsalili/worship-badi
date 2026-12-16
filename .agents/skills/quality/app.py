@@ -2151,6 +2151,54 @@ def s_service_edit_stays(t: Run) -> None:
     t.check(10 < state['service_top'] < 28, f'the moved row is not at the bottom of the view: top {state["service_top"]}')
 
 
+def s_put_back(t: Run) -> None:
+    """⌘Z puts back the service items removed last, one a press: each once, whoever removed it, never into another
+    service, and never from a text field."""
+    t.start('service,remote')
+    address = remote_address(t)
+    import_service(t, 'Letters', [custom(name, f'Slide {name}') for name in 'ABCD'])
+
+    def titles() -> str:
+        with phone_stream(address) as screen:
+            return ''.join(row['title'] for row in until(t, events(screen), 'service')['rows'])
+
+    def ok(body: dict) -> dict:
+        status, answer = phone(address, body)
+        t.check(status == 200 and answer.get('ok') is True, f'{body} got {status} {answer}')
+        return answer.get('data') or {}
+
+    t.do('item/2', 'key/secondary-3', 'key/backspace', 'item/2', 'key/backspace', service_items=2)
+    # A field's ⌘Z is its own.
+    t.do('key/secondary-1', 'key/secondary-z', service_items=2)
+    t.do('key/secondary-3', 'key/secondary-z', service_items=3)
+    t.step = 'one back'
+    t.check(titles() == 'ACD', f'⌘Z gave {titles()}')
+    t.do('key/secondary-z', 'key/secondary-z', service_items=4)
+    t.step = 'both back'
+    t.check(titles() == 'ABCD', f'two ⌘Z gave {titles()}')
+    # A phone removes B and A, and puts A back itself: ⌘Z is B's then, and the phone's Undo of B is spent.
+    t.step = 'a phone'
+    removals = []
+    for name in 'BA':
+        with phone_stream(address) as screen:
+            service = until(t, events(screen), 'service')
+        ids = {row['title']: row['id'] for row in service['rows']}
+        removals.append(ok({'cmd': 'remove', 'id': ids[name], 'version': service['version']})['removal'])
+    t.app.wait({'service_items': 2})
+    ok({'cmd': 'undo', 'removal': removals[1]})
+    t.app.wait({'service_items': 3})
+    t.do('key/secondary-z', service_items=4)
+    t.check(titles() == 'ABCD', f'⌘Z after a phone gave {titles()}')
+    status, answer = phone(address, {'cmd': 'undo', 'removal': removals[0]})
+    t.check(answer == {'ok': False, 'error': 'not_found'}, f'a spent undo got {status} {answer}')
+    # Another service is open: the item goes back to its own.
+    t.do('item/4', 'key/backspace', service_items=3)
+    t.do('service/QA Service', service_items=4)
+    t.do('key/secondary-z', service_items=4)
+    t.do('service/Letters', service_items=4)
+    t.check(titles() == 'ABCD', f'⌘Z from another service gave {titles()}')
+
+
 def s_settings_window(t: Run) -> None:
     """Settings opens and closes by key, and takes the keys while it is the key window."""
     t.start()
