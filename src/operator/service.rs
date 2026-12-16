@@ -17,11 +17,13 @@ use std::time::Duration;
 /// A countdown is at most this long, in minutes.
 const MAX_MINUTES: u32 = 999;
 
-/// A removed service item and where it was.
+/// A removed or replaced service item and where it was.
 pub(super) struct Removed {
     service: i64,
     ix: usize,
     item: ServiceItem,
+    /// The item that took its place, which Undo takes out again.
+    by: Option<i64>,
 }
 
 /// A removal's Undo: taken by the first press, on the computer or on a phone.
@@ -309,12 +311,14 @@ impl Operator {
         }
     }
 
-    /// Duplicate in the services menu: a copy of the open service, dated today, opened and being named.
+    /// Duplicate in the services menu: a copy of the open service for its next weekday, opened and being named.
     fn duplicate_service(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(id) = self.service_id else { return };
-        let name = unique_name(&t!("%{name} copy", name = self.service_label()), &self.services);
-        if let Some(copy) = self.report(self.db.duplicate_service(id, &name), window, cx) {
-            self.report(self.db.set_service_date(copy, Some(&today_iso())), window, cx);
+        let (today, date) = (local_day(), self.services.iter().find(|s| s.0 == id).and_then(|s| iso_days(s.2.as_deref()?)));
+        let next = next_date(date, today);
+        let name = copy_name(&self.service_label(), date.unwrap_or(today), next, full_date);
+        if let Some(copy) = self.report(self.db.duplicate_service(id, &unique_name(&name, &self.services)), window, cx) {
+            self.report(self.db.set_service_date(copy, Some(&iso_date(next))), window, cx);
             self.reload_services(Some(copy), window, cx);
             self.start_rename(window, cx);
         }
@@ -717,22 +721,52 @@ impl Operator {
         let mut items = self.service_items();
         let removed = items.remove(ix);
         self.save_service(items, window, cx)?;
-        self.removed.insert(removed.id);
+        self.service_sel = self.service.get(ix).or(self.service.last()).map(|e| e.id);
+        let removed = Removed { service, ix, item: removed, by: None };
+        Some(self.offer_undo(removed, t!(message, name = label).into(), window, cx))
+    }
+
+    /// The pick of a row's *Replace with…*: `item` takes the place of item `id` and keeps its note and length. Loads
+    /// nothing, and the item it replaces counts as removed, so what is loaded or on screen stays.
+    pub(super) fn replace_item(&mut self, id: i64, item: Item, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(service), Some(ix)) = (self.service_id, self.ix_of(Some(id))) else { return };
+        let label = self.service[ix].label.clone();
+        let mut items = self.service_items();
+        let mut new = ServiceItem { id: 0, item, ..items[ix].clone() };
+        // True of the line the list brought, not of what is there now.
+        if new.note == t!("Not found in the library") {
+            new.note.clear();
+        }
+        let old = std::mem::replace(&mut items[ix], new);
+        let Some(by) = self.save_service(items, window, cx).and_then(|ids| ids.get(ix).copied()) else { return };
+        self.service_sel = Some(by);
+        self.service_reveal = Some(ix);
+        let message = t!("Replaced \"%{old}\" with \"%{new}\"", old = label, new = self.service[ix].label);
+        self.offer_undo(Removed { service, ix, item: old, by: Some(by) }, message.into(), window, cx);
+    }
+
+    /// Item `id` left the open service, where `ix` is now what followed or replaced it: it counts as removed, and Next
+    /// at its end goes on from the item before it.
+    fn took_out(&mut self, id: i64, ix: usize) {
+        self.removed.insert(id);
         let presentable: Vec<bool> = self.service.iter().map(|e| e.item.is_presentable()).collect();
         let before = resume_after_removal(&presentable, ix).map(|ix| self.service[ix].id);
         // The item on air behind the loaded one goes back to its own resume point.
         let on_air = self.places.on_air.as_mut().map(|on_air| &mut on_air.resume);
         for resume in std::iter::once(&mut self.service_resume).chain(on_air) {
-            if *resume == Some(removed.id) {
+            if *resume == Some(id) {
                 *resume = before;
             }
         }
-        self.service_sel = self.service.get(ix).or(self.service.last()).map(|e| e.id);
+    }
 
+    /// The rest of a removal or replacement that is saved: `message` with Undo.
+    fn offer_undo(&mut self, removed: Removed, message: SharedString, window: &mut Window, cx: &mut Context<Self>) -> Undo {
+        self.took_out(removed.item.id, removed.ix);
         let this = cx.entity().downgrade();
-        let undo = Undo(Rc::new(Cell::new(Some(Removed { service, ix, item: removed }))));
+        let undo = Undo(Rc::new(Cell::new(Some(removed))));
         let pressed = undo.clone();
-        let note = Notification::info(t!(message, name = label)).action(move |_, _, cx| {
+        let note = Notification::info(message).action(move |_, _, cx| {
             let (this, undo) = (this.clone(), pressed.clone());
             Button::new("undo").small().label(t!("Undo")).on_click(cx.listener(move |note, _, window, cx| {
                 _ = this.update(cx, |this, cx| this.undo_removal(&undo, window, cx));
@@ -742,10 +776,10 @@ impl Operator {
         // An action keeps a notification up until closed; this one goes like the others.
         window.push_notification(note.autohide(true), cx);
         cx.notify();
-        Some(undo)
+        undo
     }
 
-    /// Puts back what a removal took out, once: false when its Undo was pressed already.
+    /// Puts back what a removal or a replacement took out, once: false when its Undo was pressed already.
     pub(super) fn undo_removal(&mut self, undo: &Undo, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(removed) = undo.0.take() else { return false };
         self.restore_item(removed, window, cx);
@@ -753,18 +787,26 @@ impl Operator {
         true
     }
 
-    /// Undo for Remove: puts the item back at its old place (the end, if the list got shorter) in
+    /// Undo for Remove and *Replace with…*: puts the item back at its old place (the end, if the list got shorter) in
     /// the service it came from, even if another is open now. With its old id, so it is the loaded item or the one on
     /// screen again if it still was.
     fn restore_item(&mut self, removed: Removed, window: &mut Window, cx: &mut Context<Self>) {
-        let Removed { service, ix, item } = removed;
+        let Removed { service, ix, item, by } = removed;
         let Some(name) = self.services.iter().find(|s| s.0 == service).map(|s| s.1.clone()) else {
             window.push_notification(Notification::warning(t!("Can't undo: that service was deleted")), cx);
             return;
         };
         let Some(mut items) = self.report(self.db.service_items(service), window, cx) else { return };
         let id = item.id;
-        let at = reinsert(&mut items, ix, item);
+        // Where the item that took its place is by now, if it is still there.
+        let swap = by.and_then(|by| Some((by, items.iter().position(|it| it.id == by)?)));
+        let at = match swap {
+            Some((_, at)) => {
+                items[at] = item;
+                at
+            }
+            None => reinsert(&mut items, ix, item),
+        };
         if self.report(self.db.save_service_items(service, &items), window, cx).is_none() {
             return;
         }
@@ -774,6 +816,9 @@ impl Operator {
         }
         self.removed.remove(&id);
         self.refresh_service(window, cx);
+        if let Some((by, at)) = swap {
+            self.took_out(by, at);
+        }
         if self.loaded_item == Some(id) {
             self.service_resume = Some(id);
         }
@@ -1627,6 +1672,7 @@ impl Operator {
                 let menu = item(menu, edit.unwrap_or(tk!("Edit")), edit.is_some(), |this, id, window, cx| {
                     this.edit_service_item(id, window, cx)
                 });
+                let menu = item(menu, tk!("Replace with…"), true, |this, id, window, cx| this.pick_replacement(id, window, cx));
                 // An unknown item is written back as it was read, so a note on it wouldn't be saved.
                 let menu = item(menu, tk!("Note…"), !unknown, |this, id, window, cx| {
                     this.edit_note(id, window, cx)
@@ -2323,7 +2369,32 @@ pub(super) fn time_label(until: u32) -> String {
 
 /// Today's date as the user's locale writes it in full, without a time ("Sunday, 13 December 2026").
 fn today_label() -> String {
-    platform::date(platform::now(), DateStyle::Full, crate::i18n::formatter_locale().as_deref())
+    full_date(local_day())
+}
+
+/// The day `days` after 1970-01-01 as *New service* names one.
+fn full_date(days: i64) -> String {
+    platform::date(local_noon(days), DateStyle::Full, crate::i18n::formatter_locale().as_deref())
+}
+
+/// The date of a copy of a service on `date` (days after 1970-01-01): its next weekday after both that day and `today`,
+/// a Sunday without a date.
+fn next_date(date: Option<i64>, today: i64) -> i64 {
+    // 1970-01-04.
+    const SUNDAY: i64 = 3;
+    let after = date.map_or(today, |date| date.max(today));
+    after + 1 + (date.unwrap_or(SUNDAY) - after - 1).rem_euclid(7)
+}
+
+/// The name of a copy dated `next`. One that is only a date (as `label` writes it, maybe with " (2)") becomes the new
+/// date. A month around `date` is tried: a service is named after the day it was made, not the day it is for.
+fn copy_name(name: &str, date: i64, next: i64, label: impl Fn(i64) -> String) -> String {
+    let number = |n: &str| n.strip_suffix(')').is_some_and(|n| n.parse::<u32>().is_ok());
+    let plain = name.rsplit_once(" (").filter(|(_, n)| number(n)).map_or(name, |(plain, _)| plain);
+    match (date - 31..=date + 31).any(|day| label(day) == plain) {
+        true => label(next),
+        false => t!("%{name} copy", name = name).into(),
+    }
 }
 
 /// `name`, or `name (2)`, `name (3)`… if a service is already called that.
@@ -2434,7 +2505,7 @@ fn clock_text(left: Duration) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Entry, Item, added_message, pace, pace_label, planned_lengths, planned_starts, timing_label, clock_text, custom_slides, iso_date, iso_days, item_numbers, left_until,
+        Entry, Item, added_message, pace, pace_label, planned_lengths, planned_starts, timing_label, clock_text, copy_name, custom_slides, iso_date, iso_days, item_numbers, left_until, next_date,
         order_services, parse_minutes, reinsert, resume_after_removal, step_index, unique_name, upcoming_instead,
     };
     use std::time::Duration;
@@ -2546,6 +2617,37 @@ mod tests {
         assert_eq!(resume_after_removal(&after, 2), Some(0));
         assert_eq!(step_index(Some(0), 1, &after), Some(2));
         assert_eq!(resume_after_removal(&[false, true], 1), None);
+    }
+
+    #[test]
+    fn a_copy_is_for_the_next_same_weekday() {
+        let next = |date: Option<&str>, today: &str| iso_date(next_date(date.map(|d| iso_days(d).unwrap()), iso_days(today).unwrap()));
+        // Last Sunday's, from Wednesday; on the day itself; and one planned ahead.
+        assert_eq!(next(Some("2026-12-13"), "2026-12-16"), "2026-12-20");
+        assert_eq!(next(Some("2026-12-13"), "2026-12-13"), "2026-12-20");
+        assert_eq!(next(Some("2026-12-27"), "2026-12-16"), "2027-01-03");
+        // Months old, on that weekday.
+        assert_eq!(next(Some("2026-09-06"), "2026-12-20"), "2026-12-27");
+        // A Wednesday meeting.
+        assert_eq!(next(Some("2026-12-09"), "2026-12-13"), "2026-12-16");
+        // No date: the next Sunday.
+        assert_eq!(next(None, "2026-12-16"), "2026-12-20");
+        assert_eq!(next(None, "2026-12-20"), "2026-12-27");
+    }
+
+    #[test]
+    fn a_copy_of_a_date_is_named_after_the_new_date() {
+        let name = |name: &str| {
+            let (date, next) = (iso_days("2026-12-13").unwrap(), iso_days("2026-12-20").unwrap());
+            copy_name(name, date, next, |day| format!("on {}", iso_date(day)))
+        };
+        assert_eq!(name("on 2026-12-13"), "on 2026-12-20");
+        assert_eq!(name("on 2026-12-13 (2)"), "on 2026-12-20");
+        // Made on Wednesday for Sunday.
+        assert_eq!(name("on 2026-12-09"), "on 2026-12-20");
+        for typed in ["Morning on 2026-12-13", "Christmas (2)", "on 2024-12-13", "Youth (evening)"] {
+            assert_eq!(name(typed), format!("{typed} copy"));
+        }
     }
 
     #[test]

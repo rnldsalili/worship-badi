@@ -60,6 +60,7 @@ Every command but the last three takes `--session NAME`, so several apps can run
 - `window/settings` (or `output`, `stage`, `operator`) picks the window the three above go to; it is bad when that window isn't open.
 - `delete_song/<title>` opens a song row's *Delete…* question (`key/enter` deletes); `restore_song/<title>` is *Undo* and Settings' *Restore*. `song_themes/<theme>` asks to give every listed song that theme (none named: the default).
 - `check_service` opens *Check service…*; the state's `check` then holds its lines, the room's first.
+- `replace/<row>` is *Replace with…* on that row of the open service, headers counted: `type/` and `key/enter` pick.
 - `add_passages` is *Add to service* in the notice after sermon notes are saved.
 - `usage/<from>/<to>/<all or services>/<absolute path>` saves the song usage report of those days, without its dialog and save panel.
 - `print/<run, lyrics, song, index or guide>/<absolute path>` writes that PDF, without the Print dialog.

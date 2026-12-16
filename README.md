@@ -318,7 +318,8 @@ The menu beside the name:
 - opens another service
 - starts a new one (named and dated today)
 - makes a new one from your order of service (*New service from a list…*, [below](#service-from-a-list))
-- duplicates this one, to reuse last week's order (the copy is dated today)
+- duplicates this one, to reuse last week's order (the copy is for the next same weekday, and a name
+  that was only the date becomes the new date)
 - sets its date (*Set date…*) and start time (*Set start time…*)
 - checks it (*Check service…*, [below](#check-service))
 - deletes it
@@ -336,7 +337,7 @@ name (or in ⌘K), paste it, one item on each line, and press *Create*.
 - A line that only comes close, such as a misspelled title, gets the nearest song and a note with
   the line as you pasted it. Check those.
 - Everything else ("Welcome", "Sermon", a song you don't have) becomes a header, with the note
-  "Not found in the library".
+  "Not found in the library". Right-click it → *Replace with…* to put a song there.
 
 Nothing is loaded or shown. Passages use the Bible chosen in the *Bible* tab.
 
@@ -441,6 +442,9 @@ closes it.
 - Drag items to reorder them, or use the arrows under the list (⌥↑/⌥↓).
 - The right-click menu also has Move to top/bottom, Load, Edit and Remove.
 - The pencil edits a song, custom slide or countdown.
+- Right-click → *Replace with…* puts another song or Bible passage in its place, with the same note
+  and length. It works on headers too, such as a song that a pasted list didn't find. Nothing is
+  loaded, and what is on screen stays.
 - × (or Backspace) takes the item out of the service. *Undo* is in the notice.
 
 #### Timing

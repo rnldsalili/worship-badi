@@ -120,6 +120,13 @@ impl Operator {
         }
     }
 
+    /// The QA channel's `replace/<row>`: *Replace with…* in the row menu of row `row`, headers counted.
+    pub fn qa_replace(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = row.checked_sub(1).and_then(|ix| Some(self.service.get(ix)?.id)) {
+            self.pick_replacement(id, window, cx);
+        }
+    }
+
     /// The QA channel's `lines/<n>/<lines>`: *Lines per slide* in song item `n`'s row menu.
     pub fn qa_lines(&mut self, n: usize, lines: u32, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ix) = self.numbered(n) else { return };

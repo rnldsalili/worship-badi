@@ -1502,7 +1502,7 @@ def custom(title: str, text: str) -> dict:
 
 
 def import_service(t: Run, name: str, items: list, files: dict | None = None, **content) -> None:
-    """Opens a new service of `items` (none a header), through a package as a user would import it. `files`: the bytes
+    """Opens a new service of `items`, through a package as a user would import it. `files`: the bytes
     of its media files by name."""
     path = t.app.dir / 'seed' / f'{name}.wbservice'
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -1511,7 +1511,7 @@ def import_service(t: Run, name: str, items: list, files: dict | None = None, **
         z.writestr('service.json', json.dumps({'name': name, 'items': items, 'songs': [], 'media': [], **content}))
         for file, data in (files or {}).items():
             z.writestr(f'media/{file}', data)
-    t.do(f'import/{path}', wait={'service_items': len(items)})
+    t.do(f'import/{path}', wait={'service_items': sum(item['kind'] != 'header' for item in items)})
 
 
 def s_service_items(t: Run) -> None:
@@ -2550,6 +2550,37 @@ def s_sermon_notes(t: Run) -> None:
     # Slides only their own app can draw are left alone.
     (folder / 'old.ppt').write_bytes(bytes([0xd0, 0xcf, 0x11, 0xe0, 0, 0]))
     t.do(f'import/{folder / "old.ppt"}', 'quiet/300', editor=None, songs=len(SONGS) + 3, service_items=2, **dark)
+
+
+def s_replace_item(t: Run) -> None:
+    """*Replace with…* puts the pick in a row's place with its note and length, and loads nothing: the words on screen
+    stay, and Next at their end goes on to the new item. A header that stands for a song not found is filled the same
+    way."""
+    app = t.start('songs,bible')
+    import_service(t, 'Plan', [
+        custom('One', 'First'),
+        {**custom('Two', 'Second\n\nThird'), 'note': 'Stand up', 'planned_minutes': 7},
+        {'kind': 'header', 'title': 'Prayer', 'note': 'Not found in the library'},
+        custom('Four', 'Fourth'),
+    ])
+    rows = lambda: [(row.get('title') or row.get('label'), row.get('note', ''), row.get('planned_minutes')) for row in service_rows(app)]
+    one, two, header, four = ('One', '', None), ('Two', 'Stand up', 7), ('Prayer', 'Not found in the library', None), ('Four', '', None)
+    doxology = ('Doxology', 'Stand up', 7)
+    t.check(rows() == [one, two, header, four], f'the service is {rows()}')
+    # Dropped with Esc: what ⌘K opens next loads a song again, and replaces nothing.
+    t.do('replace/4', 'key/escape', 'key/secondary-k', 'type/Doxology', 'key/enter', item_title='Doxology', item=None, live_ix=None)
+    t.check(rows() == [one, two, header, four], f'Esc left {rows()}')
+    t.do('item/2', 'next', live_item=2, live_ix=0, text='Second')
+    # On screen: its words stay, and it is out of the service.
+    t.do('replace/2', 'type/Doxology', 'key/enter', live_item=None, live_ix=0, text='Second', item=None, item_title='Two', service_items=3)
+    t.check(rows() == [one, doxology, header, four], f'the service is {rows()}')
+    # Next at its end loads the one in its place.
+    t.do('next', text='Third', live_ix=1)
+    t.do('next', item=2, item_title='Doxology', cue_ix=0, text='Third')
+    # A header, by a passage; and one this Bible doesn't have changes nothing.
+    t.do('replace/3', 'type/John 3:99', 'key/enter', service_items=3, text='Third')
+    t.do('replace/3', 'type/John 3:16', 'key/enter', service_items=4, item=2, text='Third')
+    t.check(rows() == [one, doxology, ('John 3:16', '', None), four], f'the service is {rows()}')
 
 
 def s_package_import(t: Run) -> None:
