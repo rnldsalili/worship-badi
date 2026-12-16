@@ -47,7 +47,8 @@ const MAX_REFUSING: usize = 8;
 const READ_TIMEOUT: Duration = Duration::from_secs(5);
 /// A connection kept open after an answer waits this long for the next request's head: long enough for a page's files
 /// one after another, not to hold a connection for a device that isn't signed in.
-const IDLE: Duration = if cfg!(test) { Duration::from_millis(300) } else { Duration::from_secs(5) };
+/// Shorter in tests, but a busy CI machine may hold a test up for half a second between two requests.
+const IDLE: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 5 });
 /// The same for a connection that carried a command from an address signed in (`Hub::trusted`): a phone's taps a
 /// minute apart each find the connection open. Its page loads' connections keep `IDLE`, so they don't fill
 /// `PER_ADDRESS` for a minute.
