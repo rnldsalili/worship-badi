@@ -1666,6 +1666,20 @@ def s_edit_live_slide(t: Run) -> None:
     t.do('next', cleared=False, live_ix=0, text='Well Oh Hello')
 
 
+def s_edit_this_slide(t: Run) -> None:
+    """*Edit this slide* opens the editor with the cursor where that slide starts: by a right click on any slide, and by
+    its action on the live one. The live slide stays up, and a passage's slides have no such menu."""
+    t.start('service,bible')
+    # The third of three slides, then the menu's one row.
+    t.do('item/1', 'next', 'click/right/600/260', 'key/down', 'key/enter', editor='song', live_ix=0, text=VERSE[0])
+    t.do('type/Oh ', 'key/secondary-s', editor=None, live_ix=0, text=VERSE[0])
+    t.do('last', live_ix=2, text='Oh ' + VERSE[2])
+    t.do('item/3', 'last', 'action/operator::EditSlide', editor='item', live_ix=1, text='Please stand')
+    t.do('type/Now ', 'key/secondary-s', editor=None, live_ix=1, text='Now Please stand')
+    t.do('bible/jn 3:16', 'next', live_ix=0)
+    t.do('click/right/600/110', 'key/down', 'action/operator::EditSlide', editor=None, live_ix=1)
+
+
 def s_next_keeps_draft(t: Run) -> None:
     """Next at an item's end loads the next item while a song or slide is being edited: the editor stays open with what
     was typed, and no question stops the press after it."""
@@ -2243,6 +2257,21 @@ def s_long_list(t: Run) -> None:
     t.do('song/Doxology', 'song/Long Song', 'last', 'key/left', 'key/f19', live_ix=38, live_row_shown=True)
 
 
+def s_row_menu(t: Run) -> None:
+    """A library row's "⋯" opens the row's menu without loading the row, and Shift+F10 opens the selected row's; the
+    keys are the slides' again after it."""
+    t.start('songs,service')
+    t.do('action/operator::ShowSongs', songs=4, item_title='')
+    # "⋯" of the second song, there once the pointer is on its row.
+    t.do('click/left/278/163', item_title='', service_items=4)
+    t.do('key/down', 'key/enter', item_title='', service_items=5)
+    t.do('click/left/100/131', item_title='Amazing Grace')
+    t.do('key/shift-f10', 'key/down', 'key/enter', service_items=6, live_ix=None)
+    t.do('key/right', live_ix=0)
+    # The item added last is selected; its menu's last row takes it out.
+    t.do('key/secondary-3', 'key/shift-f10', 'key/up', 'key/enter', service_items=5, live_ix=0)
+
+
 def s_service_edit_stays(t: Run) -> None:
     """A service edit keeps the list where it is when the edited row is in view (docs/agents/ui.md): moving an
     item down must not scroll its row to the top."""
@@ -2255,6 +2284,78 @@ def s_service_edit_stays(t: Run) -> None:
     # A row out of view still comes into view after an edit, at the bottom: the list scrolls the least it can.
     state = t.do('item/28', 'key/alt-down', 'key/f19', item=29)
     t.check(10 < state['service_top'] < 28, f'the moved row is not at the bottom of the view: top {state["service_top"]}')
+
+
+def s_put_back(t: Run) -> None:
+    """⌘Z puts back the service items removed last, one a press: each once, whoever removed it, never into another
+    service, and never from a text field."""
+    t.start('service,remote')
+    address = remote_address(t)
+    import_service(t, 'Letters', [custom(name, f'Slide {name}') for name in 'ABCD'])
+
+    def titles() -> str:
+        with phone_stream(address) as screen:
+            return ''.join(row['title'] for row in until(t, events(screen), 'service')['rows'])
+
+    def ok(body: dict) -> dict:
+        status, answer = phone(address, body)
+        t.check(status == 200 and answer.get('ok') is True, f'{body} got {status} {answer}')
+        return answer.get('data') or {}
+
+    t.do('item/2', 'key/secondary-3', 'key/backspace', 'item/2', 'key/backspace', service_items=2)
+    # A field's ⌘Z is its own.
+    t.do('key/secondary-1', 'key/secondary-z', service_items=2)
+    t.do('key/secondary-3', 'key/secondary-z', service_items=3)
+    t.step = 'one back'
+    t.check(titles() == 'ACD', f'⌘Z gave {titles()}')
+    t.do('key/secondary-z', 'key/secondary-z', service_items=4)
+    t.step = 'both back'
+    t.check(titles() == 'ABCD', f'two ⌘Z gave {titles()}')
+    # A phone removes B and A, and puts A back itself: ⌘Z is B's then, and the phone's Undo of B is spent.
+    t.step = 'a phone'
+    removals = []
+    for name in 'BA':
+        with phone_stream(address) as screen:
+            service = until(t, events(screen), 'service')
+        ids = {row['title']: row['id'] for row in service['rows']}
+        removals.append(ok({'cmd': 'remove', 'id': ids[name], 'version': service['version']})['removal'])
+    t.app.wait({'service_items': 2})
+    ok({'cmd': 'undo', 'removal': removals[1]})
+    t.app.wait({'service_items': 3})
+    t.do('key/secondary-z', service_items=4)
+    t.check(titles() == 'ABCD', f'⌘Z after a phone gave {titles()}')
+    status, answer = phone(address, {'cmd': 'undo', 'removal': removals[0]})
+    t.check(answer == {'ok': False, 'error': 'not_found'}, f'a spent undo got {status} {answer}')
+    # Another service is open: the item goes back to its own.
+    t.do('item/4', 'key/backspace', service_items=3)
+    t.do('service/QA Service', service_items=4)
+    t.do('key/secondary-z', service_items=4)
+    t.do('service/Letters', service_items=4)
+    t.check(titles() == 'ABCD', f'⌘Z from another service gave {titles()}')
+    # *Replace with…* counts as removing the item it replaces.
+    t.do('replace/1', 'type/Amazing', 'key/enter', service_items=4)
+    t.check(titles() == 'Amazing GraceBCD', f'the replacement gave {titles()}')
+    t.do('key/secondary-z', service_items=4)
+    t.check(titles() == 'ABCD', f'⌘Z after a replacement gave {titles()}')
+
+
+def s_cleared_tag(t: Run) -> None:
+    """While the words are cleared, the live slide's row and its service item's say CLEARED, not LIVE: also under Black
+    and the logo, with another item loaded, and, on the slide only, in practice and with the output hidden."""
+    t.start('service,window,logo')
+    t.do('item/1', 'next', live_slide_tag='LIVE', live_item_tag=None)
+    t.do('output', wait={'outputs_open': 1}, live_item_tag='LIVE')
+    t.do('clear', cleared=True, live_slide_tag='CLEARED', live_item_tag='CLEARED')
+    t.do('black', black=True, live_slide_tag='CLEARED', live_item_tag='CLEARED')
+    t.do('black', 'logo', logo=True, cleared=True, live_slide_tag='CLEARED', live_item_tag='CLEARED')
+    t.do('logo', 'clear', logo=False, cleared=False, live_slide_tag='LIVE', live_item_tag='LIVE')
+    # Another item is loaded: the one on air is cleared, and Esc brings it back.
+    t.do('item/2', 'clear', item=2, live_item=1, live_slide_tag=None, live_item_tag='CLEARED')
+    t.do('clear', item=1, live_slide_tag='LIVE', live_item_tag='LIVE')
+    t.do('clear', 'next', cleared=False, live_slide_tag='LIVE', live_item_tag='LIVE')
+    t.do('output', wait={'outputs_open': 0}, live_item_tag=None)
+    t.do('action/operator::TogglePractice', practice=True)
+    t.do('item/1', 'next', 'clear', live_slide_tag='CLEARED', live_item_tag=None)
 
 
 def s_settings_window(t: Run) -> None:

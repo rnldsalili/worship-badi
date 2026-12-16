@@ -99,7 +99,7 @@ impl Operator {
             _ = this.update_in(cx, |this, window, cx| match text {
                 Ok(text) => {
                     let title = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
-                    this.edit_item(0, Item::Custom { title, text, theme_id: None, advance: None }, window, cx);
+                    this.edit_item(0, Item::Custom { title, text, theme_id: None, advance: None }, None, window, cx);
                 }
                 Err(e) => {
                     log::error!("can't read {}: {e:#}", path.display());
