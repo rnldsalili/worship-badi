@@ -229,7 +229,8 @@ pick another. When no song matches, Enter does nothing.
   that line. So type the line the band is singing, and press Enter.
 - When nothing matches, the list shows the *Closest matches*: a small spelling mistake
   (`amazng grace`) or one wrong word (`a wretch like you`) still finds the song.
-- Each song in the list shows its key and the day it was last shown.
+- Each song in the list shows its key and the day it was last shown. Rest the pointer on a song to
+  read its first lines.
 - Click a tag above the list to see only songs with it. Click it again to clear it.
 - Opening a search box with its key or tab (⌘1, ⌘2, ⌘F) selects the old text, so you just type
   the next search. Esc leaves the box for the slides; only the next Esc clears the screen. The

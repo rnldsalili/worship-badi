@@ -13,6 +13,9 @@ use std::rc::Rc;
 /// Most lines per slide the editor's menu offers for one song.
 pub(super) const MAX_SONG_LINES: u32 = 10;
 
+/// Lyric lines a song row's tooltip shows.
+const TOOLTIP_LINES: usize = 4;
+
 /// Song list state beside the search box.
 #[derive(Default)]
 pub(super) struct SongList {
@@ -389,6 +392,13 @@ impl Operator {
         }
         let song = self.db.bare_songs(&[song.id]).inspect_err(|e| log::error!("{e:#}")).ok()?.pop()?;
         find::matching_line(&song, query, close).map(SharedString::from)
+    }
+
+    /// What a song row's tooltip shows: the song's title, which the row may cut short, and its first lines.
+    fn first_lines(&self, id: i64) -> Vec<SharedString> {
+        let Some(song) = self.full_song(id) else { return vec![] };
+        let lines = find::first_lines(&song.lyrics, TOOLTIP_LINES);
+        std::iter::once(song.title).chain(lines).map(SharedString::from).collect()
     }
 
     /// The whole song `id`, read when it is loaded or edited; None when it is gone.
@@ -960,6 +970,7 @@ impl Operator {
         let is_selected = self.song.as_ref().is_some_and(|s| s.id == id);
         let shown = self.song_list.last_shown.get(&id).cloned();
         let entity = cx.entity().downgrade();
+        let operator = entity.clone();
         let theme = cx.theme();
         // Add to service adds it without loading it.
         let menu = move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| {
@@ -1021,6 +1032,15 @@ impl Operator {
                             .children(shown.map(|day| div().flex_none().child(day))),
                     ),
                 }
+            })
+            // Its first lines, read when the pointer rests on the row.
+            .tooltip(move |window, cx| {
+                let lines = operator.upgrade().map_or(vec![], |operator| operator.read(cx).first_lines(id));
+                Tooltip::element(move |_, _| {
+                    let line = |(ix, line): (usize, &SharedString)| div().when(ix == 0, |d| d.font_medium()).child(line.clone());
+                    v_flex().max_w(px(360.)).children(lines.iter().enumerate().map(line))
+                })
+                .build(window, cx)
             })
             .on_click(cx.listener(move |this, _, window, cx| this.select_song(id, window, cx)))
             .context_menu(menu)
