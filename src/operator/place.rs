@@ -160,12 +160,24 @@ pub(super) struct Stopped {
 /// The item on air behind the loaded one. Which service item it is, is `Operator.live_item`.
 pub(super) struct OnAir {
     pub item: Loaded,
+    /// `Operator.item_title` while it was loaded.
+    title: SharedString,
     /// Its slides as they were, and the one on screen.
     slides: Vec<SlideItem>,
     ix: usize,
     /// `Operator.service_resume` and `loaded_at` while it was loaded.
     pub resume: Option<i64>,
     loaded_at: Option<(i64, Instant, f64)>,
+}
+
+/// The item whose slide went up last, as `Operator::item_on_screen` finds it.
+pub(super) struct OnScreen<'a> {
+    pub title: &'a SharedString,
+    pub song: Option<&'a Song>,
+    pub custom: Option<&'a Item>,
+    pub slides: &'a [SlideItem],
+    /// The slide on screen.
+    pub ix: usize,
 }
 
 /// An item's slides and what they share, built without loading it.
@@ -208,7 +220,7 @@ impl Operator {
         // Nothing shown since the load before this one: that item isn't on air, the one kept then still is.
         if let Some(ix) = self.live_ix {
             let (resume, loaded_at) = (self.service_resume, self.loaded_at);
-            self.places.on_air = Some(OnAir { item: was, slides, ix, resume, loaded_at });
+            self.places.on_air = Some(OnAir { item: was, title: self.item_title.clone(), slides, ix, resume, loaded_at });
         }
         self.reset_position();
         self.build_slides(cx);
@@ -264,7 +276,7 @@ impl Operator {
     /// Previous before the loaded item has shown anything: loads the item on air again, at its slide, as both are now.
     /// The output isn't touched, so a video plays on and nothing fades. Does nothing when no item is on air.
     pub(super) fn back_on_air(&mut self, cx: &mut Context<Self>) {
-        let Some(OnAir { mut item, slides, ix, resume, loaded_at }) = self.places.on_air.take() else { return };
+        let Some(OnAir { mut item, slides, ix, resume, loaded_at, .. }) = self.places.on_air.take() else { return };
         self.read_again(&mut item);
         self.reset_position();
         Loaded { song: self.song, song_item: self.song_item, chapter: self.chapter, custom: self.custom } = item;
@@ -299,6 +311,9 @@ impl Operator {
     pub(super) fn on_air_live(&mut self, cx: &App) -> Option<Live> {
         let mut on_air = self.places.on_air.take()?;
         self.read_again(&mut on_air.item);
+        if let Some(song) = &on_air.item.song {
+            on_air.title = song.title.clone().into();
+        }
         let prefs = self.prefs.read(cx);
         let built = match &on_air.item {
             Loaded { song: Some(song), song_item: Some(item), .. } => Some(songs::built(&item.present(song.clone()), prefs)),
@@ -408,12 +423,21 @@ impl Operator {
         self.places.shown.get(&id).copied().filter(|ix| (first..last).contains(ix)).unwrap_or(first)
     }
 
+    /// The item whose slide went up last: the loaded one, or the one on air behind it, a song deleted since too. What
+    /// the band reads comes from here, so it stays while the operator loads or cues another item.
+    pub(super) fn item_on_screen(&self) -> Option<OnScreen<'_>> {
+        if let Some(ix) = self.live_ix {
+            let (song, custom) = (self.song.as_ref(), self.custom.as_ref());
+            return Some(OnScreen { title: &self.item_title, song, custom, slides: &self.slides, ix });
+        }
+        let OnAir { item, title, slides, ix, .. } = self.places.on_air.as_ref().or(self.places.deleted.as_ref())?;
+        Some(OnScreen { title, song: item.song.as_ref(), custom: item.custom.as_ref(), slides, ix: *ix })
+    }
+
     /// The service or media item whose slide went up last, loaded or on air behind the loaded one, and that slide.
     pub(super) fn custom_on_screen(&self) -> Option<(&Item, usize)> {
-        match self.live_ix {
-            Some(ix) => Some((self.custom.as_ref()?, ix)),
-            None => self.places.on_air.as_ref().and_then(|a| Some((a.item.custom.as_ref()?, a.ix))),
-        }
+        let on_screen = self.item_on_screen()?;
+        Some((on_screen.custom?, on_screen.ix))
     }
 
     /// The slide show put slide `ix` of the item on screen up. Clamped: edited under the lock, the item can have fewer

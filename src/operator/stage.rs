@@ -228,7 +228,7 @@ pub(super) struct StageControls {
     /// Redraws the operator's timer readout once a second while a timer runs.
     tick: Option<Task<()>>,
     /// "Transpose for the band": semitones the Chords layout moves chords by, -11 to 11.
-    transpose: i32,
+    pub(super) transpose: i32,
 }
 
 /// The timers, the message and the band's transpose as they were before practice.
@@ -780,8 +780,15 @@ impl Operator {
             Next::Slide(ix) => ix < self.slides.len() && matches!(self.custom, Some(Item::Countdown { .. })),
             Next::Item(ix) => matches!(self.service[ix].item, Item::Countdown { .. }),
         };
-        let now_chords = if chords { self.stage_chords(self.live_ix, &now, transpose) } else { "".into() };
-        let next_chords = if chords { self.stage_chords(next_ix, &next, transpose) } else { "".into() };
+        let on_screen = self.item_on_screen();
+        let (now_chords, next_chords) = match chords {
+            true => {
+                let (slide, song) = on_screen.as_ref().map_or((None, None), |on| (on.slides.get(on.ix), on.song));
+                let next_slide = next_ix.and_then(|ix| self.slides.get(ix));
+                (self.stage_chords(slide, song, &now), self.stage_chords(next_slide, self.song.as_ref(), &next))
+            }
+            false => Default::default(),
+        };
         StageInfo {
             now_chords,
             next_chords,
@@ -794,12 +801,12 @@ impl Operator {
             countdown: now.countdown.map(|end| service::clock(end).into()),
             media_times: Some(self.media_times(cx).join(" · ").into()).filter(|t: &SharedString| !t.is_empty()),
             now,
-            // The loaded item while its slide is on screen, else the service item still showing.
-            title: match self.live_ix {
-                Some(_) => self.item_title.clone(),
+            // The item on screen, whatever is loaded since; else the service item still showing.
+            title: match &on_screen {
+                Some(on) => on.title.clone(),
                 None => entry(self.live_item).unwrap_or_default(),
             },
-            section: self.live_ix.and_then(|ix| self.slides.get(ix)).map(|s| s.label.clone()).unwrap_or_default(),
+            section: on_screen.and_then(|on| on.slides.get(on.ix)).map(|s| s.label.clone()).unwrap_or_default(),
             practice: self.practice.is_some(),
             cleared: self.cleared,
             black: live.black,

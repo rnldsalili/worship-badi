@@ -151,10 +151,11 @@ pub(super) fn chart_lines(text: &str) -> Vec<ChordLine> {
 }
 
 impl Operator {
-    /// Slide `ix`'s lines with their chords while `live` shows it, else `live`'s own text, moved
-    /// by the band's transpose (spelled for the loaded song's key moved as much).
-    pub(super) fn stage_chords(&self, ix: Option<usize>, live: &Live, semitones: i32) -> SharedString {
-        let slide = ix.and_then(|ix| self.slides.get(ix)).filter(|s| s.text == live.text);
+    /// `slide`'s lines with their chords while `live` shows it, else `live`'s own text, moved by the band's transpose
+    /// (spelled for its `song`'s key moved as much).
+    pub(super) fn stage_chords(&self, slide: Option<&SlideItem>, song: Option<&Song>, live: &Live) -> SharedString {
+        let semitones = self.stage_controls.transpose;
+        let slide = slide.filter(|s| s.text == live.text);
         let text = match slide {
             Some(s) if !s.chords.is_empty() => s.chords.clone(),
             // The band reads the original: translation lines (`SECONDARY`) stay off the chart, as they do with chords.
@@ -163,8 +164,7 @@ impl Operator {
         if semitones == 0 || !chords::has_chords(&text) {
             return text;
         }
-        let key = self.song.as_ref().map_or("", |s| s.key.as_str());
-        let flats = chords::flats_after(key, &text, semitones);
+        let flats = chords::flats_after(song.map_or("", |s| s.key.as_str()), &text, semitones);
         text.lines().map(|l| chords::transpose_line(l, semitones, flats)).collect::<Vec<_>>().join("\n").into()
     }
 }

@@ -2690,6 +2690,34 @@ def stage_events(address: tuple[str, int], kept: list):
     return events(kept[-1])
 
 
+CHORDED = '[Verse 1]\n[G]Holy [C]holy\n\n[Chorus]\n[D]Sing to the [G]Lord'
+
+
+def import_song(t: Run, title: str, lyrics: str) -> None:
+    path = t.app.dir / f'{title}.txt'
+    path.write_text(lyrics, encoding='utf-8')
+    t.do(f'import/{path}', wait={'songs': t.app.state()['songs'] + 1})
+
+
+def s_stage_song_stays(t: Run) -> None:
+    """The band reads the song on screen until another slide is shown (docs/features/stage.md): its title, section and
+    chords stay while the operator loads the next song, or deletes this one."""
+    t.start('songs,remote')
+    import_song(t, 'Chorded', CHORDED)
+    address, kept = remote_address(t), []
+    stream = stage_events(address, kept)
+    t.do('stage_menu/layout/chords', 'song/Chorded', 'next', live_ix=0)
+    up = until(t, stream, 'stage', lambda s: s['title'] == 'Chorded · Verse 1')
+    t.check(up['now_slide']['chords'] == [{'words': [[['G', 'Holy']], [['C', 'holy']]]}], f'chords: {up["now_slide"]}')
+    for lines in (['song/Doxology'], ['song/Lantern Road'], ['delete_song/Chorded', 'key/enter', 'stage_menu/language/second']):
+        t.do(*lines, cue_ix=0, live_ix=None, text='Holy holy')
+        # Deleting it changes nothing on the stage, so nothing is sent until the language is.
+        loaded = until(t, stream, 'stage', lambda s: s['language'] == 'second' or len(lines) == 1)
+        t.check((loaded['title'], loaded['now_slide']) == (up['title'], up['now_slide']), f'{lines}: the stage turned to {loaded}')
+    t.do('next', live_ix=0)
+    until(t, stream, 'stage', lambda s: s['title'] == 'Lantern Road · Verse 1')
+
+
 def s_stage_language(t: Run) -> None:
     """*Language* in the Stage menu (docs/features/stage.md): the stage is told which one to show and still gets both, so
     a device can choose its own; the audience's slide is untouched, and the choice is saved."""
