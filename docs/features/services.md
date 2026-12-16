@@ -116,10 +116,10 @@ Two separate states (`service_sel`, `service_resume` in [operator/mod.rs](../../
 ## Check service
 
 - `problems` is pure over the entries and a `Lookup` (songs, `Prefs`, a file-exists check, Bibles, media files, and the time only when the service is dated today). It checks songs in their choices and themes as loading picks them: gone songs, arrangements, translations and files, empty slides, orders with problems, past *until* countdowns. Missing CCLI number or copyright, and items without a length in a service where some have one, are warnings.
-- `room_problems` is pure too, over a `Room`: outputs on without a display (`outputs_without_display`; the operator's own screen counts only if chosen), all off or hidden, a stage display that can't show (`stage_missing`), fonts not installed (of the items' themes and the enabled outputs' looks: GPUI replaces one silently), and `last_backup` missing or over 14 days old, worded to stay true after a restore ([backups](backups.md#automatic-backups)).
-- `check_service` reads the disk in the background: a dead drive must not stop the outputs. **Never list the backup folder here.** The dialog is a snapshot.
+- `room_problems` is pure too, over a `Room`: outputs without a display (`outputs_without_display`; the operator's own counts only if chosen), off or hidden, a stage display that can't show (`stage_missing`), missing fonts (the items' themes, the outputs' looks: GPUI replaces one silently), and `last_backup` missing or over 14 days old ([backups](backups.md#automatic-backups)).
+- `check_service` reads the disk in the background: a dead drive must not stop the outputs. **Never list the backup folder here.**
 - One line per item, its problems joined by " · ", under *This room* when any is wrong. Its button is an `Act`: the item's editor (else *Select*), *Show output* or a Settings page.
 
 ## Tests
 
-Unit tests: `db.rs` (CRUD with every item kind, ids, unknown items, duplicating), the pure helpers of `operator/service.rs`, `operator/readiness.rs` (and e2e `check_service`) and `operator/arrangements.rs`, and `output.rs` (countdown ticks don't fade). Untested: drawing, menus, dialogs, drag and drop, the editor. Start time, *Length…* and pace: not checked in the app.
+Unit tests: `db.rs` (every item kind, ids, duplicating), the pure helpers of `operator/service.rs`, `operator/readiness.rs` (and e2e `check_service`) and `operator/arrangements.rs`, and `output.rs` (countdown ticks). Untested: drawing, menus, dialogs, dragging, the editor; start time, *Length…* and pace, in the app too.
