@@ -37,7 +37,7 @@ A booth at the back of a church during a live service: operator Mac, projector o
 Confirmed in the repository ([README.md](README.md), [docs/features/](docs/features/)):
 
 - Songs: section markers, arrangements, chords with transpose, a translation under each line, search across title, writers, tags and lyrics, CCLI footer and usage report.
-- Bible: import Zefania, OSIS, Beblia or OpenSong XML; type a reference (`jn 3:16-18`) or search the text; a second translation under each verse.
+- Bible: import eBible.org zips (USFX), Zefania, OSIS, Beblia or OpenSong XML; type a reference (`jn 3:16-18`) or search the text; a second translation under each verse.
 - Service: a service order with songs, passages, custom slides, countdowns, headers, notes, dates, run-down timing and a readiness check.
 - Outputs: several outputs with looks (lower third, chroma key, transparent), a capture window for OBS, a stage display with five layouts and timers.
 - Live controls: logo, quick text, lock, audience messages, live captions, clear groups.

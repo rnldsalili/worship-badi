@@ -1942,13 +1942,13 @@ _version: 2
   ko: "\"%{name}\"을(를) 제거할까요?"
   id: "Hapus \"%{name}\"?"
 
-"You can import the XML file again later.":
-  en: "You can import the XML file again later."
-  fil: "Maaari mong i-import muli ang XML file mamaya."
-  es: "Puedes volver a importar el archivo XML más tarde."
-  pt-BR: "Você pode importar o arquivo XML de novo depois."
-  ko: "나중에 XML 파일을 다시 가져올 수 있습니다."
-  id: "Anda dapat mengimpor berkas XML lagi nanti."
+"You can import its file again later.":
+  en: "You can import its file again later."
+  fil: "Maaari mong i-import muli ang file nito mamaya."
+  es: "Puedes volver a importar su archivo más tarde."
+  pt-BR: "Você pode importar o arquivo dela de novo depois."
+  ko: "나중에 파일을 다시 가져올 수 있습니다."
+  id: "Anda dapat mengimpor berkasnya lagi nanti."
 
 "No reference or verse matches \"%{input}\"":
   en: "No reference or verse matches \"%{input}\""
@@ -1998,13 +1998,13 @@ _version: 2
   ko: "아직 성경이 없습니다"
   id: "Belum ada Alkitab"
 
-"Import a Zefania, OSIS, Beblia or OpenSong XML Bible to get started.":
-  en: "Import a Zefania, OSIS, Beblia or OpenSong XML Bible to get started."
-  fil: "Mag-import ng Zefania, OSIS, Beblia o OpenSong XML na Bibliya para makapagsimula."
-  es: "Importa una Biblia XML de Zefania, OSIS, Beblia u OpenSong para empezar."
-  pt-BR: "Importe uma Bíblia XML Zefania, OSIS, Beblia ou OpenSong para começar."
-  ko: "시작하려면 Zefania, OSIS, Beblia 또는 OpenSong XML 성경을 가져오세요."
-  id: "Impor Alkitab XML Zefania, OSIS, Beblia, atau OpenSong untuk memulai."
+"Import a Bible to get started: a USFX zip from eBible.org, or a Zefania, OSIS, Beblia or OpenSong XML file.":
+  en: "Import a Bible to get started: a USFX zip from eBible.org, or a Zefania, OSIS, Beblia or OpenSong XML file."
+  fil: "Mag-import ng Bibliya para makapagsimula: isang USFX zip mula sa eBible.org, o isang Zefania, OSIS, Beblia o OpenSong XML file."
+  es: "Importa una Biblia para empezar: un zip USFX de eBible.org, o un archivo XML de Zefania, OSIS, Beblia u OpenSong."
+  pt-BR: "Importe uma Bíblia para começar: um zip USFX do eBible.org, ou um arquivo XML Zefania, OSIS, Beblia ou OpenSong."
+  ko: "시작하려면 성경을 가져오세요: eBible.org의 USFX zip 파일 또는 Zefania, OSIS, Beblia, OpenSong XML 파일."
+  id: "Impor Alkitab untuk memulai: zip USFX dari eBible.org, atau berkas XML Zefania, OSIS, Beblia, atau OpenSong."
 
 "Import Bible…":
   en: "Import Bible…"
@@ -2136,13 +2136,13 @@ _version: 2
   ko: "먼저 성경을 가져오세요"
   id: "Impor Alkitab terlebih dahulu"
 
-"Not imported: %{files}. Drop song files, Bible XML, service packages or media here.":
-  en: "Not imported: %{files}. Drop song files, Bible XML, service packages or media here."
-  fil: "Hindi na-import: %{files}. I-drop dito ang mga song file, Bible XML, service package o media."
-  es: "No importado: %{files}. Suelta aquí archivos de canciones, Biblias XML, paquetes de culto o multimedia."
-  pt-BR: "Não importado: %{files}. Solte aqui arquivos de música, Bíblias XML, pacotes de culto ou mídia."
-  ko: "가져오지 않음: %{files}. 곡 파일, 성경 XML, 예배 패키지 또는 미디어를 여기에 놓으세요."
-  id: "Tidak diimpor: %{files}. Letakkan berkas lagu, XML Alkitab, paket ibadah, atau media di sini."
+"Not imported: %{files}. Drop song files, Bibles, service packages or media here.":
+  en: "Not imported: %{files}. Drop song files, Bibles, service packages or media here."
+  fil: "Hindi na-import: %{files}. I-drop dito ang mga song file, Bibliya, service package o media."
+  es: "No importado: %{files}. Suelta aquí archivos de canciones, Biblias, paquetes de culto o multimedia."
+  pt-BR: "Não importado: %{files}. Solte aqui arquivos de música, Bíblias, pacotes de culto ou mídia."
+  ko: "가져오지 않음: %{files}. 곡 파일, 성경, 예배 패키지 또는 미디어를 여기에 놓으세요."
+  id: "Tidak diimpor: %{files}. Letakkan berkas lagu, Alkitab, paket ibadah, atau media di sini."
 
 # Print dialog, run sheets and lyric sheets (print/)
 

@@ -49,7 +49,7 @@ fn verses(db: &Db, bible: i64, text: &str) -> anyhow::Result<Value> {
         let last = r.verse_end.or(r.verse_start).unwrap_or(u32::MAX);
         let shown: Vec<Value> = chapter
             .iter()
-            .filter(|v| (first..=last).contains(&v.verse))
+            .filter(|v| v.last >= first && v.verse <= last)
             .take(MAX_HITS)
             .map(|v| json!([v.verse, cut(&v.text)]))
             .collect();
@@ -59,7 +59,7 @@ fn verses(db: &Db, bible: i64, text: &str) -> anyhow::Result<Value> {
             "chapter": r.chapter,
             "start": r.verse_start,
             "end": r.verse_end,
-            "count": chapter.last().map_or(0, |v| v.verse),
+            "count": chapter.last().map_or(0, |v| v.last),
             "verses": shown,
         }}));
     }
@@ -71,7 +71,7 @@ fn verses(db: &Db, bible: i64, text: &str) -> anyhow::Result<Value> {
         .iter()
         .map(|v| {
             json!({
-                "label": format!("{} {}:{}", name(v.book), v.chapter, v.verse),
+                "label": format!("{} {}:{}", name(v.book), v.chapter, v.label()),
                 "book": v.book,
                 "chapter": v.chapter,
                 "verse": v.verse,

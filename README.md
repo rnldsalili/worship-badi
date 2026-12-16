@@ -209,8 +209,13 @@ Type in the search box, move with ↑/↓ and press Enter to cue a song.
 
 Open the *Bible* tab with ⌘2.
 
-**Import a translation.** Choose *Import Bible…* in the translation menu. It reads Zefania, OSIS,
-Beblia (Holy-Bible-XML-Format) and OpenSong XML Bibles.
+**Import a translation.** Choose *Import Bible…* in the translation menu. It reads the
+USFX zip files of [eBible.org](https://ebible.org/Scriptures/), and Zefania, OSIS, Beblia
+(Holy-Bible-XML-Format) and OpenSong XML Bibles.
+
+eBible.org has free Bibles in over a thousand languages. Open a translation there, read its
+licence, and download *USFX*. Import the zip as it is; if Safari unpacked it, drop the folder on the
+window. The translation menu shows the licence line the Bible came with.
 
 **Look up a passage.** Type a reference and press Enter, or click a book and chapter.
 
@@ -220,6 +225,8 @@ Beblia (Holy-Bible-XML-Format) and OpenSong XML Bibles.
 | `jn 3:16-18` | verses 16 to 18 |
 | `ps 23` | Psalm 23 |
 | `1 cor 13:4-` | verse 4 to the end of the chapter |
+
+Some translations join verses: there, asking for verse 18 shows the joined verse 17–18.
 
 The whole chapter loads as slides, with the verse you asked for cued. A verse range shares
 slides where it fits.
@@ -417,7 +424,7 @@ Drop files from Finder onto the window to import them.
 | You drop | What happens |
 | --- | --- |
 | Song files, song folders, other apps' song libraries | The same import as *Settings → Library*. Songs already here are skipped; unreadable files are listed. |
-| A Bible XML file | Imported like *Import…* in the translation menu. |
+| A Bible file or an eBible.org zip | Imported like *Import…* in the translation menu. |
 | A `.wbservice` file | Imported like *Import service…*. |
 | Pictures, videos, audio, PDFs | Added to the media bin. |
 | Anything else | Left alone, with a notice naming it. |

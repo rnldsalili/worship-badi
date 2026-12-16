@@ -24,6 +24,14 @@ pub(super) struct Chapter {
     pub second: Option<(i64, Vec<Verse>)>,
 }
 
+impl Chapter {
+    /// The first and last verse number of the verses shown together.
+    pub fn shown(&self) -> Option<(u32, u32)> {
+        let m = self.merged.as_ref()?;
+        Some((self.verses.get(m.start)?.verse, self.verses.get(m.end.checked_sub(1)?)?.last))
+    }
+}
+
 impl Operator {
     pub(super) fn on_reference(
         &mut self,
@@ -59,6 +67,10 @@ impl Operator {
             self.bible_ix = self.bibles.iter().position(|b| b.0 == id).unwrap_or(0);
         }
         self.bible_ix = self.bible_ix.min(self.bibles.len().saturating_sub(1));
+        self.bible_copyright = match self.bibles.get(self.bible_ix) {
+            Some(&(id, _)) => self.report(self.db.bible_copyright(id), window, cx).unwrap_or_default().into(),
+            None => "".into(),
+        };
         self.books = match self.bibles.get(self.bible_ix) {
             Some(&(id, _)) => {
                 // Written only when it changed: a launch writes nothing.
@@ -108,18 +120,18 @@ impl Operator {
                 .background_spawn(async move {
                     let parsed = bible::read_bible(&path)?;
                     let db = crate::db::Db::open(&file.ok_or_else(|| anyhow::anyhow!("the library isn't a file"))?)?;
-                    anyhow::Ok((db.import_bible(&parsed)?, parsed.name, parsed.verses.len()))
+                    anyhow::Ok((db.import_bible(&parsed)?, parsed))
                 })
                 .await;
             _ = this.update_in(cx, |this, window, cx| {
-                let Some((id, name, verses)) = this.report(imported, window, cx) else { return };
-                window.push_notification(
-                    Notification::success(match verses {
-                        1 => t!("Imported %{name} (1 verse)", name = name),
-                        n => t!("Imported %{name} (%{count} verses)", name = name, count = n),
-                    }),
-                    cx,
-                );
+                let Some((id, parsed)) = this.report(imported, window, cx) else { return };
+                let (name, licence) = (parsed.name, parsed.copyright);
+                let imported = match parsed.verses.len() {
+                    1 => t!("Imported %{name} (1 verse)", name = name),
+                    n => t!("Imported %{name} (%{count} verses)", name = name, count = n),
+                };
+                let done = Notification::success(if licence.is_empty() { imported.clone() } else { licence.clone().into() });
+                window.push_notification(if licence.is_empty() { done } else { done.title(imported) }, cx);
                 this.reload_bibles(Some(id), window, cx);
             });
         })
@@ -134,7 +146,7 @@ impl Operator {
             alert
                 .confirm()
                 .title(t!("Remove \"%{name}\"?", name = name))
-                .description(t!("You can import the XML file again later."))
+                .description(t!("You can import its file again later."))
                 .ok_text(t!("Remove"))
                 .ok_variant(ButtonVariant::Danger)
                 .on_ok(move |_, window, cx| {
@@ -374,13 +386,14 @@ impl Operator {
                 .icon(IconName::FileUp)
                 .label(t!("Import Bible…"))
                 .on_click(cx.listener(|this, _, window, cx| this.import_bible(window, cx)));
-            let body = t!("Import a Zefania, OSIS, Beblia or OpenSong XML Bible to get started.");
+            let body = t!("Import a Bible to get started: a USFX zip from eBible.org, or a Zefania, OSIS, Beblia or OpenSong XML file.");
             return v_flex().flex_1().child(super::songs::library_empty(IconName::BookOpen, t!("No Bibles yet"), body, vec![import], cx));
         }
 
         let entity = cx.entity().downgrade();
         let (bibles, current) = (self.bibles.clone(), self.bible_ix);
         let current_name = self.bibles[self.bible_ix].1.clone();
+        let copyright = self.bible_copyright.clone();
         let second = self.second_for(self.bibles[current].0);
         let others: Vec<(i64, String)> = bibles.iter().filter(|b| b.0 != bibles[current].0).cloned().collect();
         let picker = entity.clone();
@@ -417,6 +430,8 @@ impl Operator {
                     }))
                 });
                 let (import, remove) = (entity.clone(), entity.clone());
+                // The selected translation's licence line: many free ones must be shown with it.
+                let menu = if copyright.is_empty() { menu } else { menu.separator().label(copyright.clone()) };
                 menu.separator()
                     .item(PopupMenuItem::new(t!("Import Bible…")).on_click(move |_, window, cx| {
                         _ = import.update(cx, |this, cx| this.import_bible(window, cx));
@@ -579,7 +594,7 @@ impl Operator {
         let Some(v) = self.verse_hits.get(ix) else { return div().into_any_element() };
         let theme = cx.theme();
         let verse = v.clone();
-        let reference = format!("{} {}:{}", self.book_name(v.book), v.chapter, v.verse);
+        let reference = format!("{} {}:{}", self.book_name(v.book), v.chapter, v.label());
         // The hit whose verse the loaded chapter starts at, as clicking it does.
         let is_open = self.chapter.as_ref().is_some_and(|c| {
             (c.book, c.chapter) == (v.book, v.chapter)
@@ -655,15 +670,20 @@ fn with_second(text: Option<&String>, second: Option<&String>) -> String {
     }
 }
 
-fn superscript(n: u32) -> String {
-    n.to_string().chars().map(|c| "⁰¹²³⁴⁵⁶⁷⁸⁹".chars().nth(c as usize - '0' as usize).unwrap_or(c)).collect()
+/// A verse's number or numbers raised: "¹⁷", "¹⁷⁻¹⁸".
+fn superscript(v: &Verse) -> String {
+    let raise = |c: char| match c.to_digit(10) {
+        Some(d) => "⁰¹²³⁴⁵⁶⁷⁸⁹".chars().nth(d as usize).unwrap_or(c),
+        None => '⁻',
+    };
+    v.label().chars().map(raise).collect()
 }
 
 /// Indices of the verses from `start` to `end` (just `start` without an end) in a chapter's
 /// verses, shown together. None without a start verse.
 pub(super) fn merged_range(verses: &[Verse], start: Option<u32>, end: Option<u32>) -> Option<Range<usize>> {
     let start = start?;
-    let first = verses.iter().position(|v| v.verse >= start)?;
+    let first = verses.iter().position(|v| v.last >= start)?;
     let end = end.unwrap_or(start);
     let last = verses.iter().rposition(|v| v.verse <= end).unwrap_or(first).max(first);
     Some(first..last + 1)
@@ -687,14 +707,14 @@ pub(super) fn chapter_slides(
 ) -> Vec<SlideItem> {
     // shortcut: verses pair by number, so a translation numbered differently (e.g. Psalm titles as
     // verse 1) pairs off by one; map versifications if a congregation needs one.
-    let other = |v: &Verse| second.and_then(|s| s.iter().find(|w| w.verse == v.verse)).map(|w| w.text.clone());
+    // A verse that joins two has both of the other translation's under it.
+    let other = |v: &Verse| {
+        let texts: Vec<&str> = second?.iter().filter(|w| (v.verse..=v.last).contains(&w.verse)).map(|w| w.text.as_str()).collect();
+        (!texts.is_empty()).then(|| texts.join(" "))
+    };
     let len = |v: &Verse| v.text.chars().count() + other(v).map_or(0, |t| t.chars().count());
     let caption = |first: u32, last: u32| -> SharedString {
-        if first == last {
-            format!("{place}:{first} ({version})").into()
-        } else {
-            format!("{place}:{first}–{last} ({version})").into()
-        }
+        format!("{place}:{} ({version})", bible::numbers(first, last)).into()
     };
     let mut slides = vec![];
     let mut i = 0;
@@ -710,12 +730,12 @@ pub(super) fn chapter_slides(
                     end += 1;
                 }
                 let part = &verses[start..end];
-                let (first, last) = (part[0].verse, part[part.len() - 1].verse);
+                let (first, last) = (part[0].verse, part[part.len() - 1].last);
                 slides.push(SlideItem {
-                    label: if first == last { first.to_string() } else { format!("{first}–{last}") }.into(),
+                    label: bible::numbers(first, last).into(),
                     text: part
                         .iter()
-                        .map(|v| with_second(Some(&format!("{} {}", superscript(v.verse), v.text)), other(v).as_ref()))
+                        .map(|v| with_second(Some(&format!("{} {}", superscript(v), v.text)), other(v).as_ref()))
                         .collect::<Vec<_>>()
                         .join(if second.is_some() { "\n" } else { " " })
                         .into(),
@@ -742,9 +762,9 @@ pub(super) fn chapter_slides(
         let n = parts.len();
         for (k, part) in parts.into_iter().enumerate() {
             slides.push(SlideItem {
-                label: if n == 1 { v.verse.to_string() } else { format!("{} ({}/{n})", v.verse, k + 1) }.into(),
+                label: if n == 1 { v.label() } else { format!("{} ({}/{n})", v.label(), k + 1) }.into(),
                 text: part.into(),
-                caption: caption(v.verse, v.verse),
+                caption: caption(v.verse, v.last),
                 verses: Some(i..i + 1),
                 chords: "".into(),
             });
@@ -756,7 +776,7 @@ pub(super) fn chapter_slides(
 
 #[cfg(test)]
 mod tests {
-    use super::{SECONDARY, Verse, chapter_slides, superscript};
+    use super::{SECONDARY, Verse, chapter_slides, merged_range, superscript};
 
     fn verses(lens: &[usize]) -> Vec<Verse> {
         words(lens, "a")
@@ -766,7 +786,7 @@ mod tests {
     fn words(lens: &[usize], word: &str) -> Vec<Verse> {
         lens.iter()
             .enumerate()
-            .map(|(i, &n)| Verse { book: 43, chapter: 3, verse: i as u32 + 1, text: format!("{word} ").repeat(n / 2).trim().into() })
+            .map(|(i, &n)| Verse { book: 43, chapter: 3, verse: i as u32 + 1, last: i as u32 + 1, text: format!("{word} ").repeat(n / 2).trim().into() })
             .collect()
     }
 
@@ -827,8 +847,26 @@ mod tests {
     }
 
     #[test]
+    fn joined_verses_are_found_by_every_number_they_hold() {
+        let v = |verse, last| Verse { book: 1, chapter: 1, verse, last, text: format!("text {verse}") };
+        // 2 and 3 are one verse, 5 isn't in this translation, and 6 and 7 end the chapter as one.
+        let vs = [v(1, 1), v(2, 3), v(4, 4), v(6, 7)];
+        let found = |start, end| merged_range(&vs, Some(start), end);
+        assert_eq!([found(2, None), found(3, None), found(7, None)], [Some(1..2), Some(1..2), Some(3..4)]);
+        assert_eq!([found(3, Some(4)), found(1, Some(2)), found(8, None)], [Some(1..3), Some(0..2), None]);
+        let slides = chapter_slides(&vs, found(3, None), "Gen 1", "T", None);
+        assert_eq!((slides[1].label.as_ref(), slides[1].caption.as_ref()), ("2–3", "Gen 1:2–3 (T)"));
+        let slides = chapter_slides(&vs, found(1, Some(3)), "Gen 1", "T", None);
+        assert_eq!((slides[0].label.as_ref(), slides[0].text.as_ref()), ("1–3", "¹ text 1 ²⁻³ text 2"));
+        // Another translation with both verses has both under the joined one.
+        let slides = chapter_slides(&vs, None, "Gen 1", "T / U", Some(&[v(2, 2), v(3, 3)]));
+        assert_eq!(slides[1].text.as_ref(), format!("text 2\n{SECONDARY}text 2 text 3"));
+    }
+
+    #[test]
     fn superscripts() {
-        assert_eq!(superscript(16), "¹⁶");
-        assert_eq!(superscript(120), "¹²⁰");
+        let raised = |verse, last| superscript(&Verse { book: 1, chapter: 1, verse, last, text: String::new() });
+        assert_eq!((raised(16, 16), raised(120, 120)), ("¹⁶".into(), "¹²⁰".into()));
+        assert_eq!(raised(17, 18), "¹⁷⁻¹⁸");
     }
 }
