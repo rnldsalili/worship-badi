@@ -39,7 +39,7 @@ use gpui_kit::base::input::Escape;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonGroup, ButtonVariant, ButtonVariants};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::kbd::Kbd;
-use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::tooltip::Tooltip;
@@ -81,7 +81,8 @@ actions!(
         MoveItemUp,
         MoveItemDown,
         LoadItem,
-        RemoveItem
+        RemoveItem,
+        EditSlide
     ]
 );
 
@@ -289,6 +290,8 @@ pub struct Operator {
     bin: media::Bin,
     /// Which library row shows "⋯".
     row_menu: row_menu::RowMenu,
+    /// The slide a right click is on, for the slide list's one menu.
+    menu_slide: Option<usize>,
     /// Width of the toolbar's timer readout with its words, measured as drawn; the toolbar's budget.
     timers_width: Rc<Cell<f32>>,
     /// The library and centre panes' sizes, which the centre header reads to fit its buttons.
@@ -486,6 +489,7 @@ impl Operator {
             listener: Default::default(),
             bin: media::Bin::new(window, cx),
             row_menu: row_menu::RowMenu::new(cx),
+            menu_slide: None,
             timers_width: Rc::default(),
             pane_sizes: cx.new(|_| ResizableState::default()),
             panes,
@@ -1394,10 +1398,19 @@ impl Operator {
                 .flex_1()
                 .justify_center()
                 .into_any_element()
-        } else if self.thumbnails {
-            self.render_grid(cx)
         } else {
-            self.render_list(cx)
+            let slides = if self.thumbnails { self.render_grid(cx) } else { self.render_list(cx) };
+            let this = cx.entity().downgrade();
+            // One menu for them all, so a slide costs no more to draw. Nothing to offer, no menu.
+            let menu = move |menu: PopupMenu, _: &mut Window, cx: &mut Context<PopupMenu>| {
+                let slide = this.update(cx, |this, _| this.menu_slide.take().filter(|_| this.slides_editable()));
+                let Some(ix) = slide.ok().flatten() else { return menu };
+                let this = this.clone();
+                menu.item(PopupMenuItem::new(t!("Edit this slide")).on_click(move |_, window, cx| {
+                    _ = this.update(cx, |this, cx| this.edit_slide(ix, window, cx));
+                }))
+            };
+            v_flex().id("slides").flex_1().min_h_0().child(slides).context_menu(menu).into_any_element()
         };
 
         let hints: &[(&str, &str)] = if self.chapter.is_some() {
@@ -1586,6 +1599,7 @@ impl Operator {
                 false => d.child(plain_text(&slide.text)),
             }))
             .when(small, |d| d.child(small_text_icon(ix, cx)))
+            .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, _, _| this.menu_slide = Some(ix)))
             .on_click(cx.listener(move |this, _, window, cx| {
                 window.focus(&this.focus, cx);
                 if !this.locked_out(window, cx) {
@@ -1690,6 +1704,7 @@ impl Operator {
                     .when(small, |d| d.child(small_text_icon(ix, cx)))
                     .children(tally_tag(is_live, is_cue)),
             )
+            .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, _, _| this.menu_slide = Some(ix)))
             .on_click(cx.listener(move |this, _, window, cx| {
                 window.focus(&this.focus, cx);
                 if !this.locked_out(window, cx) {
@@ -1924,6 +1939,11 @@ impl Render for Operator {
             .on_action(cx.listener(|this, _: &ToggleSermonTimer, _, cx| this.toggle_timer(true, cx)))
             .on_action(cx.listener(|_, _: &OpenSettings, _, cx| settings::open(Section::General, cx)))
             .on_action(cx.listener(|this, _: &NewSong, window, cx| this.edit_song(Song::default(), window, cx)))
+            .on_action(cx.listener(|this, _: &EditSlide, window, cx| {
+                if let Some(ix) = this.live_ix.or(this.cue) {
+                    this.edit_slide(ix, window, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &SaveSong, window, cx| match this.item_editor {
                 Some(_) => this.save_item(window, cx),
                 None => this.save_song(window, cx),

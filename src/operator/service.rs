@@ -3,7 +3,7 @@ use super::*;
 use crate::db::ServiceItem;
 use gpui_kit::component::Disableable;
 use gpui_kit::component::button::ButtonVariant;
-use gpui_kit::component::input::{InputEvent, NumberInput, Textarea, TextareaState};
+use gpui_kit::component::input::{InputEvent, NumberInput, Position, Textarea, TextareaState};
 use gpui_kit::component::time_field::{HourCycle, TimeField, TimeFieldState};
 use gpui_kit::component::calendar::{Calendar, CalendarEvent, CalendarState, Date};
 use crate::platform::{self, DateStyle};
@@ -1038,7 +1038,25 @@ impl Operator {
             None => self.custom.clone().filter(|_| self.loaded_item == Some(id)),
         };
         if let Some(item) = item {
-            self.edit_item(id, item, window, cx);
+            self.edit_item(id, item, None, window, cx);
+        }
+    }
+
+    /// Whether *Edit this slide* has anything to open: a song, or a custom slide that is (still) an item.
+    pub(super) fn slides_editable(&self) -> bool {
+        self.song.is_some()
+            || matches!(self.custom, Some(Item::Custom { .. })) && self.loaded_item.is_some_and(|id| self.of_service(id))
+    }
+
+    /// *Edit this slide*: the loaded item's editor with the cursor where slide `ix` starts.
+    pub(super) fn edit_slide(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(slide) = self.slides.get(ix).filter(|_| self.slides_editable()) else { return };
+        if let Some(song) = self.song.clone() {
+            let slide = crate::song::Slide { label: slide.label.to_string(), text: slide.text.to_string(), chords: String::new() };
+            let line = crate::song::line_of(&song.lyrics, &slide);
+            self.edit_song_at(song, line, window, cx);
+        } else if let (Some(id), Some(item @ Item::Custom { text, .. })) = (self.loaded_item, &self.custom) {
+            self.edit_item(id, item.clone(), Some(custom_line(text, ix)), window, cx);
         }
     }
 
@@ -1057,8 +1075,8 @@ impl Operator {
         }
     }
 
-    /// Opens the editor on `item`, service item `id` (0 = a new item).
-    fn edit_item(&mut self, id: i64, item: Item, window: &mut Window, cx: &mut Context<Self>) {
+    /// Opens the editor on `item`, service item `id` (0 = a new item), on line `line` of its text if one is given.
+    fn edit_item(&mut self, id: i64, item: Item, line: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         self.unless_unsaved(window, cx, move |this, window, cx| {
             let (title, text, minutes, until, theme_id, title_hint) = match &item {
                 Item::Custom { title, text, theme_id } => {
@@ -1117,7 +1135,10 @@ impl Operator {
             // A time field has no cursor to blink.
             cx.observe(&editor.time, |this, _, cx| this.redraw([Some(&this.panes.center)], cx)).detach();
             let field = if editor.song.is_some() { &editor.note } else { &editor.title };
-            field.update(cx, |s, cx| s.focus(window, cx));
+            match line {
+                Some(line) => editor.text.update(cx, |s, cx| s.set_cursor_position(Position::new(line as u32, 0), window, cx)),
+                None => field.update(cx, |s, cx| s.focus(window, cx)),
+            }
             this.editor = None;
             this.item_editor = Some(editor);
             cx.notify();
@@ -1291,7 +1312,7 @@ impl Operator {
                 let item = |menu: PopupMenu, label: &'static str, item: Item| {
                     let entity = entity.clone();
                     menu.item(PopupMenuItem::new(t!(label)).on_click(move |_, window, cx| {
-                        _ = entity.update(cx, |this, cx| this.edit_item(0, item.clone(), window, cx));
+                        _ = entity.update(cx, |this, cx| this.edit_item(0, item.clone(), None, window, cx));
                     }))
                 };
                 let custom = Item::Custom { title: String::new(), text: String::new(), theme_id: None };
@@ -2194,6 +2215,12 @@ fn custom_slides(text: &str) -> Vec<String> {
     if slides.is_empty() { vec![String::new()] } else { slides }
 }
 
+/// The line of `text` where slide `ix` of `custom_slides` starts.
+fn custom_line(text: &str, ix: usize) -> usize {
+    let blank: Vec<bool> = text.lines().map(|l| l.trim().is_empty()).collect();
+    (0..blank.len()).filter(|&l| !blank[l] && (l == 0 || blank[l - 1])).nth(ix).unwrap_or(0)
+}
+
 /// When `item`, a countdown, reaches 0:00 if it starts now: after its minutes, or at its time of
 /// day (0:00 at once if that has passed today; it never rolls over to tomorrow).
 pub(super) fn ends_at(item: &Item) -> Option<Instant> {
@@ -2345,7 +2372,7 @@ fn clock_text(left: Duration) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Entry, Item, added_message, pace, pace_label, planned_lengths, planned_starts, timing_label, clock_text, custom_slides, iso_date, iso_days, item_numbers, left_until,
+        Entry, Item, added_message, pace, pace_label, planned_lengths, planned_starts, timing_label, clock_text, custom_line, custom_slides, iso_date, iso_days, item_numbers, left_until,
         order_services, parse_minutes, reinsert, resume_after_removal, step_index, unique_name, upcoming_instead,
     };
     use std::time::Duration;
@@ -2546,6 +2573,9 @@ mod tests {
         let slides = custom_slides("Welcome!\nGlad you're here\n\n  \nNotices  \n\n");
         assert_eq!(slides, ["Welcome!\nGlad you're here", "Notices"]);
         // Brackets are text, not song sections.
+        // Where each starts, for *Edit this slide*.
+        let line = |ix| custom_line("\nWelcome!\nGlad you're here\n\n  \nNotices\n\n", ix);
+        assert_eq!([line(0), line(1), line(2)], [1, 5, 0]);
         assert_eq!(custom_slides("[Youth]\r\nFriday 7pm"), ["[Youth]\nFriday 7pm"]);
         // No text: one slide that shows only the theme's background.
         assert_eq!(custom_slides(""), [""]);

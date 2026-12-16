@@ -1,6 +1,7 @@
 //! Song lyrics -> projectable slides.
 use crate::chords;
 use crate::output::SECONDARY;
+use std::borrow::Cow;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Slide {
@@ -233,7 +234,7 @@ pub(crate) fn parse_document(lyrics: &str) -> Vec<Slide> {
                 chorded = true;
                 continue;
             };
-            chorded |= matches!(sung, std::borrow::Cow::Owned(_));
+            chorded |= matches!(sung, Cow::Owned(_));
             text += if text.is_empty() { "" } else { "\n" };
             text += &sung;
         }
@@ -259,6 +260,30 @@ pub(crate) fn parse_document(lyrics: &str) -> Vec<Slide> {
     }
     flush(&label, &mut lines);
     slides
+}
+
+/// The line of `lyrics` (from 0) where `slide` starts, for the editor's cursor: where its section has the slide's lines,
+/// else its first one, else its `[Section]` marker. The top when the lyrics have none of them.
+pub fn line_of(lyrics: &str, slide: &Slide) -> usize {
+    let words: Vec<&str> = slide.text.lines().filter(|l| !l.starts_with(SECONDARY)).map(str::trim).collect();
+    let key = norm(&slide.label);
+    let (mut here, mut marker) = (key.is_empty(), None);
+    // The section's sung lines, each with its line in the lyrics. A label may be written twice.
+    let mut lines: Vec<(usize, Cow<'_, str>)> = Vec::new();
+    for (ix, line) in lyrics.lines().enumerate() {
+        let t = line.trim();
+        if chords::is_section(t) {
+            here = norm(&t[1..t.len() - 1]) == key;
+            marker = marker.or(here.then_some(ix));
+        } else if here && !t.is_empty() {
+            lines.extend(chords::sung(t).map(|sung| (ix, sung)));
+        }
+    }
+    let starts = |n: usize| {
+        (0..lines.len()).find(|&i| lines[i..].iter().map(|l| l.1.trim()).take(n).eq(words.iter().copied().take(n)))
+    };
+    let found = if words.is_empty() { None } else { starts(words.len()).or_else(|| starts(1)) };
+    found.map(|i| lines[i].0).or(marker).unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -289,6 +314,27 @@ mod tests {
     #[test]
     fn consecutive_blank_lines() {
         assert_eq!(parse_document("\n\na\n\n\n  \n\nb\n\n"), vec![s("", "a"), s("", "b")]);
+    }
+
+    #[test]
+    fn a_slide_is_found_in_the_lyrics() {
+        let lyrics = "[Verse 1]\n[G]Holy [C]holy\nLord\n\n[G] [C]\nHoly holy\nis the one\nwho was\nand is\n\n\
+                      [ chorus ]\nsing\n[Verse 2]\nHoly holy\n[Bridge]\n[Chorus]\nsing\nloud";
+        let at = |slide: &Slide| line_of(lyrics, slide);
+        // As the output has them: a repeated section, chords, a translation, two lines per slide.
+        let slides = translated_slides(lyrics, "[Verse 1]\nSanto", "V1 V2 C V1", 2);
+        assert_eq!(slides.iter().map(|s| s.text.lines().next().unwrap()).collect::<Vec<_>>(), [
+            "Holy holy", "Holy holy", "who was", "Holy holy", "sing", "Holy holy", "Holy holy", "who was"
+        ]);
+        assert_eq!(slides.iter().map(at).collect::<Vec<_>>(), [1, 5, 7, 13, 11, 1, 5, 7]);
+        // The second of two sections under one label.
+        assert_eq!(at(&s("Chorus", "sing\nloud")), 16);
+        // A line changed since: the first line, else the section, else the top.
+        assert_eq!(at(&s("Chorus", "sing\nsoftly")), 11);
+        assert_eq!(at(&s("Bridge", "gone")), 14);
+        assert_eq!(at(&s("Tag", "gone")), 0);
+        assert_eq!(line_of("Amazing\n\nlost", &s("", "lost")), 2);
+        assert_eq!(line_of("", &s("", "")), 0);
     }
 
     #[test]

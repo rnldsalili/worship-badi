@@ -5,7 +5,7 @@ use gpui_kit::component::Placement;
 use gpui_kit::component::button::{ButtonCustomVariant, ButtonVariant};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::base::input::{MoveDown, MoveUp};
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::component::input::{InputEvent, Position, Textarea, TextareaState};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -484,6 +484,11 @@ impl Operator {
     }
 
     pub(super) fn edit_song(&mut self, song: Song, window: &mut Window, cx: &mut Context<Self>) {
+        self.edit_song_at(song, 0, window, cx);
+    }
+
+    /// `edit_song` with the cursor on line `line` of the lyrics.
+    pub(super) fn edit_song_at(&mut self, song: Song, line: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.unless_unsaved(window, cx, move |this, window, cx| {
             let input = |value: &str, placeholder: &'static str, window: &mut Window, cx: &mut Context<Self>| {
                 let value = value.to_string();
@@ -545,7 +550,7 @@ impl Operator {
             if song.id == 0 {
                 editor.title.update(cx, |s, cx| s.focus(window, cx));
             } else {
-                editor.lyrics.update(cx, |s, cx| s.focus(window, cx));
+                editor.lyrics.update(cx, |s, cx| s.set_cursor_position(Position::new(line as u32, 0), window, cx));
             }
             this.editor = Some(editor);
             cx.notify();

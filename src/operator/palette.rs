@@ -218,7 +218,7 @@ impl Operator {
             Some((item, Target::Entry(ix)))
         });
         groups.push((t!("Service").into(), entries.collect()));
-        let actions: [(&str, Option<Box<dyn Action>>); 23] = [
+        let actions: [(&str, Option<Box<dyn Action>>); 24] = [
             (tk!("Resume where you stopped"), Some(Box::new(place::Resume))),
             (tk!("Black|screen"), None),
             (tk!("Logo"), None),
@@ -235,6 +235,7 @@ impl Operator {
             (tk!("Start/pause sermon timer"), Some(Box::new(ToggleSermonTimer))),
             (tk!("Next service item"), Some(Box::new(NextItem))),
             (tk!("Previous service item"), Some(Box::new(PrevItem))),
+            (tk!("Edit this slide"), Some(Box::new(EditSlide))),
             (shortcut("secondary-n"), Some(Box::new(NewSong))),
             (tk!("Open settings"), Some(Box::new(OpenSettings))),
             (tk!("Print…"), Some(Box::new(print::Print))),
@@ -248,6 +249,9 @@ impl Operator {
         // Resume only while the launch's offer stands.
         let resumes = self.places.offer.is_some();
         let actions = actions.filter(move |(label, _)| resumes || *label != tk!("Resume where you stopped"));
+        // The live slide, else the cued one.
+        let editable = self.slides_editable() && self.live_ix.or(self.cue).is_some();
+        let actions = actions.filter(move |(label, _)| editable || *label != tk!("Edit this slide"));
         let not_now = if self.practice.is_some() { tk!("Practice") } else { tk!("End practice") };
         let actions = actions.filter(move |(label, _)| *label != not_now);
         let actions = actions.chain(output_layers::palette_actions());

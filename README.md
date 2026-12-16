@@ -143,6 +143,9 @@ Open the *Songs* tab with ⌘1.
 
 Press ⌘N or *+* for a new song. The editor's *Lyrics* tab holds the title, writers and lyrics;
 *Details* holds the rest. ⌘S saves; if the song is on screen, the corrected words show at once.
+To correct a word during a service, right-click its slide → *Edit this slide* (or find it in ⌘K,
+for the live slide): the editor opens with the cursor at that slide's first line. It works for
+songs and custom slides.
 Anything that would close the editor with unsaved edits asks first: opening another song or passage,
 quitting, closing the window. A crash, a shutdown or *Quit* in the Dock doesn't ask, so save before
 you leave the computer.

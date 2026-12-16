@@ -2577,3 +2577,11 @@ _version: 2
   pt-BR: "O menu da linha selecionada, como com um clique direito"
   ko: "선택한 행의 메뉴(오른쪽 클릭과 같음)"
   id: "Menu baris yang dipilih, seperti klik kanan"
+
+"Edit this slide":
+  en: "Edit this slide"
+  fil: "I-edit ang slide na ito"
+  es: "Editar esta diapositiva"
+  pt-BR: "Editar este slide"
+  ko: "이 슬라이드 편집"
+  id: "Edit slide ini"

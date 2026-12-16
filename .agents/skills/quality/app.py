@@ -1653,6 +1653,20 @@ def s_edit_live_slide(t: Run) -> None:
     t.do('next', cleared=False, live_ix=0, text='Well Oh Hello')
 
 
+def s_edit_this_slide(t: Run) -> None:
+    """*Edit this slide* opens the editor with the cursor where that slide starts: by a right click on any slide, and by
+    its action on the live one. The live slide stays up, and a passage's slides have no such menu."""
+    t.start('service,bible')
+    # The third of three slides, then the menu's one row.
+    t.do('item/1', 'next', 'click/right/600/260', 'key/down', 'key/enter', editor='song', live_ix=0, text=VERSE[0])
+    t.do('type/Oh ', 'key/secondary-s', editor=None, live_ix=0, text=VERSE[0])
+    t.do('last', live_ix=2, text='Oh ' + VERSE[2])
+    t.do('item/3', 'last', 'action/operator::EditSlide', editor='item', live_ix=1, text='Please stand')
+    t.do('type/Now ', 'key/secondary-s', editor=None, live_ix=1, text='Now Please stand')
+    t.do('bible/jn 3:16', 'next', live_ix=0)
+    t.do('click/right/600/110', 'key/down', 'action/operator::EditSlide', editor=None, live_ix=1)
+
+
 def s_next_keeps_draft(t: Run) -> None:
     """Next at an item's end loads the next item while a song or slide is being edited: the editor stays open with what
     was typed, and no question stops the press after it."""
