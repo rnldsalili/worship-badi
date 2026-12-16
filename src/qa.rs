@@ -79,6 +79,7 @@
 //! | `live_item`, `live_item_title` | The service item whose slide went to the output last: its number and row label, or null |
 //! | `note`, `next_note` | The notes the operator sees: the loaded item's, under the slide header, and the following item's, beside NEXT; or null |
 //! | `service_items`, `songs`, `bibles` | Numbered items in the open service; songs listed in the Songs tab (under its search); Bibles in the library (an import adds one when it has finished) |
+//! | `songs_close` | Nothing matched the search: the songs listed are its *Closest matches* |
 //! | `bible`, `bible_copyright` | The Bible tab's translation and the licence line its menu shows; empty for none |
 //! | `service_top` | The service list's row at the top of its view (headers count), as drawn last |
 //! | `text`, `second_text`, `caption`, `footer` | The live slide: its lines, its second-language lines (null when it has none), the reference under it, the copyright line |
@@ -494,6 +495,7 @@ pub struct State {
     pub service_items: usize,
     pub service_top: usize,
     pub songs: usize,
+    pub songs_close: bool,
     pub bibles: usize,
     pub bible: String,
     pub bible_copyright: String,
@@ -796,7 +798,7 @@ mod tests {
         keys.sort_unstable();
         let mut expected = [
             "seq", "bad", "last_bad", "pid", "startup_ms", "key_window", "tab", "item_title", "item", "slides", "editor", "small_slides", "cue_ix",
-            "live_ix", "live_row_shown", "live_item", "live_item_title", "note", "next_note", "service_items", "service_top", "songs", "bibles", "bible", "bible_copyright", "text", "second_text", "caption",
+            "live_ix", "live_row_shown", "live_item", "live_item_title", "note", "next_note", "service_items", "service_top", "songs", "songs_close", "bibles", "bible", "bible_copyright", "text", "second_text", "caption",
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "media", "message",
             "overlay", "hide_background", "captions", "heard", "outputs", "outputs_open", "stage_open", "settings_open", "output_themes", "output_texts",
@@ -859,19 +861,13 @@ mod tests {
         }
     }
 
-    /// The lines app.py's e2e scenarios send: the leading string arguments of each `t.do(…)` in a function that
-    /// `SCENARIOS` lists, but not from a call with `allow_bad=True` (lines meant to be refused).
+    /// The lines app.py's e2e scenarios (its `s_…` functions) send: the leading string arguments of each `t.do(…)`,
+    /// but not from a call with `allow_bad=True` (lines meant to be refused).
     fn scenario_lines(app: &str) -> Vec<String> {
-        let listed: String = app
-            .lines()
-            .skip_while(|line| !line.starts_with("SCENARIOS"))
-            .take_while(|line| !line.trim().is_empty())
-            .collect();
-        let is_listed = |name: &str| listed.split(|c: char| !c.is_alphanumeric() && c != '_').any(|word| word == name);
         let (mut body, mut inside) = (String::new(), false);
         for line in app.lines() {
             if let Some(def) = line.strip_prefix("def ") {
-                inside = def.starts_with("s_") && is_listed(def.split('(').next().unwrap_or_default());
+                inside = def.starts_with("s_");
             } else if line.starts_with(|c: char| !c.is_whitespace()) {
                 inside = false;
             } else if inside {
@@ -902,9 +898,7 @@ mod tests {
         let app = "def helper(t):\n    t.do('black')\n\n\
             def s_one(t: Run) -> None:\n    t.start('bible')\n    t.do('song/A', \"song/Don't\", key_window='output')\n\
             \x20   t.do(\n        'next',\n        wait={'overlay': True},\n    )\n    t.do('next/1', allow_bad=True)\n\
-            \x20   t.do(f'song/{x}', 'last')\n\n\
-            def s_unlisted(t: Run) -> None:\n    t.do('first')\n\n\
-            SCENARIOS = {fn.__name__[2:]: fn for fn in (\n    s_one,\n)}\n";
+            \x20   t.do(f'song/{x}', 'last')\n";
         assert_eq!(scenario_lines(app), ["song/A", "song/Don't", "next"]);
     }
 

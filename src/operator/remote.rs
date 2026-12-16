@@ -257,7 +257,7 @@ impl Operator {
                 if to == To::Add {
                     return self.phone_adds(Item::song(song.id, song.title.clone()), window, cx);
                 }
-                self.cue_song(song, window, cx);
+                self.cue_song(song, None, window, cx);
                 // Behind the unsaved-edits prompt it only loads, once the operator answers: never shown later.
                 if to == To::Show && self.remote.asking == Some(false) && !self.slides.is_empty() {
                     self.show(0, cx);
