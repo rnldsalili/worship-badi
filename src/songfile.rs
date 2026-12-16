@@ -98,7 +98,7 @@ pub fn parse(name: &str, bytes: &[u8]) -> Result<Song> {
 }
 
 /// Reads and parses each file, and each song file directly inside a folder; a song database
-/// (OpenLP, EasyWorship) gives all its songs. Returns the songs and the files that failed, in the
+/// (OpenLP, EasyWorship) or songbook (VideoPsalm) gives all its songs. Returns the songs and the files that failed, in the
 /// order given, as "name (reason)"; the error log has the details.
 pub fn read_all(paths: &[PathBuf]) -> (Vec<Song>, Vec<String>) {
     // A few files at a time: a folder on a network share or a cloud drive waits on each file in turn otherwise.
@@ -142,14 +142,13 @@ fn read_one(path: &Path) -> (&Path, String, Result<Vec<Song>>) {
     {
         return (path, name, songs);
     }
-    // Word and PowerPoint files carry pictures; only their text is read.
-    let max = if crate::songimport::is_office(&name) { crate::songimport::MAX_OFFICE } else { MAX_FILE };
-    let song = match (&file).take(max + 1 - bytes.len() as u64).read_to_end(&mut bytes) {
+    let max = if crate::songimport::is_large(&name) { crate::songimport::MAX_LARGE } else { MAX_FILE };
+    let songs = match (&file).take(max + 1 - bytes.len() as u64).read_to_end(&mut bytes) {
         Err(e) => Err(e.into()),
         Ok(_) if bytes.len() as u64 > max => Err(Refused(tk!("too big for a song file")).into()),
-        Ok(_) => parse(&name, &bytes).map(|song| vec![song]),
+        Ok(_) => crate::songimport::songbook(&name, &bytes).unwrap_or_else(|| parse(&name, &bytes).map(|song| vec![song])),
     };
-    (path, name, song)
+    (path, name, songs)
 }
 
 /// "Imported 42 songs, skipped 3 duplicates, 2 files couldn't be read: a.txt (no lyrics found), b.xml (…)".
@@ -361,7 +360,7 @@ fn ol_chord(el: &El) -> Option<String> {
 // ---- text ----------------------------------------------------------------------------------
 
 /// UTF-8, UTF-16 with a byte order mark, an XML file's declared encoding, or else Latin-1.
-fn decode(bytes: &[u8]) -> String {
+pub(crate) fn decode(bytes: &[u8]) -> String {
     let utf16 = |unit: fn([u8; 2]) -> u16| {
         let units: Vec<u16> = bytes[2..].as_chunks::<2>().0.iter().map(|&c| unit(c)).collect();
         String::from_utf16_lossy(&units)

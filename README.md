@@ -43,8 +43,8 @@ never connects to the internet. Built with Rust and [GPUI](https://gpui-kit.com)
 - **Sermon Listener**: hears the Bible references the preacher says and queues them for you.
   It can also show live captions.
 - **Live controls**: clear, black, logo, lock, quick text and messages to the audience.
-- **Imports** from ProPresenter, EasyWorship, OpenLP, FreeShow, SongSelect, OpenLyrics, ChordPro,
-  PowerPoint and Word.
+- **Imports** from ProPresenter, EasyWorship, OpenLP, FreeShow, VideoPsalm, SongSelect, OpenLyrics,
+  ChordPro, PowerPoint and Word.
 
 Worship Badi comes with no songs and no Bible text. You bring your own.
 
@@ -875,6 +875,7 @@ and, where the app keeps one, the section order:
 | EasyWorship 6 or 7 | `Songs.db`. `SongWords.db` must be in the same folder. Section labels are kept in any language. |
 | ProPresenter 6 and 7 | `.pro6` and `.pro` presentations. |
 | FreeShow | `.show` files. |
+| VideoPsalm | Songbooks, `.json` or `.vpc`: every song in them, with its songbook and number. |
 | PowerPoint `.pptx` | One song per file, a slide per slide. The file name is the title. |
 | Word `.docx` | One song per file, read like a text file. |
 

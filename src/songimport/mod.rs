@@ -1,15 +1,16 @@
 //! Songs from other presentation apps: OpenLP and EasyWorship databases, ProPresenter 6 and 7,
-//! FreeShow, PowerPoint and Word. Each importer writes the app's lyrics format with `songfile`'s
+//! FreeShow, VideoPsalm songbooks, PowerPoint and Word. Each importer writes the app's lyrics format with `songfile`'s
 //! helpers. `songfile::parse` sends files here first; `songfile::read_all` folders and databases.
 mod databases;
 mod freeshow;
 mod office;
 mod propresenter;
 mod rtf;
+mod videopsalm;
 
 use crate::db::Song;
 use crate::songfile::Refused;
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use quick_xml::XmlVersion;
 use quick_xml::escape::resolve_predefined_entity;
 use quick_xml::events::{BytesRef, BytesStart};
@@ -17,11 +18,22 @@ use std::path::{Path, PathBuf};
 
 pub use databases::read_database;
 
-/// Word and PowerPoint files may hold pictures and run to megabytes; only their text is read.
-pub const MAX_OFFICE: u64 = 64 << 20;
+/// Word and PowerPoint files may hold pictures, and a songbook hundreds of songs (unpacked, when zipped).
+pub const MAX_LARGE: u64 = 64 << 20;
 
 /// What a folder import picks up besides song databases and files with no extension (OpenSong).
-const EXTENSIONS: [&str; 11] = ["txt", "usr", "xml", "cho", "chordpro", "chopro", "pro", "pro6", "show", "pptx", "docx"];
+const EXTENSIONS: [&str; 13] =
+    ["txt", "usr", "xml", "cho", "chordpro", "chopro", "pro", "pro6", "show", "json", "vpc", "pptx", "docx"];
+
+/// Reads a VideoPsalm songbook, a file of many songs; None if it isn't one.
+pub fn songbook(name: &str, bytes: &[u8]) -> Option<Result<Vec<Song>>> {
+    let songs = match extension(name).as_str() {
+        "json" => Ok(videopsalm::songs(bytes)?),
+        "vpc" => videopsalm::unzip(bytes, MAX_LARGE).and_then(|t| videopsalm::songs(&t).context("not a songbook")),
+        _ => return None,
+    };
+    Some(songs.and_then(|songs| if songs.is_empty() { bail!(Refused(tk!("no lyrics found"))) } else { Ok(songs) }))
+}
 
 /// Reads another app's song file: PowerPoint or Word (zip), ProPresenter 7 (`.pro`, binary;
 /// a text `.pro` is ChordPro), ProPresenter 6 or FreeShow. None for the formats `songfile` reads.
@@ -40,8 +52,8 @@ pub fn parse(name: &str, bytes: &[u8]) -> Option<Result<Song>> {
         propresenter::pro6(bytes)
     } else if let Some(show) = freeshow::show(head) {
         freeshow::song(&show)
-    } else if ext == "show" {
-        Err(anyhow!("not a FreeShow show"))
+    } else if matches!(ext.as_str(), "show" | "json") {
+        Err(anyhow!("not a FreeShow show or a VideoPsalm songbook"))
     } else {
         return None;
     };
@@ -78,15 +90,15 @@ fn wanted(path: &Path) -> bool {
 }
 
 /// A dropped path for the song import that isn't text: a folder, an SQLite file (a song database,
-/// or one whose problem the import explains) or a ProPresenter 7, PowerPoint or Word file.
+/// or one whose problem the import explains) or a ProPresenter 7, PowerPoint, Word or zipped VideoPsalm file.
 pub fn takes(path: &Path) -> bool {
     let ext = extension(&path.to_string_lossy());
-    matches!(ext.as_str(), "pro" | "pptx" | "docx") || path.is_dir() || databases::kind(path).is_some()
+    matches!(ext.as_str(), "pro" | "pptx" | "docx" | "vpc") || path.is_dir() || databases::kind(path).is_some()
 }
 
-/// A PowerPoint or Word file, by name.
-pub fn is_office(name: &str) -> bool {
-    matches!(extension(name).as_str(), "pptx" | "docx")
+/// A file that may hold up to `MAX_LARGE`, by name.
+pub fn is_large(name: &str) -> bool {
+    matches!(extension(name).as_str(), "pptx" | "docx" | "json" | "vpc")
 }
 
 fn extension(name: &str) -> String {

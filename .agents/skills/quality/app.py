@@ -1237,6 +1237,21 @@ def s_bible_zip(t: Run) -> None:
     t.do('bible/jn 3:21', 'next', live_ix=3, text='Last words.', caption='Juan 3:20–21 (Test Bible)')
 
 
+def s_song_files(t: Run) -> None:
+    """A folder of other apps' song files imports every song it can read: a VideoPsalm songbook (bare keys, raw line
+    breaks) brings its sections, chords and order."""
+    app = t.start('songs')
+    folder = app.dir / 'seed' / 'files'
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / 'Book.json').write_text(
+        '{Songs:[{ID:1,Author:"Ana Cruz",Sequence:"V1 C1 V2 C1",Verses:[{Text:"First [G]verse"},{ID:2,\nText:"The chorus,\nits second line"},'
+        '{ID:3,Text:"Second verse"}],\nText:"Songbook Song"},{Verses:[{Text:"Only verse"}],Text:"Other Song"}],Text:"Book"}', encoding='utf-8')
+    t.do(f'import/{folder}', wait={'songs': 5})
+    t.do('song/Songbook Song', 'next', slides=4, live_ix=0, text='First verse')
+    t.do('next', text='The chorus,\nits second line')
+    t.do('last', live_ix=3, text='The chorus,\nits second line')
+
+
 def s_bilingual_song(t: Run) -> None:
     """A song with a translation shows its second-language lines under the first."""
     t.start('service')
@@ -1916,7 +1931,7 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_bible_zip, s_bilingual_song, s_service_items, s_media_image,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_media_image,
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,
