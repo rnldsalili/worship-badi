@@ -452,10 +452,12 @@ impl Operator {
 
     /// Starts backing track `id` once the outputs have drawn the slide it comes with: opening a player takes a while.
     pub(super) fn start_track(&mut self, id: i64, cx: &mut Context<Self>) {
+        let practice = self.practice.is_some();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(20)).await;
             _ = this.update(cx, |this, cx| {
-                let Some(m) = this.media_file(id) else { return };
+                // Practice that ended meanwhile takes the track with it.
+                let Some(m) = this.media_file(id).filter(|_| this.practice.is_some() == practice) else { return };
                 let (path, name) = (m.path.clone(), m.name.clone().into());
                 this.play_audio(path, name, false, cx);
             });
