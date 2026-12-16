@@ -2378,6 +2378,166 @@ _version: 2
   ko: "%{total}쪽 중 %{n}쪽"
   id: "Halaman %{n} dari %{total}"
 
+"The library has no songs.":
+  en: "The library has no songs."
+  fil: "Walang kanta ang library."
+  es: "La biblioteca no tiene canciones."
+  pt-BR: "A biblioteca não tem músicas."
+  ko: "라이브러리에 곡이 없습니다."
+  id: "Pustaka tidak memiliki lagu."
+
+"Song index":
+  en: "Song index"
+  fil: "Indeks ng mga kanta"
+  es: "Índice de canciones"
+  pt-BR: "Índice de músicas"
+  ko: "곡 색인"
+  id: "Indeks lagu"
+
+"One-page guide":
+  en: "One-page guide"
+  fil: "Gabay na isang pahina"
+  es: "Guía de una página"
+  pt-BR: "Guia de uma página"
+  ko: "한 장 안내서"
+  id: "Panduan satu halaman"
+
+"Keys":
+  en: "Keys"
+  fil: "Mga key"
+  es: "Teclas"
+  pt-BR: "Teclas"
+  ko: "단축키"
+  id: "Tombol"
+
+"When the screen is wrong":
+  en: "When the screen is wrong"
+  fil: "Kapag mali ang nasa screen"
+  es: "Cuando la pantalla está mal"
+  pt-BR: "Quando a tela está errada"
+  ko: "화면이 잘못되었을 때"
+  id: "Saat layar salah"
+
+"The screen is black":
+  en: "The screen is black"
+  fil: "Itim ang screen"
+  es: "La pantalla está en negro"
+  pt-BR: "A tela está preta"
+  ko: "화면이 검습니다"
+  id: "Layar hitam"
+
+"Press . (period) to bring the slide back.":
+  en: "Press . (period) to bring the slide back."
+  fil: "Pindutin ang . (tuldok) para ibalik ang slide."
+  es: "Pulsa . (punto) para que vuelva la diapositiva."
+  pt-BR: "Pressione . (ponto) para trazer o slide de volta."
+  ko: ".(마침표)을 누르면 슬라이드가 다시 나타납니다."
+  id: "Tekan . (titik) untuk menampilkan slide lagi."
+
+"The words are gone":
+  en: "The words are gone"
+  fil: "Nawala ang mga salita"
+  es: "Desapareció la letra"
+  pt-BR: "A letra sumiu"
+  ko: "가사가 사라졌습니다"
+  id: "Kata-katanya hilang"
+
+"Press Esc to bring them back. If a logo is up, press L.":
+  en: "Press Esc to bring them back. If a logo is up, press L."
+  fil: "Pindutin ang Esc para ibalik ang mga ito. Kung may logo, pindutin ang L."
+  es: "Pulsa Esc para que vuelva. Si se ve un logo, pulsa L."
+  pt-BR: "Pressione Esc para trazê-la de volta. Se houver um logo, pressione L."
+  ko: "Esc를 누르면 다시 나타납니다. 로고가 떠 있으면 L을 누르세요."
+  id: "Tekan Esc untuk menampilkannya lagi. Jika logo tampil, tekan L."
+
+"The wrong words are up":
+  en: "The wrong words are up"
+  fil: "Maling salita ang nakikita"
+  es: "Se ve la letra equivocada"
+  pt-BR: "A letra errada está na tela"
+  ko: "잘못된 가사가 나옵니다"
+  id: "Kata-kata yang salah tampil"
+
+"Press Esc: they go at once. Then click the right slide.":
+  en: "Press Esc: they go at once. Then click the right slide."
+  fil: "Pindutin ang Esc: mawawala agad ang mga ito. Pagkatapos, i-click ang tamang slide."
+  es: "Pulsa Esc: desaparece al instante. Luego haz clic en la diapositiva correcta."
+  pt-BR: "Pressione Esc: ela some na hora. Depois clique no slide certo."
+  ko: "Esc를 누르면 바로 사라집니다. 그런 다음 맞는 슬라이드를 클릭하세요."
+  id: "Tekan Esc: langsung hilang. Lalu klik slide yang benar."
+
+"The screen shows the desktop, or nothing":
+  en: "The screen shows the desktop, or nothing"
+  fil: "Desktop ang nasa screen, o walang laman"
+  es: "La pantalla muestra el escritorio, o nada"
+  pt-BR: "A tela mostra a área de trabalho, ou nada"
+  ko: "화면에 바탕화면이 나오거나 아무것도 없습니다"
+  id: "Layar menampilkan desktop, atau kosong"
+
+"Press %{keys} to show the output. Check the projector and its cable.":
+  en: "Press %{keys} to show the output. Check the projector and its cable."
+  fil: "Pindutin ang %{keys} para ipakita ang output. Tingnan ang projector at ang kable nito."
+  es: "Pulsa %{keys} para mostrar la salida. Revisa el proyector y su cable."
+  pt-BR: "Pressione %{keys} para mostrar a saída. Verifique o projetor e o cabo."
+  ko: "%{keys}을(를) 눌러 출력을 표시하세요. 프로젝터와 케이블을 확인하세요."
+  id: "Tekan %{keys} untuk menampilkan output. Periksa proyektor dan kabelnya."
+
+"The projector was unplugged":
+  en: "The projector was unplugged"
+  fil: "Natanggal ang projector"
+  es: "Se desconectó el proyector"
+  pt-BR: "O projetor foi desconectado"
+  ko: "프로젝터 연결이 끊어졌습니다"
+  id: "Proyektor terlepas"
+
+"Plug it in again. The output comes back black: press . (period) to show the slide.":
+  en: "Plug it in again. The output comes back black: press . (period) to show the slide."
+  fil: "Isaksak itong muli. Babalik na itim ang output: pindutin ang . (tuldok) para ipakita ang slide."
+  es: "Vuelve a conectarlo. La salida regresa en negro: pulsa . (punto) para mostrar la diapositiva."
+  pt-BR: "Conecte-o de novo. A saída volta preta: pressione . (ponto) para mostrar o slide."
+  ko: "다시 연결하세요. 출력이 검은 화면으로 돌아오면 .(마침표)을 눌러 슬라이드를 표시하세요."
+  id: "Sambungkan lagi. Output kembali dalam keadaan hitam: tekan . (titik) untuk menampilkan slide."
+
+"The keys do nothing":
+  en: "The keys do nothing"
+  fil: "Walang nangyayari sa mga key"
+  es: "Las teclas no hacen nada"
+  pt-BR: "As teclas não fazem nada"
+  ko: "키가 작동하지 않습니다"
+  id: "Tombol tidak berfungsi"
+
+"Click a slide first: a text field takes the keys. If Lock is on, press %{keys}.":
+  en: "Click a slide first: a text field takes the keys. If Lock is on, press %{keys}."
+  fil: "Mag-click muna ng slide: kinukuha ng text field ang mga key. Kung naka-lock ang output, pindutin ang %{keys}."
+  es: "Primero haz clic en una diapositiva: un campo de texto se queda con las teclas. Si la salida está bloqueada, pulsa %{keys}."
+  pt-BR: "Primeiro clique em um slide: um campo de texto fica com as teclas. Se a saída estiver bloqueada, pressione %{keys}."
+  ko: "먼저 슬라이드를 클릭하세요. 입력란이 키를 가져갑니다. 출력이 잠겨 있으면 %{keys}을(를) 누르세요."
+  id: "Klik slide dulu: kolom teks mengambil tombolnya. Jika output terkunci, tekan %{keys}."
+
+"The app has closed":
+  en: "The app has closed"
+  fil: "Nagsara ang app"
+  es: "La aplicación se cerró"
+  pt-BR: "O aplicativo fechou"
+  ko: "앱이 종료되었습니다"
+  id: "Aplikasi tertutup"
+
+"Open it again and click Resume. Press %{keys} to show the output, then → for the slide.":
+  en: "Open it again and click Resume. Press %{keys} to show the output, then → for the slide."
+  fil: "Buksan itong muli at i-click ang Ipagpatuloy. Pindutin ang %{keys} para ipakita ang output, pagkatapos ang → para sa slide."
+  es: "Ábrela de nuevo y haz clic en Reanudar. Pulsa %{keys} para mostrar la salida y luego → para la diapositiva."
+  pt-BR: "Abra de novo e clique em Retomar. Pressione %{keys} para mostrar a saída e depois → para o slide."
+  ko: "다시 열고 이어서 진행을 클릭하세요. %{keys}을(를) 눌러 출력을 표시한 다음 →를 눌러 슬라이드를 띄우세요."
+  id: "Buka lagi dan klik Lanjutkan. Tekan %{keys} untuk menampilkan output, lalu → untuk slide."
+
+"Every key is listed under %{keys}.":
+  en: "Every key is listed under %{keys}."
+  fil: "Nakalista ang lahat ng key sa %{keys}."
+  es: "Todas las teclas están en %{keys}."
+  pt-BR: "Todas as teclas estão em %{keys}."
+  ko: "모든 단축키는 %{keys}에서 볼 수 있습니다."
+  id: "Semua tombol tercantum di %{keys}."
+
 "Run sheet":
   en: "Run sheet"
   fil: "Run sheet"
@@ -2450,13 +2610,6 @@ _version: 2
   ko: "곡마다 새 페이지에"
   id: "Setiap lagu di halaman baru"
 
-"Nothing to print. Open a service or load a song first.":
-  en: "Nothing to print. Open a service or load a song first."
-  fil: "Walang ipi-print. Magbukas muna ng serbisyo o mag-load ng kanta."
-  es: "No hay nada que imprimir. Abre un culto o carga una canción primero."
-  pt-BR: "Nada para imprimir. Abra um culto ou carregue uma música primeiro."
-  ko: "인쇄할 것이 없습니다. 먼저 예배를 열거나 곡을 불러오세요."
-  id: "Tidak ada yang bisa dicetak. Buka ibadah atau muat lagu terlebih dahulu."
 "Printing isn't available on this system yet.":
   en: "Printing isn't available on this system yet."
   fil: "Hindi pa available ang pag-print sa system na ito."

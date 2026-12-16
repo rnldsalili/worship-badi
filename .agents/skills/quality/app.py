@@ -1465,6 +1465,27 @@ def s_check_service(t: Run) -> None:
     t.check(found[4].startswith('The last backup recorded in this library was ') and found[5:] == items, f'found {found}')
 
 
+def s_print(t: Run) -> None:
+    """Every choice of the Print dialog writes a PDF; the guide is one page also when the text is set to the largest."""
+    app = t.start('service')
+    app.stop()
+    app.settings(print_text='24')
+    app.launch()
+
+    def pages(what: str) -> int | None:
+        path = app.dir / f'{what}.pdf'
+        t.do(f'print/{what}/{path}')
+        t.eventually(lambda: path.is_file() and path.read_bytes().rstrip().endswith(b'%%EOF'), f'no {path.name}')
+        pdf = path.read_bytes()
+        t.check(pdf.startswith(b'%PDF'), f'{path.name} is no PDF')
+        count = re.search(rb'/Count (\d+)', pdf)  # in the clear in Core Text's PDFs
+        return int(count[1]) if count else None
+
+    t.do('item/1')
+    found = {what: pages(what) for what in ('run', 'lyrics', 'song', 'index', 'guide')}
+    t.check(found['guide'] in (1, None), f'the guide is not one page: {found}')
+
+
 def s_deleted_song(t: Run) -> None:
     """A deleted song leaves the screen alone and the library; its service item never shows the song added next,
     and shows its own again once it is restored."""
@@ -2318,7 +2339,7 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_usage_report, s_bible_passage, s_look_themes, s_look_lines, s_small_text, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_check_service, s_deleted_song, s_song_themes, s_media_image,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_usage_report, s_bible_passage, s_look_themes, s_look_lines, s_small_text, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_check_service, s_print, s_deleted_song, s_song_themes, s_media_image,
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_find_focus, s_search_boxes, s_clicker, s_draft_kept, s_quit_asks, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,

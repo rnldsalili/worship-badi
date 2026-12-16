@@ -34,6 +34,7 @@
 //! | `restore_song/<title>` | *Restore* in Settings → Library → Recently deleted, or *Undo* on a deletion's notice, for the song of that title deleted last |
 //! | `song_themes/<theme>` | A song row's *Theme for all … listed songs* with the theme of that name (nothing after the `/`: the default song theme): opens the question, which `key/enter` answers |
 //! | `usage/<from>/<to>/<all or services>/<absolute path>` | *Export…* in the song usage report's dialog, with these days (yyyy-mm-dd) and *Only days with a service dated that day* off or on, saved to that file: `usage/2026-01-01/2026-12-31/all//home/me/usage.csv` |
+//! | `print/<run, lyrics, song, index or guide>/<absolute path>` | Writes that choice of the Print dialog to the file as a PDF, with the page setup as last used (the `print_*` settings) |
 //! | `check_service` | *Check service…* in the services menu: the state's `check` says what it found |
 //! | `auto_backup` | The check the app otherwise makes after 10 s and then hourly: an automatic backup if one is due, then the notice about the folder if it is time for it. Bad when the library names a backup folder. The settings `last_backup` and `backup_offer` say what it did |
 //!
@@ -248,6 +249,8 @@ enum Command {
     RestoreSong(String),
     SongThemes(String),
     Usage(UsageSpan, PathBuf),
+    /// What, as an index into the Print dialog's choices, and the file.
+    Print(usize, PathBuf),
     CheckService,
     AutoBackup,
 }
@@ -262,6 +265,10 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
         "quit" if line.trim().eq_ignore_ascii_case("quit") => Command::Quit,
         "auto_backup" if line.trim().eq_ignore_ascii_case("auto_backup") => Command::AutoBackup,
         "check_service" if line.trim().eq_ignore_ascii_case("check_service") => Command::CheckService,
+        "print" => {
+            let (what, path) = arg.trim().split_once('/')?;
+            Command::Print(["run", "lyrics", "song", "index", "guide"].iter().position(|w| *w == what)?, absolute(path)?)
+        }
         "usage" => {
             let mut parts = arg.trim().splitn(4, '/');
             let (from, to) = (given(parts.next()?)?, given(parts.next()?)?);
@@ -365,6 +372,9 @@ impl Channel {
             Command::Usage(span, path) => cx.update(|cx| {
                 self.window.update(cx, |_, window, cx| crate::settings::export_song_usage(Some(span), path, window, cx)).is_ok()
             }),
+            Command::Print(what, path) => {
+                cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_print(what, path, window, cx)))
+            }
             Command::CheckService => cx.update(|cx| self.operate(cx, |operator, window, cx| operator.check_service(window, cx))),
             Command::RestoreSong(title) => cx.update(|cx| {
                 let deleted = cx.global::<crate::library::Library>().db.deleted_songs().unwrap_or_default();
@@ -717,11 +727,13 @@ mod tests {
         assert_eq!(parse("restore_song/Amazing Grace"), Some(Command::RestoreSong("Amazing Grace".into())));
         assert_eq!(parse("auto_backup"), Some(Command::AutoBackup));
         assert_eq!(parse("check_service"), Some(Command::CheckService));
+        let path = std::env::temp_dir().join("Guide.pdf");
+        assert_eq!(parse(&format!("print/guide/{}", path.display())), Some(Command::Print(4, path)));
         let path = std::env::temp_dir().join("Song usage.csv");
         let span = UsageSpan { from: "2026-01-01".into(), to: "2026-12-31".into(), service_days: true };
         assert_eq!(parse(&format!("usage/2026-01-01/2026-12-31/services/{}", path.display())), Some(Command::Usage(span, path)));
         let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1"];
-        let bad = bad.into_iter().chain(["quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001", "delete_song/", "restore_song/ ", "usage/2026-01-01/2026-12-31/all/usage.csv", "usage/2026-01-01/all"]);
+        let bad = bad.into_iter().chain(["quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001", "delete_song/", "restore_song/ ", "usage/2026-01-01/2026-12-31/all/usage.csv", "usage/2026-01-01/all", "print/guide", "print/guide/x.pdf"]);
         for bad in bad {
             assert_eq!(parse(bad), None, "{bad}");
         }

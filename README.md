@@ -495,9 +495,13 @@ Press ⌘P, or choose *Print…* in the services menu. You can print:
 - **Lyric sheets** for every song in the service.
 - **One song:** the song loaded or being edited. Lyrics are in the song's order, without chords,
   with its copyright and CCLI line.
+- **The song index:** every song in your library by title, with its author and key.
+- **The one-page guide** for a new volunteer: the keys that matter, and what to do when the screen
+  is wrong.
 
-Pick A4 or US Letter (the default follows your region), margins, text size, one or two columns
-for lyrics, and whether each song starts a page. Your choices are remembered.
+Pick A4 or US Letter (the default follows your region), margins, text size (18 and 24 pt read well
+from a music stand), one or two columns for lyrics and the index, and whether each song starts a
+page. Your choices are remembered. The guide picks the largest text that fits its page.
 
 *Open in Preview* opens the PDF in Preview, where you print it. *Save PDF…* saves it.
 
