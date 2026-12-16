@@ -825,13 +825,13 @@ mod tests {
         assert_eq!((0..10).map(|_| convert(&mut converter, &[0.; 80]).len()).sum::<usize>(), 1_599);
     }
 
-    /// A second of 48 kHz stereo in 10 ms buffers comes out as 10 batches of 100 ms, the same samples the kit's
-    /// path made by mixing each buffer down and converting what had queued on the main thread.
     #[test]
     fn the_level_bar_shows_quiet_sound_and_empties() {
         assert_eq!([0., 0.04, 0.06, 0.5, 1.].map(level_step), [0, 0, 1, 5, LEVELS]);
     }
 
+    /// A second of 48 kHz stereo in 10 ms buffers comes out as 10 batches of 100 ms, the same samples the kit's
+    /// path made by mixing each buffer down and converting what had queued on the main thread.
     #[test]
     fn batches_hold_the_kits_samples() {
         let frames: Vec<f32> = (0..96_000).map(|i| ((i / 2) as f32 * 0.05).sin() * if i % 2 == 0 { 0.9 } else { 0.3 }).collect();
