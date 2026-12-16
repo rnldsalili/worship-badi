@@ -459,6 +459,9 @@ for lyrics, and whether each song starts a page. Your choices are remembered.
 **Slides.** The toggle in the slide header switches between a text list and thumbnails, each
 slide drawn as it will look on the output. Click a slide to show it.
 
+Text is as large as the theme allows and fits. A line too long for the screen breaks into rows of
+similar length.
+
 **Themes.** The theme menu in the slide header changes the look of what is loaded, the live
 slide included. What it sets depends on what is loaded:
 

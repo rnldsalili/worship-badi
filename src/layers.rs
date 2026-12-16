@@ -242,6 +242,19 @@ impl CaptionStyle {
     }
 }
 
+/// `text` cut wherever a line may end, by the rules GPUI wraps text by: after spaces and hyphens, and between Chinese
+/// or Japanese characters, though never before closing punctuation. A piece keeps the spaces after it.
+pub fn pieces(text: &str) -> Vec<&str> {
+    let ends = icu_segmenter::LineSegmenter::new_for_non_complex_scripts(Default::default()).segment_str(text);
+    let mut from = 0;
+    ends.filter_map(|to| {
+        let piece = &text[from..to];
+        from = to;
+        (!piece.is_empty()).then_some(piece)
+    })
+    .collect()
+}
+
 /// `text` broken into lines at most `max` wide, at spaces: `width` measures a word, a space is
 /// `space` wide. A word wider than `max` gets a line of its own.
 pub fn wrap(text: &str, max: f32, space: f32, width: impl Fn(&str) -> f32) -> Vec<String> {
