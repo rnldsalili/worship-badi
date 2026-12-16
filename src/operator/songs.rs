@@ -208,7 +208,7 @@ impl Operator {
                     let line = self.listed_line(song.id);
                     self.unless_unsaved(window, cx, move |this, window, cx| {
                         this.song_list.typed = false;
-                        this.cue_song(song, line, window, cx);
+                        this.cue_song(song, line, true, window, cx);
                     });
                 }
             }
@@ -853,6 +853,12 @@ impl Operator {
                 return;
             }
         }
+        // Nor does a link pressed again: the answer is for the first.
+        if self.asking_to_discard.upgrade().is_some() {
+            return;
+        }
+        let open = Rc::new(());
+        self.asking_to_discard = Rc::downgrade(&open);
         let what = match &self.item_editor {
             Some(_) => tk!("Discard changes to this slide?"),
             None => tk!("Discard changes to this song?"),
@@ -860,6 +866,8 @@ impl Operator {
         let then = Rc::new(Cell::new(Some(then)));
         let this = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |alert, _, _| {
+            // Kept as long as the question is open.
+            _ = &open;
             let (this, then) = (this.clone(), then.clone());
             let heading = match title.trim() {
                 "" => t!(what),

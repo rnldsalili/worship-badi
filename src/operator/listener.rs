@@ -397,7 +397,7 @@ impl Operator {
         let Some(entry) = entries.iter().find(|e| Some(e.id) == id).or(entries.first()) else { return cx.propagate() };
         self.listener.selected = Some(entry.id);
         let reference = entry.reference.clone();
-        self.cue_passage(reference, window, cx);
+        self.cue_passage(reference, true, window, cx);
     }
 
     fn heard_label(&self, r: &Reference) -> String {

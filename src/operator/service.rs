@@ -1109,10 +1109,8 @@ impl Operator {
         if let Item::Custom { theme_id, .. } | Item::Countdown { theme_id, .. } = &mut item {
             *theme_id = id;
         }
-        let mut items = self.service_items();
-        if let Some(it) = items.iter_mut().find(|it| Some(it.id) == self.loaded_item) {
-            it.item = item.clone();
-            self.save_service(items, window, cx);
+        if let Some(loaded) = self.loaded_item {
+            self.update_item(loaded, |it| it.item = item.clone(), window, cx);
         }
         self.custom = Some(item);
         self.restyle(cx);
@@ -1343,7 +1341,7 @@ impl Operator {
             self.countdowns.insert(id, end);
         }
         // Slides added or removed before the one it opens at.
-        let (was, now) = (item_slides(&original), item_slides(&item));
+        let (was, now) = (self.item_slides(&original, cx), self.item_slides(&item, cx));
         self.places.slides_moved(id, |ix| place::same_place(&was, &now, ix));
         if self.live_item == Some(id) {
             self.slides_edited(|ix| place::same_place(&was, &now, ix));
@@ -1393,6 +1391,16 @@ impl Operator {
         }
         window.focus(&self.focus, cx);
         cx.notify();
+    }
+
+    /// The slides of `item`, a song's too, as it is in a service.
+    pub(super) fn item_slides(&self, item: &Item, cx: &App) -> Vec<SlideItem> {
+        match item {
+            Item::Song { song_id, .. } => self.full_song(*song_id).map_or(vec![], |song| {
+                songs::song_slides(&item.present(song), self.prefs.read(cx).max_lines)
+            }),
+            _ => item_slides(item),
+        }
     }
 
     /// Service item `id` has new choices: if it is on screen, they wait for the next slide. A custom slide's words don't.

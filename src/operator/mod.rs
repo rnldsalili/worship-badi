@@ -267,6 +267,8 @@ pub struct Operator {
     service_sel: Option<i64>,
     /// Where Previous goes back to ([place]).
     places: place::Places,
+    /// Alive while the question about unsaved edits is open (`unless_unsaved`).
+    asking_to_discard: std::rc::Weak<()>,
     /// Service item loaded last: `]`, `[` and Next at an item's end move on from it. It stays put
     /// while the operator loads something from Songs or Bible, or selects another item.
     service_resume: Option<i64>,
@@ -508,6 +510,7 @@ impl Operator {
             service_reveal: None,
             service_sel: None,
             places: Default::default(),
+            asking_to_discard: Default::default(),
             service_resume: None,
             loaded_item: None,
             live_item: None,
@@ -735,8 +738,11 @@ impl Operator {
             },
         };
         match self.over.take() {
-            // The logo stays up, in its new look, over the restyled screen beneath.
-            Some(controls::Override::Logo(under)) => self.cover_with_logo(restyled(&under), cx),
+            // The logo stays up, in its new look, over the restyled screen beneath. A quick text there stays as it is.
+            Some(controls::Override::Logo { under, was }) => {
+                let under = if was.is_some() { under } else { restyled(&under) };
+                self.cover_with_logo(under, was, cx)
+            }
             over @ Some(_) => self.over = over,
             None => self.live.update(cx, |l, cx| {
                 *l = restyled(l);

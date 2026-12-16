@@ -404,6 +404,11 @@ impl Operator {
         self.unless_unsaved(window, cx, |this, window, cx| {
             window.remove_notification::<ResumeOffer>(cx);
             let Some(Stopped { service, item, slide, .. }) = this.places.offer.take() else { return };
+            // Taken out, or its service deleted, since it was offered.
+            let items = this.report(this.db.service_items(service), window, cx).unwrap_or_default();
+            if !items.iter().any(|it| it.id == item) {
+                return window.push_notification(Notification::warning(t!("That's no longer there.")), cx);
+            }
             if this.service_id != Some(service) {
                 this.reload_services(Some(service), window, cx);
             }
@@ -439,7 +444,7 @@ impl Operator {
     pub(super) fn whole_song(&self, cx: &App) -> Option<(&[SlideItem], usize)> {
         let (slides, ix) = self.words_on_screen()?;
         let up = match &self.over {
-            Some(controls::Override::Logo(under)) => &under.text,
+            Some(controls::Override::Logo { under, .. }) => &under.text,
             _ => &self.live.read(cx).text,
         };
         (self.cleared || slides[ix].text == *up).then_some((slides, ix))
@@ -448,7 +453,7 @@ impl Operator {
     /// The slides of the item whose words the stage shows, and the one on screen: not a countdown's, media's, or while
     /// quick text or the test pattern stands in for it.
     pub(super) fn words_on_screen(&self) -> Option<(&[SlideItem], usize)> {
-        let other = matches!(self.over, Some(controls::Override::QuickText | controls::Override::TestPattern));
+        let other = self.over.as_ref().is_some_and(controls::Override::stands_in);
         let on = self.item_on_screen().filter(|_| !other)?;
         let words = !matches!(on.custom, Some(Item::Countdown { .. } | Item::Media { .. }));
         (words && on.ix < on.slides.len()).then_some((on.slides, on.ix))

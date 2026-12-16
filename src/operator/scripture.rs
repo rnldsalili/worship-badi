@@ -220,7 +220,7 @@ impl Operator {
         }
         if let Some(r) = bible::parse_reference(&input, &self.books) {
             self.verse_hits.clear();
-            return self.cue_passage(r, window, cx);
+            return self.cue_passage(r, true, window, cx);
         }
         let hits = self.report(self.db.search_verses(bible, &input, 200), window, cx).unwrap_or_default();
         if hits.is_empty() {
@@ -411,7 +411,7 @@ impl Operator {
 
     fn open_verse(&mut self, v: &Verse, window: &mut Window, cx: &mut Context<Self>) {
         let r = Reference { book: v.book, chapter: v.chapter, verse_start: Some(v.verse), ..Reference::default() };
-        self.cue_passage(r, window, cx);
+        self.cue_passage(r, true, window, cx);
     }
 
     // ---- rendering ---------------------------------------------------------------------
@@ -661,7 +661,7 @@ impl Operator {
                     .aria_selected(current == Some(c))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         let r = Reference { book, chapter: c, ..Reference::default() };
-                        this.cue_passage(r, window, cx);
+                        this.cue_passage(r, true, window, cx);
                     }))
                     .context_menu(add_menu(cx.entity().downgrade(), book, c, None))
             })))

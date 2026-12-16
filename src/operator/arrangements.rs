@@ -132,7 +132,12 @@ impl Operator {
     /// Saves `item` as song item `id`. The loaded one is rebuilt in place, as saving in the item
     /// editor does: the live slide and cue stay, and the output changes at the next slide.
     pub(super) fn save_song_item(&mut self, id: i64, item: Item, window: &mut Window, cx: &mut Context<Self>) {
-        self.update_item(id, |it| it.item = item.clone(), window, cx);
+        let mut was = None;
+        self.update_item(id, |it| was = Some(std::mem::replace(&mut it.item, item.clone())), window, cx);
+        if let Some(was) = was {
+            let (was, now) = (self.item_slides(&was, cx), self.item_slides(&item, cx));
+            self.places.slides_moved(id, |ix| place::same_place(&was, &now, ix));
+        }
         self.choices_saved(id, &item);
         if self.loaded_item == Some(id) {
             self.song_item = Some(item);

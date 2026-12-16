@@ -191,10 +191,10 @@ impl Operator {
         match target {
             Some(Target::Song(id, line)) => {
                 if let Some(song) = self.full_song(id) {
-                    self.cue_song(song, line, window, cx);
+                    self.cue_song(song, line, true, window, cx);
                 }
             }
-            Some(Target::Passage(r)) => self.cue_passage(r, window, cx),
+            Some(Target::Passage(r)) => self.cue_passage(r, true, window, cx),
             Some(Target::Recent(recent)) => self.go_back_to(recent, window, cx),
             Some(Target::Entry(ix)) => self.load_entry(ix, window, cx),
             Some(Target::Black) => self.toggle_black(cx),

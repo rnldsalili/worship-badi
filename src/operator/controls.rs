@@ -20,12 +20,20 @@ pub(super) fn bind_keys(cx: &mut App) {
 
 /// Shown in place of the loaded item's slides until a slide is shown or Esc clears it.
 pub(super) enum Override {
-    /// The logo theme's background. Holds the screen it covers, which leaving the logo brings back.
-    Logo(Live),
+    /// The logo theme's background. Holds the screen it covers, which leaving the logo brings back, and the quick text or
+    /// test pattern that screen is.
+    Logo { under: Live, was: Option<Box<Override>> },
     /// A one-off slide typed with ⌘T.
     QuickText,
     /// The projector test pattern.
     TestPattern,
+}
+
+impl Override {
+    /// Words or a picture of its own are up, or under the logo, in place of the item's slide.
+    pub fn stands_in(&self) -> bool {
+        !matches!(self, Override::Logo { was: None, .. })
+    }
 }
 
 impl Operator {
@@ -66,13 +74,13 @@ impl Operator {
     // ---- logo --------------------------------------------------------------------------
 
     pub(super) fn logo_up(&self) -> bool {
-        matches!(self.over, Some(Override::Logo(_)))
+        matches!(self.over, Some(Override::Logo { .. }))
     }
 
     /// The end of the countdown the logo covers.
     pub(super) fn logo_countdown(&mut self) -> Option<&mut Option<Instant>> {
         match &mut self.over {
-            Some(Override::Logo(under)) => Some(&mut under.countdown).filter(|end| end.is_some()),
+            Some(Override::Logo { under, .. }) => Some(&mut under.countdown).filter(|end| end.is_some()),
             _ => None,
         }
     }
@@ -84,7 +92,7 @@ impl Operator {
             return;
         }
         match self.over.take() {
-            Some(Override::Logo(under)) => self.put_back(under, cx),
+            Some(Override::Logo { under, was }) => self.put_back(under, was, cx),
             over => {
                 self.over = over;
                 if self.prefs.read(cx).logo().is_none() {
@@ -103,21 +111,22 @@ impl Operator {
                 let under = self.live.read(cx).clone();
                 // Pressing L asks for the logo, so it ends Clear background rather than showing black.
                 self.live.update(cx, |l, _| l.layers.hide_background = false);
-                self.cover_with_logo(under, cx);
+                let was = self.over.take().map(Box::new);
+                self.cover_with_logo(under, was, cx);
             }
         }
     }
 
-    /// Shows the logo over `under`, the screen it covers; with no logo theme left, `under` itself.
-    pub(super) fn cover_with_logo(&mut self, under: Live, cx: &mut Context<Self>) {
-        let Some(logo) = self.prefs.read(cx).logo() else { return self.put_back(under, cx) };
-        self.over = Some(Override::Logo(under));
+    /// Shows the logo over `under`, the screen it covers (`was`, if not a slide); with no logo theme left, `under` itself.
+    pub(super) fn cover_with_logo(&mut self, under: Live, was: Option<Box<Override>>, cx: &mut Context<Self>) {
+        let Some(logo) = self.prefs.read(cx).logo() else { return self.put_back(under, was, cx) };
+        self.over = Some(Override::Logo { under, was });
         self.set_live(Live { theme: logo, ..Live::default() }, cx);
     }
 
     /// Brings back the screen the logo covered. A countdown on it ticks on: its time kept running.
-    fn put_back(&mut self, under: Live, cx: &mut Context<Self>) {
-        self.over = None;
+    fn put_back(&mut self, under: Live, was: Option<Box<Override>>, cx: &mut Context<Self>) {
+        self.over = was.map(|was| *was);
         let countdown = under.countdown;
         let text = countdown.map_or(under.text.clone(), |end| service::clock(end).into());
         self.set_live(Live { text, ..under }, cx);
@@ -130,7 +139,7 @@ impl Operator {
     /// background stays on screen, and whether that is a passage's (`Live.prose`).
     pub(super) fn leave_override(&mut self, cx: &App) -> Option<(Arc<Theme>, bool)> {
         Some(match self.over.take()? {
-            Override::Logo(under) => (under.theme, under.prose),
+            Override::Logo { under, .. } => (under.theme, under.prose),
             _ => {
                 let live = self.live.read(cx);
                 (live.theme.clone(), live.prose)
@@ -316,7 +325,7 @@ impl Operator {
     /// The LIVE preview's tag for the logo or the test pattern.
     pub(super) fn override_text(&self) -> Option<Cow<'static, str>> {
         match self.over {
-            Some(Override::Logo(_)) => Some(t!("LOGO · L to leave")),
+            Some(Override::Logo { .. }) => Some(t!("LOGO · L to leave")),
             Some(Override::TestPattern) => Some(t!("TEST PATTERN · Esc to leave")),
             _ => None,
         }

@@ -94,11 +94,11 @@ impl Operator {
                 None => self.not_found(t!("The service has no item %{n}", n = n).into(), window, cx),
             },
             UrlCommand::Song(title) => match self.find_song(&title) {
-                Some(song) => self.cue_song(song, None, window, cx),
+                Some(song) => self.cue_song(song, None, false, window, cx),
                 None => self.not_found(t!("No song matches \"%{title}\"", title = title).into(), window, cx),
             },
             UrlCommand::Bible(text) => match bible::parse_reference(&text, &self.books) {
-                Some(r) => self.cue_passage(r, window, cx),
+                Some(r) => self.cue_passage(r, false, window, cx),
                 None => self.not_found(t!("\"%{text}\" isn't a reference in this Bible", text = text).into(), window, cx),
             },
             UrlCommand::HideMessage => self.hide_message(window, cx),
@@ -173,11 +173,13 @@ impl Operator {
     }
 
     /// Loads a song with its first slide cued, or the one with the lyric `line` a search found it by, like Enter in the
-    /// song search.
+    /// song search. `here`: picked in this window, whose keys move its slides from now on. A link or a phone leaves the
+    /// keys where they are: the operator may be typing.
     pub(super) fn cue_song(
         &mut self,
         song: Song,
         line: Option<SharedString>,
+        here: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -186,19 +188,23 @@ impl Operator {
             this.load_song(song.clone(), cx);
             let found = line.as_ref().and_then(|line| songs::slide_with(&this.slides, line));
             this.cue = (!this.slides.is_empty()).then_some(found.unwrap_or(0));
-            window.focus(&this.focus, cx);
+            if here {
+                window.focus(&this.focus, cx);
+            }
         });
     }
 
-    /// Loads a passage of the Bible tab's translation, cued, like Enter in the Bible field.
-    pub(super) fn cue_passage(&mut self, r: bible::Reference, window: &mut Window, cx: &mut Context<Self>) {
+    /// Loads a passage of the Bible tab's translation, cued, like Enter in the Bible field. `here` as in `cue_song`.
+    pub(super) fn cue_passage(&mut self, r: bible::Reference, here: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(&(bible, _)) = self.bibles.get(self.bible_ix) else {
             return self.not_found(t!("Import a Bible first").into(), window, cx);
         };
         self.unless_unsaved(window, cx, move |this, window, cx| {
             this.editor = None;
             this.load_chapter(bible, &r, window, cx);
-            window.focus(&this.focus, cx);
+            if here {
+                window.focus(&this.focus, cx);
+            }
         });
     }
 
@@ -288,7 +294,7 @@ impl Operator {
         state.bible_copyright = self.bible_copyright.to_string();
         (state.cleared, state.locked, state.practice) = (self.cleared, self.output_locked, self.practice.is_some());
         state.dialog = window.has_active_dialog(cx);
-        state.logo = matches!(self.over, Some(controls::Override::Logo(_)));
+        state.logo = matches!(self.over, Some(controls::Override::Logo { .. }));
         state.quick_text = matches!(self.over, Some(controls::Override::QuickText));
         let live = self.live.read(cx);
         let (second, first): (Vec<&str>, Vec<&str>) =

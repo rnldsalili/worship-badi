@@ -1841,6 +1841,9 @@ def s_go_back_gone(t: Run) -> None:
     really was on screen, at its slide, and r at its start what was on screen before that."""
     t.start('songs,service')
     t.do('key/secondary-3', 'item/1', 'next', 'next', 'item/3', 'next', live_item=3)
+    # Its place follows its words when it is split another way meanwhile.
+    t.do('lines/1/1', 'type/r', item=1, cue_ix=2, live_ix=None, live_item=3)
+    t.do('lines/1/4', cue_ix=1)
     t.do('item/1', 'key/backspace', service_items=3)
     t.do('type/r', 'type/r', item=None, item_title='Amazing Grace', cue_ix=1, live_ix=None, text='Welcome home')
     t.do('next', 'item/2', 'next', text='Welcome home', live_item=2)
@@ -2499,6 +2502,18 @@ def s_draft_kept(t: Run) -> None:
     t.do('key/secondary-n', 'key/secondary-2', 'type/jn 3:16', 'key/enter', item_title='John 3', cue_ix=0)
 
 
+def s_link_while_typing(t: Run) -> None:
+    """A song or a passage that a link loads leaves the keys where the operator types, and a link pressed again while
+    the question about unsaved edits is open asks nothing more."""
+    t.start('songs,bible,service')
+    t.do('song/Amazing Grace', 'next', live_ix=0)
+    t.do('key/secondary-t', 'type/Parent of', 'song/Doxology', 'type/ 12', item_title='Doxology', dialog=True, text=VERSE[0])
+    t.do('bible/John 3:16', 'type/ come', item_title='John 3', live_ix=None, dialog=True, text=VERSE[0])
+    t.do('key/enter', quick_text=True, text='Parent of 12 come')
+    t.do('edit/3', 'type/zz', *['item/1'] * 3, editor='item', item=None, dialog=True)
+    t.do('key/enter', editor=None, item=1, dialog=False)
+
+
 def s_quit_asks(t: Run) -> None:
     """Quit asks while an output is open or a song has unsaved edits, once however often it is pressed; otherwise it
     quits at once."""
@@ -2850,11 +2865,16 @@ def s_quick_text(t: Run) -> None:
 
 
 def s_logo(t: Run) -> None:
-    """The logo screen goes up and comes down, leaving the slide as it was."""
+    """The logo screen goes up and comes down, leaving the slide, or the quick text in its place, as it was."""
     t.start('logo,songs')
     t.do('song/Amazing Grace', 'next', text=VERSE[0], logo=False)
     t.do('logo', logo=True, text='')
     t.do('type/l', logo=False, text=VERSE[0], live_ix=0)
+    t.do('key/secondary-t', 'type/Welcome all', 'key/enter', 'logo', logo=True, text='')
+    # Unlocking draws the output anew, under the logo and without it.
+    t.do('lock', 'lock', 'logo', logo=False, quick_text=True, text='Welcome all')
+    t.do('lock', 'lock', quick_text=True, text='Welcome all')
+    t.do('next', quick_text=False, live_ix=1, text=VERSE[1])
 
 
 def s_samples(t: Run) -> None:
@@ -3070,6 +3090,17 @@ def s_resume(t: Run) -> None:
     app.stop()
     app.launch()
     t.do('action/operator::Resume', item=None, cue_ix=None)
+    # The item is taken out before Resume is pressed: the open service stays open.
+    t.do('output', wait={'outputs_open': 1})
+    t.do('item/2', 'next', live_ix=0)
+    t.step = 'the place is saved again'
+    time.sleep(1.5)
+    kill(app.pid)
+    while app.exit_code() is None:
+        time.sleep(0.01)
+    app.launch()
+    t.do('key/secondary-3', 'item/2', 'key/backspace', service_items=3)
+    t.do('service/Evening', 'action/operator::Resume', service_items=1)
 
 
 def s_update_copy(t: Run) -> None:

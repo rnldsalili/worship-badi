@@ -251,7 +251,7 @@ impl Operator {
                     let item = self.passage(&r).ok_or(Refusal::NotFound)?;
                     return self.phone_adds(item, window, cx);
                 }
-                self.cue_passage(r, window, cx);
+                self.cue_passage(r, false, window, cx);
                 if self.remote.asking == Some(true) {
                     return Ok(None);
                 }
@@ -269,7 +269,7 @@ impl Operator {
                 if to == To::Add {
                     return self.phone_adds(Item::song(song.id, song.title.clone()), window, cx);
                 }
-                self.cue_song(song, None, window, cx);
+                self.cue_song(song, None, false, window, cx);
                 // Behind the unsaved-edits prompt it only loads, once the operator answers: never shown later.
                 if to == To::Show && self.remote.asking == Some(false) && !self.slides.is_empty() {
                     self.show(0, cx);
