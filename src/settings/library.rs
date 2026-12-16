@@ -538,6 +538,9 @@ fn confirm_restore(unpacked: backup::Unpacked, dir: &std::path::Path, window: &m
         n => format!("{} {description}", t!("%{count} media files in the \"%{folder}\" folder beside it are missing or \
             damaged, so they won't come back: %{files}.", count = n, folder = folder, files = files)),
     };
+    // Restarting doesn't ask about these (`Operator::ask_quit`): said here.
+    let description =
+        format!("{description} {}", t!("The output closes while it restarts, and unsaved edits to a song or slide are lost."));
     // Taken by Restore; dropping it otherwise deletes the unpacked copy.
     let unpacked = Rc::new(Cell::new(Some(unpacked)));
     window.open_alert_dialog(cx, move |alert, _, _| {

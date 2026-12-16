@@ -22,7 +22,7 @@
 //! | Line | Does |
 //! |---|---|
 //! | `next`, `black`, `song/Amazing Grace`, `bible/jn 3:16`, `item/2`… | Every `worshipbadi://` command, spelled as the URL after `worshipbadi://` and read by the same parser (`command_url`), so `%`, `?` and `#` in a title must be percent-encoded |
-//! | `quit` | Quits the app (exit code 0) |
+//! | `quit` | Quits the app (exit code 0) at once; `action/app::Quit` asks first, as ⌘Q does, while an output is open or an edit isn't saved |
 //! | `key/<keystrokes>` | Presses keys in the key window: `key/secondary-k`, `key/escape`, `key/shift-escape`, `key/cmd-,`. GPUI's spelling; `secondary-` is ⌘ on macOS and Ctrl elsewhere; several separated by spaces are pressed in turn |
 //! | `type/<text>` | Types the rest of the line into the key window, one key per character, as a keyboard would: into the field that has the focus, or as the slide keys (`c`, `.`, `l`…) when none has |
 //! | `action/<name>` | Dispatches a GPUI action by its full name to the key window's focus: `action/operator::ToggleOutput`, `action/settings::ShowSettings` |

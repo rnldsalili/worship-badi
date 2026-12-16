@@ -124,6 +124,8 @@ Nothing goes live on its own. You always press a key or click a slide.
    and again for each next slide. At the end of an item, the same key loads the next one.
 6. **When you need the screen empty:** Esc hides the words, `.` fades to black. Press the same
    key again to come back.
+7. **When you finish:** hide the output (⌘⇧O) and quit. Quitting or closing the main window while
+   an output is open asks first.
 
 The window has three parts. On the left are the tabs (*Songs*, *Bible*, *Service*, *Listen*,
 *Media*). In the middle are the slides of what you loaded. On the right you see what is *LIVE*
@@ -138,7 +140,9 @@ Open the *Songs* tab with ⌘1.
 #### Write a song
 
 Press ⌘N or *+* for a new song. The editor's *Lyrics* tab holds the title, writers and lyrics;
-*Details* holds the rest. ⌘S saves.
+*Details* holds the rest. ⌘S saves. Anything that would close the editor with unsaved edits asks
+first: opening another song or passage, quitting, closing the window. A crash, a shutdown or
+*Quit* in the Dock doesn't ask, so save before you leave the computer.
 
 ```
 [Verse 1]
@@ -214,12 +218,16 @@ Use the same section markers in it.
 
 #### Find a song
 
-Type in the search box, move with ↑/↓ and press Enter to cue a song.
+Type in the search box and press Enter to cue the first song found, or move with ↑/↓ first to
+pick another. When no song matches, Enter does nothing.
 
 - Every word you type matches the start of a word in the title, alternate title, writers, tags,
   song book number, lyrics or translation. Case and accents are ignored. Title matches come first.
 - Each song in the list shows its key and the day it was last shown.
 - Click a tag above the list to see only songs with it. Click it again to clear it.
+- Opening a search box with its key or tab (⌘1, ⌘2, ⌘F) selects the old text, so you just type
+  the next search. Esc leaves the box for the slides; only the next Esc clears the screen. The
+  *Bible* and *Media* boxes work the same way.
 - Right-click a song to add it to the service, edit it or delete it.
 
 ### Bible
@@ -453,7 +461,7 @@ Press ⌘K (it works while typing too) for one search over everything:
 
 Type a title, a reference (`jn 3:16`) or words from a verse. ↑/↓ and Enter load it with its
 first slide cued, so nothing reaches the screen until you press *Next*. Esc clears what you
-typed, then closes the palette.
+typed, then closes the palette. On the *Service* and *Listen* tabs, ⌘F opens it too.
 
 ### Print
 
@@ -927,7 +935,8 @@ using it.
 #### Back up and restore
 
 - *Back up…* saves songs, Bibles, themes, settings and backgrounds in one `.zip` file.
-- *Restore…* checks a backup, then replaces the library with it and restarts. The library it
+- *Restore…* checks a backup, then replaces the library with it and restarts, which closes the
+  output and loses unsaved edits: the question before it says so. The library it
   replaces is kept in a `before-restore-…` folder next to `library.db`. Backups from a newer
   version of Worship Badi are refused. Theme backgrounds come back too, even on another Mac.
 - *Automatic backups* (off until you turn it on) saves a backup once a day into a folder you
@@ -957,8 +966,11 @@ CCLI report.
 
 *Help → Keyboard Shortcuts* (⌘/) lists every key in the app, grouped, with a search field.
 
-- Keys with ⌘, and PgUp/PgDn (clickers send them), work while you type in a field. The others
-  work only while nothing is being typed.
+- PgUp and PgDn, which presentation clickers send, move the slides in every window of the app,
+  whatever you are doing: typing lyrics, in a dialog or in Settings. They don't scroll a text box.
+  A clicker button that sends another key, such as `.` or F5, can't do that.
+- Keys with ⌘ work while you type in a field of the main window. All other keys are text while
+  you type, and belong to the dialog while one is open.
 - On Windows and Linux every ⌘ key is Ctrl and ⌥ is Alt (⌘⇧O is Ctrl+Shift+O), and the
   app shows keys that way. There is no Ctrl+Q: close the window or press Alt+F4. Keys for
   features that system lacks, such as the Sermon Listener, are absent.
@@ -968,7 +980,7 @@ CCLI report.
 | → ↓ Space · PgDn | next slide; on the last slide of a service item, load the next item |
 | ← ↑ · PgUp | previous slide |
 | Home / End | first / last slide |
-| Esc | clear the text, press again to bring it back |
+| Esc | clear the text, press again to bring it back; in a search box, first back to the slides |
 | ⇧Esc | clear all: text, background, message, overlay and captions (Black stays) |
 | . | fade to black, background included; press again to bring it back |
 | L | show the logo, press again to leave it |
@@ -991,12 +1003,12 @@ CCLI report.
 | ⌘P | print a run sheet or lyric sheets, or save them as a PDF |
 | ⌘⇧L | start or stop the Sermon Listener |
 | ⌘⇧C | captions of the sermon on the output, on or off |
-| ⌘F | jump to the search box |
+| ⌘F | jump to the tab's search box; on the Service and Listen tabs, open the ⌘K search |
 | ⌘1 ⌘2 ⌘3 | Songs, Bible, Service |
 | ⌘N / ⌘S | new song / save the song |
 | ⌘, | Settings; ⌘W closes it |
 | ⌘/ | keyboard shortcuts |
-| ⌘Q | quit |
+| ⌘Q | quit; asks first while an output is open or an edit isn't saved |
 
 ## Command URLs
 
