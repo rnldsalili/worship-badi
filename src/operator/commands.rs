@@ -224,12 +224,13 @@ impl Operator {
         });
         state.live_item = entry(self.live_item).and_then(|ix| numbers[ix]);
         state.live_item_title = entry(self.live_item).map(|ix| self.service[ix].label.to_string());
+        (state.note, state.next_note) = (self.loaded_note().map(Into::into), self.next_note().map(Into::into));
         state.service_items = numbers.iter().flatten().count();
         state.service_top = self.service_rows.logical_scroll_top().item_ix;
         (state.songs, state.bibles) = (self.songs.len(), self.bibles.len());
         state.bible = self.bibles.get(self.bible_ix).map(|b| b.1.clone()).unwrap_or_default();
         state.bible_copyright = self.bible_copyright.to_string();
-        (state.cleared, state.locked) = (self.cleared, self.output_locked);
+        (state.cleared, state.locked, state.practice) = (self.cleared, self.output_locked, self.practice.is_some());
         state.logo = matches!(self.over, Some(controls::Override::Logo(_)));
         state.quick_text = matches!(self.over, Some(controls::Override::QuickText));
         let live = self.live.read(cx);
