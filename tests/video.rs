@@ -113,6 +113,10 @@ fn parts(dir: &Path) {
         assert!(colour.is_none_or(|c| c == "green"), "{colour:?} at {} s of the green part", p.position());
         colour.is_some()
     };
+    let only_green = |p: &Player| {
+        green(p);
+        true
+    };
     let near = |at: f64, expected: f64| (at - expected).abs() < 0.12;
 
     // Cued (NEXT): it waits on the part's first frame, at 0 of the second it plays.
@@ -121,28 +125,32 @@ fn parts(dir: &Path) {
     run(&mut once, Duration::from_secs(5), |p| !green(p)).unwrap();
     assert!(green(&once), "no frame of a part within 5 s");
     println!("video: first frame of a part after {:?}", opened.elapsed());
-    run(&mut once, Duration::from_millis(300), green).unwrap();
+    run(&mut once, Duration::from_millis(300), only_green).unwrap();
     let length = once.duration().unwrap();
     assert!(once.paused() && near(once.position(), 0.) && near(length, 1.), "waits at {} of {length} s", once.position());
     // Go: to the part's end, where its last frame stays up.
     once.play();
     let started = Instant::now();
-    run(&mut once, Duration::from_secs(5), |p| green(p) && !p.ended()).unwrap();
+    run(&mut once, Duration::from_secs(5), |p| only_green(p) && !p.ended()).unwrap();
     println!("video: played a 1 s part in {:?}", started.elapsed());
     assert!(once.ended() && once.position() == length, "ended {}, at {} s", once.ended(), once.position());
     assert!((0.7..2.).contains(&started.elapsed().as_secs_f64()), "a 1 s part took {:?}", started.elapsed());
-    run(&mut once, Duration::from_millis(300), green).unwrap();
+    run(&mut once, Duration::from_millis(300), only_green).unwrap();
     // Again from the part's start, and a seek counts from there too.
     once.play();
-    run(&mut once, Duration::from_millis(300), green).unwrap();
+    run(&mut once, Duration::from_millis(300), only_green).unwrap();
     assert!(!once.ended() && (0.02..0.7).contains(&once.position()), "replay at {} s", once.position());
     once.pause();
     once.seek(0.5);
-    run(&mut once, Duration::from_millis(500), green).unwrap();
+    run(&mut once, Duration::from_millis(500), only_green).unwrap();
     assert!(near(once.position(), 0.5), "a seek to 0.5 s is at {} s", once.position());
     once.play();
-    run(&mut once, Duration::from_secs(5), |p| green(p) && !p.ended()).unwrap();
+    run(&mut once, Duration::from_secs(5), |p| only_green(p) && !p.ended()).unwrap();
     assert!(once.ended(), "never ended after a seek");
+    // Again at once, with the player still on its way to the last frame.
+    once.play();
+    run(&mut once, Duration::from_millis(300), only_green).unwrap();
+    assert!(!once.ended() && (0.02..0.7).contains(&once.position()), "replay at once at {} s", once.position());
     drop(once);
 
     // Go before it has loaded, as when nothing cued it; it goes round, only ever green.
