@@ -304,8 +304,12 @@ const USFX_SKIPPED: [&str; 18] =
     ["f", "fm", "x", "fe", "ef", "ex", "s", "ca", "cp", "cl", "cd", "va", "vp", "fig", "rem", "rq", "esb", "generated"];
 
 /// USFM styles of paragraphs with no Bible text: titles, headings, the references under them, speakers, the
-/// letters of an acrostic psalm. Numbers ("ms1") are left out.
-const USFX_HEADINGS: [&str; 10] = ["mt", "mte", "ms", "mr", "r", "sr", "s", "sp", "qa", "rem"];
+/// letters of an acrostic psalm, the translators' remarks. Numbers ("ms1") are left out.
+const USFX_HEADINGS: [&str; 11] = ["mt", "mte", "ms", "mr", "r", "sr", "s", "sp", "qa", "rem", "iex"];
+
+/// USFM styles of paragraphs with Bible text that eBible.org's files put after the end mark of the verse they belong
+/// to: quoted poetry, centred lines ("Amen and Amen."), refrains, a list's first and last lines, openings of letters.
+const USFX_LAST_LINES: [&str; 6] = ["qm", "qc", "pmr", "lh", "lf", "po"];
 
 fn not_a_bible() -> anyhow::Error {
     anyhow!(t!("This isn't a Bible Worship Badi can read. Import a zip from eBible.org (USFX), or a Zefania, OSIS, \
@@ -317,6 +321,10 @@ const MAX_BIBLE: u64 = 256 << 20;
 /// Most entries in a Bible zip, and most it may declare to unpack to. Only two files in it are read.
 const MAX_ENTRIES: usize = 10_000;
 const MAX_UNPACKED: u64 = 1 << 30;
+/// Most read of the file with a Bible's details: eBible.org's are under 30 KB.
+const MAX_DETAILS: u64 = 1 << 20;
+/// Most books a Bible may have: the standard ones, the deuterocanon and what a file adds come to about 100.
+const MAX_BOOKS: usize = 300;
 
 /// The name eBible.org gives the Bible in a USFX zip ("tglulb_usfx.xml").
 const USFX: &str = "_usfx.xml";
@@ -328,11 +336,17 @@ pub fn is_usfx(path: &Path) -> bool {
     if path.is_dir() {
         return usfx_in(path).is_some();
     }
-    open_zip(path).is_some_and(|zip| zip.file_names().any(|n| n.ends_with(USFX)))
+    open_zip(path).is_some_and(|zip| zip.file_names().any(is_usfx_name))
 }
 
 fn usfx_in(dir: &Path) -> Option<std::path::PathBuf> {
-    std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).find(|p| p.to_string_lossy().ends_with(USFX))
+    std::fs::read_dir(dir).ok()?.flatten().find(|e| is_usfx_name(&e.file_name().to_string_lossy())).map(|e| e.path())
+}
+
+/// Whether a file in a folder or zip is the Bible by its name, and not what macOS keeps beside it on other disks
+/// (`._x_usfx.xml`) and in the `__MACOSX/` folder of its zips.
+fn is_usfx_name(name: &str) -> bool {
+    name.ends_with(USFX) && !name.starts_with("__MACOSX/") && !name.rsplit('/').next().is_some_and(|n| n.starts_with("._"))
 }
 
 /// `path` as a zip file; None when it isn't one, by its first bytes.
@@ -369,19 +383,27 @@ pub fn read_bible(path: &Path) -> anyhow::Result<ParsedBible> {
         if let Some(id) = path.to_string_lossy().strip_suffix(USFX)
             && let Ok(file) = std::fs::File::open(format!("{id}metadata.xml"))
         {
-            add_details(&mut bible, &decode(&read_capped(file, MAX_BIBLE)?));
+            add_details(&mut bible, &read_details(file)?);
         }
         return Ok(bible);
     };
     // The checks every zip gets, though nothing is written: names, links, entry count, declared size.
     crate::backup::checked(&mut zip, MAX_UNPACKED, MAX_ENTRIES)?;
-    let name = zip.file_names().find(|n| n.ends_with(USFX)).map(str::to_owned).ok_or_else(not_a_bible)?;
+    let name = zip.file_names().find(|n| is_usfx_name(n)).map(str::to_owned).ok_or_else(not_a_bible)?;
     let mut bible = parse_bible(&read_capped(zip.by_name(&name)?, MAX_BIBLE)?, &stem(path))?;
     let details = format!("{}metadata.xml", name.trim_end_matches(USFX));
     if let Ok(entry) = zip.by_name(&details) {
-        add_details(&mut bible, &decode(&read_capped(entry, MAX_BIBLE)?));
+        add_details(&mut bible, &read_details(entry)?);
     }
     Ok(bible)
+}
+
+/// The start of a metadata file, as much as is read of one: its size is no reason to refuse the Bible.
+fn read_details(from: impl std::io::Read) -> anyhow::Result<String> {
+    use std::io::Read as _;
+    let mut bytes = Vec::new();
+    from.take(MAX_DETAILS).read_to_end(&mut bytes)?;
+    Ok(decode(&bytes).into_owned())
 }
 
 /// The translation's name and licence line from eBible.org's metadata file: the first line of its copyright
@@ -410,10 +432,12 @@ fn add_details(bible: &mut ParsedBible, xml: &str) {
             Event::Eof => break,
             _ => continue,
         };
-        match path.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-            [_, "identification", "name"] => name.push_str(&text),
-            [_, "identification", "nameLocal"] => local.push_str(&text),
-            [_, "copyright", "statement", ..] => statement.push_str(&text),
+        // The first levels only: a file may nest its tags as deep as it likes.
+        let at = |level: usize| path.get(level).map_or("", String::as_str);
+        match (at(1), at(2)) {
+            ("identification", "name") if path.len() == 3 => name.push_str(&text),
+            ("identification", "nameLocal") if path.len() == 3 => local.push_str(&text),
+            ("copyright", "statement") => statement.push_str(&text),
             _ => {}
         }
     }
@@ -453,6 +477,10 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
     let (mut usfx, mut book_name, mut in_name) = (false, String::new(), false);
     // Notes and in-text titles (headings, footnotes, cross-references) are skipped.
     let (mut in_title, mut skip_depth) = (false, 0u32);
+    // In a USFX heading paragraph, whose text is skipped up to a verse in it ("BETH. <v id="2"/>En toi…").
+    let mut in_heading = false;
+    // The last verse's numbers in this chapter, and whether a paragraph after its end mark goes on with it.
+    let (mut last_verse, mut goes_on) = (None, false);
     let mut tag_buf = [0u8; 16];
 
     loop {
@@ -470,21 +498,34 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
                     return Err(not_a_bible());
                 }
                 seen_root = true;
+                // Books are looked up in lists: a file of nothing but books would take minutes.
+                if books.len().max(unknown.len()) > MAX_BOOKS {
+                    bail!(t!("This file has more books than a Bible.").into_owned());
+                }
                 let number = |keys: &[&str]| keys.iter().find_map(|k| num(e, k));
                 if usfx {
-                    let style = || value(e, "sfm").or_else(|| value(e, "style")).unwrap_or_default();
-                    let heading = || USFX_HEADINGS.contains(&style().trim_end_matches(|c: char| c.is_ascii_digit()));
+                    let styled = |styles: &[&str]| {
+                        let style = value(e, "sfm").or_else(|| value(e, "style")).unwrap_or_default();
+                        styles.contains(&style.trim_end_matches(|c: char| c.is_ascii_digit()))
+                    };
+                    let new = |(verse, last)| Verse { book, chapter, verse, last, text: String::new() };
                     match tag {
-                        // Whatever is inside a skipped element goes with it.
+                        // Whatever is inside a skipped element goes with it, the verse numbers in a note too.
                         _ if skip_depth > 0 => skip_depth += u32::from(open),
-                        "p" | "q" if heading() => skip_depth += u32::from(open),
+                        "p" | "q" if styled(&USFX_HEADINGS) => in_heading = open,
+                        // Psalm 119's letters are centred lines too.
+                        "p" | "q" if open && verse.is_none() && (book, chapter) != (19, 119) && styled(&USFX_LAST_LINES) => {
+                            verse = last_verse.map(new);
+                            goes_on = true;
+                        }
                         _ if USFX_SKIPPED.contains(&tag) => skip_depth += u32::from(open),
                         // Some files leave verse ends out, so a new book, chapter or verse ends a verse too.
                         "book" => {
+                            in_heading = false;
                             finish_verse(verse.take(), &book_name, &mut books, &mut verses);
                             let id = attr(e, "id").unwrap_or_default();
                             book = book_by_id(USFM_BOOKS.into_iter(), &id, &mut unknown);
-                            chapter = 0;
+                            (chapter, last_verse) = (0, None);
                             book_name = if book >= UNKNOWN_BOOKS { id } else { String::new() };
                         }
                         "h" if open => {
@@ -492,13 +533,16 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
                             book_name.clear();
                         }
                         "c" => {
+                            in_heading = false;
                             finish_verse(verse.take(), &book_name, &mut books, &mut verses);
-                            chapter = num(e, "id").unwrap_or(chapter + 1);
+                            (chapter, last_verse) = (num(e, "id").unwrap_or(chapter + 1), None);
                         }
                         "v" => {
+                            in_heading = false;
                             finish_verse(verse.take(), &book_name, &mut books, &mut verses);
-                            let numbers = value(e, "id").and_then(|id| verse_numbers(&id));
-                            verse = numbers.map(|(verse, last)| Verse { book, chapter, verse, last, text: String::new() });
+                            last_verse = value(e, "id").and_then(|id| verse_numbers(&id));
+                            verse = last_verse.map(new);
+                            goes_on = false;
                         }
                         "ve" => finish_verse(verse.take(), &book_name, &mut books, &mut verses),
                         "p" | "q" | "b" | "d" | "tr" | "th" | "tc" => {
@@ -562,8 +606,15 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
                 }
                 continue;
             }
-            Event::End(_) if usfx => {
-                skip_depth = skip_depth.saturating_sub(1);
+            Event::End(e) if usfx => {
+                if skip_depth > 0 {
+                    skip_depth -= 1;
+                } else if matches!(lower(e.local_name().as_ref(), &mut tag_buf), "p" | "q") {
+                    in_heading = false;
+                    if std::mem::take(&mut goes_on) {
+                        finish_verse(verse.take(), &book_name, &mut books, &mut verses);
+                    }
+                }
                 in_name = false;
                 continue;
             }
@@ -587,10 +638,10 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
             Event::Eof => break,
             _ => continue,
         };
-        if skip_depth > 0 {
+        if skip_depth > 0 || in_heading {
         } else if let Some(verse) = &mut verse {
-            // Old editions mark paragraphs with it.
-            verse.text.push_str(text.trim_matches('¶'));
+            // Old editions on eBible.org mark paragraphs with it.
+            verse.text.push_str(if usfx { text.trim_matches('¶') } else { &text });
         } else if in_name {
             book_name.push_str(&text);
         } else if in_title {
@@ -598,6 +649,19 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
         }
     }
     finish_verse(verse.take(), &book_name, &mut books, &mut verses);
+    if usfx {
+        // A verse in parts ("6a", "6b", lines after its end mark) is one verse. Only parts in a row: any other number given twice is a mistake
+        // `Db::import_bible` refuses.
+        verses.dedup_by(|part, verse| {
+            let same = (part.book, part.chapter, part.verse) == (verse.book, verse.chapter, verse.verse);
+            if same {
+                verse.text.push(' ');
+                verse.text.push_str(&part.text);
+                verse.last = verse.last.max(part.last);
+            }
+            same
+        });
+    }
 
     if verses.is_empty() {
         return Err(not_a_bible());
@@ -716,6 +780,9 @@ mod tests {
         let b = parse_bible(latin1, "").unwrap();
         assert_eq!((b.name.as_str(), b.books[0].name.as_str()), ("Bible", "Exodus"));
         assert_eq!(b.verses[0].text, "Café \u{201C}q\u{201D}");
+        // Only USFX files lose their paragraph marks.
+        let xml = SAMPLE.replace("For God", "¶ For God");
+        assert_eq!(parse_bible(xml.as_bytes(), "").unwrap().verses[2].text, "¶ For God so loved");
     }
 
     #[test]
@@ -826,8 +893,7 @@ More words</p></statement></copyright><promotion><promoVersionInfo>&lt;a href="h
             (1, 1, 1, 1, "Alpha beta gamma."),
             (1, 1, 2, 3, "Two and three"),
             (1, 1, 4, 4, "no end mark & more"),
-            (1, 2, 1, 1, "First half"),
-            (1, 2, 1, 1, "second half"),
+            (1, 2, 1, 1, "First half second half"),
             (1, 2, 2, 3, "Joined at the end"),
             (19, 3, 1, 1, "Psalm"),
             (69, 1, 1, 1, "Tobit"),
@@ -837,7 +903,6 @@ More words</p></statement></copyright><promotion><promoVersionInfo>&lt;a href="h
         for end in (0..USFX_SAMPLE.len()).filter(|&end| USFX_SAMPLE.is_char_boundary(end)) {
             _ = parse_bible(&USFX_SAMPLE.as_bytes()[..end], "");
         }
-        // Stored, the two halves are one verse, and the joined one says so.
         let db = crate::db::Db::open_in_memory().unwrap();
         let id = db.import_bible(&b).unwrap();
         let chapter = db.verses(id, 1, 2).unwrap();
@@ -847,6 +912,62 @@ More words</p></statement></copyright><promotion><promoVersionInfo>&lt;a href="h
         ]);
         let r = |verse| Reference { book: 1, chapter: 2, verse_start: Some(verse), verse_end: None };
         assert!(r(3).is_in(&chapter) && !r(4).is_in(&chapter));
+    }
+
+    #[test]
+    fn a_heading_never_takes_a_verse_with_it() {
+        let xml = r#"<usfx><book id="PSA"><c id="25"/><p sfm="qa">ALEPH. <v id="1"/>One<ve/></p>
+<p sfm="qa">BETH.<f><v id="7"/>a note</f> x <v id="2"/>Two<f caller="+"><ft>see <v id="9"/>there</ft></f> more<ve/></p><p sfm="r">(Other 1)</p>
+<q>and <v id="3"/>Three</q><p style="qa">GIMEL</p><q>goes on<ve/></q><p sfm="ms1">BOOK II <c id="26"/></p><p><v id="1"/>Next<ve/></p>
+<p sfm="mr">(a <nd>range</nd>)<book id="PRO"><c id="1"/><p><v id="1"/>Last<ve/></p></book></p></book></usfx>"#;
+        let b = parse_bible(xml.as_bytes(), "").unwrap();
+        assert_eq!(verses(&b), [
+            (19, 25, 1, "One"),
+            (19, 25, 2, "Two more"),
+            (19, 25, 3, "Three goes on"),
+            (19, 26, 1, "Next"),
+            (20, 1, 1, "Last"),
+        ]);
+    }
+
+    #[test]
+    fn lines_after_a_verses_end_mark_are_its_own() {
+        let xml = r#"<usfx><book id="2CH"><c id="6"/><p sfm="lh">No verse yet</p><q><v id="41"/>Arise,<ve/></q><p sfm="qm" style="qm2">you and<f><ft>x</ft></f> your ark.</p>
+<p style="qm1">Be <nd>glad</nd>.</p><p sfm="iex">[Some have more.]</p><p>Loose words</p><p><v id="42"/>Lord<p sfm="iex">[A remark]</p>,<ve/></p>
+<p sfm="qc">Amen.</p><c id="7"/><p sfm="pmr">Nobody's</p><p><v id="1"/><ve/></p><p sfm="po">To all</p><p><v id="2"/>End<ve/></p></book>
+<book id="PSA"><c id="119"/><q><v id="8"/>Eight<ve/></q><p sfm="qc">BETH.</p><q><v id="9"/>Nine<ve/></q></book></usfx>"#;
+        let b = parse_bible(xml.as_bytes(), "").unwrap();
+        assert_eq!(verses(&b), [
+            (14, 6, 41, "Arise, you and your ark. Be glad."),
+            (14, 6, 42, "Lord, Amen."),
+            (14, 7, 1, "To all"),
+            (14, 7, 2, "End"),
+            (19, 119, 8, "Eight"),
+            (19, 119, 9, "Nine"),
+        ]);
+    }
+
+    /// A file that gives a verse twice is refused by name, not glued together: which text is the verse is not ours to say.
+    #[test]
+    fn a_verse_given_twice_is_refused() {
+        let db = crate::db::Db::open_in_memory().unwrap();
+        // The New Testament numbered from 1 again.
+        let beblia = r#"<bible><testament><book number="1"><chapter number="1"><verse number="1">In the beginning</verse></chapter></book></testament>
+<testament><book number="1"><chapter number="1"><verse number="1">The book of</verse></chapter></book></testament></bible>"#;
+        let osis = r#"<osis><div type="book" osisID="Gen"><verse osisID="Gen.1.1">One</verse><verse osisID="Gen.1.1">Two</verse></div></osis>"#;
+        // Parts of one verse with another between them.
+        let usfx = r#"<usfx><book id="GEN"><c id="1"/><v id="1a"/>One<ve/><v id="2"/>Two<ve/><v id="1b"/>Three<ve/></book></usfx>"#;
+        for xml in [beblia, osis, usfx] {
+            let err = db.import_bible(&parse_bible(xml.as_bytes(), "Twice").unwrap()).unwrap_err();
+            assert_eq!(format!("{err:#}"), "This Bible file has Genesis 1:1 twice, so it wasn't imported.");
+        }
+        assert!(db.bibles().unwrap().is_empty());
+        // Many parts of one verse are read in one pass.
+        let parts = "<v id=\"1a\"/>word<ve/>".repeat(200_000);
+        let started = std::time::Instant::now();
+        let b = parse_bible(format!("<usfx><book id=\"GEN\"><c id=\"1\"/>{parts}</book></usfx>").as_bytes(), "").unwrap();
+        assert_eq!((b.verses.len(), b.verses[0].text.len()), (1, 200_000 * 5 - 1));
+        assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
     }
 
     #[test]
@@ -873,7 +994,7 @@ More words</p></statement></copyright><promotion><promoVersionInfo>&lt;a href="h
         zip_of(&zip, &[("BookNames.xml", "<x/>"), ("test_usfx.xml", USFX_SAMPLE), ("testmetadata.xml", USFX_DETAILS)]);
         let b = read_bible(&zip).unwrap();
         assert_eq!((b.name.as_str(), b.copyright.as_str()), ("Test Bible", "Copyright © 2020 Somebody, CC BY-SA 4.0"));
-        assert_eq!(b.verses.len(), 9);
+        assert_eq!(b.verses.len(), 8);
         // The folder Safari leaves in place of the zip, and the text file in it.
         let folder = dir.join("test_usfx");
         std::fs::create_dir(&folder).unwrap();
@@ -886,6 +1007,22 @@ More words</p></statement></copyright><promotion><promoVersionInfo>&lt;a href="h
         assert!(is_usfx(&folder));
         assert_eq!(read_bible(&folder).unwrap(), b);
         assert_eq!(read_bible(&folder.join("test_usfx.xml")).unwrap(), b);
+        // What macOS leaves beside files on other disks, and puts in its zips, is never the Bible.
+        let usb = dir.join("usb");
+        std::fs::create_dir(&usb).unwrap();
+        std::fs::write(usb.join("._x_usfx.xml"), "junk").unwrap();
+        assert!(!is_usfx(&usb));
+        std::fs::write(usb.join("x_usfx.xml"), USFX_SAMPLE).unwrap();
+        for n in 0..8 {
+            std::fs::write(usb.join(format!("._{n}_usfx.xml")), "junk").unwrap();
+        }
+        assert_eq!(read_bible(&usb).unwrap().verses, b.verses);
+        let mac = dir.join("mac.zip");
+        zip_of(&mac, &[("__MACOSX/._x_usfx.xml", "junk"), ("a/._x_usfx.xml", "junk")]);
+        assert!(!is_usfx(&mac));
+        zip_of(&mac, &[("__MACOSX/._x_usfx.xml", "junk"), ("a/._x_usfx.xml", "junk"), ("a/x_usfx.xml", USFX_SAMPLE)]);
+        assert!(is_usfx(&mac));
+        assert_eq!(read_bible(&mac).unwrap().verses, b.verses);
         // Another zip isn't a Bible; one with a path out of it is refused, and a damaged one is an error.
         let other = dir.join("other.zip");
         zip_of(&other, &[("readme.txt", "hello")]);
@@ -912,6 +1049,22 @@ More words</p></statement></copyright><promotion><promoVersionInfo>&lt;a href="h
         assert_eq!(b.name, "Ang Good Bible");
         add_details(&mut b, "<m><copyright><<");
         assert_eq!(b.copyright, "");
+    }
+
+    /// Files made to take forever: tags nested deep in the details, and more books than any Bible has.
+    #[test]
+    fn hostile_files_take_no_time() {
+        let mut b = ParsedBible { name: "x".into(), copyright: String::new(), books: vec![], verses: vec![] };
+        let started = std::time::Instant::now();
+        add_details(&mut b, &format!("<m><identification><name>Deep</name></identification>{}", "<a>x".repeat(250_000)));
+        assert_eq!(b.name, "Deep");
+        let usfx: String = (0..100_000).map(|n| format!("<book id=\"X{n}\"><c id=\"1\"/><v id=\"1\"/>a<ve/></book>")).collect();
+        let osis: String = (0..100_000).map(|n| format!("<verse osisID=\"X{n}.1.1\">a</verse>")).collect();
+        let beblia: String = (0..100_000).map(|n| format!("<book number=\"{n}\"><verse number=\"1\">a</verse></book>")).collect();
+        for xml in [format!("<usfx>{usfx}</usfx>"), format!("<osis>{osis}</osis>"), format!("<bible>{beblia}</bible>")] {
+            assert_eq!(parse_bible(xml.as_bytes(), "").unwrap_err().to_string(), "This file has more books than a Bible.");
+        }
+        assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
     }
 
     #[test]

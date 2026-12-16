@@ -18,8 +18,10 @@ use std::path::{Path, PathBuf};
 
 pub use databases::read_database;
 
-/// Word and PowerPoint files may hold pictures, and a songbook hundreds of songs (unpacked, when zipped).
-pub const MAX_LARGE: u64 = 64 << 20;
+/// Word and PowerPoint files may hold pictures, and a zipped songbook other media.
+const MAX_LARGE: u64 = 64 << 20;
+/// A songbook holds only text: thousands of songs are a few megabytes.
+const MAX_SONGBOOK: u64 = 16 << 20;
 
 /// What a folder import picks up besides song databases and files with no extension (OpenSong).
 const EXTENSIONS: [&str; 14] =
@@ -29,7 +31,7 @@ const EXTENSIONS: [&str; 14] =
 pub fn songbook(name: &str, bytes: &[u8]) -> Option<Result<Vec<Song>>> {
     let songs = match extension(name).as_str() {
         "json" => Ok(videopsalm::songs(bytes)?),
-        "vpc" => videopsalm::unzip(bytes, MAX_LARGE).and_then(|t| videopsalm::songs(&t).context("not a songbook")),
+        "vpc" => videopsalm::unzip(bytes, MAX_SONGBOOK).and_then(|t| videopsalm::songs(&t).context("not a songbook")),
         _ => return None,
     };
     Some(songs.and_then(|songs| if songs.is_empty() { bail!(Refused(tk!("no lyrics found"))) } else { Ok(songs) }))
@@ -96,9 +98,13 @@ pub fn takes(path: &Path) -> bool {
     matches!(ext.as_str(), "pro" | "pptx" | "docx" | "vpc") || path.is_dir() || databases::kind(path).is_some()
 }
 
-/// A file that may hold up to `MAX_LARGE`, by name.
-pub fn is_large(name: &str) -> bool {
-    matches!(extension(name).as_str(), "pptx" | "docx" | "json" | "vpc")
+/// The most a file of this name may hold, when that is more than other song files.
+pub fn max_size(name: &str) -> Option<u64> {
+    match extension(name).as_str() {
+        "pptx" | "docx" | "vpc" => Some(MAX_LARGE),
+        "json" => Some(MAX_SONGBOOK),
+        _ => None,
+    }
 }
 
 fn extension(name: &str) -> String {

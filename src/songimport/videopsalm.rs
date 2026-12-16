@@ -3,11 +3,13 @@
 use super::{slide_lines, token};
 use crate::chords::{is_chord, is_section};
 use crate::db::Song;
-use crate::songfile::{decode, tidy};
+use crate::songfile::{Refused, decode, tidy};
 use anyhow::{Context, Result, bail};
+use serde::de::{Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::{Cursor, Read as _};
+use std::marker::PhantomData;
 use zip::ZipArchive;
 
 /// Section names by their letter in `Sequence` ("V1 C1 V2 C1"), as FreeShow's importer reads them.
@@ -29,7 +31,7 @@ pub fn unzip(bytes: &[u8], max: u64) -> Result<Vec<u8>> {
     let mut text = Vec::new();
     zip.by_name(&name)?.take(max + 1).read_to_end(&mut text)?;
     if text.len() as u64 > max {
-        bail!("the songbook unpacks to more than {max} bytes");
+        bail!(Refused(tk!("too big for a song file")));
     }
     Ok(text)
 }
@@ -41,17 +43,164 @@ pub fn songs(bytes: &[u8]) -> Option<Vec<Song>> {
     if !text.trim_start().starts_with('{') || !text.contains("Songs") {
         return None;
     }
-    let book: Value = serde_json::from_str(&repair(&text)).ok()?;
-    let name = field(&book, "Text");
-    Some(book.get("Songs")?.as_array()?.iter().map(|s| song(s, &name)).filter(|s| !s.lyrics.is_empty()).collect())
+    let Read(book) = serde_json::from_str::<Read<RawBook>>(&repair(&text)).ok()?;
+    let (mut songs, name) = (book.songs.0?, one_line(&book.name));
+    songs.iter_mut().for_each(|s| s.songbook = name.clone());
+    Some(songs)
 }
 
-fn song(song: &Value, book: &str) -> Song {
-    let verses: Vec<&str> =
-        song["Verses"].as_array().into_iter().flatten().map(|v| v["Text"].as_str().unwrap_or_default()).collect();
-    let (labels, arrangement) = sections(&field(song, "Sequence"), verses.len());
+/// The parts of a songbook the import uses, read without keeping the rest: a tree of every value took 2.7 GB for a
+/// 32 MB file of small ones.
+#[derive(Default)]
+struct RawBook {
+    name: String,
+    songs: RawSongs,
+}
+
+/// The songs that have words, each made as it is read; None when `Songs` isn't a list.
+#[derive(Default)]
+struct RawSongs(Option<Vec<Song>>);
+
+/// A song's text fields by name, and its verses' texts.
+#[derive(Default)]
+struct RawSong {
+    fields: HashMap<&'static str, String>,
+    verses: Vec<RawVerse>,
+}
+
+#[derive(Default)]
+struct RawVerse(String);
+
+const FIELDS: [&str; 12] =
+    ["Text", "Alias", "Author", "Composer", "Copyright", "CCLI", "Theme", "ID", "Sequence", "Memo1", "Memo2", "Memo3"];
+
+/// What a value gives, by its kind. A kind that isn't expected gives what a missing value does, so one odd field
+/// never costs the songbook.
+trait Kept: Default {
+    /// A string, or a number as text.
+    fn text(_: String) -> Self {
+        Self::default()
+    }
+    /// The next value of a list; false at its end.
+    fn element<'de, A: SeqAccess<'de>>(&mut self, list: &mut A) -> Result<bool, A::Error> {
+        Ok(list.next_element::<IgnoredAny>()?.is_some())
+    }
+    /// The value of an object's `key`.
+    fn entry<'de, A: MapAccess<'de>>(&mut self, _key: &str, object: &mut A) -> Result<(), A::Error> {
+        object.next_value::<IgnoredAny>().map(drop)
+    }
+}
+
+impl Kept for String {
+    fn text(text: String) -> Self {
+        text
+    }
+}
+
+impl Kept for RawBook {
+    fn entry<'de, A: MapAccess<'de>>(&mut self, key: &str, object: &mut A) -> Result<(), A::Error> {
+        match key {
+            "Text" => self.name = object.next_value::<Read<_>>()?.0,
+            "Songs" => self.songs = object.next_value::<Read<_>>()?.0,
+            _ => drop(object.next_value::<IgnoredAny>()?),
+        }
+        Ok(())
+    }
+}
+
+impl Kept for RawSongs {
+    fn element<'de, A: SeqAccess<'de>>(&mut self, list: &mut A) -> Result<bool, A::Error> {
+        let songs = self.0.get_or_insert_default();
+        let Some(Read(raw)) = list.next_element::<Read<RawSong>>()? else { return Ok(false) };
+        songs.extend(Some(song(&raw)).filter(|s| !s.lyrics.is_empty()));
+        Ok(true)
+    }
+}
+
+impl Kept for RawSong {
+    fn entry<'de, A: MapAccess<'de>>(&mut self, key: &str, object: &mut A) -> Result<(), A::Error> {
+        if key == "Verses" {
+            self.verses = object.next_value::<Read<_>>()?.0;
+        } else if let Some(name) = FIELDS.iter().find(|f| **f == key) {
+            self.fields.insert(name, object.next_value::<Read<_>>()?.0);
+        } else {
+            object.next_value::<IgnoredAny>()?;
+        }
+        Ok(())
+    }
+}
+
+impl Kept for Vec<RawVerse> {
+    fn element<'de, A: SeqAccess<'de>>(&mut self, list: &mut A) -> Result<bool, A::Error> {
+        let verse = list.next_element::<Read<RawVerse>>()?;
+        let more = verse.is_some();
+        self.extend(verse.map(|v| v.0));
+        Ok(more)
+    }
+}
+
+impl Kept for RawVerse {
+    fn entry<'de, A: MapAccess<'de>>(&mut self, key: &str, object: &mut A) -> Result<(), A::Error> {
+        match key {
+            "Text" => self.0 = object.next_value::<Read<_>>()?.0,
+            _ => drop(object.next_value::<IgnoredAny>()?),
+        }
+        Ok(())
+    }
+}
+
+/// Any JSON value, read as a `T`.
+struct Read<T>(T);
+
+impl<'de, T: Kept> Deserialize<'de> for Read<T> {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        struct Any<T>(PhantomData<T>);
+        impl<'de, T: Kept> Visitor<'de> for Any<T> {
+            type Value = Read<T>;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("any value")
+            }
+            fn visit_unit<E>(self) -> Result<Read<T>, E> {
+                Ok(Read(T::default()))
+            }
+            fn visit_bool<E>(self, _: bool) -> Result<Read<T>, E> {
+                Ok(Read(T::default()))
+            }
+            fn visit_i64<E>(self, n: i64) -> Result<Read<T>, E> {
+                Ok(Read(T::text(n.to_string())))
+            }
+            fn visit_u64<E>(self, n: u64) -> Result<Read<T>, E> {
+                Ok(Read(T::text(n.to_string())))
+            }
+            fn visit_f64<E>(self, n: f64) -> Result<Read<T>, E> {
+                Ok(Read(T::text(n.to_string())))
+            }
+            fn visit_str<E>(self, text: &str) -> Result<Read<T>, E> {
+                Ok(Read(T::text(text.to_string())))
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut list: A) -> Result<Read<T>, A::Error> {
+                let mut kept = T::default();
+                while kept.element(&mut list)? {}
+                Ok(Read(kept))
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut object: A) -> Result<Read<T>, A::Error> {
+                let mut kept = T::default();
+                while let Some(key) = object.next_key::<String>()? {
+                    kept.entry(&key, &mut object)?;
+                }
+                Ok(Read(kept))
+            }
+        }
+        from.deserialize_any(Any(PhantomData))
+    }
+}
+
+fn song(song: &RawSong) -> Song {
+    let raw = |key: &str| song.fields.get(key).map_or("", String::as_str);
+    let field = |key: &str| one_line(raw(key));
+    let (labels, arrangement) = sections(&field("Sequence"), song.verses.len());
     let mut lines = Vec::new();
-    for (verse, label) in verses.iter().zip(&labels) {
+    for (RawVerse(verse), label) in song.verses.iter().zip(&labels) {
         let words = words(verse);
         if !words.trim().is_empty() {
             lines.push(format!("[{label}]"));
@@ -59,25 +208,24 @@ fn song(song: &Value, book: &str) -> Song {
         }
     }
     let lyrics = tidy(lines);
-    let mut title = field(song, "Text");
+    let mut title = field("Text");
     if title.is_empty() {
         title = lyrics.lines().find(|l| !is_section(l)).map(|l| crate::chords::strip(l).into_owned()).unwrap_or_default();
     }
-    let mut authors = [field(song, "Author"), field(song, "Composer")].to_vec();
+    let mut authors = [field("Author"), field("Composer")].to_vec();
     authors.dedup();
     authors.retain(|a| !a.is_empty());
-    let lines_of = |key: &str, sep: &str| slide_lines(song[key].as_str().unwrap_or_default()).collect::<Vec<_>>().join(sep);
+    let lines_of = |key: &str, sep: &str| slide_lines(raw(key)).collect::<Vec<_>>().join(sep);
     let mut notes = ["Memo1", "Memo2", "Memo3"].map(|key| lines_of(key, "\n")).to_vec();
     notes.retain(|n| !n.is_empty());
     Song {
         title,
-        alt_title: field(song, "Alias"),
+        alt_title: field("Alias"),
         author: authors.join(", "),
-        copyright: field(song, "Copyright"),
-        ccli: field(song, "CCLI"),
+        copyright: field("Copyright"),
+        ccli: field("CCLI"),
         tags: lines_of("Theme", ", "),
-        songbook: book.into(),
-        songbook_number: field(song, "ID"),
+        songbook_number: field("ID"),
         notes: notes.join("\n\n"),
         arrangement,
         lyrics,
@@ -142,13 +290,8 @@ fn words(verse: &str) -> String {
     out.join("\n")
 }
 
-/// A field as one line of text; numbers too.
-fn field(of: &Value, key: &str) -> String {
-    match &of[key] {
-        Value::String(s) => s.split_whitespace().collect::<Vec<_>>().join(" "),
-        Value::Number(n) => n.to_string(),
-        _ => String::new(),
-    }
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// VideoPsalm's text as JSON: bare words quoted, raw line breaks and tabs in strings escaped.
@@ -243,6 +386,36 @@ mod tests {
         let zip = std::fs::read(dir.join("b.vpc"))?;
         assert_eq!(unzip(&zip, BOOK.len() as u64)?, BOOK.as_bytes());
         assert!(unzip(&zip, BOOK.len() as u64 - 1).is_err());
+        Ok(())
+    }
+
+    /// Fields of the wrong kind count as missing, unused ones are passed over, and a list of nothing gives nothing.
+    #[test]
+    fn odd_fields_are_tolerated() {
+        let book = "{Songs:[1,\"x\",null,[2],{Text:[3],ID:{a:1},CCLI:12345,Author:true,Composer:\"Ana\",Verses:[{Text:\"One\",Text:\"Two\"},5,\
+            {Text:{b:[]}},{Other:[[{c:1}]],Text:\"Three\"}]},{Verses:3},{Verses:[{a:0},{a:0}]}],Text:7}";
+        let songs = songs(book.as_bytes()).unwrap();
+        assert_eq!(songs.len(), 1);
+        let s = &songs[0];
+        assert_eq!((s.title.as_str(), s.author.as_str(), s.ccli.as_str(), s.songbook.as_str()), ("Two", "Ana", "12345", "7"));
+        assert_eq!((s.songbook_number.as_str(), s.lyrics.as_str()), ("", "[Verse 1]\nTwo\n\n[Verse 4]\nThree"));
+    }
+
+    #[test]
+    fn a_songbook_past_the_cap_is_refused() -> Result<()> {
+        let dir = super::super::temp_dir("videopsalm-cap")?;
+        let mut text = String::from("{Songs:[{Verses:[{Text:\"One\"}]},");
+        while text.len() <= 16 << 20 {
+            text += "{a:0},";
+        }
+        text += "{a:0}]}";
+        std::fs::write(dir.join("a.json"), &text)?;
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(dir.join("b.vpc"))?);
+        zip.start_file("Book.json", zip::write::SimpleFileOptions::default())?;
+        zip.write_all(text.as_bytes())?;
+        zip.finish()?;
+        let (songs, failed) = read_all(&[dir.to_path_buf()]);
+        assert_eq!((songs.len(), failed), (0, vec!["a.json (too big for a song file)".into(), "b.vpc (too big for a song file)".into()]));
         Ok(())
     }
 

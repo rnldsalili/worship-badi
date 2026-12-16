@@ -3,7 +3,7 @@ use crate::bible::{Book, ParsedBible, Verse};
 use crate::listener::{Bibles, MAX_RUN_VERSES, Place};
 pub use crate::media::MediaKind;
 use crate::theme::{Background, Theme, VAlign};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -457,6 +457,12 @@ const THEME_SETTINGS: [&str; 2] = ["song_theme", "bible_theme"];
 /// (SQLite alone would give the highest again once it is free). Two reads at the end of an index.
 const NEXT_SONG_ID: &str =
     "1 + MAX(IFNULL((SELECT MAX(id) FROM songs), 0), IFNULL((SELECT MAX(song_id) FROM deleted_songs), 0))";
+
+/// The highest id a deleted theme had: service items, looks and the logo may still name it, so no new theme takes it.
+const LAST_THEME: &str = "last_theme";
+/// The ids removed Bibles had, by name (JSON): the passages of services still name them, so no other Bible takes one,
+/// and the same Bible imported again gets its own back.
+const REMOVED_BIBLES: &str = "removed_bibles";
 
 /// The columns `song_row` reads, qualified so they work in joins.
 const SONG_COLUMNS: &str = "songs.id, songs.title, songs.author, songs.lyrics, songs.arrangement, songs.copyright,
@@ -1213,20 +1219,31 @@ impl Db {
             unindex_bible(&tx, old)?;
             tx.execute("DELETE FROM bibles WHERE id = ?1", [old])?;
         }
-        tx.execute("INSERT INTO bibles (name, copyright) VALUES (?1, ?2)", [&bible.name, &bible.copyright])?;
+        // A replaced Bible keeps its id, and one removed before gets its own back: the passages in services name it by that.
+        tx.execute(
+            "WITH removed AS (SELECT r.key AS name, r.value AS id FROM settings, json_each(settings.value) AS r
+                 WHERE settings.key = ?4 AND json_valid(settings.value))
+             INSERT INTO bibles (id, name, copyright) VALUES (COALESCE(?1, (SELECT id FROM removed WHERE name = ?2),
+                 1 + MAX(IFNULL((SELECT MAX(id) FROM bibles), 0), IFNULL((SELECT MAX(id) FROM removed), 0))), ?2, ?3)",
+            params![old, bible.name, bible.copyright, REMOVED_BIBLES],
+        )?;
         let id = tx.last_insert_rowid();
         {
             let mut stmt = tx.prepare("INSERT INTO books (bible_id, number, name) VALUES (?1, ?2, ?3)")?;
             for b in &bible.books {
                 stmt.execute(params![id, b.number, b.name])?;
             }
-            let mut stmt = tx.prepare(
-                // A verse in two parts ("6a", "6b") is one verse: the parts join.
-                "INSERT INTO verses (bible_id, book, chapter, verse, text, last) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-                 ON CONFLICT DO UPDATE SET text = text || ' ' || excluded.text, last = max(last, excluded.last)",
-            )?;
+            let mut stmt = tx
+                .prepare("INSERT INTO verses (bible_id, book, chapter, verse, text, last) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
             for v in &bible.verses {
-                stmt.execute(params![id, v.book, v.chapter, v.verse, v.text, v.last])?;
+                stmt.execute(params![id, v.book, v.chapter, v.verse, v.text, v.last]).map_err(|e| {
+                    if e.sqlite_error_code() != Some(rusqlite::ErrorCode::ConstraintViolation) {
+                        return e.into();
+                    }
+                    let book = bible.books.iter().find(|b| b.number == v.book).map_or("", |b| &b.name);
+                    let verse = format!("{book} {}:{}", v.chapter, v.verse);
+                    anyhow!(t!("This Bible file has %{verse} twice, so it wasn't imported.", verse = verse).into_owned())
+                })?;
             }
         }
         // In rowid order, which FTS5 writes fastest (the primary key's order: no sort).
@@ -1256,6 +1273,11 @@ impl Db {
     pub fn delete_bible(&self, id: i64) -> Result<()> {
         let tx = write_tx(&self.conn)?;
         unindex_bible(&tx, id)?;
+        tx.execute(
+            "INSERT INTO settings (key, value) SELECT ?1, json_object(name, id) FROM bibles WHERE id = ?2
+             ON CONFLICT (key) DO UPDATE SET value = json_patch(value, excluded.value)",
+            params![REMOVED_BIBLES, id],
+        )?;
         tx.execute("DELETE FROM bibles WHERE id = ?1", [id])?;
         tx.commit()?;
         Ok(())
@@ -1686,7 +1708,11 @@ impl Db {
         let background = map_media(&theme.background, |p| media_relative(p, &self.media));
         let data = serde_json::to_string(&Theme { background, ..theme.clone() })?;
         if theme.id == 0 {
-            self.conn.execute("INSERT INTO themes (name, data) VALUES (?1, ?2)", params![name, data])?;
+            self.conn.execute(
+                "INSERT INTO themes (id, name, data) VALUES (1 + MAX(IFNULL((SELECT MAX(id) FROM themes), 0),
+                 IFNULL((SELECT CAST(value AS INTEGER) FROM settings WHERE key = ?3), 0)), ?1, ?2)",
+                params![name, data, LAST_THEME],
+            )?;
             return Ok(self.conn.last_insert_rowid());
         }
         let n = self
@@ -1711,6 +1737,11 @@ impl Db {
         tx.execute(
             "UPDATE deleted_songs SET data = json_set(data, '$.theme_id', NULL) WHERE data ->> 'theme_id' = ?1",
             [id],
+        )?;
+        tx.execute(
+            "INSERT INTO settings (key, value) SELECT ?1, id FROM themes WHERE id = ?2
+             ON CONFLICT (key) DO UPDATE SET value = MAX(CAST(value AS INTEGER), CAST(excluded.value AS INTEGER))",
+            params![LAST_THEME, id],
         )?;
         tx.execute("DELETE FROM themes WHERE id = ?1", [id])?;
         for key in THEME_SETTINGS {
@@ -1950,7 +1981,8 @@ mod tests {
         let asv = db.import_bible(&bible("ASV", 2, 3, "asv"))?;
         assert_eq!(db.bibles()?, vec![(asv, "ASV".into()), (kjv, "KJV".into())]);
 
-        let kjv = db.import_bible(&bible("KJV", 3, 4, "new"))?;
+        // The same id, so the passages of a service stay, though another Bible was added since.
+        assert_eq!(db.import_bible(&bible("KJV", 3, 4, "new"))?, kjv);
         assert_eq!(db.bibles()?.len(), 2);
         let n: i64 = db.conn.query_row("SELECT COUNT(*) FROM verses", [], |r| r.get(0))?;
         assert_eq!(n, 2 * 3 * 4 + 2 * 2 * 3);
@@ -2129,6 +2161,30 @@ mod tests {
         Ok(())
     }
 
+    /// Service items, looks and the logo keep a deleted theme's id, and passages a removed Bible's: nothing new takes
+    /// one, and the same Bible imported again gets its own back.
+    #[test]
+    fn deleted_themes_and_removed_bibles_keep_their_ids() -> Result<()> {
+        let dir = crate::package::TempDir::new("db-test-theme-ids")?;
+        let db = Db::open(&dir.join("library.db"))?;
+        let theme = |db: &Db, name: &str| db.save_theme(&Theme { id: 0, name: name.into(), ..Theme::default() });
+        let [a, b] = [theme(&db, "A")?, theme(&db, "B")?];
+        db.delete_theme(b)?;
+        db.delete_theme(a)?;
+        let names = ["It's \"A\"", "B", "C.d"];
+        let [first, second] = [names[0], names[1]].map(|name| db.import_bible(&bible(name, 1, 1, "x")).unwrap());
+        db.delete_bible(second)?;
+        db.delete_bible(first)?;
+        drop(db);
+        let db = Db::open(&dir.join("library.db"))?;
+        assert!(theme(&db, "C")? > b);
+        let third = db.import_bible(&bible(names[2], 1, 1, "x"))?;
+        assert!(third > second);
+        assert_eq!(db.import_bible(&bible(names[0], 1, 1, "x"))?, first);
+        assert_eq!(db.import_bible(&bible(names[1], 1, 1, "x"))?, second);
+        Ok(())
+    }
+
     /// Songs deleted before this version left no trace but the rows that name them: the migration reads the ids there.
     #[test]
     fn songs_deleted_before_the_migration_keep_their_ids() -> Result<()> {
@@ -2240,10 +2296,9 @@ mod tests {
         // Pressed twice, or an id that never was: refused, and nothing is left half done.
         assert!(db.restore_song(grace.id).is_err() && db.restore_song(999).is_err());
 
-        // Its theme is deleted meanwhile, and another takes the theme's id.
+        // Its theme is deleted meanwhile.
         db.delete_song(grace.id)?;
         db.delete_theme(theme)?;
-        assert_eq!(db.save_theme(&Theme { id: 0, name: "Other".into(), ..Theme::default() })?, theme);
         db.restore_song(grace.id)?;
         assert_eq!(db.song(grace.id)?, Some(Song { theme_id: None, ..grace.clone() }));
         // Deleting a song that is gone is nothing, not an error.

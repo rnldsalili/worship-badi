@@ -35,7 +35,7 @@ Two languages on one slide: a song's translation under its lyrics, a passage's s
 - The Bible tab's second-translation picker (beside the translation menu, shown with two or more translations) lists None and the other installed translations; the choice is the `second_bible` setting. `second_for` ignores it when it is the passage's own translation or no longer installed.
 - Changing it rebuilds the loaded passage with the new second translation (the output changes at the next slide) and, when that passage is a service item, saves it as the item's own. Passages added or looked up afterwards take it.
 - `Item::Passage.second_bible_id` (serde default, not written when None, so items without one keep their old JSON byte for byte). A service passage loads in its own two translations (`load_passage`); stepping chapters keeps them. One no longer installed shows the primary only, and *Check service…* reports it.
-- `chapter_slides`: verses pair by verse number; each verse is its own line with the second's under it; merged ranges fill `MAX_SLIDE_CHARS` counting both texts; a long pair splits both halves into as many slides. Caption and subtitle: `KJV / ADB` (`versions`). A `shortcut:` marks verse-number pairing (no versification mapping).
+- `chapter_slides`: verses pair by verse number, joined ones by any number they share (a verse the second translation joins is under each of its verses, once per slide); each verse is its own line with the second's under it; merged ranges fill `MAX_SLIDE_CHARS` counting both texts; a long pair splits both halves into as many slides. Caption and subtitle: `KJV / ADB` (`versions`). A `shortcut:` marks verse-number pairing (no versification mapping).
 
 ## Round trips
 
