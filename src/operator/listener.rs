@@ -336,6 +336,11 @@ impl Operator {
         self.cue_passage(reference, window, cx);
     }
 
+    /// Every heard verse is read again when it next shows: its Bible may have been replaced.
+    pub(super) fn forget_heard_texts(&mut self) {
+        self.listener.queue.entries.iter_mut().for_each(|e| e.text = None);
+    }
+
     /// The verse text of queue entry `ix` in the Bible tab's translation, read once per translation.
     fn heard_text(&mut self, ix: usize) -> SharedString {
         let Some((bible, version)) = self.bibles.get(self.bible_ix).cloned() else {

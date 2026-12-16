@@ -2,7 +2,7 @@
 use crate::bible::{Book, ParsedBible, Verse};
 pub use crate::media::MediaKind;
 use crate::theme::{Background, Theme, VAlign};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -1212,20 +1212,25 @@ impl Db {
             unindex_bible(&tx, old)?;
             tx.execute("DELETE FROM bibles WHERE id = ?1", [old])?;
         }
-        tx.execute("INSERT INTO bibles (name, copyright) VALUES (?1, ?2)", [&bible.name, &bible.copyright])?;
+        // A replaced Bible keeps its id: the passages in services name it by that.
+        tx.execute("INSERT INTO bibles (id, name, copyright) VALUES (?1, ?2, ?3)", params![old, bible.name, bible.copyright])?;
         let id = tx.last_insert_rowid();
         {
             let mut stmt = tx.prepare("INSERT INTO books (bible_id, number, name) VALUES (?1, ?2, ?3)")?;
             for b in &bible.books {
                 stmt.execute(params![id, b.number, b.name])?;
             }
-            let mut stmt = tx.prepare(
-                // A verse in two parts ("6a", "6b") is one verse: the parts join.
-                "INSERT INTO verses (bible_id, book, chapter, verse, text, last) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-                 ON CONFLICT DO UPDATE SET text = text || ' ' || excluded.text, last = max(last, excluded.last)",
-            )?;
+            let mut stmt = tx
+                .prepare("INSERT INTO verses (bible_id, book, chapter, verse, text, last) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
             for v in &bible.verses {
-                stmt.execute(params![id, v.book, v.chapter, v.verse, v.text, v.last])?;
+                stmt.execute(params![id, v.book, v.chapter, v.verse, v.text, v.last]).map_err(|e| {
+                    if e.sqlite_error_code() != Some(rusqlite::ErrorCode::ConstraintViolation) {
+                        return e.into();
+                    }
+                    let book = bible.books.iter().find(|b| b.number == v.book).map_or("", |b| &b.name);
+                    let verse = format!("{book} {}:{}", v.chapter, v.verse);
+                    anyhow!(t!("This Bible file has %{verse} twice, so it wasn't imported.", verse = verse).into_owned())
+                })?;
             }
         }
         // In rowid order, which FTS5 writes fastest (the primary key's order: no sort).
@@ -1909,7 +1914,8 @@ mod tests {
         let asv = db.import_bible(&bible("ASV", 2, 3, "asv"))?;
         assert_eq!(db.bibles()?, vec![(asv, "ASV".into()), (kjv, "KJV".into())]);
 
-        let kjv = db.import_bible(&bible("KJV", 3, 4, "new"))?;
+        // The same id, so the passages of a service stay, though another Bible was added since.
+        assert_eq!(db.import_bible(&bible("KJV", 3, 4, "new"))?, kjv);
         assert_eq!(db.bibles()?.len(), 2);
         let n: i64 = db.conn.query_row("SELECT COUNT(*) FROM verses", [], |r| r.get(0))?;
         assert_eq!(n, 2 * 3 * 4 + 2 * 2 * 3);
