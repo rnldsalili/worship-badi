@@ -154,6 +154,8 @@ body {
 .verse { margin: 0 0 .6em; padding-left: .3em; border-left: .12em solid transparent; overflow-wrap: break-word; word-wrap: break-word; }
 .verse.on { border-left-color: #fff; color: #fff; }
 .verse .label { font-size: .7em; font-weight: 700; }
+.verse .chart { text-align: left; line-height: inherit; }
+.verse .cline.chords .chord { margin: 0 .66em 0 0; }
 #edge { -webkit-flex: none; flex: none; height: .2rem; }
 .timer #timer {
   display: -webkit-box; display: -webkit-flex; display: flex;

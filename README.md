@@ -890,7 +890,7 @@ When you clear the text or go black, the band still sees the words, marked *CLEA
 
 #### Layouts
 
-*Stage → Layout*. The choice is remembered. Only *Chords* shows chords.
+*Stage → Layout*. The choice is remembered. Only *Chords* and *Whole song, chords* show chords.
 
 | Layout | Shows |
 | --- | --- |
@@ -900,6 +900,7 @@ When you clear the text or go black, the band still sees the words, marked *CLEA
 | *Timer* | A huge clock and the timers, for the pulpit. |
 | *Chords* | The slide now and the next one, with each chord in blue above the syllable it is played on. Slides without chords look as in *Lyrics*. |
 | *Whole song* | Every slide of the song in the order it is played, the one on screen bright. It moves along by itself, and stays on the song on screen while you load the next one. Countdowns, pictures and videos look as in *Lyrics*. |
+| *Whole song, chords* | The same for the band: every slide with its chords as in *Chords*, and the lines of only chords too. Slides without chords look as in *Whole song*. If a slide is too tall with its chords, the stage display sets the whole song smaller to show all of it; on a tablet, scroll or pick a smaller *Text size*. |
 
 An item can have a layout of its own, such as *Timer* for the sermon: right-click it in the service →
 *Stage layout*. The stage has it while that item is on screen, then goes back to the one chosen in the
@@ -909,12 +910,12 @@ menu. A tablet that chose its own layout ([This screen](#wireless-stage-display)
 
 For songs and passages in two languages, *Stage → Language* picks what the stage shows: *Both*,
 *First only* or *Second only*. The audience still sees both. A slide without the language you
-picked shows what it has, and *Chords* always shows the original words.
+picked shows what it has, and in the layouts with chords a slide that has them is always in the original words.
 
 #### Transpose for the band
 
 *Stage → Transpose for the band*: *Down a semitone*, *Up a semitone* and *Reset* move the chords
-on the stage only, for a capo or a singer's key. The header shows, for example, *Transpose +2*.
+on the stage only (*Chords* and *Whole song, chords*), for a capo or a singer's key. The header shows, for example, *Transpose +2*.
 The song itself doesn't change, and the transpose starts at none at each launch.
 
 #### Timers
@@ -956,7 +957,7 @@ to install. It shows the same layout, slides, timers and message as the stage di
   *Language*, and *My chords*: steps up or down for that player alone, on top of *Transpose for the
   band*. Steps down also read as a capo: *−2 · Capo 2* means put the capo on fret 2 and play the
   chords shown. On a TV, use the remote's arrows, OK and Back.
-- In *Whole song* a player can scroll ahead; the next slide brings the page back. *This screen*
+- In *Whole song*, with or without chords, a player can scroll ahead; the next slide brings the page back. *This screen*
   then also has a *Text size*.
 - If the computer goes to sleep or the app quits, the screen shows *Reconnecting…* and catches up
   by itself when the app is back.

@@ -3232,6 +3232,52 @@ def s_stage_whole_song(t: Run) -> None:
     until(t, stream, 'stage', lambda s: s['badge'] == 'cleared' and s['at'] is not None and 'Ever Holy holy' in json.dumps(s['now_slide']))
 
 
+def s_stage_whole_song_chords(t: Run) -> None:
+    """*Whole song, chords* (docs/features/stage.md), on the stage display and as a stage screen's page gets it: every slide
+    of the song on screen with its chords, chord-only lines too, moved by the band's transpose; a chord corrected follows,
+    the next item loaded changes nothing, and what has no chords shows its words."""
+    t.start('songs,service,remote')
+    song = {'id': 1, 'title': 'Chart', 'key': 'G',
+            'lyrics': '[Verse 1]\n[G] [C]\n[G]Holy [C]holy\n\n[Chorus]\nLord of [D]all\n\n[Verse 2]\nNo chords here'}
+    import_service(t, 'Band', [{'kind': 'song', 'song_id': 1, 'title': 'Chart'}, custom('Notices', '[G]One [C]two')], songs=[song])
+    address, kept = remote_address(t), []
+    stream = stage_events(address, kept)
+    t.do('stage', wait={'stage_open': True})
+    t.do('stage_menu/layout/song', 'item/1', 'next', text='Holy holy', wait={'stage_song': 'Holy holy'})
+    words = lambda *parts: {'words': [[list(part)] for part in parts]}
+    whole = until(t, stream, 'song')
+    t.check(whole['slides'][0][:3] == ['Verse 1', [['Holy holy', False]], [{'chords': ['G', 'C']}, words(('G', 'Holy'), ('C', 'holy'))]],
+            f'a device may choose the chords by itself: {whole["slides"][0]}')
+    t.check(whole['slides'][1][2] == [words(('', 'Lord'), ('', 'of'), ('D', 'all'))], f'{whole["slides"][1]}')
+    t.check(whole['slides'][2] == ['Verse 2', [['No chords here', False]]], f'{whole["slides"][2]}')
+    t.do('stage_menu/layout/song_chords', wait={'stage_song': '[G] [C]\n[G]Holy [C]holy'})
+    until(t, stream, 'stage', lambda s: s['layout'] == 'song_chords' and s['at'] == [whole['token'], 0])
+    t.check(query(t.app.dir / 'library.db', "select value from settings where key = 'stage_layout'") == 'song_chords', 'not saved')
+    # A semitone up from G is Ab: flats, as Chords spells them.
+    t.do('stage_menu/transpose/1', text='Holy holy', wait={'stage_song': '[Ab] [Db]\n[Ab]Holy [Db]holy'})
+    moved = until(t, stream, 'song')
+    t.check(moved['slides'][0][2][0] == {'chords': ['Ab', 'Db']} and moved['slides'][1][2][0]['words'][2] == [['Eb', 'all']], f'{moved["slides"]}')
+    t.check(moved['token'] != whole['token'], 'the page would keep the old chords')
+    until(t, stream, 'stage', lambda s: s['at'] == [moved['token'], 0] and s['transpose'] == 1)
+    # The next item is loaded, not shown. Nothing to send by itself, so the language is, which leaves the chords alone.
+    t.do('item/2', 'stage_menu/language/second', item=2, live_item=1)
+    loaded = until(t, stream, 'stage', lambda s: s['language'] == 'second')
+    t.check(loaded['at'] == [moved['token'], 0], f'loading the next item changed the song: {loaded["at"]}')
+    t.do('stage_menu/transpose/0', live_item=1, wait={'stage_song': '[G] [C]\n[G]Holy [C]holy'})
+    t.do('item/1', 'last', text='No chords here', wait={'stage_song': 'No chords here'})
+    # A chord added while the words stay as they are: the stage's alone.
+    t.do('edit/1', 'key/down', 'key/down', 'key/end', 'type/[D]', 'key/secondary-s', editor=None)
+    edited = until(t, stream, 'song', lambda s: s['slides'][0][2][1] == {'words': [[['G', 'Holy']], [['C', 'holy'], ['D', '']]]})
+    until(t, stream, 'stage', lambda s: s['at'] == [edited['token'], 2])
+    # Brackets in an announcement are its words.
+    t.do('item/2', 'next', text='[G]One [C]two', wait={'stage_song': '[G]One [C]two'})
+    notices = until(t, stream, 'song')
+    t.check(notices['slides'] == [['', [['[G]One [C]two', False]]]], f'{notices["slides"]}')
+    # Quick text is no slide of it: as Lyrics.
+    t.do('key/secondary-t', 'type/Welcome', 'key/enter', text='Welcome', wait={'stage_song': None})
+    until(t, stream, 'stage', lambda s: s['at'] is None and s['layout'] == 'song_chords')
+
+
 def s_stage_item_choices(t: Run) -> None:
     """A service item's own note for the band and stage layout (docs/features/stage.md): the stage has them while it is on
     screen, also while the operator has something else ready or another service open. No phone, stream or page of words

@@ -58,7 +58,7 @@ Two separate states (`service_sel`, `service_resume` in [operator/mod.rs](../../
 
 - Every add goes after the selected item, else at the end (`add_item`), and makes a service first if there is none. Songs and passages go through `add_to_service`, whose notification says where (`added_message`: after "X", at the end, at the top), because the selection is invisible from Songs and Bible.
 - *Add to service* in the menu of a song row, a verse search result (that verse) or a chapter cell (the whole chapter) adds it in the Bible tab's translation without loading anything.
-- *Add to service* (labelled button in the slide header) adds the loaded song or passage, which becomes the loaded item and resume point unless another service still holds it. Hidden for an item of the open service until it is removed. Added again (so, or by its editor) it keeps its choices, notes and length (`as_taken_out`).
+- *Add to service* (labelled button in the slide header) adds the loaded song or passage, which becomes the loaded item and resume point unless another service still holds it. Hidden for an item of the open service until it is removed. So, or by its editor, it keeps its choices, notes and length (`as_taken_out`).
 - *+* offers *Song…* and *Bible passage…* (switch tab and focus its search via `set_tab`), then *Custom slide…* and *Countdown…* (the item editor), then *Header…* (named in a dialog, added on OK). "…" = needs more input first.
 
 ## Naming and the services menu
