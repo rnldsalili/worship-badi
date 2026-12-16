@@ -68,3 +68,11 @@ _version: 2
   pt-BR: "Sua biblioteca está em %{folder}. O erro foi: %{error}"
   ko: "라이브러리 위치: %{folder}. 오류: %{error}"
   id: "Pustaka Anda ada di %{folder}. Galatnya: %{error}"
+
+"Backups of your library are in %{folder}.":
+  en: "Backups of your library are in %{folder}."
+  fil: "Nasa %{folder} ang mga backup ng iyong library."
+  es: "Las copias de seguridad de tu biblioteca están en %{folder}."
+  pt-BR: "Os backups da sua biblioteca estão em %{folder}."
+  ko: "라이브러리 백업은 %{folder}에 있습니다."
+  id: "Cadangan pustaka Anda ada di %{folder}."

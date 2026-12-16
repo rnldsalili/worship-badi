@@ -444,8 +444,7 @@ impl Operator {
     /// The loaded passage as the Bible tab's bar names it: its verses ("John 3:16–17", grown by + verse), else the
     /// chapter.
     fn passage_label(&self, ch: &super::scripture::Chapter) -> String {
-        let verse = |ix: usize| ch.verses.get(ix).map(|v| v.verse);
-        match ch.merged.as_ref().and_then(|m| Some((verse(m.start)?, verse(m.end.checked_sub(1)?)?))) {
+        match ch.shown() {
             Some((start, end)) => {
                 let r = crate::bible::Reference { book: ch.book, chapter: ch.chapter, verse_start: Some(start), verse_end: Some(end) };
                 crate::bible::reference_label(&ch.book_name, &r)

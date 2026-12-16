@@ -835,6 +835,21 @@ def seed_video(app: App, seconds: float = 5) -> None:
     db.close()
 
 
+def seed_old_library(app: App) -> None:
+    """The library as the version before left it: what migration 3 adds taken out again (MIGRATE_V3 in src/db.rs),
+    with a song and a file in the media folder."""
+    db = sqlite3.connect(app.library)
+    with db:
+        for table, column in (('songs', 'changed'), ('songs', 'track_id'), ('bibles', 'copyright'), ('verses', 'last'),
+                              ('media', 'volume'), ('media', 'start_ms'), ('media', 'end_ms')):
+            db.execute(f'ALTER TABLE {table} DROP COLUMN {column}')
+        db.execute('DROP TABLE deleted_songs')
+        db.execute("INSERT INTO songs (title, lyrics) VALUES ('Old Hymn', 'Grace upon grace')")
+        db.execute('PRAGMA user_version = 2')
+    db.close()
+    seed_overlay(app)
+
+
 # name -> (settings written before the launch, or a function run then; what to do once the app is ready)
 SEEDS: dict = {
     'window': ({'outputs': WINDOW_OUTPUT}, None),
@@ -858,12 +873,22 @@ SEEDS: dict = {
     # Not in `all`: it makes the app listen on the network.
     'remote': ({'remote': 'on', 'remote_pin': '123456'}, None),
     'grid': ({'slide_view': 'thumbnails'}, None),
+    'old_library': (seed_old_library, None),
 }
 SEED_SETS = {'all': ['window', 'logo', 'overlay', 'songs', 'bible', 'service']}
 
 
 
 # ---- the scripted suite --------------------------------------------------------------------------
+
+
+def query(file: Path, sql: str):
+    """The first value of `sql` on a library file."""
+    db = sqlite3.connect(file)
+    try:
+        return (db.execute(sql).fetchone() or [None])[0]
+    finally:
+        db.close()
 
 
 class Failed(Exception):
@@ -901,6 +926,14 @@ class Run:
         if not ok:
             raise Failed(problem)
 
+    def eventually(self, ok, problem: str, timeout: float = 10) -> None:
+        """Waits for something the state doesn't show (a file, a row in the library)."""
+        deadline = time.monotonic() + timeout
+        while not ok():
+            if time.monotonic() > deadline:
+                raise Failed(f'after {timeout:g} s {problem}')
+            time.sleep(0.02)
+
     def finish(self) -> list[str]:
         """Stops the app; what was wrong with how it ended."""
         if not self.app:
@@ -923,6 +956,8 @@ class Run:
 VERSE = ['Amazing grace how sweet the sound\nThat saved a wretch like me',
          'Twas grace that taught my heart to fear\nAnd grace my fears relieved',
          'Through many dangers toils and snares\nI have already come']
+# Tab presses from the song editor's title to its lyrics box.
+LYRICS_TABS = 4
 DOXOLOGY = 'Praise God from whom all blessings flow\nPraise Him all creatures here below'
 
 
@@ -1279,6 +1314,42 @@ def s_small_text(t: Run) -> None:
     t.do('bible/jn 3:16', slides=2, small_slides=0)
 
 
+def s_bible_zip(t: Run) -> None:
+    """A Bible zip as eBible.org makes them (USFX) imports with its name and licence line, and a verse joined with the
+    one before is found by its own number, also at the end of a chapter."""
+    app = t.start('bible')
+    text = ('<?xml version="1.0" encoding="utf-8"?><usfx><languageCode>xxx</languageCode><book id="JHN"><h>Juan</h><c id="3"/>'
+            '<s style="s1">A heading</s><p><v id="16"/>First words<f caller="+"><ft>a note</ft></f>.<ve/>'
+            '<v id="17-18"/>Joined words.<ve/><v id="19"/>Next words.<ve/><v id="20-21"/>Last words.<ve/></p></book></usfx>')
+    details = ('<?xml version="1.0"?><DBLMetadata><identification><name>Test Bible</name></identification><copyright><statement><p>'
+               'Copyright © 2026 Nobody</p></statement></copyright><x>http://creativecommons.org/licenses/by/4.0/</x></DBLMetadata>')
+    path = app.dir / 'seed' / 'test_usfx.zip'
+    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
+        z.writestr('test_usfx.xml', text)
+        z.writestr('testmetadata.xml', details)
+    t.do(f'import/{path}', wait={'bibles': 2}, bible='Test Bible', bible_copyright='Copyright © 2026 Nobody, CC BY 4.0')
+    t.do('bible/jn 3:18', item_title='Juan 3', slides=4, cue_ix=1)
+    t.do('next', live_ix=1, text='Joined words.', caption='Juan 3:17–18 (Test Bible)')
+    t.do('bible/jn 3:21', 'next', live_ix=3, text='Last words.', caption='Juan 3:20–21 (Test Bible)')
+
+
+def s_song_files(t: Run) -> None:
+    """A folder of other apps' song files imports every song it can read: a VideoPsalm songbook (bare keys, raw line
+    breaks) brings its sections, chords and order, and an OnSong file its own section labels."""
+    app = t.start('songs')
+    folder = app.dir / 'seed' / 'files'
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / 'Book.json').write_text(
+        '{Songs:[{ID:1,Author:"Ana Cruz",Sequence:"V1 C1 V2 C1",Verses:[{Text:"First [G]verse"},{ID:2,\nText:"The chorus,\nits second line"},'
+        '{ID:3,Text:"Second verse"}],\nText:"Songbook Song"},{Verses:[{Text:"Only verse"}],Text:"Other Song"}],Text:"Book"}', encoding='utf-8')
+    (folder / 'Chart.onsong').write_text('OnSong Song\nAna Cruz\nKey: G\n\nRefrein:\n[G]Sung words\n', encoding='utf-8')
+    t.do(f'import/{folder}', wait={'songs': 6})
+    t.do('song/OnSong Song', 'next', slides=1, live_ix=0, text='Sung words')
+    t.do('song/Songbook Song', 'next', slides=4, live_ix=0, text='First verse')
+    t.do('next', text='The chorus,\nits second line')
+    t.do('last', live_ix=3, text='The chorus,\nits second line')
+
+
 def s_bilingual_song(t: Run) -> None:
     """A song with a translation shows its second-language lines under the first."""
     t.start('service')
@@ -1385,6 +1456,118 @@ def s_search_enter(t: Run) -> None:
     t.do('key/enter', item_title='Lantern Road', cue_ix=0, live_ix=None, songs=1)
     t.do('key/secondary-f', 'key/secondary-a', 'type/doxo', songs=1, item_title='Lantern Road')
     t.do('key/down', item_title='Doxology', songs=1)
+    # Enter cues what was typed, not the song loaded before; with no match it leaves everything as it is.
+    t.do('slow_search/0', 'key/secondary-f', 'key/secondary-a', 'type/amaz', 'key/enter', item_title='Amazing Grace', cue_ix=0)
+    t.do('key/right', live_ix=0, cue_ix=None)
+    t.do('key/secondary-f', 'key/secondary-a', 'type/zzzz', 'key/enter', item_title='Amazing Grace', live_ix=0, cue_ix=None)
+    # Down takes the first result, then the next one, which Enter keeps; so does Enter in a box not typed in since.
+    t.do('key/secondary-a', 'type/the', 'key/down', 'key/down', songs=2, item_title='Lantern Road')
+    t.do('key/enter', item_title='Lantern Road', cue_ix=0)
+    t.do('song/Doxology', 'key/secondary-f', 'key/enter', item_title='Doxology', cue_ix=0)
+    # An emptied box is no search: the loaded song again, not the first of the whole list.
+    t.do('key/secondary-f', 'key/secondary-a', 'key/backspace', 'key/enter', songs=3, item_title='Doxology', cue_ix=0)
+
+
+def s_find_focus(t: Run) -> None:
+    """⌘F opens a search on every tab: on Service and Listen, which have no box, the ⌘K palette, so the letters typed
+    after it never drive the projector (`l` is the logo, `c` the chorus, `.` Black)."""
+    t.start('songs,logo')
+    tabs = ['key/secondary-3'] + (['action/operator::ShowListener'] if sys.platform == 'darwin' else [])
+    for tab in tabs:
+        t.do('song/Lantern Road', 'next', live_ix=0)
+        t.do(tab, 'key/secondary-f', 'type/cl.', live_ix=0, logo=False, black=False)
+        # ⌘F again keeps the search open.
+        t.do('key/secondary-a', 'key/secondary-f', 'type/doxo', 'key/enter', item_title='Doxology', cue_ix=0, logo=False)
+    # ⌘3 leaves the keys to the slides.
+    t.do('key/secondary-3', 'type/l', logo=True)
+
+
+def s_search_boxes(t: Run) -> None:
+    """⌘1, ⌘2 and ⌘F select the text a search box holds, so typing replaces it; Esc there gives the keys back to the
+    slides and only the next Esc clears."""
+    t.start('songs,bible')
+    t.do('key/secondary-2', 'type/ps 23:1', 'key/enter', item_title='Psalms 23', cue_ix=0)
+    t.do('key/secondary-2', 'type/jn 3:16', 'key/enter', item_title='John 3', cue_ix=0)
+    t.do('key/right', cleared=False, live_ix=0)
+    t.do('key/secondary-1', 'type/lant', 'key/secondary-f', 'type/amaz', 'key/enter', item_title='Amazing Grace', songs=1)
+    t.do('key/right', live_ix=0)
+    for tab in ('key/secondary-1', 'key/secondary-2'):
+        t.do(tab, 'key/escape', cleared=False, live_ix=0)
+        t.do('key/escape', cleared=True, text='')
+        t.do('key/escape', cleared=False, text=VERSE[0])
+    t.do('key/secondary-1', 'key/escape', 'type/2', live_ix=1)
+
+
+def s_clicker(t: Run) -> None:
+    """A clicker's Page Down and Page Up move the slides whatever has the focus: the lyrics box, a dialog, Settings,
+    an output window."""
+    t.start('songs,window')
+    t.do('output', wait={'outputs_open': 1})
+    t.do('song/Amazing Grace', 'next', live_ix=0)
+
+    def moves() -> None:
+        t.do('key/pagedown', live_ix=1, text=VERSE[1])
+        t.do('key/pageup', live_ix=0, text=VERSE[0])
+
+    t.do('key/secondary-f')
+    moves()
+    # A new song's title, then its lyrics box: what is typed there after the clicker is still the song's text.
+    t.do('key/secondary-n', 'type/New Song')
+    moves()
+    t.do(*['key/tab'] * LYRICS_TABS, 'type/one', 'key/enter', 'type/two')
+    moves()
+    t.do('type/ more', 'key/secondary-s', item_title='New Song', songs=4, slides=1)
+    t.do('key/right', text='one\ntwo more')
+    t.do('song/Amazing Grace', 'next', live_ix=0)
+    # Messages, quick text and the shortcuts sheet are dialogs; the letters stay theirs.
+    for dialog in ('key/secondary-j', 'key/secondary-t', 'key/secondary-/'):
+        t.do(dialog, 'type/l')
+        moves()
+        t.do('key/escape', cleared=False, live_ix=0, logo=False)
+    t.do('key/secondary-,', wait={'settings_open': True})
+    t.do('window/settings', key_window='settings')
+    moves()
+    t.do('window/output', key_window='output')
+    moves()
+    t.do('window/settings', 'key/secondary-w', wait={'settings_open': False})
+
+
+def s_draft_kept(t: Run) -> None:
+    """A Bible reference typed while a song has unsaved edits asks before it drops them."""
+    t.start('songs,bible')
+    t.do('song/Amazing Grace', 'next', live_ix=0)
+    t.do('key/secondary-n', 'type/Draft Song')
+    t.do('key/secondary-2', 'type/jn 3:16', 'key/enter', item_title='Amazing Grace', live_ix=0)
+    t.do('key/escape', item_title='Amazing Grace', songs=3)
+    t.do('key/secondary-s', item_title='Draft Song', songs=4)
+    # Discarded on purpose, the passage loads; with nothing unsaved it loads at once.
+    t.do('key/secondary-n', 'type/Another', 'key/secondary-2', 'type/ps 23:1', 'key/enter', item_title='Draft Song')
+    t.do('key/enter', item_title='Psalms 23', cue_ix=0, songs=4)
+    t.do('key/secondary-n', 'key/secondary-2', 'type/jn 3:16', 'key/enter', item_title='John 3', cue_ix=0)
+
+
+def s_quit_asks(t: Run) -> None:
+    """Quit asks while an output is open or a song has unsaved edits, once however often it is pressed; otherwise it
+    quits at once."""
+    app = t.start('songs,window')
+    quit = 'action/app::Quit'
+    t.do('song/Amazing Grace', 'next', 'output', wait={'outputs_open': 1})
+    t.do(quit, quit, 'key/f19', outputs_open=1, live_ix=0)
+    # One prompt: after one Esc the keys are the slides' again.
+    t.do('key/escape', cleared=False)
+    t.do('key/right', live_ix=1)
+    # From Settings too, where the prompt comes up in the operator window.
+    t.do('key/secondary-,', wait={'settings_open': True})
+    t.do('window/settings', quit, 'window/operator', 'key/f19', 'key/escape', outputs_open=1, cleared=False)
+    t.do('output', wait={'outputs_open': 0})
+    t.do('key/secondary-n', 'type/Draft', quit, 'key/f19', 'key/escape', 'key/secondary-s', songs=4, item_title='Draft')
+    t.step = quit
+    with open(app.dir / 'commands.txt', 'a', encoding='utf-8', newline='\n') as commands:
+        commands.write(quit + '\n')
+    deadline = time.monotonic() + 10
+    while app.exit_code() is None and time.monotonic() < deadline:
+        time.sleep(0.02)
+    t.check(app.exit_code() == 0, f'with nothing open or unsaved, Quit left the app at {app.exit_code()}')
 
 
 def s_palette_enter(t: Run) -> None:
@@ -1522,6 +1705,65 @@ def s_restart(t: Run) -> None:
     t.expect(service_items=4, songs=2, outputs=1, live_ix=None, text='', seq=0)
     t.do('item/2', item_title='Bilingual Hymn', item=2)
     t.do('output', wait={'outputs_open': 1})
+
+
+def s_update_copy(t: Run) -> None:
+    """An older library is copied to backups/ before its update, once; that copy restores and keeps the media folder."""
+    app = t.start('old_library')
+    version = lambda file: query(file, 'PRAGMA user_version')
+    t.expect(songs=1)
+    copies = list((app.dir / 'backups').iterdir())
+    t.check(len(copies) == 1 and copies[0].name.startswith('Worship Badi before update ') and copies[0].suffix == '.zip',
+            f'backups/ holds {[c.name for c in copies]}')
+    t.check(version(app.library) > 2, f'the library is still at version {version(app.library)}')
+    # As *Restore…* leaves it for the next start (src/backup.rs): the copy unpacked beside the library.
+    t.step = 'restore the copy'
+    app.stop()
+    with zipfile.ZipFile(copies[0]) as z:
+        z.extractall(app.dir / 'unpacked')
+    os.rename(app.dir / 'unpacked' / 'Worship Badi backup', app.dir / 'restore-staged')
+    t.check(version(app.dir / 'restore-staged' / 'library.db') == 2, 'the copy is not the library before its update')
+    app.launch()
+    t.expect(songs=1)
+    t.check((app.dir / 'media' / 'QA Overlay.png').is_file(), 'the restore took the media folder away')
+    # The restored library was an old one too.
+    kept = len(list((app.dir / 'backups').iterdir()))
+    t.step = 'start again'
+    app.stop()
+    app.launch()
+    t.check(len(list((app.dir / 'backups').iterdir())) == kept, 'a library up to date was copied again')
+
+
+def s_auto_backup(t: Run) -> None:
+    """Automatic backups are on by themselves, into backups/, the database alone; the notice about the folder comes
+    once, not while an output is open; turned off stays off, and a chosen folder is never a test's to write to."""
+    app = t.start('window,service')
+    zips = lambda: [f.name for f in (app.dir / 'backups').glob('*.zip')]
+    setting = lambda key: query(app.library, f"SELECT value FROM settings WHERE key = '{key}'")
+    t.do('output', wait={'outputs_open': 1})
+    t.check(setting('last_backup') is None and not (app.dir / 'backups').exists(), 'a backup before any check')
+    t.do('auto_backup')
+    t.eventually(lambda: setting('last_backup'), 'last_backup is not set')
+    t.check(setting('last_backup') == time.strftime('%Y-%m-%d'), f'last_backup is {setting("last_backup")!r}')
+    t.check(len(zips()) == 1 and zips()[0].startswith('Worship Badi backup '), f'backups/ holds {zips()}')
+    with zipfile.ZipFile(app.dir / 'backups' / zips()[0]) as z:
+        t.check(z.namelist() == ['Worship Badi backup/', 'Worship Badi backup/library.db'], f'the backup holds {z.namelist()}')
+    # The notice would follow within a turn of the app.
+    time.sleep(0.3)
+    t.check(setting('backup_offer') is None, 'the notice came while an output was open')
+    t.do('output', wait={'outputs_open': 0})
+    t.do('auto_backup')
+    t.eventually(lambda: setting('backup_offer') == 'shown', 'the notice never came')
+    t.check(len(zips()) == 1, f'a second backup within a day: {zips()}')
+    for key, value, allow_bad in (('auto_backup', 'off', False), ('auto_backup_dir', str(app.dir / 'chosen'), True)):
+        t.step = f'{key} = {value}'
+        app.stop()
+        shutil.rmtree(app.dir / 'backups', ignore_errors=True)
+        app.settings(**{key: value})
+        app.launch()
+        t.do('auto_backup', allow_bad=allow_bad, bad=int(allow_bad))
+        time.sleep(0.3)
+        t.check(not (app.dir / 'backups').exists() and not (app.dir / 'chosen').exists(), 'a backup was written')
 
 
 def s_bad_command(t: Run) -> None:
@@ -1958,11 +2200,11 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_look_themes, s_look_lines, s_small_text, s_bilingual_song, s_service_items, s_media_image,
-    s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_look_themes, s_look_lines, s_small_text, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_media_image,
+    s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_find_focus, s_search_boxes, s_clicker, s_draft_kept, s_quit_asks, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,
-    s_package_import, s_restart, s_bad_command, s_quit_clean,
+    s_package_import, s_restart, s_update_copy, s_auto_backup, s_bad_command, s_quit_clean,
 )}
 
 

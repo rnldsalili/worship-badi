@@ -26,18 +26,18 @@ Worship Badi is a desktop app for macOS and Windows (Linux planned) that project
 - No auto-update, by design, so nothing interrupts a live service.
 - The Sermon Listener hears spoken Bible references ("John three sixteen") and queues them, with recognition on the Mac (macOS only: Windows has no offline recognizer, so the listener and live captions are hidden there); audio and transcripts are never stored or sent.
 - A native app (Rust, GPUI), one library file, no server.
-- Free and open source under the MIT licence (confirmed 2026-12-13; the repository becomes public at launch).
+- Free and open source under the MIT licence (confirmed 2026-12-13; the repository is public).
 
 ## Operating Context
 
-A booth at the back of a church during a live service: operator Mac, projector or TV as the audience output, optionally a stage display for the band, optionally OBS capturing a lower third for a livestream, optionally a Stream Deck. Services are planned ahead (often by someone else) and arrive as a `.wbservice` package. Existing libraries come from ProPresenter, EasyWorship, OpenLP, FreeShow, SongSelect, OpenLyrics, ChordPro, PowerPoint or Word.
+A booth at the back of a church during a live service: operator computer, projector or TV as the audience output, optionally a stage display for the band, optionally OBS capturing a lower third for a livestream, optionally a Stream Deck. Services are planned ahead (often by someone else) and arrive as a `.wbservice` package. Existing libraries come from ProPresenter, EasyWorship, OpenLP, FreeShow, SongSelect, OpenLyrics, ChordPro, PowerPoint or Word.
 
 ## Capabilities and Constraints
 
 Confirmed in the repository ([README.md](README.md), [docs/features/](docs/features/)):
 
 - Songs: section markers, arrangements, chords with transpose, a translation under each line, search across title, writers, tags and lyrics, CCLI footer and usage report.
-- Bible: import Zefania, OSIS, Beblia or OpenSong XML; type a reference (`jn 3:16-18`) or search the text; a second translation under each verse.
+- Bible: import eBible.org zips (USFX), Zefania, OSIS, Beblia or OpenSong XML; type a reference (`jn 3:16-18`) or search the text; a second translation under each verse.
 - Service: a service order with songs, passages, custom slides, countdowns, headers, notes, dates, run-down timing and a readiness check.
 - Outputs: several outputs with looks (lower third, chroma key, transparent), a capture window for OBS, a stage display with five layouts and timers.
 - Live controls: logo, quick text, lock, audience messages, live captions, clear groups.
@@ -45,12 +45,10 @@ Confirmed in the repository ([README.md](README.md), [docs/features/](docs/featu
 - Print and PDF: run sheet, lyric sheets.
 - Command palette (⌘K, Ctrl+K on Windows), `worshipbadi://` URLs for Stream Deck and Shortcuts.
 - Interface in six languages: English, Filipino, Spanish, Brazilian Portuguese, Korean, Indonesian.
-- macOS 12 or later, or 64-bit Windows 10 or later (an unsigned installer, so SmartScreen warns on first run). Version 0.1.2. Not yet signed with a Developer ID, so Gatekeeper warns on first open.
+- macOS 12 or later, or 64-bit Windows 10 or later (an unsigned installer, so SmartScreen warns on first run). Version 0.1.2. Not signed with a Developer ID, so Gatekeeper warns on first open; the user decided against code signing (2026-12-16).
 - The app ships no Bible text and no songs; the user imports their own.
 
-Undecided: the site's domain; where the `.dmg` is hosted (the site links to GitHub Releases, which needs the repository public and a first release).
-
-Decided 2026-12-13 by the user: the site says the app supports Mac and Windows, with Linux coming soon. No Windows installer is published yet, and the Windows build has not been run by hand ([platform](docs/agents/platform.md)).
+Decided 2026-12-13 by the user: the site says the app supports Mac and Windows, with Linux coming soon. 0.1.2 has a Windows installer; no release has Linux packages yet.
 
 ## Brand Commitments
 
