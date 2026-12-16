@@ -2,7 +2,7 @@
 use crate::bible::{Book, ParsedBible, Verse};
 pub use crate::media::MediaKind;
 use crate::theme::{Background, Theme, VAlign};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -1126,13 +1126,17 @@ impl Db {
             for b in &bible.books {
                 stmt.execute(params![id, b.number, b.name])?;
             }
-            let mut stmt = tx.prepare(
-                // A verse in two parts ("6a", "6b") is one verse: the parts join.
-                "INSERT INTO verses (bible_id, book, chapter, verse, text, last) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-                 ON CONFLICT DO UPDATE SET text = text || ' ' || excluded.text, last = max(last, excluded.last)",
-            )?;
+            let mut stmt = tx
+                .prepare("INSERT INTO verses (bible_id, book, chapter, verse, text, last) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
             for v in &bible.verses {
-                stmt.execute(params![id, v.book, v.chapter, v.verse, v.text, v.last])?;
+                stmt.execute(params![id, v.book, v.chapter, v.verse, v.text, v.last]).map_err(|e| {
+                    if e.sqlite_error_code() != Some(rusqlite::ErrorCode::ConstraintViolation) {
+                        return e.into();
+                    }
+                    let book = bible.books.iter().find(|b| b.number == v.book).map_or("", |b| &b.name);
+                    let verse = format!("{book} {}:{}", v.chapter, v.verse);
+                    anyhow!(t!("This Bible file has %{verse} twice, so it wasn't imported.", verse = verse).into_owned())
+                })?;
             }
         }
         // In rowid order, which FTS5 writes fastest (the primary key's order: no sort).

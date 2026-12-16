@@ -1255,11 +1255,12 @@ def s_bible_passage(t: Run) -> None:
 
 def s_bible_zip(t: Run) -> None:
     """A Bible zip as eBible.org makes them (USFX) imports with its name and licence line, and a verse joined with the
-    one before is found by its own number, also at the end of a chapter."""
+    one before is found by its own number, also late in a chapter; one in a heading's paragraph is there too."""
     app = t.start('bible')
     text = ('<?xml version="1.0" encoding="utf-8"?><usfx><languageCode>xxx</languageCode><book id="JHN"><h>Juan</h><c id="3"/>'
             '<s style="s1">A heading</s><p><v id="16"/>First words<f caller="+"><ft>a note</ft></f>.<ve/>'
-            '<v id="17-18"/>Joined words.<ve/><v id="19"/>Next words.<ve/><v id="20-21"/>Last words.<ve/></p></book></usfx>')
+            '<v id="17-18"/>Joined words.<ve/><v id="19"/>Next words.<ve/><v id="20-21"/>Last words.<ve/></p>'
+            '<p sfm="qa">BETH. <v id="22"/>Words in a heading,<ve/></p><p sfm="qm">and their last line.</p></book></usfx>')
     details = ('<?xml version="1.0"?><DBLMetadata><identification><name>Test Bible</name></identification><copyright><statement><p>'
                'Copyright © 2026 Nobody</p></statement></copyright><x>http://creativecommons.org/licenses/by/4.0/</x></DBLMetadata>')
     path = app.dir / 'seed' / 'test_usfx.zip'
@@ -1267,9 +1268,12 @@ def s_bible_zip(t: Run) -> None:
         z.writestr('test_usfx.xml', text)
         z.writestr('testmetadata.xml', details)
     t.do(f'import/{path}', wait={'bibles': 2}, bible='Test Bible', bible_copyright='Copyright © 2026 Nobody, CC BY 4.0')
-    t.do('bible/jn 3:18', item_title='Juan 3', slides=4, cue_ix=1)
+    t.do('bible/jn 3:18', item_title='Juan 3', slides=5, cue_ix=1)
     t.do('next', live_ix=1, text='Joined words.', caption='Juan 3:17–18 (Test Bible)')
     t.do('bible/jn 3:21', 'next', live_ix=3, text='Last words.', caption='Juan 3:20–21 (Test Bible)')
+    t.do('bible/jn 3:22', 'next', live_ix=4, text='Words in a heading, and their last line.')
+    # The same file again replaces the Bible.
+    t.do(f'import/{path}', wait={'bible': 'Test Bible'}, bibles=2)
 
 
 def s_song_files(t: Run) -> None:

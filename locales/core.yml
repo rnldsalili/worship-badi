@@ -307,6 +307,22 @@ _version: 2
   ko: "이 성경 파일은 손상되었습니다."
   id: "File Alkitab ini rusak."
 
+"This Bible file has %{verse} twice, so it wasn't imported.":
+  en: "This Bible file has %{verse} twice, so it wasn't imported."
+  fil: "Dalawang beses lumabas ang %{verse} sa file ng Bible na ito, kaya hindi ito na-import."
+  es: "Este archivo de Biblia tiene %{verse} dos veces, así que no se importó."
+  pt-BR: "Este arquivo de Bíblia tem %{verse} duas vezes, por isso não foi importado."
+  ko: "이 성경 파일에 %{verse}이(가) 두 번 있어 가져오지 않았습니다."
+  id: "File Alkitab ini memuat %{verse} dua kali, jadi tidak diimpor."
+
+"This file has more books than a Bible.":
+  en: "This file has more books than a Bible."
+  fil: "Mas marami ang aklat sa file na ito kaysa sa isang Bible."
+  es: "Este archivo tiene más libros que una Biblia."
+  pt-BR: "Este arquivo tem mais livros do que uma Bíblia."
+  ko: "이 파일에는 성경보다 많은 책이 들어 있습니다."
+  id: "File ini memuat lebih banyak kitab daripada Alkitab."
+
 # package.rs: what a service package import did. Each piece is a whole clause or sentence.
 "1 song added":
   en: "1 song added"
