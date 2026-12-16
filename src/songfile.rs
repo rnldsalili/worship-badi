@@ -752,7 +752,7 @@ fn chordpro(text: &str) -> Song {
 /// lyrics like a text file's, whose sections may have any name ("Refrein 2:").
 fn onsong(text: &str) -> Song {
     let mut song = Song::default();
-    let (mut artist, mut at) = (String::new(), 0);
+    let (mut artist, mut at, mut by_place) = (String::new(), 0, false);
     let lines: Vec<&str> = text.trim_start().lines().map(str::trim_end).collect();
     while let Some(line) = lines.get(at).filter(|l| !l.is_empty() && heading(l).is_none()) {
         let (name, value) = line.split_once(':').unwrap_or_default();
@@ -771,10 +771,19 @@ fn onsong(text: &str) -> Song {
             "keywords" | "topic" => song.tags = value.into(),
             "capo" | "transposedkey" | "in" | "time" | "duration" | "flow" | "midi" | "midi-index" | "restrictions" | "pitch"
             | "subdivision" | "beat" | "transpose" | "tuning" | "scene" => {}
-            // Any other line by its place; a third one starts the lyrics.
+            // Any other line by its place: the title, the artist (unless it has chords or names a section), and a
+            // third one starts the lyrics.
             _ if at == 0 => song.title = line.trim().into(),
-            _ if at == 1 => artist = line.trim().into(),
-            _ => break,
+            _ if at == 1 && !chords::has_chords(line) && !line.ends_with(':') => (artist, by_place) = (line.trim().into(), true),
+            _ => {
+                // Right under the second, and no chords to tell the two apart: the second is sung as well. Better an
+                // artist among the lyrics than a line of them lost.
+                if at == 2 && by_place && !chords::has_chords(line) {
+                    artist.clear();
+                    at = 1;
+                }
+                break;
+            }
         }
         at += 1;
     }
@@ -784,12 +793,15 @@ fn onsong(text: &str) -> Song {
     }
     let body = &lines[at..];
     let marked: Vec<String> = (0..body.len())
-        .map(|i| match body[i].trim().strip_suffix(':') {
-            Some(label) if !label.is_empty() && label.len() <= 40 && (i == 0 || body[i - 1].trim().is_empty()) => format!("[{label}]"),
-            _ => body[i].to_string(),
+        .filter_map(|i| match body[i].trim().strip_suffix(':') {
+            Some(label) if !label.is_empty() && label.len() <= 40 && (i == 0 || body[i - 1].trim().is_empty()) => {
+                // "C:" is the chorus, not a chord.
+                let long = long_label(label);
+                Some(format!("[{}]", if long.is_empty() { label } else { &long }))
+            }
+            // A lone chord would read as a section.
+            _ => (!chords::is_section(body[i]) || !chords::strip(body[i]).is_empty()).then(|| body[i].to_string()),
         })
-        // A lone chord would read as a section.
-        .filter(|l| !chords::is_section(l) || !chords::strip(l).is_empty())
         .collect();
     song.lyrics = lyrics(marked.iter().map(String::as_str));
     song
@@ -1306,6 +1318,20 @@ CCLI License # 1234567
     }
 
     #[test]
+        // A section named by its letter, which is a chord's too.
+        let s = song("x.onsong", "Title\nAna Cruz\n\nV1:\nfirst\n\nC:\n[G]chorus\n\n[C]\n\nA:\nodd\n\nO:\nother\n");
+        assert_eq!(s.lyrics, "[Verse 1]\nfirst\n\n[Chorus]\n[G]chorus\n\n[A]\nodd\n\n[O]\nother");
+        // No artist line: the words right under the title are words, not the author.
+        for (text, author, lyrics) in [
+            ("Title\n[G]One line\n[C]Two lines\n", "", "[G]One line\n[C]Two lines"),
+            ("Title\nOne line\nTwo lines\n\nmore\n", "", "One line\nTwo lines\n\nmore"),
+            ("Title\nC:\nOne line\n", "", "[Chorus]\nOne line"),
+            ("Title\nAna Cruz\n[G]One line\n", "Ana Cruz", "[G]One line"),
+            ("Title\nAna Cruz\nKey: G\nOne line\n", "Ana Cruz", "One line"),
+        ] {
+            let s = song("x.onsong", text);
+            assert_eq!((s.title.as_str(), s.author.as_str(), s.lyrics.as_str()), ("Title", author, lyrics));
+        }
     fn plain_text_chord_sheets() {
         let sheet = "Grace\n\nVerse 1\nG       C\nAmazing grace\n    D         G\nhow sweet the sound\n";
         assert_eq!(song("g.txt", sheet).lyrics, "[Verse 1]\n[G]Amazing [C]grace\nhow [D]sweet the [G]sound");
