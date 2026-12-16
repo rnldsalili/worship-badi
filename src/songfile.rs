@@ -391,19 +391,42 @@ fn is_directive(line: &str) -> bool {
     line.starts_with('{') && line.ends_with('}')
 }
 
-/// The song number in a footer line of any language ("CCLI Song # 1", "CCLI-Liednummer 1"): the digits after
-/// "CCLI". The licence number, © and web address lines have none.
-fn ccli_number(line: &str) -> Option<String> {
-    let number: String = line.split_once("CCLI")?.1.chars().filter(char::is_ascii_digit).collect();
-    let other = is_licence_line(line) || is_copyright_line(line) || line.contains("ccli.com");
-    (!number.is_empty() && !other).then_some(number)
+// shortcut: the spellings SongSelect's languages are likely to use, not seen in real files; add one when a footer line is left in a song.
+/// How words for a licence start, in lower case.
+const LICENCE: [&str; 4] = ["licen", "lizenz", "lisens", "라이선스"];
+/// How words for a song start, in lower case.
+const SONG: [&str; 11] = ["song", "lied", "canci", "canç", "música", "chant", "sang", "sång", "laulu", "lagu", "곡"];
+
+/// SongSelect's own line for the song number, whatever else it holds.
+fn is_song_line(line: &str) -> bool {
+    line.starts_with("CCLI Song")
+}
+
+/// The song number in a footer line of any language ("CCLI Song # 1", "CCLI-Liednummer 1"): the first number after
+/// "CCLI" and before any word for a licence. The word beside "CCLI" says it is the song's; a bare "CCLI # 1", which is
+/// how churches print their licence too, counts only with `bare` (`bare_is_song`). © and web address lines have none.
+fn ccli_number(line: &str, bare: bool) -> Option<String> {
+    let line = line.trim();
+    let lower = line.to_lowercase();
+    let licence = LICENCE.iter().filter_map(|w| lower.find(w)).min().unwrap_or(lower.len());
+    let (before, after) = lower[..licence].split_once("ccli")?;
+    let words = |s| str::split(s, |c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty());
+    let named = [words(before).next_back(), words(after).next()].into_iter().flatten().any(|w| SONG.iter().any(|s| w.starts_with(s)));
+    let other = is_copyright_line(line) || line.contains("ccli.com") || !(named || bare);
+    let number = after.split(|c: char| !c.is_ascii_digit()).find(|n| !n.is_empty())?;
+    (is_song_line(line) || !other).then(|| number.to_string())
+}
+
+/// Whether a bare "CCLI # 1" among `lines` is the song's number: they give the licence, or SongSelect's terms, on a
+/// line of its own, and no other song number.
+fn bare_is_song(lines: &[&str]) -> bool {
+    lines.iter().any(|l| is_licence_line(l.trim()) || l.contains("ccli.com")) && !lines.iter().any(|l| ccli_number(l, false).is_some())
 }
 
 /// The church's own licence number, or the terms of use ("CCLI License # 1", "Licencia CCLI 1").
 fn is_licence_line(line: &str) -> bool {
-    // shortcut: the spellings SongSelect's languages are likely to use, not seen in real files; add one when a footer line is left in a song.
     let l = line.to_lowercase();
-    l.starts_with("for use solely") || (l.contains("ccli") && ["licen", "lizenz", "lisens", "라이선스"].iter().any(|w| l.contains(w)))
+    l.starts_with("for use solely") || (l.contains("ccli") && LICENCE.iter().any(|w| l.contains(w)))
 }
 
 fn is_copyright_line(line: &str) -> bool {
@@ -472,21 +495,21 @@ fn rejoin(line: &str, sep: &str) -> String {
     line.split('|').map(str::trim).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(sep)
 }
 
-/// A line only a CCLI or copyright footer has.
-fn is_footer_line(line: &str) -> bool {
+/// A line only a CCLI or copyright footer has. `bare`: `bare_is_song`.
+fn is_footer_line(line: &str, bare: bool) -> bool {
     let l = line.trim();
-    ccli_number(l).is_some() || l.starts_with("CCLI Song") || is_licence_line(l) || l.contains("ccli.com") || is_copyright_line(l)
+    ccli_number(l, bare).is_some() || is_song_line(l) || is_licence_line(l) || l.contains("ccli.com") || is_copyright_line(l)
 }
 
 /// Where a trailing CCLI / copyright footer starts: the last blocks of lines that each have a
 /// footer line. In its first block one line (the writers) may come before them; with more, the
 /// lines above the first footer line are lyrics.
 fn footer_start(lines: &[&str]) -> Option<usize> {
-    let (mut start, mut end) = (None, lines.len());
+    let (mut start, mut end, bare) = (None, lines.len(), bare_is_song(lines));
     loop {
         end = lines[..end].iter().rposition(|l| !l.trim().is_empty())? + 1;
         let from = lines[..end].iter().rposition(|l| l.trim().is_empty()).map_or(0, |i| i + 1);
-        let Some(first) = lines[from..end].iter().position(|l| is_footer_line(l)) else { return start };
+        let Some(first) = lines[from..end].iter().position(|l| is_footer_line(l, bare)) else { return start };
         if first > 1 {
             return Some(from + first);
         }
@@ -498,11 +521,11 @@ fn footer_start(lines: &[&str]) -> Option<usize> {
 /// A footer's CCLI number, writers and copyright into `song`: the first other line is the writers
 /// (`|` between them), later ones (publishers under the © line, "Public Domain") the copyright.
 fn read_footer(lines: &[&str], song: &mut Song) {
-    let mut copyright: Vec<&str> = Vec::new();
+    let (mut copyright, bare) = (Vec::<&str>::new(), bare_is_song(lines));
     for line in lines.iter().map(|l| l.trim()).filter(|l| !l.is_empty()) {
-        if let Some(number) = ccli_number(line) {
+        if let Some(number) = ccli_number(line, bare) {
             song.ccli = number;
-        } else if line.starts_with("CCLI Song") || is_licence_line(line) || line.contains("ccli.com") {
+        } else if is_song_line(line) || is_licence_line(line) || line.contains("ccli.com") {
         } else if let Some(c) = line.strip_prefix("Copyright").or_else(|| line.strip_prefix('©')) {
             copyright.push(c.trim().trim_start_matches('©').trim());
         } else if song.author.is_empty() && copyright.is_empty() {
@@ -515,10 +538,14 @@ fn read_footer(lines: &[&str], song: &mut Song) {
 }
 
 /// SongSelect lyrics: title, sections, then a footer with "CCLI Song #", the writers, the © lines
-/// and the licence lines. None unless the text ends in such a footer.
+/// and the licence lines. None unless the text ends in such a footer, with a line for the song number.
 fn songselect(text: &str) -> Option<Song> {
     let lines: Vec<&str> = text.lines().collect();
-    let start = footer_start(&lines).filter(|&at| lines[at..].iter().any(|l| ccli_number(l.trim()).is_some()))?;
+    let start = footer_start(&lines)?;
+    let bare = bare_is_song(&lines[start..]);
+    if !lines[start..].iter().any(|l| is_song_line(l.trim()) || ccli_number(l, bare).is_some()) {
+        return None;
+    }
     let mut song = plain(&lines[..start].join("\n"));
     read_footer(&lines[start..], &mut song);
     Some(song)
@@ -1291,6 +1318,20 @@ CCLI License # 1234567
         assert_eq!((s.title.as_str(), s.author.as_str(), s.lyrics.as_str()), ("Psalm 23: Rest", "Ana", "He leads me\nLord: hear"));
         let s = song("x.onsong", "Psalm 23: Rest\n\nVerse 1\nla\n");
         assert_eq!((s.title.as_str(), s.author.as_str(), s.lyrics.as_str()), ("Psalm 23: Rest", "", "[Verse 1]\nla"));
+        // A section named by its letter, which is a chord's too.
+        let s = song("x.onsong", "Title\nAna Cruz\n\nV1:\nfirst\n\nC:\n[G]chorus\n\n[C]\n\nA:\nodd\n\nO:\nother\n");
+        assert_eq!(s.lyrics, "[Verse 1]\nfirst\n\n[Chorus]\n[G]chorus\n\n[A]\nodd\n\n[O]\nother");
+        // No artist line: the words right under the title are words, not the author.
+        for (text, author, lyrics) in [
+            ("Title\n[G]One line\n[C]Two lines\n", "", "[G]One line\n[C]Two lines"),
+            ("Title\nOne line\nTwo lines\n\nmore\n", "", "One line\nTwo lines\n\nmore"),
+            ("Title\nC:\nOne line\n", "", "[Chorus]\nOne line"),
+            ("Title\nAna Cruz\n[G]One line\n", "Ana Cruz", "[G]One line"),
+            ("Title\nAna Cruz\nKey: G\nOne line\n", "Ana Cruz", "One line"),
+        ] {
+            let s = song("x.onsong", text);
+            assert_eq!((s.title.as_str(), s.author.as_str(), s.lyrics.as_str()), ("Title", author, lyrics));
+        }
         // OnSong reads ChordPro too, told by its directives.
         assert_eq!(song("x.onsong", "{title: T}\n[G]la\n").title, "T");
         assert!(parse("x.onsong", b"Title\nArtist\nKey: G\n").is_err());
@@ -1317,21 +1358,46 @@ CCLI License # 1234567
         }
     }
 
+    /// Footers the importer has always read, whatever else stands on the line of the song's number.
     #[test]
-        // A section named by its letter, which is a chord's too.
-        let s = song("x.onsong", "Title\nAna Cruz\n\nV1:\nfirst\n\nC:\n[G]chorus\n\n[C]\n\nA:\nodd\n\nO:\nother\n");
-        assert_eq!(s.lyrics, "[Verse 1]\nfirst\n\n[Chorus]\n[G]chorus\n\n[A]\nodd\n\n[O]\nother");
-        // No artist line: the words right under the title are words, not the author.
-        for (text, author, lyrics) in [
-            ("Title\n[G]One line\n[C]Two lines\n", "", "[G]One line\n[C]Two lines"),
-            ("Title\nOne line\nTwo lines\n\nmore\n", "", "One line\nTwo lines\n\nmore"),
-            ("Title\nC:\nOne line\n", "", "[Chorus]\nOne line"),
-            ("Title\nAna Cruz\n[G]One line\n", "Ana Cruz", "[G]One line"),
-            ("Title\nAna Cruz\nKey: G\nOne line\n", "Ana Cruz", "One line"),
-        ] {
-            let s = song("x.onsong", text);
-            assert_eq!((s.title.as_str(), s.author.as_str(), s.lyrics.as_str()), ("Title", author, lyrics));
+    fn a_ccli_song_line_is_always_a_footer() {
+        let lines = [
+            ("CCLI Song # 4768151 CCLI License # 99", "4768151"),
+            ("CCLI Song # 4768151 (licensed)", "4768151"),
+            ("CCLI Song # 4768151 www.ccli.com", "4768151"),
+            ("CCLI Song No. 4768151 / 2006", "4768151"),
+            ("CCLI Song #", ""),
+            ("CCLI Song # CCLI License # 99", ""),
+            ("CCLI SongSelect License 99", ""),
+        ];
+        for (line, number) in lines {
+            let text = format!("Title\n\nVerse 1\nline\n\n{line}\nAna Cruz\n© 2006 Pub\n");
+            let s = song("t.txt", &text);
+            assert_eq!((s.lyrics.as_str(), s.ccli.as_str(), s.author.as_str()), ("[Verse 1]\nline", number, "Ana Cruz"), "{line}");
+            let c = clean_up(&text);
+            assert_eq!((c.ccli.as_str(), c.copyright.as_str()), (number, "2006 Pub"), "{line}");
         }
+    }
+
+    /// "CCLI" and a number is the song's only when the line or the footer says so: churches print their licence so too.
+    #[test]
+    fn a_bare_ccli_number_is_not_the_songs() {
+        for line in ["Used by permission. CCLI #123456", "All songs used by permission. CCLI #123456", "CCLI 123456"] {
+            let text = format!("Title\n\nline one\nline two\n\nAna Cruz\n© 2006 Pub\n{line}\n");
+            assert_eq!(song("t.txt", &text).ccli, "", "{line}");
+            assert_eq!(clean_up(&text).ccli, "", "{line}");
+            // Under the words it doesn't make them a footer.
+            let text = format!("line one\n{line}");
+            assert_eq!(clean_up(&text).lyrics, text);
+        }
+        // In a SongSelect footer, beside the licence's own line, it is; and only its first number.
+        for line in ["CCLI-nr 4768151 / 2006", "CCLI # 4768151", "Song CCLI: 4768151 (2006)"] {
+            let s = song("t.txt", &format!("Title\n\nline\n\n{line}\nAna Cruz\n© 2006 Pub\nCCLI License # 99\n"));
+            assert_eq!((s.ccli.as_str(), s.author.as_str(), s.lyrics.as_str()), ("4768151", "Ana Cruz", "line"), "{line}");
+        }
+    }
+
+    #[test]
     fn plain_text_chord_sheets() {
         let sheet = "Grace\n\nVerse 1\nG       C\nAmazing grace\n    D         G\nhow sweet the sound\n";
         assert_eq!(song("g.txt", sheet).lyrics, "[Verse 1]\n[G]Amazing [C]grace\nhow [D]sweet the [G]sound");
