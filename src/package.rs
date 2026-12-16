@@ -58,7 +58,7 @@ struct Content {
     /// The media-bin files the media items show.
     media: Vec<PackedMedia>,
     /// An item has something 0.1.0 to 0.2.0 would leave out without a word (a passage's `more`, a custom slide's
-    /// `advance`): they warn of a field here that they don't know, never of an item's.
+    /// `advance`, a video's start and end): they warn of a field here that they don't know, never of an item's.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     newer_items: bool,
 }
@@ -215,6 +215,7 @@ pub fn pack(db: &Db, id: i64) -> Result<Packed> {
     }
     for m in db.media()?.into_iter().filter(|m| media_ids.contains(&m.id)) {
         let file = media_name(&mut media, &m.path);
+        content.newer_items |= m.kind == MediaKind::Video && (m.clip.start_ms, m.clip.end_ms) != (0, 0);
         content.media.push(PackedMedia { id: m.id, name: m.name, kind: m.kind.as_str().into(), file, clip: m.clip });
     }
     let tmp = TempDir::new("package")?;
@@ -1050,6 +1051,23 @@ mod tests {
             a.save_service_items(service, &[ServiceItem::new(notices)]).unwrap();
             assert_eq!(round_trip(&a, service).content.newer_items, advance.is_some());
         }
+        // A video that starts or ends elsewhere than its file: an older version would show what was cut off.
+        let path = a.media_dir().join("clip.mp4");
+        std::fs::write(&path, b"a video").unwrap();
+        let clip = Media { id: 0, name: "Clip".into(), path, kind: MediaKind::Video, duration_ms: 0, pages: 0, clip: Clip::default() };
+        let id = a.add_media(&clip).unwrap();
+        let service = a.create_service("Clip").unwrap();
+        let show = Item::Media { ids: vec![id], name: "Clip".into(), fill: false, advance: None, repeat: false };
+        a.save_service_items(service, &[ServiceItem::new(show)]).unwrap();
+        for (clip, newer) in [
+            (Clip { volume: 0.5, ..Clip::default() }, false),
+            (Clip { start_ms: 12_000, ..Clip::default() }, true),
+            (Clip { end_ms: 65_000, ..Clip::default() }, true),
+        ] {
+            a.set_media_clip(id, clip).unwrap();
+            let content = round_trip(&a, service).content;
+            assert_eq!((content.newer_items, content.media[0].clip), (newer, clip));
+        }
 
         let b = Db::open_in_memory().unwrap();
         b.import_bible(&bible("ADB")).unwrap();
@@ -1102,8 +1120,9 @@ mod tests {
         };
         let a = Db::open_in_memory().unwrap();
         let (dawn, dusk) = (file(&a, "dawn.png", b"dawn"), file(&a, "dusk.png", b"dusk"));
+        let clip = Clip { volume: 0.25, start_ms: 12_000, end_ms: 65_000 };
         for id in [dawn, dusk] {
-            a.set_media_clip(id, Clip { volume: 0.25 }).unwrap();
+            a.set_media_clip(id, clip).unwrap();
         }
         let service = a.create_service("Sunday").unwrap();
         // 99: deleted from the bin before the export.
@@ -1118,8 +1137,8 @@ mod tests {
         assert_eq!((summary.media, summary.skipped), (1, 0));
         let media = b.media().unwrap();
         let b_dusk = media.iter().find(|m| m.name == "dusk.png").unwrap();
-        // A new file comes at its volume, one here already keeps its own.
-        assert_eq!(media.iter().map(|m| (m.id, m.clip.volume)).collect::<Vec<_>>(), [(b_dawn, 1.), (b_dusk.id, 0.25)]);
+        // A new file comes with its volume, start and end; one here already keeps its own.
+        assert_eq!(media.iter().map(|m| (m.id, m.clip)).collect::<Vec<_>>(), [(b_dawn, Clip::default()), (b_dusk.id, clip)]);
         assert_eq!(std::fs::read(&b_dusk.path).unwrap(), b"dusk");
         assert!(b_dusk.path.starts_with(b.media_dir()));
         assert_eq!(b.service_items(id).unwrap()[0].item, show(vec![b_dawn, b_dusk.id, 0]));

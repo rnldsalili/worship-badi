@@ -95,11 +95,28 @@ impl<V: Copy + PartialEq> Viewers<V> {
 pub struct Clip {
     /// 0 (silent) to 1 (the file's own level).
     pub volume: f32,
+    /// Where a video starts, in ms from the start of its file.
+    pub start_ms: u64,
+    /// Where it ends, or loops, in ms from the start of its file; 0 = at the file's end.
+    pub end_ms: u64,
 }
 
 impl Default for Clip {
     fn default() -> Self {
-        Clip { volume: 1. }
+        Clip { volume: 1., start_ms: 0, end_ms: 0 }
+    }
+}
+
+/// The least of a file worth playing, in seconds: times closer together than this are damaged.
+const SHORTEST: f64 = 0.1;
+
+impl Clip {
+    /// The part it plays of a file `length` seconds long: from and to, in seconds. An end past the file's is the
+    /// file's, and times that leave nothing to play (damaged, or the file was replaced) play all of it.
+    pub fn span(&self, length: f64) -> (f64, f64) {
+        let from = self.start_ms as f64 / 1000.;
+        let to = if self.end_ms == 0 { length } else { length.min(self.end_ms as f64 / 1000.) };
+        if to - from >= SHORTEST { (from, to) } else { (0., length) }
     }
 }
 
@@ -230,6 +247,25 @@ mod tests {
         viewers.keep('o', now);
         viewers.drew('o', 3, now, Duration::ZERO);
         assert_eq!(viewers.due(4, now), ['o']);
+    }
+
+    #[test]
+    fn a_clip_plays_its_part_of_the_file_or_all_of_it() {
+        let span = |start_ms, end_ms, length| Clip { start_ms, end_ms, ..Clip::default() }.span(length);
+        assert_eq!(span(0, 0, 90.), (0., 90.));
+        assert_eq!(span(12_000, 0, 90.), (12., 90.));
+        assert_eq!(span(0, 65_000, 90.), (0., 65.));
+        assert_eq!(span(12_000, 65_000, 90.), (12., 65.));
+        // The file was replaced by a shorter one: to its end, or whole when it ends before the start.
+        assert_eq!(span(12_000, 65_000, 30.), (12., 30.));
+        assert_eq!(span(12_000, 65_000, 10.), (0., 10.));
+        // Damaged: never nothing, nor a loop of a few milliseconds.
+        assert_eq!(span(65_000, 12_000, 90.), (0., 90.));
+        assert_eq!(span(12_000, 12_000, 90.), (0., 90.));
+        assert_eq!(span(12_000, 12_001, 90.), (0., 90.));
+        assert_eq!(span(u64::MAX, u64::MAX, 90.), (0., 90.));
+        // A file shorter than that still plays.
+        assert_eq!(span(0, 0, 0.04), (0., 0.04));
     }
 
     #[test]

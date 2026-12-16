@@ -864,12 +864,12 @@ def seed_video(app: App, seconds: float = 5) -> None:
 
 
 def seed_old_library(app: App) -> None:
-    """The library as the version before left it: what migration 3 adds taken out again (MIGRATE_V3 in src/db.rs),
+    """The library as 0.2.0 left it: what migrations 3 and 4 add taken out again (MIGRATE_V3, MIGRATE_V4 in src/db.rs),
     with a song and a file in the media folder."""
     db = sqlite3.connect(app.library)
     with db:
         for table, column in (('songs', 'changed'), ('songs', 'track_id'), ('bibles', 'copyright'), ('verses', 'last'),
-                              ('media', 'volume')):
+                              ('media', 'volume'), ('media', 'start_ms'), ('media', 'end_ms')):
             db.execute(f'ALTER TABLE {table} DROP COLUMN {column}')
         db.execute('DROP TABLE deleted_songs')
         db.execute("INSERT INTO songs (title, lyrics) VALUES ('Old Hymn', 'Grace upon grace')")
@@ -2081,6 +2081,32 @@ def s_media_volume(t: Run) -> None:
     t.do('next', wait={'video_volume': 0.4}, live_item=1, audio=None)
     t.do('item/2', 'next', wait={'audio': 'Quiet', 'audio_playing': True, 'video_volume': None}, audio_volume=0.25)
     t.do('item/1', 'next', wait={'video_volume': 0.4}, audio='Quiet', audio_playing=True)
+
+
+def s_video_times(t: Run) -> None:
+    """A video's start and end: refused when they can't be, shown in its row and kept; they count from its next showing,
+    a cued one included, and leave the one on screen alone."""
+    app = t.start('songs,window')
+    clip = app.dir / 'seed' / 'clip.mp4'
+    # So long that the whole of it has not run down to the part's ten seconds before a wait gives up.
+    make_clip(clip, 30)
+    import_service(t, 'Trim', [{'kind': 'media', 'ids': [1], 'name': 'Clip'}], files={'clip.mp4': clip.read_bytes()},
+                   media=[{'id': 1, 'name': 'Clip', 'kind': 'video', 'file': 'clip.mp4'}])
+    t.do('output', wait={'outputs_open': 1}, media_details=['Video · 0:30'], media_times='')
+    # Cued whole, so NEXT's player is open before the times are there.
+    t.do('item/1', 'quiet/500', cue_ix=0)
+    t.do('video_times/Clip', 'type/later', 'key/enter', dialog=True)
+    t.do('key/secondary-a', 'type/0:05', 'key/tab', 'type/0:03', 'key/enter', dialog=True)
+    t.do('key/secondary-a', 'type/0:31', 'key/enter', dialog=True, media_details=['Video · 0:30'])
+    trimmed = ['Video · 0:05–0:15 of 0:30']
+    t.do('key/secondary-a', 'type/0:15', 'key/enter', dialog=False, media_details=trimmed)
+    t.do('video_times/Clip', 'key/enter', dialog=False, media_details=trimmed)
+    t.do('next', live_ix=0, wait={'media_times': 'Video 0:10 left'})
+    # Whole again while it plays: this showing still has only its ten seconds.
+    clear = ('key/secondary-a', 'key/backspace')
+    t.do('video_times/Clip', *clear, 'key/tab', *clear, 'key/enter', dialog=False, media_details=['Video · 0:30'])
+    t.app.wait({'media_times': 'Video 0:08 left'})
+    t.do('item/1', 'next', wait={'media_times': 'Video 0:30 left'})
 
 
 def s_song_track(t: Run) -> None:

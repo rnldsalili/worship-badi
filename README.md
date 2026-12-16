@@ -525,6 +525,7 @@ The *Media* tab is the fifth tab. It holds pictures, videos, audio and PDFs.
   them as one slide show.
 - **Right-click** for *Add to service* and *Delete…*. A file that a theme, song or service still
   uses is kept, and the notice says where.
+- **Play part of a video:** right-click it and choose *Start and end…* (below).
 
 How each kind plays:
 
@@ -537,6 +538,12 @@ How each kind plays:
 
 The app remembers the volume of each video and audio file, so it plays the same next time. A video
 used as a theme's background never makes a sound.
+
+*Start and end…* plays only part of a video. Type times like `0:12` and `1:05`, or leave one empty
+for the video's own beginning or end. The output never shows what is before the start or after the
+end, the time left counts that part only, and the file's row says which part plays
+(*0:12–1:05 of 3:20*). A video that is on the screen while you change its times plays on as it was:
+the new ones count from the next time you show it. A theme's background plays the whole video.
 
 The menu in the slide header sets:
 

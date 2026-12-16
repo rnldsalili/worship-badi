@@ -20,14 +20,17 @@ mod video;
 use {
     objc2::MainThreadMarker,
     objc2_core_foundation::{CFRunLoop, kCFRunLoopDefaultMode},
-    objc2_core_video::{CVPixelBufferGetPixelFormatType, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange},
+    objc2_core_video::{
+        CVPixelBufferGetBaseAddressOfPlane, CVPixelBufferGetPixelFormatType, CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags,
+        CVPixelBufferUnlockBaseAddress, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+    },
 };
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 use {
     std::path::{Path, PathBuf},
     std::process::Command,
     std::time::{Duration, Instant},
-    video::Player,
+    video::{Clip, Player},
 };
 
 /// Makes a 1 s clip in a new temp folder with ffmpeg, from `input` (a lavfi source) and `output_args`;
@@ -52,6 +55,134 @@ fn make_clip(dir: &Path, name: &str, input: &str, output_args: &[&str]) -> Optio
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 fn temp_dir() -> PathBuf {
     std::env::temp_dir().join(format!("worship-badi-video-{}", std::process::id()))
+}
+
+/// The colour of the frame `player` shows, top left: the test clips of `parts` are one colour at a time.
+#[cfg(target_os = "macos")]
+fn colour(player: &Player) -> Option<&'static str> {
+    let frame = player.frame.as_ref()?;
+    // SAFETY: the buffer is locked while its second plane's first two bytes, blue and red chroma (420f), are read.
+    let [cb, cr] = unsafe {
+        CVPixelBufferLockBaseAddress(frame, CVPixelBufferLockFlags::ReadOnly);
+        let chroma = CVPixelBufferGetBaseAddressOfPlane(frame, 1).cast::<[u8; 2]>().read();
+        CVPixelBufferUnlockBaseAddress(frame, CVPixelBufferLockFlags::ReadOnly);
+        chroma
+    };
+    Some(if cr > 180 { "red" } else if cb > 180 { "blue" } else { "green" })
+}
+
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+fn colour(player: &Player) -> Option<&'static str> {
+    if player.frames == 0 {
+        return None;
+    }
+    let pixel = copy(player, (320, 180)).unwrap();
+    Some(if pixel[2] > 180 { "red" } else if pixel[0] > 180 { "blue" } else { "green" })
+}
+
+/// A video that starts and ends inside its file (`Clip`): of a clip red for its first second, green for the next and
+/// blue for the last, only the green part is ever shown, from its first frame on, and the part is what its
+/// position and length count. Only the clip's first frame is a key frame, so every seek has red to decode first.
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+fn parts(dir: &Path) {
+    let colours = "color=c=red:size=320x180:rate=30:d=1[r];color=c=lime:size=320x180:rate=30:d=1[g];\
+                   color=c=blue:size=320x180:rate=30:d=1[b];[r][g][b]concat=n=3:v=1[out0]";
+    let output = ["-t", "3", "-pix_fmt", "yuv420p", "-g", "300", "-sc_threshold", "0"];
+    // CI's Windows runners have no sound device, without which Media Foundation fails a file with sound.
+    let clip = match cfg!(windows) {
+        true => make_clip(dir, "colours.mp4", colours, &output),
+        false => {
+            let sound = format!("{colours};sine=frequency=440:duration=3[out1]");
+            make_clip(dir, "colours.mp4", &sound, &[&output[..], &["-af", "volume=0.1", "-c:a", "aac"]].concat())
+        }
+    }
+    .unwrap();
+    let open = |start_ms, end_ms, repeat| {
+        let mut player = Player::open_here(&clip, repeat).unwrap();
+        player.pause();
+        player.set_clip(Clip { volume: 0., start_ms, end_ms });
+        player
+    };
+    let green = |p: &Player| {
+        let colour = colour(p);
+        assert!(colour.is_none_or(|c| c == "green"), "{colour:?} at {} s of the green part", p.position());
+        colour.is_some()
+    };
+    let near = |at: f64, expected: f64| (at - expected).abs() < 0.12;
+
+    // Cued (NEXT): it waits on the part's first frame, at 0 of the second it plays.
+    let mut once = open(1000, 2000, false);
+    let opened = Instant::now();
+    run(&mut once, Duration::from_secs(5), |p| !green(p)).unwrap();
+    assert!(green(&once), "no frame of a part within 5 s");
+    println!("video: first frame of a part after {:?}", opened.elapsed());
+    run(&mut once, Duration::from_millis(300), green).unwrap();
+    let length = once.duration().unwrap();
+    assert!(once.paused() && near(once.position(), 0.) && near(length, 1.), "waits at {} of {length} s", once.position());
+    // Go: to the part's end, where its last frame stays up.
+    once.play();
+    let started = Instant::now();
+    run(&mut once, Duration::from_secs(5), |p| green(p) && !p.ended()).unwrap();
+    println!("video: played a 1 s part in {:?}", started.elapsed());
+    assert!(once.ended() && once.position() == length, "ended {}, at {} s", once.ended(), once.position());
+    assert!((0.7..2.).contains(&started.elapsed().as_secs_f64()), "a 1 s part took {:?}", started.elapsed());
+    run(&mut once, Duration::from_millis(300), green).unwrap();
+    // Again from the part's start, and a seek counts from there too.
+    once.play();
+    run(&mut once, Duration::from_millis(300), green).unwrap();
+    assert!(!once.ended() && (0.02..0.7).contains(&once.position()), "replay at {} s", once.position());
+    once.pause();
+    once.seek(0.5);
+    run(&mut once, Duration::from_millis(500), green).unwrap();
+    assert!(near(once.position(), 0.5), "a seek to 0.5 s is at {} s", once.position());
+    once.play();
+    run(&mut once, Duration::from_secs(5), |p| green(p) && !p.ended()).unwrap();
+    assert!(once.ended(), "never ended after a seek");
+    drop(once);
+
+    // Go before it has loaded, as when nothing cued it; it goes round, only ever green.
+    let mut looped = open(1000, 2000, true);
+    looped.play();
+    run(&mut looped, Duration::from_secs(5), |p| !green(p)).unwrap();
+    let (mut loops, mut at, mut longest) = (0, looped.position(), Duration::ZERO);
+    let (mut last, mut changed) = (looped.frames, Instant::now());
+    run(&mut looped, Duration::from_millis(3600), |p| {
+        green(p);
+        loops += u32::from(p.position() < at - 0.5);
+        at = p.position();
+        if p.frames != last {
+            longest = longest.max(changed.elapsed());
+            (last, changed) = (p.frames, Instant::now());
+        }
+        true
+    })
+    .unwrap();
+    println!("video: a looping 1 s part started over {loops} times in 3.6 s, longest gap {longest:?}");
+    assert!(loops >= 2 && !looped.ended(), "{loops} loops, ended {}", looped.ended());
+    drop(looped);
+
+    // Only a start: round from there at the file's end. Only an end: round at it from the file's start.
+    for (start_ms, end_ms, expected, length) in [(2000, 0, "blue", 1.), (0, 1000, "red", 1.)] {
+        let mut player = open(start_ms, end_ms, true);
+        player.play();
+        let (mut loops, mut at) = (0, 0.);
+        run(&mut player, Duration::from_millis(4000), |p| {
+            let colour = colour(p);
+            assert!(colour.is_none_or(|c| c == expected), "{colour:?} in {start_ms}–{end_ms} ms");
+            loops += u32::from(p.position() < at - 0.5);
+            at = p.position();
+            true
+        })
+        .unwrap();
+        println!("video: {start_ms}–{end_ms} ms started over {loops} times in 4 s");
+        assert!(loops >= 2 && colour(&player) == Some(expected), "{start_ms}–{end_ms} ms: {loops} loops, {:?}", colour(&player));
+        assert!(near(player.duration().unwrap(), length), "{start_ms}–{end_ms} ms lasts {:?} s", player.duration());
+    }
+
+    // Times the file doesn't have (it was replaced by a shorter one): all of it, not nothing.
+    let mut whole = open(60_000, 90_000, false);
+    run(&mut whole, Duration::from_secs(5), |p| p.duration().is_none() || colour(p).is_none()).unwrap();
+    assert!(near(whole.duration().unwrap(), 3.) && colour(&whole) == Some("red"), "{:?} s, {:?}", whole.duration(), colour(&whole));
 }
 
 /// Polls like a window redrawn when `next_frame_in` says, for `time`, calling `each` after
@@ -178,6 +309,7 @@ fn main() {
     // testsrc's first frame is colour bars, not black.
     assert!(still.pixels().filter(|p| p.0[..3].iter().any(|&c| c > 100)).count() > 160 * 90 / 2, "a dark still");
     assert!(video::poster(&garbage, (160, 90)).is_err(), "a still of a file that isn't a video");
+    parts(&dir);
 
     std::fs::remove_dir_all(&dir).unwrap();
     println!("video: ok");
@@ -330,6 +462,7 @@ fn main() {
     assert!((0.1..0.5).contains(&played), "Go played {played} s in 0.3 s");
     assert!(!on_first(&cued), "Go left the first frame up");
     drop(cued);
+    parts(&dir);
 
     // Lengths for the media bin; files that can't be played fail instead of staying black forever.
     let ms = video::length_ms(&clip).unwrap();
@@ -557,6 +690,7 @@ fn main() {
         assert!(failed.is_err(), "{} should fail", bad.display());
     }
     stills(&dir, &clip, &garbage);
+    parts(&dir);
     loop_transport_stream(&dir);
     no_network(&dir);
     fewer_plugins(&dir, &clip);

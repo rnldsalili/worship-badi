@@ -40,7 +40,7 @@ use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_void};
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -182,8 +182,9 @@ pub fn set_sound(sound: Option<(&Path, u64)>, cx: &mut App) {
     players.sound = sound;
 }
 
-/// How every media-bin showing (a take other than 0) of `path` plays from now on, those open included; a theme's
-/// background of the same file is silent and stays as it is. Asks nothing of the disk.
+/// How every media-bin showing (a take other than 0) of `path` plays from now on: its volume in those open too, its
+/// start and end in those opened after this. A theme's background of the same file is silent and whole, and stays as it
+/// is. Asks nothing of the disk.
 pub fn set_clip(path: &Path, clip: Clip, cx: &mut App) {
     let players = cx.default_global::<Players>();
     // A file a player is open for has its canonical path remembered.
@@ -197,7 +198,7 @@ pub fn set_clip(path: &Path, clip: Clip, cx: &mut App) {
     players.clips.insert(path.to_path_buf(), clip);
 }
 
-/// Where the shared player of `path`'s showing `take` is, and how long the file is, in seconds.
+/// Where the shared player of `path`'s showing `take` is, and how long the part it plays is, in seconds.
 /// None until it has loaded, or when nobody draws it.
 pub fn progress(path: &Path, take: u64, cx: &App) -> Option<(f64, f64)> {
     let players = cx.try_global::<Players>()?;
@@ -410,7 +411,7 @@ impl Entry {
             && let Some(player) = &mut player
         {
             player.pause();
-            player.set_volume(clip.copied().unwrap_or_default().volume);
+            player.set_clip(clip.copied().unwrap_or_default());
         }
         Entry { player, ..Entry::default() }
     }
@@ -521,7 +522,8 @@ impl Target {
 }
 
 /// A `playbin` playing one file, muted until told otherwise. Looping, each pass asks for the next before it
-/// ends (`segment_done`); played once, it holds its last frame at the end.
+/// ends (`segment_done`); played once, it holds its last frame at the end. `position`, `duration` and `seek` count
+/// from the start of the part its `Clip` names.
 pub(crate) struct Player {
     gst: &'static Gst,
     playbin: *mut c_void,
@@ -534,7 +536,10 @@ pub(crate) struct Player {
     pub(crate) repeat: bool,
     muted: bool,
     paused: bool,
-    /// The file's length in seconds, once loaded.
+    clip: Clip,
+    /// Where the part it plays starts in the file, in seconds, once loaded.
+    from: f64,
+    /// How long that part is, in seconds, once loaded.
     length: Option<f64>,
     /// Played once to its end: it holds there until `play`.
     ended: bool,
@@ -566,6 +571,9 @@ struct Shared {
     frames: AtomicU64,
     /// Start a pass again at its end.
     repeat: AtomicBool,
+    /// Where a pass starts and ends in the file, in ns; -1: where the file ends.
+    from: AtomicI64,
+    to: AtomicI64,
     /// The pipeline, whose own `SEGMENT_DONE` starts the next pass.
     playbin: std::sync::atomic::AtomicPtr<c_void>,
     /// `next_pass` failed: `poll` starts the pass instead.
@@ -588,6 +596,8 @@ impl Player {
             sample: Mutex::new(None),
             frames: AtomicU64::new(0),
             repeat: AtomicBool::new(repeat),
+            from: AtomicI64::new(0),
+            to: AtomicI64::new(-1),
             playbin: Default::default(),
             stalled: AtomicBool::new(false),
         });
@@ -609,6 +619,8 @@ impl Player {
                 repeat,
                 muted: true,
                 paused: false,
+                clip: Clip::default(),
+                from: 0.0,
                 length: None,
                 ended: false,
                 frames: 0,
@@ -720,13 +732,20 @@ impl Player {
         }
         if self.length.is_none() {
             if loaded {
-                let length = self.query(true).filter(|l| *l > 0.0);
-                self.length = Some(length.context("the file has no duration")?);
+                let length = self.query(true).filter(|l| *l > 0.0).context("the file has no duration")?;
+                let (from, to) = self.clip.span(length);
+                (self.from, self.length) = (from, Some(to - from));
+                self.shared.from.store(ns(from), Ordering::Relaxed);
+                self.shared.to.store(if to < length { ns(to) } else { -1 }, Ordering::Relaxed);
                 let mut videos: c_int = 0;
                 // SAFETY: `n-video` is a gint property, read into a gint.
                 unsafe { (gst.object_get)(self.playbin, c"n-video".as_ptr(), &mut videos as *mut c_int, null::<c_char>()) };
                 self.has_video = Some(videos > 0);
-                if self.repeat {
+                if from > 0.0 {
+                    // The file's first frame. Paused since it opened, the sink is given no other until the seek.
+                    self.shared.sample.lock().unwrap_or_else(|e| e.into_inner()).take();
+                }
+                if self.repeat || from > 0.0 || to < length {
                     self.seek_to(0.0);
                 }
                 if !self.paused {
@@ -738,6 +757,7 @@ impl Player {
         }
         let frames = self.shared.frames.load(Ordering::Acquire);
         if frames != self.frames
+            && !self.waits()
             && let Some(sample) = self.shared.sample.lock().unwrap_or_else(|e| e.into_inner()).take()
         {
             // Before `scale_to`, frames come at the video's own size.
@@ -765,6 +785,17 @@ impl Player {
         unsafe { (self.gst.object_set)(self.playbin, c"volume".as_ptr(), volume, null::<c_char>()) };
     }
 
+    /// How it plays. Its start and end count if it hasn't loaded yet.
+    pub(crate) fn set_clip(&mut self, clip: Clip) {
+        self.clip = clip;
+        self.set_volume(clip.volume);
+    }
+
+    /// Still loading, at the file's first frame, with a start of its own to go to: nothing of it may be seen or heard.
+    fn waits(&self) -> bool {
+        self.clip.start_ms > 0 && self.length.is_none()
+    }
+
     pub(crate) fn paused(&self) -> bool {
         self.paused
     }
@@ -784,27 +815,30 @@ impl Player {
         if std::mem::take(&mut self.ended) {
             self.seek_to(0.0);
         }
-        self.set_state(STATE_PLAYING);
+        // Once loaded, `poll` starts it.
+        if !self.waits() {
+            self.set_state(STATE_PLAYING);
+        }
     }
 
-    /// Seconds into the file; its length once it has played to the end.
+    /// Seconds into the part it plays; its length once it has played to the end.
     pub(crate) fn position(&self) -> f64 {
         match self.length {
             Some(length) if self.ended => length,
             _ => {
-                let at = self.query(false).map_or(self.at.get(), |at| at.max(0.0));
+                let at = self.query(false).map_or(self.at.get(), |at| (at - self.from).max(0.0));
                 self.at.set(at);
                 at
             }
         }
     }
 
-    /// The file's length in seconds, once loaded.
+    /// How long the part it plays is, in seconds, once loaded.
     pub(crate) fn duration(&self) -> Option<f64> {
         self.length
     }
 
-    /// Jumps to `to` seconds into the file: exactly, not to the nearest key frame.
+    /// Jumps to `to` seconds into the part it plays: exactly, not to the nearest key frame.
     /// After the end of a file played once it waits there, paused, for `play`: the pipeline is still playing at
     /// its end and would play on from `to` while `ended` said otherwise.
     pub(crate) fn seek(&mut self, to: f64) {
@@ -815,14 +849,13 @@ impl Player {
         self.seek_to(to.clamp(0.0, length));
     }
 
-    /// A flushing seek; looping, as a segment, so the pass ends in `SEGMENT_DONE` and goes round again.
+    /// A flushing seek to `to` seconds into the part it plays, which plays to that part's end; looping, as a segment,
+    /// so the pass ends in `SEGMENT_DONE` and goes round again.
     fn seek_to(&self, to: f64) {
         self.looping.set(self.repeat);
         self.at.set(to);
         let flags = SEEK_FLUSH | SEEK_ACCURATE | if self.repeat { SEEK_SEGMENT } else { 0 };
-        // SAFETY: plain GStreamer call on a live pipeline.
-        let sought = unsafe { (self.gst.element_seek_simple)(self.playbin, FORMAT_TIME, flags, (to * 1e9) as i64) };
-        if sought == 0 {
+        if !self.shared.seek(self.playbin, flags, ns(self.from + to)) {
             log::error!("video: can't seek to {to} s");
         }
     }
@@ -917,6 +950,10 @@ impl Drop for Player {
             (self.gst.object_unref)(self.playbin);
         }
     }
+}
+
+fn ns(secs: f64) -> i64 {
+    (secs * 1e9).round() as i64
 }
 
 /// What the appsink takes: BGRA in square pixels at the video's own size, or at `size`. At a size, with no pixel
@@ -1044,6 +1081,13 @@ impl Shared {
         wake();
         drop(old);
     }
+
+    /// Plays from `from` ns into the file to the pass's end. False when the pipeline can't.
+    fn seek(&self, playbin: *mut c_void, flags: c_int, from: i64) -> bool {
+        let to = self.to.load(Ordering::Relaxed);
+        // SAFETY: plain GStreamer call on a live pipeline.
+        unsafe { (self.gst.element_seek)(playbin, 1.0, FORMAT_TIME, flags, SEEK_TYPE_SET, from, SEEK_TYPE_SET, to) != 0 }
+    }
 }
 
 /// Every message, on the thread that posts it: one `poll` reads wakes the ticker. The pipeline's own `SEGMENT_DONE`
@@ -1071,8 +1115,9 @@ unsafe extern "C" fn segment_done(_bus: *mut c_void, message: *mut c_void, data:
 unsafe extern "C" fn next_pass(playbin: *mut c_void, data: *mut c_void) {
     // SAFETY: as in `segment_done`.
     let shared = unsafe { &*data.cast::<Shared>() };
-    // SAFETY: plain GStreamer call on the live pipeline it was handed.
-    if unsafe { (shared.gst.element_seek_simple)(playbin, FORMAT_TIME, SEEK_SEGMENT, 0) } == 0 {
+    let from = shared.from.load(Ordering::Relaxed);
+    let flags = SEEK_SEGMENT | if from > 0 { SEEK_ACCURATE } else { 0 };
+    if !shared.seek(playbin, flags, from) {
         log::error!("video: can't start the next pass");
         shared.stalled.store(true, Ordering::Release);
         wake();
@@ -1194,6 +1239,7 @@ const FORMAT_TIME: c_int = 3;
 const SEEK_FLUSH: c_int = 1 << 0;
 const SEEK_ACCURATE: c_int = 1 << 1;
 const SEEK_SEGMENT: c_int = 1 << 3;
+const SEEK_TYPE_SET: c_int = 1;
 const BUS_PASS: c_int = 1;
 const MAP_READ: c_int = 1;
 const FLOW_OK: c_int = 0;
@@ -1287,7 +1333,7 @@ pub(crate) struct Gst {
     element_get_bus: unsafe extern "C" fn(Ptr) -> Ptr,
     element_query_position: unsafe extern "C" fn(Ptr, c_int, *mut i64) -> c_int,
     element_query_duration: unsafe extern "C" fn(Ptr, c_int, *mut i64) -> c_int,
-    element_seek_simple: unsafe extern "C" fn(Ptr, c_int, c_int, i64) -> c_int,
+    element_seek: unsafe extern "C" fn(Ptr, f64, c_int, c_int, c_int, i64, c_int, i64) -> c_int,
     element_send_event: unsafe extern "C" fn(Ptr, Ptr) -> c_int,
     event_new_reconfigure: unsafe extern "C" fn() -> Ptr,
     bus_pop_filtered: unsafe extern "C" fn(Ptr, c_uint) -> Ptr,
@@ -1373,7 +1419,7 @@ impl Gst {
                 element_get_bus: find(gstreamer, c"gst_element_get_bus")?,
                 element_query_position: find(gstreamer, c"gst_element_query_position")?,
                 element_query_duration: find(gstreamer, c"gst_element_query_duration")?,
-                element_seek_simple: find(gstreamer, c"gst_element_seek_simple")?,
+                element_seek: find(gstreamer, c"gst_element_seek")?,
                 element_send_event: find(gstreamer, c"gst_element_send_event")?,
                 event_new_reconfigure: find(gstreamer, c"gst_event_new_reconfigure")?,
                 bus_pop_filtered: find(gstreamer, c"gst_bus_pop_filtered")?,

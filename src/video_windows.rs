@@ -243,8 +243,9 @@ pub fn set_sound(sound: Option<(&Path, u64)>, cx: &mut App) {
     players.sound = sound;
 }
 
-/// How every media-bin showing (a take other than 0) of `path` plays from now on, those open included; a theme's
-/// background of the same file is silent and stays as it is. Asks nothing of the disk.
+/// How every media-bin showing (a take other than 0) of `path` plays from now on: its volume in those open too, its
+/// start and end in those opened after this. A theme's background of the same file is silent and whole, and stays as it
+/// is. Asks nothing of the disk.
 pub fn set_clip(path: &Path, clip: Clip, cx: &mut App) {
     let players = cx.default_global::<Players>();
     // A file a player is open for has its canonical path remembered.
@@ -258,7 +259,7 @@ pub fn set_clip(path: &Path, clip: Clip, cx: &mut App) {
     players.clips.insert(path.to_path_buf(), clip);
 }
 
-/// Where the shared player of `path`'s showing `take` is, and how long the file is, in seconds.
+/// Where the shared player of `path`'s showing `take` is, and how long the part it plays is, in seconds.
 /// None until it has loaded, or when nobody draws it.
 pub fn progress(path: &Path, take: u64, cx: &App) -> Option<(f64, f64)> {
     let players = cx.try_global::<Players>()?;
@@ -480,7 +481,7 @@ impl Entry {
             && let Some(player) = &mut player
         {
             player.pause();
-            player.set_volume(clip.copied().unwrap_or_default().volume);
+            player.set_clip(clip.copied().unwrap_or_default());
         }
         Entry { player, ..Entry::default() }
     }
@@ -528,7 +529,7 @@ impl Entry {
         target.drawn = now;
         let every = refresh_every(copy);
         // A new copy's first frame comes at once; after that, small copies wait their turn.
-        if player.frames > target.frame && (target.image.is_none() || now.duration_since(target.made) >= every) {
+        if player.frames > target.frame && !player.held && (target.image.is_none() || now.duration_since(target.made) >= every) {
             let pixels = target.read(player)?;
             let frame = image::RgbaImage::from_raw(copy.0, copy.1, pixels).context("a frame of the wrong size")?;
             freed.extend(target.image.replace(Arc::new(RenderImage::new([image::Frame::new(frame)]))));
@@ -645,7 +646,8 @@ impl Target {
 }
 
 /// A media engine playing one file, muted until told otherwise. Looping, the engine starts over at
-/// the end itself; played once, it holds its last frame at the end.
+/// the end itself; played once, it holds its last frame at the end. `position`, `duration` and `seek` count from the
+/// start of the part its `Clip` names.
 pub(crate) struct Player {
     engine: IMFMediaEngine,
     device: ID3D11Device,
@@ -656,12 +658,30 @@ pub(crate) struct Player {
     looping: bool,
     muted: bool,
     paused: bool,
-    /// The file's length in seconds, once loaded.
+    clip: Clip,
+    /// The part of the file it plays (`Clip`), if not all of it, once loaded.
+    part: Option<Part>,
+    /// The engine isn't at a frame of its part yet, or any more: what it has now may not be seen or heard.
+    held: bool,
+    /// How long what it plays is, in seconds, once loaded.
     length: Option<f64>,
     /// Played once to its end: it holds there until `play`.
     ended: bool,
     /// New frames the engine has reported so far.
     pub(crate) frames: u64,
+}
+
+/// Where a part of a file starts and ends, in seconds on the engine's clock. That isn't the file's: Media Foundation
+/// ignores an MP4's edit list, which takes out the B-frame delay (2 frames with x264's defaults).
+#[derive(Clone, Copy)]
+struct Part {
+    from: f64,
+    /// Infinite: the file's end.
+    to: f64,
+    /// The time of the file's first frame, once it is in. Until then `from` and `to` are the file's own times.
+    first: Option<f64>,
+    /// The time of the newest frame counted.
+    last: f64,
 }
 
 impl Player {
@@ -690,6 +710,9 @@ impl Player {
             looping: repeat,
             muted: true,
             paused: false,
+            clip: Clip::default(),
+            part: None,
+            held: false,
             length: None,
             ended: false,
             frames: 0,
@@ -718,30 +741,110 @@ impl Player {
             if self.length.is_none() && self.engine.GetReadyState() >= MF_MEDIA_ENGINE_READY_HAVE_METADATA.0 as u16 {
                 let length = self.engine.GetDuration();
                 ensure!(length.is_finite() && length > 0.0, "the file has no duration");
-                self.length = Some(length);
+                let (from, to) = self.clip.span(length);
+                self.length = Some(to - from);
+                if from > 0.0 || to < length {
+                    let to = if to < length { to } else { f64::INFINITY };
+                    self.part = Some(Part { from, to, first: None, last: 0.0 });
+                } else if std::mem::take(&mut self.held) && !self.paused {
+                    self.engine.Play()?;
+                }
                 // Opened paused (a cued media video): a seek makes sure the engine reports its first frame
                 // (on Windows 11 it did without one too).
-                if self.paused && self.frames == 0 {
+                if (self.paused || self.held) && self.frames == 0 {
                     self.engine.SetCurrentTime(0.0)?;
                 }
             }
-            if self.repeat != self.looping {
-                self.engine.SetLoop(self.repeat)?;
-                self.looping = self.repeat;
+            // The engine can only loop a whole file: `poll_part` takes a part back to its start.
+            let looping = self.repeat && self.part.is_none() && !self.held;
+            if looping != self.looping {
+                self.engine.SetLoop(looping)?;
+                self.looping = looping;
+            }
+            if let Some(part) = self.part {
+                return self.poll_part(part);
+            }
+            // Still loading, with a part to go to.
+            if self.held {
+                return Ok(());
             }
             // Mid-seek the engine may still report the end it is leaving.
             if !self.repeat && !self.ended && self.engine.IsEnded().as_bool() && !self.engine.IsSeeking().as_bool() {
                 self.ended = true;
             }
-            // S_OK: a new frame is ready; S_FALSE: none (also for audio). The generated wrapper turns both
-            // into Ok, so the vtable is called directly.
-            let mut pts = 0i64;
-            let tick = (Interface::vtable(&self.engine).OnVideoStreamTick)(Interface::as_raw(&self.engine), &mut pts);
-            if tick == S_OK {
+        }
+        if self.new_frame().is_some() {
+            self.frames += 1;
+        }
+        Ok(())
+    }
+
+    /// The time, in seconds, of the frame the engine has ready since the last call; None: no new one.
+    fn new_frame(&self) -> Option<f64> {
+        // S_OK: a new frame is ready; S_FALSE: none (also for audio). The generated wrapper turns both
+        // into Ok, so the vtable is called directly.
+        let mut pts = 0i64;
+        // SAFETY: plain Media Foundation call, on the thread that made the engine; `pts` is live.
+        let tick = unsafe { (Interface::vtable(&self.engine).OnVideoStreamTick)(Interface::as_raw(&self.engine), &mut pts) };
+        (tick == S_OK).then_some(pts as f64 / 1e7)
+    }
+
+    /// The rest of `poll` for a part of the file, which the engine knows nothing of. Once the file's first frame tells
+    /// its clock, it is sent to the start, and played from there when it has arrived. A frame after the end isn't
+    /// counted: looping, the engine goes back to the start, a short gap; played once, to the last frame, and stops.
+    fn poll_part(&mut self, mut part: Part) -> Result<()> {
+        // SAFETY: plain Media Foundation calls, on the thread that made the engine.
+        unsafe {
+            // Asked now, the engine could hand over the frame it was sent to, which it does only once, before it has arrived.
+            if self.held && self.engine.IsSeeking().as_bool() {
+                return Ok(());
+            }
+            let new = self.new_frame();
+            if part.first.is_none() {
+                let Some(first) = new else { return Ok(()) };
+                let starts = part.from > 0.0;
+                part = Part { from: part.from + first, to: part.to + first, first: new, ..part };
+                self.part = Some(part);
+                if starts {
+                    return Ok(self.go(part.from)?);
+                }
+            }
+            if let Some(at) = new.filter(|at| *at < part.to) {
+                self.part = Some(Part { last: at, ..part });
                 self.frames += 1;
+                if std::mem::take(&mut self.held) && !self.paused && !self.ended {
+                    self.engine.Play()?;
+                }
+            }
+            if self.held {
+                return Ok(());
+            }
+            let past = new.is_some_and(|at| at >= part.to);
+            if !self.ended && (past || self.engine.GetCurrentTime() >= part.to || self.engine.IsEnded().as_bool()) {
+                if self.repeat {
+                    self.go(part.from)?;
+                    if !self.paused {
+                        self.engine.Play()?;
+                    }
+                    return Ok(());
+                }
+                self.ended = true;
+                self.engine.Pause()?;
+            }
+            // The frame it has now is one from after the end: a copy made later must not show it.
+            if self.ended && past {
+                self.go(part.last)?;
             }
         }
         Ok(())
+    }
+
+    /// Sends the engine to the frame at `at` on its clock; until it is there, `held`.
+    fn go(&mut self, at: f64) -> windows::core::Result<()> {
+        self.held = true;
+        // A little later, so rounding can't land it on the frame before.
+        // SAFETY: plain Media Foundation call, on the thread that made the engine.
+        unsafe { self.engine.SetCurrentTime(at + 0.001) }
     }
 
     pub(crate) fn set_muted(&mut self, muted: bool) {
@@ -756,6 +859,13 @@ impl Player {
     pub(crate) fn set_volume(&self, volume: f32) {
         // SAFETY: plain Media Foundation call, on the thread that made the engine.
         check("SetVolume", unsafe { self.engine.SetVolume(f64::from(volume.clamp(0.0, 1.0))) });
+    }
+
+    /// How a player just opened, and paused, plays. Its start and end count if the file hasn't loaded yet.
+    pub(crate) fn set_clip(&mut self, clip: Clip) {
+        self.clip = clip;
+        self.held = self.length.is_none() && (clip.start_ms > 0 || clip.end_ms > 0);
+        self.set_volume(clip.volume);
     }
 
     pub(crate) fn paused(&self) -> bool {
@@ -778,34 +888,45 @@ impl Player {
         // SAFETY: plain Media Foundation calls, on the thread that made the engine.
         unsafe {
             if std::mem::take(&mut self.ended) {
-                check("SetCurrentTime", self.engine.SetCurrentTime(0.0));
+                let sought = match self.part {
+                    Some(part) => self.go(part.from),
+                    None => self.engine.SetCurrentTime(0.0),
+                };
+                check("SetCurrentTime", sought);
             }
-            check("Play", self.engine.Play());
+            // Held, `poll` plays it once it is where it starts.
+            if !self.held {
+                check("Play", self.engine.Play());
+            }
         }
     }
 
-    /// Seconds into the file; its length once it has played to the end. On its first frame that is the frame's
-    /// raw time, not always 0: Media Foundation ignores an MP4's edit list, which takes out the B-frame delay
-    /// (2 frames with x264's defaults).
+    /// Seconds into what it plays; its length once it has played to the end. On a whole file's first frame that is the
+    /// frame's raw time, not always 0 (`Part`).
     pub(crate) fn position(&self) -> f64 {
         match self.length {
             Some(length) if self.ended => length,
+            Some(length) if let Some(part) = self.part => {
+                // SAFETY: plain Media Foundation call, on the thread that made the engine.
+                (unsafe { self.engine.GetCurrentTime() } - part.from).clamp(0.0, length)
+            }
             // SAFETY: plain Media Foundation call, on the thread that made the engine.
             _ => unsafe { self.engine.GetCurrentTime() }.max(0.0),
         }
     }
 
-    /// The file's length in seconds, once loaded.
+    /// How long what it plays is, in seconds, once loaded.
     pub(crate) fn duration(&self) -> Option<f64> {
         self.length
     }
 
-    /// Jumps to `to` seconds into the file: exactly, not to the nearest key frame (the engine's normal
-    /// seek mode; `SetCurrentTimeEx` with the approximate mode would be the fast one).
+    /// Jumps to `to` seconds into what it plays: exactly, not to the nearest key frame (the engine's normal
+    /// seek mode; `SetCurrentTimeEx` with the approximate mode would be the fast one). Not while `held`.
     pub(crate) fn seek(&self, to: f64) {
-        let Some(length) = self.length else { return };
+        let Some(length) = self.length.filter(|_| !self.held) else { return };
+        let from = self.part.map_or(0.0, |part| part.from);
         // SAFETY: plain Media Foundation call, on the thread that made the engine.
-        check("SetCurrentTime", unsafe { self.engine.SetCurrentTime(to.clamp(0.0, length)) });
+        check("SetCurrentTime", unsafe { self.engine.SetCurrentTime(from + to.clamp(0.0, length)) });
     }
 
     /// The video's size in pixels once the file has loaded; None until then. Errors if the file has no

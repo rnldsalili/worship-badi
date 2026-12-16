@@ -3,9 +3,10 @@
 //! videos played once per showing ("take"), whose sound only the output turns on. The same
 //! `Player` plays the media bin's audio files, without a view.
 use anyhow::{Context as _, Result, bail};
+use block2::RcBlock;
 use gpui_kit::*;
 use objc2::rc::Retained;
-use objc2::runtime::AnyObject;
+use objc2::runtime::{AnyObject, Bool};
 use objc2::{AllocAnyThread, MainThreadMarker, msg_send};
 use objc2_av_foundation::{
     AVAssetImageGenerator, AVAsynchronousKeyValueLoading, AVKeyValueStatus, AVPlayerItem, AVPlayerItemStatus, AVPlayerItemVideoOutput,
@@ -15,6 +16,7 @@ use objc2_core_foundation::{CFRetained, CFString, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
     CGBitmapContextCreate, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo, CGImageByteOrderInfo, kCGColorSpaceSRGB,
 };
+use objc2_core_media::CMTime;
 use objc2_core_video::{
     CVPixelBuffer, kCVPixelBufferIOSurfacePropertiesKey, kCVPixelBufferMetalCompatibilityKey,
     kCVPixelBufferPixelFormatTypeKey, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
@@ -29,6 +31,8 @@ mod frame;
 pub use frame::Clip;
 use frame::Hold;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// Players nobody has drawn for this long are stopped and dropped.
@@ -170,8 +174,9 @@ pub fn frames_wanted(window: WindowId, cx: &App) -> Option<Duration> {
     players.shown.get(&window).filter(|at| at.elapsed() < IDLE).map(|_| KEEP_ALIVE)
 }
 
-/// How every media-bin showing (a take other than 0) of `path` plays from now on, those open included; a theme's
-/// background of the same file is silent and stays as it is. Asks nothing of the disk.
+/// How every media-bin showing (a take other than 0) of `path` plays from now on: its volume in those open too, its
+/// start and end in those opened after this. A theme's background of the same file is silent and whole, and stays as it
+/// is. Asks nothing of the disk.
 pub fn set_clip(path: &Path, clip: Clip, cx: &mut App) {
     let players = cx.default_global::<Players>();
     // A file a player is open for has its canonical path remembered.
@@ -185,7 +190,7 @@ pub fn set_clip(path: &Path, clip: Clip, cx: &mut App) {
     players.clips.insert(path.to_path_buf(), clip);
 }
 
-/// Where the shared player of `path`'s showing `take` is, and how long the file is, in seconds.
+/// Where the shared player of `path`'s showing `take` is, and how long the part it plays is, in seconds.
 /// None until it has loaded, or when nobody draws it.
 pub fn progress(path: &Path, take: u64, cx: &App) -> Option<(f64, f64)> {
     let players = cx.try_global::<Players>()?;
@@ -432,7 +437,7 @@ impl Entry {
             && let Some(player) = &mut player
         {
             player.pause();
-            player.set_volume(clip.copied().unwrap_or_default().volume);
+            player.set_clip(clip.copied().unwrap_or_default());
         }
         Entry { player, drawn: Instant::now(), hold: Hold::default() }
     }
@@ -450,11 +455,18 @@ struct Entry {
 /// An AVQueuePlayer playing one file, muted until told otherwise. Looping, it always has a second
 /// copy of the file queued, so playback runs on without a gap (what AVPlayerLooper does, but here
 /// each copy's video output is in plain sight). Played once, it holds its last frame at the end.
+/// `position`, `duration` and `seek` count from the start of the part its `Clip` names.
 pub(crate) struct Player {
     asset: Retained<AVURLAsset>,
     player: Retained<AVQueuePlayer>,
-    /// The player's queue, each item with its own video output, and whether its sound is dealt with (`sound`).
-    queue: Vec<(Retained<AVPlayerItem>, Retained<AVPlayerItemVideoOutput>, bool)>,
+    /// The player's queue.
+    queue: Vec<Copy>,
+    clip: Clip,
+    /// Where the part it plays starts in the file, in seconds, once loaded, and where it ends if before the file does.
+    from: f64,
+    to: Option<f64>,
+    /// Stopped because the copy on turn isn't at `from` yet.
+    held: bool,
     /// May be heard. Without it, each item's sound tracks are turned off once it is ready, so they aren't decoded.
     sound: bool,
     attributes: Retained<NSDictionary<NSString, AnyObject>>,
@@ -462,7 +474,7 @@ pub(crate) struct Player {
     /// The newest frame, kept so every window draws the same one.
     pub(crate) frame: Option<CFRetained<CVPixelBuffer>>,
     /// Frames taken so far.
-    frames: u64,
+    pub(crate) frames: u64,
     /// When the frame after it is due.
     next_frame: Instant,
     /// Seconds per frame, once the video's frame rate is known.
@@ -471,10 +483,20 @@ pub(crate) struct Player {
     pub(crate) repeat: bool,
     muted: bool,
     paused: bool,
-    /// The file's length in seconds, once loaded.
+    /// How long the part it plays is, in seconds, once loaded.
     length: Option<f64>,
     /// Played once to its end: nothing is queued again until `play`.
     ended: bool,
+}
+
+/// The file in the player's queue, with its own video output.
+struct Copy {
+    item: Retained<AVPlayerItem>,
+    output: Retained<AVPlayerItemVideoOutput>,
+    /// What waits for its tracks is done: its sound turned off (`Player.sound`), sent to the start (`Player.from`).
+    ready: bool,
+    /// At the start: none of it may be seen or heard before.
+    placed: Arc<AtomicBool>,
 }
 
 impl Player {
@@ -514,6 +536,10 @@ impl Player {
             asset,
             player,
             queue: Vec::new(),
+            clip: Clip::default(),
+            from: 0.0,
+            to: None,
+            held: false,
             sound: true,
             attributes,
             mtm,
@@ -539,9 +565,9 @@ impl Player {
             }
             let items = self.player.items();
             let before = self.queue.len();
-            self.queue.retain(|(item, ..)| items.iter().any(|i| i == *item));
-            if let Some((item, ..)) = self.queue.iter().find(|(item, ..)| item.status() == AVPlayerItemStatus::Failed) {
-                bail!(describe(item.error()));
+            self.queue.retain(|copy| items.iter().any(|i| i == copy.item));
+            if let Some(copy) = self.queue.iter().find(|copy| copy.item.status() == AVPlayerItemStatus::Failed) {
+                bail!(describe(copy.item.error()));
             }
             // Played once and gone: done, holding the last frame.
             if before > 0 && self.queue.is_empty() && !self.repeat {
@@ -559,23 +585,47 @@ impl Player {
                         Some(&self.attributes),
                     );
                     item.addOutput(&output);
+                    if let Some(to) = self.to {
+                        item.setForwardPlaybackEndTime(self.time(to));
+                    }
                     self.player.insertItem_afterItem(&item, None);
-                    self.queue.push((item, output, self.sound));
+                    let whole = self.from == 0.0;
+                    self.queue.push(Copy { item, output, ready: self.sound && whole, placed: Arc::new(whole.into()) });
                 }
                 if !self.paused {
                     self.player.play();
                 }
             }
             // An item's tracks are known once it is ready, before it plays (the second copy is ready well before).
-            for (item, _, done) in self.queue.iter_mut().filter(|(item, _, done)| !done && item.status() == AVPlayerItemStatus::ReadyToPlay) {
-                silence(item);
-                *done = true;
+            let (from, zero) = (self.time(self.from), self.time(0.0));
+            for copy in self.queue.iter_mut().filter(|copy| !copy.ready && copy.item.status() == AVPlayerItemStatus::ReadyToPlay) {
+                copy.ready = true;
+                if !self.sound {
+                    silence(&copy.item);
+                }
+                // Only a ready item can be sent somewhere.
+                if self.from > 0.0 {
+                    let placed = copy.placed.clone();
+                    let there = RcBlock::new(move |_: Bool| placed.store(true, Ordering::Release));
+                    copy.item.seekToTime_toleranceBefore_toleranceAfter_completionHandler(from, zero, zero, Some(&there));
+                }
             }
-            let (item, output, _) = self.queue[0].clone();
+            if !self.queue[0].placed.load(Ordering::Acquire) {
+                if !std::mem::replace(&mut self.held, true) {
+                    self.player.pause();
+                }
+                return Ok(());
+            }
+            if std::mem::take(&mut self.held) && !self.paused {
+                self.player.play();
+            }
+            let (item, output) = (self.queue[0].item.clone(), self.queue[0].output.clone());
             let time = item.currentTime();
             let mut shown = time;
             if output.hasNewPixelBufferForItemTime(time)
                 && let Some(frame) = output.copyPixelBufferForItemTime_itemTimeForDisplay(time, &mut shown)
+                // The frame that starts right at the end is after it.
+                && self.to.is_none_or(|to| seconds(shown.value, shown.timescale) < to)
             {
                 self.frame = Some(frame.into());
                 self.frames += 1;
@@ -603,6 +653,12 @@ impl Player {
         unsafe { self.player.setVolume(volume.clamp(0.0, 1.0)) };
     }
 
+    /// How it plays. Its start and end count if it hasn't been polled yet.
+    pub(crate) fn set_clip(&mut self, clip: Clip) {
+        self.clip = clip;
+        self.set_volume(clip.volume);
+    }
+
     pub(crate) fn paused(&self) -> bool {
         self.paused
     }
@@ -621,39 +677,46 @@ impl Player {
     pub(crate) fn play(&mut self) {
         self.paused = false;
         self.ended = false;
-        // SAFETY: plain AVFoundation call, on the main thread.
-        unsafe { self.player.play() };
+        // Held, `poll` starts it.
+        if !self.held {
+            // SAFETY: plain AVFoundation call, on the main thread.
+            unsafe { self.player.play() };
+        }
     }
 
-    /// Seconds into the file; its length once it has played to the end.
+    /// Seconds into the part it plays; its length once it has played to the end.
     pub(crate) fn position(&self) -> f64 {
         match self.queue.first() {
-            Some((item, ..)) => {
+            Some(copy) => {
                 // SAFETY: plain AVFoundation call, on the main thread.
-                let time = unsafe { item.currentTime() };
-                seconds(time.value, time.timescale)
+                let time = unsafe { copy.item.currentTime() };
+                (seconds(time.value, time.timescale) - self.from).max(0.0)
             }
             None if self.ended => self.length.unwrap_or(0.0),
             None => 0.0,
         }
     }
 
-    /// The file's length in seconds, once loaded.
+    /// How long the part it plays is, in seconds, once loaded.
     pub(crate) fn duration(&self) -> Option<f64> {
         self.length
     }
 
-    /// Jumps to `to` seconds into the file being played: exactly, not to the nearest key frame.
+    /// Jumps to `to` seconds into the part being played: exactly, not to the nearest key frame.
     pub(crate) fn seek(&self, to: f64) {
         let Some(length) = self.length else { return };
-        // SAFETY: plain AVFoundation calls, on the main thread; the duration is loaded, so reading
-        // it doesn't block. Copies of it keep its valid timescale and flags.
-        unsafe {
-            let (mut time, mut zero) = (self.asset.duration(), self.asset.duration());
-            time.value = (to.clamp(0.0, length) * f64::from(time.timescale.max(1))) as i64;
-            zero.value = 0;
-            self.player.seekToTime_toleranceBefore_toleranceAfter(time, zero, zero);
-        }
+        let (time, zero) = (self.time(self.from + to.clamp(0.0, length)), self.time(0.0));
+        // SAFETY: plain AVFoundation call, on the main thread.
+        unsafe { self.player.seekToTime_toleranceBefore_toleranceAfter(time, zero, zero) };
+    }
+
+    /// `secs` into the file as AVFoundation counts it. Only once the file has loaded.
+    fn time(&self, secs: f64) -> CMTime {
+        // SAFETY: plain AVFoundation call, on the main thread; the duration is loaded, so reading it doesn't block.
+        let mut time = unsafe { self.asset.duration() };
+        // The copy keeps its valid timescale and flags.
+        time.value = (secs * f64::from(time.timescale.max(1))).round() as i64;
+        time
     }
 
     /// How long until a new frame can be due; a short retry while loading or if a frame is late. Paused
@@ -702,7 +765,9 @@ impl Player {
             match status {
                 AVKeyValueStatus::Loaded if self.asset.duration().value > 0 => {
                     let length = self.asset.duration();
-                    self.length = Some(seconds(length.value, length.timescale));
+                    let length = seconds(length.value, length.timescale);
+                    let (from, to) = self.clip.span(length);
+                    (self.from, self.to, self.length) = (from, (to < length).then_some(to), Some(to - from));
                     Ok(true)
                 }
                 AVKeyValueStatus::Loaded => bail!("the file has no duration"),
