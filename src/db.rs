@@ -2183,7 +2183,7 @@ mod tests {
         assert_eq!(db.restore_song(grace.id)?, "Amazing Grace");
         assert!(db.song_writes() > before);
         assert_eq!(db.song(grace.id)?, Some(grace.clone()));
-        assert_eq!(db.search_songs("sublime")?, [grace.clone()]);
+        assert_eq!(db.search_songs("sublime")?, std::slice::from_ref(&grace));
         assert_eq!(db.song_services()?[&grace.id], ["Sunday"]);
         assert!(db.last_shown()?.contains_key(&grace.id) && db.deleted_songs()?.is_empty());
         // Pressed twice, or an id that never was: refused, and nothing is left half done.
