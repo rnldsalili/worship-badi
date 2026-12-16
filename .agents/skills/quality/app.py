@@ -840,8 +840,8 @@ def seed_old_library(app: App) -> None:
     with a song and a file in the media folder."""
     db = sqlite3.connect(app.library)
     with db:
-        for table, column in (('songs', 'changed'), ('songs', 'track_id'), ('bibles', 'copyright'), ('media', 'volume'),
-                              ('media', 'start_ms'), ('media', 'end_ms')):
+        for table, column in (('songs', 'changed'), ('songs', 'track_id'), ('bibles', 'copyright'), ('verses', 'last'),
+                              ('media', 'volume'), ('media', 'start_ms'), ('media', 'end_ms')):
             db.execute(f'ALTER TABLE {table} DROP COLUMN {column}')
         db.execute('DROP TABLE deleted_songs')
         db.execute("INSERT INTO songs (title, lyrics) VALUES ('Old Hymn', 'Grace upon grace')")
