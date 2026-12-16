@@ -10,7 +10,7 @@ Service orders (set lists): the Service tab, running through items, custom slide
 | Run-down timing: start time, lengths, planned starts, pace | `choose_start`, `edit_length`, `planned_starts`, `service_pace`, `planned_left`, `pace` in [operator/service.rs](../../src/operator/service.rs) |
 | *Check service…* (problem finder and its dialog) | `problems`, `room_problems`, `check_service` in [operator/readiness.rs](../../src/operator/readiness.rs) |
 | `Item`, `ServiceItem`, storage and queries | `Item`, `services`, `create_service`, `set_service_date`, `set_service_start`, `duplicate_service`, `service_items`, `save_service_items` and neighbours in [db.rs](../../src/db.rs) |
-| Adding from Songs and Bible (right-click) | `render_songs` in [operator/songs.rs](../../src/operator/songs.rs), `add_menu` in [operator/scripture.rs](../../src/operator/scripture.rs) |
+| Adding from Songs and Bible | `render_songs` in [operator/songs.rs](../../src/operator/songs.rs), `add_menu` in [operator/scripture.rs](../../src/operator/scripture.rs) |
 | Next at an item's end, `]`/`[`, Enter, Backspace actions and bindings | `step`, `bind_keys` in [operator/mod.rs](../../src/operator/mod.rs) |
 | Countdown on the output | `Live.countdown`, `fades` in [output.rs](../../src/output.rs) |
 | A song item's own arrangement, theme and lines (menu, badges, options panel) | [operator/arrangements.rs](../../src/operator/arrangements.rs); `Item::present` in [db.rs](../../src/db.rs) |
@@ -22,14 +22,14 @@ Service orders (set lists): the Service tab, running through items, custom slide
 - Tables `services` and `service_items`; `services.date` is nullable (`yyyy-mm-dd`, NULL = undated). An item is JSON in `data`, tagged by `kind` (`Item` with `#[serde(tag = "kind")]`); deleting a service cascades to its items.
 - The row JSON is a `ServiceItem`: the item's fields flattened, plus an optional `note` (`#[serde(default)]`, omitted when empty) and `planned_minutes` (omitted when None), so neither needed a migration. Build new items with `ServiceItem::new`.
 - Trap: `ServiceItem` fields share the JSON object with the item's. Never name one like an item field: `minutes` would swallow a countdown's.
-- `services.start` is nullable (minutes after local midnight, NULL = none). `services()` returns `ServiceRow` (id, name, date, start); *Duplicate service* copies the start.
-- Saving rewrites the service's whole item list in one transaction, keeping item ids: add, reorder, edit, remove and undo all go through that one path (`save_service` in the UI). A phone's move, remove, Undo and Add use the same calls ([remote](remote.md#commands)).
+- `services.start` is nullable (minutes after local midnight, NULL = none). `services()` returns `ServiceRow` (id, name, date, start).
+- Saving rewrites the service's whole item list in one transaction, keeping item ids: every change goes through it (`save_service` in the UI). A phone's move, remove, Undo and Add use the same calls ([remote](remote.md#commands)).
 - **An item's id is never another item's** (`NEXT_ITEM_ID`: above every id there and above the setting `last_service_item`, which `mark_items` raises before a service's rows go). So the operator may hold the id of an item removed or in another service (countdown clocks, the slide it opens at, an open editor), and Undo puts it back under it. Trap: every `INSERT INTO service_items` must use it; `save_service_items` writes kept ids first.
 - Songs and passages are **references**, not copies: edits to the song show up. A song item keeps its title at add time so a deleted song still lists by name, as unavailable; a passage keeps its reference label.
 - An item kind this version doesn't know (or a broken row) loads as `Item::Unknown(raw)`, shown as unavailable and skipped. `save_service_items` writes `raw` back unchanged (its note included, so that note isn't shown or editable), so reordering or editing a service after a downgrade keeps the item. Trap: never serialize `Unknown` with serde (it is `#[serde(skip)]` and fails); fields a newer version adds to a *known* kind are still dropped on save.
 - The open service is remembered in the `service` setting.
 - An imported package writes its items as raw rows in the import's transaction (`insert_service_rows`, [packages](packages.md#import)), so fields a newer version added survive until the service is next saved.
-- *Duplicate service* copies the items in one transaction (`duplicate_service`: new ids, same order and data), so a copy never shares ids with its original.
+- [*Duplicate service*](service-drafts.md#next-week-from-last-week) copies the items (new ids) and the start in one transaction.
 
 ## Headers
 
@@ -49,22 +49,23 @@ Two separate states (`service_sel`, `service_resume` in [operator/mod.rs](../../
 ## Running a service
 
 - Loading an item loads it with its first slide **cued, never shown**: the output changes only on the operator's next Next or click.
-- Next (→, Space, PageDown) on the last slide of an item loaded from the service loads the following item cued instead (`at_item_end`), so one more press shows it. Clickers keep working and nothing goes live by itself. Items loaded from Songs or Bible directly don't advance.
+- Next (→, Space, PageDown) on the last slide of an item loaded from the service loads the following item cued instead (`at_item_end`), so one more press shows it. Nothing goes live by itself. Items loaded from Songs or Bible directly don't advance.
 - A passage item ends at the last verse of its range (of a list, its last part), not its chapter; `+` still extends it. An unavailable item has nothing to show, so one Next skips past it.
 - A passage item loads in its own translation (`Chapter.book_name`); the Bible tab keeps its own translation.
 - The NEXT preview and the stage display show the following item's first slide at an item's end (`up_next`, [stage](stage.md#contracts)). `next_first_slide` caches it by item id and item (countdowns skip the cache: their time left changes); `refresh_service` and `restyle` clear the cache, so a new path that changes songs, translations or prefs must go through one of them.
+
 ## Adding items
 
 - Every add goes after the selected item, else at the end (`add_item`), and makes a service first if there is none. Songs and passages go through `add_to_service`, whose notification says where (`added_message`: after "X", at the end, at the top), because the selection is invisible from Songs and Bible.
-- Right-click *Add to service* on a song row, a verse search result (that verse) or a chapter cell (the whole chapter) adds it in the Bible tab's translation without loading anything.
+- *Add to service* in the menu of a song row, a verse search result (that verse) or a chapter cell (the whole chapter) adds it in the Bible tab's translation without loading anything.
 - *Add to service* (labelled button in the slide header) adds the loaded song or passage, which becomes the loaded item and resume point unless another service still holds it. Hidden for an item of the open service until it is removed.
 - *+* offers *Song…* and *Bible passage…* (switch tab and focus its search via `set_tab`), then *Custom slide…* and *Countdown…* (the item editor), then *Header…* (named in a dialog, added on OK). "…" = needs more input first.
 
 ## Naming and the services menu
 
 - The name is a title (truncating), not a field: double-click it or choose *Rename…* to swap in the `service_name` input, focused and selected (`renaming`). Enter or leaving the field commits, Esc (caught on a wrapper, since the input passes it on) restores; an empty name is never saved. Switching service drops rename mode.
-- New services are named after today's date in the interface language, full date style without time (`today_label`; dates: [i18n](../agents/i18n.md)), with " (2)", " (3)"… when taken (`unique_name`); a duplicate is "<name> copy" in the language showing, made unique the same way. Both are dated today and open in rename mode.
-- The services menu is `scrollable` (opening on the checked service); separators set *Import service…* and *Export service…* ([packages](packages.md)) and then *Delete …* apart from New, Duplicate, Rename, *Set date…*, *Check service…* and *Print…* ([print](print.md)). The empty state (no services) offers *Import service…* beside *New service*. The line under the name reads "Sun, Dec 13 · Starts 9:00 AM", each part when set. Menu rows show the date (`date_label`; the year only when not this year's).
+- New services are named after today's date in the interface language, full date style without time (`today_label`; dates: [i18n](../agents/i18n.md)), with " (2)", " (3)"… when taken (`unique_name`), dated today and open in rename mode.
+- The services menu is `scrollable` (opening on the checked service); separators set *Import service…* and *Export service…* ([packages](packages.md)) and then *Delete …* apart from New, *New service from a list…* ([drafts](service-drafts.md)), Duplicate, Rename, *Set date…*, *Check service…* and *Print…* ([print](print.md)). The empty state (no services) offers *Import service…* beside *New service*. The line under the name reads "Sun, Dec 13 · Starts 9:00 AM", each part when set. Menu rows show the date (`date_label`).
 
 ## Service dates
 
@@ -76,11 +77,11 @@ Two separate states (`service_sel`, `service_resume` in [operator/mod.rs](../../
 ## Service list
 
 - Rows are numbered; rows before the resume point are done (muted title, never a dimmed row), except one still on screen. The slide header subtitle adds "Item 3 of 9" for an item loaded from the service.
-- Tags: *LIVE* only while its slide is really on screen (the same `on_air` rule as the LIVE preview's red border: output open, text not cleared, not black); *LOADED*; *UP NEXT* on what `]` loads, shown while the loaded item isn't the resume point. One per row (LIVE over LOADED over UP NEXT), ending the title line so it never squeezes the detail or changes the row's height.
+- Tags: *LIVE* only while its slide is really on screen (the `on_air` rule of the LIVE preview's red border: output open, text not cleared, not black); amber *CLEARED* while Esc would bring its words back, also behind another loaded item; *LOADED*; *UP NEXT* on what `]` loads, shown while the loaded item isn't the resume point. One per row (LIVE or CLEARED over LOADED over UP NEXT), ending the title line so it never squeezes the detail or changes the row's height.
 - Row menu (right click): Load, Edit, Note…, Length…, Move to top/up/down/bottom, Remove; keys shown via the item's `action`. Rows drag to a new place (a line shows where they land); dragging never loads. All reorders go through `move_item_to`.
 - Edit (pencil, menu): the song editor for a song, the item editor for a custom slide or countdown; disabled for passages and unavailable items.
 - A song item's row menu adds *Arrangement*, *Theme* and *Lines per slide* submenus (and *Translation* when the song has one) and *Options for this service…*; its row shows a badge per choice ([below](#song-items-own-choices)).
-- Remove (×, Backspace, Delete, menu) asks nothing and offers **Undo** in a notification: the item goes back at its old index (the end if the list got shorter), with its id, into the service it came from even if another is open; a deleted service gets a warning instead.
+- Remove (×, Backspace, Delete, menu) asks nothing and offers **Undo** in a notification; ⌘Z (`put_back_last`) undoes the last removal nobody has undone yet, here or on a phone; each `Undo` works once: the item goes back at its old index (the end if the list got shorter), under its own id, into its own service even if another is open; a deleted service gets a warning.
 - Removing the loaded item keeps its slides: `loaded_item` keeps its id, noted in `Operator.removed` (until another service opens), and the resume point moves to the item before, so Next at its end and `]` load the one that followed and `[` the one before; a custom slide keeps its header Edit, and saving it adds it back, with a new id, as the loaded item and resume point.
 - Opening another service keeps `loaded_item` and `live_item`: there they are no item (`ix_of` is None), and Next at the loaded item's end stays put (`of_service`). Coming back finds them again and the resume point with them. `update_item` saves a change where the item is, its service open or not (`Db::change_item`).
 - Rows are `Role::ListItem` in a `Role::List`; the label carries number and state ("3 of 9, Amazing Grace, John Newton, live", a header "Header, Worship") and the note. The tooltip adds only a cut-off title and detail (`cut_off`), and the note.
@@ -96,8 +97,8 @@ Two separate states (`service_sel`, `service_resume` in [operator/mod.rs](../../
 
 ## Custom slides and countdowns
 
-- Custom slide: a name (the `title` field; only the Service list shows it, never the output), text (blank line = new slide; empty text = one background-only slide, e.g. an image announcement), a theme (None = default song theme, shown as *Default (X)*) and *Several slides*: by hand, or every 5–30 s (`advance`): the media [slide show](media.md#showing), also started by saving the choice while up.
-- Countdown: label (shown as the caption), `minutes` (1–999) or `until` (minutes after local midnight; None = duration mode) and a theme. `until` has `#[serde(default)]`, so rows saved before it existed parse as duration countdowns.
+- Custom slide: a name (the `title` field; only the Service list shows it, never the output), text (blank line = new slide; empty text = one background-only slide, e.g. an image announcement), a theme (None = default song theme, shown as *Default (X)*) and *Several slides*: by hand, or every 5–30 s (`advance`): the media [slide show](media.md#showing), also started by saving the choice while up. [Split into slides](service-drafts.md#sermon-notes-to-slides).
+- Countdown: label (shown as the caption), `minutes` (1–999) or `until` (minutes after local midnight; None = duration mode, also in older rows) and a theme.
 - Local time comes from `platform` (as the stage clock), never std. An `until` that has passed shows 0:00: it never rolls over to tomorrow. Before it starts, slides show the time left from now (`ends_at`).
 - End times: `countdowns` holds each one by service item id for the session, so loading it again resumes it (0:00 once ended). It starts when first shown and keeps its time across Esc. *Restart* (slide header, duration countdowns only) and saving a new length or target clear it; Restart reaches the output at once when it shows that countdown, also one still running on its old length; under the logo it is what comes back (`logo_countdown`).
 - The ticker (`tick_countdown`) rewrites `Live.text` once a second while `Live.countdown` matches; `fades` skips the crossfade for those ticks. `show` replaces the ticker task, so only one runs.

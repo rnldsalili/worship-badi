@@ -152,6 +152,9 @@ Open the *Songs* tab with ⌘1.
 
 Press ⌘N or *+* for a new song. The editor's *Lyrics* tab holds the title, writers and lyrics;
 *Details* holds the rest. ⌘S saves; if the song is on screen, the corrected words show at once.
+To correct a word during a service, right-click its slide → *Edit this slide* (or find it in ⌘K,
+for the live slide): the editor opens with the cursor at that slide's first line. It works for
+songs and custom slides.
 Anything that would close the editor with unsaved edits asks first: opening another song or passage,
 quitting, closing the window. A crash, a shutdown or *Quit* in the Dock doesn't ask, so save before
 you leave the computer.
@@ -247,8 +250,9 @@ pick another. When no song matches, Enter does nothing.
 - Opening a search box with its key or tab (⌘1, ⌘2, ⌘F) selects the old text, so you just type
   the next search. Esc leaves the box for the slides; only the next Esc clears the screen. The
   *Bible* and *Media* boxes work the same way.
-- Right-click a song to add it to the service, edit it or delete it. *Undo* brings a deleted song
-  back, and so does [Recently deleted](#recently-deleted) for 30 days.
+- Right-click a song, or click the *⋯* at its end, to add it to the service, edit it or delete it.
+  The *⋯* shows on the row under the pointer and on the selected one, in every list whose rows
+  have a menu. *Undo* brings a deleted song back, and so does [Recently deleted](#recently-deleted) for 30 days.
 - *Theme for all … listed songs* in the same menu gives every song in the list one theme, or the
   default one. Search or click a tag first to pick which songs. A theme chosen for a song in a
   service stays.
@@ -317,13 +321,38 @@ The menu beside the name:
 - lists services by date: coming up first (nearest first), then past ones, then undated
 - opens another service
 - starts a new one (named and dated today)
-- duplicates this one, to reuse last week's order (the copy is dated today)
+- makes a new one from your order of service (*New service from a list…*, [below](#service-from-a-list))
+- duplicates this one, to reuse last week's order (the copy is for the next same weekday, and a name
+  that was only the date becomes the new date)
 - sets its date (*Set date…*) and start time (*Set start time…*)
 - checks it (*Check service…*, [below](#check-service))
 - deletes it
 
 The open service is remembered. If its date has passed when you start the app and another
 service is coming up, that one opens instead, and a notice says so.
+
+#### Service from a list
+
+Someone sends you the order of service? Choose *New service from a list…* in the menu beside the
+name (or in ⌘K), paste it, one item on each line, and press *Create*.
+
+- Songs are found by their title and Bible passages by their reference ("Rom. 8:28-39"). Numbers,
+  times and bullets in front don't matter.
+- A line that only comes close, such as a misspelled title, gets the nearest song and a note with
+  the line as you pasted it. Check those.
+- Everything else ("Welcome", "Sermon", a song you don't have) becomes a header, with the note
+  "Not found in the library". Right-click it → *Replace with…* to put a song there.
+
+Nothing is loaded or shown. Passages use the Bible chosen in the *Bible* tab.
+
+#### Sermon notes to slides
+
+Drop the preacher's Word or PowerPoint file on the window and choose *Sermon*. Its words open as a
+new custom slide, split so that no slide is too long to read. Change what you like, then *Save*.
+
+- Bible passages in the notes are listed in a notice: *Add to service* puts them after the sermon.
+- *Split into slides* above the text does the same to notes you pasted. ⌘Z undoes it.
+- Only the words are read. To show slides as they look, save them as PDF and drop the PDF.
 
 #### Add items
 
@@ -415,9 +444,14 @@ closes it.
 #### Reorder, edit and remove
 
 - Drag items to reorder them, or use the arrows under the list (⌥↑/⌥↓).
-- The right-click menu also has Move to top/bottom, Load, Edit and Remove.
+- The right-click menu (or *⋯*) also has Move to top/bottom, Load, Edit and Remove.
 - The pencil edits a song, custom slide or countdown.
+- Right-click → *Replace with…* puts another song or Bible passage in its place, with the same note
+  and length. It works on headers too, such as a song that a pasted list didn't find. Nothing is
+  loaded, and what is on screen stays.
 - × (or Backspace) takes the item out of the service. *Undo* is in the notice.
+- ⌘Z puts back the item removed last, press again for the one before. It doesn't undo moves or
+  edits. An item goes back to the service it came from, also when another one is open.
 
 #### Timing
 
@@ -546,6 +580,8 @@ Drop files from Finder onto the window to import them.
 | You drop | What happens |
 | --- | --- |
 | Song files, song folders, other apps' song libraries | The same import as *Settings → Library*. Songs already here are skipped, or you are asked when the words differ; unreadable files are listed. |
+| One Word `.docx` or PowerPoint `.pptx` file | Asks what it is: a [sermon](#sermon-notes-to-slides) or a song. Several at once, or a folder, are imported as songs. |
+| PowerPoint `.ppt`, Keynote `.key`, OpenDocument `.odp` | Left alone. Save them as PDF and drop the PDF. |
 | A Bible file or an eBible.org zip | Imported like *Import…* in the translation menu. |
 | A `.wbservice` file | Imported like *Import service…*. |
 | Pictures, videos, audio, PDFs | Added to the media bin. |
@@ -628,7 +664,8 @@ Your keys keep driving the slides. Hiding and showing the output opens the windo
 during a service use *Black* or *Clear* instead. The stage display works the same way.
 
 The right-hand pane shows what is live and what is next. A red dot marks *LIVE* while the
-audience sees it. Under it are *Previous* and *Next* buttons that work like the arrow keys, and
+audience sees it. While the text is cleared, the slide's row and its item in the service say
+*CLEARED* instead of *LIVE*. Under the previews are *Previous* and *Next* buttons that work like the arrow keys, and
 where you are ("2 / 4").
 
 #### Clear, Black, Logo and Lock
@@ -892,9 +929,11 @@ someone who can't see the screen, or who reads better in larger type.
    bin* to show it on the big screen like any picture, or tell people the address under it (for
    example `192.168.1.20/words`). Add it again if the computer's address changes.
 
-- The page shows the slide on screen with its copyright line, the Bible reference, and messages to the
+- The page shows the live slide with its copyright line, the Bible reference, and messages to the
   audience. It never shows the next slide, stage messages, timers or notes. During a picture or video
   it only says that one is on the screen.
+- **It follows the live slide even while the output is hidden.** To click through songs before the
+  service without anyone seeing them, use [*Practice*](#practice).
 - Each person picks the text size, light or dark, and on a Mac whether to read the live captions too.
 - Up to 256 phones can read along. There is no PIN: **anyone on your Wi-Fi can open the page.** They
   can only read; they can't change anything.
@@ -1237,6 +1276,7 @@ usage* saves a CSV file for your CCLI report:
 | Enter | Service tab: load the selected item, first slide cued |
 | Enter | Listen tab: load the selected (else newest) reference, verse cued |
 | Backspace / Delete | Service tab: remove the selected item (Undo in the notice) |
+| ⌘Z | put back the service item removed last |
 | ⌘⇧O | show or hide every output that is on; in practice, end it and show the output empty |
 | ⌘⇧M | turn the stage display on or off |
 | F11 · Esc | in an output or stage window you place yourself (some Linux desktops): fill its screen / back to a window |
@@ -1250,6 +1290,7 @@ usage* saves a CSV file for your CCLI report:
 | ⌘⇧C | captions of the sermon on the output, on or off |
 | ⌘F | jump to the tab's search box; on the Service and Listen tabs, open the ⌘K search |
 | ⌘1 ⌘2 ⌘3 | Songs, Bible, Service |
+| ⇧F10 | the selected row's menu, as a right click opens it |
 | ⌘N / ⌘S | new song / save the song |
 | ⌘, | Settings; ⌘W closes it |
 | ⌘/ | keyboard shortcuts |

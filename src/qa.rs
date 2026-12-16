@@ -25,9 +25,11 @@
 //! | `quit` | Quits the app (exit code 0) at once; `action/app::Quit` asks first, as ⌘Q does, while an output is open or an edit isn't saved |
 //! | `key/<keystrokes>` | Presses keys in the key window: `key/secondary-k`, `key/escape`, `key/shift-escape`, `key/cmd-,`. GPUI's spelling; `secondary-` is ⌘ on macOS and Ctrl elsewhere; several separated by spaces are pressed in turn |
 //! | `type/<text>` | Types the rest of the line into the key window, one key per character, as a keyboard would: into the field that has the focus, or as the slide keys (`c`, `.`, `l`…) when none has |
+//! | `click/<left or right>/<x>/<y>` | Moves the pointer there in the key window, in points from its top left corner, and presses that button once. The computer's own pointer stays where it is |
 //! | `action/<name>` | Dispatches a GPUI action by its full name to the key window's focus: `action/operator::ToggleOutput`, `action/settings::ShowSettings` |
 //! | `import/<absolute path>` | Imports the file or folder as if dropped on the operator window (songs, Bibles, service packages, media): `import//home/me/Song.txt`, `import/C:\Songs\Song.txt` |
 //! | `edit/<n>` | Opens the editor of the open service's item n (as `item/<n>` counts), as its pencil does |
+//! | `replace/<row>` | *Replace with…* in the row menu of the open service's row of that number, headers counted: opens ⌘K for the pick |
 //! | `lines/<n>/<lines>` | *Lines per slide* in the row menu of the open service's item n, a song (0: no limit) |
 //! | `header/<add or restart>` | *Add to service* or a countdown's *Restart* in the slide header |
 //! | `service/<name>` | Opens the service of that name, as the services menu does |
@@ -41,10 +43,11 @@
 //! | `song_themes/<theme>` | A song row's *Theme for all … listed songs* with the theme of that name (nothing after the `/`: the default song theme): opens the question, which `key/enter` answers |
 //! | `usage/<from>/<to>/<all or services>/<absolute path>` | *Export…* in the song usage report's dialog, with these days (yyyy-mm-dd) and *Only days with a service dated that day* off or on, saved to that file: `usage/2026-01-01/2026-12-31/all//home/me/usage.csv` |
 //! | `print/<run, lyrics, song, index or guide>/<absolute path>` | Writes that choice of the Print dialog to the file as a PDF, with the page setup as last used (the `print_*` settings) |
+//! | `add_passages` | *Add to service* in the notice that names the passages of the sermon notes just saved; does nothing without one |
 //! | `check_service` | *Check service…* in the services menu: the state's `check` says what it found |
 //! | `auto_backup` | The check the app otherwise makes after 10 s and then hourly: an automatic backup if one is due, then the notice about the folder if it is time for it. Bad when the library names a backup folder. The settings `last_backup` and `backup_offer` say what it did |
 //!
-//! `quit`, `check_service`, `auto_backup` and the commands with a `/` in this table exist only here: a `worshipbadi://` link can't
+//! `quit`, `add_passages`, `check_service`, `auto_backup` and the commands with a `/` in this table exist only here: a `worshipbadi://` link can't
 //! reach them, since any web page can open one. An empty line does nothing. A line that is none of
 //! these, a keystroke or action name GPUI doesn't know, a path that isn't there and a window that isn't
 //! open are counted in `bad` and do nothing else. A command that is understood but finds nothing (no
@@ -80,6 +83,7 @@
 //! | `editor` | The editor open in place of the slide list: `song`, `item` (a custom slide, a countdown or a song's options), or null |
 //! | `cue_ix`, `live_ix` | The slide `next` shows first, and the slide on the output, counted from 0; null for none |
 //! | `live_row_shown` | Whether the live slide's row is in view in the slide list as drawn last; null with nothing live or before the list drew (the grid view, another window in front) |
+//! | `live_slide_tag`, `live_item_tag` | What the live slide's row and its service item's row say of it: `LIVE` or `CLEARED`; null for no live slide, and for the item with no output open or the live slide hidden |
 //! | `live_item`, `live_item_title` | The service item whose slide went to the output last: its number and row label, or null |
 //! | `note`, `next_note` | The notes the operator sees: the loaded item's, under the slide header, and the following item's, beside NEXT; or null |
 //! | `service_items`, `songs`, `bibles` | Numbered items in the open service; songs listed in the Songs tab (under its search); Bibles in the library (an import adds one when it has finished) |
@@ -255,10 +259,12 @@ enum Command {
     Quit,
     /// `key/` and `type/`: the keys to press, in turn.
     Keys(Vec<Keystroke>),
+    Click(MouseButton, Point<Pixels>),
     Action(String),
     Import(PathBuf),
     /// The number of a service item.
     Edit(usize),
+    Replace(usize),
     Lines(usize, u32),
     /// Restart, else Add to service.
     Header(bool),
@@ -274,6 +280,7 @@ enum Command {
     Usage(UsageSpan, PathBuf),
     /// What, as an index into the Print dialog's choices, and the file.
     Print(usize, PathBuf),
+    AddPassages,
     CheckService,
     AutoBackup,
 }
@@ -287,6 +294,7 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
     Some(match name.to_ascii_lowercase().as_str() {
         "quit" if line.trim().eq_ignore_ascii_case("quit") => Command::Quit,
         "auto_backup" if line.trim().eq_ignore_ascii_case("auto_backup") => Command::AutoBackup,
+        "add_passages" if line.trim().eq_ignore_ascii_case("add_passages") => Command::AddPassages,
         "check_service" if line.trim().eq_ignore_ascii_case("check_service") => Command::CheckService,
         "print" => {
             let (what, path) = arg.trim().split_once('/')?;
@@ -307,9 +315,20 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
         ),
         // As written, spaces included.
         "type" => Command::Keys(given(arg)?.chars().map(typed).collect()),
+        "click" => {
+            let mut parts = arg.trim().splitn(3, '/');
+            let button = match parts.next()? {
+                "left" => MouseButton::Left,
+                "right" => MouseButton::Right,
+                _ => return None,
+            };
+            let mut at = || Some(px(f32::from(parts.next()?.parse::<u16>().ok()?)));
+            Command::Click(button, point(at()?, at()?))
+        }
         "action" => Command::Action(given(arg.trim())?),
         "import" => Command::Import(absolute(arg)?),
         "edit" => Command::Edit(arg.trim().parse().ok()?),
+        "replace" => Command::Replace(arg.trim().parse().ok()?),
         "lines" => {
             let (n, lines) = arg.trim().split_once('/')?;
             Command::Lines(n.parse().ok()?, lines.parse().ok()?)
@@ -379,6 +398,21 @@ impl Channel {
                     self.key_window(cx).update(cx, |_, window, cx| _ = window.dispatch_keystroke(key, cx)).is_ok()
                 })
             }),
+            Command::Click(button, position) => {
+                let modifiers = Modifiers::default();
+                let moved = MouseMoveEvent { position, pressed_button: None, modifiers };
+                let down = MouseDownEvent { button, position, modifiers, click_count: 1, first_mouse: false };
+                let up = MouseUpEvent { button, position, modifiers, click_count: 1 };
+                let events = [PlatformInput::MouseMove(moved), PlatformInput::MouseDown(down), PlatformInput::MouseUp(up)];
+                // Drawn after each: what is under the pointer may come with it.
+                events.into_iter().all(|event| {
+                    let sent = cx.update(|cx| {
+                        self.key_window(cx).update(cx, |_, window, cx| _ = window.dispatch_event(event, cx)).is_ok()
+                    });
+                    self.draw(cx);
+                    sent
+                })
+            }
             Command::Action(name) => cx.update(|cx| match cx.build_action(&name, None) {
                 Ok(action) => self.key_window(cx).update(cx, |_, window, cx| window.dispatch_action(action, cx)).is_ok(),
                 Err(_) => false,
@@ -388,6 +422,7 @@ impl Channel {
                     && cx.update(|cx| self.operate(cx, |operator, window, cx| operator.import_dropped(&[path], window, cx)))
             }
             Command::Edit(n) => cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_edit(n, window, cx))),
+            Command::Replace(row) => cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_replace(row, window, cx))),
             Command::Lines(n, lines) => {
                 cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_lines(n, lines, window, cx)))
             }
@@ -430,6 +465,7 @@ impl Channel {
             Command::Print(what, path) => {
                 cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_print(what, path, window, cx)))
             }
+            Command::AddPassages => cx.update(|cx| self.operate(cx, |operator, window, cx| operator.add_passages(window, cx))),
             Command::CheckService => cx.update(|cx| self.operate(cx, |operator, window, cx| operator.check_service(window, cx))),
             Command::RestoreSong(title) => cx.update(|cx| {
                 let deleted = cx.global::<crate::library::Library>().db.deleted_songs().unwrap_or_default();
@@ -535,6 +571,8 @@ pub struct State {
     pub cue_ix: Option<usize>,
     pub live_ix: Option<usize>,
     pub live_row_shown: Option<bool>,
+    pub live_slide_tag: Option<&'static str>,
+    pub live_item_tag: Option<&'static str>,
     pub live_item: Option<usize>,
     pub live_item_title: Option<String>,
     pub note: Option<String>,
@@ -717,7 +755,7 @@ mod tests {
     use std::time::{Duration, Instant};
     use crate::command_url::{UrlCommand, parse_command_url};
     use crate::db::UsageSpan;
-    use gpui_kit::{Keystroke, OperatingSystem};
+    use gpui_kit::{Keystroke, MouseButton, OperatingSystem, point, px};
     use std::io::Write as _;
 
     fn parse(line: &str) -> Option<Command> {
@@ -790,7 +828,9 @@ mod tests {
         assert_eq!(parse("window/Settings"), Some(Command::Window(Target::Settings)));
         let path = std::env::temp_dir().join("Amazing Grace.txt");
         assert_eq!(parse(&format!("import/{}", path.display())), Some(Command::Import(path)));
+        assert_eq!(parse("click/right/20/300"), Some(Command::Click(MouseButton::Right, point(px(20.), px(300.)))));
         assert_eq!(parse("edit/3"), Some(Command::Edit(3)));
+        assert_eq!(parse("replace/3"), Some(Command::Replace(3)));
         assert_eq!(parse("lines/3/2"), Some(Command::Lines(3, 2)));
         assert_eq!(parse("header/restart"), Some(Command::Header(true)));
         assert_eq!(parse("quiet/2500"), Some(Command::Quiet(std::time::Duration::from_millis(2500))));
@@ -802,12 +842,13 @@ mod tests {
         assert_eq!(parse("restore_song/Amazing Grace"), Some(Command::RestoreSong("Amazing Grace".into())));
         assert_eq!(parse("auto_backup"), Some(Command::AutoBackup));
         assert_eq!(parse("check_service"), Some(Command::CheckService));
+        assert_eq!(parse("add_passages"), Some(Command::AddPassages));
         let path = std::env::temp_dir().join("Guide.pdf");
         assert_eq!(parse(&format!("print/guide/{}", path.display())), Some(Command::Print(4, path)));
         let path = std::env::temp_dir().join("Song usage.csv");
         let span = UsageSpan { from: "2026-01-01".into(), to: "2026-12-31".into(), service_days: true };
         assert_eq!(parse(&format!("usage/2026-01-01/2026-12-31/services/{}", path.display())), Some(Command::Usage(span, path)));
-        let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1", "edit/", "edit/x", "lines/1", "lines/1/x", "header/", "header/edit"];
+        let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1", "edit/", "edit/x", "replace/x", "lines/1", "lines/1/x", "header/", "header/edit", "click/left", "click/left/1", "click/middle/1/1", "click/left/1/-1"];
         let bad = bad.into_iter().chain(["hear/", "quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001", "service/", "delete_song/", "restore_song/ ", "usage/2026-01-01/2026-12-31/all/usage.csv", "usage/2026-01-01/all", "print/guide", "print/guide/x.pdf"]);
         for bad in bad {
             assert_eq!(parse(bad), None, "{bad}");
@@ -819,7 +860,7 @@ mod tests {
     fn no_link_reaches_a_qa_command() {
         // An absolute path of this system, the only kind `import/` takes: `/tmp/x` is not one on Windows.
         let import = format!("import/{}", std::env::temp_dir().join("x").display());
-        for line in ["quit", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "lines/1/1", "header/add", "window/operator", "quiet/100", "hear/John 3:16 says", "slow_search/100", "auto_backup", "check_service", "service/x", "second_bible/x", "delete_song/x", "restore_song/x", "song_themes/x"] {
+        for line in ["quit", "click/left/1/1", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "replace/1", "lines/1/1", "header/add", "window/operator", "quiet/100", "hear/John 3:16 says", "slow_search/100", "auto_backup", "check_service", "add_passages", "service/x", "second_bible/x", "delete_song/x", "restore_song/x", "song_themes/x"] {
             assert!(!matches!(parse(line), None | Some(Command::Url(_))), "{line}");
             assert_eq!(parse_command_url(&format!("worshipbadi://{line}")), None, "{line}");
         }
@@ -862,7 +903,7 @@ mod tests {
         keys.sort_unstable();
         let mut expected = [
             "seq", "bad", "last_bad", "pid", "startup_ms", "key_window", "tab", "item_title", "item", "slides", "editor", "small_slides", "cue_ix",
-            "live_ix", "live_row_shown", "live_item", "live_item_title", "note", "next_note", "service_items", "service_top", "songs", "songs_close", "dialog", "bibles", "bible", "bible_copyright", "bible_hint", "text", "second_text", "caption",
+            "live_ix", "live_row_shown", "live_slide_tag", "live_item_tag", "live_item", "live_item_title", "note", "next_note", "service_items", "service_top", "songs", "songs_close", "dialog", "bibles", "bible", "bible_copyright", "bible_hint", "text", "second_text", "caption",
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "media", "message",
             "video_volume", "audio", "audio_playing", "audio_at", "audio_volume",

@@ -651,8 +651,6 @@ pub fn ask_other_words(songs: &[OtherWords], window: &mut Window, cx: &mut App) 
         about.push(t!("The new words have other sections, so check the section order afterwards: %{songs}.", songs = names));
     }
     let about: Vec<SharedString> = about.into_iter().map(SharedString::from).collect();
-    // Their focus: the dialog takes Enter before the button it is on, which must not answer for another.
-    let (mine, both) = (cx.focus_handle(), cx.focus_handle());
     window.open_dialog(cx, move |dialog, _, cx| {
         let muted = cx.theme().muted_foreground;
         let reply = |words: Words| {
@@ -666,8 +664,7 @@ pub fn ask_other_words(songs: &[OtherWords], window: &mut Window, cx: &mut App) 
                 window.close_dialog(cx);
             })
         };
-        let on_enter = [(Some(mine.clone()), reply(Words::Mine)), (Some(both.clone()), reply(Words::Both)), (None, reply(Words::New))];
-        let close = reply(Words::Mine);
+        let (enter, close) = (reply(Words::New), reply(Words::Mine));
         let list = v_flex().id("other-words").max_h(px(160.)).overflow_y_scroll().text_sm().gap_1().children(titles.clone());
         dialog
             .title(heading.clone())
@@ -681,14 +678,11 @@ pub fn ask_other_words(songs: &[OtherWords], window: &mut Window, cx: &mut App) 
                     .flex_row_reverse()
                     .gap_2()
                     .child(button("words-new", t!("Use the new words"), Words::New).primary())
-                    .child(button("words-mine", t!("Keep mine"), Words::Mine).outline().track_focus(&mine))
-                    .child(button("words-both", t!("Keep both"), Words::Both).outline().track_focus(&both)),
+                    .child(button("words-mine", t!("Keep mine"), Words::Mine).outline())
+                    .child(button("words-both", t!("Keep both"), Words::Both).outline()),
             )
-            .on_ok(move |_, window, _| {
-                let focused = |focus: &Option<FocusHandle>| focus.as_ref().is_none_or(|focus| focus.is_focused(window));
-                if let Some((_, reply)) = on_enter.iter().find(|(focus, _)| focused(focus)) {
-                    reply();
-                }
+            .on_ok(move |_, _, _| {
+                enter();
                 true
             })
             .on_close(move |_, _, _| close())

@@ -13,6 +13,8 @@ enum Dropped {
     Bible,
     /// An image, video, audio file or PDF, by its extension: it goes to the media bin.
     Media,
+    /// Slides only their own app can draw: an old PowerPoint, Keynote or Impress file.
+    Slides,
     Other,
 }
 
@@ -29,7 +31,7 @@ fn classify(head: &[u8]) -> Dropped {
     if ["<xmlbible", "<osis", "<bible", "<usfx"].iter().any(|root| text.contains(root)) { Dropped::Bible } else { Dropped::Song }
 }
 
-fn file_name(path: &std::path::Path) -> String {
+pub(super) fn file_name(path: &std::path::Path) -> String {
     path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
 
@@ -40,6 +42,9 @@ fn dropped(path: &std::path::Path) -> Dropped {
         Dropped::Package
     } else if bible::is_usfx(path) {
         Dropped::Bible
+    } else if path.extension().is_some_and(|ext| ["ppt", "key", "odp"].iter().any(|e| ext.eq_ignore_ascii_case(e))) {
+        // Before the folders: a Keynote file may be one.
+        Dropped::Slides
     } else if crate::songimport::takes(path) {
         Dropped::Song
     } else if crate::media::MediaKind::of(path).is_some() {
@@ -112,6 +117,13 @@ impl Operator {
     pub fn qa_edit(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(ix) = self.numbered(n) {
             self.edit_service_item(self.service[ix].id, window, cx);
+        }
+    }
+
+    /// The QA channel's `replace/<row>`: *Replace with…* in the row menu of row `row`, headers counted.
+    pub fn qa_replace(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = row.checked_sub(1).and_then(|ix| Some(self.service.get(ix)?.id)) {
+            self.pick_replacement(id, window, cx);
         }
     }
 
@@ -190,8 +202,8 @@ impl Operator {
         });
     }
 
-    /// Files dropped from Finder: service packages are imported as services, song files go through
-    /// the Library import, Bible XML through the Bible menu's import, images, videos, audio and PDFs
+    /// Files dropped from Finder: service packages are imported as services, a single Word or PowerPoint file asks what
+    /// it is (`ask_office`), other song files go through the Library import, Bible XML through the Bible menu's import, images, videos, audio and PDFs
     /// into the media bin, and anything else is named in a warning.
     pub fn import_dropped(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
         let paths = paths.to_vec();
@@ -204,13 +216,19 @@ impl Operator {
     }
 
     fn import_sorted(&mut self, kinds: Vec<(Dropped, PathBuf)>, window: &mut Window, cx: &mut Context<Self>) {
-        let (mut songs, mut bibles, mut media, mut ignored) = (vec![], vec![], vec![], vec![]);
+        if let [(Dropped::Song, path)] = &kinds[..]
+            && crate::songimport::is_office(path)
+        {
+            return self.ask_office(path.clone(), window, cx);
+        }
+        let (mut songs, mut bibles, mut media, mut slides, mut ignored) = (vec![], vec![], vec![], vec![], vec![]);
         for (kind, path) in kinds {
             match kind {
                 Dropped::Package => self.import_package(path, None, window, cx),
                 Dropped::Song => songs.push(path),
                 Dropped::Bible => bibles.push(path),
                 Dropped::Media => media.push(path),
+                Dropped::Slides => slides.push(file_name(&path)),
                 Dropped::Other => ignored.push(file_name(&path)),
             }
         }
@@ -218,6 +236,11 @@ impl Operator {
             let files = ignored.join(", ");
             let message =
                 t!("Not imported: %{files}. Drop song files, Bibles, service packages or media here.", files = files);
+            window.push_notification(Notification::warning(message), cx);
+        }
+        if !slides.is_empty() {
+            let files = slides.join(", ");
+            let message = t!("Not imported: %{files}. To show slides as they look, save them as PDF and drop the PDF here.", files = files);
             window.push_notification(Notification::warning(message), cx);
         }
         if !songs.is_empty() {
@@ -250,6 +273,8 @@ impl Operator {
         state.live_row_shown = self.live_ix.filter(|_| !self.thumbnails).and_then(|ix| {
             Some(!self.slide_rows.item_is_above_viewport(ix)? && !self.slide_rows.item_is_below_viewport(ix)?)
         });
+        state.live_slide_tag = self.live_ix.and_then(|_| Tally::of(true, false, self.cleared)).map(Tally::name);
+        state.live_item_tag = entry(self.live_item).and_then(|_| self.live_item_tally(cx)).map(Tally::name);
         state.live_item = entry(self.live_item).and_then(|ix| numbers[ix]);
         state.live_item_title = entry(self.live_item).map(|ix| self.service[ix].label.to_string());
         (state.note, state.next_note) = (self.loaded_note().map(Into::into), self.next_note().map(Into::into));
@@ -295,7 +320,18 @@ impl Operator {
 
 #[cfg(test)]
 mod tests {
-    use super::{Dropped, classify};
+    use super::{Dropped, classify, dropped};
+    use std::path::Path;
+
+    #[test]
+    fn slides_of_other_apps_are_told_apart_by_name() {
+        for name in ["talk.ppt", "Talk.KEY", "talk.odp"] {
+            assert_eq!(dropped(Path::new(name)), Dropped::Slides, "{name}");
+        }
+        for name in ["talk.pptx", "notes.docx"] {
+            assert_eq!(dropped(Path::new(name)), Dropped::Song, "{name}");
+        }
+    }
 
     #[test]
     fn dropped_files_are_sorted_by_content() {

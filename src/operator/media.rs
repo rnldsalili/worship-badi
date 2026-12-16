@@ -6,7 +6,6 @@ use crate::db::{Clip, Media};
 use crate::media::{MediaKind, Shown, Source, clock, new_take};
 use crate::video::Player;
 use gpui_kit::component::button::ButtonVariant;
-use gpui_kit::component::menu::ContextMenuExt;
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -1101,7 +1100,15 @@ impl Operator {
                 .p_0p5()
                 .child(Icon::new(IconName::Check).xsmall().text_color(theme.primary_foreground))
         });
-        let row = super::songs::list_row(h_flex().id(("media", id as u64)), is_loaded || is_picked, cx)
+        // One selected row for "⋯" and the keyboard: the file picked last, else the loaded item's first.
+        let first = match (&self.custom, self.bin.picked.last()) {
+            (_, Some(&picked)) => Some(picked),
+            (Some(Item::Media { ids, .. }), None) => ids.first().copied(),
+            _ => None,
+        };
+        let (key, is_sel) = (("media", id as u64), first == Some(id));
+        let dots = self.has_dots(key, is_sel);
+        let row = super::songs::list_row(h_flex().id(key), is_loaded || is_picked, cx)
             .role(Role::Button)
             .aria_label(spoken)
             .aria_selected(is_loaded)
@@ -1129,7 +1136,11 @@ impl Operator {
                     .child(
                         div().text_sm().overflow_hidden().whitespace_nowrap().text_ellipsis_middle().child(m.name.clone()),
                     )
-                    .child(div().text_xs().text_color(theme.muted_foreground).truncate().child(detail(m))),
+                    .child(
+                        div()
+                            .when(dots, |d| d.pr(row_menu::ROOM))
+                            .child(div().text_xs().text_color(theme.muted_foreground).truncate().child(detail(m))),
+                    ),
             )
             .tooltip({
                 let name = SharedString::from(m.name.clone());
@@ -1160,8 +1171,8 @@ impl Operator {
                 }
                 let Some(m) = this.media_file(id).cloned() else { return };
                 this.load_media_item(item_of(&[&m]), window, cx);
-            }))
-            .context_menu(menu);
+            }));
+        let row = self.with_menu(row, key, is_sel, Styled::bottom_0p5, menu, cx);
         // Every row the same height (uniform_list measures the first), with the gap the list had under it.
         div().pb_0p5().child(row).into_any_element()
     }

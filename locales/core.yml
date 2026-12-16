@@ -777,3 +777,18 @@ _version: 2
   pt-BR: "%{count} músicas ficaram como estavam"
   ko: "%{count}곡은 그대로 둠"
   id: "%{count} lagu dibiarkan seperti semula"
+
+"too big for notes":
+  en: "too big for notes"
+  fil: "masyadong malaki para sa notes"
+  es: "demasiado grande para unas notas"
+  pt-BR: "grande demais para anotações"
+  ko: "노트로 쓰기에는 너무 큽니다"
+  id: "terlalu besar untuk catatan"
+"no words found":
+  en: "no words found"
+  fil: "walang nahanap na salita"
+  es: "no se encontraron palabras"
+  pt-BR: "nenhuma palavra encontrada"
+  ko: "글자를 찾지 못했습니다"
+  id: "tidak ada kata yang ditemukan"

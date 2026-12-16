@@ -449,22 +449,21 @@ impl Operator {
             }))
     }
 
-    /// Whether the toolbar shows a timer readout.
-    pub(super) fn timers_shown(&self) -> bool {
-        let (service, sermon) = self.stage_controls.readouts(Instant::now());
-        service.is_some() || sermon.is_some()
-    }
-
-    /// The toolbar's readout of running stage timers; clicking starts or pauses the sermon timer. `short`:
-    /// the times without their names (service first), for narrow windows.
-    pub(super) fn render_stage_timers(&self, short: bool, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+    /// The text of the toolbar's readout of running stage timers, None while there is none. `short`: the times
+    /// without their names (service first), for narrow windows.
+    pub(super) fn timers_label(&self, short: bool) -> Option<String> {
         let (service, sermon) = self.stage_controls.readouts(Instant::now());
         let parts = [
             service.map(|t| if short { t.to_string() } else { t!("Service %{time}", time = t).into_owned() }),
             sermon.map(|(t, _)| if short { t.to_string() } else { t!("Sermon %{time}", time = t).into_owned() }),
         ];
         let label = parts.into_iter().flatten().collect::<Vec<_>>().join(" · ");
-        (!label.is_empty()).then(|| {
+        (!label.is_empty()).then_some(label)
+    }
+
+    /// That readout; clicking it starts or pauses the sermon timer.
+    pub(super) fn render_stage_timers(&self, short: bool, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        self.timers_label(short).map(|label| {
             let target = self.stage_controls.sermon_minutes;
             Button::new("stage-timers")
                 .small()

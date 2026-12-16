@@ -2143,13 +2143,13 @@ _version: 2
   pt-BR: "Mostrar a letra nos celulares das pessoas"
   ko: "사람들의 휴대폰에 가사 표시"
   id: "Tampilkan teks di ponsel jemaat"
-"Anyone on this Wi-Fi can read along, without a PIN. A licence to project songs may not cover showing them on people's phones: ask your licence provider.":
-  en: "Anyone on this Wi-Fi can read along, without a PIN. A licence to project songs may not cover showing them on people's phones: ask your licence provider."
-  fil: "Makakabasa ang sinumang nasa Wi-Fi na ito, nang walang PIN. Maaaring hindi saklaw ng lisensya sa pag-project ng mga kanta ang pagpapakita ng mga ito sa phone ng mga tao: itanong sa nagbigay ng lisensya ninyo."
-  es: "Cualquiera en esta red Wi-Fi puede seguir la letra, sin PIN. Una licencia para proyectar canciones puede no cubrir mostrarlas en los teléfonos de la gente: consulta a quien te da la licencia."
-  pt-BR: "Qualquer pessoa neste Wi-Fi pode acompanhar a letra, sem PIN. Uma licença para projetar músicas pode não cobrir mostrá-las nos celulares das pessoas: pergunte a quem fornece sua licença."
-  ko: "이 Wi-Fi에 연결된 사람은 누구나 PIN 없이 가사를 볼 수 있습니다. 찬양을 화면에 띄우는 라이선스가 사람들의 휴대폰에 보여 주는 것까지 허용하지 않을 수 있으니 라이선스 제공처에 문의하세요."
-  id: "Siapa pun di Wi-Fi ini bisa ikut membaca, tanpa PIN. Lisensi untuk memproyeksikan lagu mungkin tidak mencakup menampilkannya di ponsel jemaat: tanyakan kepada pemberi lisensi Anda."
+"Anyone on this Wi-Fi can read along, without a PIN, also while the output is hidden. A licence to project songs may not cover showing them on people's phones: ask your licence provider.":
+  en: "Anyone on this Wi-Fi can read along, without a PIN, also while the output is hidden. A licence to project songs may not cover showing them on people's phones: ask your licence provider."
+  fil: "Makakabasa ang sinumang nasa Wi-Fi na ito, nang walang PIN, kahit nakatago ang output. Maaaring hindi saklaw ng lisensya sa pag-project ng mga kanta ang pagpapakita ng mga ito sa phone ng mga tao: itanong sa nagbigay ng lisensya ninyo."
+  es: "Cualquiera en esta red Wi-Fi puede seguir la letra, sin PIN, también con la salida oculta. Una licencia para proyectar canciones puede no cubrir mostrarlas en los teléfonos de la gente: consulta a quien te da la licencia."
+  pt-BR: "Qualquer pessoa neste Wi-Fi pode acompanhar a letra, sem PIN, mesmo com a saída oculta. Uma licença para projetar músicas pode não cobrir mostrá-las nos celulares das pessoas: pergunte a quem fornece sua licença."
+  ko: "이 Wi-Fi에 연결된 사람은 누구나 PIN 없이 가사를 볼 수 있습니다. 출력이 숨겨져 있을 때도 마찬가지입니다. 찬양을 화면에 띄우는 라이선스가 사람들의 휴대폰에 보여 주는 것까지 허용하지 않을 수 있으니 라이선스 제공처에 문의하세요."
+  id: "Siapa pun di Wi-Fi ini bisa ikut membaca, tanpa PIN, juga saat output disembunyikan. Lisensi untuk memproyeksikan lagu mungkin tidak mencakup menampilkannya di ponsel jemaat: tanyakan kepada pemberi lisensi Anda."
 "People's phones":
   en: "People's phones"
   fil: "Phone ng mga tao"

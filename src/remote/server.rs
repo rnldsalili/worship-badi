@@ -458,10 +458,12 @@ impl Admission {
         true
     }
 
-    /// Half of what addresses not signed in may have is taken: their page loads' connections close after each answer
-    /// rather than wait for a next one, so a room scanning the code at once leaves places for a phone to sign in.
-    fn crowded(&self) -> bool {
-        self.untrusted >= (MAX_CONNECTIONS - RESERVED) / 2
+    /// Half of what addresses not signed in may have is taken, or half of what address `from` may: page loads'
+    /// connections close after each answer rather than wait for a next one, so a room scanning the code at once leaves
+    /// places for a phone to sign in, and one behind the same router as the phone remote leaves places for its taps.
+    fn crowded(&self, from: IpAddr, trusted: bool) -> bool {
+        let mine = self.by_address.get(&from).copied().unwrap_or(0);
+        !trusted && self.untrusted >= (MAX_CONNECTIONS - RESERVED) / 2 || mine > PER_ADDRESS / 2
     }
 
     /// An untrusted connection's head has arrived.
@@ -591,7 +593,7 @@ async fn connection(mut stream: TcpStream, from: IpAddr, open: Open) {
                 return events(stream, hub, from, kind).await;
             }
         };
-        let crowded = !taps && !open.trusted && hub.borrow().admission.crowded();
+        let crowded = !taps && hub.borrow().admission.crowded(from, open.trusted);
         let keep = (served < MAX_REQUESTS && !answer.close && !close && !crowded).then(|| idle(taps));
         if !matches!(within(WRITE_TIMEOUT, stream.write_all(&answer.bytes(keep))).await, Some(Ok(()))) {
             return;
@@ -952,17 +954,18 @@ pub(crate) mod tests {
     #[test]
     fn a_quiet_connection_is_closed_and_counted_till_then() {
         let (server, _, _) = serve();
-        let mut kept: Vec<_> = (0..PER_ADDRESS)
-            .map(|_| {
-                let mut reader = BufReader::new(open(&server));
-                reader.get_mut().write_all(b"GET /stage.css HTTP/1.1\r\n\r\n").unwrap();
-                assert!(answer(&mut reader).contains("Connection: keep-alive\r\n"));
-                reader
-            })
-            .collect();
+        let load = || {
+            let mut reader = BufReader::new(open(&server));
+            reader.get_mut().write_all(b"GET /stage.css HTTP/1.1\r\n\r\n").unwrap();
+            let kept = answer(&mut reader).contains("Connection: keep-alive\r\n");
+            (kept, reader)
+        };
+        let mut kept: Vec<_> = (0..PER_ADDRESS / 2).map(|_| load()).collect();
+        assert!(kept.iter().all(|(kept, _)| *kept) && !load().0, "half the address's share is kept, the rest closes");
+        let _screens: Vec<_> = (0..PER_ADDRESS / 2).map(|_| stream(server.port())).collect();
         assert!(get(&server, "/stage").starts_with("HTTP/1.1 503 "), "past the address's share");
         let started = std::time::Instant::now();
-        for reader in &mut kept {
+        for (_, reader) in &mut kept {
             closed(reader.get_mut());
         }
         assert!(started.elapsed() < IDLE + Duration::from_secs(1), "{:?}", started.elapsed());
@@ -1446,14 +1449,23 @@ pub(crate) mod tests {
         let mut admission = Admission::default();
         let half = (MAX_CONNECTIONS - RESERVED) / 2;
         for n in 0..half {
-            assert!(!admission.crowded(), "{n}");
+            assert!(!admission.crowded(ip(n), false), "{n}");
             assert!(admission.admit(ip(n), false));
             admission.headed();
         }
-        assert!(admission.crowded());
+        assert!(admission.crowded(ip(0), false) && !admission.crowded(ip(0), true));
         // Signed-in phones don't count towards it.
         admission.close(ip(0), false, false);
-        assert!(admission.admit(ip(100), true) && !admission.crowded());
+        assert!(admission.admit(ip(100), true) && !admission.crowded(ip(100), false));
+        // Everyone behind one router, with the phone remote signed in from there or not.
+        for trusted in [true, false] {
+            let mut admission = Admission::default();
+            for n in 0..=PER_ADDRESS / 2 {
+                assert!(!admission.crowded(ip(0), trusted), "{n}");
+                assert!(admission.admit(ip(0), trusted));
+            }
+            assert!(admission.crowded(ip(0), trusted) && !admission.crowded(ip(1), trusted));
+        }
     }
 
     /// The limits by address and kind, with addresses no loopback test can make.
