@@ -1285,7 +1285,7 @@ GOSPEL = [
 
 def s_bible_parts(t: Run) -> None:
     """A list of verses and a range over chapters (docs/features/bible.md): Next goes from one part to the next, each
-    with its own caption, + grows the last part, and in a service the item ends with it, as NEXT said. A part this
+    with its own caption, + and - grow the list at its ends, and in a service the item ends with it, as NEXT said. A part this
     Bible lacks loads nothing."""
     t.start('remote')
     seed_bible(t.app, 'QAG', GOSPEL)
@@ -1297,6 +1297,11 @@ def s_bible_parts(t: Run) -> None:
     # The verse before the list, grown: a passage of its own, with the verses the list left out.
     t.do('first', caption='John 3:15 (QAG)')
     t.do('type/+', 'type/+', item_title='John 3', caption='John 3:15–17 (QAG)', text='¹⁵ Fifteen ¹⁶ Sixteen ¹⁷ Seventeen')
+    # - adds the verse before, to a list before its first part; not past the chapter's start, nor while locked.
+    t.do('bible/jn 3:17', 'next', 'type/-', item_title='John 3', caption='John 3:16–17 (QAG)', text='¹⁶ Sixteen ¹⁷ Seventeen')
+    t.do('lock', 'type/-', caption='John 3:16–17 (QAG)')
+    t.do('lock', 'type/-', 'type/-', caption='John 3:15–17 (QAG)')
+    t.do('bible/jn 3:16,18', 'next', 'next', 'type/-', item_title='John 3:15–16, 18', caption='John 3:15–16 (QAG)')
     t.do('bible/jn 3:36-4:2', item_title='John 3:36–4:2')
     t.do('next', caption='John 3:36 (QAG)', text='Thirty-six')
     t.do('next', caption='John 4:1–2 (QAG)', text='¹ One ² Two')

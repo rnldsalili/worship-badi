@@ -52,7 +52,7 @@ The phone remote's Bible tab runs the same parser, search and loading (`cue_pass
 - A typed range is "merged": the verses of each part share slides (a part always starts a new one, a part of one verse looks as that verse alone), filled greedily up to `MAX_SLIDE_CHARS` (320), always at least one verse each. Verse numbers are superscripts.
 - Other verses get one slide each; a long verse splits with `split_text` at sentence or clause boundaries into near-equal parts (labels like `16 (1/2)`).
 - Caption: `Book chapter:verse(s) (Translation)`, drawn per the theme's caption settings, each slide's from its own chapter. With several chapters the rows read `4:1`.
-- `+` grows the passage the live slide belongs to by one verse and shows it: of a list always the last part, whichever is live. From a verse beside the passage it starts a passage of its own there (`extend_passage`, which then reads the verses a list left out).
+- `+` grows the passage the live slide belongs to by one verse and shows it, `-` by the verse before: of a list always the last part, or the first, whichever is live; never past its chapter. From a verse beside the passage it starts a passage of its own there (`extend_passage`, which then reads the verses a list left out).
 - `read_passage` reads a passage for both loading it and NEXT (`first_slide`); `Chapter::merge` keeps `Chapter.reference` naming what `merged` shows, which the header, *Add to service* and the phone's bar read.
 - A loaded chapter keeps its book name from its own translation (`Chapter.book_name`), so a service passage in another translation loads without changing the Bible tab's translation.
 - Passages use the `bible_theme` theme; see [themes](themes.md).

@@ -261,7 +261,7 @@ impl Operator {
                 if self.chapter.is_none() || !on_verse {
                     return Err(Refusal::NotFound);
                 }
-                self.extend_passage(cx);
+                self.extend_passage(false, cx);
             }
             Translation { bible } => {
                 // As the translation menu does, so the Bible tab follows.

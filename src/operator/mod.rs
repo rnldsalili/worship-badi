@@ -845,7 +845,7 @@ impl Operator {
     }
 
     /// Section hotkeys (C chorus, B bridge, P pre-chorus, T tag, I intro, E ending, 1-9 verse),
-    /// + to extend a bible passage, . for black and L for the logo. Only while no field has focus.
+    /// + and - to extend a bible passage, . for black and L for the logo. Only while no field has focus.
     fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let ks = &event.keystroke;
         let m = ks.modifiers;
@@ -860,9 +860,10 @@ impl Operator {
             "t" => (SectionKind::Tag, None),
             "i" => (SectionKind::Intro, None),
             "e" => (SectionKind::Ending, None),
-            "+" | "=" => {
+            // "=" and "_" are on the same keys of most layouts.
+            key @ ("+" | "=" | "-" | "_") => {
                 if !self.locked_out(window, cx) {
-                    self.extend_passage(cx);
+                    self.extend_passage(matches!(key, "-" | "_"), cx);
                 }
                 return;
             }
@@ -1369,7 +1370,7 @@ impl Operator {
         };
 
         let hints: &[(&str, &str)] = if self.chapter.is_some() {
-            &[("→", tk!("next")), ("←", tk!("previous")), ("+", tk!("add verse")), ("Esc", tk!("clear")), (".", tk!("black"))]
+            &[("→", tk!("next")), ("←", tk!("previous")), ("- +", tk!("add verse")), ("Esc", tk!("clear")), (".", tk!("black"))]
         } else if self.custom.is_some() {
             &[("→", tk!("next")), ("←", tk!("previous")), ("Esc", tk!("clear")), (".", tk!("black"))]
         } else {

@@ -20,7 +20,7 @@ pub(super) struct Chapter {
     /// The reference's chapters (`Db::passage_verses`): a list's without the verses between its parts, so Next goes
     /// from one part to the next.
     pub verses: Vec<Verse>,
-    /// Verses shown together (a typed range or list, or grown with +).
+    /// Verses shown together (a typed range or list, or grown with + or -).
     pub merged: Option<Range<usize>>,
     /// A second translation's id and its verses of the same chapters, shown under each verse.
     pub second: Option<(i64, Vec<Verse>)>,
@@ -31,6 +31,8 @@ impl Chapter {
     fn merge(&mut self, merged: Option<Range<usize>>) {
         if let Some(m) = &merged {
             let (first, last) = (self.verses[m.start].verse, self.verses[m.end - 1].last);
+            // A list's first part may start earlier now, but ends where it did.
+            self.reference.verse_end = self.reference.verse_end.or(self.reference.verse_start);
             self.reference.verse_start = Some(first);
             match self.reference.more.last_mut() {
                 Some(part) => part.2 = last,
@@ -295,8 +297,9 @@ impl Operator {
         self.slides = slides;
     }
 
-    /// + : add the next verse to the passage on screen; to a list, after its last part.
-    pub(super) fn extend_passage(&mut self, cx: &mut Context<Self>) {
+    /// + adds the next verse to the passage on screen, - (`before`) the one before it, and shows it. A list grows at
+    /// its end, or its start.
+    pub(super) fn extend_passage(&mut self, before: bool, cx: &mut Context<Self>) {
         let Some(live) = self.live_ix.and_then(|ix| self.slides.get(ix)) else { return };
         let Some(r) = live.verses.clone() else { return };
         let Some(ch) = &mut self.chapter else { return };
@@ -319,14 +322,16 @@ impl Operator {
                 (alone, verses, at)
             }
         };
-        if merged.end >= verses.as_ref().unwrap_or(&ch.verses).len() {
-            return;
-        }
+        let (merged, added) = match before {
+            true if merged.start > 0 => (merged.start - 1..merged.end, merged.start - 1),
+            false if merged.end < verses.as_ref().unwrap_or(&ch.verses).len() => (merged.start..merged.end + 1, merged.end),
+            _ => return,
+        };
         ch.reference = reference;
         ch.verses = verses.unwrap_or(std::mem::take(&mut ch.verses));
-        ch.merge(Some(merged.start..merged.end + 1));
+        ch.merge(Some(merged));
         self.build_slides(cx);
-        if let Some(ix) = slide_with_verse(&self.slides, merged.end) {
+        if let Some(ix) = slide_with_verse(&self.slides, added) {
             self.show(ix, cx);
         }
     }

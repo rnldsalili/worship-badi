@@ -1067,6 +1067,7 @@ CCLI report.
 | C B P T I E | next chorus, bridge, pre-chorus, tag, intro, ending |
 | 1–9 | verse n |
 | + | add the next verse to the passage on screen |
+| - | add the verse before to the passage on screen |
 | ] / [ | load the next / previous service item, first slide cued |
 | ⌥↑ / ⌥↓ | move the selected service item up / down |
 | Enter | Service tab: load the selected item, first slide cued |
