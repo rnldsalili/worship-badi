@@ -107,6 +107,8 @@ Nothing goes live on its own. You always press a key or click a slide.
    and again for each next slide. At the end of an item, the same key loads the next one.
 6. **When you need the screen empty:** Esc hides the words, `.` fades to black. Press the same
    key again to come back.
+7. **When you finish:** hide the output (⌘⇧O) and quit. Quitting or closing the main window while
+   an output is open asks first.
 
 The window has three parts. On the left are the tabs (*Songs*, *Bible*, *Service*, *Listen*,
 *Media*). In the middle are the slides of what you loaded. On the right you see what is *LIVE*
@@ -121,7 +123,9 @@ Open the *Songs* tab with ⌘1.
 #### Write a song
 
 Press ⌘N or *+* for a new song. The editor's *Lyrics* tab holds the title, writers and lyrics;
-*Details* holds the rest. ⌘S saves.
+*Details* holds the rest. ⌘S saves. Anything that would close the editor with unsaved edits asks
+first: opening another song or passage, quitting, closing the window. A crash, a shutdown or
+*Quit* in the Dock doesn't ask, so save before you leave the computer.
 
 ```
 [Verse 1]
@@ -913,7 +917,8 @@ using it.
 #### Back up and restore
 
 - *Back up…* saves songs, Bibles, themes, settings and backgrounds in one `.zip` file.
-- *Restore…* checks a backup, then replaces the library with it and restarts. The library it
+- *Restore…* checks a backup, then replaces the library with it and restarts, which closes the
+  output and loses unsaved edits: the question before it says so. The library it
   replaces is kept in a `before-restore-…` folder next to `library.db`. Backups from a newer
   version of Worship Badi are refused. Theme backgrounds come back too, even on another Mac.
 - *Automatic backups* (off until you turn it on) saves a backup once a day into a folder you
@@ -985,7 +990,7 @@ CCLI report.
 | ⌘N / ⌘S | new song / save the song |
 | ⌘, | Settings; ⌘W closes it |
 | ⌘/ | keyboard shortcuts |
-| ⌘Q | quit |
+| ⌘Q | quit; asks first while an output is open or an edit isn't saved |
 
 ## Command URLs
 

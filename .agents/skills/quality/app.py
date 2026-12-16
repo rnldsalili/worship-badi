@@ -1402,6 +1402,44 @@ def s_clicker(t: Run) -> None:
     t.do('window/settings', 'key/secondary-w', wait={'settings_open': False})
 
 
+def s_draft_kept(t: Run) -> None:
+    """A Bible reference typed while a song has unsaved edits asks before it drops them."""
+    t.start('songs,bible')
+    t.do('song/Amazing Grace', 'next', live_ix=0)
+    t.do('key/secondary-n', 'type/Draft Song')
+    t.do('key/secondary-2', 'type/jn 3:16', 'key/enter', item_title='Amazing Grace', live_ix=0)
+    t.do('key/escape', item_title='Amazing Grace', songs=3)
+    t.do('key/secondary-s', item_title='Draft Song', songs=4)
+    # Discarded on purpose, the passage loads; with nothing unsaved it loads at once.
+    t.do('key/secondary-n', 'type/Another', 'key/secondary-2', 'type/ps 23:1', 'key/enter', item_title='Draft Song')
+    t.do('key/enter', item_title='Psalms 23', cue_ix=0, songs=4)
+    t.do('key/secondary-n', 'key/secondary-2', 'type/jn 3:16', 'key/enter', item_title='John 3', cue_ix=0)
+
+
+def s_quit_asks(t: Run) -> None:
+    """Quit asks while an output is open or a song has unsaved edits, once however often it is pressed; otherwise it
+    quits at once."""
+    app = t.start('songs,window')
+    quit = 'action/app::Quit'
+    t.do('song/Amazing Grace', 'next', 'output', wait={'outputs_open': 1})
+    t.do(quit, quit, 'key/f19', outputs_open=1, live_ix=0)
+    # One prompt: after one Esc the keys are the slides' again.
+    t.do('key/escape', cleared=False)
+    t.do('key/right', live_ix=1)
+    # From Settings too, where the prompt comes up in the operator window.
+    t.do('key/secondary-,', wait={'settings_open': True})
+    t.do('window/settings', quit, 'window/operator', 'key/f19', 'key/escape', outputs_open=1, cleared=False)
+    t.do('output', wait={'outputs_open': 0})
+    t.do('key/secondary-n', 'type/Draft', quit, 'key/f19', 'key/escape', 'key/secondary-s', songs=4, item_title='Draft')
+    t.step = quit
+    with open(app.dir / 'commands.txt', 'a', encoding='utf-8', newline='\n') as commands:
+        commands.write(quit + '\n')
+    deadline = time.monotonic() + 10
+    while app.exit_code() is None and time.monotonic() < deadline:
+        time.sleep(0.02)
+    t.check(app.exit_code() == 0, f'with nothing open or unsaved, Quit left the app at {app.exit_code()}')
+
+
 def s_palette_enter(t: Run) -> None:
     """⌘K Enter acts on the rows the operator saw for the text as typed, and only on one: typing "cl" shows the Clear
     action first, "cle" a verse that is cued, and Enter right after the "e" cues it without clearing the screen."""
@@ -1974,7 +2012,7 @@ def s_remote_themes(t: Run) -> None:
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
     s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
-    s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_find_focus, s_search_boxes, s_clicker, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
+    s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_find_focus, s_search_boxes, s_clicker, s_draft_kept, s_quit_asks, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,
     s_package_import, s_restart, s_bad_command, s_quit_clean,

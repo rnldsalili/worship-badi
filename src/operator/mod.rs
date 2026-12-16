@@ -32,7 +32,7 @@ use crate::song::{SectionKind, section_kind};
 use crate::theme::{self, Theme};
 use gpui_kit::assets::IconName;
 use gpui_kit::base::input::Escape;
-use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonGroup, ButtonVariants};
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonGroup, ButtonVariant, ButtonVariants};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
@@ -263,6 +263,8 @@ pub struct Operator {
     palette: Option<palette::Palette>,
     /// The logo, a quick text or the test pattern, while it is on screen instead of the slides.
     over: Option<controls::Override>,
+    /// The question `ask_quit` asks is up.
+    quit_asked: Rc<Cell<bool>>,
     /// Output lock (⌘L): nothing but Black changes what the audience sees. Not saved.
     output_locked: bool,
     /// Hides the audience message after its auto-hide minutes.
@@ -306,6 +308,15 @@ impl Operator {
         let prev = Self::from_outside(window, cx, |this, window, cx| this.step(-1, window, cx));
         App::on_action(cx, move |_: &NextSlide, cx| cx.defer(next.clone()));
         App::on_action(cx, move |_: &PrevSlide, cx| cx.defer(prev.clone()));
+        // Quit (⌘Q, the menu) from any window, instead of `main`'s plain one, which runs after it unless stopped.
+        let quit = Self::from_outside(window, cx, Self::ask_quit);
+        App::on_action(cx, move |_: &crate::Quit, cx| {
+            cx.stop_propagation();
+            cx.defer(quit.clone())
+        });
+        // The window's close button: it never closes by itself, `ask_quit` quits.
+        let this = cx.entity().downgrade();
+        window.on_window_should_close(cx, move |window, cx| this.update(cx, |this, cx| this.ask_quit(window, cx)).is_err());
         let song_search = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Search songs")));
         cx.subscribe_in(&song_search, window, Self::on_song_search).detach();
         let reference = cx.new(|cx| InputState::new(window, cx).placeholder(t!("John 3:16, or words to find")));
@@ -442,6 +453,7 @@ impl Operator {
             scroll_target: None,
             palette: None,
             over: None,
+            quit_asked: Rc::default(),
             output_locked: false,
             message_hide: None,
             listener: Default::default(),
@@ -486,6 +498,45 @@ impl Operator {
                 window.push_notification(Notification::error(format!("{e:#}")), cx)
             })
             .ok()
+    }
+
+    /// Quits; asks first while an output is open (its display would show the desktop) or an edit isn't saved.
+    fn ask_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (output, draft) = (self.output_open(cx), self.draft(cx));
+        if !output && draft.is_none() {
+            return cx.quit();
+        }
+        // Asked from Settings, perhaps in front of this window.
+        if !crate::qa::behind() {
+            window.activate_window();
+        }
+        if self.quit_asked.get() && window.has_active_dialog(cx) {
+            return;
+        }
+        self.quit_asked.set(true);
+        let title = if output { t!("Quit while the output is on?") } else { t!("Quit without saving?") };
+        let closes = output.then(|| t!("The output closes and its screen shows what is behind it."));
+        let unsaved = draft.map(|title| match title.trim() {
+            "" => t!("Your edits haven't been saved."),
+            title => t!("Your edits to \"%{name}\" haven't been saved.", name = title),
+        });
+        let description = closes.into_iter().chain(unsaved).collect::<Vec<_>>().join(" ");
+        let asked = self.quit_asked.clone();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let asked = asked.clone();
+            alert
+                .confirm()
+                .title(title.clone())
+                .description(description.clone())
+                .ok_text(t!("Quit"))
+                .ok_variant(ButtonVariant::Danger)
+                .cancel_text(t!("Cancel"))
+                .on_ok(|_, _, cx| {
+                    cx.quit();
+                    true
+                })
+                .on_close(move |_, _, _| asked.set(false))
+        });
     }
 
     /// Back to the top with nothing live or cued, after loading another item. Whoever loads a
@@ -1824,7 +1875,12 @@ impl Render for Operator {
             .text_color(cx.theme().foreground)
             // The title bar stays outside the cache: a reused view doesn't replay the window-control
             // areas (drag, minimize, close) it sets on Windows.
-            .child(TitleBar::new().child(cached_pane(&self.panes.toolbar, window)))
+            .child(
+                TitleBar::new()
+                    // The kit's own × (Linux), which would close the window without asking.
+                    .on_close_window(cx.listener(|this, _, window, cx| this.ask_quit(window, cx)))
+                    .child(cached_pane(&self.panes.toolbar, window)),
+            )
             .child(
                 h_flex()
                     .flex_1()

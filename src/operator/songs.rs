@@ -658,6 +658,16 @@ impl Operator {
         });
     }
 
+    /// The title, maybe empty, of the song, custom slide or countdown being edited while its edits aren't saved.
+    pub(super) fn draft(&self, cx: &App) -> Option<String> {
+        if let Some(e) = self.item_editor.as_ref().filter(|e| e.dirty(cx)) {
+            return Some(e.title(cx));
+        }
+        let editor = self.editor.as_ref()?;
+        let song = editor.value(cx);
+        (song != editor.original).then_some(song.title)
+    }
+
     /// Runs `then` now, or after the operator agrees to throw away unsaved editor changes. A
     /// custom slide or countdown editor closes either way.
     pub(super) fn unless_unsaved(
@@ -666,12 +676,10 @@ impl Operator {
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) {
-        let dirty = self.editor.as_ref().is_some_and(|e| e.value(cx) != e.original)
-            || self.item_editor.as_ref().is_some_and(|e| e.dirty(cx));
-        if !dirty {
+        let Some(title) = self.draft(cx) else {
             self.item_editor = None;
             return then(self, window, cx);
-        }
+        };
         // A phone's command waits for the operator's answer here (`Refusal::Waiting`), and never opens a second
         // prompt over one already up.
         if let Some(waiting) = self.remote.asking.as_mut() {
@@ -680,9 +688,9 @@ impl Operator {
                 return;
             }
         }
-        let (title, what) = match &self.item_editor {
-            Some(e) => (e.title(cx), tk!("Discard changes to this slide?")),
-            None => (self.editor.as_ref().map(|e| e.value(cx).title).unwrap_or_default(), tk!("Discard changes to this song?")),
+        let what = match &self.item_editor {
+            Some(_) => tk!("Discard changes to this slide?"),
+            None => tk!("Discard changes to this song?"),
         };
         let then = Rc::new(Cell::new(Some(then)));
         let this = cx.entity().downgrade();
