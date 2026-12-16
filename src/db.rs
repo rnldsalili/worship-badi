@@ -79,6 +79,17 @@ impl SongHead {
     }
 }
 
+/// A song in `deleted_songs`, as Settings lists it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeletedSong {
+    /// The id it had, and gets back when restored.
+    pub id: i64,
+    pub title: String,
+    pub author: String,
+    /// The local day it was deleted, as unix seconds at UTC midnight (as `Db::last_shown`).
+    pub day: i64,
+}
+
 /// One entry of a service order, stored as JSON in `service_items.data`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -995,13 +1006,17 @@ impl Db {
         Ok(id)
     }
 
+    /// Moves song `id` to `deleted_songs`, where `restore_song` finds it for 30 days (`purge_deleted_songs`).
     pub fn delete_song(&self, id: i64) -> Result<()> {
+        // Read before the savepoint, which then writes first: see `write_tx` for what a read before a write meets.
+        let Some(song) = self.song(id)? else { return Ok(()) };
+        let data = serde_json::to_string(&song)?;
         // A savepoint, not a transaction: `merge_songs` deletes inside its own.
         self.conn.execute_batch("SAVEPOINT delete_song")?;
-        // Its id stays in `deleted_songs`, so no new song takes it (`NEXT_SONG_ID`).
+        let trashed = "INSERT INTO deleted_songs (song_id, day, data) VALUES (?1, date('now', 'localtime'), ?2)";
         let deleted = self
             .conn
-            .execute("INSERT INTO deleted_songs (song_id, day, data) SELECT id, '', '{}' FROM songs WHERE id = ?1", [id])
+            .execute(trashed, params![id, data])
             .and_then(|_| self.conn.execute("DELETE FROM songs WHERE id = ?1", [id]));
         let deleted = deleted.map_err(Into::into).and_then(|_| index_song(&self.conn, id, None, false));
         let end = if deleted.is_ok() { "RELEASE delete_song" } else { "ROLLBACK TO delete_song; RELEASE delete_song" };
@@ -1010,11 +1025,52 @@ impl Db {
         deleted
     }
 
+    /// The deleted songs that can be restored, newest first.
+    pub fn deleted_songs(&self) -> Result<Vec<DeletedSong>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT song_id, data ->> 'title', data ->> 'author', unixepoch(day) FROM deleted_songs
+             WHERE data != '{}' ORDER BY id DESC",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(DeletedSong { id: r.get(0)?, title: r.get(1)?, author: r.get(2)?, day: r.get(3)? })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Puts deleted song `id` back as it was, under its old id: its service items and usage fit again. Returns its
+    /// title.
+    pub fn restore_song(&self, id: i64) -> Result<String> {
+        let tx = write_tx(&self.conn)?;
+        let data: Option<String> = tx
+            .query_row("SELECT data FROM deleted_songs WHERE song_id = ?1 AND data != '{}'", [id], |r| r.get(0))
+            .optional()?;
+        let song: Song = serde_json::from_str(&data.context("the song is no longer among the deleted songs")?)?;
+        tx.execute("INSERT INTO songs (id, title, lyrics) VALUES (?1, '', '')", [id])?;
+        self.write_song(id, &song)?;
+        self.write_arrangements(id, &song.arrangements)?;
+        tx.execute("DELETE FROM deleted_songs WHERE song_id = ?1", [id])?;
+        tx.commit()?;
+        self.wrote_songs();
+        Ok(song.title)
+    }
+
+    /// Forgets songs deleted over 30 days ago, at launch. The newest song's row stays, emptied: its id must not be
+    /// used again (`NEXT_SONG_ID`).
+    pub fn purge_deleted_songs(&self) -> Result<()> {
+        let tx = write_tx(&self.conn)?;
+        let old = "day < date('now', 'localtime', '-30 days')";
+        let newest = "(SELECT MAX(song_id) FROM deleted_songs)";
+        tx.execute(&format!("DELETE FROM deleted_songs WHERE {old} AND song_id < {newest}"), [])?;
+        tx.execute(&format!("UPDATE deleted_songs SET data = '{{}}' WHERE {old} AND data != '{{}}'"), [])?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Merges songs `remove` into song `keep`, in one transaction, committed only when `apply`
     /// (false = a dry run for the preview). Service items pointing at a removed song point at
     /// `keep` (their JSON otherwise byte for byte as it was), song usage moves, named arrangements
     /// `keep` lacks by name are copied, its empty fields are filled from the removed songs in order,
-    /// then the removed songs are deleted.
+    /// then the removed songs are deleted (and can be restored, without their items and usage).
     pub fn merge_songs(&self, keep: i64, remove: &[i64], apply: bool) -> Result<MergeReport> {
         let tx = write_tx(&self.conn)?;
         let mut kept = self.song(keep)?.context("the song to keep no longer exists")?;
@@ -1597,6 +1653,11 @@ impl Db {
             .optional()?;
         let Some(other) = other else { bail!("the last theme can't be deleted") };
         tx.execute("UPDATE songs SET theme_id = NULL WHERE theme_id = ?1", [id])?;
+        // Deleted songs too: restored later, they must not name a theme that is gone or has taken its id.
+        tx.execute(
+            "UPDATE deleted_songs SET data = json_set(data, '$.theme_id', NULL) WHERE data ->> 'theme_id' = ?1",
+            [id],
+        )?;
         tx.execute("DELETE FROM themes WHERE id = ?1", [id])?;
         for key in THEME_SETTINGS {
             tx.execute(
@@ -2021,6 +2082,82 @@ mod tests {
             let next = Db::open(&path)?.save_song(&song("New", "new words"))?;
             assert_eq!(next, item.max(used).unwrap_or(1) + 1);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_deleted_song_can_be_restored() -> Result<()> {
+        let dir = crate::package::TempDir::new("db-test-restore-song")?;
+        let db = Db::open(&dir.join("library.db"))?;
+        let theme = db.save_theme(&Theme { id: 0, name: "Spare".into(), ..Theme::default() })?;
+        let named = vec![("Short".into(), "V1 C".into()), ("Long".into(), "V1 C C".into())];
+        let words = Song { arrangements: named, translation: "Sublime gracia".into(), tags: "Hymn".into(), tempo: 72,
+            max_lines: Some(2), theme_id: Some(theme), author: "Newton".into(), ..song("Amazing Grace", "how [G]sweet") };
+        let grace = Song { id: db.save_song(&words)?, ..words };
+        let service = db.create_service("Sunday")?;
+        db.save_service_items(service, &[ServiceItem::new(Item::song(grace.id, "AG".into()))])?;
+        db.record_song_use(&grace)?;
+
+        db.delete_song(grace.id)?;
+        assert!(db.song(grace.id)?.is_none() && db.song_tags()?.is_empty() && db.song_keys()?.is_empty());
+        assert!(db.search_songs("")?.is_empty() && db.search_songs("sweet")?.is_empty());
+        let today: i64 = db.conn.query_row("SELECT unixepoch(date('now', 'localtime'))", [], |r| r.get(0))?;
+        let listed = DeletedSong { id: grace.id, title: "Amazing Grace".into(), author: "Newton".into(), day: today };
+        assert_eq!(db.deleted_songs()?, [listed]);
+        // A backup carries it; a service package never does.
+        let copy = dir.join("backup.db");
+        db.vacuum_into(&copy)?;
+        assert_eq!(Db::open(&copy)?.deleted_songs()?.len(), 1);
+        let package = dir.join("Sunday.wbservice");
+        crate::package::pack(&db, service)?.write(&package)?;
+        let other = Db::open_in_memory()?;
+        crate::package::import(&other, &crate::package::read(&package)?, "Sunday")?;
+        assert!(other.search_songs("")?.is_empty() && other.deleted_songs()?.is_empty());
+
+        let before = db.song_writes();
+        assert_eq!(db.restore_song(grace.id)?, "Amazing Grace");
+        assert!(db.song_writes() > before);
+        assert_eq!(db.song(grace.id)?, Some(grace.clone()));
+        assert_eq!(db.search_songs("sublime")?, [grace.clone()]);
+        assert_eq!(db.song_services()?[&grace.id], ["Sunday"]);
+        assert!(db.last_shown()?.contains_key(&grace.id) && db.deleted_songs()?.is_empty());
+        // Pressed twice, or an id that never was: refused, and nothing is left half done.
+        assert!(db.restore_song(grace.id).is_err() && db.restore_song(999).is_err());
+
+        // Its theme is deleted meanwhile, and another takes the theme's id.
+        db.delete_song(grace.id)?;
+        db.delete_theme(theme)?;
+        assert_eq!(db.save_theme(&Theme { id: 0, name: "Other".into(), ..Theme::default() })?, theme);
+        db.restore_song(grace.id)?;
+        assert_eq!(db.song(grace.id)?, Some(Song { theme_id: None, ..grace.clone() }));
+        // Deleting a song that is gone is nothing, not an error.
+        db.delete_song(999)?;
+        assert!(db.deleted_songs()?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn deleted_songs_are_forgotten_after_30_days() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        db.purge_deleted_songs()?;
+        let ids = ["a", "b", "c", "d"].map(|title| db.save_song(&song(title, title)).unwrap());
+        for (id, days) in ids.into_iter().zip([31, 30, 0, 31]) {
+            db.delete_song(id)?;
+            let day = "UPDATE deleted_songs SET day = date('now', 'localtime', ?1) WHERE song_id = ?2";
+            db.conn.execute(day, params![format!("-{days} days"), id])?;
+        }
+        db.purge_deleted_songs()?;
+        let left: Vec<i64> = db.deleted_songs()?.iter().map(|s| s.id).collect();
+        assert_eq!(left, [ids[2], ids[1]]);
+        // The newest song's words are gone, not its id.
+        assert!(db.restore_song(ids[3]).is_err());
+        let rows: Vec<(i64, String)> = db
+            .conn
+            .prepare("SELECT song_id, data FROM deleted_songs WHERE song_id IN (?1, ?2)")?
+            .query_map([ids[0], ids[3]], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        assert_eq!(rows, [(ids[3], "{}".into())]);
+        assert_eq!(db.save_song(&song("e", "e"))?, ids[3] + 1);
         Ok(())
     }
 
@@ -2633,6 +2770,11 @@ mod tests {
         // Search follows: the removed song's own words are gone from the index.
         assert!(db.search_songs("unique")?.is_empty());
         assert!(db.merge_songs(keep, &[gone], true).is_err());
+        // The dry run deleted nothing; the merged song can be restored, its items and usage stay with the kept one.
+        assert_eq!(db.deleted_songs()?.iter().map(|s| s.id).collect::<Vec<_>>(), [gone]);
+        db.restore_song(gone)?;
+        assert_eq!(db.song(gone)?.map(|s| s.ccli), Some("22025".into()));
+        assert_eq!((rows(&db)?, db.song_use_counts()?.get(&gone)), (after, None));
         Ok(())
     }
 

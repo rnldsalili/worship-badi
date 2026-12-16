@@ -104,6 +104,7 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> Stateful<Div> {
                 cx,
             ),
         ))
+        .child(section(t!("Recently deleted"), deleted_rows(cx)))
         .child(section(
             t!("Backup"),
             group(
@@ -128,6 +129,41 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> Stateful<Div> {
         ))
         .child(section(t!("Automatic backups"), auto_backup_rows(keep, cx)))
         .child(section(t!("Inbox"), inbox_rows(cx)))
+}
+
+/// The songs deleted in the last 30 days, each with *Restore*, under a line that says what is here.
+fn deleted_rows(cx: &App) -> Div {
+    let deleted = library(cx).0.deleted_songs().inspect_err(|e| log::error!("{e:#}")).unwrap_or_default();
+    let (border, muted) = (cx.theme().border, cx.theme().muted_foreground);
+    let locale = crate::i18n::formatter_locale();
+    let about = t!("Songs you delete or merge into another stay here for 30 days.");
+    let rows: Vec<Div> = deleted
+        .into_iter()
+        .map(|song| {
+            let day = t!("Deleted %{day}", day = crate::operator::day_label(song.day, locale.as_deref()));
+            let about = if song.author.is_empty() { day.into_owned() } else { format!("{} · {day}", song.author) };
+            let restore = Button::new(("restore-song", song.id as u64))
+                .label(t!("Restore"))
+                .small()
+                .outline()
+                .accessibility_label(t!("Restore \"%{name}\"", name = song.title))
+                .on_click(move |_, window, cx| restore_song(song.id, window, cx));
+            setting_row(song.title, about, restore, cx).py_2().border_t_1().border_color(border)
+        })
+        .collect();
+    group([div().px_4().py_3().text_xs().text_color(muted).child(about).into_any_element()], cx)
+        // About five rows, the rest a scroll away: merging duplicates can put hundreds here.
+        .child(div().id("deleted-songs").max_h(px(270.)).overflow_y_scroll().children(rows))
+}
+
+/// Puts deleted song `id` back and says so in `window`: *Restore* above, and Undo after a deletion.
+pub fn restore_song(id: i64, window: &mut Window, cx: &mut App) {
+    let (db, prefs) = library(cx);
+    let Some(title) = report(db.restore_song(id), window, cx) else { return };
+    // The operator reads its songs and service again when the prefs change.
+    prefs.update(cx, |_, cx| cx.notify());
+    window.push_notification(Notification::success(t!("Restored \"%{name}\"", name = title)), cx);
+    window.refresh();
 }
 
 fn auto_backup_rows(keep: &Entity<InputState>, cx: &App) -> Div {

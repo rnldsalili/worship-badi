@@ -20,6 +20,7 @@ mod stage;
 
 pub use remote::ConnectDevices;
 pub use shortcuts::ShowShortcuts;
+pub(crate) use songs::day_label;
 pub(crate) use shortcuts::{binding, key_label, secondary_label};
 
 use crate::bible::{Book, Verse};
@@ -328,13 +329,15 @@ impl Operator {
         })
         .detach();
         let prefs = cx.global::<Library>().prefs.clone();
-        // Settings also notifies after adding songs (an import), merging duplicates or deleting a theme
-        // (its songs lose it): the song list is read again only then, not on every slider tick.
+        // Settings also notifies after adding songs (an import), merging duplicates, restoring a deleted song or
+        // deleting a theme (its songs lose it): the song list and the open service, whose items may have their song
+        // again, are read again only then, not on every slider tick.
         cx.observe_in(&prefs, window, |this, _, window, cx| {
             this.aspect.set(None);
             let merged = this.follow_merged_songs(window, cx);
             if this.db.song_writes() != this.song_list.writes {
                 this.reload_songs(cx);
+                this.refresh_service(window, cx);
             }
             // A theme, the overlay or the captions (each tick of a slider) leave the slides as they are: only their
             // look changes, and the loaded song isn't parsed again.

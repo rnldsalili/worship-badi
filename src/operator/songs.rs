@@ -607,7 +607,7 @@ impl Operator {
         });
     }
 
-    /// Delete… in the editor and on a song row: asks, then removes song `id` from the library.
+    /// Delete… in the editor and on a song row: asks, then removes song `id` from the library, with Undo.
     fn confirm_delete(&mut self, id: i64, title: String, window: &mut Window, cx: &mut Context<Self>) {
         let this = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |alert, _, _| {
@@ -616,7 +616,7 @@ impl Operator {
             alert
                 .confirm()
                 .title(t!("Delete \"%{name}\"?", name = title))
-                .description(t!("The song is removed from the library. This can't be undone."))
+                .description(t!("You can restore it for 30 days in Settings → Library → Recently deleted."))
                 .ok_text(t!("Delete"))
                 .ok_variant(ButtonVariant::Danger)
                 .on_ok(move |_, window, cx| {
@@ -634,12 +634,27 @@ impl Operator {
                             }
                             this.reload_songs(cx);
                             this.refresh_service(window, cx);
-                            window.push_notification(t!("Deleted \"%{name}\"", name = title).into_owned(), cx);
+                            let note = Notification::info(t!("Deleted \"%{name}\"", name = title));
+                            let note = note.action(move |_, _, cx| {
+                                Button::new("undo").small().label(t!("Undo")).on_click(cx.listener(move |note, _, window, cx| {
+                                    settings::restore_song(id, window, cx);
+                                    note.dismiss(window, cx);
+                                }))
+                            });
+                            // An action keeps a notification up until closed; this one goes like the others.
+                            window.push_notification(note.autohide(true), cx);
                         }
                     });
                     true
                 })
         });
+    }
+
+    /// `delete_song/<title>` from the QA channel: a row's Delete… for the listed song of that title.
+    pub fn qa_delete_song(&mut self, title: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((id, title)) = self.songs.iter().find(|s| s.title == title).map(|s| (s.id, s.title.clone())) {
+            self.confirm_delete(id, title, window, cx);
+        }
     }
 
     /// Runs `then` now, or after the operator agrees to throw away unsaved editor changes. A
@@ -1403,10 +1418,14 @@ pub(super) fn lines_label(n: u32) -> String {
 
 /// A song list's "Shown 7 Dec 2026" for the day starting at UTC midnight `secs` (as `Db::last_shown` gives it).
 fn shown_label(secs: i64, locale: Option<&str>) -> SharedString {
+    t!("Shown %{day}", day = day_label(secs, locale)).into()
+}
+
+/// The day `secs` (unix seconds at UTC midnight, as `Db::last_shown`) falls on: "7 Dec 2026" in `locale`.
+pub(crate) fn day_label(secs: i64, locale: Option<&str>) -> String {
     // That day's local noon has the same date.
     let noon = super::service::local_noon(secs.div_euclid(86_400));
-    let day = crate::platform::date(noon, crate::platform::DateStyle::Medium, locale);
-    t!("Shown %{day}", day = day).into()
+    crate::platform::date(noon, crate::platform::DateStyle::Medium, locale)
 }
 
 #[cfg(test)]

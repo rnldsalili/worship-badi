@@ -1247,6 +1247,23 @@ def s_service_items(t: Run) -> None:
     t.do('item/9', item=4, bad=0)
 
 
+def s_deleted_song(t: Run) -> None:
+    """A deleted song leaves the screen alone and the library; its service item never shows the song added next,
+    and shows its own again once it is restored."""
+    app = t.start('songs,service')
+    t.do('item/2', 'next', songs=4, live_ix=0, text='Holy holy holy\nLord God Almighty')
+    t.do('key/secondary-1', 'delete_song/Bilingual Hymn', songs=4)
+    t.do('key/escape', songs=4, item_title='Bilingual Hymn')
+    t.do('delete_song/Bilingual Hymn', 'key/enter', songs=3, item_title='', slides=0, live_ix=None, text='Holy holy holy\nLord God Almighty')
+    song = app.dir / 'seed' / 'Newcomer.txt'
+    song.write_text('Newcomer\n\n[Verse 1]\nA new song\n', encoding='utf-8')
+    t.do(f'import/{song}', wait={'songs': 4})
+    t.do('item/2', item_title='Bilingual Hymn', slides=0)
+    t.do('restore_song/Bilingual Hymn', songs=5, text='Holy holy holy\nLord God Almighty', bad=0)
+    t.do('item/2', 'next', item_title='Bilingual Hymn', slides=1, live_ix=0, live_item=2)
+    t.do('restore_song/Bilingual Hymn', allow_bad=True, bad=1, songs=5)
+
+
 def s_media_image(t: Run) -> None:
     """A picture of the media bin, as a service item, goes to the output as media, not text."""
     app = t.start('service')
@@ -1897,7 +1914,7 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_deleted_song, s_media_image,
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,

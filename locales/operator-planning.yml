@@ -1042,13 +1042,13 @@ _version: 2
   ko: "정리함: %{changes}."
   id: "Dirapikan: %{changes}."
 
-"The song is removed from the library. This can't be undone.":
-  en: "The song is removed from the library. This can't be undone."
-  fil: "Aalisin ang kanta sa library. Hindi na ito maibabalik."
-  es: "La canción se elimina de la biblioteca. No se puede deshacer."
-  pt-BR: "A música é apagada da biblioteca. Isso não pode ser desfeito."
-  ko: "곡이 라이브러리에서 삭제됩니다. 되돌릴 수 없습니다."
-  id: "Lagu dihapus dari pustaka. Tindakan ini tidak dapat diurungkan."
+"You can restore it for 30 days in Settings → Library → Recently deleted.":
+  en: "You can restore it for 30 days in Settings → Library → Recently deleted."
+  fil: "Maibabalik mo ito sa loob ng 30 araw sa Mga Setting → Library → Kamakailang na-delete."
+  es: "Puedes restaurarla durante 30 días en Ajustes → Biblioteca → Eliminadas recientemente."
+  pt-BR: "Você pode restaurá-la por 30 dias em Ajustes → Biblioteca → Apagadas recentemente."
+  ko: "30일 동안 설정 → 라이브러리 → 최근 삭제된 곡에서 복원할 수 있습니다."
+  id: "Anda dapat memulihkannya selama 30 hari di Pengaturan → Pustaka → Baru dihapus."
 
 "Deleted \"%{name}\"":
   en: "Deleted \"%{name}\""

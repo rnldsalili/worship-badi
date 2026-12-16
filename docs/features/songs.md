@@ -62,8 +62,16 @@ Lyrics → slides, chords, the song editor and search, the copyright footer, and
 - **Search runs off the main thread** (`find_songs` → `search_library`, on a `Db::open_read_only` connection the first search opens on its thread; one that will not open sends searches to the main connection): the list keeps its rows until the answer lands, and a newer search drops an older one's answer. Enter and ↑/↓ first finish a pending search on the main connection (`finish_song_search`), so they act on the text as typed; `reload_songs` searches at once. A library without a file (tests) always searches on the main thread. The list holds `SongHead`s (id, title, author, key, tags); loading, a click and Edit read the whole song (`full_song`).
 - The list is virtual (GPUI `list()`, `Operator.song_rows`): only rows in view (and 200 pt past it) are built and measured each frame; the rest count as `SONG_ROW_H`, the tallest a row gets (measuring all 3,000 after each search took a 40–60 ms frame). Up/Down's next row is always in that overdraw, so it is revealed exactly. A row style that makes a row taller needs `SONG_ROW_H` raised, or a reveal from far off stops short of its row. **Trap:** whatever replaces `songs` or the *Shown* dates must call `reset_song_rows`, or rows keep a stale count or height. Rows hold a song's id and look it up on click.
 - The list shows each song's key and *Shown <date>* (`last_shown`, from song usage; a day's first use sets that one song's label, [usage](#song-usage)). Tag chips above it (`song_tags`, case-insensitive) filter the answer (`show_songs`): a song must have every chosen tag; a chosen tag that disappears stops filtering. A keystroke or a tag chip runs only the search; `reload_songs` (tags and *Shown* dates too) is for changed songs.
-- Right-click a song row for *Add to service* (added without loading it, [services](services.md#adding-items)), *Edit* and *Delete…* (the editor's confirmation; it clears the loaded song and closes the editor only when they are that song).
+- Right-click a song row for *Add to service* (added without loading it, [services](services.md#adding-items)), *Edit* and *Delete…* (the editor's confirmation; it clears the loaded song and closes the editor only when they are that song; *Undo* or Settings restores it for 30 days, [below](#recently-deleted-songs)).
 - A song's theme is `theme_id` (None = the default song theme); see [themes](themes.md).
+
+## Recently deleted songs
+
+- `delete_song` (so a merge too) moves the song, named arrangements included, to `deleted_songs`: the `Song` as JSON, its old id and the local day. A table of its own, not a flag on `songs`: no query over `songs` can show a deleted song by mistake.
+- `restore_song` puts it back under its old id, so its service items and *Shown* date fit again; a merged song's stay with the song kept. `delete_theme` clears the theme in these rows too: the id may go to another theme.
+- *Undo* on the notice (`confirm_delete`) and *Restore* in Settings → Library → *Recently deleted* (`deleted_rows`) both call `settings::restore_song`, which notifies `Prefs`; the operator then reads its songs and the open service again. Neither deleting nor restoring changes the output.
+- `purge_deleted_songs` runs at launch (`main`) and drops rows over 30 days old; the row with the highest `song_id` stays, its data emptied to `{}`, so that id is never given again ([data](../agents/data.md#current-contracts)).
+- Backups carry the table; service packages never do (`pack` reads only the songs in the service).
 
 ## Footer
 

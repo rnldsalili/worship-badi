@@ -683,6 +683,46 @@ _version: 2
   ko: "모든 곡을 선택한 폴더에 파일로 저장합니다. 다른 프로그램용이나 보관용입니다. OpenLyrics, 또는 밴드를 위한 코드가 들어간 ChordPro."
   id: "Setiap lagu sebagai file di folder pilihan Anda, untuk perangkat lunak lain atau sebagai simpanan: OpenLyrics, atau ChordPro dengan chord untuk band."
 
+"Recently deleted":
+  en: "Recently deleted"
+  fil: "Kamakailang na-delete"
+  es: "Eliminadas recientemente"
+  pt-BR: "Apagadas recentemente"
+  ko: "최근 삭제된 곡"
+  id: "Baru dihapus"
+
+"Songs you delete or merge into another stay here for 30 days.":
+  en: "Songs you delete or merge into another stay here for 30 days."
+  fil: "Mananatili rito nang 30 araw ang mga kantang i-delete mo o pagsasamahin sa iba."
+  es: "Las canciones que eliminas o combinas con otra quedan aquí 30 días."
+  pt-BR: "As músicas que você apaga ou mescla em outra ficam aqui por 30 dias."
+  ko: "삭제하거나 다른 곡에 합친 곡은 30일 동안 여기에 남습니다."
+  id: "Lagu yang Anda hapus atau gabungkan ke lagu lain tetap di sini selama 30 hari."
+
+"Deleted %{day}":
+  en: "Deleted %{day}"
+  fil: "Na-delete noong %{day}"
+  es: "Eliminada el %{day}"
+  pt-BR: "Apagada em %{day}"
+  ko: "%{day} 삭제됨"
+  id: "Dihapus %{day}"
+
+"Restore \"%{name}\"":
+  en: "Restore \"%{name}\""
+  fil: "I-restore ang \"%{name}\""
+  es: "Restaurar \"%{name}\""
+  pt-BR: "Restaurar \"%{name}\""
+  ko: "\"%{name}\" 복원"
+  id: "Pulihkan \"%{name}\""
+
+"Restored \"%{name}\"":
+  en: "Restored \"%{name}\""
+  fil: "Na-restore ang \"%{name}\""
+  es: "Se restauró \"%{name}\""
+  pt-BR: "Restaurado: \"%{name}\""
+  ko: "\"%{name}\" 복원됨"
+  id: "\"%{name}\" dipulihkan"
+
 "Backup":
   en: "Backup"
   fil: "Backup"
