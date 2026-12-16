@@ -97,6 +97,7 @@
 //! | `practice` | Practice mode is on |
 //! | `dialog` | A dialog or question is open in the operator window |
 //! | `theme_id`, `theme_name`, `media` | The live slide's theme; the live media file's path, or null |
+//! | `text_size` | The size an output last drew a live slide's text at, % of the output's height to a tenth; null until one did. Cleared text leaves it |
 //! | `video_volume` | The live video's volume, 0 to 1, or null with no video on screen |
 //! | `audio`, `audio_playing`, `audio_at`, `audio_volume` | The background audio's name, whether it plays now, the second it is at and its volume; null, false, 0 and null with none |
 //! | `message`, `overlay`, `hide_background`, `captions` | The audience message's text or null; corner overlay on; Clear background on; live captions on |
@@ -537,7 +538,8 @@ impl Channel {
             ..self.counts.clone()
         };
         PROBE.with_borrow(|probe| {
-            let Some(Probe { pacing, renders, press }) = probe else { return };
+            let Some(Probe { pacing, renders, press, text_size }) = probe else { return };
+            state.text_size = text_size.map(|share| (f64::from(share) * 1000.).round() / 10.);
             state.output_renders = pacing.renders;
             state.transition_frames = pacing.frames;
             state.transition_ms = ms(pacing.last.duration_since(pacing.first));
@@ -609,6 +611,7 @@ pub struct State {
     pub practice: bool,
     pub theme_id: i64,
     pub theme_name: String,
+    pub text_size: Option<f64>,
     pub media: Option<String>,
     pub video_volume: Option<f32>,
     pub audio: Option<String>,
@@ -697,6 +700,8 @@ struct Probe {
     pacing: Pacing,
     renders: std::collections::BTreeMap<&'static str, u64>,
     press: Press,
+    /// See `text_size` at the top of this file; a share of the height here.
+    text_size: Option<f32>,
 }
 
 thread_local! {
@@ -749,6 +754,11 @@ pub fn frame(animating: bool, cx: &mut App) {
         let done = |p: &mut Probe| p.press.present = p.press.at.map(|at| at.elapsed());
         cx.defer(move |_| PROBE.with_borrow_mut(|probe| probe.iter_mut().for_each(done)));
     }
+}
+
+/// From an output's draw of the live slide: its text's size, as a share of the output's height.
+pub fn text_size(share: f32) {
+    PROBE.with_borrow_mut(|probe| probe.iter_mut().for_each(|p| p.text_size = Some(share)));
 }
 
 /// From a view's render: counts it under `name` (see `renders`), and times the operator's draw after a line.
@@ -917,7 +927,7 @@ mod tests {
             "seq", "bad", "last_bad", "pid", "startup_ms", "key_window", "tab", "item_title", "item", "slides", "editor", "small_slides", "cue_ix",
             "live_ix", "live_row_shown", "live_slide_tag", "live_item_tag", "live_item", "live_item_title", "note", "next_note", "service_items", "service_top", "songs", "songs_close", "dialog", "bibles", "bible", "bible_copyright", "bible_hint", "text", "second_text", "caption",
             "footer",
-            "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "media", "message",
+            "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "text_size", "media", "message",
             "video_volume", "audio", "audio_playing", "audio_at", "audio_volume",
             "overlay", "hide_background", "captions", "heard", "outputs", "outputs_open", "stage_open", "settings_open", "output_themes", "output_texts",
             "remote_url", "remote_screens", "remote_phones", "remote_readers", "sermon_timer", "service_timer", "stage_message", "check", "output_renders", "transition_frames", "transition_ms",

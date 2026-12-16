@@ -836,6 +836,16 @@ def seed_overlay(app: App) -> None:
     (media / 'QA Overlay.png').write_bytes(png(32, 32, (255, 255, 255)))
 
 
+def edit_song_theme(app: App, **fields) -> None:
+    """Sets fields of the default song theme's JSON (src/theme.rs). Only while the app isn't running."""
+    db = sqlite3.connect(app.library)
+    with db:
+        (theme,) = db.execute("SELECT value FROM settings WHERE key = 'song_theme'").fetchone()
+        (data,) = db.execute('SELECT data FROM themes WHERE id = ?', (int(theme),)).fetchone()
+        db.execute('UPDATE themes SET data = ? WHERE id = ?', (json.dumps(json.loads(data) | fields), int(theme)))
+    db.close()
+
+
 def make_clip(path: Path, seconds: float) -> None:
     """A 1280×720 30 fps test clip without sound (ffmpeg's testsrc, made as tests/video.rs makes its clips)."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -850,13 +860,7 @@ def seed_video(app: App, seconds: float = 5) -> None:
     """A looping test clip, `seconds` long, as the default song theme's background."""
     media = app.dir / 'media'
     make_clip(media / 'QA Video.mp4', seconds)
-    db = sqlite3.connect(app.library)
-    with db:
-        (theme,) = db.execute("SELECT value FROM settings WHERE key = 'song_theme'").fetchone()
-        (data,) = db.execute('SELECT data FROM themes WHERE id = ?', (int(theme),)).fetchone()
-        data = json.loads(data) | {'background': {'Video': 'QA Video.mp4'}}  # relative to media/ (src/theme.rs)
-        db.execute('UPDATE themes SET data = ? WHERE id = ?', (json.dumps(data), int(theme)))
-    db.close()
+    edit_song_theme(app, background={'Video': 'QA Video.mp4'})  # relative to media/ (src/theme.rs)
 
 
 def seed_old_library(app: App) -> None:
@@ -899,6 +903,7 @@ SEEDS: dict = {
     'words': ({'remote_words': 'on'}, None),
     'grid': ({'slide_view': 'thumbnails'}, None),
     'old_library': (seed_old_library, None),
+    'long_slides': ({'max_lines': '0'}, None),
 }
 SEED_SETS = {'all': ['window', 'logo', 'overlay', 'songs', 'bible', 'service']}
 
@@ -1063,16 +1068,31 @@ def s_video_stills(t: Run) -> None:
     """A video background in the grid view (docs/features/media.md, stills): the thumbnails and NEXT show a still, so
     the centre never redraws for the video, and the LIVE preview plays at about 15 frames a second. Comes to the front
     (takes the keyboard): macOS draws no covered operator window, so behind it nothing would redraw either way."""
+    had = stills()
     app = t.start('window,songs,video,grid', front=True)
     t.do('output', wait={'outputs_open': 1})
     t.do('song/Amazing Grace', 'next', live_ix=0)
-    time.sleep(1.5)  # the still is made off the main thread and drawn
-    before = app.state()
+    # The still is made off the main thread, in over 2 s on a slow PC, with the centre quiet meanwhile: wait for its
+    # file, then for the centre to draw it (once as it lands, once more as its picture is decoded).
+    app._poll(lambda _: stills() - had, 20, 'no still of the video was made')
+    before = settled_renders(app, 'center', quiet=1.0, timeout=10)
     time.sleep(2.0)
     drawn = counted(before, app.state())
     # One redraw of the whole window now and then is none of the video's: it would make about 30.
     t.check(drawn['center'] <= 1, f'the grid redrew for the video: {drawn}')
     t.check(10 <= drawn['preview'] <= 40, f'the LIVE preview did not play at about 15 fps (30 frames in 2 s): {drawn}')
+
+
+def stills() -> set[Path]:
+    """The stills made of the `video` seed's clips (src/media.rs, `cached_poster`), in the user's cache folder as
+    Rust's `dirs::cache_dir` finds it. Each run's clip is a new file, so it gets a new one."""
+    if os.name == 'nt':
+        cache = Path(os.environ['LOCALAPPDATA'])
+    elif sys.platform == 'darwin':
+        cache = Path.home() / 'Library' / 'Caches'
+    else:
+        cache = Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache')
+    return set((cache / 'worship-badi' / 'video-stills').glob('QA Video-*.png'))
 
 
 def grab(app: App, name: str) -> list[bytes]:
@@ -2135,6 +2155,42 @@ def s_output_window(t: Run) -> None:
     t.do('window/operator', key_window='operator')
     t.do('key/secondary-shift-o', wait={'outputs_open': 0}, text=VERSE[1])
     t.do('window/output', allow_bad=True, bad=1, key_window='operator')
+
+
+def s_song_text_size(t: Run) -> None:
+    """The output sizes each slide of a song on its own; with the theme's *One size per song* every slide has the
+    size of the one that needs the smallest (docs/features/themes.md#fitting-the-text)."""
+    app = t.start('window,long_slides')
+    # Twelve short lines are sized by the height they take, whatever the system's font; one long line may wrap instead.
+    slides = [VERSE[0], '\n'.join(f'Line {n}' for n in range(1, 13))]
+    folder = app.dir / 'seed' / 'sizes'
+    folder.mkdir(parents=True, exist_ok=True)
+    verses = '\n\n'.join(f'[Verse {n}]\n{text}' for n, text in enumerate(slides, 1))
+    (folder / 'Two Sizes.txt').write_text(f'Two Sizes\n\n{verses}\n', encoding='utf-8')
+    t.do(f'import/{folder}', wait={'songs': 1})
+
+    def sizes() -> list[float]:
+        t.do('output', wait={'outputs_open': 1})
+        t.do('song/Two Sizes', slides=2)
+        found = []
+        for ix, verse in enumerate(slides):
+            before = app.state()['output_renders']
+            t.do('next', live_ix=ix, text=verse)
+            t.step = f'slide {ix + 1} on the output'
+            app._poll(lambda s: s['output_renders'] > before and s['text_size'], 5, 'the output never drew it')
+            # Past the fade: its frames would count as the next slide's draw, with this slide's size.
+            found.append(settled_renders(app, 'output_text')['text_size'])
+        return found
+
+    own = sizes()
+    t.check(own[0] - own[1] > 1, f'a short and a long slide were not sized on their own: {own}')
+    result = app.stop()
+    t.check(result['exit_code'] == 0 and not result['killed'], f'the first run ended with {result}')
+    edit_song_theme(app, one_size=True)
+    app.launch()
+    one = sizes()
+    # To a tenth, give or take: a font may set a line a hair wider at one size than at another.
+    t.check(all(abs(size - min(own)) < 0.15 for size in one), f'one size per song gave {one}; on their own {own}')
 
 
 def s_display_output(t: Run) -> None:
@@ -3958,18 +4014,20 @@ def settled(app: App, before: int) -> dict:
     return state
 
 
-def settled_renders(app: App, quiet: float = 0.3, timeout: float = 3.0) -> dict:
-    """The state once `renders` has stayed unchanged for `quiet` s; fails if it keeps redrawing past `timeout` s."""
+def settled_renders(app: App, view: str | None = None, quiet: float = 0.3, timeout: float = 3.0) -> dict:
+    """The state once `renders` (only `view`'s, when given) has stayed unchanged for `quiet` s; fails if it keeps
+    redrawing past `timeout` s."""
     last, since, end = None, 0.0, time.monotonic() + timeout
     while True:
         state = app.state()
         now = time.monotonic()
-        if state['renders'] != last:
-            last, since = state['renders'], now
+        renders = state['renders'] if view is None else state['renders'].get(view, 0)
+        if renders != last:
+            last, since = renders, now
         elif now - since >= quiet:
             return state
         if now >= end:
-            raise QaError(f'views kept redrawing for {timeout:g} s: {last}')
+            raise QaError(f'{view or "views"} kept redrawing for {timeout:g} s: {last}')
         time.sleep(0.05)
 
 

@@ -30,8 +30,8 @@ pub struct Live {
     /// The item's footer, on each of its slides: one keeps its room even when only the first slide draws it, so the
     /// text stays put between slides, and people's phones show it under every slide ([wire](crate::remote::wire)).
     pub item_footer: SharedString,
-    /// Every slide of the current item. The font size fits the largest of them, so it
-    /// doesn't jump between slides. Empty = fit `text` alone.
+    /// Every slide of the current item (a song). With the theme's `one_size` the font size fits the
+    /// largest of them, so it doesn't jump between slides. Empty = fit `text` alone.
     pub group: Arc<[SharedString]>,
     /// Prose (a Bible passage): its line breaks are not the author's, so it wraps whenever that sets it bigger, and a
     /// look may give it a theme of its own. Kept when the text is cleared: its background stays up.
@@ -710,6 +710,10 @@ impl Render for Part {
         let this = view.read(cx);
         match self.kind {
             PartKind::Text => {
+                if crate::qa::on() && !this.shown.text.is_empty() {
+                    let (w, h) = (f32::from(size.width), f32::from(size.height));
+                    crate::qa::text_size(fitted(&this.shown, (w, h), line_width(window)).size / h);
+                }
                 if this.arriving.is_some() || !this.leaving.is_empty() {
                     window.request_animation_frame();
                 }
@@ -1190,10 +1194,11 @@ impl std::hash::Hash for FitKey {
     }
 }
 
-/// The size the slide text is set at on a `w`×`h` screen: the largest at which every slide of
-/// the group fits the text box (`fit_font`), then shrunk by how much wider the shown slide sets
-/// at that size than at 100 px; and where its long lines break, from their widths at 100 px, so
-/// the same in the output and every preview. `width`: a line's width in px in a font at a size.
+/// The size the slide text is set at on a `w`×`h` screen: the largest at which the slide, or with the
+/// theme's `one_size` every slide of the group, fits the text box (`fit_font`), then shrunk by how much
+/// wider the shown slide sets at that size than at 100 px; and where its long lines break, from their
+/// widths at 100 px, so the same in the output and every preview. `width`: a line's width in px in a
+/// font at a size.
 fn fit_text(live: &Live, (w, h): (f32, f32), width: impl Fn(&str, &Font, f32) -> f32) -> Fit {
     let t = &*live.theme;
     let Room { margin_x, margin_y, bottom, caption_h, .. } = room(live, w, h);
@@ -1229,7 +1234,8 @@ fn fit_text(live: &Live, (w, h): (f32, f32), width: impl Fn(&str, &Font, f32) ->
     };
     let mut text = cased(&live.text, t);
     let mut shown = ratios(&text, 100.);
-    let group = live.group.iter().map(|text| cased(text, t)).map(|text| fit(&text, &ratios(&text, 100.)));
+    let group: &[SharedString] = if t.one_size { &live.group } else { &[] };
+    let group = group.iter().map(|text| cased(text, t)).map(|text| fit(&text, &ratios(&text, 100.)));
     let mut size = group.fold(fit(&text, &shown), f32::min);
     if shown.iter().any(|(ems, _)| ems * size > text_w) {
         let mut rows = String::new();
@@ -1980,7 +1986,7 @@ mod tests {
                 + 0.01 * font.family.len() as f32;
             line.chars().map(|c| if c.is_uppercase() { 0.7 } else { 0.5 }).sum::<f32>() * at * style * (1.0 + 2.0 / at)
         };
-        let theme = Theme { bold: false, ..Theme::default() };
+        let theme = Theme { bold: false, one_size: true, ..Theme::default() };
         let group: Arc<[_]> = ["Amazing grace how sweet the sound\nThat saved a wretch like me".into(), "short".into()].into();
         // Set by its width, by its height (eight short lines), and with a long translation.
         let wide = Live { text: "I once was lost but now am found".into(), group, theme: Arc::new(theme.clone()), ..Live::default() };
@@ -2007,6 +2013,8 @@ mod tests {
             (wide.clone(), themed(&wide, Theme { margin_x: 20.0, ..theme.clone() })),
             (wide.clone(), themed(&wide, Theme { outline: Some(Outline { width: 20.0, ..Outline::default() }), ..theme.clone() })),
             (wide.clone(), themed(&wide, Theme { max_text_size: 3.0, ..theme.clone() })),
+            (Live { text: "short".into(), ..wide.clone() },
+             themed(&Live { text: "short".into(), ..wide.clone() }, Theme { one_size: false, ..theme.clone() })),
             (tall.clone(), themed(&tall, Theme { line_spacing: 2.0, ..theme.clone() })),
             (tall.clone(), themed(&tall, Theme { margin_y: 30.0, ..theme.clone() })),
             (second.clone(), themed(&second, Theme { secondary_size: 40.0, ..theme.clone() })),
@@ -2161,6 +2169,23 @@ mod tests {
         let marks: Vec<bool> = pair.text.lines().map(|l| l.starts_with(SECONDARY)).collect();
         let second = marks.iter().position(|m| *m).unwrap();
         assert!(second > 1 && marks[second..].len() > 1 && marks[second..].iter().all(|m| *m), "{marks:?}");
+    }
+
+    #[test]
+    fn one_size_is_the_smallest_a_song_needs() {
+        let width = |line: &str, _: &gpui_kit::Font, at: f32| line.chars().count() as f32 * 0.5 * at;
+        let long = "Death could not hold You, the veil tore before You\nYou silenced the boast";
+        let group: Arc<[gpui_kit::SharedString]> = ["What a beautiful Name it is".into(), long.into(), "Jesus".into()].into();
+        let sizes = |one_size| {
+            let theme = Arc::new(Theme { one_size, max_text_size: 18.0, ..Theme::default() });
+            let slide = |text: &gpui_kit::SharedString| Live { text: text.clone(), group: group.clone(), theme: theme.clone(), ..Live::default() };
+            group.iter().map(|text| super::fit_text(&slide(text), (1920.0, 1080.0), width).size).collect::<Vec<_>>()
+        };
+        let (own, one) = (sizes(false), sizes(true));
+        // On its own a slide is as large as it fits, up to the theme's largest size.
+        assert!(own[1] < own[0] && own[0] < own[2], "{own:?}");
+        assert!((own[2] - 1080.0 * 0.18).abs() < 0.01, "{own:?}");
+        assert_eq!(one, [own[1]; 3]);
     }
 
     #[test]

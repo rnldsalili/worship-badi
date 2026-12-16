@@ -32,7 +32,7 @@ cargo xwin clippy --target x86_64-pc-windows-msvc --all-targets
 
 - Debug profile only: GPUI's Windows release build needs `fxc.exe`, which only Windows has. The installer is built on GitHub ([release](../release.md#windows)).
 - `build.rs` embeds the `.exe`'s icon with Homebrew's `llvm-rc` (on the `PATH` above); without it a debug build warns and goes on.
-- [CI](../../.github/workflows/ci.yml) runs `cargo test` and `cargo clippy --all-targets -- -D warnings` on `windows-latest` (x86_64) and `ubuntu-24.04` (x86_64) for pushes to `main` and pull requests; macOS is gated locally (`qa.py check`). The Linux job has not run yet (added 2026-12-14 without a push). A test that needs Unix (symlinks, permissions) must carry `#[cfg(unix)]`, which the seam's guard test allows.
+- [CI](../../.github/workflows/ci.yml) runs `cargo test` and `cargo clippy --all-targets -- -D warnings` on `windows-latest` (x86_64) and `ubuntu-24.04` (x86_64) for pushes to `main` and pull requests; macOS is gated locally (`qa.py check`). A test that needs Unix (symlinks, permissions) must carry `#[cfg(unix)]`, which the seam's guard test allows.
 
 ## Linux check in Docker
 

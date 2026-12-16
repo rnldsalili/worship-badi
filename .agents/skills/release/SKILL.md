@@ -70,7 +70,7 @@ Start from the last release (`gh release view <last tag> --json body -q .body`) 
 3. `## Install`: copy it from the last release, change only the version in the file names. Edit it only when signing or minimum systems changed. The first release with Linux files adds a Linux part (from the README's *Install*): the `.deb` for Debian 12+, Ubuntu 22.04+ and Mint 21+ (`sudo apt install ./Worship-Badi-X.Y.Z-amd64.deb`, or open it), the `.tar.gz` for other distributions (`./install.sh`, no root), x86_64 or arm64.
 4. `## Checksums (SHA-256)`: the `shasum` output in a code block.
 
-A release whose `SCHEMA_VERSION` (in `src/db.rs`) is higher than the last release's adds one bullet: after updating, going back to an older version isn't possible (it refuses the library); 0.1.0–0.1.2 must never be reinstalled, as they open it anyway.
+A release whose `SCHEMA_VERSION` (in `src/db.rs`) is higher than the last release's adds one bullet: after updating, an older version refuses the library, and going back takes the copy made before the update (the README's *Go back to an earlier version*); 0.1.0–0.1.2 must never be reinstalled, as they open it anyway.
 
 Write in `PRODUCT.md`'s voice (warm and plain, never salesy), and claim nothing the commits don't show.
 

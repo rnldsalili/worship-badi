@@ -57,7 +57,7 @@ struct Content {
     passages: Vec<Passage>,
     /// The media-bin files the media items show.
     media: Vec<PackedMedia>,
-    /// An item has something 0.1.0 to 0.1.2 would leave out without a word (a passage's `more`, a custom slide's
+    /// An item has something 0.1.0 to 0.2.0 would leave out without a word (a passage's `more`, a custom slide's
     /// `advance`): they warn of a field here that they don't know, never of an item's.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     newer_items: bool,

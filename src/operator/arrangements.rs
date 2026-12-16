@@ -162,7 +162,7 @@ impl Operator {
             _ => None,
         };
 
-        // Preview cards look like the output: the item's theme, one font size, copyright first.
+        // Preview cards look like the output: the item's theme and its text sizes, copyright first.
         let shown = item.present(song.clone());
         let slides = song_slides(&shown, prefs.max_lines);
         let card = size(px(220.), px(220. / self.output_aspect(cx)));

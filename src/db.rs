@@ -1834,7 +1834,7 @@ impl Db {
     }
 
     /// The songs shown in `span` as CSV, by title: one row each, with the number of days it was shown, the first and
-    /// the last. A song is its id and its title: up to version 0.1.2 a new song could take a deleted one's id.
+    /// the last. A song is its id and its title: up to version 0.2.0 a new song could take a deleted one's id.
     pub fn song_usage_report(&self, span: &UsageSpan) -> Result<String> {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT song_id, title, author, ccli, copyright, day FROM song_usage
@@ -4282,6 +4282,7 @@ mod tests {
             name: "Custom".into(),
             font_family: "Georgia".into(),
             italic: true,
+            one_size: true,
             align: HAlign::Left,
             position: VAlign::Bottom,
             outline: Some(Outline { color: 0x112233, width: 6.0 }),

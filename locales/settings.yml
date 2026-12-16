@@ -1558,6 +1558,22 @@ _version: 2
   ko: "최대 크기"
   id: "Ukuran terbesar"
 
+"Text shrinks below the largest size when its lines are long or many. One size per song keeps a song's slides all at the smallest size any of them needs.":
+  en: "Text shrinks below the largest size when its lines are long or many. One size per song keeps a song's slides all at the smallest size any of them needs."
+  fil: "Lumiliit ang teksto mula sa pinakamalaking laki kapag mahaba o marami ang linya nito. Sa Isang laki bawat kanta, pare-pareho ang lahat ng slide ng kanta sa pinakamaliit na laki na kailangan ng alinman sa mga ito."
+  es: "El texto se reduce por debajo del tamaño máximo cuando sus líneas son largas o muchas. Con Un tamaño por canción, todas las diapositivas de una canción usan el tamaño más pequeño que necesite alguna de ellas."
+  pt-BR: "O texto fica menor que o tamanho máximo quando as linhas são longas ou muitas. Com Um tamanho por música, todos os slides de uma música usam o menor tamanho de que algum deles precisa."
+  ko: "줄이 길거나 많으면 텍스트가 최대 크기보다 작아집니다. 곡마다 한 크기를 켜면 곡의 모든 슬라이드가 그중 가장 작은 크기로 통일됩니다."
+  id: "Teks menjadi lebih kecil dari ukuran terbesar jika barisnya panjang atau banyak. Dengan Satu ukuran per lagu, semua slide sebuah lagu memakai ukuran terkecil yang dibutuhkan salah satunya."
+
+"One size per song":
+  en: "One size per song"
+  fil: "Isang laki bawat kanta"
+  es: "Un tamaño por canción"
+  pt-BR: "Um tamanho por música"
+  ko: "곡마다 한 크기"
+  id: "Satu ukuran per lagu"
+
 "Line spacing":
   en: "Line spacing"
   fil: "Pagitan ng linya"
