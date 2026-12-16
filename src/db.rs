@@ -391,7 +391,9 @@ PRAGMA user_version = 2;
 /// - `bibles.copyright`: the publisher's licence line, shown with the translation.
 /// - `media.volume` (1 = as recorded), and `start_ms` / `end_ms`, the part that plays (0 = the file's own start / end).
 /// - `deleted_songs`: songs deleted in the last 30 days, each a `Song` as JSON under the id it had, so a restored
-///   song's service items and usage fit again.
+///   song's service items and usage fit again. Its highest `song_id` is also the mark `NEXT_SONG_ID` counts on from:
+///   a row with the data `{}` holds only an id, as the one added here does for songs deleted before this version,
+///   which only song usage and service items still name (an id over 32 bits there came from a damaged package).
 const MIGRATE_V3: &str = "
 ALTER TABLE songs ADD COLUMN changed INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE songs ADD COLUMN track_id INTEGER;
@@ -406,6 +408,14 @@ CREATE TABLE deleted_songs (
     data TEXT NOT NULL
 );
 CREATE INDEX deleted_songs_song ON deleted_songs (song_id);
+INSERT INTO deleted_songs (song_id, day, data) SELECT MAX(id), '', '{}' FROM (
+    SELECT song_id AS id FROM song_usage
+    UNION ALL
+    SELECT CASE WHEN json_valid(data) THEN
+        CASE WHEN json_extract(data, '$.kind') = 'song' AND json_type(data, '$.song_id') = 'integer'
+            THEN json_extract(data, '$.song_id') END
+        END FROM service_items
+) WHERE id BETWEEN 1 AND 4294967295 HAVING MAX(id) IS NOT NULL;
 PRAGMA user_version = 3;
 ";
 
@@ -429,6 +439,11 @@ fn verse_rowids(bible: i64) -> Option<(i64, i64)> {
 
 /// Settings naming the theme used by songs without their own and by Bible passages.
 const THEME_SETTINGS: [&str; 2] = ["song_theme", "bible_theme"];
+
+/// The id of a new song: above every song's, and every deleted one's, which its service items and usage still name
+/// (SQLite alone would give the highest again once it is free). Two reads at the end of an index.
+const NEXT_SONG_ID: &str =
+    "1 + MAX(IFNULL((SELECT MAX(id) FROM songs), 0), IFNULL((SELECT MAX(song_id) FROM deleted_songs), 0))";
 
 /// The columns `song_row` reads, qualified so they work in joins.
 const SONG_COLUMNS: &str = "songs.id, songs.title, songs.author, songs.lyrics, songs.arrangement, songs.copyright,
@@ -957,11 +972,11 @@ impl Db {
         ];
         if id == 0 {
             self.conn
-                .prepare_cached(
+                .prepare_cached(&format!(
                     "INSERT INTO songs (title, author, lyrics, arrangement, copyright, ccli, theme_id, key, tempo, tags,
-                     songbook, songbook_number, alt_title, notes, max_lines, translation)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
-                )?
+                     songbook, songbook_number, alt_title, notes, max_lines, translation, id)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, {NEXT_SONG_ID})"
+                ))?
                 .execute(&fields[..16])?;
             let id = self.conn.last_insert_rowid();
             index_song(&self.conn, id, Some(song), true)?;
@@ -983,7 +998,11 @@ impl Db {
     pub fn delete_song(&self, id: i64) -> Result<()> {
         // A savepoint, not a transaction: `merge_songs` deletes inside its own.
         self.conn.execute_batch("SAVEPOINT delete_song")?;
-        let deleted = self.conn.execute("DELETE FROM songs WHERE id = ?1", [id]);
+        // Its id stays in `deleted_songs`, so no new song takes it (`NEXT_SONG_ID`).
+        let deleted = self
+            .conn
+            .execute("INSERT INTO deleted_songs (song_id, day, data) SELECT id, '', '{}' FROM songs WHERE id = ?1", [id])
+            .and_then(|_| self.conn.execute("DELETE FROM songs WHERE id = ?1", [id]));
         let deleted = deleted.map_err(Into::into).and_then(|_| index_song(&self.conn, id, None, false));
         let end = if deleted.is_ok() { "RELEASE delete_song" } else { "ROLLBACK TO delete_song; RELEASE delete_song" };
         self.conn.execute_batch(end)?;
@@ -1947,6 +1966,61 @@ mod tests {
         assert_eq!(db.add_songs(&batch)?, 2);
         assert_eq!(titles(db.search_songs("")?), ["Amazing Grace", "Oceans", "Oceans"]);
         assert_eq!(db.add_songs(&batch)?, 0);
+        Ok(())
+    }
+
+    /// Service items and song usage keep a deleted song's id, so no later song may take it: not one saved, not one
+    /// imported, not after the app starts again.
+    #[test]
+    fn a_deleted_songs_id_is_never_used_again() -> Result<()> {
+        let dir = crate::package::TempDir::new("db-test-song-ids")?;
+        let path = dir.join("library.db");
+        let db = Db::open(&path)?;
+        db.save_song(&song("Kept", "kept words"))?;
+        let gone = Song { id: db.save_song(&song("Gone", "gone words"))?, ..song("Gone", "gone words") };
+        let service = db.create_service("Sunday")?;
+        db.save_service_items(service, &[ServiceItem::new(Item::song(gone.id, "Gone".into()))])?;
+        db.record_song_use(&gone)?;
+        db.delete_song(gone.id)?;
+        let saved = db.save_song(&song("Saved", "saved words"))?;
+        assert!(saved > gone.id, "the new song took the deleted one's id");
+        db.delete_song(saved)?;
+        db.add_songs(&[song("Imported", "a"), song("Imported too", "b")])?;
+        assert!(db.search_songs("imported")?.iter().all(|s| s.id > saved));
+        assert!(db.song_services()?.keys().chain(db.last_shown()?.keys()).all(|id| *id == gone.id));
+        // Every song gone, and the app started again.
+        let ids: Vec<i64> = db.search_songs("")?.iter().map(|s| s.id).collect();
+        for id in &ids {
+            db.delete_song(*id)?;
+        }
+        drop(db);
+        let db = Db::open(&path)?;
+        assert!(db.save_song(&song("After", "after words"))? > ids.into_iter().max().unwrap_or_default());
+        Ok(())
+    }
+
+    /// Songs deleted before this version left no trace but the rows that name them: the migration reads the ids there.
+    #[test]
+    fn songs_deleted_before_the_migration_keep_their_ids() -> Result<()> {
+        let dir = crate::package::TempDir::new("db-test-old-song-ids")?;
+        for (n, (item, used)) in [(Some(7), None), (None, Some(9)), (Some(7), Some(9)), (None, None)].into_iter().enumerate() {
+            let path = dir.join(format!("{n}.db"));
+            let old = Db::open_at_version(&path, 2)?;
+            old.add_songs_v1(&[song("Kept", "kept words")])?;
+            let service = old.create_service("Sunday")?;
+            // Rows of other kinds, broken ones and an absurd id (a package's, carried as it came) count for nothing.
+            let mut rows: Vec<String> = ["not json", r#"{"kind":"future","song_id":50}"#,
+                r#"{"kind":"song","song_id":9223372036854775807}"#, r#"{"kind":"song","song_id":"x"}"#]
+                .map(String::from).into();
+            rows.extend(item.map(|id| serde_json::to_string(&ServiceItem::new(Item::song(id, "Gone".into()))).unwrap()));
+            old.insert_service_rows(service, &rows)?;
+            if let Some(id) = used {
+                old.record_song_use(&Song { id, ..song("Gone", "") })?;
+            }
+            drop(old);
+            let next = Db::open(&path)?.save_song(&song("New", "new words"))?;
+            assert_eq!(next, item.max(used).unwrap_or(1) + 1);
+        }
         Ok(())
     }
 

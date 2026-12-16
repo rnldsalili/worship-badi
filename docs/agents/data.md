@@ -42,6 +42,7 @@ Read when: tables, columns, migrations, settings keys, media files, queries, the
 - Inbox keys `inbox_dir` (folder; empty or missing = off) and `inbox_seen` (JSON list of imported or dismissed files: name, size, modified ms; newest 500) are read by [inbox.rs](../../src/inbox.rs), not `Prefs` ([packages](../features/packages.md#inbox)).
 - `duplicates_dismissed` (JSON list of song id lists marked not duplicates) is read and written by [settings/duplicates.rs](../../src/settings/duplicates.rs), not `Prefs`.
 - `Song` is serde (`#[serde(default)]`) because service packages carry it: a new `Song` field needs a default, and travels in packages with no other change.
+- **A song's id is never used again** (`NEXT_SONG_ID`): service items and `song_usage` still name a deleted song by it. `delete_song` leaves the id in `deleted_songs`, whose highest `song_id` must stay when its rows go; `MIGRATE_V3` adds a mark for songs deleted before it. **Trap:** Bibles, themes, services and media still take SQLite's next id, which is a deleted row's when that was the highest.
 - `song_usage` is a snapshot (title, author, copyright, CCLI) keyed by song and local date, so editing or deleting the song keeps the history.
 - `LIKE` searches escape `%`, `_` and `\` with `like_escape`; reuse it wherever `LIKE` remains (the song title-prefix band).
 
