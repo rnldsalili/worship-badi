@@ -69,7 +69,8 @@ impl Operator {
     /// auto-hide stop by themselves: each looks for its own on screen.
     pub(super) fn end_practice(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Practice { black, countdowns, stage, listening }) = self.practice.take() else { return };
-        (self.over, self.cleared, self.live_item, self.live_waits) = (None, false, None, false);
+        (self.over, self.cleared, self.live_waits) = (None, false, false);
+        self.set_live_item(None);
         self.bin.leave_practice();
         // Else the next captions would open with words heard in practice.
         if !listening && self.listener.listening() {

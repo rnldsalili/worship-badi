@@ -41,6 +41,7 @@
 //! | `delete_song/<title>` | A song row's *Delete…* for the listed song of exactly that title: opens the question, which `key/enter` answers |
 //! | `restore_song/<title>` | *Restore* in Settings → Library → Recently deleted, or *Undo* on a deletion's notice, for the song of that title deleted last |
 //! | `song_themes/<theme>` | A song row's *Theme for all … listed songs* with the theme of that name (nothing after the `/`: the default song theme): opens the question, which `key/enter` answers |
+//! | `stage_menu/<layout or language>/<value>` | That choice in the Stage menu, by its settings value: `stage_menu/layout/chords`, `stage_menu/language/second` |
 //! | `usage/<from>/<to>/<all or services>/<absolute path>` | *Export…* in the song usage report's dialog, with these days (yyyy-mm-dd) and *Only days with a service dated that day* off or on, saved to that file: `usage/2026-01-01/2026-12-31/all//home/me/usage.csv` |
 //! | `print/<run, lyrics, song, index or guide>/<absolute path>` | Writes that choice of the Print dialog to the file as a PDF, with the page setup as last used (the `print_*` settings) |
 //! | `add_passages` | *Add to service* in the notice that names the passages of the sermon notes just saved; does nothing without one |
@@ -276,6 +277,8 @@ enum Command {
     DeleteSong(String),
     RestoreSong(String),
     SongThemes(String),
+    /// *Layout* or *Language*, and its settings value.
+    StageMenu(String, String),
     Usage(UsageSpan, PathBuf),
     /// What, as an index into the Print dialog's choices, and the file.
     Print(usize, PathBuf),
@@ -308,6 +311,10 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
                 _ => return None,
             };
             Command::Usage(UsageSpan { from, to, service_days }, absolute(parts.next()?)?)
+        }
+        "stage_menu" => {
+            let (what, value) = arg.trim().split_once('/').filter(|(what, _)| matches!(*what, "layout" | "language"))?;
+            Command::StageMenu(what.into(), value.into())
         }
         "key" => Command::Keys(
             given(arg.trim())?.split_whitespace().map(|key| Keystroke::parse_with_os(key, os).ok()).collect::<Option<_>>()?,
@@ -457,6 +464,9 @@ impl Channel {
             }
             Command::SongThemes(name) => {
                 cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_song_themes(&name, window, cx)))
+            }
+            Command::StageMenu(what, value) => {
+                cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_stage_menu(&what, &value, window, cx)))
             }
             Command::Usage(span, path) => cx.update(|cx| {
                 self.window.update(cx, |_, window, cx| crate::settings::export_song_usage(Some(span), path, window, cx)).is_ok()
@@ -830,6 +840,8 @@ mod tests {
         assert_eq!(parse("edit/3"), Some(Command::Edit(3)));
         assert_eq!(parse("replace/3"), Some(Command::Replace(3)));
         assert_eq!(parse("lines/3/2"), Some(Command::Lines(3, 2)));
+        assert_eq!(parse("stage_menu/language/second"), Some(Command::StageMenu("language".into(), "second".into())));
+        assert_eq!(parse("stage_menu/second"), None);
         assert_eq!(parse("header/restart"), Some(Command::Header(true)));
         assert_eq!(parse("quiet/2500"), Some(Command::Quiet(std::time::Duration::from_millis(2500))));
         assert_eq!(parse("slow_search/300"), Some(Command::SlowSearch(std::time::Duration::from_millis(300))));

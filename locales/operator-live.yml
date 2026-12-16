@@ -2058,6 +2058,34 @@ _version: 2
   pt-BR: "Acordes"
   ko: "코드"
   id: "Kord"
+"Language · %{name}":
+  en: "Language · %{name}"
+  fil: "Wika · %{name}"
+  es: "Idioma · %{name}"
+  pt-BR: "Idioma · %{name}"
+  ko: "언어 · %{name}"
+  id: "Bahasa · %{name}"
+"Both":
+  en: "Both"
+  fil: "Pareho"
+  es: "Ambos"
+  pt-BR: "Ambos"
+  ko: "둘 다"
+  id: "Keduanya"
+"First only":
+  en: "First only"
+  fil: "Una lang"
+  es: "Solo el primero"
+  pt-BR: "Só o primeiro"
+  ko: "첫 번째만"
+  id: "Hanya yang pertama"
+"Second only":
+  en: "Second only"
+  fil: "Ikalawa lang"
+  es: "Solo el segundo"
+  pt-BR: "Só o segundo"
+  ko: "두 번째만"
+  id: "Hanya yang kedua"
 "+%{time} over":
   en: "+%{time} over"
   fil: "+%{time} lampas"
@@ -2664,6 +2692,13 @@ _version: 2
   pt-BR: "O público veria os números. Termine o ensaio primeiro."
   ko: "회중에게 번호가 보입니다. 먼저 연습을 끝내세요."
   id: "Jemaat akan melihat nomornya. Akhiri latihan dulu."
+"Whole song":
+  en: "Whole song"
+  fil: "Buong kanta"
+  es: "Canción completa"
+  pt-BR: "Música inteira"
+  ko: "노래 전체"
+  id: "Seluruh lagu"
 
 "More actions":
   en: "More actions"
@@ -2704,3 +2739,10 @@ _version: 2
   pt-BR: "limpo"
   ko: "지워짐"
   id: "dibersihkan"
+"Layout · %{name}":
+  en: "Layout · %{name}"
+  fil: "Layout · %{name}"
+  es: "Diseño · %{name}"
+  pt-BR: "Layout · %{name}"
+  ko: "레이아웃 · %{name}"
+  id: "Tata letak · %{name}"

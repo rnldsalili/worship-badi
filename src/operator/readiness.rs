@@ -379,7 +379,8 @@ mod tests {
 
     fn entry(item: Item, available: bool) -> Entry {
         let (label, detail, note, arrangements) = ("x".into(), "".into(), String::new(), vec![]);
-        Entry { id: 1, item, label, detail, available, note, arrangements, translated: false, planned_minutes: None }
+        let (band_note, stage_layout) = (String::new(), None);
+        Entry { id: 1, item, label, detail, available, note, arrangements, translated: false, planned_minutes: None, band_note, stage_layout }
     }
 
     fn custom(text: &str, theme_id: Option<i64>) -> Item {

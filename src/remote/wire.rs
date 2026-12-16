@@ -1,7 +1,7 @@
 //! What the server sends: small JSON messages the pages draw (send state, not pixels). Plain data, filled by
 //! the operator (`Operator::stage_wire`); the main thread serializes one per change and the server shares it.
-//! Times are ms on the operator's clock (`super::ms`); each message carries that clock's `now`, so a page with
-//! a wrong clock still ticks timers right.
+//! Times are ms on the operator's clock (`super::ms`), which each stream hears as it opens (`now`) and with each `ping`,
+//! so a page with a wrong clock still ticks timers right.
 use crate::output::{self, SECONDARY};
 use crate::theme::{CaptionPosition, HAlign, Outline, Shadow, Theme, VAlign};
 use serde::Serialize;
@@ -9,10 +9,11 @@ use serde::Serialize;
 /// One `stage` event: what the wired stage display shows.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Stage {
-    /// The operator's clock when this was sent. Left 0 while comparing, so only a real change is sent.
-    pub now: i64,
     /// `lyrics`, `large`, `next`, `timer` or `chords`: the `stage_layout` setting's values.
     pub layout: &'static str,
+    /// The languages shown of slides in two, `both`, `first` or `second`: the `stage_language` setting's values. The
+    /// lines sent are always both, so a device can choose for itself.
+    pub language: &'static str,
     /// The live item's title and section: "Amazing Grace · Verse 1".
     pub title: String,
     /// Practice mode: the audience sees none of this.
@@ -38,10 +39,17 @@ pub struct Stage {
     pub sermon_minutes: u32,
     /// The band's transpose, shown in the Chords layout.
     pub transpose: i32,
+    /// For *Whole song*: the `token` of the `song` this slide is in, and the slide. A page draws the two together only
+    /// when they match. None while nothing of an item with words is on screen; to a phone always.
+    pub at: Option<(u32, usize)>,
     /// The time of day as the operator's computer writes it ("9:41 AM"): a TV with a wrong clock shows the right time.
     /// Sent as its own `clock` event (a JSON string), so a new minute doesn't send the slides again.
     #[serde(skip)]
     pub clock: String,
+    /// The band's note on the item on screen. Sent as its own `note` event (a JSON string), to stage screens only: a
+    /// phone gets `stage` too, and never this.
+    #[serde(skip)]
+    pub note: String,
     /// The stage message and its number: a new number flashes again.
     pub message: Option<(String, usize)>,
     /// Sent as its own `captions` event (null when off), as each word comes.
@@ -61,8 +69,37 @@ pub struct Slide {
     pub count: Option<i64>,
     /// A Bible passage: its lines wrap whenever that sets the text bigger.
     pub prose: bool,
-    /// The Chords layout's lines, while the layout shows chords and the slide has some.
+    /// The Chords layout's lines, when the slide has chords: in every layout, since a device can choose its own.
     pub chords: Option<Vec<ChordLine>>,
+    /// How a device spells them moved by its own steps: `chords::flats_by_step`.
+    pub flats: u16,
+}
+
+/// `song`, for stage screens only: the slides of the item on screen, for *Whole song*. Sent when they change, so a new
+/// slide sends only `Stage::at`.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Song {
+    /// Names exactly these slides.
+    pub token: u32,
+    /// Each slide's section label and lines, each with whether it is a second-language one.
+    pub slides: Vec<(String, Vec<(String, bool)>)>,
+}
+
+impl Song {
+    /// From each slide's label and text.
+    pub fn new(slides: &[(impl AsRef<str>, impl AsRef<str>)]) -> Song {
+        let token = token("", slides);
+        Song { token, slides: slides.iter().map(|(label, text)| (label.as_ref().to_string(), text_lines(text.as_ref()))).collect() }
+    }
+}
+
+/// Names a title with exactly these slides.
+fn token(title: &str, slides: &[(impl AsRef<str>, impl AsRef<str>)]) -> u32 {
+    let mut hash = super::http::fnv(title.as_bytes(), 0xcbf2_9ce4_8422_2325);
+    for (label, text) in slides {
+        hash = super::http::fnv(text.as_ref().as_bytes(), super::http::fnv(label.as_ref().as_bytes(), hash ^ 0x1f));
+    }
+    fold(hash)
 }
 
 /// A line of the Chords layout: words of (chord, text) parts that never wrap apart, each chord over the syllable it
@@ -114,11 +151,15 @@ pub fn lines(live: &output::Live) -> Vec<(String, bool)> {
     if live.countdown.is_some() {
         return vec![];
     }
+    text_lines(&live.text)
+}
+
+fn text_lines(text: &str) -> Vec<(String, bool)> {
     let line = |line: &str| match line.strip_prefix(SECONDARY) {
         Some(second) => (second.to_string(), true),
         None => (line.to_string(), false),
     };
-    live.text.lines().map(line).collect()
+    text.lines().map(line).collect()
 }
 
 /// `words`, for people's phones, and `stream`, for a video stream: what the audience sees as words, made from `Live`
@@ -310,11 +351,7 @@ pub struct Slides {
 
 impl Slides {
     pub fn new(title: String, subtitle: String, slides: Vec<(String, String)>) -> Slides {
-        let mut hash = super::http::fnv(title.as_bytes(), 0xcbf2_9ce4_8422_2325);
-        for (label, text) in &slides {
-            hash = super::http::fnv(text.as_bytes(), super::http::fnv(label.as_bytes(), hash ^ 0x1f));
-        }
-        Slides { token: fold(hash), title, subtitle, slides }
+        Slides { token: token(&title, &slides), title, subtitle, slides }
     }
 }
 
@@ -382,7 +419,6 @@ mod tests {
     #[test]
     fn a_stage_message_is_flat_json_the_page_reads() {
         let stage = Stage {
-            now: 1_700_000_000_000,
             layout: "chords",
             title: "Amazing Grace · Verse 1".into(),
             practice: true,
@@ -413,7 +449,7 @@ mod tests {
             value["now_slide"]["chords"],
             json!([{"words": [[["G", "A"], ["", "mazing"]]]}, {"plain": "how sweet"}, {"chords": ["G", "D"]}])
         );
-        assert_eq!(value["next_slide"], json!({"lines": [], "count": 5000, "prose": true, "chords": null}));
+        assert_eq!(value["next_slide"], json!({"lines": [], "count": 5000, "prose": true, "chords": null, "flats": 0}));
         assert_eq!(value["media"], json!([{"text": "Video %{time} left", "end": 9000}]));
         assert_eq!((&value["service"], &value["sermon"]), (&json!({"from": 1000}), &json!({"ms": 61000})));
         assert_eq!(value["message"], json!(["Wrap up", 2]));

@@ -254,12 +254,19 @@ pub struct ServiceItem {
     /// Not `minutes`: the item's fields sit beside it, and a countdown has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub planned_minutes: Option<u32>,
+    /// For the band: the stage display shows it, to anybody who opens it. Never `note`, which is the operator's alone.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub band_note: String,
+    /// The stage layout while this item is on screen, as the `stage_layout` setting has it (None = the setting's). One a
+    /// newer version knows is kept, and ignored here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage_layout: Option<String>,
 }
 
 impl ServiceItem {
-    /// A new item (id 0) without a note or length.
+    /// A new item (id 0) without notes, a length or a stage layout.
     pub fn new(item: Item) -> Self {
-        ServiceItem { id: 0, item, note: String::new(), planned_minutes: None }
+        ServiceItem { id: 0, item, note: String::new(), planned_minutes: None, band_note: String::new(), stage_layout: None }
     }
 }
 
@@ -1857,6 +1864,13 @@ impl Db {
         Ok(self.conn.query_row("SELECT EXISTS (SELECT 1 FROM service_items WHERE id = ?1)", [id], |r| r.get(0))?)
     }
 
+    /// Service item `id` in whichever service holds it; None when none does, or of an unknown kind.
+    pub fn service_item(&self, id: i64) -> Result<Option<ServiceItem>> {
+        let data = "SELECT data FROM service_items WHERE id = ?1";
+        let data: Option<String> = self.conn.query_row(data, [id], |r| r.get(0)).optional()?;
+        Ok(data.and_then(|data| serde_json::from_str(&data).ok()).map(|it| ServiceItem { id, ..it }))
+    }
+
     /// Changes service item `id` in whichever service holds it. False when none does.
     pub fn change_item(&self, id: i64, change: impl FnOnce(&mut ServiceItem)) -> Result<bool> {
         let data = "SELECT data FROM service_items WHERE id = ?1";
@@ -3087,6 +3101,24 @@ mod tests {
         assert_eq!((&items[2].item, items[2].note.as_str()), (&Item::Unknown(newer.into()), ""));
         db.save_service_items(s, &items)?;
         assert_eq!(data(items[2].id)?, newer);
+        Ok(())
+    }
+
+    /// The band's note and the stage layout sit beside the item's fields, only when set, so a row without them stays byte
+    /// for byte; a layout of a newer version is written back.
+    #[test]
+    fn a_band_note_and_a_stage_layout_round_trip() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let s = db.create_service("Sunday")?;
+        let (note, band_note) = ("Capo broke, tell Ana".into(), "Capo 2, bridge twice".into());
+        let chosen = ServiceItem { note, band_note, stage_layout: Some("hologram".into()), ..ServiceItem::new(custom("a")) };
+        let ids = db.save_service_items(s, &[chosen.clone(), ServiceItem::new(custom("b"))])?;
+        let items = db.service_items(s)?;
+        assert_eq!(items[0], ServiceItem { id: ids[0], ..chosen });
+        assert_eq!((items[1].band_note.as_str(), &items[1].stage_layout), ("", &None));
+        let data: String = db.conn.query_row("SELECT data FROM service_items WHERE id = ?1", [ids[1]], |r| r.get(0))?;
+        assert_eq!(data, r#"{"kind":"custom","title":"b","text":"","theme_id":null}"#);
+        assert_eq!((db.service_item(ids[0])?, db.service_item(999)?), (Some(items[0].clone()), None));
         Ok(())
     }
 

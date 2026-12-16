@@ -101,7 +101,7 @@ pub const fn fnv(bytes: &[u8], mut hash: u64) -> u64 {
 
 /// Words the stage page shows itself (the ticking timers' sentences, badges), in the language showing when the
 /// page is served; a page made in another language reloads (`Stage.lang`). Text from the operator comes translated.
-const PAGE_WORDS: [&str; 21] = [
+const PAGE_WORDS: [&str; 44] = [
     tk!("NEXT"),
     tk!("PRACTICE"),
     tk!("BLACK"),
@@ -123,6 +123,30 @@ const PAGE_WORDS: [&str; 21] = [
     tk!("Full screen"),
     tk!("This browser can't show the stage display. Try another one."),
     tk!("Stage display"),
+    // This device's own choices.
+    tk!("This screen"),
+    tk!("These choices change this screen only."),
+    tk!("Layout"),
+    tk!("Same as the computer"),
+    tk!("Lyrics"),
+    tk!("Lyrics, large"),
+    tk!("Next up"),
+    tk!("Timer"),
+    tk!("Chords"),
+    tk!("Whole song"),
+    tk!("Text size"),
+    tk!("Smaller text"),
+    tk!("Larger text"),
+    tk!("My chords"),
+    tk!("My chords %{steps}"),
+    tk!("Capo %{fret}"),
+    tk!("Down a semitone"),
+    tk!("Up a semitone"),
+    tk!("Language"),
+    tk!("Both"),
+    tk!("First only"),
+    tk!("Second only"),
+    tk!("Done"),
 ];
 
 /// A request's line and the headers that matter.
@@ -423,10 +447,6 @@ impl Answer {
 /// The start of an event stream: `retry` makes a dropped page try again after 2 s.
 pub const EVENTS_HEAD: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\n\
 Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: keep-alive\r\n\r\nretry: 2000\n\n";
-
-/// Sent every 10 s with nothing else to send: it keeps the connection open through routers that drop quiet ones
-/// and tells the page's watchdog the computer is still there (a comment would reach no script).
-pub const PING: &[u8] = b"event: ping\ndata: 1\n\n";
 
 /// One event's bytes, the same for every screen.
 pub fn event(name: &str, data: &str) -> Vec<u8> {

@@ -29,6 +29,7 @@
     <div id="transpose" hidden></div>
     <div id="clock"></div>
   </header>
+  <div id="note" hidden></div>
   <div id="banner" hidden><div id="banner-text"></div></div>
   <div id="now" class="slide"></div>
   <div id="next-bar"><b id="next-label"></b><div id="next-section"></div><div id="next-then" hidden></div></div>
@@ -41,11 +42,13 @@
       <div id="sermon-readout" class="readout" hidden><div class="label"></div><div class="value"></div></div>
     </div>
   </div>
+  <div id="song"></div>
   <div id="edge"></div>
   <div id="captions" hidden><div id="captions-box"><span id="captions-text"></span></div></div>
 </div>
 <div id="status" role="status" hidden></div>
-<button id="full" type="button" hidden></button>
+<div id="buttons"><button id="mine" type="button" aria-haspopup="dialog"></button><button id="full" type="button" hidden></button></div>
+<div id="panel" role="dialog" aria-labelledby="panel-title" hidden><h1 id="panel-title"></h1></div>
 <script type="application/json" id="config">{{config}}</script>
 <script src="/stage.js?v={{v}}"></script>
 </body>

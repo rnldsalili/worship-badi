@@ -374,6 +374,10 @@ countdown editor). A note icon in the list shows it on hover. While the item is 
 is under the slide header; when *Next* is about to load the next item, that item's note is beside
 *NEXT*. Hover a long one to read the rest. Notes never reach the output or the stage display.
 
+The band can have a note too: right-click → *Note for the band…* ("Capo 2, bridge twice"). The stage
+display shows it on one line under the header while the item is on screen, or while it is loaded
+before anything is shown. Anyone who opens the stage display can read it; phones never get it.
+
 #### Options for one service
 
 A song in the service can differ from the song in your library, for this service only. It can
@@ -870,6 +874,17 @@ When you clear the text or go black, the band still sees the words, marked *CLEA
 | *Next up* | The slide now and the next one at the same size, for singers. |
 | *Timer* | A huge clock and the timers, for the pulpit. |
 | *Chords* | The slide now and the next one, with each chord in blue above the syllable it is played on. Slides without chords look as in *Lyrics*. |
+| *Whole song* | Every slide of the song in the order it is played, the one on screen bright. It moves along by itself, and stays on the song on screen while you load the next one. Countdowns, pictures and videos look as in *Lyrics*. |
+
+An item can have a layout of its own, such as *Timer* for the sermon: right-click it in the service →
+*Stage layout*. The stage has it while that item is on screen, then goes back to the one chosen in the
+menu. A tablet that chose its own layout ([This screen](#wireless-stage-display)) keeps that.
+
+#### One language
+
+For songs and passages in two languages, *Stage → Language* picks what the stage shows: *Both*,
+*First only* or *Second only*. The audience still sees both. A slide without the language you
+picked shows what it has, and *Chords* always shows the original words.
 
 #### Transpose for the band
 
@@ -911,6 +926,13 @@ to install. It shows the same layout, slides, timers and message as the stage di
   allow it, or screens can't connect.
 - On a tablet or phone used as a stage screen, turn off auto-lock so its screen stays on. Use its
   *Full screen* button where the browser has one.
+- *This screen*, the button in its corner, changes that device only and is remembered there. Pick
+  its own *Layout* (the guitarist reads *Chords* while the singers read *Lyrics*), its own
+  *Language*, and *My chords*: steps up or down for that player alone, on top of *Transpose for the
+  band*. Steps down also read as a capo: *−2 · Capo 2* means put the capo on fret 2 and play the
+  chords shown. On a TV, use the remote's arrows, OK and Back.
+- In *Whole song* a player can scroll ahead; the next slide brings the page back. *This screen*
+  then also has a *Text size*.
 - If the computer goes to sleep or the app quits, the screen shows *Reconnecting…* and catches up
   by itself when the app is back.
 - It is off until you turn it on, and nothing goes to the internet: the app only answers the
