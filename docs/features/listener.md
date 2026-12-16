@@ -12,8 +12,8 @@ While the preacher speaks, the Bible references they say ("John three sixteen", 
 | Captions layer: `Captions`, `CaptionStyle`, line wrapping, stacking with the message band, drawing (pure, tested) | [layers.rs](../../src/layers.rs) |
 | Captions settings (Settings → Sermon Listener → Captions) | [settings/captions.rs](../../src/settings/captions.rs); `Prefs::captions` in [library.rs](../../src/library.rs) |
 | Recognizer | gpui-kit's `speech` feature (`SpeechState`, `SystemRecognizer` in gpui-component `src/speech/`) |
-| Microphone: `Microphone` (cpal), `Batcher`, `Converter` (the kit's, copied); permission `platform::microphone_denied` | [operator/listener.rs](../../src/operator/listener.rs) |
-| Language picker | `render_listener_language` in [settings/mod.rs](../../src/settings/mod.rs) |
+| Microphone: `Microphone` (cpal), `Batcher`, `Converter` (the kit's, copied); permission `platform::microphone_denied`; names `platform::microphones` | [operator/listener.rs](../../src/operator/listener.rs) |
+| Language and microphone pickers | `render_listener_language`, `render_listener_input` in [settings/mod.rs](../../src/settings/mod.rs) |
 | Usage descriptions, microphone entitlement | [scripts/bundle.sh](../../scripts/bundle.sh), [scripts/entitlements.plist](../../scripts/entitlements.plist) |
 
 ## Privacy contracts
@@ -30,6 +30,9 @@ While the preacher speaks, the Bible references they say ("John three sixteen", 
 - Contextual strings: the 66 English names, then the Bible tab's own names, at most 100 (`contextual_strings`).
 - **Chained requests.** macOS ends a request after about a minute. On `Final` or a recognizer error the next request starts at once; at a pause (1.2 s of no new text) after 50 s the running request is stopped so the next starts before macOS cuts it. A request ending within 2 s waits 0.5 s before the next; five such in a row stop listening with an error notice.
 - **Microphone off the main thread.** The app's own `Microphone` (not the kit's) mixes, resamples and gathers 100 ms (`BATCH`) on Core Audio's thread, so the main thread wakes about 10 times a second for audio, not about 100 (once per buffer). Same device, samples (`batches_hold_the_kits_samples`, `batches_carry_samples_across_buffers`) and errors as the kit's; a stop drops the batch not yet sent (100 ms or a little more, as a batch ends on a device buffer).
+- **Which microphone:** the one named in `listener_input`, else the system's default. A saved one that is not connected gives a notice and the default is used (`pick_input`). Core Audio opens it by name at each request; a headset's microphone and speakers share a name, so the one that opens as an input counts.
+- **Trap: never call cpal's `input_devices`, or ask a device for its configurations, only to list it.** Both open the device, so macOS asks for microphone permission and the main thread waits for the answer (seen: 450 s). `platform::microphones` (AVFoundation) and cpal's `devices` with `name` open nothing.
+- Known limit: `Batcher` averages every channel, so one live input of a 16-channel mixer arrives 24 dB quieter.
 - Permission denied or restricted (microphone or speech), no input device, or the language becoming unavailable stop listening with a notice saying where to fix it (System Settings → Privacy & Security, Sound, or Keyboard → Dictation).
 
 ## Detection
@@ -81,6 +84,7 @@ Result of 2026-12-16, on the final set (Gutenberg 11693, 27316, 33014, 33520, 42
 
 - The fourth library tab: a full-height queue fits rows with the verse text, which the dense Bible tab (field, picker, search hits) has no room for, and the toolbar toggle shows the state from any tab.
 - Rows: reference (Bible tab's book names), time heard, the verse text read once per translation (`heard_text`, "Not in …" when missing) and the heard snippet; *Quoted* beside the reference of one found by its words. Click selects; Enter (selected, else newest), double click or *Load* loads. The last transcript words show small and muted while listening.
+- **Level bar** while listening: ten steps from `SpeechState::levels` (the kit's: 50 dB, room noise 0, of the sound the recognizer gets). `on_level` redraws the library pane only, on this tab only, when the step changes.
 - Toolbar: *Listen* (`Mic`), ghost while off and filled `LIVE_RED` with white text while listening; same label and width either way, spoken as "Listening. Stop listening", tooltip names the language. Palette: *Start/stop listening (Sermon Listener)* and *Listen tab*, chained onto the Actions rows from `palette_actions`.
 
 ## Captions
@@ -98,12 +102,14 @@ Result of 2026-12-16, on the final set (Gutenberg 11693, 27316, 33014, 33520, 42
 
 `listener_locale`: Settings → Sermon Listener → *Language*. The menu lists only on-device locales, read when it opens (asking the system about each language is slow). Read by the operator when listening starts, not through `Prefs`. It is separate from the interface language (`ui_language`).
 
+`listener_input`: *Microphone*, a device's name; none or empty is *System default*. The menu lists what is connected when it opens. Read when listening starts, so a change counts from the next start.
+
 `captions` (JSON, `CaptionStyle::parse` clamps): Settings → Sermon Listener → *Captions*: lines (1–3), position (top/bottom), text size, background opacity, stage display. Through `Prefs`; a shown caption follows changes at once.
 
 ## Tests and verification
 
 - `layers::tests`: caption style parsing, word wrapping, the last lines scrolling, chaining without a jump, stacking past a message band. `output::tests::captions_never_crossfade`. `command_url::tests::layer_commands` (`captions`).
 - e2e `listener` and `listener_loaded`: `hear/<text>` ([qa.rs](../../src/qa.rs)) feeds text as a partial result to `Operator::hear`, no microphone or `SPEECH` needed; `heard` is the queue.
-- `operator::listener::tests`: the converter against the kit's expected samples, 100 ms batches.
-- `listener::tests`: spoken numbers, references, ranges, ordinal books, run-together digits, false positives, a sample sermon, the Bible's own names, waiting for a half-said reference, snippets, the dedup window, the on-device locale choice, contextual strings; quotations over 19 King James verses in two Bibles: each found, everyday words that are like them, misheard words, a new request, verses that begin alike, a psalm read aloud as one entry.
-- Unverified in the running app at the time of writing: microphone and speech permission prompts, recognition quality and request chaining over a whole sermon, the Listen tab's look, the pill, and the Settings menu. Captions too: their look on a projector, word-by-word updates over a sermon, stacking with a real message band, the stage overlay and the Settings group. A bundled app is needed for permission; `cargo run` refuses with a notice.
+- `operator::listener::tests`: the converter against the kit's expected samples, 100 ms batches, the level bar's steps.
+- `listener::tests`: spoken numbers, references, ranges, ordinal books, run-together digits, false positives, a sample sermon, the Bible's own names, waiting for a half-said reference, snippets, the dedup window, the on-device locale choice, the microphone choice, contextual strings; quotations over 19 King James verses in two Bibles: each found, everyday words that are like them, misheard words, a new request, verses that begin alike, a psalm read aloud as one entry.
+- Unverified in the running app at the time of writing: microphone and speech permission prompts, recognition quality and request chaining over a whole sermon, the Listen tab's look, the pill, and the Settings menu. Captions too: their look on a projector, word-by-word updates over a sermon, stacking with a real message band, the stage overlay and the Settings group. The microphone choice and the level bar's movement need real hardware: a USB mixer, and unplugging it while listening. A bundled app is needed for permission; `cargo run` refuses with a notice.

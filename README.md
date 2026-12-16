@@ -811,6 +811,11 @@ The same reference heard again within two minutes stays one row. *Clear queue* e
   installed under *System Settings → Keyboard → Dictation* that work offline (English variants
   on most Macs).
 - A language without an offline model is refused, never sent to a server.
+- Pick the microphone there too: *System default*, or one that is connected, such as a USB mixer.
+  It is used from the next start. If it isn't connected then, the app says so and uses the
+  system's default.
+- While listening, the bar at the top of the *Listen* tab shows how loud the microphone is. If it
+  stays empty while someone speaks, check the microphone.
 
 ### Captions
 
@@ -841,7 +846,7 @@ Open Settings with ⌘, or the gear. Changes show on the output straight away.
 | --- | --- |
 | *General* | Light or dark appearance, the interface language, lines per song slide, CCLI licence number. |
 | *Outputs* | Outputs and looks, the logo theme, the corner overlay's image, corner, size, margin and opacity. |
-| *Sermon Listener* | Its language, and how captions look. |
+| *Sermon Listener* | Its language and microphone, and how captions look. |
 | *Library* | The library's files and backups, the song usage report. |
 | *Remote* | Letting phones and screens connect ([Wireless stage display](#wireless-stage-display), [Phone remote](#phone-remote)), the PIN for phones, and the port. |
 | *Themes* | The theme editor. |

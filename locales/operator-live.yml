@@ -772,6 +772,20 @@ _version: 2
   pt-BR: "O Worship Badi não tem permissão para ouvir. Permita em Ajustes do Sistema → Privacidade e Segurança → Microfone e → Reconhecimento de Fala, e pressione ⌘⇧L de novo."
   ko: "Worship Badi에 듣기 권한이 없습니다. 시스템 설정 → 개인정보 보호 및 보안 → 마이크와 → 음성 인식에서 허용한 다음 ⌘⇧L을 다시 누르세요."
   id: "Worship Badi tidak diizinkan mendengarkan. Izinkan di Pengaturan Sistem → Privasi & Keamanan → Mikrofon dan → Pengenalan Ucapan, lalu tekan ⌘⇧L lagi."
+"Microphone level":
+  en: "Microphone level"
+  fil: "Lakas ng mikropono"
+  es: "Nivel del micrófono"
+  pt-BR: "Nível do microfone"
+  ko: "마이크 음량"
+  id: "Level mikrofon"
+"%{name} isn't connected: listening with the system's default microphone instead.":
+  en: "%{name} isn't connected: listening with the system's default microphone instead."
+  fil: "Hindi nakakabit ang %{name}: ang default na mikropono ng system ang ginagamit sa pakikinig."
+  es: "%{name} no está conectado: se escucha con el micrófono predeterminado del sistema."
+  pt-BR: "%{name} não está conectado: ouvindo com o microfone padrão do sistema."
+  ko: "%{name}이(가) 연결되어 있지 않아 시스템 기본 마이크로 듣습니다."
+  id: "%{name} tidak tersambung: mendengarkan dengan mikrofon bawaan sistem."
 "No microphone found. Connect one, or pick an input in System Settings → Sound.":
   en: "No microphone found. Connect one, or pick an input in System Settings → Sound."
   fil: "Walang nakitang mikropono. Magkabit ng isa, o pumili ng input sa System Settings → Sound."

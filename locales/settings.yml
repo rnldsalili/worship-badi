@@ -147,6 +147,34 @@ _version: 2
   ko: "도구 막대의 L 또는 로고를 누르면 이 테마의 배경이 텍스트 없이 표시됩니다. 교회 로고를 배경으로 한 테마를 지정하세요."
   id: "L atau Logo di bilah alat menampilkan latar tema ini, tanpa teks. Jadikan logo gereja Anda sebagai latar sebuah tema."
 
+"Microphone":
+  en: "Microphone"
+  fil: "Mikropono"
+  es: "Micrófono"
+  pt-BR: "Microfone"
+  ko: "마이크"
+  id: "Mikrofon"
+"What the Sermon Listener and captions hear. A change counts from the next start.":
+  en: "What the Sermon Listener and captions hear. A change counts from the next start."
+  fil: "Ang naririnig ng Tagapakinig ng Sermon at ng mga caption. Gagana ang pagbabago sa susunod na pagsisimula."
+  es: "Lo que oyen el Oyente del sermón y los subtítulos. El cambio vale desde el próximo inicio."
+  pt-BR: "O que o Ouvinte do sermão e as legendas ouvem. A mudança vale a partir do próximo início."
+  ko: "설교 리스너와 자막이 듣는 마이크입니다. 변경하면 다음에 시작할 때 적용됩니다."
+  id: "Yang didengar Pendengar Khotbah dan subtitel. Perubahan berlaku mulai saat berikutnya dinyalakan."
+"System default":
+  en: "System default"
+  fil: "Default ng system"
+  es: "Predeterminado del sistema"
+  pt-BR: "Padrão do sistema"
+  ko: "시스템 기본값"
+  id: "Bawaan sistem"
+"Sermon Listener microphone":
+  en: "Sermon Listener microphone"
+  fil: "Mikropono ng Tagapakinig ng Sermon"
+  es: "Micrófono del Oyente del sermón"
+  pt-BR: "Microfone do Ouvinte do sermão"
+  ko: "설교 리스너 마이크"
+  id: "Mikrofon Pendengar Khotbah"
 "Sermon Listener language":
   en: "Sermon Listener language"
   fil: "Wika ng Tagapakinig ng Sermon"

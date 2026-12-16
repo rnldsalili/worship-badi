@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 pub const LOCALE_SETTING: &str = "listener_locale";
 /// The language listened in until another is chosen.
 pub const DEFAULT_LOCALE: &str = "en-US";
+/// Settings key of the microphone, an input device's name; none or empty: the system's default.
+pub const INPUT_SETTING: &str = "listener_input";
 /// The same reference heard again within this long stays one queue entry.
 const SAME_REFERENCE: Duration = Duration::from_secs(120);
 /// Queue entries kept, newest first.
@@ -654,6 +656,15 @@ pub fn pick_locale(saved: Option<&str>, on_device: &[&str]) -> Result<String, St
     found.map(|tag| tag.to_string()).ok_or(wanted)
 }
 
+/// The microphone to listen with, by name: the saved one, None for the system's default. Err names a saved one that is
+/// not among the `connected`.
+pub fn pick_input(saved: Option<String>, connected: &[String]) -> Result<Option<String>, String> {
+    match saved.filter(|name| !name.is_empty()) {
+        Some(name) if !connected.contains(&name) => Err(name),
+        saved => Ok(saved),
+    }
+}
+
 /// A heard reference in the queue.
 pub struct Entry {
     pub id: u64,
@@ -1039,6 +1050,15 @@ mod tests {
         // Filipino has no on-device model: refused, never sent to a server or swapped for English.
         assert_eq!(pick_locale(Some("fil-PH"), &here), Err("fil-PH".into()));
         assert_eq!(pick_locale(None, &[]), Err("en-US".into()));
+    }
+
+    #[test]
+    fn the_saved_microphone_or_the_default() {
+        let connected = ["MacBook Pro Microphone".to_string(), "USB Mixer".to_string()];
+        assert_eq!(pick_input(None, &connected), Ok(None));
+        assert_eq!(pick_input(Some(String::new()), &connected), Ok(None));
+        assert_eq!(pick_input(Some("USB Mixer".into()), &connected), Ok(Some("USB Mixer".into())));
+        assert_eq!(pick_input(Some("Pulpit".into()), &connected), Err("Pulpit".into()));
     }
 
     #[test]
