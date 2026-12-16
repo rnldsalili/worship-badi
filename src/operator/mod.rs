@@ -20,6 +20,7 @@ mod stage;
 
 pub use remote::ConnectDevices;
 pub use shortcuts::ShowShortcuts;
+pub(crate) use songs::lines_label;
 pub(crate) use shortcuts::{binding, key_label, secondary_label};
 
 use crate::bible::{Book, Verse};
@@ -630,6 +631,7 @@ impl Operator {
             footer_room: !self.footer.is_empty(),
             group: self.group.clone(),
             prose: slide.verses.is_some(),
+            rows: 0,
             theme: self.theme.clone(),
             black: false,
             countdown: countdown_end,

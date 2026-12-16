@@ -539,6 +539,14 @@ _version: 2
   ko: "슬라이드 자체"
   id: "Milik slide"
 
+"As the slide":
+  en: "As the slide"
+  fil: "Ayon sa slide"
+  es: "Como la diapositiva"
+  pt-BR: "Como no slide"
+  ko: "슬라이드대로"
+  id: "Sesuai slide"
+
 "Same as Theme":
   en: "Same as Theme"
   fil: "Kapareho ng Tema"

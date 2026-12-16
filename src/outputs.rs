@@ -2,10 +2,11 @@
 //! and tested; the operator opens the windows (operator/output_window.rs) and Settings → Outputs
 //! edits both lists (`outputs` and `looks` settings).
 use crate::layers::Layers;
-use crate::output::Live;
+use crate::output::{Live, SECONDARY};
 use crate::theme::{Background, Theme};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
+use gpui_kit::SharedString;
 use std::sync::Arc;
 
 // The built-in looks' names are saved in `outputs` as they are; only their display is translated
@@ -109,6 +110,8 @@ pub struct Look {
     pub theme: Option<i64>,
     /// Theme id for Bible passages; None, or a deleted theme, = as `theme`.
     pub bible_theme: Option<i64>,
+    /// The most rows a slide's text takes, its lines joined to as many; 0 = as the slide. Never a passage's.
+    pub max_lines: u8,
     pub background: Backdrop,
     /// 0xRRGGBB behind the slide for `Backdrop::Chroma`.
     pub chroma: u32,
@@ -127,6 +130,7 @@ impl Default for Look {
             name: FULL.into(),
             theme: None,
             bible_theme: None,
+            max_lines: 0,
             background: Backdrop::Theme,
             chroma: KEY_COLOURS[0].0,
             text: true,
@@ -157,8 +161,11 @@ impl Look {
         };
         let gone = self.background.keyed() && live.black;
         let l = &live.layers;
+        let rows = if live.prose { 0 } else { self.max_lines };
         Live {
-            text: if self.text && !gone { live.text.clone() } else { "".into() },
+            text: if self.text && !gone { joined(&live.text, rows) } else { "".into() },
+            group: if rows == 0 { live.group.clone() } else { live.group.iter().map(|text| joined(text, rows)).collect() },
+            rows,
             theme,
             black: live.black && !gone,
             test_pattern: live.test_pattern && !gone,
@@ -173,6 +180,40 @@ impl Look {
             ..live.clone()
         }
     }
+}
+
+/// `text` with its lines joined ("one / two") into at most `max`, 0 = any number, shared out as `song::split` shares
+/// them: 5 into 2 is 3 + 2. A line and its second-language lines count as one and join language by language.
+fn joined(text: &SharedString, max: u8) -> SharedString {
+    let max = usize::from(max);
+    if max == 0 || text.lines().count() <= max {
+        return text.clone();
+    }
+    // Each line with its second-language lines.
+    let mut lines: Vec<[Vec<&str>; 2]> = vec![];
+    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+        match (line.strip_prefix(SECONDARY), lines.last_mut()) {
+            (Some(second), Some(above)) => above[1].push(second),
+            (Some(second), None) => lines.push([vec![], vec![second]]),
+            (None, _) => lines.push([vec![line], vec![]]),
+        }
+    }
+    if lines.len() <= max {
+        return text.clone();
+    }
+    let (base, extra, mut rest) = (lines.len() / max, lines.len() % max, &lines[..]);
+    let mut out: Vec<String> = vec![];
+    for i in 0..max {
+        let (row, tail) = rest.split_at(base + usize::from(i < extra));
+        rest = tail;
+        for (language, mark) in ["".into(), SECONDARY.to_string()].into_iter().enumerate() {
+            let parts: Vec<&str> = row.iter().flat_map(|l| &l[language]).map(|l| l.trim()).collect();
+            if !parts.is_empty() {
+                out.push(mark + &parts.join(" / "));
+            }
+        }
+    }
+    out.join("\n").into()
 }
 
 /// The built-in looks then the user's own, so a name finds the same look everywhere.
@@ -355,7 +396,31 @@ mod tests {
         assert_eq!(drawn(&Look { bible_theme: Some(99), ..look.clone() }, &passage), 7);
         assert_eq!(drawn(&Look { bible_theme: Some(99), theme: None, ..look }, &passage), 1);
         // A look saved before it existed.
-        assert_eq!(parse_looks(Some(r#"[{"name":"Old","theme":7}]"#))[0].bible_theme, None);
+        let old = &parse_looks(Some(r#"[{"name":"Old","theme":7}]"#))[0];
+        assert_eq!((old.bible_theme, old.max_lines), (None, 0));
+    }
+
+    #[test]
+    fn a_look_joins_lines_to_its_most() {
+        let drawn = |max_lines: u8, live: &Live| Look { max_lines, ..Look::default() }.apply(live, &[]);
+        let slide = |text: &str| Live { text: text.into(), ..Live::default() };
+        let text = |max_lines: u8, text: &str| drawn(max_lines, &slide(text)).text.to_string();
+        assert_eq!(text(2, "a\nb\nc\nd"), "a / b\nc / d");
+        assert_eq!(text(2, "a\nb\nc\nd\ne"), "a / b / c\nd / e");
+        assert_eq!(text(1, "a\nb\nc"), "a / b / c");
+        assert_eq!(text(3, "a\nb"), "a\nb");
+        assert_eq!(text(2, ""), "");
+        // A line and its translation are one, also where a line has none; each language joins with its own.
+        assert_eq!(text(2, "a\n\u{1f}A\nb\n\u{1f}B"), "a\n\u{1f}A\nb\n\u{1f}B");
+        assert_eq!(text(2, "a\n\u{1f}A\nb\n\u{1f}B\nc\nd\n\u{1f}D"), "a / b\n\u{1f}A / B\nc / d\n\u{1f}D");
+        // The group joins alike, so one size still fits every slide.
+        let song = Live { group: ["a\nb\nc\nd".into(), "e".into()].into(), ..slide("e") };
+        let shown = drawn(2, &song);
+        assert_eq!((&shown.group[..], shown.rows), (&["a / b\nc / d".into(), "e".into()][..], 2));
+        // No limit, or a passage: the slide as it is.
+        assert!(drawn(0, &song) == song);
+        let passage = Live { prose: true, ..song };
+        assert!(drawn(2, &passage) == passage);
     }
 
     #[test]

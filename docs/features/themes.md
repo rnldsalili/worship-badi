@@ -7,7 +7,7 @@ How slides look: the theme model, presets, which theme applies, the theme menu a
 | Concern | Source |
 |---|---|
 | Model, defaults, `pick` | [theme.rs](../../src/theme.rs) |
-| Text size and line breaks | `fitted`, `fit_text`, `fit_font`, `balanced` in [output.rs](../../src/output.rs) |
+| Text size and line breaks | `fitted`, `fit_text`, `fit_font`, `Pieces` in [output.rs](../../src/output.rs) |
 | Storage, presets, delete rules, media import, media paths | `themes`, `save_theme`, `delete_theme`, `preset_themes`, `import_media`, `media_relative`, `media_absolute` in [db.rs](../../src/db.rs) |
 | Theme menu in the slide header | `render_theme_menu`, `choose_theme` in [operator/mod.rs](../../src/operator/mod.rs) |
 | Theme editor (Settings → Themes) | [settings/themes.rs](../../src/settings/themes.rs) |
@@ -27,7 +27,8 @@ How slides look: the theme model, presets, which theme applies, the theme menu a
 In [output.rs](../../src/output.rs); tests there pin these properties.
 
 - `fit_font` picks one size for the slide group that fits the box; lyrics lines are kept unwrapped while that is readable (h/14), long ones wrap. `Live.prose` (Bible slides: `SlideItem.verses` is set) takes the bigger of one line and wrapped, so a short verse never sets smaller than a longer one. Its floor is a share of the theme's largest size, so a thumbnail stops where the output does.
-- **Rows:** `balanced` cuts a line wider than the box into rows of similar length: as many as GPUI's own wrap takes, none of one word where another break avoids it, at the places GPUI allows (`layers::pieces`, the same `icu_segmenter`). GPUI still wraps a line holding a word wider than the box. `Live.text` keeps the author's lines; the Rise transition brings in rows.
+- **Rows:** `Pieces::balanced` cuts a line wider than the box into rows of similar length: as many as GPUI's own wrap takes, none of one word where another break avoids it, at the places GPUI allows (`layers::pieces`, the same `icu_segmenter`). GPUI still wraps a line holding a word wider than the box. `Live.text` keeps the author's lines; the Rise transition brings in rows.
+- **A look's most rows** (`Live.rows`, [outputs](outputs.md#looks)): `fit_font` also shrinks while the lines would wrap into more (`Pieces::rows`, each language counted apart), for every slide of the group.
 - **Small sizes set wider:** Core Text tracks the system font wider at small sizes (about 19% at 6 px), so text measured at 100 px wrapped early in thumbnails and NEXT. `fit_text` re-measures the widest row at the fitted size and shrinks by that ratio, so the text takes the same share of the box, and wraps the same, at every size.
 - `fitted` remembers the size and the cut text app-wide, keyed by everything `fit_text` reads (`FitKey`); a test checks remembered and fresh fits agree.
 
