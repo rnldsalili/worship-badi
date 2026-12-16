@@ -943,8 +943,11 @@ CCLI report.
 
 *Help → Keyboard Shortcuts* (⌘/) lists every key in the app, grouped, with a search field.
 
-- Keys with ⌘, and PgUp/PgDn (clickers send them), work while you type in a field. The others
-  work only while nothing is being typed.
+- PgUp and PgDn, which presentation clickers send, move the slides in every window of the app,
+  whatever you are doing: typing lyrics, in a dialog or in Settings. They don't scroll a text box.
+  A clicker button that sends another key, such as `.` or F5, can't do that.
+- Keys with ⌘ work while you type in a field of the main window. All other keys are text while
+  you type, and belong to the dialog while one is open.
 - On Windows (and later Linux) every ⌘ key is Ctrl and ⌥ is Alt (⌘⇧O is Ctrl+Shift+O), and the
   app shows keys that way. There is no Ctrl+Q: close the window or press Alt+F4. Keys for
   features that system lacks, such as the Sermon Listener, are absent.

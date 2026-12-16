@@ -93,9 +93,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("home", FirstSlide, Some(NOT_TYPING)),
         KeyBinding::new("end", LastSlide, Some(NOT_TYPING)),
         KeyBinding::new("escape", ToggleClear, Some(NOT_TYPING)),
-        // Clickers send PageUp/PageDown: keep them working while a search field has focus.
-        KeyBinding::new("pagedown", NextSlide, Some("Operator")),
-        KeyBinding::new("pageup", PrevSlide, Some("Operator")),
+        // Clickers send PageUp/PageDown: with no context they win over every field, dialog and window of the app.
+        KeyBinding::new("pagedown", NextSlide, None),
+        KeyBinding::new("pageup", PrevSlide, None),
         binding("secondary-shift-o", ToggleOutput, Some("Operator"), cx),
         binding("secondary-shift-m", ToggleStage, Some("Operator"), cx),
         binding("secondary-shift-t", ToggleSermonTimer, Some("Operator"), cx),
@@ -300,6 +300,12 @@ impl Operator {
         window.focus(&focus, cx);
         // A dialog or menu that closes can take the focus with it, and no key binding reaches an unfocused window.
         cx.on_focus_lost(window, |this, window, cx| window.focus(&this.focus, cx)).detach();
+        // A clicker's keys from a dialog or another window, where no `Operator` element hears them. Deferred: a
+        // dialog's key arrives while this window is being updated.
+        let next = Self::from_outside(window, cx, |this, window, cx| this.step(1, window, cx));
+        let prev = Self::from_outside(window, cx, |this, window, cx| this.step(-1, window, cx));
+        App::on_action(cx, move |_: &NextSlide, cx| cx.defer(next.clone()));
+        App::on_action(cx, move |_: &PrevSlide, cx| cx.defer(prev.clone()));
         let song_search = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Search songs")));
         cx.subscribe_in(&song_search, window, Self::on_song_search).detach();
         let reference = cx.new(|cx| InputState::new(window, cx).placeholder(t!("John 3:16, or words to find")));

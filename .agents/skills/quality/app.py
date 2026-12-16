@@ -919,6 +919,8 @@ class Run:
 VERSE = ['Amazing grace how sweet the sound\nThat saved a wretch like me',
          'Twas grace that taught my heart to fear\nAnd grace my fears relieved',
          'Through many dangers toils and snares\nI have already come']
+# Tab presses from the song editor's title to its lyrics box.
+LYRICS_TABS = 4
 DOXOLOGY = 'Praise God from whom all blessings flow\nPraise Him all creatures here below'
 
 
@@ -1364,6 +1366,40 @@ def s_search_boxes(t: Run) -> None:
         t.do('key/escape', cleared=True, text='')
         t.do('key/escape', cleared=False, text=VERSE[0])
     t.do('key/secondary-1', 'key/escape', 'type/2', live_ix=1)
+
+
+def s_clicker(t: Run) -> None:
+    """A clicker's Page Down and Page Up move the slides whatever has the focus: the lyrics box, a dialog, Settings,
+    an output window."""
+    t.start('songs,window')
+    t.do('output', wait={'outputs_open': 1})
+    t.do('song/Amazing Grace', 'next', live_ix=0)
+
+    def moves() -> None:
+        t.do('key/pagedown', live_ix=1, text=VERSE[1])
+        t.do('key/pageup', live_ix=0, text=VERSE[0])
+
+    t.do('key/secondary-f')
+    moves()
+    # A new song's title, then its lyrics box: what is typed there after the clicker is still the song's text.
+    t.do('key/secondary-n', 'type/New Song')
+    moves()
+    t.do(*['key/tab'] * LYRICS_TABS, 'type/one', 'key/enter', 'type/two')
+    moves()
+    t.do('type/ more', 'key/secondary-s', item_title='New Song', songs=4, slides=1)
+    t.do('key/right', text='one\ntwo more')
+    t.do('song/Amazing Grace', 'next', live_ix=0)
+    # Messages, quick text and the shortcuts sheet are dialogs; the letters stay theirs.
+    for dialog in ('key/secondary-j', 'key/secondary-t', 'key/secondary-/'):
+        t.do(dialog, 'type/l')
+        moves()
+        t.do('key/escape', cleared=False, live_ix=0, logo=False)
+    t.do('key/secondary-,', wait={'settings_open': True})
+    t.do('window/settings', key_window='settings')
+    moves()
+    t.do('window/output', key_window='output')
+    moves()
+    t.do('window/settings', 'key/secondary-w', wait={'settings_open': False})
 
 
 def s_palette_enter(t: Run) -> None:
@@ -1938,7 +1974,7 @@ def s_remote_themes(t: Run) -> None:
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
     s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
-    s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_find_focus, s_search_boxes, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
+    s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_find_focus, s_search_boxes, s_clicker, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,
     s_package_import, s_restart, s_bad_command, s_quit_clean,
