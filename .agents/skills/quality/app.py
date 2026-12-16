@@ -858,6 +858,7 @@ SEEDS: dict = {
     # Not in `all`: it makes the app listen on the network.
     'remote': ({'remote': 'on', 'remote_pin': '123456'}, None),
     'grid': ({'slide_view': 'thumbnails'}, None),
+    'long_slides': ({'max_lines': '0'}, None),
 }
 SEED_SETS = {'all': ['window', 'logo', 'overlay', 'songs', 'bible', 'service']}
 
@@ -1301,23 +1302,30 @@ def s_output_window(t: Run) -> None:
 def s_song_text_size(t: Run) -> None:
     """The output sizes each slide of a song on its own; with the theme's *One size per song* every slide has the
     size of the one that needs the smallest (docs/features/themes.md#text-size)."""
-    app = t.start('window,songs')
+    app = t.start('window,long_slides')
+    # Twelve short lines are sized by the height they take, whatever the system's font; one long line may wrap instead.
+    slides = [VERSE[0], '\n'.join(f'Line {n}' for n in range(1, 13))]
+    folder = app.dir / 'seed' / 'sizes'
+    folder.mkdir(parents=True, exist_ok=True)
+    verses = '\n\n'.join(f'[Verse {n}]\n{text}' for n, text in enumerate(slides, 1))
+    (folder / 'Two Sizes.txt').write_text(f'Two Sizes\n\n{verses}\n', encoding='utf-8')
+    t.do(f'import/{folder}', wait={'songs': 1})
 
     def sizes() -> list[float]:
         t.do('output', wait={'outputs_open': 1})
-        t.do('song/Amazing Grace')
+        t.do('song/Two Sizes', slides=2)
         found = []
-        for ix, verse in enumerate(VERSE):
+        for ix, verse in enumerate(slides):
             before = app.state()['output_renders']
             t.do('next', live_ix=ix, text=verse)
             t.step = f'slide {ix + 1} on the output'
-            drew = app._poll(lambda s: s['output_renders'] > before and s['text_size'], 5, 'the output never drew it')
-            found.append(drew['text_size'])
+            app._poll(lambda s: s['output_renders'] > before and s['text_size'], 5, 'the output never drew it')
+            # Past the fade: its frames would count as the next slide's draw, with this slide's size.
+            found.append(settled_renders(app, 'output_text')['text_size'])
         return found
 
     own = sizes()
-    # Which verse has the widest line depends on the system's font; that one is under the theme's largest size.
-    t.check(max(own) - min(own) > 0.3, f'slides of different widths were not sized on their own: {own}')
+    t.check(own[0] - own[1] > 1, f'a short and a long slide were not sized on their own: {own}')
     result = app.stop()
     t.check(result['exit_code'] == 0 and not result['killed'], f'the first run ended with {result}')
     edit_song_theme(app, one_size=True)
