@@ -65,7 +65,7 @@ Images, videos, audio and PDFs copied into the library and shown as slides: the 
 ## Video stills
 
 - **Only LIVE and the outputs play** (approved change, 2026-12-15): thumbnails and NEXT show a video's first frame (`media::poster`), so a video theme never redraws the grid and no player opens for a thumbnail.
-- Made once per file off the main thread (`video::poster`, fitting 960×540; on Windows compiled, never run), through the `Thumbs` queue, to `worship-badi/video-stills/<name>-<hash>.png`, drawn through the picture cache. Black until it lands; a new path gets its own still. Upright, unlike LIVE ([trap](outputs.md#video-layer)). Deleting a bin file forgets its still (`media::forget`).
+- Made once per file off the main thread (`video::poster`, fitting 960×540; ran on Windows, 2026-12-16), through the `Thumbs` queue, to `worship-badi/video-stills/<name>-<hash>.png`, drawn through the picture cache. Black until it lands; a new path gets its own still. Upright, unlike LIVE ([trap](outputs.md#video-layer)). Deleting a bin file forgets its still (`media::forget`).
 - No still (not a video, no decoder): it plays instead, one log line per file.
 - Trap: a clip that fades in from black has a black still.
 

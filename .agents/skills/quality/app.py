@@ -995,15 +995,30 @@ def s_video_stills(t: Run) -> None:
     """A video background in the grid view (docs/features/media.md, stills): the thumbnails and NEXT show a still, so
     the centre never redraws for the video, and the LIVE preview plays at about 15 frames a second. Comes to the front
     (takes the keyboard): macOS draws no covered operator window, so behind it nothing would redraw either way."""
+    had = stills()
     app = t.start('window,songs,video,grid', front=True)
     t.do('output', wait={'outputs_open': 1})
     t.do('song/Amazing Grace', 'next', live_ix=0)
-    time.sleep(1.5)  # the still is made off the main thread and drawn
-    before = app.state()
+    # The still is made off the main thread, in over 2 s on a slow PC, with the centre quiet meanwhile: wait for its
+    # file, then for the centre to draw it (once as it lands, once more as its picture is decoded).
+    app._poll(lambda _: stills() - had, 20, 'no still of the video was made')
+    before = settled_renders(app, 'center', quiet=1.0, timeout=10)
     time.sleep(2.0)
     drawn = counted(before, app.state())
     t.check(drawn['center'] == 0, f'the grid redrew for the video: {drawn}')
     t.check(10 <= drawn['preview'] <= 40, f'the LIVE preview did not play at about 15 fps (30 frames in 2 s): {drawn}')
+
+
+def stills() -> set[Path]:
+    """The stills made of the `video` seed's clips (src/media.rs, `cached_poster`), in the user's cache folder as
+    Rust's `dirs::cache_dir` finds it. Each run's clip is a new file, so it gets a new one."""
+    if os.name == 'nt':
+        cache = Path(os.environ['LOCALAPPDATA'])
+    elif sys.platform == 'darwin':
+        cache = Path.home() / 'Library' / 'Caches'
+    else:
+        cache = Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache')
+    return set((cache / 'worship-badi' / 'video-stills').glob('QA Video-*.png'))
 
 
 def grab(app: App, name: str) -> list[bytes]:
@@ -2024,18 +2039,20 @@ def settled(app: App, before: int) -> dict:
     return state
 
 
-def settled_renders(app: App, quiet: float = 0.3, timeout: float = 3.0) -> dict:
-    """The state once `renders` has stayed unchanged for `quiet` s; fails if it keeps redrawing past `timeout` s."""
+def settled_renders(app: App, view: str | None = None, quiet: float = 0.3, timeout: float = 3.0) -> dict:
+    """The state once `renders` (only `view`'s, when given) has stayed unchanged for `quiet` s; fails if it keeps
+    redrawing past `timeout` s."""
     last, since, end = None, 0.0, time.monotonic() + timeout
     while True:
         state = app.state()
         now = time.monotonic()
-        if state['renders'] != last:
-            last, since = state['renders'], now
+        renders = state['renders'] if view is None else state['renders'].get(view, 0)
+        if renders != last:
+            last, since = renders, now
         elif now - since >= quiet:
             return state
         if now >= end:
-            raise QaError(f'views kept redrawing for {timeout:g} s: {last}')
+            raise QaError(f'{view or "views"} kept redrawing for {timeout:g} s: {last}')
         time.sleep(0.05)
 
 

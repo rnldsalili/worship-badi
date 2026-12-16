@@ -103,12 +103,14 @@ A new URL command needs a scenario: `qa::tests::every_url_command_has_an_e2e_sce
 - **The keyboard:** Windows gives it to a new window that asks, and the operator and Settings windows did. A driven app now opens its windows without asking (`qa::behind` in [main.rs](../../../src/main.rs) and [settings/mod.rs](../../../src/settings/mod.rs)), and the user's window kept the keyboard through launch, every window opening and the whole suite. A window opened some other way must do the same.
 - `shot`: `PrintWindow` gave a true picture of the operator, output, stage and Settings windows, behind other windows too.
 - A session whose app was killed: `send` says the app exited, `stop` reports it as ended (the supervisor's code, or -9 when that was killed too) and clears it, `start` works over it. A `start` that fails (a library the app refuses: 30 s, exit 2) leaves no process and no session.
-- Not verified: a scaled display (`shot`'s `Aware`), a second display, `measure`'s pacing on a PC with a GPU, Windows 10, Windows x64.
+- On a Windows 11 x64 PC (Intel Iris Xe, one 60 Hz display at 125%), 2026-12-16: `e2e` 41/41, and `measure` with a 400 ms fade drawn at the display's rate (25 draws, 17 ms apart).
+- Not verified: the size of `shot`'s picture on a scaled display (`Aware`), a second display, Windows 10.
 
 Traps there:
 
 - **A VM without a GPU draws about 4 frames a second:** GPUI draws on the compositor's tick (`DwmFlush`), which took 255 ms. A 400 ms fade is 3 draws, so `measure`'s transition numbers on such a machine describe the machine: compare them only with its own records.
 - A debug build writes nothing to `errors.log` for a missing Direct3D debug layer ([architecture](../../../docs/agents/architecture.md#diagnostics)); before that fix every scenario failed `at the end:` with a `0x887A002D` line.
+- **A fixed sleep is too short for background work:** a debug build took 1.3 to 2.1 s to make a video's still on that PC. Wait for the result (its file, a state field), then for the view to go quiet (`settled_renders`), as `s_video_stills` does.
 - `usage` starts PowerShell (about 1 s a call), so `measure`'s idle windows run about 1 s long; the CPU time it reads steps in 1/64 s, and there is no wake-up count.
 
 **Linux:** run on Arch Linux ARM64 (QEMU VM, Hyprland, Wayland, virgl GLES without a Vulkan driver), 2026-12-16. Verified there:
