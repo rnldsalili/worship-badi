@@ -58,6 +58,7 @@ Every command but the last three takes `--session NAME`, so several apps can run
 - `action/<name>` dispatches a GPUI action: `action/operator::ToggleStage`, `action/settings::ShowSettings`. `app.py actions [TEXT]` lists every name (`actions pattern` finds `operator::ShowTestPattern`). The URL commands (`next`, `clearall`, `overlay`, `song/…`) are `UrlCommand` in [src/command_url.rs](../../../src/command_url.rs).
 - `window/settings` (or `output`, `stage`, `operator`) picks the window the three above go to; it is bad when that window isn't open.
 - `delete_song/<title>` opens a song row's *Delete…* question (`key/enter` deletes); `restore_song/<title>` is *Undo* and Settings' *Restore*. `song_themes/<theme>` asks to give every listed song that theme (none named: the default).
+- `check_service` opens *Check service…*; the state's `check` then holds its lines, the room's first.
 - A dialog is driven by its keys: `key/secondary-j`, `type/the message`, `key/enter` shows an audience message; `message/hide` hides it.
 
 ## Screenshots

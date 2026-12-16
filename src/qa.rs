@@ -33,9 +33,10 @@
 //! | `delete_song/<title>` | A song row's *Delete…* for the listed song of exactly that title: opens the question, which `key/enter` answers |
 //! | `restore_song/<title>` | *Restore* in Settings → Library → Recently deleted, or *Undo* on a deletion's notice, for the song of that title deleted last |
 //! | `song_themes/<theme>` | A song row's *Theme for all … listed songs* with the theme of that name (nothing after the `/`: the default song theme): opens the question, which `key/enter` answers |
+//! | `check_service` | *Check service…* in the services menu: the state's `check` says what it found |
 //! | `auto_backup` | The check the app otherwise makes after 10 s and then hourly: an automatic backup if one is due, then the notice about the folder if it is time for it. Bad when the library names a backup folder. The settings `last_backup` and `backup_offer` say what it did |
 //!
-//! `quit`, `auto_backup` and the commands with a `/` in this table exist only here: a `worshipbadi://` link can't
+//! `quit`, `check_service`, `auto_backup` and the commands with a `/` in this table exist only here: a `worshipbadi://` link can't
 //! reach them, since any web page can open one. An empty line does nothing. A line that is none of
 //! these, a keystroke or action name GPUI doesn't know, a path that isn't there and a window that isn't
 //! open are counted in `bad` and do nothing else. A command that is understood but finds nothing (no
@@ -83,6 +84,7 @@
 //! | `sermon_timer`, `service_timer`, `stage_message` | The stage display's timers, each `running`, `paused` or null (never started, or reset), and its message or null |
 //! | `output_themes` | The theme each open output window draws in, by name, in the order of Settings → Outputs |
 //! | `output_texts` | The slide text each of those draws, its look applied (lines joined to the look's most; empty when it hides text), second-language lines included; where a long line wraps is not in it |
+//! | `check` | The lines of the last *Check service…*, the room's first; null until one was opened |
 //! | `output_renders` | Experimental: times an output window drew, all outputs together |
 //! | `transition_frames`, `transition_ms`, `transition_max_gap_ms`, `transition_gaps_ms` | Experimental: the latest run of output draws with a fade or move under way (one more draw ends it): draws, first to last, the longest wait between two, and every wait. With several outputs their draws are mixed; GPUI draws an inactive app's windows less often |
 //! | `renders` | Experimental: times each view rendered since launch, by name: `operator` (the window's root), its panes `toolbar`, `library`, `center` and `preview`, `stage` (the stage display), and `remote_feed` (the local-network feed's refresh, run or not) |
@@ -243,6 +245,7 @@ enum Command {
     DeleteSong(String),
     RestoreSong(String),
     SongThemes(String),
+    CheckService,
     AutoBackup,
 }
 
@@ -254,6 +257,7 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
     Some(match name.to_ascii_lowercase().as_str() {
         "quit" if line.trim().eq_ignore_ascii_case("quit") => Command::Quit,
         "auto_backup" if line.trim().eq_ignore_ascii_case("auto_backup") => Command::AutoBackup,
+        "check_service" if line.trim().eq_ignore_ascii_case("check_service") => Command::CheckService,
         "key" => Command::Keys(
             given(arg.trim())?.split_whitespace().map(|key| Keystroke::parse_with_os(key, os).ok()).collect::<Option<_>>()?,
         ),
@@ -344,6 +348,7 @@ impl Channel {
             Command::SongThemes(name) => {
                 cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_song_themes(&name, window, cx)))
             }
+            Command::CheckService => cx.update(|cx| self.operate(cx, |operator, window, cx| operator.check_service(window, cx))),
             Command::RestoreSong(title) => cx.update(|cx| {
                 let deleted = cx.global::<crate::library::Library>().db.deleted_songs().unwrap_or_default();
                 let Some(song) = deleted.into_iter().find(|s| s.title == title) else { return false };
@@ -484,6 +489,7 @@ pub struct State {
     pub sermon_timer: Option<&'static str>,
     pub service_timer: Option<&'static str>,
     pub stage_message: Option<String>,
+    pub check: Option<Vec<String>>,
     pub output_renders: u64,
     pub transition_frames: u32,
     pub transition_ms: f64,
@@ -692,6 +698,7 @@ mod tests {
         assert_eq!(parse("delete_song/A/V"), Some(Command::DeleteSong("A/V".into())));
         assert_eq!(parse("restore_song/Amazing Grace"), Some(Command::RestoreSong("Amazing Grace".into())));
         assert_eq!(parse("auto_backup"), Some(Command::AutoBackup));
+        assert_eq!(parse("check_service"), Some(Command::CheckService));
         let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1"];
         let bad = bad.into_iter().chain(["quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001", "delete_song/", "restore_song/ "]);
         for bad in bad {
@@ -704,7 +711,7 @@ mod tests {
     fn no_link_reaches_a_qa_command() {
         // An absolute path of this system, the only kind `import/` takes: `/tmp/x` is not one on Windows.
         let import = format!("import/{}", std::env::temp_dir().join("x").display());
-        for line in ["quit", "key/escape", "type/a", "action/app::Quit", &import, "window/operator", "quiet/100", "slow_search/100", "auto_backup", "delete_song/x", "restore_song/x", "song_themes/x"] {
+        for line in ["quit", "key/escape", "type/a", "action/app::Quit", &import, "window/operator", "quiet/100", "slow_search/100", "auto_backup", "check_service", "delete_song/x", "restore_song/x", "song_themes/x"] {
             assert!(!matches!(parse(line), None | Some(Command::Url(_))), "{line}");
             assert_eq!(parse_command_url(&format!("worshipbadi://{line}")), None, "{line}");
         }
@@ -751,7 +758,7 @@ mod tests {
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "theme_id", "theme_name", "media", "message",
             "overlay", "hide_background", "captions", "outputs", "outputs_open", "stage_open", "settings_open", "output_themes", "output_texts",
-            "remote_url", "remote_screens", "remote_phones", "sermon_timer", "service_timer", "stage_message", "output_renders", "transition_frames", "transition_ms",
+            "remote_url", "remote_screens", "remote_phones", "sermon_timer", "service_timer", "stage_message", "check", "output_renders", "transition_frames", "transition_ms",
             "transition_max_gap_ms", "transition_gaps_ms", "first_frame_ms", "renders", "key_operator_ms", "key_render_ms",
             "key_present_ms",
         ];

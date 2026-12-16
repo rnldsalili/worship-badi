@@ -297,6 +297,8 @@ pub struct Operator {
     /// QA channel only (`slow_search/<ms>`): a background search's answer lands no sooner than this after it starts,
     /// so a test can act while one is still running. Zero otherwise.
     pub(crate) qa_slow_search: std::time::Duration,
+    /// QA channel only: the lines of the last *Check service…*.
+    qa_check: Option<Vec<String>>,
 }
 
 impl Operator {
@@ -474,6 +476,7 @@ impl Operator {
             slides_built_with: Default::default(),
             reader: Default::default(),
             qa_slow_search: Default::default(),
+            qa_check: None,
         };
         // Before the service: its media items are available when their files are in the bin.
         this.reload_media(window, cx);

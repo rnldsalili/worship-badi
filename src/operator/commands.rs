@@ -225,6 +225,7 @@ impl Operator {
         state.message = layers.message.as_ref().map(|m| m.text.to_string());
         (state.overlay, state.hide_background, state.captions) =
             (layers.overlay.is_some(), layers.hide_background, layers.captions.is_some());
+        state.check.clone_from(&self.qa_check);
         Self::qa_remote(state, cx);
         self.qa_stage(state);
     }

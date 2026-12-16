@@ -1906,6 +1906,54 @@ _version: 2
   ko: "\"%{name}\" 점검"
   id: "Periksa \"%{name}\""
 
+"No display for \"%{name}\": its projector or screen isn't connected":
+  en: "No display for \"%{name}\": its projector or screen isn't connected"
+  fil: "Walang display para sa \"%{name}\": hindi nakakonekta ang projector o screen nito"
+  es: "No hay pantalla para \"%{name}\": su proyector o pantalla no está conectado"
+  pt-BR: "Não há tela para \"%{name}\": o projetor ou a tela dela não está conectado"
+  ko: "\"%{name}\"의 디스플레이가 없습니다: 프로젝터나 화면이 연결되어 있지 않습니다"
+  id: "Tidak ada layar untuk \"%{name}\": proyektor atau layarnya tidak terhubung"
+
+"The output is hidden":
+  en: "The output is hidden"
+  fil: "Nakatago ang output"
+  es: "La salida está oculta"
+  pt-BR: "A saída está oculta"
+  ko: "출력이 숨겨져 있습니다"
+  id: "Output disembunyikan"
+
+"The font \"%{font}\" of theme \"%{theme}\" isn't on this computer: another font shows instead":
+  en: "The font \"%{font}\" of theme \"%{theme}\" isn't on this computer: another font shows instead"
+  fil: "Wala sa computer na ito ang font na \"%{font}\" ng temang \"%{theme}\": ibang font ang ipapakita"
+  es: "La fuente \"%{font}\" del tema \"%{theme}\" no está en este equipo: se muestra otra en su lugar"
+  pt-BR: "A fonte \"%{font}\" do tema \"%{theme}\" não está neste computador: outra aparece no lugar"
+  ko: "테마 \"%{theme}\"의 글꼴 \"%{font}\"이(가) 이 컴퓨터에 없어 다른 글꼴로 표시됩니다"
+  id: "Font \"%{font}\" dari tema \"%{theme}\" tidak ada di komputer ini: font lain yang tampil"
+
+"No backup is recorded in this library yet":
+  en: "No backup is recorded in this library yet"
+  fil: "Wala pang naitalang backup sa library na ito"
+  es: "Esta biblioteca aún no tiene registrada ninguna copia de seguridad"
+  pt-BR: "Esta biblioteca ainda não tem nenhum backup registrado"
+  ko: "이 라이브러리에는 아직 기록된 백업이 없습니다"
+  id: "Belum ada cadangan yang tercatat di pustaka ini"
+
+"The last backup recorded in this library was %{days} days ago":
+  en: "The last backup recorded in this library was %{days} days ago"
+  fil: "%{days} araw na ang nakalipas mula sa huling backup na naitala sa library na ito"
+  es: "La última copia de seguridad registrada en esta biblioteca fue hace %{days} días"
+  pt-BR: "O último backup registrado nesta biblioteca foi há %{days} dias"
+  ko: "이 라이브러리에 기록된 마지막 백업은 %{days}일 전입니다"
+  id: "Cadangan terakhir yang tercatat di pustaka ini dibuat %{days} hari lalu"
+
+"This room":
+  en: "This room"
+  fil: "Dito sa lugar"
+  es: "Esta sala"
+  pt-BR: "Esta sala"
+  ko: "이 공간"
+  id: "Ruangan ini"
+
 # Service packages and the Inbox menu (packages.rs)
 
 "Exported \"%{name}\" to %{path}":

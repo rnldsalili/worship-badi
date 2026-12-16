@@ -1401,6 +1401,44 @@ def s_service_items(t: Run) -> None:
     t.do('item/9', item=4, bad=0)
 
 
+def s_check_service(t: Run) -> None:
+    """*Check service…* names what is wrong in the room (a hidden output, missing displays and fonts, an old backup)
+    before what is wrong in the items, and says nothing about a room that is ready."""
+    app = t.start('window,service')
+
+    def check() -> list[str]:
+        t.do('check_service')
+        t.eventually(lambda: app.state()['check'] is not None, 'the check never came')
+        return app.state()['check']
+
+    items = ['1. Amazing Grace: No CCLI song number · No copyright', '2. Bilingual Hymn: No CCLI song number · No copyright']
+    t.expect(check=None)
+    found = check()
+    t.check(found == ['The output is hidden', 'No backup is recorded in this library yet'] + items, f'found {found}')
+    t.do('key/escape')
+    t.do('output', wait={'outputs_open': 1})
+    # Closed and checked again after a backup: only the items are left.
+    t.do('auto_backup')
+    t.eventually(lambda: query(app.library, "SELECT value FROM settings WHERE key = 'last_backup'"), 'last_backup is not set')
+    t.do('check_service', wait={'check': items})
+    t.step = 'another room'
+    app.stop()
+    gone = [{'name': 'Main', 'target': 'window', 'enabled': True, 'look': 'Full'},
+            {'name': 'Foyer', 'target': {'display': 'gone'}, 'enabled': True, 'look': 'Full'}]
+    app.settings(outputs=json.dumps(gone), stage_display='gone', last_backup='2020-01-01')
+    db = sqlite3.connect(app.library)
+    with db:
+        db.execute("UPDATE themes SET data = json_set(data, '$.font_family', 'No Such Font') WHERE id = 1")
+    db.close()
+    app.launch()
+    found = check()
+    t.check(found[:4] == ['No display for "Foyer": its projector or screen isn\'t connected', 'The output is hidden',
+                          'Stage display disconnected. It comes back when the display reconnects.',
+                          'The font "No Such Font" of theme "Default" isn\'t on this computer: another font shows instead'],
+            f'found {found}')
+    t.check(found[4].startswith('The last backup recorded in this library was ') and found[5:] == items, f'found {found}')
+
+
 def s_deleted_song(t: Run) -> None:
     """A deleted song leaves the screen alone and the library; its service item never shows the song added next,
     and shows its own again once it is restored."""
@@ -2254,7 +2292,7 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_look_themes, s_look_lines, s_small_text, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_deleted_song, s_song_themes, s_media_image,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_look_themes, s_look_lines, s_small_text, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_check_service, s_deleted_song, s_song_themes, s_media_image,
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_find_focus, s_search_boxes, s_clicker, s_draft_kept, s_quit_asks, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,

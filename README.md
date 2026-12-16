@@ -366,8 +366,16 @@ Give items a planned length (right-click → *Length…*) and give the service a
 
 #### Check service
 
-*Check service…* lists what would go wrong, before it does. Each line's button selects the item
-and opens its editor.
+*Check service…* lists what would go wrong, before it does: first in the room, then in the items.
+Each line's button leads to it: the item's editor, *Show output*, or the page in Settings.
+
+This room:
+
+- an output without its projector or screen, or every output off
+- a hidden output
+- a stage display that isn't connected
+- fonts that aren't on this computer (another font would show)
+- no backup in the last 14 days
 
 Problems:
 
