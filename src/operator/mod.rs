@@ -9,6 +9,7 @@ mod output_layers;
 mod output_window;
 mod packages;
 mod palette;
+mod place;
 mod print;
 mod readiness;
 mod remote;
@@ -45,6 +46,7 @@ use gpui_kit::component::{
 use gpui_kit::component::resizable::ResizableState;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
+use place::Loaded;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
@@ -210,6 +212,8 @@ pub struct Operator {
     service_reveal: Option<usize>,
     /// Selected service item: moving, removing and editing act on it, new items go after it.
     service_sel: Option<i64>,
+    /// Where Previous goes back to ([place]).
+    places: place::Places,
     /// Service item loaded last: `]`, `[` and Next at an item's end move on from it. It stays put
     /// while the operator loads something from Songs or Bible, or selects another item.
     service_resume: Option<i64>,
@@ -407,6 +411,7 @@ impl Operator {
             service_rows_new: false,
             service_reveal: None,
             service_sel: None,
+            places: Default::default(),
             service_resume: None,
             loaded_item: None,
             live_item: None,
@@ -481,8 +486,7 @@ impl Operator {
             .ok()
     }
 
-    /// Back to the top with nothing live or cued, after loading another item. Whoever loads a
-    /// service item marks it loaded afterwards.
+    /// Back to the top with nothing live or cued, for loading another item.
     fn reset_position(&mut self) {
         self.live_ix = None;
         self.cue = None;
@@ -646,6 +650,7 @@ impl Operator {
         let live = self.show_media(ix, live, cx);
         self.live_ix = Some(ix);
         self.live_item = self.loaded_item;
+        self.places.on_air = None;
         self.cue = None;
         self.cleared = false;
         self.over = None;
@@ -680,23 +685,18 @@ impl Operator {
         }
     }
 
-    /// Where next/previous moves from: the cue, else the live slide. Next past the end of a
-    /// service item loads the following item with its first slide cued.
+    /// Next (`delta` 1) and Previous (-1), from a key, a clicker, a link or a phone ([step_target]).
     fn step(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
         if self.locked_out(window, cx) {
             return;
         }
-        if delta > 0 && self.at_item_end() && self.step_item(1, window, cx) {
-            return;
+        let following = delta > 0 && self.at_item_end() && self.item_at(1).is_some();
+        let on_air = self.places.on_air.is_some();
+        match step_target(delta, self.cue, self.live_ix, self.cleared, following, on_air) {
+            Step::Following => _ = self.step_item(1, window, cx),
+            Step::Back => self.back_on_air(cx),
+            Step::Show(ix) => self.show(ix.min(self.slides.len().saturating_sub(1)), cx),
         }
-        let last = self.slides.len().saturating_sub(1) as isize;
-        let ix = match (self.cue, self.live_ix) {
-            (Some(cue), _) => cue,
-            (None, Some(ix)) if self.cleared => ix,
-            (None, Some(ix)) => (ix as isize + delta).clamp(0, last) as usize,
-            (None, None) => 0,
-        };
-        self.show(ix, cx);
     }
 
     /// What NEXT previews, and the stage display shows as next, with its section label: the
@@ -1730,7 +1730,7 @@ impl Operator {
                 Button::new("prev-slide")
                     .icon(IconName::ChevronLeft)
                     .label(t!("Previous"))
-                    .disabled(empty)
+                    .disabled(empty && self.places.on_air.is_none())
                     .tooltip(t!("Previous slide (← or ↑)"))
                     .on_click(cx.listener(|this, _, window, cx| this.step(-1, window, cx))),
             )
@@ -2010,6 +2010,36 @@ enum Next {
     Item(usize),
 }
 
+/// What a press of Next or Previous does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Step {
+    /// Loads the following service item, its first slide cued.
+    Following,
+    /// Loads the item on air again: the loaded one hasn't shown anything.
+    Back,
+    Show(usize),
+}
+
+/// Where Next (`delta` 1) or Previous (-1) goes, from the cue, else the live slide. `following`: Next is at the end of
+/// a service item another follows; `on_air`: another item is on air. A slide past the last one means the last.
+fn step_target(
+    delta: isize,
+    cue: Option<usize>,
+    live: Option<usize>,
+    cleared: bool,
+    following: bool,
+    on_air: bool,
+) -> Step {
+    match (cue, live) {
+        _ if following => Step::Following,
+        (_, None) if delta < 0 && on_air => Step::Back,
+        (Some(cue), _) => Step::Show(cue),
+        (None, Some(ix)) if cleared => Step::Show(ix),
+        (None, Some(ix)) => Step::Show(ix.saturating_add_signed(delta)),
+        (None, None) => Step::Show(0),
+    }
+}
+
 /// What NEXT previews. `at_end`: the loaded service item has nothing left (`at_item_end`);
 /// `following`: the service item `]` loads. Cleared text comes back before anything moves on.
 fn next_target(cue: Option<usize>, live: Option<usize>, cleared: bool, at_end: bool, following: Option<usize>) -> Next {
@@ -2247,7 +2277,8 @@ fn grid_layout(width: f32) -> (usize, f32) {
 #[cfg(test)]
 mod tests {
     use super::{
-        GRID_GAP, Live, MIN_THUMB, Next, PaneKind, SlideItem, grid_layout, next_target, section_parts, shown_of_live,
+        GRID_GAP, Live, MIN_THUMB, Next, PaneKind, SlideItem, Step, grid_layout, next_target, section_parts, shown_of_live,
+        step_target,
     };
     use crate::layers::{Captions, Layers};
     use std::sync::Arc;
@@ -2290,6 +2321,24 @@ mod tests {
         assert_eq!(next_target(None, Some(4), false, true, Some(2)), Next::Item(2));
         // The last item: past the end, which shows the background only.
         assert_eq!(next_target(None, Some(4), false, true, None), Next::Slide(5));
+    }
+
+    #[test]
+    fn previous_goes_back_to_the_item_on_air_until_the_loaded_one_shows() {
+        let (next, previous) = (1, -1);
+        // Loaded after an overshoot, or looked up: cued or not, nothing of it shown.
+        assert_eq!(step_target(previous, Some(0), None, false, false, true), Step::Back);
+        assert_eq!(step_target(previous, None, None, true, false, true), Step::Back);
+        assert_eq!(step_target(next, Some(0), None, false, false, true), Step::Show(0));
+        // Nothing is on air, or the loaded item is.
+        assert_eq!(step_target(previous, Some(3), None, false, false, false), Step::Show(3));
+        assert_eq!(step_target(previous, None, Some(2), false, false, false), Step::Show(1));
+        assert_eq!(step_target(previous, None, Some(0), false, false, false), Step::Show(0));
+        // Cleared text comes back first, both ways.
+        assert_eq!(step_target(previous, None, Some(2), true, false, false), Step::Show(2));
+        assert_eq!(step_target(next, None, Some(2), true, false, false), Step::Show(2));
+        assert_eq!(step_target(next, None, Some(2), false, true, false), Step::Following);
+        assert_eq!(step_target(next, None, Some(2), false, false, false), Step::Show(3));
     }
 
     #[test]

@@ -141,11 +141,7 @@ impl Operator {
                     _ = this.update(cx, |this, cx| {
                         if this.report(this.db.delete_bible(id), window, cx).is_some() {
                             if this.chapter.as_ref().is_some_and(|c| c.bible == id) {
-                                this.chapter = None;
-                                this.item_title = "".into();
-                                this.item_subtitle = "".into();
-                                this.slides.clear();
-                                this.reset_position();
+                                this.unload(cx);
                             } else if let Some(ch) =
                                 this.chapter.as_mut().filter(|c| c.second.as_ref().is_some_and(|s| s.0 == id))
                             {
@@ -153,6 +149,12 @@ impl Operator {
                                 ch.second = None;
                                 this.build_slides(cx);
                             }
+                            // The passage on air behind it, likewise.
+                            this.places.on_air.take_if(|on_air| {
+                                let Some(ch) = &mut on_air.item.chapter else { return false };
+                                ch.second.take_if(|s| s.0 == id);
+                                ch.bible == id
+                            });
                             this.reload_bibles(None, window, cx);
                         }
                     });
@@ -199,7 +201,8 @@ impl Operator {
     }
 
     /// `load_chapter` with `second` (a service passage's own) under each verse, unless it is
-    /// `bible` itself or no longer installed.
+    /// `bible` itself or no longer installed. False when it can't load: the notification says why, and what was loaded
+    /// stays.
     pub(super) fn load_passage(
         &mut self,
         bible: i64,
@@ -207,8 +210,8 @@ impl Operator {
         r: &Reference,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        let Some(verses) = self.report(self.db.verses(bible, r.book, r.chapter), window, cx) else { return };
+    ) -> bool {
+        let Some(verses) = self.report(self.db.verses(bible, r.book, r.chapter), window, cx) else { return false };
         // Nothing loads, rather than verse 1 standing in for a verse that isn't there (the phone's `passage` asks
         // `Reference::is_in` first too).
         if !r.is_in(&verses) {
@@ -220,7 +223,7 @@ impl Operator {
                 }
             };
             window.push_notification(Notification::warning(message), cx);
-            return;
+            return false;
         }
         let second = second
             .filter(|&id| id != bible && self.bibles.iter().any(|b| b.0 == id))
@@ -230,25 +233,23 @@ impl Operator {
             // A service passage in another translation: the Bible tab keeps its own.
             _ => match self.report(self.db.books(bible), window, cx) {
                 Some(books) => books.into_iter().find(|b| b.number == r.book).map_or(String::new(), |b| b.name),
-                None => return,
+                None => return false,
             },
         };
         let merged = merged_range(&verses, r.verse_start, r.verse_end);
         let (book, chapter) = (r.book, r.chapter);
-        self.chapter = Some(Chapter { bible, book, chapter, book_name, verses, merged: merged.clone(), second });
-        self.song = None;
-        self.custom = None;
+        let chapter = Chapter { bible, book, chapter, book_name, verses, merged: merged.clone(), second };
         self.editor = None;
         self.item_editor = None;
         self.browse(r.book);
-        self.build_slides(cx);
-        self.reset_position();
+        self.load(Loaded { chapter: Some(chapter), ..Loaded::default() }, cx);
         self.cue = Some(match &merged {
             Some(m) => slide_with_verse(&self.slides, m.start).unwrap_or(0),
             None => 0,
         });
         self.scroll_target = self.cue;
         cx.notify();
+        true
     }
 
     /// The loaded chapter's slides and the Bible theme.

@@ -264,12 +264,7 @@ impl Operator {
     fn load_media_item(&mut self, item: Item, window: &mut Window, cx: &mut Context<Self>) {
         self.unless_unsaved(window, cx, move |this, window, cx| {
             this.editor = None;
-            this.song = None;
-            this.song_item = None;
-            this.chapter = None;
-            this.custom = Some(item);
-            this.build_slides(cx);
-            this.reset_position();
+            this.load(Loaded { custom: Some(item), ..Loaded::default() }, cx);
             this.cue = (!this.slides.is_empty()).then_some(0);
             window.focus(&this.focus, cx);
             cx.notify();
@@ -324,6 +319,11 @@ impl Operator {
         self.bin.slideshow = Some(Slideshow { slides, at: ix, every, due, item, _tick: tick });
     }
 
+    /// The slide the loaded media item's slide show is on, while it plays.
+    pub(super) fn slideshow_at(&self) -> Option<usize> {
+        self.bin.slideshow.as_ref().filter(|show| self.custom.as_ref() == Some(&show.item)).map(|show| show.at)
+    }
+
     fn tick_slideshow(&mut self, cx: &mut Context<Self>) {
         let Some(show) = &mut self.bin.slideshow else { return };
         // Another slide, Esc, the logo…: the operator moved on, so it stops.
@@ -344,6 +344,7 @@ impl Operator {
             });
             if following {
                 self.live_ix = Some(at);
+                self.places.on_air = None;
                 self.scroll_target = Some(at);
             }
         }

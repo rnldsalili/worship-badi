@@ -380,14 +380,7 @@ impl Operator {
     }
 
     pub(super) fn load_song(&mut self, song: Song, cx: &mut Context<Self>) {
-        self.song = Some(song);
-        // Loading from the service sets it again afterwards.
-        self.song_item = None;
-        self.chapter = None;
-        self.custom = None;
-        self.build_slides(cx);
-        self.reset_position();
-        cx.notify();
+        self.load(Loaded { song: Some(song), ..Loaded::default() }, cx);
     }
 
     /// The loaded song's slides, copyright line and theme.
@@ -421,6 +414,12 @@ impl Operator {
             && let Some(&id) = merged.get(song_id)
         {
             *song_id = id;
+        }
+        // Read again when Previous goes back to it.
+        if let Some(song) = self.places.on_air.as_mut().and_then(|on_air| on_air.item.song.as_mut())
+            && let Some(&id) = merged.get(&song.id)
+        {
+            song.id = id;
         }
         if let Some(ed) = &mut self.editor
             && kept(ed.original.id).is_some()
@@ -626,12 +625,9 @@ impl Operator {
                                 this.editor = None;
                             }
                             if this.song.as_ref().is_some_and(|s| s.id == id) {
-                                this.song = None;
-                                this.item_title = "".into();
-                                this.item_subtitle = "".into();
-                                this.slides.clear();
-                                this.reset_position();
+                                this.unload(cx);
                             }
+                            this.places.on_air.take_if(|on_air| on_air.item.song.as_ref().is_some_and(|s| s.id == id));
                             this.reload_songs(cx);
                             this.refresh_service(window, cx);
                             window.push_notification(t!("Deleted \"%{name}\"", name = title).into_owned(), cx);

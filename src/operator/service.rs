@@ -168,6 +168,9 @@ impl Operator {
             self.service_sel = None;
             self.service_resume = None;
             self.loaded_item = None;
+            if let Some(on_air) = &mut self.places.on_air {
+                on_air.resume = None;
+            }
             // The field holds the old service's name: committing it would rename this one.
             self.renaming = false;
         }
@@ -578,6 +581,10 @@ impl Operator {
                 .on_ok(move |_, window, cx| {
                     _ = this.update(cx, |this, cx| {
                         if this.report(this.db.delete_service(id), window, cx).is_some() {
+                            // Its items' ids can come back as another service's.
+                            if this.ix_of(this.live_item).is_some() {
+                                this.live_item = None;
+                            }
                             this.reload_services(None, window, cx);
                         }
                     });
@@ -689,9 +696,14 @@ impl Operator {
         if was_live {
             self.live_item = Some(REMOVED);
         }
-        if self.service_resume == Some(removed.id) {
-            let presentable: Vec<bool> = self.service.iter().map(|e| e.item.is_presentable()).collect();
-            self.service_resume = resume_after_removal(&presentable, ix).map(|ix| self.service[ix].id);
+        let presentable: Vec<bool> = self.service.iter().map(|e| e.item.is_presentable()).collect();
+        let before = resume_after_removal(&presentable, ix).map(|ix| self.service[ix].id);
+        // The item on air behind the loaded one goes back to its own resume point.
+        let on_air = self.places.on_air.as_mut().map(|on_air| &mut on_air.resume);
+        for resume in std::iter::once(&mut self.service_resume).chain(on_air) {
+            if *resume == Some(removed.id) {
+                *resume = before;
+            }
         }
         self.service_sel = self.service.get(ix).or(self.service.last()).map(|e| e.id);
 
@@ -750,6 +762,9 @@ impl Operator {
         }
         if was_live && self.live_item == Some(REMOVED) {
             self.live_item = Some(id);
+            if let Some(on_air) = &mut self.places.on_air {
+                on_air.resume = Some(id);
+            }
         }
         self.service_sel = Some(id);
         self.service_reveal = Some(at);
@@ -778,10 +793,9 @@ impl Operator {
         let loaded = match &entry.item {
             Item::Song { song_id, .. } => match self.report(self.db.song(*song_id), window, cx).flatten() {
                 Some(song) => {
-                    self.load_song(song, cx);
                     // In the item's arrangement, theme and lines per slide.
-                    self.song_item = Some(entry.item.clone());
-                    self.build_slides(cx);
+                    let song_item = Some(entry.item.clone());
+                    self.load(Loaded { song: Some(song), song_item, ..Loaded::default() }, cx);
                     true
                 }
                 None => false,
@@ -789,33 +803,16 @@ impl Operator {
             &Item::Passage { bible_id, book, chapter, verse_start, verse_end, second_bible_id, .. } if entry.available => {
                 // In its own translations; the Bible tab keeps the ones picked there.
                 let r = Reference { book, chapter, verse_start, verse_end };
-                self.load_passage(bible_id, second_bible_id, &r, window, cx);
-                self.chapter.as_ref().is_some_and(|c| (c.bible, c.book, c.chapter) == (bible_id, book, chapter))
+                self.load_passage(bible_id, second_bible_id, &r, window, cx)
             }
-            Item::Custom { .. } | Item::Countdown { .. } => {
-                self.song = None;
-                self.chapter = None;
-                self.custom = Some(entry.item.clone());
-                self.build_slides(cx);
-                self.reset_position();
+            Item::Custom { .. } | Item::Countdown { .. } | Item::Media { .. } if entry.available => {
+                self.load(Loaded { custom: Some(entry.item.clone()), ..Loaded::default() }, cx);
                 true
             }
-            Item::Media { .. } if entry.available => {
-                self.song = None;
-                self.chapter = None;
-                self.custom = Some(entry.item.clone());
-                self.build_slides(cx);
-                self.reset_position();
-                true
-            }
-            Item::Passage { .. } | Item::Media { .. } | Item::Header { .. } | Item::Unknown(_) => false,
+            _ => false,
         };
         if !loaded {
-            self.song = None;
-            self.chapter = None;
-            self.custom = None;
-            self.slides.clear();
-            self.reset_position();
+            self.load(Loaded::default(), cx);
             self.item_title = entry.label.clone();
             self.item_subtitle = t!("Unavailable: %{reason}", reason = entry.detail.to_lowercase()).into();
         }

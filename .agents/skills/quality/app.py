@@ -1247,6 +1247,39 @@ def s_service_items(t: Run) -> None:
     t.do('item/9', item=4, bad=0)
 
 
+def s_overshoot(t: Run) -> None:
+    """Previous after one Next too many, or after loading anything else, goes back to the item and slide on air. The
+    screen keeps its words until a press that shows a slide."""
+    t.start('service,bible')
+    on_air = dict(item=1, item_title='Amazing Grace', slides=3, live_ix=2, cue_ix=None, live_item=1, text=VERSE[2])
+    t.do('item/1', 'next', 'next', 'next', 'next', item=2, cue_ix=0, live_ix=None, live_item=1, text=VERSE[2])
+    t.do('previous', **on_air)
+    t.do('next', item=2, cue_ix=0, live_ix=None, text=VERSE[2])
+    t.do('previous', 'previous', live_ix=1, text=VERSE[1])
+    t.do('next', live_ix=2)
+    # A song, then a passage, then the same item again, loaded over it and not shown.
+    t.do('song/Amazing Grace', item=None, cue_ix=0, live_ix=None, live_item=1, text=VERSE[2])
+    t.do('bible/ps 23:2', item_title='Psalms 23', live_ix=None, text=VERSE[2])
+    t.do('item/1', item=1, live_ix=None, text=VERSE[2])
+    t.do('previous', **on_air)
+    # Cleared, it goes back without bringing the words back; the press after does.
+    t.do('item/3', 'clear', cleared=True, text='')
+    t.do('previous', **{**on_air, 'cleared': True, 'text': ''})
+    t.do('previous', **on_air, cleared=False)
+    # Once the other item has shown a slide, Previous is about that one.
+    t.do('song/Amazing Grace', 'next', 'next', item=None, live_ix=1, live_item=None, text=VERSE[1])
+    t.do('previous', item=None, live_ix=0, text=VERSE[0])
+    # Next at its end, item 2 loaded: back to the song, and `]` still goes on to item 2.
+    t.do('item/next', item=2, live_ix=None, text=VERSE[0])
+    t.do('previous', item=None, item_title='Amazing Grace', live_ix=0)
+    t.do('item/next', 'next', item=2, live_item=2)
+    # Taken out of the service while on air: it comes back as no item of it, and `]` goes on to what followed it.
+    t.do('key/backspace', service_items=3, item=None, live_ix=0)
+    t.do('item/2', item_title='Welcome', live_ix=None)
+    t.do('previous', item=None, item_title='Bilingual Hymn', live_ix=0, text='Holy holy holy\nLord God Almighty')
+    t.do('item/next', item=2, item_title='Welcome')
+
+
 def s_media_image(t: Run) -> None:
     """A picture of the media bin, as a service item, goes to the output as media, not text."""
     app = t.start('service')
@@ -1897,7 +1930,7 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_overshoot, s_media_image,
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,

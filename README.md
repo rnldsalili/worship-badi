@@ -293,6 +293,8 @@ default order and *Check service…* says so.
   service, even if you loaded a song from *Songs* in between.
 - *Next* on the last slide of an item loads the following item, so one more press shows it.
   Nothing goes live on its own.
+- Pressed *Next* once too often, or opened something else by mistake? *Previous* goes back to the
+  item and slide on screen. The screen doesn't change.
 - On an item's last slide, the *NEXT* preview already shows the following item's first slide.
 - A passage keeps its own translation; the Bible tab keeps yours.
 
@@ -948,7 +950,7 @@ CCLI report.
 | Key | Action |
 | --- | --- |
 | → ↓ Space · PgDn | next slide; on the last slide of a service item, load the next item |
-| ← ↑ · PgUp | previous slide |
+| ← ↑ · PgUp | previous slide; before the loaded item has shown one, back to the item on screen |
 | Home / End | first / last slide |
 | Esc | clear the text, press again to bring it back |
 | ⇧Esc | clear all: text, background, message, overlay and captions (Black stays) |
