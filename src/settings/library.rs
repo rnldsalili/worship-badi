@@ -187,6 +187,7 @@ fn deleted_rows(cx: &App) -> Div {
         .collect();
     group([div().px_4().py_3().text_xs().text_color(muted).child(about).into_any_element()], cx)
         // About five rows, the rest a scroll away: merging duplicates can put hundreds here.
+        // shortcut: every row is read and drawn (4,500 take some 70 ms a frame), a virtual list when imports correct that many.
         .child(div().id("deleted-songs").max_h(px(270.)).overflow_y_scroll().children(rows))
 }
 
