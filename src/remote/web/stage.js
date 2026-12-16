@@ -92,6 +92,8 @@
     var title = next.layout === 'timer' ? '' : next.title, cut = title.lastIndexOf(' · ');
     setText($('title-name'), cut < 0 ? title : title.slice(0, cut));
     setText($('title-section'), cut < 0 ? '' : title.slice(cut));
+    show($('practice'), next.practice);
+    setText($('practice'), t('PRACTICE'));
     var badge = $('badge');
     show(badge, !!next.badge);
     if (next.badge) {

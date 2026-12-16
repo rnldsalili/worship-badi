@@ -197,7 +197,14 @@ pub(super) struct StageControls {
     transpose: i32,
 }
 
+/// The timers and the message as they were before practice.
+pub(super) struct Aside(Stopwatch, Stopwatch, Option<(SharedString, usize)>);
+
 impl StageControls {
+    pub(super) fn aside(&self) -> Aside {
+        Aside(self.service, self.sermon, self.message.clone())
+    }
+
     pub(super) fn new(layout: Option<String>, sermon: Option<String>) -> Self {
         Self {
             layout: StageLayout::parse(layout.as_deref()),
@@ -248,6 +255,20 @@ impl Operator {
         let controls = &mut self.stage_controls;
         let timer = if sermon { &mut controls.sermon } else { &mut controls.service };
         timer.toggle(Instant::now());
+        self.tick_timers(cx);
+        cx.notify();
+    }
+
+    /// Practice ended: the timers and the message are as before it, a timer that ran then having run on.
+    pub(super) fn restore_stage(&mut self, Aside(service, sermon, message): Aside, cx: &mut Context<Self>) {
+        let controls = &mut self.stage_controls;
+        (controls.service, controls.sermon, controls.message) = (service, sermon, message);
+        self.tick_timers(cx);
+    }
+
+    /// Redraws the toolbar's readout each second while a timer runs.
+    fn tick_timers(&mut self, cx: &mut Context<Self>) {
+        let controls = &mut self.stage_controls;
         if controls.running() {
             // Replaced rather than kept, so only one runs; it ends once no timer runs. Only the toolbar shows the
             // seconds: the stage display ticks itself, and phones count from the start time.
@@ -264,7 +285,6 @@ impl Operator {
                 }
             }));
         }
-        cx.notify();
     }
 
     /// Starts (`run`) or pauses a timer for a phone: nothing when it is so already.
@@ -726,6 +746,7 @@ impl Operator {
                 None => entry(self.live_item).unwrap_or_default(),
             },
             section: self.live_ix.and_then(|ix| self.slides.get(ix)).map(|s| s.label.clone()).unwrap_or_default(),
+            practice: self.practice.is_some(),
             cleared: self.cleared,
             black: live.black,
             logo: self.logo_up(),
@@ -804,6 +825,7 @@ impl Operator {
             now: 0,
             layout: StageLayout::ALL.iter().find(|l| l.0 == info.layout).map_or("lyrics", |l| l.1),
             title: joined([&info.title, &info.section]),
+            practice: info.practice,
             badge: badge(&info),
             on_screen: info.on_screen.as_ref().map(|text| text.to_string()),
             now_slide: slide(&info.now, &info.now_chords),
@@ -870,6 +892,8 @@ struct StageInfo {
     countdown: Option<SharedString>,
     /// A media video's or audio file's time left, a slide show's next slide.
     media_times: Option<SharedString>,
+    /// The audience sees none of it.
+    practice: bool,
     cleared: bool,
     black: bool,
     /// The audience sees the logo screen.
@@ -1053,10 +1077,10 @@ impl Render for StageView {
         let header = bar(8., vh)
             // The pulpit's Timer layout leaves the words out.
             .child(div().flex_1().min_w_0().truncate().text_color(white()).when(!timer, |d| d.child(now_line)))
-            .when_some(badge, |d, (text, bg, fg)| {
-                let pill = div().px(px(1.2 * vh)).rounded(px(0.6 * vh)).font_weight(FontWeight::BOLD);
-                d.child(pill.bg(bg).text_color(fg).child(text))
-            })
+            .children(info.practice.then(|| (t!("PRACTICE"), rgb(AMBER), black())).into_iter().chain(badge).map(|(text, bg, fg)| {
+                let pill = div().flex_none().px(px(1.2 * vh)).rounded(px(0.6 * vh)).font_weight(FontWeight::BOLD);
+                pill.bg(bg).text_color(fg).child(text)
+            }))
             .when_some(info.on_screen.clone(), |d, text| {
                 d.child(div().max_w(px(60. * vh)).truncate().text_color(rgb(AMBER)).child(t!("On screen: %{text}", text = text)))
             })
