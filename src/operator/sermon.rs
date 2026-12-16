@@ -44,7 +44,7 @@ impl Operator {
                 let path = path.clone();
                 move |window: &mut Window, cx: &mut App| {
                     window.close_dialog(cx);
-                    settings::import_song_files(vec![path.clone()], window, cx);
+                    settings::import_song_files(vec![path.clone()], None, window, cx);
                 }
             };
             let confirm = notes.clone();

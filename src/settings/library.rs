@@ -1,7 +1,8 @@
 //! The Library page: songs in and out as files, and the whole library backed up and restored,
 //! by hand or automatically once a day.
 use super::{group, library, report, setting_row};
-use crate::db::{Db, OtherWords, Words};
+use crate::db::{Db, DeletedSong, OtherWords, Words};
+use crate::inbox::Found;
 use crate::library::{ChangedSongs, OperatorWindow};
 use crate::operator::{AddSamples, Operator, RemoveSamples, adding_samples};
 use crate::songfile::{self, Imported};
@@ -11,6 +12,7 @@ use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::input::{InputState, NumberInput};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::switch::Switch;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme, Disableable, Sizable, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -167,28 +169,46 @@ fn deleted_rows(cx: &App) -> Div {
     let locale = crate::i18n::formatter_locale();
     let about = t!("Songs you delete or merge into another stay here for 30 days, and so does a song as it was before an \
         import gave it new words. Restoring an older version puts the present one here in its place.");
-    let rows: Vec<Div> = deleted
-        .into_iter()
-        .map(|song| {
-            let day = crate::operator::day_label(song.day, locale.as_deref());
-            let (title, about) = match song.older {
-                true => (t!("%{name}, as it was before %{day}", name = song.title, day = day).into_owned(), t!("Older version")),
-                false => (song.title, t!("Deleted %{day}", day = day)),
-            };
-            let about = if song.author.is_empty() { about.into_owned() } else { format!("{} · {about}", song.author) };
-            let restore = Button::new(("restore-song", song.id as u64))
-                .label(t!("Restore"))
-                .small()
-                .outline()
-                .accessibility_label(t!("Restore \"%{name}\"", name = title))
-                .on_click(move |_, window, cx| restore_song(song.id, window, cx));
-            setting_row(title, about, restore, cx).py_2().border_t_1().border_color(border)
+    let row = move |song: &DeletedSong, cx: &App| {
+        let id = song.id;
+        let day = crate::operator::day_label(song.day, locale.as_deref());
+        let (title, about) = match song.older {
+            true => (t!("%{name}, as it was before %{day}", name = song.title, day = day).into_owned(), t!("Older version")),
+            false => (song.title.clone(), t!("Deleted %{day}", day = day)),
+        };
+        let about = if song.author.is_empty() { about.into_owned() } else { format!("{} · {about}", song.author) };
+        let restore = Button::new(("restore-song", id as u64))
+            .label(t!("Restore"))
+            .small()
+            .outline()
+            .accessibility_label(t!("Restore \"%{name}\"", name = title))
+            .on_click(move |_, window, cx| restore_song(id, window, cx));
+        let full = SharedString::from(title.clone());
+        // One line each: the list measures its first row for all of them.
+        setting_row(title, about, restore, cx)
+            .id(("deleted-song", id as u64))
+            .w_full()
+            .truncate()
+            .py_2()
+            .border_t_1()
+            .border_color(border)
+            .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx))
+    };
+    // About five rows, the rest a scroll away. Past some hundred only those in view are drawn: an import can put thousands
+    // here. Fewer are all there, for Tab and a screen reader, which reach nothing that isn't drawn.
+    let rows = match deleted.len() {
+        0..=200 => {
+            let rows = deleted.iter().map(|song| row(song, cx));
+            div().id("deleted-songs").max_h(px(270.)).overflow_y_scroll().children(rows).into_any_element()
+        }
+        many => uniform_list("deleted-songs", many, move |range, _, cx| {
+            deleted[range].iter().map(|song| row(song, cx)).collect::<Vec<_>>()
         })
-        .collect();
-    group([div().px_4().py_3().text_xs().text_color(muted).child(about).into_any_element()], cx)
-        // About five rows, the rest a scroll away: merging duplicates can put hundreds here.
-        // shortcut: every row is read and drawn (4,500 take some 70 ms a frame), a virtual list when imports correct that many.
-        .child(div().id("deleted-songs").max_h(px(270.)).overflow_y_scroll().children(rows))
+        .with_sizing_behavior(ListSizingBehavior::Infer)
+        .max_h(px(270.))
+        .into_any_element(),
+    };
+    group([div().px_4().py_3().text_xs().text_color(muted).child(about).into_any_element()], cx).child(rows)
 }
 
 /// Puts the song of row `row` of the deleted songs back and says so in `window`: *Restore* above, and Undo after a
@@ -540,14 +560,14 @@ pub fn import_songs(window: &mut Window, cx: &mut App) {
     window
         .spawn(cx, async move |cx| {
             let Ok(Ok(Some(paths))) = paths.await else { return };
-            _ = cx.update(|window, cx| import_song_files(paths, window, cx));
+            _ = cx.update(|window, cx| import_song_files(paths, None, window, cx));
         })
         .detach();
 }
 
 /// Adds the songs in `paths` to the library, skipping songs it already has, asks what to do with those it has with other
 /// words, and reports in `window`: the import above, and files dropped on the operator window.
-pub fn import_song_files(paths: Vec<std::path::PathBuf>, window: &mut Window, cx: &mut App) {
+pub fn import_song_files(paths: Vec<std::path::PathBuf>, from_inbox: Option<Found>, window: &mut Window, cx: &mut App) {
     let (file, mut handle) = (library(cx).0.file(), window.window_handle());
     // On the app, not the window: Settings may close before the songs are written, and the operator must still hear.
     cx.spawn(async move |cx| {
@@ -568,8 +588,14 @@ pub fn import_song_files(paths: Vec<std::path::PathBuf>, window: &mut Window, cx
             }
             Err(e) => Err(e),
         };
+        // One that couldn't be read, or whose question was closed without an answer, stays in the inbox.
+        let settled = failed.is_empty() && matches!(&imported, Ok((_, true)));
+        if let Some(file) = from_inbox.filter(|_| settled) {
+            let remembered = cx.update(|cx| crate::inbox::remember(&file, cx));
+            _ = handle.update(cx, |_, window, cx| report(remembered, window, cx));
+        }
         let notification = match imported {
-            Ok(imported) => {
+            Ok((imported, _)) => {
                 let summary = songfile::import_summary(imported, &failed);
                 if failed.is_empty() { Notification::success(summary) } else { Notification::warning(summary) }
             }
@@ -594,16 +620,17 @@ fn wrote_songs(changed: Vec<i64>, cx: &mut App) {
 }
 
 /// The second half of an import that has `done` the first: asks in `window` about `other`, the songs here with other
-/// words, and does what was answered. `window` becomes the operator's when it has closed since.
+/// words, and does what was answered. `window` becomes the operator's when it has closed since. Also says whether nothing
+/// is left to ask: false when the question was closed without an answer.
 async fn add_other_words(
     done: Imported,
     other: Vec<OtherWords>,
     library: Option<PathBuf>,
     window: &mut AnyWindowHandle,
     cx: &mut AsyncApp,
-) -> anyhow::Result<Imported> {
+) -> anyhow::Result<(Imported, bool)> {
     if other.is_empty() {
-        return Ok(done);
+        return Ok((done, true));
     }
     if window.update(cx, |_, _, _| ()).is_err()
         && let Some(operator) = cx.update(|cx| cx.try_global::<OperatorWindow>().map(|w| w.0))
@@ -612,11 +639,11 @@ async fn add_other_words(
     }
     let words = match window.update(cx, |_, window, cx| ask_other_words(&other, window, cx)) {
         Ok(answer) => answer.await,
-        Err(_) => Words::Mine,
+        Err(_) => None,
     };
-    if words == Words::Mine {
-        return Ok(Imported { kept: other.len(), ..done });
-    }
+    let Some(words @ (Words::New | Words::Both)) = words else {
+        return Ok((Imported { kept: other.len(), ..done }, words.is_some()));
+    };
     let file = library.context("the library isn't a file")?;
     let asked = other.len();
     let (added, changed) = cx.background_spawn(async move { Db::open(&file)?.add_other_words(&other, words) }).await?;
@@ -624,12 +651,12 @@ async fn add_other_words(
     // Left over: one that came in some other way while the question was open.
     let duplicates = done.duplicates + asked - (added - done.added) - changes;
     cx.update(|cx| wrote_songs(changed, cx));
-    Ok(Imported { added, changed: changes, duplicates, ..done })
+    Ok((Imported { added, changed: changes, duplicates, ..done }, true))
 }
 
-/// Asks once what to do with `songs`, those of an import that are here with other words. Esc and a window that closes
-/// keep the church's own.
-pub fn ask_other_words(songs: &[OtherWords], window: &mut Window, cx: &mut App) -> impl Future<Output = Words> + use<> {
+/// Asks once what to do with `songs`, those of an import that are here with other words. None for Esc and a window that
+/// closes: the church's own words stay.
+pub fn ask_other_words(songs: &[OtherWords], window: &mut Window, cx: &mut App) -> impl Future<Output = Option<Words>> + use<> {
     let (answer, answered) = futures::channel::oneshot::channel();
     let answer = Rc::new(Cell::new(Some(answer)));
     let heading = match songs.len() {
@@ -657,18 +684,18 @@ pub fn ask_other_words(songs: &[OtherWords], window: &mut Window, cx: &mut App) 
     let about: Vec<SharedString> = about.into_iter().map(SharedString::from).collect();
     window.open_dialog(cx, move |dialog, _, cx| {
         let muted = cx.theme().muted_foreground;
-        let reply = |words: Words| {
+        let reply = |words: Option<Words>| {
             let answer = answer.clone();
             move || _ = answer.take().map(|answer| answer.send(words))
         };
         let button = |id: &'static str, label: Cow<'static, str>, words: Words| {
-            let reply = reply(words);
+            let reply = reply(Some(words));
             Button::new(id).label(label).on_click(move |_, window, cx| {
                 reply();
                 window.close_dialog(cx);
             })
         };
-        let (enter, close) = (reply(Words::New), reply(Words::Mine));
+        let (enter, close) = (reply(Some(Words::New)), reply(None));
         let list = v_flex().id("other-words").max_h(px(160.)).overflow_y_scroll().text_sm().gap_1().children(titles.clone());
         dialog
             .title(heading.clone())
@@ -693,7 +720,7 @@ pub fn ask_other_words(songs: &[OtherWords], window: &mut Window, cx: &mut App) 
             })
             .on_close(move |_, _, _| close())
     });
-    async move { answered.await.unwrap_or(Words::Mine) }
+    async move { answered.await.unwrap_or(None) }
 }
 
 /// Writes every song into a chosen folder, as ChordPro or else OpenLyrics.
