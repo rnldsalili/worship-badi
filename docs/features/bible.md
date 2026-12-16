@@ -34,6 +34,7 @@ Bible import (Zefania, OSIS, Beblia, OpenSong XML, eBible.org's USFX zip), trans
 - `Reference` is its first part (`chapter`, `verse_start`, `verse_end`) and `more`, the rest; read all of them through `parts()`. A range over chapters is one part per chapter, each but the last to its chapter's end (`u32::MAX`), which `reference_label` names as the range it was.
 - **Every part must be there** (`Reference::missing`), else nothing loads and the notice names the verse ("John 3 has no verse 40"). Alone, a range may run past the chapter's end or start at a verse the translation leaves out.
 - Book matching, in order: exact name (the Bible's own or the standard English name, only for books it contains), then the `ALIASES` table, then the lowest-numbered book whose name starts with the input. `suggest_book` uses the same rules for the hint.
+- **The hint** under the search box names what Enter loads with the first verse's opening words, or what the translation lacks (`opening_words`, through `not_there` as loading is). It reads the passage once per change of the text or translation, never per draw. The palette's row for a typed reference says the same.
 - Input that is not a reference searches the text instead.
 
 ## Search

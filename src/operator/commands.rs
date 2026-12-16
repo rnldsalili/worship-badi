@@ -228,6 +228,7 @@ impl Operator {
         state.service_top = self.service_rows.logical_scroll_top().item_ix;
         (state.songs, state.bibles) = (self.songs.len(), self.bibles.len());
         state.bible = self.bibles.get(self.bible_ix).map(|b| b.1.clone()).unwrap_or_default();
+        state.bible_hint = self.reference_hint.to_string();
         state.bible_copyright = self.bible_copyright.to_string();
         (state.cleared, state.locked) = (self.cleared, self.output_locked);
         state.logo = matches!(self.over, Some(controls::Override::Logo(_)));

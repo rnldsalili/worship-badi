@@ -262,7 +262,8 @@ window. The translation menu shows the licence line the Bible came with.
 | `jn 3:36-4:2` | from 3:36 to 4:2 |
 | `jn 3:16; 4:2` | 3:16, then 4:2 |
 
-The line under the box names everything that will load. In a list, each part starts a new slide and
+The line under the box names everything that will load and shows its first words, or says that the
+translation has no such verse. ⌘K shows them too. In a list, each part starts a new slide and
 *Next* goes straight from one to the next. Give the verses in Bible order. `3:16a` shows the whole
 of verse 16.
 

@@ -21,7 +21,7 @@ pub(super) struct Palette {
     focus: FocusHandle,
     query: String,
     songs: Vec<SongHead>,
-    /// Reference label, verse excerpt (empty for a typed reference), reference.
+    /// Reference label, verse excerpt, reference.
     passages: Vec<(SharedString, SharedString, Reference)>,
     /// What was on screen before, as the palette opened.
     recent: Vec<(place::Recent, service::Entry)>,
@@ -61,7 +61,7 @@ fn shortcut(key: &str) -> &'static str {
 }
 
 /// First `max` characters of `text`, with an ellipsis when cut.
-fn excerpt(text: &str, max: usize) -> String {
+pub(super) fn excerpt(text: &str, max: usize) -> String {
     match text.char_indices().nth(max) {
         Some((at, _)) => format!("{}…", text[..at].trim_end()),
         None => text.to_string(),
@@ -121,7 +121,9 @@ impl Operator {
             Some(&(bible, _)) => match bible::parse_reference(query, &self.books) {
                 Some(r) => {
                     let book = self.books.iter().find(|b| b.number == r.book).map_or("", |b| &b.name);
-                    vec![(reference_label(book, &r).into(), "".into(), r)]
+                    // Its first words, or why Enter won't find it.
+                    let words = self.opening_words(bible, &r).unwrap_or_else(|missing| missing);
+                    vec![(reference_label(book, &r).into(), words.into(), r)]
                 }
                 None if query.chars().count() < MIN_VERSE_QUERY => vec![],
                 None => {

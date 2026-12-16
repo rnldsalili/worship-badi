@@ -1273,6 +1273,10 @@ def s_bible_passage(t: Run) -> None:
     t.do('next', live_ix=1, caption='John 3:17 (QAV)')
     t.do('bible/ps 23:2', item_title='Psalms 23', cue_ix=1, live_ix=None, caption='John 3:17 (QAV)')
     t.do('next', live_ix=1, caption='Psalms 23:2 (QAV)', text='He maketh me to lie down in green pastures.', second_text=None)
+    # The words show before anything loads.
+    t.do('key/secondary-2', 'type/jn 3:16', live_ix=1, item_title='Psalms 23',
+         bible_hint='↵  John 3:16 · For God so loved the world, that he gave his only begotten Son.')
+    t.do('type/0', bible_hint='John 3 has no verse 160')
     t.expected_log = ["isn't a reference"]
     t.do('bible/not a book 9', item_title='Psalms 23', live_ix=1, bad=0)
 

@@ -401,6 +401,18 @@ impl Operator {
         self.reference_hint = self.hint(cx).into();
     }
 
+    /// What a typed `r` would load from `bible`, for the hint and the palette: `opening_words`. Empty when it can't be
+    /// read: loading it reports why.
+    pub(super) fn opening_words(&self, bible: i64, r: &Reference) -> Result<String, String> {
+        match self.db.passage_verses(bible, r) {
+            Ok(verses) => opening_words(self.book_name(r.book), r, &verses),
+            Err(e) => {
+                log::error!("{e:#}");
+                Ok(String::new())
+            }
+        }
+    }
+
     /// What Enter will do with the current input.
     fn hint(&self, cx: &App) -> String {
         let input = self.reference.read(cx).value();
@@ -409,7 +421,12 @@ impl Operator {
             return t!("Type a reference, or words to search for").into();
         }
         if let Some(r) = bible::parse_reference(input, &self.books) {
-            return format!("↵  {}", super::palette::reference_label(self.book_name(r.book), &r));
+            let place = super::palette::reference_label(self.book_name(r.book), &r);
+            return match self.bibles.get(self.bible_ix).map(|b| self.opening_words(b.0, &r)) {
+                Some(Ok(words)) if !words.is_empty() => format!("↵  {place} · {words}"),
+                Some(Err(missing)) => missing,
+                _ => format!("↵  {place}"),
+            };
         }
         match bible::suggest_book(input, &self.books) {
             Some(book) => format!("{} …", book.name),
@@ -750,6 +767,15 @@ fn not_there(book: &str, r: &Reference, verses: &[Verse]) -> Option<String> {
     })
 }
 
+/// The start of the first verse `r` names in `verses`, or `not_there`'s message.
+fn opening_words(book: &str, r: &Reference, verses: &[Verse]) -> Result<String, String> {
+    if let Some(missing) = not_there(book, r, verses) {
+        return Err(missing);
+    }
+    let verse = verses.get(merged_range(verses, r).map_or(0, |m| m.start));
+    Ok(verse.map_or(String::new(), |v| super::palette::excerpt(&v.text.replace('\n', " "), 70)))
+}
+
 /// Indices of the verses `r` names, from its first part to its last, in `verses` (`Db::passage_verses`), shown
 /// together. None for a whole chapter.
 pub(super) fn merged_range(verses: &[Verse], r: &Reference) -> Option<Range<usize>> {
@@ -863,7 +889,7 @@ pub(super) fn chapter_slides(ch: &Chapter, version: &str) -> Vec<SlideItem> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Chapter, Range, Reference, SECONDARY, SlideItem, Verse, merged_range, superscript};
+    use super::{Chapter, Range, Reference, SECONDARY, SlideItem, Verse, merged_range, opening_words, superscript};
 
     fn verses(lens: &[usize]) -> Vec<Verse> {
         words(lens, "a")
@@ -921,6 +947,21 @@ mod tests {
         // Without a second translation merged verses run on as before.
         let alone = slides_of(&kjv[..3], Some(0..3), "John", "KJV", None);
         assert_eq!(alone[0].text.as_ref(), format!("¹ {} ² {} ³ {}", kjv[0].text, kjv[1].text, kjv[2].text));
+    }
+
+    #[test]
+    fn a_typed_reference_says_its_first_words_or_what_is_missing() {
+        let mut verses = verses(&[10, 10, 10]);
+        verses[1].text = "For God\nso loved".into();
+        let words = |verse_start| {
+            let r = Reference { book: 43, chapter: verses[0].chapter, verse_start, ..Reference::default() };
+            opening_words("John", &r, &verses)
+        };
+        assert_eq!(words(Some(2)), Ok("For God so loved".to_string()));
+        assert_eq!(words(None), Ok(verses[0].text.clone()));
+        assert_eq!(words(Some(40)), Err(format!("John {} has no verse 40", verses[0].chapter)));
+        let r = Reference { book: 43, chapter: 99, ..Reference::default() };
+        assert_eq!(opening_words("John", &r, &[]), Err("That chapter isn't in this Bible".to_string()));
     }
 
     #[test]
