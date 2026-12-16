@@ -636,15 +636,16 @@ fn create_v1(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// Runs migration `sql`, which ends by setting `user_version` to `to`, in one transaction: all or nothing. Skipped
-/// when another connection to the file got there first (both read the old version before either wrote).
-fn migrate(conn: &Connection, to: i32, sql: &str) -> Result<()> {
+/// Runs those of `migrations` the library still needs, all in one transaction: a full disk or a kill leaves it at the
+/// version it had, never between two, which no release knows and `backup::before_update` would copy as the old one.
+/// The version is read inside: another connection to the file may have got there first.
+fn migrate(conn: &Connection, migrations: &[(i32, &str)]) -> Result<()> {
     let tx = write_tx(conn)?;
     let version: i32 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
-    if version < to {
+    for (_, sql) in migrations.iter().filter(|m| version < m.0) {
         tx.execute_batch(sql)?;
-        tx.commit()?;
     }
+    tx.commit()?;
     Ok(())
 }
 
@@ -689,9 +690,7 @@ impl Db {
         conn.pragma_update(None, "foreign_keys", true)?;
         tune(&conn)?;
         create_v1(&conn)?;
-        for (to, sql) in MIGRATIONS.into_iter().filter(|&(to, _)| to <= version) {
-            migrate(&conn, to, sql)?;
-        }
+        migrate(&conn, &MIGRATIONS[..version as usize - 1])?;
         let media = path.parent().unwrap_or(Path::new("")).join("media");
         Ok(Db { conn, media, song_writes: Default::default() })
     }
@@ -751,10 +750,8 @@ impl Db {
             create_v1(&conn)?;
         }
         // A new library runs them too, on top of `SCHEMA_V1`; `SCHEMA_VERSION` is the last one's number.
-        for (to, sql) in MIGRATIONS {
-            if version < to {
-                migrate(&conn, to, sql)?;
-            }
+        if version < SCHEMA_VERSION {
+            migrate(&conn, &MIGRATIONS)?;
         }
         Ok(Db { conn, media, song_writes: Default::default() })
     }
@@ -2806,8 +2803,8 @@ mod tests {
         Ok(())
     }
 
-    /// Each migration that fails part way leaves the library as it was at the version before it, and it runs again
-    /// at the next open.
+    /// An update that fails part way, in any of its migrations, leaves the library as it was, whatever version that
+    /// is, and runs again at the next open.
     #[test]
     fn a_failed_migration_leaves_the_library_as_it_was() -> Result<()> {
         let dir = crate::package::TempDir::new("db-test-failed-migration")?;
@@ -2816,13 +2813,16 @@ mod tests {
             let sql = stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
             Ok((db.schema_version()?, sql))
         };
-        for (to, sql) in MIGRATIONS {
-            let path = dir.join(format!("v{}.db", to - 1));
-            let db = Db::open_at_version(&path, to - 1)?;
+        for (from, fails) in (1..SCHEMA_VERSION).flat_map(|from| (from..SCHEMA_VERSION).map(move |fails| (from, fails))) {
+            let path = dir.join(format!("v{from}-{fails}.db"));
+            let db = Db::open_at_version(&path, from)?;
             db.add_songs_v1(&[song("Amazing Grace", "how sweet the sound")])?;
             let before = schema(&db)?;
-            assert!(migrate(&db.conn, to, &format!("{sql}\nSELECT no_such_function();")).is_err());
-            assert_eq!(schema(&db)?, before, "migration {to}");
+            let mut migrations = MIGRATIONS;
+            let broken = format!("{}\nSELECT no_such_function();", migrations[fails as usize - 1].1);
+            migrations[fails as usize - 1].1 = &broken;
+            assert!(migrate(&db.conn, &migrations).is_err());
+            assert_eq!(schema(&db)?, before, "from {from}, migration to {} fails", fails + 1);
             drop(db);
             let db = Db::open(&path)?;
             assert_eq!(titles(db.search_songs("grace")?), ["Amazing Grace"]);
