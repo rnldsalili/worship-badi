@@ -4,7 +4,6 @@ use super::*;
 use crate::bible::{Reference, split_text};
 use crate::db::ServiceItem;
 use crate::songfile::Refused;
-use gpui_kit::base::actions::Confirm;
 use std::path::PathBuf;
 
 /// The notice with the passages of the notes saved last: a newer one takes its place.
@@ -48,7 +47,7 @@ impl Operator {
                     settings::import_song_files(vec![path.clone()], window, cx);
                 }
             };
-            let (confirm, song_key) = (notes.clone(), song.clone());
+            let confirm = notes.clone();
             let body = v_flex()
                 .gap_2()
                 .text_sm()
@@ -71,10 +70,7 @@ impl Operator {
                         .gap_2()
                         .justify_end()
                         .child(Button::new("cancel").label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
-                        // The dialog takes Enter before its buttons do, and would open the sermon.
-                        .child(div().on_action(move |_: &Confirm, window, cx| song_key(window, cx)).child(
-                            Button::new("song").label(t!("Song|dropped file")).on_click(move |_, window, cx| song(window, cx)),
-                        ))
+                        .child(Button::new("song").label(t!("Song|dropped file")).on_click(move |_, window, cx| song(window, cx)))
                         .child(Button::new("sermon").primary().track_focus(&sermon).label(t!("Sermon|dropped file")).on_click(
                             move |_, window, cx| {
                                 window.close_dialog(cx);

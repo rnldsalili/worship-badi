@@ -1801,6 +1801,8 @@ def s_deleted_song(t: Run) -> None:
     t.do('item/2', 'next', songs=4, live_ix=0, text='Holy holy holy\nLord God Almighty')
     t.do('key/secondary-1', 'delete_song/Bilingual Hymn', songs=4)
     t.do('key/escape', songs=4, item_title='Bilingual Hymn')
+    # Enter presses the button with the focus, here *Cancel*.
+    t.do('delete_song/Bilingual Hymn', 'quiet/300', 'key/tab', 'key/tab', 'key/enter', 'quiet/300', songs=4, item_title='Bilingual Hymn')
     t.do('delete_song/Bilingual Hymn', 'key/enter', songs=3, item_title='', slides=0, live_ix=None, text='Holy holy holy\nLord God Almighty')
     song = app.dir / 'seed' / 'Newcomer.txt'
     song.write_text('Newcomer\n\n[Verse 1]\nA new song\n', encoding='utf-8')

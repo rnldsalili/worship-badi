@@ -23,7 +23,7 @@ Getting a service together from what a church already has: a pasted order of ser
 ## Sermon notes to slides
 
 - **One** dropped `.docx` or `.pptx` asks what it is (`import_sorted` → `ask_office`): *Sermon* (the default) opens its words in the custom slide editor, *Song* imports it as *Import songs* does. Several files, a folder and Settings import songs without asking. `.ppt`, `.key` and `.odp` (`Dropped::Slides`) get a notice that says to drop a PDF.
-- **Enter in a kit dialog runs `on_ok` whichever button has the focus.** A second choice like *Song* needs its own `Confirm` handler around the button.
+- *Sermon* has the focus as the question opens, and is what Enter does until Tab reaches another button ([ui](../agents/ui.md)).
 - Nothing is saved until *Save*: the editor opens as new and changed, so leaving it asks. Text over `MAX_NOTES` is refused.
 - `split_slides` leaves a slide of up to `MAX_SLIDE_CHARS` alone, and makes a longer one a slide for each line, cut after a sentence when the line is too long. A PowerPoint file keeps its own slides. *Split into slides* does it to any text, and ⌘Z undoes it.
 - Saving notes (`ItemEditor.notes`: from a file, or split) looks up the passages they name in the background (`order::passages`: those the Bible tab's translation has, each once). A notice names 5 at most and offers *Add to service*, which puts them after the notes (`Operator.passages`, `add_items`).
