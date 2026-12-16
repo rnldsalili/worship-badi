@@ -39,7 +39,7 @@ Confirmed in the repository ([README.md](README.md), [docs/features/](docs/featu
 - Songs: section markers, arrangements, chords with transpose, a translation under each line, search across title, writers, tags and lyrics, CCLI footer and usage report.
 - Bible: import eBible.org zips (USFX), Zefania, OSIS, Beblia or OpenSong XML; type a reference (`jn 3:16-18`) or search the text; a second translation under each verse.
 - Service: a service order with songs, passages, custom slides, countdowns, headers, notes, dates, run-down timing, a readiness check and a practice mode that keeps the outputs empty.
-- Outputs: several outputs with looks (lower third, chroma key, transparent), a capture window for OBS, a stage display with six layouts, which each player can set on their own tablet, and timers.
+- Outputs: several outputs with looks (lower third, chroma key, transparent), a capture window for OBS, a stage display with seven layouts, which each player can set on their own tablet, and timers.
 - Live controls: logo, quick text, lock, audience messages, live captions, clear groups.
 - Media bin: images, videos, audio and PDFs as slides.
 - Local network, off until turned on: a phone remote with a PIN, the stage display in any browser, the words on people's phones, and the words for a video stream.

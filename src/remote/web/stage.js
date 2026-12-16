@@ -73,7 +73,8 @@
 
   /* ---- state --------------------------------------------------------------------------------- */
 
-  var stage = null, reloading = false, layout = null;
+  /* `layout`: how the page is laid out, Whole song with chords as without; `charts`: the layout picked has chords. */
+  var stage = null, reloading = false, layout = null, charts = false;
   var song = null;
   var drawn = { now: null, next: null, song: null, at: null, flashed: null };
 
@@ -81,7 +82,7 @@
      has it. `chords`: semitones this device moves the chords by. `size`: steps of Whole song's text size. */
   var OWN_KEY = 'worship-badi-stage';
   var LAYOUTS = [['', t('Same as the computer')], ['lyrics', t('Lyrics')], ['large', t('Lyrics, large')], ['next', t('Next up')],
-    ['timer', t('Timer')], ['chords', t('Chords')], ['song', t('Whole song')]];
+    ['timer', t('Timer')], ['chords', t('Chords')], ['song', t('Whole song')], ['song_chords', t('Whole song, chords')]];
   var LANGUAGES = [['', t('Same as the computer')], ['both', t('Both')], ['first', t('First only')], ['second', t('Second only')]];
   var own = { layout: '', language: '', chords: 0, size: 0 };
   var SIZES = 5;
@@ -101,6 +102,8 @@
     var was = layout;
     stage = next;
     layout = own.layout || next.layout;
+    charts = layout === 'chords' || layout === 'song_chords';
+    if (layout === 'song_chords') layout = 'song';
     // With no item's words on screen (a countdown, a video), or before its `song` has come, as Lyrics.
     if (layout === 'song' && !(song && next.at && next.at[0] === song.token)) layout = 'lyrics';
     if ((next.v !== config.v || next.lang !== config.lang) && !reloading) {
@@ -132,7 +135,7 @@
     // The band's steps, then this device's own.
     var steps = next.transpose ? [t('Transpose %{steps}', { steps: signed(next.transpose) })] : [];
     if (own.chords) steps.push(t('My chords %{steps}', { steps: chordSteps() }));
-    show($('transpose'), layout === 'chords' && steps.length > 0);
+    show($('transpose'), charts && steps.length > 0);
     setText($('transpose'), steps.join(' · '));
     show($('clock'), layout !== 'timer');
     widths = '';
@@ -212,7 +215,7 @@
   /* Whole song: every slide, the one on screen bright. A player may scroll ahead; the next slide brings it back. */
   function drawSong() {
     if (stage.at[0] !== song.token) return;
-    var box = $('song'), key = JSON.stringify([song.token, own.language || stage.language]);
+    var box = $('song'), key = JSON.stringify([song.token, own.language || stage.language, charts, own.chords]);
     if (drawn.song !== key) {
       drawn.song = key;
       drawn.at = null;
@@ -221,7 +224,8 @@
         var verse = document.createElement('div');
         // A section in several slides is named once.
         if (slide[0] && (!ix || song.slides[ix - 1][0] !== slide[0])) addLine(verse, 'label', slide[0]);
-        spoken(slide[1]).forEach(function (line) { addLine(verse, line[1] ? 'second' : '', line[0]); });
+        if (charts && slide[2]) verse.appendChild(chart(slide[2], slide[3]));
+        else spoken(slide[1]).forEach(function (line) { addLine(verse, line[1] ? 'second' : '', line[0]); });
         box.appendChild(verse);
       });
     }
@@ -231,7 +235,9 @@
     if (drawn.at === at) return;
     drawn.at = at;
     for (var i = 0; i < box.children.length; i++) box.children[i].className = i === stage.at[1] ? 'verse on' : 'verse';
-    box.scrollTop = box.children[stage.at[1]].offsetTop - box.clientHeight * 0.25;
+    // A quarter down, or higher for all of a tall one to show.
+    var on = box.children[stage.at[1]];
+    box.scrollTop = on.offsetTop - Math.max(0, Math.min(box.clientHeight * 0.25, box.clientHeight - on.offsetHeight));
   }
 
   function addLine(parent, name, text) {
@@ -310,7 +316,7 @@
     });
   }
 
-  /* The Chords layout's lines: words that never break apart, each part a chord over its syllable. */
+  /* Lines with chords: words that never break apart, each part a chord over its syllable. */
   function chart(lines, flats) {
     var el = document.createElement('div');
     el.className = 'chart';

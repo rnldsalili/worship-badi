@@ -9,7 +9,7 @@ use serde::Serialize;
 /// One `stage` event: what the wired stage display shows.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Stage {
-    /// `lyrics`, `large`, `next`, `timer` or `chords`: the `stage_layout` setting's values.
+    /// `lyrics`, `large`, `next`, `timer`, `chords`, `song` or `song_chords`: the `stage_layout` setting's values.
     pub layout: &'static str,
     /// The languages shown of slides in two, `both`, `first` or `second`: the `stage_language` setting's values. The
     /// lines sent are always both, so a device can choose for itself.
@@ -37,7 +37,7 @@ pub struct Stage {
     pub sermon: Option<Watch>,
     /// The sermon's target in minutes: amber in its last 5, red past it.
     pub sermon_minutes: u32,
-    /// The band's transpose, shown in the Chords layout.
+    /// The band's transpose, shown in the layouts with chords.
     pub transpose: i32,
     /// For *Whole song*: the `token` of the `song` this slide is in, and the slide. A page draws the two together only
     /// when they match. None while nothing of an item with words is on screen, or no screen is connected.
@@ -75,21 +75,39 @@ pub struct Slide {
     pub flats: u16,
 }
 
-/// `song`, for stage screens only: the slides of the item on screen, for *Whole song*. Sent when they change, so a new
-/// slide sends only `Stage::at`.
+/// `song`, for stage screens only: the slides of the item on screen, for *Whole song* with and without chords. Sent when
+/// they change, so a new slide sends only `Stage::at`.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Song {
     /// Names exactly these slides.
     pub token: u32,
-    /// Each slide's section label and lines, each with whether it is a second-language one.
-    pub slides: Vec<(String, Vec<(String, bool)>)>,
+    pub slides: Vec<SongSlide>,
 }
 
 impl Song {
-    /// From each slide's label and text.
-    pub fn new(slides: &[(impl AsRef<str>, impl AsRef<str>)]) -> Song {
-        let token = token("", slides);
-        Song { token, slides: slides.iter().map(|(label, text)| (label.as_ref().to_string(), text_lines(text.as_ref()))).collect() }
+    pub fn new(slides: Vec<SongSlide>) -> Song {
+        // Of all that is sent: a page draws its slides again only when the token changes, so new chords must change it.
+        let all = serde_json::to_vec(&slides).unwrap_or_default();
+        Song { token: fold(super::http::fnv(&all, 0xcbf2_9ce4_8422_2325)), slides }
+    }
+}
+
+/// A slide of `Song`: its section label and lines, each with whether it is a second-language one; with chords, then its
+/// `Slide::chords` and `Slide::flats`.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum SongSlide {
+    Words(String, Vec<(String, bool)>),
+    Chart(String, Vec<(String, bool)>, Vec<ChordLine>, u16),
+}
+
+impl SongSlide {
+    pub fn new(label: &str, text: &str, chart: Option<(Vec<ChordLine>, u16)>) -> SongSlide {
+        let (label, lines) = (label.to_string(), text_lines(text));
+        match chart {
+            Some((chords, flats)) => SongSlide::Chart(label, lines, chords, flats),
+            None => SongSlide::Words(label, lines),
+        }
     }
 }
 
@@ -413,7 +431,7 @@ pub fn steady(sent: &Stage, next: &mut Stage) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Captions, ChordLine, Clock, ItemTheme, Slide, Stage, Themes, Tools, Watch, steady};
+    use super::{Captions, ChordLine, Clock, ItemTheme, Slide, Song, SongSlide, Stage, Themes, Tools, Watch, steady};
     use serde_json::json;
 
     #[test]
@@ -460,6 +478,22 @@ mod tests {
         assert_eq!((&captions["text"], &captions["lines"], &captions["top"]), (&json!("and so"), &json!(2), &json!(false)));
         // One line: an event's data may not hold a line break.
         assert!(!serde_json::to_string(&stage).unwrap().contains('\n'));
+    }
+
+    /// Chords beside the words of the slides that have them; any of it new is another song.
+    #[test]
+    fn a_whole_song_names_its_chords() {
+        let chord = |name: &str| vec![ChordLine::Words(vec![vec![(name.into(), "Holy".into())]])];
+        let song = |chart| Song::new(vec![SongSlide::new("Verse 1", "Holy\n\u{1f}Santo", chart), SongSlide::new("", "Amen", None)]);
+        let chorded = song(Some((chord("G"), 2)));
+        assert_eq!(
+            serde_json::to_value(&chorded).unwrap()["slides"],
+            json!([["Verse 1", [["Holy", false], ["Santo", true]], [{"words": [[["G", "Holy"]]]}], 2], ["", [["Amen", false]]]])
+        );
+        assert_eq!(chorded.token, song(Some((chord("G"), 2))).token);
+        for other in [None, Some((chord("A"), 2)), Some((chord("G"), 3))] {
+            assert_ne!(chorded.token, song(other.clone()).token, "{other:?}");
+        }
     }
 
     /// The theme pickers' state: (id, name) pairs, the two that apply, the loaded item's choice or null.

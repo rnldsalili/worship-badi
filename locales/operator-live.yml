@@ -2699,6 +2699,13 @@ _version: 2
   pt-BR: "Música inteira"
   ko: "노래 전체"
   id: "Seluruh lagu"
+"Whole song, chords":
+  en: "Whole song, chords"
+  fil: "Buong kanta, may mga chord"
+  es: "Canción completa, acordes"
+  pt-BR: "Música inteira, acordes"
+  ko: "노래 전체, 코드"
+  id: "Seluruh lagu, kord"
 
 "More actions":
   en: "More actions"
