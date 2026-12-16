@@ -7,7 +7,7 @@
 
 **Worship Badi puts song lyrics and Bible verses on the projector during a church service.**
 
-It is a free app for macOS (Windows and Linux are in progress), made for volunteers: you find a song or a
+It is a free app for macOS and Windows (Linux is coming), made for volunteers: you find a song or a
 verse, press a key, and the room sees it. It works without the internet, needs no account and
 never connects to the internet. Built with Rust and [GPUI](https://gpui-kit.com).
 
@@ -52,21 +52,38 @@ Worship Badi comes with no songs and no Bible text. You bring your own.
 
 ### Mac
 
-1. Open `Worship Badi <version>.dmg`.
+1. Open `Worship-Badi-<version>-macos-universal.dmg`.
 2. Drag *Worship Badi* to *Applications*.
 
 It needs macOS 12 or later.
 
-**If macOS warns the first time you open it** (this happens when the build wasn't signed with a
-Developer ID): right-click the app → *Open*, or go to *System Settings → Privacy & Security →
-Open Anyway*.
+**macOS warns the first time you open it**, because the app isn't signed with a Developer ID.
+Close the warning, go to *System Settings → Privacy & Security*, scroll down and click *Open
+Anyway*. The button is there for about an hour after you tried to open the app. On macOS 14 or
+earlier, right-click the app → *Open* works too.
 
 **To update:** quit the app and replace it in *Applications* with the new one. Your library and
 logs stay where they are. There is no auto-update, so nothing can interrupt a live service.
 
+### Windows
+
+1. Download `Worship-Badi-<version>-x64-setup.exe` and open it. If the browser holds the file back,
+   choose *Keep*.
+2. Windows shows *Windows protected your PC*, because the app isn't signed. Click *More info*, then
+   *Run anyway*. This comes back with every new version.
+3. Follow the installer. It needs no administrator password.
+
+It needs 64-bit Windows 10 or later.
+
+**No *Run anyway*?** *Smart App Control* may be on (*Windows Security → App & browser control*). It
+blocks unsigned apps and can't make an exception for one. Use another computer, or ask the person who
+looks after this one: turning it off lowers protection for the whole computer, and it has to stay off
+for Worship Badi to run.
+
 ### Linux
 
-Each release has two kinds of package, for 64-bit PCs (x86_64) and ARM computers (arm64):
+No release has Linux packages yet (0.1.2 has none). When one does, there are two kinds, for 64-bit
+PCs (x86_64) and ARM computers (arm64):
 
 - **Debian 12, Ubuntu 22.04, Linux Mint 21, LMDE 6 or later:** open
   `Worship-Badi-<version>-amd64.deb` (or `-arm64.deb`) with your software installer, or run
@@ -639,7 +656,7 @@ the capture. If OBS shows them black instead, use a chroma-key look.
 
 Keep the window at the size you want to capture, and not fully covered (macOS pauses drawing a
 window nobody can see). Worship Badi sends nothing over the network for this: OBS reads the
-window from macOS.
+window from your computer.
 
 ### Stage display
 
@@ -879,7 +896,8 @@ and, where the app keeps one, the section order:
 | PowerPoint `.pptx` | One song per file, a slide per slide. The file name is the title. |
 | Word `.docx` | One song per file, read like a text file. |
 
-Pictures and formatting in PowerPoint and Word files are left behind.
+Pictures and formatting in PowerPoint and Word files are left behind. To show a presentation's
+slides as they look, save it as PDF and add the PDF to [Media](#media).
 
 A song whose title and lyrics are already in the library is skipped. Files that can't be read
 are listed afterwards.
@@ -953,7 +971,7 @@ CCLI report.
   A clicker button that sends another key, such as `.` or F5, can't do that.
 - Keys with ⌘ work while you type in a field of the main window. All other keys are text while
   you type, and belong to the dialog while one is open.
-- On Windows (and later Linux) every ⌘ key is Ctrl and ⌥ is Alt (⌘⇧O is Ctrl+Shift+O), and the
+- On Windows and Linux every ⌘ key is Ctrl and ⌥ is Alt (⌘⇧O is Ctrl+Shift+O), and the
   app shows keys that way. There is no Ctrl+Q: close the window or press Alt+F4. Keys for
   features that system lacks, such as the Sermon Listener, are absent.
 
@@ -1071,7 +1089,7 @@ Optional environment variables:
 **Icon.** The icon is `assets/icon/icon.svg`. After changing it, render `icon.png` (1024×1024)
 and run `scripts/make-icon.sh` to rebuild the checked-in `AppIcon.icns`, `app.ico` and Linux icons.
 
-**Windows (in progress).** Pushing a `v<version>` tag builds a per-user installer (no admin
+**Windows.** Pushing a `v<version>` tag builds a per-user installer (no admin
 prompt) on GitHub Actions. See [docs/release.md](docs/release.md#windows).
 
 **Linux (in progress).** `scripts/linux/package.sh` builds the `.deb` and the `.tar.gz` for this
