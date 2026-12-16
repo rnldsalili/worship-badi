@@ -10,7 +10,7 @@ use gpui_kit::component::input::InputEvent;
 use gpui_kit::component::menu::ContextMenuExt;
 
 /// Longer passages flow onto more slides; longer single verses are split.
-const MAX_SLIDE_CHARS: usize = 320;
+pub(super) const MAX_SLIDE_CHARS: usize = 320;
 
 pub(super) struct Chapter {
     pub bible: i64,

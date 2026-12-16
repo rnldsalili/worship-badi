@@ -1036,6 +1036,12 @@ impl Db {
         Ok(songs)
     }
 
+    /// Every song's id, title and alternate titles.
+    pub fn song_titles(&self) -> Result<Vec<(i64, String, String)>> {
+        let mut stmt = self.conn.prepare("SELECT id, title, alt_title FROM songs ORDER BY id")?;
+        Ok(stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// The song with this id, if it still exists.
     pub fn song(&self, id: i64) -> Result<Option<Song>> {
         let mut stmt = self.conn.prepare_cached(&format!("SELECT {SONG_COLUMNS} FROM songs WHERE id = ?1"))?;

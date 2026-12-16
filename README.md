@@ -321,13 +321,38 @@ The menu beside the name:
 - lists services by date: coming up first (nearest first), then past ones, then undated
 - opens another service
 - starts a new one (named and dated today)
-- duplicates this one, to reuse last week's order (the copy is dated today)
+- makes a new one from your order of service (*New service from a list…*, [below](#service-from-a-list))
+- duplicates this one, to reuse last week's order (the copy is for the next same weekday, and a name
+  that was only the date becomes the new date)
 - sets its date (*Set date…*) and start time (*Set start time…*)
 - checks it (*Check service…*, [below](#check-service))
 - deletes it
 
 The open service is remembered. If its date has passed when you start the app and another
 service is coming up, that one opens instead, and a notice says so.
+
+#### Service from a list
+
+Someone sends you the order of service? Choose *New service from a list…* in the menu beside the
+name (or in ⌘K), paste it, one item on each line, and press *Create*.
+
+- Songs are found by their title and Bible passages by their reference ("Rom. 8:28-39"). Numbers,
+  times and bullets in front don't matter.
+- A line that only comes close, such as a misspelled title, gets the nearest song and a note with
+  the line as you pasted it. Check those.
+- Everything else ("Welcome", "Sermon", a song you don't have) becomes a header, with the note
+  "Not found in the library". Right-click it → *Replace with…* to put a song there.
+
+Nothing is loaded or shown. Passages use the Bible chosen in the *Bible* tab.
+
+#### Sermon notes to slides
+
+Drop the preacher's Word or PowerPoint file on the window and choose *Sermon*. Its words open as a
+new custom slide, split so that no slide is too long to read. Change what you like, then *Save*.
+
+- Bible passages in the notes are listed in a notice: *Add to service* puts them after the sermon.
+- *Split into slides* above the text does the same to notes you pasted. ⌘Z undoes it.
+- Only the words are read. To show slides as they look, save them as PDF and drop the PDF.
 
 #### Add items
 
@@ -421,6 +446,9 @@ closes it.
 - Drag items to reorder them, or use the arrows under the list (⌥↑/⌥↓).
 - The right-click menu (or *⋯*) also has Move to top/bottom, Load, Edit and Remove.
 - The pencil edits a song, custom slide or countdown.
+- Right-click → *Replace with…* puts another song or Bible passage in its place, with the same note
+  and length. It works on headers too, such as a song that a pasted list didn't find. Nothing is
+  loaded, and what is on screen stays.
 - × (or Backspace) takes the item out of the service. *Undo* is in the notice.
 - ⌘Z puts back the item removed last, press again for the one before. It doesn't undo moves or
   edits. An item goes back to the service it came from, also when another one is open.
@@ -551,6 +579,8 @@ Drop files from Finder onto the window to import them.
 | You drop | What happens |
 | --- | --- |
 | Song files, song folders, other apps' song libraries | The same import as *Settings → Library*. Songs already here are skipped; unreadable files are listed. |
+| One Word `.docx` or PowerPoint `.pptx` file | Asks what it is: a [sermon](#sermon-notes-to-slides) or a song. Several at once, or a folder, are imported as songs. |
+| PowerPoint `.ppt`, Keynote `.key`, OpenDocument `.odp` | Left alone. Save them as PDF and drop the PDF. |
 | A Bible file or an eBible.org zip | Imported like *Import…* in the translation menu. |
 | A `.wbservice` file | Imported like *Import service…*. |
 | Pictures, videos, audio, PDFs | Added to the media bin. |

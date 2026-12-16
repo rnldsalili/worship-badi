@@ -23,6 +23,9 @@ const MAX_LARGE: u64 = 64 << 20;
 /// A songbook holds only text: thousands of songs are a few megabytes.
 const MAX_SONGBOOK: u64 = 16 << 20;
 
+/// Text of notes, in bytes: a sermon is 30 thousand, and a book would hold up the editor.
+const MAX_NOTES: usize = 200_000;
+
 /// What a folder import picks up besides song databases and files with no extension (OpenSong).
 const EXTENSIONS: [&str; 14] =
     ["txt", "usr", "xml", "cho", "chordpro", "chopro", "onsong", "pro", "pro6", "show", "json", "vpc", "pptx", "docx"];
@@ -96,6 +99,32 @@ fn wanted(path: &Path) -> bool {
 pub fn takes(path: &Path) -> bool {
     let ext = extension(&path.to_string_lossy());
     matches!(ext.as_str(), "pro" | "pptx" | "docx" | "vpc") || path.is_dir() || databases::kind(path).is_some()
+}
+
+/// A Word document or a PowerPoint presentation, which may be a song or a sermon's notes.
+pub fn is_office(path: &Path) -> bool {
+    matches!(extension(&path.to_string_lossy()).as_str(), "pptx" | "docx") && path.is_file()
+}
+
+pub fn is_presentation(path: &Path) -> bool {
+    extension(&path.to_string_lossy()) == "pptx"
+}
+
+/// The words of a Word or PowerPoint file (`office::text`), as notes to edit.
+pub fn notes(path: &Path) -> Result<String> {
+    use std::io::Read as _;
+    let mut bytes = Vec::new();
+    let file = std::fs::File::open(path).context(Refused(tk!("can't be opened")))?;
+    file.take(MAX_LARGE + 1).read_to_end(&mut bytes).context(Refused(tk!("can't be opened")))?;
+    if bytes.len() as u64 > MAX_LARGE {
+        bail!(Refused(tk!("too big for notes")));
+    }
+    let text = office::text(&bytes)?;
+    match text.trim().len() {
+        0 => bail!(Refused(tk!("no words found"))),
+        1..=MAX_NOTES => Ok(text),
+        _ => bail!(Refused(tk!("too big for notes"))),
+    }
 }
 
 /// The most a file of this name may hold, when that is more than other song files.
@@ -223,5 +252,30 @@ mod tests {
         assert_eq!((s.title.as_str(), s.lyrics.as_str()), ("Grace", "[Verse 1]\n[G]Amazing grace"));
         assert!(crate::songfile::parse("x.pro", b"\x0a\x00\xff").is_err());
         assert!(crate::songfile::parse("x.show", b"not json").is_err());
+    }
+
+    #[test]
+    fn notes_of_untrusted_files_are_refused_with_a_reason() -> Result<()> {
+        let dir = temp_dir("notes")?;
+        let document = |name: &str, text: &str| -> Result<PathBuf> {
+            let src = dir.join(format!("{name}-src"));
+            std::fs::create_dir_all(src.join("word"))?;
+            std::fs::write(src.join("word/document.xml"), format!("<w:document><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:document>"))?;
+            let file = dir.join(format!("{name}.docx"));
+            crate::backup::zip_dir(&src, false, &file)?;
+            Ok(file)
+        };
+        let good = document("good", "Grace and peace")?;
+        assert!(is_office(&good) && !is_presentation(&good) && !is_office(&dir));
+        assert_eq!(notes(&good)?.trim(), "Grace and peace");
+        let why = |path: &Path| notes(path).unwrap_err().downcast_ref::<Refused>().map(|refused| refused.0);
+        assert_eq!(why(&document("empty", " ")?), Some("no words found"));
+        assert_eq!(why(&document("book", &"word ".repeat(MAX_NOTES / 5 + 1))?), Some("too big for notes"));
+        assert_eq!(why(&dir.join("gone.docx")), Some("can't be opened"));
+        std::fs::write(dir.join("broken.docx"), b"PK\x03\x04 not a zip")?;
+        assert_eq!(why(&dir.join("broken.docx")), None);
+        std::fs::File::create(dir.join("huge.docx"))?.set_len(MAX_LARGE + 1)?;
+        assert_eq!(why(&dir.join("huge.docx")), Some("too big for notes"));
+        Ok(())
     }
 }

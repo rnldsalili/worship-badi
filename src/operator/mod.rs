@@ -5,6 +5,7 @@ mod commands;
 mod controls;
 mod listener;
 mod media;
+mod order;
 mod output_layers;
 mod output_window;
 mod packages;
@@ -17,6 +18,7 @@ mod remote;
 mod row_menu;
 mod samples;
 mod scripture;
+mod sermon;
 mod service;
 mod shortcuts;
 mod songs;
@@ -322,6 +324,8 @@ pub struct Operator {
     pub(crate) qa_slow_search: std::time::Duration,
     /// QA channel only: the lines of the last *Check service…*.
     qa_check: Option<Vec<String>>,
+    /// The passages the notes saved last name, and their service item (`sermon::show_passages`).
+    passages: Option<(i64, Vec<Item>)>,
 }
 
 impl Operator {
@@ -513,6 +517,7 @@ impl Operator {
             reader: Default::default(),
             qa_slow_search: Default::default(),
             qa_check: None,
+            passages: None,
         };
         // Before the service: its media items are available when their files are in the bin.
         this.reload_media(window, cx);
@@ -2027,6 +2032,7 @@ impl Render for Operator {
             .on_action(cx.listener(Self::open_row_menu))
             .on_action(cx.listener(|this, _: &palette::TogglePalette, window, cx| this.toggle_palette(window, cx)))
             .on_action(cx.listener(|this, _: &print::Print, window, cx| this.open_print(window, cx)))
+            .on_action(cx.listener(|this, _: &order::NewServiceFromList, window, cx| this.new_from_list(window, cx)))
             .on_action(cx.listener(|this, _: &shortcuts::ShowShortcuts, window, cx| this.show_shortcuts(window, cx)))
             .on_action(cx.listener(|_, _: &ConnectDevices, window, cx| settings::open_connect_dialog(window, cx)))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.import_dropped(paths.paths(), window, cx)))
