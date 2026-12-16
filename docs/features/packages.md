@@ -52,6 +52,15 @@ A `.wbservice` file carries one service with everything it needs, so a worship l
 - **The app never deletes, moves or writes files in the inbox folder.** A missing or unreadable folder is logged and shown once per run (again after the setting changes).
 - The menu is rendered from the `Inbox` global; a check redraws the operator window (`window.refresh()`) only when whether a folder is set or the files offered changed (`Inbox.drawn`). It shows only while a folder is set, with a kit `Badge` counting new files.
 
+## Starter pack
+
+The content for a first run, in [assets/starter/](../../assets/starter/). **Planned, not built:** nothing in the app reads it yet; its buttons come later.
+
+- `kjv.xml.gz`: the King James Version as gzipped Zefania XML for `bible::parse_bible`. `sample.wbservice`: 17 public-domain hymns tagged "Sample" and the service "Sample service", which uses two of them and John 3:16–17. `hymns/*.txt`: the hymns' source, with the book and scan each was copied from (kept in the song's notes).
+- Never edit the first two by hand: change a hymn file and run [scripts/starter.py](../../scripts/starter.py) (its docstring has the commands and the hymn format). It downloads nothing and the same input gives the same bytes (on one Python version). Commit a new `kjv.xml.gz` only when its text changed: each version adds 1.3 MB to the git history.
+- **Trap:** import the Bible first, under the name in its file ("King James Version"), or the passage becomes a custom slide. `import_bible` replaces a Bible of that name.
+- The credits are in [NOTICES.md](../../NOTICES.md), the Crown's rights in the United Kingdom among them. A package that carries the pack must carry that file beside `LICENSE`; the packaging scripts don't copy it yet.
+
 ## Tests and verification
 
 - `package.rs` tests: prepared on another thread, dropped unsaved (copies gone), a reused file deleted or a theme edited before saving (prepared again, copies gone), three packages prepared together equal to one by one, a gone theme background that the import's own copy brings back (imported first time), a file failing its probe leaving no copy; media items' files (reused, copied, ids mapped, a path out of the package refused); round trip between two in-memory libraries (songs reused and added with all fields, themes reused/added/renamed, media copied, passages kept and converted, headers, notes, unknown items, a second import adding nothing), "(imported 2)" naming, the exact entry list and stored/deflated choice (a clashing name numbered, a file gone by export time left out), a newer-format package with unknown fields and kinds, crafted packages with `../` and absolute theme paths and a link in the zip (refused, nothing added), `inside` refusing a link out (Unix only), a package made by ditto (names, bytes, layout, Mac metadata skipped), non-packages.
