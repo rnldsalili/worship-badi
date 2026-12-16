@@ -1982,6 +1982,117 @@ def s_output_lock(t: Run) -> None:
     t.do('next', live_ix=1, text=VERSE[1])
 
 
+def s_item_notes(t: Run) -> None:
+    """An item's note (docs/features/services.md): the operator sees the loaded item's, and the next one's only once Next
+    loads that item. It never reaches the output or the stage."""
+    app = t.start('window,remote')
+    slides = lambda title, text, note='': {'kind': 'custom', 'title': title, 'text': text, 'theme_id': None, 'note': note}
+    items = [slides('One', 'First\n\nLast', 'Wait for the choir'), slides('Two', 'Second', 'Pastor prays first'), slides('Three', 'Third')]
+    import_service(t, 'Notes', items)
+    t.do('output', wait={'outputs_open': 1}, note=None, next_note=None)
+    seen = []
+    with phone_stream(remote_address(t)) as signed_in:
+        stream = events(signed_in)
+        t.do('item/1', 'next', live_ix=0, note='Wait for the choir', next_note=None)
+        t.do('next', live_ix=1, text='Last', note='Wait for the choir', next_note='Pastor prays first')
+        until(t, stream, 'stage', lambda s: seen.append(json.dumps(s)) or 'Last' in seen[-1])
+    t.check(not any('choir' in s or 'prays' in s for s in seen), f'a note reached the stage: {seen}')
+    t.expect(output_texts=['Last'])
+    # Cleared text comes back before the next item: its note waits.
+    t.do('clear', cleared=True, next_note=None)
+    t.do('next', cleared=False, next_note='Pastor prays first')
+    t.do('next', item=2, live_item=1, text='Last', note='Pastor prays first', next_note=None)
+    t.do('next', live_item=2, note='Pastor prays first', next_note=None)
+    t.do('next', item=3, note=None, next_note=None)
+
+
+def s_practice(t: Run) -> None:
+    """Practice mode (docs/features/live-controls.md): nothing opens an output in it, and ⌘⇧O ends it with an output
+    that is empty from its first frame, whatever was practised: a slide, a quick text, a message, the overlay, Black,
+    the lock, a countdown. Nothing practised counts as used or is offered to resume; phones and screens are told."""
+    app = t.start('service,window,overlay,logo,remote')
+    toggle = 'action/operator::TogglePractice'
+    used = lambda: query(app.library, 'SELECT COUNT(*) FROM song_usage')
+    place = lambda: query(app.library, "SELECT value FROM settings WHERE key = 'resume'")
+    address = remote_address(t)
+    with phone_stream(address) as signed_in:
+        stream = events(signed_in)
+        until(t, stream, 'stage', lambda s: s['practice'] is False)
+        t.do(toggle, practice=True, outputs_open=0)
+        until(t, stream, 'stage', lambda s: s['practice'] is True)
+        t.do('item/1', 'next', 'next', live_ix=1, live_item=1, text=VERSE[1])
+        t.do('overlay', 'action/operator::ToggleClearBackground', 'key/secondary-j', 'type/Practised', 'key/enter',
+             'key/secondary-shift-t', overlay=True, hide_background=True, message='Practised', sermon_timer='running')
+        t.check(phone(address, {'cmd': 'stage_message', 'text': 'Faster'}) == (200, {'ok': True}), 'no stage message')
+        t.app.wait({'stage_message': 'Faster'})
+        # The logo over a quick text, black, all of it locked: ⌘⇧O is still the way out.
+        t.do('key/secondary-t', 'type/Testing', 'key/enter', 'logo', 'black', 'lock', quick_text=False, logo=True,
+             black=True, locked=True)
+        clean = dict(practice=False, text='', item=None, item_title='', live_ix=None, live_item=None, cue_ix=None, logo=False,
+                     quick_text=False, black=False, cleared=False, locked=False, message=None, overlay=False,
+                     hide_background=False, sermon_timer=None, stage_message=None)
+        t.do('output', wait={'outputs_open': 1}, output_texts=[''], **clean)
+        until(t, stream, 'stage', lambda s: s['practice'] is False)
+    t.step = 'nothing recorded'
+    time.sleep(1.5)  # past the song use's and the place's own delays
+    t.expect(text='', output_texts=[''])
+    t.check(used() == 0, f'{used()} song uses were recorded in practice')
+    t.check(not place(), f'a practised slide is the place to resume: {place()}')
+    # Previous has nothing to go back to, and the service starts at its top.
+    t.do('previous', live_ix=None, text='')
+    t.do('item/next', 'next', item=1, live_ix=0, text=VERSE[0], output_texts=[VERSE[0]])
+
+    # With an output open it asks first; Esc leaves everything as it was.
+    t.do('item/3', 'next', 'next', live_ix=1, text='Please stand')
+    t.do(toggle, practice=False, outputs_open=1, text='Please stand')
+    t.do('key/escape', practice=False, outputs_open=1, text='Please stand', cleared=False)
+    t.do(toggle, 'key/enter', wait={'outputs_open': 0}, practice=True, text='Please stand')
+    t.check('"slide":1' in place(), f'the place in the service was lost: {place()}')
+    real = place()
+    t.do('item/1', 'next', 'next', 'next', live_ix=2, text=VERSE[2])
+    t.step = 'killed in practice'
+    time.sleep(1.5)
+    t.check(place() == real, f'practice changed the place to resume: {place()}')
+    kill(app.pid)
+    while app.exit_code() is None:
+        time.sleep(0.01)
+    app.launch()
+    t.expect(practice=False, outputs_open=0, text='', item=None)
+    # Resumed in practice, the place is offered again when practice ends; ending it there opens no output.
+    t.do(toggle, 'action/operator::Resume', practice=True, item=3, cue_ix=1)
+    t.do('next', 'next', toggle, outputs_open=0, **clean)
+    t.do('action/operator::Resume', item=3, cue_ix=1, live_ix=None, text='', outputs_open=0)
+    # Black from before comes back, and a song being written stays open with what was typed.
+    t.do('black', toggle, 'black', 'key/secondary-n', 'type/Draft', practice=True, black=False, editor='song')
+    t.do(toggle, **{**clean, 'black': True}, editor='song')
+    t.do('key/secondary-s', songs=3, item_title='Draft', editor=None)
+
+
+def s_practice_countdown(t: Run) -> None:
+    """A countdown and a sermon timer that ran before practice run on after it, whatever was done to them in it; a
+    countdown first shown in practice starts over."""
+    app = t.start('window')
+    toggle = 'action/operator::TogglePractice'
+    countdown = lambda label: {'kind': 'countdown', 'label': label, 'minutes': 5, 'theme_id': None}
+    import_service(t, 'Two countdowns', [countdown('Doors'), countdown('Start')])
+    left = lambda state: int(state['text'].split(':')[0]) * 60 + int(state['text'].split(':')[1])
+    t.do('output', wait={'outputs_open': 1})
+    began = time.monotonic()
+    t.do('item/1', 'next', 'key/secondary-shift-t', live_item=1, sermon_timer='running')
+    t.do(toggle, 'key/enter', wait={'outputs_open': 0}, practice=True)
+    t.do('item/2', 'next', 'key/secondary-shift-t', live_item=2, sermon_timer='paused')
+    t.step = 'ticking in practice'
+    time.sleep(2.5)
+    t.do('output', wait={'outputs_open': 1}, practice=False, text='', sermon_timer='running')
+    t.step = 'its ticks stopped'
+    time.sleep(1.2)
+    t.expect(text='', output_texts=[''])
+    start = left(t.do('item/2', 'next', live_item=2))
+    t.check(start >= 299, f'a countdown practised with went on: {start} s left')
+    doors, gone = left(t.do('item/1', 'next', live_item=1)), time.monotonic() - began
+    t.check(abs(300 - gone - doors) < 2.5, f'the running countdown has {doors} s left after {gone:.1f} s')
+
+
 def s_quick_text(t: Run) -> None:
     """A quick text goes up at once over the slide; Next carries on from the slide shown before."""
     t.start('songs')
@@ -2554,7 +2665,7 @@ def s_remote_themes(t: Run) -> None:
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
     s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_listener, s_listener_loaded, s_look_themes, s_look_lines, s_small_text, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_overshoot, s_edit_live_song, s_edit_live_slide, s_next_keeps_draft, s_reopen_place, s_deleted_song, s_restored_song, s_choices_wait, s_song_themes, s_media_image,
-    s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_search_line, s_search_close, s_find_focus, s_search_boxes, s_clicker, s_draft_kept, s_quit_asks, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
+    s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_search_line, s_search_close, s_find_focus, s_search_boxes, s_clicker, s_draft_kept, s_quit_asks, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_item_notes, s_practice, s_practice_countdown, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,
     s_package_import, s_restart, s_resume, s_update_copy, s_auto_backup, s_bad_command, s_quit_clean,

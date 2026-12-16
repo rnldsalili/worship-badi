@@ -55,7 +55,7 @@ One feature's detail across parsing, storage and UI; topics keep only its cross-
 | Command palette, ⌘K, drag-and-drop import, dropped files, `worshipbadi://` URL scheme, Stream Deck, Shortcuts | [operator-access.md](../features/operator-access.md) | [ui.md](ui.md), [architecture.md](architecture.md) |
 | Service order / set list, Service tab, `]`/`[`, next item at the end of an item, custom slides, announcements, countdown, section headers, item notes, service dates, check service, a song item's own arrangement/theme/lines | [services.md](../features/services.md) | [ui.md](ui.md), [data.md](data.md) |
 | Several outputs, Settings → Outputs, looks (theme override, chroma key, transparent, layers), lower third for a livestream, OBS window capture, `outputs`/`looks` settings, `output_display` migration, which output plays video sound | [outputs.md](../features/outputs.md) | [rendering.md](rendering.md), [live-controls.md](../features/live-controls.md) |
-| Logo screen (`l`), quick text (⌘T), output lock (⌘L), test pattern, identify displays, transition length and style (Fade, Cut, Slide, Zoom, Rise), audience messages / alerts / ticker (⌘J), corner overlay, clear background, clear all (⇧Esc) | [live-controls.md](../features/live-controls.md) | [rendering.md](rendering.md), [ui.md](ui.md) |
+| Logo screen (`l`), quick text (⌘T), output lock (⌘L), practice mode, test pattern, identify displays, transition length and style (Fade, Cut, Slide, Zoom, Rise), audience messages / alerts / ticker (⌘J), corner overlay, clear background, clear all (⇧Esc) | [live-controls.md](../features/live-controls.md) | [rendering.md](rendering.md), [ui.md](ui.md) |
 | Print (⌘P), PDF, run sheet, lyric sheets, hand-outs, page setup, Preview, Core Text, CGPDFContext, cosmic-text, krilla, print fonts | [print.md](../features/print.md) | [ui.md](ui.md), [data.md](data.md) |
 | Service packages (`.wbservice`), export/import, inbox folder, starter pack (`assets/starter/`), `inbox_dir` | [packages.md](../features/packages.md) | [services.md](../features/services.md), [data.md](data.md) |
 | Sermon Listener, ⌘⇧L, Listen tab, speech recognition, spoken references, microphone permission, `listener_locale`, live captions on the output, ⌘⇧C, `captions` setting | [listener.md](../features/listener.md) | [ui.md](ui.md), [bible.md](../features/bible.md) |
@@ -79,7 +79,7 @@ One feature's detail across parsing, storage and UI; topics keep only its cross-
 | `src/operator/stage.rs`, `src/operator/chord_chart.rs` | [stage.md](../features/stage.md) |
 | `src/remote/`, `src/{operator,settings}/remote.rs` | [remote.md](../features/remote.md) |
 | `src/operator/palette.rs`, `src/operator/commands.rs`, `src/command_url.rs` | [operator-access.md](../features/operator-access.md) |
-| `src/operator/controls.rs`, `src/operator/output_layers.rs`, `src/layers.rs`, `src/settings/overlay.rs` | [live-controls.md](../features/live-controls.md) |
+| `src/operator/{controls,output_layers,practice}.rs`, `src/layers.rs`, `src/settings/overlay.rs` | [live-controls.md](../features/live-controls.md) |
 | `src/operator/print/` | [print.md](../features/print.md) |
 | `src/package.rs`, `src/inbox.rs`, `src/operator/packages.rs` | [packages.md](../features/packages.md) |
 | `src/listener.rs`, `src/operator/listener.rs`, `src/settings/captions.rs` | [listener.md](../features/listener.md) |

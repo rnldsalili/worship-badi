@@ -254,7 +254,7 @@
     }
   });
 
-  /* The line under the tabs: the connection first, then the lock. `body.offline` while the computer can't be
+  /* The line under the tabs: the connection first, then practice and the lock. `body.offline` while the computer can't be
      reached (presses are refused with a toast). */
   function banner() {
     var box = $('banner'), text = '', cls = '';
@@ -264,6 +264,10 @@
     } else if (locked()) {
       text = REASONS.locked;
       cls = 'locked';
+    }
+    if (state.stage && state.stage.practice && cls !== 'offline' && cls !== 'reconnecting') {
+      text = t('PRACTICE · The audience sees nothing') + (text && ' · ' + text);
+      cls = 'practice';
     }
     setText(box, text);
     box.className = cls;
@@ -506,6 +510,7 @@
 
   Remote.on('stage', follow);
   Remote.on('live', banner);
+  Remote.on('stage', banner);
 
   document.addEventListener('DOMContentLoaded', function () {
     buildKeypad();

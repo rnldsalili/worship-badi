@@ -82,8 +82,8 @@ Two separate states (`service_sel`, `service_resume` in [operator/mod.rs](../../
 - A song item's row menu adds *Arrangement*, *Theme* and *Lines per slide* submenus (and *Translation* when the song has one) and *Options for this service…*; its row shows a badge per choice ([below](#song-items-own-choices)).
 - Remove (×, Backspace, Delete, menu) asks nothing and offers **Undo** in a notification: the item goes back at its old index (the end if the list got shorter), with a new id, into the service it came from even if another is open; a deleted service gets a warning instead.
 - Removing the loaded item keeps its slides: `loaded_item` becomes `REMOVED`, the resume point moves to the item before, so Next at its end and `]` load the one that followed and `[` the one before; a custom slide keeps its header Edit, and saving it adds it back as the loaded item and resume point.
-- Rows are `Role::ListItem` in a `Role::List`; the label carries number and state ("3 of 9, Amazing Grace, John Newton, live", a header "Header, Worship") and the note. The tooltip only adds what the row can't show: title and detail when cut off (`cut_off`), and the note (alone: just the note).
-- **Notes:** the row menu's *Note…* (a dialog; empty removes it) and a *Note* field in the item editor set `ServiceItem.note`. A row with a note shows a note icon whose tooltip is the text. Notes stay in the Service list: never on the output or stage.
+- Rows are `Role::ListItem` in a `Role::List`; the label carries number and state ("3 of 9, Amazing Grace, John Newton, live", a header "Header, Worship") and the note. The tooltip adds only a cut-off title and detail (`cut_off`), and the note.
+- **Notes:** the row menu's *Note…* (a dialog; empty removes it) and a *Note* field in the item editor set `ServiceItem.note`. A row's note icon has it as tooltip; `note_line` shows the loaded item's under the slide header, and the following one's beside NEXT once Next loads that item. Never on the output, stage or phones.
 
 ## Song items' own choices
 

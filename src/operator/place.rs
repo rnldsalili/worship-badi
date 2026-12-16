@@ -44,6 +44,11 @@ impl Places {
     pub fn shown_another(&mut self) {
         (self.on_air, self.deleted) = (None, None);
     }
+
+    /// Practice ended: only the slide that really was on screen last is kept, which practice never changes.
+    pub fn leave_practice(&mut self) {
+        *self = Self { stopped: self.stopped, ..Self::default() };
+    }
 }
 
 /// The `resume` setting, as JSON: a slide of a service item, and the local day it was on screen (`service::local_day`).
@@ -273,8 +278,8 @@ impl Operator {
         }
     }
 
-    /// At launch: offers to go back to the slide that was on screen when the app stopped, if that was today and its
-    /// item is still there.
+    /// At launch, and when practice ends: offers to go back to the slide that was on screen when the app stopped or
+    /// practice started, if that was today and its item is still there.
     pub(super) fn offer_resume(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let saved = self.db.setting("resume").ok().flatten().and_then(|json| serde_json::from_str::<Stopped>(&json).ok());
         let Some(stopped) = saved.filter(|s| s.day == service::local_day()) else { return };

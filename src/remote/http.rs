@@ -91,8 +91,9 @@ pub const fn fnv(bytes: &[u8], mut hash: u64) -> u64 {
 
 /// Words the stage page shows itself (the ticking timers' sentences, badges), in the language showing when the
 /// page is served; a page made in another language reloads (`Stage.lang`). Text from the operator comes translated.
-const PAGE_WORDS: [&str; 20] = [
+const PAGE_WORDS: [&str; 21] = [
     tk!("NEXT"),
+    tk!("PRACTICE"),
     tk!("BLACK"),
     tk!("LOGO"),
     tk!("CLEARED"),
