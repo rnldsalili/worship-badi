@@ -101,6 +101,75 @@ fn segments_at<'a>(line: &'a str, tokens: &[(usize, usize)]) -> Vec<(&'a str, &'
     out
 }
 
+/// One line of a chord chart (the stage's, a printed sheet's), split at its chords once.
+pub struct Line<'a> {
+    pub text: &'a str,
+    pub kind: Kind,
+    /// Its words (`words`).
+    pub words: Vec<Vec<(&'a str, &'a str)>>,
+    /// Its characters without chords, as `strip` counts them.
+    pub len: usize,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Kind {
+    /// No chords (a `[Section]` marker counts as none), as `has_chords` tells it.
+    Plain,
+    /// A row of chords alone, `[G] [C]`: `is_chord_line`.
+    Chords,
+    /// Lyrics with chords over them.
+    Chorded,
+}
+
+impl<'a> Line<'a> {
+    pub fn parse(text: &'a str) -> Self {
+        let segments = segments(text);
+        let named = segments.iter().filter(|(c, _)| !c.is_empty()).count();
+        let blank = segments.iter().all(|(_, text)| text.trim().is_empty());
+        let kind = match named {
+            0 => Kind::Plain,
+            // One chord alone is a section marker.
+            1 if blank => Kind::Plain,
+            _ if blank => Kind::Chords,
+            _ => Kind::Chorded,
+        };
+        let len = match named {
+            0 => text.chars().count(),
+            _ => {
+                let lyric: String = segments.iter().map(|(_, text)| *text).collect();
+                let words: Vec<usize> = lyric.split_whitespace().map(|w| w.chars().count()).collect();
+                words.iter().sum::<usize>() + words.len().saturating_sub(1)
+            }
+        };
+        Line { text, kind, words: words(segments), len }
+    }
+
+    /// A chord-only line's chords.
+    pub fn chords(&self) -> impl Iterator<Item = &'a str> + '_ {
+        self.words.iter().flatten().map(|(c, _)| *c).filter(|c| !c.is_empty())
+    }
+}
+
+/// A line's words from its `segments`, each a run of (chord, text) parts that must not wrap
+/// apart; a chord starts a part where it falls and spaces end words. "glo[D]ry to" -> [[("", "glo"),
+/// ("D", "ry")], [("", "to")]].
+fn words<'a>(segments: Vec<(&'a str, &'a str)>) -> Vec<Vec<(&'a str, &'a str)>> {
+    let mut words: Vec<Vec<(&str, &str)>> = vec![vec![]];
+    for (chord, text) in segments {
+        let mut chord = Some(chord).filter(|c| !c.is_empty());
+        for (i, piece) in text.split(' ').enumerate() {
+            if i > 0 {
+                words.push(vec![]);
+            }
+            if !piece.is_empty() || chord.is_some() {
+                words.last_mut().expect("a word").push((chord.take().unwrap_or(""), piece));
+            }
+        }
+    }
+    words.retain(|w| !w.is_empty());
+    words
+}
+
 /// The line without its chords: "[G]Amazing [C] grace" -> "Amazing grace". Spaces left around a
 /// removed chord close up; a line without chords is returned as it is.
 pub fn strip(line: &str) -> Cow<'_, str> {
@@ -308,6 +377,37 @@ mod tests {
         // Brackets that aren't chords stay text, even around chords.
         assert_eq!(segments("[x] a [Am]b [[G]c"), [("", "[x] a "), ("Am", "b ["), ("G", "c")]);
         assert_eq!(segments("[G"), [("", "[G")]);
+    }
+
+    fn words_of(line: &str) -> Vec<Vec<(&str, &str)>> {
+        words(segments(line))
+    }
+
+    #[test]
+    fn words_keep_chords_with_their_syllables() {
+        assert_eq!(words_of("glo[D]ry to"), [vec![("", "glo"), ("D", "ry")], vec![("", "to")]]);
+        assert_eq!(words_of("[G]Amazing [C] grace"), [vec![("G", "Amazing")], vec![("C", "")], vec![("", "grace")]]);
+        assert_eq!(words_of("  two  spaces "), [vec![("", "two")], vec![("", "spaces")]]);
+        assert_eq!(words_of("end[D]"), [vec![("", "end"), ("D", "")]]);
+    }
+
+    #[test]
+    fn one_parse_tells_what_the_chord_functions_do() {
+        let lines = [
+            "", "Amazing grace", "[G]Amazing [C] grace", "glo[D]ry to", "[G] [C]", " [G]  [C/E] ", "[C]", " [Verse 1] ",
+            "[Chorus]", "end[D]", "a [notachord] b", "[G]", "\t[Am]tab\tbed  words", "[G]x [C]", "[[G]] odd",
+        ];
+        for text in lines {
+            let line = Line::parse(text);
+            let kind = match (is_chord_line(text), has_chords(text)) {
+                (true, _) => Kind::Chords,
+                (false, true) => Kind::Chorded,
+                _ => Kind::Plain,
+            };
+            assert!(line.kind == kind, "{text:?}");
+            assert_eq!(line.len, strip(text).chars().count(), "{text:?}");
+            assert_eq!(line.words, words_of(text), "{text:?}");
+        }
     }
 
     #[test]

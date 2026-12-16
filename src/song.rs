@@ -86,12 +86,21 @@ pub fn parse_slides(lyrics: &str, arrangement: &str, max_lines: usize) -> Vec<Sl
 /// translate (`pair`). Lines per slide count a line and its translation as one.
 pub fn translated_slides(lyrics: &str, translation: &str, arrangement: &str, max_lines: usize) -> Vec<Slide> {
     let doc = pair(parse_document(lyrics), translation);
-    let ordered: Vec<Slide> = if arrangement.trim().is_empty() {
-        doc
-    } else {
-        resolve(&doc, arrangement).into_iter().flat_map(|(_, s)| s.unwrap_or_default()).cloned().collect()
-    };
-    ordered.into_iter().flat_map(|s| split(s, max_lines)).collect()
+    arranged(doc, arrangement).into_iter().flat_map(|s| split(s, max_lines)).collect()
+}
+
+/// The song as the band plays it, for a printed chord sheet: `parse_slides` unsplit, and its slides of nothing but
+/// chord-only lines (an intro) too, with no text.
+pub fn played_slides(lyrics: &str, arrangement: &str) -> Vec<Slide> {
+    arranged(document(lyrics, true), arrangement)
+}
+
+/// `doc`'s sections in `arrangement` order; empty = as they are.
+fn arranged(doc: Vec<Slide>, arrangement: &str) -> Vec<Slide> {
+    if arrangement.trim().is_empty() {
+        return doc;
+    }
+    resolve(&doc, arrangement).into_iter().flat_map(|(_, s)| s.unwrap_or_default()).cloned().collect()
 }
 
 /// Lowercase with whitespace removed, for exact label matching.
@@ -224,6 +233,11 @@ fn trimmed(s: String) -> String {
 /// `[Name]` on its own line starts a section; blank lines split slides within a section. Chords
 /// stay in `Slide::chords` only; a slide of nothing but chord-only lines has no text and is left out.
 pub(crate) fn parse_document(lyrics: &str) -> Vec<Slide> {
+    document(lyrics, false)
+}
+
+/// `parse_document`, with the slides of nothing but chord-only lines when `played`.
+fn document(lyrics: &str, played: bool) -> Vec<Slide> {
     let mut slides = Vec::new();
     let mut label = String::new();
     let mut lines: Vec<&str> = Vec::new();
@@ -239,7 +253,7 @@ pub(crate) fn parse_document(lyrics: &str) -> Vec<Slide> {
             text += &sung;
         }
         let text = trimmed(text);
-        if !text.is_empty() {
+        if !text.is_empty() || (played && chorded) {
             // Without chords the lines are the text's.
             let chords = if chorded { trimmed(lines.join("\n")) } else { text.clone() };
             slides.push(Slide { label: label.to_string(), text, chords });
@@ -448,6 +462,10 @@ mod tests {
         assert_eq!((slides[1].label.as_str(), slides[1].chords.as_str()), ("C", "[F]Chorus [x] line\n[F] [C]"));
         // A section of chords only makes no slide.
         assert!(parse_slides("[Intro]\n[G] [C]\n[D] [G]", "", 0).is_empty());
+        // The band's sheet has it, in its place in the order.
+        let played = played_slides("[V]\n[G]a\n[Intro]\n[G] [C]\n[D] [G]", "I V");
+        assert_eq!(played.iter().map(|s| s.chords.as_str()).collect::<Vec<_>>(), ["[G] [C]\n[D] [G]", "[G]a"]);
+        assert_eq!((played[0].label.as_str(), played[0].text.as_str()), ("Intro", ""));
         // A line starting and ending with a chord is sung, not a section.
         let sung = Slide { chords: "[G]Amazing grace[C]".into(), ..s("", "Amazing grace") };
         assert_eq!(parse_slides("[G]Amazing grace[C]", "", 0), [sung]);

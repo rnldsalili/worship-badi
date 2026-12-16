@@ -110,6 +110,15 @@ impl Render for PrintDialog {
                 let columns = choice("columns", &[tk!("One"), tk!("Two")], s.columns - 1, |s, ix| s.columns = ix + 1);
                 d.child(row(tk!("Columns"), columns))
             })
+            .when(matches!(self.what, SERVICE_LYRICS | THIS_SONG), |d| {
+                let label = SharedString::from(t!("Chords above the words"));
+                d.child(Checkbox::new("chords").label(label).checked(s.chords).on_click(
+                    cx.listener(|this, checked: &bool, _, cx| {
+                        this.setup.chords = *checked;
+                        cx.notify();
+                    }),
+                ))
+            })
             .when(self.what == SERVICE_LYRICS, |d| {
                 let label = SharedString::from(t!("Each song on a new page"));
                 d.child(Checkbox::new("new-page").label(label).checked(s.new_page).on_click(
@@ -196,7 +205,7 @@ impl Operator {
     /// Saves the page setup, reads what to print, then lays it out and writes the PDF in the
     /// background.
     fn print(&mut self, what: usize, mut setup: Setup, to: To, window: &mut Window, cx: &mut Context<Self>) {
-        // One commit for the five settings.
+        // One commit for all the settings.
         let settings = setup.settings();
         let saved = self.db.in_transaction(|| settings.iter().try_for_each(|(key, value)| self.db.set_setting(key, value)));
         if self.report(saved, window, cx).is_none() {
@@ -319,7 +328,7 @@ impl Operator {
                 // In the arrangement the service plays (its first item's, if it is there twice).
                 let songs = ids.into_iter().filter_map(|(id, item)| song(id).map(|s| item.present(s)));
                 let songs: Vec<(Song, String)> = songs.map(with_copyright).collect();
-                (format!("Lyrics - {name}"), layout::lyric_sheets(&songs, setup.new_page), setup.columns)
+                (format!("Lyrics - {name}"), layout::lyric_sheets(&songs, setup.new_page, setup.chords), setup.columns)
             }
             SONG_INDEX => {
                 let songs = self.db.search_song_heads("", usize::MAX).inspect_err(|e| log::error!("{e:#}")).unwrap_or_default();
@@ -328,7 +337,7 @@ impl Operator {
             GUIDE => (format!("Worship Badi - {}", t!("One-page guide")), guide(), 2),
             _ => {
                 let song = self.print_song(cx)?;
-                (song.title.clone(), layout::lyric_sheets(&[with_copyright(song)], false), setup.columns)
+                (song.title.clone(), layout::lyric_sheets(&[with_copyright(song)], false, setup.chords), setup.columns)
             }
         };
         (!doc.1.is_empty()).then_some(doc)

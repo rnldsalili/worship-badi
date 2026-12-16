@@ -1,7 +1,7 @@
 //! The stage's Chords layout: lyric lines with each chord over the syllable it starts on, for the
 //! band. Only the stage draws it; the audience output never sees chords.
 use super::*;
-use crate::chords;
+use crate::chords::{self, Kind, Line};
 use crate::remote::wire::ChordLine;
 
 /// Chords on the stage: light blue, 11:1 on black.
@@ -9,75 +9,6 @@ const CHORD: u32 = 0x7dd3fc;
 /// Chord size as a share of the lyric size.
 const CHORD_SCALE: f32 = 0.6;
 const LINE_HEIGHT: f32 = 1.2;
-
-/// One line of a chart, split at its chords once.
-struct Line<'a> {
-    text: &'a str,
-    kind: Kind,
-    /// Its words (`words`).
-    words: Vec<Vec<(&'a str, &'a str)>>,
-    /// Its characters without chords, as `chords::strip` counts them.
-    len: usize,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Kind {
-    /// No chords (a `[Section]` marker counts as none), as `chords::has_chords` tells it.
-    Plain,
-    /// A row of chords alone, `[G] [C]`: `chords::is_chord_line`.
-    Chords,
-    /// Lyrics with chords over them.
-    Chorded,
-}
-
-impl<'a> Line<'a> {
-    fn parse(text: &'a str) -> Self {
-        let segments = chords::segments(text);
-        let named = segments.iter().filter(|(c, _)| !c.is_empty()).count();
-        let blank = segments.iter().all(|(_, text)| text.trim().is_empty());
-        let kind = match named {
-            0 => Kind::Plain,
-            // One chord alone is a section marker.
-            1 if blank => Kind::Plain,
-            _ if blank => Kind::Chords,
-            _ => Kind::Chorded,
-        };
-        let len = match named {
-            0 => text.chars().count(),
-            _ => {
-                let lyric: String = segments.iter().map(|(_, text)| *text).collect();
-                let words: Vec<usize> = lyric.split_whitespace().map(|w| w.chars().count()).collect();
-                words.iter().sum::<usize>() + words.len().saturating_sub(1)
-            }
-        };
-        Line { text, kind, words: words(segments), len }
-    }
-
-    /// A chord-only line's chords.
-    fn chords(&self) -> impl Iterator<Item = &'a str> + '_ {
-        self.words.iter().flatten().map(|(c, _)| *c).filter(|c| !c.is_empty())
-    }
-}
-
-/// A line's words from its `chords::segments`, each a run of (chord, text) parts that must not wrap
-/// apart; a chord starts a part where it falls and spaces end words. "glo[D]ry to" -> [[("", "glo"),
-/// ("D", "ry")], [("", "to")]].
-fn words<'a>(segments: Vec<(&'a str, &'a str)>) -> Vec<Vec<(&'a str, &'a str)>> {
-    let mut words: Vec<Vec<(&str, &str)>> = vec![vec![]];
-    for (chord, text) in segments {
-        let mut chord = Some(chord).filter(|c| !c.is_empty());
-        for (i, piece) in text.split(' ').enumerate() {
-            if i > 0 {
-                words.push(vec![]);
-            }
-            if !piece.is_empty() || chord.is_some() {
-                words.last_mut().expect("a word").push((chord.take().unwrap_or(""), piece));
-            }
-        }
-    }
-    words.retain(|w| !w.is_empty());
-    words
-}
 
 /// The lyric size in px that fits every line in `area`, at most `max`: a line with chords takes a
 /// chord row too, a chord-only line a chord row alone. Wider lines wrap at spaces.
@@ -172,24 +103,11 @@ impl Operator {
 #[cfg(test)]
 mod tests {
     use super::{ChordLine, Line, chart_lines, size};
-    use crate::chords;
-
-    fn words(line: &str) -> Vec<Vec<(&str, &str)>> {
-        super::words(chords::segments(line))
-    }
 
     fn fit(text: &str, area: gpui_kit::Size<gpui_kit::Pixels>, max: f32) -> f32 {
         super::fit(&text.lines().map(Line::parse).collect::<Vec<_>>(), area, max)
     }
     use gpui_kit::px;
-
-    #[test]
-    fn words_keep_chords_with_their_syllables() {
-        assert_eq!(words("glo[D]ry to"), [vec![("", "glo"), ("D", "ry")], vec![("", "to")]]);
-        assert_eq!(words("[G]Amazing [C] grace"), [vec![("G", "Amazing")], vec![("C", "")], vec![("", "grace")]]);
-        assert_eq!(words("  two  spaces "), [vec![("", "two")], vec![("", "spaces")]]);
-        assert_eq!(words("end[D]"), [vec![("", "end"), ("D", "")]]);
-    }
 
     #[test]
     fn a_wireless_screen_gets_the_lines_split_as_the_stage_draws_them() {
@@ -202,26 +120,6 @@ mod tests {
                 ChordLine::Chords(vec!["C".into(), "G".into()]),
             ]
         );
-    }
-
-    #[test]
-    fn one_parse_tells_what_the_chord_functions_do() {
-        use super::Kind;
-        let lines = [
-            "", "Amazing grace", "[G]Amazing [C] grace", "glo[D]ry to", "[G] [C]", " [G]  [C/E] ", "[C]", " [Verse 1] ",
-            "[Chorus]", "end[D]", "a [notachord] b", "[G]", "\t[Am]tab\tbed  words", "[G]x [C]", "[[G]] odd",
-        ];
-        for text in lines {
-            let line = Line::parse(text);
-            let kind = match (chords::is_chord_line(text), chords::has_chords(text)) {
-                (true, _) => Kind::Chords,
-                (false, true) => Kind::Chorded,
-                _ => Kind::Plain,
-            };
-            assert!(line.kind == kind, "{text:?}");
-            assert_eq!(line.len, chords::strip(text).chars().count(), "{text:?}");
-            assert_eq!(line.words, words(text), "{text:?}");
-        }
     }
 
     #[test]
