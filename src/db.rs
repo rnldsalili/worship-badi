@@ -129,8 +129,15 @@ pub enum Item {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         second_bible_id: Option<i64>,
     },
-    /// Free text, a blank line starts a slide. `theme_id` None = the default song theme.
-    Custom { title: String, text: String, theme_id: Option<i64> },
+    /// Free text, a blank line starts a slide. `theme_id` None = the default song theme. `advance` moves on every so
+    /// many seconds, looping.
+    Custom {
+        title: String,
+        text: String,
+        theme_id: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        advance: Option<u32>,
+    },
     /// `label` is the caption over the time left: for `minutes`, or until `until` (minutes after
     /// local midnight) when set. `theme_id` None = the default song theme.
     Countdown {
@@ -2484,7 +2491,7 @@ mod tests {
     }
 
     fn custom(title: &str) -> Item {
-        Item::Custom { title: title.into(), text: String::new(), theme_id: None }
+        Item::Custom { title: title.into(), text: String::new(), theme_id: None, advance: None }
     }
 
     fn titles_of(items: &[ServiceItem]) -> Vec<&str> {
@@ -2522,7 +2529,7 @@ mod tests {
                 label: "John 3:16–18".into(),
                 second_bible_id: Some(2),
             },
-            Item::Custom { title: "Welcome".into(), text: "Hello\n\nNotices".into(), theme_id: Some(2) },
+            Item::Custom { title: "Welcome".into(), text: "Hello\n\nNotices".into(), theme_id: Some(2), advance: None },
             Item::Countdown { label: "Service starts in".into(), minutes: 5, until: None, theme_id: None },
             Item::Countdown { label: "Welcome".into(), minutes: 5, until: Some(10 * 60), theme_id: Some(1) },
         ];
@@ -2823,6 +2830,10 @@ mod tests {
 
     #[test]
     fn media_items_store_only_the_options_they_change() {
+        let custom = |advance| Item::Custom { title: "Hi".into(), text: "Hi".into(), theme_id: None, advance };
+        let stored = |item| serde_json::to_string(&ServiceItem::new(item)).unwrap();
+        assert_eq!(stored(custom(None)), r#"{"kind":"custom","title":"Hi","text":"Hi","theme_id":null}"#);
+        assert_eq!(serde_json::from_str::<ServiceItem>(&stored(custom(Some(8)))).unwrap().item, custom(Some(8)));
         let plain = Item::Media { ids: vec![3, 1], name: "Welcome".into(), fill: false, advance: None, repeat: false };
         let json = serde_json::to_value(ServiceItem::new(plain.clone())).unwrap();
         assert_eq!(json, serde_json::json!({"kind": "media", "ids": [3, 1], "name": "Welcome"}));

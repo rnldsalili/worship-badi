@@ -431,7 +431,7 @@ fn file_library(dir: &Path) -> FileLibrary {
     items.extend(songs.iter().step_by(600).map(|s| Item::song(s.id, s.title.clone())));
     items.push(passage(43, 3, Some(16), Some(21), "John 3:16–21"));
     items.push(passage(19, 23, None, None, "Psalms 23"));
-    items.push(Item::Custom { title: "Welcome".into(), text: "Welcome\n\nNotices".into(), theme_id: None });
+    items.push(Item::Custom { title: "Welcome".into(), text: "Welcome\n\nNotices".into(), theme_id: None, advance: None });
     items.push(Item::Media { ids: vec![media], name: "Sunrise".into(), fill: false, advance: None, repeat: false });
     db.save_service_items(service, &items.into_iter().map(ServiceItem::new).collect::<Vec<_>>()).unwrap();
     FileLibrary { db, path, service }
@@ -835,7 +835,7 @@ fn perf_package_video() {
     std::fs::write(&video, vec![7u8; 200 << 20]).unwrap();
     let theme = db.save_theme(&Theme { name: "Loop".into(), background: Background::Video(video), ..Theme::default() }).unwrap();
     let service = db.create_service("Sunday").unwrap();
-    let item = Item::Custom { title: "Welcome".into(), text: "Welcome".into(), theme_id: Some(theme) };
+    let item = Item::Custom { title: "Welcome".into(), text: "Welcome".into(), theme_id: Some(theme), advance: None };
     db.save_service_items(service, &[ServiceItem::new(item)]).unwrap();
     let file = dir.0.join("Sunday.wbservice");
     pack(&db, service).unwrap().write(&file).unwrap();

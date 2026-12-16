@@ -233,7 +233,7 @@ mod tests {
     }
 
     fn custom(text: &str, theme_id: Option<i64>) -> Item {
-        Item::Custom { title: String::new(), text: text.into(), theme_id }
+        Item::Custom { title: String::new(), text: text.into(), theme_id, advance: None }
     }
 
     fn found(entries: &[Entry], now: Option<u32>) -> Vec<(usize, bool, String)> {

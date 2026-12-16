@@ -59,7 +59,7 @@ One feature's detail across parsing, storage and UI; topics keep only its cross-
 | Print (⌘P), PDF, run sheet, lyric sheets, hand-outs, page setup, Preview, Core Text, CGPDFContext, cosmic-text, krilla, print fonts | [print.md](../features/print.md) | [ui.md](ui.md), [data.md](data.md) |
 | Service packages (`.wbservice`), export/import, inbox folder, starter pack (`assets/starter/`), `inbox_dir` | [packages.md](../features/packages.md) | [services.md](../features/services.md), [data.md](data.md) |
 | Sermon Listener, ⌘⇧L, Listen tab, speech recognition, spoken references, microphone permission, `listener_locale`, live captions on the output, ⌘⇧C, `captions` setting | [listener.md](../features/listener.md) | [ui.md](ui.md), [bible.md](../features/bible.md) |
-| Media bin, Media tab, images/videos/audio/PDFs as slides, `media` table, media service items, letterbox/fill, slide show auto-advance, background audio, video sound, PDF pages | [media.md](../features/media.md) | [rendering.md](rendering.md), [services.md](../features/services.md) |
+| Media bin, Media tab, media items, letterbox/fill, slide shows, background audio, backing tracks, volume, PDF pages | [media.md](../features/media.md); [drawing pictures](../features/media-pictures.md) | [rendering.md](rendering.md), [services.md](../features/services.md) |
 
 ## Source map
 

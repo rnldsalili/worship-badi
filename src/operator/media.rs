@@ -15,7 +15,7 @@ use std::time::Duration;
 pub(super) const TAB: usize = 4;
 
 /// Seconds between slides the options menu offers for a slide show.
-const ADVANCE: [u32; 6] = [5, 8, 10, 15, 20, 30];
+pub(super) const ADVANCE: [u32; 6] = [5, 8, 10, 15, 20, 30];
 
 /// A media time left (`Operator::media_clocks`): its sentence (an English key with `%{time}`), the seconds left and
 /// whether they run down now.
@@ -71,7 +71,7 @@ struct Audio {
     _sliders: [Subscription; 2],
 }
 
-/// A media item's slides advancing by themselves, round and round, until the operator shows
+/// A media item's or custom slide's slides advancing by themselves, round and round, until the operator shows
 /// something else. Keeps its own slides, so loading another item doesn't stop it.
 struct Slideshow {
     slides: Vec<Live>,
@@ -79,8 +79,6 @@ struct Slideshow {
     every: Duration,
     /// When the next slide goes up.
     due: Instant,
-    /// The item it plays: the slide list follows it while that item is loaded.
-    item: Item,
     _tick: Task<()>,
 }
 
@@ -112,6 +110,22 @@ impl Bin {
 /// slide, back to the first after the last.
 fn advance(at: usize, len: usize, due: Instant, now: Instant, every: Duration) -> Option<(usize, Instant)> {
     (len > 0 && now >= due).then(|| ((at + 1) % len, now + every))
+}
+
+/// The seconds between `item`'s slides when it advances by itself. Never 0, whatever a package says.
+pub(super) fn advances(item: &Item) -> Option<u32> {
+    match item {
+        Item::Media { advance, .. } | Item::Custom { advance, .. } => advance.map(|secs| secs.max(1)),
+        _ => None,
+    }
+}
+
+/// A choice of `ADVANCE`, or by hand.
+pub(super) fn advance_label(advance: Option<u32>) -> SharedString {
+    match advance {
+        Some(s) => t!("Every %{seconds} seconds, looping", seconds = s).into(),
+        None => t!("Advance by hand").into(),
+    }
 }
 
 /// Whether a song going on screen starts its backing track. `paused`: the state of that very file if it is on (None:
@@ -158,6 +172,11 @@ pub(super) fn keep_take(new: &Option<Arc<Shown>>, old: &Option<Arc<Shown>>) -> O
 
 fn same_source(a: &Option<Arc<Shown>>, b: &Option<Arc<Shown>>) -> bool {
     a.as_ref().map(|m| &m.source) == b.as_ref().map(|m| &m.source)
+}
+
+/// Whether `live` still shows what the slide show put up: the words, or the file.
+fn same_slide(live: &Live, slide: &Live) -> bool {
+    live.text == slide.text && same_source(&live.media, &slide.media)
 }
 
 /// What the media list says under a file's name.
@@ -327,17 +346,43 @@ impl Operator {
 
     // ---- slide show ----------------------------------------------------------------------
 
-    /// Starts the loaded media item's slide show at slide `ix`, on screen as `live`, when it
-    /// advances by itself; stops any other.
+    /// Starts the loaded item's slide show at slide `ix`, on screen as `live`, when it advances by itself; stops any
+    /// other.
     fn restart_slideshow(&mut self, ix: usize, live: Live, cx: &mut Context<Self>) {
         self.bin.slideshow = None;
-        let Some(item @ Item::Media { advance: Some(secs), .. }) = self.custom.clone() else { return };
+        let Some(secs) = self.custom.as_ref().and_then(advances) else { return };
         let mut slides: Vec<Live> = (0..self.slides.len()).filter_map(|i| self.slide_live(i)).collect();
+        if let Some(slide) = slides.get_mut(ix) {
+            *slide = live;
+            self.run_slideshow(slides, ix, secs, cx);
+        }
+    }
+
+    /// The custom slides on screen changed, or their look or how they advance: their slide show goes on with them as
+    /// they are now, or stops. With `start` it starts if it isn't running.
+    pub(super) fn refresh_slideshow(&mut self, start: bool, cx: &mut Context<Self>) {
+        let Some((item @ Item::Custom { .. }, at)) = self.custom_on_screen() else { return };
+        if self.bin.slideshow.is_none() && !start {
+            return;
+        }
+        let built = service::built(item, self.prefs.read(cx));
+        let slides: Vec<Live> = (0..built.slides.len()).filter_map(|ix| built.live(ix)).collect();
+        match (advances(item), &mut self.bin.slideshow) {
+            (Some(secs), Some(show)) if slides.len() > 1 && show.every == Duration::from_secs(secs.into()) => {
+                (show.slides, show.at) = (slides, at);
+            }
+            (Some(secs), _) => self.run_slideshow(slides, at, secs, cx),
+            (None, _) => self.bin.slideshow = None,
+        }
+    }
+
+    /// Runs `slides` from `ix`, on screen now, every `secs` seconds; one slide alone stays as it is.
+    fn run_slideshow(&mut self, slides: Vec<Live>, ix: usize, secs: u32, cx: &mut Context<Self>) {
+        self.bin.slideshow = None;
         if slides.len() < 2 || ix >= slides.len() {
             return;
         }
-        slides[ix] = live;
-        let every = Duration::from_secs(secs.max(1).into());
+        let every = Duration::from_secs(secs.into());
         let tick = cx.spawn(async move |this, cx| {
             loop {
                 // Wakes at least once a second for the time left, else when the next slide is due.
@@ -353,18 +398,13 @@ impl Operator {
             }
         });
         let due = Instant::now() + every;
-        self.bin.slideshow = Some(Slideshow { slides, at: ix, every, due, item, _tick: tick });
-    }
-
-    /// The slide the loaded media item's slide show is on, while it plays.
-    pub(super) fn slideshow_at(&self) -> Option<usize> {
-        self.bin.slideshow.as_ref().filter(|show| self.custom.as_ref() == Some(&show.item)).map(|show| show.at)
+        self.bin.slideshow = Some(Slideshow { slides, at: ix, every, due, _tick: tick });
     }
 
     fn tick_slideshow(&mut self, cx: &mut Context<Self>) {
         let Some(show) = &mut self.bin.slideshow else { return };
         // Another slide, Esc, the logo…: the operator moved on, so it stops.
-        if self.cleared || self.over.is_some() || !same_source(&self.live.read(cx).media, &show.slides[show.at].media) {
+        if self.cleared || self.over.is_some() || !same_slide(self.live.read(cx), &show.slides[show.at]) {
             self.bin.slideshow = None;
             return cx.notify();
         }
@@ -374,18 +414,13 @@ impl Operator {
             live.media = live.media.map(own_take);
             start_video(&live, cx);
             show.slides[at] = live.clone();
-            let following = self.custom.as_ref() == Some(&show.item);
             self.live.update(cx, |l, cx| {
                 *l = Live { black: l.black, layers: l.layers.clone(), ..live };
                 cx.notify();
             });
             // Also while another item is loaded.
             self.note_shown(at, cx);
-            if following {
-                self.live_ix = Some(at);
-                self.places.shown_another();
-                self.scroll_target = Some(at);
-            }
+            self.slide_moved(at);
         }
         cx.notify();
     }
@@ -726,10 +761,9 @@ impl Operator {
                     let menu = choose(menu, t!("Letterbox").into(), !fill, with(false, advance, repeat));
                     let mut menu = choose(menu, t!("Fill the screen").into(), fill, with(true, advance, repeat));
                     if pictures {
-                        menu = choose(menu.separator(), t!("Advance by hand").into(), advance.is_none(), with(fill, None, repeat));
+                        menu = choose(menu.separator(), advance_label(None), advance.is_none(), with(fill, None, repeat));
                         for s in ADVANCE {
-                            let label = t!("Every %{seconds} seconds, looping", seconds = s).into();
-                            menu = choose(menu, label, advance == Some(s), with(fill, Some(s), repeat));
+                            menu = choose(menu, advance_label(Some(s)), advance == Some(s), with(fill, Some(s), repeat));
                         }
                     }
                     if plays {
@@ -1154,7 +1188,7 @@ fn copy_in(dir: &std::path::Path, src: &std::path::Path) -> anyhow::Result<Media
 
 #[cfg(test)]
 mod tests {
-    use super::{starts_track, Duration, Instant, advance, item_of, keep_take};
+    use super::{advances, same_slide, starts_track, Duration, Instant, advance, item_of, keep_take};
     use crate::db::{Item, Media, MediaKind};
     use crate::media::{Shown, Source};
     use std::sync::Arc;
@@ -1185,6 +1219,18 @@ mod tests {
         // Another file starts as new.
         assert_eq!(keep_take(&video("/m/b.mp4", 0, false), &video("/m/a.mp4", 7, false)).unwrap().take, 0);
         assert_eq!(keep_take(&None, &video("/m/a.mp4", 7, false)), None);
+    }
+
+    #[test]
+    fn a_slide_show_knows_its_slide_and_its_pace() {
+        let custom = |advance| Item::Custom { title: "".into(), text: "".into(), theme_id: None, advance };
+        assert_eq!((advances(&custom(None)), advances(&custom(Some(8)))), (None, Some(8)));
+        // Out of a package: never a loop without a pause.
+        assert_eq!(advances(&custom(Some(0))), Some(1));
+        assert_eq!(advances(&Item::song(1, "".into())), None);
+        // Two custom slides show no file: their words tell them apart.
+        let words = |text: &str| crate::output::Live { text: text.to_string().into(), ..Default::default() };
+        assert!(same_slide(&words("One"), &crate::output::Live { black: true, ..words("One") }) && !same_slide(&words("One"), &words("Two")));
     }
 
     #[test]

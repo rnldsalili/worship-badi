@@ -1112,6 +1112,13 @@ _version: 2
   pt-BR: "Preencher a tela"
   ko: "화면 채우기"
   id: "Penuhi layar"
+"Several slides":
+  en: "Several slides"
+  fil: "Maraming slide"
+  es: "Varias diapositivas"
+  pt-BR: "Vários slides"
+  ko: "슬라이드가 여러 장일 때"
+  id: "Beberapa slide"
 "Advance by hand":
   en: "Advance by hand"
   fil: "Manwal na paglipat"

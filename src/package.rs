@@ -580,7 +580,7 @@ fn import_into(db: &Db, package: &Package, prepared: &Prepared, name: &str) -> R
                         None => {
                             let text: Vec<String> = p.verses.iter().map(|(n, text)| format!("{n} {text}")).collect();
                             let title = format!("{label} ({})", p.translation);
-                            let item = Item::Custom { title, text: text.join("\n\n"), theme_id: bible_theme };
+                            let item = Item::Custom { title, text: text.join("\n\n"), theme_id: bible_theme, advance: None };
                             value = serde_json::to_value(ServiceItem { item, ..known.clone() })?;
                             summary.converted += 1;
                             if !summary.missing_translations.contains(&p.translation) {
@@ -881,7 +881,7 @@ mod tests {
             // Its second translation isn't installed where it goes: it arrives without one.
             second(passage(kjv, Some(16), Some(17), "John 3:16–17"), niv),
             ServiceItem { note: "Read slowly".into(), ..passage(niv, Some(16), None, "John 3:16") },
-            ServiceItem::new(Item::Custom { title: "Welcome".into(), text: "Hello".into(), theme_id: Some(plain) }),
+            ServiceItem::new(Item::Custom { title: "Welcome".into(), text: "Hello".into(), theme_id: Some(plain), advance: None }),
             ServiceItem::new(Item::Countdown { label: "Starting".into(), minutes: 5, until: None, theme_id: Some(default) }),
             ServiceItem::new(Item::Unknown(unknown.into())),
         ];
@@ -944,6 +944,7 @@ mod tests {
             title: "John 3:16 (NIV)".into(),
             text: "16 For God so loved (NIV)".into(),
             theme_id: Some(b_default),
+            advance: None,
         };
         assert_eq!((&got[4].item, got[4].note.as_str()), (&converted, "Read slowly"));
         let Item::Custom { theme_id, .. } = got[5].item else { panic!("not a custom slide") };
@@ -1136,7 +1137,7 @@ mod tests {
         std::fs::write(&video, b"a new loop").unwrap();
         let looped = theme(&a, "Loop", 0xffffff, Background::Video(video));
         let service = a.create_service("Sunday").unwrap();
-        let welcome = Item::Custom { title: "".into(), text: "Welcome".into(), theme_id: Some(looped) };
+        let welcome = Item::Custom { title: "".into(), text: "Welcome".into(), theme_id: Some(looped), advance: None };
         a.save_service_items(service, &[ServiceItem::new(welcome)]).unwrap();
         let package = round_trip(&a, service);
         let prepared = prepare(&package, Here::of(&b).unwrap()).unwrap();
@@ -1154,7 +1155,7 @@ mod tests {
         // As a picture: the import probes a video, and GStreamer (Linux) refuses these bytes as one.
         let clip = a.add_media(&Media { id: 0, name: "Loop".into(), path: video, kind: MediaKind::Image, duration_ms: 0, pages: 0, clip: Clip::default() });
         let service = a.create_service("Sunday").unwrap();
-        let welcome = Item::Custom { title: "".into(), text: "Welcome".into(), theme_id: Some(looped) };
+        let welcome = Item::Custom { title: "".into(), text: "Welcome".into(), theme_id: Some(looped), advance: None };
         let show = Item::Media { ids: vec![clip.unwrap()], name: "Loop".into(), fill: true, advance: None, repeat: true };
         a.save_service_items(service, &[ServiceItem::new(welcome), ServiceItem::new(show)]).unwrap();
         let weeks: Vec<Package> = (0..3).map(|_| round_trip(&a, service)).collect();
@@ -1195,7 +1196,7 @@ mod tests {
         };
         let ids = vec![add("zebra.txt"), add("sub/dawn.jpg"), add("gone.png")];
         let service = a.create_service("Sunday").unwrap();
-        let custom = Item::Custom { title: "".into(), text: "Hi".into(), theme_id: Some(blue) };
+        let custom = Item::Custom { title: "".into(), text: "Hi".into(), theme_id: Some(blue), advance: None };
         let show = Item::Media { ids, name: "Show".into(), fill: false, advance: None, repeat: false };
         a.save_service_items(service, &[ServiceItem::new(custom), ServiceItem::new(show)]).unwrap();
         // A file gone by the time the package is written is left out.
@@ -1227,7 +1228,7 @@ mod tests {
         let a = Db::open_in_memory().unwrap();
         let red = theme(&a, "Stage", 0xff0000, Background::Color(0));
         let service = a.create_service("Evening").unwrap();
-        let custom = Item::Custom { title: "".into(), text: "Hi".into(), theme_id: Some(red) };
+        let custom = Item::Custom { title: "".into(), text: "Hi".into(), theme_id: Some(red), advance: None };
         a.save_service_items(service, &[ServiceItem::new(custom)]).unwrap();
         let package = round_trip(&a, service);
 

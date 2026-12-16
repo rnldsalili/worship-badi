@@ -303,7 +303,7 @@ service is coming up, that one opens instead, and a notice says so.
 
 | Item | What it is |
 | --- | --- |
-| Custom slide | A name (shown only in the service list), text where a blank line starts a slide, and a theme. Leave the text empty to show only the theme's image or video. |
+| Custom slide | A name (shown only in the service list), text where a blank line starts a slide, and a theme. Leave the text empty to show only the theme's image or video. *Several slides* can move on by themselves every 5 to 30 seconds, for notices before the service: they start when you show one and loop until you show something else. |
 | Countdown | A caption, and either *For* a number of minutes or *Until* a time of day. It starts when you show it and stops at 0:00. A time that has already passed shows 0:00. |
 | Header | A divider such as "Worship" or "Word". It is never loaded, numbered or stepped onto. Double-click renames it. |
 

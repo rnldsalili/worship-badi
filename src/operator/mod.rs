@@ -664,6 +664,7 @@ impl Operator {
                 cx.notify();
             }),
         }
+        self.refresh_slideshow(false, cx);
         self.refresh_overlay(cx);
         self.refresh_captions(cx);
         cx.notify();

@@ -980,8 +980,8 @@ class Run:
 VERSE = ['Amazing grace how sweet the sound\nThat saved a wretch like me',
          'Twas grace that taught my heart to fear\nAnd grace my fears relieved',
          'Through many dangers toils and snares\nI have already come']
-# From the slide editor's title to its text: the theme and the note are between.
-TO_SLIDE_TEXT = ['key/tab'] * 3
+# From the slide editor's title to its text: the theme, how it advances and the note are between.
+TO_SLIDE_TEXT = ['key/tab'] * 4
 # Tab presses from the song editor's title to its lyrics box.
 LYRICS_TABS = 4
 DOXOLOGY = 'Praise God from whom all blessings flow\nPraise Him all creatures here below'
@@ -1491,7 +1491,7 @@ def s_edit_live_slide(t: Run) -> None:
     """Saving an edit to the custom slide on screen does the same; cleared words stay cleared."""
     t.start('service')
     t.do('item/3', 'next', 'next', live_ix=1, text='Please stand')
-    # The title has the focus: Tab goes to the theme, the note and the text.
+    # The title has the focus: Tab goes on to the text.
     t.do('edit/3', *TO_SLIDE_TEXT, 'type/Hello', 'key/enter', 'key/enter', editor='item', text='Please stand')
     t.do('key/secondary-s', editor=None, item=3, slides=3, live_ix=2, text='Please stand')
     t.do('first', 'edit/3', *TO_SLIDE_TEXT, 'type/Oh ', 'key/secondary-s', live_ix=0, text='Oh Hello')
@@ -1702,6 +1702,49 @@ def s_song_track(t: Run) -> None:
     t.do('item/2', 'next', live_item=2, audio='One', audio_playing=True)
     t.do('item/3', live_item=2, audio='One')
     t.do('next', live_item=3, wait={'audio': 'Two', 'audio_playing': True})
+
+
+def s_slide_loop(t: Run) -> None:
+    """A custom slide that advances by itself loops its slides once shown, also behind another loaded item. Going back
+    lands on the slide that is up, corrected words go round, and whatever is shown instead stops it."""
+    t.start('songs,window')
+    song = {'id': 1, 'title': 'Amazing Grace', 'lyrics': SONGS['Amazing Grace']}
+    items = [{**custom('Notices', 'One\n\nTwo'), 'advance': 1}, {'kind': 'song', 'song_id': 1, 'title': 'Amazing Grace'},
+             custom('By hand', 'Here\n\nThere')]
+    import_service(t, 'Loop', items, songs=[song])
+    t.do('output', 'item/1', wait={'outputs_open': 1})
+    time.sleep(1.2)
+    t.expect(live_ix=None, text='')
+    t.do('next', live_ix=0, text='One')
+    t.app.wait({'live_ix': 1, 'text': 'Two'})
+    t.app.wait({'live_ix': 0, 'text': 'One'})
+    # Another item is loaded, not shown: it goes on, and Previous goes back to the slide that is up.
+    t.do('item/2', item=2, live_ix=None, live_item=1)
+    t.app.wait({'text': 'Two', 'live_ix': None})
+    t.app.wait({'text': 'One'})
+    state = t.do('previous', item=1, live_item=1)
+    t.check(['One', 'Two'][state['live_ix']] == state['text'], f'slide {state["live_ix"]} is marked live, {state["text"]!r} is up')
+    # Corrected words replace the old ones for good.
+    t.do('edit/1', *TO_SLIDE_TEXT, 'type/Now ', 'key/secondary-s', editor=None, item=1)
+    for text in ('Now One', 'Two', 'Now One', 'Two'):
+        t.app.wait({'text': text})
+    # Also while it loops behind another item.
+    t.do('item/2', 'edit/1', *TO_SLIDE_TEXT, 'type/And ', 'key/secondary-s', editor=None, item=2, live_ix=None)
+    for text in ('And Now One', 'Two', 'And Now One'):
+        t.app.wait({'text': text})
+    t.do('next', live_item=2, text=VERSE[0])
+    time.sleep(1.5)
+    t.expect(live_item=2, live_ix=0, text=VERSE[0])
+    # Clear stops it too, until the slide is shown again. An item without the choice stays where it is.
+    t.do('item/1', 'next', live_item=1)
+    live_ix = t.do('clear', cleared=True)['live_ix']
+    time.sleep(1.5)
+    t.expect(live_ix=live_ix, text='')
+    t.do('clear', cleared=False, live_ix=live_ix)
+    t.app.wait({'live_ix': 1 - live_ix})
+    t.do('item/3', 'next', live_item=3, text='Here')
+    time.sleep(1.5)
+    t.expect(text='Here')
 
 
 def s_output_window(t: Run) -> None:
@@ -2543,7 +2586,7 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_look_themes, s_look_lines, s_small_text, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_overshoot, s_edit_live_song, s_edit_live_slide, s_next_keeps_draft, s_reopen_place, s_deleted_song, s_restored_song, s_choices_wait, s_song_themes, s_media_image, s_media_volume, s_song_track,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_look_themes, s_look_lines, s_small_text, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_overshoot, s_edit_live_song, s_edit_live_slide, s_next_keeps_draft, s_reopen_place, s_deleted_song, s_restored_song, s_choices_wait, s_song_themes, s_media_image, s_media_volume, s_song_track, s_slide_loop,
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_find_focus, s_search_boxes, s_clicker, s_draft_kept, s_quit_asks, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,

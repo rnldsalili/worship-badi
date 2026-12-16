@@ -176,7 +176,7 @@ impl Operator {
         // A countdown taken out of the service since runs on only on the output.
         self.countdown_end = self.live.read(cx).countdown.filter(|_| loaded_item == Some(service::REMOVED));
         self.slides = slides;
-        self.live_ix = Some(self.slideshow_at().unwrap_or(ix));
+        self.live_ix = Some(ix);
         self.build_slides(cx);
         self.scroll_target = self.live_ix;
         cx.notify();
@@ -320,6 +320,25 @@ impl Operator {
     /// or from the start again once it was through.
     pub(super) fn reopens_at(&self, id: i64, first: usize, last: usize) -> usize {
         self.places.shown.get(&id).copied().filter(|ix| (first..last).contains(ix)).unwrap_or(first)
+    }
+
+    /// The service or media item whose slide went up last, loaded or on air behind the loaded one, and that slide.
+    pub(super) fn custom_on_screen(&self) -> Option<(&Item, usize)> {
+        match self.live_ix {
+            Some(ix) => Some((self.custom.as_ref()?, ix)),
+            None => self.places.on_air.as_ref().and_then(|a| Some((a.item.custom.as_ref()?, a.ix))),
+        }
+    }
+
+    /// The slide show put slide `ix` of the item on screen up. Clamped: edited under the lock, the item can have fewer
+    /// slides by now than the show.
+    pub(super) fn slide_moved(&mut self, ix: usize) {
+        if let Some(live_ix) = &mut self.live_ix {
+            *live_ix = ix.min(self.slides.len().saturating_sub(1));
+            self.scroll_target = self.live_ix;
+        } else if let Some(on_air) = &mut self.places.on_air {
+            on_air.ix = ix.min(on_air.slides.len().saturating_sub(1));
+        }
     }
 
     /// Whether a slide went up and nothing was unloaded since: of the loaded item, or of the one on air behind it.
