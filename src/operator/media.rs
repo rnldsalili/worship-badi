@@ -3,7 +3,7 @@
 //! the background with its controls in the preview pane; an item may advance by itself, looping.
 use super::*;
 use crate::db::{Clip, Media};
-use crate::media::{MediaKind, Shown, Source, clock, new_take};
+use crate::media::{MediaKind, Shown, Source, clock, new_take, parse_clock};
 use crate::video::Player;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
@@ -188,6 +188,25 @@ fn same_slide(live: &Live, slide: &Live) -> bool {
     live.text == slide.text && same_source(&live.media, &slide.media)
 }
 
+/// A video's start and end as typed, in ms; one left empty is 0, the file's own. `length_ms`: the file's, 0 if unknown.
+/// Err: why they can't be, an English key with `%{length}`.
+fn typed_times(start: &str, end: &str, length_ms: u64) -> Result<(u64, u64), &'static str> {
+    let typed = |text: &str| if text.trim().is_empty() { Some(None) } else { parse_clock(text).map(Some) };
+    let (Some(start), Some(end)) = (typed(start), typed(end)) else {
+        return Err(tk!("Type a time like 0:12 or 1:05, or leave the field empty."));
+    };
+    let start = start.unwrap_or(0);
+    if end.is_some_and(|end| end <= start) {
+        return Err(tk!("The end must be after the start."));
+    }
+    // Rounded as the list shows it, so the length read there is an end that can be typed: the file's own.
+    let length = if length_ms == 0 { u64::MAX } else { (length_ms as f64 / 1000.).round() as u64 };
+    if start >= length || end.is_some_and(|end| end > length) {
+        return Err(tk!("The video is only %{length} long."));
+    }
+    Ok((start * 1000, end.filter(|end| *end < length).unwrap_or(0) * 1000))
+}
+
 /// What the media list says under a file's name.
 fn detail(m: &Media) -> String {
     let length = |what: &str| match m.duration_ms {
@@ -196,7 +215,16 @@ fn detail(m: &Media) -> String {
     };
     match m.kind {
         MediaKind::Image => t!("Image").into(),
-        MediaKind::Video => length(&t!("Video")),
+        MediaKind::Video => {
+            let whole = m.duration_ms as f64 / 1000.;
+            match m.clip.span(whole) {
+                (from, to) if (from, to) != (0., whole) => {
+                    let part = t!("%{from}–%{to} of %{length}", from = clock(from), to = clock(to), length = clock(whole));
+                    format!("{} · {part}", t!("Video"))
+                }
+                _ => length(&t!("Video")),
+            }
+        }
         MediaKind::Audio => length(&t!("Audio")),
         MediaKind::Pdf if m.pages == 1 => t!("PDF · 1 page").into(),
         MediaKind::Pdf => t!("PDF · %{count} pages", count = m.pages).into(),
@@ -694,13 +722,94 @@ impl Operator {
                     && ids.as_slice() == [id]
                 {
                     *title = name;
-                    let prefs = this.prefs.read(cx).clone();
-                    if let Some(item) = this.custom.clone() {
-                        this.build_media(&item, &prefs);
-                    }
+                    this.rebuild_media(cx);
                 }
             }
         }, window, cx);
+    }
+
+    /// The loaded media item again, after a change to one of its files in the bin.
+    fn rebuild_media(&mut self, cx: &mut Context<Self>) {
+        if let Some(item @ Item::Media { .. }) = self.custom.clone() {
+            let prefs = self.prefs.read(cx).clone();
+            self.build_media(&item, &prefs);
+        }
+    }
+
+    /// Start and end… in a video's menu. Times that can't be leave it open, saying why.
+    fn edit_times(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(m) = self.media_file(id).filter(|m| m.kind == MediaKind::Video) else { return };
+        let (clip, length) = (m.clip, m.duration_ms);
+        let mut field = |ms: u64, empty: &'static str| {
+            let set = if ms > 0 { clock(ms as f64 / 1000.) } else { String::new() };
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!(empty)).default_value(set))
+        };
+        let start = field(clip.start_ms, tk!("The beginning"));
+        let end = field(clip.end_ms, tk!("The end"));
+        start.update(cx, |s, cx| {
+            s.focus(window, cx);
+            s.select_all(window, cx);
+        });
+        let refused = cx.new(|_| None::<SharedString>);
+        let this = cx.entity().downgrade();
+        window.open_dialog(cx, move |dialog, _, cx| {
+            let save = {
+                let (this, start, end, refused) = (this.clone(), start.clone(), end.clone(), refused.clone());
+                move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                    match typed_times(&start.read(cx).value(), &end.read(cx).value(), length) {
+                        Ok(times) => {
+                            _ = this.update(cx, |this, cx| this.set_times(id, times, window, cx));
+                            window.close_dialog(cx);
+                        }
+                        Err(why) => {
+                            let why = t!(why, length = clock(length as f64 / 1000.));
+                            refused.update(cx, |r, _| *r = Some(why.into()));
+                            window.refresh();
+                        }
+                    }
+                }
+            };
+            let enter = save.clone();
+            let enter = move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
+                enter(event, window, cx);
+                false
+            };
+            let (muted, danger) = (cx.theme().muted_foreground, cx.theme().danger);
+            let time = |label: &'static str, input: &Entity<InputState>| {
+                v_flex().flex_1().gap_1().child(div().text_sm().child(t!(label))).child(Input::new(input))
+            };
+            let times = h_flex().gap_3().child(time(tk!("Starts at"), &start)).child(time(tk!("Ends at"), &end));
+            let why = refused.read(cx).clone().map(|why| div().text_sm().text_color(danger).child(why));
+            let note = t!(
+                "Only this part of the video plays. Type times like 0:12 or 1:05. If the video is on the screen now, the change counts from the next time you show it."
+            );
+            let note = div().text_sm().text_color(muted).child(note);
+            let body = v_flex().gap_3().child(times).children(why).child(note);
+            dialog.title(t!("Start and end")).w(px(380.)).on_ok(enter).child(body).footer(
+                h_flex()
+                    .gap_2()
+                    .justify_end()
+                    .child(Button::new("cancel").label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
+                    .child(Button::new("ok").primary().label(t!("Save")).on_click(save)),
+            )
+        });
+    }
+
+    /// The part of video `id` that plays, from its next showing on: the one on screen stays as it is.
+    fn set_times(&mut self, id: i64, (start_ms, end_ms): (u64, u64), window: &mut Window, cx: &mut Context<Self>) {
+        let Some(volume) = self.media_file(id).map(|m| m.clip.volume) else { return };
+        let set = self.db.set_media_clip(id, Clip { volume, start_ms, end_ms });
+        self.report(set, window, cx);
+        self.reload_media(window, cx);
+        // Loaded, it says so under its title, and a showing cued at the old start is opened again at the new one.
+        self.rebuild_media(cx);
+    }
+
+    /// `video_times/<name>` from the QA channel: Start and end… for the video of that name.
+    pub fn qa_video_times(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.bin.files.iter().find(|m| m.name == name).map(|m| m.id) {
+            self.edit_times(id, window, cx);
+        }
     }
 
     fn confirm_delete_media(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
@@ -877,6 +986,8 @@ impl Operator {
     pub(super) fn qa_media(&self, state: &mut crate::qa::State, cx: &App) {
         let live = self.live.read(cx);
         state.video_volume = live.media.as_ref().and_then(|m| m.sound()).map(|(path, _)| self.clip_of(path).volume);
+        state.media_details = self.bin.files.iter().map(detail).collect();
+        state.media_times = self.media_times(cx).join(" · ");
         if let Some(audio) = &self.bin.audio {
             state.audio = Some(audio.name.to_string());
             state.audio_playing = !audio.player.paused() && !audio.player.ended();
@@ -1068,12 +1179,13 @@ impl Operator {
         // Thumbnails read the cx mutably (they are made on demand), so before the theme is borrowed.
         let thumb = media_thumb(m, window, cx);
         let theme = cx.theme();
-        let id = m.id;
+        let (id, kind) = (m.id, m.kind);
         let is_picked = self.bin.picked.contains(&id);
         let single = item_of(&[m]);
         let (entity, picked_item) = (cx.entity().downgrade(), picked_item.cloned());
         let menu = move |menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
-            let (e1, e2, e3, e4, e5) = (entity.clone(), entity.clone(), entity.clone(), entity.clone(), entity.clone());
+            let (e1, e2, e3, e4, e5, e6) =
+                (entity.clone(), entity.clone(), entity.clone(), entity.clone(), entity.clone(), entity.clone());
             let (load, add) = (single.clone(), single.clone());
             let menu = menu
                 .item(PopupMenuItem::new(t!("Load")).on_click(move |_, window, cx| {
@@ -1090,8 +1202,14 @@ impl Operator {
                 )),
                 None => menu,
             };
-            menu.separator()
-                .item(PopupMenuItem::new(t!("Rename…")).on_click(move |_, window, cx| {
+            let menu = menu.separator();
+            let menu = match kind {
+                MediaKind::Video => menu.item(PopupMenuItem::new(t!("Start and end…")).on_click(move |_, window, cx| {
+                    _ = e6.update(cx, |this, cx| this.edit_times(id, window, cx));
+                })),
+                _ => menu,
+            };
+            menu.item(PopupMenuItem::new(t!("Rename…")).on_click(move |_, window, cx| {
                     _ = e5.update(cx, |this, cx| this.rename_media(id, window, cx));
                 }))
                 .item(PopupMenuItem::new(t!("Delete…")).on_click(move |_, window, cx| {
@@ -1233,7 +1351,7 @@ fn copy_in(dir: &std::path::Path, src: &std::path::Path) -> anyhow::Result<Media
 
 #[cfg(test)]
 mod tests {
-    use super::{advances, same_slide, starts_track, Duration, Instant, advance, item_of, keep_take};
+    use super::{advances, detail, same_slide, starts_track, typed_times, Duration, Instant, advance, item_of, keep_take};
     use crate::db::{Item, Media, MediaKind};
     use crate::media::{Shown, Source};
     use std::sync::Arc;
@@ -1286,6 +1404,39 @@ mod tests {
         assert!(!starts_track(Some(false), false) && !starts_track(Some(false), true));
         // The operator paused it: the same song loaded again leaves it, another song starts it from the top.
         assert!(!starts_track(Some(true), true) && starts_track(Some(true), false));
+    }
+
+    #[test]
+    fn a_videos_times_are_typed_within_its_length() {
+        assert_eq!(typed_times("", "", 200_000), Ok((0, 0)));
+        assert_eq!(typed_times("0:12", " 1:05 ", 200_000), Ok((12_000, 65_000)));
+        assert_eq!(typed_times("0:12", "", 200_000), Ok((12_000, 0)));
+        assert_eq!(typed_times("0:00", "1:05", 200_000), Ok((0, 65_000)));
+        // The whole length, as the list rounds it, is the file's own end; a longer time isn't in the file.
+        assert_eq!(typed_times("0:12", "3:20", 199_600), Ok((12_000, 0)));
+        assert_eq!(typed_times("", "3:21", 200_000), Err("The video is only %{length} long."));
+        assert_eq!(typed_times("3:20", "", 200_000), Err("The video is only %{length} long."));
+        assert_eq!(typed_times("1:05", "0:12", 200_000), Err("The end must be after the start."));
+        assert_eq!(typed_times("0:12", "0:12", 200_000), Err("The end must be after the start."));
+        assert_eq!(typed_times("", "0:00", 200_000), Err("The end must be after the start."));
+        for (start, end) in [("soon", ""), ("", "1:5"), ("0:12", "end")] {
+            assert_eq!(typed_times(start, end, 200_000), Err("Type a time like 0:12 or 1:05, or leave the field empty."));
+        }
+        // A file that didn't say how long it is.
+        assert_eq!(typed_times("1:00:00", "2:00:00", 0), Ok((3_600_000, 7_200_000)));
+    }
+
+    #[test]
+    fn a_row_says_which_part_of_a_video_plays() {
+        let row = |start_ms, end_ms| {
+            let clip = crate::db::Clip { start_ms, end_ms, ..Default::default() };
+            detail(&Media { id: 1, name: "x".into(), path: "/m/x".into(), kind: MediaKind::Video, duration_ms: 200_000, pages: 0, clip })
+        };
+        assert_eq!(row(0, 0), "Video · 3:20");
+        assert_eq!(row(12_000, 65_000), "Video · 0:12–1:05 of 3:20");
+        assert_eq!(row(12_000, 0), "Video · 0:12–3:20 of 3:20");
+        // Times the file no longer has play all of it.
+        assert_eq!(row(300_000, 0), "Video · 3:20");
     }
 
     #[test]

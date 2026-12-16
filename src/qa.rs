@@ -39,6 +39,7 @@
 //! | `hear/<text>` | What the speech recognizer has heard so far, as a partial result brings it: the whole text of the running request each time, not only its new words. It goes to the Sermon Listener's detection (`heard`) without a microphone, whether listening is on or not |
 //! | `slow_search/<ms>` | From now on a song search running off the main thread lands its answer no sooner than that after it starts (0: off), so a step can act while one is still running. At most 60000 |
 //! | `delete_song/<title>` | A song row's *Delete…* for the listed song of exactly that title: opens the question, which `key/enter` answers |
+//! | `video_times/<name>` | *Start and end…* in the Media tab's row menu, for the video of exactly that name: opens the dialog, whose first field has the focus |
 //! | `restore_song/<title>` | *Restore* in Settings → Library → Recently deleted, or *Undo* on a deletion's notice, for the song of that title deleted last |
 //! | `song_themes/<theme>` | A song row's *Theme for all … listed songs* with the theme of that name (nothing after the `/`: the default song theme): opens the question, which `key/enter` answers |
 //! | `stage_menu/<layout or language>/<value>` | That choice in the Stage menu, by its settings value: `stage_menu/layout/chords`, `stage_menu/language/second` |
@@ -68,7 +69,7 @@
 //! command only starts shows later: a window opening (`outputs_open`, `stage_open`, `settings_open`),
 //! an import (`songs`), a fade's frames. Wait for the field itself.
 //!
-//! After a `key/`, `type/` or `action/` line the app draws the key window before it counts the line: keys go to
+//! After a `key/`, `type/`, `action/` or `video_times/` line the app draws the key window before it counts the line: keys go to
 //! what the frame drawn last holds, and a covered window gets no frames of its own, so without this the first
 //! key of the next line would miss the dialog this line opened.
 //!
@@ -99,6 +100,8 @@
 //! | `theme_id`, `theme_name`, `media` | The live slide's theme; the live media file's path, or null |
 //! | `text_size` | The size an output last drew a live slide's text at, % of the output's height to a tenth; null until one did. Cleared text leaves it |
 //! | `video_volume` | The live video's volume, 0 to 1, or null with no video on screen |
+//! | `media_details` | What each row of the Media tab says under its file's name, in the bin's order, whatever is searched for: `Video · 0:12–1:05 of 3:20` |
+//! | `media_times` | The line under LIVE: the live video's time left, the slide show's next slide, the audio's time left; empty with none |
 //! | `audio`, `audio_playing`, `audio_at`, `audio_volume` | The background audio's name, whether it plays now, the second it is at and its volume; null, false, 0 and null with none |
 //! | `message`, `overlay`, `hide_background`, `captions` | The audience message's text or null; corner overlay on; Clear background on; live captions on |
 //! | `heard` | The Listen tab's queue, newest first: each entry's reference as the tab shows it, with ` (quoted)` after one found by its words alone |
@@ -192,7 +195,7 @@ impl Qa {
                         let done = match std::str::from_utf8(&line).ok().map(|text| (text, parse(text, os))) {
                             Some((text, _)) if text.trim().is_empty() => true,
                             Some((_, Some(command))) => {
-                                let keys = matches!(command, Command::Keys(_) | Command::Action(_));
+                                let keys = matches!(command, Command::Keys(_) | Command::Action(_) | Command::VideoTimes(_));
                                 let done = channel.run(command, cx);
                                 if keys {
                                     channel.draw(cx);
@@ -278,6 +281,7 @@ enum Command {
     SecondBible(String),
     DeleteSong(String),
     RestoreSong(String),
+    VideoTimes(String),
     SongThemes(String),
     /// *Layout* or *Language*, and its settings value.
     StageMenu(String, String),
@@ -360,6 +364,7 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
         "second_bible" => Command::SecondBible(arg.trim().into()),
         "delete_song" => Command::DeleteSong(given(arg.trim())?),
         "restore_song" => Command::RestoreSong(given(arg.trim())?),
+        "video_times" => Command::VideoTimes(given(arg.trim())?),
         "song_themes" => Command::SongThemes(arg.trim().to_string()),
         _ => Command::Url(parse_command_url(&format!("worshipbadi://{line}"))?),
     })
@@ -463,6 +468,9 @@ impl Channel {
             }
             Command::DeleteSong(title) => {
                 cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_delete_song(&title, window, cx)))
+            }
+            Command::VideoTimes(name) => {
+                cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_video_times(&name, window, cx)))
             }
             Command::SongThemes(name) => {
                 cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_song_themes(&name, window, cx)))
@@ -614,6 +622,8 @@ pub struct State {
     pub text_size: Option<f64>,
     pub media: Option<String>,
     pub video_volume: Option<f32>,
+    pub media_details: Vec<String>,
+    pub media_times: String,
     pub audio: Option<String>,
     pub audio_playing: bool,
     pub audio_at: u64,
@@ -862,6 +872,7 @@ mod tests {
         assert_eq!(parse("second_bible/"), Some(Command::SecondBible("".into())));
         assert_eq!(parse("delete_song/A/V"), Some(Command::DeleteSong("A/V".into())));
         assert_eq!(parse("restore_song/Amazing Grace"), Some(Command::RestoreSong("Amazing Grace".into())));
+        assert_eq!(parse("video_times/Clip 1/2"), Some(Command::VideoTimes("Clip 1/2".into())));
         assert_eq!(parse("auto_backup"), Some(Command::AutoBackup));
         assert_eq!(parse("check_service"), Some(Command::CheckService));
         assert_eq!(parse("add_passages"), Some(Command::AddPassages));
@@ -871,7 +882,7 @@ mod tests {
         let span = UsageSpan { from: "2026-01-01".into(), to: "2026-12-31".into(), service_days: true };
         assert_eq!(parse(&format!("usage/2026-01-01/2026-12-31/services/{}", path.display())), Some(Command::Usage(span, path)));
         let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1", "edit/", "edit/x", "replace/x", "lines/1", "lines/1/x", "header/", "header/edit", "click/left", "click/left/1", "click/middle/1/1", "click/left/1/-1"];
-        let bad = bad.into_iter().chain(["hear/", "quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001", "service/", "delete_song/", "restore_song/ ", "usage/2026-01-01/2026-12-31/all/usage.csv", "usage/2026-01-01/all", "print/guide", "print/guide/x.pdf"]);
+        let bad = bad.into_iter().chain(["hear/", "quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001", "service/", "delete_song/", "restore_song/ ", "video_times/", "usage/2026-01-01/2026-12-31/all/usage.csv", "usage/2026-01-01/all", "print/guide", "print/guide/x.pdf"]);
         for bad in bad {
             assert_eq!(parse(bad), None, "{bad}");
         }
@@ -882,7 +893,7 @@ mod tests {
     fn no_link_reaches_a_qa_command() {
         // An absolute path of this system, the only kind `import/` takes: `/tmp/x` is not one on Windows.
         let import = format!("import/{}", std::env::temp_dir().join("x").display());
-        for line in ["quit", "click/left/1/1", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "replace/1", "lines/1/1", "header/add", "window/operator", "quiet/100", "hear/John 3:16 says", "slow_search/100", "auto_backup", "check_service", "add_passages", "service/x", "second_bible/x", "delete_song/x", "restore_song/x", "song_themes/x"] {
+        for line in ["quit", "click/left/1/1", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "replace/1", "lines/1/1", "header/add", "window/operator", "quiet/100", "hear/John 3:16 says", "slow_search/100", "auto_backup", "check_service", "add_passages", "service/x", "second_bible/x", "delete_song/x", "restore_song/x", "video_times/x", "song_themes/x"] {
             assert!(!matches!(parse(line), None | Some(Command::Url(_))), "{line}");
             assert_eq!(parse_command_url(&format!("worshipbadi://{line}")), None, "{line}");
         }
@@ -928,7 +939,7 @@ mod tests {
             "live_ix", "live_row_shown", "live_slide_tag", "live_item_tag", "live_item", "live_item_title", "note", "next_note", "service_items", "service_top", "songs", "songs_close", "dialog", "bibles", "bible", "bible_copyright", "bible_hint", "text", "second_text", "caption",
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "text_size", "media", "message",
-            "video_volume", "audio", "audio_playing", "audio_at", "audio_volume",
+            "video_volume", "media_details", "media_times", "audio", "audio_playing", "audio_at", "audio_volume",
             "overlay", "hide_background", "captions", "heard", "outputs", "outputs_open", "stage_open", "settings_open", "output_themes", "output_texts",
             "remote_url", "remote_screens", "remote_phones", "remote_readers", "sermon_timer", "service_timer", "stage_message", "check", "output_renders", "transition_frames", "transition_ms",
             "transition_max_gap_ms", "transition_gaps_ms", "first_frame_ms", "renders", "key_operator_ms", "key_render_ms",

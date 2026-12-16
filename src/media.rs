@@ -100,6 +100,19 @@ pub fn clock(secs: f64) -> String {
     }
 }
 
+/// The whole seconds of a time typed the way `clock` writes one: "0:12", "1:05", "1:02:05"; "90" too.
+pub fn parse_clock(text: &str) -> Option<u64> {
+    let parts: Vec<&str> = text.trim().split(':').collect();
+    if parts.len() > 3 {
+        return None;
+    }
+    parts.iter().enumerate().try_fold(0, |secs, (ix, part)| {
+        let n: u64 = part.parse().ok().filter(|_| part.len() <= 4 && part.bytes().all(|b| b.is_ascii_digit()))?;
+        // After a colon, two digits: "1:5" could mean 1:05 or 1:50.
+        (ix == 0 || (part.len() == 2 && n < 60)).then_some(secs * 60 + n)
+    })
+}
+
 // ---- on screen -----------------------------------------------------------------------------
 
 /// What `Live.media` shows in place of the background and text.
@@ -789,7 +802,7 @@ fn save_png(thumb: &image::RgbaImage, png: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{MediaKind, Picture, Pictures, RenderImage, clock, longest, make_thumb, needed, page_file, render_pages, scaled_picture, stepped};
+    use super::{MediaKind, Picture, Pictures, RenderImage, clock, longest, parse_clock, make_thumb, needed, page_file, render_pages, scaled_picture, stepped};
     use std::collections::HashSet;
     use std::path::PathBuf;
     use std::sync::Arc;
@@ -966,6 +979,14 @@ mod tests {
         assert_eq!(clock(65.4), "1:05");
         assert_eq!(clock(3725.), "1:02:05");
         assert_eq!(clock(-3.), "0:00");
+        for secs in [0, 12, 65, 3599, 3725, 36_000] {
+            assert_eq!(parse_clock(&clock(secs as f64)), Some(secs));
+        }
+        assert_eq!(parse_clock(" 90 "), Some(90));
+        assert_eq!(parse_clock("90:00"), Some(5400));
+        for bad in ["", ":", "x", "0:5", "0:60", "1:65:00", "0:005", "1:2:3:4", "-1", "+5", "0:-1", "0:12.5", "1 05", "99999"] {
+            assert_eq!(parse_clock(bad), None, "{bad}");
+        }
     }
 
     /// A thumbnail fits 128 x 72, turned as the photo's EXIF orientation says; a file that isn't a

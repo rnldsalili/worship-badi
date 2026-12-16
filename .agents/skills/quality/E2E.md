@@ -61,6 +61,7 @@ Every command but the last three takes `--session NAME`, so several apps can run
 - `click/<left or right>/<x>/<y>` moves the pointer there and clicks, in points from the key window's top left (a `shot`'s pixels), without touching the computer's own.
 - `window/settings` (or `output`, `stage`, `operator`) picks the window these go to; it is bad when that window isn't open.
 - `delete_song/<title>` opens a song row's *Delete…* question (`key/enter` deletes); `restore_song/<title>` is *Undo* and Settings' *Restore*. `song_themes/<theme>` asks to give every listed song that theme (none named: the default).
+- `video_times/<name>` opens *Start and end…* for that video in the Media tab, its first field focused: `type/0:12`, `key/tab`, `type/1:05`, `key/enter`; `media_details` has each row's words.
 - `check_service` opens *Check service…*; the state's `check` then holds its lines, the room's first.
 - `replace/<row>` is *Replace with…* on that row of the open service, headers counted: `type/` and `key/enter` pick.
 - `add_passages` is *Add to service* in the notice after sermon notes are saved.
@@ -101,7 +102,7 @@ A new URL command needs a scenario: `qa::tests::every_url_command_has_an_e2e_sce
 ## Gaps: what the channel cannot reach or see
 
 - **Drags,** and clicks on what moves: `click/` needs a place in the window (1280×800 at launch), so use it only for what has no key, near the top left. A service comes from a generated `.wbservice` package (`seed_service`); media reaches the output only as a service item, a song's backing track only with a package.
-- **No state for:** which dialog is open (`dialog` says that one is) or the palette, a notification's text, how many services or media files exist, the song editor's fields, the cued slide's text, what the stage display shows, where a video is, what is heard (the volume and the background audio are there).
+- **No state for:** which dialog is open (`dialog` says that one is) or the palette, a notification's text, how many services exist, the song editor's fields, the cued slide's text, what the stage display shows, what is heard (the volume and the background audio are there).
 - **Pixels.** Nothing asserts on drawing; `output_renders` only says the output drew.
 - **System panels and devices:** file pickers, Preview, the microphone and captions (bundled app only; `hear/` stands in for what the Sermon Listener heard), a real second display, unplugging one.
 
