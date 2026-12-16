@@ -111,10 +111,11 @@ fn main() -> anyhow::Result<()> {
         _ = url_tx.unbounded_send(urls);
     }
     // A restore chosen in Settings goes in now, while nothing has the library open.
-    if let Err(e) = backup::apply_staged(&path) {
+    let restored = backup::apply_staged(&path).unwrap_or_else(|e| {
         log::error!("can't restore the backup, keeping the current library: {e:#}");
-    }
-    let opened = backup::open_library(&path).and_then(|db| Ok((library::Prefs::load(&db)?, db)));
+        None
+    });
+    let opened = backup::open_library(&path, restored.is_some()).and_then(|db| Ok((library::Prefs::load(&db)?, db)));
     let app = gpui_kit::application().with_assets(AppAssets);
     let (prefs, db) = match opened {
         Ok((prefs, db)) => (prefs, std::rc::Rc::new(db)),
@@ -214,10 +215,9 @@ fn show_startup_error(
         let folder = path.parent().unwrap_or(path).display();
         t!("Your library is in %{folder}. The error was: %{error}", folder = folder, error = format!("{e:#}"))
     };
-    let backups = backup::own_folder(path);
-    let detail = match backups.is_dir() {
-        true => format!("{detail}\n\n{}", t!("Backups of your library are in %{folder}.", folder = backups.display())),
-        false => detail.into_owned(),
+    let detail = match backup::own_backups(path) {
+        Some(backups) => format!("{detail}\n\n{}", t!("Backups of your library are in %{folder}.", folder = backups.display())),
+        None => detail.into_owned(),
     };
     gpui_kit::init(cx);
     gpui_kit::component::Theme::change(cx.window_appearance(), None, cx);
