@@ -1228,6 +1228,21 @@ def s_bilingual_song(t: Run) -> None:
     t.do('song/Amazing Grace', 'next', text=VERSE[0], second_text=None)
 
 
+def custom(title: str, text: str) -> dict:
+    """A custom slide, for `import_service`."""
+    return {'kind': 'custom', 'title': title, 'text': text, 'theme_id': None}
+
+
+def import_service(t: Run, name: str, items: list, **content) -> None:
+    """Opens a new service of `items` (none a header), through a package as a user would import it."""
+    path = t.app.dir / 'seed' / f'{name}.wbservice'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, 'w') as z:
+        z.writestr('manifest.json', json.dumps({'format': 1, 'app_version': '0.0.0', 'exported': '2026-01-01T00:00:00'}))
+        z.writestr('service.json', json.dumps({'name': name, 'items': items, 'songs': [], 'media': [], **content}))
+    t.do(f'import/{path}', wait={'service_items': len(items)})
+
+
 def s_service_items(t: Run) -> None:
     """A service of several items: item/<n>, item/next, and Next at an item's end loading the next one cued."""
     t.start('service')
@@ -1319,6 +1334,25 @@ def s_edit_live_slide(t: Run) -> None:
     t.do('first', 'edit/3', *TO_SLIDE_TEXT, 'type/Oh ', 'key/secondary-s', live_ix=0, text='Oh Hello')
     t.do('clear', 'edit/3', *TO_SLIDE_TEXT, 'type/Well ', 'key/secondary-s', cleared=True, text='')
     t.do('next', cleared=False, live_ix=0, text='Well Oh Hello')
+
+
+def s_next_keeps_draft(t: Run) -> None:
+    """Next at an item's end loads the next item while a song or slide is being edited: the editor stays open with what
+    was typed, and no question stops the press after it."""
+    t.start('service,bible')
+    t.do('item/1', 'last', 'edit/1', 'key/down', 'type/Oh ', editor='song')
+    t.do('next', item=2, cue_ix=0, live_ix=None, editor='song', text=VERSE[2])
+    t.do('next', item=2, live_ix=0, editor='song', text='Holy holy holy\nLord God Almighty')
+    t.do('next', item=3, editor='song')
+    t.do('key/secondary-s', editor=None, item=3, live_ix=None, text='Holy holy holy\nLord God Almighty')
+    t.do('item/1', 'next', text='Oh ' + VERSE[0])
+    # A custom slide's editor, and a passage as the next item.
+    passage = {'kind': 'passage', 'bible_id': 1, 'book': 43, 'chapter': 3, 'verse_start': 16, 'verse_end': 17, 'label': 'John 3:16'}
+    import_service(t, 'Reading', [custom('Notice', 'Please sit'), passage],
+                   passages=[{'item': 1, 'translation': 'QAV', 'verses': []}])
+    t.do('item/1', 'next', 'edit/1', *TO_SLIDE_TEXT, 'type/Now ', editor='item')
+    t.do('next', item=2, item_title='John 3', editor='item', text='Please sit')
+    t.do('key/secondary-s', editor=None, item=2, cue_ix=0, live_item=1, text='Now Please sit')
 
 
 def s_media_image(t: Run) -> None:
@@ -1432,14 +1466,8 @@ def s_long_list(t: Run) -> None:
 def s_service_edit_stays(t: Run) -> None:
     """A service edit keeps the list where it is when the edited row is in view (docs/agents/ui.md): moving an
     item down must not scroll its row to the top."""
-    app = t.start()
-    items = [{'kind': 'custom', 'title': f'Item {n}', 'text': f'Slide {n}', 'theme_id': None} for n in range(1, 31)]
-    path = app.dir / 'seed' / 'Long Service.wbservice'
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(path, 'w') as z:
-        z.writestr('manifest.json', json.dumps({'format': 1, 'app_version': '0.0.0', 'exported': '2026-01-01T00:00:00'}))
-        z.writestr('service.json', json.dumps({'name': 'Long Service', 'items': items, 'songs': [], 'media': []}))
-    t.do(f'import/{path}', wait={'service_items': 30})
+    t.start()
+    import_service(t, 'Long Service', [custom(f'Item {n}', f'Slide {n}') for n in range(1, 31)])
     t.do('key/secondary-3', tab='service', service_top=0)
     # f19 is bound to nothing: a line that only draws, where a reveal left for the next frame happens.
     t.do('item/3', 'key/alt-down', 'key/f19', item=4, service_top=0)
@@ -1971,7 +1999,7 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_overshoot, s_edit_live_song, s_edit_live_slide, s_media_image,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_overshoot, s_edit_live_song, s_edit_live_slide, s_next_keeps_draft, s_media_image,
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,

@@ -694,10 +694,10 @@ impl Operator {
         if self.locked_out(window, cx) {
             return;
         }
-        let following = delta > 0 && self.at_item_end() && self.item_at(1).is_some();
+        let following = (delta > 0 && self.at_item_end()).then(|| self.item_at(1)).flatten();
         let on_air = self.places.on_air.is_some();
         match step_target(delta, self.cue, self.live_ix, self.cleared, following, on_air) {
-            Step::Following => _ = self.step_item(1, window, cx),
+            Step::Following(ix) => self.load_behind_editor(ix, window, cx),
             Step::Back => self.back_on_air(cx),
             Step::Show(ix) => self.show(ix.min(self.slides.len().saturating_sub(1)), cx),
         }
@@ -2017,30 +2017,30 @@ enum Next {
 /// What a press of Next or Previous does.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Step {
-    /// Loads the following service item, its first slide cued.
-    Following,
+    /// Loads this service item, the following one, its first slide cued.
+    Following(usize),
     /// Loads the item on air again: the loaded one hasn't shown anything.
     Back,
     Show(usize),
 }
 
-/// Where Next (`delta` 1) or Previous (-1) goes, from the cue, else the live slide. `following`: Next is at the end of
-/// a service item another follows; `on_air`: another item is on air. A slide past the last one means the last.
+/// Where Next (`delta` 1) or Previous (-1) goes, from the cue, else the live slide. `following`: the item after
+/// a service item Next is at the end of; `on_air`: another item is on air. A slide past the last one means the last.
 fn step_target(
     delta: isize,
     cue: Option<usize>,
     live: Option<usize>,
     cleared: bool,
-    following: bool,
+    following: Option<usize>,
     on_air: bool,
 ) -> Step {
-    match (cue, live) {
-        _ if following => Step::Following,
-        (_, None) if delta < 0 && on_air => Step::Back,
-        (Some(cue), _) => Step::Show(cue),
-        (None, Some(ix)) if cleared => Step::Show(ix),
-        (None, Some(ix)) => Step::Show(ix.saturating_add_signed(delta)),
-        (None, None) => Step::Show(0),
+    match (following, cue, live) {
+        (Some(item), ..) => Step::Following(item),
+        (_, _, None) if delta < 0 && on_air => Step::Back,
+        (_, Some(cue), _) => Step::Show(cue),
+        (_, None, Some(ix)) if cleared => Step::Show(ix),
+        (_, None, Some(ix)) => Step::Show(ix.saturating_add_signed(delta)),
+        (_, None, None) => Step::Show(0),
     }
 }
 
@@ -2336,18 +2336,18 @@ mod tests {
     fn previous_goes_back_to_the_item_on_air_until_the_loaded_one_shows() {
         let (next, previous) = (1, -1);
         // Loaded after an overshoot, or looked up: cued or not, nothing of it shown.
-        assert_eq!(step_target(previous, Some(0), None, false, false, true), Step::Back);
-        assert_eq!(step_target(previous, None, None, true, false, true), Step::Back);
-        assert_eq!(step_target(next, Some(0), None, false, false, true), Step::Show(0));
+        assert_eq!(step_target(previous, Some(0), None, false, None, true), Step::Back);
+        assert_eq!(step_target(previous, None, None, true, None, true), Step::Back);
+        assert_eq!(step_target(next, Some(0), None, false, None, true), Step::Show(0));
         // Nothing is on air, or the loaded item is.
-        assert_eq!(step_target(previous, Some(3), None, false, false, false), Step::Show(3));
-        assert_eq!(step_target(previous, None, Some(2), false, false, false), Step::Show(1));
-        assert_eq!(step_target(previous, None, Some(0), false, false, false), Step::Show(0));
+        assert_eq!(step_target(previous, Some(3), None, false, None, false), Step::Show(3));
+        assert_eq!(step_target(previous, None, Some(2), false, None, false), Step::Show(1));
+        assert_eq!(step_target(previous, None, Some(0), false, None, false), Step::Show(0));
         // Cleared text comes back first, both ways.
-        assert_eq!(step_target(previous, None, Some(2), true, false, false), Step::Show(2));
-        assert_eq!(step_target(next, None, Some(2), true, false, false), Step::Show(2));
-        assert_eq!(step_target(next, None, Some(2), false, true, false), Step::Following);
-        assert_eq!(step_target(next, None, Some(2), false, false, false), Step::Show(3));
+        assert_eq!(step_target(previous, None, Some(2), true, None, false), Step::Show(2));
+        assert_eq!(step_target(next, None, Some(2), true, None, false), Step::Show(2));
+        assert_eq!(step_target(next, None, Some(2), false, Some(4), false), Step::Following(4));
+        assert_eq!(step_target(next, None, Some(2), false, None, false), Step::Show(3));
     }
 
     #[test]

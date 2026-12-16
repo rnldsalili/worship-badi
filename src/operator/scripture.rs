@@ -195,9 +195,12 @@ impl Operator {
     }
 
     /// Loads a chapter with the Bible tab's second translation; a reference with verses cues them
-    /// (a range shows together).
+    /// (a range shows together). Closes an open editor, which would cover it.
     pub(super) fn load_chapter(&mut self, bible: i64, r: &Reference, window: &mut Window, cx: &mut Context<Self>) {
-        self.load_passage(bible, self.second_for(bible), r, window, cx);
+        if self.load_passage(bible, self.second_for(bible), r, window, cx) {
+            self.editor = None;
+            self.item_editor = None;
+        }
     }
 
     /// `load_chapter` with `second` (a service passage's own) under each verse, unless it is
@@ -239,8 +242,6 @@ impl Operator {
         let merged = merged_range(&verses, r.verse_start, r.verse_end);
         let (book, chapter) = (r.book, r.chapter);
         let chapter = Chapter { bible, book, chapter, book_name, verses, merged: merged.clone(), second };
-        self.editor = None;
-        self.item_editor = None;
         self.browse(r.book);
         self.load(Loaded { chapter: Some(chapter), ..Loaded::default() }, cx);
         self.cue = Some(match &merged {

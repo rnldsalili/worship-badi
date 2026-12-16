@@ -292,7 +292,7 @@ default order and *Check service…* says so.
 - `]` and `[` load the next and previous item, counted from the last one you loaded from the
   service, even if you loaded a song from *Songs* in between.
 - *Next* on the last slide of an item loads the following item, so one more press shows it.
-  Nothing goes live on its own.
+  Nothing goes live on its own. A song or slide you are editing stays open, with what you typed.
 - Pressed *Next* once too often, or opened something else by mistake? *Previous* goes back to the
   item and slide on screen. The screen doesn't change.
 - On an item's last slide, the *NEXT* preview already shows the following item's first slide.
@@ -766,8 +766,8 @@ on stage. It uses the phone's web browser; there is nothing to install.
 - The phone can choose among the themes you already have, but it can't change how a theme looks,
   edit songs (a song's own theme included) or change any other setting. When you lock the output
   (⌘L) everything the audience would see greys out and does nothing, the theme pickers too;
-  timers and stage messages still work. If a
-  song or slide has unsaved edits, the computer asks about them first and the phone says so.
+  timers and stage messages still work. If a song or slide has unsaved edits, loading something
+  else makes the computer ask about them first, and the phone says so. *Next* never asks.
 - The phone must be on the same Wi-Fi as the computer. If it says *Can't reach the computer*,
   check that first.
 - *New PIN* in *Settings → Remote* signs every phone out; they then scan the new code or type the

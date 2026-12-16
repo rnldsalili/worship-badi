@@ -771,22 +771,32 @@ impl Operator {
     }
 
     /// Loads service item `ix` into the slide pane with its first slide cued, selects it and
-    /// makes it the resume point. Never changes the output.
+    /// makes it the resume point, closing an open editor (asking about unsaved edits). Never
+    /// changes the output.
     pub(super) fn load_entry(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(entry) = self.service.get(ix).filter(|e| e.item.is_presentable()).cloned() else { return };
+        let Some(id) = self.service.get(ix).filter(|e| e.item.is_presentable()).map(|e| e.id) else { return };
         self.unless_unsaved(window, cx, move |this, window, cx| {
+            // Its place now: the list may have changed while the operator was asked.
+            let Some(ix) = this.ix_of(Some(id)) else { return };
             this.editor = None;
-            this.load_item(&entry, window, cx);
-            // Loading it again (or after Songs) keeps when it was first loaded.
-            if this.loaded_at.is_none_or(|l| l.0 != entry.id) {
-                this.loaded_at = Some((entry.id, Instant::now(), local_secs_of_day()));
-            }
-            this.loaded_item = Some(entry.id);
-            this.service_sel = Some(entry.id);
-            this.service_resume = Some(entry.id);
-            this.service_reveal = Some(ix);
-            cx.notify();
+            this.load_behind_editor(ix, window, cx);
         });
+    }
+
+    /// `load_entry` for Next at an item's end: an open editor stays open over it with what was typed. A press in the
+    /// middle of a song must neither stop at a question nor throw edits away.
+    pub(super) fn load_behind_editor(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(entry) = self.service.get(ix).cloned() else { return };
+        self.load_item(&entry, window, cx);
+        // Loading it again (or after Songs) keeps when it was first loaded.
+        if self.loaded_at.is_none_or(|l| l.0 != entry.id) {
+            self.loaded_at = Some((entry.id, Instant::now(), local_secs_of_day()));
+        }
+        self.loaded_item = Some(entry.id);
+        self.service_sel = Some(entry.id);
+        self.service_resume = Some(entry.id);
+        self.service_reveal = Some(ix);
+        cx.notify();
     }
 
     fn load_item(&mut self, entry: &Entry, window: &mut Window, cx: &mut Context<Self>) {
