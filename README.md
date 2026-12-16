@@ -460,7 +460,7 @@ for lyrics, and whether each song starts a page. Your choices are remembered.
 slide drawn as it will look on the output. Click a slide to show it.
 
 Text is as large as the theme allows and fits. A line too long for the screen breaks into rows of
-similar length.
+similar length. A ⚠ on a slide means its text is small on the screen: split it with a blank line.
 
 **Themes.** The theme menu in the slide header changes the look of what is loaded, the live
 slide included. What it sets depends on what is loaded:

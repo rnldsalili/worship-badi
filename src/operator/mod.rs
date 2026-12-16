@@ -1405,16 +1405,34 @@ impl Operator {
             self.scroll_target = reveal_row(&self.slide_rows, ix, new, &self.panes.center, cx);
         }
         // Only the rows in view are built; the rest are measured once per change (`reset_slide_rows`).
-        list(self.slide_rows.clone(), cx.processor(|this, ix, _, cx| this.render_slide_row(ix, cx)))
+        list(self.slide_rows.clone(), cx.processor(|this, ix, window, cx| this.render_slide_row(ix, window, cx)))
             .flex_1()
             .min_h_0()
             .p_2()
             .into_any_element()
     }
 
+    /// Whether slide `ix` has too much text to read well on the first output (`output::too_small`). Not asked of a
+    /// passage: the operator doesn't write it, and the list would measure all of a long psalm as it loads.
+    fn too_small(&self, ix: usize, window: &Window, cx: &App) -> bool {
+        let Some(slide) = self.slide_live(ix).filter(|slide| !slide.prose) else { return false };
+        let prefs = self.prefs.read(cx);
+        let looks = prefs.all_looks();
+        // Alone, so the icon marks the slide that makes the whole song small.
+        let alone = Live { group: Arc::from([]), ..slide };
+        let look = outputs::find(&looks, prefs.outputs.first().map_or(outputs::FULL, |o| &o.look));
+        output::too_small(&look.apply(&alone, &prefs.themes), self.output_aspect(cx), window)
+    }
+
+    /// How many of the loaded slides are marked so, for the QA channel's state.
+    fn qa_small_slides(&self, window: &Window, cx: &App) -> usize {
+        (0..self.slides.len()).filter(|&ix| self.too_small(ix, window, cx)).count()
+    }
+
     /// Row `ix` of the slide list.
-    fn render_slide_row(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+    fn render_slide_row(&mut self, ix: usize, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(slide) = self.slides.get(ix) else { return div().into_any_element() };
+        let small = self.too_small(ix, window, cx);
         let theme = cx.theme();
         let is_live = Some(ix) == self.live_ix;
         let is_cue = Some(ix) == self.cue;
@@ -1432,7 +1450,7 @@ impl Operator {
         let row = h_flex()
             .id(("slide", ix))
             .role(Role::Button)
-            .aria_label(slide_name(slide))
+            .aria_label(slide_name(slide, small))
             .aria_selected(is_live)
             .items_start()
             .gap_3()
@@ -1451,6 +1469,7 @@ impl Operator {
                 true => d.italic().text_color(theme.muted_foreground).child(t!("Background only")),
                 false => d.child(plain_text(&slide.text)),
             }))
+            .when(small, |d| d.child(small_text_icon(ix, cx)))
             .on_click(cx.listener(move |this, _, window, cx| {
                 window.focus(&this.focus, cx);
                 if !this.locked_out(window, cx) {
@@ -1516,6 +1535,7 @@ impl Operator {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let (is_live, is_cue) = (Some(ix) == self.live_ix, Some(ix) == self.cue);
+        let small = self.too_small(ix, window, cx);
         let label = self.slides[ix].label.clone();
         let inner = size(px(w - 4.), px((w - 4.) / aspect));
         let slide = render_slide_as(&self.slide_live(ix).unwrap_or_default(), inner, Motion::Still, window, cx);
@@ -1524,7 +1544,7 @@ impl Operator {
         v_flex()
             .id(("thumb", ix))
             .role(Role::Button)
-            .aria_label(slide_name(&self.slides[ix]))
+            .aria_label(slide_name(&self.slides[ix], small))
             .aria_selected(is_live)
             .w(px(w))
             .gap_1()
@@ -1551,6 +1571,7 @@ impl Operator {
                         d.child(div().text_xs().text_color(theme.muted_foreground).child(format!("{n}/{of}")))
                     })
                     .child(div().flex_1())
+                    .when(small, |d| d.child(small_text_icon(ix, cx)))
                     .children(tally_tag(is_live, is_cue)),
             )
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -2026,12 +2047,25 @@ fn next_target(cue: Option<usize>, live: Option<usize>, cleared: bool, at_end: b
 }
 
 /// Spoken name of a slide row or thumbnail.
-fn slide_name(slide: &SlideItem) -> SharedString {
-    match (slide.label.is_empty(), slide.text.is_empty()) {
+fn slide_name(slide: &SlideItem, small: bool) -> SharedString {
+    let name = match (slide.label.is_empty(), slide.text.is_empty()) {
         (_, true) => t!("Background only").into(),
-        (true, false) => plain_text(&slide.text).into(),
-        (false, false) => format!("{}: {}", slide.label, plain_text(&slide.text)).into(),
-    }
+        (true, false) => plain_text(&slide.text),
+        (false, false) => format!("{}: {}", slide.label, plain_text(&slide.text)),
+    };
+    if small { format!("{name}. {}", t!("Small on the screen. Split this slide with a blank line.")).into() } else { name.into() }
+}
+
+/// Marks slide `ix` whose text is drawn small (`Operator::too_small`).
+fn small_text_icon(ix: usize, cx: &App) -> impl IntoElement {
+    let tip = |window: &mut Window, cx: &mut App| {
+        Tooltip::new(SharedString::from(t!("Small on the screen. Split this slide with a blank line."))).build(window, cx)
+    };
+    div()
+        .id(("small-text", ix))
+        .flex_none()
+        .child(Icon::new(IconName::TriangleAlert).small().text_color(cx.theme().warning))
+        .tooltip(tip)
 }
 
 /// A library tab: one of five equal segments, its icon over a small label, so no tab moves when another is

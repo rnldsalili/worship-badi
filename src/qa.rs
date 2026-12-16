@@ -63,6 +63,7 @@
 //! | `key_window` | Where `key/`, `type/` and `action/` go: `operator`, `settings`, `output` or `stage` |
 //! | `tab` | `songs`, `bible`, `service`, `listen` or `media` |
 //! | `item_title`, `item`, `slides` | The item in the slide list: its title, its number in the service as `item/<n>` counts (null when it came from Songs, Bible or Media), how many slides it has |
+//! | `small_slides` | How many of those have the small-text warning, in the list or the grid |
 //! | `cue_ix`, `live_ix` | The slide `next` shows first, and the slide on the output, counted from 0; null for none |
 //! | `live_row_shown` | Whether the live slide's row is in view in the slide list as drawn last; null with nothing live or before the list drew (the grid view, another window in front) |
 //! | `live_item`, `live_item_title` | The service item whose slide went to the output last: its number and row label, or null |
@@ -382,7 +383,7 @@ impl Channel {
             (state.key_operator_ms, state.key_render_ms, state.key_present_ms) =
                 (press.operator.map(ms), press.render.map(ms), press.present.map(ms));
         });
-        if self.operator.update(cx, |operator, cx| operator.qa_state(&mut state, cx)).is_err() {
+        if !self.operate(cx, |operator, window, cx| operator.qa_state(&mut state, window, cx)) {
             return false;
         }
         let json = serde_json::to_string_pretty(&state).unwrap_or_default();
@@ -411,6 +412,7 @@ pub struct State {
     pub item_title: String,
     pub item: Option<usize>,
     pub slides: usize,
+    pub small_slides: usize,
     pub cue_ix: Option<usize>,
     pub live_ix: Option<usize>,
     pub live_row_shown: Option<bool>,
@@ -708,7 +710,7 @@ mod tests {
         let mut keys: Vec<&str> = state.as_object().unwrap().keys().map(String::as_str).collect();
         keys.sort_unstable();
         let mut expected = [
-            "seq", "bad", "last_bad", "pid", "startup_ms", "key_window", "tab", "item_title", "item", "slides", "cue_ix",
+            "seq", "bad", "last_bad", "pid", "startup_ms", "key_window", "tab", "item_title", "item", "slides", "small_slides", "cue_ix",
             "live_ix", "live_row_shown", "live_item", "live_item_title", "service_items", "service_top", "songs", "bibles", "text", "second_text", "caption",
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "theme_id", "theme_name", "media", "message",

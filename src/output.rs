@@ -1001,11 +1001,7 @@ fn render_text_at(live: &Live, size: Size<Pixels>, window: &mut Window, moment: 
     let (w, h) = (f32::from(size.width), f32::from(size.height));
     let Room { margin_x, margin_y, bottom, caption_size, caption_h } = room(live, w, h);
     let font = slide_font(t);
-    let Fit { size: text_size, text } = fitted(live, (w, h), |line: &str, font: &Font, at: f32| {
-        let (font, color) = (font.clone(), white());
-        let run = TextRun { len: line.len(), font, color, background_color: None, underline: None, strikethrough: None };
-        f32::from(window.text_system().shape_line(line.to_string().into(), px(at), &[run], None).width)
-    });
+    let Fit { size: text_size, text, .. } = fitted(live, (w, h), line_width(window));
     let color = Hsla::from(rgb(t.text_color));
     let shown = !live.text.is_empty();
     let has_caption = shown && !live.caption.is_empty();
@@ -1083,6 +1079,25 @@ fn render_text_at(live: &Live, size: Size<Pixels>, window: &mut Window, moment: 
         })
 }
 
+/// A line's width in px in a font at a size, as the fit asks for it.
+fn line_width(window: &Window) -> impl Fn(&str, &Font, f32) -> f32 {
+    |line, font, at| {
+        let (font, color) = (font.clone(), white());
+        let run = TextRun { len: line.len(), font, color, background_color: None, underline: None, strikethrough: None };
+        f32::from(window.text_system().shape_line(line.to_string().into(), px(at), &[run], None).width)
+    }
+}
+
+/// Text smaller than this share of the screen's height (43 px of 1080) is hard to read from the back of a room.
+const SMALL: f32 = 0.04;
+
+/// Whether `live`'s own text (not its `group`'s) is so long that it is drawn small on a screen of this `aspect`. Small
+/// because the theme says so is not.
+pub fn too_small(live: &Live, aspect: f32, window: &Window) -> bool {
+    let alone = Live { group: Arc::from([]), ..live.clone() };
+    !live.text.is_empty() && fitted(&alone, (1080. * aspect, 1080.), line_width(window)).small(&live.theme)
+}
+
 /// Where the slide text's box sits on a screen `w`×`h` px, in px: side and top margins, the room
 /// at the bottom (a footer's included), and the caption's size and the height it takes.
 struct Room {
@@ -1108,6 +1123,15 @@ fn room(live: &Live, w: f32, h: f32) -> Room {
 struct Fit {
     size: f32,
     text: SharedString,
+    /// The size as a share of the screen's height, before `fit_text` shrinks it for a small screen's wider letters.
+    share: f32,
+}
+
+impl Fit {
+    /// See `too_small`.
+    fn small(&self, t: &Theme) -> bool {
+        self.share < SMALL.min(t.max_text_size / 100. * 0.999)
+    }
 }
 
 /// How the slide text is set on a `w`×`h` screen (`fit_text`), worked out once app-wide: every
@@ -1233,7 +1257,7 @@ fn fit_text(live: &Live, (w, h): (f32, f32), width: impl Fn(&str, &Font, f32) ->
     if small < size * 0.99 {
         small = shrunk(small);
     }
-    Fit { size: small, text }
+    Fit { size: small, text, share: size / h }
 }
 
 /// A line of slide text as its second-language mark, or "", and the rest.
@@ -2100,6 +2124,21 @@ mod tests {
         let long = |rows| super::fit_text(&Live { text: words.into(), rows, ..Live::default() }, (1920.0, 1080.0), width);
         assert_eq!((long(1).text.lines().count(), long(2).text.lines().count()), (1, 2));
         assert!(long(2).size > long(1).size * 1.5 && long(0).size > long(2).size);
+    }
+
+    #[test]
+    fn only_long_slides_are_too_small() {
+        let width = |line: &str, _: &gpui_kit::Font, at: f32| chars(line) * 0.5 * at;
+        let small = |lines: usize, line: &str, theme: Theme| {
+            let live = Live { text: vec![line; lines].join("\n").into(), theme: Arc::new(theme), ..Live::default() };
+            super::fit_text(&live, (1920.0, 1080.0), width).small(&live.theme)
+        };
+        let line = "That saved a wretch like me";
+        assert!(!small(4, line, Theme::default()) && !small(1, &[line; 3].join(" "), Theme::default()));
+        assert!(small(24, line, Theme::default()) && small(1, &[line; 60].join(" "), Theme::default()));
+        // The theme's own largest size is small: not the slide's doing, until it has to go below even that.
+        let quiet = || Theme { max_text_size: 3.0, ..Theme::default() };
+        assert!(!small(4, line, quiet()) && small(40, line, quiet()));
     }
 
     /// The operator's previews and the output set the same slide: one size as a share of the screen, the same rows.

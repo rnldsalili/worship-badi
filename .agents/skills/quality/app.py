@@ -1264,6 +1264,21 @@ def s_look_lines(t: Run) -> None:
     t.do('bible/jn 3:16', 'next', live_ix=0, output_texts=[VERSES[2][3][16]])
 
 
+def s_small_text(t: Run) -> None:
+    """A slide with so much text that it is drawn small carries the warning, alone in its item; short ones and a Bible
+    passage don't."""
+    app = t.start('songs,bible')
+    folder = app.dir / 'seed' / 'small'
+    folder.mkdir(parents=True, exist_ok=True)
+    # One long line: Lines per slide would split several.
+    long = ' '.join([VERSE[1].replace('\n', ' ')] * 20)
+    (folder / 'Small Text.txt').write_text(f'Small Text\n\n{VERSE[0]}\n\n{long}\n', encoding='utf-8')
+    t.do(f'import/{folder}', wait={'songs': len(SONGS) + 1})
+    t.do('song/Small Text', slides=2, small_slides=1)
+    t.do('song/Amazing Grace', slides=3, small_slides=0)
+    t.do('bible/jn 3:16', slides=2, small_slides=0)
+
+
 def s_bilingual_song(t: Run) -> None:
     """A song with a translation shows its second-language lines under the first."""
     t.start('service')
@@ -1943,7 +1958,7 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_look_themes, s_look_lines, s_bilingual_song, s_service_items, s_media_image,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_look_themes, s_look_lines, s_small_text, s_bilingual_song, s_service_items, s_media_image,
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,
