@@ -87,7 +87,7 @@ struct Passage {
     /// The second translation's name (`second_bible_id`), matched the same way; added later.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     second: Option<String>,
-    /// (verse number, text) of each verse in its range.
+    /// (verse number, text) of each verse in its range or ranges.
     verses: Vec<(u32, String)>,
 }
 
@@ -173,12 +173,10 @@ pub fn pack(db: &Db, id: i64) -> Result<Packed> {
                 value
             }
         };
-        if let &Item::Passage { bible_id, book, chapter, verse_start, verse_end, second_bible_id, .. } = &it.item
+        if let (&Item::Passage { bible_id, second_bible_id, .. }, Some(r)) = (&it.item, it.item.reference())
             && let Some((_, translation)) = bibles.iter().find(|b| b.0 == bible_id)
         {
-            // No start = the whole chapter; no end = one verse.
-            let (first, last) = (verse_start.unwrap_or(0), verse_end.or(verse_start).unwrap_or(u32::MAX));
-            let verses = db.verses(bible_id, book, chapter)?.into_iter().filter(|v| v.last >= first && v.verse <= last);
+            let verses = db.chapters(bible_id, &r)?.into_iter().filter(|v| r.contains(v));
             let verses = verses.map(|v| (v.verse, v.text)).collect();
             let second = second_bible_id.and_then(|id| bibles.iter().find(|b| b.0 == id)).map(|b| b.1.clone());
             let (item, translation) = (content.items.len(), translation.clone());
@@ -769,7 +767,7 @@ mod tests {
 
     fn passage(bible_id: i64, verse_start: Option<u32>, verse_end: Option<u32>, label: &str) -> ServiceItem {
         let label = label.into();
-        ServiceItem::new(Item::Passage { bible_id, book: 43, chapter: 3, verse_start, verse_end, label, second_bible_id: None })
+        ServiceItem::new(Item::Passage { bible_id, book: 43, chapter: 3, verse_start, verse_end, label, second_bible_id: None, more: vec![] })
     }
 
     fn song(title: &str, lyrics: &str) -> Song {
@@ -958,6 +956,35 @@ mod tests {
             *second_bible_id = Some(bible);
         }
         it
+    }
+
+    #[test]
+    fn a_passage_in_parts_travels_whole() {
+        let a = Db::open_in_memory().unwrap();
+        let kjv = a.import_bible(&bible("KJV")).unwrap();
+        let service = a.create_service("Sunday").unwrap();
+        let mut list = passage(kjv, Some(15), Some(15), "John 3:15, 17");
+        if let Item::Passage { more, .. } = &mut list.item {
+            *more = vec![(3, 17, 17)];
+        }
+        a.save_service_items(service, &[list.clone()]).unwrap();
+        let package = round_trip(&a, service);
+        assert_eq!(package.content.passages[0].verses.iter().map(|v| v.0).collect::<Vec<_>>(), [15, 17]);
+
+        let b = Db::open_in_memory().unwrap();
+        b.import_bible(&bible("ADB")).unwrap();
+        let b_kjv = b.import_bible(&bible("KJV")).unwrap();
+        let (id, summary) = import(&b, &package, "Sunday").unwrap();
+        if let Item::Passage { bible_id, .. } = &mut list.item {
+            *bible_id = b_kjv;
+        }
+        assert_eq!((&b.service_items(id).unwrap()[0].item, summary.newer), (&list.item, false));
+
+        // Without its Bible: the verses of both parts, named by the whole list.
+        let c = Db::open_in_memory().unwrap();
+        let (id, _) = import(&c, &package, "Sunday").unwrap();
+        let Item::Custom { title, text, .. } = &c.service_items(id).unwrap()[0].item else { panic!("not a custom slide") };
+        assert_eq!((title.as_str(), text.as_str()), ("John 3:15, 17 (KJV)", "15 Whoever believes (KJV)\n\n17 Not to condemn (KJV)"));
     }
 
     #[test]

@@ -1,5 +1,5 @@
 //! SQLite library: songs, imported bibles, themes, services, settings.
-use crate::bible::{Book, ParsedBible, Verse};
+use crate::bible::{Book, ParsedBible, Reference, Verse};
 use crate::listener::{Bibles, MAX_RUN_VERSES, Place};
 pub use crate::media::MediaKind;
 use crate::theme::{Background, Theme, VAlign};
@@ -117,7 +117,9 @@ pub enum Item {
     },
     /// Verses `verse_start..=verse_end` of a chapter (None = the whole chapter); `label` is the
     /// reference, e.g. "John 3:16–18". `second_bible_id` shows a second translation under each
-    /// verse (added later: None is not written, so older rows and passages without one match).
+    /// verse (added later: None is not written, so older rows and passages without one match). `more`
+    /// are the parts after the first of "3:16, 18" or "3:36–4:2" (`Reference::more`; added later too, not
+    /// written when empty): read them all with `Item::reference`.
     Passage {
         bible_id: i64,
         book: u32,
@@ -127,6 +129,8 @@ pub enum Item {
         label: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         second_bible_id: Option<i64>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        more: Vec<(u32, u32, u32)>,
     },
     /// Free text, a blank line starts a slide. `theme_id` None = the default song theme.
     Custom { title: String, text: String, theme_id: Option<i64> },
@@ -168,6 +172,15 @@ impl Item {
     /// Whether it has slides to load: false for a header, which only divides the list.
     pub fn is_presentable(&self) -> bool {
         !matches!(self, Item::Header { .. })
+    }
+
+    /// The verses a passage shows; None for any other item.
+    pub fn reference(&self) -> Option<Reference> {
+        let Item::Passage { book, chapter, verse_start, verse_end, more, .. } = self else { return None };
+        let (book, chapter, verse_start, verse_end) = (*book, *chapter, *verse_start, *verse_end);
+        let r = Reference { book, chapter, verse_start, verse_end, more: more.clone() };
+        // A package says anything: parts no one can type are left out.
+        Some(if r.is_sound() { r } else { Reference { more: vec![], ..r } })
     }
 
     /// A song item without choices of its own.
@@ -1443,6 +1456,27 @@ impl Db {
             Ok(Verse { book, chapter, verse: r.get(0)?, last: r.get(1)?, text: r.get(2)? })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Every verse of the chapters `r` names, in order.
+    pub fn chapters(&self, bible: i64, r: &Reference) -> Result<Vec<Verse>> {
+        let mut verses = vec![];
+        let mut chapters: Vec<u32> = r.parts().map(|part| part.0).collect();
+        chapters.dedup();
+        for chapter in chapters {
+            verses.extend(self.verses(bible, r.book, chapter)?);
+        }
+        Ok(verses)
+    }
+
+    /// `chapters` without the verses between the parts of `r`: what loading it shows as slides.
+    pub fn passage_verses(&self, bible: i64, r: &Reference) -> Result<Vec<Verse>> {
+        let mut verses = self.chapters(bible, r)?;
+        if let Some(&(chapter, _, last)) = r.more.last() {
+            let first = (r.chapter, r.verse_start.unwrap_or(0));
+            verses.retain(|v| r.contains(v) || (v.chapter, v.last) < first || (v.chapter, v.verse) > (chapter, last));
+        }
+        Ok(verses)
     }
 
     /// The number of a chapter's last verse, also one joined to those before it; None where the Bible has no such
@@ -2742,8 +2776,9 @@ mod tests {
                 chapter: 3,
                 verse_start: Some(16),
                 verse_end: Some(18),
-                label: "John 3:16–18".into(),
+                label: "John 3:16–18, 20".into(),
                 second_bible_id: Some(2),
+                more: vec![(3, 20, 20)],
             },
             Item::Custom { title: "Welcome".into(), text: "Hello\n\nNotices".into(), theme_id: Some(2) },
             Item::Countdown { label: "Service starts in".into(), minutes: 5, until: None, theme_id: None },
@@ -3263,10 +3298,48 @@ mod tests {
         // Without a second translation the JSON is byte for byte what older versions wrote.
         assert_eq!(serde_json::to_string(&item).unwrap(), older);
         let Item::Passage { bible_id, book, chapter, verse_start, verse_end, label, .. } = item else { panic!() };
-        let both = Item::Passage { bible_id, book, chapter, verse_start, verse_end, label, second_bible_id: Some(4) };
+        let both = Item::Passage { bible_id, book, chapter, verse_start, verse_end, label, second_bible_id: Some(4), more: vec![] };
         let json = serde_json::to_string(&both).unwrap();
         assert!(json.ends_with(r#""label":"John 3:16","second_bible_id":4}"#), "{json}");
         assert_eq!(serde_json::from_str::<Item>(&json).unwrap(), both);
+    }
+
+    #[test]
+    fn passage_parts_json() {
+        // Written only when there are any: an older row and what is written for it stay byte for byte the same, which
+        // `passage_second_translation_json` checks too.
+        let list = r#"{"kind":"passage","bible_id":1,"book":43,"chapter":3,"verse_start":36,"verse_end":4294967295,"label":"John 3:36–4:2","more":[[4,1,2]]}"#;
+        let item: Item = serde_json::from_str(list).unwrap();
+        assert_eq!(serde_json::to_string(&item).unwrap(), list);
+        assert_eq!(item.reference().unwrap().more, [(4, 1, 2)]);
+        // A package says anything: a million chapters are never read.
+        let wild = list.replace("[4,1,2]", "[4,1,2],[4000000,1,2]");
+        let item: Item = serde_json::from_str(&wild).unwrap();
+        assert_eq!(item.reference().unwrap().more, []);
+        assert_eq!(Item::Header { title: "x".into() }.reference(), None);
+    }
+
+    #[test]
+    fn a_passages_verses_leave_out_those_between_its_parts() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let verse = |chapter, verse| Verse { book: 43, chapter, verse, last: verse, text: "x".into() };
+        let bible = ParsedBible {
+            name: "T".into(),
+            copyright: String::new(),
+            books: vec![Book { number: 43, name: "John".into() }],
+            verses: [3, 4, 5].iter().flat_map(|&c| (1..=5).map(move |v| verse(c, v))).collect(),
+        };
+        let id = db.import_bible(&bible)?;
+        let of = |input: &str| {
+            let r = crate::bible::parse_reference(input, &bible.books).unwrap();
+            db.passage_verses(id, &r).unwrap().iter().map(|v| v.chapter * 10 + v.verse).collect::<Vec<_>>()
+        };
+        assert_eq!(of("john 4"), [41, 42, 43, 44, 45]);
+        assert_eq!(of("john 4:3"), [41, 42, 43, 44, 45]);
+        assert_eq!(of("john 3:2,4"), [31, 32, 34, 35]);
+        assert_eq!(of("john 3:2; 5:4"), [31, 32, 54, 55]);
+        assert_eq!(of("john 3:4-5:1, 3"), [31, 32, 33, 34, 35, 41, 42, 43, 44, 45, 51, 53, 54, 55]);
+        Ok(())
     }
 
     #[test]

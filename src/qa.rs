@@ -84,6 +84,7 @@
 //! | `service_items`, `songs`, `bibles` | Numbered items in the open service; songs listed in the Songs tab (under its search); Bibles in the library (an import adds one when it has finished) |
 //! | `songs_close` | Nothing matched the search: the songs listed are its *Closest matches* |
 //! | `bible`, `bible_copyright` | The Bible tab's translation and the licence line its menu shows; empty for none |
+//! | `bible_hint` | The line under the Bible tab's search box: what Enter does with what is typed |
 //! | `service_top` | The service list's row at the top of its view (headers count), as drawn last |
 //! | `text`, `second_text`, `caption`, `footer` | The live slide: its lines, its second-language lines (null when it has none), the reference under it, the copyright line |
 //! | `black`, `cleared`, `logo`, `quick_text`, `test_pattern`, `locked` | Black, text cleared (Esc), the logo screen, a quick text, the test pattern, the output lock |
@@ -531,6 +532,7 @@ pub struct State {
     pub bibles: usize,
     pub bible: String,
     pub bible_copyright: String,
+    pub bible_hint: String,
     pub text: String,
     pub second_text: Option<String>,
     pub caption: String,
@@ -838,7 +840,7 @@ mod tests {
         keys.sort_unstable();
         let mut expected = [
             "seq", "bad", "last_bad", "pid", "startup_ms", "key_window", "tab", "item_title", "item", "slides", "editor", "small_slides", "cue_ix",
-            "live_ix", "live_row_shown", "live_item", "live_item_title", "note", "next_note", "service_items", "service_top", "songs", "songs_close", "bibles", "bible", "bible_copyright", "text", "second_text", "caption",
+            "live_ix", "live_row_shown", "live_item", "live_item_title", "note", "next_note", "service_items", "service_top", "songs", "songs_close", "bibles", "bible", "bible_copyright", "bible_hint", "text", "second_text", "caption",
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "media", "message",
             "overlay", "hide_background", "captions", "heard", "outputs", "outputs_open", "stage_open", "settings_open", "output_themes", "output_texts",

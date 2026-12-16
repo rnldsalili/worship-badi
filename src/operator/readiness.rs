@@ -430,6 +430,7 @@ mod tests {
             verse_end: None,
             label: "".into(),
             second_bible_id,
+            more: vec![],
         };
         let entries = [
             entry(song(1), true),

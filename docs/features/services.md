@@ -50,7 +50,7 @@ Two separate states (`service_sel`, `service_resume` in [operator/mod.rs](../../
 
 - Loading an item loads it with its first slide **cued, never shown**: the output changes only on the operator's next Next or click.
 - Next (→, Space, PageDown) on the last slide of an item loaded from the service loads the following item cued instead (`at_item_end`), so one more press shows it. Clickers keep working and nothing goes live by itself. Items loaded from Songs or Bible directly don't advance.
-- A passage item ends at the last verse of its range, not its chapter; `+` still extends it. An unavailable item has nothing to show, so one Next skips past it.
+- A passage item ends at the last verse of its range (of a list, its last part), not its chapter; `+` still extends it. An unavailable item has nothing to show, so one Next skips past it.
 - A passage item loads in its own translation (`Chapter.book_name`); the Bible tab keeps its own translation.
 - The NEXT preview and the stage display show the following item's first slide at an item's end (`up_next`, [stage](stage.md#contracts)). `next_first_slide` caches it by item id and item (countdowns skip the cache: their time left changes); `refresh_service` and `restyle` clear the cache, so a new path that changes songs, translations or prefs must go through one of them.
 ## Adding items

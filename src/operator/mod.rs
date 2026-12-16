@@ -726,6 +726,9 @@ impl Operator {
         let Some(live) = self.slide_live(ix) else { return };
         let was = (self.cleared, self.over.is_some(), self.live_item);
         let live = self.show_media(ix, live, cx);
+        if self.live_ix.is_none() {
+            self.note_recent();
+        }
         self.live_ix = Some(ix);
         self.live_item = self.loaded_item;
         self.live_waits = false;
@@ -863,7 +866,7 @@ impl Operator {
     }
 
     /// Section hotkeys (C chorus, B bridge, P pre-chorus, T tag, I intro, E ending, 1-9 verse),
-    /// + to extend a bible passage, . for black and L for the logo. Only while no field has focus.
+    /// + and - to extend a bible passage, . for black and L for the logo. Only while no field has focus.
     fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let ks = &event.keystroke;
         let m = ks.modifiers;
@@ -878,13 +881,15 @@ impl Operator {
             "t" => (SectionKind::Tag, None),
             "i" => (SectionKind::Intro, None),
             "e" => (SectionKind::Ending, None),
-            "+" | "=" => {
+            // "=" and "_" are on the same keys of most layouts.
+            key @ ("+" | "=" | "-" | "_") => {
                 if !self.locked_out(window, cx) {
-                    self.extend_passage(cx);
+                    self.extend_passage(matches!(key, "-" | "_"), cx);
                 }
                 return;
             }
             "." => return self.toggle_black(cx),
+            "r" => return self.go_back(window, cx),
             "l" => return self.toggle_logo(window, cx),
             k => match k.parse::<u32>() {
                 Ok(n) if n > 0 => (SectionKind::Verse, Some(n)),
@@ -1391,7 +1396,7 @@ impl Operator {
         };
 
         let hints: &[(&str, &str)] = if self.chapter.is_some() {
-            &[("→", tk!("next")), ("←", tk!("previous")), ("+", tk!("add verse")), ("Esc", tk!("clear")), (".", tk!("black"))]
+            &[("→", tk!("next")), ("←", tk!("previous")), ("- +", tk!("add verse")), ("Esc", tk!("clear")), (".", tk!("black"))]
         } else if self.custom.is_some() {
             &[("→", tk!("next")), ("←", tk!("previous")), ("Esc", tk!("clear")), (".", tk!("black"))]
         } else {

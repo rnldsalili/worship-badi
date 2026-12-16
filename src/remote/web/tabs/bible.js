@@ -150,7 +150,7 @@
     find(true);
   }
 
-  /* "John 3:16-18" from its numbers, in this translation's book names. */
+  /* "John 3:16-18,20" from its numbers, in this translation's book names. */
   function typed(p) {
     var b = book(p.book);
     var text = (b ? b[1] : p.label.replace(/\s+\d.*$/, '')) + ' ' + p.chapter;
@@ -158,6 +158,13 @@
       text += ':' + p.start;
       if (p.end === TO_END) text += '-';
       else if (p.end && p.end !== p.start) text += '-' + p.end;
+      var at = p.chapter;
+      (p.more || []).forEach(function (part) {
+        text += (part[0] === at ? ',' : '; ' + part[0] + ':') + part[1];
+        if (part[2] === TO_END) text += '-';
+        else if (part[2] !== part[1]) text += '-' + part[2];
+        at = part[0];
+      });
     }
     return text;
   }
@@ -238,10 +245,10 @@
     // Only a book so far (jo, 1 cor): its chapters.
     if (/^\s*\d?\s*[^\d\s][^\d]*$/.test(result.text)) return drawChapters(list, r.book);
     var b = book(r.book);
-    // A first verse past the chapter's end: nothing to load or show, as on the computer; the verses it has instead.
-    if (r.start > r.count) {
-      var place = b ? b[1] + ' ' + r.chapter : r.label.replace(/:.*$/, '');
-      list.appendChild(el('p', 'empty', t('%{place} has no verse %{verse}', { place: place, verse: r.start })));
+    // A verse this Bible doesn't have: nothing to load or show, as on the computer; the verses it has instead.
+    if (r.missing) {
+      var place = (b ? b[1] : r.label.replace(/\s+\d+:.*$/, '')) + ' ' + r.missing[0];
+      list.appendChild(el('p', 'empty', t('%{place} has no verse %{verse}', { place: place, verse: r.missing[1] })));
     } else {
       list.appendChild(card(r));
     }
@@ -285,7 +292,8 @@
   }
 
   function use(r, to) {
-    var body = { cmd: 'passage', bible: bible.id, book: r.book, chapter: r.chapter, start: r.start, end: r.end, to: to };
+    var body = { cmd: 'passage', bible: bible.id, book: r.book, chapter: r.chapter, start: r.start, end: r.end,
+      more: r.more, to: to };
     R.send(body, function (answer) {
       if (!answer.ok) return;
       remember(r);
@@ -306,13 +314,15 @@
     try { localStorage.setItem(STORE, JSON.stringify(list)); } catch (e) { /* not kept */ }
   }
   function same(a, b) {
-    return a.book === b.book && a.chapter === b.chapter && a.start === b.start && a.end === b.end;
+    // One kept before lists has no `more`.
+    return a.book === b.book && a.chapter === b.chapter && a.start === b.start && a.end === b.end
+      && String(a.more || '') === String(b.more || '');
   }
 
   /* Puts `r` first (pinned or not as `pinned` says, else as it was); keeps every pinned one and KEEP others. */
   function remember(r, pinned) {
     var list = stored(), old = list.filter(function (p) { return same(p, r); })[0];
-    var entry = { book: r.book, chapter: r.chapter, start: r.start, end: r.end, label: r.label };
+    var entry = { book: r.book, chapter: r.chapter, start: r.start, end: r.end, more: r.more, label: r.label };
     entry.pin = pinned === undefined ? !!(old && old.pin) : pinned;
     var others = 0;
     list = [entry].concat(list.filter(function (p) { return !same(p, r); }));
