@@ -454,12 +454,14 @@ impl Operator {
         let second = self.second_for(self.bibles[current].0);
         let others: Vec<(i64, String)> = bibles.iter().filter(|b| b.0 != bibles[current].0).cloned().collect();
         let picker = entity.clone();
+        // Whole in the menus: a button keeps its label's width, and the panel may be 270 pt wide.
+        let short = |name: &str| super::palette::excerpt(name, 30);
         let second_translation = Button::new("second-translation")
             .small()
             .ghost()
             .icon(IconName::Languages)
             .dropdown_caret(true)
-            .label(second.map_or(t!("Second translation").into_owned(), |id| self.bible_name(id).to_string()))
+            .label(second.map_or(t!("Second translation").into_owned(), |id| short(self.bible_name(id))))
             .tooltip(t!("A second translation under each verse"))
             .dropdown_menu(move |menu, _, _| {
                 let others = others.iter().map(|(id, name)| (Some(*id), name.clone()));
@@ -475,7 +477,7 @@ impl Operator {
             .ghost()
             .icon(IconName::BookMarked)
             .dropdown_caret(true)
-            .label(current_name.clone())
+            .label(short(&current_name))
             .dropdown_menu(move |menu, _, _| {
                 let menu = bibles.iter().enumerate().fold(menu, |menu, (ix, (_, name))| {
                     let entity = entity.clone();
@@ -535,7 +537,7 @@ impl Operator {
                     .px_2()
                     .gap_1()
                     .child(
-                        h_flex().gap_1().child(translation).when(self.bibles.len() > 1, |d| d.child(second_translation)),
+                        h_flex().flex_wrap().gap_1().child(translation).when(self.bibles.len() > 1, |d| d.child(second_translation)),
                     )
                     // Not in the row above, which two long translation names fill.
                     .child(
