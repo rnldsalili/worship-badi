@@ -896,6 +896,7 @@ SEEDS: dict = {
     'overlay': ({'overlay': json.dumps({'image': 'QA Overlay.png'})}, seed_overlay),
     # Not in `all`: it makes the app listen on the network.
     'remote': ({'remote': 'on', 'remote_pin': '123456'}, None),
+    'words': ({'remote_words': 'on'}, None),
     'grid': ({'slide_view': 'thumbnails'}, None),
     'old_library': (seed_old_library, None),
 }
@@ -2448,17 +2449,27 @@ def s_samples(t: Run) -> None:
 
 
 def s_samples_kept(t: Run) -> None:
-    """*Remove* for the samples leaves the church's songs and services, a hymn it changed and the words on screen; *Add*
-    during a service leaves the open one open."""
+    """*Remove* for the samples leaves the church's songs and services, a hymn it changed, the service of an open edit and
+    the words on screen; *Add* during a service or while typing leaves the open one open."""
     t.start('songs,service')
     add, remove = 'action/operator::AddSamples', 'action/operator::RemoveSamples'
+    # What is being typed stays where it is: none of its letters become keys for the screen.
+    t.do('key/secondary-1', 'key/secondary-n', 'type/Draft', editor='song', songs=4)
+    t.do(add, wait={'songs': 21}, service_items=4, tab='songs')
+    t.do('type/ 2 c', 'key/secondary-s', songs=22, service_items=4, item_title='Draft 2 c', live_ix=None)
+    t.do(remove, songs=5, item_title='Draft 2 c')
     # The church has its own Amazing Grace, Doxology and service; a slide is up.
-    t.do('item/1', 'next', live_ix=0, text=VERSE[0], songs=4)
-    t.do(add, wait={'songs': 21}, service_items=4, item=1, live_ix=0, text=VERSE[0])
+    t.do('item/1', 'next', live_ix=0, text=VERSE[0])
+    t.do(add, wait={'songs': 22}, service_items=4, item=1, live_ix=0, text=VERSE[0])
     t.do('song/Rock of Ages', 'next', item_title='Rock of Ages', live_ix=0)
     words = t.app.state()['text']
-    t.do(remove, songs=4, service_items=4, item_title='', live_ix=None, text=words)
+    t.do(remove, songs=5, service_items=4, item_title='', live_ix=None, text=words)
     t.do('item/1', 'next', live_ix=0, text=VERSE[0])
+    # An open edit keeps the sample service too, with another one open by now.
+    t.do(add, wait={'songs': 22}, service_items=4, live_ix=0)
+    t.do('service/Sample service', 'edit/5', 'type/XYZ ', editor='item', service_items=5)
+    t.do('service/QA Service', remove, editor='item', service_items=4)
+    t.do('service/Sample service', service_items=5, editor='item')
 
 
 def s_package_import(t: Run) -> None:
@@ -3211,6 +3222,98 @@ def s_remote_themes(t: Run) -> None:
             status, answer = ok(body)
             t.check(answer == {'ok': False, 'error': 'locked'}, f'{body} while locked got {status} {answer}')
         t.expect(theme_name='Lower third', locked=True)
+
+
+def words_stream(address: tuple[str, int], query: str) -> socket.socket:
+    """An event stream, its answer begun: with more requests than that unread at once, one address is refused."""
+    stream = socket.create_connection(address, timeout=10)
+    stream.sendall(f'GET /events?{query} HTTP/1.1\r\nHost: phone\r\nAccept: text/event-stream\r\n\r\n'.encode())
+    stream.recv(1, socket.MSG_PEEK)
+    return stream
+
+
+def s_remote_words(t: Run) -> None:
+    """The words on people's phones and for a video stream (docs/features/words-pages.md): nothing of the phones' page
+    while its switch is off; on, both follow the screen through Clear, Black, the logo, a picture, a message and the
+    output lock, are empty in practice, and get no event but their own; a room of 200 phones is counted and doesn't
+    hold the slides up."""
+    def status(path: str) -> int:
+        connection = http.client.HTTPConnection(*address, timeout=10)
+        try:
+            connection.request('GET', path)
+            return connection.getresponse().status
+        finally:
+            connection.close()
+    app = t.start('songs,service,logo,remote')
+    address = remote_address(t)
+    t.step = 'switched off'
+    for path in ('/words', '/events?for=words'):
+        t.check(status(path) == 404, f'{path} answered with the switch off')
+    t.check(status('/stream') == 200, 'the page for a video stream needs no switch')
+    app.stop()
+    app.settings(remote_words='on')
+    app.launch()
+    address = remote_address(t)
+    t.check(status('/words') == 200, '/words is refused with the switch on')
+    lines = lambda text: [[line, False] for line in text.split('\n')]
+    with words_stream(address, 'for=words&page=1') as reader, words_stream(address, 'for=stream') as video:
+        got, sent = set(), []
+
+        def seen(stream):
+            for name, data in stream:
+                got.add(name)
+                if name in ('words', 'stream'):
+                    sent.append(data)
+                yield name, data
+        phones, obs = seen(events(reader)), seen(events(video))
+        both = lambda ok: (until(t, phones, 'words', ok), until(t, obs, 'stream', ok))
+
+        def step(name: str, state: str, *commands: str, text: str | None = None) -> tuple[dict, dict]:
+            t.step = name
+            t.do(*commands)
+            t.step = name
+            want = lines(text) if text else []
+            return both(lambda w: w['state'] == state and w['lines'] == want)
+        step('nothing live', 'nothing')
+        step('a slide', 'words', 'song/Amazing Grace', 'next', text=VERSE[0])
+        for command in ('clear', 'black', 'logo'):
+            step(command, 'nothing', command)
+            step(f'{command} off', 'words', command, text=VERSE[0])
+        t.step = 'a message'
+        t.do('key/secondary-j', 'type/Car <b>AB</b>', 'key/enter', message='Car <b>AB</b>')
+        until(t, phones, 'words', lambda w: w['message'] == 'Car <b>AB</b>' and w['lines'] == lines(VERSE[0]))
+        _, stream = step('next, with the message up', 'words', 'next', text=VERSE[1])
+        t.check(stream['message'] is None, f'the video stream got the message: {stream["message"]!r}')
+        t.do('message/hide')
+        t.step = 'a picture'
+        t.do('item/4', 'next')
+        words = until(t, phones, 'words', lambda w: w['state'] == 'picture')
+        t.check('QA Picture' not in json.dumps(words), f'the file\'s name was sent: {words}')
+        # Its look shows no media, so there is nothing for the stream.
+        until(t, obs, 'stream', lambda w: w['state'] == 'nothing')
+        step('locked', 'words', 'song/Amazing Grace', 'next', 'lock', 'next', text=VERSE[0])
+        t.do('lock', locked=False)
+        # Nothing practised gets out, a message neither, and nothing of it is left when practice ends.
+        step('practice', 'nothing', 'action/operator::TogglePractice')
+        sent.clear()
+        t.do('song/Amazing Grace', 'next', 'next', 'key/secondary-j', 'type/Practised', 'key/enter', practice=True,
+             text=VERSE[1], message='Practised')
+        t.do('action/operator::TogglePractice', practice=False, text='')
+        step('after practice', 'words', 'song/Amazing Grace', 'next', text=VERSE[0])
+        t.check(len(sent) == 2, f'sent in practice: {sent[:-2]}')
+        t.step = 'a full room'
+        room = [words_stream(address, f'for=words&page={n:x}') for n in range(100, 299)]
+        try:
+            app.wait({'remote_readers': 200, 'remote_screens': 1})
+            step('next in a full room', 'words', 'next', text=VERSE[1])
+            for phone_ in (room[0], room[-1]):
+                until(t, events(phone_), 'words', lambda w: w['lines'] == lines(VERSE[1]))
+        finally:
+            for phone_ in room:
+                phone_.close()
+        t.step = 'the room empties'
+        app.wait({'remote_readers': 1})
+        t.check(got <= {'now', 'ping', 'words', 'stream'}, f'the words pages got {sorted(got)}')
 
 
 # Every `s_…` function above, in order: nothing to register, nothing for two branches to conflict on.

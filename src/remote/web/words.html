@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0a0a0a">
+<meta name="referrer" content="no-referrer">
+<title>{{title}}</title>
+<link rel="icon" href="/icon.svg?v={{v}}" type="image/svg+xml">
+<link rel="stylesheet" href="/words.css?v={{v}}">
+</head>
+<body class="words">
+<div id="message" role="status" hidden></div>
+<div id="status" role="status" hidden></div>
+<main id="page">
+  <div id="box" aria-live="polite">
+    <p id="note"><span id="stuck">{{stuck}}</span></p>
+    <div id="caption" hidden></div>
+    <div id="lines" hidden></div>
+    <div id="footer" hidden></div>
+  </div>
+</main>
+<div id="captions" hidden></div>
+<div id="bar">
+  <button id="smaller" type="button">A−</button>
+  <button id="larger" type="button">A+</button>
+  <button id="light" type="button"></button>
+  <button id="captions-on" type="button" {{no_captions}}></button>
+</div>
+<script type="application/json" id="config">{{config}}</script>
+<script src="/words.js?v={{v}}"></script>
+</body>
+</html>

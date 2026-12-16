@@ -27,9 +27,9 @@ pub struct Live {
     pub caption: SharedString,
     /// Small copyright line at the bottom of the screen.
     pub footer: SharedString,
-    /// The item has a footer: this slide keeps its room even when only the first slide draws it, so
-    /// the text stays put between slides.
-    pub footer_room: bool,
+    /// The item's footer, on each of its slides: one keeps its room even when only the first slide draws it, so the
+    /// text stays put between slides, and people's phones show it under every slide ([wire](crate::remote::wire)).
+    pub item_footer: SharedString,
     /// Every slide of the current item. The font size fits the largest of them, so it
     /// doesn't jump between slides. Empty = fit `text` alone.
     pub group: Arc<[SharedString]>,
@@ -449,8 +449,8 @@ fn holds(old: &Live, new: &Live) -> [bool; 2] {
 }
 
 /// Whether the text box leaves room at the bottom for a footer.
-fn footer_room(live: &Live) -> bool {
-    live.footer_room || !live.footer.is_empty()
+pub fn footer_room(live: &Live) -> bool {
+    !live.item_footer.is_empty() || !live.footer.is_empty()
 }
 
 /// How far line `line` of `lines` has risen at `t`: each starts a small stagger after the one above
@@ -1778,13 +1778,13 @@ mod tests {
                 text: format!("slide {ix}").into(),
                 caption: "Jn 3:16".into(),
                 footer: if ix == 0 { "(c) 1779".into() } else { "".into() },
-                footer_room: true,
+                item_footer: "© 1779".into(),
                 theme: pinned.clone(),
                 ..Live::default()
             })
             .collect();
         assert!(slides.iter().all(footer_room));
-        assert!(!footer_room(&Live { footer_room: false, ..slides[1].clone() }));
+        assert!(!footer_room(&Live { item_footer: "".into(), ..slides[1].clone() }));
         // So the pinned caption stays put from the slide with the footer to the next.
         assert_eq!(holds(&slides[0], &slides[1]), [true, false]);
     }
@@ -1996,7 +1996,7 @@ mod tests {
              Live { text: "one line, longer than lyrics would wrap, as a verse is".into(), prose: true, ..wide.clone() }),
             (Live { text: "two lines of a hymn joined into one by a look / to keep to a single row".into(), ..wide.clone() },
              Live { text: "two lines of a hymn joined into one by a look / to keep to a single row".into(), rows: 1, ..wide.clone() }),
-            (tall.clone(), Live { footer_room: true, ..tall.clone() }),
+            (tall.clone(), Live { item_footer: "© 1779".into(), ..tall.clone() }),
             (tall.clone(), Live { footer: "(c) 1779".into(), ..tall.clone() }),
             (tall.clone(), captioned.clone()),
             (captioned.clone(), themed(&captioned, Theme { caption_size: 9.0, ..theme.clone() })),

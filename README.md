@@ -23,7 +23,7 @@ never connects to the internet. Built with Rust and [GPUI](https://gpui-kit.com)
   - [Service packages](#service-packages) · [Inbox](#inbox) · [Drag and drop](#drag-and-drop)
   - [Command palette](#command-palette) · [Print](#print) · [Slides and themes](#slides-and-themes)
   - [Output](#output) · [More outputs](#more-outputs) · [Streaming and OBS](#streaming-and-obs)
-  - [Stage display](#stage-display) · [Wireless stage display](#wireless-stage-display) · [Phone remote](#phone-remote)
+  - [Stage display](#stage-display) · [Wireless stage display](#wireless-stage-display) · [Words on people's phones](#words-on-peoples-phones) · [Phone remote](#phone-remote)
   - [Sermon Listener](#sermon-listener) · [Captions](#captions)
   - [Settings](#settings) · [Library](#library) · [Song usage](#song-usage)
 - [Keys](#keys)
@@ -398,7 +398,8 @@ closes it.
 
 - Everything works as in a service: the slides, the previews, the stage display and the phones.
   A yellow bar says *PRACTICE · The audience sees nothing* the whole time, and the stage display
-  and the phones say it is practice too.
+  and the phones say it is practice too. The [words on people's phones](#words-on-peoples-phones)
+  and for a video stream stay empty.
 - Songs you show don't count in *Song usage*, and *Shown* dates stay as they were.
 - *End practice* on the bar ends it and keeps the output hidden. *Show output* (⌘⇧O) ends it and
   opens the output, empty. What you practised never appears there.
@@ -755,7 +756,21 @@ colour, so the camera picture stays clean.
 
 ### Streaming and OBS
 
-To put lyrics over your camera picture in OBS:
+There are two ways to put lyrics over your camera picture. The first needs no window and no chroma
+key, and is ready for OBS, vMix or any mixer that can show a web page:
+
+1. In *Settings → Remote*, turn on *Let phones and screens connect*.
+2. Beside *Words for a video stream*, click *Copy*.
+3. In OBS, add a *Browser* source, paste the address, and set its size to your video's (for example
+   1920 × 1080). Put it above your camera source. In vMix, add a *Web Browser* input.
+
+The words come with nothing behind them, at the bottom of the picture, in the *Lower third* theme:
+edit that theme in *Settings → Themes* to change their look. Black, Clear and the logo take them
+away, and pictures, videos and audience messages never show there. If the connection breaks, the
+words go away after a few seconds instead of staying up over the sermon. On another computer, use the
+second address shown. If OBS was open before Worship Badi, use the source's *Refresh* button once.
+
+The other way captures an output's window:
 
 1. In *Settings → Outputs*, add an output with *Window, for screen capture* and a look such as
    *Lower third on green*.
@@ -770,7 +785,7 @@ With a *Transparent* look you can skip the filter: the window's empty areas are 
 the capture. If OBS shows them black instead, use a chroma-key look.
 
 Keep the window at the size you want to capture, and not fully covered (macOS pauses drawing a
-window nobody can see). Worship Badi sends nothing over the network for this: OBS reads the
+window nobody can see). Worship Badi sends nothing over the network for this way: OBS reads the
 window from your computer.
 
 ### Stage display
@@ -861,6 +876,28 @@ to install. It shows the same layout, slides, timers and message as the stage di
 - It is off until you turn it on, and nothing goes to the internet: the app only answers the
   devices on your network. The port is under *Settings → Remote → Advanced*; leave it empty
   unless another program needs the same one.
+
+### Words on people's phones
+
+People in the room can read the words on their own phone or tablet, in its web browser: useful for
+someone who can't see the screen, or who reads better in larger type.
+
+1. In *Settings → Remote*, turn on *Let phones and screens connect*, then *Show the words on people's
+   phones*. It is off until you turn it on.
+2. *Show how to connect…* now has a third code, **People's phones**. Click *Add the code to the media
+   bin* to show it on the big screen like any picture, or tell people the address under it (for
+   example `192.168.1.20/words`). Add it again if the computer's address changes.
+
+- The page shows the slide on screen with its copyright line, the Bible reference, and messages to the
+  audience. It never shows the next slide, stage messages, timers or notes. During a picture or video
+  it only says that one is on the screen.
+- Each person picks the text size, light or dark, and on a Mac whether to read the live captions too.
+- Up to 256 phones can read along. There is no PIN: **anyone on your Wi-Fi can open the page.** They
+  can only read; they can't change anything.
+- **Check your licence first.** A licence to project songs may not cover showing them on people's
+  phones: ask your licence provider.
+- Many guest Wi-Fi networks keep phones from reaching other devices. If the page doesn't open, that is
+  usually why.
 
 ### Phone remote
 
@@ -990,7 +1027,7 @@ Open Settings with ⌘, or the gear. Changes show on the output straight away.
 | *Outputs* | Outputs and looks, the logo theme, the corner overlay's image, corner, size, margin and opacity. |
 | *Sermon Listener* | Its language and microphone, and how captions look. |
 | *Library* | The library's files and backups, the song usage report. |
-| *Remote* | Letting phones and screens connect ([Wireless stage display](#wireless-stage-display), [Phone remote](#phone-remote)), the PIN for phones, and the port. |
+| *Remote* | Letting phones and screens connect ([Wireless stage display](#wireless-stage-display), [Phone remote](#phone-remote)), the PIN for phones, [the words for a video stream](#streaming-and-obs) and [on people's phones](#words-on-peoples-phones), and the port. |
 | *Themes* | The theme editor. |
 
 The interface language can be System, English, Filipino, Español, Português (Brasil), 한국어 or
@@ -1065,7 +1102,8 @@ you kept. Older ones are gone for good the next time the app starts.
 #### Samples
 
 *Add* puts the sample service, its 17 hymns and the King James Version in your library. A Bible or a hymn
-you already have stays as it is.
+you already have stays as it is. Nothing appears on screen. While a slide is up or you are typing, the
+service you have open stays open, and *Sample service* waits in your list of services.
 
 *Remove* takes out the sample service and the hymns, but only what you haven't changed. A hymn you
 edited or use in another service stays, and so does the Bible. The removed hymns wait in
@@ -1233,8 +1271,9 @@ installer, or a Linux package. `cargo run` does not receive clicked links, but t
 ## Privacy and diagnostics
 
 Worship Badi never connects to the internet. Its only network use is optional: with *Let phones and
-screens connect* on (off until you turn it on), devices on your own Wi-Fi can open the stage display,
-and a phone with the PIN can run the slides; the app only answers them. The Sermon Listener recognizes speech on this Mac and keeps no audio or text.
+screens connect* on (off until you turn it on), devices on your own Wi-Fi can open the stage display
+and the words for a video stream, people's phones can read the words if you turn that on too, and a phone with the
+PIN can run the slides; the app only answers them. The Sermon Listener recognizes speech on this Mac and keeps no audio or text.
 
 Your library lives in `~/Library/Application Support/worship-badi/library.db` (on Windows in
 `%LOCALAPPDATA%\worship-badi`, on Linux in `~/.local/share/worship-badi`). Next to it are
