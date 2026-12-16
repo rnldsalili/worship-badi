@@ -794,6 +794,11 @@ passage loads with the verse cued; nothing reaches the screen until you press *N
 and "the next verse" are listed in full, in the same book (in English). Before any reference is
 heard, they go on from the passage you have loaded.
 
+**Verses quoted without a reference.** When the preacher says about eight words of a verse ("for
+God so loved the world, that he…"), the verse is listed too, marked *Quoted*. It is found in the
+Bibles you have imported, so it needs the translation the preacher quotes, or one close to it. A
+passage read aloud stays one row. Now and then it can be the wrong verse: look before you load it.
+
 The same reference heard again within two minutes stays one row. *Clear queue* empties the list.
 
 #### Microphone, language and privacy

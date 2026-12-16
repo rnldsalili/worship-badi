@@ -1,12 +1,13 @@
 # Sermon Listener
 
-While the preacher speaks, the Bible references they say ("John three sixteen", "Romans 8 28") queue up in the operator's Listen tab, to load with one click. Privacy is the product: recognition runs on the Mac, and audio and transcripts are never stored or sent. Keys and toolbar: [ui.md](../agents/ui.md). Loading a passage: [bible](bible.md#slides).
+While the preacher speaks, the Bible references they say ("John three sixteen", "Romans 8 28") queue up in the operator's Listen tab, to load with one click; so do verses quoted without their reference. Privacy is the product: recognition runs on the Mac, and audio and transcripts are never stored or sent. Keys and toolbar: [ui.md](../agents/ui.md). Loading a passage: [bible](bible.md#slides).
 
 ## Source
 
 | Concern | Source |
 |---|---|
-| Detection (pure, tested): spoken numbers, book matching, reference grammar, snippets, the dedup queue, locale choice, contextual strings | [listener.rs](../../src/listener.rs) |
+| Detection (pure, tested): spoken numbers, book matching, reference grammar, snippets, quotations, the dedup queue, locale choice, contextual strings | [listener.rs](../../src/listener.rs); `impl Bibles for Db` in [db.rs](../../src/db.rs) |
+| Evaluation of quotations over whole Bibles and sermons (test only) | [listener_eval.rs](../../src/listener_eval.rs) |
 | Speech session, request chaining, Listen tab, toolbar toggle, ⌘⇧L, captions toggle ⌘⇧C, palette rows | [operator/listener.rs](../../src/operator/listener.rs) |
 | Captions layer: `Captions`, `CaptionStyle`, line wrapping, stacking with the message band, drawing (pure, tested) | [layers.rs](../../src/layers.rs) |
 | Captions settings (Settings → Sermon Listener → Captions) | [settings/captions.rs](../../src/settings/captions.rs); `Prefs::captions` in [library.rs](../../src/library.rs) |
@@ -41,12 +42,45 @@ While the preacher speaks, the Bible references they say ("John three sixteen", 
 - **Every reading resolves left to right from a fixed start**, or "next verse" would run on (17, 18, 19…) as partial results repeat it: `Transcript::before`, the last reference before the kept text, moves only when a request ends. With none heard, the start is the loaded passage (`loaded_verses`: its live, else cued, verses) for words said after it was loaded; once used it stays, so loading the queued verse moves nothing.
 - A reference followed only by joining words and no sentence end ("John three", "3:16 through") waits for the next word, even from the next request, so a half-said verse doesn't queue as a chapter. "Turn to Psalm 23." queues at once.
 - **Dedup:** the same reference heard within 2 minutes of its last hearing is one entry; re-reading the transcript refreshes it rather than adding it again. At most 100 entries, newest first.
+- **Quoted verses** join the same queue, marked: [Quotations](#quotations).
 - Known limit: a number word before "John" can read as its ordinal ("chapter two John three" → 2 John 1:3).
+
+## Quotations
+
+A verse said without its reference ("for God so loved the world that he gave…") queues as an entry marked *Quoted* (`Entry::quoted`). Like any entry it is never cued or shown by itself.
+
+- **Found by runs of four words.** `Transcript::quotes`, after every `detect`, looks up each new word with the three before it as a phrase in every installed Bible (`Db::verses_with_phrase`). A run in 64 verses or more is everyday wording and counts for nothing. A verse with the last run, two runs or more in the last 40 words and one rare run (at most 3 places) is a candidate.
+- **Then compared word by word** (`align`): a word in order counts 1, each word added, left out or different −2. It is a quotation from 8 of the verse's words (7 when three runs are rare) worth 6 or more, or a whole verse of 5 words or more ("I and my Father are one").
+- **Verses with the same words** ("Now unto him that is able to" is in Ephesians 3 and Jude) wait for the word that tells them apart, up to 20 words (`Transcript::open`). Parallel accounts that stay alike queue the best match, else the first in Bible order.
+- The last word of a partial result waits, as the recognizer may still change it.
+- **Quiet** (`Queue::quote`, `Operator::detect`) when an entry of the last 2 minutes has the verse, or it is in the loaded chapter. A quoted entry grows by the next verse, or the one after: a passage read aloud is one entry.
+- Cost, with three Bibles in a release build on a busy Mac: 0.4 ms for the middle partial result, 2.2 ms for the slowest in a hundred, on the main thread but off the key-to-output path (bench row `listener_partial_3_bibles`). Words seen before are not looked up again.
+
+### Evaluating quotations
+
+The numbers in `listener.rs` ("What makes a quotation") were tuned on one set of sermons and checked once on another. **Change none of them without this evaluation**, with new final books once you have looked at these. A wrong verse in the queue is worse than a missed one; the bar is at most 2 wrong entries an hour of speech (8,000 words) and 80% of quotations of 8 words or more found.
+
+1. Make a folder outside the repository; its files must never be committed. `bibles/`: the USFX files from eBible.org's `eng-kjv2006_usfx.zip` and `engwebp_usfx.zip`. `tune/` and `final/`: plain-text sermons from Project Gutenberg, one `.txt` each.
+2. Run `WORSHIP_BADI_QUOTES=<folder> QUOTES_SET=final cargo test --release --bin worship-badi -- --ignored --nocapture eval_quotations`. `QUOTES_SET` defaults to `tune`; `QUOTES_MISHEARD=12` gets every 12th word wrong; `SURE` (default 10) is the number of exact words in a row from which an entry isn't listed.
+3. Read every `CHECK` entry. It is right when the preacher quotes that verse there, or one with the same words; a chance likeness, or a different verse of the same story, is wrong. `MISSED` lists quotations not found.
+
+Result of 2026-12-16, on the final set (Gutenberg 11693, 27316, 33014, 33520, 42518: Moody, Spurgeon and others, 31.3 hours):
+
+| | Result | Bar |
+|---|---|---|
+| Wrong entries | 17 of 847, 0.54 an hour | 2 an hour |
+| Quotations of 8 words or more found | 795 of 806, 98.6% | 80% |
+| … with every 12th / 8th word misheard | 90.0% / 84.7% | |
+
+- The 321 entries with fewer than 10 exact words in a row were read one by one. Of the other 526 a random 45 were read: all right.
+- Wrong entries are Bible-like wording ("bring the children of Israel out of" → Exodus 6:13, "one on the right … on the left" → Matthew 27:38) or a sister verse (Romans 5:11 for 5:1, Luke 12:46 for Matthew 24:51).
+- The tuning set (Gutenberg 11713, 14139, 30449, 33340, 28.0 hours) gave 99.3% and about 0.4 wrong an hour.
+- **Not shown by it:** these are printed sermons of 1860–1910 by preachers who quote the King James Version. Modern speech, a modern translation and a real recognizer are untested.
 
 ## Listen tab
 
 - The fourth library tab: a full-height queue fits rows with the verse text, which the dense Bible tab (field, picker, search hits) has no room for, and the toolbar toggle shows the state from any tab.
-- Rows: reference (Bible tab's book names), time heard, the verse text read once per translation (`heard_text`, "Not in …" when missing) and the heard snippet. Click selects; Enter (selected, else newest), double click or *Load* loads. The last transcript words show small and muted while listening.
+- Rows: reference (Bible tab's book names), time heard, the verse text read once per translation (`heard_text`, "Not in …" when missing) and the heard snippet; *Quoted* beside the reference of one found by its words. Click selects; Enter (selected, else newest), double click or *Load* loads. The last transcript words show small and muted while listening.
 - Toolbar: *Listen* (`Mic`), ghost while off and filled `LIVE_RED` with white text while listening; same label and width either way, spoken as "Listening. Stop listening", tooltip names the language. Palette: *Start/stop listening (Sermon Listener)* and *Listen tab*, chained onto the Actions rows from `palette_actions`.
 
 ## Captions
@@ -69,7 +103,7 @@ While the preacher speaks, the Bible references they say ("John three sixteen", 
 ## Tests and verification
 
 - `layers::tests`: caption style parsing, word wrapping, the last lines scrolling, chaining without a jump, stacking past a message band. `output::tests::captions_never_crossfade`. `command_url::tests::layer_commands` (`captions`).
-- e2e `listener`: `hear/<text>` ([qa.rs](../../src/qa.rs)) feeds text as a partial result to `Operator::hear`, no microphone or `SPEECH` needed; `heard` is the queue.
+- e2e `listener` and `listener_loaded`: `hear/<text>` ([qa.rs](../../src/qa.rs)) feeds text as a partial result to `Operator::hear`, no microphone or `SPEECH` needed; `heard` is the queue.
 - `operator::listener::tests`: the converter against the kit's expected samples, 100 ms batches.
-- `listener::tests`: spoken numbers, references, ranges, ordinal books, run-together digits, false positives, a sample sermon, the Bible's own names, waiting for a half-said reference, snippets, the dedup window, the on-device locale choice, contextual strings.
+- `listener::tests`: spoken numbers, references, ranges, ordinal books, run-together digits, false positives, a sample sermon, the Bible's own names, waiting for a half-said reference, snippets, the dedup window, the on-device locale choice, contextual strings; quotations over 19 King James verses in two Bibles: each found, everyday words that are like them, misheard words, a new request, verses that begin alike, a psalm read aloud as one entry.
 - Unverified in the running app at the time of writing: microphone and speech permission prompts, recognition quality and request chaining over a whole sermon, the Listen tab's look, the pill, and the Settings menu. Captions too: their look on a projector, word-by-word updates over a sermon, stacking with a real message band, the stage overlay and the Settings group. A bundled app is needed for permission; `cargo run` refuses with a notice.

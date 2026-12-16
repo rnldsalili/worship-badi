@@ -52,6 +52,12 @@ struct Token {
     stop: bool,
 }
 
+impl Token {
+    fn is_word(&self) -> bool {
+        self.word.starts_with(char::is_alphanumeric)
+    }
+}
+
 /// Words, digit runs, ":" and dashes of `text`; other punctuation only separates.
 fn tokens(text: &str) -> Vec<Token> {
     let mut out = Vec::new();
@@ -71,7 +77,7 @@ fn tokenize(text: &str, base: usize, mut stop: bool, out: &mut Vec<Token>) -> bo
                 end = i + c.len_utf8();
                 chars.next();
             }
-            let word = text[at..end].to_lowercase();
+            let word = text[at..end].to_lowercase().replace('’', "'");
             // "1samuel" is "1" "samuel", but "1st" stays one word.
             let digits = word.find(|c: char| !c.is_ascii_digit()).unwrap_or(word.len());
             if digits > 0 && digits < word.len() && !matches!(&word[digits..], "st" | "nd" | "rd" | "th") {
@@ -398,6 +404,10 @@ pub struct Transcript {
     before: Option<Reference>,
     /// The one heard last in it.
     from: Option<Reference>,
+    /// The words of `text` looked up so far, for `quotes`.
+    heard: Vec<Heard>,
+    /// A quotation that several verses have so far, up to the word at this index of `heard`: the next may tell which.
+    open: Option<(usize, Quote)>,
     /// The loaded passage, and how many tokens had been heard when it was: what "verse 8" goes on from while nothing
     /// was heard. It stays once something went on from it, so loading that verse doesn't move what was already read.
     loaded: Option<(usize, Reference)>,
@@ -420,6 +430,9 @@ impl Transcript {
             let gone = self.tokens.partition_point(|t| t.span.end <= cut);
             detect_in(&self.text, &self.tokens, gone, names, &mut self.before, self.loaded.as_ref(), last_verse);
             self.loaded.iter_mut().for_each(|(at, _)| *at = at.saturating_sub(gone));
+            let words = self.tokens[..gone].iter().filter(|t| t.is_word()).count();
+            self.heard.drain(..words.min(self.heard.len()));
+            self.open.iter_mut().for_each(|(at, _)| *at = at.saturating_sub(words));
             self.previous = previous.to_string();
             self.tokens.clear();
             self.stop = tokenize(previous, 0, false, &mut self.tokens);
@@ -435,6 +448,165 @@ impl Transcript {
         self.from = self.before.clone();
         detect_in(&self.text, &self.tokens, self.tokens.len(), names, &mut self.from, self.loaded.as_ref(), last_verse)
     }
+}
+
+/// A verse's place: book, chapter, verse.
+pub type Place = (u32, u32, u32);
+
+/// The installed Bibles, as `Transcript::quotes` asks them.
+pub trait Bibles {
+    /// The verses of every Bible with the words `phrase` in a row, at most `MAX_RUN_VERSES` of them: (Bible, place).
+    fn with_phrase(&self, phrase: &str) -> Vec<(i64, Place)>;
+    /// A verse's text in one of them.
+    fn text(&self, bible: i64, place: Place) -> String;
+}
+
+// What makes a quotation. The numbers were chosen on one set of sermons and checked on another: change them only with
+// the evaluation in `listener_eval.rs`.
+
+/// Words looked up together: each heard word with the ones before it.
+const RUN: usize = 4;
+/// A run in this many verses is everyday wording ("and it came to pass"), no sign of any of them.
+pub const MAX_RUN_VERSES: usize = 64;
+/// A run in at most this many places is rare. A quotation has one.
+const RARE: usize = 3;
+/// Words back from the last one that a quotation is looked for in.
+const QUOTE_WORDS: usize = 40;
+/// A quotation is this many of a verse's words in order, or one fewer when nearly all its runs are rare.
+const LEAST: usize = 8;
+/// What a quotation's words are worth at least: one each, less two for each word that is not the verse's.
+const LEAST_WORTH: i32 = 6;
+/// A whole verse may be this short ("I and my Father are one").
+const LEAST_VERSE: usize = 5;
+/// Words after which verses that all have them are taken as one: until then the next word may tell them apart.
+const SAME_WORDS: usize = 20;
+
+/// A heard word, the run that ends at it and the verses with that run.
+struct Heard {
+    word: String,
+    run: String,
+    verses: Vec<(i64, Place)>,
+}
+
+/// A verse's words, heard without its reference.
+#[derive(Clone, Debug)]
+pub struct Quote {
+    /// The verse; with others that have the same words (parallel accounts), the best match first, else in Bible order.
+    pub places: Vec<Place>,
+    /// The bytes of the transcript it spans.
+    pub span: Range<usize>,
+}
+
+/// What `words`, one for each `same` and less two for each `other`, are worth as a quotation.
+fn worth(same: usize, other: usize) -> i32 {
+    same as i32 - 2 * other as i32
+}
+
+/// The stretch at the end of `heard` worth most as `verse`'s words in order: (the same words, others in between or
+/// left out, its start in `heard`).
+fn align(heard: &[&str], verse: &[&str]) -> (usize, usize, usize) {
+    let key = |c: &(usize, usize, usize)| worth(c.0, c.1);
+    // For each word of the verse, the best stretch that ends at it and at the heard word last read.
+    let mut row = vec![(0, 0, 0); verse.len() + 1];
+    for (i, word) in heard.iter().enumerate() {
+        let mut before = std::mem::replace(&mut row[0], (0, 0, i + 1));
+        for (j, w) in verse.iter().enumerate() {
+            let (extra, missed) = (row[j + 1], row[j]);
+            let both = if word == w { (before.0 + 1, before.1, before.2) } else { (before.0, before.1 + 1, before.2) };
+            let best = [both, (extra.0, extra.1 + 1, extra.2), (missed.0, missed.1 + 1, missed.2)].into_iter().max_by_key(key);
+            before = extra;
+            // Worth nothing: a stretch starts over after this word.
+            row[j + 1] = best.filter(|b| key(b) > 0).unwrap_or((0, 0, i + 1));
+        }
+    }
+    row.into_iter().max_by_key(key).unwrap_or_default()
+}
+
+impl Transcript {
+    /// The quotations in the words `detect` read last that were not in what it read before, one for each word that
+    /// ends or continues one. `whole`: the last word is final, not one the next partial result may change.
+    pub fn quotes(&mut self, whole: bool, bibles: &dyn Bibles) -> Vec<Quote> {
+        let words: Vec<&Token> = self.tokens.iter().filter(|t| t.is_word()).collect();
+        let words = &words[..words.len().saturating_sub(usize::from(!whole))];
+        let same = self.heard.iter().zip(words).take_while(|(h, t)| h.word == t.word).count();
+        // A word changed or added by the recognizer leaves most runs after it as they were.
+        let old = self.heard.split_off(same);
+        self.open.take_if(|(at, _)| *at >= same);
+        let mut quotes = vec![];
+        for (i, token) in words.iter().enumerate().skip(same) {
+            let run = words[(i + 1).saturating_sub(RUN)..=i].iter().map(|t| t.word.as_str()).collect::<Vec<_>>().join(" ");
+            let verses = match old.iter().find(|h| h.run == run) {
+                Some(known) => known.verses.clone(),
+                None if i + 1 < RUN => vec![],
+                None => Some(bibles.with_phrase(&run)).filter(|v| v.len() < MAX_RUN_VERSES).unwrap_or_default(),
+            };
+            self.heard.push(Heard { word: token.word.clone(), run, verses });
+            let from = (i + 1).saturating_sub(QUOTE_WORDS);
+            match quoted(&self.heard[from..], bibles) {
+                Some((places, length, start)) => {
+                    let quote = Quote { span: words[from + start].span.start..token.span.end, places };
+                    // "Now unto him that is able to" is in two verses: wait for "keep you from falling".
+                    if quote.places.len() == 1 || length >= SAME_WORDS {
+                        self.open = None;
+                        quotes.push(quote);
+                    } else {
+                        self.open = Some((i, quote));
+                    }
+                }
+                None => quotes.extend(self.open.take().map(|(_, quote)| quote)),
+            }
+        }
+        quotes
+    }
+}
+
+/// The verses quoted by the words that end `heard`, how many words they share with the best, and where in `heard` those
+/// start.
+fn quoted(heard: &[Heard], bibles: &dyn Bibles) -> Option<(Vec<Place>, usize, usize)> {
+    // The verses with the last run, each with its runs among the words before, and the rare ones of those.
+    let mut runs: HashMap<(i64, Place), (usize, usize)> =
+        heard.last()?.verses.iter().map(|v| (*v, (0, 0))).collect();
+    if runs.is_empty() {
+        return None;
+    }
+    for h in heard {
+        // The same verse in every Bible is one place.
+        let mut places: Vec<Place> = h.verses.iter().map(|v| v.1).collect();
+        places.sort_unstable();
+        places.dedup();
+        for verse in &h.verses {
+            if let Some((all, rare)) = runs.get_mut(verse) {
+                *all += 1;
+                *rare += usize::from(places.len() <= RARE);
+            }
+        }
+    }
+    let words: Vec<&str> = heard.iter().map(|h| h.word.as_str()).collect();
+    let mut found: Vec<(i32, Place, usize, usize)> = vec![];
+    for ((bible, place), (all, rare)) in runs {
+        if all < 2 || rare == 0 {
+            continue;
+        }
+        let verse = tokens(&bibles.text(bible, place));
+        let verse: Vec<&str> = verse.iter().filter(|t| t.is_word()).map(|t| t.word.as_str()).collect();
+        let (same, other, start) = align(&words, &verse);
+        let long = same >= LEAST || same + 1 == LEAST && rare >= 3;
+        let whole = other == 0 && same >= LEAST_VERSE && same * 10 >= verse.len() * 9;
+        if long && worth(same, other) >= LEAST_WORTH || whole {
+            found.push((worth(same, other), place, same, start));
+        }
+    }
+    let best = found.iter().map(|f| f.0).max()?;
+    found.retain(|f| f.0 >= best - 1);
+    found.sort_unstable_by_key(|f| (-f.0, f.1));
+    let (_, _, same, start) = found[0];
+    let mut places: Vec<Place> = vec![];
+    for (_, place, ..) in found {
+        if !places.contains(&place) {
+            places.push(place);
+        }
+    }
+    Some((places, same, start))
 }
 
 /// The words around `span` in `text`, for a queue row: six before, four after.
@@ -486,6 +658,8 @@ pub fn pick_locale(saved: Option<&str>, on_device: &[&str]) -> Result<String, St
 pub struct Entry {
     pub id: u64,
     pub reference: Reference,
+    /// Found by its words, without a reference: it grows while the verses after it are read.
+    pub quoted: bool,
     /// What was heard around it.
     pub snippet: String,
     /// When it was first heard, as the clock showed it.
@@ -494,6 +668,12 @@ pub struct Entry {
     pub text: Option<(i64, String)>,
     /// Last time the reference was heard: hearing it again within `SAME_REFERENCE` refreshes it.
     seen: Instant,
+}
+
+/// Whether `r` names the verse at `place`.
+fn covers(r: &Reference, (book, chapter, verse): Place) -> bool {
+    let end = r.verse_end.or(r.verse_start).unwrap_or(u32::MAX);
+    (r.book, r.chapter) == (book, chapter) && (r.verse_start.unwrap_or(0)..=end).contains(&verse)
 }
 
 /// Heard references, newest first.
@@ -517,9 +697,31 @@ impl Queue {
         }
     }
 
-    pub fn push(&mut self, reference: Reference, snippet: String, clock: String, now: Instant) {
+    /// Takes in a quotation of one of `places`: the verse that makes a new entry, for `push`. None when an entry from
+    /// the last `SAME_REFERENCE` has it, or takes it in as the verse after its own: a passage read aloud is one entry.
+    pub fn quote(&mut self, places: &[Place], now: Instant) -> Option<Reference> {
+        let recent = |e: &&mut Entry| now.duration_since(e.seen) < SAME_REFERENCE;
+        if let Some(entry) = self.entries.iter_mut().filter(recent).find(|e| places.iter().any(|p| covers(&e.reference, *p))) {
+            entry.seen = now;
+            return None;
+        }
+        for entry in self.entries.iter_mut().filter(recent).filter(|e| e.quoted) {
+            let r = &mut entry.reference;
+            let end = r.verse_end.or(r.verse_start).unwrap_or(0);
+            // A verse too short to find by its words may be between them.
+            if let Some(p) = places.iter().find(|p| (p.0, p.1) == (r.book, r.chapter) && (end + 1..=end + 2).contains(&p.2)) {
+                r.verse_end = Some(p.2);
+                entry.seen = now;
+                return None;
+            }
+        }
+        let &(book, chapter, verse) = places.first()?;
+        Some(Reference { book, chapter, verse_start: Some(verse), verse_end: None })
+    }
+
+    pub fn push(&mut self, reference: Reference, quoted: bool, snippet: String, clock: String, now: Instant) {
         self.next_id += 1;
-        let entry = Entry { id: self.next_id, reference, snippet, clock, text: None, seen: now };
+        let entry = Entry { id: self.next_id, reference, quoted, snippet, clock, text: None, seen: now };
         self.entries.insert(0, entry);
         self.entries.truncate(MAX_ENTRIES);
     }
@@ -815,13 +1017,13 @@ mod tests {
         let start = Instant::now();
         let john = r(43, 3, Some(16), None);
         assert!(queue.is_new(&john, start));
-        queue.push(john.clone(), "John 3:16".into(), "10:00".into(), start);
+        queue.push(john.clone(), false, "John 3:16".into(), "10:00".into(), start);
         assert!(!queue.is_new(&john, start + Duration::from_secs(90)));
         // Heard again at 1:30, so 3:00 is still within its window.
         assert!(!queue.is_new(&john, start + Duration::from_secs(180)));
         assert!(queue.is_new(&r(45, 8, Some(28), None), start + Duration::from_secs(180)));
         assert!(queue.is_new(&john, start + Duration::from_secs(301)));
-        queue.push(john.clone(), "again".into(), "10:05".into(), start + Duration::from_secs(301));
+        queue.push(john.clone(), false, "again".into(), "10:05".into(), start + Duration::from_secs(301));
         assert_eq!(queue.entries.len(), 2);
         assert_eq!(queue.entries[0].snippet, "again", "newest first");
         assert_ne!(queue.entries[0].id, queue.entries[1].id);
@@ -846,5 +1048,133 @@ mod tests {
         assert_eq!(phrases[66], "Juan");
         let many: Vec<Book> = (0..80).map(|n| Book { number: n, name: format!("Book {n}") }).collect();
         assert_eq!(contextual_strings(&many).len(), MAX_PHRASES);
+    }
+
+    /// Public-domain verses (King James Version) that tests read aloud.
+    const KJV: &[(Place, &str)] = &[
+        ((1, 1, 1), "In the beginning God created the heaven and the earth."),
+        ((19, 23, 1), "The LORD is my shepherd; I shall not want."),
+        ((19, 23, 2), "He maketh me to lie down in green pastures: he leadeth me beside the still waters."),
+        ((19, 23, 3), "He restoreth my soul: he leadeth me in the paths of righteousness for his name's sake."),
+        ((19, 23, 4), "Yea, though I walk through the valley of the shadow of death, I will fear no evil: for thou art with \
+                       me; thy rod and thy staff they comfort me."),
+        ((20, 3, 5), "Trust in the LORD with all thine heart; and lean not unto thine own understanding."),
+        ((23, 40, 31), "But they that wait upon the LORD shall renew their strength; they shall mount up with wings as \
+                        eagles; they shall run, and not be weary; and they shall walk, and not faint."),
+        ((40, 11, 28), "Come unto me, all ye that labour and are heavy laden, and I will give you rest."),
+        ((40, 19, 14), "But Jesus said, Suffer little children, and forbid them not, to come unto me: for of such is the \
+                        kingdom of heaven."),
+        ((42, 18, 16), "But Jesus called them unto him, and said, Suffer little children to come unto me, and forbid them \
+                        not: for of such is the kingdom of God."),
+        ((43, 1, 1), "In the beginning was the Word, and the Word was with God, and the Word was God."),
+        ((43, 3, 16), "For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him \
+                       should not perish, but have everlasting life."),
+        ((43, 3, 17), "For God sent not his Son into the world to condemn the world; but that the world through him might \
+                       be saved."),
+        ((43, 10, 30), "I and my Father are one."),
+        ((45, 8, 28), "And we know that all things work together for good to them that love God, to them who are the called \
+                       according to his purpose."),
+        ((49, 2, 8), "For by grace are ye saved through faith; and that not of yourselves: it is the gift of God:"),
+        ((49, 3, 20), "Now unto him that is able to do exceeding abundantly above all that we ask or think, according to \
+                       the power that worketh in us,"),
+        ((50, 4, 13), "I can do all things through Christ which strengtheneth me."),
+        ((65, 1, 24), "Now unto him that is able to keep you from falling, and to present you faultless before the \
+                       presence of his glory with exceeding joy,"),
+    ];
+
+    /// `KJV` installed twice, as two translations that agree are.
+    fn kjv() -> crate::db::Db {
+        use crate::bible::{Book, ParsedBible, Verse};
+        let verses = KJV.iter().map(|(p, text)| Verse { book: p.0, chapter: p.1, verse: p.2, text: text.to_string() }).collect();
+        let books = (1..).zip(STANDARD_BOOKS).map(|(number, name)| Book { number, name: name.to_string() }).collect();
+        let bible = ParsedBible { name: "One".into(), books, verses };
+        let db = crate::db::Db::open_in_memory().unwrap();
+        db.import_bible(&bible).unwrap();
+        db.import_bible(&ParsedBible { name: "Two".into(), ..bible }).unwrap();
+        db
+    }
+
+    /// The queue after `requests` are said, each a word at a time: newest first, (the verse, where its passage ends).
+    fn read_aloud(requests: &[&str]) -> Vec<(Place, Option<u32>)> {
+        let (db, names, now) = (kjv(), BookNames::new(&[]), Instant::now());
+        let (mut transcript, mut queue, mut previous) = (Transcript::default(), Queue::default(), String::new());
+        for request in requests {
+            let words: Vec<&str> = request.split(' ').collect();
+            for n in 1..=words.len() {
+                // Read twice, as a partial result that changes nothing is.
+                for _ in 0..2 {
+                    for hit in transcript.detect(&previous, &words[..n].join(" "), None, &names, &|_, _| Some(36)) {
+                        if queue.is_new(&hit.reference, now) {
+                            queue.push(hit.reference, false, String::new(), String::new(), now);
+                        }
+                    }
+                    for quote in transcript.quotes(n == words.len(), &db) {
+                        if let Some(reference) = queue.quote(&quote.places, now) {
+                            queue.push(reference, true, String::new(), String::new(), now);
+                        }
+                    }
+                }
+            }
+            previous = tail(request, 2000);
+        }
+        queue.entries.iter().map(|e| ((e.reference.book, e.reference.chapter, e.reference.verse_start.unwrap()), e.reference.verse_end)).collect()
+    }
+
+    #[test]
+    fn every_verse_is_found_by_its_words() {
+        for (place, text) in KJV {
+            let said = format!("and so my friends I tell you {} Now think about that tonight", text.to_lowercase());
+            assert_eq!(read_aloud(&[&said]), [(*place, None)], "{text}");
+        }
+    }
+
+    #[test]
+    fn everyday_words_quote_nothing() {
+        for said in [
+            "in the beginning was a small church and in the beginning God was good to this town and to every one of us",
+            "I can do all things on my list by Friday and we know that all of us work together for the good of the school",
+            "the Lord is my helper and I shall not complain about the waters or the valley or the pastures this week",
+            "for God so loved your family that he brought you here and for God so loved mine",
+            "now unto him that is able to",
+            "come to me after the service all of you that are new and I will give you a book and some coffee",
+        ] {
+            assert_eq!(read_aloud(&[said]), [], "{said}");
+        }
+    }
+
+    #[test]
+    fn a_quotation_survives_misheard_words_and_a_new_request() {
+        let john = [((43, 3, 16), None)];
+        assert_eq!(read_aloud(&["for God so loved the word that he gave his only begotten son that whosoever believes in him"]), john);
+        assert_eq!(read_aloud(&["he said for God so loved the world", "that he gave his only begotten son amen"]), john);
+        assert_eq!(read_aloud(&["for God so loved the world that he gave his", "only begotten son that whosoever believeth"]), john);
+    }
+
+    #[test]
+    fn verses_with_the_same_words_wait_for_the_word_that_tells() {
+        assert_eq!(read_aloud(&["now unto him that is able to keep you from falling"]), [((65, 1, 24), None)]);
+        assert_eq!(read_aloud(&["now unto him that is able to do exceeding abundantly above all"]), [((49, 3, 20), None)]);
+        // Alike to the end: the first is queued once something else is said.
+        let said = "for of such is the kingdom of";
+        assert_eq!(read_aloud(&[&format!("suffer little children to come unto me and forbid them not {said} God")]), [((42, 18, 16), None)]);
+    }
+
+    #[test]
+    fn a_passage_read_aloud_is_one_entry() {
+        let psalm = KJV[1..5].iter().map(|v| v.1).collect::<Vec<_>>().join(" ");
+        assert_eq!(read_aloud(&[&psalm]), [((19, 23, 1), Some(4))]);
+        // Verse 2 left out is in the passage all the same; a verse from elsewhere is not.
+        let (one, three, john) = (KJV[1].1, KJV[3].1, KJV[11].1);
+        assert_eq!(read_aloud(&[&format!("{one} {three} {john}")]), [((43, 3, 16), None), ((19, 23, 1), Some(3))]);
+        // Said again: the same entry.
+        assert_eq!(read_aloud(&[john, john]), [((43, 3, 16), None)]);
+    }
+
+    #[test]
+    fn a_verse_whose_reference_was_heard_is_not_queued_again() {
+        assert_eq!(read_aloud(&[&format!("John three sixteen says {}", KJV[11].1)]), [((43, 3, 16), None)]);
+        // Read on past the reference: the next verse is a quotation of its own.
+        let both = format!("John three sixteen says {} {}", KJV[11].1, KJV[12].1);
+        assert_eq!(read_aloud(&[&both]), [((43, 3, 17), None), ((43, 3, 16), None)]);
     }
 }

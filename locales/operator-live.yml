@@ -891,6 +891,13 @@ _version: 2
   pt-BR: "As legendas estão na saída. São geradas por máquina e podem ter erros."
   ko: "자막이 출력에 표시되고 있습니다. 기계가 만들어서 틀릴 수 있습니다."
   id: "Subtitel tampil di output. Subtitel dibuat mesin dan bisa salah."
+"Quoted":
+  en: "Quoted"
+  fil: "Sinipi"
+  es: "Citado"
+  pt-BR: "Citado"
+  ko: "인용"
+  id: "Dikutip"
 "No references yet":
   en: "No references yet"
   fil: "Wala pang sanggunian"

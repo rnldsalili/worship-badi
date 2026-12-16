@@ -276,7 +276,7 @@ impl Operator {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.detect();
+        self.detect(true);
         let l = &mut self.listener;
         l.previous = listener::tail(&std::mem::take(&mut l.current), KEEP_CHARS);
         let fast = l.started.is_none_or(|t| t.elapsed() < FAST_END);
@@ -309,7 +309,7 @@ impl Operator {
     /// `text` is all the running request has heard so far (a partial result); the QA channel's `hear/` comes here too.
     pub(crate) fn hear(&mut self, text: &str) {
         self.listener.current = text.to_string();
-        self.detect();
+        self.detect(false);
     }
 
     /// The verses of the live slide, else of the cued one, when a Bible passage is loaded.
@@ -320,9 +320,10 @@ impl Operator {
         Some(Reference { book: ch.book, chapter: ch.chapter, verse_start: Some(first), verse_end: Some(last) })
     }
 
-    /// Queues the references in the rolling transcript. One still being said at the end of a
-    /// request queues when the next request adds a word: listening goes on.
-    fn detect(&mut self) {
+    /// Queues the references in the rolling transcript, then the verses quoted without one. A reference still being said
+    /// at the end of a request queues when the next request adds a word: listening goes on. `whole`: the request ended,
+    /// so its last word is final.
+    fn detect(&mut self, whole: bool) {
         let bible = self.bibles.get(self.bible_ix).map(|b| b.0);
         if self.listener.names.as_ref().is_none_or(|(id, _)| *id != bible) {
             self.listener.names = Some((bible, BookNames::new(&self.books)));
@@ -337,7 +338,19 @@ impl Operator {
         let now = Instant::now();
         for hit in hits {
             if queue.is_new(&hit.reference, now) {
-                queue.push(hit.reference, listener::snippet(&transcript.text, hit.span), time_of_day(crate::platform::now()), now);
+                let snippet = listener::snippet(&transcript.text, hit.span);
+                queue.push(hit.reference, false, snippet, time_of_day(crate::platform::now()), now);
+            }
+        }
+        for quote in transcript.quotes(whole, &**db) {
+            // The loaded chapter's verses are all in the slide list already.
+            let chapter = |c: &scripture::Chapter| quote.places.iter().any(|p| (p.0, p.1) == (c.book, c.chapter));
+            if self.chapter.as_ref().is_some_and(chapter) {
+                continue;
+            }
+            if let Some(reference) = queue.quote(&quote.places, now) {
+                let snippet = listener::snippet(&transcript.text, quote.span);
+                queue.push(reference, true, snippet, time_of_day(crate::platform::now()), now);
             }
         }
     }
@@ -361,7 +374,8 @@ impl Operator {
 
     /// The queue's references as the Listen tab shows them, for the QA channel.
     pub(super) fn qa_heard(&self) -> Vec<String> {
-        self.listener.queue.entries.iter().map(|e| self.heard_label(&e.reference)).collect()
+        let label = |e: &listener::Entry| self.heard_label(&e.reference) + if e.quoted { " (quoted)" } else { "" };
+        self.listener.queue.entries.iter().map(label).collect()
     }
 
     /// The verse text of queue entry `ix` in the Bible tab's translation, read once per translation.
@@ -414,7 +428,7 @@ impl Operator {
                 let text = self.heard_text(ix);
                 let e = &self.listener.queue.entries[ix];
                 let label = self.heard_label(&e.reference);
-                (e.id, label, text, e.snippet.clone(), e.clock.clone())
+                (e.id, label, e.quoted, text, e.snippet.clone(), e.clock.clone())
             })
             .collect();
         let selected = self.listener.selected;
@@ -502,11 +516,14 @@ impl Operator {
                             cx,
                         ))
                     })
-                    .children(rows.into_iter().map(|(id, label, text, snippet, clock)| {
+                    .children(rows.into_iter().map(|(id, label, quoted, text, snippet, clock)| {
                         let is_sel = selected == Some(id);
                         super::songs::list_row(h_flex().id(("heard", id)), is_sel, cx)
                             .role(Role::ListItem)
-                            .aria_label(SharedString::from(label.clone()))
+                            .aria_label(match quoted {
+                                true => SharedString::from(format!("{label}, {}", t!("Quoted"))),
+                                false => label.clone().into(),
+                            })
                             .aria_selected(is_sel)
                             .items_start()
                             .gap_2()
@@ -518,6 +535,10 @@ impl Operator {
                                         h_flex()
                                             .gap_2()
                                             .child(div().min_w_0().text_sm().font_semibold().truncate().child(label))
+                                            // Found by its words alone, so less sure than a reference.
+                                            .when(quoted, |d| {
+                                                d.child(div().flex_shrink_0().text_xs().text_color(theme.muted_foreground).child(t!("Quoted")))
+                                            })
                                             // A long reference gives way; the time never wraps or clips.
                                             .child(div().ml_auto().flex_shrink_0().whitespace_nowrap().text_xs().text_color(theme.muted_foreground).child(clock)),
                                     )

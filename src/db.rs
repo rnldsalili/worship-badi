@@ -1,5 +1,6 @@
 //! SQLite library: songs, imported bibles, themes, services, settings.
 use crate::bible::{Book, ParsedBible, Verse};
+use crate::listener::{Bibles, MAX_RUN_VERSES, Place};
 pub use crate::media::MediaKind;
 use crate::theme::{Background, Theme, VAlign};
 use anyhow::{Context, Result, bail};
@@ -1202,6 +1203,27 @@ impl Db {
         Ok(stmt.query_row(params![bible, book, chapter], |r| r.get(0))?)
     }
 
+    /// The verses of every Bible with the phrase `words` (case and accents ignored), at most `limit`, by Bible in Bible
+    /// order: (Bible, (book, chapter, verse)).
+    pub fn verses_with_phrase(&self, words: &str, limit: usize) -> Result<Vec<(i64, Place)>> {
+        // `VERSE_ROWID`, taken apart.
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT rowid >> 30, (rowid >> 20) & 1023, (rowid >> 10) & 1023, rowid & 1023 FROM verses_fts
+             WHERE verses_fts MATCH ?1 LIMIT ?2",
+        )?;
+        let phrase = format!("\"{}\"", words.replace('"', "\"\""));
+        let rows = stmt.query_map(params![phrase, limit as i64], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?))))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// One verse's text; None where the Bible has no such verse.
+    pub fn verse_text(&self, bible: i64, (book, chapter, verse): Place) -> Result<Option<String>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT text FROM verses WHERE bible_id = ?1 AND book = ?2 AND chapter = ?3 AND verse = ?4",
+        )?;
+        Ok(stmt.query_row(params![bible, book, chapter, verse], |r| r.get(0)).optional()?)
+    }
+
     /// Verses with every word of `query` as a word prefix (case and accents ignored): those with
     /// the exact phrase first, then in Bible order.
     pub fn search_verses(&self, bible: i64, query: &str, limit: usize) -> Result<Vec<Verse>> {
@@ -1729,6 +1751,17 @@ pub fn import_media(dir: &Path, src: &Path) -> Result<PathBuf> {
         return Ok(path);
     }
     unreachable!()
+}
+
+/// What the Sermon Listener asks while someone speaks: a failed read finds nothing.
+impl Bibles for Db {
+    fn with_phrase(&self, phrase: &str) -> Vec<(i64, Place)> {
+        self.verses_with_phrase(phrase, MAX_RUN_VERSES).unwrap_or_default()
+    }
+
+    fn text(&self, bible: i64, place: Place) -> String {
+        self.verse_text(bible, place).ok().flatten().unwrap_or_default()
+    }
 }
 
 #[cfg(test)]
