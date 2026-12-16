@@ -413,7 +413,7 @@ impl Operator {
         let text = match self.db.verses(bible, r.book, r.chapter) {
             Ok(verses) => verses
                 .into_iter()
-                .find(|v| v.verse == verse)
+                .find(|v| (v.verse..=v.last).contains(&verse))
                 .map_or_else(|| t!("Not in %{version}", version = version).into_owned(), |v| v.text),
             Err(e) => {
                 log::error!("{e:#}");

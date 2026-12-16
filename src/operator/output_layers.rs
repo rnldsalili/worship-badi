@@ -124,7 +124,8 @@ impl Operator {
         self.message_hide = None;
         self.live.update(cx, |live, cx| {
             let cleared = layers::clear_all(live);
-            *live = Live { theme: beneath.unwrap_or(cleared.theme.clone()), ..cleared };
+            let (theme, prose) = beneath.unwrap_or_else(|| (cleared.theme.clone(), cleared.prose));
+            *live = Live { theme, prose, ..cleared };
             cx.notify();
         });
         cx.notify();

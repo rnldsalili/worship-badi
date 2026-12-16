@@ -113,13 +113,19 @@ fn main() -> anyhow::Result<()> {
         _ = url_tx.unbounded_send(urls);
     }
     // A restore chosen in Settings goes in now, while nothing has the library open.
-    if let Err(e) = backup::apply_staged(&path) {
+    let restored = backup::apply_staged(&path).unwrap_or_else(|e| {
         log::error!("can't restore the backup, keeping the current library: {e:#}");
-    }
-    let opened = db::Db::open(&path).and_then(|db| Ok((library::Prefs::load(&db)?, db)));
+        None
+    });
+    let opened = backup::open_library(&path, restored.is_some()).and_then(|db| Ok((library::Prefs::load(&db)?, db)));
     let app = gpui_kit::application().with_assets(AppAssets);
     let (prefs, db) = match opened {
-        Ok((prefs, db)) => (prefs, std::rc::Rc::new(db)),
+        Ok((prefs, db)) => {
+            if let Err(e) = db.purge_deleted_songs() {
+                log::error!("can't forget old deleted songs: {e:#}");
+            }
+            (prefs, std::rc::Rc::new(db))
+        }
         Err(e) => {
             log::error!("can't open the library {}: {e:#}", path.display());
             app.run(move |cx| show_startup_error(&e, &path, url_rx, cx));
@@ -153,12 +159,12 @@ fn main() -> anyhow::Result<()> {
         };
         let opened = gpui_kit::open_window(options, cx, move |window, cx| {
             settings::follow_system_appearance(window);
-            // Not for a driven app: its library may be a copy of a real one, still naming that one's backup folder.
-            if qa.is_none() {
-                settings::start_auto_backups(window.window_handle(), cx);
-            }
             inbox::start(window.window_handle(), cx);
             let operator = cx.new(|cx| operator::Operator::new(db, window, cx));
+            // Not for a driven app: its library may be a copy of a real one, still naming that one's backup folder.
+            if qa.is_none() {
+                settings::start_auto_backups(window.window_handle(), operator.downgrade(), cx);
+            }
             if let Some(qa) = qa {
                 qa.start(&operator, window);
             }
@@ -215,6 +221,10 @@ fn show_startup_error(
     } else {
         let folder = path.parent().unwrap_or(path).display();
         t!("Your library is in %{folder}. The error was: %{error}", folder = folder, error = format!("{e:#}"))
+    };
+    let detail = match backup::own_backups(path) {
+        Some(backups) => format!("{detail}\n\n{}", t!("Backups of your library are in %{folder}.", folder = backups.display())),
+        None => detail.into_owned(),
     };
     gpui_kit::init(cx);
     gpui_kit::component::Theme::change(cx.window_appearance(), None, cx);

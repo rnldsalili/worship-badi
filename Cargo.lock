@@ -8815,6 +8815,7 @@ dependencies = [
  "futures",
  "getrandom 0.3.4",
  "gpui-kit",
+ "icu_segmenter",
  "image",
  "jiff 1.1.1",
  "krilla",

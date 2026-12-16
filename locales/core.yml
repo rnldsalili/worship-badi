@@ -243,6 +243,70 @@ _version: 2
   ko: "파일 %{count}개를 읽지 못함: %{files}"
   id: "%{count} file tidak bisa dibaca: %{files}"
 
+"no lyrics found":
+  en: "no lyrics found"
+  fil: "walang nakitang lyrics"
+  es: "no tiene letra"
+  pt-BR: "sem letra"
+  ko: "가사가 없음"
+  id: "tidak ada lirik"
+
+"too big for a song file":
+  en: "too big for a song file"
+  fil: "masyadong malaki para sa file ng kanta"
+  es: "demasiado grande para ser una canción"
+  pt-BR: "grande demais para ser uma música"
+  ko: "노래 파일로는 너무 큼"
+  id: "terlalu besar untuk file lagu"
+
+"can't be opened":
+  en: "can't be opened"
+  fil: "hindi mabuksan"
+  es: "no se puede abrir"
+  pt-BR: "não pode ser aberto"
+  ko: "열 수 없음"
+  id: "tidak bisa dibuka"
+
+"damaged, or not a song file":
+  en: "damaged, or not a song file"
+  fil: "sira, o hindi file ng kanta"
+  es: "dañado, o no es un archivo de canción"
+  pt-BR: "danificado, ou não é um arquivo de música"
+  ko: "손상되었거나 노래 파일이 아님"
+  id: "rusak, atau bukan file lagu"
+
+"EasyWorship's SongWords.db must be in the same folder":
+  en: "EasyWorship's SongWords.db must be in the same folder"
+  fil: "dapat nasa parehong folder ang SongWords.db ng EasyWorship"
+  es: "el SongWords.db de EasyWorship debe estar en la misma carpeta"
+  pt-BR: "o SongWords.db do EasyWorship precisa estar na mesma pasta"
+  ko: "EasyWorship의 SongWords.db가 같은 폴더에 있어야 함"
+  id: "SongWords.db dari EasyWorship harus ada di folder yang sama"
+
+"pick Songs.db instead; SongWords.db is read from beside it":
+  en: "pick Songs.db instead; SongWords.db is read from beside it"
+  fil: "Songs.db ang piliin; binabasa ang SongWords.db sa tabi nito"
+  es: "elige Songs.db; SongWords.db se lee de la misma carpeta"
+  pt-BR: "escolha Songs.db; o SongWords.db é lido da mesma pasta"
+  ko: "대신 Songs.db를 고르세요. SongWords.db는 같은 폴더에서 읽음"
+  id: "pilih Songs.db; SongWords.db dibaca dari folder yang sama"
+
+"not an OpenLP or EasyWorship song database":
+  en: "not an OpenLP or EasyWorship song database"
+  fil: "hindi database ng kanta ng OpenLP o EasyWorship"
+  es: "no es una base de datos de canciones de OpenLP ni EasyWorship"
+  pt-BR: "não é um banco de músicas do OpenLP nem do EasyWorship"
+  ko: "OpenLP나 EasyWorship의 노래 데이터베이스가 아님"
+  id: "bukan database lagu OpenLP atau EasyWorship"
+
+"This Bible file is damaged.":
+  en: "This Bible file is damaged."
+  fil: "Sira ang file ng Bible na ito."
+  es: "Este archivo de Biblia está dañado."
+  pt-BR: "Este arquivo de Bíblia está danificado."
+  ko: "이 성경 파일은 손상되었습니다."
+  id: "File Alkitab ini rusak."
+
 # package.rs: what a service package import did. Each piece is a whole clause or sentence.
 "1 song added":
   en: "1 song added"
@@ -371,6 +435,22 @@ _version: 2
   pt-BR: "%{count} partes não puderam ser lidas."
   ko: "%{count}개 항목을 읽지 못했습니다."
   id: "%{count} bagian tidak bisa dibaca."
+
+"This isn't a Bible Worship Badi can read. Import a zip from eBible.org (USFX), or a Zefania, OSIS, Beblia or OpenSong XML file.":
+  en: "This isn't a Bible Worship Badi can read. Import a zip from eBible.org (USFX), or a Zefania, OSIS, Beblia or OpenSong XML file."
+  fil: "Hindi ito Bibliyang nababasa ng Worship Badi. Mag-import ng zip mula sa eBible.org (USFX), o ng Zefania, OSIS, Beblia o OpenSong XML file."
+  es: "Worship Badi no puede leer esta Biblia. Importa un zip de eBible.org (USFX), o un archivo XML de Zefania, OSIS, Beblia u OpenSong."
+  pt-BR: "Esta não é uma Bíblia que o Worship Badi consiga ler. Importe um zip do eBible.org (USFX), ou um arquivo XML Zefania, OSIS, Beblia ou OpenSong."
+  ko: "Worship Badi가 읽을 수 있는 성경이 아닙니다. eBible.org의 zip 파일(USFX) 또는 Zefania, OSIS, Beblia, OpenSong XML 파일을 가져오세요."
+  id: "Ini bukan Alkitab yang bisa dibaca Worship Badi. Impor zip dari eBible.org (USFX), atau berkas XML Zefania, OSIS, Beblia, atau OpenSong."
+
+"This file is too big to be a Bible.":
+  en: "This file is too big to be a Bible."
+  fil: "Masyadong malaki ang file na ito para maging Bibliya."
+  es: "Este archivo es demasiado grande para ser una Biblia."
+  pt-BR: "Este arquivo é grande demais para ser uma Bíblia."
+  ko: "이 파일은 성경이라기에는 너무 큽니다."
+  id: "Berkas ini terlalu besar untuk sebuah Alkitab."
 
 "It was made by a newer version: what this version doesn't know was left out or shows as unavailable.":
   en: "It was made by a newer version: what this version doesn't know was left out or shows as unavailable."

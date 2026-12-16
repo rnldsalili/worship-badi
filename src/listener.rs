@@ -1105,9 +1105,9 @@ mod tests {
     /// `KJV` installed twice, as two translations that agree are.
     fn kjv() -> crate::db::Db {
         use crate::bible::{Book, ParsedBible, Verse};
-        let verses = KJV.iter().map(|(p, text)| Verse { book: p.0, chapter: p.1, verse: p.2, text: text.to_string() }).collect();
+        let verses = KJV.iter().map(|(p, text)| Verse { book: p.0, chapter: p.1, verse: p.2, last: p.2, text: text.to_string() }).collect();
         let books = (1..).zip(STANDARD_BOOKS).map(|(number, name)| Book { number, name: name.to_string() }).collect();
-        let bible = ParsedBible { name: "One".into(), books, verses };
+        let bible = ParsedBible { name: "One".into(), copyright: String::new(), books, verses };
         let db = crate::db::Db::open_in_memory().unwrap();
         db.import_bible(&bible).unwrap();
         db.import_bible(&ParsedBible { name: "Two".into(), ..bible }).unwrap();

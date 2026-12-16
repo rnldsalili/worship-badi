@@ -7,7 +7,7 @@
 
 **Worship Badi puts song lyrics and Bible verses on the projector during a church service.**
 
-It is a free app for macOS (Windows and Linux are in progress), made for volunteers: you find a song or a
+It is a free app for macOS and Windows (Linux is coming), made for volunteers: you find a song or a
 verse, press a key, and the room sees it. It works without the internet, needs no account and
 never connects to the internet. Built with Rust and [GPUI](https://gpui-kit.com).
 
@@ -43,8 +43,8 @@ never connects to the internet. Built with Rust and [GPUI](https://gpui-kit.com)
 - **Sermon Listener**: hears the Bible references the preacher says and queues them for you.
   It can also show live captions.
 - **Live controls**: clear, black, logo, lock, quick text and messages to the audience.
-- **Imports** from ProPresenter, EasyWorship, OpenLP, FreeShow, SongSelect, OpenLyrics, ChordPro,
-  PowerPoint and Word.
+- **Imports** from ProPresenter, EasyWorship, OpenLP, FreeShow, VideoPsalm, FreeWorship, SongSelect,
+  OpenLyrics, ChordPro, OnSong, PowerPoint and Word.
 
 Worship Badi comes with no songs and no Bible text. You bring your own.
 
@@ -52,21 +52,40 @@ Worship Badi comes with no songs and no Bible text. You bring your own.
 
 ### Mac
 
-1. Open `Worship Badi <version>.dmg`.
+1. Open `Worship-Badi-<version>-macos-universal.dmg`.
 2. Drag *Worship Badi* to *Applications*.
 
 It needs macOS 12 or later.
 
-**If macOS warns the first time you open it** (this happens when the build wasn't signed with a
-Developer ID): right-click the app → *Open*, or go to *System Settings → Privacy & Security →
-Open Anyway*.
+**macOS warns the first time you open it**, because the app isn't signed with a Developer ID.
+Close the warning, go to *System Settings → Privacy & Security*, scroll down and click *Open
+Anyway*. The button is there for about an hour after you tried to open the app. On macOS 14 or
+earlier, right-click the app → *Open* works too.
 
 **To update:** quit the app and replace it in *Applications* with the new one. Your library and
-logs stay where they are. There is no auto-update, so nothing can interrupt a live service.
+logs stay where they are. There is no auto-update, so nothing can interrupt a live service. If the
+new version changes how the library is stored, it keeps a copy of the old one first
+([going back](#go-back-to-an-earlier-version)).
+
+### Windows
+
+1. Download `Worship-Badi-<version>-x64-setup.exe` and open it. If the browser holds the file back,
+   choose *Keep*.
+2. Windows shows *Windows protected your PC*, because the app isn't signed. Click *More info*, then
+   *Run anyway*. This comes back with every new version.
+3. Follow the installer. It needs no administrator password.
+
+It needs 64-bit Windows 10 or later.
+
+**No *Run anyway*?** *Smart App Control* may be on (*Windows Security → App & browser control*). It
+blocks unsigned apps and can't make an exception for one. Use another computer, or ask the person who
+looks after this one: turning it off lowers protection for the whole computer, and it has to stay off
+for Worship Badi to run.
 
 ### Linux
 
-Each release has two kinds of package, for 64-bit PCs (x86_64) and ARM computers (arm64):
+No release has Linux packages yet (0.1.2 has none). When one does, there are two kinds, for 64-bit
+PCs (x86_64) and ARM computers (arm64):
 
 - **Debian 12, Ubuntu 22.04, Linux Mint 21, LMDE 6 or later:** open
   `Worship-Badi-<version>-amd64.deb` (or `-arm64.deb`) with your software installer, or run
@@ -107,6 +126,8 @@ Nothing goes live on its own. You always press a key or click a slide.
    and again for each next slide. At the end of an item, the same key loads the next one.
 6. **When you need the screen empty:** Esc hides the words, `.` fades to black. Press the same
    key again to come back.
+7. **When you finish:** hide the output (⌘⇧O) and quit. Quitting or closing the main window while
+   an output is open asks first.
 
 The window has three parts. On the left are the tabs (*Songs*, *Bible*, *Service*, *Listen*,
 *Media*). In the middle are the slides of what you loaded. On the right you see what is *LIVE*
@@ -121,7 +142,9 @@ Open the *Songs* tab with ⌘1.
 #### Write a song
 
 Press ⌘N or *+* for a new song. The editor's *Lyrics* tab holds the title, writers and lyrics;
-*Details* holds the rest. ⌘S saves.
+*Details* holds the rest. ⌘S saves. Anything that would close the editor with unsaved edits asks
+first: opening another song or passage, quitting, closing the window. A crash, a shutdown or
+*Quit* in the Dock doesn't ask, so save before you leave the computer.
 
 ```
 [Verse 1]
@@ -197,20 +220,33 @@ Use the same section markers in it.
 
 #### Find a song
 
-Type in the search box, move with ↑/↓ and press Enter to cue a song.
+Type in the search box and press Enter to cue the first song found, or move with ↑/↓ first to
+pick another. When no song matches, Enter does nothing.
 
 - Every word you type matches the start of a word in the title, alternate title, writers, tags,
   song book number, lyrics or translation. Case and accents are ignored. Title matches come first.
 - Each song in the list shows its key and the day it was last shown.
 - Click a tag above the list to see only songs with it. Click it again to clear it.
-- Right-click a song to add it to the service, edit it or delete it.
+- Opening a search box with its key or tab (⌘1, ⌘2, ⌘F) selects the old text, so you just type
+  the next search. Esc leaves the box for the slides; only the next Esc clears the screen. The
+  *Bible* and *Media* boxes work the same way.
+- Right-click a song to add it to the service, edit it or delete it. *Undo* brings a deleted song
+  back, and so does [Recently deleted](#recently-deleted) for 30 days.
+- *Theme for all … listed songs* in the same menu gives every song in the list one theme, or the
+  default one. Search or click a tag first to pick which songs. A theme chosen for a song in a
+  service stays.
 
 ### Bible
 
 Open the *Bible* tab with ⌘2.
 
-**Import a translation.** Choose *Import Bible…* in the translation menu. It reads Zefania, OSIS,
-Beblia (Holy-Bible-XML-Format) and OpenSong XML Bibles.
+**Import a translation.** Choose *Import Bible…* in the translation menu. It reads the
+USFX zip files of [eBible.org](https://ebible.org/Scriptures/), and Zefania, OSIS, Beblia
+(Holy-Bible-XML-Format) and OpenSong XML Bibles.
+
+eBible.org has free Bibles in over a thousand languages. Open a translation there, read its
+licence, and download *USFX*. Import the zip as it is; if Safari unpacked it, drop the folder on the
+window. The translation menu shows the licence line the Bible came with.
 
 **Look up a passage.** Type a reference and press Enter, or click a book and chapter.
 
@@ -220,6 +256,8 @@ Beblia (Holy-Bible-XML-Format) and OpenSong XML Bibles.
 | `jn 3:16-18` | verses 16 to 18 |
 | `ps 23` | Psalm 23 |
 | `1 cor 13:4-` | verse 4 to the end of the chapter |
+
+Some translations join verses: there, asking for verse 18 shows the joined verse 17–18.
 
 The whole chapter loads as slides, with the verse you asked for cued. A verse range shares
 slides where it fits.
@@ -301,7 +339,7 @@ What the list tells you:
 - Items are numbered, and the ones already done are dimmed. The header shows "Item 3 of 9".
 - An item is marked *Live* while on screen, *Loaded* when loaded, and *Up next* for what `]`
   loads when you have loaded something else.
-- A deleted song or a removed translation shows as unavailable.
+- A deleted song or a removed translation shows as unavailable. A restored song shows again.
 
 Editing during a service is safe. Saving never changes what the next press shows while a slide
 is on screen: an edited loaded item updates in place, and a new one is only selected. A
@@ -417,7 +455,7 @@ Drop files from Finder onto the window to import them.
 | You drop | What happens |
 | --- | --- |
 | Song files, song folders, other apps' song libraries | The same import as *Settings → Library*. Songs already here are skipped; unreadable files are listed. |
-| A Bible XML file | Imported like *Import…* in the translation menu. |
+| A Bible file or an eBible.org zip | Imported like *Import…* in the translation menu. |
 | A `.wbservice` file | Imported like *Import service…*. |
 | Pictures, videos, audio, PDFs | Added to the media bin. |
 | Anything else | Left alone, with a notice naming it. |
@@ -436,7 +474,7 @@ Press ⌘K (it works while typing too) for one search over everything:
 
 Type a title, a reference (`jn 3:16`) or words from a verse. ↑/↓ and Enter load it with its
 first slide cued, so nothing reaches the screen until you press *Next*. Esc clears what you
-typed, then closes the palette.
+typed, then closes the palette. On the *Service* and *Listen* tabs, ⌘F opens it too.
 
 ### Print
 
@@ -459,6 +497,9 @@ for lyrics, and whether each song starts a page. Your choices are remembered.
 **Slides.** The toggle in the slide header switches between a text list and thumbnails, each
 slide drawn as it will look on the output. Click a slide to show it.
 
+Text is as large as the theme allows and fits. A line too long for the screen breaks into rows of
+similar length. A ⚠ on a slide means its text is small on the screen: split it with a blank line.
+
 **Themes.** The theme menu in the slide header changes the look of what is loaded, the live
 slide included. What it sets depends on what is loaded:
 
@@ -468,7 +509,8 @@ slide included. What it sets depends on what is loaded:
 | A Bible passage | the theme every passage uses |
 | A song whose service item has its own theme | that item's theme |
 
-*Edit themes…* opens the theme editor.
+*Edit themes…* opens the theme editor. *New* there starts a theme from the default look, or from
+*Easy to read*: large bold white text on dark blue, from the left, with no italics or shadow.
 
 ### Output
 
@@ -607,7 +649,12 @@ A look decides how an output draws what is live:
 | *Lower third on green* | The words in the *Lower third* theme on green, with captions. |
 | *Text only* | The words on black. |
 
-*New look* copies any look for you to change, rename or delete.
+*New look* copies any look for you to change, rename or delete. It also sets:
+
+- *Bible passages*: another theme for passages on that output
+- *Lines*: at most 1, 2 or 3 lines of a song on that output, for a stream. A longer slide's lines are
+  joined, "line one / line two", and shrink to fit. You press no extra keys, and passages stay as
+  they are.
 
 Black, Clear, Clear all, the logo, quick text, the test pattern and the lock act on every
 output. On a chroma-key or transparent look, Black takes the words away and leaves the key
@@ -631,7 +678,7 @@ the capture. If OBS shows them black instead, use a chroma-key look.
 
 Keep the window at the size you want to capture, and not fully covered (macOS pauses drawing a
 window nobody can see). Worship Badi sends nothing over the network for this: OBS reads the
-window from macOS.
+window from your computer.
 
 ### Stage display
 
@@ -820,7 +867,8 @@ The same reference heard again within two minutes stays one row. *Clear queue* e
 ### Captions
 
 Captions show what the preacher says, as they say it. The last lines appear on the output and
-in the *LIVE* preview, with older words scrolling off the top.
+in the *LIVE* preview, with older words scrolling off the top. Chinese and Japanese, which have no
+spaces, break into lines between characters.
 
 **Turn them on** with ⌘⇧C, the *Captions* switch in the *Listen* tab, ⌘K, or
 `worshipbadi://captions` (the key works while typing too). They are off at every launch.
@@ -869,7 +917,8 @@ you pick. *Import songs…* in an empty song list does the same.
 | CCLI SongSelect lyrics `.txt` | Song number, writers and copyright come from the footer. |
 | CCLI SongSelect `.usr` | The same, plus key and themes (as tags). |
 | OpenLyrics `.xml` | With its verse order and chords. Verses in a second language become the song's translation. |
-| ChordPro (`.cho`, `.chordpro`, `.chopro`, `.pro`) | Chords are kept, tabs are dropped. |
+| ChordPro (`.cho`, `.chordpro`, `.chopro`, `.pro`) | Chords are kept, tabs are dropped. `{transpose}` moves the chords and the key; `{capo}` goes in the notes. |
+| OnSong `.onsong` | With its key, tempo, CCLI number and section labels. The capo goes in the notes. |
 
 OpenSong song files are read too.
 
@@ -879,16 +928,19 @@ and, where the app keeps one, the section order:
 | App | What to pick |
 | --- | --- |
 | OpenLP | The library, `songs.sqlite`. Chords are kept. |
-| EasyWorship 6 or 7 | `Songs.db`. `SongWords.db` must be in the same folder. |
+| EasyWorship 6 or 7 | `Songs.db`. `SongWords.db` must be in the same folder. Section labels are kept in any language. |
 | ProPresenter 6 and 7 | `.pro6` and `.pro` presentations. |
 | FreeShow | `.show` files. |
+| VideoPsalm | Songbooks, `.json` or `.vpc`: every song in them, with its songbook and number. |
+| FreeWorship | The song files in `%AppData%\FreeWorship\Data\Songs`, and its King James and American Standard Bibles. Its services and paid Bibles can't be imported. |
 | PowerPoint `.pptx` | One song per file, a slide per slide. The file name is the title. |
 | Word `.docx` | One song per file, read like a text file. |
 
-Pictures and formatting in PowerPoint and Word files are left behind.
+Pictures and formatting in PowerPoint and Word files are left behind. To show a presentation's
+slides as they look, save it as PDF and add the PDF to [Media](#media).
 
 A song whose title and lyrics are already in the library is skipped. Files that can't be read
-are listed afterwards.
+are listed afterwards, each with the reason.
 
 #### Find duplicates
 
@@ -906,9 +958,15 @@ using it.
 2. Compare the lyrics side by side.
 3. *Merge…* shows what will happen before you confirm. The others' service items, song usage
    and named arrangements move to the kept song, its empty details are filled from them, and
-   they are deleted.
+   they are deleted. [Recently deleted](#recently-deleted) keeps them for 30 days.
 
 *Not duplicates* hides the group for good, until another song joins it.
+
+#### Recently deleted
+
+Songs you delete or merge stay here for 30 days. *Restore* puts one back as it was, in the services
+it was in too. A merged song comes back on its own: its service items and usage stay with the song
+you kept. Older ones are gone for good the next time the app starts.
 
 #### Export songs
 
@@ -923,20 +981,51 @@ using it.
 #### Back up and restore
 
 - *Back up…* saves songs, Bibles, themes, settings and backgrounds in one `.zip` file.
-- *Restore…* checks a backup, then replaces the library with it and restarts. The library it
+- *Restore…* checks a backup, then replaces the library with it and restarts, which closes the
+  output and loses unsaved edits: the question before it says so. The library it
   replaces is kept in a `before-restore-…` folder next to `library.db`. Backups from a newer
-  version of Worship Badi are refused. Theme backgrounds come back too, even on another Mac.
-- *Automatic backups* (off until you turn it on) saves a backup once a day into a folder you
-  choose, when the app starts or while it stays open. Files are named
-  `Worship Badi backup <date time>.zip` and hold the library; backgrounds and media files are
-  copied once into a `Worship Badi backup media` folder beside them, which every automatic backup
-  shares, so a big video is stored once, not once a day. Restore an automatic backup from that
-  folder, with the media folder beside it; if some media files are missing or damaged there, the
-  restore names them before you confirm and brings back everything else. *Keep the last* (10 by default) deletes older automatic
-  backups in that folder, and media files no backup there uses (one you renamed or copied to keep
-  counts); nothing else there is touched. If
-  the folder is missing (say, an unplugged drive) you get one warning and the app carries on.
-  Automatic backups made before this version hold their media themselves and still restore.
+  version of Worship Badi are refused. Theme backgrounds come back too, even on another Mac. If the
+  backup holds no media files, the ones you have now stay in place.
+- *Automatic backups* (on until you turn it off) saves a backup once a day, when the app starts or
+  while it stays open. Files are named `Worship Badi backup <date time>.zip`; *Show* opens their
+  folder. *Keep the last* (10 by default) deletes older automatic backups there; nothing else in the
+  folder is touched.
+  - Until you choose a folder, backups stay on this computer, in the `backups` folder next to the
+    library. They hold songs, Bibles, themes, services and settings, not backgrounds and media files.
+    A notice reminds you of this once.
+  - *Choose…* picks another folder. An external or cloud-synced one still has your backups if the
+    computer fails. Backgrounds and media files are then backed up too: copied once into a
+    `Worship Badi backup media` folder beside the backups, which they all share, so a big video is
+    stored once, not once a day. Media files no backup there uses any more are deleted (one you
+    renamed or copied to keep counts).
+  - Restore an automatic backup from that folder, with the media folder beside it. If some media files
+    are missing or damaged there, the restore names them before you confirm and brings back everything
+    else.
+  - If the folder is missing (say, an unplugged drive) you get one warning and the app carries on.
+  - Automatic backups made by earlier versions hold their media themselves and still restore.
+
+#### Go back to an earlier version
+
+Some new versions change how the library is stored, and an earlier version can't use the changed
+library. Before such a change Worship Badi copies your library into the `backups` folder next to
+`library.db` ([where that is](#privacy-and-diagnostics)), as `Worship Badi before update <date time>.zip`.
+It keeps the newest 3. The copy holds songs, Bibles, themes, services and settings; pictures, videos
+and sounds stay in the `media` folder, which an update doesn't change. If the copy can't be made (a full
+disk, say), the reason goes to `errors.log` and the update goes on without it.
+
+To go back:
+
+1. Quit Worship Badi and install the earlier version, but don't open it yet.
+2. Open the folder that holds `library.db`. On a Mac: in the Finder, *Go → Go to Folder…*, then
+   `~/Library/Application Support/worship-badi`.
+3. Make a folder named `newer` there and move `library.db` into it, so you can still return to it. Move
+   `library.db-wal` and `library.db-shm` with it if they are there.
+4. In `backups`, unzip the newest `Worship Badi before update` file and move the `library.db` inside it
+   next to the `media` folder. Leave the `media` folder as it is.
+5. Open Worship Badi.
+
+Songs and services added since the update are only in the library in `newer`. Don't use *Restore…* in
+version 0.1.2 or earlier for this copy: those versions would put your backgrounds aside.
 
 #### Inbox folder
 
@@ -953,9 +1042,12 @@ CCLI report.
 
 *Help → Keyboard Shortcuts* (⌘/) lists every key in the app, grouped, with a search field.
 
-- Keys with ⌘, and PgUp/PgDn (clickers send them), work while you type in a field. The others
-  work only while nothing is being typed.
-- On Windows (and later Linux) every ⌘ key is Ctrl and ⌥ is Alt (⌘⇧O is Ctrl+Shift+O), and the
+- PgUp and PgDn, which presentation clickers send, move the slides in every window of the app,
+  whatever you are doing: typing lyrics, in a dialog or in Settings. They don't scroll a text box.
+  A clicker button that sends another key, such as `.` or F5, can't do that.
+- Keys with ⌘ work while you type in a field of the main window. All other keys are text while
+  you type, and belong to the dialog while one is open.
+- On Windows and Linux every ⌘ key is Ctrl and ⌥ is Alt (⌘⇧O is Ctrl+Shift+O), and the
   app shows keys that way. There is no Ctrl+Q: close the window or press Alt+F4. Keys for
   features that system lacks, such as the Sermon Listener, are absent.
 
@@ -964,7 +1056,7 @@ CCLI report.
 | → ↓ Space · PgDn | next slide; on the last slide of a service item, load the next item |
 | ← ↑ · PgUp | previous slide |
 | Home / End | first / last slide |
-| Esc | clear the text, press again to bring it back |
+| Esc | clear the text, press again to bring it back; in a search box, first back to the slides |
 | ⇧Esc | clear all: text, background, message, overlay and captions (Black stays) |
 | . | fade to black, background included; press again to bring it back |
 | L | show the logo, press again to leave it |
@@ -987,12 +1079,12 @@ CCLI report.
 | ⌘P | print a run sheet or lyric sheets, or save them as a PDF |
 | ⌘⇧L | start or stop the Sermon Listener |
 | ⌘⇧C | captions of the sermon on the output, on or off |
-| ⌘F | jump to the search box |
+| ⌘F | jump to the tab's search box; on the Service and Listen tabs, open the ⌘K search |
 | ⌘1 ⌘2 ⌘3 | Songs, Bible, Service |
 | ⌘N / ⌘S | new song / save the song |
 | ⌘, | Settings; ⌘W closes it |
 | ⌘/ | keyboard shortcuts |
-| ⌘Q | quit |
+| ⌘Q | quit; asks first while an output is open or an edit isn't saved |
 
 ## Command URLs
 
@@ -1035,7 +1127,7 @@ and a phone with the PIN can run the slides; the app only answers them. The Serm
 
 Your library lives in `~/Library/Application Support/worship-badi/library.db` (on Windows in
 `%LOCALAPPDATA%\worship-badi`, on Linux in `~/.local/share/worship-badi`). Next to it are
-two logs: crashes are written to `crash.log` and errors to `errors.log`. Attach them to a
+the `backups` folder and two logs: crashes are written to `crash.log` and errors to `errors.log`. Attach them to a
 bug report if you like. A log over 1 MB is renamed to `.log.old` at the next launch.
 
 ## For developers
@@ -1073,7 +1165,7 @@ Optional environment variables:
 **Icon.** The icon is `assets/icon/icon.svg`. After changing it, render `icon.png` (1024×1024)
 and run `scripts/make-icon.sh` to rebuild the checked-in `AppIcon.icns`, `app.ico` and Linux icons.
 
-**Windows (in progress).** Pushing a `v<version>` tag builds a per-user installer (no admin
+**Windows.** Pushing a `v<version>` tag builds a per-user installer (no admin
 prompt) on GitHub Actions. See [docs/release.md](docs/release.md#windows).
 
 **Linux (in progress).** `scripts/linux/package.sh` builds the `.deb` and the `.tar.gz` for this

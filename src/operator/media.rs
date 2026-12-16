@@ -40,7 +40,7 @@ pub(super) struct Bin {
     files: Vec<Media>,
     /// Each file's name in lower case, for the search, beside `files`.
     lower: Vec<String>,
-    search: Entity<InputState>,
+    pub(super) search: Entity<InputState>,
     /// Rows ⌘-clicked for a slide show, in click order.
     picked: Vec<i64>,
     /// Files being copied in.
@@ -102,10 +102,6 @@ impl Bin {
             slideshow: None,
             window: window.window_handle(),
         }
-    }
-
-    pub(super) fn focus_search(&self, window: &mut Window, cx: &mut App) {
-        self.search.update(cx, |s, cx| s.focus(window, cx));
     }
 }
 

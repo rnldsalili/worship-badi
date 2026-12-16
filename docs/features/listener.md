@@ -57,13 +57,13 @@ A verse said without its reference ("for God so loved the world that he gave…"
 - **Verses with the same words** ("Now unto him that is able to" is in Ephesians 3 and Jude) wait for the word that tells them apart, up to 20 words (`Transcript::open`). Parallel accounts that stay alike queue the best match, else the first in Bible order.
 - The last word of a partial result waits, as the recognizer may still change it.
 - **Quiet** (`Queue::quote`, `Operator::detect`) when an entry of the last 2 minutes has the verse, or it is in the loaded chapter. A quoted entry grows by the next verse, or the one after: a passage read aloud is one entry.
-- Cost, with three Bibles in a release build on a busy Mac: 0.4 ms for the middle partial result, 2.2 ms for the slowest in a hundred, on the main thread but off the key-to-output path (bench row `listener_partial_3_bibles`). Words seen before are not looked up again.
+- Cost, with three Bibles in a release build on a busy Mac: 0.4 ms for the middle partial result, 2 ms for the slowest in a hundred (cold lookups of common words can take tens), on the main thread but off the key-to-output path (bench row `listener_partial_3_bibles`). Words seen before are not looked up again.
 
 ### Evaluating quotations
 
 The numbers in `listener.rs` ("What makes a quotation") were tuned on one set of sermons and checked once on another. **Change none of them without this evaluation**, with new final books once you have looked at these. A wrong verse in the queue is worse than a missed one; the bar is at most 2 wrong entries an hour of speech (8,000 words) and 80% of quotations of 8 words or more found.
 
-1. Make a folder outside the repository; its files must never be committed. `bibles/`: the USFX files from eBible.org's `eng-kjv2006_usfx.zip` and `engwebp_usfx.zip`. `tune/` and `final/`: plain-text sermons from Project Gutenberg, one `.txt` each.
+1. Make a folder outside the repository; its files must never be committed. `bibles/`: eBible.org's `eng-kjv2006_usfx.zip` and `engwebp_usfx.zip`, as they come. `tune/` and `final/`: plain-text sermons from Project Gutenberg, one `.txt` each.
 2. Run `WORSHIP_BADI_QUOTES=<folder> QUOTES_SET=final cargo test --release --bin worship-badi -- --ignored --nocapture eval_quotations`. `QUOTES_SET` defaults to `tune`; `QUOTES_MISHEARD=12` gets every 12th word wrong; `SURE` (default 10) is the number of exact words in a row from which an entry isn't listed.
 3. Read every `CHECK` entry. It is right when the preacher quotes that verse there, or one with the same words; a chance likeness, or a different verse of the same story, is wrong. `MISSED` lists quotations not found.
 
@@ -71,12 +71,12 @@ Result of 2026-12-16, on the final set (Gutenberg 11693, 27316, 33014, 33520, 42
 
 | | Result | Bar |
 |---|---|---|
-| Wrong entries | 17 of 847, 0.54 an hour | 2 an hour |
+| Wrong entries | 19 of 848, 0.61 an hour | 2 an hour |
 | Quotations of 8 words or more found | 795 of 806, 98.6% | 80% |
 | … with every 12th / 8th word misheard | 90.0% / 84.7% | |
 
-- The 321 entries with fewer than 10 exact words in a row were read one by one. Of the other 526 a random 45 were read: all right.
-- Wrong entries are Bible-like wording ("bring the children of Israel out of" → Exodus 6:13, "one on the right … on the left" → Matthew 27:38) or a sister verse (Romans 5:11 for 5:1, Luke 12:46 for Matthew 24:51).
+- The 322 entries with fewer than 10 exact words in a row were read one by one. Of the others a random 45 were read: all right.
+- Wrong entries are Bible-like wording ("bring the children of Israel out of" → Exodus 6:13, "one on the right … on the left" → Matthew 27:38) or a sister verse (Romans 5:11 for 5:1, Luke 12:46 for Matthew 24:51). Two come from the World English Bible's deuterocanon ("Now I say to you" → 2 Esdras 14:7).
 - The tuning set (Gutenberg 11713, 14139, 30449, 33340, 28.0 hours) gave 99.3% and about 0.4 wrong an hour.
 - **Not shown by it:** these are printed sermons of 1860–1910 by preachers who quote the King James Version. Modern speech, a modern translation and a real recognizer are untested.
 
@@ -92,7 +92,7 @@ Result of 2026-12-16, on the final set (Gutenberg 11693, 27316, 33014, 33520, 42
 - **What:** the last 1–3 lines of what is heard, live on the output as an output layer (`Layers.captions`), updating with each partial result; older lines scroll off the top. Off at launch, never saved as on (the `captions` setting holds only the look).
 - **Toggle** (`toggle_captions`): ⌘⇧C (`Operator` context, works while typing), the Listen tab's *Captions* switch, ⌘K *Captions on the output* and `worshipbadi://captions`. Turning on starts listening if needed (a refusal leaves them off); stopping listening takes them down. Both go through `locked_out`: with captions up, ⌘⇧L's stop is refused while locked. A recognizer error stops listening and takes captions down even while locked (no words to show).
 - **Updates** (`refresh_captions`, after every speech event and in `restyle`): rebuilds `Captions { previous, current, style }` from the transcript and `Prefs::captions`, and writes `Live` only when it changed. Not gated by the lock, like a countdown's ticks.
-- **No jump at request chaining:** `caption_lines` wraps each request's text on its own, then keeps the last `lines`. When a request ends its text becomes `previous` unchanged and `current` is empty, so the same lines stay up; the next request starts a new line. Wrapping is measured in ems (`render_captions`), so the LIVE preview breaks lines where the output does. Wrapped lines are kept per width (`Wrapped`): a draw with the same text wraps nothing, and text that grew at its end re-wraps only its last two lines (`kept_lines_are_the_lines`).
+- **No jump at request chaining:** `caption_lines` wraps each request's text on its own, then keeps the last `lines`. When a request ends its text becomes `previous` unchanged and `current` is empty, so the same lines stay up; the next request starts a new line. Wrapping is measured in ems (`render_captions`), so the LIVE preview breaks lines where the output does. Lines end where `layers::pieces` allows, so Chinese and Japanese wrap without spaces. Wrapped lines are kept per width (`Wrapped`): a draw with the same text wraps nothing, and text that grew at its end re-wraps only its last two lines (`kept_lines_are_the_lines`).
 - **Drawing and stacking:** each line on its own dark strip (background opacity), left-aligned in a centred column 90% wide, 5% of the height from the chosen edge. An audience message band on the same edge pushes them just past it (`captions_offset`, `band_height`), so both stay readable. They never crossfade, stay up across slides, Black covers them and the test pattern hides them ([live controls](live-controls.md#output-layers); Clear all takes them down).
 - **Stage display:** shown over the layout only with Settings → Sermon Listener → Captions → *Stage display* on (`style.stage`, off by default).
 - **Machine-made:** the switch's tooltip, a note on the Listen tab while they are on, and the Settings help say captions are machine-made and can be wrong.

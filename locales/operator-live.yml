@@ -343,6 +343,14 @@ _version: 2
   pt-BR: "TEXTO E FUNDO LIMPOS"
   ko: "텍스트와 배경 지워짐"
   id: "TEKS DAN LATAR DIBERSIHKAN"
+"Small on the screen. Split this slide with a blank line.":
+  en: "Small on the screen. Split this slide with a blank line."
+  fil: "Maliit sa screen. Hatiin ang slide na ito gamit ang blangkong linya."
+  es: "Se ve pequeño en la pantalla. Divide esta diapositiva con una línea en blanco."
+  pt-BR: "Fica pequeno na tela. Divida este slide com uma linha em branco."
+  ko: "화면에 작게 보입니다. 빈 줄로 이 슬라이드를 나누세요."
+  id: "Kecil di layar. Pisahkan slide ini dengan baris kosong."
+
 "NOTHING NEXT":
   en: "NOTHING NEXT"
   fil: "WALANG SUSUNOD"
@@ -1538,13 +1546,13 @@ _version: 2
   pt-BR: "Adicionar o próximo versículo à passagem na tela"
   ko: "화면의 본문에 다음 절 추가"
   id: "Tambahkan ayat berikutnya ke bacaan di layar"
-"Jump to the search box":
-  en: "Jump to the search box"
-  fil: "Pumunta sa search box"
-  es: "Ir al cuadro de búsqueda"
-  pt-BR: "Ir para a caixa de busca"
-  ko: "검색 상자로 이동"
-  id: "Lompat ke kotak pencarian"
+"Jump to the search box, or search everything on a tab without one":
+  en: "Jump to the search box, or search everything on a tab without one"
+  fil: "Pumunta sa search box, o maghanap sa lahat kung walang ganito ang tab"
+  es: "Ir al cuadro de búsqueda, o buscar en todo en una pestaña que no lo tenga"
+  pt-BR: "Ir para a caixa de busca, ou buscar em tudo numa aba que não a tenha"
+  ko: "검색 상자로 이동, 검색 상자가 없는 탭에서는 전체 검색"
+  id: "Lompat ke kotak pencarian, atau cari semuanya di tab yang tidak memilikinya"
 "Songs tab":
   en: "Songs tab"
   fil: "Tab na Mga kanta"

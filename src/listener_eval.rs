@@ -1,7 +1,7 @@
 //! Evaluation of verses found by their words alone (`listener::Transcript::quotes`) over whole Bibles and sermons,
 //! which are not in the repository. Ignored by a plain `cargo test`; how to get the files, run it and read it:
 //! docs/features/listener.md, *Evaluating quotations*.
-use crate::bible::{Book, ParsedBible, STANDARD_BOOKS, Verse};
+use crate::bible::{ParsedBible, read_bible};
 use crate::db::Db;
 use crate::listener::{BookNames, Place, Queue, Transcript, tail};
 use std::collections::{HashMap, HashSet};
@@ -10,44 +10,6 @@ use std::time::{Duration, Instant};
 
 /// Words a preacher says in an hour.
 const HOUR: f64 = 8000.;
-
-/// The verses of an eBible.org USFX file: the text between a `<v>` and its `<ve/>`, notes and cross references aside.
-fn usfx(path: &Path) -> ParsedBible {
-    const IDS: &str = "GEN EXO LEV NUM DEU JOS JDG RUT 1SA 2SA 1KI 2KI 1CH 2CH EZR NEH EST JOB PSA PRO ECC SNG ISA JER \
-                       LAM EZK DAN HOS JOL AMO OBA JON MIC NAM HAB ZEP HAG ZEC MAL MAT MRK LUK JHN ACT ROM 1CO 2CO GAL \
-                       EPH PHP COL 1TH 2TH 1TI 2TI TIT PHM HEB JAS 1PE 2PE 1JN 2JN 3JN JUD REV";
-    let ids: Vec<&str> = IDS.split_whitespace().collect();
-    let xml = std::fs::read_to_string(path).unwrap();
-    let mut verses: Vec<Verse> = vec![];
-    for part in xml.split("<v ").skip(1) {
-        let place = part.split("bcv=\"").nth(1).and_then(|p| p.split('"').next()).unwrap_or_default();
-        let mut place = place.split('.');
-        let Some(book) = place.next().and_then(|id| ids.iter().position(|i| *i == id)) else { continue };
-        let (Some(chapter), Some(verse)) = (place.next().and_then(|c| c.parse().ok()), place.next().and_then(|v| v.parse().ok()))
-        else {
-            continue;
-        };
-        let part = part.split("<ve").next().unwrap_or_default();
-        let (mut text, mut note) = (String::new(), None);
-        for piece in part.split('<').skip(1).map(|p| p.split_once('>').unwrap_or((p, ""))) {
-            let name = piece.0.trim_end_matches('/').split_whitespace().next().unwrap_or_default();
-            match note {
-                Some(open) if name.strip_prefix('/') == Some(open) => note = None,
-                None if matches!(name, "f" | "x") => note = Some(name),
-                _ => {}
-            }
-            if note.is_none() {
-                text.push_str(piece.1);
-            }
-        }
-        // The text right after the `<v …/>` itself.
-        let first = part.split_once('>').map_or("", |(_, t)| t.split('<').next().unwrap_or_default());
-        let text = format!("{first}{text}").replace('¶', "").split_whitespace().collect::<Vec<_>>().join(" ");
-        verses.push(Verse { book: book as u32 + 1, chapter, verse, text });
-    }
-    let books = STANDARD_BOOKS.iter().zip(1..).map(|(name, number)| Book { number, name: name.to_string() }).collect();
-    ParsedBible { name: path.file_stem().unwrap().to_string_lossy().into_owned(), books, verses }
-}
 
 /// A printed sermon as words said: no licence text, footnote marks, citations in brackets or italics marks.
 fn spoken(path: &Path) -> Vec<String> {
@@ -188,7 +150,7 @@ fn eval_quotations() {
         files.sort();
         files
     };
-    let bibles: Vec<ParsedBible> = files(dir.join("bibles")).iter().map(|f| usfx(f)).collect();
+    let bibles: Vec<ParsedBible> = files(dir.join("bibles")).iter().map(|f| read_bible(f).unwrap()).collect();
     let db = Db::open_in_memory().unwrap();
     for b in &bibles {
         println!("{}: {} verses", b.name, b.verses.len());
@@ -223,8 +185,9 @@ fn eval_quotations() {
             entries += 1;
             if best < std::env::var("SURE").map_or(10, |v| v.parse().unwrap()) {
                 wrong += 1;
-                let text = &bibles[0].verses.iter().find(|v| (v.book, v.chapter, v.verse) == f.place).map_or("", |v| &v.text);
-                println!("CHECK {name}@{} {} {}:{} exact {best}\n   heard: {}\n   verse: {text}", f.at, STANDARD_BOOKS[f.place.0 as usize - 1], f.place.1, f.place.2, around(f.at, 25, 15));
+                let text = bibles.iter().flat_map(|b| &b.verses).find(|v| (v.book, v.chapter, v.verse) == f.place).map_or("", |v| &v.text);
+                let book = bibles.iter().flat_map(|b| &b.books).find(|b| b.number == f.place.0).map_or("?", |b| &b.name);
+                println!("CHECK {name}@{} {} {}:{} exact {best}\n   heard: {}\n   verse: {text}", f.at, book, f.place.1, f.place.2, around(f.at, 25, 15));
             }
         }
         let mut here = (0, 0);

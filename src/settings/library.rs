@@ -2,6 +2,7 @@
 //! by hand or automatically once a day.
 use super::{group, library, report, setting_row};
 use crate::db::Db;
+use crate::operator::Operator;
 use crate::{backup, songfile};
 use anyhow::{Context as _, anyhow};
 use gpui_kit::component::button::{Button, ButtonVariant};
@@ -21,9 +22,11 @@ use std::time::Duration;
 const KEEP_DEFAULT: usize = 10;
 const KEEP_MAX: usize = 100;
 
-/// The automatic backup settings: `auto_backup` ("on"), `auto_backup_dir`, `auto_backup_keep`.
+/// The automatic backup settings: `auto_backup` ("off"; anything else = on), `auto_backup_dir`, `auto_backup_keep`.
 struct AutoBackup {
     on: bool,
+    /// The folder the user chose, which gets the media files too. None: `backup::own_folder`, the database alone, as
+    /// media copied on the same disk would double its size for little safety.
     dir: Option<PathBuf>,
     keep: usize,
 }
@@ -32,7 +35,7 @@ impl AutoBackup {
     fn load(db: &Db) -> AutoBackup {
         let setting = |key| db.setting(key).ok().flatten();
         AutoBackup {
-            on: setting("auto_backup").as_deref() == Some("on"),
+            on: setting("auto_backup").as_deref() != Some("off"),
             dir: setting("auto_backup_dir").filter(|d| !d.is_empty()).map(PathBuf::from),
             keep: setting("auto_backup_keep").and_then(|v| v.parse().ok()).unwrap_or(KEEP_DEFAULT),
         }
@@ -74,8 +77,9 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> Stateful<Div> {
                 [
                     setting_row(
                         t!("Import songs"),
-                        t!("Song files or a folder of them: text, SongSelect, OpenLyrics, ChordPro, OpenSong, ProPresenter, \
-                            FreeShow, PowerPoint, Word, or an OpenLP or EasyWorship library. Songs already here are skipped."),
+                        t!("Song files or a folder of them: text, SongSelect, OpenLyrics, ChordPro, OnSong, OpenSong, ProPresenter, \
+                            FreeShow, VideoPsalm, FreeWorship, PowerPoint, Word, or an OpenLP or EasyWorship library. \
+                            Songs already here are skipped."),
                         button("import-songs", t!("Import…"), import_songs),
                         cx,
                     )
@@ -104,6 +108,7 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> Stateful<Div> {
                 cx,
             ),
         ))
+        .child(section(t!("Recently deleted"), deleted_rows(cx)))
         .child(section(
             t!("Backup"),
             group(
@@ -130,22 +135,58 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> Stateful<Div> {
         .child(section(t!("Inbox"), inbox_rows(cx)))
 }
 
+/// The songs deleted in the last 30 days, each with *Restore*, under a line that says what is here.
+fn deleted_rows(cx: &App) -> Div {
+    let deleted = library(cx).0.deleted_songs().inspect_err(|e| log::error!("{e:#}")).unwrap_or_default();
+    let (border, muted) = (cx.theme().border, cx.theme().muted_foreground);
+    let locale = crate::i18n::formatter_locale();
+    let about = t!("Songs you delete or merge into another stay here for 30 days.");
+    let rows: Vec<Div> = deleted
+        .into_iter()
+        .map(|song| {
+            let day = t!("Deleted %{day}", day = crate::operator::day_label(song.day, locale.as_deref()));
+            let about = if song.author.is_empty() { day.into_owned() } else { format!("{} · {day}", song.author) };
+            let restore = Button::new(("restore-song", song.id as u64))
+                .label(t!("Restore"))
+                .small()
+                .outline()
+                .accessibility_label(t!("Restore \"%{name}\"", name = song.title))
+                .on_click(move |_, window, cx| restore_song(song.id, window, cx));
+            setting_row(song.title, about, restore, cx).py_2().border_t_1().border_color(border)
+        })
+        .collect();
+    group([div().px_4().py_3().text_xs().text_color(muted).child(about).into_any_element()], cx)
+        // About five rows, the rest a scroll away: merging duplicates can put hundreds here.
+        .child(div().id("deleted-songs").max_h(px(270.)).overflow_y_scroll().children(rows))
+}
+
+/// Puts deleted song `id` back and says so in `window`: *Restore* above, and Undo after a deletion.
+pub fn restore_song(id: i64, window: &mut Window, cx: &mut App) {
+    let (db, prefs) = library(cx);
+    let Some(title) = report(db.restore_song(id), window, cx) else { return };
+    // The operator reads its songs and service again when the prefs change.
+    prefs.update(cx, |_, cx| cx.notify());
+    window.push_notification(Notification::success(t!("Restored \"%{name}\"", name = title)), cx);
+    window.refresh();
+}
+
 fn auto_backup_rows(keep: &Entity<InputState>, cx: &App) -> Div {
     let settings = AutoBackup::load(&library(cx).0);
-    let folder = settings.dir.as_ref().map_or_else(|| t!("No folder chosen").into_owned(), |d| d.display().to_string());
+    let folder = settings.dir.as_ref().map_or_else(|| t!("Beside the library").into_owned(), |d| d.display().to_string());
     group(
         [
             setting_row(
                 t!("Automatic backups"),
-                t!("Once a day, at launch or while Worship Badi is open, a backup of the library goes into the folder \
-                    below. Media files are copied once into its \"Worship Badi backup media\" folder, which the backups share."),
+                if settings.dir.is_some() {
+                    t!("Once a day, at launch or while Worship Badi is open, a backup of the library goes into the folder \
+                        below. Media files are copied once into its \"Worship Badi backup media\" folder, which the backups share.")
+                } else {
+                    t!("Once a day, at launch or while Worship Badi is open, a backup of the library goes into the folder \
+                        below. Backgrounds and media files are backed up only to a folder you choose.")
+                },
                 Switch::new("auto-backup").checked(settings.on).accessibility_label(t!("Automatic backups")).on_click(
                     |on: &bool, window, cx| {
-                        let db = library(cx).0;
-                        if *on && AutoBackup::load(&db).dir.is_none() {
-                            return choose_backup_folder(window, cx);
-                        }
-                        if report(db.set_setting("auto_backup", if *on { "on" } else { "off" }), window, cx).is_some() {
+                        if report(library(cx).0.set_setting("auto_backup", if *on { "on" } else { "off" }), window, cx).is_some() {
                             auto_backup_changed(window, cx);
                         }
                     },
@@ -162,8 +203,15 @@ fn auto_backup_rows(keep: &Entity<InputState>, cx: &App) -> Div {
                 },
                 h_flex()
                     .gap_2()
-                    .max_w(px(320.))
+                    .max_w(px(380.))
                     .child(div().min_w_0().text_xs().truncate().text_color(cx.theme().muted_foreground).child(folder))
+                    .child(
+                        Button::new("auto-backup-show")
+                            .label(t!("Show"))
+                            .small()
+                            .outline()
+                            .on_click(|_, window, cx| show_backup_folder(window, cx)),
+                    )
                     .child(
                         Button::new("auto-backup-folder")
                             .label(t!("Choose…"))
@@ -185,6 +233,31 @@ fn auto_backup_rows(keep: &Entity<InputState>, cx: &App) -> Div {
         ],
         cx,
     )
+}
+
+/// Opens the automatic backup folder in the Finder or file manager: the app's own one is hidden on a Mac.
+fn show_backup_folder(window: &mut Window, cx: &mut App) {
+    let db = library(cx).0;
+    let (Some(library), chosen) = (db.file(), AutoBackup::load(&db).dir) else { return };
+    window
+        .spawn(cx, async move |cx| {
+            // Off this thread: the folder may be on a slow drive, or one that is gone.
+            let dir = cx.background_spawn(async move {
+                let dir = match chosen {
+                    Some(dir) => dir,
+                    None => backup::make_own_folder(&library)?,
+                };
+                std::fs::read_dir(&dir).with_context(|| format!("can't open the backup folder {}", dir.display()))?;
+                Ok(dir)
+            });
+            let dir = dir.await;
+            _ = cx.update(|window, cx| {
+                if let Some(dir) = report(dir, window, cx) {
+                    cx.open_with_system(&dir);
+                }
+            });
+        })
+        .detach();
 }
 
 /// Asks for the automatic backup folder, then turns automatic backups on.
@@ -281,34 +354,91 @@ impl Global for AutoBackupRun {}
 fn auto_backup_changed(window: &mut Window, cx: &mut App) {
     let run = cx.default_global::<AutoBackupRun>();
     (run.warned, run.told_unreadable) = (false, false);
-    window.refresh();
-    auto_back_up(window.window_handle(), cx);
+    // Every window: the folder may be chosen from the operator's notice while Settings is open.
+    cx.refresh_windows();
+    auto_back_up(window.window_handle(), cx).detach();
 }
 
 /// Backs up into the automatic backup folder whenever one is due: shortly after launch (so the
 /// operator window is up first), then checked hourly while the app is open. Failures are logged
 /// and shown once in `window`. Nothing runs at quit: zipping big videos could hold it up, and the
 /// next launch's backup holds this session's changes.
-pub fn start_auto_backups(window: AnyWindowHandle, cx: &mut App) {
+pub fn start_auto_backups(window: AnyWindowHandle, operator: WeakEntity<Operator>, cx: &mut App) {
     cx.spawn(async move |cx| {
         let mut wait = Duration::from_secs(10);
         loop {
             cx.background_executor().timer(wait).await;
-            cx.update(|cx| auto_back_up(window, cx));
+            cx.update(|cx| check_auto_backup(window, operator.clone(), cx));
             wait = Duration::from_secs(60 * 60);
         }
     })
     .detach();
 }
 
-fn auto_back_up(window: AnyWindowHandle, cx: &mut App) {
+/// One of the checks of `start_auto_backups`, then the notice about the folder if it is time for it. The QA channel
+/// asks for one by itself.
+pub fn check_auto_backup(window: AnyWindowHandle, operator: WeakEntity<Operator>, cx: &mut App) {
+    let checked = auto_back_up(window, cx);
+    cx.spawn(async move |cx| {
+        if checked.await {
+            cx.update(|cx| offer_backup_folder(window, &operator, cx));
+        }
+    })
+    .detach();
+}
+
+/// Whether the user chose an automatic backup folder, for the QA channel: a driven library may be a copy of a real
+/// one, and its folder is not a test's to write to.
+pub fn backup_folder_chosen(cx: &App) -> bool {
+    AutoBackup::load(&library(cx).0).dir.is_some()
+}
+
+struct BackupFolderNotice;
+
+/// Says once (`backup_offer`) that backups are kept on this computer only, with a button to choose a folder: when the
+/// library has songs to lose, and never while an output is open or waiting for its display.
+fn offer_backup_folder(window: AnyWindowHandle, operator: &WeakEntity<Operator>, cx: &mut App) {
     let db = library(cx).0;
-    let AutoBackup { on, dir, keep } = AutoBackup::load(&db);
-    let (Some(dir), Some(library)) = (dir.filter(|_| on), db.file()) else { return };
-    if std::mem::replace(&mut cx.default_global::<AutoBackupRun>().writing, true) {
+    let settings = AutoBackup::load(&db);
+    let told = db.setting("backup_offer").ok().flatten().is_some();
+    if told || !settings.on || settings.dir.is_some() || db.search_song_heads("", 1).map_or(true, |songs| songs.is_empty()) {
         return;
     }
-    let media = db.media_dir();
+    if operator.update(cx, |operator, cx| operator.output_in_use(cx)).unwrap_or(true) {
+        return;
+    }
+    if let Err(e) = db.set_setting("backup_offer", "shown") {
+        return log::error!("{e:#}");
+    }
+    let message = t!("Worship Badi backs up your library once a day, on this computer only. Choose an external or synced \
+        folder to still have a backup if this computer fails.");
+    let choose = |_: &mut Notification, _: &mut Window, cx: &mut Context<Notification>| {
+        Button::new("choose-backup-folder").small().label(t!("Choose…")).on_click(cx.listener(|this, _, window, cx| {
+            this.dismiss(window, cx);
+            choose_backup_folder(window, cx);
+        }))
+    };
+    let notice = Notification::info(message).id::<BackupFolderNotice>().action(choose);
+    _ = window.update(cx, |_, window, cx| window.push_notification(notice, cx));
+}
+
+/// Notes the day of a backup that was written, by hand or automatic (`last_backup`, yyyy-mm-dd).
+fn record_backup(cx: &App) {
+    if let Err(e) = library(cx).0.set_setting("last_backup", &backup::today()) {
+        log::error!("{e:#}");
+    }
+}
+
+/// Writes an automatic backup if one is due. True once there is one from the last day; false when they are off, one
+/// is being written, or it failed.
+fn auto_back_up(window: AnyWindowHandle, cx: &mut App) -> Task<bool> {
+    let db = library(cx).0;
+    let AutoBackup { on, dir, keep } = AutoBackup::load(&db);
+    let Some(library) = db.file().filter(|_| on) else { return Task::ready(false) };
+    if std::mem::replace(&mut cx.default_global::<AutoBackupRun>().writing, true) {
+        return Task::ready(false);
+    }
+    let media = if dir.is_some() { db.media_dir() } else { PathBuf::new() };
     // All in the background, as the outputs share this thread: the folder may be on a slow drive,
     // and the copy rewrites the whole database (Bibles too), through a connection of its own. At low
     // priority: it starts while the service is set up and video decodes.
@@ -316,6 +446,10 @@ fn auto_back_up(window: AnyWindowHandle, cx: &mut App) {
         let written = cx
             .background_executor()
             .spawn_with_priority(Priority::Low, async move {
+                let dir = match dir {
+                    Some(dir) => dir,
+                    None => backup::make_own_folder(&library)?,
+                };
                 if !backup::auto_backup_due(&dir)? {
                     return Ok(None);
                 }
@@ -324,9 +458,11 @@ fn auto_back_up(window: AnyWindowHandle, cx: &mut App) {
             .await;
         cx.update(|cx| {
             cx.global_mut::<AutoBackupRun>().writing = false;
+            let backed_up = written.is_ok();
             match written {
                 Ok(Some(written)) => {
                     log::info!("automatic backup: wrote {}", written.zip.display());
+                    record_backup(cx);
                     if let Some(file) = written.unreadable {
                         auto_backup_unreadable(&file, window, cx);
                     }
@@ -334,9 +470,9 @@ fn auto_back_up(window: AnyWindowHandle, cx: &mut App) {
                 Ok(None) => {}
                 Err(e) => auto_backup_failed(e, window, cx),
             }
-        });
+            backed_up
+        })
     })
-    .detach();
 }
 
 /// A zip in the backup folder that can't be read: no media file there is deleted while it may list
@@ -473,6 +609,10 @@ fn back_up(window: &mut Window, cx: &mut App) {
                     snapshot.write_zip(&zip).map(|()| zip)
                 })
                 .await;
+            if written.is_ok() {
+                // On the app: Settings may have closed meanwhile.
+                AsyncApp::update(cx, |cx| record_backup(cx));
+            }
             _ = cx.update(|window, cx| {
                 if let Some(zip) = report(written, window, cx) {
                     window.push_notification(Notification::success(t!("Backed up to %{file}", file = zip.display())), cx);
@@ -538,6 +678,13 @@ fn confirm_restore(unpacked: backup::Unpacked, dir: &std::path::Path, window: &m
         n => format!("{} {description}", t!("%{count} media files in the \"%{folder}\" folder beside it are missing or \
             damaged, so they won't come back: %{files}.", count = n, folder = folder, files = files)),
     };
+    let description = match unpacked.media {
+        true => description,
+        false => format!("{description} {}", t!("This backup has no background or media files, so the ones you have now stay in place.")),
+    };
+    // Restarting doesn't ask about these (`Operator::ask_quit`): said here.
+    let description =
+        format!("{description} {}", t!("The output closes while it restarts, and unsaved edits to a song or slide are lost."));
     // Taken by Restore; dropping it otherwise deletes the unpacked copy.
     let unpacked = Rc::new(Cell::new(Some(unpacked)));
     window.open_alert_dialog(cx, move |alert, _, _| {
@@ -570,5 +717,26 @@ fn confirm_restore(unpacked: backup::Unpacked, dir: &std::path::Path, window: &m
 fn relaunch(window: &mut Window, cx: &mut App) {
     if let Err(e) = crate::platform::relaunch(cx) {
         report::<()>(Err(anyhow!("can't restart: {e}. Quit and reopen Worship Badi to finish the restore.")), window, cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AutoBackup, KEEP_DEFAULT};
+    use crate::db::Db;
+    use std::path::PathBuf;
+
+    #[test]
+    fn automatic_backups_are_on_until_turned_off() -> anyhow::Result<()> {
+        let db = Db::open_in_memory()?;
+        let load = || AutoBackup::load(&db);
+        assert!(load().on && load().dir.is_none() && load().keep == KEEP_DEFAULT, "never chose");
+        db.set_setting("auto_backup", "off")?;
+        assert!(!load().on, "turned off stays off");
+        db.set_setting("auto_backup_dir", "/Volumes/Backups")?;
+        assert!(!load().on && load().dir.is_some());
+        db.set_setting("auto_backup", "on")?;
+        assert!(load().on && load().dir == Some(PathBuf::from("/Volumes/Backups")));
+        Ok(())
     }
 }

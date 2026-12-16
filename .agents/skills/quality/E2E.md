@@ -40,14 +40,16 @@ Every command but the last three takes `--session NAME`, so several apps can run
 | `video` | A looping test clip (needs `ffmpeg`) as the song theme's background; not in `all` |
 | `short_video` | `video` with a half-second clip; not in `all` |
 | `lobby` | Two capture windows in one place: *QA Second* (Full look), then *QA Output* over it with a look that shows no media; not in `all` |
+| `stream` | One output window, *QA Output*, with a look that draws songs in *Lower third* and passages in *Light*, in at most two lines; not in `all` |
 | `grid` | Slides as a grid of thumbnails (`slide_view`); not in `all` |
 | `logo` | A logo theme, so `logo` has something to show |
 | `overlay` | A corner overlay image, so `overlay` has something to show |
+| `old_library` | The library as the version before left it (schema 2), with one song and a media file; not in `all` |
 | `remote` | The phone and screen server on (port automatic) with the PIN *123456*; not in `all`, as it listens on the network |
 
 ## State worth knowing
 
-`live_ix` and `text` (the live slide; the audience sees it unless `black`, `cleared`, `logo` or `test_pattern` says otherwise), `cue_ix` (what `next` shows first), `item_title`/`item`/`slides` (the loaded item), `live_item`, `caption` (a passage's reference), `second_text`, `black`, `cleared`, `locked`, `message`, `media`, `tab`, `outputs_open`, `stage_open`, `settings_open`, `key_window`, `bad`/`last_bad`. The whole table: [src/qa.rs](../../../src/qa.rs). `send` hides `seq` and the counters (`output_renders`, `transition_*`, `renders`, `key_*`); `state` shows them. `quiet/<ms>` stops the channel for that long, for a measurement of the idle app; `slow_search/<ms>` holds the song search's answers that long, so a step can act while one runs. `hear/<text>` is what the speech recognizer has heard so far (send the whole grown text each time); `heard` is the Listen tab's queue.
+`live_ix` and `text` (the live slide; the audience sees it unless `black`, `cleared`, `logo` or `test_pattern` says otherwise), `cue_ix` (what `next` shows first), `item_title`/`item`/`slides` (the loaded item), `live_item`, `caption` (a passage's reference), `second_text`, `black`, `cleared`, `locked`, `message`, `media`, `tab`, `outputs_open`, `stage_open`, `settings_open`, `key_window`, `bad`/`last_bad`. The whole table: [src/qa.rs](../../../src/qa.rs). `send` hides `seq` and the counters (`output_renders`, `transition_*`, `renders`, `key_*`); `state` shows them. `quiet/<ms>` stops the channel for that long, for a measurement of the idle app; `slow_search/<ms>` holds the song search's answers that long, so a step can act while one runs. `hear/<text>` is what the speech recognizer has heard so far (send the whole grown text each time); `heard` is the Listen tab's queue. `auto_backup` runs the automatic backup check, which a driven app never makes by itself.
 
 ## What has no command
 
@@ -55,13 +57,14 @@ Every command but the last three takes `--session NAME`, so several apps can run
 - `type/<text>` types into the focused field, or as the slide keys when none is (`type/c` chorus, `type/2` verse 2, `type/.` Black, `type/l` logo).
 - `action/<name>` dispatches a GPUI action: `action/operator::ToggleStage`, `action/settings::ShowSettings`. `app.py actions [TEXT]` lists every name (`actions pattern` finds `operator::ShowTestPattern`). The URL commands (`next`, `clearall`, `overlay`, `song/…`) are `UrlCommand` in [src/command_url.rs](../../../src/command_url.rs).
 - `window/settings` (or `output`, `stage`, `operator`) picks the window the three above go to; it is bad when that window isn't open.
+- `delete_song/<title>` opens a song row's *Delete…* question (`key/enter` deletes); `restore_song/<title>` is *Undo* and Settings' *Restore*. `song_themes/<theme>` asks to give every listed song that theme (none named: the default).
 - A dialog is driven by its keys: `key/secondary-j`, `type/the message`, `key/enter` shows an audience message; `message/hide` hides it.
 
 ## Screenshots
 
 State answers "what is live, cued, open"; a picture costs far more tokens. Take one only for what state can't say: layout, a theme's look, whether text fits, what a dialog shows. `shot` needs Screen Recording permission for the terminal or agent app (it says so in one line when missing).
 
-The app does not ask to come forward, so it never takes your user's keyboard: on macOS it starts **behind** their windows; on Windows its windows open **on top of** theirs, which stay the ones typed in (untried on Linux, where the desktop may hand a new window the keyboard anyway). On Windows a covered or unfocused window is still drawn and `shot` shows it as it is, cut to its visible frame. macOS stops drawing a window that another app's window covers: output and stage windows still drew when tried, the operator and Settings windows did not, and `shot` then warns that the picture may be stale. For those, `start --front` (the app comes to the front once, at launch, and takes the keyboard): nothing can bring it forward later. On Windows `--front` brought a debug build forward; Windows refused a release build started from a terminal, which stayed behind it.
+The app does not ask to come forward, so it never takes your user's keyboard: on macOS it starts **behind** their windows; on Windows its windows open **on top of** theirs, which stay the ones typed in (untried on Linux, where the desktop may hand a new window the keyboard anyway). On Windows a covered or unfocused window is still drawn and `shot` shows it as it is, cut to its visible frame. macOS stops drawing a window that another app's window covers: output and stage windows still drew when tried, the operator and Settings windows did not, and `shot` then warns that the picture may be stale. For those, `start --front` (the app comes to the front once, at launch, and takes the keyboard): nothing can bring it forward later. Scenarios and measurements that come to the front take turns across checkouts (`take_turn` in `app.py`, not on Windows): two such apps cover and redraw each other, which fails `video_*` and `cued_unseen`. A branch from before 2026-12-16, or your own clicks, still can. On Windows `--front` brought a debug build forward; Windows refused a release build started from a terminal, which stayed behind it.
 
 ## Read a FAIL line
 

@@ -430,6 +430,11 @@ impl Operator {
         (0..self.outputs.len()).any(|i| self.window_open(i, cx))
     }
 
+    /// Whether an output is open or waits for its display to come back: a service may be running.
+    pub fn output_in_use(&self, cx: &mut App) -> bool {
+        self.output_open(cx) || self.output_waiting()
+    }
+
     /// The output windows that are open, in the outputs' order.
     pub(super) fn open_outputs(&self, cx: &mut App) -> Vec<AnyWindowHandle> {
         (0..self.outputs.len()).filter(|&i| self.window_open(i, cx)).filter_map(|i| self.outputs[i].handle).collect()
@@ -632,6 +637,11 @@ impl Operator {
                 });
             }
         }
+    }
+
+    /// What each open output window draws, for the QA channel's state.
+    pub(super) fn qa_outputs<'a>(&'a self, cx: &'a App) -> impl Iterator<Item = &'a Live> {
+        self.outputs.iter().filter(|w| w.handle.is_some()).filter_map(|w| Some(w.live.as_ref()?.read(cx)))
     }
 
     /// `next`, what Go shows next (None: nothing), through each output's look as `feed_outputs` feeds it: laid out
