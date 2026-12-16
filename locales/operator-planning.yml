@@ -22,6 +22,30 @@ _version: 2
   ko: "다음 예배인 \"%{name}\"을(를) 열었습니다"
   id: "Membuka \"%{name}\", ibadah berikutnya"
 
+# Resuming after a restart (src/operator/place.rs)
+
+"You were at item %{item}, slide %{slide}.":
+  en: "You were at item %{item}, slide %{slide}."
+  fil: "Nasa item %{item}, slide %{slide} ka."
+  es: "Estabas en el elemento %{item}, diapositiva %{slide}."
+  pt-BR: "Você estava no item %{item}, slide %{slide}."
+  ko: "%{item}번 항목의 %{slide}번 슬라이드에 있었습니다."
+  id: "Anda berada di item %{item}, slide %{slide}."
+"Resume":
+  en: "Resume"
+  fil: "Ipagpatuloy"
+  es: "Reanudar"
+  pt-BR: "Retomar"
+  ko: "이어서 진행"
+  id: "Lanjutkan"
+"Resume where you stopped":
+  en: "Resume where you stopped"
+  fil: "Ipagpatuloy kung saan ka huminto"
+  es: "Reanudar donde te quedaste"
+  pt-BR: "Retomar de onde você parou"
+  ko: "멈춘 곳에서 이어서 진행"
+  id: "Lanjutkan dari tempat terakhir"
+
 "Song deleted":
   en: "Song deleted"
   fil: "Na-delete ang kanta"
@@ -1049,6 +1073,14 @@ _version: 2
   pt-BR: "Você pode restaurá-la por 30 dias em Ajustes → Biblioteca → Apagadas recentemente."
   ko: "30일 동안 설정 → 라이브러리 → 최근 삭제된 곡에서 복원할 수 있습니다."
   id: "Anda dapat memulihkannya selama 30 hari di Pengaturan → Pustaka → Baru dihapus."
+
+"Your unsaved changes to it will be lost.":
+  en: "Your unsaved changes to it will be lost."
+  fil: "Mawawala ang mga pagbabago mo rito na hindi pa nase-save."
+  es: "Se perderán los cambios que no hayas guardado."
+  pt-BR: "As alterações não salvas serão perdidas."
+  ko: "저장하지 않은 변경 내용은 사라집니다."
+  id: "Perubahan yang belum disimpan akan hilang."
 
 "Deleted \"%{name}\"":
   en: "Deleted \"%{name}\""

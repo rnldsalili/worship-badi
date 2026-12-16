@@ -396,14 +396,7 @@ impl Operator {
     }
 
     pub(super) fn load_song(&mut self, song: Song, cx: &mut Context<Self>) {
-        self.song = Some(song);
-        // Loading from the service sets it again afterwards.
-        self.song_item = None;
-        self.chapter = None;
-        self.custom = None;
-        self.build_slides(cx);
-        self.reset_position();
-        cx.notify();
+        self.load(Loaded { song: Some(song), ..Loaded::default() }, cx);
     }
 
     /// The loaded song's slides, copyright line and theme.
@@ -411,12 +404,10 @@ impl Operator {
         // A song loaded from the service follows its item's arrangement, theme and lines per slide.
         let presented = self.song_item.as_ref().map(|item| item.present(song.clone()));
         let song = presented.as_ref().unwrap_or(song);
-        self.slides = song_slides(song, prefs.max_lines);
-        self.group = self.slides.iter().map(|s| s.text.clone()).collect();
-        self.footer = copyright_line(song, &prefs.ccli_licence).into();
         self.item_title = song.title.clone().into();
         self.item_subtitle = song.author.clone().into();
-        self.theme = theme::pick(&prefs.themes, &[song.theme_id, prefs.song_theme]);
+        let Built { slides, group, footer, theme } = built(song, prefs);
+        (self.slides, self.group, self.footer, self.theme) = (slides, group, footer, theme);
     }
 
     /// After Settings merged duplicate songs ([crate::library::MergedSongs]): nothing here points at
@@ -437,6 +428,12 @@ impl Operator {
             && let Some(&id) = merged.get(song_id)
         {
             *song_id = id;
+        }
+        // Read again when Previous goes back to it.
+        if let Some(song) = self.places.on_air.as_mut().and_then(|on_air| on_air.item.song.as_mut())
+            && let Some(&id) = merged.get(&song.id)
+        {
+            song.id = id;
         }
         if let Some(ed) = &mut self.editor
             && kept(ed.original.id).is_some()
@@ -520,22 +517,29 @@ impl Operator {
         });
     }
 
+    /// Saves the editor's song without taking over the next press. The loaded one is rebuilt in place, so corrected
+    /// words on screen change at once (when unlocked, if the output is locked), also behind another item loaded since.
+    /// A new song is loaded; another saved one only while nothing is on screen.
     pub(super) fn save_song(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(editor) = &self.editor else { return };
         let song = editor.value(cx);
         let Some(id) = self.report(self.db.save_song(&song), window, cx) else { return };
-        // A song loaded from the service stays that service item.
-        let item = self.loaded_item.filter(|_| self.song.as_ref().is_some_and(|s| s.id == id));
-        let song_item = self.song_item.clone().filter(|_| item.is_some());
+        let new = song.id == 0;
+        let song = Song { id, title: song.title.trim().into(), ..song };
         self.editor = None;
         self.reload_songs(cx);
         self.refresh_service(window, cx);
-        self.load_song(Song { id, title: song.title.trim().into(), ..song }, cx);
-        self.loaded_item = item;
-        // Still that service item, in its choices.
-        if song_item.is_some() {
-            self.song_item = song_item;
-            self.build_slides(cx);
+        // Corrected words on screen don't wait, whatever else does.
+        if self.song_on_screen() == Some(id) {
+            self.live_waits = false;
+        }
+        if self.song.as_ref().is_some_and(|s| s.id == id) {
+            self.song = Some(song);
+            self.restyle(cx);
+        } else if !new && self.on_screen() {
+            self.restyle(cx);
+        } else {
+            self.load_song(song, cx);
         }
         window.focus(&self.focus, cx);
     }
@@ -626,13 +630,17 @@ impl Operator {
     /// Delete… in the editor and on a song row: asks, then removes song `id` from the library, with Undo.
     fn confirm_delete(&mut self, id: i64, title: String, window: &mut Window, cx: &mut Context<Self>) {
         let this = cx.entity().downgrade();
+        let mut about = t!("You can restore it for 30 days in Settings → Library → Recently deleted.").into_owned();
+        if self.editor.as_ref().is_some_and(|ed| ed.original.id == id) && self.draft(cx).is_some() {
+            about = format!("{about} {}", t!("Your unsaved changes to it will be lost."));
+        }
         window.open_alert_dialog(cx, move |alert, _, _| {
             let this = this.clone();
             let title = title.clone();
             alert
                 .confirm()
                 .title(t!("Delete \"%{name}\"?", name = title))
-                .description(t!("You can restore it for 30 days in Settings → Library → Recently deleted."))
+                .description(about.clone())
                 .ok_text(t!("Delete"))
                 .ok_variant(ButtonVariant::Danger)
                 .on_ok(move |_, window, cx| {
@@ -641,13 +649,7 @@ impl Operator {
                             if this.editor.as_ref().is_some_and(|ed| ed.original.id == id) {
                                 this.editor = None;
                             }
-                            if this.song.as_ref().is_some_and(|s| s.id == id) {
-                                this.song = None;
-                                this.item_title = "".into();
-                                this.item_subtitle = "".into();
-                                this.slides.clear();
-                                this.reset_position();
-                            }
+                            this.unload_song(id, cx);
                             this.reload_songs(cx);
                             this.refresh_service(window, cx);
                             let note = Notification::info(t!("Deleted \"%{name}\"", name = title));
@@ -1476,6 +1478,17 @@ pub(super) fn song_slides(song: &Song, max_lines: usize) -> Vec<SlideItem> {
             SlideItem { label: s.label.into(), text: s.text.into(), caption: "".into(), verses: None, chords }
         })
         .collect()
+}
+
+/// `song` (as its service item presents it) built for the output.
+pub(super) fn built(song: &Song, prefs: &Prefs) -> Built {
+    let slides = song_slides(song, prefs.max_lines);
+    Built {
+        group: slides.iter().map(|s| s.text.clone()).collect(),
+        slides,
+        footer: copyright_line(song, &prefs.ccli_licence).into(),
+        theme: theme::pick(&prefs.themes, &[song.theme_id, prefs.song_theme]),
+    }
 }
 
 /// CCLI asks for title, writers, copyright and the church's licence number at least once.

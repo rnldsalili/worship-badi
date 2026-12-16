@@ -241,6 +241,10 @@ pub fn microphone_denied() -> bool {
     false
 }
 
+pub fn microphones() -> Vec<String> {
+    vec![]
+}
+
 // ---- one running copy -------------------------------------------------------------------
 
 /// Makes this process the library's one running copy, or hands `urls` to the copy already running.

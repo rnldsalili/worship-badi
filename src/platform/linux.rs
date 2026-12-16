@@ -759,6 +759,10 @@ pub fn microphone_denied() -> bool {
     false
 }
 
+pub fn microphones() -> Vec<String> {
+    vec![]
+}
+
 // ---- windows --------------------------------------------------------------------------------
 //
 // Wayland lets no client place its own windows, and GPUI opens `PopUp` as an ordinary toplevel that

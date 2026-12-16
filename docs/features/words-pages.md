@@ -15,7 +15,7 @@ Two pages of the [local-network server](remote.md) that show the words on screen
 ## Rules
 
 - **Anybody on the network reads these**, so `Words` is made from `Live` alone. Never send a reader the `stage` event or the operator's other state (stage messages, timers, notes, the next slide), and never what `Live` knows beyond the screen: `group` (the other slides), a media file's name, the theme's background path. `Style` picks fields one by one for that reason. `readers_get_what_is_on_screen_and_nothing_else` lists the exact fields.
-- **`Operator::pages_live` is the one source of both pages.** Whatever must keep something off them (a practice mode) returns `Live::default()` there.
+- **`Operator::pages_live` is the one source of both pages.** In [practice](live-controls.md#practice-mode) it returns `Live::default()`, so both are empty; whatever else must be kept off them belongs there too.
 - **`/words` is off by default** (`remote_words`, [data](../agents/data.md)): off, the page and its stream answer 404 and open streams end at once. `/stream` needs only the server: `/stage` shows the same words without a PIN already.
 - **Nobody connected, nothing gathered.** Each event is made only while somebody who wants it is connected, compared with the last one sent, and published after the stage's and the phones' events, so a full room never goes first. A countdown goes as its end; the digits send nothing.
 - **Text is only ever set as text** (`textContent`), and a font's name goes into CSS quoted.
@@ -25,7 +25,7 @@ Two pages of the [local-network server](remote.md) that show the words on screen
 | Screen | `/words` | `/stream` |
 |---|---|---|
 | Slide, passage, quick text | Lines, reference, copyright line under every slide (`Live.item_footer`) | As the output: the copyright line on the first slide only |
-| Black, Clear, logo, test pattern | "Nothing on screen right now" | Empty |
+| Black, Clear, logo, test pattern, practice | "Nothing on screen right now" | Empty |
 | Picture, PDF, video | "A picture or video is on the screen" | Empty |
 | Audience message | Shown, hidden by Black and the test pattern | Never |
 | Captions | With the page's button (Mac only), at most every 500 ms (`CAPTIONS_EVERY`) | Never |

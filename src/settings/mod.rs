@@ -12,7 +12,7 @@ mod themes;
 use crate::db::Db;
 use crate::i18n;
 use crate::library::{Library, Prefs};
-use crate::listener::{DEFAULT_LOCALE, LOCALE_SETTING};
+use crate::listener::{DEFAULT_LOCALE, INPUT_SETTING, LOCALE_SETTING};
 use anyhow::Context as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
@@ -310,11 +310,13 @@ pub struct SettingsView {
     overlay: Option<Entity<overlay::OverlayGroup>>,
     /// Settings → Sermon Listener → Captions, made when first shown.
     captions: Option<Entity<captions::CaptionsGroup>>,
-    /// The `appearance`, `i18n::SETTING` and `LOCALE_SETTING` settings, read once, not at every render;
+    /// The `appearance`, `i18n::SETTING`, `LOCALE_SETTING` and `INPUT_SETTING` settings, read once, not at every render;
     /// only this window changes them.
     appearance: Appearance,
     ui_language: String,
     listener_locale: String,
+    /// Empty: the system's default microphone.
+    listener_input: String,
     /// Made on first render, when the view's own handle exists.
     _subscriptions: Vec<Subscription>,
 }
@@ -389,6 +391,7 @@ impl SettingsView {
             ui_language: library(cx).0.setting(i18n::SETTING).ok().flatten().unwrap_or_default(),
             listener_locale: library(cx).0.setting(LOCALE_SETTING).ok().flatten().filter(|s| !s.is_empty())
                 .unwrap_or_else(|| DEFAULT_LOCALE.to_string()),
+            listener_input: library(cx).0.setting(INPUT_SETTING).ok().flatten().unwrap_or_default(),
             _subscriptions: subscriptions,
         };
         this.show(section, window, cx);
@@ -567,6 +570,33 @@ impl SettingsView {
             })
     }
 
+    /// Settings → Sermon Listener's microphone, by name: the system's default or a connected one.
+    fn render_listener_input(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let saved = self.listener_input.clone();
+        let entity = cx.entity().downgrade();
+        let label = |name: &str| if name.is_empty() { t!("System default").into_owned() } else { name.to_string() };
+        Button::new("listener-input")
+            .small()
+            .outline()
+            .label(label(&saved))
+            .max_w(px(240.))
+            .dropdown_caret(true)
+            .accessibility_label(t!("Sermon Listener microphone"))
+            .dropdown_menu(move |menu, _, _| {
+                std::iter::once(String::new()).chain(crate::platform::microphones()).fold(menu, |menu, name| {
+                    let entity = entity.clone();
+                    menu.item(PopupMenuItem::new(label(&name)).checked(name == saved).on_click(move |_, window, cx| {
+                        _ = entity.update(cx, |this, cx| {
+                            if report(library(cx).0.set_setting(INPUT_SETTING, &name), window, cx).is_some() {
+                                this.listener_input = name.clone();
+                            }
+                            cx.notify();
+                        });
+                    }))
+                })
+            })
+    }
+
     fn render_general(&self, cx: &mut Context<Self>) -> AnyElement {
         let appearance = self.appearance;
         let language = self.render_language_picker(cx);
@@ -648,19 +678,28 @@ impl SettingsView {
     }
 
     fn render_listener(&self, cx: &mut Context<Self>) -> AnyElement {
-        let listener_language = self.render_listener_language(cx);
+        let (listener_language, listener_input) = (self.render_listener_language(cx), self.render_listener_input(cx));
         page("listener", t!("Sermon Listener"))
             .child(section(
                 t!("Recognition"),
                 group(
-                    [setting_row(
-                        t!("Language"),
-                        t!("Recognized on this Mac only: audio never leaves it and nothing is recorded. The list shows the \
-                            dictation languages installed under System Settings → Keyboard → Dictation that work offline."),
-                        listener_language,
-                        cx,
-                    )
-                    .into_any_element()],
+                    [
+                        setting_row(
+                            t!("Language"),
+                            t!("Recognized on this Mac only: audio never leaves it and nothing is recorded. The list shows the \
+                                dictation languages installed under System Settings → Keyboard → Dictation that work offline."),
+                            listener_language,
+                            cx,
+                        )
+                        .into_any_element(),
+                        setting_row(
+                            t!("Microphone"),
+                            t!("What the Sermon Listener and captions hear. A change counts from the next start."),
+                            listener_input,
+                            cx,
+                        )
+                        .into_any_element(),
+                    ],
                     cx,
                 ),
                 cx,

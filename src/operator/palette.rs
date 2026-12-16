@@ -186,7 +186,8 @@ impl Operator {
             Some((item, Target::Entry(ix)))
         });
         groups.push((t!("Service").into(), entries.collect()));
-        let actions: [(&str, Option<Box<dyn Action>>); 20] = [
+        let actions: [(&str, Option<Box<dyn Action>>); 23] = [
+            (tk!("Resume where you stopped"), Some(Box::new(place::Resume))),
             (tk!("Black|screen"), None),
             (tk!("Logo"), None),
             (tk!("Quick text"), Some(Box::new(controls::QuickText))),
@@ -195,6 +196,8 @@ impl Operator {
             (tk!("Identify displays"), Some(Box::new(controls::IdentifyDisplays))),
             (tk!("Clear"), Some(Box::new(ToggleClear))),
             (tk!("Show or hide outputs"), Some(Box::new(ToggleOutput))),
+            (tk!("Practice"), Some(Box::new(practice::TogglePractice))),
+            (tk!("End practice"), Some(Box::new(practice::TogglePractice))),
             (tk!("Toggle stage display"), Some(Box::new(ToggleStage))),
             (tk!("Connect a phone or screen…"), Some(Box::new(ConnectDevices))),
             (tk!("Start/pause sermon timer"), Some(Box::new(ToggleSermonTimer))),
@@ -210,6 +213,11 @@ impl Operator {
         ];
         // Print only where this system can (`platform::PRINT`); elsewhere ⌘P answers with a notice.
         let actions = actions.into_iter().filter(|(label, _)| crate::platform::PRINT || *label != tk!("Print…"));
+        // Resume only while the launch's offer stands.
+        let resumes = self.places.offer.is_some();
+        let actions = actions.filter(move |(label, _)| resumes || *label != tk!("Resume where you stopped"));
+        let not_now = if self.practice.is_some() { tk!("Practice") } else { tk!("End practice") };
+        let actions = actions.filter(move |(label, _)| *label != not_now);
         let actions = actions.chain(output_layers::palette_actions());
         // Sermon Listener rows.
         let actions = actions.into_iter().chain(listener::palette_actions());

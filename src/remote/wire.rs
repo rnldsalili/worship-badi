@@ -15,6 +15,8 @@ pub struct Stage {
     pub layout: &'static str,
     /// The live item's title and section: "Amazing Grace · Verse 1".
     pub title: String,
+    /// Practice mode: the audience sees none of this.
+    pub practice: bool,
     /// What the audience sees instead of the words: `black`, `logo` or `cleared`.
     pub badge: Option<&'static str>,
     /// The audience message on screen.
@@ -383,6 +385,7 @@ mod tests {
             now: 1_700_000_000_000,
             layout: "chords",
             title: "Amazing Grace · Verse 1".into(),
+            practice: true,
             badge: Some("cleared"),
             now_slide: Slide {
                 lines: vec![("Amazing grace".into(), false), ("Sublime gracia".into(), true)],
@@ -414,7 +417,7 @@ mod tests {
         assert_eq!(value["media"], json!([{"text": "Video %{time} left", "end": 9000}]));
         assert_eq!((&value["service"], &value["sermon"]), (&json!({"from": 1000}), &json!({"ms": 61000})));
         assert_eq!(value["message"], json!(["Wrap up", 2]));
-        assert_eq!(value["badge"], "cleared");
+        assert_eq!((&value["badge"], &value["practice"]), (&json!("cleared"), &json!(true)));
         // Their own events: a word or a minute doesn't send the slides again.
         assert!(value.get("captions").is_none() && value.get("clock").is_none(), "{value}");
         let captions = serde_json::to_value(&stage.captions).unwrap();

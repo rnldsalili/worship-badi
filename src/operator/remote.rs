@@ -541,10 +541,11 @@ fn own_theme(song: bool, song_item: Option<&Item>, custom: Option<&Item>) -> Opt
 
 impl Operator {
     /// What the words pages show, people's phones' and the one for a video stream: `Live`, the screen itself, so they
-    /// follow Clear, Black, the logo and the output lock as it does, with the outputs on or off. The one place either
-    /// page gets it from: whatever must keep something off them (a practice mode) returns `Live::default()` here.
+    /// follow Clear, Black, the logo and the output lock as it does, with the outputs on or off; nothing in practice,
+    /// which is not for the audience. The one place either page gets it from: whatever else must be kept off them
+    /// belongs here.
     fn pages_live(&self, cx: &App) -> Live {
-        self.live.read(cx).clone()
+        if self.practice.is_some() { Live::default() } else { self.live.read(cx).clone() }
     }
 
     /// The captions as a reader who asked for them gets them: None when off, or hidden on the screen.

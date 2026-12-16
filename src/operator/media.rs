@@ -65,6 +65,8 @@ struct Audio {
     seeking: bool,
     /// What the operator last drew of it (`readout`): polling redraws only when that changes.
     shown: Readout,
+    /// Started in practice: it stops when practice ends.
+    practice: bool,
     _poll: Task<()>,
     _sliders: [Subscription; 2],
 }
@@ -102,6 +104,12 @@ impl Bin {
             slideshow: None,
             window: window.window_handle(),
         }
+    }
+
+    /// Practice ended: the slide show stops, and the audio started in it. Music that played before plays on.
+    pub(super) fn leave_practice(&mut self) {
+        self.slideshow = None;
+        self.audio.take_if(|audio| audio.practice);
     }
 }
 
@@ -260,12 +268,7 @@ impl Operator {
     fn load_media_item(&mut self, item: Item, window: &mut Window, cx: &mut Context<Self>) {
         self.unless_unsaved(window, cx, move |this, window, cx| {
             this.editor = None;
-            this.song = None;
-            this.song_item = None;
-            this.chapter = None;
-            this.custom = Some(item);
-            this.build_slides(cx);
-            this.reset_position();
+            this.load(Loaded { custom: Some(item), ..Loaded::default() }, cx);
             this.cue = (!this.slides.is_empty()).then_some(0);
             window.focus(&this.focus, cx);
             cx.notify();
@@ -320,6 +323,11 @@ impl Operator {
         self.bin.slideshow = Some(Slideshow { slides, at: ix, every, due, item, _tick: tick });
     }
 
+    /// The slide the loaded media item's slide show is on, while it plays.
+    pub(super) fn slideshow_at(&self) -> Option<usize> {
+        self.bin.slideshow.as_ref().filter(|show| self.custom.as_ref() == Some(&show.item)).map(|show| show.at)
+    }
+
     fn tick_slideshow(&mut self, cx: &mut Context<Self>) {
         let Some(show) = &mut self.bin.slideshow else { return };
         // Another slide, Esc, the logo…: the operator moved on, so it stops.
@@ -338,8 +346,11 @@ impl Operator {
                 *l = Live { black: l.black, layers: l.layers.clone(), ..live };
                 cx.notify();
             });
+            // Also while another item is loaded.
+            self.note_shown(at, cx);
             if following {
                 self.live_ix = Some(at);
+                self.places.shown_another();
                 self.scroll_target = Some(at);
             }
         }
@@ -397,6 +408,7 @@ impl Operator {
             volume,
             seeking: false,
             shown: Readout::default(),
+            practice: self.practice.is_some(),
             _poll: poll,
             _sliders: sliders,
         });

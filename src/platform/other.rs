@@ -125,6 +125,10 @@ pub fn microphone_denied() -> bool {
     false
 }
 
+pub fn microphones() -> Vec<String> {
+    vec![]
+}
+
 /// Whether the app puts a projection window over a chosen display itself. Always here: GPUI places it.
 pub fn places_windows(_cx: &App) -> bool {
     true

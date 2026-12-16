@@ -142,9 +142,10 @@ Open the *Songs* tab with ⌘1.
 #### Write a song
 
 Press ⌘N or *+* for a new song. The editor's *Lyrics* tab holds the title, writers and lyrics;
-*Details* holds the rest. ⌘S saves. Anything that would close the editor with unsaved edits asks
-first: opening another song or passage, quitting, closing the window. A crash, a shutdown or
-*Quit* in the Dock doesn't ask, so save before you leave the computer.
+*Details* holds the rest. ⌘S saves; if the song is on screen, the corrected words show at once.
+Anything that would close the editor with unsaved edits asks first: opening another song or passage,
+quitting, closing the window. A crash, a shutdown or *Quit* in the Dock doesn't ask, so save before
+you leave the computer.
 
 ```
 [Verse 1]
@@ -308,7 +309,9 @@ service is coming up, that one opens instead, and a notice says so.
 A notice says where the new item went.
 
 Any item can carry a **note** for you (right-click → *Note…*, or in the custom slide and
-countdown editor). A note icon shows it on hover. It never reaches the output.
+countdown editor). A note icon in the list shows it on hover. While the item is loaded, its note
+is under the slide header; when *Next* is about to load the next item, that item's note is beside
+*NEXT*. Hover a long one to read the rest. Notes never reach the output or the stage display.
 
 #### Options for one service
 
@@ -330,8 +333,16 @@ default order and *Check service…* says so.
 - `]` and `[` load the next and previous item, counted from the last one you loaded from the
   service, even if you loaded a song from *Songs* in between.
 - *Next* on the last slide of an item loads the following item, so one more press shows it.
-  Nothing goes live on its own.
-- On an item's last slide, the *NEXT* preview already shows the following item's first slide.
+  Nothing goes live on its own. A song or slide you are editing stays open, with what you typed.
+- Pressed *Next* once too often, or opened something else by mistake? *Previous* goes back to the
+  item and slide on screen. The screen doesn't change.
+- A custom slide, passage, PDF or set of pictures loaded again opens at the slide it showed last,
+  or from the start if that was its last one. A song always starts at the top. Hiding the output
+  forgets this, so a rehearsal doesn't change where the service starts.
+- If the app closes while the output is open, the next launch that day says where you were, for
+  example "You were at item 3, slide 2." *Resume* there or in ⌘K opens that service and item with
+  the slide cued. Nothing shows until you press *Next*.
+- On an item's last slide, the *NEXT* preview already shows where the following item opens.
 - A passage keeps its own translation; the Bible tab keeps yours.
 
 What the list tells you:
@@ -342,9 +353,29 @@ What the list tells you:
 - A deleted song or a removed translation shows as unavailable. A restored song shows again.
 
 Editing during a service is safe. Saving never changes what the next press shows while a slide
-is on screen: an edited loaded item updates in place, and a new one is only selected. A
-countdown keeps running when you load it again; *Restart* (in the slide header) starts a *For*
-countdown over.
+is on screen. Corrected words of the song or custom slide on screen go up as soon as you save
+(with the output locked, when you unlock it), and the same slide stays up, even when you add or
+remove others. A new item is only selected, and another song isn't loaded. A countdown keeps
+running when you load it again; *Restart* (in the slide header) starts a *For* countdown over.
+
+#### Practice
+
+*Practice* in the menu beside the service's name (or in ⌘K) lets you try a service, or teach
+someone, with nothing on the audience's screen. If the output is on, the app asks first, then
+closes it.
+
+- Everything works as in a service: the slides, the previews, the stage display and the phones.
+  A yellow bar says *PRACTICE · The audience sees nothing* the whole time, and the stage display
+  and the phones say it is practice too. The [words on people's phones](#words-on-peoples-phones)
+  and for a video stream stay empty.
+- Songs you show don't count in *Song usage*, and *Shown* dates stay as they were.
+- *End practice* on the bar ends it and keeps the output hidden. *Show output* (⌘⇧O) ends it and
+  opens the output, empty. What you practised never appears there.
+- Ending it clears what you loaded and showed, messages, the lock, and timers you started.
+  *Black*, countdowns and timers from before come back. If you were in the middle of a service,
+  *Resume* takes you back to your place.
+- Changes you make to songs and to the service are real and stay.
+- Background music you play can still be heard from this computer. Videos are silent.
 
 #### Reorder, edit and remove
 
@@ -468,7 +499,7 @@ Press ⌘K (it works while typing too) for one search over everything:
 - Bible passages
 - the open service's items
 - actions, each with its key: Black, Clear, logo, quick text, output lock, test pattern,
-  identify displays, output, stage display, sermon timer, Sermon Listener, next/previous item,
+  identify displays, output, practice, stage display, sermon timer, Sermon Listener, next/previous item,
   new song, print, Settings, the tabs, messages, hide message, overlay, clear background, clear
   all, keyboard shortcuts
 
@@ -846,8 +877,8 @@ on stage. It uses the phone's web browser; there is nothing to install.
 - The phone can choose among the themes you already have, but it can't change how a theme looks,
   edit songs (a song's own theme included) or change any other setting. When you lock the output
   (⌘L) everything the audience would see greys out and does nothing, the theme pickers too;
-  timers and stage messages still work. If a
-  song or slide has unsaved edits, the computer asks about them first and the phone says so.
+  timers and stage messages still work. If a song or slide has unsaved edits, loading something
+  else makes the computer ask about them first, and the phone says so. *Next* never asks.
 - The phone must be on the same Wi-Fi as the computer. If it says *Can't reach the computer*,
   check that first.
 - *New PIN* in *Settings → Remote* signs every phone out; they then scan the new code or type the
@@ -873,6 +904,15 @@ the Bible tab's translation and the words heard around it.
 **Load one** with Enter (the selected row, else the newest), a double click, or *Load*. The
 passage loads with the verse cued; nothing reaches the screen until you press *Next*.
 
+**Verses without the book.** After a reference, "verse 30", "verses 8 to 10", "chapter 5 verse 3"
+and "the next verse" are listed in full, in the same book (in English). Before any reference is
+heard, they go on from the passage you have loaded.
+
+**Verses quoted without a reference.** When the preacher says about eight words of a verse ("for
+God so loved the world, that he…"), the verse is listed too, marked *Quoted*. It is found in the
+Bibles you have imported, so it needs the translation the preacher quotes, or one close to it. A
+passage read aloud stays one row. Now and then it can be the wrong verse: look before you load it.
+
 The same reference heard again within two minutes stays one row. *Clear queue* empties the list.
 
 #### Microphone, language and privacy
@@ -885,6 +925,11 @@ The same reference heard again within two minutes stays one row. *Clear queue* e
   installed under *System Settings → Keyboard → Dictation* that work offline (English variants
   on most Macs).
 - A language without an offline model is refused, never sent to a server.
+- Pick the microphone there too: *System default*, or one that is connected, such as a USB mixer.
+  It is used from the next start. If it isn't connected then, the app says so and uses the
+  system's default.
+- While listening, the bar at the top of the *Listen* tab shows how loud the microphone is. If it
+  stays empty while someone speaks, check the microphone.
 
 ### Captions
 
@@ -916,7 +961,7 @@ Open Settings with ⌘, or the gear. Changes show on the output straight away.
 | --- | --- |
 | *General* | Light or dark appearance, the interface language, lines per song slide, CCLI licence number. |
 | *Outputs* | Outputs and looks, the logo theme, the corner overlay's image, corner, size, margin and opacity. |
-| *Sermon Listener* | Its language, and how captions look. |
+| *Sermon Listener* | Its language and microphone, and how captions look. |
 | *Library* | The library's files and backups, the song usage report. |
 | *Remote* | Letting phones and screens connect ([Wireless stage display](#wireless-stage-display), [Phone remote](#phone-remote)), the PIN for phones, [the words for a video stream](#streaming-and-obs) and [on people's phones](#words-on-peoples-phones), and the port. |
 | *Themes* | The theme editor. |
@@ -1076,7 +1121,7 @@ CCLI report.
 | Key | Action |
 | --- | --- |
 | → ↓ Space · PgDn | next slide; on the last slide of a service item, load the next item |
-| ← ↑ · PgUp | previous slide |
+| ← ↑ · PgUp | previous slide; before the loaded item has shown one, back to the item on screen |
 | Home / End | first / last slide |
 | Esc | clear the text, press again to bring it back; in a search box, first back to the slides |
 | ⇧Esc | clear all: text, background, message, overlay and captions (Black stays) |
@@ -1090,7 +1135,7 @@ CCLI report.
 | Enter | Service tab: load the selected item, first slide cued |
 | Enter | Listen tab: load the selected (else newest) reference, verse cued |
 | Backspace / Delete | Service tab: remove the selected item (Undo in the notice) |
-| ⌘⇧O | show or hide every output that is on |
+| ⌘⇧O | show or hide every output that is on; in practice, end it and show the output empty |
 | ⌘⇧M | turn the stage display on or off |
 | F11 · Esc | in an output or stage window you place yourself (some Linux desktops): fill its screen / back to a window |
 | ⌘K | command palette |
@@ -1123,7 +1168,7 @@ drive it.
 | --- | --- |
 | `worshipbadi://next`, `previous`, `first`, `last` | slide controls, like → ← Home End |
 | `worshipbadi://clear`, `black` | clear the text / fade to black, again to bring it back |
-| `worshipbadi://output`, `stage` | show or hide the output / the stage display |
+| `worshipbadi://output`, `stage` | show or hide the output (ends practice) / the stage display |
 | `worshipbadi://logo`, `lock` | show or leave the logo screen / lock or unlock the output, like L and ⌘L |
 | `worshipbadi://message/hide` | hide the audience message |
 | `worshipbadi://overlay` | show or hide the corner overlay |
