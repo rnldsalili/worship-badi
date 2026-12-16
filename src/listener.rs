@@ -1,7 +1,7 @@
 //! Sermon Listener detection: Bible references in what the speech recognizer heard ("John three
 //! sixteen", "First Corinthians 13:4-7") and the queue the operator loads them from. Pure and
 //! tested; the speech session and the Listen tab are in `operator/listener.rs`. Nothing here is stored: the queue lives in memory for the session.
-use crate::bible::{ALIASES, Book, Reference, STANDARD_BOOKS};
+use crate::bible::{ALIASES, BOOK_ABBREVIATIONS, Book, Reference, STANDARD_BOOKS, parse_reference, reference_label};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::time::{Duration, Instant};
@@ -184,6 +184,15 @@ impl BookNames {
         Self(by_first)
     }
 
+    /// The names a person writes (`written`): the short ones too ("Rom 8"), but never "song" alone, as "Song 1" in a
+    /// service order is no chapter of Song of Solomon.
+    pub fn written(books: &[Book]) -> Self {
+        let short = BOOK_ABBREVIATIONS.iter().zip(1..).map(|(name, number)| Book { number, name: name.to_string() });
+        let mut names = Self::new(&books.iter().cloned().chain(short).collect::<Vec<_>>());
+        names.0.values_mut().for_each(|names| names.retain(|(words, _)| words.len() > 1 || words[0] != "song"));
+        names
+    }
+
     /// Books whose name starts at `t[i]`, with the index after the name, longest name first.
     fn at<'a>(&'a self, t: &'a [Token], i: usize) -> impl Iterator<Item = (u32, usize)> + 'a {
         let names = t.get(i).and_then(|first| self.0.get(first_key(&first.word))).map_or(&[][..], Vec::as_slice);
@@ -336,9 +345,71 @@ const STOPS: [char; 4] = ['.', '?', '!', ';'];
 /// by nothing but joining words, with no sentence end after it, is left for a later call: the
 /// speaker may still be saying its verse ("John three…" becoming "John three sixteen").
 #[cfg(test)]
-pub fn detect(text: &str, names: &BookNames) -> Vec<Hit> {
+fn detect(text: &str, names: &BookNames) -> Vec<Hit> {
     let t = tokens(text);
     detect_in(text, &t, t.len(), names, &mut None, None, &|_, _| None)
+}
+
+/// The references written in `text`, a line of a service order or sermon notes; `names` from `BookNames::written` of
+/// `books`. Read as spoken ones are, and also "Rom. 8:28", "II Cor 5:17", "John 3.16" and the parts after the first of
+/// "John 3:16, 18; 4:2".
+pub fn written(text: &str, names: &BookNames, books: &[Book]) -> Vec<Hit> {
+    // Nothing more is coming: a reference at the very end is complete.
+    let text = format!("{text}.");
+    let mut t = tokens(&text);
+    for i in 0..t.len() {
+        // A full stop that shortens a book's name, or stands between chapter and verse, ends no sentence.
+        if t[i].stop && i > 0 && t[i].word.starts_with(|c: char| c.is_ascii_digit()) {
+            let (before, gap) = (&t[i - 1], &text[t[i - 1].span.end..t[i].span.start]);
+            let number = before.word.bytes().all(|b| b.is_ascii_digit());
+            if gap == "." && number || gap.trim_end() == "." && is_short_name(&before.word) {
+                t[i].stop = false;
+            }
+        }
+        // "II Timothy": without its number another book, or none.
+        let number = ["I", "II", "III"].iter().position(|n| *n == &text[t[i].span.clone()]).map(|n| (n + 1).to_string());
+        if let Some(number) = number
+            && let Some(next) = t.get(i + 1)
+            && names.0.get(first_key(&number)).is_some_and(|names| names.iter().any(|(words, _)| words.get(1) == Some(&next.word)))
+        {
+            t[i].word = number;
+        }
+    }
+    let mut hits = detect_in(&text, &t, t.len(), names, &mut None, None, &|_, _| None);
+    for hit in &mut hits {
+        let book = books.iter().find(|b| b.number == hit.reference.book);
+        let (Some(book), Some(_)) = (book, hit.reference.verse_start) else { continue };
+        // What goes on as the parts of a typed reference do, the longest that reads as one.
+        let rest = &text[hit.span.end..];
+        let mut before = '0';
+        let end = rest.char_indices().find(|&(at, c)| {
+            let verse_part = matches!(c, 'a'..='c')
+                && before.is_ascii_digit()
+                && !rest[at + 1..].starts_with(char::is_alphanumeric);
+            let goes_on = c.is_ascii_digit() || c.is_whitespace() || ":-–,;".contains(c) || verse_part;
+            before = c;
+            !goes_on
+        });
+        let mut more = rest[..end.map_or(rest.len(), |(at, _)| at)].trim_end_matches(|c: char| !c.is_alphanumeric());
+        let first = reference_label(&book.name, &hit.reference);
+        while !more.is_empty() {
+            if let Some(r) = parse_reference(&format!("{first}{more}"), books)
+                && (r.book, r.chapter, r.verse_start) == (hit.reference.book, hit.reference.chapter, hit.reference.verse_start)
+            {
+                (hit.reference, hit.span.end) = (r, hit.span.end + more.len());
+                break;
+            }
+            more = more.rfind([',', ';', '-', '–']).map_or("", |at| &more[..at]);
+        }
+    }
+    hits
+}
+
+/// Whether `word` is how a book's name is shortened, with a full stop after it: "rom", the "cor" of "1 cor".
+fn is_short_name(word: &str) -> bool {
+    let last = |name: &str| name.trim_start_matches(|c: char| c.is_ascii_digit() || c == ' ').to_lowercase();
+    let short = BOOK_ABBREVIATIONS.iter().copied().chain(ALIASES.iter().map(|a| a.0));
+    short.into_iter().any(|name| last(name) == word) && !STANDARD_BOOKS.iter().any(|name| last(name) == word)
 }
 
 /// The last verse of a book's chapter (book, chapter) in the Bible in use; None where it has no such chapter.
@@ -1196,5 +1267,42 @@ mod tests {
         // Read on past the reference: the next verse is a quotation of its own.
         let both = format!("John three sixteen says {} {}", KJV[11].1, KJV[12].1);
         assert_eq!(read_aloud(&[&both]), [((43, 3, 17), None), ((43, 3, 16), None)]);
+    }
+
+    #[test]
+    fn written_references() {
+        let books: Vec<Book> =
+            STANDARD_BOOKS.iter().zip(1..).map(|(name, number)| Book { number, name: name.to_string() }).collect();
+        let names = BookNames::written(&books);
+        let found = |text: &str| -> Vec<String> {
+            let label = |hit: &Hit| reference_label(STANDARD_BOOKS[hit.reference.book as usize - 1], &hit.reference);
+            written(text, &names, &books).iter().map(label).collect()
+        };
+        for (text, expected) in [
+            ("John 3:16", "John 3:16"),
+            ("Psalm 23", "Psalms 23"),
+            ("Reading: Rom. 8:28-39 (NIV)", "Romans 8:28–39"),
+            ("1 Cor. 13:4-7", "1 Corinthians 13:4–7"),
+            ("II Tim 3:16", "2 Timothy 3:16"),
+            ("I John 4:7", "1 John 4:7"),
+            ("III John 1:4", "3 John 1:4"),
+            ("Matt 5.3", "Matthew 5:3"),
+            ("John 3:16, 18; 4:2", "John 3:16, 18; 4:2"),
+            ("John 3:36–4:2", "John 3:36–4:2"),
+            ("Luke 2:1a, 3b", "Luke 2:1, 3"),
+            // What follows is no part of it.
+            ("John 3:16, 2 things", "John 3:16"),
+            ("John 3:16, 18 - Maria", "John 3:16, 18"),
+        ] {
+            assert_eq!(found(text), [expected], "{text}");
+        }
+        for none in ["Song 1", "Song", "Opening song 2", "Grace", "we read of John. 3 people came", "Mark my words", ""] {
+            assert!(found(none).is_empty(), "{none}: {:?}", found(none));
+        }
+        assert_eq!(found("Song of Solomon 2:1"), ["Song of Solomon 2:1"]);
+        let notes = "God loved the world (John 3:16).\nIn Acts 2 they prayed. Rom. 5:8 says it again; see 1 Pet 2:9.";
+        assert_eq!(found(notes), ["John 3:16", "Acts 2", "Romans 5:8", "1 Peter 2:9"]);
+        // Spans and letters of any script.
+        assert_eq!(written("Señor… Ps. 23:1", &names, &books)[0].span.start, "Señor… ".len());
     }
 }

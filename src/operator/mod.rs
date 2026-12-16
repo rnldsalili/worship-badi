@@ -5,6 +5,7 @@ mod commands;
 mod controls;
 mod listener;
 mod media;
+mod order;
 mod output_layers;
 mod output_window;
 mod packages;
@@ -1984,6 +1985,7 @@ impl Render for Operator {
             .on_key_down(cx.listener(Self::on_key))
             .on_action(cx.listener(|this, _: &palette::TogglePalette, window, cx| this.toggle_palette(window, cx)))
             .on_action(cx.listener(|this, _: &print::Print, window, cx| this.open_print(window, cx)))
+            .on_action(cx.listener(|this, _: &order::NewServiceFromList, window, cx| this.new_from_list(window, cx)))
             .on_action(cx.listener(|this, _: &shortcuts::ShowShortcuts, window, cx| this.show_shortcuts(window, cx)))
             .on_action(cx.listener(|_, _: &ConnectDevices, window, cx| settings::open_connect_dialog(window, cx)))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.import_dropped(paths.paths(), window, cx)))

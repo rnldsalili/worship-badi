@@ -218,7 +218,7 @@ impl Operator {
             Some((item, Target::Entry(ix)))
         });
         groups.push((t!("Service").into(), entries.collect()));
-        let actions: [(&str, Option<Box<dyn Action>>); 23] = [
+        let actions: [(&str, Option<Box<dyn Action>>); 24] = [
             (tk!("Resume where you stopped"), Some(Box::new(place::Resume))),
             (tk!("Black|screen"), None),
             (tk!("Logo"), None),
@@ -236,6 +236,7 @@ impl Operator {
             (tk!("Next service item"), Some(Box::new(NextItem))),
             (tk!("Previous service item"), Some(Box::new(PrevItem))),
             (shortcut("secondary-n"), Some(Box::new(NewSong))),
+            (tk!("New service from a list…"), Some(Box::new(order::NewServiceFromList))),
             (tk!("Open settings"), Some(Box::new(OpenSettings))),
             (tk!("Print…"), Some(Box::new(print::Print))),
             (shortcut("secondary-1"), Some(Box::new(ShowSongs))),

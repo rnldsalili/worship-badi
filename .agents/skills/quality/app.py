@@ -2342,6 +2342,40 @@ def s_samples_kept(t: Run) -> None:
     t.do('item/1', 'next', live_ix=0, text=VERSE[0])
 
 
+def service_rows(app) -> list:
+    """The items of the service made last, headers included, as stored."""
+    db = sqlite3.connect(app.library)
+    try:
+        rows = db.execute('SELECT data FROM service_items WHERE service_id = (SELECT MAX(id) FROM services) ORDER BY position')
+        return [json.loads(data) for data, in rows]
+    finally:
+        db.close()
+
+
+def s_service_from_list(t: Run) -> None:
+    """*New service from a list…*: each line is a song, a passage or a header, a guess with the line as its note. Nothing
+    is loaded, and the slide on screen and its place stay."""
+    app = t.start('songs,bible')
+    import_service(t, 'Before', [custom('One', 'First')] * 2)
+    t.do('item/1', 'next', live_item=1, live_ix=0, text='First')
+    lines = ['1. Amazing Grace', '2) 10:15 Lantern Raod', 'Reading: John 3:16-17 (5 min)', '- John 3:99', 'Prayer', '4. Doxology']
+    typed = [step for line in lines for step in (f'type/{line}', 'key/enter')]
+    t.do('action/operator::NewServiceFromList', *typed, service_items=2, live_ix=0, text='First')
+    # Enter is a new line; the keys typed moved no slide.
+    t.do('key/secondary-enter', wait={'service_items': 4, 'tab': 'service', 'item': None}, live_ix=0, live_item=None, text='First')
+    rows = [(row['kind'], row.get('title') or row.get('label'), row.get('note', '')) for row in service_rows(app)]
+    missing = 'Not found in the library'
+    t.check(rows == [
+        ('song', 'Amazing Grace', ''), ('song', 'Lantern Road', 'From the list: 2) 10:15 Lantern Raod'),
+        ('passage', 'John 3:16–17', 'From the list: Reading: John 3:16-17 (5 min)'),
+        ('header', 'John 3:99', missing), ('header', 'Prayer', missing), ('song', 'Doxology', '')], f'the service is {rows}')
+    # The name is being typed: Enter keeps it, and `]` starts at the top.
+    t.do('key/enter', 'item/next', item=1, item_title='Amazing Grace', cue_ix=0, live_ix=None, text='First')
+    t.do('item/3', item=3, cue_ix=0, text='First')
+    # Nothing typed, nothing made.
+    t.do('action/operator::NewServiceFromList', 'key/secondary-enter', 'key/escape', service_items=4, item=3)
+
+
 def s_package_import(t: Run) -> None:
     """A service package from tests/fixtures opens as a service on the Service tab; the output never changes."""
     t.start('songs')

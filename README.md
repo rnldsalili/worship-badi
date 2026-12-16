@@ -313,6 +313,7 @@ The menu beside the name:
 - lists services by date: coming up first (nearest first), then past ones, then undated
 - opens another service
 - starts a new one (named and dated today)
+- makes a new one from your order of service (*New service from a list…*, [below](#service-from-a-list))
 - duplicates this one, to reuse last week's order (the copy is dated today)
 - sets its date (*Set date…*) and start time (*Set start time…*)
 - checks it (*Check service…*, [below](#check-service))
@@ -320,6 +321,20 @@ The menu beside the name:
 
 The open service is remembered. If its date has passed when you start the app and another
 service is coming up, that one opens instead, and a notice says so.
+
+#### Service from a list
+
+Someone sends you the order of service? Choose *New service from a list…* in the menu beside the
+name (or in ⌘K), paste it, one item on each line, and press *Create*.
+
+- Songs are found by their title and Bible passages by their reference ("Rom. 8:28-39"). Numbers,
+  times and bullets in front don't matter.
+- A line that only comes close, such as a misspelled title, gets the nearest song and a note with
+  the line as you pasted it. Check those.
+- Everything else ("Welcome", "Sermon", a song you don't have) becomes a header, with the note
+  "Not found in the library".
+
+Nothing is loaded or shown. Passages use the Bible chosen in the *Bible* tab.
 
 #### Add items
 

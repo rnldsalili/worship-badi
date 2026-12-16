@@ -279,7 +279,7 @@ impl Operator {
     }
 
     /// Makes `items` the open service's list and reloads it. Returns the items' ids.
-    fn save_service(&mut self, items: Vec<ServiceItem>, window: &mut Window, cx: &mut Context<Self>) -> Option<Vec<i64>> {
+    pub(super) fn save_service(&mut self, items: Vec<ServiceItem>, window: &mut Window, cx: &mut Context<Self>) -> Option<Vec<i64>> {
         let id = self.service_id?;
         let ids = self.report(self.db.save_service_items(id, &items), window, cx);
         self.refresh_service(window, cx);
@@ -288,7 +288,7 @@ impl Operator {
 
     /// A new service named after today's date ("Sunday, 13 December 2026", " (2)" if taken) and
     /// dated today.
-    fn new_service(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<i64> {
+    pub(super) fn new_service(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<i64> {
         let id = self.report(self.db.create_service(&unique_name(&today_label(), &self.services)), window, cx)?;
         self.report(self.db.set_service_date(id, Some(&today_iso())), window, cx);
         self.reload_services(Some(id), window, cx);
@@ -314,7 +314,7 @@ impl Operator {
     }
 
     /// Swaps the service title for its name field, focused with the name selected.
-    fn start_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn start_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.service_id.is_none() {
             return;
         }
@@ -1239,6 +1239,10 @@ impl Operator {
                     .icon(IconName::Plus)
                     .label(t!("New service"))
                     .on_click(cx.listener(|this, _, window, cx| this.start_new_service(window, cx))),
+                Button::new("list-first-service")
+                    .icon(IconName::ListOrdered)
+                    .label(t!("New service from a list…"))
+                    .on_click(cx.listener(|this, _, window, cx| this.new_from_list(window, cx))),
                 Button::new("import-first-service")
                     .icon(IconName::FileUp)
                     .label(t!("Import service…"))
@@ -1285,6 +1289,7 @@ impl Operator {
                     }))
                 };
                 let menu = item(menu.separator(), t!("New service").into(), Self::start_new_service);
+                let menu = item(menu, t!("New service from a list…").into(), Self::new_from_list);
                 let menu = item(menu, t!("Duplicate service").into(), Self::duplicate_service);
                 let menu = item(menu, t!("Rename…").into(), Self::start_rename);
                 let menu = item(menu, t!("Set date…").into(), Self::choose_date);
@@ -1560,6 +1565,7 @@ impl Operator {
                 .child(Icon::new(IconName::MessageSquareText).small().text_color(theme.muted_foreground))
                 .tooltip(move |window, cx| Tooltip::new(note.clone()).build(window, cx))
         });
+        let (header_note, note) = if header { (note, None) } else { (None, note) };
         let menu = {
             let (entity, edit) = (entity.clone(), edit_label(e));
             move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| {
@@ -1654,7 +1660,8 @@ impl Operator {
                                 .child(e.label.to_uppercase())
                                 .child(cut_off(e.label.to_uppercase().into(), cut.clone())),
                         )
-                        .child(div().flex_1().h_px().bg(theme.border)),
+                        .child(div().flex_1().h_px().bg(theme.border))
+                        .children(header_note),
                 )
             })
             .when(!header, |d| d.child(
