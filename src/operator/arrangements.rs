@@ -131,8 +131,9 @@ impl Operator {
 
     /// Saves `item` as song item `id`. The loaded one is rebuilt in place, as saving in the item
     /// editor does: the live slide and cue stay, and the output changes at the next slide.
-    fn save_song_item(&mut self, id: i64, item: Item, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn save_song_item(&mut self, id: i64, item: Item, window: &mut Window, cx: &mut Context<Self>) {
         self.update_item(id, |it| it.item = item.clone(), window, cx);
+        self.choices_saved(id, &item);
         if self.loaded_item == Some(id) {
             self.song_item = Some(item);
             self.build_slides(cx);

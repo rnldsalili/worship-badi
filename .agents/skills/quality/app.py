@@ -1574,6 +1574,50 @@ def s_deleted_song(t: Run) -> None:
     t.do('restore_song/Bilingual Hymn', allow_bad=True, bad=1, songs=5)
 
 
+def s_restored_song(t: Run) -> None:
+    """Undo (or Restore) of a song deleted while on screen: its item is loaded again at the slide on screen and Next
+    goes on from there; also when its item was pressed meanwhile, or another item was loaded before the deletion. An
+    item loaded while its song was deleted gets its slides."""
+    t.start('service')
+    delete = ('delete_song/Amazing Grace', 'key/enter')
+    on_air = dict(item=1, item_title='Amazing Grace', slides=3, live_ix=1, cue_ix=None, live_item=1, text=VERSE[1])
+    t.do('item/1', 'next', 'next', *delete, item=None, item_title='', slides=0, live_ix=None, text=VERSE[1])
+    t.do('restore_song/Amazing Grace', **on_air)
+    t.do('next', live_ix=2, text=VERSE[2])
+    t.do('previous', *delete, 'item/1', item=1, slides=0, text=VERSE[1])
+    t.do('restore_song/Amazing Grace', **on_air)
+    # Deleted behind another item: that one stays loaded, and Previous goes back.
+    t.do('item/3', *delete, 'restore_song/Amazing Grace', item=3, live_ix=None, cue_ix=0, text=VERSE[1])
+    t.do('previous', **on_air)
+    # Something else has gone up since: the restored song has no slide on screen.
+    t.do(*delete, 'item/3', 'next', live_ix=0, text='Welcome home')
+    t.do('restore_song/Amazing Grace', item=3, live_ix=0, text='Welcome home')
+    t.do('previous', item=3, live_ix=0)
+    # Its item is loaded, next up, while it is deleted.
+    t.do(*delete, 'item/1', slides=0, cue_ix=None, text='Welcome home')
+    t.do('restore_song/Amazing Grace', item=1, slides=3, cue_ix=0, live_ix=None, text='Welcome home')
+    t.do('next', live_ix=0, text=VERSE[0])
+
+
+def s_choices_wait(t: Run) -> None:
+    """New lines per slide for the song on screen wait for the next slide: a theme chosen before it changes the look
+    and not the words, also with another item loaded. A corrected word doesn't wait."""
+    t.start('service')
+    first, second = VERSE[1].split('\n')
+    t.do('item/1', 'next', 'next', live_ix=1, text=VERSE[1])
+    t.do('lines/1/1', slides=6, live_ix=2, text=VERSE[1])
+    t.do('song_themes/Light', 'key/enter', theme_name='Light', live_ix=2, text=VERSE[1])
+    t.do('delete_song/Bilingual Hymn', 'key/enter', 'restore_song/Bilingual Hymn', live_ix=2, text=VERSE[1])
+    t.do('next', live_ix=3, text=second)
+    t.do('previous', 'lines/1/0', 'item/2', item=2, live_ix=None, text=first)
+    t.do('song_themes/', 'key/enter', theme_name='Default', item=2, text=first)
+    t.do('lock', 'lock', text=first)
+    t.do('previous', item=1, slides=3, live_ix=1, text=first)
+    t.do('lines/1/1', 'edit/1', 'key/down', 'type/Oh ', 'key/secondary-s', live_ix=2, text=first)
+    t.do('previous', 'previous', live_ix=0, text='Oh ' + VERSE[0].split('\n')[0])
+    t.do('lines/1/0', 'edit/1', 'key/down', 'type/Ah ', 'key/secondary-s', live_ix=0, text='Ah Oh ' + VERSE[0])
+
+
 def s_song_themes(t: Run) -> None:
     """One theme for every listed song: asked first, the live song changes look at once and not its words or place,
     songs the search leaves out keep theirs."""
@@ -2439,7 +2483,7 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_look_themes, s_look_lines, s_small_text, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_overshoot, s_edit_live_song, s_edit_live_slide, s_next_keeps_draft, s_reopen_place, s_deleted_song, s_song_themes, s_media_image,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_look_themes, s_look_lines, s_small_text, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_overshoot, s_edit_live_song, s_edit_live_slide, s_next_keeps_draft, s_reopen_place, s_deleted_song, s_restored_song, s_choices_wait, s_song_themes, s_media_image,
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_find_focus, s_search_boxes, s_clicker, s_draft_kept, s_quit_asks, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,

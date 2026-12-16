@@ -225,6 +225,9 @@ pub struct Operator {
     loaded_item: Option<i64>,
     /// Service item whose slide went to the output last.
     live_item: Option<i64>,
+    /// New choices for the item on screen (a song's lines per slide, a countdown's length) wait for the next slide:
+    /// until then a restyle changes only the look of what is up.
+    live_waits: bool,
     /// The service item loaded last from the service, when (for its planned time left) and at what
     /// local second of the day (for the service's pace against its start time).
     loaded_at: Option<(i64, Instant, f64)>,
@@ -364,6 +367,7 @@ impl Operator {
             if this.db.song_writes() != this.song_list.writes {
                 this.reload_songs(cx);
                 this.refresh_service(window, cx);
+                this.song_back(window, cx);
             }
             // A theme, the overlay or the captions (each tick of a slider) leave the slides as they are: only their
             // look changes, and the loaded song isn't parsed again.
@@ -441,6 +445,7 @@ impl Operator {
             service_resume: None,
             loaded_item: None,
             live_item: None,
+            live_waits: false,
             loaded_at: None,
             next_slide: RefCell::default(),
             custom: None,
@@ -632,10 +637,10 @@ impl Operator {
             None if rebuild => self.on_air_live(cx),
             None => None,
         };
-        let slide = slide.filter(|_| !self.cleared);
-        // Cleared text keeps the item's background. Anything else on screen belongs to an item
-        // that is no longer loaded: it gets the new version of its own theme.
-        let item_theme = self.live_ix.map(|_| self.theme.clone());
+        // Cleared text, and words that wait for the next slide, keep the item's background. Anything else on screen
+        // belongs to an item that is no longer loaded: it gets the new version of its own theme.
+        let item_theme = self.live_ix.map(|_| self.theme.clone()).or(slide.as_ref().map(|s| s.theme.clone()));
+        let slide = slide.filter(|_| !self.cleared && !self.live_waits);
         let prefs = self.prefs.read(cx);
         let (themes, song_theme) = (prefs.themes.clone(), prefs.song_theme);
         // Locked: the output keeps its look until unlocking restyles it.
@@ -717,7 +722,8 @@ impl Operator {
         let live = self.show_media(ix, live, cx);
         self.live_ix = Some(ix);
         self.live_item = self.loaded_item;
-        self.places.on_air = None;
+        self.live_waits = false;
+        self.places.shown_another();
         self.cue = None;
         self.cleared = false;
         self.over = None;

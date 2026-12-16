@@ -28,6 +28,7 @@
 //! | `action/<name>` | Dispatches a GPUI action by its full name to the key window's focus: `action/operator::ToggleOutput`, `action/settings::ShowSettings` |
 //! | `import/<absolute path>` | Imports the file or folder as if dropped on the operator window (songs, Bibles, service packages, media): `import//home/me/Song.txt`, `import/C:\Songs\Song.txt` |
 //! | `edit/<n>` | Opens the editor of the open service's item n (as `item/<n>` counts), as its pencil does |
+//! | `lines/<n>/<lines>` | *Lines per slide* in the row menu of the open service's item n, a song (0: no limit) |
 //! | `window/<operator, settings, output or stage>` | Makes that window the key window (`output`: the first open one). It is not brought to the front. The operator window at launch, and again once the chosen window closes |
 //! | `quiet/<ms>` | The channel sleeps that long after this line's state is written: no look at `commands.txt`, no state written, so a measurement of the idle app does not measure the channel's own 30 ms look. At most 600000 |
 //! | `slow_search/<ms>` | From now on a song search running off the main thread lands its answer no sooner than that after it starts (0: off), so a step can act while one is still running. At most 60000 |
@@ -241,6 +242,7 @@ enum Command {
     Import(PathBuf),
     /// The number of a service item.
     Edit(usize),
+    Lines(usize, u32),
     Window(Target),
     Quiet(Duration),
     SlowSearch(Duration),
@@ -266,6 +268,10 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
         "action" => Command::Action(given(arg.trim())?),
         "import" => Command::Import(Some(PathBuf::from(arg.trim())).filter(|path| path.is_absolute())?),
         "edit" => Command::Edit(arg.trim().parse().ok()?),
+        "lines" => {
+            let (n, lines) = arg.trim().split_once('/')?;
+            Command::Lines(n.parse().ok()?, lines.parse().ok()?)
+        }
         "window" => Command::Window(match arg.trim().to_ascii_lowercase().as_str() {
             "operator" => Target::Operator,
             "settings" => Target::Settings,
@@ -332,6 +338,9 @@ impl Channel {
                     && cx.update(|cx| self.operate(cx, |operator, window, cx| operator.import_dropped(&[path], window, cx)))
             }
             Command::Edit(n) => cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_edit(n, window, cx))),
+            Command::Lines(n, lines) => {
+                cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_lines(n, lines, window, cx)))
+            }
             Command::Window(target) => {
                 let open = cx.update(|cx| self.find(target, cx)).is_some();
                 if open {
@@ -695,12 +704,13 @@ mod tests {
         let path = std::env::temp_dir().join("Amazing Grace.txt");
         assert_eq!(parse(&format!("import/{}", path.display())), Some(Command::Import(path)));
         assert_eq!(parse("edit/3"), Some(Command::Edit(3)));
+        assert_eq!(parse("lines/3/2"), Some(Command::Lines(3, 2)));
         assert_eq!(parse("quiet/2500"), Some(Command::Quiet(std::time::Duration::from_millis(2500))));
         assert_eq!(parse("slow_search/300"), Some(Command::SlowSearch(std::time::Duration::from_millis(300))));
         assert_eq!(parse("delete_song/A/V"), Some(Command::DeleteSong("A/V".into())));
         assert_eq!(parse("restore_song/Amazing Grace"), Some(Command::RestoreSong("Amazing Grace".into())));
         assert_eq!(parse("auto_backup"), Some(Command::AutoBackup));
-        let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1", "edit/", "edit/x"];
+        let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1", "edit/", "edit/x", "lines/1", "lines/1/x"];
         let bad = bad.into_iter().chain(["quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001", "delete_song/", "restore_song/ "]);
         for bad in bad {
             assert_eq!(parse(bad), None, "{bad}");
@@ -712,7 +722,7 @@ mod tests {
     fn no_link_reaches_a_qa_command() {
         // An absolute path of this system, the only kind `import/` takes: `/tmp/x` is not one on Windows.
         let import = format!("import/{}", std::env::temp_dir().join("x").display());
-        for line in ["quit", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "window/operator", "quiet/100", "slow_search/100", "auto_backup", "delete_song/x", "restore_song/x", "song_themes/x"] {
+        for line in ["quit", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "lines/1/1", "window/operator", "quiet/100", "slow_search/100", "auto_backup", "delete_song/x", "restore_song/x", "song_themes/x"] {
             assert!(!matches!(parse(line), None | Some(Command::Url(_))), "{line}");
             assert_eq!(parse_command_url(&format!("worshipbadi://{line}")), None, "{line}");
         }

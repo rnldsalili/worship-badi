@@ -529,6 +529,10 @@ impl Operator {
         self.editor = None;
         self.reload_songs(cx);
         self.refresh_service(window, cx);
+        // Corrected words on screen don't wait, whatever else does.
+        if self.song_on_screen() == Some(id) {
+            self.live_waits = false;
+        }
         if self.song.as_ref().is_some_and(|s| s.id == id) {
             self.song = Some(song);
             self.restyle(cx);
@@ -626,13 +630,17 @@ impl Operator {
     /// Delete… in the editor and on a song row: asks, then removes song `id` from the library, with Undo.
     fn confirm_delete(&mut self, id: i64, title: String, window: &mut Window, cx: &mut Context<Self>) {
         let this = cx.entity().downgrade();
+        let mut about = t!("You can restore it for 30 days in Settings → Library → Recently deleted.").into_owned();
+        if self.editor.as_ref().is_some_and(|ed| ed.original.id == id) && self.draft(cx).is_some() {
+            about = format!("{about} {}", t!("Your unsaved changes to it will be lost."));
+        }
         window.open_alert_dialog(cx, move |alert, _, _| {
             let this = this.clone();
             let title = title.clone();
             alert
                 .confirm()
                 .title(t!("Delete \"%{name}\"?", name = title))
-                .description(t!("You can restore it for 30 days in Settings → Library → Recently deleted."))
+                .description(about.clone())
                 .ok_text(t!("Delete"))
                 .ok_variant(ButtonVariant::Danger)
                 .on_ok(move |_, window, cx| {
@@ -641,10 +649,7 @@ impl Operator {
                             if this.editor.as_ref().is_some_and(|ed| ed.original.id == id) {
                                 this.editor = None;
                             }
-                            if this.song.as_ref().is_some_and(|s| s.id == id) {
-                                this.unload(cx);
-                            }
-                            this.places.on_air.take_if(|on_air| on_air.item.song.as_ref().is_some_and(|s| s.id == id));
+                            this.unload_song(id, cx);
                             this.reload_songs(cx);
                             this.refresh_service(window, cx);
                             let note = Notification::info(t!("Deleted \"%{name}\"", name = title));

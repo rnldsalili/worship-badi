@@ -342,7 +342,7 @@ impl Operator {
             self.note_shown(at, cx);
             if following {
                 self.live_ix = Some(at);
-                self.places.on_air = None;
+                self.places.shown_another();
                 self.scroll_target = Some(at);
             }
         }

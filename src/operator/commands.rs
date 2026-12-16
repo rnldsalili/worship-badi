@@ -115,6 +115,16 @@ impl Operator {
         }
     }
 
+    /// The QA channel's `lines/<n>/<lines>`: *Lines per slide* in song item `n`'s row menu.
+    pub fn qa_lines(&mut self, n: usize, lines: u32, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ix) = self.numbered(n) else { return };
+        let mut item = self.service[ix].item.clone();
+        if let Item::Song { max_lines, .. } = &mut item {
+            *max_lines = Some(lines);
+            self.save_song_item(self.service[ix].id, item, window, cx);
+        }
+    }
+
     fn not_found(&self, message: String, window: &mut Window, cx: &mut App) {
         log::error!("command URL: {message}");
         window.push_notification(Notification::warning(message), cx);

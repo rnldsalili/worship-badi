@@ -25,6 +25,8 @@ pub(super) struct Loaded {
 pub(super) struct Places {
     /// What is on air while another item, not shown yet, is loaded. None once a slide of the loaded one shows.
     pub on_air: Option<OnAir>,
+    /// What is on air of a song that was deleted since: back as `on_air` with the song (`song_back`).
+    deleted: Option<OnAir>,
     /// The slide each service item but a song showed last, by item id, while an output was open: it opens there again
     /// (`reopens_at`). Forgotten when the outputs are hidden or shown, so a rehearsal doesn't set where Sunday starts.
     pub shown: HashMap<i64, usize>,
@@ -35,6 +37,13 @@ pub(super) struct Places {
     saving: bool,
     /// Where the app stopped before this launch, until *Resume* goes there.
     pub offer: Option<Stopped>,
+}
+
+impl Places {
+    /// A slide of the loaded item is on screen: what was on air before it no longer is.
+    pub fn shown_another(&mut self) {
+        (self.on_air, self.deleted) = (None, None);
+    }
 }
 
 /// The `resume` setting, as JSON: a slide of a service item, and the local day it was on screen (`service::local_day`).
@@ -104,12 +113,50 @@ impl Operator {
         cx.notify();
     }
 
-    /// The loaded item is gone from the library: nothing is loaded, and Previous has no way back to it.
+    /// The loaded item is gone from the library: nothing is loaded. If it was on air, the caller decides whether
+    /// Previous has a way back to it.
     pub(super) fn unload(&mut self, cx: &mut Context<Self>) {
-        self.live_ix = None;
         self.load(Loaded::default(), cx);
         self.item_title = "".into();
         self.item_subtitle = "".into();
+    }
+
+    /// Song `id` was deleted: it is no longer loaded and Previous has no way back to it, until it is restored. The
+    /// output keeps its words.
+    pub(super) fn unload_song(&mut self, id: i64, cx: &mut Context<Self>) {
+        if self.song.as_ref().is_some_and(|s| s.id == id) {
+            self.unload(cx);
+        }
+        if self.song_on_screen() == Some(id) {
+            self.places.deleted = self.places.on_air.take();
+        }
+    }
+
+    /// The song whose slide went up last: the loaded one, or the one on air behind it.
+    pub(super) fn song_on_screen(&self) -> Option<i64> {
+        let song = match self.live_ix {
+            Some(_) => self.song.as_ref(),
+            None => self.places.on_air.as_ref()?.item.song.as_ref(),
+        };
+        song.map(|s| s.id)
+    }
+
+    /// Songs were added or restored. The deleted one on screen is the item on air again, and loaded at its slide when
+    /// nothing is; a service item loaded while its song was deleted is loaded again with it.
+    pub(super) fn song_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let db = self.db.clone();
+        let there = |on_air: &mut OnAir| on_air.item.song.as_ref().is_some_and(|s| matches!(db.song(s.id), Ok(Some(_))));
+        let back = self.places.deleted.take_if(there);
+        let on_air = back.is_some();
+        self.places.on_air = back.or(self.places.on_air.take());
+        if self.song.is_some() || self.chapter.is_some() || self.custom.is_some() {
+            return;
+        }
+        if on_air && (self.loaded_item.is_none() || self.loaded_item == self.live_item) {
+            self.back_on_air(cx);
+        } else if let Some(ix) = self.service.iter().position(|e| Some(e.id) == self.loaded_item && e.available) {
+            self.load_behind_editor(ix, window, cx);
+        }
     }
 
     /// Previous before the loaded item has shown anything: loads the item on air again, at its slide, as both are now.

@@ -1074,6 +1074,14 @@ _version: 2
   ko: "30일 동안 설정 → 라이브러리 → 최근 삭제된 곡에서 복원할 수 있습니다."
   id: "Anda dapat memulihkannya selama 30 hari di Pengaturan → Pustaka → Baru dihapus."
 
+"Your unsaved changes to it will be lost.":
+  en: "Your unsaved changes to it will be lost."
+  fil: "Mawawala ang mga pagbabago mo rito na hindi pa nase-save."
+  es: "Se perderán los cambios que no hayas guardado."
+  pt-BR: "As alterações não salvas serão perdidas."
+  ko: "저장하지 않은 변경 내용은 사라집니다."
+  id: "Perubahan yang belum disimpan akan hilang."
+
 "Deleted \"%{name}\"":
   en: "Deleted \"%{name}\""
   fil: "Na-delete ang \"%{name}\""

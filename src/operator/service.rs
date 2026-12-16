@@ -1179,6 +1179,7 @@ impl Operator {
             }
         }
         let ix = self.service.iter().position(|e| e.id == id);
+        self.choices_saved(id, &item);
         if self.loaded_item == Some(id) {
             // Like a theme change: the live slide and the cue stay where they were.
             match item {
@@ -1204,6 +1205,11 @@ impl Operator {
         }
         window.focus(&self.focus, cx);
         cx.notify();
+    }
+
+    /// Service item `id` has new choices: if it is on screen, they wait for the next slide. A custom slide's words don't.
+    pub(super) fn choices_saved(&mut self, id: i64, item: &Item) {
+        self.live_waits |= self.on_screen() && self.live_item == Some(id) && !matches!(item, Item::Custom { .. });
     }
 
     // ---- rendering ---------------------------------------------------------------------
