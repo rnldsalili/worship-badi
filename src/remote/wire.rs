@@ -46,6 +46,10 @@ pub struct Stage {
     /// Sent as its own `clock` event (a JSON string), so a new minute doesn't send the slides again.
     #[serde(skip)]
     pub clock: String,
+    /// The band's note on the item on screen. Sent as its own `note` event (a JSON string), to stage screens only: a
+    /// phone gets `stage` too, and never this.
+    #[serde(skip)]
+    pub note: String,
     /// The stage message and its number: a new number flashes again.
     pub message: Option<(String, usize)>,
     /// Sent as its own `captions` event (null when off), as each word comes.

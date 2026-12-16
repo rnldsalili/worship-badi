@@ -61,6 +61,19 @@ body {
 #next-bar { height: .6rem; border-top: 1px solid #404040; font-size: .3rem; }
 #next-label { font-weight: 700; }
 
+/* The band's note on the item on screen. */
+#note {
+  -webkit-flex: none; flex: none;
+  height: .6rem;
+  line-height: .6rem;
+  padding: 0 .2rem;
+  background: #262626;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 #banner {
   display: -webkit-box; display: -webkit-flex; display: flex;
   -webkit-box-align: center; -webkit-align-items: center; align-items: center;

@@ -167,6 +167,14 @@
     if (layout === 'timer') fitWidths();
   }
 
+  /* The band's note, its own `note` event (empty without one), so no phone remote gets it. */
+  function drawNote(text) {
+    setText($('note'), text);
+    show($('note'), !!text);
+    // It changes the slides' room.
+    if (stage) drawSlides();
+  }
+
   /* Live captions, their own `captions` event (null when off): a word redraws only them. */
   function drawCaptions(captions) {
     var box = $('captions');
@@ -506,6 +514,10 @@
       var next;
       try { next = JSON.parse(event.data); } catch (e) { return; }
       draw(next);
+    });
+    me.addEventListener('note', function (event) {
+      heard();
+      drawNote(JSON.parse(event.data));
     });
     me.addEventListener('song', function (event) {
       heard();

@@ -107,9 +107,14 @@ impl StageLayout {
         (StageLayout::Song, "song", tk!("Whole song")),
     ];
 
+    /// The layout a setting or service item names, if this version knows it.
+    fn known(value: Option<&str>) -> Option<Self> {
+        Self::ALL.iter().find(|(_, key, _)| Some(*key) == value).map(|l| l.0)
+    }
+
     /// A saved setting's layout; missing or unknown is Lyrics.
     fn parse(value: Option<&str>) -> Self {
-        Self::ALL.iter().find(|(_, key, _)| Some(*key) == value).map_or(Self::Lyrics, |l| l.0)
+        Self::known(value).unwrap_or_default()
     }
 }
 
@@ -232,6 +237,8 @@ pub(super) struct StageControls {
     tick: Option<Task<()>>,
     /// "Transpose for the band": semitones the Chords layout moves chords by, -11 to 11.
     pub(super) transpose: i32,
+    /// The band's note and the stage layout of the service item on screen (`Operator::read_stage_choices`).
+    item: (SharedString, Option<StageLayout>),
 }
 
 /// The timers, the message and the band's transpose as they were before practice.
@@ -253,6 +260,7 @@ impl StageControls {
             sent: 0,
             tick: None,
             transpose: 0,
+            item: Default::default(),
         }
     }
 
@@ -273,6 +281,56 @@ impl StageControls {
 }
 
 impl Operator {
+    /// A slide of service item `id` went up (None: of what isn't a service item).
+    pub(super) fn set_live_item(&mut self, id: Option<i64>) {
+        if self.live_item != id {
+            self.live_item = id;
+            self.read_stage_choices(true);
+        }
+    }
+
+    /// Reads the band's note and the stage layout of the service item on screen again: its row may have changed. With
+    /// its row gone (another service opened, the item taken out) they stay, as its words do on screen; `shown` just now,
+    /// they come from wherever it is.
+    pub(super) fn read_stage_choices(&mut self, shown: bool) {
+        let choices = |note: &str, layout: &Option<String>| (note.to_string().into(), StageLayout::known(layout.as_deref()));
+        let row = self.service.iter().find(|e| Some(e.id) == self.live_item);
+        let found = row.map(|e| choices(&e.band_note, &e.stage_layout));
+        if found.is_none() && !shown {
+            return;
+        }
+        let elsewhere = || {
+            let item = self.db.service_item(self.live_item?).inspect_err(|e| log::error!("{e:#}")).ok()??;
+            Some(choices(&item.band_note, &item.stage_layout))
+        };
+        self.stage_controls.item = found.or_else(elsewhere).unwrap_or_default();
+    }
+
+    /// *Stage layout* in a service row's menu: the layout while item `id` is on screen.
+    pub(super) fn stage_layout_menu(
+        menu: PopupMenu,
+        this: &WeakEntity<Operator>,
+        id: i64,
+        window: &mut Window,
+        cx: &mut Context<PopupMenu>,
+    ) -> PopupMenu {
+        let Some(op) = this.upgrade() else { return menu };
+        let row = op.read(cx).service.iter().find(|e| e.id == id);
+        let chosen = row.and_then(|e| StageLayout::known(e.stage_layout.as_deref()));
+        let this = this.clone();
+        menu.submenu(t!("Stage layout"), window, cx, move |menu, _, _| {
+            let layouts = StageLayout::ALL.iter().map(|&(layout, key, label)| (Some(layout), Some(key), label));
+            std::iter::once((None, None, tk!("As chosen in the Stage menu"))).chain(layouts).fold(menu, |menu, (layout, key, label)| {
+                let this = this.clone();
+                menu.item(PopupMenuItem::new(t!(label)).checked(chosen == layout).on_click(move |_, window, cx| {
+                    _ = this.update(cx, |this, cx| {
+                        this.update_item(id, |it| it.stage_layout = key.map(Into::into), window, cx);
+                    });
+                }))
+            })
+        })
+    }
+
     fn set_stage_layout(&mut self, layout: StageLayout, window: &mut Window, cx: &mut Context<Self>) {
         let key = StageLayout::ALL.iter().find(|l| l.0 == layout).map_or("lyrics", |l| l.1);
         let saved = self.db.set_setting("stage_layout", key);
@@ -430,11 +488,16 @@ impl Operator {
         let (layout, minutes, showing) = (controls.layout, controls.sermon_minutes, controls.message.is_some());
         let (language, transpose) = (controls.language, controls.transpose);
         let timers = [(false, controls.service), (true, controls.sermon)];
-        let menu = StageLayout::ALL.iter().fold(menu.separator().label(t!("Layout")), |menu, &(l, _, label)| {
-            let entity = entity.clone();
-            menu.item(PopupMenuItem::new(t!(label)).checked(layout == l).on_click(move |_, window, cx| {
-                _ = entity.update(cx, |this, cx| this.set_stage_layout(l, window, cx));
-            }))
+        // Submenus: the whole menu must fit the smallest window, which cuts off what hangs over its edge.
+        let layouts = entity.clone();
+        let name = StageLayout::ALL.iter().find(|l| l.0 == layout).map_or("Lyrics", |l| l.2);
+        let menu = menu.separator().submenu(t!("Layout · %{name}", name = t!(name)), window, cx, move |menu, _, _| {
+            StageLayout::ALL.iter().fold(menu, |menu, &(l, _, label)| {
+                let entity = layouts.clone();
+                menu.item(PopupMenuItem::new(t!(label)).checked(layout == l).on_click(move |_, window, cx| {
+                    _ = entity.update(cx, |this, cx| this.set_stage_layout(l, window, cx));
+                }))
+            })
         });
         let languages = entity.clone();
         let name = StageLanguage::ALL.iter().find(|l| l.0 == language).map_or("Both", |l| l.2);
@@ -786,14 +849,26 @@ impl Operator {
         let (slide, song) = on_screen.as_ref().map_or((None, None), |on| (on.slides.get(on.ix), on.song));
         let now_chords = self.stage_chords(slide, song, &now);
         let next_chords = self.stage_chords(next_ix.and_then(|ix| self.slides.get(ix)), self.song.as_ref(), &next);
-        let whole = self.whole_song().filter(|_| self.stage_controls.layout == StageLayout::Song);
+        // The item on screen may have a layout of its own.
+        let layout = self.stage_controls.item.1.unwrap_or(self.stage_controls.layout);
+        let whole = self.whole_song().filter(|_| layout == StageLayout::Song);
         let song = whole.map(|(slides, ix)| (slides.iter().map(|s| (s.label.clone(), s.text.clone())).collect(), ix));
         StageInfo {
             song,
             now_chords,
             next_chords,
             transpose: self.stage_controls.transpose,
-            layout: self.stage_controls.layout,
+            layout,
+            note: match self.live_item {
+                Some(_) => self.stage_controls.item.0.clone(),
+                // Before anything is shown, what the operator has ready.
+                None if on_screen.is_none() => self
+                    .service
+                    .iter()
+                    .find(|e| Some(e.id) == self.loaded_item)
+                    .map_or_else(SharedString::default, |e| e.band_note.clone().into()),
+                None => SharedString::default(),
+            },
             language: self.stage_controls.language,
             service_timer,
             sermon_timer,
@@ -904,6 +979,7 @@ impl Operator {
             transpose: info.transpose,
             at: None,
             clock: time_of_day(crate::platform::now()),
+            note: info.note.to_string(),
             message: info.message.as_ref().map(|(text, n)| (text.to_string(), *n)),
             captions: info.captions.as_ref().map(|c| wire::Captions {
                 text: caption_text(&c.previous, &c.current),
@@ -977,6 +1053,8 @@ struct StageInfo {
     item_left: Option<(SharedString, Pace)>,
     layout: StageLayout,
     language: StageLanguage,
+    /// The band's note on the service item on screen, or on the one loaded before anything is.
+    note: SharedString,
     /// The timers once started; the sermon one with its pace.
     service_timer: Option<SharedString>,
     sermon_timer: Option<(SharedString, Pace)>,
@@ -1199,7 +1277,10 @@ impl Render for StageView {
             .font_family(".SystemUIFont")
             .text_size(px(3.6 * vh))
             .text_color(rgb(DIM))
-            .child(header);
+            .child(header)
+            .when(!info.note.is_empty(), |d| {
+                d.child(bar(NOTE_H, vh).bg(rgb(0x262626)).text_color(white()).child(div().truncate().child(info.note.clone())))
+            });
         let page = match info.layout {
             StageLayout::Timer => {
                 let readout = |label: &'static str, text: SharedString, color: Hsla| {
@@ -1237,8 +1318,9 @@ impl Render for StageView {
     }
 }
 
-/// The stage message's height, in hundredths of the window's height.
+/// The stage message's and the band's note's heights, in hundredths of the window's height.
 const MESSAGE_H: f32 = 14.;
+const NOTE_H: f32 = 6.;
 
 /// A stage row `height` hundredths of the window's height (`vh` points each) tall.
 fn bar(height: f32, vh: f32) -> Div {
@@ -1263,8 +1345,8 @@ struct Slides {
     next_chords: SharedString,
     next_section: SharedString,
     next_item: SharedString,
-    /// A stage message takes its share of the height.
-    message: bool,
+    /// What a stage message and the band's note take of the height, in hundredths of the window's.
+    taken: f32,
     song: Option<(Vec<(SharedString, SharedString)>, usize)>,
 }
 
@@ -1287,7 +1369,7 @@ impl Slides {
             next_chords: info.next_chords.clone(),
             next_section: info.next_section.clone(),
             next_item: info.next_item.clone(),
-            message: info.message.is_some(),
+            taken: info.message.as_ref().map_or(0., |_| MESSAGE_H) + if info.note.is_empty() { 0. } else { NOTE_H },
             song: info.song.as_ref().map(|(slides, ix)| {
                 (slides.iter().map(|(label, text)| (label.clone(), info.language.of(text))).collect(), *ix)
             }),
@@ -1309,7 +1391,7 @@ impl Render for StageSlides {
         let viewport = window.viewport_size();
         let vh = f32::from(viewport.height) / 100.;
         let info = &self.shown;
-        let message_h = if info.message { MESSAGE_H } else { 0. };
+        let taken = info.taken;
         let slide = |live: &Live, theme: &Arc<Theme>, height: f32, window: &mut Window| {
             let (text, group, theme) = (live.text.clone(), live.group.clone(), theme.clone());
             let live = Live { text, group, prose: live.prose, theme, ..Live::default() };
@@ -1330,16 +1412,16 @@ impl Render for StageSlides {
         let edge = || div().flex_none().h(px(2. * vh));
         let page = v_flex().size_full();
         if let Some((slides, at)) = &info.song {
-            return page.child(whole_song(slides, *at, viewport.width, 92. - message_h, vh));
+            return page.child(whole_song(slides, *at, viewport.width, 92. - taken, vh));
         }
         match info.layout {
             StageLayout::Lyrics | StageLayout::Song => page
-                .child(slide(&info.now, &self.now_theme, 60. - message_h, window))
+                .child(slide(&info.now, &self.now_theme, 60. - taken, window))
                 .child(next_bar(bar(6., vh)))
                 .child(slide(&info.next, &self.next_theme, 24., window))
                 .child(edge()),
             StageLayout::Large => {
-                page.child(slide(&info.now, &self.large_theme, 90. - message_h, window)).child(edge())
+                page.child(slide(&info.now, &self.large_theme, 90. - taken, window)).child(edge())
             }
             StageLayout::Chords => {
                 // Slides without chords (a passage, a custom slide) look as in the Lyrics layout.
@@ -1351,13 +1433,13 @@ impl Render for StageSlides {
                     }
                     chord_chart::chord_chart(text, size(viewport.width, px(height * vh)), max * vh, color, now)
                 };
-                page.child(chart(&info.now_chords, &info.now, true, 60. - message_h, window))
+                page.child(chart(&info.now_chords, &info.now, true, 60. - taken, window))
                     .child(next_bar(bar(6., vh)))
                     .child(chart(&info.next_chords, &info.next, false, 24., window))
                     .child(edge())
             }
             StageLayout::NextUp => {
-                let half = (84. - message_h) / 2.;
+                let half = (84. - taken) / 2.;
                 page.child(slide(&info.now, &self.now_theme, half, window))
                     .child(next_bar(bar(6., vh)))
                     .child(slide(&info.next, &self.next_theme, half, window))

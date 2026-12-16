@@ -2972,3 +2972,51 @@ _version: 2
   pt-BR: "Digite o título ou a letra de uma música, ou uma referência bíblica"
   ko: "곡 제목이나 가사, 또는 성경 장절을 입력하세요"
   id: "Ketik judul atau kata-kata lagu, atau referensi Alkitab"
+
+"Note for the band…":
+  en: "Note for the band…"
+  fil: "Tala para sa banda…"
+  es: "Nota para la banda…"
+  pt-BR: "Nota para a banda…"
+  ko: "밴드에게 보일 메모…"
+  id: "Catatan untuk band…"
+
+"Note for the band, shown on the stage display":
+  en: "Note for the band, shown on the stage display"
+  fil: "Tala para sa banda, makikita sa stage display"
+  es: "Nota para la banda; se ve en la pantalla de escenario"
+  pt-BR: "Nota para a banda; aparece na tela de palco"
+  ko: "밴드에게 보일 메모 (무대 화면에 표시)"
+  id: "Catatan untuk band, tampil di layar panggung"
+
+"e.g. Capo 2, bridge twice":
+  en: "e.g. Capo 2, bridge twice"
+  fil: "hal. Capo 2, ulitin ang bridge"
+  es: "p. ej., Capo 2, puente dos veces"
+  pt-BR: "ex.: Capo 2, ponte duas vezes"
+  ko: "예: 카포 2, 브리지 두 번"
+  id: "mis. Capo 2, bridge dua kali"
+
+"For the band: %{note}":
+  en: "For the band: %{note}"
+  fil: "Para sa banda: %{note}"
+  es: "Para la banda: %{note}"
+  pt-BR: "Para a banda: %{note}"
+  ko: "밴드에게: %{note}"
+  id: "Untuk band: %{note}"
+
+"Stage layout":
+  en: "Stage layout"
+  fil: "Layout ng stage"
+  es: "Diseño del escenario"
+  pt-BR: "Layout do palco"
+  ko: "무대 레이아웃"
+  id: "Tata letak panggung"
+
+"As chosen in the Stage menu":
+  en: "As chosen in the Stage menu"
+  fil: "Gaya ng pinili sa menu ng Stage"
+  es: "El elegido en el menú Escenario"
+  pt-BR: "Como escolhido no menu Palco"
+  ko: "무대 메뉴에서 고른 대로"
+  id: "Sesuai pilihan di menu Panggung"

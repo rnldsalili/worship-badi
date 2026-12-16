@@ -374,6 +374,10 @@ countdown editor). A note icon in the list shows it on hover. While the item is 
 is under the slide header; when *Next* is about to load the next item, that item's note is beside
 *NEXT*. Hover a long one to read the rest. Notes never reach the output or the stage display.
 
+The band can have a note too: right-click → *Note for the band…* ("Capo 2, bridge twice"). The stage
+display shows it on one line under the header while the item is on screen, or while it is loaded
+before anything is shown. Anyone who opens the stage display can read it; phones never get it.
+
 #### Options for one service
 
 A song in the service can differ from the song in your library, for this service only. It can
@@ -871,6 +875,10 @@ When you clear the text or go black, the band still sees the words, marked *CLEA
 | *Timer* | A huge clock and the timers, for the pulpit. |
 | *Chords* | The slide now and the next one, with each chord in blue above the syllable it is played on. Slides without chords look as in *Lyrics*. |
 | *Whole song* | Every slide of the song in the order it is played, the one on screen bright. It moves along by itself, and stays on the song on screen while you load the next one. Countdowns, pictures and videos look as in *Lyrics*. |
+
+An item can have a layout of its own, such as *Timer* for the sermon: right-click it in the service →
+*Stage layout*. The stage has it while that item is on screen, then goes back to the one chosen in the
+menu. A tablet that chose its own layout ([This screen](#wireless-stage-display)) keeps that.
 
 #### One language
 

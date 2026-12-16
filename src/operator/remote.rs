@@ -605,7 +605,7 @@ pub(super) struct RemoteFeed {
     sent: Option<wire::Stage>,
     /// The phones' events as last sent.
     sent_phone: Vec<(&'static str, Rc<str>)>,
-    /// `clock`, `captions` and `song` as last sent.
+    /// `clock`, `captions`, `note` and `song` as last sent.
     sent_screens: Vec<(&'static str, Rc<str>)>,
     /// `words`, `words_captions` and `stream` as last sent.
     sent_pages: Vec<(&'static str, Rc<str>)>,
@@ -725,7 +725,7 @@ impl RemoteFeed {
             _ => counts.streams > 0,
         });
         if counts.screens == 0 {
-            self.sent_screens.retain(|(name, _)| *name != "song");
+            self.sent_screens.retain(|(name, _)| !remote::screens_only(name));
         }
         if counts.screens + counts.phones == 0 {
             (self.tick, self.sent) = (None, None);
@@ -793,6 +793,10 @@ impl RemoteFeed {
         // The time of day and the captions go as events of their own: a minute or a word doesn't send the slides.
         let clock = json("clock", &std::mem::take(&mut stage.clock));
         let captions = json("captions", &stage.captions.take());
+        let note = json("note", &std::mem::take(&mut stage.note));
+        if counts.screens > 0 {
+            send(&mut self.sent_screens, server, "note", note);
+        }
         // Before the stage, whose `at` names it.
         if let Some((at, song)) = operator.kept_song().filter(|_| counts.screens > 0) {
             stage.at = Some(at);
@@ -889,6 +893,8 @@ mod tests {
             arrangements: vec![],
             translated: false,
             planned_minutes: None,
+            band_note: String::new(),
+            stage_layout: None,
         };
         let rows = [entry(1, "Worship", Item::Header { title: "Worship".into() }), entry(2, "Joy", Item::song(4, "Joy".into()))];
         let json = super::json("service", &super::service_wire(Some(3), "Sunday".into(), Some(2), &rows));

@@ -891,6 +891,8 @@ mod tests {
             ServiceItem {
                 note: "Start in G".into(),
                 planned_minutes: Some(4),
+                band_note: "Capo 2".into(),
+                stage_layout: Some("chords".into()),
                 ..ServiceItem::new(Item::Song {
                     song_id: grace,
                     title: "Amazing Grace".into(),
@@ -955,6 +957,7 @@ mod tests {
         assert_eq!((arrangement.as_deref(), theme_id, max_lines), (Some("Short"), Some(named("Plain (imported)").id), Some(1)));
         assert!(hide_translation);
         assert_eq!((got[1].note.as_str(), got[1].planned_minutes), ("Start in G", Some(4)));
+        assert_eq!((got[1].band_note.as_str(), got[1].stage_layout.as_deref()), ("Capo 2", Some("chords")));
         // Items without a length arrive without one.
         assert!(got[2..].iter().all(|it| it.planned_minutes.is_none()));
         let b_grace = b.song(song_id).unwrap().unwrap();

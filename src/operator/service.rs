@@ -82,8 +82,10 @@ pub(super) struct Entry {
     pub arrangements: Vec<String>,
     /// Whether a song item's song has a translation (its row menu offers to hide it).
     pub translated: bool,
-    /// Planned length in minutes (`ServiceItem.planned_minutes`).
+    /// `ServiceItem`'s fields of these names.
     pub planned_minutes: Option<u32>,
+    pub band_note: String,
+    pub stage_layout: Option<String>,
 }
 
 /// A service as `Db::services` lists it: id, name, date and start time.
@@ -225,6 +227,7 @@ impl Operator {
         for e in &self.service {
             self.places.item_changed(e.id, &e.item);
         }
+        self.read_stage_choices(false);
         self.reset_service_rows();
         cx.notify();
     }
@@ -238,7 +241,8 @@ impl Operator {
     }
 
     /// Item `item` as the service list shows it, its song (if it has one) taken from `songs`.
-    pub(super) fn entry(&self, ServiceItem { id, item, note, planned_minutes }: ServiceItem, songs: &HashMap<i64, Song>) -> Entry {
+    pub(super) fn entry(&self, it: ServiceItem, songs: &HashMap<i64, Song>) -> Entry {
+        let ServiceItem { id, item, note, planned_minutes, band_note, stage_layout } = it;
         let named = |s: &str, fallback: &str| if s.trim().is_empty() { fallback.to_string() } else { s.to_string() };
         let (mut arrangements, mut translated) = (vec![], false);
         let (label, detail, available) = match &item {
@@ -271,11 +275,20 @@ impl Operator {
             }
             Item::Unknown(_) => (t!("Unknown item").into(), t!("Saved by a newer version").into(), false),
         };
-        Entry { id, item, label: label.into(), detail: detail.into(), available, note, arrangements, translated, planned_minutes }
+        let (label, detail) = (label.into(), detail.into());
+        Entry { id, item, label, detail, available, note, arrangements, translated, planned_minutes, band_note, stage_layout }
     }
 
     fn service_items(&self) -> Vec<ServiceItem> {
-        self.service.iter().map(|e| ServiceItem { id: e.id, item: e.item.clone(), note: e.note.clone(), planned_minutes: e.planned_minutes }).collect()
+        let item = |e: &Entry| ServiceItem {
+            id: e.id,
+            item: e.item.clone(),
+            note: e.note.clone(),
+            planned_minutes: e.planned_minutes,
+            band_note: e.band_note.clone(),
+            stage_layout: e.stage_layout.clone(),
+        };
+        self.service.iter().map(item).collect()
     }
 
     pub(super) fn ix_of(&self, id: Option<i64>) -> Option<usize> {
@@ -548,6 +561,15 @@ impl Operator {
         }, window, cx);
     }
 
+    /// Note for the band… in the row menu: what the stage display says while item `id` is on screen; empty removes it.
+    fn edit_band_note(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(note) = self.service.iter().find(|e| e.id == id).map(|e| e.band_note.clone()) else { return };
+        let labels = (tk!("Note for the band, shown on the stage display"), tk!("e.g. Capo 2, bridge twice"), tk!("Save"));
+        self.ask_text(labels, note, move |this, note, window, cx| {
+            this.update_item(id, |it| it.band_note = note, window, cx);
+        }, window, cx);
+    }
+
     /// Header in the + menu: names it, then adds it after the selected item.
     fn new_header(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let labels = (tk!("New header"), tk!("e.g. Worship"), tk!("Add"));
@@ -666,7 +688,7 @@ impl Operator {
             self.service_resume = Some(id);
             // A live slide belongs to the loaded item.
             if self.live_ix.is_some() {
-                self.live_item = Some(id);
+                self.set_live_item(Some(id));
             }
             self.recent_changed();
         }
@@ -1271,7 +1293,7 @@ impl Operator {
             (self.loaded_item, self.service_resume) = (Some(id), Some(id));
         }
         if self.live_item == Some(edited) {
-            self.live_item = Some(id);
+            self.set_live_item(Some(id));
             if let Some(on_air) = &mut self.places.on_air {
                 on_air.resume = Some(id);
             }
@@ -1650,13 +1672,17 @@ impl Operator {
         label.extend(states.iter().filter(|s| s.0).map(|&(_, state)| t!(state).into_owned()));
         label.extend((!e.available).then(|| t!("unavailable").into_owned()));
         label.extend((!e.note.is_empty()).then(|| t!("note: %{note}", note = e.note).into_owned()));
+        // Both notes, as the row's tooltip and its icon's say them.
+        let band = (!e.band_note.is_empty()).then(|| t!("For the band: %{note}", note = e.band_note).into_owned());
+        label.extend(band.clone());
+        let notes = [Some(e.note.clone()).filter(|n| !n.is_empty()), band].into_iter().flatten().collect::<Vec<_>>().join("\n");
         let timing = shared.timings[ix].clone();
         label.extend((!timing.is_empty()).then(|| t!("planned %{timing}", timing = timing).into_owned()));
         // The tooltip only adds what the row can't show: the whole title and detail once
         // either is cut off (measured while painting), and the note.
         let cut = Rc::new(Cell::new(false));
         let tip = {
-            let (cut, text, note) = (cut.clone(), format!("{}\n{}", e.label, e.detail), e.note.clone());
+            let (cut, text, note) = (cut.clone(), format!("{}\n{}", e.label, e.detail), notes.clone());
             move |window: &mut Window, cx: &mut App| {
                 let tip = match (cut.get(), note.is_empty()) {
                     (false, true) => return cx.new(|_| EmptyView).into(),
@@ -1676,8 +1702,8 @@ impl Operator {
             Item::Media { .. } => IconName::Images,
             Item::Unknown(_) => IconName::CircleAlert,
         };
-        let note = (!e.note.is_empty()).then(|| {
-            let note: SharedString = e.note.clone().into();
+        let note = (!notes.is_empty()).then(|| {
+            let note = SharedString::from(notes);
             div()
                 .id(("service-note", id as u64))
                 .flex_none()
@@ -1725,6 +1751,15 @@ impl Operator {
                 let menu = item(menu, tk!("Note…"), !unknown, |this, id, window, cx| {
                     this.edit_note(id, window, cx)
                 });
+                // A header is never on screen.
+                let menu = if header {
+                    menu
+                } else {
+                    let menu = item(menu, tk!("Note for the band…"), !unknown, |this, id, window, cx| {
+                        this.edit_band_note(id, window, cx)
+                    });
+                    Self::stage_layout_menu(menu, &entity, id, window, cx)
+                };
                 // A header's section takes as long as its items.
                 let menu = if header {
                     menu
@@ -2650,6 +2685,8 @@ mod tests {
             arrangements: vec![],
             translated: false,
             planned_minutes: None,
+            band_note: String::new(),
+            stage_layout: None,
         };
         let header = || entry(Item::Header { title: "Word".into() });
         let custom = || entry(Item::Custom { title: String::new(), text: String::new(), theme_id: None, advance: None });
@@ -2815,6 +2852,8 @@ mod tests {
             arrangements: vec![],
             translated: false,
             planned_minutes: minutes,
+            band_note: String::new(),
+            stage_layout: None,
         };
         let custom = |minutes| entry(Item::Custom { title: String::new(), text: String::new(), theme_id: None, advance: None }, minutes);
         // A length on a header (e.g. from a package) doesn't count: its section takes its items' time.

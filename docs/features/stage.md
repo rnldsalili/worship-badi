@@ -45,6 +45,12 @@ A confidence monitor for the band, singers and preacher: the slide on screen now
 - **From a phone:** the remote's Tools tab starts, pauses and resets the timers (`run_timer`, `reset_timer`) and sends or clears the message (`send_stage_message`, the same presets), while the output is locked too ([remote](remote-tabs.md#tools-tab)).
 - **Message**: *Stage message…* opens a dialog (text field, preset buttons that send at once, Send, Clear); *Clear stage message* in the menu. A banner 14% of the height, amber with black text, flashing white for 3 s via `with_animation` keyed by the message's number. GPUI draws a one-shot animation's end state under Reduce Motion, so the end state must stay steady amber.
 
+## An item's own note and layout
+
+- `ServiceItem.band_note` and `stage_layout` (*Note for the band…* and *Stage layout* in a service row's menu; not for headers) apply while the item is **on screen**. `read_stage_choices` keeps them in `StageControls.item`, read again when another item is shown (`set_live_item`, the only way to set `live_item`) and when the list is; with the row gone (another service opened, the item removed) they stay. Before anything is shown, the loaded item's note shows, its layout doesn't.
+- A layout this version doesn't know counts as none and is written back. Order: the device's own, the item's, the Stage menu's.
+- The note is the `note` event, to stage screens only (`screens_only`): `stage` goes to phones too, so it is never in it. Never put the operator's `note` on the stage.
+
 ## A device's own choices
 
 - *This screen* on `/stage` (a button beside *Full screen*; a panel worked by touch, mouse or a TV remote's arrows, OK and Back) picks a layout, steps for the chords and a language **for that browser only**, kept in its `localStorage` (`worship-badi-stage`; without storage, until the page closes). Nothing is sent back, so the wire carries what any choice needs: both languages, and chords in every layout.

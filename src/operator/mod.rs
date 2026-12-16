@@ -789,7 +789,7 @@ impl Operator {
             self.note_recent();
         }
         self.live_ix = Some(ix);
-        self.live_item = self.loaded_item;
+        self.set_live_item(self.loaded_item);
         self.live_waits = false;
         self.places.shown_another();
         self.cue = None;

@@ -80,7 +80,7 @@ impl Counts {
             "words" => self.readers > 0,
             "words_captions" => self.captioned > 0,
             "stream" => self.streams > 0,
-            "song" => self.screens > 0,
+            name if screens_only(name) => self.screens > 0,
             name if public(name) => self.screens + self.phones > 0,
             _ => self.phones > 0,
         }
@@ -182,7 +182,12 @@ impl Drop for Server {
 /// Events every screen and signed-in phone gets, the stage display's. Every other event is for signed-in phones only,
 /// so a new kind of event is private unless it is named here or in `wants`.
 fn public(name: &str) -> bool {
-    matches!(name, "stage" | "clock" | "captions" | "song")
+    matches!(name, "stage" | "clock" | "captions") || screens_only(name)
+}
+
+/// The public events sent for stage screens alone: the whole song, and the band's note.
+pub fn screens_only(name: &str) -> bool {
+    matches!(name, "song" | "note")
 }
 
 /// Whose event stream it is.
@@ -204,7 +209,7 @@ enum Kind {
 fn wants(kind: Kind, name: &str) -> bool {
     match kind {
         Kind::Screen => public(name),
-        Kind::Phone => !matches!(name, "clock" | "captions" | "song" | "words" | "words_captions" | "stream"),
+        Kind::Phone => !matches!(name, "clock" | "captions" | "song" | "note" | "words" | "words_captions" | "stream"),
         Kind::Reader { captions, .. } => name == "words" || captions && name == "words_captions",
         Kind::Stream => name == "stream",
     }
@@ -1203,12 +1208,14 @@ pub(crate) mod tests {
         server.publish("stage", "{\"n\":4}".into());
         assert_eq!(next_event(&mut later), ("stage".into(), "{\"n\":2}".into()));
         assert_eq!(next_event(&mut later), ("stage".into(), "{\"n\":4}".into()));
-        // The clock, captions and the whole song are the screens' alone.
+        // The clock, captions, the whole song and the band's note are the screens' alone.
         server.publish("song", "{}".into());
+        server.publish("note", "\"Capo 2\"".into());
         server.publish("clock", "\"9:41\"".into());
         server.publish("captions", "null".into());
         server.publish("live", "{\"n\":5}".into());
         assert_eq!(next_event(&mut later), ("song".into(), "{}".into()));
+        assert_eq!(next_event(&mut later), ("note".into(), "\"Capo 2\"".into()));
         assert_eq!(next_event(&mut later), ("clock".into(), "\"9:41\"".into()));
         assert_eq!(next_event(&mut later), ("captions".into(), "null".into()));
         // The phone's next ones: none of those among them.
@@ -1365,7 +1372,7 @@ pub(crate) mod tests {
         assert_eq!(count(&mut counts), readers(2, 1));
         let mut screen = stream(server.port());
         let mut phone = phone_stream(server.port());
-        let private = ["stage", "clock", "captions", "song", "slides", "live", "service", "bible", "tools", "themes", "anything new"];
+        let private = ["stage", "clock", "captions", "song", "note", "slides", "live", "service", "bible", "tools", "themes", "anything new"];
         for name in private {
             server.publish(name, "{}".into());
         }
@@ -1427,7 +1434,7 @@ pub(crate) mod tests {
         let (server, mut counts, _) = serve();
         let mut obs = stream_at(server.port(), "/events?for=stream");
         assert_eq!(count(&mut counts), Counts { streams: 1, ..Counts::default() });
-        for name in ["stage", "clock", "captions", "song", "words", "words_captions", "slides", "live", "anything new"] {
+        for name in ["stage", "clock", "captions", "song", "note", "words", "words_captions", "slides", "live", "anything new"] {
             server.publish(name, "{}".into());
         }
         server.publish("stream", "{\"n\":1}".into());

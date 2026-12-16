@@ -9,7 +9,7 @@ pub mod search;
 mod server;
 pub mod wire;
 
-pub use server::{ANSWER_TIMEOUT, Asked, Counts, Server};
+pub use server::{ANSWER_TIMEOUT, Asked, Counts, Server, screens_only};
 #[cfg(test)]
 pub(crate) use server::tests as server_tests;
 use std::net::{IpAddr, Ipv4Addr, TcpListener, UdpSocket};

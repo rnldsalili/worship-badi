@@ -2739,3 +2739,10 @@ _version: 2
   pt-BR: "limpo"
   ko: "지워짐"
   id: "dibersihkan"
+"Layout · %{name}":
+  en: "Layout · %{name}"
+  fil: "Layout · %{name}"
+  es: "Diseño · %{name}"
+  pt-BR: "Layout · %{name}"
+  ko: "레이아웃 · %{name}"
+  id: "Tata letak · %{name}"
