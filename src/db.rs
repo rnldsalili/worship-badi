@@ -308,7 +308,7 @@ pub struct Db {
 
 /// The `user_version` this version leaves a library at: 1, plus one per migration. A library at a
 /// higher one was saved by a newer version and is refused (`NewerLibrary`).
-pub const SCHEMA_VERSION: i32 = 3;
+pub const SCHEMA_VERSION: i32 = 4;
 
 /// The library's schema is newer than `SCHEMA_VERSION`: opening it is refused before anything is written.
 #[derive(Debug)]
@@ -500,8 +500,16 @@ INSERT INTO deleted_songs (song_id, day, data) SELECT MAX(id), '', '{}' FROM (
 PRAGMA user_version = 3;
 ";
 
+/// Where a video of the media bin starts and ends, in ms from the start of its file (0 and 0: all of it, as every video
+/// played before).
+const MIGRATE_V4: &str = "
+ALTER TABLE media ADD COLUMN start_ms INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE media ADD COLUMN end_ms INTEGER NOT NULL DEFAULT 0;
+PRAGMA user_version = 4;
+";
+
 /// The migrations after `SCHEMA_V1`, in order: (the `user_version` each leaves, its SQL).
-const MIGRATIONS: [(i32, &str); 2] = [(2, MIGRATE_V2), (3, MIGRATE_V3)];
+const MIGRATIONS: [(i32, &str); 3] = [(2, MIGRATE_V2), (3, MIGRATE_V3), (4, MIGRATE_V4)];
 
 /// A verse's `verses_fts` rowid, from a `verses` row: its Bible in the top 33 bits, then 10 bits each for book,
 /// chapter and verse, so one Bible's rows are one rowid range (`verse_rowids`) in Bible order. Not wider: FTS5 finds
@@ -2252,19 +2260,21 @@ impl Db {
     /// Every file in the media bin, by name (case ignored), with paths resolved in the media folder.
     /// A kind a newer version added is left out.
     pub fn media(&self) -> Result<Vec<Media>> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT id, name, file, kind, duration_ms, pages, volume FROM media ORDER BY name COLLATE NOCASE, id")?;
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, file, kind, duration_ms, pages, volume, start_ms, end_ms FROM media
+             ORDER BY name COLLATE NOCASE, id",
+        )?;
         let rows = stmt.query_map([], |r| {
             let (file, kind): (String, String) = (r.get(2)?, r.get(3)?);
+            let ms = |ix| r.get::<_, i64>(ix).unwrap_or_default().max(0) as u64;
             Ok(MediaKind::parse(&kind).map(|kind| Media {
                 id: r.get(0).unwrap_or_default(),
                 name: r.get(1).unwrap_or_default(),
                 path: media_absolute(Path::new(&file), &self.media),
                 kind,
-                duration_ms: r.get::<_, i64>(4).unwrap_or_default().max(0) as u64,
+                duration_ms: ms(4),
                 pages: r.get(5).unwrap_or_default(),
-                clip: Clip { volume: r.get::<_, f32>(6).unwrap_or(1.).clamp(0., 1.) },
+                clip: Clip { volume: r.get::<_, f32>(6).unwrap_or(1.).clamp(0., 1.), start_ms: ms(7), end_ms: ms(8) },
             }))
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?.into_iter().flatten().collect())
@@ -2274,8 +2284,12 @@ impl Db {
     pub fn add_media(&self, m: &Media) -> Result<i64> {
         let file = media_relative(&m.path, &self.media);
         self.conn.execute(
-            "INSERT INTO media (name, file, kind, duration_ms, pages, volume) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![m.name, file.to_string_lossy(), m.kind.as_str(), m.duration_ms as i64, m.pages, m.clip.volume],
+            "INSERT INTO media (name, file, kind, duration_ms, pages, volume, start_ms, end_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                m.name, file.to_string_lossy(), m.kind.as_str(), m.duration_ms as i64, m.pages, m.clip.volume,
+                m.clip.start_ms as i64, m.clip.end_ms as i64
+            ],
         )?;
         Ok(self.conn.last_insert_rowid())
     }
@@ -2292,7 +2306,10 @@ impl Db {
 
     /// Saves how media `id` plays.
     pub fn set_media_clip(&self, id: i64, clip: Clip) -> Result<()> {
-        self.conn.execute("UPDATE media SET volume = ?1 WHERE id = ?2", params![clip.volume, id])?;
+        self.conn.execute(
+            "UPDATE media SET volume = ?1, start_ms = ?2, end_ms = ?3 WHERE id = ?4",
+            params![clip.volume, clip.start_ms as i64, clip.end_ms as i64, id],
+        )?;
         Ok(())
     }
 
@@ -3592,12 +3609,13 @@ mod tests {
         assert_eq!(db.media()?.iter().find(|m| m.id == song.id).map(|m| m.name.as_str()), Some("Opening song"));
         assert!(db.rename_media(song.id, " ").is_err());
         db.rename_media(song.id, "song.mp3")?;
-        // Its volume is kept with it, and one out of range (a damaged package) is read as the nearest.
-        db.set_media_clip(song.id, Clip { volume: 0.35 })?;
-        let volume = || -> Result<f32> { Ok(db.media()?.iter().find(|m| m.id == song.id).unwrap().clip.volume) };
-        assert_eq!(volume()?, 0.35);
-        db.conn.execute("UPDATE media SET volume = 40 WHERE id = ?1", [song.id])?;
-        assert_eq!(volume()?, 1.);
+        // How it plays is kept with it, and what no version writes (a damaged package) is read as the nearest it knows.
+        let kept = || -> Result<Clip> { Ok(db.media()?.iter().find(|m| m.id == song.id).unwrap().clip) };
+        let clip = Clip { volume: 0.35, start_ms: 12_000, end_ms: 65_000 };
+        db.set_media_clip(song.id, clip)?;
+        assert_eq!(kept()?, clip);
+        db.conn.execute("UPDATE media SET volume = 40, start_ms = -5, end_ms = 'soon' WHERE id = ?1", [song.id])?;
+        assert_eq!(kept()?, Clip::default());
         // A kind this version doesn't know is left out.
         db.conn.execute("INSERT INTO media (name, file, kind) VALUES ('Poll', 'p.x', 'poll')", [])?;
         assert_eq!(db.media()?.len(), 3);
@@ -3615,6 +3633,25 @@ mod tests {
         assert_eq!(db.delete_media(song.id)?, Vec::<String>::new());
         assert!(!song.path.exists());
         assert_eq!(db.media()?, vec![bg, deck]);
+        Ok(())
+    }
+
+    /// A file from any version before plays as it did: whole, at the volume it had.
+    #[test]
+    fn media_from_before_plays_as_it_did() -> Result<()> {
+        let dir = crate::package::TempDir::new("db-test-old-media")?;
+        for version in 1..SCHEMA_VERSION {
+            let path = dir.join(format!("v{version}.db"));
+            let old = Db::open_at_version(&path, version)?;
+            old.conn.execute("INSERT INTO media (name, file, kind, duration_ms) VALUES ('Clip', 'clip.mp4', 'video', 90000)", [])?;
+            let volume = if version < 3 { 1. } else { 0.35 };
+            if version >= 3 {
+                old.conn.execute("UPDATE media SET volume = 0.35", [])?;
+            }
+            drop(old);
+            let media = Db::open(&path)?.media()?;
+            assert_eq!((media[0].duration_ms, media[0].clip), (90_000, Clip { volume, ..Clip::default() }), "from version {version}");
+        }
         Ok(())
     }
 

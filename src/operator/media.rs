@@ -859,7 +859,10 @@ impl Operator {
                 let changed = cx.subscribe(&slider, |this, _, event: &SliderEvent, cx| {
                     let Some(path) = this.bin.video.as_ref().map(|(path, ..)| path.clone()) else { return };
                     match event {
-                        SliderEvent::Change(v) => crate::video::set_clip(&path, Clip { volume: v.start() }, cx),
+                        SliderEvent::Change(v) => {
+                            let clip = Clip { volume: v.start(), ..this.clip_of(&path) };
+                            crate::video::set_clip(&path, clip, cx);
+                        }
                         SliderEvent::Release(v) => this.save_volume(&path, v.start()),
                     }
                 });
