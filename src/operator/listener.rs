@@ -342,8 +342,10 @@ impl Operator {
     fn loaded_verses(&self) -> Option<Reference> {
         let ch = self.chapter.as_ref()?;
         let range = self.slides.get(self.live_ix.or(self.cue)?)?.verses.clone()?;
-        let (first, last) = (ch.verses.get(range.start)?.verse, ch.verses.get(range.end.checked_sub(1)?)?.verse);
-        Some(Reference { book: ch.book, chapter: ch.chapter, verse_start: Some(first), verse_end: Some(last) })
+        // One slide is never of two chapters.
+        let (first, last) = (ch.verses.get(range.start)?, ch.verses.get(range.end.checked_sub(1)?)?.verse);
+        let (book, chapter) = (ch.reference.book, first.chapter);
+        Some(Reference { book, chapter, verse_start: Some(first.verse), verse_end: Some(last), ..Reference::default() })
     }
 
     /// Queues the references in the rolling transcript, then the verses quoted without one. A reference still being said
@@ -369,9 +371,15 @@ impl Operator {
             }
         }
         for quote in transcript.quotes(whole, &**db) {
-            // The loaded chapter's verses are all in the slide list already.
-            let chapter = |c: &scripture::Chapter| quote.places.iter().any(|p| (p.0, p.1) == (c.book, c.chapter));
-            if self.chapter.as_ref().is_some_and(chapter) {
+            // The loaded chapter's verses are in the slide list already, but for those a list of verses leaves out.
+            let listed = |c: &scripture::Chapter| {
+                let there = |v: &Verse| {
+                    let here = |p: &listener::Place| (p.0, p.1) == (c.reference.book, v.chapter) && (v.verse..=v.last).contains(&p.2);
+                    quote.places.iter().any(here)
+                };
+                c.verses.iter().any(there)
+            };
+            if self.chapter.as_ref().is_some_and(listed) {
                 continue;
             }
             if let Some(reference) = queue.quote(&quote.places, now) {

@@ -1,7 +1,9 @@
-//! Check service…: what would go wrong during the service, found before it starts.
+//! Check service…: what would go wrong during the service, found before it starts: in its items, and in
+//! the room (displays, fonts, the last backup).
 use super::arrangements::missing_arrangement;
-use super::service::{Entry, edit_label, item_numbers, item_theme, local_secs_of_day, time_label, today_iso};
+use super::service::{Entry, edit_label, iso_days, item_numbers, item_theme, local_day, local_secs_of_day, time_label, today_iso};
 use super::*;
+use anyhow::Context as _;
 use crate::song::arrangement_problems;
 use crate::theme::Background;
 use std::path::Path;
@@ -42,15 +44,7 @@ pub(super) fn problems(entries: &[Entry], lookup: &Lookup) -> Vec<Problem> {
             Item::Song { song_id, .. } => (lookup.song)(*song_id).map(|s| e.item.present(s)),
             _ => None,
         };
-        // The theme it shows in, picked as loading it would.
-        let theme = match &e.item {
-            Item::Song { .. } => song.as_ref().map(|s| theme::pick(&prefs.themes, &[s.theme_id, prefs.song_theme])),
-            Item::Passage { .. } => Some(theme::pick(&prefs.themes, &[prefs.bible_theme])),
-            Item::Custom { .. } | Item::Countdown { .. } => {
-                Some(theme::pick(&prefs.themes, &[item_theme(&e.item), prefs.song_theme]))
-            }
-            Item::Header { .. } | Item::Media { .. } | Item::Unknown(_) => None,
-        };
+        let theme = shown_theme(&e.item, song.as_ref(), prefs);
         let media = theme.as_ref().and_then(|t| match &t.background {
             Background::Image(path) | Background::Video(path) => Some((t.name.clone(), path)),
             Background::Color(_) => None,
@@ -111,49 +105,171 @@ pub(super) fn problems(entries: &[Entry], lookup: &Lookup) -> Vec<Problem> {
     found
 }
 
-/// A line of the check: item id, its name ("3. Amazing Grace"), what is wrong, whether it is a
-/// warning, and its editor's label.
-type Row = (i64, SharedString, SharedString, bool, Option<&'static str>);
+/// The theme `item` shows in, picked as loading it would; `song` is a song item's, in its choices.
+fn shown_theme(item: &Item, song: Option<&Song>, prefs: &Prefs) -> Option<Arc<Theme>> {
+    match item {
+        Item::Song { .. } => song.map(|s| theme::pick(&prefs.themes, &[s.theme_id, prefs.song_theme])),
+        Item::Passage { .. } => Some(theme::pick(&prefs.themes, &[prefs.bible_theme])),
+        Item::Custom { .. } | Item::Countdown { .. } => Some(theme::pick(&prefs.themes, &[item_theme(item), prefs.song_theme])),
+        Item::Header { .. } | Item::Media { .. } | Item::Unknown(_) => None,
+    }
+}
+
+/// Days a backup may be old before the check says so.
+const BACKUP_DAYS: i64 = 14;
+
+/// The room as `check_service` finds it, for `room_problems`.
+#[derive(Default)]
+struct Room {
+    /// The outputs that are on but have no display (`Operator::outputs_without_display`), by name.
+    no_display: Vec<String>,
+    /// No output is open or waiting for its display.
+    hidden: bool,
+    /// Why the stage display, though chosen, isn't showing.
+    stage: Option<SharedString>,
+    /// The themes the service's items show in.
+    themes: Vec<Arc<Theme>>,
+    /// The font families installed on this computer.
+    fonts: Vec<String>,
+    /// The `last_backup` setting (yyyy-mm-dd).
+    last_backup: Option<String>,
+    /// Today, as days after 1970-01-01.
+    today: i64,
+}
+
+/// What a line's button does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Act {
+    /// Selects the item with this id, and with `true` opens its editor.
+    Item(i64, bool),
+    ShowOutput,
+    Settings(Section),
+}
+
+/// A line of the check.
+struct Row {
+    /// The item's name ("3. Amazing Grace"); none for the room.
+    item: Option<SharedString>,
+    text: SharedString,
+    warning: bool,
+    /// The button's label (a translation key) and what it does.
+    button: Option<(&'static str, Act)>,
+}
+
+/// What is wrong in the room, the screens first. `prefs` gives the outputs, their looks and the themes.
+fn room_problems(room: &Room, prefs: &Prefs) -> Vec<Row> {
+    let mut found = vec![];
+    let mut add = |warning: bool, text: SharedString, button| found.push(Row { item: None, text, warning, button });
+    let settings = |section| Some((tk!("Open Settings"), Act::Settings(section)));
+    for name in &room.no_display {
+        let text = t!("No display for \"%{name}\": its projector or screen isn't connected", name = name);
+        add(false, text.into(), settings(Section::Outputs));
+    }
+    if !prefs.outputs.iter().any(|o| o.enabled) {
+        add(false, t!("Every output is off. Turn one on in Settings → Outputs.").into(), settings(Section::Outputs));
+    } else if room.hidden {
+        add(true, t!("The output is hidden").into(), Some((tk!("Show output"), Act::ShowOutput)));
+    }
+    if let Some(stage) = &room.stage {
+        add(false, stage.clone(), None);
+    }
+    // Every theme that can come up: the items' own, and those the outputs' looks show instead.
+    let looks = prefs.all_looks();
+    let by_look = prefs.outputs.iter().filter(|o| o.enabled).map(|o| outputs::find(&looks, &o.look));
+    let by_look = by_look.flat_map(|l| [l.theme, l.bible_theme]).flatten();
+    let by_look = by_look.filter_map(|id| prefs.themes.iter().find(|t| t.id == id));
+    let mut seen = vec![];
+    for theme in room.themes.iter().chain(by_look) {
+        let font = theme.font_family.trim();
+        // Empty is the system's font. A warning: Windows lists some families by a translated name.
+        let installed = font.is_empty() || room.fonts.iter().any(|f| f.to_lowercase() == font.to_lowercase());
+        if !installed && !seen.contains(&theme.id) {
+            seen.push(theme.id);
+            let text = t!(
+                "The font \"%{font}\" of theme \"%{theme}\" isn't on this computer: another font shows instead",
+                font = font,
+                theme = theme.name
+            );
+            add(true, text.into(), settings(Section::Themes(Some(theme.id))));
+        }
+    }
+    // "Recorded in this library": a restored library only knows the backups made before the one it came from.
+    let age = room.last_backup.as_deref().and_then(iso_days).map(|day| room.today - day);
+    match age {
+        None => add(true, t!("No backup is recorded in this library yet").into(), settings(Section::Library)),
+        Some(days) if days > BACKUP_DAYS => {
+            let text = t!("The last backup recorded in this library was %{days} days ago", days = days);
+            add(true, text.into(), settings(Section::Library));
+        }
+        Some(_) => {}
+    }
+    found
+}
 
 impl Operator {
-    /// Check service… in the services menu: a dialog listing the open service's problems, each
-    /// with a button that selects its item and opens its editor where there is one.
-    pub(super) fn check_service(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Check service… in the services menu: a dialog listing what is wrong in the room and in the open
+    /// service's items, each with a button that leads to it. The library, the media files and the font list
+    /// are read in the background: none of it may hold up the outputs' thread.
+    pub fn check_service(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(service) = self.services.iter().find(|s| Some(s.0) == self.service_id) else { return };
-        let name = service.1.clone();
+        let (id, name) = (service.0, service.1.clone());
         let dated_today = service.2.as_deref() == Some(today_iso().as_str());
         let now = dated_today.then(|| (local_secs_of_day() / 60.) as u32);
-        let db = self.db.clone();
         let prefs = self.prefs.read(cx).clone();
-        let song = |id| db.song(id).inspect_err(|e| log::error!("{e:#}")).ok().flatten();
-        let media = |id| self.media_file(id).cloned();
-        let bibles = self.bibles.clone();
-        let lookup = Lookup { song: &song, prefs: &prefs, exists: &|path: &Path| path.exists(), media: &media, now, bibles: &bibles };
-        let numbers = item_numbers(&self.service);
-        let items = numbers.iter().flatten().count();
-        // One row per item: its problems (they come in service order) joined, a warning only if all are.
-        let mut grouped: Vec<(usize, Vec<String>, bool)> = vec![];
-        for p in problems(&self.service, &lookup) {
-            match grouped.last_mut() {
-                Some((ix, texts, warning)) if *ix == p.ix => {
-                    texts.push(p.text);
-                    *warning &= p.warning;
+        let room = Room {
+            no_display: self.outputs_without_display(cx),
+            hidden: !self.output_in_use(cx),
+            stage: self.stage_missing(cx),
+            today: local_day(),
+            ..Room::default()
+        };
+        let (entries, bibles) = (self.service.clone(), self.bibles.clone());
+        let media = entries.iter().filter_map(|e| if let Item::Media { ids, .. } = &e.item { Some(ids) } else { None }).flatten();
+        let files: Vec<_> = media.filter_map(|id| self.media_file(*id).cloned()).collect();
+        let (file, fonts) = (self.db.file(), cx.text_system().clone());
+        let checked = cx.background_spawn(async move {
+            let db = Db::open_read_only(&file.context("the library isn't a file")?)?;
+            let ids = entries.iter().filter_map(|e| if let Item::Song { song_id, .. } = e.item { Some(song_id) } else { None });
+            let songs = db.songs(&ids.collect::<Vec<_>>())?;
+            let song = |id| songs.get(&id).cloned();
+            let media = |id| files.iter().find(|m| m.id == id).cloned();
+            let lookup =
+                Lookup { song: &song, prefs: &prefs, exists: &|path: &Path| path.exists(), media: &media, now, bibles: &bibles };
+            let themes = entries.iter().filter_map(|e| {
+                let song = if let Item::Song { song_id, .. } = e.item { song(song_id).map(|s| e.item.present(s)) } else { None };
+                shown_theme(&e.item, song.as_ref(), &prefs)
+            });
+            let (themes, last_backup) = (themes.collect(), db.setting("last_backup")?);
+            let room = room_problems(&Room { themes, fonts: fonts.all_font_names(), last_backup, ..room }, &prefs);
+            anyhow::Ok((room, item_rows(&entries, &problems(&entries, &lookup)), item_numbers(&entries).iter().flatten().count()))
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let checked = checked.await;
+            _ = this.update_in(cx, |this, window, cx| {
+                // Another service was opened meanwhile: this is no longer about the one on screen.
+                let current = this.service_id == Some(id);
+                if let Some((room, rows, items)) = this.report(checked, window, cx).filter(|_| current) {
+                    let line = |r: &Row| r.item.iter().chain([&r.text]).map(|t| t.to_string()).collect::<Vec<_>>().join(": ");
+                    this.qa_check = Some(room.iter().chain(&rows).map(line).collect());
+                    this.show_check(&name, room, rows, items, window, cx);
                 }
-                _ => grouped.push((p.ix, vec![p.text], p.warning)),
-            }
-        }
-        let rows: Rc<[Row]> = grouped
-            .into_iter()
-            .map(|(ix, texts, warning)| {
-                let e = &self.service[ix];
-                let item = format!("{}{}", numbers[ix].map_or(String::new(), |n| format!("{n}. ")), e.label);
-                (e.id, item.into(), texts.join(" · ").into(), warning, edit_label(e))
-            })
-            .collect();
+            });
+        })
+        .detach();
+    }
+
+    /// The check's dialog: what it found in the room and in the service's `items` items.
+    fn show_check(&mut self, name: &str, room: Vec<Row>, rows: Vec<Row>, items: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let (name, room, rows) = (SharedString::from(name.to_string()), Rc::new(room), Rc::new(rows));
         let this = cx.entity().downgrade();
         window.open_dialog(cx, move |dialog, _, cx| {
             let theme = cx.theme();
-            let body = if rows.is_empty() {
+            let heading = |text: SharedString| div().pt_1().text_xs().font_semibold().text_color(theme.muted_foreground).child(text);
+            let lines = |id: &'static str, rows: &[Row]| {
+                let rows = rows.iter().enumerate().map(|(ix, row)| render_row((id, ix), row, &this, cx));
+                v_flex().gap_2().children(rows.collect::<Vec<_>>())
+            };
+            let service = if rows.is_empty() {
                 let text = match items {
                     0 => t!("This service has no items yet."),
                     1 => t!("Ready: nothing to fix in its 1 item."),
@@ -164,45 +280,37 @@ impl Operator {
                     .py_2()
                     .child(Icon::new(IconName::CircleCheck).text_color(theme.success))
                     .child(div().text_sm().child(text))
-                    .into_any_element()
             } else {
-                v_flex()
-                    .id("service-problems")
-                    .max_h(px(360.))
-                    .overflow_y_scroll()
-                    .gap_2()
-                    .children(rows.iter().enumerate().map(|(ix, (id, item, text, warning, edit))| {
-                        let (id, edit, this) = (*id, *edit, this.clone());
-                        let (icon, color) = match warning {
-                            true => (IconName::TriangleAlert, theme.warning),
-                            false => (IconName::CircleAlert, theme.danger),
-                        };
-                        h_flex()
-                            .items_start()
-                            .gap_2()
-                            .child(Icon::new(icon).small().mt_0p5().text_color(color))
-                            .child(
-                                v_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(div().text_sm().font_medium().truncate().child(item.clone()))
-                                    .child(div().text_xs().text_color(theme.muted_foreground).child(text.clone())),
-                            )
-                            .child(Button::new(("problem", ix)).xsmall().outline().label(t!(edit.unwrap_or(tk!("Select")))).on_click(
-                                move |_, window, cx| {
-                                    window.close_dialog(cx);
-                                    _ = this.update(cx, |this, cx| this.show_problem(id, edit.is_some(), window, cx));
-                                },
-                            ))
-                    }))
-                    .into_any_element()
+                lines("item-problem", &rows)
             };
+            let body = v_flex()
+                .id("service-problems")
+                .max_h(px(360.))
+                .overflow_y_scroll()
+                .gap_2()
+                .when(!room.is_empty(), |d| {
+                    d.child(heading(t!("This room").into()))
+                        .child(lines("room-problem", &room))
+                        .child(heading(t!("Service").into()))
+                })
+                .child(service);
             dialog.title(t!("Check \"%{name}\"", name = name)).w(px(480.)).child(body).footer(
                 h_flex()
                     .justify_end()
                     .child(Button::new("done").primary().label(t!("Done")).on_click(|_, window, cx| window.close_dialog(cx))),
             )
         });
+    }
+
+    /// A line's button.
+    fn act_on_problem(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
+        match act {
+            Act::Item(id, edit) => self.show_problem(id, edit, window, cx),
+            // Shown meanwhile: the toggle would hide it.
+            Act::ShowOutput if self.output_in_use(cx) => {}
+            Act::ShowOutput => self.toggle_output(&ToggleOutput, window, cx),
+            Act::Settings(section) => settings::open(section, cx),
+        }
     }
 
     /// A problem's button: selects item `id` and, with `edit`, opens its editor.
@@ -217,10 +325,52 @@ impl Operator {
     }
 }
 
+/// One row per item with `problems` (in service order): its problems joined, a warning only if all are.
+fn item_rows(entries: &[Entry], problems: &[Problem]) -> Vec<Row> {
+    let numbers = item_numbers(entries);
+    let of_one_item = problems.chunk_by(|a, b| a.ix == b.ix);
+    of_one_item
+        .map(|found| {
+            let (ix, e) = (found[0].ix, &entries[found[0].ix]);
+            let item = format!("{}{}", numbers[ix].map_or(String::new(), |n| format!("{n}. ")), e.label);
+            let edit = edit_label(e);
+            Row {
+                item: Some(item.into()),
+                text: found.iter().map(|p| p.text.as_str()).collect::<Vec<_>>().join(" · ").into(),
+                warning: found.iter().all(|p| p.warning),
+                button: Some((edit.unwrap_or(tk!("Select")), Act::Item(e.id, edit.is_some()))),
+            }
+        })
+        .collect()
+}
+
+/// A line of the dialog: an item's name over what is wrong with it, or what is wrong in the room.
+fn render_row(id: (&'static str, usize), row: &Row, this: &WeakEntity<Operator>, cx: &App) -> impl IntoElement + use<> {
+    let theme = cx.theme();
+    let (icon, color) = match row.warning {
+        true => (IconName::TriangleAlert, theme.warning),
+        false => (IconName::CircleAlert, theme.danger),
+    };
+    let text = v_flex().flex_1().min_w_0().map(|d| match &row.item {
+        Some(item) => d
+            .child(div().text_sm().font_medium().truncate().child(item.clone()))
+            .child(div().text_xs().text_color(theme.muted_foreground).child(row.text.clone())),
+        None => d.child(div().text_sm().child(row.text.clone())),
+    });
+    let button = row.button.map(|(label, act)| {
+        let this = this.clone();
+        Button::new(id).xsmall().outline().label(t!(label)).on_click(move |_, window, cx| {
+            window.close_dialog(cx);
+            _ = this.update(cx, |this, cx| this.act_on_problem(act, window, cx));
+        })
+    });
+    h_flex().items_start().gap_2().child(Icon::new(icon).small().mt_0p5().text_color(color)).child(text).children(button)
+}
+
 #[cfg(test)]
 mod tests {
     // Not `super::*`: GPUI's `test` attribute would shadow the standard one.
-    use super::{Background, Entry, Item, Lookup, Path, Prefs, Song, Theme, problems};
+    use super::{Act, Background, Entry, Item, Lookup, Path, Prefs, Room, Section, Song, Theme, problems, room_problems};
     use crate::db::{Media, MediaKind};
     use std::sync::Arc;
 
@@ -280,6 +430,7 @@ mod tests {
             verse_end: None,
             label: "".into(),
             second_bible_id,
+            more: vec![],
         };
         let entries = [
             entry(song(1), true),
@@ -367,5 +518,72 @@ mod tests {
         assert_eq!(found(&[timed(None), timed(None)], None), []);
         let got = found(&[header, timed(Some(5)), timed(None)], None);
         assert_eq!(got, [(2, true, "No planned length: the times after it count it as taking none".to_string())]);
+    }
+
+    /// A room where nothing is wrong, on day 1000.
+    fn room() -> Room {
+        let fonts = vec!["Helvetica Neue".to_string(), "Lora".to_string()];
+        Room { fonts, last_backup: Some("1972-09-27".into()), today: 1000, ..Room::default() }
+    }
+
+    fn font(id: i64, family: &str) -> Arc<Theme> {
+        Arc::new(Theme { id, name: format!("T{id}"), font_family: family.into(), ..Theme::default() })
+    }
+
+    fn said(room: &Room, prefs: &Prefs) -> Vec<(bool, String)> {
+        room_problems(room, prefs).into_iter().map(|r| (r.warning, r.text.to_string())).collect()
+    }
+
+    #[test]
+    fn the_room_names_its_screens() {
+        let on = Prefs { outputs: vec![crate::outputs::Output::default()], ..Prefs::default() };
+        assert!(said(&room(), &on).is_empty());
+        let stage = Some("Stage display disconnected.".into());
+        let dark = Room { no_display: vec!["Main".into(), "Foyer".into()], hidden: true, stage, ..room() };
+        assert_eq!(said(&dark, &on), [
+            (false, "No display for \"Main\": its projector or screen isn't connected".into()),
+            (false, "No display for \"Foyer\": its projector or screen isn't connected".into()),
+            (true, "The output is hidden".into()),
+            (false, "Stage display disconnected.".into()),
+        ]);
+        assert_eq!(room_problems(&dark, &on)[2].button, Some(("Show output", Act::ShowOutput)));
+        // With every output off there is nothing to show: turning one on comes first.
+        let off = Prefs { outputs: vec![crate::outputs::Output { enabled: false, ..Default::default() }], ..Prefs::default() };
+        let found = said(&Room { hidden: true, ..room() }, &off);
+        assert_eq!(found, [(false, "Every output is off. Turn one on in Settings → Outputs.".to_string())]);
+    }
+
+    #[test]
+    fn a_missing_font_is_named_once_for_the_items_and_the_looks() {
+        use crate::outputs::{Look, Output};
+        let missing = |font, theme| {
+            (true, format!("The font \"{font}\" of theme \"{theme}\" isn't on this computer: another font shows instead"))
+        };
+        let look = |name: &str, theme, bible_theme| Look { name: name.into(), theme, bible_theme, ..Look::default() };
+        let output = |look: &str, enabled| Output { look: look.into(), enabled, ..Output::default() };
+        let prefs = Prefs {
+            themes: vec![font(1, ""), font(2, "Gone"), font(3, "lora "), font(4, "Look Font"), font(5, "Verse Font"), font(6, "Unused")],
+            looks: vec![look("Stream", Some(4), Some(5)), look("Off", Some(6), None), look("Old", Some(99), None)],
+            outputs: vec![output("Stream", true), output("Off", false), output("Old", true)],
+            ..Prefs::default()
+        };
+        // The system's font, and a name in another case, are there; a theme two items share is said once.
+        let themes = [1, 2, 3, 2].map(|id: usize| prefs.themes[id - 1].clone()).to_vec();
+        let found = room_problems(&Room { themes, ..room() }, &prefs);
+        assert_eq!(found[0].button, Some(("Open Settings", Act::Settings(Section::Themes(Some(2))))));
+        let found: Vec<_> = found.into_iter().map(|r| (r.warning, r.text.to_string())).collect();
+        assert_eq!(found, [missing("Gone", "T2"), missing("Look Font", "T4"), missing("Verse Font", "T5")]);
+    }
+
+    #[test]
+    fn a_backup_is_old_after_fourteen_days() {
+        let on = Prefs { outputs: vec![crate::outputs::Output::default()], ..Prefs::default() };
+        let at = |day: Option<&str>| said(&Room { last_backup: day.map(String::from), ..room() }, &on);
+        // Day 1000 is 1972-09-27; a day to come (the clock was set back) is not old.
+        assert_eq!((at(Some("1972-09-13")), at(Some("1972-10-01"))), (vec![], vec![]));
+        assert_eq!(at(Some("1972-09-12")), [(true, "The last backup recorded in this library was 15 days ago".to_string())]);
+        let none = [(true, "No backup is recorded in this library yet".to_string())];
+        assert_eq!(at(None), none);
+        assert_eq!(at(Some("soon")), none);
     }
 }

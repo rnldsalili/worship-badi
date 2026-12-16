@@ -97,6 +97,8 @@ pub(super) const SHORTCUTS: &[Shortcut] = &[
     row(MOVING, &["c", "b", "p", "t", "i", "e"], tk!("Next chorus, bridge, pre-chorus, tag, intro, ending"), &[]), // on_key
     row(MOVING, &["1–9"], tk!("Verse n"), &[]),                                          // on_key
     row(MOVING, &["+"], tk!("Add the next verse to the passage on screen"), &[]), // on_key
+    row(MOVING, &["-"], tk!("Add the verse before to the passage on screen"), &[]), // on_key
+    row(MOVING, &["r"], tk!("Back to what was on screen before, with its slide cued"), &[]), // on_key
     row(LIBRARY, &["secondary-f"], tk!("Jump to the search box, or search everything on a tab without one"), &["FindFocus"]),
     row(LIBRARY, &["secondary-1"], tk!("Songs tab"), &["ShowSongs"]),
     row(LIBRARY, &["secondary-2"], tk!("Bible tab"), &["ShowBible"]),
@@ -210,6 +212,8 @@ fn format_key(key: &str, mac: bool) -> (String, String) {
         "," => (",", tk!("Comma")),
         "/" => ("/", tk!("Slash")),
         "+" => ("+", tk!("Plus")),
+        // "-" itself, split at its dash above.
+        "" => ("-", tk!("Minus")),
         "[" => ("[", tk!("Left Bracket")),
         "]" => ("]", tk!("Right Bracket")),
         "1–9" => ("1–9", tk!("1 to 9")),
@@ -376,6 +380,7 @@ mod tests {
         assert_eq!(mac("alt-up"), ("⌥↑".into(), "Option Up Arrow".into()));
         assert_eq!(mac("secondary-,"), ("⌘,".into(), "Command Comma".into()));
         assert_eq!(mac("+"), ("+".into(), "Plus".into()));
+        assert_eq!(mac("-"), ("-".into(), "Minus".into()));
         assert_eq!(mac("1–9"), ("1–9".into(), "1 to 9".into()));
         assert_eq!(mac("c"), ("C".into(), "C".into()));
     }

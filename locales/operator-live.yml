@@ -1574,6 +1574,34 @@ _version: 2
   pt-BR: "Adicionar o próximo versículo à passagem na tela"
   ko: "화면의 본문에 다음 절 추가"
   id: "Tambahkan ayat berikutnya ke bacaan di layar"
+"Back to what was on screen before, with its slide cued":
+  en: "Back to what was on screen before, with its slide cued"
+  fil: "Bumalik sa dating nasa screen, naka-cue ang slide nito"
+  es: "Volver a lo que estaba antes en pantalla, con su diapositiva en espera"
+  pt-BR: "Voltar ao que estava na tela antes, com o slide em espera"
+  ko: "이전에 화면에 있던 항목으로 돌아가 그 슬라이드 대기"
+  id: "Kembali ke yang tampil di layar sebelumnya, slidenya siap tayang"
+"Recent passages":
+  en: "Recent passages"
+  fil: "Mga kamakailang sipi"
+  es: "Pasajes recientes"
+  pt-BR: "Passagens recentes"
+  ko: "최근 본문"
+  id: "Bacaan terbaru"
+"No passage was on screen before":
+  en: "No passage was on screen before"
+  fil: "Wala pang siping ipinakita sa screen"
+  es: "Aún no se ha mostrado otro pasaje"
+  pt-BR: "Nenhuma passagem foi mostrada antes"
+  ko: "이전에 화면에 표시된 본문이 없습니다"
+  id: "Belum ada bacaan yang tampil sebelumnya"
+"Add the verse before to the passage on screen":
+  en: "Add the verse before to the passage on screen"
+  fil: "Idagdag ang naunang talata sa siping nasa screen"
+  es: "Agregar el versículo anterior al pasaje en pantalla"
+  pt-BR: "Adicionar o versículo anterior à passagem na tela"
+  ko: "화면의 본문에 앞 절 추가"
+  id: "Tambahkan ayat sebelumnya ke bacaan di layar"
 "Jump to the search box, or search everything on a tab without one":
   en: "Jump to the search box, or search everything on a tab without one"
   fil: "Pumunta sa search box, o maghanap sa lahat kung walang ganito ang tab"
@@ -1899,6 +1927,13 @@ _version: 2
   pt-BR: "Mais"
   ko: "더하기"
   id: "Plus"
+"Minus":
+  en: "Minus"
+  fil: "Minus"
+  es: "Menos"
+  pt-BR: "Menos"
+  ko: "빼기"
+  id: "Minus"
 "Left Bracket":
   en: "Left Bracket"
   fil: "Left Bracket"

@@ -60,7 +60,7 @@ actions!(app, [Quit]);
 gpui_kit::assets::icon_assets!(
     ExtraIcons,
     [
-        BookMarked, Ear, FileUp, Film, Heading, Image, ImageOff, Images, Languages, LayoutGrid, List, ListOrdered,
+        BookMarked, Clock, Ear, FileUp, Film, Heading, Image, ImageOff, Images, Languages, LayoutGrid, List, ListOrdered,
         ListPlus, Lock, LockOpen, Megaphone, MessageSquareText, Monitor, MonitorOff, MonitorPlay, MonitorSmartphone,
         MonitorSpeaker, Music, Pencil, Presentation, Save, StickyNote, Timer, TimerReset, Trash, Volume2, X,
     ]

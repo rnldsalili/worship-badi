@@ -47,7 +47,11 @@ pub struct ParsedBible {
     pub verses: Vec<Verse>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+/// The most parts of a reference, and the most chapters it may reach over: a slip of the finger is no reference.
+pub const MAX_PARTS: usize = 20;
+const MAX_CHAPTERS: u32 = 10;
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Reference {
     pub book: u32,
     pub chapter: u32,
@@ -55,14 +59,55 @@ pub struct Reference {
     pub verse_start: Option<u32>,
     /// None = same as verse_start; Some(u32::MAX) = to the end of the chapter ("3:16-").
     pub verse_end: Option<u32>,
+    /// The parts after that one, as [Reference::parts] has them: "3:16,18" and "3:36-4:2", whose first part runs to
+    /// its chapter's end. Empty for a whole chapter.
+    pub more: Vec<(u32, u32, u32)>,
 }
 
 impl Reference {
-    /// Whether `chapter` (this reference's chapter, as a Bible has it) holds the verses it names: the chapter exists
-    /// and its first verse is at most the chapter's last. A range that runs past the end is cut there; one that
-    /// starts past it loads nothing, so no verse 1 stands in for a verse that isn't there.
-    pub fn is_in(&self, chapter: &[Verse]) -> bool {
-        chapter.iter().any(|v| self.verse_start.is_none_or(|start| v.last >= start))
+    /// Its parts in Bible order, each on slides of its own: chapter, first verse and last verse (u32::MAX = the
+    /// chapter's end).
+    pub fn parts(&self) -> impl Iterator<Item = (u32, u32, u32)> {
+        let first = (self.chapter, self.verse_start.unwrap_or(0), self.verse_end.or(self.verse_start).unwrap_or(u32::MAX));
+        std::iter::once(first).chain(self.more.iter().copied())
+    }
+
+    /// Which of its parts `v` is in, whole or joined with others.
+    pub fn part_of(&self, v: &Verse) -> Option<usize> {
+        self.parts().position(|(chapter, first, last)| v.chapter == chapter && v.last >= first && v.verse <= last)
+    }
+
+    pub fn contains(&self, v: &Verse) -> bool {
+        self.part_of(v).is_some()
+    }
+
+    /// The last chapter it names.
+    pub fn last_chapter(&self) -> u32 {
+        self.more.last().map_or(self.chapter, |part| part.0)
+    }
+
+    /// Whether its parts are ones a person could have typed: in Bible order, none over another, and not too many.
+    /// Ask it of any that comes from a phone or a file.
+    pub fn is_sound(&self) -> bool {
+        let rises = |((c, _, last), (next, first, end)): ((u32, u32, u32), (u32, u32, u32))| {
+            first > 0 && first <= end && (c, last) < (next, first)
+        };
+        self.more.is_empty()
+            || (self.verse_start.is_some_and(|start| start <= self.verse_end.unwrap_or(start))
+                && self.more.len() < MAX_PARTS
+                && self.parts().zip(self.parts().skip(1)).all(rises)
+                && self.last_chapter() - self.chapter < MAX_CHAPTERS)
+    }
+
+    /// The chapter and first verse of the part that `verses` (its chapters, as a Bible has them) don't hold. A range
+    /// that runs past the chapter's end is cut there; one that starts past it loads nothing, so no verse 1 stands in
+    /// for a verse that isn't there. Nor does a list leave out a verse this Bible doesn't have.
+    pub fn missing(&self, verses: &[Verse]) -> Option<(u32, u32)> {
+        let found = |&(chapter, first, last): &(u32, u32, u32)| {
+            let last = if self.more.is_empty() { u32::MAX } else { last };
+            verses.iter().any(|v| v.chapter == chapter && v.last >= first && v.verse <= last)
+        };
+        self.parts().find(|part| !found(part)).map(|(chapter, first, _)| (chapter, first))
     }
 }
 
@@ -88,16 +133,43 @@ pub const BOOK_ABBREVIATIONS: [&str; 66] = [
     "Heb", "Jas", "1 Pet", "2 Pet", "1 Jn", "2 Jn", "3 Jn", "Jude", "Rev",
 ];
 
-/// "John 3", "John 3:16", "John 3:16–18", "John 3:16 to the end": how the operator and the phone name a reference.
+/// "John 3", "John 3:16", "John 3:16–18, 20", "John 3:36–4:2", "John 3:16 to the end": how the operator and the phone
+/// name a reference.
 pub fn reference_label(book: &str, r: &Reference) -> String {
-    match (r.verse_start, r.verse_end) {
-        (None, _) => format!("{book} {}", r.chapter),
-        (Some(s), None) => format!("{book} {}:{s}", r.chapter),
-        (Some(s), Some(e)) if s == e => format!("{book} {}:{s}", r.chapter),
-        (Some(s), Some(u32::MAX)) => {
-            t!("%{book} %{chapter}:%{verse} to the end", book = book, chapter = r.chapter, verse = s).into()
+    if r.verse_start.is_none() {
+        return format!("{book} {}", r.chapter);
+    }
+    // First and last verse of each part, a range over chapters as the one it was typed as.
+    let mut spans: Vec<[(u32, u32); 2]> = vec![];
+    for (chapter, first, last) in r.parts() {
+        match spans.last_mut() {
+            Some([_, end]) if first == 1 && *end == (chapter - 1, u32::MAX) => *end = (chapter, last),
+            _ => spans.push([(chapter, first), (chapter, last)]),
         }
-        (Some(s), Some(e)) => format!("{book} {}:{s}–{e}", r.chapter),
+    }
+    let (mut verses, mut at) = (String::new(), r.chapter);
+    for (i, [(chapter, first), (to, last)]) in spans.iter().enumerate() {
+        verses += &match i {
+            0 => first.to_string(),
+            _ if *chapter == at => format!(", {first}"),
+            _ => format!("; {chapter}:{first}"),
+        };
+        let to_end = *last == u32::MAX;
+        verses += &match (to == chapter, to_end) {
+            (true, false) if first == last => String::new(),
+            (true, false) => format!("–{last}"),
+            (true, true) if i + 1 == spans.len() => String::new(),
+            (true, true) => "–".into(),
+            (false, false) => format!("–{to}:{last}"),
+            (false, true) => format!("–{to}"),
+        };
+        at = *to;
+    }
+    match spans.last() {
+        Some([_, (_, u32::MAX)]) => {
+            t!("%{book} %{chapter}:%{verse} to the end", book = book, chapter = r.chapter, verse = verses).into()
+        }
+        _ => format!("{book} {}:{verses}", r.chapter),
     }
 }
 
@@ -699,28 +771,113 @@ fn resolve_book<'a>(input: &'a str, books: &[Book]) -> Option<(u32, &'a str)> {
 }
 
 /// "jn 3:16-18", "1 Cor 13", "Genesis 1:1" -> Reference, matching names/prefixes of `books`.
-/// Also "john 3.16", "john 3 16", "matt 1 2 3" (1:2-3), "john 3:16–18" and "john 3:16-" (to the
-/// end of the chapter). Everything after a comma is ignored: "john 3:16,18" is just 3:16.
+/// Also "john 3.16", "john 3 16", "matt 1 2 3" (1:2-3), "john 3:16–18" and "john 3:16-" (to the end of the chapter);
+/// lists and ranges over chapters ("john 3:16,18", "john 3:36-4:2", "john 3:16; 4:2"), "john 3,16" (3:16) and
+/// "john 3:16a" (verse 16: the file doesn't say where a verse divides). A backward range is turned round; parts out of
+/// Bible order are no reference.
 pub fn parse_reference(input: &str, books: &[Book]) -> Option<Reference> {
-    let (number, rest) = resolve_book(input, books)?;
-    let rest = rest.split(',').next().unwrap_or_default();
-    if !rest.chars().all(|c| c.is_ascii_digit() || c.is_whitespace() || ":.-–".contains(c)) {
+    let input = without_verse_letters(input);
+    let (book, rest) = resolve_book(&input, books)?;
+    if !rest.chars().all(|c| c.is_ascii_digit() || c.is_whitespace() || ":.-–,;".contains(c)) {
         return None;
     }
-
-    let nums: Vec<u32> = rest.split(|c: char| !c.is_ascii_digit()).filter(|t| !t.is_empty()).map(str::parse).collect::<Result<_, _>>().ok()?;
-    let to_end = rest.trim_end().ends_with(['-', '–']);
-    let (chapter, verse_start, verse_end) = match nums[..] {
-        [] => (1, None, None),
-        [c] => (c, None, None),
-        [c, v] => (c, Some(v), to_end.then_some(u32::MAX)),
-        [c, v, e] => (c, Some(v), (e > v).then_some(e)),
-        _ => return None,
+    let (mut chapter, mut parts, mut comma) = (None, vec![], false);
+    for piece in rest.split_inclusive([',', ';']) {
+        let text = piece.trim_end_matches([',', ';']).trim_end();
+        // The numbers on each side of its dashes.
+        let sides = text.split(['-', '–']).map(|side| {
+            side.split(|c: char| !c.is_ascii_digit()).filter(|t| !t.is_empty()).map(str::parse).collect::<Result<Vec<u32>, _>>()
+        });
+        let mut sides: Vec<Vec<u32>> = sides.collect::<Result<_, _>>().ok()?;
+        sides.retain(|side| !side.is_empty());
+        if sides.iter().flatten().any(|&n| n == 0) {
+            return None;
+        }
+        let alone = chapter.is_some() && parts.is_empty();
+        let at = match (chapter, &sides[..]) {
+            (_, []) => continue,
+            (Some(at), _) => at,
+            // "john 3-4:2": from which verse?
+            (None, [first, second]) if (first.len(), second.len()) == (1, 2) => return None,
+            (None, _) => {
+                let at = sides[0].remove(0);
+                // "matt 1 2 3" has its range in spaces.
+                if sides.len() == 1 && sides[0].len() == 2 {
+                    sides = sides[0].iter().map(|&n| vec![n]).collect();
+                }
+                sides.retain(|side| !side.is_empty());
+                at
+            }
+        };
+        chapter = Some(at);
+        // After a chapter alone only a comma leads to its verse: "3,16".
+        if alone && (!comma || sides[0].len() > 1) {
+            return None;
+        }
+        comma = piece.ends_with(',');
+        let to_end = text.ends_with(['-', '–']);
+        let ((at, first), (to, last)) = match &sides[..] {
+            [] => continue,
+            [from] => {
+                let (c, v) = place(from, at)?;
+                ((c, v), (c, if to_end { u32::MAX } else { v }))
+            }
+            [from, to] => {
+                let from = place(from, at)?;
+                (from, place(to, from.0)?)
+            }
+            _ => return None,
+        };
+        if to == at {
+            parts.push((at, first.min(last), first.max(last)));
+        } else if (at..at.saturating_add(MAX_CHAPTERS)).contains(&to) {
+            parts.push((at, first, u32::MAX));
+            parts.extend((at + 1..to).map(|c| (c, 1, u32::MAX)));
+            parts.push((to, 1, last));
+        } else {
+            return None;
+        }
+        chapter = Some(to);
+    }
+    let mut parts = parts.into_iter();
+    let r = match parts.next() {
+        None => Reference { book, chapter: chapter.unwrap_or(1), ..Reference::default() },
+        Some((chapter, first, last)) => Reference {
+            book,
+            chapter,
+            verse_start: Some(first),
+            verse_end: (last > first).then_some(last),
+            more: parts.collect(),
+        },
     };
-    if chapter == 0 || verse_start == Some(0) {
-        return None;
+    r.is_sound().then_some(r)
+}
+
+/// The verse `numbers` name, in chapter `at` unless they say another: "16", "4:2".
+fn place(numbers: &[u32], at: u32) -> Option<(u32, u32)> {
+    match *numbers {
+        [verse] => Some((at, verse)),
+        [chapter, verse] => Some((chapter, verse)),
+        _ => None,
     }
-    Some(Reference { book: number, chapter, verse_start, verse_end })
+}
+
+/// `input` without the letter of a verse's part ("3:16a"): an a, b or c right after a number that follows another, so
+/// "1c" is still the start of a book.
+fn without_verse_letters(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        let verse = || {
+            let before = out.trim_end_matches(|c: char| c.is_ascii_digit());
+            before.len() < out.len()
+                && before.trim_end_matches(|c: char| c.is_whitespace() || ":.-–,;".contains(c)).ends_with(|c: char| c.is_ascii_digit())
+        };
+        if !(matches!(c, 'a'..='c' | 'A'..='C') && chars.peek().is_none_or(|c| !c.is_alphanumeric()) && verse()) {
+            out.push(c);
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -731,16 +888,16 @@ mod tests {
     fn a_reference_past_the_chapters_end_is_not_in_it() {
         let chapter: Vec<Verse> =
             (1..=176).map(|verse| Verse { book: 19, chapter: 119, verse, last: verse, text: String::new() }).collect();
-        let r = |start: Option<u32>, end: Option<u32>| Reference { book: 19, chapter: 119, verse_start: start, verse_end: end };
-        assert!(r(None, None).is_in(&chapter));
-        assert!(r(Some(176), None).is_in(&chapter));
+        let r = |start: Option<u32>, end: Option<u32>| Reference { book: 19, chapter: 119, verse_start: start, verse_end: end, ..Reference::default() };
+        assert!(r(None, None).missing(&chapter).is_none());
+        assert!(r(Some(176), None).missing(&chapter).is_none());
         // Starts inside, runs past the end: cut there.
-        assert!(r(Some(170), Some(180)).is_in(&chapter));
-        assert!(r(Some(176), Some(u32::MAX)).is_in(&chapter));
-        assert!(!r(Some(177), None).is_in(&chapter));
-        assert!(!r(Some(177), Some(180)).is_in(&chapter));
+        assert!(r(Some(170), Some(180)).missing(&chapter).is_none());
+        assert!(r(Some(176), Some(u32::MAX)).missing(&chapter).is_none());
+        assert!(r(Some(177), None).missing(&chapter).is_some());
+        assert!(r(Some(177), Some(180)).missing(&chapter).is_some());
         // No such chapter.
-        assert!(!r(None, None).is_in(&[]));
+        assert!(r(None, None).missing(&[]).is_some());
     }
 
     const SAMPLE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
@@ -910,8 +1067,8 @@ More words</p></statement></copyright><promotion><promoVersionInfo>&lt;a href="h
             ("1".into(), "First half second half"),
             ("2–3".into(), "Joined at the end"),
         ]);
-        let r = |verse| Reference { book: 1, chapter: 2, verse_start: Some(verse), verse_end: None };
-        assert!(r(3).is_in(&chapter) && !r(4).is_in(&chapter));
+        let r = |verse| Reference { book: 1, chapter: 2, verse_start: Some(verse), ..Reference::default() };
+        assert!(r(3).missing(&chapter).is_none() && r(4).missing(&chapter).is_some());
     }
 
     #[test]
@@ -1118,8 +1275,9 @@ More words</p></statement></copyright><promotion><promoVersionInfo>&lt;a href="h
         assert_eq!(r("jud 1"), Some((65, 1, None, None)));
         assert_eq!(r("rev"), Some((66, 1, None, None)));
         assert_eq!(r("1 john 4:8"), Some((62, 4, Some(8), None)));
-        assert_eq!(r("john 3:18-16"), Some((43, 3, Some(18), None)));
-        for bad in ["", "hello 3:16", "3:16", "john 0", "john 3:16:1:2", "john x3"] {
+        // Turned round.
+        assert_eq!(r("john 3:18-16"), Some((43, 3, Some(16), Some(18))));
+        for bad in ["", "hello 3:16", "3:16", "john 0", "john 3:16:1:2", "john x3", "john 3-4:2", "john 3:0", "john 3:16ff"] {
             assert_eq!(r(bad), None, "{bad}");
         }
         // Only books the bible contains match.
@@ -1133,9 +1291,100 @@ More words</p></statement></copyright><promotion><promoVersionInfo>&lt;a href="h
         assert_eq!(r("Matt 1 2 3"), Some((40, 1, Some(2), Some(3))));
         assert_eq!(r("John 3:16–18"), Some((43, 3, Some(16), Some(18))));
         assert_eq!(r("John 3.16"), Some((43, 3, Some(16), None)));
-        assert_eq!(r("John 3:16,18"), Some((43, 3, Some(16), None)));
-        assert_eq!(r("John 3:16-18, 20"), Some((43, 3, Some(16), Some(18))));
         assert_eq!(r("John 3:16-16"), Some((43, 3, Some(16), None)));
+        assert_eq!(r("John 3-4"), Some((43, 3, Some(4), None)));
+    }
+
+    #[test]
+    fn parses_lists_and_ranges_over_chapters() {
+        let books = standard_books();
+        const END: u32 = u32::MAX;
+        let parts = |s: &str| parse_reference(s, &books).map(|r| (r.book, r.parts().collect::<Vec<_>>()));
+        let john = |parts: &[(u32, u32, u32)]| Some((43, parts.to_vec()));
+        for (input, want) in [
+            ("John 3:16,18", john(&[(3, 16, 16), (3, 18, 18)])),
+            ("John 3:16, 17", john(&[(3, 16, 16), (3, 17, 17)])),
+            ("jn 3:16-18, 20–22", john(&[(3, 16, 18), (3, 20, 22)])),
+            ("jn 3 16-18 , 20", john(&[(3, 16, 18), (3, 20, 20)])),
+            ("John 3:36-4:2", john(&[(3, 36, END), (4, 1, 2)])),
+            ("John 3:36 – 5:2", john(&[(3, 36, END), (4, 1, END), (5, 1, 2)])),
+            ("John 3:16-3:18", john(&[(3, 16, 18)])),
+            ("John 3:16; 4:2", john(&[(3, 16, 16), (4, 2, 2)])),
+            ("John 3:16, 4:2-5, 7", john(&[(3, 16, 16), (4, 2, 5), (4, 7, 7)])),
+            ("John 3:16; 18", john(&[(3, 16, 16), (3, 18, 18)])),
+            ("John 3:16, 18-", john(&[(3, 16, 16), (3, 18, END)])),
+            ("John 3:16, 20-18", john(&[(3, 16, 16), (3, 18, 20)])),
+            // A comma after a chapter marks its verse.
+            ("John 3,16", john(&[(3, 16, 16)])),
+            ("John 3,16-18", john(&[(3, 16, 18)])),
+            ("John 3,16,18", john(&[(3, 16, 16), (3, 18, 18)])),
+            // Half typed.
+            ("John 3,", john(&[(3, 0, END)])),
+            ("John 3:16,", john(&[(3, 16, 16)])),
+            ("John 3:16-18; ", john(&[(3, 16, 18)])),
+            ("John, 3:16", john(&[(3, 16, 16)])),
+            // Part of a verse.
+            ("John 3:16a", john(&[(3, 16, 16)])),
+            ("John 3:16B-18a, 20c", john(&[(3, 16, 18), (3, 20, 20)])),
+            // A letter after a number is a book's start before the first verse.
+            ("1c 3:16", Some((13, vec![(3, 16, 16)]))),
+            ("1c", Some((13, vec![(1, 0, END)]))),
+            ("1 john 3a", None),
+            ("john 3:16d", None),
+            // Out of order, over one another, or too far apart.
+            ("John 3:18,16", None),
+            ("John 3:16-18, 18", None),
+            ("John 3:16, 16", None),
+            ("John 4:2; 3:16", None),
+            ("John 4:2-3:16", None),
+            ("John 3:16-, 18", None),
+            ("John 3:16-12:1", john(&[(3, 16, END), (4, 1, END), (5, 1, END), (6, 1, END), (7, 1, END), (8, 1, END), (9, 1, END), (10, 1, END), (11, 1, END), (12, 1, 1)])),
+            ("John 3:16-13:1", None),
+            ("John 3:16; 13:1", None),
+            ("John 3:16-4000000000:1", None),
+            ("John 3; 5", None),
+            ("John 3, 5:2", None),
+            ("John 3:16, 99999999999", None),
+        ] {
+            assert_eq!(parts(input), want, "{input}");
+        }
+        let list = |n: u32| (1..=n).map(|v| (v * 2).to_string()).collect::<Vec<_>>().join(",");
+        assert!(parts(&format!("ps 119:{}", list(20))).is_some());
+        assert!(parts(&format!("ps 119:{}", list(21))).is_none());
+    }
+
+    #[test]
+    fn references_are_named_as_typed() {
+        let books = standard_books();
+        let label = |s| reference_label("John", &parse_reference(s, &books).unwrap());
+        for (input, want) in [
+            ("jn 3:16,18", "John 3:16, 18"),
+            ("jn 3:16-18,20-22", "John 3:16–18, 20–22"),
+            ("jn 3:36-4:2", "John 3:36–4:2"),
+            ("jn 3:36-5:2, 4", "John 3:36–5:2, 4"),
+            ("jn 3:16; 4:2, 3-5", "John 3:16; 4:2, 3–5"),
+            ("jn 3:16, 18-", "John 3:16, 18 to the end"),
+            ("jn 3:16-; 5:2", "John 3:16–; 5:2"),
+        ] {
+            assert_eq!(label(input), want);
+            // What a label says loads the same, but for the words of "to the end".
+            if !want.ends_with("end") {
+                assert_eq!(parse_reference(want, &books), parse_reference(input, &books), "{want}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_part_of_a_reference_must_be_there() {
+        let books = standard_books();
+        // John 3 has 36 verses here, John 4 has 1 to 43 and 45, John 5 isn't there.
+        let verse = |chapter, verse| Verse { book: 43, chapter, verse, last: verse, text: String::new() };
+        let verses: Vec<Verse> =
+            (1..=36).map(|v| verse(3, v)).chain((1..=45).filter(|&v| v != 44).map(|v| verse(4, v))).collect();
+        let missing = |s| parse_reference(s, &books).unwrap().missing(&verses);
+        assert_eq!([missing("jn 3:16,18"), missing("jn 3:36-4:2"), missing("jn 3:30-99, 4:40-99")], [None; 3]);
+        assert_eq!((missing("jn 3:16, 40"), missing("jn 3:40-4:2")), (Some((3, 40)), Some((3, 40))));
+        assert_eq!((missing("jn 4:2, 44"), missing("jn 3:16; 5:1")), (Some((4, 44)), Some((5, 1))));
     }
 
     fn standard_books() -> Vec<Book> {
