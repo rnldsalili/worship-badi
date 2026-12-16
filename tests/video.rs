@@ -303,20 +303,32 @@ fn main() {
     assert!(!once.ended() && once.position() < 0.5, "replay at {}", once.position());
     drop(once);
 
-    // A cued media video (`Entry::open`): opened paused, it still reports its first frame soon (a seek
-    // once its length is known), stays there, and Go (`video::start`) plays it on from there.
-    let mut cued = Player::open_here(&clip, false).unwrap();
+    // A cued media video (`Entry::open`): opened paused, it still shows its first frame soon, stays on it, and Go
+    // (`video::start`) plays it on from there. Only this clip's first frame is white, so the picture says which
+    // frame it is. The position can't: Media Foundation ignores an MP4's edit list, so a file with B-frames (as
+    // here) starts a few frames after 0, at its first frame's raw time.
+    let white_first = "color=c=black:size=320x180:rate=30,format=gray,geq=lum='if(eq(N,0),255,60)'";
+    let white_first = make_clip(&dir, "white-first.mp4", white_first, &["-bf", "2", "-pix_fmt", "yuv420p"]).unwrap();
+    let on_first = |p: &Player| copy(p, (320, 180)).unwrap().as_chunks::<4>().0.iter().all(|px| px[..3].iter().all(|&c| c > 200));
+    let mut cued = Player::open_here(&white_first, false).unwrap();
     cued.pause();
     let opened = Instant::now();
     run(&mut cued, Duration::from_secs(5), |p| p.frames == 0).unwrap();
     assert!(cued.frames > 0, "opened paused, no first frame within 5 s");
     assert!(opened.elapsed() < Duration::from_secs(2), "opened paused, first frame after {:?}", opened.elapsed());
-    copy(&cued, (320, 180)).expect("the cued frame copies");
+    assert!(on_first(&cued), "a cued video doesn't show its first frame");
     run(&mut cued, Duration::from_millis(300), |_| true).unwrap();
-    assert!(cued.paused() && cued.position() < 0.05, "a cued video moved to {} s", cued.position());
+    let cued_at = cued.position();
+    println!("video: cued on its first frame, at {cued_at} s");
+    assert!(cued_at < 0.15, "a cued video waits at {cued_at} s");
+    run(&mut cued, Duration::from_millis(300), |_| true).unwrap();
+    assert!(cued.paused() && cued.position() == cued_at, "a cued video moved: {cued_at} → {} s", cued.position());
+    assert!(on_first(&cued), "a cued video left its first frame, at {} s", cued.position());
     cued.play();
     run(&mut cued, Duration::from_millis(300), |_| true).unwrap();
-    assert!((0.1..0.6).contains(&cued.position()), "Go played from {} s at 0.3 s", cued.position());
+    let played = cued.position() - cued_at;
+    assert!((0.1..0.5).contains(&played), "Go played {played} s in 0.3 s");
+    assert!(!on_first(&cued), "Go left the first frame up");
     drop(cued);
 
     // Lengths for the media bin; files that can't be played fail instead of staying black forever.

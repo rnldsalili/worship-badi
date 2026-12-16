@@ -1040,7 +1040,9 @@ def s_pane_redraws(t: Run) -> None:
     """The operator's panes redraw only for what they show (docs/agents/ui.md, hot paths redraw by name): Next
     redraws the centre and the preview, not the toolbar or the library; Black redraws the toolbar and the library; an
     output layer redraws the toolbar, not the centre."""
-    t.start('songs')
+    app = t.start('songs')
+    # Wait for initial layout/tiling animations (e.g. a tiling compositor's resize settling TabBar's spring).
+    settled_renders(app)
     # A key line draws the window first, so `before` counts everything the song's loading redrew.
     before = t.do('song/Amazing Grace', 'next', 'key/right', live_ix=1)
     after = t.do('key/right', live_ix=2)
@@ -3954,6 +3956,21 @@ def settled(app: App, before: int) -> dict:
         last = state['output_renders']
         time.sleep(QUIET_S)
     return state
+
+
+def settled_renders(app: App, quiet: float = 0.3, timeout: float = 3.0) -> dict:
+    """The state once `renders` has stayed unchanged for `quiet` s; fails if it keeps redrawing past `timeout` s."""
+    last, since, end = None, 0.0, time.monotonic() + timeout
+    while True:
+        state = app.state()
+        now = time.monotonic()
+        if state['renders'] != last:
+            last, since = state['renders'], now
+        elif now - since >= quiet:
+            return state
+        if now >= end:
+            raise QaError(f'views kept redrawing for {timeout:g} s: {last}')
+        time.sleep(0.05)
 
 
 def counted(before: dict, after: dict) -> dict:

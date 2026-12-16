@@ -145,6 +145,9 @@ fn main() -> anyhow::Result<()> {
         operator::bind_keys(cx);
         settings::init(cx);
         bind_quit(cx);
+        // Runs after GPUI clears its windows and before the Wayland display drops (`finish_quit` blocks past
+        // GPUI's 200 ms SHUTDOWN_TIMEOUT on Linux, so other `on_app_quit` handlers must stay ready on first poll).
+        cx.on_app_quit(|_| async { platform::finish_quit() }).detach();
         i18n::apply(cx);
         // Where the player is loaded at run time (Linux's GStreamer, which may first scan its plugins for
         // seconds after a system upgrade), load it now, off the main thread, not when the first video draws.
