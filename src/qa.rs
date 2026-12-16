@@ -29,6 +29,7 @@
 //! | `action/<name>` | Dispatches a GPUI action by its full name to the key window's focus: `action/operator::ToggleOutput`, `action/settings::ShowSettings` |
 //! | `import/<absolute path>` | Imports the file or folder as if dropped on the operator window (songs, Bibles, service packages, media): `import//home/me/Song.txt`, `import/C:\Songs\Song.txt` |
 //! | `edit/<n>` | Opens the editor of the open service's item n (as `item/<n>` counts), as its pencil does |
+//! | `inbox/<file name>` | *Import* for that file in the toolbar's Inbox menu |
 //! | `replace/<row>` | *Replace with…* in the row menu of the open service's row of that number, headers counted: opens ⌘K for the pick |
 //! | `lines/<n>/<lines>` | *Lines per slide* in the row menu of the open service's item n, a song (0: no limit) |
 //! | `header/<add or restart>` | *Add to service* or a countdown's *Restart* in the slide header |
@@ -42,7 +43,7 @@
 //! | `delete_song/<title>` | A song row's *Delete…* for the listed song of exactly that title: opens the question, which `key/enter` answers |
 //! | `restore_song/<title>` | *Restore* in Settings → Library → Recently deleted, or *Undo* on a deletion's notice, for the song of that title deleted last |
 //! | `song_themes/<theme>` | A song row's *Theme for all … listed songs* with the theme of that name (nothing after the `/`: the default song theme): opens the question, which `key/enter` answers |
-//! | `stage_menu/<layout or language>/<value>` | That choice in the Stage menu, by its settings value: `stage_menu/layout/chords`, `stage_menu/language/second` |
+//! | `stage_menu/<layout, language or transpose>/<value>` | That choice in the Stage menu, by its settings value: `stage_menu/layout/chords`, `stage_menu/language/second`; *Transpose for the band* by its semitones, -11 to 11: `stage_menu/transpose/-2` |
 //! | `usage/<from>/<to>/<all or services>/<absolute path>` | *Export…* in the song usage report's dialog, with these days (yyyy-mm-dd) and *Only days with a service dated that day* off or on, saved to that file: `usage/2026-01-01/2026-12-31/all//home/me/usage.csv` |
 //! | `print/<run, lyrics, song, index or guide>/<absolute path>` | Writes that choice of the Print dialog to the file as a PDF, with the page setup as last used (the `print_*` settings) |
 //! | `add_passages` | *Add to service* in the notice that names the passages of the sermon notes just saved; does nothing without one |
@@ -104,16 +105,18 @@
 //! | `video_volume` | The live video's volume, 0 to 1, or null with no video on screen |
 //! | `audio`, `audio_playing`, `audio_at`, `audio_volume` | The background audio's name, whether it plays now, the second it is at and its volume; null, false, 0 and null with none |
 //! | `message`, `overlay`, `hide_background`, `captions` | The audience message's text or null; corner overlay on; Clear background on; live captions on |
+//! | `inbox` | The files the Inbox menu offers, by name, newest first |
 //! | `heard` | The Listen tab's queue, newest first: each entry's reference as the tab shows it, with ` (quoted)` after one found by its words alone |
 //! | `outputs`, `outputs_open`, `stage_open`, `settings_open` | Outputs in Settings → Outputs; output windows open now; whether the stage display and Settings windows are open |
 //! | `remote_url`, `remote_screens`, `remote_phones`, `remote_readers` | The local-network server as this computer reaches it (`http://127.0.0.1:<port>`; a driven app takes any free port and listens on this computer only), or null while it is off or couldn't start; event streams open on it: the stage's and the video stream page's (screens), signed-in phones' and people's phones' |
 //! | `sermon_timer`, `service_timer`, `stage_message` | The stage display's timers, each `running`, `paused` or null (never started, or reset), and its message or null |
 //! | `output_themes` | The theme each open output window draws in, by name, in the order of Settings → Outputs |
 //! | `output_texts` | The slide text each of those draws, its look applied (lines joined to the look's most; empty when it hides text), second-language lines included; where a long line wraps is not in it |
+//! | `stage_song` | The slide the open stage display lights in *Whole song*, its chords in brackets with *Whole song, chords*; null while it shows something else. A closed one leaves it |
 //! | `check` | The lines of the last *Check service…*, the room's first; null until one was opened |
 //! | `output_renders` | Experimental: times an output window drew, all outputs together |
 //! | `transition_frames`, `transition_ms`, `transition_max_gap_ms`, `transition_gaps_ms` | Experimental: the latest run of output draws with a fade or move under way (one more draw ends it): draws, first to last, the longest wait between two, and every wait. With several outputs their draws are mixed; GPUI draws an inactive app's windows less often |
-//! | `renders` | Experimental: times each view rendered since launch, by name: `operator` (the window's root), its panes `toolbar`, `library`, `center` and `preview`, `stage` (the stage display), and `remote_feed` (the local-network feed's refresh, run or not) |
+//! | `renders` | Experimental: times each view rendered since launch, by name: `operator` (the window's root), its panes `toolbar`, `library`, `center` and `preview`, `stage` (the stage display) and `stage_slides` (its words), and `remote_feed` (the local-network feed's refresh, run or not) |
 //! | `key_operator_ms`, `key_render_ms`, `key_present_ms` | Experimental: from the latest line taken from `commands.txt` (a `key/right` stands in for a key press) to, in turn: the end of the operator window's draw (from its root's render, when it drew before the output); the first output view render after it; and the app's first turn after that output frame, which presented it. Null until each happens |
 use crate::command_url::{UrlCommand, parse_command_url};
 use crate::db::UsageSpan;
@@ -269,6 +272,7 @@ enum Command {
     Import(PathBuf),
     /// The number of a service item.
     Edit(usize),
+    Inbox(String),
     Replace(usize),
     Lines(usize, u32),
     /// Restart, else Add to service.
@@ -319,7 +323,10 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
             Command::Usage(UsageSpan { from, to, service_days }, absolute(parts.next()?)?)
         }
         "stage_menu" => {
-            let (what, value) = arg.trim().split_once('/').filter(|(what, _)| matches!(*what, "layout" | "language"))?;
+            let (what, value) = arg.trim().split_once('/').filter(|(what, value)| match *what {
+                "transpose" => value.parse().is_ok_and(|by: i32| (-11..=11).contains(&by)),
+                what => matches!(what, "layout" | "language"),
+            })?;
             Command::StageMenu(what.into(), value.into())
         }
         "key" => Command::Keys(
@@ -340,6 +347,7 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
         "action" => Command::Action(given(arg.trim())?),
         "import" => Command::Import(absolute(arg)?),
         "edit" => Command::Edit(arg.trim().parse().ok()?),
+        "inbox" => Command::Inbox(given(arg.trim())?),
         "replace" => Command::Replace(arg.trim().parse().ok()?),
         "lines" => {
             let (n, lines) = arg.trim().split_once('/')?;
@@ -438,6 +446,7 @@ impl Channel {
                     && cx.update(|cx| self.operate(cx, |operator, window, cx| operator.import_dropped(&[path], window, cx)))
             }
             Command::Edit(n) => cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_edit(n, window, cx))),
+            Command::Inbox(name) => cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_inbox(&name, window, cx))),
             Command::Replace(row) => cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_replace(row, window, cx))),
             Command::Lines(n, lines) => {
                 cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_lines(n, lines, window, cx)))
@@ -555,7 +564,8 @@ impl Channel {
             ..self.counts.clone()
         };
         PROBE.with_borrow(|probe| {
-            let Some(Probe { pacing, renders, press, text_size }) = probe else { return };
+            let Some(Probe { pacing, renders, press, text_size, stage_song }) = probe else { return };
+            state.stage_song = stage_song.clone();
             state.text_size = text_size.map(|share| (f64::from(share) * 1000.).round() / 10.);
             state.output_renders = pacing.renders;
             state.transition_frames = pacing.frames;
@@ -641,6 +651,7 @@ pub struct State {
     pub overlay: bool,
     pub hide_background: bool,
     pub captions: bool,
+    pub inbox: Vec<String>,
     pub heard: Vec<String>,
     pub outputs: usize,
     pub outputs_open: usize,
@@ -655,6 +666,7 @@ pub struct State {
     pub sermon_timer: Option<&'static str>,
     pub service_timer: Option<&'static str>,
     pub stage_message: Option<String>,
+    pub stage_song: Option<String>,
     pub check: Option<Vec<String>>,
     pub output_renders: u64,
     pub transition_frames: u32,
@@ -721,6 +733,8 @@ struct Probe {
     press: Press,
     /// See `text_size` at the top of this file; a share of the height here.
     text_size: Option<f32>,
+    /// See `stage_song` at the top of this file.
+    stage_song: Option<String>,
 }
 
 thread_local! {
@@ -778,6 +792,11 @@ pub fn frame(animating: bool, cx: &mut App) {
 /// From an output's draw of the live slide: its text's size, as a share of the output's height.
 pub fn text_size(share: f32) {
     PROBE.with_borrow_mut(|probe| probe.iter_mut().for_each(|p| p.text_size = Some(share)));
+}
+
+/// From the stage display, as what it shows changes: the slide *Whole song* lights.
+pub fn stage_song(lit: Option<&str>) {
+    PROBE.with_borrow_mut(|probe| probe.iter_mut().for_each(|p| p.stage_song = lit.map(str::to_string)));
 }
 
 /// From a view's render: counts it under `name` (see `renders`), and times the operator's draw after a line.
@@ -870,10 +889,12 @@ mod tests {
         assert_eq!(parse("click/right/20/300"), Some(Command::Click(MouseButton::Right, point(px(20.), px(300.)))));
         assert_eq!(parse("resize/980/600"), Some(Command::Resize(gpui_kit::size(px(980.), px(600.)))));
         assert_eq!(parse("edit/3"), Some(Command::Edit(3)));
+        assert_eq!(parse("inbox/A B.txt"), Some(Command::Inbox("A B.txt".into())));
         assert_eq!(parse("replace/3"), Some(Command::Replace(3)));
         assert_eq!(parse("lines/3/2"), Some(Command::Lines(3, 2)));
         assert_eq!(parse("stage_menu/language/second"), Some(Command::StageMenu("language".into(), "second".into())));
-        assert_eq!(parse("stage_menu/second"), None);
+        assert_eq!(parse("stage_menu/transpose/-2"), Some(Command::StageMenu("transpose".into(), "-2".into())));
+        assert_eq!(["stage_menu/second", "stage_menu/transpose/12", "stage_menu/size/2"].map(parse), [None, None, None]);
         assert_eq!(parse("header/restart"), Some(Command::Header(true)));
         assert_eq!(parse("quiet/2500"), Some(Command::Quiet(std::time::Duration::from_millis(2500))));
         assert_eq!(parse("slow_search/300"), Some(Command::SlowSearch(std::time::Duration::from_millis(300))));
@@ -949,8 +970,8 @@ mod tests {
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "text_size", "rem_sizes", "song_row_height", "media", "message",
             "video_volume", "audio", "audio_playing", "audio_at", "audio_volume",
-            "overlay", "hide_background", "captions", "heard", "outputs", "outputs_open", "stage_open", "settings_open", "output_themes", "output_texts",
-            "remote_url", "remote_screens", "remote_phones", "remote_readers", "sermon_timer", "service_timer", "stage_message", "check", "output_renders", "transition_frames", "transition_ms",
+            "overlay", "hide_background", "captions", "inbox", "heard", "outputs", "outputs_open", "stage_open", "settings_open", "output_themes", "output_texts",
+            "remote_url", "remote_screens", "remote_phones", "remote_readers", "sermon_timer", "service_timer", "stage_message", "stage_song", "check", "output_renders", "transition_frames", "transition_ms",
             "transition_max_gap_ms", "transition_gaps_ms", "first_frame_ms", "renders", "key_operator_ms", "key_render_ms",
             "key_present_ms",
         ];

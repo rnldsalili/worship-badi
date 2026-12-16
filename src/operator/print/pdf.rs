@@ -1,7 +1,7 @@
 //! Draws laid-out pages into a PDF: Core Text sets the text (system font, with the system's
 //! fallback fonts for any script), Core Graphics writes the file. Safe off the main thread: each
 //! document has its own context and fonts.
-use super::layout::{self, Page, Para, Placed, Setup, Style};
+use super::layout::{self, Page, Para, Placed, Setup, Style, Typeset};
 use anyhow::{Result, bail};
 use objc2_core_foundation::{CFAttributedString, CFDictionary, CFRange, CFRetained, CFString, CFType, CFURL, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
@@ -9,10 +9,11 @@ use objc2_core_graphics::{
     CGPDFContextEndPage, CGPath,
 };
 use objc2_core_text::{
-    CTFont, CTFontSymbolicTraits, CTFontUIFontType, CTFramesetter, CTLine, kCTFontAttributeName,
+    CTFont, CTFontSymbolicTraits, CTFontUIFontType, CTFrame, CTFramesetter, CTLine, kCTFontAttributeName,
     kCTForegroundColorAttributeName,
 };
 use std::path::Path;
+use std::ptr::NonNull;
 
 /// Text attributes for each style at one body size.
 struct Typesetter {
@@ -54,7 +55,35 @@ impl Typesetter {
             .expect("attributed string")
     }
 
-    /// Height of `text` wrapped at `width`, rounded up to a whole point, and its framesetter to draw it with.
+    fn setter(&self, text: &str, style: Style) -> Setter {
+        // SAFETY: a valid attributed string.
+        unsafe { CTFramesetter::with_attributed_string(&self.text(text, style)) }
+    }
+
+    /// Draws `p` on a page `page_h` tall (PDF space counts up from the bottom).
+    fn draw(&self, cx: &CGContext, p: &Placed<Setter>, page_h: f64) {
+        let frame = frame(&p.shaped, CGPoint::new(p.x, page_h - p.y - p.h - SLACK), p.w, p.h);
+        // SAFETY: a valid frame and context.
+        unsafe { frame.draw(cx) }
+    }
+}
+
+/// One point of slack under a frame, so rounding never drops its last line.
+const SLACK: f64 = 1.;
+
+/// All of `setter`'s text in a frame `w` wide and `h` (and the slack) tall, `at` its bottom left.
+fn frame(setter: &Setter, at: CGPoint, w: f64, h: f64) -> CFRetained<CTFrame> {
+    // SAFETY: a valid rect and no transform; the frame covers the whole string.
+    unsafe {
+        let path = CGPath::with_rect(CGRect::new(at, CGSize::new(w, h + SLACK)), std::ptr::null());
+        setter.frame(CFRange { location: 0, length: 0 }, &path, None)
+    }
+}
+
+impl Typeset for Typesetter {
+    type Shaped = Setter;
+
+    /// Rounded up to a whole point, with the framesetter to draw it with.
     fn measure(&self, text: &str, style: Style, width: f64) -> (f64, Setter) {
         let setter = self.setter(text, style);
         // SAFETY: the whole string (an empty range), no frame attributes, no fit range wanted.
@@ -69,29 +98,19 @@ impl Typesetter {
         (size.height.ceil(), setter)
     }
 
-    fn setter(&self, text: &str, style: Style) -> Setter {
-        // SAFETY: a valid attributed string.
-        unsafe { CTFramesetter::with_attributed_string(&self.text(text, style)) }
+    fn offset(&self, text: &str, style: Style, at: usize) -> f64 {
+        // Core Text counts in UTF-16.
+        let index = text[..at].encode_utf16().count() as isize;
+        // SAFETY: a valid attributed string; no second offset wanted.
+        unsafe { CTLine::with_attributed_string(&self.text(text, style)).offset_for_string_index(index, std::ptr::null_mut()) }
     }
 
-    /// Width of one line of `text`.
-    fn width(&self, text: &str, style: Style) -> f64 {
-        // SAFETY: null out-pointers: only the width is wanted.
-        unsafe {
-            let line = CTLine::with_attributed_string(&self.text(text, style));
-            line.typographic_bounds(std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut())
-        }
-    }
-
-    /// Draws `p` on a page `page_h` tall (PDF space counts up from the bottom).
-    fn draw(&self, cx: &CGContext, p: &Placed<Setter>, page_h: f64) {
-        // One point of slack, so rounding never drops the last line.
-        let rect = CGRect::new(CGPoint::new(p.x, page_h - p.y - p.h - 1.), CGSize::new(p.w, p.h + 1.));
-        // SAFETY: a valid rect and no transform; the frame covers the whole string.
-        unsafe {
-            let path = CGPath::with_rect(rect, std::ptr::null());
-            p.shaped.frame(CFRange { location: 0, length: 0 }, &path, None).draw(cx);
-        }
+    fn baseline(&self, shaped: &Setter, w: f64, h: f64) -> f64 {
+        let mut origin = CGPoint::new(0., 0.);
+        let frame = frame(shaped, origin, w, h);
+        // SAFETY: room for the one origin asked for.
+        unsafe { frame.line_origins(CFRange { location: 0, length: 1 }, NonNull::from(&mut origin)) };
+        h + SLACK - origin.y
     }
 }
 
@@ -102,7 +121,7 @@ type Setter = CFRetained<CTFramesetter>;
 /// replacing it. Returns the number of pages.
 pub(crate) fn write(path: &Path, paras: &[Para], setup: &Setup, columns: usize, printed: &str) -> Result<usize> {
     let ts = Typesetter::new(setup.base());
-    let pages = layout::layout(paras, setup, columns, printed, &|text, style, width| ts.measure(text, style, width));
+    let pages = layout::layout(paras, setup, columns, printed, &ts);
     let (page_w, page_h) = setup.page();
     let Some(url) = CFURL::from_file_path(path) else { bail!("can't write {}", path.display()) };
     let media = CGRect::new(CGPoint::new(0., 0.), CGSize::new(page_w, page_h));
@@ -158,14 +177,19 @@ mod tests {
             (song("Kahanga-hangang Biyaya", "[Verse 1]\n[G]Kahanga-hangang [C]biyaya\nNiño, café, ñ"), "© Public Domain".into()),
             (song("주 하나님 지으신 모든 세계", "[Chorus]\n찬양하라 내 영혼아"), String::new()),
         ];
-        let setup = Setup { paper: 0, margin: 1, size: 1, columns: 2, new_page: true };
-        let paras = layout::lyric_sheets(&songs, true);
+        let setup = Setup { paper: 0, margin: 1, size: 1, columns: 2, new_page: true, chords: false };
+        let paras = layout::lyric_sheets(&songs, true, false);
         assert_eq!(write(&path, &paras, &setup, 2, "12 December 2026").unwrap(), 2);
         let bytes = std::fs::read(&path).unwrap();
         assert!(bytes.starts_with(b"%PDF"));
         let doc = CGPDFDocument::with_url(CFURL::from_file_path(&path).as_deref()).expect("readable PDF");
         assert_eq!(CGPDFDocument::number_of_pages(Some(&doc)), 2);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn chords_are_set_where_the_words_are_drawn() {
+        layout::tests::sets_chords_over_their_words(&Typesetter::new(12.));
     }
 
     #[test]

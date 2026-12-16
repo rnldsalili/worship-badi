@@ -636,8 +636,8 @@ Press ⌘P, or choose *Print…* in the services menu. You can print:
   with headers as dividers, each song's writers, key, tempo and order, the passage, countdown or
   custom slide, and your notes in italics.
 - **Lyric sheets** for every song in the service.
-- **One song:** the song loaded or being edited. Lyrics are in the song's order, without chords,
-  with its copyright and CCLI line.
+- **One song:** the song loaded or being edited. Lyrics are in the song's order, with its
+  copyright and CCLI line.
 - **The song index:** every song in your library by title, with its author and key.
 - **The one-page guide** for a new volunteer: the keys that matter, and what to do when the screen
   is wrong.
@@ -645,6 +645,10 @@ Press ⌘P, or choose *Print…* in the services menu. You can print:
 Pick A4 or US Letter (the default follows your region), margins, text size (18 and 24 pt read well
 from a music stand), one or two columns for lyrics and the index, and whether each song starts a
 page. Your choices are remembered. The guide picks the largest text that fits its page.
+
+For the band, tick *Chords above the words* with lyric sheets or one song. Each chord prints in bold
+above the syllable it is played on, chord lines print too, and the key stands under the title. Chords
+print in the song's own key: *Transpose for the band* moves them on the stage only.
 
 *Open in Preview* (*Open in PDF viewer* on Windows and Linux) opens the PDF there, where you print
 it. *Save PDF…* saves it.
@@ -890,7 +894,7 @@ When you clear the text or go black, the band still sees the words, marked *CLEA
 
 #### Layouts
 
-*Stage → Layout*. The choice is remembered. Only *Chords* shows chords.
+*Stage → Layout*. The choice is remembered. Only *Chords* and *Whole song, chords* show chords.
 
 | Layout | Shows |
 | --- | --- |
@@ -900,6 +904,7 @@ When you clear the text or go black, the band still sees the words, marked *CLEA
 | *Timer* | A huge clock and the timers, for the pulpit. |
 | *Chords* | The slide now and the next one, with each chord in blue above the syllable it is played on. Slides without chords look as in *Lyrics*. |
 | *Whole song* | Every slide of the song in the order it is played, the one on screen bright. It moves along by itself, and stays on the song on screen while you load the next one. Countdowns, pictures and videos look as in *Lyrics*. |
+| *Whole song, chords* | The same for the band: every slide with its chords as in *Chords*, and the lines of only chords too. Slides without chords look as in *Whole song*. If a slide is too tall with its chords, the stage display sets the whole song smaller to show all of it; on a tablet, scroll or pick a smaller *Text size*. |
 
 An item can have a layout of its own, such as *Timer* for the sermon: right-click it in the service →
 *Stage layout*. The stage has it while that item is on screen, then goes back to the one chosen in the
@@ -909,12 +914,12 @@ menu. A tablet that chose its own layout ([This screen](#wireless-stage-display)
 
 For songs and passages in two languages, *Stage → Language* picks what the stage shows: *Both*,
 *First only* or *Second only*. The audience still sees both. A slide without the language you
-picked shows what it has, and *Chords* always shows the original words.
+picked shows what it has, and in the layouts with chords a slide that has them is always in the original words.
 
 #### Transpose for the band
 
 *Stage → Transpose for the band*: *Down a semitone*, *Up a semitone* and *Reset* move the chords
-on the stage only, for a capo or a singer's key. The header shows, for example, *Transpose +2*.
+on the stage only (*Chords* and *Whole song, chords*), for a capo or a singer's key. The header shows, for example, *Transpose +2*.
 The song itself doesn't change, and the transpose starts at none at each launch.
 
 #### Timers
@@ -956,7 +961,7 @@ to install. It shows the same layout, slides, timers and message as the stage di
   *Language*, and *My chords*: steps up or down for that player alone, on top of *Transpose for the
   band*. Steps down also read as a capo: *−2 · Capo 2* means put the capo on fret 2 and play the
   chords shown. On a TV, use the remote's arrows, OK and Back.
-- In *Whole song* a player can scroll ahead; the next slide brings the page back. *This screen*
+- In *Whole song*, with or without chords, a player can scroll ahead; the next slide brings the page back. *This screen*
   then also has a *Text size*.
 - If the computer goes to sleep or the app quits, the screen shows *Reconnecting…* and catches up
   by itself when the app is back.
@@ -1177,7 +1182,8 @@ asked once for all of them. "(Live)" in the title makes it another song.
   services and keeps your theme, lines per slide, backing track, tags, notes and named orders. If the
   new words have no chords, the chords you added go with the old words. The question names those songs,
   and the ones whose section order or translation to check afterwards.
-- *Keep mine* changes nothing. Esc does the same.
+- *Keep mine* changes nothing. Esc does the same, but a file from the [Inbox](#inbox) then stays there, to ask
+  again later.
 - *Keep both* adds the new ones as songs of their own.
 
 Words on the screen never change by themselves: the new ones show from the next slide you go to. The

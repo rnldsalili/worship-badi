@@ -25,12 +25,26 @@ The run sheet, lyric sheets, one song's lyrics, the song index and the one-page 
 - **Lyric sheets:** each song's title, author, sections in arrangement order via `song::parse_slides(…, 0)` (lyrics order if none; a repeated section prints again), section names as small labels, and `copyright_line` (the output's footer wording, with the `ccli_licence` setting) under the last verse. Service lyric sheets print each song once, in service order, in its first item's arrangement; the loaded song prints in its service item's.
 - **Song index:** every song of the library in the Songs tab's order (`search_song_heads`), its author and key when it has them (`layout::song_index`).
 - **One-page guide** (`guide`): for a volunteer. The keys named by `GUIDE_KEYS`, worded by their `SHORTCUTS` rows (a test fails when one is gone), then what to do when the screen is wrong. Two columns, at the largest text size that stays on one page: a scratch file is written from 24 pt down until it does, then the real one. Its help names other features' behaviour (Black, Clear, Lock, replug, *Resume*): change it with them.
-- **Chords:** lyric sheets print `parse_slides` text, which has no chords or chord-only lines, the same as the audience sees ([songs](songs.md#chords)). Translations are not printed ([bilingual](bilingual.md)).
+- **Chords:** lyric sheets print `parse_slides` text, which has no chords or chord-only lines, the same as the audience sees ([songs](songs.md#chords)), unless *Chords above the words* is on ([below](#chords-above-the-words)). Translations are not printed ([bilingual](bilingual.md)).
 - Every page's footer: "Printed <long date>" left, "Page n of m" right.
+
+## Chords above the words
+
+`Setup::chords`, for both lyric sheet choices, off by default. A song without chords makes exactly the paragraphs it makes with it off.
+
+- `lyric_sheets` then takes `song::played_slides` (a section of chord-only lines, an intro, is in it), adds "Key G" to the author's line, and marks each verse that has chords (`Para.chords`; its text keeps the `[G]` tokens). Chords are the song's own: the stage's band transpose never reaches paper.
+- `chord_rows` sets such a verse line by line from `chords::Line` (the stage's split): `set_rows` wraps whole words, `set_word` places one. A line without chords in it sets as in any verse.
+- A chord's x is `Typeset::offset` in the word (or the part of it after a push) **as drawn**, never a prefix measured alone: kerning and ligatures move letters.
+- A chord that would touch the one before it moves right with its syllable, splitting the word there as the stage does. A chord may reach over following words that have none. One with no text of its own (at a line's end, between words) takes its own width.
+- A word wider than the column (Chinese, at 24 pt) breaks between grapheme clusters.
+- Words are drawn one by one, so `set_runs` aligns their baselines: a Hangul word's fallback font has another ascent than a Latin one's.
+- Each row (chords and their words) is one `Block` and never splits. The rows of a verse stay together while they fit a column with what is kept above them; else they break, so a label is never left alone.
+- Bold at 0.9 of the text size tells chords from words without colour.
+- Words run left to right (marked `shortcut:`), so a right-to-left lyric with chords prints its words in the wrong order.
 
 ## Layout contracts
 
-- `layout` is pure: it takes a `measure(text, style, width)` closure, so tests use a fake and `pdf` uses Core Text's `suggest_frame_size`; the same attributed string draws in a frame of that height (+1 pt slack), so measure and draw agree. The portable writer measures and draws through one `shape` call (a cosmic-text `Buffer` wrapped at the column width), so the lines drawn are the lines measured.
+- `layout` is pure: it takes a `Typeset` (measure, offset in a line, baseline), so tests use a fake and `pdf` uses Core Text's `suggest_frame_size`; the same attributed string draws in a frame of that height (+1 pt slack), so measure and draw agree. The portable writer measures and draws through one `shape` call (a cosmic-text `Buffer` wrapped at the column width), so the lines drawn are the lines measured.
 - A paragraph's gap is dropped at the top of a column; `keep` holds it in one column with the next (title + author + first verse, a verse + the copyright line) when the chain fits a column; `page` starts a page unless the page is still empty.
 - A paragraph taller than a column is split into its lines, so a stanza without blank lines still breaks. A single wrapped line taller than a column is split at its spaces (`pieces`).
 - Columns fill left then right; the footer's height is kept free above the bottom margin (`footer_height`).
@@ -39,12 +53,12 @@ The run sheet, lyric sheets, one song's lyrics, the song index and the one-page 
 
 ## Page setup
 
-Text sizes (`SIZES`): Small, Normal, Large, 18 pt, 24 pt (body text; titles scale with it). Small print (the footer, the copyright line) stops growing at 14 pt. `Setup` (paper, margins, text size, columns, each song on a new page) loads from the `print_*` settings ([data.md](../agents/data.md#current-contracts)) and saves when printing. Paper defaults to US Letter when the locale isn't metric (`NSLocale.usesMetricSystem`), else A4. The dialog hides what doesn't apply: columns for the run sheet and the guide, a new page per song for all but the service's lyric sheets, the text size for the guide.
+Text sizes (`SIZES`): Small, Normal, Large, 18 pt, 24 pt (body text; titles scale with it). Small print (the footer, the copyright line) stops growing at 14 pt. `Setup` (paper, margins, text size, columns, each song on a new page, chords) loads from the `print_*` settings ([data.md](../agents/data.md#current-contracts)) and saves when printing. Paper defaults to US Letter when the locale isn't metric (`NSLocale.usesMetricSystem`), else A4. The dialog hides what doesn't apply: columns for the run sheet and the guide, a new page per song for all but the service's lyric sheets, the chords for all but the two lyric choices, the text size for the guide.
 
 ## Tests
 
-`layout.rs` tests cover the page setup (locale default, saved values round trip), run sheet numbering, headers and notes, item details, lyric order and the copyright line, pagination and footers, two columns, keep-together and long-paragraph breaks, page breaks and top-of-column gaps, the song index, a line taller than a column at 24 pt. The e2e scenario `print` writes all five documents at 24 pt and checks the guide is one page. `pdf.rs` tests write a two-song PDF (Tagalog, accents, Korean) to a temp dir, check `%PDF` and read the page count back with `CGPDFDocument`, and check measuring.
+`layout.rs` tests cover the page setup (locale default, saved values round trip), run sheet numbering, headers and notes, item details, lyric order and the copyright line, pagination and footers, two columns, keep-together and long-paragraph breaks, page breaks and top-of-column gaps, the song index, a line taller than a column at 24 pt; and chords: paragraphs, placement, pushes, wraps, long words, rows across columns. `sets_chords_over_their_words` checks placement with each writer's real fonts. The e2e scenario `print` writes all five documents at 24 pt, checks the guide is one page, and that chords make a song's sheet longer (Core Text's page count; elsewhere only that a PDF comes out). `pdf.rs` tests write a two-song PDF (Tagalog, accents, Korean) to a temp dir, check `%PDF` and read the page count back with `CGPDFDocument`, and check measuring.
 
 `pdf_portable.rs` tests (run on macOS and on the Windows CI job) write lyric and run sheets on A4 and Letter (page count, every MediaBox, an unassigned character), read them back through `platform::pdf_pages`/`render_pdf` where `PDF_SLIDES` is on and find ink on every page; check that accented Latin and Korean shape to real glyphs, Korean from a fallback font, and that three fonts are embedded; and that drawn lines stay inside what `measure` reserved. They need the UI family and a Hangul font installed.
 
-Looked at by hand: the dialog in en and es, the guide in en, es and ko. Not covered by tests: the dialog, Preview, the system PDF viewer and the save panel; a printed page from Windows.
+Looked at by hand: the dialog in en and es, the guide in en, es and ko, chord sheets from both writers at 10, 12 and 24 pt in one and two columns. Not covered by tests: the dialog, Preview, the system PDF viewer and the save panel; a printed page from Windows.
