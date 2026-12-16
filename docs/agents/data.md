@@ -43,6 +43,7 @@ Read when: tables, columns, migrations, settings keys, media files, queries, the
 - `duplicates_dismissed` (JSON list of song id lists marked not duplicates) is read and written by [settings/duplicates.rs](../../src/settings/duplicates.rs), not `Prefs`.
 - `Song` is serde (`#[serde(default)]`) because service packages carry it: a new `Song` field needs a default, and travels in packages with no other change.
 - **A song's id is never used again** (`NEXT_SONG_ID`): service items and `song_usage` still name a deleted song by it. `delete_song` moves the song to `deleted_songs` ([restoring](../features/songs.md#recently-deleted-songs)), whose highest `song_id` must stay when its rows go; `MIGRATE_V3` adds a mark for songs deleted before it. **Trap:** Bibles, themes, services and media still take SQLite's next id, which is a deleted row's when that was the highest.
+- `songs.changed` (unix seconds; 0 = last saved before version 3) is when the song's text was last saved: `write_song` sets it, a theme choice or a restore does not. Not a `Song` field, so packages don't carry it; `delete_song` adds it to the JSON it keeps. No code reads it yet.
 - `song_usage` is a snapshot (title, author, copyright, CCLI) keyed by song and local date, so editing or deleting the song keeps the history.
 - `LIKE` searches escape `%`, `_` and `\` with `like_escape`; reuse it wherever `LIKE` remains (the song title-prefix band).
 

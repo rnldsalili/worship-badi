@@ -401,7 +401,7 @@ PRAGMA user_version = 2;
 /// - `songs.track_id`: the `media` audio file that starts with the song (NULL = none).
 /// - `bibles.copyright`: the publisher's licence line, shown with the translation.
 /// - `media.volume` (1 = as recorded), and `start_ms` / `end_ms`, the part that plays (0 = the file's own start / end).
-/// - `deleted_songs`: songs deleted in the last 30 days, each a `Song` as JSON under the id it had, so a restored
+/// - `deleted_songs`: songs deleted in the last 30 days, each a `Song` (and its `changed`) as JSON under the id it had, so a restored
 ///   song's service items and usage fit again. Its highest `song_id` is also the mark `NEXT_SONG_ID` counts on from:
 ///   a row with the data `{}` holds only an id, as the one added here does for songs deleted before this version,
 ///   which only song usage and service items still name (an id over 32 bits there came from a damaged package).
@@ -956,7 +956,7 @@ impl Db {
     }
 
     /// `save_song`'s song row and its search index (inside its savepoint): insert when `id` == 0, else
-    /// update song `id` (`song.id` is not read). Returns the id.
+    /// update song `id` (`song.id` is not read). `songs.changed` becomes now. Returns the id.
     fn write_song(&self, id: i64, song: &Song) -> Result<i64> {
         let title = song.title.trim();
         if title.is_empty() {
@@ -985,8 +985,9 @@ impl Db {
             self.conn
                 .prepare_cached(&format!(
                     "INSERT INTO songs (title, author, lyrics, arrangement, copyright, ccli, theme_id, key, tempo, tags,
-                     songbook, songbook_number, alt_title, notes, max_lines, translation, id)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, {NEXT_SONG_ID})"
+                     songbook, songbook_number, alt_title, notes, max_lines, translation, id, changed)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, {NEXT_SONG_ID},
+                     unixepoch())"
                 ))?
                 .execute(&fields[..16])?;
             let id = self.conn.last_insert_rowid();
@@ -996,7 +997,7 @@ impl Db {
         let n = self.conn.execute(
             "UPDATE songs SET title = ?1, author = ?2, lyrics = ?3, arrangement = ?4, copyright = ?5, ccli = ?6,
              theme_id = ?7, key = ?8, tempo = ?9, tags = ?10, songbook = ?11, songbook_number = ?12,
-             alt_title = ?13, notes = ?14, max_lines = ?15, translation = ?16 WHERE id = ?17",
+             alt_title = ?13, notes = ?14, max_lines = ?15, translation = ?16, changed = unixepoch() WHERE id = ?17",
             fields,
         )?;
         if n == 0 {
@@ -1023,7 +1024,9 @@ impl Db {
         let data = serde_json::to_string(&song)?;
         // A savepoint, not a transaction: `merge_songs` deletes inside its own.
         self.conn.execute_batch("SAVEPOINT delete_song")?;
-        let trashed = "INSERT INTO deleted_songs (song_id, day, data) VALUES (?1, date('now', 'localtime'), ?2)";
+        // `changed` goes along: it is no `Song` field, and a restored song is as old as it was.
+        let trashed = "INSERT INTO deleted_songs (song_id, day, data)
+            SELECT id, date('now', 'localtime'), json_set(?2, '$.changed', changed) FROM songs WHERE id = ?1";
         let deleted = self
             .conn
             .execute(trashed, params![id, data])
@@ -1051,13 +1054,15 @@ impl Db {
     /// title.
     pub fn restore_song(&self, id: i64) -> Result<String> {
         let tx = write_tx(&self.conn)?;
-        let data: Option<String> = tx
-            .query_row("SELECT data FROM deleted_songs WHERE song_id = ?1 AND data != '{}'", [id], |r| r.get(0))
-            .optional()?;
-        let song: Song = serde_json::from_str(&data.context("the song is no longer among the deleted songs")?)?;
+        let data = tx
+            .query_row("SELECT data FROM deleted_songs WHERE song_id = ?1 AND data != '{}'", [id], |r| r.get::<_, String>(0))
+            .optional()?
+            .context("the song is no longer among the deleted songs")?;
+        let song: Song = serde_json::from_str(&data)?;
         tx.execute("INSERT INTO songs (id, title, lyrics) VALUES (?1, '', '')", [id])?;
         self.write_song(id, &song)?;
         self.write_arrangements(id, &song.arrangements)?;
+        tx.execute("UPDATE songs SET changed = ?2 ->> 'changed' WHERE id = ?1", params![id, data])?;
         tx.execute("DELETE FROM deleted_songs WHERE song_id = ?1", [id])?;
         tx.commit()?;
         self.wrote_songs();
@@ -1132,7 +1137,10 @@ impl Db {
                 report.items += 1;
             }
         }
-        self.save_song(&kept)?;
+        // Saved only when it gained something: `songs.changed` says when its text last changed.
+        if !report.filled.is_empty() || !report.arrangements.is_empty() {
+            self.save_song(&kept)?;
+        }
         for &id in &remove {
             self.delete_song(id)?;
         }
@@ -2110,6 +2118,35 @@ mod tests {
         db.set_song_themes(&[a.id], None)?;
         assert_eq!(themes([a.id, b, c]), [None, Some(2), None]);
         assert!(db.set_song_themes(&[999], None).is_err());
+        Ok(())
+    }
+
+    /// `songs.changed` says when a song's text was last saved: not when it got a theme, was deleted and restored, or
+    /// kept in a merge that gave it nothing.
+    #[test]
+    fn saving_a_songs_text_notes_when() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let changed = |id: i64| -> i64 { db.conn.query_row("SELECT changed FROM songs WHERE id = ?1", [id], |r| r.get(0)).unwrap() };
+        let long_ago = |id: i64| assert_eq!(db.conn.execute("UPDATE songs SET changed = 7 WHERE id = ?1", [id]).unwrap(), 1);
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+        let recent = |id: i64| (now - 1..now + 60).contains(&changed(id));
+        let a = db.save_song(&song("A", "words"))?;
+        db.add_songs(&[song("B", "words")])?;
+        let b = db.search_songs("B")?[0].id;
+        assert!(recent(a) && recent(b));
+        long_ago(a);
+        db.set_song_themes(&[a], Some(1))?;
+        db.delete_song(a)?;
+        db.restore_song(a)?;
+        db.merge_songs(a, &[b], true)?;
+        assert_eq!(changed(a), 7);
+        db.save_song(&Song { id: a, ..song("A", "other words") })?;
+        assert!(recent(a));
+        // A merge that fills a field changes the song.
+        long_ago(a);
+        let c = db.save_song(&Song { author: "Newton".into(), ..song("C", "words") })?;
+        db.merge_songs(a, &[c], true)?;
+        assert!(recent(a) && db.song(a)?.is_some_and(|s| s.author == "Newton"));
         Ok(())
     }
 
