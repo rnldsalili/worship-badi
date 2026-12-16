@@ -411,7 +411,7 @@ struct FileLibrary {
 fn file_library(dir: &Path) -> FileLibrary {
     let path = dir.join("library").join("library.db");
     let db = Db::open(&path).unwrap();
-    assert_eq!(db.add_songs(&SONGS).unwrap(), SONG_COUNT);
+    assert_eq!(db.add_songs(&SONGS).unwrap().0, SONG_COUNT);
     let bible = db.import_bible(&BIBLE).unwrap();
     let picture = crate::db::import_media(&db.media_dir(), &jpeg(dir)).unwrap();
     let media = Media { id: 0, name: "Sunrise".into(), path: picture, kind: MediaKind::Image, duration_ms: 0, pages: 0, clip: Default::default() };
@@ -461,7 +461,7 @@ fn jpeg(dir: &Path) -> PathBuf {
 fn perf_song_search() {
     calibrate("song_search");
     let db = Db::open_in_memory().unwrap();
-    assert_eq!(db.add_songs(&SONGS).unwrap(), SONG_COUNT);
+    assert_eq!(db.add_songs(&SONGS).unwrap().0, SONG_COUNT);
     let hits = |name, query| bench(name, "us", || db.search_song_heads(query, usize::MAX).unwrap()).len();
     assert_eq!(hits("song_search_all_3000", ""), SONG_COUNT);
     assert!(hits("song_search_letter_3000", "g") > 1000);
@@ -938,7 +938,7 @@ fn perf_package_video() {
         "package_import_video_200mb_main",
         "ms",
         || prepare(&package, here()).unwrap(),
-        |prepared| import_prepared(&db, &package, prepared, "Imported").unwrap().unwrap(),
+        |prepared| import_prepared(&db, &package, prepared, "Imported", &[], crate::db::Words::Mine).unwrap().unwrap(),
     );
     assert_eq!((summary.themes_reused, summary.media), (1, 0));
 }
@@ -979,7 +979,7 @@ fn perf_data() {
             _ = std::fs::remove_dir_all(file(n.saturating_sub(2)).parent().unwrap());
             Db::open(&file(n)).unwrap()
         },
-        |db| db.add_songs(&SONGS).unwrap(),
+        |db| db.add_songs(&SONGS).unwrap().0,
     );
     assert_eq!(added, SONG_COUNT);
 

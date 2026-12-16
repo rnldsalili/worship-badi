@@ -1501,9 +1501,9 @@ def custom(title: str, text: str) -> dict:
     return {'kind': 'custom', 'title': title, 'text': text, 'theme_id': None}
 
 
-def import_service(t: Run, name: str, items: list, files: dict | None = None, **content) -> None:
+def import_service(t: Run, name: str, items: list, files: dict | None = None, answer: tuple = (), **content) -> None:
     """Opens a new service of `items`, through a package as a user would import it. `files`: the bytes
-    of its media files by name."""
+    of its media files by name. `answer`: the keys for the question about its songs, when it must ask one."""
     path = t.app.dir / 'seed' / f'{name}.wbservice'
     path.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(path, 'w') as z:
@@ -1511,7 +1511,12 @@ def import_service(t: Run, name: str, items: list, files: dict | None = None, **
         z.writestr('service.json', json.dumps({'name': name, 'items': items, 'songs': [], 'media': [], **content}))
         for file, data in (files or {}).items():
             z.writestr(f'media/{file}', data)
-    t.do(f'import/{path}', wait={'service_items': sum(item['kind'] != 'header' for item in items)})
+    shown = {'service_items': sum(item['kind'] != 'header' for item in items)}
+    if answer:
+        t.do(f'import/{path}', wait={'dialog': True})
+        t.do(*answer, wait=shown, dialog=False)
+    else:
+        t.do(f'import/{path}', wait=shown)
 
 
 def s_service_items(t: Run) -> None:
@@ -1851,6 +1856,76 @@ def s_restored_song(t: Run) -> None:
     t.do(*delete, 'item/1', slides=0, cue_ix=None, text='Welcome home')
     t.do('restore_song/Amazing Grace', item=1, slides=3, cue_ix=0, live_ix=None, text='Welcome home')
     t.do('next', live_ix=0, text=VERSE[0])
+
+
+def corrected(t: Run, word: str = 'TAUGHT', name: str = 'Amazing Grace') -> str:
+    """The line that imports Amazing Grace with that word for "taught" and a fourth verse."""
+    path = t.app.dir / 'seed' / word / f'{name}.txt'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f'{name}\n\n{new_words(word)}\n', encoding='utf-8')
+    return f'import/{path}'
+
+
+def new_words(word: str = 'TAUGHT') -> str:
+    return SONGS['Amazing Grace'].replace('taught', word) + '\n\n[Verse 4]\nPraise God'
+
+
+def s_corrected_song(t: Run) -> None:
+    """A song imported again with other words, while it is on screen, asks once: Esc keeps mine, Enter uses the new
+    words, Keep both adds a song. The words on screen stay until the next slide, and the older ones come back from the
+    deleted songs."""
+    t.start('service')
+    new = VERSE[1].replace('taught', 'TAUGHT')
+    on_air = dict(item=1, songs=2, live_ix=1, live_item=1)
+    t.do('item/1', 'next', 'next', **on_air, slides=3, text=VERSE[1])
+    t.do(corrected(t), wait={'dialog': True}, **on_air, slides=3, text=VERSE[1])
+    t.do('key/escape', dialog=False)
+    t.do('previous', 'next', **on_air, slides=3, text=VERSE[1])
+    # A new look before the next slide doesn't bring the new words up either.
+    t.do(corrected(t), wait={'dialog': True})
+    t.do('key/enter', wait={'slides': 4}, dialog=False, **on_air, text=VERSE[1])
+    t.do('song_themes/Light', 'key/enter', theme_name='Light', **on_air, text=VERSE[1])
+    t.do('previous', 'next', **on_air, text=new)
+    # A second correction is one more older version.
+    t.do(corrected(t, 'shewed'), wait={'dialog': True})
+    t.do('key/enter', dialog=False)
+    t.eventually(lambda: t.app.send('previous', 'next')['text'] == VERSE[1].replace('taught', 'shewed'), 'the second correction is missing')
+    # The latest older version first, then the one it took the place of.
+    t.do('restore_song/Amazing Grace', **on_air, slides=4, text=VERSE[1].replace('taught', 'shewed'))
+    t.do('previous', 'next', **on_air, theme_name='Light', text=new)
+    # Keep both, the last button: the song on screen is left alone.
+    t.do(corrected(t, 'learned'), wait={'dialog': True})
+    t.do('key/shift-tab', 'key/enter', wait={'songs': 3}, dialog=False, live_ix=1, text=new)
+    t.do('previous', 'next', songs=3, text=new)
+
+
+def s_corrected_song_draft(t: Run) -> None:
+    """New words for a song that is open in the editor: with nothing typed the editor closes; with unsaved edits it
+    stays, and saving adds a second song, so neither the new words nor the typed ones are lost."""
+    t.start('service')
+    t.do('item/1', 'next', 'edit/1', editor='song', text=VERSE[0])
+    t.do(corrected(t), wait={'dialog': True}, editor='song')
+    t.do('key/enter', wait={'slides': 4}, editor=None, text=VERSE[0])
+    t.do('key/right', live_ix=1, text=VERSE[1].replace('taught', 'TAUGHT'))
+    t.do('edit/1', 'key/down', 'type/Oh ', editor='song')
+    t.do('restore_song/Amazing Grace', slides=3, editor='song', songs=2)
+    t.do('key/secondary-s', editor=None, songs=3)
+    t.do('item/1', 'first', slides=3, text=VERSE[0])
+
+
+def s_corrected_package(t: Run) -> None:
+    """A service package whose song is here with other words asks before it opens: Esc opens it with the church's words,
+    Enter with the new ones."""
+    t.start('songs')
+    song = {'id': 7, 'title': 'Amazing Grace', 'lyrics': new_words()}
+    items = [{'kind': 'song', 'song_id': 7, 'title': 'Amazing Grace'}]
+    t.do('song/Amazing Grace', 'next', 'next', songs=3, text=VERSE[1])
+    import_service(t, 'Mine', items, songs=[song], answer=('key/escape',))
+    t.do('item/1', 'first', 'next', songs=3, slides=3, text=VERSE[1])
+    import_service(t, 'New', [*items, custom('Notice', 'Please sit')], songs=[song], answer=('key/enter',))
+    t.expect(songs=3, text=VERSE[1])
+    t.do('item/1', 'first', 'next', slides=4, text=VERSE[1].replace('taught', 'TAUGHT'))
+    import_service(t, 'Again', items, songs=[song])
 
 
 def s_choices_wait(t: Run) -> None:

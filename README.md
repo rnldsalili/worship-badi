@@ -376,7 +376,7 @@ is under the slide header; when *Next* is about to load the next item, that item
 
 The band can have a note too: right-click → *Note for the band…* ("Capo 2, bridge twice"). The stage
 display shows it on one line under the header while the item is on screen, or while it is loaded
-before anything is shown. Anyone who opens the stage display can read it; phones never get it.
+before anything is shown. Anyone who opens the stage display can read it; the phone remote doesn't show it.
 
 #### Options for one service
 
@@ -555,7 +555,8 @@ files, the songs' backing tracks, and the text of its Bible passages.
 is added as a new service with its date and opened. Nothing goes on screen. A notice says what
 was added.
 
-- Songs already in the library (same title and lyrics) are reused. One without a backing track
+- Songs already in the library (same title and lyrics) are reused. If one is there with other words,
+  you are asked first, as when you [import songs](#import-songs). One without a backing track
   gets the one in the package.
 - A theme that looks the same is reused. One with the same name but another look comes in as
   `<name> (imported)`.
@@ -582,7 +583,7 @@ Drop files from Finder onto the window to import them.
 
 | You drop | What happens |
 | --- | --- |
-| Song files, song folders, other apps' song libraries | The same import as *Settings → Library*. Songs already here are skipped; unreadable files are listed. |
+| Song files, song folders, other apps' song libraries | The same import as *Settings → Library*. Songs already here are skipped, or you are asked when the words differ; unreadable files are listed. |
 | One Word `.docx` or PowerPoint `.pptx` file | Asks what it is: a [sermon](#sermon-notes-to-slides) or a song. Several at once, or a folder, are imported as songs. |
 | PowerPoint `.ppt`, Keynote `.key`, OpenDocument `.odp` | Left alone. Save them as PDF and drop the PDF. |
 | A Bible file or an eBible.org zip | Imported like *Import…* in the translation menu. |
@@ -1137,6 +1138,19 @@ slides as they look, save it as PDF and add the PDF to [Media](#media).
 A song whose title and lyrics are already in the library is skipped. Files that can't be read
 are listed afterwards, each with the reason.
 
+When a song is already there with other words, such as a corrected verse, you are asked once for all
+of them:
+
+- *Use the new words* changes the words, and the details the file brings. The song stays in its
+  services and keeps your theme, lines per slide, backing track, tags, notes and named orders. If the
+  new words have no chords, the chords you added go with the old words; the question names those songs.
+- *Keep mine* changes nothing. Esc does the same.
+- *Keep both* adds the new ones as songs of their own.
+
+Words on the screen never change by themselves: the new ones show from the next slide you go to. The
+old words wait in [Recently deleted](#recently-deleted) for 30 days. If you were editing the song,
+saving your edits adds them as a second song.
+
 #### Find duplicates
 
 *Find duplicates* lists songs that are probably one song imported twice, most likely first.
@@ -1162,6 +1176,9 @@ using it.
 Songs you delete or merge stay here for 30 days. *Restore* puts one back as it was, in the services
 it was in too. A merged song comes back on its own: its service items and usage stay with the song
 you kept. Older ones are gone for good the next time the app starts.
+
+A song an [import](#import-songs) gave new words is listed too, *as it was before* that day. *Restore*
+puts the old words back, and the newer ones take their place in the list.
 
 #### Samples
 

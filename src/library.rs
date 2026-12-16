@@ -102,6 +102,18 @@ pub struct MergedSongs(pub std::collections::HashMap<i64, i64>);
 
 impl Global for MergedSongs {}
 
+/// Songs that an import gave new words, or Settings an older version back. The operator takes them when the prefs change:
+/// what it holds of them is out of date.
+#[derive(Default)]
+pub struct ChangedSongs(pub Vec<i64>);
+
+impl Global for ChangedSongs {}
+
+/// The operator's window, for a question whose own window (Settings) closed before it could be asked.
+pub struct OperatorWindow(pub AnyWindowHandle);
+
+impl Global for OperatorWindow {}
+
 /// Set when Settings added a file to the media bin: the operator, which observes it, reads the bin again.
 pub struct MediaAdded;
 

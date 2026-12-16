@@ -40,7 +40,7 @@ pub struct Stage {
     /// The band's transpose, shown in the Chords layout.
     pub transpose: i32,
     /// For *Whole song*: the `token` of the `song` this slide is in, and the slide. A page draws the two together only
-    /// when they match. None while nothing of an item with words is on screen; to a phone always.
+    /// when they match. None while nothing of an item with words is on screen, or no screen is connected.
     pub at: Option<(u32, usize)>,
     /// The time of day as the operator's computer writes it ("9:41 AM"): a TV with a wrong clock shows the right time.
     /// Sent as its own `clock` event (a JSON string), so a new minute doesn't send the slides again.

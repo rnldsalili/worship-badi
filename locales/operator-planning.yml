@@ -2791,6 +2791,14 @@ _version: 2
   ko: "휴대폰에서 \"%{name}\"을(를) 제거했습니다"
   id: "Sebuah ponsel menghapus \"%{name}\""
 
+"\"%{name}\" got other words while you were editing it. Saving adds your version as a second song.":
+  en: "\"%{name}\" got other words while you were editing it. Saving adds your version as a second song."
+  fil: "Nagkaroon ng ibang liriko ang \"%{name}\" habang ine-edit mo ito. Kapag nag-save ka, idaragdag ang bersiyon mo bilang pangalawang kanta."
+  es: "\"%{name}\" recibió otra letra mientras la editabas. Al guardar, tu versión se añade como una segunda canción."
+  pt-BR: "\"%{name}\" recebeu outra letra enquanto você a editava. Ao salvar, a sua versão é adicionada como uma segunda música."
+  ko: "편집하는 동안 \"%{name}\"의 가사가 바뀌었습니다. 저장하면 내 버전이 두 번째 곡으로 추가됩니다."
+  id: "\"%{name}\" mendapat lirik lain saat Anda mengeditnya. Menyimpan akan menambahkan versi Anda sebagai lagu kedua."
+
 # New service from a list (src/operator/order.rs)
 
 "New service from a list…":

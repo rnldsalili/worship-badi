@@ -75,10 +75,12 @@ Lyrics → slides, chords, the song editor and search, the copyright footer, and
 
 ## Recently deleted songs
 
-- `delete_song` (so a merge too) moves the song, named arrangements included, to `deleted_songs`: the `Song` as JSON, its old id and the local day. A table of its own, not a flag on `songs`: no query over `songs` can show a deleted song by mistake.
-- `restore_song` puts it back under its old id, so its service items and *Shown* date fit again; a merged song's stay with the song kept. `delete_theme` and `delete_media` clear the theme and the backing track in these rows too: the id may go to another one.
-- *Undo* on the notice (`confirm_delete`) and *Restore* in Settings → Library → *Recently deleted* (`deleted_rows`) both call `settings::restore_song`, which notifies `Prefs`; the operator then reads its songs and the open service again. Neither changes the words on screen. A restored song that was on screen is loaded again at its slide, and an item loaded while its song was deleted gets its slides (`song_back`, [places](live-controls.md#places)). The question says so when unsaved edits to the song would go with it.
-- `purge_deleted_songs` runs at launch (`main`) and drops rows over 30 days old; the row with the highest `song_id` stays, its data emptied to `{}`, so that id is never given again ([data](../agents/data.md#current-contracts)).
+- `delete_song` (so a merge too) moves the song, named arrangements included, to `deleted_songs`: the `Song` as JSON, its old id (`song_id`) and the local day. A table of its own, not a flag on `songs`: no query over `songs` can show a deleted song by mistake.
+- **Older versions:** an import that gives a song new words ([library-files](library-files.md#songs-here-with-other-words)) keeps it as it was in a row too (`keep_version`), so one song can have several. A row is an older version (`DeletedSong.older`) while its song is in the library or has a later row; no column says so.
+- **`restore_song` takes the row's id, not the song's** (`AUTOINCREMENT`, so a late *Undo* never meets another song's row). With the song in the library it swaps the two versions: restoring twice gives back the first.
+- A deleted song comes back under its old id, so its service items and *Shown* date fit again; a merged song's stay with the song kept. `delete_theme` and `delete_media` clear the theme and the backing track in these rows too: the id may go to another one.
+- *Undo* on the notice (`confirm_delete`) and *Restore* in Settings → Library → *Recently deleted* (`deleted_rows`) both call `settings::restore_song`, which notifies `Prefs`; the operator then reads its songs and the open service again. Neither changes the words on screen (an older version waits for the next slide). A restored song that was on screen is loaded again at its slide, and an item loaded while its song was deleted gets its slides (`song_back`, [places](live-controls.md#places)). The question says so when unsaved edits to the song would go with it.
+- `purge_deleted_songs` runs at launch (`main`) and drops rows over 30 days old; the last row of the highest `song_id` stays, its data emptied to `{}`, so that id is never given again ([data](../agents/data.md#current-contracts)).
 - Backups carry the table; service packages never do (`pack` reads only the songs in the service).
 
 ## Footer

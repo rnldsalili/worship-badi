@@ -94,7 +94,7 @@ pub fn add(db: &Db) -> Result<(i64, bool)> {
             }
             // Removed or deleted before: the same song comes back, so no copy waits among the deleted ones.
             let id = match db.deleted_copy(&hymn)? {
-                Some(id) => db.put_back(id).map(|_| id)?,
+                Some(row) => db.put_back(row)?.id,
                 None => db.save_song(&Song { id: 0, ..hymn })?,
             };
             songs.insert(key, id);

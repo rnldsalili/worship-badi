@@ -485,6 +485,32 @@ impl Operator {
         true
     }
 
+    /// After an import gave songs new words, or Settings an older version back ([crate::library::ChangedSongs]): the
+    /// loaded one is read again, and what is on screen waits for the next slide. An editor with the old words closes, or
+    /// with unsaved edits saves as a new song, so neither they nor the new words are lost. True when songs were changed.
+    pub(super) fn follow_changed_songs(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let changed = std::mem::take(&mut cx.default_global::<crate::library::ChangedSongs>().0);
+        if changed.is_empty() {
+            return false;
+        }
+        let loaded = self.song.as_ref().map(|s| s.id).filter(|id| changed.contains(id));
+        if let Some(song) = loaded.and_then(|id| self.full_song(id)) {
+            self.song = Some(song);
+        }
+        self.live_waits |= self.song_on_screen().is_some_and(|id| changed.contains(&id));
+        if let Some(ed) = self.editor.as_mut().filter(|ed| changed.contains(&ed.original.id)) {
+            if ed.value(cx) == ed.original {
+                self.editor = None;
+            } else {
+                ed.original.id = 0;
+                let message = t!("\"%{name}\" got other words while you were editing it. Saving adds your version as a second song.",
+                    name = ed.original.title);
+                window.push_notification(Notification::warning(message).autohide(false), cx);
+            }
+        }
+        true
+    }
+
     pub(super) fn edit_song(&mut self, song: Song, window: &mut Window, cx: &mut Context<Self>) {
         self.edit_song_at(song, 0, window, cx);
     }
@@ -688,7 +714,7 @@ impl Operator {
                 .ok_variant(ButtonVariant::Danger)
                 .on_ok(move |_, window, cx| {
                     _ = this.update(cx, |this, cx| {
-                        if this.report(this.db.delete_song(id), window, cx).is_some() {
+                        if let Some(row) = this.report(this.db.delete_song(id), window, cx) {
                             if this.editor.as_ref().is_some_and(|ed| ed.original.id == id) {
                                 this.editor = None;
                             }
@@ -696,12 +722,16 @@ impl Operator {
                             this.reload_songs(cx);
                             this.refresh_service(window, cx);
                             let note = Notification::info(t!("Deleted \"%{name}\"", name = title));
-                            let note = note.action(move |_, _, cx| {
-                                Button::new("undo").small().label(t!("Undo")).on_click(cx.listener(move |note, _, window, cx| {
-                                    settings::restore_song(id, window, cx);
-                                    note.dismiss(window, cx);
-                                }))
-                            });
+                            // None: it was gone already.
+                            let note = match row {
+                                Some(row) => note.action(move |_, _, cx| {
+                                    Button::new("undo").small().label(t!("Undo")).on_click(cx.listener(move |note, _, window, cx| {
+                                        settings::restore_song(row, window, cx);
+                                        note.dismiss(window, cx);
+                                    }))
+                                }),
+                                None => note,
+                            };
                             // An action keeps a notification up until closed; this one goes like the others.
                             window.push_notification(note.autohide(true), cx);
                         }

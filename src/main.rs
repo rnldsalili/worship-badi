@@ -164,6 +164,7 @@ fn main() -> anyhow::Result<()> {
         let opened = gpui_kit::open_window(options, cx, move |window, cx| {
             settings::follow_system_appearance(window);
             inbox::start(window.window_handle(), cx);
+            cx.set_global(library::OperatorWindow(window.window_handle()));
             let operator = cx.new(|cx| operator::Operator::new(db, window, cx));
             // Not for a driven app: its library may be a copy of a real one, still naming that one's backup folder.
             if qa.is_none() {

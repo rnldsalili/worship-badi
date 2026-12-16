@@ -153,9 +153,31 @@ fn read_one(path: &Path) -> (&Path, String, Result<Vec<Song>>) {
     (path, name, songs)
 }
 
+/// What an import did, as counts of songs.
+#[derive(Clone, Copy, Default)]
+pub struct Imported {
+    pub added: usize,
+    /// Songs here that got the import's words, and that stayed as they were with other words.
+    pub changed: usize,
+    pub kept: usize,
+    pub duplicates: usize,
+}
+
 /// "Imported 42 songs, skipped 3 duplicates, 2 files couldn't be read: a.txt (no lyrics found), b.xml (…)".
-pub fn import_summary(added: usize, duplicates: usize, failed: &[String]) -> String {
+pub fn import_summary(Imported { added, changed, kept, duplicates }: Imported, failed: &[String]) -> String {
     let mut parts = vec![if added == 1 { t!("Imported 1 song") } else { t!("Imported %{count} songs", count = added) }];
+    if changed > 0 {
+        parts.push(match changed {
+            1 => t!("new words for 1 song"),
+            n => t!("new words for %{count} songs", count = n),
+        });
+    }
+    if kept > 0 {
+        parts.push(match kept {
+            1 => t!("kept 1 song as it was"),
+            n => t!("kept %{count} songs as they were", count = n),
+        });
+    }
     if duplicates > 0 {
         parts.push(match duplicates {
             1 => t!("skipped 1 duplicate"),
@@ -163,16 +185,22 @@ pub fn import_summary(added: usize, duplicates: usize, failed: &[String]) -> Str
         });
     }
     if !failed.is_empty() {
-        let mut files = failed[..failed.len().min(NAMED)].join(", ");
-        if failed.len() > NAMED {
-            files = t!("%{name} and %{count} more", name = files, count = failed.len() - NAMED).into_owned();
-        }
+        let files = some_names(failed);
         parts.push(match failed.len() {
             1 => t!("1 file couldn't be read: %{files}", files = files),
             n => t!("%{count} files couldn't be read: %{files}", count = n, files = files),
         });
     }
     parts.join(", ")
+}
+
+/// "a, b and 3 more": the first `NAMED` of `names`.
+pub fn some_names<S: AsRef<str>>(names: &[S]) -> String {
+    let first = names.iter().take(NAMED).map(AsRef::as_ref).collect::<Vec<_>>().join(", ");
+    match names.len().saturating_sub(NAMED) {
+        0 => first,
+        more => t!("%{name} and %{count} more", name = first, count = more).into_owned(),
+    }
 }
 
 /// Writes each song into `dir` as `<title>.xml` (OpenLyrics). Never replaces a file: a taken name
@@ -1635,14 +1663,14 @@ CCLI License # 1234567
 
     #[test]
     fn summary_and_file_names() {
-        assert_eq!(import_summary(1, 0, &[]), "Imported 1 song");
+        assert_eq!(import_summary(Imported { added: 1, duplicates: 0, ..Imported::default() }, &[]), "Imported 1 song");
         assert_eq!(
-            import_summary(42, 3, &["a.txt".into(), "b.xml".into()]),
+            import_summary(Imported { added: 42, duplicates: 3, ..Imported::default() }, &["a.txt".into(), "b.xml".into()]),
             "Imported 42 songs, skipped 3 duplicates, 2 files couldn't be read: a.txt, b.xml"
         );
-        assert_eq!(import_summary(0, 1, &["c".into()]), "Imported 0 songs, skipped 1 duplicate, 1 file couldn't be read: c");
+        assert_eq!(import_summary(Imported { added: 0, duplicates: 1, ..Imported::default() }, &["c".into()]), "Imported 0 songs, skipped 1 duplicate, 1 file couldn't be read: c");
         let many: Vec<String> = (1..=8).map(|n| format!("{n}.txt")).collect();
-        let summary = import_summary(0, 0, &many);
+        let summary = import_summary(Imported { added: 0, duplicates: 0, ..Imported::default() }, &many);
         assert!(summary.ends_with("8 files couldn't be read: 1.txt, 2.txt, 3.txt, 4.txt, 5.txt and 3 more"), "{summary}");
         assert_eq!(file_stem("AC/DC: Live\n"), "AC-DC- Live");
         assert_eq!(file_stem(" ..hidden"), "hidden");

@@ -34,7 +34,7 @@ The logo screen, quick text, the output lock, the way back to the item on air an
 - ⌘L / toolbar *Lock* (`ToggleLock`) flips `output_locked`; not saved. While locked the toolbar button keeps its *Lock* label, filled in the danger colour ([ui](../agents/ui.md#toolbar)).
 - `locked_out` is the gate: called at the start of every action that changes the audience's screen (next/previous, first/last, slide clicks, section keys, `+`, `-`, Esc, logo, quick text, test pattern, identify, show/hide output, picking the output display, restarting a countdown). It shows one replaceable warning and returns true.
 - Not gated: Black (`.`), unlocking, cueing, loading items, searching, editing, the stage display, a running countdown's ticks, and display loss/return (`sync_output`).
-- `live_waits`: a song item's new choices (lines per slide, arrangement), a countdown's new length (`choices_saved`) and another second translation reach the output at the next slide; until then `restyle` gives what is up only its theme, whoever calls it. Saving the song itself ends the wait, so a corrected word goes up.
+- `live_waits`: a song item's new choices (lines per slide, arrangement), a countdown's new length (`choices_saved`) another second translation and a song's new words from an import or an older version restored reach the output at the next slide; until then `restyle` gives what is up only its theme, whoever calls it. Saving the song itself ends the wait, so a corrected word goes up.
 - `restyle` leaves `Live` alone while locked, and Settings → Outputs changes wait too; unlocking calls `restyle` and `outputs_changed`, so edits made meanwhile (corrected words too) reach the outputs then.
 
 ## Places
