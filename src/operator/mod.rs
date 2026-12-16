@@ -1613,7 +1613,8 @@ impl Operator {
     }
 
     fn render_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let preview = size(px(320.), px(320. / self.output_aspect(cx)));
+        // Inside the frame's border: fitted at the frame's own size, a full row would wrap again.
+        let preview = size(px(316.), px(316. / self.output_aspect(cx)));
         let live = self.live.read(cx).clone();
         let next = self.next_slide(cx);
         let nothing_next = next.is_none();
@@ -1643,8 +1644,8 @@ impl Operator {
         let (media_times, audio) = (self.render_media_times(cx), self.render_audio(cx));
         let frame = |el: Div, highlight: Option<Hsla>| {
             div()
-                .w(preview.width)
-                .h(preview.height)
+                .w(preview.width + px(4.))
+                .h(preview.height + px(4.))
                 .rounded_md()
                 .overflow_hidden()
                 .border_2()

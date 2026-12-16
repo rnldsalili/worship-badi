@@ -1206,7 +1206,7 @@ fn fit_text(live: &Live, (w, h): (f32, f32), width: impl Fn(&str, &Font, f32) ->
     let mut text = cased(&live.text, t);
     let mut shown = ratios(&text, 100.);
     let group = live.group.iter().map(|text| cased(text, t)).map(|text| fit(&text, &ratios(&text, 100.)));
-    let size = group.fold(fit(&text, &shown), f32::min);
+    let mut size = group.fold(fit(&text, &shown), f32::min);
     if shown.iter().any(|(ems, _)| ems * size > text_w) {
         let mut rows = String::new();
         for (line, (ems, _)) in text.lines().zip(&shown) {
@@ -1219,17 +1219,31 @@ fn fit_text(live: &Live, (w, h): (f32, f32), width: impl Fn(&str, &Font, f32) ->
         rows.pop();
         text = rows.into();
         shown = ratios(&text, 100.);
+        // Where the only cut has a row fuller than `FULL`, up to 1.5% smaller makes room for it.
+        if let Some(ems) = shown.iter().map(|l| l.0).filter(|ems| *ems * size <= text_w).reduce(f32::max) {
+            size = size.min(text_w * FULL / ems);
+        }
     }
     // The system font sets small sizes wider (about 19% at 6 px): shrink by that so the text
     // takes the same share of the box as at 100 px, and wraps alike in the output and every preview.
     let widest = |ratios: &[(f32, f32)]| ratios.iter().map(|l| l.0).fold(0., f32::max);
-    Fit { size: size / (widest(&ratios(&text, size)) / widest(&shown)).max(1.0), text }
+    let shrunk = |at: f32| size / (widest(&ratios(&text, at)) / widest(&shown)).max(1.0);
+    let mut small = shrunk(size);
+    // And the smaller size sets them wider yet: measured again there, or a full row would wrap in a preview.
+    if small < size * 0.99 {
+        small = shrunk(small);
+    }
+    Fit { size: small, text }
 }
 
 /// A line of slide text as its second-language mark, or "", and the rest.
 fn marked(line: &str) -> (&str, &str) {
     line.split_at(if line.starts_with(SECONDARY) { SECONDARY.len_utf8() } else { 0 })
 }
+
+/// The widest a cut row may be, as a share of the text box: a fuller one GPUI may wrap again, as it shapes the text
+/// a little wider at some sizes.
+const FULL: f32 = 0.985;
 
 /// A line of slide text measured where it may break.
 struct Pieces {
@@ -1271,12 +1285,12 @@ impl Pieces {
     }
 
     /// `line`, which this measured, cut into as many rows as GPUI would take (`rows`) but about equally long, none of
-    /// a single word where another break avoids it. None = leave it to GPUI: it fits, or there is no such cut.
+    /// a single word where another break avoids it. None = leave it to GPUI: it fits, or holds a word wider than a row.
     fn balanced<'a>(&self, line: &'a str, max: f32) -> Option<Vec<&'a str>> {
         let rows = self.rows(max).filter(|rows| *rows > 1)?;
         let count = self.at.len();
         // `best[k][j]`: the least cost of the first `j` pieces in `k` rows, and where the last of them starts. Squares
-        // make rows alike; a lone word costs more than all rows together. 1.5% slack, or GPUI would wrap a full row.
+        // make rows alike; a row fuller than `FULL` costs more than all rows together, and a lone word more than that.
         let mut best = vec![vec![(f32::INFINITY, 0); count + 1]; rows + 1];
         best[0][0].0 = 0.0;
         for k in 1..=rows {
@@ -1284,11 +1298,13 @@ impl Pieces {
                 let right = self.at[j - 1].0 + self.at[j - 1].1;
                 for i in (k - 1..j).rev() {
                     let filled = (right - self.at[i].0) / max;
-                    if filled > 0.985 {
+                    if filled > 1.0 {
                         break;
                     }
-                    let lone = if j - i == 1 { rows as f32 + 1.0 } else { 0.0 };
-                    let cost = best[k - 1][i].0 + filled * filled + lone;
+                    let all = rows as f32 + 1.0;
+                    let full = if filled > FULL { all } else { 0.0 };
+                    let lone = if j - i == 1 { all * all } else { 0.0 };
+                    let cost = best[k - 1][i].0 + filled * filled + full + lone;
                     if cost < best[k][j].0 {
                         best[k][j] = (cost, i);
                     }
@@ -2026,7 +2042,11 @@ mod tests {
             let line = words[..count].join(" ");
             for max in 14..60 {
                 let filled = crate::layers::wrap(&line, max as f32, 1.0, chars);
-                let Some(rows) = balanced(&line, max as f32) else { continue };
+                // Always cut, however tight: left to GPUI, the output and a preview can break apart.
+                let Some(rows) = balanced(&line, max as f32) else {
+                    assert_eq!(Pieces::of(&line, chars).rows(max as f32), Some(1), "{max}: {line}");
+                    continue;
+                };
                 // As many rows (GPUI's way can take one more where a word ends at the very edge), and the same words.
                 assert!(rows.len() <= filled.len() + 1 && rows.join(" ") == line);
                 assert!(rows.iter().all(|r| chars(r) <= max as f32), "{max}: {rows:?}");
@@ -2034,9 +2054,22 @@ mod tests {
                 for (i, row) in rows.iter().enumerate().filter(|(_, r)| !r.contains(' ')) {
                     let before = i.checked_sub(1).map(|b| rows[b]).filter(|b| b.split(' ').count() > 2);
                     let grown = before.map(|b| format!("{} {row}", b.rsplit(' ').next().unwrap()));
-                    assert!(grown.is_none_or(|g| chars(&g) > max as f32 * 0.985), "{max}: {rows:?}");
+                    assert!(grown.is_none_or(|g| chars(&g) > max as f32), "{max}: {rows:?}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn cut_rows_leave_room_for_wider_small_letters() {
+        let width = |line: &str, _: &gpui_kit::Font, at: f32| chars(line) * 0.5 * at;
+        let verse = "Twas grace that taught my heart to fear and grace my fears relieved ";
+        for repeats in 2..40 {
+            let live = Live { text: verse.repeat(repeats).trim().to_string().into(), ..Live::default() };
+            let fit = super::fit_text(&live, (1920.0, 1080.0), width);
+            let room = 1920.0 * (1.0 - 2.0 * live.theme.margin_x / 100.0);
+            let widest = fit.text.lines().map(chars).fold(0.0, f32::max) * 0.5 * fit.size;
+            assert!(fit.text.contains('\n') && widest <= room * super::FULL + 0.1, "{repeats}: {widest} of {room}");
         }
     }
 
