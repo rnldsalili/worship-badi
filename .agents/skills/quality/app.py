@@ -26,6 +26,7 @@ import statistics
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 import zipfile
 import zlib
@@ -61,6 +62,17 @@ def detached() -> dict:
         # No console of its own (a child console app would otherwise open one) and no Ctrl+C from ours.
         return {'creationflags': subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}
     return {'start_new_session': True}
+
+
+def take_turn():
+    """Waits until no other run on this machine (another checkout's) has its app in front, then has the turn until the
+    returned file is closed or this process ends. Two apps that come to the front cover and redraw each other."""
+    if os.name == 'nt':
+        return None  # shortcut: no turns on Windows; use msvcrt.locking if two checkouts ever run there at once
+    import fcntl
+    turn = open(Path(tempfile.gettempdir()) / 'worship-badi-qa-front.lock', 'w')
+    fcntl.flock(turn, fcntl.LOCK_EX)
+    return turn
 
 
 def alive(pid: int) -> bool:
@@ -479,16 +491,20 @@ class App:
         # Sizes of errors.log and crash.log when the session began: anything after is this session's.
         self.marks = marks or {}
         self.proc: subprocess.Popen | None = None
+        self.turn = None  # `take_turn`'s, until `stop`
         self.wall_ms = 0.0
 
     # -- setting up --
 
     @classmethod
     def start(cls, dir: Path, release: bool = False, library: Path | None = None, seed: str = '', detach: bool = False,
-              exe: Path | None = None, front: bool = False) -> 'App':
+              exe: Path | None = None, front: bool = False, turn: bool = False) -> 'App':
         """A fresh scratch folder, a library (a copy of `library`, else empty in English), the seeds, the app
-        ready: behind the windows of whoever is working on the machine unless `front`."""
+        ready: behind the windows of whoever is working on the machine unless `front`, which waits for its turn
+        (`take_turn`), as `turn` alone does for an app that must stay behind the same windows."""
         app = cls(dir, exe or build(release))
+        if (front or turn) and not detach:  # a detached app outlives this process, and the turn with it
+            app.turn = take_turn()
         app.reset()
         names = [n for part in seed.split(',') for n in SEED_SETS.get(part.strip(), [part.strip()]) if n]
         unknown = [n for n in names if n not in SEEDS]
@@ -699,6 +715,8 @@ class App:
             deadline = time.monotonic() + 3
             while not (self.dir / 'exit_code').is_file() and time.monotonic() < deadline:
                 time.sleep(0.01)
+        if self.turn:
+            self.turn.close()
         lines = [f'{name}: {line}' for name in ('errors.log', 'crash.log') for line in new_lines(self.dir / name, self.marks.get(name, 0))]
         return {'exit_code': self.exit_code(), 'killed': killed, 'log_lines': lines}
 
@@ -840,8 +858,8 @@ def seed_old_library(app: App) -> None:
     with a song and a file in the media folder."""
     db = sqlite3.connect(app.library)
     with db:
-        for table, column in (('songs', 'changed'), ('songs', 'track_id'), ('bibles', 'copyright'), ('media', 'volume'),
-                              ('media', 'start_ms'), ('media', 'end_ms')):
+        for table, column in (('songs', 'changed'), ('songs', 'track_id'), ('bibles', 'copyright'), ('verses', 'last'),
+                              ('media', 'volume'), ('media', 'start_ms'), ('media', 'end_ms')):
             db.execute(f'ALTER TABLE {table} DROP COLUMN {column}')
         db.execute('DROP TABLE deleted_songs')
         db.execute("INSERT INTO songs (title, lyrics) VALUES ('Old Hymn', 'Grace upon grace')")
@@ -861,6 +879,10 @@ SEEDS: dict = {
     'lobby': ({'outputs': json.dumps([{'name': 'QA Second', 'target': 'window', 'enabled': True, 'look': 'Full'},
                                       {'name': TITLES['output'], 'target': 'window', 'enabled': True, 'look': 'Lobby'}]),
                'looks': json.dumps([{'name': 'Lobby', 'media': False}])}, None),
+    # One output with a look of its own (a stream's): the preset themes Lower third for songs and Light for passages,
+    # and at most two lines.
+    'stream': ({'outputs': json.dumps([{'name': TITLES['output'], 'target': 'window', 'enabled': True, 'look': 'Stream'}]),
+                'looks': json.dumps([{'name': 'Stream', 'theme': 2, 'bible_theme': 3, 'max_lines': 2}])}, None),
     'songs': (None, seed_songs),
     'bible': (None, seed_bible),
     'service': (None, seed_service),
@@ -902,8 +924,8 @@ class Run:
         # Pieces of the errors.log lines this scenario causes on purpose; any other new line fails it.
         self.expected_log: list[str] = []
 
-    def start(self, seed: str = '', front: bool = False) -> App:
-        self.app = App.start(self.dir, seed=seed, exe=self.exe, front=front)
+    def start(self, seed: str = '', front: bool = False, turn: bool = False) -> App:
+        self.app = App.start(self.dir, seed=seed, exe=self.exe, front=front, turn=turn)
         return self.app
 
     def do(self, *lines: str, wait: dict | None = None, allow_bad: bool = False, **expect) -> dict:
@@ -1185,7 +1207,7 @@ def s_video_covered(t: Run) -> None:
     when another app's window covers it (the app starts behind whoever works on the machine)."""
     if sys.platform != 'darwin':
         return
-    app = t.start('window,songs,video')
+    app = t.start('window,songs,video', turn=True)
     t.do('output', wait={'outputs_open': 1})
     t.do('song/Amazing Grace', 'next', text=VERSE[0])
     time.sleep(1.0)
@@ -1251,6 +1273,99 @@ def s_bible_passage(t: Run) -> None:
     t.do('next', live_ix=1, caption='Psalms 23:2 (QAV)', text='He maketh me to lie down in green pastures.', second_text=None)
     t.expected_log = ["isn't a reference"]
     t.do('bible/not a book 9', item_title='Psalms 23', live_ix=1, bad=0)
+
+
+def s_look_themes(t: Run) -> None:
+    """An output's look draws songs in its theme and passages in its Bible theme, whose background stays when the
+    passage is cleared, also from under the logo."""
+    t.start('stream,songs,bible,logo')
+    t.do('output', wait={'outputs_open': 1}, output_themes=['Lower third'])
+    passage, song = ['Light'], ['Lower third']
+    t.do('bible/jn 3:16', 'next', live_ix=0, theme_name='Default', output_themes=passage)
+    t.do('key/escape', cleared=True, output_themes=passage)
+    t.do('next', cleared=False, output_themes=passage)
+    t.do('logo', logo=True, output_themes=song)
+    t.do('key/escape', logo=False, cleared=True, output_themes=passage)
+    t.do('next', 'clearall', cleared=True, output_themes=passage)
+    t.do('song/Amazing Grace', output_themes=passage)
+    t.do('next', live_ix=0, text=VERSE[0], output_themes=song)
+    t.do('key/escape', cleared=True, output_themes=song)
+
+
+def s_look_lines(t: Run) -> None:
+    """An output's look keeps it to two lines: a longer slide's lines are joined there, a line and its translation as
+    one, with no more keys to press; passages and slides short enough stay as they are, and so does the shared slide."""
+    app = t.start('stream,songs,bible')
+    folder = app.dir / 'seed' / 'lines'
+    folder.mkdir(parents=True, exist_ok=True)
+    four, two = ['One one', 'Two two', 'Three three', 'Four four'], ['Five', 'Six']
+    (folder / 'Four Lines.txt').write_text('Four Lines\n\n' + '\n\n'.join('\n'.join(v) for v in (four, two)) + '\n', encoding='utf-8')
+    second = [f'Salin {n}' for n in range(1, 5)]
+    verse = lambda lang, lines: f'<verse name="v1" lang="{lang}"><lines>{"<br/>".join(lines)}</lines></verse>'
+    (folder / 'Two Languages.xml').write_text(
+        '<?xml version="1.0" encoding="UTF-8"?><song xmlns="http://openlyrics.info/namespace/2009/song" version="0.9">'
+        '<properties><titles><title>Two Languages</title></titles></properties>'
+        f'<lyrics>{verse("en", four)}{verse("fil", second)}</lyrics></song>', encoding='utf-8')
+    t.do(f'import/{folder}', wait={'songs': len(SONGS) + 2})
+    t.do('output', wait={'outputs_open': 1})
+    t.do('song/Four Lines', slides=2)
+    t.do('next', live_ix=0, text='\n'.join(four), output_texts=['One one / Two two\nThree three / Four four'])
+    t.do('next', live_ix=1, output_texts=['Five\nSix'])
+    t.do('previous', live_ix=0, output_texts=['One one / Two two\nThree three / Four four'])
+    t.do('song/Two Languages', 'next', live_ix=0, second_text='\n'.join(second), output_texts=[
+        'One one / Two two\nSalin 1 / Salin 2\nThree three / Four four\nSalin 3 / Salin 4'])
+    t.do('bible/jn 3:16', 'next', live_ix=0, output_texts=[VERSES[2][3][16]])
+
+
+def s_small_text(t: Run) -> None:
+    """A slide with so much text that it is drawn small carries the warning, alone in its item; short ones and a Bible
+    passage don't."""
+    app = t.start('songs,bible')
+    folder = app.dir / 'seed' / 'small'
+    folder.mkdir(parents=True, exist_ok=True)
+    # One long line: Lines per slide would split several.
+    long = ' '.join([VERSE[1].replace('\n', ' ')] * 20)
+    (folder / 'Small Text.txt').write_text(f'Small Text\n\n{VERSE[0]}\n\n{long}\n', encoding='utf-8')
+    t.do(f'import/{folder}', wait={'songs': len(SONGS) + 1})
+    t.do('song/Small Text', slides=2, small_slides=1)
+    t.do('song/Amazing Grace', slides=3, small_slides=0)
+    t.do('bible/jn 3:16', slides=2, small_slides=0)
+
+
+def s_bible_zip(t: Run) -> None:
+    """A Bible zip as eBible.org makes them (USFX) imports with its name and licence line, and a verse joined with the
+    one before is found by its own number, also at the end of a chapter."""
+    app = t.start('bible')
+    text = ('<?xml version="1.0" encoding="utf-8"?><usfx><languageCode>xxx</languageCode><book id="JHN"><h>Juan</h><c id="3"/>'
+            '<s style="s1">A heading</s><p><v id="16"/>First words<f caller="+"><ft>a note</ft></f>.<ve/>'
+            '<v id="17-18"/>Joined words.<ve/><v id="19"/>Next words.<ve/><v id="20-21"/>Last words.<ve/></p></book></usfx>')
+    details = ('<?xml version="1.0"?><DBLMetadata><identification><name>Test Bible</name></identification><copyright><statement><p>'
+               'Copyright © 2026 Nobody</p></statement></copyright><x>http://creativecommons.org/licenses/by/4.0/</x></DBLMetadata>')
+    path = app.dir / 'seed' / 'test_usfx.zip'
+    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
+        z.writestr('test_usfx.xml', text)
+        z.writestr('testmetadata.xml', details)
+    t.do(f'import/{path}', wait={'bibles': 2}, bible='Test Bible', bible_copyright='Copyright © 2026 Nobody, CC BY 4.0')
+    t.do('bible/jn 3:18', item_title='Juan 3', slides=4, cue_ix=1)
+    t.do('next', live_ix=1, text='Joined words.', caption='Juan 3:17–18 (Test Bible)')
+    t.do('bible/jn 3:21', 'next', live_ix=3, text='Last words.', caption='Juan 3:20–21 (Test Bible)')
+
+
+def s_song_files(t: Run) -> None:
+    """A folder of other apps' song files imports every song it can read: a VideoPsalm songbook (bare keys, raw line
+    breaks) brings its sections, chords and order, and an OnSong file its own section labels."""
+    app = t.start('songs')
+    folder = app.dir / 'seed' / 'files'
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / 'Book.json').write_text(
+        '{Songs:[{ID:1,Author:"Ana Cruz",Sequence:"V1 C1 V2 C1",Verses:[{Text:"First [G]verse"},{ID:2,\nText:"The chorus,\nits second line"},'
+        '{ID:3,Text:"Second verse"}],\nText:"Songbook Song"},{Verses:[{Text:"Only verse"}],Text:"Other Song"}],Text:"Book"}', encoding='utf-8')
+    (folder / 'Chart.onsong').write_text('OnSong Song\nAna Cruz\nKey: G\n\nRefrein:\n[G]Sung words\n', encoding='utf-8')
+    t.do(f'import/{folder}', wait={'songs': 6})
+    t.do('song/OnSong Song', 'next', slides=1, live_ix=0, text='Sung words')
+    t.do('song/Songbook Song', 'next', slides=4, live_ix=0, text='First verse')
+    t.do('next', text='The chorus,\nits second line')
+    t.do('last', live_ix=3, text='The chorus,\nits second line')
 
 
 def s_bilingual_song(t: Run) -> None:
@@ -2135,7 +2250,7 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_deleted_song, s_song_themes, s_media_image,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_look_themes, s_look_lines, s_small_text, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_deleted_song, s_song_themes, s_media_image,
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_find_focus, s_search_boxes, s_clicker, s_draft_kept, s_quit_asks, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,

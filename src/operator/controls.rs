@@ -119,11 +119,14 @@ impl Operator {
     }
 
     /// Esc: ends the logo, quick text or test pattern, if one is up, and gives the theme whose
-    /// background stays on screen.
-    pub(super) fn leave_override(&mut self, cx: &App) -> Option<Arc<Theme>> {
+    /// background stays on screen, and whether that is a passage's (`Live.prose`).
+    pub(super) fn leave_override(&mut self, cx: &App) -> Option<(Arc<Theme>, bool)> {
         Some(match self.over.take()? {
-            Override::Logo(under) => under.theme,
-            _ => self.live.read(cx).theme.clone(),
+            Override::Logo(under) => (under.theme, under.prose),
+            _ => {
+                let live = self.live.read(cx);
+                (live.theme.clone(), live.prose)
+            }
         })
     }
 

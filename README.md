@@ -43,8 +43,8 @@ never connects to the internet. Built with Rust and [GPUI](https://gpui-kit.com)
 - **Sermon Listener**: hears the Bible references the preacher says and queues them for you.
   It can also show live captions.
 - **Live controls**: clear, black, logo, lock, quick text and messages to the audience.
-- **Imports** from ProPresenter, EasyWorship, OpenLP, FreeShow, SongSelect, OpenLyrics, ChordPro,
-  PowerPoint and Word.
+- **Imports** from ProPresenter, EasyWorship, OpenLP, FreeShow, VideoPsalm, FreeWorship, SongSelect,
+  OpenLyrics, ChordPro, OnSong, PowerPoint and Word.
 
 Worship Badi comes with no songs and no Bible text. You bring your own.
 
@@ -240,8 +240,13 @@ pick another. When no song matches, Enter does nothing.
 
 Open the *Bible* tab with ⌘2.
 
-**Import a translation.** Choose *Import Bible…* in the translation menu. It reads Zefania, OSIS,
-Beblia (Holy-Bible-XML-Format) and OpenSong XML Bibles.
+**Import a translation.** Choose *Import Bible…* in the translation menu. It reads the
+USFX zip files of [eBible.org](https://ebible.org/Scriptures/), and Zefania, OSIS, Beblia
+(Holy-Bible-XML-Format) and OpenSong XML Bibles.
+
+eBible.org has free Bibles in over a thousand languages. Open a translation there, read its
+licence, and download *USFX*. Import the zip as it is; if Safari unpacked it, drop the folder on the
+window. The translation menu shows the licence line the Bible came with.
 
 **Look up a passage.** Type a reference and press Enter, or click a book and chapter.
 
@@ -251,6 +256,8 @@ Beblia (Holy-Bible-XML-Format) and OpenSong XML Bibles.
 | `jn 3:16-18` | verses 16 to 18 |
 | `ps 23` | Psalm 23 |
 | `1 cor 13:4-` | verse 4 to the end of the chapter |
+
+Some translations join verses: there, asking for verse 18 shows the joined verse 17–18.
 
 The whole chapter loads as slides, with the verse you asked for cued. A verse range shares
 slides where it fits.
@@ -448,7 +455,7 @@ Drop files from Finder onto the window to import them.
 | You drop | What happens |
 | --- | --- |
 | Song files, song folders, other apps' song libraries | The same import as *Settings → Library*. Songs already here are skipped; unreadable files are listed. |
-| A Bible XML file | Imported like *Import…* in the translation menu. |
+| A Bible file or an eBible.org zip | Imported like *Import…* in the translation menu. |
 | A `.wbservice` file | Imported like *Import service…*. |
 | Pictures, videos, audio, PDFs | Added to the media bin. |
 | Anything else | Left alone, with a notice naming it. |
@@ -490,6 +497,9 @@ for lyrics, and whether each song starts a page. Your choices are remembered.
 **Slides.** The toggle in the slide header switches between a text list and thumbnails, each
 slide drawn as it will look on the output. Click a slide to show it.
 
+Text is as large as the theme allows and fits. A line too long for the screen breaks into rows of
+similar length. A ⚠ on a slide means its text is small on the screen: split it with a blank line.
+
 **Themes.** The theme menu in the slide header changes the look of what is loaded, the live
 slide included. What it sets depends on what is loaded:
 
@@ -499,7 +509,8 @@ slide included. What it sets depends on what is loaded:
 | A Bible passage | the theme every passage uses |
 | A song whose service item has its own theme | that item's theme |
 
-*Edit themes…* opens the theme editor.
+*Edit themes…* opens the theme editor. *New* there starts a theme from the default look, or from
+*Easy to read*: large bold white text on dark blue, from the left, with no italics or shadow.
 
 ### Output
 
@@ -638,7 +649,12 @@ A look decides how an output draws what is live:
 | *Lower third on green* | The words in the *Lower third* theme on green, with captions. |
 | *Text only* | The words on black. |
 
-*New look* copies any look for you to change, rename or delete.
+*New look* copies any look for you to change, rename or delete. It also sets:
+
+- *Bible passages*: another theme for passages on that output
+- *Lines*: at most 1, 2 or 3 lines of a song on that output, for a stream. A longer slide's lines are
+  joined, "line one / line two", and shrink to fit. You press no extra keys, and passages stay as
+  they are.
 
 Black, Clear, Clear all, the logo, quick text, the test pattern and the lock act on every
 output. On a chroma-key or transparent look, Black takes the words away and leaves the key
@@ -837,7 +853,8 @@ The same reference heard again within two minutes stays one row. *Clear queue* e
 ### Captions
 
 Captions show what the preacher says, as they say it. The last lines appear on the output and
-in the *LIVE* preview, with older words scrolling off the top.
+in the *LIVE* preview, with older words scrolling off the top. Chinese and Japanese, which have no
+spaces, break into lines between characters.
 
 **Turn them on** with ⌘⇧C, the *Captions* switch in the *Listen* tab, ⌘K, or
 `worshipbadi://captions` (the key works while typing too). They are off at every launch.
@@ -886,7 +903,8 @@ you pick. *Import songs…* in an empty song list does the same.
 | CCLI SongSelect lyrics `.txt` | Song number, writers and copyright come from the footer. |
 | CCLI SongSelect `.usr` | The same, plus key and themes (as tags). |
 | OpenLyrics `.xml` | With its verse order and chords. Verses in a second language become the song's translation. |
-| ChordPro (`.cho`, `.chordpro`, `.chopro`, `.pro`) | Chords are kept, tabs are dropped. |
+| ChordPro (`.cho`, `.chordpro`, `.chopro`, `.pro`) | Chords are kept, tabs are dropped. `{transpose}` moves the chords and the key; `{capo}` goes in the notes. |
+| OnSong `.onsong` | With its key, tempo, CCLI number and section labels. The capo goes in the notes. |
 
 OpenSong song files are read too.
 
@@ -896,9 +914,11 @@ and, where the app keeps one, the section order:
 | App | What to pick |
 | --- | --- |
 | OpenLP | The library, `songs.sqlite`. Chords are kept. |
-| EasyWorship 6 or 7 | `Songs.db`. `SongWords.db` must be in the same folder. |
+| EasyWorship 6 or 7 | `Songs.db`. `SongWords.db` must be in the same folder. Section labels are kept in any language. |
 | ProPresenter 6 and 7 | `.pro6` and `.pro` presentations. |
 | FreeShow | `.show` files. |
+| VideoPsalm | Songbooks, `.json` or `.vpc`: every song in them, with its songbook and number. |
+| FreeWorship | The song files in `%AppData%\FreeWorship\Data\Songs`, and its King James and American Standard Bibles. Its services and paid Bibles can't be imported. |
 | PowerPoint `.pptx` | One song per file, a slide per slide. The file name is the title. |
 | Word `.docx` | One song per file, read like a text file. |
 
@@ -906,7 +926,7 @@ Pictures and formatting in PowerPoint and Word files are left behind. To show a 
 slides as they look, save it as PDF and add the PDF to [Media](#media).
 
 A song whose title and lyrics are already in the library is skipped. Files that can't be read
-are listed afterwards.
+are listed afterwards, each with the reason.
 
 #### Find duplicates
 

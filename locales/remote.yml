@@ -342,13 +342,6 @@ _version: 2
   pt-BR: "Este item"
   ko: "이 항목"
   id: "Item ini"
-"Bible passages":
-  en: "Bible passages"
-  fil: "Mga sipi sa Bibliya"
-  es: "Pasajes de la Biblia"
-  pt-BR: "Passagens da Bíblia"
-  ko: "성경 본문"
-  id: "Bacaan Alkitab"
 # The operator's notifications of a phone's theme choice.
 "A phone set the theme for \"%{item}\" to \"%{theme}\"":
   en: "A phone set the theme for \"%{item}\" to \"%{theme}\""

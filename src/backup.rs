@@ -35,6 +35,9 @@ const OWN_FOLDER: &str = "backups";
 const UPDATE_PREFIX: &str = "Worship Badi before update ";
 const KEEP_UPDATES: usize = 3;
 
+/// The folder in the temporary folder that holds a `Snapshot`'s database: this, the process id, a count.
+const SNAPSHOT_PREFIX: &str = "worship-badi-backup-";
+
 /// "Worship Badi backup 2026-12-12.zip", dated today.
 pub fn default_name() -> String {
     format!("Worship Badi backup {}.zip", today())
@@ -85,8 +88,11 @@ fn auto_due(names: &[String], since: &str, now: &str) -> bool {
 }
 
 /// The zips named with `prefix` and a stamp among `names` beyond the newest `keep` (at least one), oldest first.
-fn old_zips<'a>(names: &'a [String], prefix: &str, keep: usize) -> Vec<&'a str> {
-    let mut zips: Vec<&str> = names.iter().map(String::as_str).filter(|n| stamp(prefix, n).is_some()).collect();
+/// Those stamped later than `now`, when the clock was ahead, are left out: counted as the newest they would push out
+/// the real ones.
+fn old_zips<'a>(names: &'a [String], prefix: &str, keep: usize, now: &str) -> Vec<&'a str> {
+    let mut zips: Vec<&str> =
+        names.iter().map(String::as_str).filter(|n| stamp(prefix, n).is_some_and(|s| s <= now)).collect();
     zips.sort_unstable();
     zips.truncate(zips.len().saturating_sub(keep.max(1)));
     zips
@@ -99,7 +105,7 @@ fn prune_zips(dir: &Path, prefix: &str, keep: usize, written: &Path) {
         Ok(names) => names,
         Err(e) => return log::warn!("backup: {e:#}, so no old backup was deleted"),
     };
-    for path in old_zips(&names, prefix, keep).into_iter().map(|name| dir.join(name)).filter(|path| path != written) {
+    for path in old_zips(&names, prefix, keep, &local_time(AUTO_STAMP)).into_iter().map(|name| dir.join(name)).filter(|path| path != written) {
         if let Err(e) = std::fs::remove_file(&path) {
             log::warn!("backup: can't delete the old backup {}: {e}", path.display());
         }
@@ -107,8 +113,16 @@ fn prune_zips(dir: &Path, prefix: &str, keep: usize, written: &Path) {
 }
 
 /// Deletes the half-written automatic backups and copies before an update (`partial_name`) that a killed run left
-/// in `dir`, once older than `MIRROR_GRACE`: a newer one may still be being written, by another computer too.
+/// in `dir`, and its `Snapshot`s in the temporary folder, once older than `MIRROR_GRACE`: a newer one may still be
+/// being written, by another computer too.
 fn clear_partials(dir: &Path) {
+    let temp = std::env::temp_dir();
+    for name in file_names(&temp).unwrap_or_default().into_iter().filter(|n| n.starts_with(SNAPSHOT_PREFIX)) {
+        let path = temp.join(name);
+        if past_grace(std::fs::metadata(&path)) {
+            _ = std::fs::remove_dir_all(path);
+        }
+    }
     for name in file_names(dir).unwrap_or_default() {
         let Some(zip) = name.strip_suffix(".partial") else { continue };
         // Before the process id was in the name, ".zip.partial".
@@ -148,6 +162,12 @@ pub fn own_folder(library: &Path) -> PathBuf {
     library.with_file_name(OWN_FOLDER)
 }
 
+/// `own_folder` when it holds a backup, for the window that says the library can't be opened.
+pub fn own_backups(library: &Path) -> Option<PathBuf> {
+    let dir = own_folder(library);
+    file_names(&dir).is_ok_and(|names| names.iter().any(|n| n.ends_with(".zip"))).then_some(dir)
+}
+
 /// Makes `own_folder`. Only this one is ever made: a folder the user chose may be on an unplugged drive.
 pub fn make_own_folder(library: &Path) -> Result<PathBuf> {
     let dir = own_folder(library);
@@ -164,9 +184,11 @@ fn version_of(library: &Path) -> Result<i32> {
 }
 
 /// Opens the library at startup, after `before_update`. A copy that fails is only logged: the update itself is one
-/// transaction a step, and a service must not wait for a backup.
-pub fn open_library(library: &Path) -> Result<Db> {
-    let copy = before_update(library).unwrap_or_else(|e| {
+/// transaction, and a service must not wait for a backup. A library just `restored` from a backup is not copied
+/// again: a few restores of old backups would push out the copy made before the real update (`KEEP_UPDATES`).
+pub fn open_library(library: &Path, restored: bool) -> Result<Db> {
+    let copy = if restored { Ok(None) } else { before_update(library) };
+    let copy = copy.unwrap_or_else(|e| {
         log::error!("can't copy the library before updating it, so it is updated without: {e:#}");
         None
     });
@@ -699,7 +721,7 @@ impl Snapshot {
         use std::sync::atomic::{AtomicUsize, Ordering};
         static N: AtomicUsize = AtomicUsize::new(0);
         let n = N.fetch_add(1, Ordering::Relaxed);
-        let tmp = std::env::temp_dir().join(format!("worship-badi-backup-{}-{n}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("{SNAPSHOT_PREFIX}{}-{n}", std::process::id()));
         _ = std::fs::remove_dir_all(&tmp);
         let snapshot = Snapshot { tmp, media };
         std::fs::create_dir_all(&snapshot.tmp).context("can't create a temporary folder")?;
@@ -1268,11 +1290,14 @@ mod tests {
         assert!(auto_due(&all, "2026-12-09 1000", "2026-12-10 0700"), "both from when the clock was ahead");
 
         all.extend(names(&["Worship Badi backup 2026-12-12 0930.zip", "Worship Badi backup 2025-01-31 2359.zip"]));
-        assert_eq!(old_zips(&all, AUTO_PREFIX, 2), ["Worship Badi backup 2025-01-31 2359.zip", "Worship Badi backup 2026-12-10 0800.zip"]);
-        assert_eq!(old_zips(&all, AUTO_PREFIX, 10), Vec::<&str>::new());
+        let old_zips = |keep| old_zips(&all, AUTO_PREFIX, keep, "2026-12-12 0930");
+        assert_eq!(old_zips(2), ["Worship Badi backup 2025-01-31 2359.zip", "Worship Badi backup 2026-12-10 0800.zip"]);
+        assert_eq!(old_zips(10), Vec::<&str>::new());
         // Never the newest one, even with keep 0.
-        assert_eq!(old_zips(&all, AUTO_PREFIX, 0).len(), 3);
-        assert!(!old_zips(&all, AUTO_PREFIX, 0).contains(&"Worship Badi backup 2026-12-12 0930.zip"));
+        assert_eq!(old_zips(0).len(), 3);
+        assert!(!old_zips(0).contains(&"Worship Badi backup 2026-12-12 0930.zip"));
+        // Those from when the clock was ahead neither go nor count.
+        assert_eq!(super::old_zips(&all, AUTO_PREFIX, 1, "2026-12-11 1200"), ["Worship Badi backup 2025-01-31 2359.zip", "Worship Badi backup 2026-12-10 0800.zip"]);
     }
 
     #[test]
@@ -1865,8 +1890,9 @@ mod tests {
             old.add_songs_v1(&[Song { title: "Oceans".into(), lyrics: "You call me".into(), ..Song::default() }])?;
             // As after a crash: what was written last is only in the -wal file.
             assert!(fs::metadata(base.join("live/library.db-wal"))?.len() > 0);
-            let db = open_library(&library)?;
+            let db = open_library(&library, false)?;
             assert_eq!(db.schema_version()?, SCHEMA_VERSION);
+            assert_eq!(own_backups(&library), Some(own_folder(&library)));
             let names = own(&library);
             assert!(names.len() == 1 && stamp(UPDATE_PREFIX, &names[0]).is_some(), "{names:?}");
             // The copy is the library as it was, and this version restores it.
@@ -1884,13 +1910,20 @@ mod tests {
     fn a_new_or_newer_library_is_not_copied() -> Result<()> {
         let base = temp("no-update");
         let library = base.join("live/library.db");
-        drop(open_library(&library)?);
+        drop(open_library(&library, false)?);
         assert!(!own_folder(&library).exists(), "a new library");
-        drop(open_library(&library)?);
+        drop(open_library(&library, false)?);
         assert!(!own_folder(&library).exists(), "a library of this version");
         Connection::open(&library)?.pragma_update(None, "user_version", SCHEMA_VERSION + 1)?;
-        assert!(open_library(&library).err().expect("refused").downcast_ref::<crate::db::NewerLibrary>().is_some());
+        assert!(open_library(&library, false).err().expect("refused").downcast_ref::<crate::db::NewerLibrary>().is_some());
         assert!(!own_folder(&library).exists(), "a newer library");
+        // An old one that a restore just put in: the backup it came from is the copy.
+        let library = base.join("restored/library.db");
+        drop(Db::open_at_version(&library, 1)?);
+        assert_eq!(open_library(&library, true)?.schema_version()?, SCHEMA_VERSION);
+        assert!(!own_folder(&library).exists(), "a restored library");
+        fs::create_dir(own_folder(&library))?;
+        assert_eq!(own_backups(&library), None, "an empty folder");
         Ok(())
     }
 
@@ -1902,8 +1935,8 @@ mod tests {
         let folder = own_folder(&library);
         fs::create_dir_all(&folder)?;
         let at = |stamp: &str| format!("{UPDATE_PREFIX}{stamp}.zip");
-        // The clock was ahead once: the copy made now sorts first, and stays all the same.
-        let later = [at("2098-01-01 0900"), at("2098-01-02 0900"), at("2098-01-03 0900")];
+        // The clock was ahead once: those copies don't count, so a real one stays beside the copy made now.
+        let later = [at("2098-01-01 0900"), at("2098-01-02 0900"), at("2098-01-03 0900"), at("2020-01-03 0900"), at("2020-01-02 0900")];
         let others = ["Worship Badi before update 2020-01-01 0900 copy.zip", "Worship Badi before update.zip", "notes.txt",
             "Worship Badi backup 2020-01-01 0900.zip", "Worship Badi before update 2020-01-05 0900.zip.12.partial"].map(String::from);
         let killed = [at("2020-01-02 0900") + ".4242.partial", at("2020-01-02 0900") + ".partial",
@@ -1931,7 +1964,7 @@ mod tests {
         // Nowhere to write: a file where the folder goes.
         fs::write(own_folder(&library), "mine")?;
         assert!(before_update(&library).is_err());
-        assert_eq!(open_library(&library)?.schema_version()?, SCHEMA_VERSION);
+        assert_eq!(open_library(&library, false)?.schema_version()?, SCHEMA_VERSION);
         assert_eq!(fs::read_to_string(own_folder(&library))?, "mine");
         // The zip can't be written: nothing half-written stays.
         let library = base.join("second/library.db");
@@ -1942,7 +1975,7 @@ mod tests {
         }
         assert!(before_update(&library).is_err());
         assert!(own(&library).iter().all(|n| !n.ends_with(".partial")), "{:?}", own(&library));
-        assert_eq!(open_library(&library)?.schema_version()?, SCHEMA_VERSION);
+        assert_eq!(open_library(&library, false)?.schema_version()?, SCHEMA_VERSION);
         Ok(())
     }
 

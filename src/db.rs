@@ -409,6 +409,7 @@ const MIGRATE_V3: &str = "
 ALTER TABLE songs ADD COLUMN changed INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE songs ADD COLUMN track_id INTEGER;
 ALTER TABLE bibles ADD COLUMN copyright TEXT NOT NULL DEFAULT '';
+ALTER TABLE verses ADD COLUMN last INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE media ADD COLUMN volume REAL NOT NULL DEFAULT 1;
 ALTER TABLE media ADD COLUMN start_ms INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE media ADD COLUMN end_ms INTEGER NOT NULL DEFAULT 0;
@@ -661,15 +662,16 @@ fn create_v1(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// Runs migration `sql`, which ends by setting `user_version` to `to`, in one transaction: all or nothing. Skipped
-/// when another connection to the file got there first (both read the old version before either wrote).
-fn migrate(conn: &Connection, to: i32, sql: &str) -> Result<()> {
+/// Runs those of `migrations` the library still needs, all in one transaction: a full disk or a kill leaves it at the
+/// version it had, never between two, which no release knows and `backup::before_update` would copy as the old one.
+/// The version is read inside: another connection to the file may have got there first.
+fn migrate(conn: &Connection, migrations: &[(i32, &str)]) -> Result<()> {
     let tx = write_tx(conn)?;
     let version: i32 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
-    if version < to {
+    for (_, sql) in migrations.iter().filter(|m| version < m.0) {
         tx.execute_batch(sql)?;
-        tx.commit()?;
     }
+    tx.commit()?;
     Ok(())
 }
 
@@ -714,9 +716,7 @@ impl Db {
         conn.pragma_update(None, "foreign_keys", true)?;
         tune(&conn)?;
         create_v1(&conn)?;
-        for (to, sql) in MIGRATIONS.into_iter().filter(|&(to, _)| to <= version) {
-            migrate(&conn, to, sql)?;
-        }
+        migrate(&conn, &MIGRATIONS[..version as usize - 1])?;
         let media = path.parent().unwrap_or(Path::new("")).join("media");
         Ok(Db { conn, media, song_writes: Default::default() })
     }
@@ -776,10 +776,8 @@ impl Db {
             create_v1(&conn)?;
         }
         // A new library runs them too, on top of `SCHEMA_V1`; `SCHEMA_VERSION` is the last one's number.
-        for (to, sql) in MIGRATIONS {
-            if version < to {
-                migrate(&conn, to, sql)?;
-            }
+        if version < SCHEMA_VERSION {
+            migrate(&conn, &MIGRATIONS)?;
         }
         Ok(Db { conn, media, song_writes: Default::default() })
     }
@@ -1214,7 +1212,7 @@ impl Db {
             unindex_bible(&tx, old)?;
             tx.execute("DELETE FROM bibles WHERE id = ?1", [old])?;
         }
-        tx.execute("INSERT INTO bibles (name) VALUES (?1)", [&bible.name])?;
+        tx.execute("INSERT INTO bibles (name, copyright) VALUES (?1, ?2)", [&bible.name, &bible.copyright])?;
         let id = tx.last_insert_rowid();
         {
             let mut stmt = tx.prepare("INSERT INTO books (bible_id, number, name) VALUES (?1, ?2, ?3)")?;
@@ -1222,10 +1220,12 @@ impl Db {
                 stmt.execute(params![id, b.number, b.name])?;
             }
             let mut stmt = tx.prepare(
-                "INSERT INTO verses (bible_id, book, chapter, verse, text) VALUES (?1, ?2, ?3, ?4, ?5)",
+                // A verse in two parts ("6a", "6b") is one verse: the parts join.
+                "INSERT INTO verses (bible_id, book, chapter, verse, text, last) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT DO UPDATE SET text = text || ' ' || excluded.text, last = max(last, excluded.last)",
             )?;
             for v in &bible.verses {
-                stmt.execute(params![id, v.book, v.chapter, v.verse, v.text])?;
+                stmt.execute(params![id, v.book, v.chapter, v.verse, v.text, v.last])?;
             }
         }
         // In rowid order, which FTS5 writes fastest (the primary key's order: no sort).
@@ -1245,6 +1245,11 @@ impl Db {
         let mut stmt = self.conn.prepare("SELECT id, name FROM bibles ORDER BY name COLLATE NOCASE")?;
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The copyright and licence line the Bible's file came with; empty when it had none.
+    pub fn bible_copyright(&self, id: i64) -> Result<String> {
+        Ok(self.conn.query_row("SELECT copyright FROM bibles WHERE id = ?1", [id], |r| r.get(0))?)
     }
 
     pub fn delete_bible(&self, id: i64) -> Result<()> {
@@ -1280,10 +1285,10 @@ impl Db {
 
     pub fn verses(&self, bible: i64, book: u32, chapter: u32) -> Result<Vec<Verse>> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT verse, text FROM verses WHERE bible_id = ?1 AND book = ?2 AND chapter = ?3 ORDER BY verse",
+            "SELECT verse, max(verse, last), text FROM verses WHERE bible_id = ?1 AND book = ?2 AND chapter = ?3 ORDER BY verse",
         )?;
         let rows = stmt.query_map(params![bible, book, chapter], |r| {
-            Ok(Verse { book, chapter, verse: r.get(0)?, text: r.get(1)? })
+            Ok(Verse { book, chapter, verse: r.get(0)?, last: r.get(1)?, text: r.get(2)? })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -1299,13 +1304,14 @@ impl Db {
         // sorting every match: the verses with the phrase, then the others. The text is read from `verses` by its
         // reference, decoded from the rowid (`VERSE_ROWID`).
         let mut stmt = self.conn.prepare_cached(
-            "SELECT f.rowid, v.book, v.chapter, v.verse, v.text FROM verses_fts f JOIN verses v
+            "SELECT f.rowid, v.book, v.chapter, v.verse, max(v.verse, v.last), v.text FROM verses_fts f JOIN verses v
                ON v.bible_id = ?2 AND v.book = ((f.rowid >> 20) & 1023) AND v.chapter = ((f.rowid >> 10) & 1023)
                AND v.verse = (f.rowid & 1023)
              WHERE verses_fts MATCH ?1 AND f.rowid BETWEEN ?4 AND ?5 ORDER BY f.rowid LIMIT ?3",
         )?;
         let verse = |r: &rusqlite::Row| {
-            Ok((r.get::<_, i64>(0)?, Verse { book: r.get(1)?, chapter: r.get(2)?, verse: r.get(3)?, text: r.get(4)? }))
+            let (verse, last) = (r.get(3)?, r.get(4)?);
+            Ok((r.get::<_, i64>(0)?, Verse { book: r.get(1)?, chapter: r.get(2)?, verse, last, text: r.get(5)? }))
         };
         // A verse with the phrase has every word too: the phrase's tokens are the words' tokens in a row.
         let first: Vec<(i64, Verse)> =
@@ -1888,11 +1894,11 @@ mod tests {
         for book in [2, 1] {
             for chapter in 1..=chapters {
                 for verse in (1..=verses).rev() {
-                    vs.push(Verse { book, chapter, verse, text: format!("{word} {book}:{chapter}:{verse}") });
+                    vs.push(Verse { book, chapter, verse, last: verse, text: format!("{word} {book}:{chapter}:{verse}") });
                 }
             }
         }
-        ParsedBible { name: name.into(), books, verses: vs }
+        ParsedBible { name: name.into(), copyright: String::new(), books, verses: vs }
     }
 
     #[test]
@@ -1924,7 +1930,7 @@ mod tests {
         assert_eq!(db.chapter_counts(kjv)?, [(1, 3), (2, 3)].into());
         let vs = db.verses(kjv, 2, 3)?;
         assert_eq!(vs.iter().map(|v| v.verse).collect::<Vec<_>>(), [1, 2, 3, 4]);
-        assert_eq!(vs[0], Verse { book: 2, chapter: 3, verse: 1, text: "new 2:3:1".into() });
+        assert_eq!(vs[0], Verse { book: 2, chapter: 3, verse: 1, last: 1, text: "new 2:3:1".into() });
 
         db.delete_bible(kjv)?;
         assert_eq!(indexed()?, 2 * 2 * 3);
@@ -1943,8 +1949,8 @@ mod tests {
         let db = Db::open_in_memory()?;
         let mut odd = bible("Odd", 1, 2, "word");
         // Packed, it would be chapter 2's verse 1.
-        odd.verses.push(Verse { book: 1, chapter: 1, verse: (1 << 10) + 1, text: "word huge verse".into() });
-        odd.verses.push(Verse { book: 1, chapter: 5000, verse: 1, text: "word huge chapter".into() });
+        odd.verses.push(Verse { book: 1, chapter: 1, verse: (1 << 10) + 1, last: (1 << 10) + 1, text: "word huge verse".into() });
+        odd.verses.push(Verse { book: 1, chapter: 5000, verse: 1, last: 1, text: "word huge chapter".into() });
         let other = db.import_bible(&bible("Other", 1, 2, "word"))?;
         let id = db.import_bible(&odd)?;
         assert_eq!(db.verses(id, 1, 1)?.last().map(|v| v.verse), Some((1 << 10) + 1));
@@ -2896,9 +2902,9 @@ mod tests {
     fn verse_search() -> Result<()> {
         let db = Db::open_in_memory()?;
         let mut b = bible("KJV", 2, 3, "x");
-        b.verses.push(Verse { book: 1, chapter: 2, verse: 4, text: "For God so LOVED the world".into() });
-        b.verses.push(Verse { book: 1, chapter: 1, verse: 4, text: "the world was loved by God".into() });
-        b.verses.push(Verse { book: 1, chapter: 1, verse: 5, text: "100% of the_world".into() });
+        b.verses.push(Verse { book: 1, chapter: 2, verse: 4, last: 4, text: "For God so LOVED the world".into() });
+        b.verses.push(Verse { book: 1, chapter: 1, verse: 4, last: 4, text: "the world was loved by God".into() });
+        b.verses.push(Verse { book: 1, chapter: 1, verse: 5, last: 5, text: "100% of the_world".into() });
         let id = db.import_bible(&b)?;
         let refs = |q: &str, limit| -> Result<Vec<(u32, u32, u32)>> {
             Ok(db.search_verses(id, q, limit)?.iter().map(|v| (v.book, v.chapter, v.verse)).collect())
@@ -3078,8 +3084,8 @@ mod tests {
         Ok(())
     }
 
-    /// Each migration that fails part way leaves the library as it was at the version before it, and it runs again
-    /// at the next open.
+    /// An update that fails part way, in any of its migrations, leaves the library as it was, whatever version that
+    /// is, and runs again at the next open.
     #[test]
     fn a_failed_migration_leaves_the_library_as_it_was() -> Result<()> {
         let dir = crate::package::TempDir::new("db-test-failed-migration")?;
@@ -3088,13 +3094,16 @@ mod tests {
             let sql = stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
             Ok((db.schema_version()?, sql))
         };
-        for (to, sql) in MIGRATIONS {
-            let path = dir.join(format!("v{}.db", to - 1));
-            let db = Db::open_at_version(&path, to - 1)?;
+        for (from, fails) in (1..SCHEMA_VERSION).flat_map(|from| (from..SCHEMA_VERSION).map(move |fails| (from, fails))) {
+            let path = dir.join(format!("v{from}-{fails}.db"));
+            let db = Db::open_at_version(&path, from)?;
             db.add_songs_v1(&[song("Amazing Grace", "how sweet the sound")])?;
             let before = schema(&db)?;
-            assert!(migrate(&db.conn, to, &format!("{sql}\nSELECT no_such_function();")).is_err());
-            assert_eq!(schema(&db)?, before, "migration {to}");
+            let mut migrations = MIGRATIONS;
+            let broken = format!("{}\nSELECT no_such_function();", migrations[fails as usize - 1].1);
+            migrations[fails as usize - 1].1 = &broken;
+            assert!(migrate(&db.conn, &migrations).is_err());
+            assert_eq!(schema(&db)?, before, "from {from}, migration to {} fails", fails + 1);
             drop(db);
             let db = Db::open(&path)?;
             assert_eq!(titles(db.search_songs("grace")?), ["Amazing Grace"]);

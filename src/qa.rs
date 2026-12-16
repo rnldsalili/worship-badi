@@ -67,10 +67,12 @@
 //! | `key_window` | Where `key/`, `type/` and `action/` go: `operator`, `settings`, `output` or `stage` |
 //! | `tab` | `songs`, `bible`, `service`, `listen` or `media` |
 //! | `item_title`, `item`, `slides` | The item in the slide list: its title, its number in the service as `item/<n>` counts (null when it came from Songs, Bible or Media), how many slides it has |
+//! | `small_slides` | How many of those have the small-text warning, in the list or the grid |
 //! | `cue_ix`, `live_ix` | The slide `next` shows first, and the slide on the output, counted from 0; null for none |
 //! | `live_row_shown` | Whether the live slide's row is in view in the slide list as drawn last; null with nothing live or before the list drew (the grid view, another window in front) |
 //! | `live_item`, `live_item_title` | The service item whose slide went to the output last: its number and row label, or null |
 //! | `service_items`, `songs`, `bibles` | Numbered items in the open service; songs listed in the Songs tab (under its search); Bibles in the library (an import adds one when it has finished) |
+//! | `bible`, `bible_copyright` | The Bible tab's translation and the licence line its menu shows; empty for none |
 //! | `service_top` | The service list's row at the top of its view (headers count), as drawn last |
 //! | `text`, `second_text`, `caption`, `footer` | The live slide: its lines, its second-language lines (null when it has none), the reference under it, the copyright line |
 //! | `black`, `cleared`, `logo`, `quick_text`, `test_pattern`, `locked` | Black, text cleared (Esc), the logo screen, a quick text, the test pattern, the output lock |
@@ -79,6 +81,8 @@
 //! | `outputs`, `outputs_open`, `stage_open`, `settings_open` | Outputs in Settings → Outputs; output windows open now; whether the stage display and Settings windows are open |
 //! | `remote_url`, `remote_screens`, `remote_phones` | The local-network server as this computer reaches it (`http://127.0.0.1:<port>`; a driven app takes any free port and listens on this computer only), or null while it is off or couldn't start; stage event streams open on it (screens) and signed-in phones' streams |
 //! | `sermon_timer`, `service_timer`, `stage_message` | The stage display's timers, each `running`, `paused` or null (never started, or reset), and its message or null |
+//! | `output_themes` | The theme each open output window draws in, by name, in the order of Settings → Outputs |
+//! | `output_texts` | The slide text each of those draws, its look applied (lines joined to the look's most; empty when it hides text), second-language lines included; where a long line wraps is not in it |
 //! | `output_renders` | Experimental: times an output window drew, all outputs together |
 //! | `transition_frames`, `transition_ms`, `transition_max_gap_ms`, `transition_gaps_ms` | Experimental: the latest run of output draws with a fade or move under way (one more draw ends it): draws, first to last, the longest wait between two, and every wait. With several outputs their draws are mixed; GPUI draws an inactive app's windows less often |
 //! | `renders` | Experimental: times each view rendered since launch, by name: `operator` (the window's root), its panes `toolbar`, `library`, `center` and `preview`, `stage` (the stage display), and `remote_feed` (the local-network feed's refresh, run or not) |
@@ -410,7 +414,7 @@ impl Channel {
             (state.key_operator_ms, state.key_render_ms, state.key_present_ms) =
                 (press.operator.map(ms), press.render.map(ms), press.present.map(ms));
         });
-        if self.operator.update(cx, |operator, cx| operator.qa_state(&mut state, cx)).is_err() {
+        if !self.operate(cx, |operator, window, cx| operator.qa_state(&mut state, window, cx)) {
             return false;
         }
         let json = serde_json::to_string_pretty(&state).unwrap_or_default();
@@ -439,6 +443,7 @@ pub struct State {
     pub item_title: String,
     pub item: Option<usize>,
     pub slides: usize,
+    pub small_slides: usize,
     pub cue_ix: Option<usize>,
     pub live_ix: Option<usize>,
     pub live_row_shown: Option<bool>,
@@ -448,6 +453,8 @@ pub struct State {
     pub service_top: usize,
     pub songs: usize,
     pub bibles: usize,
+    pub bible: String,
+    pub bible_copyright: String,
     pub text: String,
     pub second_text: Option<String>,
     pub caption: String,
@@ -469,6 +476,8 @@ pub struct State {
     pub outputs_open: usize,
     pub stage_open: bool,
     pub settings_open: bool,
+    pub output_themes: Vec<String>,
+    pub output_texts: Vec<String>,
     pub remote_url: Option<String>,
     pub remote_screens: usize,
     pub remote_phones: usize,
@@ -737,11 +746,11 @@ mod tests {
         let mut keys: Vec<&str> = state.as_object().unwrap().keys().map(String::as_str).collect();
         keys.sort_unstable();
         let mut expected = [
-            "seq", "bad", "last_bad", "pid", "startup_ms", "key_window", "tab", "item_title", "item", "slides", "cue_ix",
-            "live_ix", "live_row_shown", "live_item", "live_item_title", "service_items", "service_top", "songs", "bibles", "text", "second_text", "caption",
+            "seq", "bad", "last_bad", "pid", "startup_ms", "key_window", "tab", "item_title", "item", "slides", "small_slides", "cue_ix",
+            "live_ix", "live_row_shown", "live_item", "live_item_title", "service_items", "service_top", "songs", "bibles", "bible", "bible_copyright", "text", "second_text", "caption",
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "theme_id", "theme_name", "media", "message",
-            "overlay", "hide_background", "captions", "outputs", "outputs_open", "stage_open", "settings_open",
+            "overlay", "hide_background", "captions", "outputs", "outputs_open", "stage_open", "settings_open", "output_themes", "output_texts",
             "remote_url", "remote_screens", "remote_phones", "sermon_timer", "service_timer", "stage_message", "output_renders", "transition_frames", "transition_ms",
             "transition_max_gap_ms", "transition_gaps_ms", "first_frame_ms", "renders", "key_operator_ms", "key_render_ms",
             "key_present_ms",

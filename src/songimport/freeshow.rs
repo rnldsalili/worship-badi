@@ -1,7 +1,7 @@
 //! FreeShow `.show` files: JSON, `["<id>", {show}]`.
 use super::{slide_lines, token};
 use crate::db::Song;
-use crate::songfile::tidy;
+use crate::songfile::{Refused, tidy};
 use anyhow::{Result, bail};
 use serde_json::Value;
 
@@ -47,7 +47,7 @@ pub fn song(show: &Value) -> Result<Song> {
         }
     }
     if groups.is_empty() {
-        bail!("no slides in the show");
+        bail!(Refused(tk!("no lyrics found")));
     }
     let names: Vec<String> = groups
         .iter()

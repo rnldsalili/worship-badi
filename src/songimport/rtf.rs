@@ -14,7 +14,8 @@ const SKIPPED: [&str; 17] = [
 
 /// The text of an RTF document. `\par`, `\line` and a backslash before a line break end lines,
 /// `\tab` is a space, `\uN` (minus its fallback characters) and `\'hh` become characters, and the
-/// groups in `SKIPPED` or marked `\*` are dropped.
+/// groups in `SKIPPED` or marked `\*` are dropped. A paragraph EasyWorship marks as a section label
+/// (`\sdparawysiwghidden`: on the operator's screen only) becomes `[label]`.
 pub fn text(rtf: &str) -> String {
     #[derive(Clone, Copy)]
     struct Group {
@@ -24,7 +25,7 @@ pub fn text(rtf: &str) -> String {
     }
     let s: Vec<char> = rtf.chars().collect();
     let (mut stack, mut group) = (Vec::new(), Group { skip: false, uc: 1 });
-    let (mut out, mut fallback, mut i) = (String::new(), 0, 0);
+    let (mut out, mut fallback, mut i, mut label) = (String::new(), 0, 0, false);
     while let Some(&c) = s.get(i) {
         i += 1;
         let ch = match c {
@@ -79,6 +80,10 @@ pub fn text(rtf: &str) -> String {
                             // shortcut: a surrogate pair (an emoji) comes out as two U+FFFD; join the pair if songs need them.
                             char::from_u32(unit).unwrap_or('\u{fffd}')
                         }
+                        "sdparawysiwghidden" => {
+                            label = true;
+                            continue;
+                        }
                         w if SKIPPED.contains(&w) => {
                             group.skip = true;
                             continue;
@@ -130,6 +135,13 @@ pub fn text(rtf: &str) -> String {
             }
         };
         if !group.skip {
+            if ch == '\n' && std::mem::take(&mut label) {
+                let text = out.split_off(out.rfind('\n').map_or(0, |i| i + 1));
+                let text = text.trim_matches(|c: char| c.is_whitespace() || matches!(c, '[' | ']'));
+                if !text.is_empty() {
+                    out += &format!("[{text}]");
+                }
+            }
             // ProPresenter's soft line breaks.
             out.push(if matches!(ch, '\u{2028}' | '\u{2029}') { '\n' } else { ch });
         }
@@ -148,6 +160,14 @@ mod tests {
                    {\\*\\sdfsreal 42.5}\\uc2\\u20320??\\u22909\\'3f\\'3fend\\par\
                    \\{braces\\} back\\\\slash\\par\\'93quoted\\'94 \\u-3913?\\par}";
         assert_eq!(text(rtf), "Verse 1\nCafé “hi”\ntwo x\n你好end\n{braces} back\\slash\n“quoted” \u{f0b7}\n");
+    }
+
+    #[test]
+    fn easyworship_labels() {
+        let rtf = "{\\rtf1\\ansi\\sdeasyworship2\r\n{\\pard\\sdparawysiwghidden\\sdlistlevel-1\\qc{\\*\\sdfsreal 42.5}\\sdfsauto Refrein 2\\par}\r\n\
+                   {\\pard\\qc\\sdfsauto sung\\par}\r\n{\\pard\\sdslidemarker\\par}\r\n{\\pard\\sdparawysiwghidden [Slot]\\par}\r\n\
+                   {\\pard\\sdparawysiwghidden\\par}\r\n{\\pard end\\par}}";
+        assert_eq!(text(rtf), "[Refrein 2]\nsung\n\n[Slot]\n\nend\n");
     }
 
     #[test]

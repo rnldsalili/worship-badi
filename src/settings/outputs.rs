@@ -2,6 +2,7 @@
 //! (`outputs` and `looks` settings, [outputs](crate::outputs)). Changes save at once; the operator
 //! reopens or redraws the outputs they touch.
 use super::{group, library, report};
+use crate::operator::lines_label;
 use crate::outputs::{self, Backdrop, KEY_COLOURS, Look, Output, Target};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariant, ButtonVariants};
@@ -30,7 +31,7 @@ fn target_cell() -> Div {
     div().w(px(TARGET_WIDE)).min_w(px(TARGET_W))
 }
 /// A look row's labels.
-const LOOK_LABEL_W: f32 = 76.;
+const LOOK_LABEL_W: f32 = 112.;
 
 /// Changes the outputs, saves them and shares them through `Prefs`.
 fn edit_outputs(window: &mut Window, cx: &mut App, f: impl FnOnce(&mut Vec<Output>)) {
@@ -361,29 +362,47 @@ fn icon_button(id: impl Into<ElementId>, icon: IconName, label: Cow<'static, str
     Button::new(id).small().ghost().icon(icon).tooltip(label.clone()).accessibility_label(label)
 }
 
+/// A menu of one of the look's values, showing `current`'s name (a deleted theme's: the first choice's).
+fn choice<T: Copy + PartialEq + 'static>(
+    id: ElementId,
+    label: Cow<'static, str>,
+    look: &str,
+    current: T,
+    choices: Vec<(T, String)>,
+    set: fn(&mut Look, T),
+) -> AnyElement {
+    let shown = choices.iter().find(|c| c.0 == current).unwrap_or(&choices[0]).1.clone();
+    let look = look.to_string();
+    Button::new(id)
+        .small()
+        .outline()
+        .label(shown)
+        .max_w(px(220.))
+        .dropdown_caret(true)
+        .accessibility_label(label)
+        .dropdown_menu(move |menu, _, _| {
+            choices.iter().fold(menu, |menu, (value, label)| {
+                let (value, look) = (*value, look.clone());
+                menu.item(PopupMenuItem::new(label.clone()).checked(value == current).on_click(move |_, window, cx| {
+                    edit_look(&look, window, cx, |l| set(l, value))
+                }))
+            })
+        })
+        .into_any_element()
+}
+
 fn look_row(ix: usize, l: &Look, themes: &[std::sync::Arc<crate::theme::Theme>], cx: &App) -> AnyElement {
     let name = l.name.clone();
     let id = |what: &'static str| ElementId::from((what, ix));
-    let own_theme = t!("Slide's own").into_owned();
-    let theme_label = l.theme.and_then(|id| themes.iter().find(|t| t.id == id)).map_or(own_theme.clone(), |t| t.name.clone());
-    let theme_choices: Vec<(Option<i64>, String)> =
-        std::iter::once((None, own_theme)).chain(themes.iter().map(|t| (Some(t.id), t.name.clone()))).collect();
-    let (current_theme, look_name) = (l.theme, name.clone());
-    let theme = Button::new(id("look-theme"))
-        .small()
-        .outline()
-        .label(theme_label)
-        .max_w(px(220.))
-        .dropdown_caret(true)
-        .accessibility_label(t!("Theme"))
-        .dropdown_menu(move |menu, _, _| {
-            theme_choices.iter().fold(menu, |menu, (id, label)| {
-                let (id, look_name) = (*id, look_name.clone());
-                menu.item(PopupMenuItem::new(label.clone()).checked(id == current_theme).on_click(move |_, window, cx| {
-                    edit_look(&look_name, window, cx, |l| l.theme = id)
-                }))
-            })
-        });
+    let theme_choices = |none: Cow<'static, str>| -> Vec<(Option<i64>, String)> {
+        std::iter::once((None, none.into())).chain(themes.iter().map(|t| (Some(t.id), t.name.clone()))).collect()
+    };
+    let theme = choice(id("look-theme"), t!("Theme"), &name, l.theme, theme_choices(t!("Slide's own")), |l, id| l.theme = id);
+    let bible_choices = theme_choices(t!("Same as Theme"));
+    let bible_theme =
+        choice(id("look-bible-theme"), t!("Bible passages"), &name, l.bible_theme, bible_choices, |l, id| l.bible_theme = id);
+    let lines = (0..=3).map(|n: u8| (n, if n == 0 { t!("As the slide").into() } else { lines_label(n.into()) })).collect();
+    let lines = choice(id("look-lines"), t!("Lines"), &name, l.max_lines, lines, |l, n| l.max_lines = n);
     let (current_bg, look_name) = (l.background, name.clone());
     let background = Button::new(id("look-background"))
         .small()
@@ -480,7 +499,9 @@ fn look_row(ix: usize, l: &Look, themes: &[std::sync::Arc<crate::theme::Theme>],
                     },
                 )),
         )
-        .child(field(t!("Theme"), theme.into_any_element()))
+        .child(field(t!("Theme"), theme))
+        .child(field(t!("Bible passages"), bible_theme))
+        .child(field(t!("Lines"), lines))
         .child(field(
             t!("Background"),
             h_flex()

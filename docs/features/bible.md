@@ -1,6 +1,6 @@
 # Bible
 
-Bible import (Zefania, OSIS, Beblia, OpenSong XML), translations, reference lookup, verse search and verse slides. Cross-cutting rules: [data.md](../agents/data.md), [ui.md](../agents/ui.md).
+Bible import (Zefania, OSIS, Beblia, OpenSong XML, eBible.org's USFX zip), translations, reference lookup, verse search and verse slides. Cross-cutting rules: [data.md](../agents/data.md), [ui.md](../agents/ui.md).
 
 ## Source
 
@@ -13,11 +13,15 @@ Bible import (Zefania, OSIS, Beblia, OpenSong XML), translations, reference look
 ## Import
 
 - One entry point, `read_bible(path)` → `parse_bible(bytes, fallback_name)`; the *Import Bible…* menu item calls it (`import_bible_file`: parse and `import_bible` on a background thread with its own `Db::open`; `import_bible` clears an old copy's FTS rows only when one has the name), and any other import path (drag and drop) must too. No file filter: the format is detected from content.
-- Formats, told apart by the root element (`XMLBIBLE`, `osis`, `bible`) and element names in one event loop: Zefania (`BIBLEBOOK`/`CHAPTER`/`VERS`), Beblia / Holy-Bible-XML-Format (`book number`/`chapter number`/`verse number`), OpenSong (`b n`/`c n`/`v n`) and OSIS. Another root, or no verses, fails with an error naming the four formats.
+- Formats, told apart by the root element (`XMLBIBLE`, `osis`, `bible`) and element names in one event loop: Zefania (`BIBLEBOOK`/`CHAPTER`/`VERS`), Beblia / Holy-Bible-XML-Format (`book number`/`chapter number`/`verse number`), OpenSong (`b n`/`c n`/`v n`) and OSIS. Another root, or no verses, fails with an error naming the formats.
+- **USFX** (root `usfx`, what eBible.org's `<id>_usfx.zip` holds) has an arm of its own in the loop, since its `b` is a blank line and its ends are milestones: `v`…`ve`, where a new `v`, `c` or `book` also ends an open verse (some files leave `ve` out). Skipped with all they hold: `USFX_SKIPPED` (notes, references, headings) and paragraphs in a `USFX_HEADINGS` style. A psalm's title counts only where the file puts it inside verse 1. The book's name is its `h`; a book with no verses (preface, glossary) is not added. `¶` marks go.
+- **The zip** is never unpacked: `read_bible` reads `*_usfx.xml` and the `<id>metadata.xml` beside it from memory, after `backup::checked` (names, links, declared size, entries) and capped at `MAX_BIBLE` as read. The folder Safari leaves in place of a download, or the XML in it, reads the same way. `is_usfx` tells a dropped zip or folder from others.
+- **Details** from the metadata (`add_details`): the name (the English one, since many local ones only say "Holy Bible"; the local one when the English is over 40 characters) and the licence line, `ParsedBible::copyright` → `bibles.copyright`: the copyright statement's first line and the Creative Commons licence linked. It shows in the import's notification and under the translations in the menu.
+- **Joined verses:** `Verse::last` is the last number a verse's text holds ("17-18" is stored at 17 with `last` 18; `verses.last`, 0 for verses stored before it existed, is read as `max(verse, last)`). Ask whether a verse is in a range with both ends: `Reference::is_in`, `merged_range`, packages, the phone's search and the listener do. A verse whose parts come apart ("6a", "6b") is joined by `import_bible`.
 - OSIS: book, chapter and verse come from the verse's `osisID` (or `sID`), so container verses and milestones (`sID` … `eID`, text across other elements) both work. Notes (footnotes, cross-references) and titles inside books are dropped; `<w>` words are kept. A `<title short>` at the top of a book names it.
-- Book numbers: 1–66 as `STANDARD_BOOKS`; deuterocanon 67–81 (`DEUTEROCANON`, Zefania's numbering); unknown OSIS ids from 100. OpenSong and name-only books map English names and `ALIASES`, else take the previous book + 1, so a non-English OpenSong file is numbered right only when it lists its books in canonical order from Genesis.
-- Book names: the file's (Zefania `bname`, OpenSong `n`, OSIS `title short`), else the app's English name (`default_name`).
-- Translation name: Zefania `biblename` or first title, OSIS work title, Beblia `translation`, else the file name.
+- Book numbers: 1–66 as `STANDARD_BOOKS`; deuterocanon 67–81 (`DEUTEROCANON`, Zefania's numbering); unknown OSIS and USFX ids from 100. OpenSong and name-only books map English names and `ALIASES`, else take the previous book + 1, so a non-English OpenSong file is numbered right only when it lists its books in canonical order from Genesis.
+- Book names: the file's (Zefania `bname`, OpenSong `n`, OSIS `title short`, USFX `h`), else the app's English name (`default_name`).
+- Translation name: Zefania `biblename` or first title, OSIS work title, Beblia `translation`, USFX its metadata file, else the file name.
 - Encodings: UTF-8 with or without BOM, UTF-16 with a BOM, Latin-1 and any encoding named in the XML declaration (`decode`, shared with song import).
 - Bible names are unique in the library. Removing a translation cascade-deletes its books and verses.
 - The selected translation is remembered in the `bible` setting.
@@ -47,8 +51,8 @@ The phone remote's Bible tab runs the same parser, search and loading (`cue_pass
 - `+` grows the passage the live slide belongs to by one verse and shows it.
 - A loaded chapter keeps its book name from its own translation (`Chapter.book_name`), so a service passage in another translation loads without changing the Bible tab's translation.
 - Passages use the `bible_theme` theme; see [themes](themes.md).
-- A second translation (the tab's picker, `second_bible`; a service passage's own `second_bible_id`) puts each verse's text in it under the verse, paired by verse number, and names both in the caption: [bilingual](bilingual.md#passages).
+- A second translation (the tab's picker, `second_bible`; a service passage's own `second_bible_id`) puts each verse's text in it under the verse, paired by verse number (a joined verse has every verse it holds), and names both in the caption: [bilingual](bilingual.md#passages).
 
 ## Tests
 
-`bible.rs` tests cover each format (inline synthetic fixtures, no bundled Bibles), OSIS milestones, book-id mapping, rejection, UTF-16 and other encodings, references, abbreviations, suggestions and text splitting; `operator/scripture.rs` tests cover slide building; `db.rs` tests cover import and verse search.
+`bible.rs` tests cover each format (inline synthetic fixtures, no bundled Bibles), OSIS milestones, the USFX zip and folder, files cut short, book-id mapping, rejection, UTF-16 and other encodings, references, abbreviations, suggestions and text splitting; `operator/scripture.rs` tests cover slide building; `db.rs` tests cover import and verse search. The e2e scenario `bible_zip` imports a USFX zip. Tried on 2026-12-16 on 41 Bibles from eBible.org: for seven of them (`tglulb`, `cebulb`, `hil`, `spaRV1909`, `porbr2018`, `eng-kjv2006`, `engwebp`) every verse was compared with the publisher's plain-text edition; only psalm titles and speakers' names, which that edition puts in the verse, differ.
