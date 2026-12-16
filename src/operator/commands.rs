@@ -132,6 +132,7 @@ impl Operator {
             return self.not_found(t!("Import a Bible first").into(), window, cx);
         };
         self.unless_unsaved(window, cx, move |this, window, cx| {
+            this.editor = None;
             this.load_chapter(bible, &r, window, cx);
             window.focus(&this.focus, cx);
         });

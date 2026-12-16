@@ -17,7 +17,7 @@ A `.wbservice` file carries one service with everything it needs, so a worship l
 
 ## Format
 
-- A zip made and read by `backup::zip_to`/`unzip` ([zip files](library-files.md#zip-files)), files at the top: `manifest.json` (format, app version, export time), `service.json` (`Content`: name, date, start time, items, songs, themes, passages, media; item lengths ride in the item JSON) and `media/` (background and media-bin files, flat, zipped straight from where they are; `Packed::write` keeps the sorted order zipping a folder gave).
+- A zip made and read by `backup::zip_to`/`unzip` ([zip files](backups.md#zip-files)), files at the top: `manifest.json` (format, app version, export time), `service.json` (`Content`: name, date, start time, items, songs, themes, passages, media; item lengths ride in the item JSON) and `media/` (background and media-bin files, flat, zipped straight from where they are; `Packed::write` keeps the sorted order zipping a folder gave).
 - Items are the stored `ServiceItem` JSON, notes and headers included; an `Item::Unknown` row travels as its raw JSON. Songs are `Song` JSON (serde on `Song`, `#[serde(default)]`), so a field added to `Song` with a default travels with no package change.
 - Themes: every theme an item's `theme_id` (any kind, read from the JSON so new item fields come along) or a song names; `data` is `Theme` JSON whose image or video path is a file name in `media/` (`media_name` numbers clashes).
 - Media: every media-bin file a media item names (id, name, kind as text, file name in `media/`, numbered by `media_name` with the backgrounds).
@@ -38,7 +38,7 @@ A `.wbservice` file carries one service with everything it needs, so a worship l
 ## Untrusted input
 
 - `manifest.json` ≤ 64 KB, `service.json` ≤ 32 MB, read through `take`; serde rejects bad JSON. A song without a title, a theme that doesn't parse or an item without a `kind` is skipped and counted.
-- `unzip` refuses the whole package for an absolute, backslash or `..` name, a part that is a drive on Windows (anywhere in the name; a legal file name elsewhere), a link, more than `MAX_ENTRIES` (10,000) entries or more than `MAX_UNPACKED` (64 GB, a service with several long videos) unpacked, declared or written ([zip files](library-files.md#zip-files)).
+- `unzip` refuses the whole package for an absolute, backslash or `..` name, a part that is a drive on Windows (anywhere in the name; a legal file name elsewhere), a link, more than `MAX_ENTRIES` (10,000) entries or more than `MAX_UNPACKED` (64 GB, a service with several long videos) unpacked, declared or written ([zip files](backups.md#zip-files)).
 - Every file is still reached through `inside`: the relative path must be plain names only, and its canonical path must stay in the (canonical) temp folder. A theme path like `../x` fails the whole import, which rolls back.
 - A newer `format`, fields this version doesn't know (`unknown_fields`, top level of manifest, service, songs and themes) or an unknown item kind set `Summary.newer`: the import continues and the notice says so.
 
