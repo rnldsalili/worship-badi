@@ -451,7 +451,7 @@ closes it.
 - The right-click menu (or *⋯*) also has Move to top/bottom, Load, Edit and Remove.
 - The pencil edits a song, custom slide or countdown.
 - Right-click → *Replace with…* puts another song or Bible passage in its place, with the same note
-  and length. It works on headers too, such as a song that a pasted list didn't find. Nothing is
+  and length (the band's note and the stage layout go with the old one). It works on headers too, such as a song that a pasted list didn't find. Nothing is
   loaded, and what is on screen stays.
 - × (or Backspace) takes the item out of the service. *Undo* is in the notice.
 - ⌘Z puts back the item removed last, press again for the one before. It doesn't undo moves or

@@ -823,8 +823,11 @@ impl Operator {
             None => e.label.clone(),
         };
         let (next, next_section) = self.up_next(cx);
-        // The band keeps the words while the audience's text is cleared.
-        let cleared_slide = self.live_ix.filter(|_| self.cleared).and_then(|ix| self.slide_live(ix));
+        // The band keeps the words while the audience's text is cleared, also once another item is loaded.
+        let cleared_slide = self.live_ix.filter(|_| self.cleared).and_then(|ix| self.slide_live(ix)).or_else(|| {
+            let (slides, ix) = self.words_on_screen().filter(|_| self.cleared)?;
+            Some(Live { text: slides[ix].text.clone(), prose: slides[ix].verses.is_some(), ..live.clone() })
+        });
         // The band reads a media slide's name in place of words.
         let named = |live: Live| match &live.media {
             Some(m) => Live { text: m.name.clone(), ..live },
@@ -849,9 +852,11 @@ impl Operator {
         let (slide, song) = on_screen.as_ref().map_or((None, None), |on| (on.slides.get(on.ix), on.song));
         let now_chords = self.stage_chords(slide, song, &now);
         let next_chords = self.stage_chords(next_ix.and_then(|ix| self.slides.get(ix)), self.song.as_ref(), &next);
+        // New choices wait for the next slide: until then the slide there may be of another section than the words up.
+        let section = slide.filter(|s| !self.live_waits || s.text == now.text).map(|s| s.label.clone()).unwrap_or_default();
         // The item on screen may have a layout of its own.
         let layout = self.stage_controls.item.1.unwrap_or(self.stage_controls.layout);
-        let whole = self.whole_song().filter(|_| layout == StageLayout::Song);
+        let whole = self.whole_song(cx).filter(|_| layout == StageLayout::Song);
         let song = whole.map(|(slides, ix)| (slides.iter().map(|s| (s.label.clone(), s.text.clone())).collect(), ix));
         StageInfo {
             song,
@@ -881,7 +886,7 @@ impl Operator {
                 Some(on) => on.title.clone(),
                 None => entry(self.live_item).unwrap_or_default(),
             },
-            section: on_screen.and_then(|on| on.slides.get(on.ix)).map(|s| s.label.clone()).unwrap_or_default(),
+            section,
             practice: self.practice.is_some(),
             cleared: self.cleared,
             black: live.black,

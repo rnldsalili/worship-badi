@@ -64,7 +64,7 @@ A confidence monitor for the band, singers and preacher: the slide on screen now
 
 ## Whole song layout
 
-- `whole_song` ([place.rs](../../src/operator/place.rs)) gives every slide of the item **on screen** (`item_on_screen`, so loading the next one changes nothing) and the slide: corrections, a slide show's own moves (`slide_moved`) and going back follow with no code of their own. None for a countdown, media, quick text and the test pattern: the layout then looks as *Lyrics*.
+- `whole_song` ([place.rs](../../src/operator/place.rs)) gives every slide of the item **on screen** (`item_on_screen`, so loading the next one changes nothing) and the slide: corrections, a slide show's own moves (`slide_moved`) and going back follow with no code of their own. None for a countdown, media, quick text and the test pattern, and while the words up aren't that slide's (choices that wait for the next slide, an edit under Lock): the layout then looks as *Lyrics*, so no verse is lit that the audience isn't seeing.
 - Wired: no scrolling. `first_shown` picks the first slide to draw from estimated heights (`song_rows`, marked `shortcut:`), and drawing stops at 1.5 views, so a long psalm costs no more than a song. Fixed text size (5 vh). Words only, no chords.
 - Wireless: the `song` event (`wire::Song`, label and lines per slide) goes to stage screens only, when the slides change; `Stage.at` (its token and the slide) moves in it, and a page draws the two together only when the tokens match. The page scrolls to the slide when it, the size or the window changes, so a player may read ahead. It is sent whatever the layout, since a device can choose this one for itself.
 

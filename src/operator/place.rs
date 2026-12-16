@@ -434,9 +434,20 @@ impl Operator {
         Some(OnScreen { title, song: item.song.as_ref(), custom: item.custom.as_ref(), slides, ix: *ix })
     }
 
-    /// The slides of the item whose words the stage shows, and the one on screen, for *Whole song*: not a countdown's,
-    /// media's, or while quick text or the test pattern stands in for it.
-    pub(super) fn whole_song(&self) -> Option<(&[SlideItem], usize)> {
+    /// The slides of the item on screen, and the one that is up, when *Whole song* can light it: not while other words
+    /// are up than that slide's, because new choices wait for the next slide or an edit for the lock.
+    pub(super) fn whole_song(&self, cx: &App) -> Option<(&[SlideItem], usize)> {
+        let (slides, ix) = self.words_on_screen()?;
+        let up = match &self.over {
+            Some(controls::Override::Logo(under)) => &under.text,
+            _ => &self.live.read(cx).text,
+        };
+        (self.cleared || slides[ix].text == *up).then_some((slides, ix))
+    }
+
+    /// The slides of the item whose words the stage shows, and the one on screen: not a countdown's, media's, or while
+    /// quick text or the test pattern stands in for it.
+    pub(super) fn words_on_screen(&self) -> Option<(&[SlideItem], usize)> {
         let other = matches!(self.over, Some(controls::Override::QuickText | controls::Override::TestPattern));
         let on = self.item_on_screen().filter(|_| !other)?;
         let words = !matches!(on.custom, Some(Item::Countdown { .. } | Item::Media { .. }));
@@ -586,6 +597,14 @@ pub(super) fn same_place(old: &[SlideItem], new: &[SlideItem], ix: usize) -> Opt
     }
     let (start, end) = unchanged_ends(old, new);
     if let Some(at) = unchanged(old.len(), new.len(), (start, end), ix) {
+        return Some(at);
+    }
+    // Put in another order: the one slide that says the same.
+    let only = |slides: &[SlideItem]| {
+        let mut same = slides.iter().enumerate().filter(|(_, slide)| slide.text == old[ix].text).map(|(at, _)| at);
+        same.next().filter(|_| same.next().is_none())
+    };
+    if let (Some(_), Some(at)) = (only(old), only(new)) {
         return Some(at);
     }
     // In the part that changed: the same section, and in it the same slide.
@@ -755,5 +774,9 @@ mod tests {
         // Two made one, corrected.
         assert_eq!([1, 2, 3].map(|ix| after(&old, &["a", "B C", "d"], ix)), [Some(1), Some(1), Some(2)]);
         assert_eq!(after(&old, &["a", "B", "C", "d"], 2), Some(2));
+        // Put in another order, each goes with its words.
+        assert_eq!([0, 1, 2, 3].map(|ix| after(&old, &["c", "a", "b", "e"], ix)), [Some(1), Some(2), Some(0), Some(3)]);
+        // A chorus written out twice: the second one corrected is still the second.
+        assert_eq!(after(&["V1: a", "C: b", "V2: c", "C: b"], &["V1: a", "C: b", "V2: c", "C: B"], 3), Some(3));
     }
 }

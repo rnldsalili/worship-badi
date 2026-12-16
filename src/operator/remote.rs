@@ -424,8 +424,8 @@ impl Operator {
 
     /// `song` for the stage screens: the slides of the item on screen, made again only when they changed (`Kept`), with
     /// its token and the slide on screen.
-    fn kept_song(&self) -> Option<((u32, usize), Rc<str>)> {
-        let (slides, ix) = self.whole_song()?;
+    fn kept_song(&self, cx: &App) -> Option<((u32, usize), Rc<str>)> {
+        let (slides, ix) = self.whole_song(cx)?;
         let mut kept = self.remote.kept.borrow_mut();
         let same = |from: &SongFrom| {
             from.len() == slides.len() && from.iter().zip(slides).all(|((label, text), s)| *label == s.label && *text == s.text)
@@ -798,7 +798,7 @@ impl RemoteFeed {
             send(&mut self.sent_screens, server, "note", note);
         }
         // Before the stage, whose `at` names it.
-        if let Some((at, song)) = operator.kept_song().filter(|_| counts.screens > 0) {
+        if let Some((at, song)) = operator.kept_song(cx).filter(|_| counts.screens > 0) {
             stage.at = Some(at);
             send(&mut self.sent_screens, server, "song", song);
         }

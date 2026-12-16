@@ -760,13 +760,15 @@ impl Operator {
         Some(self.offer_undo(removed, t!(message, name = label).into(), window, cx))
     }
 
-    /// The pick of a row's *Replace with…*: `item` takes the place of item `id` and keeps its note and length. Loads
-    /// nothing, and the item it replaces counts as removed, so what is loaded or on screen stays.
+    /// The pick of a row's *Replace with…*: `item` takes the place of item `id` and keeps its note and length, not what
+    /// the band was told for the old one. Loads nothing, and the item it replaces counts as removed, so what is loaded
+    /// or on screen stays.
     pub(super) fn replace_item(&mut self, id: i64, item: Item, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(service), Some(ix)) = (self.service_id, self.ix_of(Some(id))) else { return };
         let label = self.service[ix].label.clone();
         let mut items = self.service_items();
-        let mut new = ServiceItem { id: 0, item, ..items[ix].clone() };
+        let mut new =
+            ServiceItem { note: items[ix].note.clone(), planned_minutes: items[ix].planned_minutes, ..ServiceItem::new(item) };
         // True of the line the list brought, not of what is there now.
         if new.note == t!("Not found in the library") {
             new.note.clear();

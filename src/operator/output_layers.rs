@@ -14,7 +14,8 @@ actions!(operator, [OpenMessages, HideMessage, ToggleOverlay, ToggleClearBackgro
 pub(super) fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         binding("secondary-j", OpenMessages, Some("Operator"), cx),
-        KeyBinding::new("shift-escape", ClearAll, Some(NOT_TYPING)),
+        // With a menu open too, which takes only Esc: the key that empties the screen at once never waits.
+        KeyBinding::new("shift-escape", ClearAll, Some("Operator && !Input")),
     ]);
 }
 

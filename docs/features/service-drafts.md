@@ -31,7 +31,7 @@ Getting a service together from what a church already has: a pasted order of ser
 ## Next week from last week
 
 - *Duplicate service* dates the copy to the next same weekday after both today and the original (a Sunday when that has no date). A name that is only a date, as *New service* writes it for a day up to a month from the service's own, becomes the new date; any other gets "… copy". Both are made unique, and the copy opens in rename mode.
-- *Replace with…* in a row's menu (headers too, so what a list didn't find can be filled) opens ⌘K with songs and passages only. The pick takes the row's place with its note and length; only the note "Not found in the library" goes.
+- *Replace with…* in a row's menu (headers too, so what a list didn't find can be filled) opens ⌘K with songs and passages only. The pick takes the row's place with its note and length, without the band's note and the stage layout, which were for the old one; the note "Not found in the library" goes too.
 - `Palette.replacing` goes with the palette, so a later pick never replaces anything.
 - The new item has a new id and the old one counts as **removed** (`took_out`, shared with `remove_at`): loaded or on screen, it stays there, and Next at its end loads the one in its place. *Undo* (`Removed.by`) takes the new item out the same way and puts the old one back under its id.
 

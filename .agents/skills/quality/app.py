@@ -2080,6 +2080,14 @@ def s_slide_loop(t: Run) -> None:
     t.do('item/3', 'next', live_item=3, text='Here')
     time.sleep(1.5)
     t.expect(text='Here')
+    # The same two the other way round while the output is locked: the one that is up stays marked and up.
+    t.do('item/1', 'next', live_item=1)
+    t.app.wait({'text': 'And Now One'})
+    t.do('lock', 'edit/1', *TO_SLIDE_TEXT, 'key/secondary-a', 'type/Two', 'key/enter', 'key/enter', 'type/And Now One', 'key/secondary-s')
+    for live_ix, text in ((0, 'Two'), (1, 'And Now One')):
+        t.app.wait({'live_ix': live_ix, 'text': text})
+    t.do('lock', locked=False, live_ix=1, text='And Now One')
+    t.do('edit/1', *TO_SLIDE_TEXT, 'key/secondary-a', 'type/And Now One', 'key/enter', 'key/enter', 'type/Two', 'key/secondary-s', live_ix=0)
     # A slide put before the others while the output is locked: the old ones go round, marked where they are now, and
     # unlocking brings the new one in without a jump.
     t.do('item/1', 'next', live_item=1)
@@ -2373,6 +2381,9 @@ def s_row_menu(t: Run) -> None:
     for key in ('key/right', 'key/end', 'type/]', 'key/delete', 'key/backspace', 'key/space', 'type/c'):
         t.do(key, live_ix=0, item_title='Amazing Grace', service_items=6)
     t.do('key/escape', cleared=False)
+    # The panic key works all the same.
+    t.do('key/shift-f10', 'key/shift-escape', cleared=True, text='')
+    t.do('key/escape', 'first', cleared=False, live_ix=0)
     # The item added last is selected; its menu's last row takes it out.
     t.do('key/secondary-3', 'key/shift-f10', 'key/up', 'key/enter', service_items=5, live_ix=0)
 
@@ -2789,7 +2800,7 @@ def s_replace_item(t: Run) -> None:
     app = t.start('songs,bible')
     import_service(t, 'Plan', [
         custom('One', 'First'),
-        {**custom('Two', 'Second\n\nThird'), 'note': 'Stand up', 'planned_minutes': 7},
+        {**custom('Two', 'Second\n\nThird'), 'note': 'Stand up', 'planned_minutes': 7, 'band_note': 'Capo 2', 'stage_layout': 'timer'},
         {'kind': 'header', 'title': 'Prayer', 'note': 'Not found in the library'},
         custom('Four', 'Fourth'),
     ])
@@ -2804,6 +2815,8 @@ def s_replace_item(t: Run) -> None:
     # On screen: its words stay, and it is out of the service.
     t.do('replace/2', 'type/Doxology', 'key/enter', live_item=None, live_ix=0, text='Second', item=None, item_title='Two', service_items=3)
     t.check(rows() == [one, doxology, header, four], f'the service is {rows()}')
+    replaced = service_rows(app)[1]
+    t.check('band_note' not in replaced and 'stage_layout' not in replaced, f'the band was told of the old one: {replaced}')
     # Next at its end loads the one in its place.
     t.do('next', text='Third', live_ix=1)
     t.do('next', item=2, item_title='Doxology', cue_ix=0, text='Third')
@@ -3111,6 +3124,17 @@ def s_stage_whole_song(t: Run) -> None:
         until(t, stream, 'stage', lambda s: s['at'] == [notices['token'], ix])
     t.do('item/3', 'next', live_item=3)
     until(t, stream, 'stage', lambda s: s['at'] is None and s['countdown'])
+    # New lines per slide wait for the next slide: the words up are no slide of the song any more, so none is lit.
+    t.do('item/1', 'first', live_item=1, text='Ever Holy holy')
+    until(t, stream, 'stage', lambda s: s['at'] is not None)
+    t.do('edit/1', 'key/down', 'key/end', 'key/enter', 'type/lord of all', 'key/secondary-s', editor=None, text='Ever Holy holy\nlord of all')
+    t.do('lines/1/1', text='Ever Holy holy\nlord of all')
+    until(t, stream, 'stage', lambda s: s['at'] is None and 'lord of all' in json.dumps(s['now_slide']))
+    t.do('first', text='Ever Holy holy')
+    until(t, stream, 'stage', lambda s: s['at'] is not None and s['at'][1] == 0)
+    # Cleared, and the next item loaded: the band still has the words.
+    t.do('clear', 'item/2', cleared=True, text='')
+    until(t, stream, 'stage', lambda s: s['badge'] == 'cleared' and s['at'] is not None and 'Ever Holy holy' in json.dumps(s['now_slide']))
 
 
 def s_stage_item_choices(t: Run) -> None:
