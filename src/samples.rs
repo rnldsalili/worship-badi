@@ -162,7 +162,7 @@ pub fn remove(db: &Db, song: Option<i64>, service: Option<i64>, item: Option<i64
             let id = sample.id;
             match db.song(id)? {
                 None => {}
-                Some(now) if now == sample && song != Some(id) && !used.contains_key(&id) && !db.song_has_track(id)? => {
+                Some(now) if now == sample && song != Some(id) && !used.contains_key(&id) => {
                     db.delete_song(id)?;
                     removed.songs.push(id);
                 }

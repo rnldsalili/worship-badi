@@ -822,7 +822,7 @@ mod tests {
         }
         assert_eq!(super::own_theme(true, Some(&song), None), Some(Some(3)));
         assert_eq!(super::own_theme(true, Some(&Item::song(1, "Joy".into())), None), Some(None));
-        let custom = Item::Custom { title: "Welcome".into(), text: "Hi".into(), theme_id: Some(2) };
+        let custom = Item::Custom { title: "Welcome".into(), text: "Hi".into(), theme_id: Some(2), advance: None };
         assert_eq!(super::own_theme(false, None, Some(&custom)), Some(Some(2)));
         let countdown = Item::Countdown { label: "Soon".into(), minutes: 5, until: None, theme_id: None };
         assert_eq!(super::own_theme(false, None, Some(&countdown)), Some(None));

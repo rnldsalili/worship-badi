@@ -96,7 +96,7 @@ Two separate states (`service_sel`, `service_resume` in [operator/mod.rs](../../
 
 ## Custom slides and countdowns
 
-- Custom slide: a name (the `title` field; only the Service list shows it, never the output), text (blank line = new slide; empty text = one background-only slide, e.g. an image announcement) and a theme (None = default song theme, shown as *Default (X)*).
+- Custom slide: a name (the `title` field; only the Service list shows it, never the output), text (blank line = new slide; empty text = one background-only slide, e.g. an image announcement), a theme (None = default song theme, shown as *Default (X)*) and *Several slides*: by hand, or every 5–30 s (`advance`): the media [slide show](media.md#showing), also started by saving the choice while up.
 - Countdown: label (shown as the caption), `minutes` (1–999) or `until` (minutes after local midnight; None = duration mode) and a theme. `until` has `#[serde(default)]`, so rows saved before it existed parse as duration countdowns.
 - Local time comes from `platform` (as the stage clock), never std. An `until` that has passed shows 0:00: it never rolls over to tomorrow. Before it starts, slides show the time left from now (`ends_at`).
 - End times: `countdowns` holds each one by service item id for the session, so loading it again resumes it (0:00 once ended). It starts when first shown and keeps its time across Esc. *Restart* (slide header, duration countdowns only) and saving a new length or target clear it; Restart reaches the output at once when it shows that countdown, also one still running on its old length; under the logo it is what comes back (`logo_countdown`).
@@ -115,7 +115,7 @@ Two separate states (`service_sel`, `service_resume` in [operator/mod.rs](../../
 
 ## Check service
 
-- `problems` is pure over the entries and a `Lookup` (songs, `Prefs`, a file-exists check, Bibles, media files, and the time only when the service is dated today). It checks songs in their choices and themes as loading picks them: gone songs, arrangements, translations and files, empty slides, orders with problems, past *until* countdowns. Missing CCLI number or copyright, and items without a length in a service where some have one, are warnings.
+- `problems` is pure over the entries and a `Lookup` (songs, `Prefs`, a file-exists check, Bibles, media files, and the time only when the service is dated today). It checks songs in their choices and themes as loading picks them: gone songs, arrangements, translations and files (backing tracks too), empty slides, orders with problems, past *until* countdowns. Missing CCLI number or copyright, and items without a length in a service where some have one, are warnings.
 - `room_problems` is pure too, over a `Room`: outputs without a display (`outputs_without_display`; the operator's own counts only if chosen), off or hidden, a stage display that can't show (`stage_missing`), missing fonts (the items' themes, the outputs' looks: GPUI replaces one silently), and `last_backup` missing or over 14 days old ([backups](backups.md#automatic-backups)).
 - `check_service` reads the disk in the background: a dead drive must not stop the outputs. **Never list the backup folder here.**
 - One line per item, its problems joined by " · ", under *This room* when any is wrong. Its button is an `Act`: the item's editor (else *Select*), *Show output* or a Settings page.

@@ -91,6 +91,8 @@
 //! | `black`, `cleared`, `logo`, `quick_text`, `test_pattern`, `locked` | Black, text cleared (Esc), the logo screen, a quick text, the test pattern, the output lock |
 //! | `practice` | Practice mode is on |
 //! | `theme_id`, `theme_name`, `media` | The live slide's theme; the live media file's path, or null |
+//! | `video_volume` | The live video's volume, 0 to 1, or null with no video on screen |
+//! | `audio`, `audio_playing`, `audio_at`, `audio_volume` | The background audio's name, whether it plays now, the second it is at and its volume; null, false, 0 and null with none |
 //! | `message`, `overlay`, `hide_background`, `captions` | The audience message's text or null; corner overlay on; Clear background on; live captions on |
 //! | `heard` | The Listen tab's queue, newest first: each entry's reference as the tab shows it, with ` (quoted)` after one found by its words alone |
 //! | `outputs`, `outputs_open`, `stage_open`, `settings_open` | Outputs in Settings → Outputs; output windows open now; whether the stage display and Settings windows are open |
@@ -558,6 +560,11 @@ pub struct State {
     pub theme_id: i64,
     pub theme_name: String,
     pub media: Option<String>,
+    pub video_volume: Option<f32>,
+    pub audio: Option<String>,
+    pub audio_playing: bool,
+    pub audio_at: u64,
+    pub audio_volume: Option<f32>,
     pub message: Option<String>,
     pub overlay: bool,
     pub hide_background: bool,
@@ -856,6 +863,7 @@ mod tests {
             "live_ix", "live_row_shown", "live_item", "live_item_title", "note", "next_note", "service_items", "service_top", "songs", "songs_close", "bibles", "bible", "bible_copyright", "bible_hint", "text", "second_text", "caption",
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "media", "message",
+            "video_volume", "audio", "audio_playing", "audio_at", "audio_volume",
             "overlay", "hide_background", "captions", "heard", "outputs", "outputs_open", "stage_open", "settings_open", "output_themes", "output_texts",
             "remote_url", "remote_screens", "remote_phones", "remote_readers", "sermon_timer", "service_timer", "stage_message", "check", "output_renders", "transition_frames", "transition_ms",
             "transition_max_gap_ms", "transition_gaps_ms", "first_frame_ms", "renders", "key_operator_ms", "key_render_ms",
