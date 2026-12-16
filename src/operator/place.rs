@@ -169,17 +169,12 @@ impl Operator {
     pub(super) fn back_on_air(&mut self, cx: &mut Context<Self>) {
         let Some(OnAir { mut item, slides, ix, resume, loaded_at }) = self.places.on_air.take() else { return };
         self.read_again(&mut item);
-        // Another service is open since: there it is no item.
-        let listed = self.service.iter().any(|e| Some(e.id) == self.live_item);
-        let loaded_item = self.live_item.filter(|&id| listed || id == service::REMOVED);
         self.reset_position();
         Loaded { song: self.song, song_item: self.song_item, chapter: self.chapter, custom: self.custom } = item;
-        (self.loaded_item, self.service_resume, self.loaded_at) = (loaded_item, resume, loaded_at);
-        if listed {
-            self.service_sel = loaded_item;
+        (self.loaded_item, self.service_resume, self.loaded_at) = (self.live_item, resume, loaded_at);
+        if self.ix_of(self.live_item).is_some() {
+            self.service_sel = self.live_item;
         }
-        // A countdown taken out of the service since runs on only on the output.
-        self.countdown_end = self.live.read(cx).countdown.filter(|_| loaded_item == Some(service::REMOVED));
         self.slides = slides;
         self.live_ix = Some(self.slideshow_at().unwrap_or(ix));
         self.build_slides(cx);
@@ -263,17 +258,6 @@ impl Operator {
         // Kept when showing: after a crash the outputs are often shown before *Resume* is pressed.
         if hidden {
             self.places.stopped = None;
-            self.write_place();
-        }
-    }
-
-    /// The service items that are `gone` were deleted: their ids can come back as other items'.
-    pub(super) fn forget_items(&mut self, gone: impl Fn(i64) -> bool) {
-        let places = &mut self.places;
-        places.shown.retain(|&id, _| !gone(id));
-        let stopped = places.stopped.take_if(|s| gone(s.item));
-        let offer = places.offer.take_if(|s| gone(s.item));
-        if stopped.or(offer).is_some() {
             self.write_place();
         }
     }

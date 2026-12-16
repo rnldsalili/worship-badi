@@ -464,6 +464,12 @@ const NEXT_SONG_ID: &str =
 
 /// The highest id a deleted theme had: service items, looks and the logo may still name it, so no new theme takes it.
 const LAST_THEME: &str = "last_theme";
+/// The highest id a removed service item had (`mark_items`): no new item takes it, so an id the app still holds, of an
+/// item on screen or one Undo puts back, is never another item's.
+const LAST_SERVICE_ITEM: &str = "last_service_item";
+/// The id of the next new service item, as an expression.
+const NEXT_ITEM_ID: &str = "(SELECT 1 + MAX(IFNULL((SELECT MAX(id) FROM service_items), 0),
+    IFNULL((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'last_service_item'), 0)))";
 /// The ids removed Bibles had, by name (JSON): the passages of services still name them, so no other Bible takes one,
 /// and the same Bible imported again gets its own back.
 const REMOVED_BIBLES: &str = "removed_bibles";
@@ -1524,8 +1530,11 @@ impl Db {
         // The plan's start time comes along; the date is the caller's.
         tx.execute("UPDATE services SET start = (SELECT start FROM services WHERE id = ?2) WHERE id = ?1", params![copy, id])?;
         tx.execute(
-            "INSERT INTO service_items (service_id, position, data)
-             SELECT ?1, position, data FROM service_items WHERE service_id = ?2 ORDER BY position",
+            &format!(
+                "INSERT INTO service_items (id, service_id, position, data)
+                 SELECT {NEXT_ITEM_ID} - 1 + row_number() OVER (ORDER BY position), ?1, position, data
+                 FROM service_items WHERE service_id = ?2"
+            ),
             params![copy, id],
         )?;
         tx.commit()?;
@@ -1534,7 +1543,20 @@ impl Db {
 
     /// Its items go with it.
     pub fn delete_service(&self, id: i64) -> Result<()> {
-        self.conn.execute("DELETE FROM services WHERE id = ?1", [id])?;
+        let tx = write_tx(&self.conn)?;
+        self.mark_items(id)?;
+        tx.execute("DELETE FROM services WHERE id = ?1", [id])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Items of `service` are about to go: their ids stay taken (`NEXT_ITEM_ID`).
+    fn mark_items(&self, service: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO settings (key, value) SELECT ?1, MAX(id) FROM service_items WHERE service_id = ?2 HAVING MAX(id) > 0
+             ON CONFLICT (key) DO UPDATE SET value = MAX(CAST(value AS INTEGER), CAST(excluded.value AS INTEGER))",
+            params![LAST_SERVICE_ITEM, service],
+        )?;
         Ok(())
     }
 
@@ -1558,12 +1580,14 @@ impl Db {
         if tx.query_row("SELECT COUNT(*) FROM services WHERE id = ?1", [service], |r| r.get::<_, i64>(0))? == 0 {
             bail!("service {service} not found");
         }
+        self.mark_items(service)?;
         tx.execute("DELETE FROM service_items WHERE service_id = ?1", [service])?;
         let mut ids = vec![0; items.len()];
         {
-            let mut stmt =
-                tx.prepare("INSERT INTO service_items (id, service_id, position, data) VALUES (?1, ?2, ?3, ?4)")?;
-            // Kept ids first: a new row takes the highest id + 1, which may be one not yet written back.
+            let mut stmt = tx.prepare(&format!(
+                "INSERT INTO service_items (id, service_id, position, data) VALUES (IFNULL(?1, {NEXT_ITEM_ID}), ?2, ?3, ?4)"
+            ))?;
+            // Kept ids first: one put back may be higher than any now here.
             for new in [false, true] {
                 for (position, it) in items.iter().enumerate().filter(|(_, it)| (it.id == 0) == new) {
                     let id = (it.id != 0).then_some(it.id);
@@ -1672,7 +1696,9 @@ impl Db {
 
     /// Writes item rows, JSON as stored, as the whole list of the new, empty service `service`.
     pub fn insert_service_rows(&self, service: i64, rows: &[String]) -> Result<()> {
-        let mut stmt = self.conn.prepare("INSERT INTO service_items (service_id, position, data) VALUES (?1, ?2, ?3)")?;
+        let mut stmt = self.conn.prepare(&format!(
+            "INSERT INTO service_items (id, service_id, position, data) VALUES ({NEXT_ITEM_ID}, ?1, ?2, ?3)"
+        ))?;
         for (position, data) in rows.iter().enumerate() {
             stmt.execute(params![service, position as i64, data])?;
         }
@@ -2614,6 +2640,32 @@ mod tests {
         let n: i64 = db.conn.query_row("SELECT COUNT(*) FROM service_items", [], |r| r.get(0))?;
         assert_eq!(n, 1);
         assert_eq!(db.services()?, vec![(other, "Other".into(), None, None)]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_removed_service_item_keeps_its_id() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        let (s, other) = (db.create_service("Sunday")?, db.create_service("Other")?);
+        let new = |t: &str| ServiceItem::new(custom(t));
+        let mut used = db.save_service_items(s, &[new("a"), new("b")])?;
+        let items = db.service_items(s)?;
+        // Every way to add an item, after the highest one was removed.
+        db.save_service_items(s, &items[..1])?;
+        used.extend(db.save_service_items(other, &[new("x")])?);
+        db.delete_service(other)?;
+        let copy = db.duplicate_service(s, "Copy")?;
+        db.save_service_items(copy, &[])?;
+        let package = db.create_service("Package")?;
+        db.insert_service_rows(package, &[serde_json::to_string(&new("y"))?, serde_json::to_string(&new("z"))?])?;
+        used.extend(db.service_items(package)?.iter().map(|it| it.id));
+        // Undo: b is back under its id.
+        assert_eq!(db.save_service_items(s, &items)?, used[..2]);
+        used.extend(db.save_service_items(copy, &[new("last")])?);
+        let count = used.len();
+        used.sort_unstable();
+        used.dedup();
+        assert_eq!((used.len(), *used.last().unwrap()), (count, 7), "{used:?}");
         Ok(())
     }
 

@@ -125,6 +125,18 @@ impl Operator {
         }
     }
 
+    /// The QA channel's `service/<name>`: that service in the services menu.
+    pub fn qa_service(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.services.iter().find(|s| s.1 == name).map(|s| s.0) {
+            self.reload_services(Some(id), window, cx);
+        }
+    }
+
+    /// The QA channel's `second_bible/<name>`: that Bible in the second-translation menu, or *None* for no such name.
+    pub fn qa_second_bible(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_second_bible(self.bibles.iter().find(|b| b.1 == name).map(|b| b.0), window, cx);
+    }
+
     fn not_found(&self, message: String, window: &mut Window, cx: &mut App) {
         log::error!("command URL: {message}");
         window.push_notification(Notification::warning(message), cx);
