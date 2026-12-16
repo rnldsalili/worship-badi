@@ -45,7 +45,7 @@ Confirmed in the repository ([README.md](README.md), [docs/features/](docs/featu
 - Print and PDF: run sheet, lyric sheets.
 - Command palette (⌘K, Ctrl+K on Windows), `worshipbadi://` URLs for Stream Deck and Shortcuts.
 - Interface in six languages: English, Filipino, Spanish, Brazilian Portuguese, Korean, Indonesian.
-- macOS 12 or later, or 64-bit Windows 10 or later (an unsigned installer, so SmartScreen warns on first run). Version 0.1.2. Not yet signed with a Developer ID, so Gatekeeper warns on first open.
+- macOS 12 or later, or 64-bit Windows 10 or later (an unsigned installer, so SmartScreen warns on first run). Version 0.2.0. Not yet signed with a Developer ID, so Gatekeeper warns on first open.
 - The app ships no Bible text and no songs; the user imports their own.
 
 Undecided: the site's domain; where the `.dmg` is hosted (the site links to GitHub Releases, which needs the repository public and a first release).
