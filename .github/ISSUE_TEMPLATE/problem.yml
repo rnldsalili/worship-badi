@@ -1,0 +1,46 @@
+name: Report a problem
+description: Something broke, looks wrong, or doesn't do what you expected.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for taking the time. **Anyone can read this report**, so leave out names, passwords and anything private.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you saw instead. You can drag a screenshot or a photo in here.
+      placeholder: |
+        I opened Sunday's service and pressed Next on the second song.
+        I expected verse 1 on the projector, but the screen stayed black.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Worship Badi version
+      description: The number in the name of the file you downloaded.
+      placeholder: "0.2.0"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Your computer
+      description: The system and its version. On Linux, also the desktop, such as GNOME or KDE.
+      placeholder: macOS 15, Windows 11, or Ubuntu 24.04 with GNOME
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        If the app closed by itself or showed an error, drag `crash.log` and `errors.log` in here. One of them may not exist. They are in this folder:
+
+        - **Mac:** `~/Library/Application Support/worship-badi` (in Finder, choose Go → Go to Folder… and paste it)
+        - **Windows:** `%LOCALAPPDATA%\worship-badi` (paste it into File Explorer's address bar)
+        - **Linux:** `~/.local/share/worship-badi`
+
+        The logs can hold file and folder names, so look through them first. Never attach `library.db` or a backup: they hold your whole library.

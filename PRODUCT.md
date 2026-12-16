@@ -18,13 +18,13 @@ Secondary, not confirmed as a page audience: worship leaders who plan a service 
 
 ## Product Purpose
 
-Worship Badi is a desktop app for macOS and Windows (Linux planned) that projects song lyrics and Bible passages to a second display. It exists so a volunteer can run a service without fearing the software. Success for the website: a visitor understands what the app does, trusts it for a live service, and downloads it.
+Worship Badi is a desktop app for macOS, Windows and Linux that projects song lyrics and Bible passages to a second display. It exists so a volunteer can run a service without fearing the software. Success for the website: a visitor understands what the app does, trusts it for a live service, and downloads it.
 
 ## Positioning
 
-- The app never connects to the internet: no telemetry, no account, no update checks. A neighbouring product with cloud sync or licence checks cannot say this. Its only network use is optional and local: phones and screens on the church's own Wi-Fi can show the stage display, off until turned on, and the app only answers them.
+- The app never connects to the internet: no telemetry, no account, no update checks. A neighbouring product with cloud sync or licence checks cannot say this. Its only network use is optional and local: phones on the church's own Wi-Fi can run the slides and screens can show the stage display, off until turned on, and the app only answers them.
 - No auto-update, by design, so nothing interrupts a live service.
-- The Sermon Listener hears spoken Bible references ("John three sixteen") and queues them, with recognition on the Mac (macOS only: Windows has no offline recognizer, so the listener and live captions are hidden there); audio and transcripts are never stored or sent.
+- The Sermon Listener hears spoken Bible references ("John three sixteen") and queues them, with recognition on the Mac (macOS only: the listener and live captions are hidden on Windows and Linux); audio and transcripts are never stored or sent.
 - A native app (Rust, GPUI), one library file, no server.
 - Free and open source under the MIT licence (confirmed 2026-12-13; the repository becomes public at launch).
 
@@ -42,15 +42,14 @@ Confirmed in the repository ([README.md](README.md), [docs/features/](docs/featu
 - Outputs: several outputs with looks (lower third, chroma key, transparent), a capture window for OBS, a stage display with five layouts and timers.
 - Live controls: logo, quick text, lock, audience messages, live captions, clear groups.
 - Media bin: images, videos, audio and PDFs as slides.
+- Local network, off until turned on: a phone remote with a PIN, and the stage display in any browser.
 - Print and PDF: run sheet, lyric sheets.
-- Command palette (⌘K, Ctrl+K on Windows), `worshipbadi://` URLs for Stream Deck and Shortcuts.
+- Command palette (⌘K, Ctrl+K on Windows and Linux), `worshipbadi://` URLs for Stream Deck and Shortcuts.
 - Interface in six languages: English, Filipino, Spanish, Brazilian Portuguese, Korean, Indonesian.
-- macOS 12 or later, or 64-bit Windows 10 or later (an unsigned installer, so SmartScreen warns on first run). Version 0.2.0. Not yet signed with a Developer ID, so Gatekeeper warns on first open.
+- macOS 12 or later; 64-bit Windows 10 or later (an unsigned installer, so SmartScreen warns on first run); Linux on x86_64 or arm64 (a `.deb` for Debian 12, Ubuntu 22.04, Linux Mint 21 and LMDE 6 or later, a `.tar.gz` for other distributions with glibc 2.35 or later). Version 0.2.0. Not signed with a Developer ID, so Gatekeeper warns on first open.
 - The app ships no Bible text and no songs; the user imports their own.
 
-Undecided: the site's domain; where the `.dmg` is hosted (the site links to GitHub Releases, which needs the repository public and a first release).
-
-Decided 2026-12-13 by the user: the site says the app supports Mac and Windows, with Linux coming soon. No Windows installer is published yet, and the Windows build has not been run by hand ([platform](docs/agents/platform.md)).
+The site says Mac, Windows and Linux since 0.2.0, the first release with Linux packages. Linux has had little use on real desktops, so the site asks people to try it with their projector before a service.
 
 ## Brand Commitments
 

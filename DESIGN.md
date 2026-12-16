@@ -223,15 +223,18 @@ Behind the top of the page the glass shows faint Fresnel rings, 130px apart, cen
 - **Hero:** two columns, 860fr and 330fr. The headline sheet on the left, the mark on a smaller sheet on the right, three gels across the corners.
 - **Demo:** words and controls on the left (46fr), the hymn sheet on the right (71fr).
 - **Features:** one wide taped screenshot, then three equal columns on a subgrid so headings, text and screenshots line up, with a `gutter` (3.75rem) between them.
+- **Phone remote:** a taped phone screenshot (18.75rem at most) and text, two equal columns. The screenshot is on the left; at 900px and below it follows the text.
 - **Listener:** text and a drawing, two equal columns.
 - **Also included:** one wide sheet with a three-column list.
 - **Privacy:** the yellow gel field, two columns of items.
-- **Install:** three numbered steps (1fr, 1fr, 1.5fr), then the download button.
+- **Install:** three numbered steps in equal columns, then the download button.
+- **Help:** one line, the wide sheet with a three-column list, then a normal (not big) button to the problem form.
 
 Breakpoints are viewport widths:
 - **900px and below:** every grid becomes one column. The headline sheet and the hymn sheet run wider than the text column. The mark's sheet shrinks and overlaps the bottom right corner of the headline sheet. The list sheet loses its acetate and becomes plain text. Bottom tape is removed. Download buttons fill the width.
 - **560px to 900px:** the list goes to two columns, each feature sets its screenshot beside its text, download buttons return to their own width.
-- **420px and below:** nav links and the logo shrink.
+- **Below 560px:** the GitHub nav link is left out, so the links stay on one row (the footer has it too).
+- **479px and below:** nav links and the logo shrink.
 - **360px and below:** nav links shrink again so they stay on one row, and the mark's sheet is smaller.
 
 `html` and `body` clip horizontal overflow, because gels and tilted sheets reach past the column. Touch targets are at least 44px high (nav links), 54px for buttons and 68px for the big button.
@@ -281,7 +284,7 @@ The demo. `.hymn` is a sheet and a size container, so all its type is in `cqi`.
 - **Controls:** a ghost Previous, a Next button and a counter in the hand with tabular figures. Arrow keys step the verses when focus is inside the demo section. If a button becomes disabled while focused, focus moves to the hymn sheet.
 
 ### Taped screenshot
-`.taped`: a real screenshot with 6px corners and the lift shadow, tilted, held by masking tape. The wide one has four corner strips (two at 900px and below). The small ones have one strip across the top. One caption line below in the hand. No device frame and no glow.
+`.taped`: a real screenshot with 6px corners and the lift shadow, tilted, held by masking tape. The wide one has four corner strips (two at 900px and below). The small ones and the phone have one strip across the top. One caption line below in the hand. No device frame and no glow.
 
 ### Gels
 `.gel`: an absolutely placed rectangle with 6px corners in cyan, yellow or pink, multiplied over the page. Three in the hero, one behind the drawing. Decorative, `aria-hidden`, no pointer events.
@@ -293,7 +296,7 @@ The demo. `.hymn` is a sheet and a size container, so all its type is in `cqi`.
 On a sheet: a speech bubble in ink (4px outline, 1.5rem corners, Kalam 700), a red drawn arrow, and the Bible reference in blue marker on a yellow highlighter stroke. The caption, in green, says it is a drawing and not a screenshot.
 
 ### Dense list
-A three-column `dl` on one wide sheet. Terms are in the hand at 700, in blue, red and green in turn. Descriptions are body type at 1.0625rem. No icons.
+A three-column `dl` on one wide sheet, used for *Also included* and for what to put in a problem report. Terms are in the hand at 700, in blue, red and green in turn. Descriptions are body type at 1.0625rem. No icons.
 
 ### Step numerals
 Install steps are numbered in marker at 5.25rem: red, green, blue.

@@ -4,19 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Worship Badi: lyrics and Bible verses on your church screen</title>
-<meta name="description" content="A free app for Mac and Windows that puts song lyrics and Bible passages on your church's screen. It never goes online and never updates in the middle of a service.">
+<meta name="description" content="A free app for Mac, Windows and Linux that puts song lyrics and Bible passages on your church's screen. It never goes online and never updates in the middle of a service.">
 <link rel="canonical" href="https://worship.tellbadi.com/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Worship Badi">
 <meta property="og:url" content="https://worship.tellbadi.com/">
 <meta property="og:title" content="Worship Badi: lyrics and Bible verses on your church screen">
-<meta property="og:description" content="A free app for Mac and Windows that puts song lyrics and Bible passages on your church's screen. It never goes online.">
-<meta property="og:image" content="https://worship.tellbadi.com/img/social-banner.fbe51eb0.png">
+<meta property="og:description" content="A free app for Mac, Windows and Linux that puts song lyrics and Bible passages on your church's screen. It never goes online.">
+<meta property="og:image" content="https://worship.tellbadi.com/img/social-banner.32ae9744.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Worship Badi. The right words on the screen every Sunday, written in marker on a clear sheet beside the logo. Download free. Lyrics and Bible verses on your church's screen. For Mac and Windows.">
+<meta property="og:image:alt" content="Worship Badi. The right words on the screen every Sunday, written in marker on a clear sheet beside the logo. Download free. Lyrics and Bible verses on your church's screen. For Mac, Windows and Linux.">
 <meta name="twitter:card" content="summary_large_image">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-QC58+Pgc/RqrWBn0FLjnelwYXMdfvqKwy7npI+ceYEA='; script-src 'sha256-XyJUwnvDpDo6zBzFpjMjq/8qV09/XferKJnUnxZaX20='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'sha256-v8dF4NdmkNDJaHabkL7K+/jBngOjVZ88fRQZ5O3uuAM='; script-src 'sha256-XyJUwnvDpDo6zBzFpjMjq/8qV09/XferKJnUnxZaX20='; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#fbf9f2">
 <link rel="icon" href="img/mark.75bffd68.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="img/icon-180.c1d7dd28.png">
@@ -250,6 +250,11 @@ section { position: relative; margin-top: clamp(5rem, 10vw, 8.5rem); }
 .ref::before { content: ""; position: absolute; inset: .12em 0 .1em; z-index: -1; background: rgba(255, 210, 63, .75); border-radius: 4px; rotate: -1.5deg; }
 .heard figcaption { max-width: 22em; text-align: center; font: 400 1.19rem/1.3 var(--hand); color: var(--green); }
 
+/* Phone remote: the Listener's two columns, the other way round. */
+.phone .taped { --rot: -1.2deg; justify-self: center; width: 100%; max-width: 18.75rem; }
+.phone .tape.top { top: -1.3rem; } /* clear of the tabs */
+@media (min-width: 901px) { .phone .taped { order: -1; } }
+
 /* The dense list, typed on one wide sheet. */
 .also { --rot: -.35deg; padding: clamp(1.5rem, 4vw, 3rem) clamp(1.5rem, 4.4vw, 3.75rem); }
 .also dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.25rem 3.75rem; margin: 0; }
@@ -266,8 +271,13 @@ section { position: relative; margin-top: clamp(5rem, 10vw, 8.5rem); }
 .gel-field li { font-size: 1.125rem; line-height: 1.45; }
 .gel-field strong { display: block; margin-bottom: .25rem; font-size: 1.3125rem; }
 
+/* Reporting a problem. */
+.help > p { margin-bottom: 2.25rem; }
+.help .get { margin-top: 2.5rem; }
+.help .fine { max-width: 24em; }
+
 /* Install. */
-.install ol { list-style: none; margin: 2rem 0 2.75rem; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr); gap: 2rem 3.75rem; }
+.install ol { list-style: none; margin: 2rem 0 2.75rem; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem 3.75rem; }
 .install li { display: flex; gap: 1.1rem; align-items: flex-start; font-size: 1.125rem; }
 .install li p { padding-top: .9rem; }
 .num { flex: none; min-width: 2.9rem; font: 400 5.25rem/1 var(--marker); }
@@ -315,7 +325,9 @@ footer { position: relative; margin-top: clamp(4rem, 8vw, 5.5rem); font-size: 1.
   .lead .fine { max-width: 15em; }
   .emblem { width: 12rem; margin-top: -6rem; }
 }
-@media (max-width: 420px) {
+/* One row of links: GitHub is in the footer too. */
+@media (max-width: 559px) { .top nav a:last-child { display: none; } }
+@media (max-width: 479px) {
   .top nav a { font-size: 1.28rem; padding: 0 .45rem; }
   .top nav { margin-left: -.45rem; gap: 0 .2rem; }
   .name img { height: 2.3rem; }
@@ -354,6 +366,7 @@ footer { position: relative; margin-top: clamp(4rem, 8vw, 5.5rem); font-size: 1.
     <a href="#what">Features</a>
     <a href="#privacy">Privacy</a>
     <a href="#install">Install</a>
+    <a href="#help">Help</a>
     <a href="https://github.com/rnldsalili/worship-badi">GitHub</a>
   </nav>
 </header>
@@ -368,7 +381,7 @@ footer { position: relative; margin-top: clamp(4rem, 8vw, 5.5rem); font-size: 1.
     <p class="lede">Worship Badi puts song lyrics and Bible passages on your church's screen. It never goes online and never updates in the middle of a service.</p>
     <div class="get">
       <a class="btn big" id="download" href="https://github.com/rnldsalili/worship-badi/releases/latest">Download</a>
-      <p class="fine">Free for Mac and Windows. Linux is coming soon.</p>
+      <p class="fine">Free for Mac, Windows and Linux.</p>
     </div>
   </div>
   <div class="sheet emblem" aria-hidden="true">
@@ -453,6 +466,18 @@ The hour I first believed!</p>
   </div>
 </section>
 
+<section class="listen phone" aria-labelledby="phone-h">
+  <div class="words">
+    <h2 id="phone-h">Run it from your phone</h2>
+    <p>Scan a code and the phone's browser becomes the remote: Next and Previous, Black, the service order, and Bible and song search. There is nothing to install. It works over your own Wi-Fi with a PIN, and it stays off until you turn it on.</p>
+  </div>
+  <figure class="taped">
+    <span class="tape top" aria-hidden="true"></span>
+    <img src="img/phone-remote.6a1b6be7.webp" width="780" height="1200" loading="lazy" alt="The phone remote during the song Amazing Grace. It has the tabs Live, Service, Bible, Songs and Tools, the buttons Black, Clear and Logo, three verses with verse 2 marked Live, and large Previous and Next buttons.">
+    <figcaption>Verse 2 is live, and Next is under your thumb.</figcaption>
+  </figure>
+</section>
+
 <section class="listen" aria-labelledby="listen-h">
   <div class="words">
     <h2 id="listen-h">It listens for the reference</h2>
@@ -475,13 +500,13 @@ The hour I first believed!</p>
   <h2 id="also-h">Also included</h2>
   <div class="sheet also">
     <dl>
-      <div><dt>Stage display</dt><dd>The band sees the slide on screen, the next one, the chords and a clock.</dd></div>
+      <div><dt>Stage display</dt><dd>The band sees the slide on screen, the next one, the chords and a clock. A TV or tablet on your Wi-Fi can show it in its browser.</dd></div>
       <div><dt>Several outputs</dt><dd>A projector, a lobby TV and a lower third for OBS, each with its own look.</dd></div>
       <div><dt>Live controls</dt><dd>Logo, black, a quick line of text, a message for the room, and live captions on a Mac.</dd></div>
       <div><dt>Media</dt><dd>Images, videos, audio and PDFs as slides.</dd></div>
       <div><dt>Print</dt><dd>Run sheets and lyric sheets as PDF.</dd></div>
       <div><dt>Service packages</dt><dd>The worship leader plans at home and sends one file. You import it in one step.</dd></div>
-      <div><dt>Shortcuts</dt><dd>A command palette on <kbd>⌘K</kbd> (<kbd>Ctrl+K</kbd> on Windows), and <code>worshipbadi://</code> links for a Stream Deck.</dd></div>
+      <div><dt>Shortcuts</dt><dd>A command palette on <kbd>⌘K</kbd> (<kbd>Ctrl+K</kbd> on Windows and Linux), and <code>worshipbadi://</code> links for a Stream Deck.</dd></div>
       <div><dt>Six languages</dt><dd>English, Filipino, Spanish, Brazilian Portuguese, Korean and Indonesian.</dd></div>
       <div><dt>Your old library</dt><dd>Import songs from ProPresenter, EasyWorship, OpenLP, FreeShow, SongSelect, OpenLyrics, ChordPro, PowerPoint and Word.</dd></div>
     </dl>
@@ -491,7 +516,7 @@ The hour I first believed!</p>
 <section class="gel-field" id="privacy" aria-labelledby="privacy-h">
   <h2 id="privacy-h">Your library never leaves your computer</h2>
   <ul>
-    <li><strong>Offline by design</strong> The app never connects to the internet, so there is no account, telemetry or licence check. If you turn it on, phones and screens on your own Wi-Fi can show the stage display.</li>
+    <li><strong>Offline by design</strong> The app never connects to the internet, so there is no account, telemetry or licence check. If you turn it on, phones on your own Wi-Fi can run the slides and screens can show the stage display.</li>
     <li><strong>You choose when to update</strong> It never updates itself. Replace the app when you like, and your library stays where it is.</li>
     <li><strong>One library file</strong> Songs, Bibles, themes and services live in one file on your computer. Back it up like any other file.</li>
     <li><strong>This page is the same</strong> It has no trackers or cookies and loads nothing from anyone else.</li>
@@ -501,13 +526,29 @@ The hour I first believed!</p>
 <section class="install" id="install" aria-labelledby="install-h">
   <h2 id="install-h">Put it on your computer</h2>
   <ol>
-    <li><span class="num" aria-hidden="true">1</span><p><strong>Download it.</strong> A disk image for macOS 12 or later, or an installer for 64-bit Windows 10 or later.</p></li>
-    <li><span class="num" aria-hidden="true">2</span><p><strong>Install it.</strong> On a Mac, drag Worship Badi to Applications. On Windows, run the installer.</p></li>
-    <li><span class="num" aria-hidden="true">3</span><p><strong>The first time, your computer asks before it opens.</strong> The app is not signed yet. On a Mac, right-click it and choose Open, or go to System Settings, then Privacy &amp; Security, and choose Open Anyway. On Windows, choose More info, then Run anyway.</p></li>
+    <li><span class="num" aria-hidden="true">1</span><p><strong>Download it.</strong> A disk image for macOS 12 or later, or an installer for 64-bit Windows 10 or later. For Linux, a <code>.deb</code> for Debian 12, Ubuntu 22.04, Linux Mint 21 or later, or a <code>.tar.gz</code> for other systems.</p></li>
+    <li><span class="num" aria-hidden="true">2</span><p><strong>Install it.</strong> On a Mac, drag Worship Badi to Applications. On Windows, run the installer. On Linux, open the <code>.deb</code>, or unpack the <code>.tar.gz</code> and run <code>install.sh</code>. The Linux version is new, so try it with your projector before a service.</p></li>
+    <li><span class="num" aria-hidden="true">3</span><p><strong>The first time, a Mac or a Windows PC warns you.</strong> The app is not signed. On a Mac, close the warning, go to System Settings, then Privacy &amp; Security, and choose Open Anyway. On Windows, choose More info, then Run anyway.</p></li>
   </ol>
   <div class="get">
     <a class="btn big" href="https://github.com/rnldsalili/worship-badi/releases/latest">Download</a>
-    <p class="fine">To update later, quit the app and install the new version over the old one. Your library stays.</p>
+    <p class="fine">To update later, make a backup, quit the app and install the new version over the old one. Your library stays.</p>
+  </div>
+</section>
+
+<section class="help" id="help" aria-labelledby="help-h">
+  <h2 id="help-h">Something went wrong?</h2>
+  <p>Report it on GitHub, where the app is made. A good report says three things.</p>
+  <div class="sheet also">
+    <dl>
+      <div><dt>What happened</dt><dd>What you did, what you expected, and what you saw instead. A screenshot or a photo of the screen helps.</dd></div>
+      <div><dt>What you use</dt><dd>Mac, Windows or Linux, and the app's version. The version is in the name of the file you downloaded.</dd></div>
+      <div><dt>The logs</dt><dd>If the app closed by itself or showed an error, add its two log files. The form says where they are.</dd></div>
+    </dl>
+  </div>
+  <div class="get">
+    <a class="btn" href="https://github.com/rnldsalili/worship-badi/issues/new?template=problem.yml">Report a problem</a>
+    <p class="fine">It opens a form on GitHub, which needs a free account. Anyone can read a report, so leave out private details.</p>
   </div>
 </section>
 

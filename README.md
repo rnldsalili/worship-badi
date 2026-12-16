@@ -28,6 +28,7 @@ never connects to the internet. Built with Rust and [GPUI](https://gpui-kit.com)
   - [Settings](#settings) · [Library](#library) · [Song usage](#song-usage)
 - [Keys](#keys)
 - [Command URLs](#command-urls)
+- [Report a problem](#report-a-problem)
 - [Privacy and diagnostics](#privacy-and-diagnostics)
 - [For developers](#for-developers)
 - [License](#license)
@@ -1037,6 +1038,25 @@ Only the installed app registers the scheme: the `.app` from `scripts/bundle.sh`
 installer, or a Linux package. `cargo run` does not receive clicked links, but takes one as an argument:
 `cargo run -- worshipbadi://next`.
 
+## Report a problem
+
+Fill in the [problem form](https://github.com/rnldsalili/worship-badi/issues/new?template=problem.yml) on
+GitHub (it needs a free account). Say:
+
+1. **What happened:** what you did, what you expected, and what you saw instead. A screenshot or a photo of
+   the screen helps.
+2. **What you use:** your system (such as macOS 15, Windows 11 or Ubuntu 24.04) and the app's version, which
+   is in the name of the file you downloaded.
+3. **The logs,** if the app closed by itself or showed an error: drag `crash.log` and `errors.log` into the
+   form. One of them may not exist.
+
+To open the folder the logs are in, copy its path from [the table below](#privacy-and-diagnostics). On a Mac,
+choose *Go → Go to Folder…* in Finder and paste it; on Windows, paste it into File Explorer's address bar;
+on Linux, press Ctrl+L in most file managers and paste it.
+
+Anyone can read a report. The logs can hold file and folder names, so look through them first, and never
+attach `library.db` or a backup: they hold your whole library.
+
 ## Privacy and diagnostics
 
 Worship Badi never connects to the internet. Its only network use is optional: with *Let phones and
@@ -1052,8 +1072,8 @@ Your library, `library.db`, lives in:
 | Windows | `%LOCALAPPDATA%\worship-badi` |
 | Linux | `~/.local/share/worship-badi` |
 
-Next to it are two logs: crashes are written to `crash.log` and errors to `errors.log`. Attach them to a
-bug report if you like. A log over 1 MB is renamed to `.log.old` at the next launch.
+Next to it are two logs: crashes are written to `crash.log` and errors to `errors.log`. Nothing sends them
+anywhere; you can attach them when you [report a problem](#report-a-problem). A log over 1 MB is renamed to `.log.old` at the next launch.
 
 ## For developers
 
