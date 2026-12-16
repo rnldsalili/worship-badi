@@ -816,6 +816,16 @@ def seed_overlay(app: App) -> None:
     (media / 'QA Overlay.png').write_bytes(png(32, 32, (255, 255, 255)))
 
 
+def edit_song_theme(app: App, **fields) -> None:
+    """Sets fields of the default song theme's JSON (src/theme.rs). Only while the app isn't running."""
+    db = sqlite3.connect(app.library)
+    with db:
+        (theme,) = db.execute("SELECT value FROM settings WHERE key = 'song_theme'").fetchone()
+        (data,) = db.execute('SELECT data FROM themes WHERE id = ?', (int(theme),)).fetchone()
+        db.execute('UPDATE themes SET data = ? WHERE id = ?', (json.dumps(json.loads(data) | fields), int(theme)))
+    db.close()
+
+
 def seed_video(app: App, seconds: float = 5) -> None:
     """A looping 1280×720 30 fps test clip (`seconds` long) (ffmpeg's testsrc, made as tests/video.rs makes its clips) as the default
     song theme's background."""
@@ -826,13 +836,7 @@ def seed_video(app: App, seconds: float = 5) -> None:
              '-pix_fmt', 'yuv420p', str(media / 'QA Video.mp4')], timeout=60)
     except QaError as e:
         raise QaError(f'the video seed needs ffmpeg: {e}') from None
-    db = sqlite3.connect(app.library)
-    with db:
-        (theme,) = db.execute("SELECT value FROM settings WHERE key = 'song_theme'").fetchone()
-        (data,) = db.execute('SELECT data FROM themes WHERE id = ?', (int(theme),)).fetchone()
-        data = json.loads(data) | {'background': {'Video': 'QA Video.mp4'}}  # relative to media/ (src/theme.rs)
-        db.execute('UPDATE themes SET data = ? WHERE id = ?', (json.dumps(data), int(theme)))
-    db.close()
+    edit_song_theme(app, background={'Video': 'QA Video.mp4'})  # relative to media/ (src/theme.rs)
 
 
 # name -> (settings written before the launch, or a function run then; what to do once the app is ready)
@@ -1292,6 +1296,35 @@ def s_output_window(t: Run) -> None:
     t.do('window/operator', key_window='operator')
     t.do('key/secondary-shift-o', wait={'outputs_open': 0}, text=VERSE[1])
     t.do('window/output', allow_bad=True, bad=1, key_window='operator')
+
+
+def s_song_text_size(t: Run) -> None:
+    """The output sizes each slide of a song on its own; with the theme's *One size per song* every slide has the
+    size of the one that needs the smallest (docs/features/themes.md#text-size)."""
+    app = t.start('window,songs')
+
+    def sizes() -> list[float]:
+        t.do('output', wait={'outputs_open': 1})
+        t.do('song/Amazing Grace')
+        found = []
+        for ix, verse in enumerate(VERSE):
+            before = app.state()['output_renders']
+            t.do('next', live_ix=ix, text=verse)
+            t.step = f'slide {ix + 1} on the output'
+            drew = app._poll(lambda s: s['output_renders'] > before and s['text_size'], 5, 'the output never drew it')
+            found.append(drew['text_size'])
+        return found
+
+    own = sizes()
+    # Which verse has the widest line depends on the system's font; that one is under the theme's largest size.
+    t.check(max(own) - min(own) > 0.3, f'slides of different widths were not sized on their own: {own}')
+    result = app.stop()
+    t.check(result['exit_code'] == 0 and not result['killed'], f'the first run ended with {result}')
+    edit_song_theme(app, one_size=True)
+    app.launch()
+    one = sizes()
+    # To a tenth, give or take: a font may set a line a hair wider at one size than at another.
+    t.check(all(abs(size - min(own)) < 0.15 for size in one), f'one size per song gave {one}; on their own {own}')
 
 
 def s_display_output(t: Run) -> None:
@@ -1915,7 +1948,7 @@ def s_remote_themes(t: Run) -> None:
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
     s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
-    s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
+    s_output_window, s_song_text_size, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,
     s_package_import, s_restart, s_bad_command, s_quit_clean,

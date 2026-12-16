@@ -391,8 +391,8 @@ impl Render for SlidePreview {
             let t = progress(start, transition(&self.theme));
             if t < 1.0 {
                 window.request_animation_frame();
-                // One group for both sides, as an item's slides share, so the text keeps one size. Only the
-                // sample is in it: it ends at the size it rests at.
+                // One group for both sides, as a song's slides share, so with `one_size` the text keeps one
+                // size. Only the sample is in it: it ends at the size it rests at.
                 let group: Arc<[SharedString]> = [live.text.clone()].into();
                 let text = "Through many dangers, toils and snares\nI have already come".into();
                 let old = Live { text, group: group.clone(), ..live.clone() };
@@ -940,6 +940,13 @@ impl ThemesPage {
                 .into_any_element(),
                 color(Paint::Text, t!("Colour"), cx),
                 slider(Knob::TextSize, t!("Largest size"), cx),
+                note(
+                    t!("Text shrinks below the largest size when its lines are long or many. One size per song keeps a \
+                        song's slides all at the smallest size any of them needs."),
+                    cx,
+                )
+                .into_any_element(),
+                switch_row("one-size", t!("One size per song"), t.one_size, |t, on| t.one_size = on, cx),
                 slider(Knob::LineSpacing, t!("Line spacing"), cx),
                 note(
                     t!("A song's translation or a passage's second translation, under each line: see the Two languages sample."),

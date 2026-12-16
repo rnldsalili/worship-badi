@@ -960,7 +960,7 @@ impl Operator {
         let cleaned_note: Option<SharedString> =
             ed.cleaned.as_ref().filter(|c| c.after == song.lyrics).map(|c| c.note.clone());
 
-        // Preview cards look like the output: the chosen theme, one font size, copyright first. They
+        // Preview cards look like the output: the chosen theme and its text sizes, copyright first. They
         // shrink from 220 pt to 120 pt in a narrow window, past padding, gap and 240 pt of form.
         let card_w = (ed.width.get() - px(24. + 16. + 240.)).clamp(px(120.), px(220.));
         let card = size(card_w, card_w / self.output_aspect(cx));

@@ -470,6 +470,11 @@ slide included. What it sets depends on what is loaded:
 
 *Edit themes…* opens the theme editor.
 
+**Text size.** *Largest size* (*Settings → Themes → Text*) is a limit: text shrinks below it when
+a slide's lines are long or many. Each slide of a song is sized on its own, as large as it fits.
+Turn on *One size per song* to keep the text from changing size between slides: they all take the
+smallest size any of them needs. To make a slide's text larger, break its longest line in two.
+
 ### Output
 
 The output is what the audience sees.

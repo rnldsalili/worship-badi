@@ -48,10 +48,11 @@ pub(super) fn until_next_second() -> Duration {
     Duration::from_nanos(u64::from(1_000_000_000 - into)) + Duration::from_millis(5)
 }
 
-/// Slide text on the stage: plain and centred in the system font, no shadow.
+/// Slide text on the stage: plain and centred in the system font, no shadow, a song's slides at one
+/// size whatever its theme says, so the words now and next read alike.
 fn stage_theme(text_color: u32, bold: bool, max_text_size: f32) -> Arc<Theme> {
     let (margin_x, margin_y) = (3., 4.);
-    Arc::new(Theme { text_color, bold, max_text_size, margin_x, margin_y, shadow: None, ..Theme::default() })
+    Arc::new(Theme { text_color, bold, max_text_size, margin_x, margin_y, shadow: None, one_size: true, ..Theme::default() })
 }
 
 /// Amber and red for the sermon timer's last minutes and overtime: 11:1 and 7:1 on black.

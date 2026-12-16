@@ -23,6 +23,9 @@ pub struct Theme {
     pub text_color: u32,
     /// Largest text size, % of screen height. Text shrinks below this to fit.
     pub max_text_size: f32,
+    /// Every slide of a song at one size, the smallest any of them needs, so the text doesn't change
+    /// size between slides. Off: each slide as large as it fits.
+    pub one_size: bool,
     /// Line height as a multiple of the text size.
     pub line_spacing: f32,
     pub align: HAlign,
@@ -147,6 +150,7 @@ impl Default for Theme {
             italic: false,
             text_color: 0xffffff,
             max_text_size: 9.3,
+            one_size: false,
             line_spacing: 1.2,
             align: HAlign::Center,
             position: VAlign::Middle,
@@ -227,6 +231,15 @@ mod tests {
         let old: Theme = serde_json::from_str(r#"{"text_color": 1193046}"#).unwrap();
         assert_eq!((old.secondary_size, old.secondary_color, old.secondary_italic), (80.0, None, true));
         let t = Theme { secondary_size: 60.0, secondary_color: Some(0xffcc00), secondary_italic: false, ..Theme::default() };
+        assert_eq!(serde_json::from_str::<Theme>(&serde_json::to_string(&t).unwrap()).unwrap(), t);
+    }
+
+    #[test]
+    fn one_size_defaults_to_off_and_round_trips() {
+        // Themes saved before the choice existed size each slide on its own, as new ones do.
+        let old: Theme = serde_json::from_str(r#"{"max_text_size": 18.6}"#).unwrap();
+        assert_eq!((old.one_size, old.max_text_size), (false, 18.6));
+        let t = Theme { one_size: true, ..Theme::default() };
         assert_eq!(serde_json::from_str::<Theme>(&serde_json::to_string(&t).unwrap()).unwrap(), t);
     }
 

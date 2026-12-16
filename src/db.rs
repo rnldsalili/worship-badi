@@ -2908,6 +2908,7 @@ mod tests {
             name: "Custom".into(),
             font_family: "Georgia".into(),
             italic: true,
+            one_size: true,
             align: HAlign::Left,
             position: VAlign::Bottom,
             outline: Some(Outline { color: 0x112233, width: 6.0 }),

@@ -21,6 +21,12 @@ How slides look: the theme model, presets, which theme applies, the theme menu a
 - `transition_ms` is how long slides and backgrounds coming in with the theme take (default 400, 0 = hard cut); `transition_style` is how the text changes (default Fade); see [live controls](live-controls.md#transitions).
 - The `logo_theme` setting names a theme whose background is the logo screen ([live controls](live-controls.md)).
 
+## Text size
+
+- `max_text_size` is a ceiling, not the size: `fit_text` in [output.rs](../../src/output.rs) shrinks text until it fits ([rendering](../agents/rendering.md)). Lyrics lines stay on one row while readable, so the longest line usually decides, and raising the ceiling past that changes nothing.
+- `one_size` off (default, and for themes saved before it existed): each slide is sized on its own, so the size changes between a song's slides. On: every slide takes the smallest size any slide of the song needs (`Live.group`).
+- Only songs have a `group`: passages, custom slides and countdowns are always sized slide by slide. The stage display's own themes (`stage_theme`) keep `one_size` on.
+
 ## Which theme applies
 
 - `pick(themes, choices)`: the first choice that names an existing theme, else the first theme, else the default.
@@ -49,4 +55,4 @@ How slides look: the theme model, presets, which theme applies, the theme menu a
 
 ## Tests
 
-`theme.rs` (defaults, caption and transition-style round-trips, `pick` fallback), `db.rs` (JSON round-trip, save/update/delete, presets on migration, song theme, media import, portable media paths), `settings/themes.rs` (clamping, position picker).
+e2e `song_text_size` (the sizes an output drew, `text_size` in the QA state, with `one_size` off and on). `output.rs` (`one_size_is_the_smallest_a_song_needs`), `theme.rs` (defaults, caption, `one_size` and transition-style round-trips, `pick` fallback), `db.rs` (JSON round-trip, save/update/delete, presets on migration, song theme, media import, portable media paths), `settings/themes.rs` (clamping, position picker).
