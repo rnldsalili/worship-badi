@@ -981,8 +981,10 @@ class Run:
 VERSE = ['Amazing grace how sweet the sound\nThat saved a wretch like me',
          'Twas grace that taught my heart to fear\nAnd grace my fears relieved',
          'Through many dangers toils and snares\nI have already come']
-# From the slide editor's title to its text: the theme, how it advances and the note are between.
-TO_SLIDE_TEXT = ['key/tab'] * 4
+# From a dropped Word or PowerPoint file's question (*Sermon* has the focus) to its *Song* button, pressed.
+SONG_BUTTON = ['key/shift-tab', 'key/enter']
+# From the slide editor's title to its text: the theme, how it advances, the note and *Split into slides* are between.
+TO_SLIDE_TEXT = ['key/tab'] * 5
 # Tab presses from the song editor's title to its lyrics box.
 LYRICS_TABS = 4
 DOXOLOGY = 'Praise God from whom all blessings flow\nPraise Him all creatures here below'
@@ -1500,7 +1502,7 @@ def custom(title: str, text: str) -> dict:
 
 
 def import_service(t: Run, name: str, items: list, files: dict | None = None, **content) -> None:
-    """Opens a new service of `items` (none a header), through a package as a user would import it. `files`: the bytes
+    """Opens a new service of `items`, through a package as a user would import it. `files`: the bytes
     of its media files by name."""
     path = t.app.dir / 'seed' / f'{name}.wbservice'
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -1509,7 +1511,7 @@ def import_service(t: Run, name: str, items: list, files: dict | None = None, **
         z.writestr('service.json', json.dumps({'name': name, 'items': items, 'songs': [], 'media': [], **content}))
         for file, data in (files or {}).items():
             z.writestr(f'media/{file}', data)
-    t.do(f'import/{path}', wait={'service_items': len(items)})
+    t.do(f'import/{path}', wait={'service_items': sum(item['kind'] != 'header' for item in items)})
 
 
 def s_service_items(t: Run) -> None:
@@ -1799,6 +1801,8 @@ def s_deleted_song(t: Run) -> None:
     t.do('item/2', 'next', songs=4, live_ix=0, text='Holy holy holy\nLord God Almighty')
     t.do('key/secondary-1', 'delete_song/Bilingual Hymn', songs=4)
     t.do('key/escape', songs=4, item_title='Bilingual Hymn')
+    # Enter presses the button with the focus, here *Cancel*.
+    t.do('delete_song/Bilingual Hymn', 'quiet/300', 'key/tab', 'key/tab', 'key/enter', 'quiet/300', songs=4, item_title='Bilingual Hymn')
     t.do('delete_song/Bilingual Hymn', 'key/enter', songs=3, item_title='', slides=0, live_ix=None, text='Holy holy holy\nLord God Almighty')
     song = app.dir / 'seed' / 'Newcomer.txt'
     song.write_text('Newcomer\n\n[Verse 1]\nA new song\n', encoding='utf-8')
@@ -2470,6 +2474,115 @@ def s_samples_kept(t: Run) -> None:
     t.do('service/Sample service', 'edit/5', 'type/XYZ ', editor='item', service_items=5)
     t.do('service/QA Service', remove, editor='item', service_items=4)
     t.do('service/Sample service', service_items=5, editor='item')
+
+
+def service_rows(app) -> list:
+    """The items of the service made last, headers included, as stored."""
+    db = sqlite3.connect(app.library)
+    try:
+        rows = db.execute('SELECT data FROM service_items WHERE service_id = (SELECT MAX(id) FROM services) ORDER BY position')
+        return [json.loads(data) for data, in rows]
+    finally:
+        db.close()
+
+
+def s_service_from_list(t: Run) -> None:
+    """*New service from a list…*: each line is a song, a passage or a header, a guess with the line as its note. Nothing
+    is loaded, and the slide on screen and its place stay."""
+    app = t.start('songs,bible')
+    import_service(t, 'Before', [custom('One', 'First')] * 2)
+    t.do('item/1', 'next', live_item=1, live_ix=0, text='First')
+    lines = ['1. Amazing Grace', '2) 10:15 Lantern Raod', 'Reading: John 3:16-17 (5 min)', '- John 3:99', 'Prayer', '4. Doxology']
+    typed = [step for line in lines for step in (f'type/{line}', 'key/enter')]
+    t.do('action/operator::NewServiceFromList', *typed, service_items=2, live_ix=0, text='First')
+    # Enter is a new line; the keys typed moved no slide.
+    t.do('key/secondary-enter', wait={'service_items': 4, 'tab': 'service', 'item': None}, live_ix=0, live_item=None, text='First')
+    rows = [(row['kind'], row.get('title') or row.get('label'), row.get('note', '')) for row in service_rows(app)]
+    missing = 'Not found in the library'
+    t.check(rows == [
+        ('song', 'Amazing Grace', ''), ('song', 'Lantern Road', 'From the list: 2) 10:15 Lantern Raod'),
+        ('passage', 'John 3:16–17', 'From the list: Reading: John 3:16-17 (5 min)'),
+        ('header', 'John 3:99', missing), ('header', 'Prayer', missing), ('song', 'Doxology', '')], f'the service is {rows}')
+    # The name is being typed: Enter keeps it, and `]` starts at the top.
+    t.do('key/enter', 'item/next', item=1, item_title='Amazing Grace', cue_ix=0, live_ix=None, text='First')
+    t.do('item/3', item=3, cue_ix=0, text='First')
+    # Nothing typed, nothing made.
+    t.do('action/operator::NewServiceFromList', 'key/secondary-enter', 'key/escape', service_items=4, item=3)
+
+
+def s_sermon_notes(t: Run) -> None:
+    """A dropped Word file asks once what it is: a sermon opens split into slides, saved only when asked, and the
+    passages it names are kept for the service; a song is imported, as every file of several is without a question."""
+    app = t.start('songs,bible')
+    sentence = 'God so loved the world that he gave his only Son, and whoever believes in him shall live. '
+    paragraphs = ['Grace upon grace', (sentence * 5).strip(), 'Read John 3:16, and Rom. 8:28 at home.']
+    folder = app.dir / 'seed' / 'office'
+    folder.mkdir(parents=True, exist_ok=True)
+
+    def document(name: str, lines: list) -> Path:
+        body = ''.join(f'<w:p><w:r><w:t>{line}</w:t></w:r></w:p>' for line in lines)
+        with zipfile.ZipFile(folder / name, 'w', zipfile.ZIP_DEFLATED) as z:
+            z.writestr('word/document.xml', f'<w:document xmlns:w="w"><w:body>{body}</w:body></w:document>')
+        return folder / name
+
+    notes = document('Grace.docx', paragraphs)
+    t.do('song/Amazing Grace', 'next', live_ix=0, text=VERSE[0])
+    dark = dict(live_ix=0, text=VERSE[0], item_title='Amazing Grace')
+    # Only a question so far: Esc drops it.
+    t.do(f'import/{notes}', 'quiet/300', 'key/escape', 'quiet/300', editor=None, songs=len(SONGS), service_items=0, **dark)
+    t.do(f'import/{notes}', 'quiet/300', 'key/enter', wait={'editor': 'item'}, songs=len(SONGS), service_items=0, **dark)
+    t.do('key/secondary-s', editor=None, service_items=1, **dark)
+    saved, = service_rows(app)
+    slides = saved['text'].split('\n\n')
+    t.check(saved['title'] == 'Grace' and slides[0] == paragraphs[0] and slides[-1] == paragraphs[2] and len(slides) == 4
+            and ' '.join(slides[1:3]) == paragraphs[1], f'the notes were saved as {saved}')
+    # The passages this Bible has, after the notes.
+    t.do('quiet/300', 'add_passages', service_items=2, **dark)
+    t.check([row.get('label') for row in service_rows(app)] == [None, 'John 3:16'], f'the service is {service_rows(app)}')
+    # As a song: the button before *Sermon*.
+    song = document('Doc Song.docx', ['Doc Song', '', 'First line'])
+    t.do(f'import/{song}', 'quiet/300', *SONG_BUTTON, wait={'songs': len(SONGS) + 1}, editor=None, service_items=2, **dark)
+    # Several: songs, and no question.
+    document('Doc Two.docx', ['Doc Two', '', 'Second line'])
+    t.do(f'import/{folder}', wait={'songs': len(SONGS) + 3}, editor=None, service_items=2, **dark)
+    # What isn't a Word file opens nothing.
+    (folder / 'broken.docx').write_bytes(b'PK\x03\x04 not a zip')
+    t.expected_log = ["can't read"]
+    t.do(f'import/{folder / "broken.docx"}', 'quiet/300', 'key/enter', 'quiet/300', editor=None, service_items=2, **dark)
+    # Slides only their own app can draw are left alone.
+    (folder / 'old.ppt').write_bytes(bytes([0xd0, 0xcf, 0x11, 0xe0, 0, 0]))
+    t.do(f'import/{folder / "old.ppt"}', 'quiet/300', editor=None, songs=len(SONGS) + 3, service_items=2, **dark)
+
+
+def s_replace_item(t: Run) -> None:
+    """*Replace with…* puts the pick in a row's place with its note and length, and loads nothing: the words on screen
+    stay, and Next at their end goes on to the new item. A header that stands for a song not found is filled the same
+    way."""
+    app = t.start('songs,bible')
+    import_service(t, 'Plan', [
+        custom('One', 'First'),
+        {**custom('Two', 'Second\n\nThird'), 'note': 'Stand up', 'planned_minutes': 7},
+        {'kind': 'header', 'title': 'Prayer', 'note': 'Not found in the library'},
+        custom('Four', 'Fourth'),
+    ])
+    rows = lambda: [(row.get('title') or row.get('label'), row.get('note', ''), row.get('planned_minutes')) for row in service_rows(app)]
+    one, two, header, four = ('One', '', None), ('Two', 'Stand up', 7), ('Prayer', 'Not found in the library', None), ('Four', '', None)
+    doxology = ('Doxology', 'Stand up', 7)
+    t.check(rows() == [one, two, header, four], f'the service is {rows()}')
+    # Dropped with Esc: what ⌘K opens next loads a song again, and replaces nothing.
+    t.do('replace/4', 'key/escape', 'key/secondary-k', 'type/Doxology', 'key/enter', item_title='Doxology', item=None, live_ix=None)
+    t.check(rows() == [one, two, header, four], f'Esc left {rows()}')
+    t.do('item/2', 'next', live_item=2, live_ix=0, text='Second')
+    # On screen: its words stay, and it is out of the service.
+    t.do('replace/2', 'type/Doxology', 'key/enter', live_item=None, live_ix=0, text='Second', item=None, item_title='Two', service_items=3)
+    t.check(rows() == [one, doxology, header, four], f'the service is {rows()}')
+    # Next at its end loads the one in its place.
+    t.do('next', text='Third', live_ix=1)
+    t.do('next', item=2, item_title='Doxology', cue_ix=0, text='Third')
+    # A header, by a passage; and one this Bible doesn't have changes nothing.
+    t.do('replace/3', 'type/John 3:99', 'key/enter', service_items=3, text='Third')
+    t.do('replace/3', 'type/John 3:16', 'key/enter', service_items=4, item=2, text='Third')
+    t.check(rows() == [one, doxology, ('John 3:16', '', None), four], f'the service is {rows()}')
 
 
 def s_package_import(t: Run) -> None:

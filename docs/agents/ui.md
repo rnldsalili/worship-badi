@@ -38,12 +38,11 @@ Read when: the operator window, key bindings, slide list, cue and live, the Sett
 - **⌘F always opens a search** (`FindFocus`): the Songs, Bible and Media tabs' own box, the palette on Service and Listen, which have none, so letters typed next never run as slide keys. ⌘3 and a click on those tabs leave the keys to the slides. A new tab needs a place in that match.
 - **Search boxes:** ⌘1, ⌘2, ⌘F and a click on the tab select the box's text (`focus_search`), never a click in the box. Esc there returns the keys to the slides (`Escape` on `render_library`'s root: the kit's fields pass it up; a field with its own Esc, like the service name, handles it first).
 - **PageUp/PageDown move slides in every window, whatever has focus,** because presentation clickers send them. They are bound with no context, like Settings and Quit: the keymap ranks that as the deepest one and the later binding wins, so they beat the kit's text box (which no longer scrolls by them). Inside `Operator` its handlers take them; from a dialog, Settings, an output or the stage, app-wide handlers made in `Operator::new` do, deferred because a dialog's key arrives while the operator window is being updated.
-- `]`/`[` (next/previous service item) and ⌥↑/⌥↓ (move the selected item) are bindings in `NOT_TYPING`.
 - Enter (load the selected service item) and Backspace/Delete (remove it) are `NOT_TYPING` bindings that act only while the Service tab shows; elsewhere their handler calls `cx.propagate()`, so the key reaches whatever had it before (a focused button's Enter). On the Listen tab Enter loads a queued reference (`load_heard`), propagating when the queue is empty.
 - F11, Esc and a double-click in an output or stage window placed by hand are read by `output::ByHand`'s `on_key_down`, not bindings; their row is `row_if(platform::BY_HAND)` ([outputs](../features/outputs.md#placed-by-hand-gnome-and-x11)).
 - Single-letter section jumps, verse numbers, `+`, `-`, `.`, `l` (logo) and `r` (go back) are handled in `Operator::on_key` (only when the operator itself has focus, no modifiers except Shift), not as bindings.
-- The root `README.md` key table is user documentation: keep it matching `SHORTCUTS`.
 - The sheet is a kit `Dialog` (Esc closes it, title read as its label) holding a search `Input` and a list whose rows carry an `aria_label` with the keys spelled out (`key_text`). Help → Keyboard Shortcuts is handled by the operator, so it is greyed out while another window is in front.
+- In a dialog Enter confirms, or presses the button reached with Tab (`enter_presses_button`); the kit alone always confirms.
 
 ## Current contracts
 

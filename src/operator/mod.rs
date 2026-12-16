@@ -5,6 +5,7 @@ mod commands;
 mod controls;
 mod listener;
 mod media;
+mod order;
 mod output_layers;
 mod output_window;
 mod packages;
@@ -16,6 +17,7 @@ mod readiness;
 mod remote;
 mod samples;
 mod scripture;
+mod sermon;
 mod service;
 mod shortcuts;
 mod songs;
@@ -129,6 +131,37 @@ pub fn bind_keys(cx: &mut App) {
     print::bind_keys(cx);
     output_layers::bind_keys(cx);
     listener::bind_keys(cx);
+    enter_presses_button(cx);
+}
+
+/// In a dialog, Enter presses the button reached with Tab, as Space does. The kit confirms the dialog instead, so Enter on
+/// *Cancel* would delete. Until Tab is pressed Enter confirms: the kit focuses the first button as a dialog opens.
+fn enter_presses_button(cx: &mut App) {
+    let reached: Rc<RefCell<Option<WeakFocusHandle>>> = Rc::default();
+    cx.intercept_keystrokes(move |event, window, cx| {
+        let stroke = &event.keystroke;
+        if stroke.key == "tab" {
+            let reached = reached.clone();
+            // Once this key has moved the focus.
+            return window.defer(cx, move |window, cx| *reached.borrow_mut() = window.focused(cx).map(|focus| focus.downgrade()));
+        }
+        // A field's own context is deeper than the dialog's.
+        let in_dialog = event.context_stack.last().is_some_and(|context| context.contains("Dialog"));
+        if stroke.key != "enter" || stroke.modifiers.modified() || !in_dialog {
+            return;
+        }
+        if window.focused(cx).is_none_or(|focus| reached.borrow().as_ref() != Some(&focus.downgrade())) {
+            return;
+        }
+        cx.stop_propagation();
+        window.defer(cx, |window, cx| {
+            let keystroke = Keystroke { key: "space".into(), ..Default::default() };
+            let down = KeyDownEvent { keystroke: keystroke.clone(), is_held: false, prefer_character_input: false };
+            window.dispatch_event(PlatformInput::KeyDown(down), cx);
+            window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
+        });
+    })
+    .detach();
 }
 
 /// Tabular digits: a readout doesn't jitter as its numbers change.
@@ -312,6 +345,8 @@ pub struct Operator {
     pub(crate) qa_slow_search: std::time::Duration,
     /// QA channel only: the lines of the last *Check service…*.
     qa_check: Option<Vec<String>>,
+    /// The passages the notes saved last name, and their service item (`sermon::show_passages`).
+    passages: Option<(i64, Vec<Item>)>,
 }
 
 impl Operator {
@@ -501,6 +536,7 @@ impl Operator {
             reader: Default::default(),
             qa_slow_search: Default::default(),
             qa_check: None,
+            passages: None,
         };
         // Before the service: its media items are available when their files are in the bin.
         this.reload_media(window, cx);
@@ -1990,6 +2026,7 @@ impl Render for Operator {
             .on_key_down(cx.listener(Self::on_key))
             .on_action(cx.listener(|this, _: &palette::TogglePalette, window, cx| this.toggle_palette(window, cx)))
             .on_action(cx.listener(|this, _: &print::Print, window, cx| this.open_print(window, cx)))
+            .on_action(cx.listener(|this, _: &order::NewServiceFromList, window, cx| this.new_from_list(window, cx)))
             .on_action(cx.listener(|this, _: &shortcuts::ShowShortcuts, window, cx| this.show_shortcuts(window, cx)))
             .on_action(cx.listener(|_, _: &ConnectDevices, window, cx| settings::open_connect_dialog(window, cx)))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| this.import_dropped(paths.paths(), window, cx)))
