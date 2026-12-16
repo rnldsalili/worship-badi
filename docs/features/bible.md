@@ -29,7 +29,7 @@ Bible import (Zefania, OSIS, Beblia, OpenSong XML, eBible.org's USFX zip), trans
 
 ## References
 
-- `parse_reference(input, books)`: `John 3:16`, `jn 3:16-18`, `ps 23`, `1 cor 13:4-` (to chapter end), `john 3.16`, `john 3 16`, en dash ranges. A backward range (`3:18-16`) is turned round.
+- `parse_reference(input, books)`: `John 3:16`, `jn 3:16-18`, `ps 23`, `1 cor 13:4-` (to chapter end), `john 3.16`, `john 3 16`, en dash ranges. A backward range (`3:18-16`, or `3:16-4` on the way to `3:16-4:2`) is its first verse.
 - **Lists and ranges over chapters:** `3:16,18`, `3:16-18, 20-22`, `3:36-4:2`, `3:16; 4:2`. `,` and `;` both start a part; a bare number is a verse of the chapter before it. After a chapter alone a comma marks the verse (`3,16` is 3:16). `3:16a` is verse 16 (a, b, c; only after a verse number, so `1c` is a book's start): the file doesn't say where a verse divides. Not references: parts out of Bible order or over one another, more than `MAX_PARTS` (20) or over more than 10 chapters (`Reference::is_sound`, asked again of every list from a phone or a file).
 - `Reference` is its first part (`chapter`, `verse_start`, `verse_end`) and `more`, the rest; read all of them through `parts()`. A range over chapters is one part per chapter, each but the last to its chapter's end (`u32::MAX`), which `reference_label` names as the range it was.
 - **Every part must be there** (`Reference::missing`), else nothing loads and the notice names the verse ("John 3 has no verse 40"). Alone, a range may run past the chapter's end or start at a verse the translation leaves out.
@@ -62,7 +62,7 @@ The phone remote's Bible tab runs the same parser, search and loading (`cue_pass
 
 ## Passages in parts and older versions
 
-`Item::Passage.more` holds the parts after the first; `Item::reference` reads them all. It is left out when empty, so every other passage keeps its JSON byte for byte, in the library and in packages, and the package `FORMAT` stays 1. 0.1.0 to 0.1.2 don't know the field: they show the item under its whole label but load **only its first part** (for `3:36-4:2`, 3:36 to the chapter's end), and drop the rest for good when they next save that service. They don't warn of it: they ignore fields an item has beyond theirs. Without the translation, a package's passage becomes a custom slide with every part's verses, in those versions too.
+`Item::Passage.more` holds the parts after the first; `Item::reference` reads them all. It is left out when empty, so every other passage keeps its JSON byte for byte, in the library and in packages, and the package `FORMAT` stays 1. 0.1.0 to 0.1.2 don't know the field: they show the item under its whole label but load **only its first part** (for `3:36-4:2`, 3:36 to the chapter's end), and drop the rest for good when they next save that service. They ignore fields an item has beyond theirs, so a package with such a passage also says `newer_items` at its top, which makes them warn that a newer version made it; a library opened by them says nothing. Without the translation, a package's passage becomes a custom slide with every part's verses, in those versions too.
 
 ## Tests
 

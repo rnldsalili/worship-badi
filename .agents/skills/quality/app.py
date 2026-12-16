@@ -1333,6 +1333,7 @@ def s_bible_parts(t: Run) -> None:
     t.do('lock', 'type/-', caption='John 3:16–17 (QAG)')
     t.do('lock', 'type/-', 'type/-', caption='John 3:15–17 (QAG)')
     t.do('bible/jn 3:16,18', 'next', 'next', 'type/-', item_title='John 3:15–16, 18', caption='John 3:15–16 (QAG)')
+    t.do('bible/jn 3:18-99, 4:2', item_title='John 3:18–36; 4:2')
     t.do('bible/jn 3:36-4:2', item_title='John 3:36–4:2')
     t.do('next', caption='John 3:36 (QAG)', text='Thirty-six')
     t.do('next', caption='John 4:1–2 (QAG)', text='¹ One ² Two')
@@ -1763,19 +1764,28 @@ def s_go_back(t: Run) -> None:
 
 
 def s_go_back_gone(t: Run) -> None:
-    """r to an item taken out of the service: its slides, as no item of it. What is shown in practice is nowhere to
-    go back to: r after it is what really was on screen, at its slide."""
+    """r to an item taken out of the service: its slides, as no item of it, with the words it was corrected to on
+    screen; also when its service isn't open. What is shown in practice is nowhere to go back to: r after it is what
+    really was on screen, at its slide, and r at its start what was on screen before that."""
     t.start('songs,service')
     t.do('key/secondary-3', 'item/1', 'next', 'next', 'item/3', 'next', live_item=3)
     t.do('item/1', 'key/backspace', service_items=3)
     t.do('type/r', 'type/r', item=None, item_title='Amazing Grace', cue_ix=1, live_ix=None, text='Welcome home')
     t.do('next', 'item/2', 'next', text='Welcome home', live_item=2)
     toggle = 'action/operator::TogglePractice'
-    t.do(toggle, 'item/1', 'next', practice=True, live_item=1)
+    t.do(toggle, 'type/r', practice=True, item=None, item_title='Amazing Grace', cue_ix=1)
+    t.do('item/1', 'next', practice=True, live_item=1)
     t.do('type/r', item=2, cue_ix=0, live_ix=None)
     t.do(toggle, practice=False, item=None, live_item=None, text='')
     t.do('type/r', item=2, cue_ix=0, live_ix=None, text='')
     t.do('key/secondary-k', 'key/down', 'key/enter', item=None, item_title='Amazing Grace', cue_ix=1)
+    import_service(t, 'Other', [custom('Other', 'Other words')])
+    t.do('service/QA Service', 'item/2', 'next', live_item=2, text='Welcome home')
+    t.do('edit/2', *TO_SLIDE_TEXT, 'key/secondary-a', 'type/Corrected', 'key/secondary-s', text='Corrected')
+    t.do('service/Other', 'item/1', 'next', text='Other words')
+    t.do('type/r', 'next', item=None, item_title='Welcome', text='Corrected')
+    t.do('service/QA Service', 'item/2', 'key/backspace', service_items=2)
+    t.do('item/1', 'next', 'type/r', 'next', item=None, item_title='Welcome', text='Corrected')
 
 
 def stage_next(t: Run) -> str:
@@ -2795,6 +2805,18 @@ def s_removed_item_ids(t: Run) -> None:
     ok({'cmd': 'move', 'id': ids['A'], 'by': 1, 'version': service['version']})
     t.do('key/backspace', service_items=1)
     t.do('item/1', item_title='A')
+    # With nothing selected there, a phone's Remove and Undo select nothing: Backspace takes no other item along.
+    t.do('service/Ids', 'service/Pair', service_items=1)
+    service = rows()
+    removal = ok({'cmd': 'remove', 'id': ids['A'], 'version': service['version']})['removal']
+    ok({'cmd': 'undo', 'removal': removal})
+    t.app.wait({'service_items': 1})
+    t.do('service/QA Service', 'service/Ids', service_items=4)
+    service = rows()
+    removal = ok({'cmd': 'remove', 'id': service['rows'][0]['id'], 'version': service['version']})['removal']
+    t.do('key/backspace', service_items=3)
+    ok({'cmd': 'undo', 'removal': removal})
+    t.do('key/backspace', service_items=4)
 
 
 def s_countdown_runs_on(t: Run) -> None:
@@ -2819,6 +2841,27 @@ def s_countdown_runs_on(t: Run) -> None:
     app._poll(lambda s: s['text'] != was, 3, 'the countdown froze')
 
 
+def s_countdown_restart(t: Run) -> None:
+    """*Restart* starts the countdown on screen over, also under the logo, with the length saved since; it ticks on."""
+    app = t.start('service,logo')
+    countdown = {'kind': 'countdown', 'label': 'Doors', 'minutes': 5, 'theme_id': None}
+    import_service(t, 'Doors', [countdown, custom('Notice', 'Hello')])
+    def full(state: dict, seconds: int = 300) -> None:
+        t.check(countdown_left(state) >= seconds - 1, f'the countdown did not start over: {state["text"]}')
+        was = state['text']
+        app._poll(lambda s: s['text'] != was, 3, 'the countdown froze')
+    t.do('item/1', 'next', live_item=1)
+    time.sleep(2.2)
+    full(t.do('header/restart', live_item=1, live_ix=0))
+    time.sleep(2.2)
+    t.do('logo', logo=True, text='')
+    t.do('header/restart', logo=True, text='')
+    full(t.do('logo', logo=False, live_item=1, live_ix=0))
+    full(t.do('song_themes/Light', 'key/enter', 'header/restart', live_ix=0))
+    t.do('edit/1', *['key/tab'] * 3, 'key/secondary-a', 'type/8', 'key/secondary-s', editor=None)
+    full(t.do('header/restart', live_ix=0), 480)
+
+
 def s_service_reopened(t: Run) -> None:
     """Looking at another service and coming back: the item on screen is still that service's, so a corrected slide goes
     up, Next goes on to the item after it and so does `]`. The other service's items are not its next ones."""
@@ -2832,6 +2875,36 @@ def s_service_reopened(t: Run) -> None:
     t.do('next', item=3, cue_ix=0, text='Oh Second')
     t.do('previous', item=2, live_ix=0)
     t.do('service/QA Service', 'song/Amazing Grace', 'service/Here', 'item/next', item=3)
+
+
+def s_service_elsewhere(t: Run) -> None:
+    """With another service open, a correction of an item, its theme or its second translation is saved where the item
+    is, and *Add to service* in the slide header puts a copy in the open one: the place in the first stays."""
+    app = t.start('service,bible')
+    seed_bible(app, 'Second', [(43, 'John', 3, {16: 'Second sixteen'})])
+    t.do(f'import/{app.dir / "seed" / "Second.xml"}', wait={'bibles': 2})
+    stored = lambda title: query(app.library, 'SELECT data FROM service_items JOIN services ON services.id = service_id '
+                                              f"WHERE services.name = 'Here' AND data LIKE '%{title}%'")
+    import_service(t, 'Here', [custom('One', 'First'), custom('Two', 'Secnod'), custom('Three', 'Third')])
+    import_service(t, 'There', [custom('Other', 'Other')])
+    t.do('service/Here', 'item/2', 'next', live_item=2, text='Secnod')
+    t.do('edit/2', 'service/There', *TO_SLIDE_TEXT, 'key/secondary-a', 'type/Second', editor='item')
+    t.do('key/secondary-s', editor=None, service_items=1, text='Second', live_ix=0)
+    t.check('Second' in (stored('Two') or ''), f'the correction was not saved: {stored("Two")}')
+    t.do('next', item_title='Two', live_ix=0, text='Second')
+    t.do('service/Here', item=2, live_item=2, service_items=3)
+    t.do('next', item=3, cue_ix=0, text='Second')
+    # A song on screen, copied into another service: Next and `]` go on in its own.
+    t.do('service/QA Service', 'item/1', 'next', live_item=1, text=VERSE[0])
+    t.do('service/There', 'header/add', service_items=2, item=None, live_item=None, item_title='Amazing Grace')
+    t.do('service/QA Service', item=1, live_item=1, service_items=4)
+    t.do('last', 'next', item=2, cue_ix=0)
+    # The second translation of a passage of another service.
+    passage = lambda state: t.check(state['item_title'].startswith('John'), f'no passage: {state["item_title"]}')
+    passage(t.do('bible/jn 3:16', 'service/Here', 'header/add', service_items=4))
+    passage(t.do('item/4', 'service/There', 'second_bible/QAV', item=None))
+    saved = json.loads(stored('John'))
+    t.check(saved['second_bible_id'] is not None, f'the second translation was not saved: {saved}')
 
 
 def s_second_bible_waits(t: Run) -> None:

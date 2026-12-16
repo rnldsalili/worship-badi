@@ -197,12 +197,12 @@ pub(super) struct StageControls {
     transpose: i32,
 }
 
-/// The timers and the message as they were before practice.
-pub(super) struct Aside(Stopwatch, Stopwatch, Option<(SharedString, usize)>);
+/// The timers, the message and the band's transpose as they were before practice.
+pub(super) struct Aside(Stopwatch, Stopwatch, Option<(SharedString, usize)>, i32);
 
 impl StageControls {
     pub(super) fn aside(&self) -> Aside {
-        Aside(self.service, self.sermon, self.message.clone())
+        Aside(self.service, self.sermon, self.message.clone(), self.transpose)
     }
 
     pub(super) fn new(layout: Option<String>, sermon: Option<String>) -> Self {
@@ -260,9 +260,9 @@ impl Operator {
     }
 
     /// Practice ended: the timers and the message are as before it, a timer that ran then having run on.
-    pub(super) fn restore_stage(&mut self, Aside(service, sermon, message): Aside, cx: &mut Context<Self>) {
+    pub(super) fn restore_stage(&mut self, Aside(service, sermon, message, transpose): Aside, cx: &mut Context<Self>) {
         let controls = &mut self.stage_controls;
-        (controls.service, controls.sermon, controls.message) = (service, sermon, message);
+        (controls.service, controls.sermon, controls.message, controls.transpose) = (service, sermon, message, transpose);
         self.tick_timers(cx);
     }
 

@@ -58,21 +58,21 @@ Two separate states (`service_sel`, `service_resume` in [operator/mod.rs](../../
 
 - Every add goes after the selected item, else at the end (`add_item`), and makes a service first if there is none. Songs and passages go through `add_to_service`, whose notification says where (`added_message`: after "X", at the end, at the top), because the selection is invisible from Songs and Bible.
 - *Add to service* in the menu of a song row, a verse search result (that verse) or a chapter cell (the whole chapter) adds it in the Bible tab's translation without loading anything.
-- *Add to service* (labelled button in the slide header) adds the loaded song or passage and makes it the loaded item and resume point. It is hidden for an item loaded from the service, and shown again once that item was removed so it can go back.
+- *Add to service* (labelled button in the slide header) adds the loaded song or passage, which becomes the loaded item and resume point unless another service still holds it. Hidden for an item of the open service until it is removed.
 - *+* offers *Song…* and *Bible passage…* (switch tab and focus its search via `set_tab`), then *Custom slide…* and *Countdown…* (the item editor), then *Header…* (named in a dialog, added on OK). "…" = needs more input first.
 
 ## Naming and the services menu
 
-- The name is a title (truncating), not a field: double-click it or choose *Rename…* to swap in the `service_name` input, focused and selected (`renaming`). Enter or leaving the field commits, Esc (caught on a wrapper, since the input passes it on) restores; an empty name is never saved. Switching service drops rename mode, so the old service's text can't rename the new one.
+- The name is a title (truncating), not a field: double-click it or choose *Rename…* to swap in the `service_name` input, focused and selected (`renaming`). Enter or leaving the field commits, Esc (caught on a wrapper, since the input passes it on) restores; an empty name is never saved. Switching service drops rename mode.
 - New services are named after today's date in the interface language, full date style without time (`today_label`; dates: [i18n](../agents/i18n.md)), with " (2)", " (3)"… when taken (`unique_name`); a duplicate is "<name> copy" in the language showing, made unique the same way. Both are dated today and open in rename mode.
 - The services menu is `scrollable` (opening on the checked service); separators set *Import service…* and *Export service…* ([packages](packages.md)) and then *Delete …* apart from New, Duplicate, Rename, *Set date…*, *Check service…* and *Print…* ([print](print.md)). The empty state (no services) offers *Import service…* beside *New service*. The line under the name reads "Sun, Dec 13 · Starts 9:00 AM", each part when set. Menu rows show the date (`date_label`).
 
 ## Service dates
 
-- Today is `today_iso`: Foundation's local time zone offset, then Gregorian arithmetic (`iso_date`, `iso_days`), so a non-Gregorian locale calendar can't change the stored year. Never std or SQLite `localtime`.
+- Today is `today_iso`: the system's time zone offset, then Gregorian arithmetic (`iso_date`, `iso_days`): a locale's calendar can't change the year. Never std or SQLite `localtime`.
 - `order_services` sorts `Operator.services` on every reload: coming up (dated today or later, nearest first), then past (latest first), then undated; same-day services stay newest first. `reload_services` without a valid id opens the first listed.
-- At launch `open_first_service` opens the remembered service, unless it is dated before today and one is dated today or later: then the nearest of those (`upcoming_instead`) opens, with a deferred notification (the window's notification layer isn't up while the operator is built).
-- *Set date…* shows the kit `Calendar` in a dialog: picking a day saves it, *No date* clears it. The kit's date type is jiff's, not re-exported, so it is made by parsing the `yyyy-mm-dd` string.
+- At launch `open_first_service` opens the remembered service, unless it is dated before today and one is dated today or later: then the nearest of those (`upcoming_instead`) opens, with a deferred notification.
+- *Set date…* shows the kit `Calendar` in a dialog: picking a day saves it, *No date* clears it. The kit's date type isn't re-exported: parse a `yyyy-mm-dd`.
 
 ## Service list
 
@@ -83,7 +83,7 @@ Two separate states (`service_sel`, `service_resume` in [operator/mod.rs](../../
 - A song item's row menu adds *Arrangement*, *Theme* and *Lines per slide* submenus (and *Translation* when the song has one) and *Options for this service…*; its row shows a badge per choice ([below](#song-items-own-choices)).
 - Remove (×, Backspace, Delete, menu) asks nothing and offers **Undo** in a notification; ⌘Z (`put_back_last`) undoes the last removal nobody has undone yet, here or on a phone (moves and edits aren't undone), and each `Undo` works once: the item goes back at its old index (the end if the list got shorter), under its own id, into its own service even if another is open; a deleted service gets a warning.
 - Removing the loaded item keeps its slides: `loaded_item` keeps its id, noted in `Operator.removed` (until another service opens), and the resume point moves to the item before, so Next at its end and `]` load the one that followed and `[` the one before; a custom slide keeps its header Edit, and saving it adds it back, with a new id, as the loaded item and resume point.
-- Opening another service keeps `loaded_item` and `live_item`: there they are no item (`ix_of` is None), and Next at the loaded item's end stays put (`of_service`). Coming back finds them again and the resume point with them.
+- Opening another service keeps `loaded_item` and `live_item`: there they are no item (`ix_of` is None), and Next at the loaded item's end stays put (`of_service`). Coming back finds them again and the resume point with them. `update_item` saves a change where the item is, its service open or not (`Db::change_item`).
 - Rows are `Role::ListItem` in a `Role::List`; the label carries number and state ("3 of 9, Amazing Grace, John Newton, live", a header "Header, Worship") and the note. The tooltip adds only a cut-off title and detail (`cut_off`), and the note.
 - **Notes:** the row menu's *Note…* (a dialog; empty removes it) and a *Note* field in the item editor set `ServiceItem.note`. A row's note icon has it as tooltip; `note_line` shows the loaded item's under the slide header, and the following one's beside NEXT once Next loads that item. Never on the output, stage or phones.
 
@@ -99,8 +99,8 @@ Two separate states (`service_sel`, `service_resume` in [operator/mod.rs](../../
 
 - Custom slide: a name (the `title` field; only the Service list shows it, never the output), text (blank line = new slide; empty text = one background-only slide, e.g. an image announcement) and a theme (None = default song theme, shown as *Default (X)*).
 - Countdown: label (shown as the caption), `minutes` (1–999) or `until` (minutes after local midnight; None = duration mode, also in older rows) and a theme.
-- Local time comes from `platform` (as the stage clock), never std. An `until` that has passed shows 0:00: it never rolls over to tomorrow. Before it starts, slides and previews show the time left from now (`ends_at`).
-- End times: `countdowns` holds each one by service item id for the session, so loading it again resumes it (0:00 once ended). It starts when first shown and keeps its time across Esc. *Restart* (slide header, duration countdowns only) and saving a new length or target clear it; Restart restarts the output at once when it shows that countdown, also one still running on the length it had before.
+- Local time comes from `platform` (as the stage clock), never std. An `until` that has passed shows 0:00: it never rolls over to tomorrow. Before it starts, slides show the time left from now (`ends_at`).
+- End times: `countdowns` holds each one by service item id for the session, so loading it again resumes it (0:00 once ended). It starts when first shown and keeps its time across Esc. *Restart* (slide header, duration countdowns only) and saving a new length or target clear it; Restart reaches the output at once when it shows that countdown, also one still running on its old length; under the logo it is what comes back (`logo_countdown`).
 - The ticker (`tick_countdown`) rewrites `Live.text` once a second while `Live.countdown` matches; `fades` skips the crossfade for those ticks. `show` replaces the ticker task, so only one runs.
 - Their editor takes over the centre pane like the song editor (Save/Cancel, ⌘S, discard prompt, live preview). Hints wrap under their field; a pane too narrow for the preview beside the form stacks it below (`ItemEditor.narrow`). Minutes use the kit `NumberInput` with an inline error; Save and ⌘S do nothing while it is invalid. The time uses the kit `TimeField` (12- or 24-hour from the locale), wrapped in an `Input` key context so the slide keys stay off while typing.
 - Saving never hijacks the next press (`save_item`): the loaded item is rebuilt in place, live slide and cue kept (a custom slide's new words show at once, [songs](songs.md#editor-and-search) too); another or a new item is only selected while one is on screen, else it is loaded cued.
@@ -112,7 +112,7 @@ Two separate states (`service_sel`, `service_resume` in [operator/mod.rs](../../
 - `planned_starts` adds the lengths before each row to the start. Rows show "10:05 · 5 min" (a header: its section's start) only once some item has a length. The line under the title shows `run_label` ("10:00–11:15 · 75 min").
 - **Live.** Loading a service item records `loaded_at` (id, `Instant`, local seconds of the day; reloading it keeps it). `service_pace` compares that with the item's planned start: "On time", "3 min behind" (warning colour), "2 min ahead", to the nearest minute.
 - **When the service has started**: an item was loaded from the service at or after its start time, on its date (today, or undated). An item loaded earlier (a pre-service loop) shows no pace. Times of day only: a service past midnight reads wrong (`shortcut:` on `pace`).
-- The stage shows the loaded item's planned time left (`planned_left`: length minus time since loaded) and the next item's length ([stage](stage.md#layouts-timers-and-message)); the run sheet prints the times ([print](print.md)); packages carry the start ([packages](packages.md)).
+- The stage shows the loaded item's time left (`planned_left`: length minus time since loaded) and the next item's length ([stage](stage.md#layouts-timers-and-message)); the run sheet prints the times ([print](print.md)); packages carry the start ([packages](packages.md)).
 
 ## Check service
 

@@ -358,6 +358,12 @@ impl Operator {
 
     // ---- audio ---------------------------------------------------------------------------
 
+    /// Slide `ix` is an audio file that ended or was stopped: showing it again plays it again.
+    pub(super) fn audio_over(&self, ix: usize) -> bool {
+        let Some(Source::Audio(path)) = self.bin.slides.get(ix).map(|m| &m.source) else { return false };
+        !self.bin.audio.as_ref().is_some_and(|audio| audio.path == *path && !audio.player.ended())
+    }
+
     fn play_audio(&mut self, path: PathBuf, name: SharedString, repeat: bool, cx: &mut Context<Self>) {
         let player = match Player::open_here(&path, repeat) {
             Ok(player) => player,
@@ -399,6 +405,8 @@ impl Operator {
         });
         let mut player = player;
         player.set_muted(false);
+        // Music that already played before practice is not practice's, shown again in it or not.
+        let before = self.bin.audio.as_ref().is_some_and(|audio| !audio.practice && audio.path == path);
         self.bin.audio = Some(Audio {
             player,
             name,
@@ -407,7 +415,7 @@ impl Operator {
             volume,
             seeking: false,
             shown: Readout::default(),
-            practice: self.practice.is_some(),
+            practice: self.practice.is_some() && !before,
             _poll: poll,
             _sliders: sliders,
         });

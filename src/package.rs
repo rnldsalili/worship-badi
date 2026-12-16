@@ -57,6 +57,10 @@ struct Content {
     passages: Vec<Passage>,
     /// The media-bin files the media items show.
     media: Vec<PackedMedia>,
+    /// An item has something 0.1.0 to 0.1.2 would leave out without a word (a passage's `more`): they warn of a field
+    /// here that they don't know, never of an item's.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    newer_items: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -173,6 +177,7 @@ pub fn pack(db: &Db, id: i64) -> Result<Packed> {
                 value
             }
         };
+        content.newer_items |= matches!(&it.item, Item::Passage { more, .. } if !more.is_empty());
         if let (&Item::Passage { bible_id, second_bible_id, .. }, Some(r)) = (&it.item, it.item.reference())
             && let Some((_, translation)) = bibles.iter().find(|b| b.0 == bible_id)
         {
@@ -290,7 +295,7 @@ pub fn read(path: &Path) -> Result<Package> {
     let newer = manifest.format > FORMAT
         || unknown_fields(&manifest_json, &manifest)
         // Its keys from an empty one: the whole service serialized again was a third copy of it.
-        || unknown_fields(&content_json, &Content { start: Some(0), ..Content::default() });
+        || unknown_fields(&content_json, &Content { start: Some(0), newer_items: true, ..Content::default() });
     Ok(Package { tmp, content, newer })
 }
 
@@ -970,6 +975,9 @@ mod tests {
         a.save_service_items(service, &[list.clone()]).unwrap();
         let package = round_trip(&a, service);
         assert_eq!(package.content.passages[0].verses.iter().map(|v| v.0).collect::<Vec<_>>(), [15, 17]);
+        // Said at the top, where older versions look for what they don't know, and only then.
+        assert!(package.content.newer_items && !package.newer);
+        assert_eq!(serde_json::to_value(Content::default()).unwrap().get("newer_items"), None);
 
         let b = Db::open_in_memory().unwrap();
         b.import_bible(&bible("ADB")).unwrap();

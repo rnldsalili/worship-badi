@@ -69,6 +69,14 @@ impl Operator {
         matches!(self.over, Some(Override::Logo(_)))
     }
 
+    /// The end of the countdown the logo covers.
+    pub(super) fn logo_countdown(&mut self) -> Option<&mut Option<Instant>> {
+        match &mut self.over {
+            Some(Override::Logo(under)) => Some(&mut under.countdown).filter(|end| end.is_some()),
+            _ => None,
+        }
+    }
+
     /// L and the toolbar's Logo: shows the logo theme's background with no text, or leaves it for
     /// the screen it covered. The place in the item and the cue stay as they are.
     pub(super) fn toggle_logo(&mut self, window: &mut Window, cx: &mut Context<Self>) {

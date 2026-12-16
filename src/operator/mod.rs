@@ -794,7 +794,7 @@ impl Operator {
                 let ix = ix.min(self.slides.len().saturating_sub(1));
                 // Nowhere further to go: the slide on screen stays, so a video in it plays on.
                 let up = self.live_ix == Some(ix) && self.cue.is_none() && !self.cleared && !self.live_waits;
-                if !up || self.over.is_some() {
+                if !up || self.over.is_some() || self.audio_over(ix) {
                     self.show(ix, cx);
                 }
             }

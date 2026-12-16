@@ -395,9 +395,9 @@ closes it.
 - Songs you show don't count in *Song usage*, and *Shown* dates stay as they were.
 - *End practice* on the bar ends it and keeps the output hidden. *Show output* (⌘⇧O) ends it and
   opens the output, empty. What you practised never appears there.
-- Ending it clears what you loaded and showed, messages, the lock, and timers you started.
-  *Black*, countdowns and timers from before come back. If you were in the middle of a service,
-  *Resume* takes you back to your place.
+- Ending it clears what you loaded and showed, messages, the corner overlay, the lock, and timers
+  you started. *Black*, countdowns, timers and *Transpose for the band* are as before. If you were
+  in the middle of a service, *Resume* takes you back to your place.
 - Changes you make to songs and to the service are real and stay.
 - Background music you play can still be heard from this computer. Videos are silent.
 
