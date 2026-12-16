@@ -2593,3 +2593,11 @@ _version: 2
   pt-BR: "Devolver o último item removido do culto"
   ko: "마지막으로 제거한 예배 항목 되돌리기"
   id: "Kembalikan item ibadah yang terakhir dihapus"
+
+"cleared":
+  en: "cleared"
+  fil: "na-clear"
+  es: "limpio"
+  pt-BR: "limpo"
+  ko: "지워짐"
+  id: "dibersihkan"

@@ -77,7 +77,7 @@ Two separate states (`service_sel`, `service_resume` in [operator/mod.rs](../../
 ## Service list
 
 - Rows are numbered; rows before the resume point are done (muted title, never a dimmed row), except one still on screen. The slide header subtitle adds "Item 3 of 9" for an item loaded from the service.
-- Tags: *LIVE* only while its slide is really on screen (the same `on_air` rule as the LIVE preview's red border: output open, text not cleared, not black); *LOADED*; *UP NEXT* on what `]` loads, shown while the loaded item isn't the resume point. One per row (LIVE over LOADED over UP NEXT), ending the title line so it never squeezes the detail or changes the row's height.
+- Tags: *LIVE* only while its slide is really on screen (the `on_air` rule of the LIVE preview's red border: output open, text not cleared, not black); amber *CLEARED* while Esc would bring its words back, also behind another loaded item; *LOADED*; *UP NEXT* on what `]` loads, shown while the loaded item isn't the resume point. One per row (LIVE or CLEARED over LOADED over UP NEXT), ending the title line so it never squeezes the detail or changes the row's height.
 - Row menu (right click): Load, Edit, Note…, Length…, Move to top/up/down/bottom, Remove; keys shown via the item's `action`. Rows drag to a new place (a line shows where they land); dragging never loads. All reorders go through `move_item_to`.
 - Edit (pencil, menu): the song editor for a song, the item editor for a custom slide or countdown; disabled for passages and unavailable items.
 - A song item's row menu adds *Arrangement*, *Theme* and *Lines per slide* submenus (and *Translation* when the song has one) and *Options for this service…*; its row shows a badge per choice ([below](#song-items-own-choices)).

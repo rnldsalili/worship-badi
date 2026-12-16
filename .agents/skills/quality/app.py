@@ -2199,6 +2199,25 @@ def s_put_back(t: Run) -> None:
     t.check(titles() == 'ABCD', f'⌘Z from another service gave {titles()}')
 
 
+def s_cleared_tag(t: Run) -> None:
+    """While the words are cleared, the live slide's row and its service item's say CLEARED, not LIVE: also under Black
+    and the logo, with another item loaded, and, on the slide only, in practice and with the output hidden."""
+    t.start('service,window,logo')
+    t.do('item/1', 'next', live_slide_tag='LIVE', live_item_tag=None)
+    t.do('output', wait={'outputs_open': 1}, live_item_tag='LIVE')
+    t.do('clear', cleared=True, live_slide_tag='CLEARED', live_item_tag='CLEARED')
+    t.do('black', black=True, live_slide_tag='CLEARED', live_item_tag='CLEARED')
+    t.do('black', 'logo', logo=True, cleared=True, live_slide_tag='CLEARED', live_item_tag='CLEARED')
+    t.do('logo', 'clear', logo=False, cleared=False, live_slide_tag='LIVE', live_item_tag='LIVE')
+    # Another item is loaded: the one on air is cleared, and Esc brings it back.
+    t.do('item/2', 'clear', item=2, live_item=1, live_slide_tag=None, live_item_tag='CLEARED')
+    t.do('clear', item=1, live_slide_tag='LIVE', live_item_tag='LIVE')
+    t.do('clear', 'next', cleared=False, live_slide_tag='LIVE', live_item_tag='LIVE')
+    t.do('output', wait={'outputs_open': 0}, live_item_tag=None)
+    t.do('action/operator::TogglePractice', practice=True)
+    t.do('item/1', 'next', 'clear', live_slide_tag='CLEARED', live_item_tag=None)
+
+
 def s_settings_window(t: Run) -> None:
     """Settings opens and closes by key, and takes the keys while it is the key window."""
     t.start()

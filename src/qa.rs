@@ -80,6 +80,7 @@
 //! | `editor` | The editor open in place of the slide list: `song`, `item` (a custom slide, a countdown or a song's options), or null |
 //! | `cue_ix`, `live_ix` | The slide `next` shows first, and the slide on the output, counted from 0; null for none |
 //! | `live_row_shown` | Whether the live slide's row is in view in the slide list as drawn last; null with nothing live or before the list drew (the grid view, another window in front) |
+//! | `live_slide_tag`, `live_item_tag` | What the live slide's row and its service item's row say of it: `LIVE` or `CLEARED`; null for no live slide, and for the item with no output open or the live slide hidden |
 //! | `live_item`, `live_item_title` | The service item whose slide went to the output last: its number and row label, or null |
 //! | `note`, `next_note` | The notes the operator sees: the loaded item's, under the slide header, and the following item's, beside NEXT; or null |
 //! | `service_items`, `songs`, `bibles` | Numbered items in the open service; songs listed in the Songs tab (under its search); Bibles in the library (an import adds one when it has finished) |
@@ -548,6 +549,8 @@ pub struct State {
     pub cue_ix: Option<usize>,
     pub live_ix: Option<usize>,
     pub live_row_shown: Option<bool>,
+    pub live_slide_tag: Option<&'static str>,
+    pub live_item_tag: Option<&'static str>,
     pub live_item: Option<usize>,
     pub live_item_title: Option<String>,
     pub note: Option<String>,
@@ -868,7 +871,7 @@ mod tests {
         keys.sort_unstable();
         let mut expected = [
             "seq", "bad", "last_bad", "pid", "startup_ms", "key_window", "tab", "item_title", "item", "slides", "editor", "small_slides", "cue_ix",
-            "live_ix", "live_row_shown", "live_item", "live_item_title", "note", "next_note", "service_items", "service_top", "songs", "songs_close", "bibles", "bible", "bible_copyright", "bible_hint", "text", "second_text", "caption",
+            "live_ix", "live_row_shown", "live_slide_tag", "live_item_tag", "live_item", "live_item_title", "note", "next_note", "service_items", "service_top", "songs", "songs_close", "bibles", "bible", "bible_copyright", "bible_hint", "text", "second_text", "caption",
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "media", "message",
             "overlay", "hide_background", "captions", "heard", "outputs", "outputs_open", "stage_open", "settings_open", "output_themes", "output_texts",

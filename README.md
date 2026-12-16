@@ -602,7 +602,8 @@ Your keys keep driving the slides. Hiding and showing the output opens the windo
 during a service use *Black* or *Clear* instead. The stage display works the same way.
 
 The right-hand pane shows what is live and what is next. A red dot marks *LIVE* while the
-audience sees it. Under it are *Previous* and *Next* buttons that work like the arrow keys, and
+audience sees it. While the text is cleared, the slide's row and its item in the service say
+*CLEARED* instead of *LIVE*. Under the previews are *Previous* and *Next* buttons that work like the arrow keys, and
 where you are ("2 / 4").
 
 #### Clear, Black, Logo and Lock

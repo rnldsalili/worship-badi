@@ -55,8 +55,8 @@ impl Render for DraggedItem {
 /// What every row of the service list reads, worked out once per draw (`render_service_row`).
 pub(super) struct ServiceRows {
     selected: Option<usize>,
-    /// Whether what `live_item` showed is still on an output.
-    on_air: bool,
+    /// What `live_item`'s row says: LIVE while what it showed is on an output.
+    live: Option<Tally>,
     up_next: Option<usize>,
     resume: Option<usize>,
     numbers: Vec<Option<usize>>,
@@ -1393,7 +1393,7 @@ impl Operator {
         let pace = self.service_pace();
         let shared = ServiceRows {
             selected,
-            on_air: on_air(self.output_open(cx), self.live.read(cx)),
+            live: self.live_item_tally(cx),
             // What `]` loads, marked while the loaded item isn't the resume point (e.g. a song loaded
             // from Songs), so the operator sees where the service goes on.
             up_next: self.item_at(1).filter(|_| self.loaded_item.is_none_or(|id| Some(id) != self.service_resume)),
@@ -1512,6 +1512,15 @@ impl Operator {
             )
     }
 
+    /// What the row of `live_item` says while an output is open: LIVE, or CLEARED while Esc would bring its words back.
+    pub(super) fn live_item_tally(&self, cx: &mut App) -> Option<Tally> {
+        let open = self.output_open(cx);
+        match on_air(open, self.live.read(cx)) {
+            true => Some(Tally::Live),
+            false => (open && self.cleared).then_some(Tally::Cleared),
+        }
+    }
+
     /// Row `ix` of the service list.
     fn render_service_row(&mut self, ix: usize, shared: &ServiceRows, cx: &mut Context<Self>) -> AnyElement {
         let Some(e) = self.service.get(ix) else { return div().into_any_element() };
@@ -1520,14 +1529,19 @@ impl Operator {
         let header = !e.item.is_presentable();
         let unknown = matches!(e.item, Item::Unknown(_));
         let is_sel = Some(ix) == shared.selected;
-        let is_live = Some(id) == self.live_item && shared.on_air;
+        let tally = shared.live.filter(|_| Some(id) == self.live_item);
         let is_loaded = Some(id) == self.loaded_item;
         let is_next = Some(ix) == shared.up_next;
-        // Done: before the resume point. What is on screen stays bright.
-        let done = shared.resume.is_some_and(|r| ix < r) && !is_live;
+        // Done: before the resume point. What is on screen, or comes back with Esc, stays bright.
+        let done = shared.resume.is_some_and(|r| ix < r) && tally.is_none();
         // Spoken as a list, so each part is a whole phrase of its own.
-        let states =
-            [(is_live, tk!("live")), (is_loaded, tk!("loaded")), (is_next, tk!("up next")), (done, tk!("done"))];
+        let states = [
+            (tally == Some(Tally::Live), tk!("live")),
+            (tally == Some(Tally::Cleared), tk!("cleared")),
+            (is_loaded, tk!("loaded")),
+            (is_next, tk!("up next")),
+            (done, tk!("done")),
+        ];
         let mut label = match shared.numbers[ix] {
             Some(n) => {
                 let place = t!("%{n} of %{count}", n = n, count = shared.count).into_owned();
@@ -1703,8 +1717,8 @@ impl Operator {
                                     .child(cut_off(e.label.clone(), cut.clone())),
                             )
                             .children(note)
-                            .map(|d| match (is_live, is_loaded, is_next) {
-                                (true, ..) => d.child(tag(t!("LIVE"), rgb(LIVE_RED).into(), white()).flex_none()),
+                            .map(|d| match (tally, is_loaded, is_next) {
+                                (Some(tally), ..) => d.child(tally.tag(cx).flex_none()),
                                 (_, true, _) => {
                                     d.child(tag(t!("LOADED"), theme.primary, theme.primary_foreground).flex_none())
                                 }
