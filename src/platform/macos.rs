@@ -245,6 +245,18 @@ pub fn microphone_denied() -> bool {
     status == AVAuthorizationStatus::Denied || status == AVAuthorizationStatus::Restricted
 }
 
+/// The connected microphones, by the name Core Audio gives them too. Opens none, so macOS asks for no permission.
+pub fn microphones() -> Vec<String> {
+    use objc2_av_foundation::{AVCaptureDevice, AVMediaTypeAudio};
+    // SAFETY: reading an immutable framework constant.
+    let Some(audio) = (unsafe { AVMediaTypeAudio }) else { return vec![] };
+    // Deprecated for a session that must be told every kind of device: this one needs no list of kinds.
+    // SAFETY: audio is one of the two media types the method takes; reading a device's name changes nothing.
+    #[allow(deprecated)]
+    let devices = unsafe { AVCaptureDevice::devicesWithMediaType(audio) };
+    devices.iter().map(|d| unsafe { d.localizedName() }.to_string()).collect()
+}
+
 // ---- windows --------------------------------------------------------------------------------
 
 /// The NSWindow behind a GPUI window.
