@@ -1119,7 +1119,8 @@ impl Db {
             unindex_bible(&tx, old)?;
             tx.execute("DELETE FROM bibles WHERE id = ?1", [old])?;
         }
-        tx.execute("INSERT INTO bibles (name, copyright) VALUES (?1, ?2)", [&bible.name, &bible.copyright])?;
+        // A replaced Bible keeps its id: the passages in services name it by that.
+        tx.execute("INSERT INTO bibles (id, name, copyright) VALUES (?1, ?2, ?3)", params![old, bible.name, bible.copyright])?;
         let id = tx.last_insert_rowid();
         {
             let mut stmt = tx.prepare("INSERT INTO books (bible_id, number, name) VALUES (?1, ?2, ?3)")?;
@@ -1815,7 +1816,8 @@ mod tests {
         let asv = db.import_bible(&bible("ASV", 2, 3, "asv"))?;
         assert_eq!(db.bibles()?, vec![(asv, "ASV".into()), (kjv, "KJV".into())]);
 
-        let kjv = db.import_bible(&bible("KJV", 3, 4, "new"))?;
+        // The same id, so the passages of a service stay, though another Bible was added since.
+        assert_eq!(db.import_bible(&bible("KJV", 3, 4, "new"))?, kjv);
         assert_eq!(db.bibles()?.len(), 2);
         let n: i64 = db.conn.query_row("SELECT COUNT(*) FROM verses", [], |r| r.get(0))?;
         assert_eq!(n, 2 * 3 * 4 + 2 * 2 * 3);

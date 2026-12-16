@@ -125,6 +125,8 @@ impl Operator {
                 .await;
             _ = this.update_in(cx, |this, window, cx| {
                 let Some((id, parsed)) = this.report(imported, window, cx) else { return };
+                // It may have replaced one under its id: the Listen tab's verses are read again.
+                this.forget_heard_texts();
                 let (name, licence) = (parsed.name, parsed.copyright);
                 let imported = match parsed.verses.len() {
                     1 => t!("Imported %{name} (1 verse)", name = name),
