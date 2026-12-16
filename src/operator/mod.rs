@@ -31,6 +31,7 @@ use crate::settings::{self, Section};
 use crate::song::{SectionKind, section_kind};
 use crate::theme::{self, Theme};
 use gpui_kit::assets::IconName;
+use gpui_kit::base::input::Escape;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonGroup, ButtonVariants};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::kbd::Kbd;
@@ -1036,17 +1037,20 @@ impl Operator {
         v_flex()
             .size_full()
             .bg(cx.theme().sidebar)
+            // Esc in a search box gives the keys back to the slides (the field passes it on); the next one clears.
+            .on_action(cx.listener(|this, _: &Escape, window, cx| window.focus(&this.focus, cx)))
             .child(div().p_2().child(tabs))
             .child(body)
     }
 
-    /// Songs, Bible and Media focus their search field; Service leaves the keys to the slides.
+    /// Songs, Bible and Media focus their search field, its text selected so typing replaces it; Service and Listen
+    /// leave the keys to the slides.
     fn set_tab(&mut self, tab: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.tab = tab;
         match tab {
-            0 => self.song_search.update(cx, |s, cx| s.focus(window, cx)),
-            1 => self.reference.update(cx, |s, cx| s.focus(window, cx)),
-            media::TAB => self.bin.focus_search(window, cx),
+            0 => focus_search(&self.song_search, window, cx),
+            1 => focus_search(&self.reference, window, cx),
+            media::TAB => focus_search(&self.bin.search, window, cx),
             _ => window.focus(&self.focus, cx),
         }
         cx.notify();
@@ -1961,6 +1965,14 @@ fn cached_pane(pane: &Entity<Pane>, window: &Window) -> AnyElement {
 }
 
 // ---- small shared pieces ---------------------------------------------------------------
+
+/// Puts the keyboard in a search box with its text selected. Not for a click in it, which places the cursor.
+fn focus_search(field: &Entity<InputState>, window: &mut Window, cx: &mut App) {
+    field.update(cx, |s, cx| {
+        s.focus(window, cx);
+        s.select_all(window, cx);
+    });
+}
 
 /// A section's tint (Tailwind 400) and its light-mode text shade (800, 4.5:1 on the tint).
 fn section_colors(kind: SectionKind) -> (u32, u32) {

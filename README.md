@@ -204,6 +204,9 @@ pick another. When no song matches, Enter does nothing.
   song book number, lyrics or translation. Case and accents are ignored. Title matches come first.
 - Each song in the list shows its key and the day it was last shown.
 - Click a tag above the list to see only songs with it. Click it again to clear it.
+- Opening a search box with its key or tab (⌘1, ⌘2, ⌘F) selects the old text, so you just type
+  the next search. Esc leaves the box for the slides; only the next Esc clears the screen. The
+  *Bible* and *Media* boxes work the same way.
 - Right-click a song to add it to the service, edit it or delete it.
 
 ### Bible
@@ -437,7 +440,7 @@ Press ⌘K (it works while typing too) for one search over everything:
 
 Type a title, a reference (`jn 3:16`) or words from a verse. ↑/↓ and Enter load it with its
 first slide cued, so nothing reaches the screen until you press *Next*. Esc clears what you
-typed, then closes the palette.
+typed, then closes the palette. On the *Service* and *Listen* tabs, ⌘F opens it too.
 
 ### Print
 
@@ -951,7 +954,7 @@ CCLI report.
 | → ↓ Space · PgDn | next slide; on the last slide of a service item, load the next item |
 | ← ↑ · PgUp | previous slide |
 | Home / End | first / last slide |
-| Esc | clear the text, press again to bring it back |
+| Esc | clear the text, press again to bring it back; in a search box, first back to the slides |
 | ⇧Esc | clear all: text, background, message, overlay and captions (Black stays) |
 | . | fade to black, background included; press again to bring it back |
 | L | show the logo, press again to leave it |
