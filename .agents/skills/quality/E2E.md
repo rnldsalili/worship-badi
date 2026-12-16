@@ -43,11 +43,12 @@ Every command but the last three takes `--session NAME`, so several apps can run
 | `grid` | Slides as a grid of thumbnails (`slide_view`); not in `all` |
 | `logo` | A logo theme, so `logo` has something to show |
 | `overlay` | A corner overlay image, so `overlay` has something to show |
+| `old_library` | The library as the version before left it (schema 2), with one song and a media file; not in `all` |
 | `remote` | The phone and screen server on (port automatic) with the PIN *123456*; not in `all`, as it listens on the network |
 
 ## State worth knowing
 
-`live_ix` and `text` (the live slide; the audience sees it unless `black`, `cleared`, `logo` or `test_pattern` says otherwise), `cue_ix` (what `next` shows first), `item_title`/`item`/`slides` (the loaded item), `live_item`, `caption` (a passage's reference), `second_text`, `black`, `cleared`, `locked`, `message`, `media`, `tab`, `outputs_open`, `stage_open`, `settings_open`, `key_window`, `bad`/`last_bad`. The whole table: [src/qa.rs](../../../src/qa.rs). `send` hides `seq` and the counters (`output_renders`, `transition_*`, `renders`, `key_*`); `state` shows them. `quiet/<ms>` stops the channel for that long, for a measurement of the idle app; `slow_search/<ms>` holds the song search's answers that long, so a step can act while one runs.
+`live_ix` and `text` (the live slide; the audience sees it unless `black`, `cleared`, `logo` or `test_pattern` says otherwise), `cue_ix` (what `next` shows first), `item_title`/`item`/`slides` (the loaded item), `live_item`, `caption` (a passage's reference), `second_text`, `black`, `cleared`, `locked`, `message`, `media`, `tab`, `outputs_open`, `stage_open`, `settings_open`, `key_window`, `bad`/`last_bad`. The whole table: [src/qa.rs](../../../src/qa.rs). `send` hides `seq` and the counters (`output_renders`, `transition_*`, `renders`, `key_*`); `state` shows them. `quiet/<ms>` stops the channel for that long, for a measurement of the idle app; `slow_search/<ms>` holds the song search's answers that long, so a step can act while one runs. `auto_backup` runs the automatic backup check, which a driven app never makes by itself.
 
 ## What has no command
 

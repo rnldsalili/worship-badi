@@ -32,7 +32,8 @@ use crate::settings::{self, Section};
 use crate::song::{SectionKind, section_kind};
 use crate::theme::{self, Theme};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonGroup, ButtonVariants};
+use gpui_kit::base::input::Escape;
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonGroup, ButtonVariant, ButtonVariants};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
@@ -93,9 +94,9 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("home", FirstSlide, Some(NOT_TYPING)),
         KeyBinding::new("end", LastSlide, Some(NOT_TYPING)),
         KeyBinding::new("escape", ToggleClear, Some(NOT_TYPING)),
-        // Clickers send PageUp/PageDown: keep them working while a search field has focus.
-        KeyBinding::new("pagedown", NextSlide, Some("Operator")),
-        KeyBinding::new("pageup", PrevSlide, Some("Operator")),
+        // Clickers send PageUp/PageDown: with no context they win over every field, dialog and window of the app.
+        KeyBinding::new("pagedown", NextSlide, None),
+        KeyBinding::new("pageup", PrevSlide, None),
         binding("secondary-shift-o", ToggleOutput, Some("Operator"), cx),
         binding("secondary-shift-m", ToggleStage, Some("Operator"), cx),
         binding("secondary-shift-t", ToggleSermonTimer, Some("Operator"), cx),
@@ -263,6 +264,8 @@ pub struct Operator {
     palette: Option<palette::Palette>,
     /// The logo, a quick text or the test pattern, while it is on screen instead of the slides.
     over: Option<controls::Override>,
+    /// The question `ask_quit` asks is up.
+    quit_asked: Rc<Cell<bool>>,
     /// Output lock (⌘L): nothing but Black changes what the audience sees. Not saved.
     output_locked: bool,
     /// Hides the audience message after its auto-hide minutes.
@@ -300,6 +303,21 @@ impl Operator {
         window.focus(&focus, cx);
         // A dialog or menu that closes can take the focus with it, and no key binding reaches an unfocused window.
         cx.on_focus_lost(window, |this, window, cx| window.focus(&this.focus, cx)).detach();
+        // A clicker's keys from a dialog or another window, where no `Operator` element hears them. Deferred: a
+        // dialog's key arrives while this window is being updated.
+        let next = Self::from_outside(window, cx, |this, window, cx| this.step(1, window, cx));
+        let prev = Self::from_outside(window, cx, |this, window, cx| this.step(-1, window, cx));
+        App::on_action(cx, move |_: &NextSlide, cx| cx.defer(next.clone()));
+        App::on_action(cx, move |_: &PrevSlide, cx| cx.defer(prev.clone()));
+        // Quit (⌘Q, the menu) from any window, instead of `main`'s plain one, which runs after it unless stopped.
+        let quit = Self::from_outside(window, cx, Self::ask_quit);
+        App::on_action(cx, move |_: &crate::Quit, cx| {
+            cx.stop_propagation();
+            cx.defer(quit.clone())
+        });
+        // The window's close button: it never closes by itself, `ask_quit` quits.
+        let this = cx.entity().downgrade();
+        window.on_window_should_close(cx, move |window, cx| this.update(cx, |this, cx| this.ask_quit(window, cx)).is_err());
         let song_search = cx.new(|cx| InputState::new(window, cx).placeholder(t!("Search songs")));
         cx.subscribe_in(&song_search, window, Self::on_song_search).detach();
         let reference = cx.new(|cx| InputState::new(window, cx).placeholder(t!("John 3:16, or words to find")));
@@ -438,6 +456,7 @@ impl Operator {
             scroll_target: None,
             palette: None,
             over: None,
+            quit_asked: Rc::default(),
             output_locked: false,
             message_hide: None,
             listener: Default::default(),
@@ -482,6 +501,45 @@ impl Operator {
                 window.push_notification(Notification::error(format!("{e:#}")), cx)
             })
             .ok()
+    }
+
+    /// Quits; asks first while an output is open (its display would show the desktop) or an edit isn't saved.
+    fn ask_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (output, draft) = (self.output_open(cx), self.draft(cx));
+        if !output && draft.is_none() {
+            return cx.quit();
+        }
+        // Asked from Settings, perhaps in front of this window.
+        if !crate::qa::behind() {
+            window.activate_window();
+        }
+        if self.quit_asked.get() && window.has_active_dialog(cx) {
+            return;
+        }
+        self.quit_asked.set(true);
+        let title = if output { t!("Quit while the output is on?") } else { t!("Quit without saving?") };
+        let closes = output.then(|| t!("The output closes and its screen shows what is behind it."));
+        let unsaved = draft.map(|title| match title.trim() {
+            "" => t!("Your edits haven't been saved."),
+            title => t!("Your edits to \"%{name}\" haven't been saved.", name = title),
+        });
+        let description = closes.into_iter().chain(unsaved).collect::<Vec<_>>().join(" ");
+        let asked = self.quit_asked.clone();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let asked = asked.clone();
+            alert
+                .confirm()
+                .title(title.clone())
+                .description(description.clone())
+                .ok_text(t!("Quit"))
+                .ok_variant(ButtonVariant::Danger)
+                .cancel_text(t!("Cancel"))
+                .on_ok(|_, _, cx| {
+                    cx.quit();
+                    true
+                })
+                .on_close(move |_, _, _| asked.set(false))
+        });
     }
 
     /// Back to the top with nothing live or cued, after loading another item. Whoever loads a
@@ -1034,17 +1092,20 @@ impl Operator {
         v_flex()
             .size_full()
             .bg(cx.theme().sidebar)
+            // Esc in a search box gives the keys back to the slides (the field passes it on); the next one clears.
+            .on_action(cx.listener(|this, _: &Escape, window, cx| window.focus(&this.focus, cx)))
             .child(div().p_2().child(tabs))
             .child(body)
     }
 
-    /// Songs, Bible and Media focus their search field; Service leaves the keys to the slides.
+    /// Songs, Bible and Media focus their search field, its text selected so typing replaces it; Service and Listen
+    /// leave the keys to the slides.
     fn set_tab(&mut self, tab: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.tab = tab;
         match tab {
-            0 => self.song_search.update(cx, |s, cx| s.focus(window, cx)),
-            1 => self.reference.update(cx, |s, cx| s.focus(window, cx)),
-            media::TAB => self.bin.focus_search(window, cx),
+            0 => focus_search(&self.song_search, window, cx),
+            1 => focus_search(&self.reference, window, cx),
+            media::TAB => focus_search(&self.bin.search, window, cx),
             _ => window.focus(&self.focus, cx),
         }
         cx.notify();
@@ -1791,7 +1852,13 @@ impl Render for Operator {
                 (2, Some(_)) => this.remove_item(window, cx),
                 _ => cx.propagate(),
             }))
-            .on_action(cx.listener(|this, _: &FindFocus, window, cx| this.set_tab(this.tab, window, cx)))
+            .on_action(cx.listener(|this, _: &FindFocus, window, cx| match this.tab {
+                // The palette is a search already.
+                _ if this.palette.is_some() => {}
+                // No search box of their own: letters typed after ⌘F must not reach the slides.
+                2 | listener::TAB => this.toggle_palette(window, cx),
+                tab => this.set_tab(tab, window, cx),
+            }))
             .on_key_down(cx.listener(Self::on_key))
             .on_action(cx.listener(|this, _: &palette::TogglePalette, window, cx| this.toggle_palette(window, cx)))
             .on_action(cx.listener(|this, _: &print::Print, window, cx| this.open_print(window, cx)))
@@ -1806,7 +1873,12 @@ impl Render for Operator {
             .text_color(cx.theme().foreground)
             // The title bar stays outside the cache: a reused view doesn't replay the window-control
             // areas (drag, minimize, close) it sets on Windows.
-            .child(TitleBar::new().child(cached_pane(&self.panes.toolbar, window)))
+            .child(
+                TitleBar::new()
+                    // The kit's own × (Linux), which would close the window without asking.
+                    .on_close_window(cx.listener(|this, _, window, cx| this.ask_quit(window, cx)))
+                    .child(cached_pane(&self.panes.toolbar, window)),
+            )
             .child(
                 h_flex()
                     .flex_1()
@@ -1953,6 +2025,14 @@ fn cached_pane(pane: &Entity<Pane>, window: &Window) -> AnyElement {
 }
 
 // ---- small shared pieces ---------------------------------------------------------------
+
+/// Puts the keyboard in a search box with its text selected. Not for a click in it, which places the cursor.
+fn focus_search(field: &Entity<InputState>, window: &mut Window, cx: &mut App) {
+    field.update(cx, |s, cx| {
+        s.focus(window, cx);
+        s.select_all(window, cx);
+    });
+}
 
 /// A section's tint (Tailwind 400) and its light-mode text shade (800, 4.5:1 on the tint).
 fn section_colors(kind: SectionKind) -> (u32, u32) {

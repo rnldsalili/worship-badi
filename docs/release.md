@@ -16,7 +16,7 @@ For a release the dmg comes from GitHub: the `macos` job of [release.yml](../.gi
 
 ## Sign and notarize
 
-- Ad hoc by default: Gatekeeper warns on other Macs (right-click → Open).
+- Ad hoc by default: Gatekeeper warns on other Macs (*System Settings → Privacy & Security → Open Anyway*; right-click → *Open* only up to macOS 14).
 - Developer ID: set `SIGN_IDENTITY` to the certificate's name. It signs with the hardened runtime and [scripts/entitlements.plist](../scripts/entitlements.plist) (ad hoc too). Its one exception, `com.apple.security.device.audio-input`, lets the Sermon Listener use the microphone; without it the hardened runtime blocks capture. The app is not sandboxed.
 - Notarize: store credentials once with `xcrun notarytool store-credentials <profile>`, then set `NOTARY_PROFILE=<profile>` together with `SIGN_IDENTITY`. The script submits the dmg, waits, and staples it.
 - The summary at the end reports the codesign check and, for a real identity, `spctl`. A Developer ID build that isn't notarized yet is expected to be rejected by `spctl`.

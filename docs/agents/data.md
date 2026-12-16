@@ -14,7 +14,7 @@ Read when: tables, columns, migrations, settings keys, media files, queries, the
 | Settings | `setting`, `set_setting` | Key/value strings |
 | Song usage | `record_song_use`, `song_usage_csv` | Detail: [songs](../features/songs.md#song-usage) |
 | Services | `Item`, `ServiceItem`, `services`, `service_items`, `save_service_items` | Item JSON tagged by `kind` with an optional `note` and `planned_minutes`; song items' optional `arrangement`, `theme_id`, `max_lines`, `hide_translation`; passages' optional `second_bible_id`; `services.date`, `services.start`; detail: [services](../features/services.md#data) |
-| Import, backup | `add_songs`, `schema_version`, `vacuum_into` | Detail: [library-files](../features/library-files.md) |
+| Import, backup | `add_songs`, `schema_version`, `vacuum_into` | Detail: [library-files](../features/library-files.md), [backups](../features/backups.md) |
 | Duplicate songs | `merge_songs`, `song_use_counts`, `song_services` | Detail: [library-files](../features/library-files.md#duplicate-songs) |
 | Service packages | `in_transaction`, `insert_service_rows`, `song_key`, `song_keys`; serde on `Song` | Format and import: [packages](../features/packages.md) |
 
@@ -37,7 +37,7 @@ Read when: tables, columns, migrations, settings keys, media files, queries, the
 - `ui_language` (a code from `i18n::LANGUAGES`, empty or missing = follow the Mac) is read by `i18n::apply` and written by Settings, not `Prefs` ([i18n](i18n.md#choosing-the-language)).
 - `listener_locale` (BCP 47 tag, default `en-US`) is read by the operator when listening starts, not `Prefs`; Settings lists only on-device languages ([listener](../features/listener.md#settings)).
 - Print page setup keys `print_paper`, `print_margins`, `print_text`, `print_columns` and `print_new_page` are read and written by `Setup` in [print/layout.rs](../../src/operator/print/layout.rs) (not `Prefs`; not `setting("…")` literals), saved when printing ([print](../features/print.md#page-setup)).
-- Automatic backup keys `auto_backup` (`on`), `auto_backup_dir` and `auto_backup_keep` are read by `AutoBackup::load` in [settings/library.rs](../../src/settings/library.rs), not `Prefs` ([library-files](../features/library-files.md#automatic-backups)).
+- Backup keys: `auto_backup` (`off`; anything else or missing = on), `auto_backup_dir` (missing = `backups/` beside the library), `auto_backup_keep`, `backup_offer` (`shown` once the notice about the folder was) and `last_backup` (`yyyy-mm-dd`, the day of the last backup written, by hand or automatic) are read and written in [settings/library.rs](../../src/settings/library.rs), not `Prefs` ([backups](../features/backups.md#automatic-backups)).
 - `song_arrangements` holds songs' named orders, cascading with the song. `save_song` rewrites a song's rows from `Song.arrangements` inside a `SAVEPOINT`, not a transaction, so it nests (merges, packages) ([songs](../features/songs.md#named-arrangements)).
 - Inbox keys `inbox_dir` (folder; empty or missing = off) and `inbox_seen` (JSON list of imported or dismissed files: name, size, modified ms; newest 500) are read by [inbox.rs](../../src/inbox.rs), not `Prefs` ([packages](../features/packages.md#inbox)).
 - `duplicates_dismissed` (JSON list of song id lists marked not duplicates) is read and written by [settings/duplicates.rs](../../src/settings/duplicates.rs), not `Prefs`.

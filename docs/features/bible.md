@@ -34,6 +34,8 @@ Bible import (Zefania, OSIS, Beblia, OpenSong XML), translations, reference look
 
 Right-click a search result (that verse) or a chapter cell in the picker (the whole chapter) for *Add to service*: a passage in the Bible tab's translation, added without loading it (`passage`, `add_menu`; [services](services.md#adding-items)).
 
+A reference typed, a verse result and a chapter cell all load through `cue_passage`, which asks before it drops unsaved edits (`unless_unsaved`); never call `load_chapter` from a new one.
+
 The phone remote's Bible tab runs the same parser, search and loading (`cue_passage`, `extend_passage`, `passage`, the translation menu's `reload_bibles`), its searches on a read-only connection of its own: [remote](remote-tabs.md#bible-and-songs-tabs).
 
 ## Slides
