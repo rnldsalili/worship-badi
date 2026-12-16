@@ -700,7 +700,8 @@ impl Player {
                 let length = self.engine.GetDuration();
                 ensure!(length.is_finite() && length > 0.0, "the file has no duration");
                 self.length = Some(length);
-                // Opened paused (a cued media video), the engine may report no frame: a seek reports one.
+                // Opened paused (a cued media video): a seek makes sure the engine reports its first frame
+                // (on Windows 11 it did without one too).
                 if self.paused && self.frames == 0 {
                     self.engine.SetCurrentTime(0.0)?;
                 }
@@ -764,7 +765,9 @@ impl Player {
         }
     }
 
-    /// Seconds into the file; its length once it has played to the end.
+    /// Seconds into the file; its length once it has played to the end. On its first frame that is the frame's
+    /// raw time, not always 0: Media Foundation ignores an MP4's edit list, which takes out the B-frame delay
+    /// (2 frames with x264's defaults).
     pub(crate) fn position(&self) -> f64 {
         match self.length {
             Some(length) if self.ended => length,
