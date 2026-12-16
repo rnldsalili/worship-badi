@@ -279,6 +279,11 @@ impl Package {
     pub fn name(&self) -> &str {
         &self.content.name
     }
+
+    /// The songs in it that can be read, with their ids in the exporting library.
+    pub fn songs(&self) -> impl Iterator<Item = Song> {
+        self.content.songs.iter().filter_map(|raw| Song::deserialize(raw).ok())
+    }
 }
 
 /// Unpacks the package at `path` and reads its manifest and service.
@@ -485,11 +490,17 @@ pub fn import_prepared(db: &Db, package: &Package, mut prepared: Prepared, name:
     if Here::of(db)? != prepared.here {
         return Ok(None);
     }
-    let imported = db.in_transaction(|| import_into(db, package, &prepared, name));
+    let imported = db.in_transaction(|| import_into(db, package, &prepared, name, db.song_keys()?));
     if imported.is_ok() {
         prepared.copied.clear();
     }
     imported.map(Some)
+}
+
+/// Adds `package`, which brings no files, as a service called `name` inside the caller's transaction. `songs`: the song
+/// here for each `song_key`, as `Db::song_keys` gives them.
+pub fn import_plain(db: &Db, package: &Package, name: &str, songs: HashMap<(String, String), i64>) -> Result<(i64, Summary)> {
+    import_into(db, package, &prepare(package, Here::of(db)?)?, name, songs)
 }
 
 /// The ids here for packed ones: an existing theme or media file (`import_prepared` checked the
@@ -499,14 +510,19 @@ fn saved_ids<T>(planned: &HashMap<i64, i64>, new: &[T], save: impl FnMut(&T) -> 
     Ok(planned.iter().map(|(&packed, &id)| (packed, usize::try_from(-id - 1).map_or(id, |ix| saved[ix]))).collect())
 }
 
-fn import_into(db: &Db, package: &Package, prepared: &Prepared, name: &str) -> Result<(i64, Summary)> {
+fn import_into(
+    db: &Db,
+    package: &Package,
+    prepared: &Prepared,
+    name: &str,
+    mut keys: HashMap<(String, String), i64>,
+) -> Result<(i64, Summary)> {
     let Package { content, .. } = package;
     let mut summary = Summary { missing_translations: vec![], ..prepared.summary };
     let themes = saved_ids(&prepared.themes, &prepared.new_themes, |t| db.save_theme(t))?;
     let media = saved_ids(&prepared.media, &prepared.new_media, |m| db.add_media(m))?;
 
     // Songs: the import's duplicate rule picks one already here, else the song is added.
-    let mut keys: HashMap<(String, String), i64> = db.song_keys()?;
     let mut songs = HashMap::new();
     for raw in &content.songs {
         let song = match Song::deserialize(raw) {

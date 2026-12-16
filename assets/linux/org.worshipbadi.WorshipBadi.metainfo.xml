@@ -23,8 +23,8 @@
       <li>Imports from ProPresenter, EasyWorship, OpenLP, FreeShow, SongSelect, OpenLyrics and ChordPro</li>
     </ul>
     <p>
-      It sends nothing anywhere and never updates itself in the middle of a service. It comes with no songs and
-      no Bible text: you bring your own.
+      It sends nothing anywhere and never updates itself in the middle of a service. It comes with the
+      King James Version and a few old hymns to try it with; the rest you bring yourself.
     </p>
   </description>
   <launchable type="desktop-id">org.worshipbadi.WorshipBadi.desktop</launchable>

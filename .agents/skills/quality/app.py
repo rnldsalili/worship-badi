@@ -2307,6 +2307,41 @@ def s_logo(t: Run) -> None:
     t.do('type/l', logo=False, text=VERSE[0], live_ix=0)
 
 
+def s_samples(t: Run) -> None:
+    """The sample service on a new library: the Bible, the hymns and the service go in with nothing loaded or on
+    screen, once however often they are asked for, and come out again except the Bible."""
+    app = t.start()
+    add, remove = 'action/operator::AddSamples', 'action/operator::RemoveSamples'
+    dark = dict(item=None, slides=0, live_ix=None, cue_ix=None, text='', outputs_open=0)
+    t.expect(songs=0, bibles=0, service_items=0)
+    added = dict(bibles=1, songs=17, service_items=5, tab='service')
+    t.do(add, wait=added, bible='King James Version', **dark)
+    # *Next* on it as it opened shows nothing: the operator picks an item first.
+    t.do('item/4', 'next', live_ix=15, caption='John 3:16–17 (King James Version)')
+    t.do('clearall', 'key/secondary-1', add, wait={'tab': 'service'}, songs=17, service_items=5, bibles=1)
+    # A slide of the service is up while it goes: the screen stays as it is.
+    up = t.do('item/4', 'next', live_ix=15)['text']
+    t.do(remove, songs=0, service_items=0, bibles=1, live_ix=15, text=up)
+    library = app.dir / 'library.db'
+    t.check(query(library, 'select count(*) from deleted_songs') == 17, 'the hymns are not in Recently deleted')
+    t.do(add, wait={'songs': 17, 'service_items': 5}, live_ix=15, text=up)
+    t.check(query(library, 'select count(*) from deleted_songs') == 0, 'the hymns came back as copies')
+
+
+def s_samples_kept(t: Run) -> None:
+    """*Remove* for the samples leaves the church's songs and services, a hymn it changed and the words on screen; *Add*
+    during a service leaves the open one open."""
+    t.start('songs,service')
+    add, remove = 'action/operator::AddSamples', 'action/operator::RemoveSamples'
+    # The church has its own Amazing Grace, Doxology and service; a slide is up.
+    t.do('item/1', 'next', live_ix=0, text=VERSE[0], songs=4)
+    t.do(add, wait={'songs': 21}, service_items=4, item=1, live_ix=0, text=VERSE[0])
+    t.do('song/Rock of Ages', 'next', item_title='Rock of Ages', live_ix=0)
+    words = t.app.state()['text']
+    t.do(remove, songs=4, service_items=4, item_title='', live_ix=None, text=words)
+    t.do('item/1', 'next', live_ix=0, text=VERSE[0])
+
+
 def s_package_import(t: Run) -> None:
     """A service package from tests/fixtures opens as a service on the Service tab; the output never changes."""
     t.start('songs')

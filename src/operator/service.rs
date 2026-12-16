@@ -91,7 +91,7 @@ pub(super) type Service = crate::db::ServiceRow;
 /// Editor for a custom slide or a countdown.
 pub(super) struct ItemEditor {
     /// Service item being edited; 0 = a new one.
-    id: i64,
+    pub(super) id: i64,
     original: Item,
     /// Custom slide title, or countdown label.
     title: Entity<InputState>,
@@ -330,7 +330,7 @@ impl Operator {
 
     /// Back to the title. `commit` (Enter, leaving the field) saves the typed name, unless it is
     /// empty; Esc keeps the old one.
-    fn finish_rename(&mut self, commit: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn finish_rename(&mut self, commit: bool, window: &mut Window, cx: &mut Context<Self>) {
         if !std::mem::take(&mut self.renaming) {
             return;
         }
@@ -2258,7 +2258,7 @@ fn today_label() -> String {
 }
 
 /// `name`, or `name (2)`, `name (3)`… if a service is already called that.
-pub(super) fn unique_name(name: &str, services: &[Service]) -> String {
+pub(crate) fn unique_name(name: &str, services: &[Service]) -> String {
     let taken = |n: &str| services.iter().any(|s| s.1 == n);
     if !taken(name) {
         return name.to_string();
