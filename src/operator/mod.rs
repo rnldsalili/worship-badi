@@ -93,8 +93,8 @@ actions!(
     ]
 );
 
-/// Bindings that must not fire while the operator types in a field.
-const NOT_TYPING: &str = "Operator && !Input";
+/// Bindings that must not fire while the operator types in a field or has a menu open, which takes only some of the keys.
+const NOT_TYPING: &str = "Operator && !Input && !PopupMenu";
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
@@ -160,14 +160,20 @@ fn enter_presses_button(cx: &mut App) {
             return;
         }
         cx.stop_propagation();
-        window.defer(cx, |window, cx| {
-            let keystroke = Keystroke { key: "space".into(), ..Default::default() };
-            let down = KeyDownEvent { keystroke: keystroke.clone(), is_held: false, prefer_character_input: false };
-            window.dispatch_event(PlatformInput::KeyDown(down), cx);
-            window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
-        });
+        press_focused(window, cx);
     })
     .detach();
+}
+
+/// Presses what has the focus, as Space does, once the key or click being handled is done.
+fn press_focused(window: &mut Window, cx: &mut App) {
+    window.defer(cx, |window, cx| {
+        // Without its character the calendar takes it for a key of an input method.
+        let keystroke = Keystroke { key: "space".into(), key_char: Some(" ".into()), ..Default::default() };
+        let down = KeyDownEvent { keystroke: keystroke.clone(), is_held: false, prefer_character_input: false };
+        window.dispatch_event(PlatformInput::KeyDown(down), cx);
+        window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
+    });
 }
 
 /// Tabular digits: a readout doesn't jitter as its numbers change.

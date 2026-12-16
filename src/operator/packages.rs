@@ -49,6 +49,20 @@ impl Operator {
         .detach();
     }
 
+    /// The import gave a track to songs that had none: the loaded copy and the editor's have it too, or the next save would
+    /// take it away again.
+    fn tracks_filled(&mut self) {
+        let db = self.db.clone();
+        let saved = |id: i64| db.song(id).ok().flatten().and_then(|song| song.track_id);
+        if let Some(song) = self.song.as_mut().filter(|song| song.track_id.is_none()) {
+            song.track_id = saved(song.id);
+        }
+        if let Some(ed) = self.editor.as_mut().filter(|ed| ed.original.track_id.is_none()) {
+            ed.original.track_id = saved(ed.original.id);
+            ed.track_id = ed.track_id.or(ed.original.track_id);
+        }
+    }
+
     /// Unpacks the package at `path` in the background, adds it to the library and opens its
     /// service, with nothing loaded: the output doesn't change. An inbox file is remembered once
     /// imported.
@@ -91,6 +105,7 @@ impl Operator {
                             cx.notify();
                         });
                     }
+                    this.tracks_filled();
                     // Before the service, whose media items look their files up in the bin.
                     this.reload_media(window, cx);
                     this.reload_services(Some(id), window, cx);

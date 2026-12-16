@@ -76,6 +76,8 @@ struct Audio {
 /// something else. Keeps its own slides, so loading another item doesn't stop it.
 struct Slideshow {
     slides: Vec<Live>,
+    /// Where each of them is in the item as it is now: edited while the output is locked, it has other slides already.
+    rows: Vec<usize>,
     at: usize,
     every: Duration,
     /// When the next slide goes up.
@@ -376,7 +378,7 @@ impl Operator {
         let slides: Vec<Live> = (0..built.slides.len()).filter_map(|ix| built.live(ix)).collect();
         match (advances(item), &mut self.bin.slideshow) {
             (Some(secs), Some(show)) if slides.len() > 1 && show.every == Duration::from_secs(secs.into()) => {
-                (show.slides, show.at) = (slides, at);
+                (show.rows, show.slides, show.at) = ((0..slides.len()).collect(), slides, at);
             }
             (Some(secs), _) => self.run_slideshow(slides, at, secs, cx),
             (None, _) => self.bin.slideshow = None,
@@ -405,7 +407,14 @@ impl Operator {
             }
         });
         let due = Instant::now() + every;
-        self.bin.slideshow = Some(Slideshow { slides, at: ix, every, due, _tick: tick });
+        self.bin.slideshow = Some(Slideshow { rows: (0..slides.len()).collect(), slides, at: ix, every, due, _tick: tick });
+    }
+
+    /// The item on screen was edited: `to` says where a slide of it is now.
+    pub(super) fn slides_edited(&mut self, to: impl Fn(usize) -> Option<usize>) {
+        if let Some(show) = &mut self.bin.slideshow {
+            show.rows.iter_mut().for_each(|row| *row = to(*row).unwrap_or(0));
+        }
     }
 
     fn tick_slideshow(&mut self, cx: &mut Context<Self>) {
@@ -417,6 +426,7 @@ impl Operator {
         }
         if let Some((at, due)) = advance(show.at, show.slides.len(), show.due, Instant::now(), show.every) {
             (show.at, show.due) = (at, due);
+            let row = show.rows[at];
             let mut live = show.slides[at].clone();
             live.media = live.media.map(own_take);
             start_video(&live, cx);
@@ -426,8 +436,8 @@ impl Operator {
                 cx.notify();
             });
             // Also while another item is loaded.
-            self.note_shown(at, cx);
-            self.slide_moved(at);
+            self.note_shown(row, cx);
+            self.slide_moved(row);
         }
         cx.notify();
     }

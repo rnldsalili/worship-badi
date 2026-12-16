@@ -104,7 +104,7 @@ pub(super) struct SongEditor {
     notes: Entity<TextareaState>,
     /// None = the `max_lines` setting.
     max_lines: Option<u32>,
-    track_id: Option<i64>,
+    pub(super) track_id: Option<i64>,
     /// Every order by name: Default (the song's `arrangement`) first, then the named ones. The
     /// Order field holds the text of `order_ix`; the others wait here (see `arrangements.rs`).
     pub(super) orders: Vec<(String, String)>,

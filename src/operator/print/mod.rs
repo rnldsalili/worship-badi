@@ -153,7 +153,13 @@ impl Operator {
             };
             // Preview is the Mac's; elsewhere the PDF opens in the system's default viewer.
             let open_label = if platform::MAC_CONVENTIONS { t!("Open in Preview") } else { t!("Open in PDF viewer") };
-            d.title(t!("Print")).w(px(480.)).child(dialog.clone()).footer(
+            // `print` closes the dialog, unless there is nothing to print.
+            let enter = go(true);
+            let enter = move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
+                enter(event, window, cx);
+                false
+            };
+            d.title(t!("Print")).w(px(480.)).on_ok(enter).child(dialog.clone()).footer(
                 h_flex()
                     .gap_2()
                     .justify_end()

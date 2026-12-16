@@ -390,10 +390,15 @@ impl Operator {
             }
         })
         .detach();
+        let days = calendar.read(cx).focus_handle.clone();
         let this = cx.entity().downgrade();
         window.open_dialog(cx, move |dialog, _, _| {
             let this = this.clone();
-            dialog.title(t!("Service date")).w(px(320.)).child(Calendar::new(&calendar)).footer(
+            let enter = |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                press_focused(window, cx);
+                false
+            };
+            dialog.title(t!("Service date")).w(px(320.)).on_ok(enter).child(Calendar::new(&calendar)).footer(
                 h_flex()
                     .gap_2()
                     .child(Button::new("no-date").ghost().label(t!("No date")).on_click(move |_, window, cx| {
@@ -404,6 +409,8 @@ impl Operator {
                     .child(Button::new("cancel").label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx))),
             )
         });
+        // The arrows move over the days from here, and Enter picks the one they are on.
+        days.focus(window, cx);
     }
 
     fn set_date(&mut self, id: i64, date: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
@@ -424,7 +431,18 @@ impl Operator {
             let (this, clear, time) = (this.clone(), this.clone(), time.clone());
             // Typing in it must not move slides: the slide keys are off inside an `Input` context.
             let field = div().key_context("Input").child(TimeField::new(&time));
-            dialog.title(t!("Service start time")).w(px(340.)).child(field).footer(
+            let save = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                let at = time.read(cx).time();
+                let start = at.hour() as u32 * 60 + at.minute() as u32;
+                _ = this.update(cx, |this, cx| this.set_start(id, Some(start), window, cx));
+                window.close_dialog(cx);
+            };
+            let enter = save.clone();
+            let enter = move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
+                enter(event, window, cx);
+                false
+            };
+            dialog.title(t!("Service start time")).w(px(340.)).on_ok(enter).child(field).footer(
                 h_flex()
                     .gap_2()
                     .child(Button::new("no-start").ghost().label(t!("No start time")).on_click(move |_, window, cx| {
@@ -433,12 +451,7 @@ impl Operator {
                     }))
                     .child(div().flex_1())
                     .child(Button::new("cancel").label(t!("Cancel")).on_click(|_, window, cx| window.close_dialog(cx)))
-                    .child(Button::new("ok").primary().label(t!("Save")).on_click(move |_, window, cx| {
-                        let at = time.read(cx).time();
-                        let start = at.hour() as u32 * 60 + at.minute() as u32;
-                        _ = this.update(cx, |this, cx| this.set_start(id, Some(start), window, cx));
-                        window.close_dialog(cx);
-                    })),
+                    .child(Button::new("ok").primary().label(t!("Save")).on_click(save)),
             )
         });
     }
@@ -1283,6 +1296,9 @@ impl Operator {
         // Slides added or removed before the one it opens at.
         let (was, now) = (item_slides(&original), item_slides(&item));
         self.places.slides_moved(id, |ix| place::same_place(&was, &now, ix));
+        if self.live_item == Some(id) {
+            self.slides_edited(|ix| place::same_place(&was, &now, ix));
+        }
         let length = |item: &Item| match item {
             Item::Countdown { minutes, until, .. } => Some((*minutes, *until)),
             _ => None,

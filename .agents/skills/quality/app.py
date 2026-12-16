@@ -1949,6 +1949,17 @@ def s_song_track(t: Run) -> None:
     t.do('next', live_item=3, wait={'audio': 'Two', 'audio_playing': True})
 
 
+def s_package_track(t: Run) -> None:
+    """A package's track for a song that is loaded and being edited is the song's once the edit is saved."""
+    t.start('songs')
+    t.do('song/Amazing Grace', 'action/operator::EditSlide', 'type/Oh ', editor='song')
+    song = {'id': 1, 'title': 'Amazing Grace', 'lyrics': SONGS['Amazing Grace'], 'track_id': 1}
+    import_service(t, 'Track', [{'kind': 'song', 'song_id': 1, 'title': 'Amazing Grace'}], songs=[song],
+                   files={'one.wav': silence(60)}, media=[{'id': 1, 'name': 'One', 'kind': 'audio', 'file': 'one.wav'}])
+    t.do('key/secondary-s', editor=None, item_title='Amazing Grace', audio=None)
+    t.do('next', live_ix=0, text=f'Oh {VERSE[0]}', wait={'audio': 'One'})
+
+
 def s_slide_loop(t: Run) -> None:
     """A custom slide that advances by itself loops its slides once shown, also behind another loaded item. Going back
     lands on the slide that is up, corrected words go round, and whatever is shown instead stops it."""
@@ -1990,6 +2001,16 @@ def s_slide_loop(t: Run) -> None:
     t.do('item/3', 'next', live_item=3, text='Here')
     time.sleep(1.5)
     t.expect(text='Here')
+    # A slide put before the others while the output is locked: the old ones go round, marked where they are now, and
+    # unlocking brings the new one in without a jump.
+    t.do('item/1', 'next', live_item=1)
+    t.app.wait({'text': 'And Now One'})
+    t.do('lock', 'edit/1', *TO_SLIDE_TEXT, 'type/Zero', 'key/enter', 'key/enter', 'key/secondary-s', slides=3)
+    for live_ix, text in ((1, 'And Now One'), (2, 'Two'), (1, 'And Now One')):
+        t.app.wait({'live_ix': live_ix, 'text': text})
+    t.do('lock', locked=False, live_ix=1, text='And Now One')
+    for live_ix, text in ((2, 'Two'), (0, 'Zero'), (1, 'And Now One')):
+        t.app.wait({'live_ix': live_ix, 'text': text})
 
 
 def s_practice_sound_and_loop(t: Run) -> None:
@@ -2268,8 +2289,34 @@ def s_row_menu(t: Run) -> None:
     t.do('click/left/100/131', item_title='Amazing Grace')
     t.do('key/shift-f10', 'key/down', 'key/enter', service_items=6, live_ix=None)
     t.do('key/right', live_ix=0)
+    # With a menu open the keys it has no use for do nothing: none of them moves the slides or takes the row out.
+    t.do('key/secondary-3', 'key/shift-f10', live_ix=0)
+    for key in ('key/right', 'key/end', 'type/]', 'key/delete', 'key/backspace', 'key/space', 'type/c'):
+        t.do(key, live_ix=0, item_title='Amazing Grace', service_items=6)
+    t.do('key/escape', cleared=False)
     # The item added last is selected; its menu's last row takes it out.
     t.do('key/secondary-3', 'key/shift-f10', 'key/up', 'key/enter', service_items=5, live_ix=0)
+
+
+def s_service_date_and_start(t: Run) -> None:
+    """Enter in *Service start time* saves the time typed, and in *Service date* picks the day the arrows went to."""
+    app = t.start('service')
+
+    def saved() -> tuple:
+        db = sqlite3.connect(app.library)
+        try:
+            return db.execute('SELECT date, start FROM services').fetchone()
+        finally:
+            db.close()
+
+    # Both are in the menu on the service's name, from its end up.
+    t.do('key/secondary-3', 'click/left/120/103', *['key/up'] * 7, 'key/enter', 'quiet/300')
+    t.do('key/1', 'key/1', 'key/enter')
+    t.eventually(lambda: saved() == (None, 11 * 60), 'Enter did not save 11:00')
+    t.do('click/left/120/103', *['key/up'] * 8, 'key/enter', 'quiet/300')
+    t.do('key/right', 'key/enter')
+    tomorrow = time.strftime('%Y-%m-%d', time.localtime(time.time() + 86400))
+    t.eventually(lambda: saved() == (tomorrow, 11 * 60), f'Enter did not pick {tomorrow}')
 
 
 def s_service_edit_stays(t: Run) -> None:
