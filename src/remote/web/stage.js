@@ -211,6 +211,7 @@
 
   /* Whole song: every slide, the one on screen bright. A player may scroll ahead; the next slide brings it back. */
   function drawSong() {
+    if (stage.at[0] !== song.token) return;
     var box = $('song'), key = JSON.stringify([song.token, own.language || stage.language]);
     if (drawn.song !== key) {
       drawn.song = key;
@@ -522,7 +523,8 @@
     me.addEventListener('song', function (event) {
       heard();
       try { song = JSON.parse(event.data); } catch (e) { return; }
-      if (stage) draw(stage);
+      // The stage that names it comes right after; until then the old one stays up.
+      if (stage && stage.at && stage.at[0] === song.token) draw(stage);
     });
     me.addEventListener('clock', function (event) {
       heard();
