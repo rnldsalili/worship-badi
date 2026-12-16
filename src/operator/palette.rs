@@ -20,7 +20,10 @@ pub(super) struct Palette {
     /// Around the palette: whether focus is still inside when it closes.
     focus: FocusHandle,
     query: String,
-    songs: Vec<SongHead>,
+    /// Each with the lyric line it was found by, if its lyrics did.
+    songs: Vec<(SongHead, Option<SharedString>)>,
+    /// The songs only come close to what was typed: their group goes last, so Enter never takes a guess first.
+    close: bool,
     /// Reference label, verse excerpt (empty for a typed reference), reference.
     passages: Vec<(SharedString, SharedString, Reference)>,
     /// What each row does, by group and row, as last rendered.
@@ -29,8 +32,8 @@ pub(super) struct Palette {
 
 #[derive(Clone)]
 enum Target {
-    /// A song by id, read whole when it is cued.
-    Song(i64),
+    /// A song by id, read whole when it is cued, and the lyric line it was found by.
+    Song(i64, Option<SharedString>),
     Passage(Reference),
     /// Service item by index.
     Entry(usize),
@@ -90,7 +93,7 @@ impl Operator {
         let state = cx.new(|cx| CommandState::new(window, cx));
         state.update(cx, |state, cx| state.focus(window, cx));
         let focus = cx.focus_handle();
-        self.palette = Some(Palette { state, focus, query: String::new(), songs: vec![], passages: vec![], targets: vec![] });
+        self.palette = Some(Palette { state, focus, query: String::new(), songs: vec![], close: false, passages: vec![], targets: vec![] });
         cx.notify();
     }
 
@@ -107,7 +110,7 @@ impl Operator {
     /// Re-runs the song and Bible searches for what was typed.
     fn palette_query(&mut self, query: &str, cx: &mut Context<Self>) {
         let query = query.trim();
-        let songs = match query {
+        let mut songs = match query {
             "" => vec![],
             q => self.db.search_song_heads(q, MAX_HITS).inspect_err(|e| log::error!("{e:#}")).unwrap_or_default(),
         };
@@ -134,9 +137,18 @@ impl Operator {
             },
             None => vec![],
         };
+        let close = songs.is_empty() && passages.is_empty() && !query.is_empty();
+        if close {
+            songs = self.db.close_song_heads(query, MAX_HITS).inspect_err(|e| log::error!("{e:#}")).unwrap_or_default();
+        }
+        let songs = songs.into_iter().map(|song| {
+            let line = self.found_line(&song, query, close);
+            (song, line)
+        }).collect();
         if let Some(p) = &mut self.palette {
             p.query = query.to_string();
             p.songs = songs;
+            p.close = close;
             p.passages = passages;
         }
         cx.notify();
@@ -146,9 +158,9 @@ impl Operator {
         let target = self.palette.as_ref().and_then(|p| p.targets.get(at.section)?.get(at.row).cloned());
         self.close_palette(window, cx);
         match target {
-            Some(Target::Song(id)) => {
+            Some(Target::Song(id, line)) => {
                 if let Some(song) = self.full_song(id) {
-                    self.cue_song(song, window, cx);
+                    self.cue_song(song, line, window, cx);
                 }
             }
             Some(Target::Passage(r)) => self.cue_passage(r, window, cx),
@@ -164,11 +176,13 @@ impl Operator {
         let Some(p) = &self.palette else { return (vec![], vec![]) };
         let q = p.query.as_str();
         let mut groups: Vec<(SharedString, Vec<(CommandItem, Target)>)> = vec![];
-        let songs = p.songs.iter().map(|s| {
-            let item = palette_row(IconName::Music, s.title.clone().into(), s.author.clone().into(), q);
-            (item, Target::Song(s.id))
+        let songs = p.songs.iter().map(|(s, line)| {
+            let more = line.clone().unwrap_or_else(|| s.author.clone().into());
+            (palette_row(IconName::Music, s.title.clone().into(), more, q), Target::Song(s.id, line.clone()))
         });
-        groups.push((t!("Songs").into(), songs.collect()));
+        let songs: Vec<_> = songs.collect();
+        let (songs, close_songs) = if p.close { (vec![], songs) } else { (songs, vec![]) };
+        groups.push((t!("Songs").into(), songs));
         // The translation once, in the heading, rather than on every row.
         let bible = match self.bibles.get(self.bible_ix) {
             Some((_, version)) => format!("{} · {version}", t!("Bible")).into(),
@@ -235,6 +249,7 @@ impl Operator {
             }
         });
         groups.push((t!("Actions").into(), actions.collect()));
+        groups.push((t!("Closest matches").into(), close_songs));
 
         groups
             .into_iter()

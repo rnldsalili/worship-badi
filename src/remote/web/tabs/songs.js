@@ -1,5 +1,5 @@
 /* The Songs tab: the library's songs as the operator's song search finds them (an empty field lists the first
-   ones), each with its author and first line. Tap a song for Load (cued), Show (its first slide on screen at once)
+   ones), each with its author and the line it was found by, else its first; *Closest matches* when none matches. Tap a song for Load (cued), Show (its first slide on screen at once)
    and Add (to the end of the service); after Load or Show the Live tab opens, to jump to the chorus. Songs are never
    edited here. Asks `find_songs` as the field changes (docs/features/remote-tabs.md); the field's look is bible.css's. */
 (function () {
@@ -69,6 +69,7 @@
     if (!songs.length) {
       list.appendChild(el('p', 'empty', text ? t('No song matches "%{title}"', { title: text }) : t('No songs yet')));
     }
+    if (songs.length && songs[0].close) list.appendChild(el('p', 'close-songs', t('Closest matches')));
     songs.forEach(function (song) {
       var on = song.id === open;
       var row = el('div', 'song' + (on ? ' open' : ''));

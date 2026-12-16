@@ -16,6 +16,7 @@ mod command_url;
 mod db;
 mod diag;
 mod duplicates;
+mod find;
 mod inbox;
 mod layers;
 mod library;

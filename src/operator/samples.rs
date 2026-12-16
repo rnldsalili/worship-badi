@@ -86,7 +86,8 @@ impl Operator {
             self.unload_song(id, cx);
         }
         self.reload_songs(cx);
-        self.service_deleted(&removed.items, window, cx);
+        // The open one, or the first listed once that is gone.
+        self.reload_services(self.service_id, window, cx);
         cx.refresh_windows();
         let done = match (removed.service || !removed.songs.is_empty(), removed.kept) {
             (true, false) => t!("The samples were removed."),

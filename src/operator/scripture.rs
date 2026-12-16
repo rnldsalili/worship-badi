@@ -172,12 +172,14 @@ impl Operator {
                             {
                                 // The loaded passage's second translation: it goes on in one language.
                                 ch.second = None;
+                                // The words on screen stay until the next slide.
+                                this.live_waits |= this.live_ix.is_some();
                                 this.build_slides(cx);
                             }
                             // The passage on air behind it, likewise.
                             this.places.on_air.take_if(|on_air| {
                                 let Some(ch) = &mut on_air.item.chapter else { return false };
-                                ch.second.take_if(|s| s.0 == id);
+                                this.live_waits |= ch.second.take_if(|s| s.0 == id).is_some();
                                 ch.bible == id
                             });
                             this.reload_bibles(None, window, cx);
@@ -320,7 +322,7 @@ impl Operator {
 
     /// The second-translation picker: under each verse of passages looked up from now on, and of
     /// the loaded passage from its next slide; a service passage keeps the choice as its own.
-    fn set_second_bible(&mut self, id: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn set_second_bible(&mut self, id: Option<i64>, window: &mut Window, cx: &mut Context<Self>) {
         self.second_bible = id;
         let saved = self.db.set_setting("second_bible", &id.map_or(String::new(), |id| id.to_string()));
         self.report(saved, window, cx);
@@ -330,6 +332,7 @@ impl Operator {
         if let Some(ch) = &mut self.chapter {
             ch.second = verses;
         }
+        self.live_waits |= self.live_ix.is_some();
         let passage = |id| self.service.iter().any(|e| e.id == id && matches!(e.item, Item::Passage { .. }));
         if let Some(id) = self.loaded_item.filter(|&id| passage(id)) {
             self.update_item(id, |it| {

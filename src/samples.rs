@@ -143,7 +143,7 @@ pub fn remove(db: &Db, song: Option<i64>, service: Option<i64>) -> Result<Remove
             {
                 removed.items = db.service_items(id)?.iter().map(|item| item.id).collect();
                 removed.service = true;
-                db.delete_service(id)?;
+                db.drop_service(id)?;
                 added.service = 0;
             }
             Some(_) => removed.kept = true,
