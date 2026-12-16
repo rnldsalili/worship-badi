@@ -1203,6 +1203,13 @@ _version: 2
   pt-BR: "Volume do áudio"
   ko: "오디오 음량"
   id: "Volume audio"
+"Video volume":
+  en: "Video volume"
+  fil: "Lakas ng video"
+  es: "Volumen del video"
+  pt-BR: "Volume do vídeo"
+  ko: "동영상 음량"
+  id: "Volume video"
 "Add media":
   en: "Add media"
   fil: "Magdagdag ng media"

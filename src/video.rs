@@ -26,6 +26,7 @@ use std::collections::HashMap;
 #[allow(dead_code)]
 #[path = "video_frame.rs"]
 mod frame;
+pub use frame::Clip;
 use frame::Hold;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -135,7 +136,7 @@ pub fn keep(path: &Path, take: u64, repeat: bool, window: &mut Window, cx: &mut 
 pub fn start(path: &Path, take: u64, repeat: bool, cx: &mut App) {
     let players = cx.default_global::<Players>();
     let key = players.key(path, take);
-    let entry = players.map.entry(key).or_insert_with_key(|(path, take)| Entry::open(path, *take, repeat));
+    let entry = players.map.entry(key).or_insert_with_key(|key| Entry::open(&key.0, take, repeat, players.clips.get(path)));
     entry.drawn = Instant::now();
     if let Some(player) = &mut entry.player {
         player.play();
@@ -167,6 +168,21 @@ pub fn frames_wanted(window: WindowId, cx: &App) -> Option<Duration> {
         return Some(Duration::ZERO);
     }
     players.shown.get(&window).filter(|at| at.elapsed() < IDLE).map(|_| KEEP_ALIVE)
+}
+
+/// How every media-bin showing (a take other than 0) of `path` plays from now on, those open included; a theme's
+/// background of the same file is silent and stays as it is. Asks nothing of the disk.
+pub fn set_clip(path: &Path, clip: Clip, cx: &mut App) {
+    let players = cx.default_global::<Players>();
+    // A file a player is open for has its canonical path remembered.
+    if let Some(canonical) = players.canonical.get(path) {
+        for ((_, take), entry) in players.map.iter().filter(|((p, _), _)| p == canonical) {
+            if let Some(player) = entry.player.as_ref().filter(|_| *take != 0) {
+                player.set_volume(clip.volume);
+            }
+        }
+    }
+    players.clips.insert(path.to_path_buf(), clip);
 }
 
 /// Where the shared player of `path`'s showing `take` is, and how long the file is, in seconds.
@@ -242,7 +258,7 @@ fn current_frame(
     let players = cx.default_global::<Players>();
     let key = players.key(path, take);
     let loud = players.sound.as_ref() == Some(&key);
-    let entry = players.map.entry(key.clone()).or_insert_with_key(|(path, take)| Entry::open(path, *take, repeat));
+    let entry = players.map.entry(key.clone()).or_insert_with_key(|key| Entry::open(&key.0, take, repeat, players.clips.get(path)));
     entry.drawn = Instant::now();
     let player = entry.player.as_mut()?;
     player.repeat = repeat;
@@ -370,6 +386,8 @@ struct Players {
     wakes: HashMap<(WindowId, EntityId), Instant>,
     /// Views showing a playing video, by view and player, each with the player's frame count when it last drew (`watch`).
     watching: HashMap<(ViewId, PlayerKey), u64>,
+    /// `set_clip`'s, by the path it was given: the media bin's, as its slides name it.
+    clips: HashMap<PathBuf, Clip>,
     /// Each path asked for, canonical: views ask at the frame rate, and resolving a path reads the disk.
     canonical: HashMap<PathBuf, PathBuf>,
     /// When each window last drew or kept a video (`frames_wanted`).
@@ -406,7 +424,7 @@ impl Players {
 
 impl Entry {
     /// Opens `path`'s showing `take`: a media take (not 0) paused on its first frame until `start`.
-    fn open(path: &Path, take: u64, repeat: bool) -> Self {
+    fn open(path: &Path, take: u64, repeat: bool, clip: Option<&Clip>) -> Self {
         // Take 0 is never heard (`set_sound` names a media-bin take).
         let player = if take == 0 { Player::open_silent(path, repeat) } else { Player::open_here(path, repeat) };
         let mut player = player.inspect_err(|e| log_error(path, e)).ok();
@@ -414,6 +432,7 @@ impl Entry {
             && let Some(player) = &mut player
         {
             player.pause();
+            player.set_volume(clip.copied().unwrap_or_default().volume);
         }
         Entry { player, drawn: Instant::now(), hold: Hold::default() }
     }

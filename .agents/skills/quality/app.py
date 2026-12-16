@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import http.client
+import io
 import itertools
 import json
 import math
@@ -28,6 +29,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import wave
 import zipfile
 import zlib
 from pathlib import Path
@@ -834,16 +836,20 @@ def seed_overlay(app: App) -> None:
     (media / 'QA Overlay.png').write_bytes(png(32, 32, (255, 255, 255)))
 
 
-def seed_video(app: App, seconds: float = 5) -> None:
-    """A looping 1280×720 30 fps test clip (`seconds` long) (ffmpeg's testsrc, made as tests/video.rs makes its clips) as the default
-    song theme's background."""
-    media = app.dir / 'media'
-    media.mkdir(parents=True, exist_ok=True)
+def make_clip(path: Path, seconds: float) -> None:
+    """A 1280×720 30 fps test clip without sound (ffmpeg's testsrc, made as tests/video.rs makes its clips)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
     try:
         run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=1280x720:rate=30', '-t', str(seconds),
-             '-pix_fmt', 'yuv420p', str(media / 'QA Video.mp4')], timeout=60)
+             '-pix_fmt', 'yuv420p', str(path)], timeout=60)
     except QaError as e:
-        raise QaError(f'the video seed needs ffmpeg: {e}') from None
+        raise QaError(f'the test clip needs ffmpeg: {e}') from None
+
+
+def seed_video(app: App, seconds: float = 5) -> None:
+    """A looping test clip, `seconds` long, as the default song theme's background."""
+    media = app.dir / 'media'
+    make_clip(media / 'QA Video.mp4', seconds)
     db = sqlite3.connect(app.library)
     with db:
         (theme,) = db.execute("SELECT value FROM settings WHERE key = 'song_theme'").fetchone()
@@ -1387,13 +1393,16 @@ def custom(title: str, text: str) -> dict:
     return {'kind': 'custom', 'title': title, 'text': text, 'theme_id': None}
 
 
-def import_service(t: Run, name: str, items: list, **content) -> None:
-    """Opens a new service of `items` (none a header), through a package as a user would import it."""
+def import_service(t: Run, name: str, items: list, files: dict | None = None, **content) -> None:
+    """Opens a new service of `items` (none a header), through a package as a user would import it. `files`: the bytes
+    of its media files by name."""
     path = t.app.dir / 'seed' / f'{name}.wbservice'
     path.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(path, 'w') as z:
         z.writestr('manifest.json', json.dumps({'format': 1, 'app_version': '0.0.0', 'exported': '2026-01-01T00:00:00'}))
         z.writestr('service.json', json.dumps({'name': name, 'items': items, 'songs': [], 'media': [], **content}))
+        for file, data in (files or {}).items():
+            z.writestr(f'media/{file}', data)
     t.do(f'import/{path}', wait={'service_items': len(items)})
 
 
@@ -1642,6 +1651,31 @@ def s_media_image(t: Run) -> None:
     t.check(bool(state['media']) and Path(state['media']) == picture, f'media: expected {picture}, is {state["media"]}')
     t.check(picture.is_file(), f'the picture was not copied to {picture}')
     t.do('item/1', 'next', media=None, text=VERSE[0])
+
+
+def silence(seconds: int) -> bytes:
+    """A WAV file that plays and is not heard."""
+    out = io.BytesIO()
+    with wave.open(out, 'wb') as w:
+        (w.setnchannels(1), w.setsampwidth(2), w.setframerate(8000), w.writeframes(bytes(seconds * 8000 * 2)))
+    return out.getvalue()
+
+
+def s_media_volume(t: Run) -> None:
+    """A video's and an audio file's volume is the file's own: each plays at the one saved with it, and the slider under
+    LIVE goes with the video."""
+    app = t.start('songs,window')
+    clip = app.dir / 'seed' / 'clip.mp4'
+    make_clip(clip, 5)
+    media = [{'id': 1, 'name': 'Clip', 'kind': 'video', 'file': 'clip.mp4', 'clip': {'volume': 0.4}},
+             {'id': 2, 'name': 'Quiet', 'kind': 'audio', 'file': 'quiet.wav', 'clip': {'volume': 0.25}}]
+    items = [{'kind': 'media', 'ids': [n], 'name': name} for n, name in ((1, 'Clip'), (2, 'Quiet'))]
+    import_service(t, 'Sounds', items, files={'clip.mp4': clip.read_bytes(), 'quiet.wav': silence(30)}, media=media)
+    t.do('output', wait={'outputs_open': 1})
+    t.do('item/1', video_volume=None)
+    t.do('next', wait={'video_volume': 0.4}, live_item=1, audio=None)
+    t.do('item/2', 'next', wait={'audio': 'Quiet', 'audio_playing': True, 'video_volume': None}, audio_volume=0.25)
+    t.do('item/1', 'next', wait={'video_volume': 0.4}, audio='Quiet', audio_playing=True)
 
 
 def s_output_window(t: Run) -> None:
@@ -2483,7 +2517,7 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_look_themes, s_look_lines, s_small_text, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_overshoot, s_edit_live_song, s_edit_live_slide, s_next_keeps_draft, s_reopen_place, s_deleted_song, s_restored_song, s_choices_wait, s_song_themes, s_media_image,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_look_themes, s_look_lines, s_small_text, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_overshoot, s_edit_live_song, s_edit_live_slide, s_next_keeps_draft, s_reopen_place, s_deleted_song, s_restored_song, s_choices_wait, s_song_themes, s_media_image, s_media_volume,
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_find_focus, s_search_boxes, s_clicker, s_draft_kept, s_quit_asks, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,

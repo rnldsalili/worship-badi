@@ -262,7 +262,7 @@ mod tests {
         let media = |id| {
             let path = if id == 1 { "/media/here.mp4" } else { "/media/gone.png" };
             let kind = if id == 1 { MediaKind::Video } else { MediaKind::Image };
-            (id < 3).then(|| Media { id, name: format!("M{id}"), path: path.into(), kind, duration_ms: 0, pages: 0 })
+            (id < 3).then(|| Media { id, name: format!("M{id}"), path: path.into(), kind, duration_ms: 0, pages: 0, clip: Default::default() })
         };
         let bibles = [(9, "KJV".to_string())];
         let lookup = Lookup { song: &song, prefs: &prefs, exists: &exists, media: &media, now, bibles: &bibles };

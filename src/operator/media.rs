@@ -2,7 +2,7 @@
 //! with a button or by dropping files. A media item loads as slides like a song; audio plays in
 //! the background with its controls in the preview pane; an item may advance by itself, looping.
 use super::*;
-use crate::db::Media;
+use crate::db::{Clip, Media};
 use crate::media::{MediaKind, Shown, Source, clock, new_take};
 use crate::video::Player;
 use gpui_kit::component::button::ButtonVariant;
@@ -48,6 +48,8 @@ pub(super) struct Bin {
     /// The loaded media item's slides, beside `Operator.slides`; empty for any other item.
     pub(super) slides: Vec<Arc<Shown>>,
     audio: Option<Audio>,
+    /// The volume slider of the video on screen, by its file.
+    video: Option<(PathBuf, Entity<SliderState>, Subscription)>,
     slideshow: Option<Slideshow>,
     /// The operator window, for the audio sliders, which want one to change.
     window: AnyWindowHandle,
@@ -99,6 +101,7 @@ impl Bin {
             copying: 0,
             slides: vec![],
             audio: None,
+            video: None,
             slideshow: None,
             window: window.window_handle(),
         }
@@ -109,6 +112,18 @@ impl Bin {
 /// slide, back to the first after the last.
 fn advance(at: usize, len: usize, due: Instant, now: Instant, every: Duration) -> Option<(usize, Instant)> {
     (len > 0 && now >= due).then(|| ((at + 1) % len, now + every))
+}
+
+/// A volume slider at `volume`.
+fn volume_slider(volume: f32, cx: &mut App) -> Entity<SliderState> {
+    cx.new(|_| SliderState::new().min(0.).max(1.).step(0.05).default_value(volume))
+}
+
+fn volume_row(volume: &Entity<SliderState>, label: impl Into<SharedString>, cx: &App) -> Div {
+    h_flex()
+        .gap_1()
+        .child(Icon::new(IconName::Volume2).small().text_color(cx.theme().muted_foreground))
+        .child(div().flex_1().child(Slider::new(volume).accessibility_label(label)))
 }
 
 /// `m` with a showing of its own if it is a video: opened paused on its first frame where it is drawn
@@ -175,6 +190,9 @@ impl Operator {
         if let Some(files) = self.report(self.db.media(), window, cx) {
             self.bin.picked.retain(|id| files.iter().any(|m| m.id == *id));
             self.bin.lower = files.iter().map(|m| m.name.to_lowercase()).collect();
+            for m in files.iter().filter(|m| m.kind == MediaKind::Video) {
+                crate::video::set_clip(&m.path, m.clip, cx);
+            }
             self.bin.files = files;
         }
         cx.notify();
@@ -183,6 +201,20 @@ impl Operator {
     /// The media bin's file `id`.
     pub(super) fn media_file(&self, id: i64) -> Option<&Media> {
         self.bin.files.iter().find(|m| m.id == id)
+    }
+
+    /// How the media bin's file at `path` plays.
+    fn clip_of(&self, path: &std::path::Path) -> Clip {
+        self.bin.files.iter().find(|m| m.path == path).map_or_else(Clip::default, |m| m.clip)
+    }
+
+    /// The volume slider of the file at `path` was let go: kept with the file, for each time it plays.
+    fn save_volume(&mut self, path: &std::path::Path, volume: f32) {
+        let Some(m) = self.bin.files.iter_mut().find(|m| m.path == path) else { return };
+        m.clip.volume = volume;
+        if let Err(e) = self.db.set_media_clip(m.id, m.clip) {
+            log::error!("the volume of {} wasn't saved: {e:#}", path.display());
+        }
     }
 
     /// What a service row says under a media item's name, and whether it has anything to show:
@@ -357,7 +389,9 @@ impl Operator {
             Err(e) => return log::error!("can't play {}: {e:#}", path.display()),
         };
         let position = cx.new(|_| SliderState::new().min(0.).max(1.).step(0.001));
-        let volume = cx.new(|_| SliderState::new().min(0.).max(1.).step(0.05).default_value(1.));
+        let clip = self.clip_of(&path);
+        player.set_volume(clip.volume);
+        let volume = volume_slider(clip.volume, cx);
         let sliders = [
             cx.subscribe(&position, |this, _, event: &SliderEvent, _| {
                 let Some(audio) = &mut this.bin.audio else { return };
@@ -371,8 +405,10 @@ impl Operator {
                 }
             }),
             cx.subscribe(&volume, |this, _, event: &SliderEvent, _| {
-                if let (Some(audio), SliderEvent::Change(v)) = (&this.bin.audio, event) {
-                    audio.player.set_volume(v.start());
+                let Some(audio) = &this.bin.audio else { return };
+                match event {
+                    SliderEvent::Change(v) => audio.player.set_volume(v.start()),
+                    SliderEvent::Release(v) => this.save_volume(&audio.path.clone(), v.start()),
                 }
             }),
         ];
@@ -695,11 +731,48 @@ impl Operator {
     }
 
     /// Under the LIVE preview: what is playing and the time left.
-    pub(super) fn render_media_times(&self, cx: &App) -> Option<impl IntoElement + use<>> {
+    pub(super) fn render_media_times(&mut self, live: &Live, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let volume = self.render_video_volume(live, cx);
         let times = self.media_times(cx);
-        (!times.is_empty()).then(|| {
+        let times = (!times.is_empty()).then(|| {
             div().text_xs().text_color(cx.theme().muted_foreground).child(SharedString::from(times.join(" · ")))
-        })
+        });
+        // On one line: with audio playing too, a small window has no room under LIVE for another.
+        (times.is_some() || volume.is_some())
+            .then(|| h_flex().gap_3().children(times).children(volume.map(|v| v.flex_1().min_w(px(80.)))))
+    }
+
+    /// While a video is on screen: its volume, as its file was left last. The slider is made
+    /// here rather than when the video goes up, off the key's way to the output.
+    fn render_video_volume(&mut self, live: &Live, cx: &mut Context<Self>) -> Option<Div> {
+        let path = live.media.as_ref().and_then(|m| m.sound()).map(|(path, _)| path);
+        if self.bin.video.as_ref().map(|(shown, ..)| shown.as_path()) != path {
+            self.bin.video = path.map(|path| {
+                let slider = volume_slider(self.clip_of(path).volume, cx);
+                let changed = cx.subscribe(&slider, |this, _, event: &SliderEvent, cx| {
+                    let Some(path) = this.bin.video.as_ref().map(|(path, ..)| path.clone()) else { return };
+                    match event {
+                        SliderEvent::Change(v) => crate::video::set_clip(&path, Clip { volume: v.start() }, cx),
+                        SliderEvent::Release(v) => this.save_volume(&path, v.start()),
+                    }
+                });
+                (path.to_path_buf(), slider, changed)
+            });
+        }
+        let (_, slider, _) = self.bin.video.as_ref()?;
+        Some(volume_row(slider, t!("Video volume"), cx))
+    }
+
+    /// The sound's fields of the QA channel's `state.json`.
+    pub(super) fn qa_media(&self, state: &mut crate::qa::State, cx: &App) {
+        let live = self.live.read(cx);
+        state.video_volume = live.media.as_ref().and_then(|m| m.sound()).map(|(path, _)| self.clip_of(path).volume);
+        if let Some(audio) = &self.bin.audio {
+            state.audio = Some(audio.name.to_string());
+            state.audio_playing = !audio.player.paused() && !audio.player.ended();
+            state.audio_at = audio.player.position() as u64;
+            state.audio_volume = Some(audio.volume.read(cx).value().start());
+        }
     }
 
     /// The audio player in the preview pane: name, play/pause, stop, position and volume.
@@ -749,8 +822,7 @@ impl Operator {
                                     cx.notify();
                                 })),
                         )
-                        .child(Icon::new(IconName::Volume2).small().text_color(theme.muted_foreground))
-                        .child(div().flex_1().child(Slider::new(&audio.volume).accessibility_label(t!("Audio volume")))),
+                        .child(volume_row(&audio.volume, t!("Audio volume"), cx).flex_1()),
                 ),
         )
     }
@@ -1034,7 +1106,7 @@ fn copy_in(dir: &std::path::Path, src: &std::path::Path) -> anyhow::Result<Media
     let path = crate::db::import_media(dir, src)?;
     let (duration_ms, pages) = crate::media::probe(&path, kind).inspect_err(|_| _ = std::fs::remove_file(&path))?;
     let name = src.file_stem().map_or_else(|| "Media".into(), |s| s.to_string_lossy().into_owned());
-    Ok(Media { id: 0, name, path, kind, duration_ms, pages })
+    Ok(Media { id: 0, name, path, kind, duration_ms, pages, clip: Clip::default() })
 }
 
 #[cfg(test)]
@@ -1074,7 +1146,7 @@ mod tests {
 
     #[test]
     fn picked_files_make_one_item_named_after_the_first() {
-        let file = |id, name: &str| Media { id, name: name.into(), path: "/m/x".into(), kind: MediaKind::Image, duration_ms: 0, pages: 0 };
+        let file = |id, name: &str| Media { id, name: name.into(), path: "/m/x".into(), kind: MediaKind::Image, duration_ms: 0, pages: 0, clip: Default::default() };
         let (a, b, c) = (file(3, "Welcome"), file(1, "Coffee"), file(2, "Kids"));
         assert_eq!(item_of(&[&a]), Item::Media { ids: vec![3], name: "Welcome".into(), fill: false, advance: None, repeat: false });
         let Item::Media { ids, name, .. } = item_of(&[&a, &b, &c]) else { unreachable!() };

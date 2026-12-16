@@ -1737,7 +1737,7 @@ impl Operator {
         while self.preview_drew.len() > PREVIEW_DREW {
             self.preview_drew.pop_front();
         }
-        let (media_times, audio) = (self.render_media_times(cx), self.render_audio(cx));
+        let (media_times, audio) = (self.render_media_times(&live, cx), self.render_audio(cx));
         let frame = |el: Div, highlight: Option<Hsla>| {
             div()
                 .w(preview.width + px(4.))

@@ -4,7 +4,7 @@
 //! untrusted: its unpacked size is capped, its JSON is size limited and checked, and no path may
 //! lead out of the folder it was unpacked into.
 use crate::backup::{ZipOut, add_file, add_folder, local_time, unzip, zip_to};
-use crate::db::{self, Db, Item, Media, MediaKind, ServiceItem, Song};
+use crate::db::{self, Clip, Db, Item, Media, MediaKind, ServiceItem, Song};
 use crate::theme::{Background, Theme};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
@@ -68,6 +68,9 @@ struct PackedMedia {
     kind: String,
     /// Its file name in `media/`.
     file: String,
+    /// How it plays; added later.
+    #[serde(default)]
+    clip: Clip,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -204,7 +207,7 @@ pub fn pack(db: &Db, id: i64) -> Result<Packed> {
     }
     for m in db.media()?.into_iter().filter(|m| media_ids.contains(&m.id)) {
         let file = media_name(&mut media, &m.path);
-        content.media.push(PackedMedia { id: m.id, name: m.name, kind: m.kind.as_str().into(), file });
+        content.media.push(PackedMedia { id: m.id, name: m.name, kind: m.kind.as_str().into(), file, clip: m.clip });
     }
     let tmp = TempDir::new("package")?;
     let manifest = Manifest {
@@ -687,7 +690,7 @@ fn prepare_media_files(prepared: &mut Prepared, root: &Path, packed: &[PackedMed
         copied.push(path.clone());
         let name = if p.name.trim().is_empty() { "Media".into() } else { p.name.clone() };
         ids.insert(p.id, -(new_media.len() as i64) - 1);
-        new_media.push(Media { id: 0, name, path, kind, duration_ms, pages });
+        new_media.push(Media { id: 0, name, path, kind, duration_ms, pages, clip: p.clip });
         summary.media += 1;
     }
     Ok(())
@@ -991,10 +994,13 @@ mod tests {
         let file = |db: &Db, name: &str, bytes: &[u8]| {
             let path = db.media_dir().join(name);
             std::fs::write(&path, bytes).unwrap();
-            db.add_media(&Media { id: 0, name: name.into(), path, kind: MediaKind::Image, duration_ms: 0, pages: 0 }).unwrap()
+            db.add_media(&Media { id: 0, name: name.into(), path, kind: MediaKind::Image, duration_ms: 0, pages: 0, clip: Clip::default() }).unwrap()
         };
         let a = Db::open_in_memory().unwrap();
         let (dawn, dusk) = (file(&a, "dawn.png", b"dawn"), file(&a, "dusk.png", b"dusk"));
+        for id in [dawn, dusk] {
+            a.set_media_clip(id, Clip { volume: 0.25 }).unwrap();
+        }
         let service = a.create_service("Sunday").unwrap();
         // 99: deleted from the bin before the export.
         let show = |ids| Item::Media { ids, name: "Welcome".into(), fill: true, advance: Some(8), repeat: false };
@@ -1008,6 +1014,8 @@ mod tests {
         assert_eq!((summary.media, summary.skipped), (1, 0));
         let media = b.media().unwrap();
         let b_dusk = media.iter().find(|m| m.name == "dusk.png").unwrap();
+        // A new file comes at its volume, one here already keeps its own.
+        assert_eq!(media.iter().map(|m| (m.id, m.clip.volume)).collect::<Vec<_>>(), [(b_dawn, 1.), (b_dusk.id, 0.25)]);
         assert_eq!(std::fs::read(&b_dusk.path).unwrap(), b"dusk");
         assert!(b_dusk.path.starts_with(b.media_dir()));
         assert_eq!(b.service_items(id).unwrap()[0].item, show(vec![b_dawn, b_dusk.id, 0]));
@@ -1023,7 +1031,7 @@ mod tests {
         let file = |db: &Db, name: &str, bytes: &[u8]| {
             let path = db.media_dir().join(name);
             std::fs::write(&path, bytes).unwrap();
-            db.add_media(&Media { id: 0, name: name.into(), path, kind: MediaKind::Image, duration_ms: 0, pages: 0 }).unwrap()
+            db.add_media(&Media { id: 0, name: name.into(), path, kind: MediaKind::Image, duration_ms: 0, pages: 0, clip: Clip::default() }).unwrap()
         };
         let a = Db::open_in_memory().unwrap();
         let (dawn, dusk) = (file(&a, "dawn.png", b"dawn"), file(&a, "dusk.png", b"dusk"));
@@ -1071,7 +1079,7 @@ mod tests {
         let a = Db::open_in_memory().unwrap();
         let path = a.media_dir().join("order of service.pdf");
         std::fs::write(&path, b"not a pdf").unwrap();
-        let pdf = a.add_media(&Media { id: 0, name: "Order".into(), path, kind: MediaKind::Pdf, duration_ms: 0, pages: 1 }).unwrap();
+        let pdf = a.add_media(&Media { id: 0, name: "Order".into(), path, kind: MediaKind::Pdf, duration_ms: 0, pages: 1, clip: Clip::default() }).unwrap();
         let service = a.create_service("Sunday").unwrap();
         let show = Item::Media { ids: vec![pdf], name: "Order".into(), fill: true, advance: None, repeat: false };
         a.save_service_items(service, &[ServiceItem::new(show)]).unwrap();
@@ -1109,7 +1117,7 @@ mod tests {
         std::fs::write(&video, b"the same background every week").unwrap();
         let looped = theme(&a, "Loop", 0xffffff, Background::Video(video.clone()));
         // As a picture: the import probes a video, and GStreamer (Linux) refuses these bytes as one.
-        let clip = a.add_media(&Media { id: 0, name: "Loop".into(), path: video, kind: MediaKind::Image, duration_ms: 0, pages: 0 });
+        let clip = a.add_media(&Media { id: 0, name: "Loop".into(), path: video, kind: MediaKind::Image, duration_ms: 0, pages: 0, clip: Clip::default() });
         let service = a.create_service("Sunday").unwrap();
         let welcome = Item::Custom { title: "".into(), text: "Welcome".into(), theme_id: Some(looped) };
         let show = Item::Media { ids: vec![clip.unwrap()], name: "Loop".into(), fill: true, advance: None, repeat: true };
@@ -1148,7 +1156,7 @@ mod tests {
         let blue = theme(&a, "Blue", 0x0000ff, Background::Image(media.join("dawn.jpg")));
         let add = |path: &str| {
             let file = media.join(path);
-            a.add_media(&Media { id: 0, name: path.into(), path: file, kind: MediaKind::Image, duration_ms: 0, pages: 0 }).unwrap()
+            a.add_media(&Media { id: 0, name: path.into(), path: file, kind: MediaKind::Image, duration_ms: 0, pages: 0, clip: Clip::default() }).unwrap()
         };
         let ids = vec![add("zebra.txt"), add("sub/dawn.jpg"), add("gone.png")];
         let service = a.create_service("Sunday").unwrap();

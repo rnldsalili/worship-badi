@@ -412,8 +412,11 @@ How each kind plays:
 | --- | --- |
 | Picture | One slide. |
 | PDF | One slide per page. |
-| Video | One slide that plays full screen. Its sound plays on the output only. *Black* silences it. |
+| Video | One slide that plays full screen. Its sound plays on the output only. *Black* silences it. While it plays, set its volume next to the time left under *LIVE*. |
 | Audio | Nothing on screen. Showing it starts it in the background, with play/pause, stop, position and volume under the previews. It plays on until you stop it. |
+
+The app remembers the volume of each video and audio file, so it plays the same next time. A video
+used as a theme's background never makes a sound.
 
 The menu in the slide header sets:
 

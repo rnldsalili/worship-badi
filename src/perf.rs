@@ -414,7 +414,7 @@ fn file_library(dir: &Path) -> FileLibrary {
     assert_eq!(db.add_songs(&SONGS).unwrap(), SONG_COUNT);
     let bible = db.import_bible(&BIBLE).unwrap();
     let picture = crate::db::import_media(&db.media_dir(), &jpeg(dir)).unwrap();
-    let media = Media { id: 0, name: "Sunrise".into(), path: picture, kind: MediaKind::Image, duration_ms: 0, pages: 0 };
+    let media = Media { id: 0, name: "Sunrise".into(), path: picture, kind: MediaKind::Image, duration_ms: 0, pages: 0, clip: Default::default() };
     let media = db.add_media(&media).unwrap();
     let service = db.create_service("Sunday").unwrap();
     let songs = db.search_songs("").unwrap();

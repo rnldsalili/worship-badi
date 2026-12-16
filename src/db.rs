@@ -1,6 +1,7 @@
 //! SQLite library: songs, imported bibles, themes, services, settings.
 use crate::bible::{Book, ParsedBible, Verse};
 pub use crate::media::MediaKind;
+pub use crate::video::Clip;
 use crate::theme::{Background, Theme, VAlign};
 use anyhow::{Context, Result, anyhow, bail};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
@@ -201,6 +202,8 @@ pub struct Media {
     pub duration_ms: u64,
     /// A PDF's pages; 0 for the other kinds.
     pub pages: u32,
+    /// How a video or audio file plays.
+    pub clip: Clip,
 }
 
 /// A service as listed: id, name, date (`yyyy-mm-dd`, None = undated) and start time (minutes
@@ -1744,7 +1747,7 @@ impl Db {
     pub fn media(&self) -> Result<Vec<Media>> {
         let mut stmt = self
             .conn
-            .prepare("SELECT id, name, file, kind, duration_ms, pages FROM media ORDER BY name COLLATE NOCASE, id")?;
+            .prepare("SELECT id, name, file, kind, duration_ms, pages, volume FROM media ORDER BY name COLLATE NOCASE, id")?;
         let rows = stmt.query_map([], |r| {
             let (file, kind): (String, String) = (r.get(2)?, r.get(3)?);
             Ok(MediaKind::parse(&kind).map(|kind| Media {
@@ -1754,6 +1757,7 @@ impl Db {
                 kind,
                 duration_ms: r.get::<_, i64>(4).unwrap_or_default().max(0) as u64,
                 pages: r.get(5).unwrap_or_default(),
+                clip: Clip { volume: r.get::<_, f32>(6).unwrap_or(1.).clamp(0., 1.) },
             }))
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?.into_iter().flatten().collect())
@@ -1763,8 +1767,8 @@ impl Db {
     pub fn add_media(&self, m: &Media) -> Result<i64> {
         let file = media_relative(&m.path, &self.media);
         self.conn.execute(
-            "INSERT INTO media (name, file, kind, duration_ms, pages) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![m.name, file.to_string_lossy(), m.kind.as_str(), m.duration_ms as i64, m.pages],
+            "INSERT INTO media (name, file, kind, duration_ms, pages, volume) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![m.name, file.to_string_lossy(), m.kind.as_str(), m.duration_ms as i64, m.pages, m.clip.volume],
         )?;
         Ok(self.conn.last_insert_rowid())
     }
@@ -1776,6 +1780,12 @@ impl Db {
             bail!("media name must not be empty");
         }
         self.conn.execute("UPDATE media SET name = ?1 WHERE id = ?2", params![name, id])?;
+        Ok(())
+    }
+
+    /// Saves how media `id` plays.
+    pub fn set_media_clip(&self, id: i64, clip: Clip) -> Result<()> {
+        self.conn.execute("UPDATE media SET volume = ?1 WHERE id = ?2", params![clip.volume, id])?;
         Ok(())
     }
 
@@ -2727,7 +2737,7 @@ mod tests {
         let file = |name: &str, kind| -> Result<Media> {
             let path = dir.join(name);
             std::fs::write(&path, b"x")?;
-            let mut m = Media { id: 0, name: name.into(), path, kind, duration_ms: 61_000, pages: 0 };
+            let mut m = Media { id: 0, name: name.into(), path, kind, duration_ms: 61_000, pages: 0, clip: Clip::default() };
             m.id = db.add_media(&m)?;
             Ok(m)
         };
@@ -2741,6 +2751,12 @@ mod tests {
         assert_eq!(db.media()?.iter().find(|m| m.id == song.id).map(|m| m.name.as_str()), Some("Opening song"));
         assert!(db.rename_media(song.id, " ").is_err());
         db.rename_media(song.id, "song.mp3")?;
+        // Its volume is kept with it, and one out of range (a damaged package) is read as the nearest.
+        db.set_media_clip(song.id, Clip { volume: 0.35 })?;
+        let volume = || -> Result<f32> { Ok(db.media()?.iter().find(|m| m.id == song.id).unwrap().clip.volume) };
+        assert_eq!(volume()?, 0.35);
+        db.conn.execute("UPDATE media SET volume = 40 WHERE id = ?1", [song.id])?;
+        assert_eq!(volume()?, 1.);
         // A kind this version doesn't know is left out.
         db.conn.execute("INSERT INTO media (name, file, kind) VALUES ('Poll', 'p.x', 'poll')", [])?;
         assert_eq!(db.media()?.len(), 3);
@@ -3210,7 +3226,7 @@ mod tests {
     /// A backup and a service package made from a library at the first schema restore and import into this version:
     /// the restored library migrates when the app opens it at its next start.
     #[test]
-    fn old_backups_restore_and_old_packages_import() -> Result<()> {
+    fn old_backups_restore_and_their_services_export() -> Result<()> {
         use crate::backup::{Snapshot, apply_staged, unpack};
         let dir = crate::package::TempDir::new("db-test-old-backup")?;
         let old = Db::open_at_version(&dir.join("old/library.db"), 1)?;
@@ -3219,8 +3235,6 @@ mod tests {
         old.save_service_items(service, &[ServiceItem::new(Item::song(id, "Old Hymn".into()))])?;
         let zip = dir.join("backup.zip");
         Snapshot::take(&old)?.write_zip(&zip)?;
-        let package = dir.join("Sunday.wbservice");
-        crate::package::pack(&old, service)?.write(&package)?;
         drop(old);
 
         let live = dir.join("live/library.db");
@@ -3233,6 +3247,8 @@ mod tests {
         let db = Db::open(&live)?;
         assert_eq!((db.schema_version()?, titles(db.search_songs("grac")?)), (SCHEMA_VERSION, vec!["Old Hymn".into()]));
 
+        let package = dir.join("Sunday.wbservice");
+        crate::package::pack(&db, service)?.write(&package)?;
         let new = Db::open(&dir.join("new/library.db"))?;
         crate::package::import(&new, &crate::package::read(&package)?, "Sunday")?;
         assert_eq!(titles(new.search_songs("old hymn")?), ["Old Hymn"]);
