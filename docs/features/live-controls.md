@@ -40,7 +40,8 @@ The logo screen, quick text, the output lock, the way back to the item on air, t
 
 - **One way in:** `load(Loaded)` puts another item in the slide pane, `unload` empties it when its song or Bible is deleted. Never set `song`, `song_item`, `chapter` and `custom` by hand for another item.
 - **`on_air`:** `load` keeps the item, its slides and the live slide when one is live; `show` drops them. Until then Previous goes back there (`step_target`, `back_on_air`), from an overshoot at an item's end or a lookup. `back_on_air` reads the song and the service item again and never touches `Live`, so nothing fades and a video plays on; a slide show has moved on, so its own slide counts. A `restyle` that rebuilds reaches the song or custom slide kept there too (`on_air_live`), so a correction saved after the overshoot still goes up.
-- **Going stale:** `live_item` says which service item it is, so whatever maintains that covers it (removal, Undo). What else deletes or renumbers must reach `on_air` too: a deleted song or Bible, merged songs, another service opened (no item, no resume point).
+- **`shown`:** the slide each service item but a song showed last, by item id, recorded only while an output is open (`note_shown`). `load_item` cues it again, or the first slide once its last one was shown (`reopens_at`); `first_slide` asks the same, so NEXT agrees. `toggle_output` forgets it, so a rehearsal doesn't set where the service starts.
+- **Going stale:** `live_item` says which service item it is, so whatever maintains that covers it (removal, Undo). What else deletes or renumbers must reach `on_air` too: a deleted song or Bible, merged songs, another service opened (no item, no resume point). Service item ids are reused: whatever deletes items drops their `shown`, Undo gives it to the new id, and a saved custom slide moves it (`same_place`).
 
 ## Transitions
 

@@ -295,7 +295,10 @@ default order and *Check service…* says so.
   Nothing goes live on its own. A song or slide you are editing stays open, with what you typed.
 - Pressed *Next* once too often, or opened something else by mistake? *Previous* goes back to the
   item and slide on screen. The screen doesn't change.
-- On an item's last slide, the *NEXT* preview already shows the following item's first slide.
+- A custom slide, passage, PDF or set of pictures loaded again opens at the slide it showed last,
+  or from the start if that was its last one. A song always starts at the top. Hiding the output
+  forgets this, so a rehearsal doesn't change where the service starts.
+- On an item's last slide, the *NEXT* preview already shows where the following item opens.
 - A passage keeps its own translation; the Bible tab keeps yours.
 
 What the list tells you:

@@ -342,6 +342,8 @@ impl Operator {
                 *l = Live { black: l.black, layers: l.layers.clone(), ..live };
                 cx.notify();
             });
+            // Also while another item is loaded.
+            self.note_shown(at, cx);
             if following {
                 self.live_ix = Some(at);
                 self.places.on_air = None;

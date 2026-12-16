@@ -23,12 +23,13 @@ const MAX_MINUTES: u32 = 999;
 /// at 1), so it can't match an item added later that reuses the old id.
 pub(super) const REMOVED: i64 = 0;
 
-/// A removed service item, where it was, and whether it was loaded and live.
+/// A removed service item, where it was, whether it was loaded and live, and the slide it showed last.
 pub(super) struct Removed {
     service: i64,
     ix: usize,
     item: ServiceItem,
     was: (bool, bool),
+    shown: Option<usize>,
 }
 
 /// A removal's Undo: taken by the first press, on the computer or on a phone.
@@ -585,6 +586,7 @@ impl Operator {
                             if this.ix_of(this.live_item).is_some() {
                                 this.live_item = None;
                             }
+                            this.places.shown.retain(|id, _| !this.service.iter().any(|e| e.id == *id));
                             this.reload_services(None, window, cx);
                         }
                     });
@@ -708,7 +710,10 @@ impl Operator {
         self.service_sel = self.service.get(ix).or(self.service.last()).map(|e| e.id);
 
         let this = cx.entity().downgrade();
-        let undo = Undo(Rc::new(Cell::new(Some(Removed { service, ix, item: removed, was: (was_loaded, was_live) }))));
+        // Its id can come back as another item's.
+        let shown = self.places.shown.remove(&removed.id);
+        let was = (was_loaded, was_live);
+        let undo = Undo(Rc::new(Cell::new(Some(Removed { service, ix, item: removed, was, shown }))));
         let pressed = undo.clone();
         let note = Notification::info(t!(message, name = label)).action(move |_, _, cx| {
             let (this, undo) = (this.clone(), pressed.clone());
@@ -725,23 +730,16 @@ impl Operator {
 
     /// Puts back what a removal took out, once: false when its Undo was pressed already.
     pub(super) fn undo_removal(&mut self, undo: &Undo, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(Removed { service, ix, item, was }) = undo.0.take() else { return false };
-        self.restore_item(service, ix, item, was, window, cx);
+        let Some(removed) = undo.0.take() else { return false };
+        self.restore_item(removed, window, cx);
         cx.notify();
         true
     }
 
-    /// Undo for Remove: puts `item` back at its old place (the end, if the list got shorter) in
-    /// the service it came from, even if another is open now. `was`: whether it was loaded, live.
-    fn restore_item(
-        &mut self,
-        service: i64,
-        ix: usize,
-        item: ServiceItem,
-        (was_loaded, was_live): (bool, bool),
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    /// Undo for Remove: puts the item back at its old place (the end, if the list got shorter) in
+    /// the service it came from, even if another is open now.
+    fn restore_item(&mut self, removed: Removed, window: &mut Window, cx: &mut Context<Self>) {
+        let Removed { service, ix, item, was: (was_loaded, was_live), shown } = removed;
         let Some(name) = self.services.iter().find(|s| s.0 == service).map(|s| s.1.clone()) else {
             window.push_notification(Notification::warning(t!("Can't undo: that service was deleted")), cx);
             return;
@@ -750,11 +748,12 @@ impl Operator {
         // A new id: the old one may belong to an item added since.
         let at = reinsert(&mut items, ix, ServiceItem { id: 0, ..item });
         let Some(ids) = self.report(self.db.save_service_items(service, &items), window, cx) else { return };
+        let id = ids[at];
+        self.places.shown.extend(shown.map(|ix| (id, ix)));
         if self.service_id != Some(service) {
             window.push_notification(Notification::success(t!("Put back in \"%{name}\"", name = name)), cx);
             return;
         }
-        let id = ids[at];
         self.refresh_service(window, cx);
         if was_loaded && self.loaded_item == Some(REMOVED) {
             self.loaded_item = Some(id);
@@ -826,10 +825,13 @@ impl Operator {
             self.item_title = entry.label.clone();
             self.item_subtitle = t!("Unavailable: %{reason}", reason = entry.detail.to_lowercase()).into();
         }
-        // A passage is cued at its first verse by load_chapter.
+        // A passage is cued at its first verse by load_passage.
         if self.chapter.is_none() {
             self.cue = (!self.slides.is_empty()).then_some(0);
         }
+        // But for a song, at the slide shown last.
+        let last = last_slide(&self.slides, self.chapter.as_ref().and_then(|ch| ch.merged.as_ref()));
+        self.cue = self.cue.map(|first| self.reopens_at(entry.id, first, last));
         self.scroll_target = self.cue;
     }
 
@@ -865,17 +867,18 @@ impl Operator {
             return self.first_slide(entry, cx);
         }
         let mut cache = self.next_slide.borrow_mut();
-        if let Some((id, item, slide)) = &*cache
-            && (*id, item) == (entry.id, &entry.item)
+        let shown = self.places.shown.get(&entry.id).copied();
+        if let Some(((id, item, at), slide)) = &*cache
+            && (*id, item, *at) == (entry.id, &entry.item, shown)
         {
             return slide.clone();
         }
         let slide = self.first_slide(entry, cx);
-        *cache = Some((entry.id, entry.item.clone(), slide.clone()));
+        *cache = Some(((entry.id, entry.item.clone(), shown), slide.clone()));
         slide
     }
 
-    /// The first slide `load_item` would cue for `entry`, and its section label, without
+    /// The slide `load_item` would cue for `entry`, and its section label, without
     /// loading it. None when there is nothing to show; a failed read is reported on loading.
     pub(super) fn first_slide(&self, entry: &Entry, cx: &App) -> Option<(Live, SharedString)> {
         let prefs = self.prefs.read(cx);
@@ -897,14 +900,21 @@ impl Operator {
                 let version = scripture::versions(self.bible_name(bible_id), second.as_ref().map(|s| s.1));
                 let second = second.as_ref().map(|s| s.0.as_slice());
                 let slides = scripture::chapter_slides(&verses, merged.clone(), &place, &version, second);
-                let ix = merged.and_then(|m| scripture::slide_with_verse(&slides, m.start)).unwrap_or(0);
+                let first = merged.as_ref().and_then(|m| scripture::slide_with_verse(&slides, m.start)).unwrap_or(0);
+                let ix = self.reopens_at(entry.id, first, last_slide(&slides, merged.as_ref()));
                 let theme = theme::pick(&prefs.themes, &[prefs.bible_theme]);
                 (Built { slides, group: Arc::default(), footer: "".into(), theme }, ix)
             }
-            Item::Custom { .. } | Item::Countdown { .. } => (built(&entry.item, prefs), 0),
-            // The first file shows as itself; audio shows the background it plays over.
+            Item::Custom { .. } | Item::Countdown { .. } => {
+                let built = built(&entry.item, prefs);
+                let ix = self.reopens_at(entry.id, 0, last_slide(&built.slides, None));
+                (built, ix)
+            }
+            // A file shows as itself; audio shows the background it plays over.
             Item::Media { .. } => {
-                let media = self.media_shown(&entry.item).into_iter().next()?;
+                let shown = self.media_shown(&entry.item);
+                let ix = self.reopens_at(entry.id, 0, shown.len().saturating_sub(1));
+                let media = shown.into_iter().nth(ix)?;
                 let theme = theme::pick(&prefs.themes, &[prefs.song_theme]);
                 let media = (!matches!(media.source, crate::media::Source::Audio(_))).then_some(media);
                 return Some((Live { theme, media, ..Live::default() }, "".into()));
@@ -925,11 +935,7 @@ impl Operator {
         if self.loaded_item.is_none() || self.cue.is_some() {
             return false;
         }
-        let passage_end = self.chapter.as_ref().and_then(|ch| {
-            let last = ch.merged.as_ref()?.end.checked_sub(1)?;
-            self.slides.iter().rposition(|s| s.verses.as_ref().is_some_and(|r| r.contains(&last)))
-        });
-        let last = passage_end.unwrap_or(self.slides.len().saturating_sub(1));
+        let last = last_slide(&self.slides, self.chapter.as_ref().and_then(|ch| ch.merged.as_ref()));
         self.slides.is_empty() || (!self.cleared && self.live_ix.is_some_and(|ix| ix >= last))
     }
 
@@ -1148,6 +1154,12 @@ impl Operator {
         };
         let Some(id) = saved else { return };
         self.item_editor = None;
+        // Slides added or removed before the one it opens at.
+        if let Some(ix) = self.places.shown.remove(&id)
+            && let Some(ix) = place::same_place(&item_slides(&original), &item_slides(&item), ix)
+        {
+            self.places.shown.insert(id, ix);
+        }
         if readded {
             (self.loaded_item, self.service_resume) = (Some(id), Some(id));
             // A live slide belongs to the loaded item.
@@ -2120,6 +2132,16 @@ fn passage_item(ch: &scripture::Chapter, place: &str) -> Item {
         label,
         second_bible_id: ch.second.as_ref().map(|s| s.0),
     }
+}
+
+/// An item's last slide among `slides`: for a passage (`merged`: its verses) the one its verses end on, not its
+/// chapter's. 0 with no slides.
+fn last_slide(slides: &[SlideItem], merged: Option<&Range<usize>>) -> usize {
+    let passage_end = merged.and_then(|verses| {
+        let last = verses.end.checked_sub(1)?;
+        slides.iter().rposition(|s| s.verses.as_ref().is_some_and(|r| r.contains(&last)))
+    });
+    passage_end.unwrap_or(slides.len().saturating_sub(1))
 }
 
 /// `item`, a custom slide or countdown, built for the output.

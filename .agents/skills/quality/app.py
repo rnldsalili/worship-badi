@@ -770,16 +770,16 @@ def seed_songs(app: App) -> None:
     app.send(f'import/{folder}', wait={'songs': len(SONGS)})
 
 
-def seed_bible(app: App) -> None:
+def seed_bible(app: App, name: str = 'QAV', verses: list = VERSES) -> None:
     books = ''.join(
-        f'<BIBLEBOOK bnumber="{number}" bname="{name}"><CHAPTER cnumber="{chapter}">'
-        + ''.join(f'<VERS vnumber="{n}">{text}</VERS>' for n, text in verses.items())
+        f'<BIBLEBOOK bnumber="{number}" bname="{book}"><CHAPTER cnumber="{chapter}">'
+        + ''.join(f'<VERS vnumber="{n}">{text}</VERS>' for n, text in texts.items())
         + '</CHAPTER></BIBLEBOOK>'
-        for number, name, chapter, verses in VERSES
+        for number, book, chapter, texts in verses
     )
-    path = app.dir / 'seed' / 'QAV.xml'
+    path = app.dir / 'seed' / f'{name}.xml'
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(f'<?xml version="1.0" encoding="utf-8"?><XMLBIBLE biblename="QAV">{books}</XMLBIBLE>', encoding='utf-8')
+    path.write_text(f'<?xml version="1.0" encoding="utf-8"?><XMLBIBLE biblename="{name}">{books}</XMLBIBLE>', encoding='utf-8')
     # The import runs in the background: a reference tried before it ends would only warn (an errors.log line).
     app.send(f'import/{path}', wait={'bibles': app.state()['bibles'] + 1})
 
@@ -1353,6 +1353,54 @@ def s_next_keeps_draft(t: Run) -> None:
     t.do('item/1', 'next', 'edit/1', *TO_SLIDE_TEXT, 'type/Now ', editor='item')
     t.do('next', item=2, item_title='John 3', editor='item', text='Please sit')
     t.do('key/secondary-s', editor=None, item=2, cue_ix=0, live_item=1, text='Now Please sit')
+
+
+def s_reopen_place(t: Run) -> None:
+    """A custom slide or passage loaded again during a service is cued at the slide it showed last, as NEXT said, and
+    starts over once it was through; a song starts at its top. Hiding the outputs forgets it all: a rehearsal doesn't
+    set where the service starts."""
+    t.start('service,window,remote')
+    seed_bible(t.app, 'Psalter', [(19, 'Psalms', 117, {1: 'O praise the LORD, all ye nations:', 2: 'For his merciful kindness is great toward us:',
+                                                     3: 'and the truth of the LORD endureth for ever.'})])
+    song = {'id': 1, 'title': 'Amazing Grace', 'lyrics': SONGS['Amazing Grace']}
+    psalm = {'kind': 'passage', 'bible_id': 1, 'book': 19, 'chapter': 117, 'verse_start': None, 'verse_end': None, 'label': 'Psalms 117'}
+    items = [custom('Opening', 'Hello'), custom('Points', 'One\n\nTwo\n\nThree'),
+             {'kind': 'song', 'song_id': 1, 'title': 'Amazing Grace'}, psalm]
+    import_service(t, 'Places', items, songs=[song], passages=[{'item': 3, 'translation': 'Psalter', 'verses': []}])
+    t.do('output', wait={'outputs_open': 1})
+    t.do('item/1', 'next', text='Hello')
+    t.check(stage_next(t) == 'One', f'NEXT is {stage_next(t)!r}, not the first slide')
+    t.do('next', 'next', 'next', item=2, text='Two')
+    t.do('item/3', 'next', 'next', text=VERSE[1])
+    t.do('item/4', item_title='Psalms 117', slides=3, cue_ix=0)
+    t.do('next', 'next', live_ix=1)
+    t.do('item/1', 'next', text='Hello')
+    t.check(stage_next(t) == 'Two', f'NEXT is {stage_next(t)!r}, not the slide shown last')
+    t.do('next', item=2, cue_ix=1, live_ix=None, text='Hello')
+    t.do('next', text='Two')
+    t.do('item/3', cue_ix=0)
+    t.do('item/4', cue_ix=1, live_ix=None, text='Two')
+    # A slide put before the one shown last: still those words.
+    t.do('edit/2', *TO_SLIDE_TEXT, 'type/Zero', 'key/enter', 'key/enter', 'key/secondary-s', 'item/2', slides=4, cue_ix=2)
+    # Its last slide was shown: from the start.
+    t.do('next', 'next', live_ix=3, text='Three')
+    t.do('item/3', 'item/2', cue_ix=0)
+    # The outputs are hidden: nothing is kept, nor recorded while they are.
+    t.do('next', 'next', live_ix=1)
+    t.do('output', wait={'outputs_open': 0})
+    t.do('item/3', 'item/2', cue_ix=0)
+    t.do('next', 'next', live_ix=1)
+    t.do('output', wait={'outputs_open': 1})
+    t.do('item/3', 'item/2', cue_ix=0)
+    t.do('item/4', cue_ix=0)
+
+
+def stage_next(t: Run) -> str:
+    """The words the wireless stage display shows as next, as the operator's NEXT does."""
+    with socket.create_connection(remote_address(t), timeout=10) as screen:
+        screen.sendall(b'GET /events HTTP/1.1\r\nHost: tv\r\nAccept: text/event-stream\r\n\r\n')
+        stage = next(json.loads(data) for name, data in events(screen) if name == 'stage')
+    return '\n'.join(line for line, _ in stage['next_slide']['lines'])
 
 
 def s_media_image(t: Run) -> None:
@@ -1999,7 +2047,7 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_overshoot, s_edit_live_song, s_edit_live_slide, s_next_keeps_draft, s_media_image,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_overshoot, s_edit_live_song, s_edit_live_slide, s_next_keeps_draft, s_reopen_place, s_media_image,
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,

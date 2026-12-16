@@ -148,8 +148,8 @@ struct SlideItem {
     chords: SharedString,
 }
 
-/// A following service item's id, the item, and its first slide with its section label.
-type NextSlideCache = Option<(i64, Item, Option<(Live, SharedString)>)>;
+/// A following service item's id, the item and where it reopens, and the slide it opens at with its section label.
+type NextSlideCache = Option<((i64, Item, Option<usize>), Option<(Live, SharedString)>)>;
 
 pub struct Operator {
     db: Rc<Db>,
@@ -668,6 +668,10 @@ impl Operator {
         }
         // After the slide: the output's frame doesn't wait for the song usage report.
         self.note_song_use(cx);
+        // A song sung again starts at its top.
+        if self.song.is_none() {
+            self.note_shown(ix, cx);
+        }
         self.scroll_target = Some(ix);
         // `Live`'s change redraws the preview, the stage, the phones, and the toolbar and library if they show
         // what changed of it. Of the rest, the toolbar shows Clear and the logo, the library which service item

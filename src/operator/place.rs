@@ -16,6 +16,9 @@ pub(super) struct Loaded {
 pub(super) struct Places {
     /// What is on air while another item, not shown yet, is loaded. None once a slide of the loaded one shows.
     pub on_air: Option<OnAir>,
+    /// The slide each service item but a song showed last, by item id, while an output was open: it opens there again
+    /// (`reopens_at`). Forgotten when the outputs are hidden or shown, so a rehearsal doesn't set where Sunday starts.
+    pub shown: HashMap<i64, usize>,
 }
 
 /// The item on air behind the loaded one. Which service item it is, is `Operator.live_item`.
@@ -142,6 +145,21 @@ impl Operator {
         });
         self.places.on_air = Some(on_air);
         live
+    }
+
+    /// Slide `ix` of the service item on screen went up.
+    pub(super) fn note_shown(&mut self, ix: usize, cx: &mut App) {
+        if let Some(id) = self.live_item.filter(|&id| id != service::REMOVED)
+            && self.output_open(cx)
+        {
+            self.places.shown.insert(id, ix);
+        }
+    }
+
+    /// The slide service item `id` is cued at when loaded, its own slides being `first` to `last`: the one shown last,
+    /// or from the start again once it was through.
+    pub(super) fn reopens_at(&self, id: i64, first: usize, last: usize) -> usize {
+        self.places.shown.get(&id).copied().filter(|ix| (first..last).contains(ix)).unwrap_or(first)
     }
 
     /// Whether a slide went up and nothing was unloaded since: of the loaded item, or of the one on air behind it.
