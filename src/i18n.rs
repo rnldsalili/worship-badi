@@ -208,8 +208,8 @@ mod tests {
                 }
             }
         }
-        // The phone remote's scripts look their words up by `t('…')` (`remote::http::remote_words`).
-        for word in crate::remote::http::remote_words() {
+        // Some pages' scripts look their words up by `t('…')`.
+        for word in ["/remote.js", "/words.js"].into_iter().flat_map(crate::remote::http::words_of) {
             found.entry(word).or_insert_with(|| "remote/web".to_string());
         }
         found

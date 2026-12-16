@@ -185,7 +185,7 @@ impl Built {
             text: slide.text.clone(),
             caption: slide.caption.clone(),
             footer: if ix == 0 { self.footer.clone() } else { "".into() },
-            footer_room: !self.footer.is_empty(),
+            item_footer: self.footer.clone(),
             group: self.group.clone(),
             prose: slide.verses.is_some(),
             theme: self.theme.clone(),

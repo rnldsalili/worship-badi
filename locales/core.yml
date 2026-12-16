@@ -649,6 +649,77 @@ _version: 2
   ko: "이 휴대폰으로 슬라이드를 넘기세요"
   id: "Jalankan slide dari ponsel ini"
 
+# remote/web/words.js and words.html: the page on people's phones (sent to the browser).
+"Words on screen":
+  en: "Words on screen"
+  fil: "Mga salita sa screen"
+  es: "La letra en pantalla"
+  pt-BR: "A letra na tela"
+  ko: "화면의 가사"
+  id: "Teks di layar"
+"If nothing shows here in a few seconds, load this page again.":
+  en: "If nothing shows here in a few seconds, load this page again."
+  fil: "Kung walang lumabas dito sa loob ng ilang segundo, i-load ulit ang page na ito."
+  es: "Si en unos segundos no aparece nada, vuelve a cargar esta página."
+  pt-BR: "Se nada aparecer aqui em alguns segundos, recarregue esta página."
+  ko: "몇 초가 지나도 아무것도 나오지 않으면 페이지를 새로 고침하세요."
+  id: "Jika dalam beberapa detik tidak ada yang muncul, muat ulang halaman ini."
+"Too many people are connected. This page keeps trying.":
+  en: "Too many people are connected. This page keeps trying."
+  fil: "Masyadong marami ang nakakonekta. Patuloy na susubok ang page na ito."
+  es: "Hay demasiadas personas conectadas. Esta página sigue intentándolo."
+  pt-BR: "Há pessoas demais conectadas. Esta página continua tentando."
+  ko: "연결된 사람이 너무 많습니다. 이 페이지가 계속 다시 시도합니다."
+  id: "Terlalu banyak orang terhubung. Halaman ini terus mencoba."
+"A picture or video is on the screen":
+  en: "A picture or video is on the screen"
+  fil: "May larawan o video sa screen"
+  es: "Hay una imagen o un video en la pantalla"
+  pt-BR: "Há uma imagem ou um vídeo na tela"
+  ko: "화면에 사진이나 동영상이 나오고 있습니다"
+  id: "Ada gambar atau video di layar"
+"Nothing on screen right now":
+  en: "Nothing on screen right now"
+  fil: "Walang nasa screen ngayon"
+  es: "Ahora no hay nada en pantalla"
+  pt-BR: "Nada na tela agora"
+  ko: "지금은 화면에 아무것도 없습니다"
+  id: "Saat ini tidak ada apa pun di layar"
+"The words aren't shown on phones right now":
+  en: "The words aren't shown on phones right now"
+  fil: "Hindi ipinapakita sa mga phone ang mga salita ngayon"
+  es: "Ahora la letra no se muestra en los teléfonos"
+  pt-BR: "A letra não está sendo mostrada nos celulares agora"
+  ko: "지금은 휴대폰에 가사를 보여 주지 않습니다"
+  id: "Saat ini teks tidak ditampilkan di ponsel"
+"No captions right now":
+  en: "No captions right now"
+  fil: "Walang caption ngayon"
+  es: "Ahora no hay subtítulos"
+  pt-BR: "Sem legendas agora"
+  ko: "지금은 자막이 없습니다"
+  id: "Saat ini tidak ada subtitel"
+"This browser can't show the words. Try another one.":
+  en: "This browser can't show the words. Try another one."
+  fil: "Hindi maipakita ng browser na ito ang mga salita. Sumubok ng iba."
+  es: "Este navegador no puede mostrar la letra. Prueba con otro."
+  pt-BR: "Este navegador não consegue mostrar a letra. Tente outro."
+  ko: "이 브라우저에서는 가사를 볼 수 없습니다. 다른 브라우저를 사용해 보세요."
+  id: "Browser ini tidak bisa menampilkan teks. Coba yang lain."
+"Smaller text":
+  en: "Smaller text"
+  fil: "Mas maliit na text"
+  es: "Texto más pequeño"
+  pt-BR: "Texto menor"
+  ko: "글자 작게"
+  id: "Teks lebih kecil"
+"Larger text":
+  en: "Larger text"
+  fil: "Mas malaking text"
+  es: "Texto más grande"
+  pt-BR: "Texto maior"
+  ko: "글자 크게"
+  id: "Teks lebih besar"
 # The included Bible's rights (src/samples.rs)
 
 "King James Version: public domain, except in the United Kingdom, where the Crown holds the right to print it (letters patent).":
