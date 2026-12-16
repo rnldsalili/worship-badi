@@ -2,7 +2,7 @@
 //! cosmic-text shapes and wraps the text in the system UI font, falling back through the installed
 //! fonts for any script it lacks, and krilla writes the PDF with those fonts embedded and subsetted,
 //! so the text stays selectable. Portable Rust, no OS calls. Safe off the main thread.
-use super::layout::{self, Page, Para, Placed, Setup, Style};
+use super::layout::{self, Page, Para, Placed, Setup, Style, Typeset};
 use anyhow::{Context as _, Result, anyhow};
 use cosmic_text::fontdb::{ID, Query, Source};
 use cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping, Stretch, Weight};
@@ -110,17 +110,6 @@ impl Typesetter {
         buffer
     }
 
-    /// Height of `text` wrapped at `width`, rounded up to a whole point, and its lines to draw.
-    fn measure(&self, text: &str, style: Style, width: f64) -> (f64, Buffer) {
-        let lines = self.shape(text, style, Some(width as f32));
-        (f64::from(lines.layout_runs().map(|run| run.line_height).sum::<f32>()).ceil(), lines)
-    }
-
-    /// Width of one line of `text`.
-    fn width(&self, text: &str, style: Style) -> f64 {
-        f64::from(self.shape(text, style, None).layout_runs().map(|run| run.line_w).fold(0., f32::max))
-    }
-
     /// The font `id` at `weight` for krilla; None (logged) when krilla can't read it.
     fn embedded(&self, id: ID, weight: Weight) -> Option<Font> {
         let mut embedded = self.embedded.borrow_mut();
@@ -169,14 +158,34 @@ impl Typesetter {
     }
 }
 
+impl Typeset for Typesetter {
+    type Shaped = Buffer;
+
+    /// Rounded up to a whole point, with the lines to draw.
+    fn measure(&self, text: &str, style: Style, width: f64) -> (f64, Buffer) {
+        let lines = self.shape(text, style, Some(width as f32));
+        (f64::from(lines.layout_runs().map(|run| run.line_height).sum::<f32>()).ceil(), lines)
+    }
+
+    fn offset(&self, text: &str, style: Style, at: usize) -> f64 {
+        let line = self.shape(text, style, None);
+        let start = |run: cosmic_text::LayoutRun| run.glyphs.iter().find(|g| g.start >= at).map_or(run.line_w, |g| g.x);
+        line.layout_runs().next().map_or(0., |run| f64::from(start(run)))
+    }
+
+    fn baseline(&self, shaped: &Buffer, _: f64, _: f64) -> f64 {
+        shaped.layout_runs().next().map_or(0., |run| f64::from(run.line_y))
+    }
+}
+
 /// Lays out `paras` on `setup`'s pages in `columns` columns and writes them to `path` as a PDF,
 /// replacing it. Returns the number of pages.
 pub(crate) fn write(path: &Path, paras: &[Para], setup: &Setup, columns: usize, printed: &str) -> Result<usize> {
     let mut ts = Typesetter::new(setup.base());
-    let mut pages = layout::layout(paras, setup, columns, printed, &|text, style, width| ts.measure(text, style, width));
+    let mut pages = layout::layout(paras, setup, columns, printed, &ts);
     // Another script than the UI font's: every installed font, once a run, and the layout again.
     if ts.missing(&pages) && ts.read_all_fonts() {
-        pages = layout::layout(paras, setup, columns, printed, &|text, style, width| ts.measure(text, style, width));
+        pages = layout::layout(paras, setup, columns, printed, &ts);
     }
     let (page_w, page_h) = setup.page();
     // The footer's height is the same on every page.
@@ -255,12 +264,12 @@ mod tests {
             .map(|n| RunItem { number: Some(n), title: format!("Item {n}"), detail: "Song · Key G".into(), note: String::new() })
             .collect();
         let documents = [
-            (layout::lyric_sheets(&songs(), true), 2, Some(3)),
+            (layout::lyric_sheets(&songs(), true, false), 2, Some(3)),
             (layout::run_sheet("Sunday 주일", Some("13 December 2026"), &items), 1, None),
         ];
         for (paper, size) in [(0, (595.28, 841.89)), (1, (612., 792.))] {
             for (ix, (paras, columns, expected)) in documents.iter().enumerate() {
-                let setup = Setup { paper, margin: 1, size: 1, columns: *columns, new_page: true };
+                let setup = Setup { paper, margin: 1, size: 1, columns: *columns, new_page: true, chords: false };
                 let path = dir.join(format!("{paper}-{ix}.pdf"));
                 let pages = write(&path, paras, &setup, *columns, "12 December 2026").unwrap();
                 if let Some(expected) = expected {
@@ -307,12 +316,19 @@ mod tests {
         drop(ts);
         let dir = temp_dir("portable-print-fonts");
         let path = dir.join("lyrics.pdf");
-        let setup = Setup { paper: 0, margin: 1, size: 1, columns: 1, new_page: false };
-        write(&path, &layout::lyric_sheets(&songs(), false), &setup, 1, "").unwrap();
+        let setup = Setup { paper: 0, margin: 1, size: 1, columns: 1, new_page: false, chords: false };
+        write(&path, &layout::lyric_sheets(&songs(), false, false), &setup, 1, "").unwrap();
         let bytes = std::fs::read(&path).unwrap();
         let embedded = String::from_utf8_lossy(&bytes).matches("/FontFile").count();
         assert!(embedded >= 3, "regular, bold and a Hangul font: {embedded}");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn chords_are_set_where_the_words_are_drawn() {
+        let mut ts = Typesetter::new(12.);
+        ts.read_all_fonts();
+        layout::tests::sets_chords_over_their_words(&ts);
     }
 
     /// What `measure` reserves is what `draw` fills: every line drawn inside the paragraph's box,

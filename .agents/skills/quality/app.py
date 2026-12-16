@@ -878,6 +878,16 @@ def seed_old_library(app: App) -> None:
     seed_overlay(app)
 
 
+def seed_inbox(app: App) -> None:
+    """An inbox folder with a new song, *Amazing Grace* with a fourth verse and a file with nothing in it."""
+    folder = app.dir / 'inbox'
+    folder.mkdir()
+    more = SONGS['Amazing Grace'] + '\n\n[Verse 4]\nPraise God'
+    for name, text in (('Amazing Grace', f'Amazing Grace\n\n{more}\n'), ('Newcomer', 'Newcomer\n\nA new song\n'), ('Empty', '')):
+        (folder / f'{name}.txt').write_text(text, encoding='utf-8')
+    app.settings(inbox_dir=str(folder))
+
+
 # name -> (settings written before the launch, or a function run then; what to do once the app is ready)
 SEEDS: dict = {
     'window': ({'outputs': WINDOW_OUTPUT}, None),
@@ -894,6 +904,7 @@ SEEDS: dict = {
     'stream': ({'outputs': json.dumps([{'name': TITLES['output'], 'target': 'window', 'enabled': True, 'look': 'Stream'}]),
                 'looks': json.dumps([{'name': 'Stream', 'theme': 2, 'bible_theme': 3, 'max_lines': 2}])}, None),
     'songs': (None, seed_songs),
+    'inbox': (seed_inbox, seed_songs),
     'bible': (None, seed_bible),
     'service': (None, seed_service),
     'logo': ({'logo_theme': '1'}, None),
@@ -1601,14 +1612,20 @@ def s_check_service(t: Run) -> None:
 
 
 def s_print(t: Run) -> None:
-    """Every choice of the Print dialog writes a PDF; the guide is one page also when the text is set to the largest."""
+    """Every choice of the Print dialog writes a PDF; the guide is one page also when the text is set to the largest.
+    Chords above the words take room on a song's sheet, and none on one without chords."""
     app = t.start('service')
+    folder = app.dir / 'chords'
+    folder.mkdir()
+    # 16 lines at 24 pt fill most of a page; with a row of chords over each they need two.
+    (folder / 'Chorded.txt').write_text('Chorded\n\n[Verse 1]\n' + '[G]Amazing [C]grace\n' * 16, encoding='utf-8')
+    t.do(f'import/{folder}', wait={'songs': app.state()['songs'] + 1})
     app.stop()
     app.settings(print_text='24')
     app.launch()
 
-    def pages(what: str) -> int | None:
-        path = app.dir / f'{what}.pdf'
+    def pages(what: str, name: str = '') -> int | None:
+        path = app.dir / f'{name or what}.pdf'
         t.do(f'print/{what}/{path}')
         t.eventually(lambda: path.is_file() and path.read_bytes().rstrip().endswith(b'%%EOF'), f'no {path.name}')
         pdf = path.read_bytes()
@@ -1619,6 +1636,22 @@ def s_print(t: Run) -> None:
     t.do('item/1')
     found = {what: pages(what) for what in ('run', 'lyrics', 'song', 'index', 'guide')}
     t.check(found['guide'] in (1, None), f'the guide is not one page: {found}')
+    t.do('song/Chorded', item_title='Chorded')
+    plain = pages('song', 'plain')
+    app.stop()
+    app.settings(print_chords='on')
+    app.launch()
+    t.do('item/1')
+    t.check(pages('song', 'no-chords') == found['song'], 'a song without chords got longer')
+    t.do('song/Chorded', item_title='Chorded')
+    chorded = pages('song', 'chorded')
+    t.check((plain, chorded) in ((1, 2), (None, None)), f'{plain} pages without chords, {chorded} with')
+    pages('lyrics', 'chorded-service')
+    # The song in the editor, as it is there: chord lines typed and not saved.
+    t.do('edit/1', *['type/[G] [C]', 'key/enter'] * 20, editor='song')
+    unsaved = pages('song', 'unsaved')
+    t.check((found['song'], unsaved) in ((1, 2), (None, None)), f'{found["song"]} pages saved, {unsaved} with the typed chords')
+    t.do('key/escape', 'quiet/300')
 
 
 def s_overshoot(t: Run) -> None:
@@ -1937,6 +1970,32 @@ def s_corrected_song_draft(t: Run) -> None:
     t.do('restore_song/Amazing Grace', slides=3, editor='song', songs=2)
     t.do('key/secondary-s', editor=None, songs=3)
     t.do('item/1', 'first', slides=3, text=VERSE[0])
+
+
+def s_inbox_song(t: Run) -> None:
+    """A song file in the inbox leaves it once it is imported. One whose words differ from the song here stays while its
+    question is open and when that is closed with Esc, and leaves with an answer; one that can't be read stays."""
+    t.start('inbox')
+    files = ['Amazing Grace.txt', 'Empty.txt', 'Newcomer.txt']
+
+    def offered(*names: str) -> None:
+        t.eventually(lambda: sorted(t.app.state()['inbox']) == list(names), f'the inbox offers {t.app.state()["inbox"]}, not {names}')
+
+    offered(*files)
+    t.do('inbox/Newcomer.txt', wait={'songs': 4})
+    offered('Amazing Grace.txt', 'Empty.txt')
+    t.expected_log = ["Empty.txt"]
+    t.do('inbox/Empty.txt', 'quiet/600', songs=4)
+    offered('Amazing Grace.txt', 'Empty.txt')
+    t.do('inbox/Amazing Grace.txt', wait={'dialog': True})
+    offered('Amazing Grace.txt', 'Empty.txt')
+    t.do('key/escape', 'quiet/300', dialog=False, songs=4)
+    offered('Amazing Grace.txt', 'Empty.txt')
+    # *Keep mine*, the second button, is an answer.
+    t.do('inbox/Amazing Grace.txt', wait={'dialog': True})
+    t.do('key/shift-tab', 'key/shift-tab', 'key/enter', dialog=False, songs=4)
+    offered('Empty.txt')
+    t.do('song/Amazing Grace', slides=3)
 
 
 def s_corrected_package(t: Run) -> None:
@@ -3221,6 +3280,52 @@ def s_stage_whole_song(t: Run) -> None:
     until(t, stream, 'stage', lambda s: s['badge'] == 'cleared' and s['at'] is not None and 'Ever Holy holy' in json.dumps(s['now_slide']))
 
 
+def s_stage_whole_song_chords(t: Run) -> None:
+    """*Whole song, chords* (docs/features/stage.md), on the stage display and as a stage screen's page gets it: every slide
+    of the song on screen with its chords, chord-only lines too, moved by the band's transpose; a chord corrected follows,
+    the next item loaded changes nothing, and what has no chords shows its words."""
+    t.start('songs,service,remote')
+    song = {'id': 1, 'title': 'Chart', 'key': 'G',
+            'lyrics': '[Verse 1]\n[G] [C]\n[G]Holy [C]holy\n\n[Chorus]\nLord of [D]all\n\n[Verse 2]\nNo chords here'}
+    import_service(t, 'Band', [{'kind': 'song', 'song_id': 1, 'title': 'Chart'}, custom('Notices', '[G]One [C]two')], songs=[song])
+    address, kept = remote_address(t), []
+    stream = stage_events(address, kept)
+    t.do('stage', wait={'stage_open': True})
+    t.do('stage_menu/layout/song', 'item/1', 'next', text='Holy holy', wait={'stage_song': 'Holy holy'})
+    words = lambda *parts: {'words': [[list(part)] for part in parts]}
+    whole = until(t, stream, 'song')
+    t.check(whole['slides'][0][:3] == ['Verse 1', [['Holy holy', False]], [{'chords': ['G', 'C']}, words(('G', 'Holy'), ('C', 'holy'))]],
+            f'a device may choose the chords by itself: {whole["slides"][0]}')
+    t.check(whole['slides'][1][2] == [words(('', 'Lord'), ('', 'of'), ('D', 'all'))], f'{whole["slides"][1]}')
+    t.check(whole['slides'][2] == ['Verse 2', [['No chords here', False]]], f'{whole["slides"][2]}')
+    t.do('stage_menu/layout/song_chords', wait={'stage_song': '[G] [C]\n[G]Holy [C]holy'})
+    until(t, stream, 'stage', lambda s: s['layout'] == 'song_chords' and s['at'] == [whole['token'], 0])
+    t.check(query(t.app.dir / 'library.db', "select value from settings where key = 'stage_layout'") == 'song_chords', 'not saved')
+    # A semitone up from G is Ab: flats, as Chords spells them.
+    t.do('stage_menu/transpose/1', text='Holy holy', wait={'stage_song': '[Ab] [Db]\n[Ab]Holy [Db]holy'})
+    moved = until(t, stream, 'song')
+    t.check(moved['slides'][0][2][0] == {'chords': ['Ab', 'Db']} and moved['slides'][1][2][0]['words'][2] == [['Eb', 'all']], f'{moved["slides"]}')
+    t.check(moved['token'] != whole['token'], 'the page would keep the old chords')
+    until(t, stream, 'stage', lambda s: s['at'] == [moved['token'], 0] and s['transpose'] == 1)
+    # The next item is loaded, not shown. Nothing to send by itself, so the language is, which leaves the chords alone.
+    t.do('item/2', 'stage_menu/language/second', item=2, live_item=1)
+    loaded = until(t, stream, 'stage', lambda s: s['language'] == 'second')
+    t.check(loaded['at'] == [moved['token'], 0], f'loading the next item changed the song: {loaded["at"]}')
+    t.do('stage_menu/transpose/0', live_item=1, wait={'stage_song': '[G] [C]\n[G]Holy [C]holy'})
+    t.do('item/1', 'last', text='No chords here', wait={'stage_song': 'No chords here'})
+    # A chord added while the words stay as they are: the stage's alone.
+    t.do('edit/1', 'key/down', 'key/down', 'key/end', 'type/[D]', 'key/secondary-s', editor=None)
+    edited = until(t, stream, 'song', lambda s: s['slides'][0][2][1] == {'words': [[['G', 'Holy']], [['C', 'holy'], ['D', '']]]})
+    until(t, stream, 'stage', lambda s: s['at'] == [edited['token'], 2])
+    # Brackets in an announcement are its words.
+    t.do('item/2', 'next', text='[G]One [C]two', wait={'stage_song': '[G]One [C]two'})
+    notices = until(t, stream, 'song')
+    t.check(notices['slides'] == [['', [['[G]One [C]two', False]]]], f'{notices["slides"]}')
+    # Quick text is no slide of it: as Lyrics.
+    t.do('key/secondary-t', 'type/Welcome', 'key/enter', text='Welcome', wait={'stage_song': None})
+    until(t, stream, 'stage', lambda s: s['at'] is None and s['layout'] == 'song_chords')
+
+
 def s_stage_item_choices(t: Run) -> None:
     """A service item's own note for the band and stage layout (docs/features/stage.md): the stage has them while it is on
     screen, also while the operator has something else ready or another service open. No phone, stream or page of words
@@ -3458,6 +3563,21 @@ def s_removed_item_ids(t: Run) -> None:
     t.check('Amazing Grace' in [row['title'] for row in rows()['rows']], 'the edited slide replaced the song')
     ok({'cmd': 'undo', 'removal': removal})
     t.app.wait({'service_items': 4, 'text': 'Oh Second', 'item_title': 'Two'})
+    # What the item was told comes along, saved from the editor or put back with *Add to service*.
+    told = {'note': 'Stand', 'planned_minutes': 4, 'band_note': 'Capo 2', 'stage_layout': 'timer'}
+    song_item = {'kind': 'song', 'song_id': 7, 'title': 'Amazing Grace'}
+    import_service(t, 'Told', [{**custom('Two', 'Second'), **told}, {**song_item, **told}, custom('End', 'Last')],
+                   songs=[{'id': 7, 'title': 'Amazing Grace', 'lyrics': SONGS['Amazing Grace']}])
+    was_told = lambda title: [{key: row.get(key) for key in told} for row in service_rows(t.app) if row['title'] == title]
+    t.do('item/1', 'edit/1', *TO_SLIDE_TEXT, 'type/Oh ', editor='item')
+    service = rows()
+    ok({'cmd': 'remove', 'id': next(row['id'] for row in service['rows'] if row['title'] == 'Two'), 'version': service['version']})
+    t.do('key/secondary-s', editor=None, service_items=3)
+    t.check(was_told('Two') == [told], f'the slide added again was told {was_told("Two")}')
+    number = [row['title'] for row in service_rows(t.app)].index('Amazing Grace') + 1
+    t.do(f'item/{number}', 'key/backspace', service_items=2, item=None)
+    t.do('header/add', service_items=3, item_title='Amazing Grace')
+    t.check(was_told('Amazing Grace') == [told], f'the song put back was told {was_told("Amazing Grace")}')
     # Two items removed while loaded: Undo of the first doesn't take the second one's place.
     import_service(t, 'Pair', [custom('A', 'Slide A'), custom('B', 'Slide B'), custom('C', 'Slide C')])
     service = rows()

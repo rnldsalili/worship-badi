@@ -41,8 +41,8 @@ pub(super) struct Kept {
 
 /// What `slides` is made from: the title, the subtitle and each slide's label and text.
 type SlidesFrom = (SharedString, SharedString, Vec<(SharedString, SharedString)>);
-/// What `song` is made from: each slide's label and text.
-type SongFrom = Vec<(SharedString, SharedString)>;
+/// What `song` is made from: the band's transpose, the song's key and each slide's label, text and chords.
+type SongFrom = (i32, String, Vec<(SharedString, SharedString, SharedString)>);
 /// A service row as `service` shows it: id, title, detail, kind and availability (its number follows from the kinds).
 type RowFrom = (i64, SharedString, SharedString, std::mem::Discriminant<Item>, bool);
 /// What `service` is made from: the service, its name, the loaded item and the rows.
@@ -426,14 +426,20 @@ impl Operator {
     /// its token and the slide on screen.
     fn kept_song(&self, cx: &App) -> Option<((u32, usize), Rc<str>)> {
         let (slides, ix) = self.whole_song(cx)?;
+        let song = self.item_on_screen().and_then(|on| on.song);
+        let (transpose, key) = (self.stage_controls.transpose, song.map_or("", |s| s.key.as_str()));
         let mut kept = self.remote.kept.borrow_mut();
-        let same = |from: &SongFrom| {
-            from.len() == slides.len() && from.iter().zip(slides).all(|((label, text), s)| *label == s.label && *text == s.text)
+        let same = |(was_transpose, was_key, from): &SongFrom| {
+            *was_transpose == transpose
+                && was_key == key
+                && from.len() == slides.len()
+                && from.iter().zip(slides).all(|((label, text, chords), s)| *label == s.label && *text == s.text && *chords == s.chords)
         };
         if !kept.song.as_ref().is_some_and(|(from, ..)| same(from)) {
-            let from: SongFrom = slides.iter().map(|s| (s.label.clone(), s.text.clone())).collect();
-            let wire = wire::Song::new(&from);
-            kept.song = Some((from, wire.token, json("song", &wire)));
+            let from = slides.iter().map(|s| (s.label.clone(), s.text.clone(), s.chords.clone())).collect();
+            let chart = |s| self.slide_chart(s, song).map(|chart| self.wire_chart(&chart, song));
+            let wire = wire::Song::new(slides.iter().map(|s| wire::SongSlide::new(&s.label, &s.text, chart(s))).collect());
+            kept.song = Some(((transpose, key.to_string(), from), wire.token, json("song", &wire)));
         }
         kept.song.as_ref().map(|(_, token, made)| ((*token, ix), made.clone()))
     }

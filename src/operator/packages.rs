@@ -89,7 +89,7 @@ impl Operator {
             let mut words = Words::Mine;
             if !other.is_empty() {
                 let Ok(answer) = cx.update(|window, cx| settings::ask_other_words(&other, window, cx)) else { return };
-                words = answer.await;
+                words = answer.await.unwrap_or(Words::Mine);
             }
             let here = this.update_in(cx, |this, window, cx| this.report(package::Here::of(&this.db), window, cx));
             let Ok(Some(mut here)) = here else { return };
@@ -154,8 +154,15 @@ impl Operator {
         if file.is_package() {
             self.import_package(file.path.clone(), Some(file), window, cx);
         } else {
-            settings::import_song_files(vec![file.path.clone()], window, cx);
-            self.report(inbox::remember(&file, cx), window, cx);
+            settings::import_song_files(vec![file.path.clone()], Some(file), window, cx);
+        }
+    }
+
+    /// *Import* for the file of that name in the Inbox menu, for the QA channel.
+    pub fn qa_inbox(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let offered = cx.try_global::<inbox::Inbox>().and_then(|i| i.files.iter().find(|f| f.seen.name == name));
+        if let Some(file) = offered.cloned() {
+            self.import_inbox(file, window, cx);
         }
     }
 
