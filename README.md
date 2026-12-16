@@ -43,6 +43,9 @@ never connects to the internet. Built with Rust and [GPUI](https://gpui-kit.com)
 - **Sermon Listener**: hears the Bible references the preacher says and queues them for you.
   It can also show live captions.
 - **Live controls**: clear, black, logo, lock, quick text and messages to the audience.
+- **Practice**: run a service, or teach someone, while the audience's screen stays empty.
+- **Words on phones**: if you turn it on, people on your Wi-Fi can read along, and a page for OBS
+  puts the words over your stream.
 - **Imports** from ProPresenter, EasyWorship, OpenLP, FreeShow, VideoPsalm, FreeWorship, SongSelect,
   OpenLyrics, ChordPro, OnSong, PowerPoint and Word.
 
@@ -122,8 +125,8 @@ samples in [*Settings → Library → Samples*](#samples).
 
 1. **Add your songs.** Open *Songs* (⌘1) and press ⌘N to type one, or bring in the ones you
    already have with *Settings → Library → Import…* ([formats](#import-songs)).
-2. **Add a Bible.** Open *Bible* (⌘2), open the translation menu and choose *Import Bible…*
-   ([formats](#bible)).
+2. **Add a Bible.** Open *Bible* (⌘2) and click *Add the included Bible* for the King James Version,
+   or *Import Bible…* for one you have ([formats](#bible)).
 3. **Plan the service.** Right-click a song → *Add to service*. For a passage, look it up and
    press *Add to service* above its slides. Open *Service* (⌘3) to see the order and drag items
    into place.
