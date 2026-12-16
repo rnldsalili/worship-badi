@@ -62,8 +62,10 @@ pub struct Slide {
     pub count: Option<i64>,
     /// A Bible passage: its lines wrap whenever that sets the text bigger.
     pub prose: bool,
-    /// The Chords layout's lines, while the layout shows chords and the slide has some.
+    /// The Chords layout's lines, when the slide has chords: in every layout, since a device can choose its own.
     pub chords: Option<Vec<ChordLine>>,
+    /// How a device spells them moved by its own steps: `chords::flats_by_step`.
+    pub flats: u16,
 }
 
 /// A line of the Chords layout: words of (chord, text) parts that never wrap apart, each chord over the syllable it
@@ -413,7 +415,7 @@ mod tests {
             value["now_slide"]["chords"],
             json!([{"words": [[["G", "A"], ["", "mazing"]]]}, {"plain": "how sweet"}, {"chords": ["G", "D"]}])
         );
-        assert_eq!(value["next_slide"], json!({"lines": [], "count": 5000, "prose": true, "chords": null}));
+        assert_eq!(value["next_slide"], json!({"lines": [], "count": 5000, "prose": true, "chords": null, "flats": 0}));
         assert_eq!(value["media"], json!([{"text": "Video %{time} left", "end": 9000}]));
         assert_eq!((&value["service"], &value["sermon"]), (&json!({"from": 1000}), &json!({"ms": 61000})));
         assert_eq!(value["message"], json!(["Wrap up", 2]));

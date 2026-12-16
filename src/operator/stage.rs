@@ -767,8 +767,7 @@ impl Operator {
         };
         let (now, next) = (named(cleared_slide.unwrap_or_else(|| live.clone())), named(next));
         let (service_timer, sermon_timer) = self.stage_controls.readouts(Instant::now());
-        // The Chords layout's text, gathered only for it. The next slide is `up_next`'s target.
-        let (transpose, chords) = (self.stage_controls.transpose, self.stage_controls.layout == StageLayout::Chords);
+        // The next slide is `up_next`'s target.
         let target = next_target(self.cue, self.live_ix, self.cleared, self.at_item_end(), self.item_at(1));
         let next_ix = match target {
             Next::Slide(ix) => Some(ix),
@@ -781,18 +780,14 @@ impl Operator {
             Next::Item(ix) => matches!(self.service[ix].item, Item::Countdown { .. }),
         };
         let on_screen = self.item_on_screen();
-        let (now_chords, next_chords) = match chords {
-            true => {
-                let (slide, song) = on_screen.as_ref().map_or((None, None), |on| (on.slides.get(on.ix), on.song));
-                let next_slide = next_ix.and_then(|ix| self.slides.get(ix));
-                (self.stage_chords(slide, song, &now), self.stage_chords(next_slide, self.song.as_ref(), &next))
-            }
-            false => Default::default(),
-        };
+        // In every layout: a wireless screen may be in the Chords layout by itself.
+        let (slide, song) = on_screen.as_ref().map_or((None, None), |on| (on.slides.get(on.ix), on.song));
+        let now_chords = self.stage_chords(slide, song, &now);
+        let next_chords = self.stage_chords(next_ix.and_then(|ix| self.slides.get(ix)), self.song.as_ref(), &next);
         StageInfo {
             now_chords,
             next_chords,
-            transpose,
+            transpose: self.stage_controls.transpose,
             layout: self.stage_controls.layout,
             language: self.stage_controls.language,
             service_timer,
@@ -864,11 +859,16 @@ impl Operator {
             Some(since) => Some(wire::Watch::Running { from: ms(since) - w.banked.as_millis() as i64 }),
             None => (!w.banked.is_zero()).then_some(wire::Watch::Paused { ms: w.banked.as_millis() as i64 }),
         };
-        let slide = |live: &Live, chords: &SharedString| wire::Slide {
-            lines: wire::lines(live),
-            count: live.countdown.map(ms),
-            prose: live.prose,
-            chords: crate::chords::has_chords(chords).then(|| chord_chart::chart_lines(chords)),
+        let slide = |live: &Live, chords: &SharedString, song: Option<&Song>| {
+            let chorded = crate::chords::has_chords(chords);
+            let key = song.and_then(|s| crate::chords::transpose_key(&s.key, info.transpose)).unwrap_or_default();
+            wire::Slide {
+                lines: wire::lines(live),
+                count: live.countdown.map(ms),
+                prose: live.prose,
+                chords: chorded.then(|| chord_chart::chart_lines(chords)),
+                flats: if chorded { crate::chords::flats_by_step(&key, chords) } else { 0 },
+            }
         };
         let media = self.media_clocks(cx).into_iter().map(|clock| {
             let left = (clock.left.max(0.) * 1000.) as i64;
@@ -886,8 +886,8 @@ impl Operator {
             practice: info.practice,
             badge: badge(&info),
             on_screen: info.on_screen.as_ref().map(|text| text.to_string()),
-            now_slide: slide(&info.now, &info.now_chords),
-            next_slide: slide(&info.next, &info.next_chords),
+            now_slide: slide(&info.now, &info.now_chords, self.item_on_screen().and_then(|on| on.song)),
+            next_slide: slide(&info.next, &info.next_chords, self.song.as_ref()),
             next_section: info.next_section.to_string(),
             next_item: info.next_item.to_string(),
             countdown: info.now.countdown.map(ms),
@@ -976,7 +976,7 @@ struct StageInfo {
     sermon_timer: Option<(SharedString, Pace)>,
     /// The stage message and its number (a new number flashes again).
     message: Option<(SharedString, usize)>,
-    /// The Chords layout's slide now and next with their chords, already transposed; else empty.
+    /// The slide now and next with their chords, already transposed, for the Chords layout.
     now_chords: SharedString,
     next_chords: SharedString,
     /// The band's transpose, shown in the Chords layout's header.

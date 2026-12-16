@@ -880,6 +880,11 @@ to install. It shows the same layout, slides, timers and message as the stage di
   allow it, or screens can't connect.
 - On a tablet or phone used as a stage screen, turn off auto-lock so its screen stays on. Use its
   *Full screen* button where the browser has one.
+- *This screen*, the button in its corner, changes that device only and is remembered there. Pick
+  its own *Layout* (the guitarist reads *Chords* while the singers read *Lyrics*), its own
+  *Language*, and *My chords*: steps up or down for that player alone, on top of *Transpose for the
+  band*. Steps down also read as a capo: *−2 · Capo 2* means put the capo on fret 2 and play the
+  chords shown. On a TV, use the remote's arrows, OK and Back.
 - If the computer goes to sleep or the app quits, the screen shows *Reconnecting…* and catches up
   by itself when the app is back.
 - It is off until you turn it on, and nothing goes to the internet: the app only answers the

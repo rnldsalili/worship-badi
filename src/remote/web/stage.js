@@ -73,23 +73,41 @@
 
   /* ---- state --------------------------------------------------------------------------------- */
 
-  var stage = null, reloading = false;
-  var drawn = { now: null, next: null, layout: null, flashed: null };
+  var stage = null, reloading = false, layout = null;
+  var drawn = { now: null, next: null, flashed: null };
+
+  /* What this device chose for itself, kept in its browser only (which may have no storage): '' is as the computer
+     has it. `chords`: semitones this device moves the chords by. */
+  var OWN_KEY = 'worship-badi-stage';
+  var LAYOUTS = [['', t('Same as the computer')], ['lyrics', t('Lyrics')], ['large', t('Lyrics, large')], ['next', t('Next up')],
+    ['timer', t('Timer')], ['chords', t('Chords')]];
+  var LANGUAGES = [['', t('Same as the computer')], ['both', t('Both')], ['first', t('First only')], ['second', t('Second only')]];
+  var own = { layout: '', language: '', chords: 0 };
+  function known(choices, value) {
+    return choices.some(function (choice) { return choice[0] === value; }) ? value : '';
+  }
+  try {
+    var saved = JSON.parse(localStorage.getItem(OWN_KEY)) || {};
+    own.layout = known(LAYOUTS, saved.layout);
+    own.language = known(LANGUAGES, saved.language);
+    own.chords = Math.max(-11, Math.min(11, Math.round(saved.chords) || 0));
+  } catch (e) { /* no storage, or nothing usable in it */ }
 
   function draw(next) {
-    var old = stage;
+    var was = layout;
     stage = next;
+    layout = own.layout || next.layout;
     if ((next.v !== config.v || next.lang !== config.lang) && !reloading) {
       reloading = true;
       // The app was updated or its language changed: load the page it serves now (at most every 5 s).
       setTimeout(function () { location.reload(); }, Math.max(0, 5000 - (Date.now() - loadedAt)));
     }
-    if (!old || old.layout !== next.layout) {
-      page.className = next.layout;
+    if (layout !== was) {
+      page.className = layout;
       drawn.now = drawn.next = null;
     }
     // "Amazing Grace · Verse 1": the section stays whole, the title takes the cut.
-    var title = next.layout === 'timer' ? '' : next.title, cut = title.lastIndexOf(' · ');
+    var title = layout === 'timer' ? '' : next.title, cut = title.lastIndexOf(' · ');
     setText($('title-name'), cut < 0 ? title : title.slice(0, cut));
     setText($('title-section'), cut < 0 ? '' : title.slice(cut));
     show($('practice'), next.practice);
@@ -102,12 +120,15 @@
     }
     show($('on-screen'), !!next.on_screen);
     if (next.on_screen) setText($('on-screen'), t('On screen: %{text}', { text: next.on_screen }));
-    var large = next.layout === 'large' || next.layout === 'timer';
+    var large = layout === 'large' || layout === 'timer';
     show($('then'), large && !!next.next_item);
     setText($('then'), t('Then: %{item}', { item: next.next_item }));
-    show($('transpose'), next.layout === 'chords' && next.transpose !== 0);
-    setText($('transpose'), t('Transpose %{steps}', { steps: (next.transpose > 0 ? '+' : '') + next.transpose }));
-    show($('clock'), next.layout !== 'timer');
+    // The band's steps, then this device's own.
+    var steps = next.transpose ? [t('Transpose %{steps}', { steps: signed(next.transpose) })] : [];
+    if (own.chords) steps.push(t('My chords %{steps}', { steps: chordSteps() }));
+    show($('transpose'), layout === 'chords' && steps.length > 0);
+    setText($('transpose'), steps.join(' · '));
+    show($('clock'), layout !== 'timer');
     widths = '';
     setText($('next-label'), t('NEXT'));
     setText($('next-section'), next.next_section);
@@ -137,7 +158,7 @@
   function drawClock(text) {
     setText($('clock'), text);
     setText($('big-clock'), text);
-    if (stage && stage.layout === 'timer') fitWidths();
+    if (layout === 'timer') fitWidths();
   }
 
   /* Live captions, their own `captions` event (null when off): a word redraws only them. */
@@ -162,18 +183,20 @@
   /* A slide's lines in the language shown, the second alone set as the first is. A slide without it shows what it has.
      As `StageLanguage::of`. */
   function spoken(lines) {
-    if (stage.language === 'both') return lines;
-    var kept = lines.filter(function (line) { return line[1] === (stage.language === 'second'); });
+    var language = own.language || stage.language;
+    if (language === 'both') return lines;
+    var kept = lines.filter(function (line) { return line[1] === (language === 'second'); });
     return kept.length ? kept.map(function (line) { return [line[0], false]; }) : lines;
   }
 
   /* What a slide box shows, as a key: redrawn and refitted only when it changed. */
   function slideKey(slide, chords) {
-    return JSON.stringify([chords && slide.chords ? slide.chords : spoken(slide.lines), slide.count !== null, slide.prose]);
+    var words = chords && slide.chords ? [slide.chords, own.chords, slide.flats] : spoken(slide.lines);
+    return JSON.stringify([words, slide.count !== null, slide.prose]);
   }
 
   function drawSlides() {
-    var chords = stage.layout === 'chords';
+    var chords = layout === 'chords';
     var nowKey = slideKey(stage.now_slide, chords), nextKey = slideKey(stage.next_slide, chords);
     var resized = boxSizes() !== boxes;
     if (nowKey !== drawn.now || resized) {
@@ -195,7 +218,7 @@
   function fill(box, slide, chords, isNow) {
     while (box.firstChild) box.removeChild(box.firstChild);
     if (chords && slide.chords && slide.count === null) {
-      box.appendChild(chart(slide.chords));
+      box.appendChild(chart(slide.chords, slide.flats));
       fitChart(box, (isNow ? 0.9 : 0.6) * innerHeight / 10);
       return;
     }
@@ -209,7 +232,7 @@
       text.appendChild(line);
     }
     box.appendChild(text);
-    fit(box, stage.layout === 'large' ? 0.45 : 0.24, slide.prose);
+    fit(box, layout === 'large' ? 0.45 : 0.24, slide.prose);
   }
 
   /* The largest size that fits the box (`fitText`): margins 3% at the sides, 4% above and below, at most `share` of the
@@ -219,8 +242,29 @@
     if (box.firstChild && w > 0 && h > 0) window.fitText(box.firstChild, w, h, box.clientHeight * share, prose);
   }
 
+  function signed(n) { return (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n); }
+
+  /* This device's steps as a player reads them: "+2", or "−2 · Capo 2", since a capo there sounds as written. */
+  function chordSteps() {
+    var down = own.chords < 0 ? ' · ' + t('Capo %{fret}', { fret: -own.chords }) : '';
+    return signed(own.chords) + down;
+  }
+
+  var SHARPS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  var FLATS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+  /* A chord's root and bass ("F#m7/C#") moved by this device's steps, spelled as `flats` says for them
+     (`chords::flats_by_step`). */
+  function moved(name, flats) {
+    var by = (own.chords + 12) % 12;
+    if (!by) return name;
+    var names = flats >> by & 1 ? FLATS : SHARPS;
+    return name.replace(/(^|\/)([A-G])([#b]?)/g, function (all, before, note, sign) {
+      return before + names[(SHARPS.indexOf(note) + (sign === '#' ? 1 : sign ? 11 : 0) + by) % 12];
+    });
+  }
+
   /* The Chords layout's lines: words that never break apart, each part a chord over its syllable. */
-  function chart(lines) {
+  function chart(lines, flats) {
     var el = document.createElement('div');
     el.className = 'chart';
     for (var i = 0; i < lines.length; i++) {
@@ -231,7 +275,7 @@
         line.textContent = value || ' ';
       } else if (kind === 'chords') {
         line.className = 'cline chords';
-        for (var c = 0; c < value.length; c++) line.appendChild(chord(value[c]));
+        for (var c = 0; c < value.length; c++) line.appendChild(chord(moved(value[c], flats)));
       } else {
         for (var w = 0; w < value.length; w++) {
           if (w > 0) line.appendChild(document.createTextNode(' '));
@@ -240,7 +284,7 @@
           for (var p = 0; p < value[w].length; p++) {
             var part = document.createElement('span');
             part.className = 'part';
-            part.appendChild(chord(value[w][p][0]));
+            part.appendChild(chord(moved(value[w][p][0], flats)));
             part.appendChild(document.createTextNode(value[w][p][1] || ' '));
             word.appendChild(part);
           }
@@ -312,7 +356,7 @@
     if (ticker) clearTimeout(ticker);
     ticker = null;
     if (!stage) return;
-    var s = stage, timer = s.layout === 'timer', soonest = Infinity;
+    var s = stage, timer = layout === 'timer', soonest = Infinity;
     var counting = function (phase) { soonest = Math.min(soonest, ((phase - opNow()) % 1000 + 1000) % 1000); };
 
     show($('countdown'), s.countdown !== null);
@@ -380,7 +424,7 @@
       if (text && text.className.indexOf('text') === 0 && text.firstChild) {
         var before = text.firstChild.textContent;
         setText(text.firstChild, shown);
-        if (before.length !== shown.length) fit(box, s.layout === 'large' ? 0.45 : 0.24, false);
+        if (before.length !== shown.length) fit(box, layout === 'large' ? 0.45 : 0.24, false);
       }
     }
 
@@ -497,29 +541,30 @@
 
   /* Full screen, where the browser has it: a button that fades with the pointer still. */
   var canFull = document.fullscreenEnabled || document.webkitFullscreenEnabled;
+  var buttons = $('buttons'), mine = $('mine'), panel = $('panel');
   var idle = null;
   function isFull() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
   function wake() {
-    full.className = '';
+    buttons.className = '';
     document.body.classList.remove('idle');
     show(full, canFull && !isFull());
     placeFull();
     if (idle) clearTimeout(idle);
     idle = setTimeout(function () {
-      full.className = 'faded';
+      if (chooserOpen()) return;
+      buttons.className = 'faded';
       document.body.classList.add('idle');
     }, 3000);
   }
 
-  /* The Full screen button stays clear of the message banner: above it where the banner is at the bottom (the Timer
-     layout). */
+  /* The buttons stay clear of the message banner: above it where the banner is at the bottom (the Timer layout). */
   function placeFull() {
     var banner = $('banner'), bottom = '';
-    if (!banner.hasAttribute('hidden') && !full.hasAttribute('hidden')) {
+    if (!banner.hasAttribute('hidden')) {
       var r = banner.getBoundingClientRect();
-      if (r.bottom > innerHeight - full.offsetHeight - innerHeight * 0.04) bottom = innerHeight - r.top + innerHeight * 0.02 + 'px';
+      if (r.bottom > innerHeight - buttons.offsetHeight - innerHeight * 0.04) bottom = innerHeight - r.top + innerHeight * 0.02 + 'px';
     }
-    if (full.style.bottom !== bottom) full.style.bottom = bottom;
+    if (buttons.style.bottom !== bottom) buttons.style.bottom = bottom;
   }
   full.textContent = t('Full screen');
   full.addEventListener('click', function () {
@@ -533,7 +578,124 @@
     document.addEventListener(name, function () { wake(); resize(); });
   });
 
+  /* ---- this device's own choices ------------------------------------------------------------------ */
+
+  var choices = [];
+
+  function chooserOpen() { return !panel.hasAttribute('hidden'); }
+
+  function choose(open) {
+    show(panel, open);
+    (open ? choices[0] : mine).focus();
+    wake();
+  }
+
+  /* A choice was made: kept, marked in the panel and drawn, on this device alone. */
+  function chosen() {
+    try { localStorage.setItem(OWN_KEY, JSON.stringify(own)); } catch (e) { /* no storage: until the page is closed */ }
+    mark();
+    if (stage) draw(stage);
+  }
+
+  function mark() {
+    choices.forEach(function (button) {
+      if (button.group) button.setAttribute('aria-pressed', own[button.group] === button.choice ? 'true' : 'false');
+    });
+    setText($('steps'), chordSteps());
+  }
+
+  function choice(parent, label, does) {
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.addEventListener('click', does);
+    parent.appendChild(button);
+    choices.push(button);
+    return button;
+  }
+
+  function group(title) {
+    var el = document.createElement('div'), heading = document.createElement('h2');
+    heading.textContent = title;
+    el.setAttribute('role', 'group');
+    el.setAttribute('aria-label', title);
+    el.appendChild(heading);
+    panel.appendChild(el);
+    return el;
+  }
+
+  function oneOf(title, name, values) {
+    var el = group(title);
+    values.forEach(function (value) {
+      var button = choice(el, value[1], function () {
+        own[name] = value[0];
+        chosen();
+      });
+      button.group = name;
+      button.choice = value[0];
+    });
+  }
+
+  function buildChooser() {
+    mine.textContent = t('This screen');
+    setText($('panel-title'), t('These choices change this screen only.'));
+    oneOf(t('Layout'), 'layout', LAYOUTS);
+    var el = group(t('My chords')), value = document.createElement('span');
+    var step = function (by) {
+      return function () {
+        own.chords = Math.max(-11, Math.min(11, own.chords + by));
+        chosen();
+      };
+    };
+    choice(el, '−', step(-1)).setAttribute('aria-label', t('Down a semitone'));
+    value.id = 'steps';
+    value.className = 'value';
+    value.setAttribute('role', 'status');
+    el.appendChild(value);
+    choice(el, '+', step(1)).setAttribute('aria-label', t('Up a semitone'));
+    oneOf(t('Language'), 'language', LANGUAGES);
+    choice(group(''), t('Done'), function () { choose(false); });
+    mark();
+    mine.addEventListener('click', function () { choose(true); });
+  }
+
+  /* A TV remote's arrows move between the buttons: left and right along them, up and down to the nearest in another
+     row. OK presses the one with the focus. */
+  function arrow(key) {
+    var all = (chooserOpen() ? choices : [mine, full]).filter(function (button) { return button.offsetWidth > 0; });
+    var at = all.indexOf(document.activeElement), next = null;
+    if (at < 0) {
+      next = all[0];
+    } else if (key === 37 || key === 39) {
+      next = all[at + (key === 39 ? 1 : -1)];
+    } else {
+      var from = all[at].getBoundingClientRect(), best = Infinity;
+      all.forEach(function (button) {
+        var r = button.getBoundingClientRect(), down = (r.top - from.top) * (key === 40 ? 1 : -1);
+        var far = down * 10 + Math.abs(r.left + r.width / 2 - from.left - from.width / 2);
+        if (down > from.height / 2 && far < best) {
+          best = far;
+          next = button;
+        }
+      });
+    }
+    if (next) next.focus();
+  }
+
+  document.addEventListener('keydown', function (event) {
+    var key = event.keyCode;
+    if (key >= 37 && key <= 40) {
+      event.preventDefault();
+      arrow(key);
+    } else if ((key === 27 || key === 461 || key === 10009) && chooserOpen()) {
+      // Esc, or Back on a TV's remote.
+      event.preventDefault();
+      choose(false);
+    }
+  });
+
   status.textContent = t('Reconnecting…');
+  buildChooser();
   resize();
   wake();
   connect();

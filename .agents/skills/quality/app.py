@@ -2706,9 +2706,13 @@ def s_stage_song_stays(t: Run) -> None:
     import_song(t, 'Chorded', CHORDED)
     address, kept = remote_address(t), []
     stream = stage_events(address, kept)
-    t.do('stage_menu/layout/chords', 'song/Chorded', 'next', live_ix=0)
+    t.do('song/Chorded', 'next', live_ix=0)
     up = until(t, stream, 'stage', lambda s: s['title'] == 'Chorded · Verse 1')
-    t.check(up['now_slide']['chords'] == [{'words': [[['G', 'Holy']], [['C', 'holy']]]}], f'chords: {up["now_slide"]}')
+    # The computer is on Lyrics; a tablet may have chosen Chords and its own key for itself.
+    t.check(up['layout'] == 'lyrics' and up['now_slide']['chords'] == [{'words': [[['G', 'Holy']], [['C', 'holy']]]}],
+            f'chords in every layout: {up}')
+    t.check(up['now_slide']['flats'] >> 1 & 1 == 1 and up['now_slide']['flats'] >> 2 & 1 == 0,
+            f'G a semitone up is Ab, two up is A: {up["now_slide"]["flats"]:b}')
     for lines in (['song/Doxology'], ['song/Lantern Road'], ['delete_song/Chorded', 'key/enter', 'stage_menu/language/second']):
         t.do(*lines, cue_ix=0, live_ix=None, text='Holy holy')
         # Deleting it changes nothing on the stage, so nothing is sent until the language is.

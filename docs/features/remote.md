@@ -65,7 +65,7 @@ What a hostile device or forgotten tabs can take is bounded; a page without the 
 
 ## The pages
 
-The stage page, the remote's screens, sizes, states and screen readers: [remote-tabs](remote-tabs.md#the-pages).
+The stage page's own choices: [stage](stage.md#a-devices-own-choices). The stage page, the remote's screens, sizes, states and screen readers: [remote-tabs](remote-tabs.md#the-pages).
 
 ## Settings and connecting
 

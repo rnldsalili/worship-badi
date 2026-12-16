@@ -39,6 +39,7 @@ body {
 #practice, #badge, #clock, #next-label { -webkit-flex: none; flex: none; }
 #header > :first-child, #next-bar > :first-child { margin-left: 0; }
 #title, #next-section { -webkit-box-flex: 1; -webkit-flex: 1 1 0; flex: 1 1 0; min-width: 0; }
+#title { min-width: 30%; }
 #title, #next-section, #on-screen, #then, #next-then { overflow: hidden; text-overflow: ellipsis; }
 /* A long title takes the cut; the section after it ("· Verse 1") stays whole. */
 #title { display: -webkit-box; display: -webkit-flex; display: flex; }
@@ -156,10 +157,19 @@ body {
 }
 #status.stuck { white-space: normal; text-align: center; max-width: 80%; bottom: 45%; }
 
-#full {
+#buttons {
   position: fixed;
   right: .2rem;
   bottom: .2rem;
+  opacity: 1;
+  -webkit-transition: opacity .6s; transition: opacity .6s;
+}
+#buttons.faded { opacity: 0; pointer-events: none; }
+/* Large enough to read and to press on a phone held sideways too, where .25rem is tiny. */
+button {
+  margin: 0 0 0 .1rem;
+  min-width: 44px;
+  min-height: 44px;
   padding: .08rem .2rem;
   border: 1px solid #525252;
   border-radius: .08rem;
@@ -167,10 +177,32 @@ body {
   color: #fff;
   font: inherit;
   font-size: .25rem;
-  opacity: 1;
-  -webkit-transition: opacity .6s; transition: opacity .6s;
+  font-size: max(.25rem, 15px);
 }
-#full.faded { opacity: 0; pointer-events: none; }
+button:focus { outline: 3px solid #fbbf24; }
+
+/* This device's own choices. */
+#panel {
+  position: fixed;
+  right: .2rem;
+  bottom: .2rem;
+  box-sizing: border-box;
+  max-width: 96%;
+  width: 34em;
+  max-height: 94%;
+  overflow-y: auto;
+  padding: .8em 1em 1em;
+  border: 1px solid #525252;
+  border-radius: .12rem;
+  background: #171717;
+  font-size: .25rem;
+  font-size: max(.25rem, 15px);
+}
+#panel h1 { margin: 0; font-size: 1em; font-weight: 400; }
+#panel h2 { margin: .8em 0 .2em; font-size: 1em; font-weight: 700; color: #fff; }
+#panel button { margin: .25em .4em .25em 0; padding: .4em .8em; border-radius: .4em; font-size: 1em; background: #262626; }
+#panel button[aria-pressed=true] { border-color: #fff; background: #fff; color: #000; font-weight: 700; }
+#panel .value { display: inline-block; min-width: 7em; margin-right: .4em; text-align: center; color: #fff; }
 body.idle { cursor: none; }
 
 /* The stream is lost: the words left up may be stale, so they are dimmed under a large, steady "Reconnecting…". */
@@ -190,5 +222,5 @@ body.lost #status {
 
 @media (prefers-reduced-motion: reduce) {
   #banner.flash { -webkit-animation: none; animation: none; }
-  #full { -webkit-transition: none; transition: none; }
+  #buttons { -webkit-transition: none; transition: none; }
 }
