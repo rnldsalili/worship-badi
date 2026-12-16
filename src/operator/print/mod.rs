@@ -228,12 +228,15 @@ impl Operator {
                         std::fs::create_dir_all(dir).with_context(|| format!("can't create {}", dir.display()))?;
                     }
                     if what == GUIDE {
+                        // The largest size that keeps it on one page, found on a scratch file: `path` never holds more.
+                        let trial = std::env::temp_dir().join(format!("worship-badi-guide-{}.pdf", std::process::id()));
                         setup.size = SIZES.len() - 1;
+                        while pdf::write(&trial, &paras, &setup, columns, &printed)? > 1 && setup.size > 0 {
+                            setup.size -= 1;
+                        }
+                        _ = std::fs::remove_file(&trial);
                     }
-                    // The guide: smaller until it is on one page.
-                    while pdf::write(&path, &paras, &setup, columns, &printed)? > 1 && what == GUIDE && setup.size > 0 {
-                        setup.size -= 1;
-                    }
+                    pdf::write(&path, &paras, &setup, columns, &printed)?;
                     let opened = preview && platform::open_print_preview(&path)?;
                     Ok((path, opened))
                 })
