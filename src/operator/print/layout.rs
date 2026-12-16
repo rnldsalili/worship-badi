@@ -559,6 +559,7 @@ mod tests {
             author: author.into(),
             key: key.into(),
             tags: String::new(),
+            in_lyrics: false,
         };
         let paras = song_index(&[song("Amazing Grace", "John Newton", "G"), song("Doxology", "", ""), song("Joy", "", "D")]);
         let got: Vec<&str> = paras.iter().map(|p| p.text.as_str()).collect();

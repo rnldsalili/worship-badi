@@ -51,7 +51,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use place::{Built, Loaded};
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -224,8 +224,11 @@ pub struct Operator {
     service_resume: Option<i64>,
     /// Service item in the slide pane; None when it came from Songs or Bible.
     loaded_item: Option<i64>,
-    /// Service item whose slide went to the output last.
+    /// Service item whose slide went to the output last. Like `loaded_item`, it stays when the item is removed or
+    /// another service opens: an id is never another item's (`db::NEXT_ITEM_ID`), and Undo gives it back.
     live_item: Option<i64>,
+    /// The items taken out of the open service since it was opened.
+    removed: HashSet<i64>,
     /// New choices for the item on screen (a song's lines per slide, a countdown's length) wait for the next slide:
     /// until then a restyle changes only the look of what is up.
     live_waits: bool,
@@ -240,10 +243,7 @@ pub struct Operator {
     /// and lines per slide, while `song` stays the song as saved. None for a song from Songs.
     song_item: Option<Item>,
     item_editor: Option<service::ItemEditor>,
-    /// When the loaded countdown reaches 0:00, from the first time it is shown.
-    countdown_end: Option<Instant>,
-    /// The same for each countdown in a service, by item id, for the session: loading it again
-    /// resumes it.
+    /// When each countdown shown reaches 0:00, by service item id, for the session: loading it again resumes it.
     countdowns: HashMap<i64, Instant>,
     /// Rewrites a live countdown's digits every second.
     ticker: Option<Task<()>>,
@@ -450,13 +450,13 @@ impl Operator {
             service_resume: None,
             loaded_item: None,
             live_item: None,
+            removed: HashSet::new(),
             live_waits: false,
             loaded_at: None,
             next_slide: RefCell::default(),
             custom: None,
             song_item: None,
             item_editor: None,
-            countdown_end: None,
             countdowns: HashMap::new(),
             ticker: None,
             item_title: "".into(),
@@ -570,7 +570,6 @@ impl Operator {
         self.live_ix = None;
         self.cue = None;
         self.loaded_item = None;
-        self.countdown_end = None;
         self.scroll_target = None;
         self.slide_rows.scroll_to(ListOffset::default());
         self.grid_scroll.0.borrow().base_handle.set_offset(point(px(0.), px(0.)));
@@ -776,7 +775,14 @@ impl Operator {
         match step_target(delta, self.cue, self.live_ix, self.cleared, following, on_air) {
             Step::Following(ix) => self.load_behind_editor(ix, window, cx),
             Step::Back => self.back_on_air(cx),
-            Step::Show(ix) => self.show(ix.min(self.slides.len().saturating_sub(1)), cx),
+            Step::Show(ix) => {
+                let ix = ix.min(self.slides.len().saturating_sub(1));
+                // Nowhere further to go: the slide on screen stays, so a video in it plays on.
+                let up = self.live_ix == Some(ix) && self.cue.is_none() && !self.cleared && !self.live_waits;
+                if !up || self.over.is_some() {
+                    self.show(ix, cx);
+                }
+            }
         }
     }
 
@@ -828,6 +834,11 @@ impl Operator {
         let beneath = self.leave_override(cx);
         match self.live_ix {
             Some(ix) if self.cleared && beneath.is_none() => self.show(ix, cx),
+            // Another item is loaded since: the words back are those of the one on air.
+            None if self.cleared && beneath.is_none() && self.places.on_air.is_some() => {
+                self.back_on_air(cx);
+                self.show(self.live_ix.unwrap_or(0), cx);
+            }
             _ => {
                 self.cleared = true;
                 // The background stays up behind the cleared text.
@@ -1150,10 +1161,10 @@ impl Operator {
 
         // A media item shows its own file: options instead of a theme.
         let media_options = self.render_media_options(cx);
-        // A song, passage or media from its tab, or one taken out of the service since (REMOVED).
-        let addable = self.loaded_item.is_none_or(|id| id == service::REMOVED)
+        // A song, passage or media from its tab, or an item that isn't in the open service (any more).
+        let addable = self.ix_of(self.loaded_item).is_none()
             && (self.song.is_some() || self.chapter.is_some() || self.media_loaded());
-        let edit_item = self.loaded_item.filter(|_| self.custom.is_some() && !self.media_loaded());
+        let edit_item = self.loaded_item.filter(|&id| self.custom.is_some() && !self.media_loaded() && self.of_service(id));
         // The header's buttons drop their labels (keeping tooltips) when the pane is too narrow for them and
         // 120 pt of title. Widths as in the toolbar: an icon button 24, a label adds 10 and its text, a caret 18;
         // the media options keep their label. Each child adds a gap of 8.

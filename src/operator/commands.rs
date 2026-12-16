@@ -89,7 +89,7 @@ impl Operator {
                 None => self.not_found(t!("The service has no item %{n}", n = n).into(), window, cx),
             },
             UrlCommand::Song(title) => match self.find_song(&title) {
-                Some(song) => self.cue_song(song, window, cx),
+                Some(song) => self.cue_song(song, None, window, cx),
                 None => self.not_found(t!("No song matches \"%{title}\"", title = title).into(), window, cx),
             },
             UrlCommand::Bible(text) => match bible::parse_reference(&text, &self.books) {
@@ -125,6 +125,18 @@ impl Operator {
         }
     }
 
+    /// The QA channel's `service/<name>`: that service in the services menu.
+    pub fn qa_service(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.services.iter().find(|s| s.1 == name).map(|s| s.0) {
+            self.reload_services(Some(id), window, cx);
+        }
+    }
+
+    /// The QA channel's `second_bible/<name>`: that Bible in the second-translation menu, or *None* for no such name.
+    pub fn qa_second_bible(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_second_bible(self.bibles.iter().find(|b| b.1 == name).map(|b| b.0), window, cx);
+    }
+
     fn not_found(&self, message: String, window: &mut Window, cx: &mut App) {
         log::error!("command URL: {message}");
         window.push_notification(Notification::warning(message), cx);
@@ -140,12 +152,20 @@ impl Operator {
         songs.into_iter().nth(exact.unwrap_or(0))
     }
 
-    /// Loads a song with its first slide cued, like Enter in the song search.
-    pub(super) fn cue_song(&mut self, song: Song, window: &mut Window, cx: &mut Context<Self>) {
+    /// Loads a song with its first slide cued, or the one with the lyric `line` a search found it by, like Enter in the
+    /// song search.
+    pub(super) fn cue_song(
+        &mut self,
+        song: Song,
+        line: Option<SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.unless_unsaved(window, cx, move |this, window, cx| {
             this.editor = None;
             this.load_song(song.clone(), cx);
-            this.cue = (!this.slides.is_empty()).then_some(0);
+            let found = line.as_ref().and_then(|line| songs::slide_with(&this.slides, line));
+            this.cue = (!this.slides.is_empty()).then_some(found.unwrap_or(0));
             window.focus(&this.focus, cx);
         });
     }
@@ -228,6 +248,7 @@ impl Operator {
         state.service_items = numbers.iter().flatten().count();
         state.service_top = self.service_rows.logical_scroll_top().item_ix;
         (state.songs, state.bibles) = (self.songs.len(), self.bibles.len());
+        state.songs_close = self.song_list.close && !self.songs.is_empty();
         state.bible = self.bibles.get(self.bible_ix).map(|b| b.1.clone()).unwrap_or_default();
         state.bible_copyright = self.bible_copyright.to_string();
         (state.cleared, state.locked, state.practice) = (self.cleared, self.output_locked, self.practice.is_some());

@@ -1,6 +1,6 @@
 //! Song library panel and song editor.
 use super::*;
-use crate::song;
+use crate::{find, song};
 use gpui_kit::component::Placement;
 use gpui_kit::component::button::{ButtonCustomVariant, ButtonVariant};
 use gpui_kit::component::switch::Switch;
@@ -12,6 +12,9 @@ use std::rc::Rc;
 
 /// Most lines per slide the editor's menu offers for one song.
 pub(super) const MAX_SONG_LINES: u32 = 10;
+
+/// Lyric lines a song row's tooltip shows.
+const TOOLTIP_LINES: usize = 4;
 
 /// Song list state beside the search box.
 #[derive(Default)]
@@ -33,6 +36,12 @@ pub(super) struct SongList {
     typed: bool,
     /// The text of the last search: the kit reports a change after Enter too, with the same text.
     text: SharedString,
+    /// The text the listed songs were found by: the list keeps them until a newer search's answer lands.
+    found_by: String,
+    /// The listed songs only come close to that text (`Db::close_song_heads`).
+    pub(super) close: bool,
+    /// The lyric line each was found by, by song id, read as its row first draws (`listed_line`).
+    lines: HashMap<i64, Option<SharedString>>,
 }
 
 /// The songs shown on one local day (days after 1970-01-01), and those not written yet.
@@ -195,9 +204,10 @@ impl Operator {
                 self.finish_song_search(cx);
                 let loaded = self.song.clone().filter(|_| !self.song_list.typed);
                 if let Some(song) = loaded.or_else(|| self.full_song(self.songs.first()?.id)) {
+                    let line = self.listed_line(song.id);
                     self.unless_unsaved(window, cx, move |this, window, cx| {
                         this.song_list.typed = false;
-                        this.cue_song(song, window, cx);
+                        this.cue_song(song, line, window, cx);
                     });
                 }
             }
@@ -223,7 +233,7 @@ impl Operator {
     /// list shows the answer when it lands and keeps the last one until then.
     fn find_songs(&mut self, now: bool, cx: &mut Context<Self>) {
         let query = self.song_search.read(cx).value().to_string();
-        let search = move |db: &Db| db.search_song_heads(&query, usize::MAX);
+        let search = move |db: &Db| db.find_songs(&query, usize::MAX).map(|(songs, close)| (songs, close, query));
         self.song_list.search = self.search_library(now, search, |this, found, cx| {
             this.song_list.search = None;
             this.show_songs(found, cx);
@@ -237,15 +247,18 @@ impl Operator {
         }
     }
 
-    /// Lists the songs `found` that have every chosen tag. The song list changes, and the centre when the list is
+    /// Lists the songs `found` (whether they only come close, the text they were found by) that have every chosen tag.
+    /// The song list changes, and the centre when the list is
     /// or was empty: its welcome needs an empty list and search.
-    fn show_songs(&mut self, found: anyhow::Result<Vec<SongHead>>, cx: &mut Context<Self>) {
+    fn show_songs(&mut self, found: anyhow::Result<(Vec<SongHead>, bool, String)>, cx: &mut Context<Self>) {
         let was_empty = self.songs.is_empty();
         // A failing search keeps the old list; errors surface on the next action that has a window.
-        if let Ok(mut songs) = found.inspect_err(|e| log::error!("song search: {e:#}")) {
+        if let Ok((mut songs, close, found_by)) = found.inspect_err(|e| log::error!("song search: {e:#}")) {
             let filter = &self.song_list.filter;
             songs.retain(|s| filter.iter().all(|f| s.tag_list().any(|t| same_tag(t, f))));
             self.songs = songs;
+            (self.song_list.close, self.song_list.found_by) = (close, found_by);
+            self.song_list.lines.clear();
         }
         self.reset_song_rows();
         let center = was_empty || self.songs.is_empty();
@@ -362,6 +375,32 @@ impl Operator {
         self.songs.iter().find(|s| s.id == id)
     }
 
+    /// The lyric line listed song `id` was found by; None when its title or another field has what was typed.
+    fn listed_line(&mut self, id: i64) -> Option<SharedString> {
+        if let Some(line) = self.song_list.lines.get(&id) {
+            return line.clone();
+        }
+        let line = self.found_line(self.listed_song(id)?, &self.song_list.found_by, self.song_list.close);
+        self.song_list.lines.insert(id, line.clone());
+        line
+    }
+
+    /// The lyric line the search for `query` found `song` by, if its lyrics did (`close`: only nearly).
+    pub(super) fn found_line(&self, song: &SongHead, query: &str, close: bool) -> Option<SharedString> {
+        if !song.in_lyrics {
+            return None;
+        }
+        let song = self.db.bare_songs(&[song.id]).inspect_err(|e| log::error!("{e:#}")).ok()?.pop()?;
+        find::matching_line(&song, query, close).map(SharedString::from)
+    }
+
+    /// What a song row's tooltip shows: the song's title, which the row may cut short, and its first lines.
+    fn first_lines(&self, id: i64) -> Vec<SharedString> {
+        let Some(song) = self.full_song(id) else { return vec![] };
+        let lines = find::first_lines(&song.lyrics, TOOLTIP_LINES);
+        std::iter::once(song.title).chain(lines).map(SharedString::from).collect()
+    }
+
     /// The whole song `id`, read when it is loaded or edited; None when it is gone.
     pub(super) fn full_song(&self, id: i64) -> Option<Song> {
         self.db.song(id).inspect_err(|e| log::error!("{e:#}")).ok().flatten()
@@ -381,17 +420,19 @@ impl Operator {
             None => 0,
         };
         self.song_rows.scroll_to_reveal_item(ix);
-        if let Some(song) = self.full_song(self.songs[ix].id) {
-            self.select_song(song, window, cx);
-        }
+        self.select_song(self.songs[ix].id, window, cx);
     }
 
-    /// Loads a song into the slide list (never changes the output).
-    pub(super) fn select_song(&mut self, song: Song, window: &mut Window, cx: &mut Context<Self>) {
+    /// Loads listed song `id` into the slide list (never changes the output), the slide with the line it was found by
+    /// cued.
+    fn select_song(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(song) = self.full_song(id) else { return };
+        let line = self.listed_line(id);
         self.unless_unsaved(window, cx, move |this, _, cx| {
             this.editor = None;
             this.song_list.typed = false;
             this.load_song(song.clone(), cx);
+            this.cue = line.as_ref().and_then(|line| slide_with(&this.slides, line));
         });
     }
 
@@ -847,6 +888,17 @@ impl Operator {
                     ),
             )
             .children(tag_chips)
+            .when(self.song_list.close && !self.songs.is_empty(), |d| {
+                d.child(
+                    div()
+                        .px_4()
+                        .pt_2()
+                        .text_xs()
+                        .font_medium()
+                        .text_color(theme.muted_foreground)
+                        .child(t!("Closest matches")),
+                )
+            })
             .child(if self.songs.is_empty() {
                 // The empty states: no songs yet, or none matching.
                 v_flex()
@@ -913,12 +965,14 @@ impl Operator {
 
     /// Row `ix` of the song list.
     fn render_song_row(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
-        let Some(song) = self.songs.get(ix) else { return div().into_any_element() };
         // Rows hold the id alone: a click or menu item looks the song up in the list.
-        let id = song.id;
+        let Some(id) = self.songs.get(ix).map(|song| song.id) else { return div().into_any_element() };
+        let line = self.listed_line(id);
+        let song = &self.songs[ix];
         let is_selected = self.song.as_ref().is_some_and(|s| s.id == id);
         let shown = self.song_list.last_shown.get(&id).cloned();
         let entity = cx.entity().downgrade();
+        let operator = entity.clone();
         let theme = cx.theme();
         // Add to service adds it without loading it.
         let menu = move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| {
@@ -967,21 +1021,30 @@ impl Operator {
                         )
                     }),
             )
-            .when(!song.author.is_empty() || shown.is_some(), |d| {
-                d.child(
-                    h_flex()
-                        .gap_2()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(div().flex_1().min_w_0().truncate().child(song.author.clone()))
-                        .children(shown.map(|day| div().flex_none().child(day))),
-                )
-            })
-            .on_click(cx.listener(move |this, _, window, cx| {
-                if let Some(s) = this.full_song(id) {
-                    this.select_song(s, window, cx);
+            // One line, whichever it is: a taller row needs `SONG_ROW_H` raised.
+            .map(|d| {
+                let second = h_flex().gap_2().text_xs().text_color(theme.muted_foreground);
+                let text = div().flex_1().min_w_0().truncate();
+                match line {
+                    Some(line) => d.child(second.child(text.child(line))),
+                    None if song.author.is_empty() && shown.is_none() => d,
+                    None => d.child(
+                        second
+                            .child(text.child(song.author.clone()))
+                            .children(shown.map(|day| div().flex_none().child(day))),
+                    ),
                 }
-            }))
+            })
+            // Its first lines, read when the pointer rests on the row.
+            .tooltip(move |window, cx| {
+                let lines = operator.upgrade().map_or(vec![], |operator| operator.read(cx).first_lines(id));
+                Tooltip::element(move |_, _| {
+                    let line = |(ix, line): (usize, &SharedString)| div().when(ix == 0, |d| d.font_medium()).child(line.clone());
+                    v_flex().max_w(px(360.)).children(lines.iter().enumerate().map(line))
+                })
+                .build(window, cx)
+            })
+            .on_click(cx.listener(move |this, _, window, cx| this.select_song(id, window, cx)))
             .context_menu(menu)
             .into_any_element()
     }
@@ -1480,6 +1543,12 @@ pub(super) fn song_slides(song: &Song, max_lines: usize) -> Vec<SlideItem> {
         .collect()
 }
 
+/// The first of `slides` with this lyric line, as `Operator::found_line` gives it; None when the song's order leaves
+/// that line out.
+pub(super) fn slide_with(slides: &[SlideItem], line: &str) -> Option<usize> {
+    slides.iter().position(|s| crate::output::plain_text(&s.text).lines().any(|l| l.trim() == line))
+}
+
 /// `song` (as its service item presents it) built for the output.
 pub(super) fn built(song: &Song, prefs: &Prefs) -> Built {
     let slides = song_slides(song, prefs.max_lines);
@@ -1584,7 +1653,7 @@ pub(crate) fn day_label(secs: i64, locale: Option<&str>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Item, ShownToday, Song, copyright_line, song_slides};
+    use super::{Item, ShownToday, Song, copyright_line, slide_with, song_slides};
     use crate::db::Db;
 
     #[test]
@@ -1664,6 +1733,21 @@ mod tests {
         assert_eq!(slides(None, Some(0), 1), ["a\nb", "c\nd"]);
         // A name the song no longer has: its default order.
         assert_eq!(slides(Some("Gone"), None, 4), ["a\nb", "c\nd"]);
+    }
+
+    #[test]
+    fn a_found_line_is_on_its_first_slide() {
+        let song = Song {
+            lyrics: "[V1]\n[G]one [C]two\nthree\n[C]\nglo[D]ry\n[V2]\nfour\n[B]\nleft out".into(),
+            translation: "[V1]\nuno dos\n[V2]\ncuatro".into(),
+            arrangement: "V1 C V2 C".into(),
+            ..Song::default()
+        };
+        let slides = song_slides(&song, 1);
+        let on = |query: &str| slide_with(&slides, &crate::find::matching_line(&song, query, false).unwrap());
+        // The slides: one two / uno dos, three, glory, four / cuatro, glory.
+        assert_eq!((slides.len(), on("two"), on("three"), on("glory")), (5, Some(0), Some(1), Some(2)));
+        assert_eq!((on("dos"), on("cuatro"), on("left")), (Some(0), Some(3), None));
     }
 
     #[test]

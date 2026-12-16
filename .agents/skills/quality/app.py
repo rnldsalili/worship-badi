@@ -1837,6 +1837,46 @@ def s_search_enter(t: Run) -> None:
     t.do('key/secondary-f', 'key/secondary-a', 'key/backspace', 'key/enter', songs=3, item_title='Doxology', cue_ix=0)
 
 
+def s_search_line(t: Run) -> None:
+    """A song found by its lyrics gets the slide with the matching line cued (docs/features/songs.md), from the Songs
+    tab's Enter and Down and from ⌘K; one found by its title starts at slide 1. Nothing goes live by itself."""
+    t.start('songs')
+    t.do('song/Doxology', 'next', live_ix=0, text=DOXOLOGY)
+    t.do('key/secondary-f', 'type/the light and wa', 'key/enter', songs=1, songs_close=False, item_title='Lantern Road',
+         cue_ix=1, live_ix=None, text=DOXOLOGY)
+    t.do('key/right', live_ix=1, text='Carry the light and walk with me')
+    t.do('key/secondary-f', 'type/dangers', 'key/down', item_title='Amazing Grace', cue_ix=2, live_ix=None)
+    t.do('key/enter', cue_ix=2)
+    t.do('key/secondary-f', 'type/amazing', 'key/enter', item_title='Amazing Grace', cue_ix=0)
+    t.do('key/secondary-k', 'type/walk with me', 'key/enter', item_title='Lantern Road', cue_ix=1, live_ix=None)
+    t.do('key/secondary-k', 'type/lantern', 'key/enter', item_title='Lantern Road', cue_ix=0)
+    # The command URL finds a song by its lyrics too, but always starts it at the top.
+    t.do('song/walk%20with%20me', item_title='Lantern Road', cue_ix=0)
+
+
+def s_search_close(t: Run) -> None:
+    """A search no song matches lists the closest ones (docs/features/songs.md), and Enter cues the first. In ⌘K they
+    come last; a song deleted is never close, and a command URL never guesses."""
+    app = t.start('songs')
+    t.do('key/secondary-f', 'type/amazng grace', wait={'songs_close': True}, songs=1)
+    t.do('key/enter', item_title='Amazing Grace', cue_ix=0)
+    t.do('key/secondary-f', 'type/amazing', 'key/enter', songs=1, songs_close=False)
+    t.do('key/secondary-f', 'type/cary the ligt', 'key/enter', songs_close=True, item_title='Lantern Road', cue_ix=1)
+    t.do('key/secondary-f', 'type/zebra', 'key/enter', songs=0, songs_close=False, item_title='Lantern Road')
+    t.do('key/secondary-k', 'type/doxolgy', 'key/enter', item_title='Doxology', cue_ix=0, live_ix=None)
+    # "black" is close to "blank", but Enter takes the action it names.
+    blank = app.dir / 'seed' / 'Blank Page.txt'
+    blank.write_text('Blank Page\n\n[Verse 1]\nNothing\n', encoding='utf-8')
+    t.do('key/secondary-f', 'key/backspace', wait={'songs': 3})
+    t.do(f'import/{blank}', wait={'songs': 4})
+    t.do('key/secondary-k', 'type/black', 'key/enter', black=True, item_title='Doxology')
+    t.do('black', black=False)
+    t.do('delete_song/Doxology', 'key/enter', wait={'songs': 3})
+    t.do('key/secondary-f', 'type/doxolgy', 'key/enter', songs=0, songs_close=False)
+    t.expected_log = ['No song matches "amazng grace"']
+    t.do('song/amazng%20grace', item_title='')
+
+
 def s_find_focus(t: Run) -> None:
     """⌘F opens a search on every tab: on Service and Listen, which have no box, the ⌘K palette, so the letters typed
     after it never drive the projector (`l` is the logo, `c` the chorus, `.` Black)."""
@@ -2479,9 +2519,9 @@ def s_remote_phone(t: Run) -> None:
         t.step = 'undo'
         t.check(ok({'cmd': 'undo', 'removal': answer['data']['removal']}) == (200, {'ok': True}), 'undo was refused')
         t.app.wait({'service_items': 4})
-        # Put back as a new row of the service: a new id.
+        # Put back as the same item.
         service = until(t, stream, 'service', lambda s: 'Welcome' in [r['title'] for r in s['rows']])
-        ids = {row['title']: row['id'] for row in service['rows']}
+        t.check({row['title']: row['id'] for row in service['rows']} == ids, 'undo gave the item another id')
         status, answer = ok({'cmd': 'undo', 'removal': answer['data']['removal']})
         t.check(answer == {'ok': False, 'error': 'not_found'}, f'a second undo got {status} {answer}')
         t.step = 'load'
@@ -2497,6 +2537,134 @@ def s_remote_phone(t: Run) -> None:
         t.check(ok({'cmd': 'black'}) == (200, {'ok': True}), 'black was refused while locked')
         t.app.wait({'black': True})
         t.expect(live_ix=None, text=VERSE[2], locked=True)
+
+
+def countdown_left(state: dict) -> int:
+    """The seconds a live countdown shows."""
+    minutes, seconds = state['text'].split(':')
+    return int(minutes) * 60 + int(seconds)
+
+
+def s_removed_item_ids(t: Run) -> None:
+    """An item taken out of the service keeps its id to itself: one added after it has neither its countdown's clock nor
+    the edits of an open editor, and each Undo brings back its own item, still the one on screen or loaded. A phone's
+    changes leave the computer's selection alone."""
+    t.start('service,remote')
+    address = remote_address(t)
+    countdown = {'kind': 'countdown', 'label': 'Doors', 'minutes': 5, 'theme_id': None}
+    import_service(t, 'Ids', [custom('One', 'First'), custom('Two', 'Second'), countdown])
+
+    def rows() -> dict:
+        with phone_stream(address) as screen:
+            return until(t, events(screen), 'service')
+
+    def ok(body: dict) -> dict:
+        status, answer = phone(address, body)
+        t.check(status == 200 and answer.get('ok') is True, f'{body} got {status} {answer}')
+        return answer.get('data') or {}
+
+    t.step = 'the songs'
+    song = next(s['id'] for s in ok({'cmd': 'find_songs', 'text': ''}) if s['title'] == 'Amazing Grace')
+    t.do('item/3', 'next', live_item=3, live_item_title='Doors')
+    t.do('item/1', 'next', 'item/3', 'key/backspace', service_items=2, text='First')
+    ok({'cmd': 'song', 'id': song, 'to': 'add'})
+    t.do('item/3', 'next', item_title='Amazing Grace', live_ix=0, text=VERSE[0])
+    # Taken out by a phone while it is being edited, and a song added in its place: saving adds the slide again.
+    t.do('item/2', 'next', text='Second')
+    t.do('item/3', 'key/backspace', 'item/2', 'edit/2', *TO_SLIDE_TEXT, 'type/Oh ', editor='item', service_items=2)
+    service = rows()
+    ids = {row['title']: row['id'] for row in service['rows']}
+    removal = ok({'cmd': 'remove', 'id': ids['Two'], 'version': service['version']})['removal']
+    ok({'cmd': 'song', 'id': song, 'to': 'add'})
+    t.do('key/secondary-s', editor=None, service_items=3, item_title='Two', text='Oh Second')
+    t.check('Amazing Grace' in [row['title'] for row in rows()['rows']], 'the edited slide replaced the song')
+    ok({'cmd': 'undo', 'removal': removal})
+    t.app.wait({'service_items': 4, 'text': 'Oh Second', 'item_title': 'Two'})
+    # Two items removed while loaded: Undo of the first doesn't take the second one's place.
+    import_service(t, 'Pair', [custom('A', 'Slide A'), custom('B', 'Slide B'), custom('C', 'Slide C')])
+    service = rows()
+    ids = {row['title']: row['id'] for row in service['rows']}
+    t.do('item/1', 'next', text='Slide A')
+    first = ok({'cmd': 'remove', 'id': ids['A'], 'version': service['version']})['removal']
+    t.do('item/1', 'next', item_title='B', text='Slide B')
+    ok({'cmd': 'remove', 'id': ids['B'], 'version': rows()['version']})
+    t.app.wait({'service_items': 1, 'item': None, 'live_item': None, 'item_title': 'B'})
+    ok({'cmd': 'undo', 'removal': first})
+    t.app.wait({'service_items': 2, 'item': None, 'live_item': None, 'item_title': 'B'})
+    t.do('item/1', item_title='A', cue_ix=0)
+    t.do('previous', item=None, item_title='B', live_ix=0)
+    # The selection is the computer's.
+    t.do('item/2', item_title='C')
+    service = rows()
+    ok({'cmd': 'move', 'id': ids['A'], 'by': 1, 'version': service['version']})
+    t.do('key/backspace', service_items=1)
+    t.do('item/1', item_title='A')
+
+
+def s_countdown_runs_on(t: Run) -> None:
+    """A countdown on screen keeps its time when Previous goes back to it: after another service was opened, and after it
+    was taken out."""
+    app = t.start('service,remote')
+    countdown = {'kind': 'countdown', 'label': 'Doors', 'minutes': 5, 'theme_id': None}
+    import_service(t, 'Doors', [countdown, custom('Notice', 'Hello')])
+    t.do('item/1', 'next', live_item=1)
+    t.step = 'ticking'
+    time.sleep(2.2)
+    runs = lambda state: t.check(countdown_left(state) < 299, f'the countdown started over: {state["text"]}')
+    t.do('service/QA Service', 'item/1', item_title='Amazing Grace', live_ix=None)
+    runs(t.do('previous', 'song_themes/Light', 'key/enter', item_title='Doors', live_ix=0))
+    t.step = 'it ticks on'
+    was = app.state()['text']
+    app._poll(lambda s: s['text'] != was, 3, 'the countdown froze')
+    t.do('service/Doors', item=1, live_item=1)
+    t.do('item/1', 'key/backspace', 'item/1', item_title='Notice', live_ix=None)
+    runs(t.do('previous', 'song_themes/', 'key/enter', item_title='Doors', live_ix=0))
+    was = app.state()['text']
+    app._poll(lambda s: s['text'] != was, 3, 'the countdown froze')
+
+
+def s_service_reopened(t: Run) -> None:
+    """Looking at another service and coming back: the item on screen is still that service's, so a corrected slide goes
+    up, Next goes on to the item after it and so does `]`. The other service's items are not its next ones."""
+    t.start('service')
+    import_service(t, 'Here', [custom('One', 'First'), custom('Two', 'Second'), custom('Three', 'Third')])
+    t.do('item/2', 'next', live_item=2, text='Second')
+    t.do('service/QA Service', item=None, live_item=None, item_title='Two', live_ix=0)
+    t.do('next', item_title='Two', live_ix=0, text='Second')
+    t.do('service/Here', item=2, live_item=2, live_ix=0)
+    t.do('edit/2', *TO_SLIDE_TEXT, 'type/Oh ', 'key/secondary-s', text='Oh Second', item=2)
+    t.do('next', item=3, cue_ix=0, text='Oh Second')
+    t.do('previous', item=2, live_ix=0)
+    t.do('service/QA Service', 'song/Amazing Grace', 'service/Here', 'item/next', item=3)
+
+
+def s_second_bible_waits(t: Run) -> None:
+    """Another second translation, or none, for the passage on screen waits for the next slide, whatever restyles the
+    output before it."""
+    t.start('bible')
+    seed_bible(t.app, 'Second', [(43, 'John', 3, {16: 'Second sixteen', 17: 'Second seventeen'})])
+    t.do(f'import/{t.app.dir / "seed" / "Second.xml"}', wait={'bibles': 2})
+    t.do('second_bible/', 'bible/jn 3:16', 'next', caption='John 3:16 (Second)', text='Second sixteen', second_text=None)
+    t.do('second_bible/QAV', 'lock', 'lock', caption='John 3:16 (Second)', second_text=None)
+    t.do('next', text='Second seventeen', second_text=VERSES[2][3][17])
+    t.do('second_bible/', 'lock', 'lock', second_text=VERSES[2][3][17])
+    t.do('previous', text='Second sixteen', second_text=None)
+
+
+def s_nowhere_to_go(t: Run) -> None:
+    """Next on the last slide with nothing after it, and Previous on the first, leave the slide on screen as it is (a
+    video in it plays on). Esc twice brings back the words also with another item loaded in between."""
+    t.start('logo,service')
+    before = t.do('song/Amazing Grace', 'last', 'quiet/50', live_ix=2, text=VERSE[2])
+    after = t.do('next', live_ix=2, text=VERSE[2])
+    t.check(counted(before, after)['center'] == 0, 'Next at the end showed the slide again')
+    before = t.do('first', 'quiet/50', live_ix=0)
+    t.check(counted(before, t.do('previous', live_ix=0))['center'] == 0, 'Previous at the start showed the slide again')
+    # From the logo it is the way back.
+    t.do('logo', logo=True, text='')
+    t.do('previous', logo=False, live_ix=0, text=VERSE[0])
+    t.do('clear', 'item/2', item=2, cleared=True, live_ix=None, text='')
+    t.do('clear', cleared=False, text=VERSE[0], item_title='Amazing Grace', live_ix=0)
 
 
 def s_remote_bible(t: Run) -> None:
@@ -2708,13 +2876,8 @@ def s_remote_themes(t: Run) -> None:
         t.expect(theme_name='Lower third', locked=True)
 
 
-SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_usage_report, s_bible_passage, s_listener, s_listener_loaded, s_look_themes, s_look_lines, s_small_text, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_check_service, s_print, s_overshoot, s_edit_live_song, s_edit_live_slide, s_next_keeps_draft, s_reopen_place, s_deleted_song, s_restored_song, s_choices_wait, s_song_themes, s_media_image,
-    s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_find_focus, s_search_boxes, s_clicker, s_draft_kept, s_quit_asks, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_item_notes, s_practice, s_practice_countdown, s_quick_text, s_logo,
-    s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
-    s_remote_themes,
-    s_package_import, s_restart, s_resume, s_update_copy, s_auto_backup, s_bad_command, s_quit_clean,
-)}
+# Every `s_…` function above, in order: nothing to register, nothing for two branches to conflict on.
+SCENARIOS = {name[2:]: fn for name, fn in list(globals().items()) if name.startswith('s_')}
 
 
 def suite_e2e(only: list[str] | None = None, release: bool = False, keep: bool = False) -> dict:
