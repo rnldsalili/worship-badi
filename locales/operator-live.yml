@@ -2561,3 +2561,19 @@ _version: 2
   pt-BR: "O público veria os números. Termine o ensaio primeiro."
   ko: "회중에게 번호가 보입니다. 먼저 연습을 끝내세요."
   id: "Jemaat akan melihat nomornya. Akhiri latihan dulu."
+
+"More actions":
+  en: "More actions"
+  fil: "Iba pang magagawa"
+  es: "Más acciones"
+  pt-BR: "Mais ações"
+  ko: "추가 작업"
+  id: "Tindakan lainnya"
+
+"The selected row's menu, as a right click opens it":
+  en: "The selected row's menu, as a right click opens it"
+  fil: "Menu ng napiling row, gaya ng right-click"
+  es: "El menú de la fila seleccionada, como con un clic derecho"
+  pt-BR: "O menu da linha selecionada, como com um clique direito"
+  ko: "선택한 행의 메뉴(오른쪽 클릭과 같음)"
+  id: "Menu baris yang dipilih, seperti klik kanan"

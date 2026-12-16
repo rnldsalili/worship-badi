@@ -106,6 +106,8 @@ pub(super) const SHORTCUTS: &[Shortcut] = &[
     row(LIBRARY, &["secondary-n"], tk!("New song"), &["NewSong"]),
     row(LIBRARY, &["secondary-s"], tk!("Save the song"), &["SaveSong"]),
     row(LIBRARY, &["secondary-k"], tk!("Command palette"), &["TogglePalette"]),
+    // The kit's own key, for any menu a right click opens; `open_row_menu` finds the selected row's.
+    row(LIBRARY, &["shift-f10"], tk!("The selected row's menu, as a right click opens it"), &[]),
     row(SERVICES, &["]"], tk!("Load the next service item, first slide cued"), &["NextItem"]),
     row(SERVICES, &["["], tk!("Load the previous service item, first slide cued"), &["PrevItem"]),
     row(SERVICES, &["alt-up"], tk!("Move the selected service item up"), &["MoveItemUp"]),

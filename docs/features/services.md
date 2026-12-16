@@ -10,7 +10,7 @@ Service orders (set lists): the Service tab, running through items, custom slide
 | Run-down timing: start time, lengths, planned starts, pace | `choose_start`, `edit_length`, `planned_starts`, `service_pace`, `planned_left`, `pace` in [operator/service.rs](../../src/operator/service.rs) |
 | *Check service…* (problem finder and its dialog) | `problems`, `room_problems`, `check_service` in [operator/readiness.rs](../../src/operator/readiness.rs) |
 | `Item`, `ServiceItem`, storage and queries | `Item`, `services`, `create_service`, `set_service_date`, `set_service_start`, `duplicate_service`, `service_items`, `save_service_items` and neighbours in [db.rs](../../src/db.rs) |
-| Adding from Songs and Bible (right-click) | `render_songs` in [operator/songs.rs](../../src/operator/songs.rs), `add_menu` in [operator/scripture.rs](../../src/operator/scripture.rs) |
+| Adding from Songs and Bible | `render_songs` in [operator/songs.rs](../../src/operator/songs.rs), `add_menu` in [operator/scripture.rs](../../src/operator/scripture.rs) |
 | Next at an item's end, `]`/`[`, Enter, Backspace actions and bindings | `step`, `bind_keys` in [operator/mod.rs](../../src/operator/mod.rs) |
 | Countdown on the output | `Live.countdown`, `fades` in [output.rs](../../src/output.rs) |
 | A song item's own arrangement, theme and lines (menu, badges, options panel) | [operator/arrangements.rs](../../src/operator/arrangements.rs); `Item::present` in [db.rs](../../src/db.rs) |
@@ -53,10 +53,11 @@ Two separate states (`service_sel`, `service_resume` in [operator/mod.rs](../../
 - A passage item ends at the last verse of its range (of a list, its last part), not its chapter; `+` still extends it. An unavailable item has nothing to show, so one Next skips past it.
 - A passage item loads in its own translation (`Chapter.book_name`); the Bible tab keeps its own translation.
 - The NEXT preview and the stage display show the following item's first slide at an item's end (`up_next`, [stage](stage.md#contracts)). `next_first_slide` caches it by item id and item (countdowns skip the cache: their time left changes); `refresh_service` and `restyle` clear the cache, so a new path that changes songs, translations or prefs must go through one of them.
+
 ## Adding items
 
 - Every add goes after the selected item, else at the end (`add_item`), and makes a service first if there is none. Songs and passages go through `add_to_service`, whose notification says where (`added_message`: after "X", at the end, at the top), because the selection is invisible from Songs and Bible.
-- Right-click *Add to service* on a song row, a verse search result (that verse) or a chapter cell (the whole chapter) adds it in the Bible tab's translation without loading anything.
+- *Add to service* in the menu of a song row, a verse search result (that verse) or a chapter cell (the whole chapter) adds it in the Bible tab's translation without loading anything.
 - *Add to service* (labelled button in the slide header) adds the loaded song or passage and makes it the loaded item and resume point. It is hidden for an item loaded from the service, and shown again once that item was removed so it can go back.
 - *+* offers *Song…* and *Bible passage…* (switch tab and focus its search via `set_tab`), then *Custom slide…* and *Countdown…* (the item editor), then *Header…* (named in a dialog, added on OK). "…" = needs more input first.
 
@@ -80,7 +81,7 @@ Two separate states (`service_sel`, `service_resume` in [operator/mod.rs](../../
 - Row menu (right click): Load, Edit, Note…, Length…, Move to top/up/down/bottom, Remove; keys shown via the item's `action`. Rows drag to a new place (a line shows where they land); dragging never loads. All reorders go through `move_item_to`.
 - Edit (pencil, menu): the song editor for a song, the item editor for a custom slide or countdown; disabled for passages and unavailable items.
 - A song item's row menu adds *Arrangement*, *Theme* and *Lines per slide* submenus (and *Translation* when the song has one) and *Options for this service…*; its row shows a badge per choice ([below](#song-items-own-choices)).
-- Remove (×, Backspace, Delete, menu) asks nothing and offers **Undo** in a notification: the item goes back at its old index (the end if the list got shorter), with a new id, into the service it came from even if another is open; a deleted service gets a warning instead.
+- Remove (×, Backspace, Delete, menu) asks nothing and offers **Undo** in a notification: the item goes back at its old index (the end if the list got shorter), under its own id, into its own service even if another is open; a deleted service gets a warning.
 - Removing the loaded item keeps its slides: `loaded_item` keeps its id, noted in `Operator.removed` (until another service opens), and the resume point moves to the item before, so Next at its end and `]` load the one that followed and `[` the one before; a custom slide keeps its header Edit, and saving it adds it back, with a new id, as the loaded item and resume point.
 - Opening another service keeps `loaded_item` and `live_item`: there they are no item (`ix_of` is None), and Next at the loaded item's end stays put (`of_service`). Coming back finds them again and the resume point with them.
 - Rows are `Role::ListItem` in a `Role::List`; the label carries number and state ("3 of 9, Amazing Grace, John Newton, live", a header "Header, Worship") and the note. The tooltip adds only a cut-off title and detail (`cut_off`), and the note.

@@ -8,7 +8,6 @@ use gpui_kit::component::time_field::{HourCycle, TimeField, TimeFieldState};
 use gpui_kit::component::calendar::{Calendar, CalendarEvent, CalendarState, Date};
 use crate::platform::{self, DateStyle};
 use std::borrow::Cow;
-use gpui_kit::component::menu::ContextMenuExt;
 use gpui_kit::component::tooltip::Tooltip;
 use std::cell::Cell;
 use std::cmp::Ordering;
@@ -1606,7 +1605,9 @@ impl Operator {
                 })
             }
         };
-        let row = super::songs::list_row(h_flex().id(("service-item", id as u64)), is_sel, cx)
+        let key = ("service-item", id as u64);
+        let dots = self.has_dots(key, is_sel);
+        let row = super::songs::list_row(h_flex().id(key), is_sel, cx)
             .role(Role::ListItem)
             .aria_position_in_set(ix + 1)
             .aria_size_of_set(rows)
@@ -1618,7 +1619,7 @@ impl Operator {
             // A header is a divider: its title over a rule, without number or tags, with
             // more room above than below so the rows under it read as its group.
             .when(header, |d| {
-                d.pb_0p5().child(
+                d.pb_0p5().when(dots, |d| d.pr(row_menu::ROOM + px(8.))).child(
                     h_flex()
                         .flex_1()
                         .min_w_0()
@@ -1682,6 +1683,7 @@ impl Operator {
                         h_flex()
                             .gap_1()
                             .min_w_0()
+                            .when(dots, |d| d.pr(row_menu::ROOM))
                             .children(arrangements::song_item_badges(e, &shared.themes, cx))
                             .child(
                                 div()
@@ -1733,8 +1735,8 @@ impl Operator {
             })
             .on_drop(cx.listener(move |this, drag: &DraggedItem, window, cx| {
                 this.move_item_to(drag.id, ix, window, cx)
-            }))
-            .context_menu(menu);
+            }));
+        let row = self.with_menu(row, key, is_sel, if header { Styled::bottom_0 } else { Styled::bottom_0p5 }, menu, cx);
         // A list row is laid out on its own: as wide as the list. A header has more room above than below.
         div().w_full().when(header && ix > 0, |d| d.pt_3()).child(row).into_any_element()
     }

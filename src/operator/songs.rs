@@ -6,7 +6,6 @@ use gpui_kit::component::button::{ButtonCustomVariant, ButtonVariant};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::base::input::{MoveDown, MoveUp};
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
-use gpui_kit::component::menu::ContextMenuExt;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -965,10 +964,13 @@ impl Operator {
         let line = self.listed_line(id);
         let song = &self.songs[ix];
         let is_selected = self.song.as_ref().is_some_and(|s| s.id == id);
+        let key = ("song", id as u64);
+        let dots = self.has_dots(key, is_selected);
         let shown = self.song_list.last_shown.get(&id).cloned();
         let entity = cx.entity().downgrade();
         let operator = entity.clone();
         let theme = cx.theme();
+        let one_line = line.is_none() && song.author.is_empty() && shown.is_none();
         // Add to service adds it without loading it.
         let menu = move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| {
             let (e1, e2, e3) = (entity.clone(), entity.clone(), entity.clone());
@@ -997,13 +999,14 @@ impl Operator {
             listed_theme_menu(&entity, menu, window, cx)
         };
         // A list item is laid out on its own, not stretched like a child of a column: as wide as the list.
-        list_row(v_flex().id(("song", id as u64)).w_full(), is_selected, cx)
+        let row = list_row(v_flex().id(key).w_full(), is_selected, cx)
             .role(Role::Button)
             .aria_label(song.title.clone())
             .aria_selected(is_selected)
             .child(
                 h_flex()
                     .gap_2()
+                    .when(dots && one_line, |d| d.pr(row_menu::ROOM))
                     .child(div().flex_1().min_w_0().text_sm().truncate().child(song.title.clone()))
                     .when(!song.key.is_empty(), |d| {
                         d.child(
@@ -1018,11 +1021,11 @@ impl Operator {
             )
             // One line, whichever it is: a taller row needs `SONG_ROW_H` raised.
             .map(|d| {
-                let second = h_flex().gap_2().text_xs().text_color(theme.muted_foreground);
+                let second = h_flex().gap_2().text_xs().text_color(theme.muted_foreground).when(dots, |d| d.pr(row_menu::ROOM));
                 let text = div().flex_1().min_w_0().truncate();
                 match line {
                     Some(line) => d.child(second.child(text.child(line))),
-                    None if song.author.is_empty() && shown.is_none() => d,
+                    None if one_line => d,
                     None => d.child(
                         second
                             .child(text.child(song.author.clone()))
@@ -1039,9 +1042,9 @@ impl Operator {
                 })
                 .build(window, cx)
             })
-            .on_click(cx.listener(move |this, _, window, cx| this.select_song(id, window, cx)))
-            .context_menu(menu)
-            .into_any_element()
+            .on_click(cx.listener(move |this, _, window, cx| this.select_song(id, window, cx)));
+        let at: fn(Div) -> Div = if one_line { Styled::bottom_1 } else { Styled::bottom_0p5 };
+        self.with_menu(row, key, is_selected, at, menu, cx)
     }
 
     /// One chip per tag; songs must have every chosen tag.

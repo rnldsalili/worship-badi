@@ -237,8 +237,9 @@ pick another. When no song matches, Enter does nothing.
 - Opening a search box with its key or tab (⌘1, ⌘2, ⌘F) selects the old text, so you just type
   the next search. Esc leaves the box for the slides; only the next Esc clears the screen. The
   *Bible* and *Media* boxes work the same way.
-- Right-click a song to add it to the service, edit it or delete it. *Undo* brings a deleted song
-  back, and so does [Recently deleted](#recently-deleted) for 30 days.
+- Right-click a song, or click the *⋯* at its end, to add it to the service, edit it or delete it.
+  The *⋯* shows on the row under the pointer and on the selected one, in every list whose rows
+  have a menu. *Undo* brings a deleted song back, and so does [Recently deleted](#recently-deleted) for 30 days.
 - *Theme for all … listed songs* in the same menu gives every song in the list one theme, or the
   default one. Search or click a tag first to pick which songs. A theme chosen for a song in a
   service stays.
@@ -400,7 +401,7 @@ closes it.
 #### Reorder, edit and remove
 
 - Drag items to reorder them, or use the arrows under the list (⌥↑/⌥↓).
-- The right-click menu also has Move to top/bottom, Load, Edit and Remove.
+- The right-click menu (or *⋯*) also has Move to top/bottom, Load, Edit and Remove.
 - The pencil edits a song, custom slide or countdown.
 - × (or Backspace) takes the item out of the service. *Undo* is in the notice.
 
@@ -1156,6 +1157,7 @@ usage* saves a CSV file for your CCLI report:
 | ⌘⇧C | captions of the sermon on the output, on or off |
 | ⌘F | jump to the tab's search box; on the Service and Listen tabs, open the ⌘K search |
 | ⌘1 ⌘2 ⌘3 | Songs, Bible, Service |
+| ⇧F10 | the selected row's menu, as a right click opens it |
 | ⌘N / ⌘S | new song / save the song |
 | ⌘, | Settings; ⌘W closes it |
 | ⌘/ | keyboard shortcuts |

@@ -681,7 +681,8 @@ impl Operator {
         let is_open = self.chapter.as_ref().is_some_and(|c| {
             (c.reference.book, c.reference.chapter, c.reference.verse_start) == (v.book, v.chapter, Some(v.verse))
         });
-        let row = super::songs::list_row(v_flex().id(("hit", ix)), is_open, cx)
+        let (key, menu) = (("hit", ix as u64), add_menu(cx.entity().downgrade(), v.book, v.chapter, Some(v.verse)));
+        let row = super::songs::list_row(v_flex().id(key), is_open, cx)
             .role(Role::Button)
             .aria_label(reference.clone())
             .aria_selected(is_open)
@@ -692,8 +693,9 @@ impl Operator {
                     .child(reference),
             )
             .child(div().text_xs().text_color(theme.muted_foreground).line_clamp(2).text_ellipsis().child(v.text.clone()))
-            .on_click(cx.listener(move |this, _, window, cx| this.open_verse(&verse, window, cx)))
-            .context_menu(add_menu(cx.entity().downgrade(), v.book, v.chapter, Some(v.verse)));
+            .on_click(cx.listener(move |this, _, window, cx| this.open_verse(&verse, window, cx)));
+        // Beside the reference, so the verse wraps as without it.
+        let row = self.with_menu(row, key, is_open, Styled::top_0p5, menu, cx);
         // A list row is laid out on its own: as wide as the list, the column's gap as its padding.
         div().w_full().pt_1().child(row).into_any_element()
     }
@@ -705,7 +707,7 @@ fn add_menu(
     book: u32,
     chapter: u32,
     verse: Option<u32>,
-) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + Clone + 'static {
     move |menu, _, _| {
         let entity = entity.clone();
         menu.item(PopupMenuItem::new(t!("Add to service")).on_click(move |_, window, cx| {

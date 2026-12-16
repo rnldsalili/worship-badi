@@ -14,6 +14,7 @@ mod practice;
 mod print;
 mod readiness;
 mod remote;
+mod row_menu;
 mod scripture;
 mod service;
 mod shortcuts;
@@ -286,6 +287,8 @@ pub struct Operator {
     listener: listener::Listener,
     /// The Media tab's files, the loaded media item's slides, background audio and slide show.
     bin: media::Bin,
+    /// Which library row shows "⋯".
+    row_menu: row_menu::RowMenu,
     /// Width of the toolbar's timer readout with its words, measured as drawn; the toolbar's budget.
     timers_width: Rc<Cell<f32>>,
     /// The library and centre panes' sizes, which the centre header reads to fit its buttons.
@@ -482,6 +485,7 @@ impl Operator {
             message_hide: None,
             listener: Default::default(),
             bin: media::Bin::new(window, cx),
+            row_menu: row_menu::RowMenu::new(cx),
             timers_width: Rc::default(),
             pane_sizes: cx.new(|_| ResizableState::default()),
             panes,
@@ -1147,6 +1151,7 @@ impl Operator {
     /// leave the keys to the slides.
     fn set_tab(&mut self, tab: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.tab = tab;
+        self.row_menu.leave();
         match tab {
             0 => focus_search(&self.song_search, window, cx),
             1 => focus_search(&self.reference, window, cx),
@@ -1947,6 +1952,7 @@ impl Render for Operator {
                 tab => this.set_tab(tab, window, cx),
             }))
             .on_key_down(cx.listener(Self::on_key))
+            .on_action(cx.listener(Self::open_row_menu))
             .on_action(cx.listener(|this, _: &palette::TogglePalette, window, cx| this.toggle_palette(window, cx)))
             .on_action(cx.listener(|this, _: &print::Print, window, cx| this.open_print(window, cx)))
             .on_action(cx.listener(|this, _: &shortcuts::ShowShortcuts, window, cx| this.show_shortcuts(window, cx)))

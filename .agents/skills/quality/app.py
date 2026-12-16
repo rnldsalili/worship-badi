@@ -2108,6 +2108,21 @@ def s_long_list(t: Run) -> None:
     t.do('song/Doxology', 'song/Long Song', 'last', 'key/left', 'key/f19', live_ix=38, live_row_shown=True)
 
 
+def s_row_menu(t: Run) -> None:
+    """A library row's "⋯" opens the row's menu without loading the row, and Shift+F10 opens the selected row's; the
+    keys are the slides' again after it."""
+    t.start('songs,service')
+    t.do('action/operator::ShowSongs', songs=4, item_title='')
+    # "⋯" of the second song, there once the pointer is on its row.
+    t.do('click/left/278/163', item_title='', service_items=4)
+    t.do('key/down', 'key/enter', item_title='', service_items=5)
+    t.do('click/left/100/131', item_title='Amazing Grace')
+    t.do('key/shift-f10', 'key/down', 'key/enter', service_items=6, live_ix=None)
+    t.do('key/right', live_ix=0)
+    # The item added last is selected; its menu's last row takes it out.
+    t.do('key/secondary-3', 'key/shift-f10', 'key/up', 'key/enter', service_items=5, live_ix=0)
+
+
 def s_service_edit_stays(t: Run) -> None:
     """A service edit keeps the list where it is when the edited row is in view (docs/agents/ui.md): moving an
     item down must not scroll its row to the top."""
