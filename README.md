@@ -82,9 +82,7 @@ library, media, backups or logs in `%LOCALAPPDATA%\worship-badi`.
 
 ### Linux
 
-No release has Linux packages yet (0.1.2 has none). Until one does,
-[build it from source](#run-from-source). There will be two kinds, for 64-bit PCs (x86_64) and ARM
-computers (arm64):
+There are two kinds of package, each for 64-bit PCs (x86_64) and ARM computers (arm64):
 
 - **Debian 12, Ubuntu 22.04, Linux Mint 21, LMDE 6 or later:** open
   `Worship-Badi-<version>-amd64.deb` (or `-arm64.deb`) with your software installer, or run
@@ -759,8 +757,8 @@ on stage. It uses the phone's web browser; there is nothing to install.
 3. Without the code, open the address shown with `/remote` after it (for example
    `192.168.1.20/remote`) and type the six-digit PIN from *Settings → Remote*.
 
-- **Live** shows what is on screen and what comes next, with *Black*, *Clear*, *Logo* and
-  *Clear all*. Tap a slide to show it. The big *Next* and *Previous* at the bottom work from every
+- **Live** shows what is on screen and what comes next, with *Black*, *Clear* and
+  *Logo*. Tap a slide to show it. The big *Next* and *Previous* at the bottom work from every
   tab.
 - **Service** lists the service. Tap an item to load it (nothing shows until *Next*). *Change
   order* gives arrows to move items and × to remove one; *Undo* brings it back. The computer shows
@@ -780,9 +778,7 @@ on stage. It uses the phone's web browser; there is nothing to install.
 - **Tools** has the sermon and service timers (*Start*, *Pause*, and a small *Reset* under the
   time); they are the same timers as the computer's *Stage* menu, so the stage display follows.
   *Message to the stage* sends a short note only the band and preacher see: type it and tap
-  *Send*, or tap a ready-made one such as *Wrap up*; *Clear* takes it down. *Message to the
-  audience* lists the messages saved on the computer (⌘J): tap one to show it, fill in the blank
-  first if it has one (a child's number), and *Hide message* takes it down. *On the screen* turns
+  *Send*, or tap a ready-made one such as *Wrap up*; *Clear* takes it down. *On the screen* turns
   the overlay and, on a Mac, captions on and off. *Themes* picks which theme the loaded service
   item uses (a song item, custom slide or countdown, only in this service), and the theme for
   songs and for Bible passages.
