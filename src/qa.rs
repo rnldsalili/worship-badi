@@ -33,6 +33,7 @@
 //! | `delete_song/<title>` | A song row's *Delete…* for the listed song of exactly that title: opens the question, which `key/enter` answers |
 //! | `restore_song/<title>` | *Restore* in Settings → Library → Recently deleted, or *Undo* on a deletion's notice, for the song of that title deleted last |
 //! | `song_themes/<theme>` | A song row's *Theme for all … listed songs* with the theme of that name (nothing after the `/`: the default song theme): opens the question, which `key/enter` answers |
+//! | `usage/<from>/<to>/<all or services>/<absolute path>` | *Export…* in the song usage report's dialog, with these days (yyyy-mm-dd) and *Only days with a service dated that day* off or on, saved to that file: `usage/2026-01-01/2026-12-31/all//home/me/usage.csv` |
 //! | `check_service` | *Check service…* in the services menu: the state's `check` says what it found |
 //! | `auto_backup` | The check the app otherwise makes after 10 s and then hourly: an automatic backup if one is due, then the notice about the folder if it is time for it. Bad when the library names a backup folder. The settings `last_backup` and `backup_offer` say what it did |
 //!
@@ -90,6 +91,7 @@
 //! | `renders` | Experimental: times each view rendered since launch, by name: `operator` (the window's root), its panes `toolbar`, `library`, `center` and `preview`, `stage` (the stage display), and `remote_feed` (the local-network feed's refresh, run or not) |
 //! | `key_operator_ms`, `key_render_ms`, `key_present_ms` | Experimental: from the latest line taken from `commands.txt` (a `key/right` stands in for a key press) to, in turn: the end of the operator window's draw (from its root's render, when it drew before the output); the first output view render after it; and the app's first turn after that output frame, which presented it. Null until each happens |
 use crate::command_url::{UrlCommand, parse_command_url};
+use crate::db::UsageSpan;
 use crate::operator::Operator;
 use gpui_kit::*;
 use std::io::{BufRead as _, Seek as _};
@@ -245,6 +247,7 @@ enum Command {
     DeleteSong(String),
     RestoreSong(String),
     SongThemes(String),
+    Usage(UsageSpan, PathBuf),
     CheckService,
     AutoBackup,
 }
@@ -253,18 +256,29 @@ enum Command {
 /// parser, so no link can spell them.
 fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
     let (name, arg) = line.split_once('/').unwrap_or((line, ""));
+    let absolute = |arg: &str| Some(PathBuf::from(arg.trim())).filter(|path| path.is_absolute());
     let given = |arg: &str| (!arg.is_empty()).then(|| arg.to_string());
     Some(match name.to_ascii_lowercase().as_str() {
         "quit" if line.trim().eq_ignore_ascii_case("quit") => Command::Quit,
         "auto_backup" if line.trim().eq_ignore_ascii_case("auto_backup") => Command::AutoBackup,
         "check_service" if line.trim().eq_ignore_ascii_case("check_service") => Command::CheckService,
+        "usage" => {
+            let mut parts = arg.trim().splitn(4, '/');
+            let (from, to) = (given(parts.next()?)?, given(parts.next()?)?);
+            let service_days = match parts.next()? {
+                "all" => false,
+                "services" => true,
+                _ => return None,
+            };
+            Command::Usage(UsageSpan { from, to, service_days }, absolute(parts.next()?)?)
+        }
         "key" => Command::Keys(
             given(arg.trim())?.split_whitespace().map(|key| Keystroke::parse_with_os(key, os).ok()).collect::<Option<_>>()?,
         ),
         // As written, spaces included.
         "type" => Command::Keys(given(arg)?.chars().map(typed).collect()),
         "action" => Command::Action(given(arg.trim())?),
-        "import" => Command::Import(Some(PathBuf::from(arg.trim())).filter(|path| path.is_absolute())?),
+        "import" => Command::Import(absolute(arg)?),
         "window" => Command::Window(match arg.trim().to_ascii_lowercase().as_str() {
             "operator" => Target::Operator,
             "settings" => Target::Settings,
@@ -348,6 +362,9 @@ impl Channel {
             Command::SongThemes(name) => {
                 cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_song_themes(&name, window, cx)))
             }
+            Command::Usage(span, path) => cx.update(|cx| {
+                self.window.update(cx, |_, window, cx| crate::settings::export_song_usage(Some(span), path, window, cx)).is_ok()
+            }),
             Command::CheckService => cx.update(|cx| self.operate(cx, |operator, window, cx| operator.check_service(window, cx))),
             Command::RestoreSong(title) => cx.update(|cx| {
                 let deleted = cx.global::<crate::library::Library>().db.deleted_songs().unwrap_or_default();
@@ -620,6 +637,7 @@ mod tests {
     use super::{Command, MAX_GAPS, Press, Probe, Reader, State, Target, typed};
     use std::time::{Duration, Instant};
     use crate::command_url::{UrlCommand, parse_command_url};
+    use crate::db::UsageSpan;
     use gpui_kit::{Keystroke, OperatingSystem};
     use std::io::Write as _;
 
@@ -699,8 +717,11 @@ mod tests {
         assert_eq!(parse("restore_song/Amazing Grace"), Some(Command::RestoreSong("Amazing Grace".into())));
         assert_eq!(parse("auto_backup"), Some(Command::AutoBackup));
         assert_eq!(parse("check_service"), Some(Command::CheckService));
+        let path = std::env::temp_dir().join("Song usage.csv");
+        let span = UsageSpan { from: "2026-01-01".into(), to: "2026-12-31".into(), service_days: true };
+        assert_eq!(parse(&format!("usage/2026-01-01/2026-12-31/services/{}", path.display())), Some(Command::Usage(span, path)));
         let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1"];
-        let bad = bad.into_iter().chain(["quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001", "delete_song/", "restore_song/ "]);
+        let bad = bad.into_iter().chain(["quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001", "delete_song/", "restore_song/ ", "usage/2026-01-01/2026-12-31/all/usage.csv", "usage/2026-01-01/all"]);
         for bad in bad {
             assert_eq!(parse(bad), None, "{bad}");
         }

@@ -9,7 +9,7 @@ Lyrics → slides, chords, the song editor and search, the copyright footer, and
 | Parsing, arrangement, line splitting, section kinds | [song.rs](../../src/song.rs) |
 | Chord tokens, segments, stripping, transposition (pure) | [chords.rs](../../src/chords.rs) |
 | Library panel, editor, footer, slide items | [operator/songs.rs](../../src/operator/songs.rs) |
-| Storage, search, tags, usage | `Song`, `search_songs`, `search_song_heads`, `song_tags`, `last_shown`, `save_song`, `record_song_use`, `song_usage_csv` in [db.rs](../../src/db.rs) |
+| Storage, search, tags, usage | `Song`, `search_songs`, `search_song_heads`, `song_tags`, `last_shown`, `save_song`, `record_song_use`, `song_usage_report`, `song_usage_csv` in [db.rs](../../src/db.rs) |
 | Section jump keys | `Operator::on_key`, `find_section` in [operator/mod.rs](../../src/operator/mod.rs) |
 | Named arrangements: storage, editor picker | `Song.arrangements`, `named_arrangement`, `save_song` in [db.rs](../../src/db.rs); `render_order_picker` in [operator/arrangements.rs](../../src/operator/arrangements.rs) |
 
@@ -83,7 +83,8 @@ Lyrics → slides, chords, the song editor and search, the copyright footer, and
 - `show()` notes a use only when the song is saved (`id != 0`) **and** an output window is open: only what reaches the screen counts.
 - After the slide, never before it (`note_song_use`): a song already noted today (`ShownToday`, cleared when the local day changes) costs nothing; a new one is written 100 ms later by `record_song_uses`, which also runs at quit, so a use just before quitting still counts. A failed write is logged and forgotten (`ShownToday::record`), so the song's next slide that day tries again.
 - One row per song per local day (`INSERT OR IGNORE`), so two services on one day count once. This is a marked `shortcut:` in `record_song_use`.
-- Settings → Library → Song usage → *Export…* writes `song_usage_csv` (RFC 4180 quoting, CRLF) for the CCLI report.
+- Settings → Library → Song usage → *Export…* opens a dialog ([settings/usage.rs](../../src/settings/usage.rs)): from and to (this year at first) and *Only days with a service dated that day*, which takes out rehearsals in past data too and says how many days it leaves out. *Export…* writes `song_usage_report`, one row per song (its words as at the last use, the number of days, first and last day); *Every use…* writes `song_usage_csv`. Both RFC 4180 quoting, CRLF, English headings.
+- **A song in the report is its `song_id` and its title** (case ignored): up to 0.1.2 a new song could take a deleted one's id, so one id may hold two songs.
 
 ## Tests
 

@@ -1030,8 +1030,14 @@ files. *Turn off* stops it. See [Inbox](#inbox).
 ### Song usage
 
 Each song shown on the output is noted once per day. *Export…* under *Settings → Library → Song
-usage* saves the list as a CSV file (date, title, author, CCLI song number, copyright) for your
-CCLI report.
+usage* saves a CSV file for your CCLI report:
+
+- Pick the days, from and to. It starts with this year; *Last year* is one click.
+- *Export…* saves one row per song: title, author, CCLI song number, copyright, the number of days
+  it was shown, and the first and last of them.
+- *Only days with a service dated that day* leaves out rehearsals. Date your services for it
+  (*Set date…*). The dialog says how many days it leaves out.
+- *Every use…* saves every song and day on record.
 
 ## Keys
 

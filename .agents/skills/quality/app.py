@@ -1263,6 +1263,32 @@ def s_song_use(t: Run) -> None:
     t.check(uses() == ['Amazing Grace', 'Doxology'], f'song_usage: {uses()}')
 
 
+def s_usage_report(t: Run) -> None:
+    """The song usage report: a song shown on an output is in it once with its days; with the filter, only the days
+    a service is dated."""
+    app = t.start('window,songs')
+    today, year = time.strftime('%Y-%m-%d'), time.strftime('%Y')
+
+    def report(days: str) -> list[str]:
+        path = app.dir / f'{days}.csv'
+        path.unlink(missing_ok=True)
+        t.do(f'usage/{year}-01-01/{year}-12-31/{days}/{path}')
+        t.eventually(lambda: path.is_file() and path.read_text(encoding='utf-8').endswith('\n'), f'no {path.name}')
+        return path.read_text(encoding='utf-8').splitlines()[1:]
+
+    t.do('output', wait={'outputs_open': 1})
+    t.do('song/Amazing Grace', 'next', 'next', live_ix=1)
+    t.eventually(lambda: query(app.library, 'SELECT COUNT(*) FROM song_usage') == 1, 'the use was not recorded')
+    row = f'Amazing Grace,,,,1,{today},{today}'
+    t.check(report('all') == [row], f'the report holds {report("all")}')
+    t.check(report('services') == [], f'with no service that day it holds {report("services")}')
+    db = sqlite3.connect(app.library, timeout=5)
+    with db:
+        db.execute("INSERT INTO services (name, date) VALUES ('Sunday', ?)", (today,))
+    db.close()
+    t.check(report('services') == [row], f'with a service that day it holds {report("services")}')
+
+
 def s_bible_passage(t: Run) -> None:
     """A reference loads its chapter cued at the verse; live, the caption is the reference and translation."""
     t.start('bible')
@@ -2292,7 +2318,7 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_look_themes, s_look_lines, s_small_text, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_check_service, s_deleted_song, s_song_themes, s_media_image,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_usage_report, s_bible_passage, s_look_themes, s_look_lines, s_small_text, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_check_service, s_deleted_song, s_song_themes, s_media_image,
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_find_focus, s_search_boxes, s_clicker, s_draft_kept, s_quit_asks, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,

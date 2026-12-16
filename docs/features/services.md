@@ -121,4 +121,4 @@ Two separate states (`service_sel`, `service_resume` in [operator/mod.rs](../../
 
 ## Tests
 
-`db.rs` tests cover service CRUD, every item kind, start times, planned lengths, song items' choices, duplicating, reordering, unknown items, notes, headers and dates; `operator/service.rs` its pure helpers (clock, stepping, numbering, removal and Undo, names, dates, planned starts, pace, labels); `operator/readiness.rs` the problem finder and the room's lines (e2e: `check_service`); `operator/arrangements.rs` the choice lists; `output.rs` countdown ticks not fading. Untested: drawing, menus, dialogs, drag and drop, the editor, pace in the app.
+`db.rs` tests cover service CRUD, every item kind, start times, planned lengths, song items' choices, duplicating, reordering, unknown items, notes, headers and dates; `operator/service.rs` its pure helpers (clock, stepping, numbering, Undo, names, dates, planned starts, pace, labels); `operator/readiness.rs` the problem finder and the room's lines (e2e: `check_service`); `operator/arrangements.rs` the choice lists; `output.rs` countdown ticks not fading. Untested: drawing, menus, dialogs, dragging, the editor, pace.

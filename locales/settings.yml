@@ -203,6 +203,70 @@ _version: 2
   ko: "곡 사용 기록을 내보냈습니다"
   id: "Penggunaan lagu diekspor"
 
+"Every use…":
+  en: "Every use…"
+  fil: "Bawat paggamit…"
+  es: "Cada uso…"
+  pt-BR: "Cada uso…"
+  ko: "모든 사용 내역…"
+  id: "Setiap penggunaan…"
+
+"This year":
+  en: "This year"
+  fil: "Ngayong taon"
+  es: "Este año"
+  pt-BR: "Este ano"
+  ko: "올해"
+  id: "Tahun ini"
+
+"Last year":
+  en: "Last year"
+  fil: "Nakaraang taon"
+  es: "El año pasado"
+  pt-BR: "Ano passado"
+  ko: "작년"
+  id: "Tahun lalu"
+
+"From and to":
+  en: "From and to"
+  fil: "Mula at hanggang"
+  es: "Desde y hasta"
+  pt-BR: "De e até"
+  ko: "시작일과 종료일"
+  id: "Dari dan sampai"
+
+"One row per song, with the number of days it was shown. \"Every use…\" saves one row per song and day instead.":
+  en: "One row per song, with the number of days it was shown. \"Every use…\" saves one row per song and day instead."
+  fil: "Isang hilera bawat kanta, kasama ang bilang ng araw na ipinakita ito. Ang \"Bawat paggamit…\" ay nagse-save ng isang hilera bawat kanta at araw."
+  es: "Una fila por canción, con el número de días en que se mostró. \"Cada uso…\" guarda en cambio una fila por canción y día."
+  pt-BR: "Uma linha por música, com o número de dias em que ela foi exibida. \"Cada uso…\" salva uma linha por música e dia."
+  ko: "곡마다 한 줄씩, 표시된 날 수와 함께 저장합니다. \"모든 사용 내역…\"은 곡과 날짜마다 한 줄씩 저장합니다."
+  id: "Satu baris per lagu, dengan jumlah hari lagu itu ditampilkan. \"Setiap penggunaan…\" menyimpan satu baris per lagu dan hari."
+
+"Only days with a service dated that day":
+  en: "Only days with a service dated that day"
+  fil: "Mga araw lang na may serbisyong nakapetsa sa araw na iyon"
+  es: "Solo los días con un culto fechado ese día"
+  pt-BR: "Só os dias com um culto datado desse dia"
+  ko: "그 날짜의 예배가 있는 날만"
+  id: "Hanya hari yang memiliki ibadah bertanggal hari itu"
+
+"Days in the report: %{days}":
+  en: "Days in the report: %{days}"
+  fil: "Mga araw sa ulat: %{days}"
+  es: "Días en el informe: %{days}"
+  pt-BR: "Dias no relatório: %{days}"
+  ko: "보고서에 포함된 날: %{days}"
+  id: "Hari dalam laporan: %{days}"
+
+"Days in the report: %{days}. Left out, with no service that day: %{out}":
+  en: "Days in the report: %{days}. Left out, with no service that day: %{out}"
+  fil: "Mga araw sa ulat: %{days}. Hindi isinama, walang serbisyo sa araw na iyon: %{out}"
+  es: "Días en el informe: %{days}. Excluidos, sin culto ese día: %{out}"
+  pt-BR: "Dias no relatório: %{days}. Excluídos, sem culto nesse dia: %{out}"
+  ko: "보고서에 포함된 날: %{days}. 그날 예배가 없어 제외된 날: %{out}"
+  id: "Hari dalam laporan: %{days}. Tidak disertakan, tanpa ibadah hari itu: %{out}"
+
 "Lines":
   en: "Lines"
   fil: "Mga linya"
