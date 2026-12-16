@@ -1398,9 +1398,12 @@ impl Operator {
             empty_state(IconName::Presentation, t!("Nothing loaded"), t!("To put something on the screen:"), cx)
                 .flex_1()
                 .justify_center()
-                .child(v_flex().gap_1().text_sm().text_left().text_color(muted).children(steps.enumerate().map(|(ix, step)| {
-                    h_flex().items_start().gap_2().child(format!("{}.", ix + 1)).child(div().flex_1().min_w_0().child(step))
-                })))
+                .child(v_flex().w_full().max_w(px(340.)).gap_1().text_sm().text_left().text_color(muted).children(
+                    steps.enumerate().map(|(ix, step)| {
+                        let number = div().flex_none().w_4().child(format!("{}.", ix + 1));
+                        h_flex().items_start().gap_1().child(number).child(div().flex_1().min_w_0().child(step))
+                    }),
+                ))
                 .into_any_element()
         } else if self.thumbnails {
             self.render_grid(cx)
