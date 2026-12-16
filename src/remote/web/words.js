@@ -177,6 +177,8 @@
 
     var on = connection === 'off' ? null : words;
     var up = !!on && on.state === 'words';
+    // A countdown's every second is not read out.
+    $('box').setAttribute('aria-live', up && on.count !== null ? 'off' : 'polite');
     if (up && fillLines()) $('page').scrollTop = 0;
     show($('lines'), up);
     setText($('caption'), up ? on.caption : '');

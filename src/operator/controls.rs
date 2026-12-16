@@ -309,11 +309,10 @@ impl Operator {
     }
 
     /// The LIVE preview's tag for the logo or the test pattern.
-    pub(super) fn override_tag(&self, cx: &App) -> Option<Div> {
-        let (bg, fg) = (cx.theme().info, cx.theme().info_foreground);
+    pub(super) fn override_text(&self) -> Option<Cow<'static, str>> {
         match self.over {
-            Some(Override::Logo(_)) => Some(tag(t!("LOGO · L to leave"), bg, fg)),
-            Some(Override::TestPattern) => Some(tag(t!("TEST PATTERN · Esc to leave"), bg, fg)),
+            Some(Override::Logo(_)) => Some(t!("LOGO · L to leave")),
+            Some(Override::TestPattern) => Some(t!("TEST PATTERN · Esc to leave")),
             _ => None,
         }
     }

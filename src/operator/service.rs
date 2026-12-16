@@ -3,12 +3,11 @@ use super::*;
 use crate::db::ServiceItem;
 use gpui_kit::component::Disableable;
 use gpui_kit::component::button::ButtonVariant;
-use gpui_kit::component::input::{InputEvent, NumberInput, Textarea, TextareaState};
+use gpui_kit::component::input::{InputEvent, NumberInput, Position, Textarea, TextareaState};
 use gpui_kit::component::time_field::{HourCycle, TimeField, TimeFieldState};
 use gpui_kit::component::calendar::{Calendar, CalendarEvent, CalendarState, Date};
 use crate::platform::{self, DateStyle};
 use std::borrow::Cow;
-use gpui_kit::component::menu::ContextMenuExt;
 use gpui_kit::component::tooltip::Tooltip;
 use std::cell::Cell;
 use std::cmp::Ordering;
@@ -58,8 +57,8 @@ impl Render for DraggedItem {
 /// What every row of the service list reads, worked out once per draw (`render_service_row`).
 pub(super) struct ServiceRows {
     selected: Option<usize>,
-    /// Whether what `live_item` showed is still on an output.
-    on_air: bool,
+    /// What `live_item`'s row says: LIVE while what it showed is on an output.
+    live: Option<Tally>,
     up_next: Option<usize>,
     resume: Option<usize>,
     numbers: Vec<Option<usize>>,
@@ -776,7 +775,17 @@ impl Operator {
         // An action keeps a notification up until closed; this one goes like the others.
         window.push_notification(note.autohide(true), cx);
         cx.notify();
+        self.undos.push(undo.clone());
         undo
+    }
+
+    /// ⌘Z: the Undo of the last removal or replacement nobody has undone yet, on the computer or on a phone.
+    pub(super) fn put_back_last(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        while let Some(undo) = self.undos.pop() {
+            if self.undo_removal(&undo, window, cx) {
+                return;
+            }
+        }
     }
 
     /// Puts back what a removal or a replacement took out, once: false when its Undo was pressed already.
@@ -827,6 +836,10 @@ impl Operator {
         }
         self.service_sel = Some(id);
         self.service_reveal = Some(at);
+        // The row is not there to see.
+        if self.tab != 2 {
+            window.push_notification(Notification::success(t!("Put back in \"%{name}\"", name = name)), cx);
+        }
     }
 
     /// Loads service item `ix` into the slide pane with its first slide cued, selects it and
@@ -1121,7 +1134,25 @@ impl Operator {
             None => self.custom.clone().filter(|_| self.loaded_item == Some(id)),
         };
         if let Some(item) = item {
-            self.edit_item(id, item, window, cx);
+            self.edit_item(id, item, None, window, cx);
+        }
+    }
+
+    /// Whether *Edit this slide* has anything to open: a song, or a custom slide that is (still) an item.
+    pub(super) fn slides_editable(&self) -> bool {
+        self.song.is_some()
+            || matches!(self.custom, Some(Item::Custom { .. })) && self.loaded_item.is_some_and(|id| self.of_service(id))
+    }
+
+    /// *Edit this slide*: the loaded item's editor with the cursor where slide `ix` starts.
+    pub(super) fn edit_slide(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(slide) = self.slides.get(ix).filter(|_| self.slides_editable()) else { return };
+        if let Some(song) = self.song.clone() {
+            let slide = crate::song::Slide { label: slide.label.to_string(), text: slide.text.to_string(), chords: String::new() };
+            let line = crate::song::line_of(&song.lyrics, &slide);
+            self.edit_song_at(song, line, window, cx);
+        } else if let (Some(id), Some(item @ Item::Custom { text, .. })) = (self.loaded_item, &self.custom) {
+            self.edit_item(id, item.clone(), Some(custom_line(text, ix)), window, cx);
         }
     }
 
@@ -1140,8 +1171,8 @@ impl Operator {
         }
     }
 
-    /// Opens the editor on `item`, service item `id` (0 = a new item).
-    pub(super) fn edit_item(&mut self, id: i64, item: Item, window: &mut Window, cx: &mut Context<Self>) {
+    /// Opens the editor on `item`, service item `id` (0 = a new item), on line `line` of its text if one is given.
+    pub(super) fn edit_item(&mut self, id: i64, item: Item, line: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         self.unless_unsaved(window, cx, move |this, window, cx| {
             let (title, text, minutes, until, theme_id, title_hint) = match &item {
                 Item::Custom { title, text, theme_id, .. } => {
@@ -1204,7 +1235,10 @@ impl Operator {
             // A time field has no cursor to blink.
             cx.observe(&editor.time, |this, _, cx| this.redraw([Some(&this.panes.center)], cx)).detach();
             let field = if editor.song.is_some() { &editor.note } else { &editor.title };
-            field.update(cx, |s, cx| s.focus(window, cx));
+            match line {
+                Some(line) => editor.text.update(cx, |s, cx| s.set_cursor_position(Position::new(line as u32, 0), window, cx)),
+                None => field.update(cx, |s, cx| s.focus(window, cx)),
+            }
             this.editor = None;
             this.item_editor = Some(editor);
             cx.notify();
@@ -1390,7 +1424,7 @@ impl Operator {
                 let item = |menu: PopupMenu, label: &'static str, item: Item| {
                     let entity = entity.clone();
                     menu.item(PopupMenuItem::new(t!(label)).on_click(move |_, window, cx| {
-                        _ = entity.update(cx, |this, cx| this.edit_item(0, item.clone(), window, cx));
+                        _ = entity.update(cx, |this, cx| this.edit_item(0, item.clone(), None, window, cx));
                     }))
                 };
                 let custom = Item::Custom { title: String::new(), text: String::new(), theme_id: None, advance: None };
@@ -1457,7 +1491,7 @@ impl Operator {
         let pace = self.service_pace();
         let shared = ServiceRows {
             selected,
-            on_air: on_air(self.output_open(cx), self.live.read(cx)),
+            live: self.live_item_tally(cx),
             // What `]` loads, marked while the loaded item isn't the resume point (e.g. a song loaded
             // from Songs), so the operator sees where the service goes on.
             up_next: self.item_at(1).filter(|_| self.loaded_item.is_none_or(|id| Some(id) != self.service_resume)),
@@ -1576,6 +1610,15 @@ impl Operator {
             )
     }
 
+    /// What the row of `live_item` says while an output is open: LIVE, or CLEARED while Esc would bring its words back.
+    pub(super) fn live_item_tally(&self, cx: &mut App) -> Option<Tally> {
+        let open = self.output_open(cx);
+        match on_air(open, self.live.read(cx)) {
+            true => Some(Tally::Live),
+            false => (open && self.cleared).then_some(Tally::Cleared),
+        }
+    }
+
     /// Row `ix` of the service list.
     fn render_service_row(&mut self, ix: usize, shared: &ServiceRows, cx: &mut Context<Self>) -> AnyElement {
         let Some(e) = self.service.get(ix) else { return div().into_any_element() };
@@ -1584,14 +1627,19 @@ impl Operator {
         let header = !e.item.is_presentable();
         let unknown = matches!(e.item, Item::Unknown(_));
         let is_sel = Some(ix) == shared.selected;
-        let is_live = Some(id) == self.live_item && shared.on_air;
+        let tally = shared.live.filter(|_| Some(id) == self.live_item);
         let is_loaded = Some(id) == self.loaded_item;
         let is_next = Some(ix) == shared.up_next;
-        // Done: before the resume point. What is on screen stays bright.
-        let done = shared.resume.is_some_and(|r| ix < r) && !is_live;
+        // Done: before the resume point. What is on screen, or comes back with Esc, stays bright.
+        let done = shared.resume.is_some_and(|r| ix < r) && tally.is_none();
         // Spoken as a list, so each part is a whole phrase of its own.
-        let states =
-            [(is_live, tk!("live")), (is_loaded, tk!("loaded")), (is_next, tk!("up next")), (done, tk!("done"))];
+        let states = [
+            (tally == Some(Tally::Live), tk!("live")),
+            (tally == Some(Tally::Cleared), tk!("cleared")),
+            (is_loaded, tk!("loaded")),
+            (is_next, tk!("up next")),
+            (done, tk!("done")),
+        ];
         let mut label = match shared.numbers[ix] {
             Some(n) => {
                 let place = t!("%{n} of %{count}", n = n, count = shared.count).into_owned();
@@ -1706,7 +1754,9 @@ impl Operator {
                 })
             }
         };
-        let row = super::songs::list_row(h_flex().id(("service-item", id as u64)), is_sel, cx)
+        let key = ("service-item", id as u64);
+        let dots = self.has_dots(key, is_sel);
+        let row = super::songs::list_row(h_flex().id(key), is_sel, cx)
             .role(Role::ListItem)
             .aria_position_in_set(ix + 1)
             .aria_size_of_set(rows)
@@ -1718,7 +1768,7 @@ impl Operator {
             // A header is a divider: its title over a rule, without number or tags, with
             // more room above than below so the rows under it read as its group.
             .when(header, |d| {
-                d.pb_0p5().child(
+                d.pb_0p5().when(dots, |d| d.pr(row_menu::ROOM + px(8.))).child(
                     h_flex()
                         .flex_1()
                         .min_w_0()
@@ -1768,8 +1818,8 @@ impl Operator {
                                     .child(cut_off(e.label.clone(), cut.clone())),
                             )
                             .children(note)
-                            .map(|d| match (is_live, is_loaded, is_next) {
-                                (true, ..) => d.child(tag(t!("LIVE"), rgb(LIVE_RED).into(), white()).flex_none()),
+                            .map(|d| match (tally, is_loaded, is_next) {
+                                (Some(tally), ..) => d.child(tally.tag(cx).flex_none()),
                                 (_, true, _) => {
                                     d.child(tag(t!("LOADED"), theme.primary, theme.primary_foreground).flex_none())
                                 }
@@ -1783,6 +1833,7 @@ impl Operator {
                         h_flex()
                             .gap_1()
                             .min_w_0()
+                            .when(dots, |d| d.pr(row_menu::ROOM))
                             .children(arrangements::song_item_badges(e, &shared.themes, cx))
                             .child(
                                 div()
@@ -1834,8 +1885,8 @@ impl Operator {
             })
             .on_drop(cx.listener(move |this, drag: &DraggedItem, window, cx| {
                 this.move_item_to(drag.id, ix, window, cx)
-            }))
-            .context_menu(menu);
+            }));
+        let row = self.with_menu(row, key, is_sel, if header { Styled::bottom_0 } else { Styled::bottom_0p5 }, menu, cx);
         // A list row is laid out on its own: as wide as the list. A header has more room above than below.
         div().w_full().when(header && ix > 0, |d| d.pt_3()).child(row).into_any_element()
     }
@@ -2329,6 +2380,12 @@ pub(super) fn custom_slides(text: &str) -> Vec<String> {
     if slides.is_empty() { vec![String::new()] } else { slides }
 }
 
+/// The line of `text` where slide `ix` of `custom_slides` starts.
+fn custom_line(text: &str, ix: usize) -> usize {
+    let blank: Vec<bool> = text.lines().map(|l| l.trim().is_empty()).collect();
+    (0..blank.len()).filter(|&l| !blank[l] && (l == 0 || blank[l - 1])).nth(ix).unwrap_or(0)
+}
+
 /// When `item`, a countdown, reaches 0:00 if it starts now: after its minutes, or at its time of
 /// day (0:00 at once if that has passed today; it never rolls over to tomorrow).
 pub(super) fn ends_at(item: &Item) -> Option<Instant> {
@@ -2505,7 +2562,7 @@ fn clock_text(left: Duration) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Entry, Item, added_message, pace, pace_label, planned_lengths, planned_starts, timing_label, clock_text, copy_name, custom_slides, iso_date, iso_days, item_numbers, left_until, next_date,
+        Entry, Item, added_message, pace, pace_label, planned_lengths, planned_starts, timing_label, clock_text, copy_name, custom_line, custom_slides, iso_date, iso_days, item_numbers, left_until, next_date,
         order_services, parse_minutes, reinsert, resume_after_removal, step_index, unique_name, upcoming_instead,
     };
     use std::time::Duration;
@@ -2737,6 +2794,9 @@ mod tests {
         let slides = custom_slides("Welcome!\nGlad you're here\n\n  \nNotices  \n\n");
         assert_eq!(slides, ["Welcome!\nGlad you're here", "Notices"]);
         // Brackets are text, not song sections.
+        // Where each starts, for *Edit this slide*.
+        let line = |ix| custom_line("\nWelcome!\nGlad you're here\n\n  \nNotices\n\n", ix);
+        assert_eq!([line(0), line(1), line(2)], [1, 5, 0]);
         assert_eq!(custom_slides("[Youth]\r\nFriday 7pm"), ["[Youth]\nFriday 7pm"]);
         // No text: one slide that shows only the theme's background.
         assert_eq!(custom_slides(""), [""]);

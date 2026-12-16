@@ -222,8 +222,8 @@ pub fn render(port: &Entity<InputState>, cx: &mut App) -> AnyElement {
             .checked(library(cx).1.read(cx).remote_words)
             .accessibility_label(t!("Show the words on people's phones"))
             .on_click(|on: &bool, window, cx| set_words(*on, window, cx));
-        let help = t!("Anyone on this Wi-Fi can read along, without a PIN. A licence to project songs may not cover showing \
-                       them on people's phones: ask your licence provider.");
+        let help = t!("Anyone on this Wi-Fi can read along, without a PIN, also while the output is hidden. A licence to \
+                       project songs may not cover showing them on people's phones: ask your licence provider.");
         words.push(setting_row(t!("Show the words on people's phones"), help, switch, cx).into_any_element());
     }
     let port_row = setting_row(

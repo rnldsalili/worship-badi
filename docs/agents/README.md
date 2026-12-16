@@ -9,7 +9,7 @@ Purpose: the smallest useful context before working. It summarizes **repository 
 3. When the task names a feature in [Feature docs](#feature-docs), load that one file.
 4. Verify definitions and tests before editing; update affected docs with the change ([documentation.md](documentation.md)).
 
-Don't read every doc: search a symbol or path, then read its owning section.
+Don't read every doc: search a symbol or path, then read its section.
 
 ## Project in six facts
 
@@ -71,7 +71,7 @@ One feature's detail across parsing, storage and UI; topics keep only its cross-
 | `src/db.rs` | [data.md](data.md) |
 | `src/output.rs`, `src/video.rs`, `src/video_windows.rs`, `src/video_linux.rs`, `src/video_frame.rs`, `src/operator/output_window.rs`, `tests/video.rs`, `examples/video_demo.rs` | [rendering.md](rendering.md) |
 | `src/outputs.rs`, `src/settings/outputs.rs` (and the outputs half of `output_window.rs`) | [outputs.md](../features/outputs.md) |
-| `src/operator/{mod,place,shortcuts}.rs`, `src/settings/mod.rs` | [ui.md](ui.md) |
+| `src/operator/{mod,place,row_menu,shortcuts}.rs`, `src/settings/mod.rs` | [ui.md](ui.md) |
 | `src/{song,chords,find}.rs`, `src/operator/songs.rs`, `src/settings/usage.rs` | [songs.md](../features/songs.md) |
 | `src/operator/arrangements.rs` | [songs.md](../features/songs.md#named-arrangements), [services.md](../features/services.md#song-items-own-choices) |
 | `src/bible.rs`, `src/operator/scripture.rs` | [bible.md](../features/bible.md) |
