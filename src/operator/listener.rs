@@ -5,7 +5,7 @@
 //! what is heard on the output as a layer ([layers](crate::layers::Captions)), in memory only.
 use super::stage::time_of_day;
 use super::*;
-use crate::bible::STANDARD_BOOKS;
+use crate::bible::{Reference, STANDARD_BOOKS};
 use crate::layers::Captions;
 use crate::listener::{self, BookNames, Queue, Transcript};
 use cpal::traits::{DeviceTrait as _, HostTrait as _, StreamTrait as _};
@@ -27,6 +27,8 @@ const PAUSE: Duration = Duration::from_millis(1200);
 /// A request that ends sooner than this counts towards giving up, and the next waits a little.
 const FAST_END: Duration = Duration::from_secs(2);
 const MAX_FAST_ENDS: u32 = 5;
+/// Steps of the Listen tab's level bar.
+const LEVELS: u8 = 10;
 /// Recognized text kept of the previous request: the rolling transcript is two requests at most.
 const KEEP_CHARS: usize = 2000;
 
@@ -62,7 +64,9 @@ const CAPTIONS_TIP: &str = tk!("Captions: what the preacher says, on the output 
 #[derive(Default)]
 pub(super) struct Listener {
     /// The recognizer and its events, while listening. Off at launch; never starts by itself.
-    speech: Option<(Entity<SpeechState>, Subscription)>,
+    speech: Option<(Entity<SpeechState>, [Subscription; 2])>,
+    /// How loud the microphone is, as the Listen tab's bar shows it: 0 to `LEVELS`.
+    level: u8,
     /// The language listened in, by name.
     language: SharedString,
     /// What the request before this one heard, so a reference spoken across the two is found.
@@ -174,11 +178,18 @@ impl Operator {
             );
             return window.push_notification(Notification::warning(message), cx);
         }
+        let saved = self.db.setting(listener::INPUT_SETTING).ok().flatten();
+        let connected: Vec<String> = devices().filter_map(|d| d.name().ok()).collect();
+        let microphone = listener::pick_input(saved, &connected).unwrap_or_else(|name| {
+            let message = t!("%{name} isn't connected: listening with the system's default microphone instead.", name = name);
+            window.push_notification(Notification::warning(message), cx);
+            None
+        });
         let language = on_device.iter().find(|l| *l.tag() == locale).map_or_else(|| locale.clone(), |l| l.name().to_string());
         // shortcut: hints are the Bible tab's names at start; a translation switched mid-sermon keeps them until a restart.
         let recognizer = SystemRecognizer::new().locale(locale).expected_phrases(listener::contextual_strings(&self.books));
-        let speech = cx.new(|cx| SpeechState::new(cx).recognizer(recognizer).input(Microphone).stop_timeout(Duration::from_secs(1)));
-        let events = cx.subscribe_in(&speech, window, Self::on_speech);
+        let speech = cx.new(|cx| SpeechState::new(cx).recognizer(recognizer).input(Microphone(microphone)).stop_timeout(Duration::from_secs(1)));
+        let events = [cx.subscribe_in(&speech, window, Self::on_speech), cx.observe(&speech, Self::on_level)];
         let l = &mut self.listener;
         l.speech = Some((speech.clone(), events));
         l.language = language.into();
@@ -204,12 +215,22 @@ impl Operator {
         l.ticker = None;
         l.previous.clear();
         l.current.clear();
-        (l.started, l.heard) = (None, None);
+        l.transcript = Transcript::default();
+        (l.started, l.heard, l.level) = (None, None, 0);
         // No words without listening: captions go too (an error stops them even while locked).
         if self.layers(cx).captions.is_some() {
             self.set_layers(cx, |l| l.captions = None);
         }
         cx.notify();
+    }
+
+    /// The speech session measured the microphone again (12 times a second): the bar redraws when it moves a step.
+    fn on_level(&mut self, speech: Entity<SpeechState>, cx: &mut Context<Self>) {
+        // A new request starts with none: the bar stays where it is until there is one.
+        let Some(level) = speech.read(cx).levels().last().map(level_step) else { return };
+        if std::mem::replace(&mut self.listener.level, level) != level && self.tab == TAB {
+            self.redraw([Some(&self.panes.library)], cx);
+        }
     }
 
     /// Ends a request that has run long, at a pause, so the next one starts before macOS cuts it.
@@ -227,9 +248,8 @@ impl Operator {
         match event {
             SpeechEvent::Started => (self.listener.started, self.listener.heard) = (Some(Instant::now()), None),
             SpeechEvent::Partial(text) => {
-                self.listener.current = text.to_string();
                 self.listener.heard = Some(Instant::now());
-                self.detect();
+                self.hear(text);
             }
             SpeechEvent::Final(text) => {
                 self.listener.current = text.to_string();
@@ -282,7 +302,7 @@ impl Operator {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.detect();
+        self.detect(true);
         let l = &mut self.listener;
         l.previous = listener::tail(&std::mem::take(&mut l.current), KEEP_CHARS);
         let fast = l.started.is_none_or(|t| t.elapsed() < FAST_END);
@@ -312,21 +332,51 @@ impl Operator {
         .detach();
     }
 
-    /// Queues the references in the rolling transcript. One still being said at the end of a
-    /// request queues when the next request adds a word: listening goes on.
-    fn detect(&mut self) {
+    /// `text` is all the running request has heard so far (a partial result); the QA channel's `hear/` comes here too.
+    pub(crate) fn hear(&mut self, text: &str) {
+        self.listener.current = text.to_string();
+        self.detect(false);
+    }
+
+    /// The verses of the live slide, else of the cued one, when a Bible passage is loaded.
+    fn loaded_verses(&self) -> Option<Reference> {
+        let ch = self.chapter.as_ref()?;
+        let range = self.slides.get(self.live_ix.or(self.cue)?)?.verses.clone()?;
+        let (first, last) = (ch.verses.get(range.start)?.verse, ch.verses.get(range.end.checked_sub(1)?)?.verse);
+        Some(Reference { book: ch.book, chapter: ch.chapter, verse_start: Some(first), verse_end: Some(last) })
+    }
+
+    /// Queues the references in the rolling transcript, then the verses quoted without one. A reference still being said
+    /// at the end of a request queues when the next request adds a word: listening goes on. `whole`: the request ended,
+    /// so its last word is final.
+    fn detect(&mut self, whole: bool) {
         let bible = self.bibles.get(self.bible_ix).map(|b| b.0);
         if self.listener.names.as_ref().is_none_or(|(id, _)| *id != bible) {
             self.listener.names = Some((bible, BookNames::new(&self.books)));
         }
+        let loaded = self.loaded_verses();
+        let db = &self.db;
+        let last_verse = |book, chapter| db.last_verse(bible?, book, chapter).ok().flatten();
         let Listener { names: Some((_, names)), queue, previous, current, transcript, .. } = &mut self.listener else {
             return;
         };
-        let (text, hits) = transcript.detect(previous, current, names);
+        let hits = transcript.detect(previous, current, loaded, names, &last_verse);
         let now = Instant::now();
         for hit in hits {
             if queue.is_new(&hit.reference, now) {
-                queue.push(hit.reference, listener::snippet(&text, hit.span), time_of_day(crate::platform::now()), now);
+                let snippet = listener::snippet(&transcript.text, hit.span);
+                queue.push(hit.reference, false, snippet, time_of_day(crate::platform::now()), now);
+            }
+        }
+        for quote in transcript.quotes(whole, &**db) {
+            // The loaded chapter's verses are all in the slide list already.
+            let chapter = |c: &scripture::Chapter| quote.places.iter().any(|p| (p.0, p.1) == (c.book, c.chapter));
+            if self.chapter.as_ref().is_some_and(chapter) {
+                continue;
+            }
+            if let Some(reference) = queue.quote(&quote.places, now) {
+                let snippet = listener::snippet(&transcript.text, quote.span);
+                queue.push(reference, true, snippet, time_of_day(crate::platform::now()), now);
             }
         }
     }
@@ -340,6 +390,18 @@ impl Operator {
         self.listener.selected = Some(entry.id);
         let reference = entry.reference.clone();
         self.cue_passage(reference, window, cx);
+    }
+
+    fn heard_label(&self, r: &Reference) -> String {
+        let book = self.books.iter().find(|b| b.number == r.book).map(|b| b.name.as_str());
+        let english = (r.book as usize).checked_sub(1).and_then(|i| STANDARD_BOOKS.get(i).copied());
+        palette::reference_label(book.or(english).unwrap_or("?"), r)
+    }
+
+    /// The queue's references as the Listen tab shows them, for the QA channel.
+    pub(super) fn qa_heard(&self) -> Vec<String> {
+        let label = |e: &listener::Entry| self.heard_label(&e.reference) + if e.quoted { " (quoted)" } else { "" };
+        self.listener.queue.entries.iter().map(label).collect()
     }
 
     /// Every heard verse is read again when it next shows: its Bible may have been replaced.
@@ -396,13 +458,11 @@ impl Operator {
             .map(|ix| {
                 let text = self.heard_text(ix);
                 let e = &self.listener.queue.entries[ix];
-                let book = self.books.iter().find(|b| b.number == e.reference.book).map(|b| b.name.as_str());
-                let english = (e.reference.book as usize).checked_sub(1).and_then(|i| STANDARD_BOOKS.get(i).copied());
-                let label = palette::reference_label(book.or(english).unwrap_or("?"), &e.reference);
-                (e.id, label, text, e.snippet.clone(), e.clock.clone())
+                let label = self.heard_label(&e.reference);
+                (e.id, label, e.quoted, text, e.snippet.clone(), e.clock.clone())
             })
             .collect();
-        let selected = self.listener.selected;
+        let (selected, level) = (self.listener.selected, self.listener.level);
         let heard = match self.listener.current.trim() {
             "" => self.listener.previous.as_str(),
             current => current,
@@ -458,6 +518,23 @@ impl Operator {
                             ),
                     )
                     .child(div().px_1().text_xs().text_color(theme.muted_foreground).child(status))
+                    .when(listening, |d| {
+                        let full = f32::from(level) / f32::from(LEVELS);
+                        d.child(
+                            div()
+                                .id("listen-level")
+                                .role(Role::Meter)
+                                .aria_label(t!("Microphone level"))
+                                .aria_min_numeric_value(0.)
+                                .aria_max_numeric_value(LEVELS.into())
+                                .aria_numeric_value(level.into())
+                                .mx_1()
+                                .h_1()
+                                .rounded_full()
+                                .bg(theme.muted)
+                                .child(div().h_full().w(relative(full)).rounded_full().bg(theme.success)),
+                        )
+                    })
                     .when(captions, |d| {
                         let note = t!("Captions are on the output. They are machine-made and can be wrong.");
                         d.child(div().px_1().text_xs().text_color(theme.warning).child(note))
@@ -487,11 +564,14 @@ impl Operator {
                             cx,
                         ))
                     })
-                    .children(rows.into_iter().map(|(id, label, text, snippet, clock)| {
+                    .children(rows.into_iter().map(|(id, label, quoted, text, snippet, clock)| {
                         let is_sel = selected == Some(id);
                         super::songs::list_row(h_flex().id(("heard", id)), is_sel, cx)
                             .role(Role::ListItem)
-                            .aria_label(SharedString::from(label.clone()))
+                            .aria_label(match quoted {
+                                true => SharedString::from(format!("{label}, {}", t!("Quoted"))),
+                                false => label.clone().into(),
+                            })
                             .aria_selected(is_sel)
                             .items_start()
                             .gap_2()
@@ -503,6 +583,10 @@ impl Operator {
                                         h_flex()
                                             .gap_2()
                                             .child(div().min_w_0().text_sm().font_semibold().truncate().child(label))
+                                            // Found by its words alone, so less sure than a reference.
+                                            .when(quoted, |d| {
+                                                d.child(div().flex_shrink_0().text_xs().text_color(theme.muted_foreground).child(t!("Quoted")))
+                                            })
                                             // A long reference gives way; the time never wraps or clips.
                                             .child(div().ml_auto().flex_shrink_0().whitespace_nowrap().text_xs().text_color(theme.muted_foreground).child(clock)),
                                     )
@@ -539,18 +623,38 @@ impl Operator {
 /// Audio gathered on the audio thread before it wakes the main thread, where gpui-kit's recognizer takes it.
 const BATCH: Duration = Duration::from_millis(100);
 
-/// The default input device, as gpui-kit's own `Microphone` captures it (same device, mixdown, resampling and
-/// errors), but mixed, resampled and gathered into `BATCH`es on the audio thread: about 10 main-thread wake-ups a
-/// second where the kit's took about 100 (one per ~10 ms Core Audio buffer), for a whole sermon.
-struct Microphone;
+/// The step of the level bar for a `SpeechState` level (0 to 1 over 50 dB, room noise 0). The level fades without ever
+/// reaching 0, so the last of it shows as none.
+fn level_step(level: f32) -> u8 {
+    (level * f32::from(LEVELS)).round() as u8
+}
+
+/// Every audio device, speakers too. Never cpal's `input_devices` or a device's configurations just to list them: those
+/// open each device, so macOS asks for the microphone and the call waits for the answer.
+fn devices() -> impl Iterator<Item = cpal::Device> {
+    cpal::default_host().devices().inspect_err(|e| log::error!("audio devices: {e}")).into_iter().flatten()
+}
+
+/// The input device of this name, else the system's default, as gpui-kit's own `Microphone` captures that one (same
+/// mixdown, resampling and errors), but mixed, resampled and gathered into `BATCH`es on the audio thread: about 10
+/// main-thread wake-ups a second where the kit's took about 100 (one per ~10 ms Core Audio buffer), for a whole sermon.
+struct Microphone(Option<String>);
 
 impl AudioInput for Microphone {
     fn start(&self, format: AudioFormat, sink: AudioSink, cx: &mut App) -> Result<Subscription, SpeechError> {
         if crate::platform::microphone_denied() {
             return Err(SpeechError::PermissionDenied);
         }
-        let device = cpal::default_host().default_input_device().ok_or(SpeechError::NoInputDevice)?;
-        let supported = device.default_input_config().map_err(SpeechError::input)?;
+        // A headset's microphone and speakers are two devices of one name: the one that opens as an input.
+        let open = |d: cpal::Device| d.default_input_config().map(|config| (d, config));
+        let named = |name: &String| devices().filter(|d| d.name().is_ok_and(|n| n == *name)).find_map(|d| open(d).ok());
+        let (device, supported) = match self.0.as_ref().and_then(named) {
+            Some(opened) => opened,
+            None => {
+                let device = cpal::default_host().default_input_device().ok_or(SpeechError::NoInputDevice)?;
+                open(device).map_err(SpeechError::input)?
+            }
+        };
         let sample_format = supported.sample_format();
         let config: StreamConfig = supported.into();
         let batcher = Batcher::new(config.sample_rate.0, config.channels, format);
@@ -618,6 +722,8 @@ impl Batcher {
         Self { channels: channels.max(1) as usize, mono: Vec::new(), converter, batch: Vec::with_capacity(size * 2), size }
     }
 
+    // shortcut: every channel counts the same, so one live input of a 16-channel mixer arrives 24 dB quieter; let the
+    // operator pick the channel if a real mixer needs it.
     /// Takes one buffer of interleaved frames; returns a batch once one is full.
     fn push<T>(&mut self, data: &[T]) -> Option<Vec<i16>>
     where
@@ -706,7 +812,7 @@ impl LowPass {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: GPUI's `test` attribute would shadow the standard one.
-    use super::{AudioFormat, Batcher, Converter};
+    use super::{AudioFormat, Batcher, Converter, LEVELS, level_step};
 
     fn convert(converter: &mut Converter, input: &[f32]) -> Vec<i16> {
         let mut output = Vec::new();
@@ -723,6 +829,11 @@ mod tests {
         assert_eq!((0..10).map(|_| convert(&mut converter, &[0.; 480]).len()).sum::<usize>(), 1_600);
         let mut converter = Converter::new(8_000, AudioFormat::default());
         assert_eq!((0..10).map(|_| convert(&mut converter, &[0.; 80]).len()).sum::<usize>(), 1_599);
+    }
+
+    #[test]
+    fn the_level_bar_shows_quiet_sound_and_empties() {
+        assert_eq!([0., 0.04, 0.06, 0.5, 1.].map(level_step), [0, 0, 1, 5, LEVELS]);
     }
 
     /// A second of 48 kHz stereo in 10 ms buffers comes out as 10 batches of 100 ms, the same samples the kit's

@@ -1277,6 +1277,36 @@ def s_bible_passage(t: Run) -> None:
     t.do('bible/not a book 9', item_title='Psalms 23', live_ix=1, bad=0)
 
 
+def s_listener(t: Run) -> None:
+    """Words the recognizer heard queue their references, newest first; nothing is cued or shown until one is loaded."""
+    t.start('bible')
+    t.do('hear/Turn with me to John three', heard=[])
+    t.do('hear/Turn with me to John three sixteen please', heard=['John 3:16'], item_title='', cue_ix=None, live_ix=None)
+    # Read again with more words: still one entry.
+    t.do('hear/Turn with me to John three sixteen please and Psalm 23 verse 2 says', heard=['Psalms 23:2', 'John 3:16'])
+    t.do('action/operator::ShowListener', tab='listen')
+    t.do('key/enter', item_title='Psalms 23', cue_ix=1, live_ix=None, text='')
+    t.do('next', caption='Psalms 23:2 (QAV)')
+    # "Verse 17" follows the last reference heard, "next verse" only to a verse that is there.
+    text = 'Turn with me to John three sixteen please and Psalm 23 verse 2 says. Back to John 3 16 and verse 17 says'
+    t.do(f'hear/{text}', heard=['John 3:17', 'Psalms 23:2', 'John 3:16'], caption='Psalms 23:2 (QAV)')
+    t.do(f'hear/{text} so, and the next verse says', heard=['John 3:17', 'Psalms 23:2', 'John 3:16'])
+
+
+def s_listener_loaded(t: Run) -> None:
+    """The loaded passage is where "next verse" starts; a verse quoted without its reference queues, marked, unshown."""
+    t.start('songs,bible')
+    t.do('bible/jn 3:16', 'hear/and the next verse says', heard=['John 3:17'], item_title='John 3', cue_ix=0, live_ix=None)
+    # A verse of the loaded chapter is in the slide list already.
+    t.do('hear/For God so loved the world, that he gave his only begotten Son, amen', heard=['John 3:17'])
+    t.do('song/Amazing Grace', 'next', text=VERSE[0])
+    # Seven of its words; the last one heard may still change.
+    t.do('hear/As it is written, he maketh me to lie down in', heard=['John 3:17'])
+    t.do('hear/As it is written, he maketh me to lie down in green', heard=['Psalms 23:2 (quoted)', 'John 3:17'],
+         item_title='Amazing Grace', live_ix=0, text=VERSE[0])
+    t.do('action/operator::ShowListener', 'key/enter', item_title='Psalms 23', cue_ix=1, live_ix=None, text=VERSE[0])
+
+
 def s_look_themes(t: Run) -> None:
     """An output's look draws songs in its theme and passages in its Bible theme, whose background stays when the
     passage is cleared, also from under the logo."""
@@ -2594,7 +2624,7 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_look_themes, s_look_lines, s_small_text, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_overshoot, s_edit_live_song, s_edit_live_slide, s_next_keeps_draft, s_reopen_place, s_deleted_song, s_restored_song, s_choices_wait, s_song_themes, s_media_image,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_listener, s_listener_loaded, s_look_themes, s_look_lines, s_small_text, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_overshoot, s_edit_live_song, s_edit_live_slide, s_next_keeps_draft, s_reopen_place, s_deleted_song, s_restored_song, s_choices_wait, s_song_themes, s_media_image,
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_find_focus, s_search_boxes, s_clicker, s_draft_kept, s_quit_asks, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_item_notes, s_practice, s_practice_countdown, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,

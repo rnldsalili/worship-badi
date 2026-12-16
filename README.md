@@ -867,6 +867,15 @@ the Bible tab's translation and the words heard around it.
 **Load one** with Enter (the selected row, else the newest), a double click, or *Load*. The
 passage loads with the verse cued; nothing reaches the screen until you press *Next*.
 
+**Verses without the book.** After a reference, "verse 30", "verses 8 to 10", "chapter 5 verse 3"
+and "the next verse" are listed in full, in the same book (in English). Before any reference is
+heard, they go on from the passage you have loaded.
+
+**Verses quoted without a reference.** When the preacher says about eight words of a verse ("for
+God so loved the world, that he…"), the verse is listed too, marked *Quoted*. It is found in the
+Bibles you have imported, so it needs the translation the preacher quotes, or one close to it. A
+passage read aloud stays one row. Now and then it can be the wrong verse: look before you load it.
+
 The same reference heard again within two minutes stays one row. *Clear queue* empties the list.
 
 #### Microphone, language and privacy
@@ -879,6 +888,11 @@ The same reference heard again within two minutes stays one row. *Clear queue* e
   installed under *System Settings → Keyboard → Dictation* that work offline (English variants
   on most Macs).
 - A language without an offline model is refused, never sent to a server.
+- Pick the microphone there too: *System default*, or one that is connected, such as a USB mixer.
+  It is used from the next start. If it isn't connected then, the app says so and uses the
+  system's default.
+- While listening, the bar at the top of the *Listen* tab shows how loud the microphone is. If it
+  stays empty while someone speaks, check the microphone.
 
 ### Captions
 
@@ -910,7 +924,7 @@ Open Settings with ⌘, or the gear. Changes show on the output straight away.
 | --- | --- |
 | *General* | Light or dark appearance, the interface language, lines per song slide, CCLI licence number. |
 | *Outputs* | Outputs and looks, the logo theme, the corner overlay's image, corner, size, margin and opacity. |
-| *Sermon Listener* | Its language, and how captions look. |
+| *Sermon Listener* | Its language and microphone, and how captions look. |
 | *Library* | The library's files and backups, the song usage report. |
 | *Remote* | Letting phones and screens connect ([Wireless stage display](#wireless-stage-display), [Phone remote](#phone-remote)), the PIN for phones, and the port. |
 | *Themes* | The theme editor. |

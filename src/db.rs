@@ -1,5 +1,6 @@
 //! SQLite library: songs, imported bibles, themes, services, settings.
 use crate::bible::{Book, ParsedBible, Verse};
+use crate::listener::{Bibles, MAX_RUN_VERSES, Place};
 pub use crate::media::MediaKind;
 use crate::theme::{Background, Theme, VAlign};
 use anyhow::{Context, Result, anyhow, bail};
@@ -1319,6 +1320,35 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The number of a chapter's last verse, also one joined to those before it; None where the Bible has no such
+    /// chapter.
+    pub fn last_verse(&self, bible: i64, book: u32, chapter: u32) -> Result<Option<u32>> {
+        let mut stmt =
+            self.conn.prepare_cached("SELECT MAX(max(verse, last)) FROM verses WHERE bible_id = ?1 AND book = ?2 AND chapter = ?3")?;
+        Ok(stmt.query_row(params![bible, book, chapter], |r| r.get(0))?)
+    }
+
+    /// The verses of every Bible with the phrase `words` (case and accents ignored), at most `limit`, by Bible in Bible
+    /// order: (Bible, (book, chapter, verse)).
+    pub fn verses_with_phrase(&self, words: &str, limit: usize) -> Result<Vec<(i64, Place)>> {
+        // `VERSE_ROWID`, taken apart.
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT rowid >> 30, (rowid >> 20) & 1023, (rowid >> 10) & 1023, rowid & 1023 FROM verses_fts
+             WHERE verses_fts MATCH ?1 LIMIT ?2",
+        )?;
+        let phrase = format!("\"{}\"", words.replace('"', "\"\""));
+        let rows = stmt.query_map(params![phrase, limit as i64], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?))))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// One verse's text; None where the Bible has no such verse.
+    pub fn verse_text(&self, bible: i64, (book, chapter, verse): Place) -> Result<Option<String>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT text FROM verses WHERE bible_id = ?1 AND book = ?2 AND chapter = ?3 AND verse = ?4",
+        )?;
+        Ok(stmt.query_row(params![bible, book, chapter, verse], |r| r.get(0)).optional()?)
+    }
+
     /// Verses with every word of `query` as a word prefix (case and accents ignored): those with
     /// the exact phrase first, then in Bible order.
     pub fn search_verses(&self, bible: i64, query: &str, limit: usize) -> Result<Vec<Verse>> {
@@ -1863,6 +1893,17 @@ pub fn import_media(dir: &Path, src: &Path) -> Result<PathBuf> {
     unreachable!()
 }
 
+/// What the Sermon Listener asks while someone speaks: a failed read finds nothing.
+impl Bibles for Db {
+    fn with_phrase(&self, phrase: &str) -> Vec<(i64, Place)> {
+        self.verses_with_phrase(phrase, MAX_RUN_VERSES).unwrap_or_default()
+    }
+
+    fn text(&self, bible: i64, place: Place) -> String {
+        self.verse_text(bible, place).ok().flatten().unwrap_or_default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1964,6 +2005,10 @@ mod tests {
         assert_eq!(db.chapter_count(kjv, 1)?, 3);
         assert_eq!(db.chapter_count(kjv, 40)?, 0);
         assert_eq!(db.chapter_counts(kjv)?, [(1, 3), (2, 3)].into());
+        assert_eq!((db.last_verse(kjv, 2, 3)?, db.last_verse(kjv, 2, 9)?), (Some(4), None));
+        db.conn.execute("UPDATE verses SET last = 5 WHERE bible_id = ?1 AND book = 2 AND chapter = 3 AND verse = 4", [kjv])?;
+        assert_eq!(db.last_verse(kjv, 2, 3)?, Some(5), "verses 4 and 5 joined");
+        db.conn.execute("UPDATE verses SET last = 4 WHERE bible_id = ?1 AND book = 2 AND chapter = 3 AND verse = 4", [kjv])?;
         let vs = db.verses(kjv, 2, 3)?;
         assert_eq!(vs.iter().map(|v| v.verse).collect::<Vec<_>>(), [1, 2, 3, 4]);
         assert_eq!(vs[0], Verse { book: 2, chapter: 3, verse: 1, last: 1, text: "new 2:3:1".into() });
