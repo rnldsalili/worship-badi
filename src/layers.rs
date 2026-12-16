@@ -255,24 +255,27 @@ pub fn pieces(text: &str) -> Vec<&str> {
     .collect()
 }
 
-/// `text` broken into lines at most `max` wide, at spaces: `width` measures a word, a space is
-/// `space` wide. A word wider than `max` gets a line of its own.
+/// `text` broken into lines at most `max` wide where a line may end (`pieces`): `width` measures a piece without its
+/// spaces, a space is `space` wide. A piece wider than `max` gets a line of its own.
 pub fn wrap(text: &str, max: f32, space: f32, width: impl Fn(&str) -> f32) -> Vec<String> {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut lines: Vec<String> = vec![];
+    // The last line's width, with the space after it.
     let mut line_w = 0.0;
-    for word in text.split_whitespace() {
+    for piece in pieces(&text) {
+        let word = piece.trim_end();
         let w = width(word);
         match lines.last_mut() {
-            Some(line) if !line.is_empty() && line_w + space + w <= max => {
-                line.push(' ');
-                line.push_str(word);
-                line_w += space + w;
-            }
+            Some(line) if line_w + w <= max => line.push_str(piece),
             _ => {
-                lines.push(word.to_string());
-                line_w = w;
+                lines.push(piece.to_string());
+                line_w = 0.0;
             }
         }
+        line_w += if word.len() < piece.len() { w + space } else { w };
+    }
+    for line in &mut lines {
+        line.truncate(line.trim_end().len());
     }
     lines
 }
@@ -293,10 +296,11 @@ impl Wrapped {
         if *text != self.text {
             let kept = if text.starts_with(self.text.as_str()) { self.lines.len().saturating_sub(2) } else { 0 };
             self.lines.truncate(kept);
-            // Lines join their words with one space; words never hold one.
-            let words: usize = self.lines.iter().map(|l| l.split(' ').count()).sum();
-            let rest: Vec<&str> = text.split_whitespace().skip(words).collect();
-            self.lines.extend(wrap(&rest.join(" "), max, space, width));
+            // The lines hold the text's characters, but not all its spaces: the rest starts after as many.
+            let solid = |t: &str| t.chars().filter(|c| !c.is_whitespace()).count();
+            let kept: usize = self.lines.iter().map(|l| solid(l)).sum();
+            let rest = text.char_indices().filter(|(_, c)| !c.is_whitespace()).nth(kept).map_or("", |(at, _)| &text[at..]);
+            self.lines.extend(wrap(rest, max, space, width));
             self.text = text.clone();
         }
         &self.lines
@@ -635,6 +639,15 @@ mod tests {
     }
 
     #[test]
+    fn chinese_and_japanese_wrap_between_characters() {
+        assert_eq!(wrap("神爱世人，甚至将他的独生子赐给他们", 6.0, 1.0, chars), ["神爱世人，甚", "至将他的独生", "子赐给他们"]);
+        // Closing punctuation never starts a line: the character before it comes along.
+        assert_eq!(wrap("神は世を愛された。それほどに", 8.0, 1.0, chars), ["神は世を愛され", "た。それほどに"]);
+        // A Latin word among the characters stays whole.
+        assert_eq!(wrap("耶稣说 Amen Amen 我告诉你们", 9.0, 1.0, chars), ["耶稣说 Amen", "Amen 我告诉你", "们"]);
+    }
+
+    #[test]
     fn captions_keep_the_last_lines_and_older_words_scroll_off() {
         let mut c = captions("", "for God so loved the world that he gave");
         c.style.lines = 2;
@@ -680,6 +693,15 @@ mod tests {
                 assert!(measured.get() <= tail || text.contains(','), "{text:?}: {} measured", measured.get());
                 assert_eq!(kept.wrap(&text, max, 1.0, width), wrap(&text, max, 1.0, chars));
             }
+        }
+        // Without spaces, character by character: the same lines, measuring only the last ones again.
+        let speech = "神は、実に、そのひとり子をお与えになったほどに、世を愛された。それは御子を信じる者が、一人として滅びることなく";
+        let mut kept = Wrapped::default();
+        for (end, _) in speech.char_indices().skip(1) {
+            let text: gpui_kit::SharedString = speech[..end].to_string().into();
+            measured.set(0);
+            assert_eq!(kept.wrap(&text, 9.0, 1.0, width), wrap(&text, 9.0, 1.0, chars), "{text:?}");
+            assert!(measured.get() <= 27, "{text:?}: {} measured", measured.get());
         }
         // As shown: the same lines as wrapping both requests whole, every time.
         for lines in [1, 3] {
