@@ -636,8 +636,8 @@ Press ⌘P, or choose *Print…* in the services menu. You can print:
   with headers as dividers, each song's writers, key, tempo and order, the passage, countdown or
   custom slide, and your notes in italics.
 - **Lyric sheets** for every song in the service.
-- **One song:** the song loaded or being edited. Lyrics are in the song's order, without chords,
-  with its copyright and CCLI line.
+- **One song:** the song loaded or being edited. Lyrics are in the song's order, with its
+  copyright and CCLI line.
 - **The song index:** every song in your library by title, with its author and key.
 - **The one-page guide** for a new volunteer: the keys that matter, and what to do when the screen
   is wrong.
@@ -645,6 +645,10 @@ Press ⌘P, or choose *Print…* in the services menu. You can print:
 Pick A4 or US Letter (the default follows your region), margins, text size (18 and 24 pt read well
 from a music stand), one or two columns for lyrics and the index, and whether each song starts a
 page. Your choices are remembered. The guide picks the largest text that fits its page.
+
+For the band, tick *Chords above the words* with lyric sheets or one song. Each chord prints in bold
+above the syllable it is played on, chord lines print too, and the key stands under the title. Chords
+print in the song's own key: *Transpose for the band* moves them on the stage only.
 
 *Open in Preview* (*Open in PDF viewer* on Windows and Linux) opens the PDF there, where you print
 it. *Save PDF…* saves it.

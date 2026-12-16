@@ -1612,14 +1612,20 @@ def s_check_service(t: Run) -> None:
 
 
 def s_print(t: Run) -> None:
-    """Every choice of the Print dialog writes a PDF; the guide is one page also when the text is set to the largest."""
+    """Every choice of the Print dialog writes a PDF; the guide is one page also when the text is set to the largest.
+    Chords above the words take room on a song's sheet, and none on one without chords."""
     app = t.start('service')
+    folder = app.dir / 'chords'
+    folder.mkdir()
+    # 16 lines at 24 pt fill most of a page; with a row of chords over each they need two.
+    (folder / 'Chorded.txt').write_text('Chorded\n\n[Verse 1]\n' + '[G]Amazing [C]grace\n' * 16, encoding='utf-8')
+    t.do(f'import/{folder}', wait={'songs': app.state()['songs'] + 1})
     app.stop()
     app.settings(print_text='24')
     app.launch()
 
-    def pages(what: str) -> int | None:
-        path = app.dir / f'{what}.pdf'
+    def pages(what: str, name: str = '') -> int | None:
+        path = app.dir / f'{name or what}.pdf'
         t.do(f'print/{what}/{path}')
         t.eventually(lambda: path.is_file() and path.read_bytes().rstrip().endswith(b'%%EOF'), f'no {path.name}')
         pdf = path.read_bytes()
@@ -1630,6 +1636,22 @@ def s_print(t: Run) -> None:
     t.do('item/1')
     found = {what: pages(what) for what in ('run', 'lyrics', 'song', 'index', 'guide')}
     t.check(found['guide'] in (1, None), f'the guide is not one page: {found}')
+    t.do('song/Chorded', item_title='Chorded')
+    plain = pages('song', 'plain')
+    app.stop()
+    app.settings(print_chords='on')
+    app.launch()
+    t.do('item/1')
+    t.check(pages('song', 'no-chords') == found['song'], 'a song without chords got longer')
+    t.do('song/Chorded', item_title='Chorded')
+    chorded = pages('song', 'chorded')
+    t.check((plain, chorded) in ((1, 2), (None, None)), f'{plain} pages without chords, {chorded} with')
+    pages('lyrics', 'chorded-service')
+    # The song in the editor, as it is there: chord lines typed and not saved.
+    t.do('edit/1', *['type/[G] [C]', 'key/enter'] * 20, editor='song')
+    unsaved = pages('song', 'unsaved')
+    t.check((found['song'], unsaved) in ((1, 2), (None, None)), f'{found["song"]} pages saved, {unsaved} with the typed chords')
+    t.do('key/escape', 'quiet/300')
 
 
 def s_overshoot(t: Run) -> None:
