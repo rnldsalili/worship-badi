@@ -29,6 +29,8 @@
 //! | `import/<absolute path>` | Imports the file or folder as if dropped on the operator window (songs, Bibles, service packages, media): `import//home/me/Song.txt`, `import/C:\Songs\Song.txt` |
 //! | `edit/<n>` | Opens the editor of the open service's item n (as `item/<n>` counts), as its pencil does |
 //! | `lines/<n>/<lines>` | *Lines per slide* in the row menu of the open service's item n, a song (0: no limit) |
+//! | `service/<name>` | Opens the service of that name, as the services menu does |
+//! | `second_bible/<name>` | Picks that Bible as the second translation, as the Bible tab's menu does (nothing after the `/`: none) |
 //! | `window/<operator, settings, output or stage>` | Makes that window the key window (`output`: the first open one). It is not brought to the front. The operator window at launch, and again once the chosen window closes |
 //! | `quiet/<ms>` | The channel sleeps that long after this line's state is written: no look at `commands.txt`, no state written, so a measurement of the idle app does not measure the channel's own 30 ms look. At most 600000 |
 //! | `hear/<text>` | What the speech recognizer has heard so far, as a partial result brings it: the whole text of the running request each time, not only its new words. It goes to the Sermon Listener's detection (`heard`) without a microphone, whether listening is on or not |
@@ -77,6 +79,7 @@
 //! | `live_item`, `live_item_title` | The service item whose slide went to the output last: its number and row label, or null |
 //! | `note`, `next_note` | The notes the operator sees: the loaded item's, under the slide header, and the following item's, beside NEXT; or null |
 //! | `service_items`, `songs`, `bibles` | Numbered items in the open service; songs listed in the Songs tab (under its search); Bibles in the library (an import adds one when it has finished) |
+//! | `songs_close` | Nothing matched the search: the songs listed are its *Closest matches* |
 //! | `bible`, `bible_copyright` | The Bible tab's translation and the licence line its menu shows; empty for none |
 //! | `service_top` | The service list's row at the top of its view (headers count), as drawn last |
 //! | `text`, `second_text`, `caption`, `footer` | The live slide: its lines, its second-language lines (null when it has none), the reference under it, the copyright line |
@@ -251,6 +254,8 @@ enum Command {
     Quiet(Duration),
     Hear(String),
     SlowSearch(Duration),
+    Service(String),
+    SecondBible(String),
     DeleteSong(String),
     RestoreSong(String),
     SongThemes(String),
@@ -287,6 +292,8 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
         "quiet" => Command::Quiet(Duration::from_millis(arg.trim().parse().ok().filter(|ms| *ms <= 600_000)?)),
         "hear" => Command::Hear(given(arg.trim())?),
         "slow_search" => Command::SlowSearch(Duration::from_millis(arg.trim().parse().ok().filter(|ms| *ms <= 60_000)?)),
+        "service" => Command::Service(given(arg.trim())?),
+        "second_bible" => Command::SecondBible(arg.trim().into()),
         "delete_song" => Command::DeleteSong(given(arg.trim())?),
         "restore_song" => Command::RestoreSong(given(arg.trim())?),
         "song_themes" => Command::SongThemes(arg.trim().to_string()),
@@ -365,6 +372,12 @@ impl Channel {
                 })
             }),
             Command::SlowSearch(time) => cx.update(|cx| self.operate(cx, |operator, _, _| operator.qa_slow_search = time)),
+            Command::Service(name) => {
+                cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_service(&name, window, cx)))
+            }
+            Command::SecondBible(name) => {
+                cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_second_bible(&name, window, cx)))
+            }
             Command::DeleteSong(title) => {
                 cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_delete_song(&title, window, cx)))
             }
@@ -482,6 +495,7 @@ pub struct State {
     pub service_items: usize,
     pub service_top: usize,
     pub songs: usize,
+    pub songs_close: bool,
     pub bibles: usize,
     pub bible: String,
     pub bible_copyright: String,
@@ -725,11 +739,13 @@ mod tests {
         assert_eq!(parse("quiet/2500"), Some(Command::Quiet(std::time::Duration::from_millis(2500))));
         assert_eq!(parse("slow_search/300"), Some(Command::SlowSearch(std::time::Duration::from_millis(300))));
         assert_eq!(parse("hear/John 3:16 and/or"), Some(Command::Hear("John 3:16 and/or".into())));
+        assert_eq!(parse("service/Sunday 1/2"), Some(Command::Service("Sunday 1/2".into())));
+        assert_eq!(parse("second_bible/"), Some(Command::SecondBible("".into())));
         assert_eq!(parse("delete_song/A/V"), Some(Command::DeleteSong("A/V".into())));
         assert_eq!(parse("restore_song/Amazing Grace"), Some(Command::RestoreSong("Amazing Grace".into())));
         assert_eq!(parse("auto_backup"), Some(Command::AutoBackup));
         let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1", "edit/", "edit/x", "lines/1", "lines/1/x"];
-        let bad = bad.into_iter().chain(["hear/", "quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001", "delete_song/", "restore_song/ "]);
+        let bad = bad.into_iter().chain(["hear/", "quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001", "service/", "delete_song/", "restore_song/ "]);
         for bad in bad {
             assert_eq!(parse(bad), None, "{bad}");
         }
@@ -740,7 +756,7 @@ mod tests {
     fn no_link_reaches_a_qa_command() {
         // An absolute path of this system, the only kind `import/` takes: `/tmp/x` is not one on Windows.
         let import = format!("import/{}", std::env::temp_dir().join("x").display());
-        for line in ["quit", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "lines/1/1", "window/operator", "quiet/100", "hear/John 3:16 says", "slow_search/100", "auto_backup", "delete_song/x", "restore_song/x", "song_themes/x"] {
+        for line in ["quit", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "lines/1/1", "window/operator", "quiet/100", "hear/John 3:16 says", "slow_search/100", "auto_backup", "service/x", "second_bible/x", "delete_song/x", "restore_song/x", "song_themes/x"] {
             assert!(!matches!(parse(line), None | Some(Command::Url(_))), "{line}");
             assert_eq!(parse_command_url(&format!("worshipbadi://{line}")), None, "{line}");
         }
@@ -783,7 +799,7 @@ mod tests {
         keys.sort_unstable();
         let mut expected = [
             "seq", "bad", "last_bad", "pid", "startup_ms", "key_window", "tab", "item_title", "item", "slides", "editor", "small_slides", "cue_ix",
-            "live_ix", "live_row_shown", "live_item", "live_item_title", "note", "next_note", "service_items", "service_top", "songs", "bibles", "bible", "bible_copyright", "text", "second_text", "caption",
+            "live_ix", "live_row_shown", "live_item", "live_item_title", "note", "next_note", "service_items", "service_top", "songs", "songs_close", "bibles", "bible", "bible_copyright", "text", "second_text", "caption",
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "media", "message",
             "overlay", "hide_background", "captions", "heard", "outputs", "outputs_open", "stage_open", "settings_open", "output_themes", "output_texts",
@@ -846,19 +862,13 @@ mod tests {
         }
     }
 
-    /// The lines app.py's e2e scenarios send: the leading string arguments of each `t.do(…)` in a function that
-    /// `SCENARIOS` lists, but not from a call with `allow_bad=True` (lines meant to be refused).
+    /// The lines app.py's e2e scenarios (its `s_…` functions) send: the leading string arguments of each `t.do(…)`,
+    /// but not from a call with `allow_bad=True` (lines meant to be refused).
     fn scenario_lines(app: &str) -> Vec<String> {
-        let listed: String = app
-            .lines()
-            .skip_while(|line| !line.starts_with("SCENARIOS"))
-            .take_while(|line| !line.trim().is_empty())
-            .collect();
-        let is_listed = |name: &str| listed.split(|c: char| !c.is_alphanumeric() && c != '_').any(|word| word == name);
         let (mut body, mut inside) = (String::new(), false);
         for line in app.lines() {
             if let Some(def) = line.strip_prefix("def ") {
-                inside = def.starts_with("s_") && is_listed(def.split('(').next().unwrap_or_default());
+                inside = def.starts_with("s_");
             } else if line.starts_with(|c: char| !c.is_whitespace()) {
                 inside = false;
             } else if inside {
@@ -889,9 +899,7 @@ mod tests {
         let app = "def helper(t):\n    t.do('black')\n\n\
             def s_one(t: Run) -> None:\n    t.start('bible')\n    t.do('song/A', \"song/Don't\", key_window='output')\n\
             \x20   t.do(\n        'next',\n        wait={'overlay': True},\n    )\n    t.do('next/1', allow_bad=True)\n\
-            \x20   t.do(f'song/{x}', 'last')\n\n\
-            def s_unlisted(t: Run) -> None:\n    t.do('first')\n\n\
-            SCENARIOS = {fn.__name__[2:]: fn for fn in (\n    s_one,\n)}\n";
+            \x20   t.do(f'song/{x}', 'last')\n";
         assert_eq!(scenario_lines(app), ["song/A", "song/Don't", "next"]);
     }
 

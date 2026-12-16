@@ -171,13 +171,13 @@ fn opening(lyrics: &str) -> Option<String> {
 
 /// The lines of `chords::strip_lyrics` without its `[Section]` markers, one at a time (a line that is a marker once
 /// its chords are gone too).
-fn lyric_lines(lyrics: &str) -> impl Iterator<Item = std::borrow::Cow<'_, str>> {
+pub(crate) fn lyric_lines(lyrics: &str) -> impl Iterator<Item = std::borrow::Cow<'_, str>> {
     use crate::chords::{is_chord_line, is_section, strip};
     lyrics.lines().filter(|l| !is_section(l) && !is_chord_line(l)).map(strip).filter(|l| !is_section(l))
 }
 
 /// Lower-case words of letters and digits, accents folded; an apostrophe joins (`don't` -> `dont`).
-fn fold_words(s: &str) -> Vec<String> {
+pub(crate) fn fold_words(s: &str) -> Vec<String> {
     let mut out = vec![];
     let mut word = String::new();
     for c in s.chars().flat_map(char::to_lowercase) {

@@ -121,7 +121,7 @@ impl Operator {
         let Some(mut item) = self.song_item.clone() else { return };
         let Item::Song { theme_id, .. } = &mut item else { return };
         *theme_id = id;
-        // Taken out of the service since (REMOVED): there is no item left to save.
+        // Taken out of the service since: there is no item left to save.
         if let Some(loaded) = self.loaded_item {
             self.update_item(loaded, |it| it.item = item.clone(), window, cx);
         }
