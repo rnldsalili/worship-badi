@@ -341,10 +341,10 @@ pub fn band_height(style: &MessageStyle, h: f32, lines: u32) -> f32 {
 const BAND_PAD: f32 = 0.35;
 
 /// Clear all (⇧Esc): no text, background, message, overlay or captions (listening goes on). Black
-/// stays, and so does the theme, which the background comes back in.
+/// stays, and so do the theme and `prose`, which say what background comes back on each output.
 pub fn clear_all(live: &Live) -> Live {
     let layers = Layers { message: None, overlay: None, hide_background: true, captions: None };
-    Live { theme: live.theme.clone(), black: live.black, layers, ..Live::default() }
+    Live { theme: live.theme.clone(), prose: live.prose, black: live.black, layers, ..Live::default() }
 }
 
 /// The ticker text's left edge, px from the band's left, `secs` after it started: it comes in at

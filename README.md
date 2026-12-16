@@ -607,7 +607,8 @@ A look decides how an output draws what is live:
 | *Lower third on green* | The words in the *Lower third* theme on green, with captions. |
 | *Text only* | The words on black. |
 
-*New look* copies any look for you to change, rename or delete.
+*New look* copies any look for you to change, rename or delete. *Bible passages*, under its *Theme*,
+gives passages another theme on that output.
 
 Black, Clear, Clear all, the logo, quick text, the test pattern and the lock act on every
 output. On a chroma-key or transparent look, Black takes the words away and leaves the key

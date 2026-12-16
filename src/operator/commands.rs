@@ -183,6 +183,7 @@ impl Operator {
         state.outputs_open = self.open_outputs(cx).len();
         state.stage_open = self.stage_window(cx).is_some();
         state.outputs = self.prefs.read(cx).outputs.len();
+        state.output_themes = self.qa_outputs(cx).map(|shown| shown.theme.name.clone()).collect();
         let numbers = service::item_numbers(&self.service);
         let entry = |id: Option<i64>| self.service.iter().position(|e| Some(e.id) == id);
         state.tab = ["songs", "bible", "service", "listen", "media"].get(self.tab).copied().unwrap_or_default();

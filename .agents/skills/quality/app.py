@@ -846,6 +846,9 @@ SEEDS: dict = {
     'lobby': ({'outputs': json.dumps([{'name': 'QA Second', 'target': 'window', 'enabled': True, 'look': 'Full'},
                                       {'name': TITLES['output'], 'target': 'window', 'enabled': True, 'look': 'Lobby'}]),
                'looks': json.dumps([{'name': 'Lobby', 'media': False}])}, None),
+    # One output with a look of its own (a stream's): the preset themes Lower third for songs and Light for passages.
+    'stream': ({'outputs': json.dumps([{'name': TITLES['output'], 'target': 'window', 'enabled': True, 'look': 'Stream'}]),
+                'looks': json.dumps([{'name': 'Stream', 'theme': 2, 'bible_theme': 3}])}, None),
     'songs': (None, seed_songs),
     'bible': (None, seed_bible),
     'service': (None, seed_service),
@@ -1216,6 +1219,23 @@ def s_bible_passage(t: Run) -> None:
     t.do('next', live_ix=1, caption='Psalms 23:2 (QAV)', text='He maketh me to lie down in green pastures.', second_text=None)
     t.expected_log = ["isn't a reference"]
     t.do('bible/not a book 9', item_title='Psalms 23', live_ix=1, bad=0)
+
+
+def s_look_themes(t: Run) -> None:
+    """An output's look draws songs in its theme and passages in its Bible theme, whose background stays when the
+    passage is cleared, also from under the logo."""
+    t.start('stream,songs,bible,logo')
+    t.do('output', wait={'outputs_open': 1}, output_themes=['Lower third'])
+    passage, song = ['Light'], ['Lower third']
+    t.do('bible/jn 3:16', 'next', live_ix=0, theme_name='Default', output_themes=passage)
+    t.do('key/escape', cleared=True, output_themes=passage)
+    t.do('next', cleared=False, output_themes=passage)
+    t.do('logo', logo=True, output_themes=song)
+    t.do('key/escape', logo=False, cleared=True, output_themes=passage)
+    t.do('next', 'clearall', cleared=True, output_themes=passage)
+    t.do('song/Amazing Grace', output_themes=passage)
+    t.do('next', live_ix=0, text=VERSE[0], output_themes=song)
+    t.do('key/escape', cleared=True, output_themes=song)
 
 
 def s_bilingual_song(t: Run) -> None:
@@ -1897,7 +1917,7 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_look_themes, s_bilingual_song, s_service_items, s_media_image,
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,

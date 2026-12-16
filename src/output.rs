@@ -33,7 +33,8 @@ pub struct Live {
     /// Every slide of the current item. The font size fits the largest of them, so it
     /// doesn't jump between slides. Empty = fit `text` alone.
     pub group: Arc<[SharedString]>,
-    /// Prose (a Bible passage): its line breaks are not the author's, so it wraps whenever that sets it bigger.
+    /// Prose (a Bible passage): its line breaks are not the author's, so it wraps whenever that sets it bigger, and a
+    /// look may give it a theme of its own. Kept when the text is cleared: its background stays up.
     pub prose: bool,
     /// How it looks: text style, layout and background.
     pub theme: Arc<Theme>,

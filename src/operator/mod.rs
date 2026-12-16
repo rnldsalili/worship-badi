@@ -751,8 +751,8 @@ impl Operator {
                 self.cleared = true;
                 // The background stays up behind the cleared text.
                 self.live.update(cx, |live, cx| {
-                    let theme = beneath.unwrap_or_else(|| live.theme.clone());
-                    *live = Live { theme, black: live.black, layers: live.layers.clone(), ..Live::default() };
+                    let (theme, prose) = beneath.unwrap_or_else(|| (live.theme.clone(), live.prose));
+                    *live = Live { theme, prose, black: live.black, layers: live.layers.clone(), ..Live::default() };
                     cx.notify();
                 });
                 cx.notify();

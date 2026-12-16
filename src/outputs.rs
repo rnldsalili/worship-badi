@@ -107,6 +107,8 @@ pub struct Look {
     pub name: String,
     /// Theme id drawn instead of the slide's own; None, or a deleted theme, = the slide's.
     pub theme: Option<i64>,
+    /// Theme id for Bible passages; None, or a deleted theme, = as `theme`.
+    pub bible_theme: Option<i64>,
     pub background: Backdrop,
     /// 0xRRGGBB behind the slide for `Backdrop::Chroma`.
     pub chroma: u32,
@@ -124,6 +126,7 @@ impl Default for Look {
         Self {
             name: FULL.into(),
             theme: None,
+            bible_theme: None,
             background: Backdrop::Theme,
             chroma: KEY_COLOURS[0].0,
             text: true,
@@ -139,7 +142,9 @@ impl Look {
     /// `live` as this look draws it, so the output keeps one drawing path. Black on a key colour or
     /// alpha empties the picture instead of covering the camera with black.
     pub fn apply(&self, live: &Live, themes: &[Arc<Theme>]) -> Live {
-        let theme = self.theme.and_then(|id| themes.iter().find(|t| t.id == id)).unwrap_or(&live.theme);
+        let by_id = |id: Option<i64>| themes.iter().find(|t| Some(t.id) == id);
+        let passage = by_id(self.bible_theme).filter(|_| live.prose);
+        let theme = passage.or_else(|| by_id(self.theme)).unwrap_or(&live.theme);
         let fill = match self.background {
             Backdrop::Theme => None,
             // Transparent: the output draws no background at all (`OutputView::new`'s `clear`).
@@ -333,6 +338,24 @@ mod tests {
         assert!(clear.apply(&Live { black: true, ..busy() }, &themes()).media.is_none());
         let no_text = Look { text: false, ..Look::default() }.apply(&busy(), &themes());
         assert!(no_text.text.is_empty() && no_text.media.is_some());
+    }
+
+    #[test]
+    fn passages_take_the_looks_bible_theme() {
+        let themes: Vec<_> = [7, 8].map(|id| Arc::new(Theme { id, ..Theme::default() })).to_vec();
+        let look = Look { theme: Some(7), bible_theme: Some(8), ..Look::default() };
+        let song = busy();
+        let passage = Live { prose: true, ..busy() };
+        let drawn = |look: &Look, live: &Live| look.apply(live, &themes).theme.id;
+        assert_eq!((drawn(&look, &song), drawn(&look, &passage)), (7, 8));
+        // Cleared by Clear all, the passage's background stays.
+        assert_eq!(drawn(&look, &crate::layers::clear_all(&passage)), 8);
+        // None or deleted: the look's theme, then the slide's own.
+        assert_eq!(drawn(&Look { bible_theme: None, ..look.clone() }, &passage), 7);
+        assert_eq!(drawn(&Look { bible_theme: Some(99), ..look.clone() }, &passage), 7);
+        assert_eq!(drawn(&Look { bible_theme: Some(99), theme: None, ..look }, &passage), 1);
+        // A look saved before it existed.
+        assert_eq!(parse_looks(Some(r#"[{"name":"Old","theme":7}]"#))[0].bible_theme, None);
     }
 
     #[test]
