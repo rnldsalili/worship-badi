@@ -52,7 +52,7 @@ The phone remote's Bible tab runs the same parser, search and loading (`cue_pass
 - `+` grows the passage the live slide belongs to by one verse and shows it.
 - A loaded chapter keeps its book name from its own translation (`Chapter.book_name`), so a service passage in another translation loads without changing the Bible tab's translation.
 - Passages use the `bible_theme` theme; see [themes](themes.md).
-- A second translation (the tab's picker, `second_bible`; a service passage's own `second_bible_id`) puts each verse's text in it under the verse, paired by verse number (a joined verse has every verse it holds), and names both in the caption: [bilingual](bilingual.md#passages).
+- A second translation (the tab's picker, `second_bible`; a service passage's own `second_bible_id`) puts each verse's text in it under the verse, paired by verse number (a joined verse has every verse it holds, and each verse of one the second translation joins has it), and names both in the caption: [bilingual](bilingual.md#passages).
 
 ## Tests
 

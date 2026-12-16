@@ -693,7 +693,7 @@ pub(super) fn slide_with_verse(slides: &[SlideItem], verse_ix: usize) -> Option<
 
 /// One slide per verse, except `merged`, which flows onto as few slides as fit
 /// MAX_SLIDE_CHARS. Single verses longer than that are split. With `second` (another translation's
-/// verses of the chapter), each verse has the verse of the same number under it, and both count
+/// verses of the chapter), each verse has those that hold any of its numbers under it, and both count
 /// towards MAX_SLIDE_CHARS: merged verses take a line pair each, a long pair splits both halves.
 pub(super) fn chapter_slides(
     verses: &[Verse],
@@ -704,12 +704,14 @@ pub(super) fn chapter_slides(
 ) -> Vec<SlideItem> {
     // shortcut: verses pair by number, so a translation numbered differently (e.g. Psalm titles as
     // verse 1) pairs off by one; map versifications if a congregation needs one.
-    // A verse that joins two has both of the other translation's under it.
-    let other = |v: &Verse| {
-        let texts: Vec<&str> = second?.iter().filter(|w| (v.verse..=v.last).contains(&w.verse)).map(|w| w.text.as_str()).collect();
+    // A verse that joins two has both of the other translation's under it, and one the other translation joins has
+    // the joined verse, unless `before`, the verse above it on its slide, has it already.
+    let other = |v: &Verse, before: Option<&Verse>| {
+        let under = |w: &&Verse| w.verse <= v.last && w.last >= v.verse && before.is_none_or(|b| w.verse > b.last);
+        let texts: Vec<&str> = second?.iter().filter(under).map(|w| w.text.as_str()).collect();
         (!texts.is_empty()).then(|| texts.join(" "))
     };
-    let len = |v: &Verse| v.text.chars().count() + other(v).map_or(0, |t| t.chars().count());
+    let len = |v: &Verse, before: Option<&Verse>| v.text.chars().count() + other(v, before).map_or(0, |t| t.chars().count());
     let caption = |first: u32, last: u32| -> SharedString {
         format!("{place}:{} ({version})", bible::numbers(first, last)).into()
     };
@@ -721,9 +723,12 @@ pub(super) fn chapter_slides(
             let mut start = m.start;
             while start < m.end {
                 let mut end = start + 1;
-                let mut chars = len(&verses[start]);
-                while end < m.end && chars + len(&verses[end]) <= MAX_SLIDE_CHARS {
-                    chars += len(&verses[end]);
+                let mut chars = len(&verses[start], None);
+                while end < m.end {
+                    chars += len(&verses[end], Some(&verses[end - 1]));
+                    if chars > MAX_SLIDE_CHARS {
+                        break;
+                    }
                     end += 1;
                 }
                 let part = &verses[start..end];
@@ -732,7 +737,11 @@ pub(super) fn chapter_slides(
                     label: bible::numbers(first, last).into(),
                     text: part
                         .iter()
-                        .map(|v| with_second(Some(&format!("{} {}", superscript(v), v.text)), other(v).as_ref()))
+                        .enumerate()
+                        .map(|(i, v)| {
+                            let before = i.checked_sub(1).map(|i| &part[i]);
+                            with_second(Some(&format!("{} {}", superscript(v), v.text)), other(v, before).as_ref())
+                        })
                         .collect::<Vec<_>>()
                         .join(if second.is_some() { "\n" } else { " " })
                         .into(),
@@ -746,11 +755,11 @@ pub(super) fn chapter_slides(
             continue;
         }
         let v = &verses[i];
-        let parts = match other(v) {
+        let parts = match other(v, None) {
             None => bible::split_text(&v.text, MAX_SLIDE_CHARS),
             Some(other) => {
                 // Both halves in as many parts as the pair needs, each part under its own.
-                let k = len(v).div_ceil(MAX_SLIDE_CHARS).max(1);
+                let k = len(v, None).div_ceil(MAX_SLIDE_CHARS).max(1);
                 let split = |t: &str| bible::split_text(t, t.chars().count().div_ceil(k));
                 let (a, b) = (split(&v.text), split(&other));
                 (0..a.len().max(b.len())).map(|j| with_second(a.get(j), b.get(j))).collect()
@@ -858,6 +867,26 @@ mod tests {
         // Another translation with both verses has both under the joined one.
         let slides = chapter_slides(&vs, None, "Gen 1", "T / U", Some(&[v(2, 2), v(3, 3)]));
         assert_eq!(slides[1].text.as_ref(), format!("text 2\n{SECONDARY}text 2 text 3"));
+    }
+
+    #[test]
+    fn a_verse_joined_in_the_second_translation_is_under_each_it_holds() {
+        let v = |verse, last| Verse { book: 1, chapter: 1, verse, last, text: format!("text {verse}") };
+        let m = SECONDARY;
+        let (first, second) = ([v(16, 16), v(17, 17), v(18, 18), v(19, 20)], [v(16, 16), v(17, 18), v(20, 21)]);
+        // On slides of their own, both verses have the joined one, and so has one it only touches.
+        let slides = chapter_slides(&first, None, "Gen 1", "T / U", Some(&second));
+        let texts: Vec<_> = slides.iter().map(|s| s.text.to_string()).collect();
+        assert_eq!(texts[1..], [format!("text 17\n{m}text 17"), format!("text 18\n{m}text 17"), format!("text 19\n{m}text 20")]);
+        // Shown together, once.
+        let slides = chapter_slides(&first, Some(0..4), "Gen 1", "T / U", Some(&second));
+        let expected = format!("¹⁶ text 16\n{m}text 16\n¹⁷ text 17\n{m}text 17\n¹⁸ text 18\n¹⁹⁻²⁰ text 19\n{m}text 20");
+        assert_eq!((slides.len(), slides[0].text.as_ref()), (1, expected.as_str()));
+        // On two slides, each has it: a slide never shows a verse without the translation it names.
+        let long = |verse| Verse { text: "a".repeat(200), ..v(verse, verse) };
+        let slides = chapter_slides(&[long(17), long(18)], Some(0..2), "Gen 1", "T / U", Some(&second));
+        assert_eq!(slides.len(), 2);
+        assert!(slides.iter().all(|s| s.text.ends_with(&format!("\n{m}text 17"))), "{:?}", slides[1].text);
     }
 
     #[test]
