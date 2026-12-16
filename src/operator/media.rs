@@ -582,6 +582,7 @@ impl Operator {
                             window.push_notification(Notification::warning(message), cx);
                         } else {
                             crate::media::forget(&path, cx);
+                            this.places.media_deleted(id);
                         }
                         this.reload_media(window, cx);
                     });

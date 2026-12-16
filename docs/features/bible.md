@@ -56,6 +56,7 @@ The phone remote's Bible tab runs the same parser, search and loading (`cue_pass
 - `read_passage` reads a passage for both loading it and NEXT (`first_slide`); `Chapter::merge` keeps `Chapter.reference` naming what `merged` shows, which the header, *Add to service* and the phone's bar read.
 - A loaded chapter keeps its book name from its own translation (`Chapter.book_name`), so a service passage in another translation loads without changing the Bible tab's translation.
 - Passages use the `bible_theme` theme; see [themes](themes.md).
+- The clock button beside the search box lists the passages that were on screen earlier (`recent_passages`, [places](live-controls.md#places)), each in its own translations. It is in that row because two long translation names overflow the one above.
 - A second translation (the tab's picker, `second_bible`; a service passage's own `second_bible_id`) puts each verse's text in it under the verse, paired by chapter and verse number (a joined verse has every verse it holds, and each verse of one the second translation joins has it), and names both in the caption: [bilingual](bilingual.md#passages).
 
 ## Passages in parts and older versions

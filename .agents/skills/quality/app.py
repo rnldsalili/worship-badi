@@ -1590,6 +1590,42 @@ def s_reopen_place(t: Run) -> None:
     t.do('item/4', cue_ix=0)
 
 
+JOHN_316 = 'For God so loved the world, that he gave his only begotten Son.'
+
+
+def s_go_back(t: Run) -> None:
+    """r goes back to what was on screen before, its slide cued and the screen unchanged: to an item of the service,
+    which ] then goes on from, or to a passage as it had grown; as Previous while the loaded item hasn't shown; and
+    ⌘K opens on it. Also under the lock, and never to a deleted song."""
+    t.start('songs,service,bible')
+    t.do('type/r', item=None, item_title='')
+    t.do('item/1', 'next', 'next', live_ix=1, text=VERSE[1])
+    t.do('bible/John 3:16', 'next', text=JOHN_316, live_item=None)
+    t.do('type/r', item=1, cue_ix=1, live_ix=None, live_item=None, text=JOHN_316)
+    # What is loaded hasn't shown: r and Previous both go back to the passage on screen.
+    live = t.do('type/r', item=None, item_title='John 3', cue_ix=None, text=JOHN_316)['live_ix']
+    t.do('type/r', 'previous', item_title='John 3', live_ix=live, text=JOHN_316)
+    # Looked up and never shown: not somewhere to go back to.
+    t.do('song/Doxology', 'type/r', item_title='John 3', live_ix=live)
+    t.do('type/r', 'key/]', item=2, cue_ix=0, text=JOHN_316)
+    t.do('lock', 'key/[', 'next', item=1, live_ix=None, text=JOHN_316)
+    t.do('type/r', item_title='John 3', live_ix=live, locked=True, text=JOHN_316)
+    grown = t.do('lock', 'type/+', live_ix=live)['text']
+    t.check(grown != JOHN_316, f'+ added nothing to {grown!r}')
+    t.do('song/Doxology', 'next', text=DOXOLOGY)
+    # The palette, before anything is typed: the same first, then what was there before it.
+    t.do('key/secondary-k', 'key/enter', item_title='John 3', cue_ix=live, live_ix=None, text=DOXOLOGY)
+    t.do('next', text=grown)
+    t.do('key/secondary-k', 'key/down', 'key/enter', item=1, cue_ix=1, text=grown)
+    t.do('next', text=VERSE[1])
+    # Deleted: what was there before it, until it is restored.
+    t.do('song/Doxology', 'next', 'song/Bilingual Hymn', 'next', 'delete_song/Doxology', 'key/enter', songs=3)
+    t.do('type/r', item=1, cue_ix=1)
+    t.do('type/r', 'restore_song/Doxology', 'type/r', item_title='Doxology', cue_ix=0)
+    # The Bible tab's menu, beside its search box.
+    t.do('key/secondary-2', 'key/tab', 'key/enter', 'key/down', 'key/enter', item_title='John 3', cue_ix=live, live_ix=None)
+
+
 def stage_next(t: Run) -> str:
     """The words the wireless stage display shows as next, as the operator's NEXT does."""
     with socket.create_connection(remote_address(t), timeout=10) as screen:
@@ -2534,7 +2570,7 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_bible_parts, s_look_themes, s_look_lines, s_small_text, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_overshoot, s_edit_live_song, s_edit_live_slide, s_next_keeps_draft, s_reopen_place, s_deleted_song, s_restored_song, s_choices_wait, s_song_themes, s_media_image,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_bible_parts, s_go_back, s_look_themes, s_look_lines, s_small_text, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_overshoot, s_edit_live_song, s_edit_live_slide, s_next_keeps_draft, s_reopen_place, s_deleted_song, s_restored_song, s_choices_wait, s_song_themes, s_media_image,
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_find_focus, s_search_boxes, s_clicker, s_draft_kept, s_quit_asks, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,

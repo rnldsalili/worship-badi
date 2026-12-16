@@ -41,7 +41,7 @@ Read when: the operator window, key bindings, slide list, cue and live, the Sett
 - `]`/`[` (next/previous service item) and ⌥↑/⌥↓ (move the selected item) are bindings in `NOT_TYPING`.
 - Enter (load the selected service item) and Backspace/Delete (remove it) are `NOT_TYPING` bindings that act only while the Service tab shows; elsewhere their handler calls `cx.propagate()`, so the key reaches whatever had it before (a focused button's Enter). On the Listen tab Enter loads a queued reference (`load_heard`), propagating when the queue is empty.
 - F11, Esc and a double-click in an output or stage window placed by hand are read by `output::ByHand`'s `on_key_down`, not bindings; their row is `row_if(platform::BY_HAND)` ([outputs](../features/outputs.md#placed-by-hand-gnome-and-x11)).
-- Single-letter section jumps, verse numbers, `+`, `-`, `.` and `l` (logo) are handled in `Operator::on_key` (only when the operator itself has focus, no modifiers except Shift), not as bindings.
+- Single-letter section jumps, verse numbers, `+`, `-`, `.`, `l` (logo) and `r` (go back) are handled in `Operator::on_key` (only when the operator itself has focus, no modifiers except Shift), not as bindings.
 - The root `README.md` key table is user documentation: keep it matching `SHORTCUTS`.
 - The sheet is a kit `Dialog` (Esc closes it, title read as its label) holding a search `Input` and a list whose rows carry an `aria_label` with the keys spelled out (`key_text`). Help → Keyboard Shortcuts is handled by the operator, so it is greyed out while another window is in front.
 

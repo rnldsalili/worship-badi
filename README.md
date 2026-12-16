@@ -274,6 +274,9 @@ slides where it fits.
 **Search the text.** Anything that isn't a reference searches the text. Every word matches the
 start of a word, case and accents are ignored, and verses with the exact phrase come first.
 
+**Go back to a passage.** The clock beside the search box lists the passages that were on screen
+earlier. Pick one to load it as it was, cued.
+
 **Show two translations.** With two or more translations installed, *Second translation* beside
 the translation menu shows another one under each verse. The caption names both. It applies to
 what you look up next, and to the loaded passage from its next slide. A passage added to the
@@ -342,6 +345,9 @@ default order and *Check service…* says so.
   Nothing goes live on its own. A song or slide you are editing stays open, with what you typed.
 - Pressed *Next* once too often, or opened something else by mistake? *Previous* goes back to the
   item and slide on screen. The screen doesn't change.
+- *R* goes back to what was on screen before this: item 3 after a verse that was asked for, say. It
+  is loaded with the slide it was left at cued, and nothing shows until you press *Next*. Press *R*
+  again to return. ⌘K lists the last twelve under *Recent*.
 - A custom slide, passage, PDF or set of pictures loaded again opens at the slide it showed last,
   or from the start if that was its last one. A song always starts at the top. Hiding the output
   forgets this, so a rehearsal doesn't change where the service starts.
@@ -489,6 +495,8 @@ Press ⌘K (it works while typing too) for one search over everything:
   identify displays, output, stage display, sermon timer, Sermon Listener, next/previous item,
   new song, print, Settings, the tabs, messages, hide message, overlay, clear background, clear
   all, keyboard shortcuts
+
+Before you type, it starts with *Recent*: what was on screen earlier, newest first.
 
 Type a title, a reference (`jn 3:16`) or words from a verse. ↑/↓ and Enter load it with its
 first slide cued, so nothing reaches the screen until you press *Next*. Esc clears what you
@@ -1068,6 +1076,7 @@ CCLI report.
 | 1–9 | verse n |
 | + | add the next verse to the passage on screen |
 | - | add the verse before to the passage on screen |
+| R | back to what was on screen before, with its slide cued; again to return |
 | ] / [ | load the next / previous service item, first slide cued |
 | ⌥↑ / ⌥↓ | move the selected service item up / down |
 | Enter | Service tab: load the selected item, first slide cued |

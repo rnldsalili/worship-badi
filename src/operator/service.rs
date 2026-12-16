@@ -227,7 +227,7 @@ impl Operator {
     }
 
     /// Item `item` as the service list shows it, its song (if it has one) taken from `songs`.
-    fn entry(&self, ServiceItem { id, item, note, planned_minutes }: ServiceItem, songs: &HashMap<i64, Song>) -> Entry {
+    pub(super) fn entry(&self, ServiceItem { id, item, note, planned_minutes }: ServiceItem, songs: &HashMap<i64, Song>) -> Entry {
         let named = |s: &str, fallback: &str| if s.trim().is_empty() { fallback.to_string() } else { s.to_string() };
         let (mut arrangements, mut translated) = (vec![], false);
         let (label, detail, available) = match &item {
@@ -625,12 +625,9 @@ impl Operator {
     /// "Add to service" in the slide header: the loaded song, passage or media, which then counts
     /// as loaded from the service. Also puts it back once it was taken out (REMOVED).
     pub(super) fn add_loaded(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let item = match (&self.song, &self.chapter, &self.custom) {
-            // Taken out of the service and put back: with its choices.
-            (Some(song), ..) => self.song_item.clone().unwrap_or_else(|| Item::song(song.id, song.title.clone())),
-            (None, Some(ch), _) => passage_item(ch),
-            (None, None, Some(media @ Item::Media { .. })) => media.clone(),
-            _ => return,
+        // Taken out of the service and put back: with its choices.
+        let Some(item) = self.loaded_as_item().filter(|it| !matches!(it, Item::Custom { .. } | Item::Countdown { .. })) else {
+            return;
         };
         if let Some(id) = self.add_to_service(item, window, cx) {
             self.loaded_item = Some(id);
@@ -639,6 +636,7 @@ impl Operator {
             if self.live_ix.is_some() {
                 self.live_item = Some(id);
             }
+            self.recent_changed();
         }
     }
 
@@ -710,6 +708,7 @@ impl Operator {
 
         let this = cx.entity().downgrade();
         let shown = self.places.shown.get(&removed.id).copied();
+        self.places.recent_removed(removed.id, &removed.item);
         self.forget_items(|id| id == removed.id);
         let was = (was_loaded, was_live);
         let undo = Undo(Rc::new(Cell::new(Some(Removed { service, ix, item: removed, was, shown }))));
@@ -749,6 +748,7 @@ impl Operator {
         let Some(ids) = self.report(self.db.save_service_items(service, &items), window, cx) else { return };
         let id = ids[at];
         self.places.shown.extend(shown.map(|ix| (id, ix)));
+        self.places.recent_put_back(id, &items[at].item);
         if self.service_id != Some(service) {
             window.push_notification(Notification::success(t!("Put back in \"%{name}\"", name = name)), cx);
             return;
@@ -784,8 +784,16 @@ impl Operator {
     /// `load_entry` for Next at an item's end: an open editor stays open over it with what was typed. A press in the
     /// middle of a song must neither stop at a question nor throw edits away.
     pub(super) fn load_behind_editor(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(entry) = self.service.get(ix).cloned() else { return };
-        self.load_item(&entry, window, cx);
+        if let Some(entry) = self.service.get(ix).cloned() {
+            self.load_listed(&entry, window, cx);
+        }
+    }
+
+    /// Loads `entry`; one in the open service is the loaded item and the resume point from now on.
+    pub(super) fn load_listed(&mut self, entry: &Entry, window: &mut Window, cx: &mut Context<Self>) {
+        self.load_item(entry, window, cx);
+        cx.notify();
+        let Some(ix) = self.ix_of(Some(entry.id)) else { return };
         // Loading it again (or after Songs) keeps when it was first loaded.
         if self.loaded_at.is_none_or(|l| l.0 != entry.id) {
             self.loaded_at = Some((entry.id, Instant::now(), local_secs_of_day()));
@@ -794,7 +802,6 @@ impl Operator {
         self.service_sel = Some(entry.id);
         self.service_resume = Some(entry.id);
         self.service_reveal = Some(ix);
-        cx.notify();
     }
 
     fn load_item(&mut self, entry: &Entry, window: &mut Window, cx: &mut Context<Self>) {
@@ -1143,17 +1150,15 @@ impl Operator {
         let Some(id) = saved else { return };
         self.item_editor = None;
         // Slides added or removed before the one it opens at.
-        if let Some(ix) = self.places.shown.remove(&id)
-            && let Some(ix) = place::same_place(&item_slides(&original), &item_slides(&item), ix)
-        {
-            self.places.shown.insert(id, ix);
-        }
+        let (was, now) = (item_slides(&original), item_slides(&item));
+        self.places.slides_moved(id, |ix| place::same_place(&was, &now, ix));
         if readded {
             (self.loaded_item, self.service_resume) = (Some(id), Some(id));
             // A live slide belongs to the loaded item.
             if self.live_ix.is_some() {
                 self.live_item = Some(id);
             }
+            self.recent_changed();
         }
         let length = |item: &Item| match item {
             Item::Countdown { minutes, until, .. } => Some((*minutes, *until)),
@@ -2109,7 +2114,7 @@ pub(super) fn item_theme(item: &Item) -> Option<i64> {
 }
 
 /// The loaded passage as a service item: its merged verses, else the whole chapter.
-fn passage_item(ch: &scripture::Chapter) -> Item {
+pub(super) fn passage_item(ch: &scripture::Chapter) -> Item {
     let r = ch.reference.clone();
     Item::Passage {
         bible_id: ch.bible,

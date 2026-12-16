@@ -720,6 +720,9 @@ impl Operator {
         let Some(live) = self.slide_live(ix) else { return };
         let was = (self.cleared, self.over.is_some(), self.live_item);
         let live = self.show_media(ix, live, cx);
+        if self.live_ix.is_none() {
+            self.note_recent();
+        }
         self.live_ix = Some(ix);
         self.live_item = self.loaded_item;
         self.live_waits = false;
@@ -868,6 +871,7 @@ impl Operator {
                 return;
             }
             "." => return self.toggle_black(cx),
+            "r" => return self.go_back(window, cx),
             "l" => return self.toggle_logo(window, cx),
             k => match k.parse::<u32>() {
                 Ok(n) if n > 0 => (SectionKind::Verse, Some(n)),

@@ -98,6 +98,7 @@ pub(super) const SHORTCUTS: &[Shortcut] = &[
     row(MOVING, &["1–9"], tk!("Verse n"), &[]),                                          // on_key
     row(MOVING, &["+"], tk!("Add the next verse to the passage on screen"), &[]), // on_key
     row(MOVING, &["-"], tk!("Add the verse before to the passage on screen"), &[]), // on_key
+    row(MOVING, &["r"], tk!("Back to what was on screen before, with its slide cued"), &[]), // on_key
     row(LIBRARY, &["secondary-f"], tk!("Jump to the search box, or search everything on a tab without one"), &["FindFocus"]),
     row(LIBRARY, &["secondary-1"], tk!("Songs tab"), &["ShowSongs"]),
     row(LIBRARY, &["secondary-2"], tk!("Bible tab"), &["ShowBible"]),

@@ -174,12 +174,8 @@ impl Operator {
                                 ch.second = None;
                                 this.build_slides(cx);
                             }
-                            // The passage on air behind it, likewise.
-                            this.places.on_air.take_if(|on_air| {
-                                let Some(ch) = &mut on_air.item.chapter else { return false };
-                                ch.second.take_if(|s| s.0 == id);
-                                ch.bible == id
-                            });
+                            // The passage on air behind it and the recent ones, likewise.
+                            this.places.bible_removed(id);
                             this.reload_bibles(None, window, cx);
                         }
                     });
@@ -297,8 +293,8 @@ impl Operator {
         self.slides = slides;
     }
 
-    /// + adds the next verse to the passage on screen, - (`before`) the one before it, and shows it. A list grows at
-    /// its end, or its start.
+    /// `+` adds the next verse to the passage on screen, `-` (`before`) the one before it, and shows it. A list grows
+    /// at its end, or its start.
     pub(super) fn extend_passage(&mut self, before: bool, cx: &mut Context<Self>) {
         let Some(live) = self.live_ix.and_then(|ix| self.slides.get(ix)) else { return };
         let Some(r) = live.verses.clone() else { return };
@@ -330,6 +326,7 @@ impl Operator {
         ch.reference = reference;
         ch.verses = verses.unwrap_or(std::mem::take(&mut ch.verses));
         ch.merge(Some(merged));
+        self.recent_changed();
         self.build_slides(cx);
         if let Some(ix) = slide_with_verse(&self.slides, added) {
             self.show(ix, cx);
@@ -369,6 +366,7 @@ impl Operator {
                 }
             }, window, cx);
         }
+        self.recent_changed();
         self.build_slides(cx);
         cx.notify();
     }
@@ -480,6 +478,26 @@ impl Operator {
                     }))
             });
 
+        let back = cx.entity();
+        let recent = Button::new("recent-passages")
+            .small()
+            .ghost()
+            .icon(IconName::Clock)
+            .tooltip(t!("Recent passages"))
+            .dropdown_menu(move |menu, _, cx| {
+                // Read as it opens: the tab isn't drawn again when a slide goes up.
+                let passages = back.read(cx).recent_passages();
+                if passages.is_empty() {
+                    return menu.label(t!("No passage was on screen before"));
+                }
+                passages.into_iter().fold(menu, |menu, (passage, name)| {
+                    let back = back.clone();
+                    menu.item(PopupMenuItem::new(name).on_click(move |_, window, cx| {
+                        back.update(cx, |this, cx| this.go_back_to(passage.clone(), window, cx));
+                    }))
+                })
+            });
+
         let body = if !self.verse_hits.is_empty() {
             self.render_verse_hits(cx).into_any_element()
         } else if let Some((book, count)) = self.browse_book {
@@ -499,11 +517,17 @@ impl Operator {
                     .child(
                         h_flex().gap_1().child(translation).when(self.bibles.len() > 1, |d| d.child(second_translation)),
                     )
+                    // Not in the row above, which two long translation names fill.
                     .child(
-                        Input::new(&self.reference)
-                            .small()
-                            .prefix(Icon::new(IconName::Search).small().text_color(theme.muted_foreground))
-                            .cleanable(true),
+                        h_flex()
+                            .gap_1()
+                            .child(
+                                Input::new(&self.reference)
+                                    .small()
+                                    .prefix(Icon::new(IconName::Search).small().text_color(theme.muted_foreground))
+                                    .cleanable(true),
+                            )
+                            .child(recent),
                     )
                     .child(
                         div()

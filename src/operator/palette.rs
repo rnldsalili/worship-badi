@@ -23,6 +23,8 @@ pub(super) struct Palette {
     songs: Vec<SongHead>,
     /// Reference label, verse excerpt (empty for a typed reference), reference.
     passages: Vec<(SharedString, SharedString, Reference)>,
+    /// What was on screen before, as the palette opened.
+    recent: Vec<(place::Recent, service::Entry)>,
     /// What each row does, by group and row, as last rendered.
     targets: Vec<Vec<Target>>,
 }
@@ -32,6 +34,7 @@ enum Target {
     /// A song by id, read whole when it is cued.
     Song(i64),
     Passage(Reference),
+    Recent(place::Recent),
     /// Service item by index.
     Entry(usize),
     Black,
@@ -90,7 +93,9 @@ impl Operator {
         let state = cx.new(|cx| CommandState::new(window, cx));
         state.update(cx, |state, cx| state.focus(window, cx));
         let focus = cx.focus_handle();
-        self.palette = Some(Palette { state, focus, query: String::new(), songs: vec![], passages: vec![], targets: vec![] });
+        let recent = self.recent_entries();
+        self.palette =
+            Some(Palette { state, focus, query: String::new(), songs: vec![], passages: vec![], recent, targets: vec![] });
         cx.notify();
     }
 
@@ -152,6 +157,7 @@ impl Operator {
                 }
             }
             Some(Target::Passage(r)) => self.cue_passage(r, window, cx),
+            Some(Target::Recent(recent)) => self.go_back_to(recent, window, cx),
             Some(Target::Entry(ix)) => self.load_entry(ix, window, cx),
             Some(Target::Black) => self.toggle_black(cx),
             Some(Target::Logo) => self.toggle_logo(window, cx),
@@ -164,6 +170,16 @@ impl Operator {
         let Some(p) = &self.palette else { return (vec![], vec![]) };
         let q = p.query.as_str();
         let mut groups: Vec<(SharedString, Vec<(CommandItem, Target)>)> = vec![];
+        // Until something is typed: what `r` goes back to first, then what was there before it.
+        let recent = p.recent.iter().filter(|_| q.is_empty()).map(|(recent, e)| {
+            let icon = match e.item {
+                Item::Song { .. } => IconName::Music,
+                Item::Passage { .. } => IconName::BookOpen,
+                _ => IconName::ListOrdered,
+            };
+            (palette_row(icon, e.label.clone(), e.detail.clone(), q), Target::Recent(recent.clone()))
+        });
+        groups.push((t!("Recent").into(), recent.collect()));
         let songs = p.songs.iter().map(|s| {
             let item = palette_row(IconName::Music, s.title.clone().into(), s.author.clone().into(), q);
             (item, Target::Song(s.id))

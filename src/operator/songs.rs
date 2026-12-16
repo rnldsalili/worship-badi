@@ -429,12 +429,7 @@ impl Operator {
         {
             *song_id = id;
         }
-        // Read again when Previous goes back to it.
-        if let Some(song) = self.places.on_air.as_mut().and_then(|on_air| on_air.item.song.as_mut())
-            && let Some(&id) = merged.get(&song.id)
-        {
-            song.id = id;
-        }
+        self.places.songs_merged(&merged);
         if let Some(ed) = &mut self.editor
             && kept(ed.original.id).is_some()
         {
