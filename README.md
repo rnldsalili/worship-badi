@@ -309,7 +309,9 @@ service is coming up, that one opens instead, and a notice says so.
 A notice says where the new item went.
 
 Any item can carry a **note** for you (right-click → *Note…*, or in the custom slide and
-countdown editor). A note icon shows it on hover. It never reaches the output.
+countdown editor). A note icon in the list shows it on hover. While the item is loaded, its note
+is under the slide header; when *Next* is about to load the next item, that item's note is beside
+*NEXT*. Hover a long one to read the rest. Notes never reach the output or the stage display.
 
 #### Options for one service
 

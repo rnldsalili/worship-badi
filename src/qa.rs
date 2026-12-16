@@ -74,6 +74,7 @@
 //! | `cue_ix`, `live_ix` | The slide `next` shows first, and the slide on the output, counted from 0; null for none |
 //! | `live_row_shown` | Whether the live slide's row is in view in the slide list as drawn last; null with nothing live or before the list drew (the grid view, another window in front) |
 //! | `live_item`, `live_item_title` | The service item whose slide went to the output last: its number and row label, or null |
+//! | `note`, `next_note` | The notes the operator sees: the loaded item's, under the slide header, and the following item's, beside NEXT; or null |
 //! | `service_items`, `songs`, `bibles` | Numbered items in the open service; songs listed in the Songs tab (under its search); Bibles in the library (an import adds one when it has finished) |
 //! | `bible`, `bible_copyright` | The Bible tab's translation and the licence line its menu shows; empty for none |
 //! | `service_top` | The service list's row at the top of its view (headers count), as drawn last |
@@ -466,6 +467,8 @@ pub struct State {
     pub live_row_shown: Option<bool>,
     pub live_item: Option<usize>,
     pub live_item_title: Option<String>,
+    pub note: Option<String>,
+    pub next_note: Option<String>,
     pub service_items: usize,
     pub service_top: usize,
     pub songs: usize,
@@ -767,7 +770,7 @@ mod tests {
         keys.sort_unstable();
         let mut expected = [
             "seq", "bad", "last_bad", "pid", "startup_ms", "key_window", "tab", "item_title", "item", "slides", "editor", "small_slides", "cue_ix",
-            "live_ix", "live_row_shown", "live_item", "live_item_title", "service_items", "service_top", "songs", "bibles", "bible", "bible_copyright", "text", "second_text", "caption",
+            "live_ix", "live_row_shown", "live_item", "live_item_title", "note", "next_note", "service_items", "service_top", "songs", "bibles", "bible", "bible_copyright", "text", "second_text", "caption",
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "media", "message",
             "overlay", "hide_background", "captions", "outputs", "outputs_open", "stage_open", "settings_open", "output_themes", "output_texts",

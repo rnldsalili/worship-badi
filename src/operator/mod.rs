@@ -1396,6 +1396,15 @@ impl Operator {
             .min_w_0()
             .overflow_hidden()
             .children(header)
+            .children(self.loaded_note().map(|note| {
+                div()
+                    .flex_none()
+                    .px_3()
+                    .py_1p5()
+                    .border_b_1()
+                    .border_color(cx.theme().border)
+                    .child(service::note_line("item-note", note, cx))
+            }))
             .child(body)
             // The hints do nothing until something is loaded. They wrap onto a second line that is cut off, so
             // a narrow pane drops whole hints from the end.
@@ -1812,7 +1821,10 @@ impl Operator {
                         }),
                 )
             })
-            .child(div().pt_2().child(heading(tk!("NEXT"))))
+            // The note beside it, not under: this column is full in the smallest window.
+            .child(h_flex().pt_2().gap_3().child(heading(tk!("NEXT")).flex_none()).children(
+                self.next_note().map(|note| service::note_line("next-note", note, cx)),
+            ))
             // Dimmed with an overlay: `.opacity()` doesn't fade a video background.
             .child(
                 div()

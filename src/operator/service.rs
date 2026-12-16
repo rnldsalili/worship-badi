@@ -852,6 +852,24 @@ impl Operator {
         step_index(self.ix_of(self.service_resume), delta, &presentable)
     }
 
+    /// The note of service item `ix`, if it has one.
+    fn item_note(&self, ix: usize) -> Option<SharedString> {
+        self.service.get(ix).filter(|e| !e.note.trim().is_empty()).map(|e| e.note.clone().into())
+    }
+
+    /// The loaded service item's note, for the line under the slide header.
+    pub(super) fn loaded_note(&self) -> Option<SharedString> {
+        self.item_note(self.loaded_item.and_then(|id| self.ix_of(Some(id)))?)
+    }
+
+    /// The following item's note, for the line beside NEXT, once Next loads that item.
+    pub(super) fn next_note(&self) -> Option<SharedString> {
+        match next_target(self.cue, self.live_ix, self.cleared, self.at_item_end(), self.item_at(1)) {
+            Next::Item(ix) => self.item_note(ix),
+            Next::Slide(_) => None,
+        }
+    }
+
     /// Service item `id`'s number and the number of items, headers left out: "Item 3 of 9".
     pub(super) fn item_number(&self, id: i64) -> Option<(usize, usize)> {
         let numbers = item_numbers(&self.service);
@@ -1968,6 +1986,25 @@ impl Operator {
         .size_full();
         div().size_full().relative().child(measure).child(v_flex().size_full().child(header).child(body))
     }
+}
+
+/// An item's note on one line, for the operator only; the tooltip has the whole note when the line can't show it.
+pub(super) fn note_line(id: &'static str, note: SharedString, cx: &App) -> impl IntoElement + use<> {
+    let line: SharedString = note.split_whitespace().collect::<Vec<_>>().join(" ").into();
+    let cut = Rc::new(Cell::new(line != note));
+    h_flex()
+        .id(id)
+        .role(Role::Note)
+        .aria_label(t!("note: %{note}", note = note))
+        .min_w_0()
+        .gap_1p5()
+        .text_xs()
+        .child(Icon::new(IconName::MessageSquareText).xsmall().flex_none().text_color(cx.theme().muted_foreground))
+        .child(div().relative().flex_1().min_w_0().truncate().child(line.clone()).child(cut_off(line, cut.clone())))
+        .tooltip(move |window, cx| match cut.get() {
+            true => Tooltip::new(note.clone()).build(window, cx),
+            false => cx.new(|_| EmptyView).into(),
+        })
 }
 
 /// An invisible child that sets `cut` while painting when `text`, in its parent's text style, is

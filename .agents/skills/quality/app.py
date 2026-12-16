@@ -1912,6 +1912,30 @@ def s_output_lock(t: Run) -> None:
     t.do('next', live_ix=1, text=VERSE[1])
 
 
+def s_item_notes(t: Run) -> None:
+    """An item's note (docs/features/services.md): the operator sees the loaded item's, and the next one's only once Next
+    loads that item. It never reaches the output or the stage."""
+    app = t.start('window,remote')
+    slides = lambda title, text, note='': {'kind': 'custom', 'title': title, 'text': text, 'theme_id': None, 'note': note}
+    items = [slides('One', 'First\n\nLast', 'Wait for the choir'), slides('Two', 'Second', 'Pastor prays first'), slides('Three', 'Third')]
+    import_service(t, 'Notes', items)
+    t.do('output', wait={'outputs_open': 1}, note=None, next_note=None)
+    seen = []
+    with phone_stream(remote_address(t)) as signed_in:
+        stream = events(signed_in)
+        t.do('item/1', 'next', live_ix=0, note='Wait for the choir', next_note=None)
+        t.do('next', live_ix=1, text='Last', note='Wait for the choir', next_note='Pastor prays first')
+        until(t, stream, 'stage', lambda s: seen.append(json.dumps(s)) or 'Last' in seen[-1])
+    t.check(not any('choir' in s or 'prays' in s for s in seen), f'a note reached the stage: {seen}')
+    t.expect(output_texts=['Last'])
+    # Cleared text comes back before the next item: its note waits.
+    t.do('clear', cleared=True, next_note=None)
+    t.do('next', cleared=False, next_note='Pastor prays first')
+    t.do('next', item=2, live_item=1, text='Last', note='Pastor prays first', next_note=None)
+    t.do('next', live_item=2, note='Pastor prays first', next_note=None)
+    t.do('next', item=3, note=None, next_note=None)
+
+
 def s_practice(t: Run) -> None:
     """Practice mode (docs/features/live-controls.md): nothing opens an output in it, and ⌘⇧O ends it with an output
     that is empty from its first frame, whatever was practised: a slide, a quick text, a message, the overlay, Black,
@@ -2571,7 +2595,7 @@ def s_remote_themes(t: Run) -> None:
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
     s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_look_themes, s_look_lines, s_small_text, s_bible_zip, s_song_files, s_bilingual_song, s_service_items, s_overshoot, s_edit_live_song, s_edit_live_slide, s_next_keeps_draft, s_reopen_place, s_deleted_song, s_restored_song, s_choices_wait, s_song_themes, s_media_image,
-    s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_find_focus, s_search_boxes, s_clicker, s_draft_kept, s_quit_asks, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_practice, s_practice_countdown, s_quick_text, s_logo,
+    s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_find_focus, s_search_boxes, s_clicker, s_draft_kept, s_quit_asks, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_item_notes, s_practice, s_practice_countdown, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,
     s_package_import, s_restart, s_resume, s_update_copy, s_auto_backup, s_bad_command, s_quit_clean,
