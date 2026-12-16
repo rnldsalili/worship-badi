@@ -114,7 +114,7 @@ fn main() -> anyhow::Result<()> {
     if let Err(e) = backup::apply_staged(&path) {
         log::error!("can't restore the backup, keeping the current library: {e:#}");
     }
-    let opened = db::Db::open(&path).and_then(|db| Ok((library::Prefs::load(&db)?, db)));
+    let opened = backup::open_library(&path).and_then(|db| Ok((library::Prefs::load(&db)?, db)));
     let app = gpui_kit::application().with_assets(AppAssets);
     let (prefs, db) = match opened {
         Ok((prefs, db)) => (prefs, std::rc::Rc::new(db)),
@@ -151,12 +151,12 @@ fn main() -> anyhow::Result<()> {
         };
         let opened = gpui_kit::open_window(options, cx, move |window, cx| {
             settings::follow_system_appearance(window);
-            // Not for a driven app: its library may be a copy of a real one, still naming that one's backup folder.
-            if qa.is_none() {
-                settings::start_auto_backups(window.window_handle(), cx);
-            }
             inbox::start(window.window_handle(), cx);
             let operator = cx.new(|cx| operator::Operator::new(db, window, cx));
+            // Not for a driven app: its library may be a copy of a real one, still naming that one's backup folder.
+            if qa.is_none() {
+                settings::start_auto_backups(window.window_handle(), operator.downgrade(), cx);
+            }
             if let Some(qa) = qa {
                 qa.start(&operator, window);
             }
@@ -213,6 +213,11 @@ fn show_startup_error(
     } else {
         let folder = path.parent().unwrap_or(path).display();
         t!("Your library is in %{folder}. The error was: %{error}", folder = folder, error = format!("{e:#}"))
+    };
+    let backups = backup::own_folder(path);
+    let detail = match backups.is_dir() {
+        true => format!("{detail}\n\n{}", t!("Backups of your library are in %{folder}.", folder = backups.display())),
+        false => detail.into_owned(),
     };
     gpui_kit::init(cx);
     gpui_kit::component::Theme::change(cx.window_appearance(), None, cx);

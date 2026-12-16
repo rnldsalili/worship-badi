@@ -3,6 +3,7 @@
 * text=auto eol=lf
 *.zip binary
 *.wbservice binary
+*.gz binary
 *.ico binary
 *.png binary
 *.icns binary

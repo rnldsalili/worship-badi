@@ -558,6 +558,11 @@ fn perf_migrate() {
         import_bible_before_v2(&db, &ParsedBible { name: format!("Bible {n}"), ..BIBLE.clone() });
         if n == 3 {
             size("library_bytes_v1_3000_3_bibles", library_bytes(&db, &dir.0));
+            // What the copy made first (`backup::open_library`) adds to that one start.
+            let due = dir.0.join("due").join("library.db");
+            copy(&due);
+            let zip = bench("library_copy_before_update_3000_3_bibles", "ms", || crate::backup::before_update(&due).unwrap());
+            size("library_copy_before_update_bytes", std::fs::metadata(zip.expect("an update is due")).unwrap().len());
             copy(&dir.0.join("three").join("library.db"));
             let three = Db::open(&dir.0.join("three").join("library.db")).unwrap();
             size("library_bytes_3000_3_bibles", library_bytes(&three, &dir.0));

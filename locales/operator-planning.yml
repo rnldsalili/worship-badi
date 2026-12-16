@@ -1090,6 +1090,38 @@ _version: 2
   ko: "편집한 내용이 저장되지 않았습니다."
   id: "Suntingan Anda belum disimpan."
 
+"Your edits to \"%{name}\" haven't been saved.":
+  en: "Your edits to \"%{name}\" haven't been saved."
+  fil: "Hindi pa na-save ang mga binago mo sa \"%{name}\"."
+  es: "Tus cambios en \"%{name}\" no se han guardado."
+  pt-BR: "Suas alterações em \"%{name}\" não foram salvas."
+  ko: "\"%{name}\"에서 편집한 내용이 저장되지 않았습니다."
+  id: "Suntingan Anda pada \"%{name}\" belum disimpan."
+
+"Quit while the output is on?":
+  en: "Quit while the output is on?"
+  fil: "Umalis habang naka-on ang output?"
+  es: "¿Salir con la salida encendida?"
+  pt-BR: "Encerrar com a saída ligada?"
+  ko: "출력이 켜져 있는데 종료할까요?"
+  id: "Keluar saat output menyala?"
+
+"Quit without saving?":
+  en: "Quit without saving?"
+  fil: "Umalis nang hindi nagse-save?"
+  es: "¿Salir sin guardar?"
+  pt-BR: "Encerrar sem salvar?"
+  ko: "저장하지 않고 종료할까요?"
+  id: "Keluar tanpa menyimpan?"
+
+"The output closes and its screen shows what is behind it.":
+  en: "The output closes and its screen shows what is behind it."
+  fil: "Magsasara ang output at makikita sa screen nito ang nasa likod."
+  es: "La salida se cierra y su pantalla muestra lo que hay detrás."
+  pt-BR: "A saída se fecha e sua tela mostra o que está atrás."
+  ko: "출력이 닫히고 그 화면에는 뒤에 있던 것이 보입니다."
+  id: "Output ditutup dan layarnya menampilkan yang ada di belakangnya."
+
 "Discard":
   en: "Discard"
   fil: "Itapon"
