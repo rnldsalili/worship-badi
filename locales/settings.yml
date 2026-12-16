@@ -1179,6 +1179,22 @@ _version: 2
   ko: "%{removed}을(를) \"%{title}\"(으)로 합칩니다: %{changes}. 삭제될 곡: %{removed}."
   id: "Gabungkan %{removed} ke \"%{title}\": %{changes}. Akan dihapus: %{removed}."
 
+"Default look":
+  en: "Default look"
+  fil: "Default na hitsura"
+  es: "Aspecto predeterminado"
+  pt-BR: "Visual padrão"
+  ko: "기본 모양"
+  id: "Tampilan bawaan"
+
+"Easy to read":
+  en: "Easy to read"
+  fil: "Madaling basahin"
+  es: "Fácil de leer"
+  pt-BR: "Fácil de ler"
+  ko: "읽기 쉬움"
+  id: "Mudah dibaca"
+
 "New theme":
   en: "New theme"
   fil: "Bagong tema"
@@ -1186,14 +1202,6 @@ _version: 2
   pt-BR: "Novo tema"
   ko: "새 테마"
   id: "Tema baru"
-
-"New theme, starting from the default look":
-  en: "New theme, starting from the default look"
-  fil: "Bagong tema, mula sa default"
-  es: "Nuevo tema, a partir del predeterminado"
-  pt-BR: "Novo tema, a partir do padrão"
-  ko: "기본값에서 시작하는 새 테마"
-  id: "Tema baru dengan gaya bawaan"
 
 "Rename theme":
   en: "Rename theme"

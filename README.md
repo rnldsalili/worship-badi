@@ -471,7 +471,8 @@ slide included. What it sets depends on what is loaded:
 | A Bible passage | the theme every passage uses |
 | A song whose service item has its own theme | that item's theme |
 
-*Edit themes…* opens the theme editor.
+*Edit themes…* opens the theme editor. *New* there starts a theme from the default look, or from
+*Easy to read*: large bold white text on dark blue, from the left, with no italics or shadow.
 
 ### Output
 
