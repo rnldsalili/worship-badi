@@ -735,8 +735,7 @@ fn chordpro(text: &str) -> Song {
     let first = lines.iter().position(|l| chords::has_chords(l));
     for (i, &(from, by)) in shifts.iter().enumerate() {
         let to = shifts.get(i + 1).map_or(lines.len(), |next| next.0);
-        let flats = chords::flats_after(&key, &lines[from..to].join("
-"), by);
+        let flats = chords::flats_after(&key, &lines[from..to].join("\n"), by);
         for line in &mut lines[from..to] {
             *line = chords::transpose_line(line, by, flats);
         }
