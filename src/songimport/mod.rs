@@ -8,6 +8,7 @@ mod propresenter;
 mod rtf;
 
 use crate::db::Song;
+use crate::songfile::Refused;
 use anyhow::{Result, anyhow, bail};
 use quick_xml::XmlVersion;
 use quick_xml::escape::resolve_predefined_entity;
@@ -102,7 +103,7 @@ fn finish(name: &str, mut song: Song) -> Result<Song> {
         song.title = Path::new(name).file_stem().map(|s| s.to_string_lossy().trim().to_string()).unwrap_or_default();
     }
     if song.lyrics.trim().is_empty() {
-        bail!("no lyrics found");
+        bail!(Refused(tk!("no lyrics found")));
     }
     Ok(song)
 }

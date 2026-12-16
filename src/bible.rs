@@ -458,7 +458,10 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
     loop {
         let event = reader
             .read_event()
-            .map_err(|e| anyhow!("invalid XML at byte {}: {e}", reader.error_position()))?;
+            .map_err(|e| {
+                log::error!("can't read a Bible: invalid XML at byte {}: {e}", reader.error_position());
+                anyhow!(t!("This Bible file is damaged.").into_owned())
+            })?;
         let text: Cow<str> = match event {
             Event::Start(ref e) | Event::Empty(ref e) => {
                 let open = matches!(event, Event::Start(_));

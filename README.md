@@ -881,7 +881,7 @@ and, where the app keeps one, the section order:
 Pictures and formatting in PowerPoint and Word files are left behind.
 
 A song whose title and lyrics are already in the library is skipped. Files that can't be read
-are listed afterwards.
+are listed afterwards, each with the reason.
 
 #### Find duplicates
 

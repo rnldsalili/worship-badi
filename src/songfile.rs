@@ -3,7 +3,7 @@
 //! touch the disk.
 use crate::db::Song;
 use crate::{chords, song};
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Error, Result, anyhow, bail};
 use quick_xml::escape::{escape, resolve_predefined_entity};
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
@@ -27,6 +27,32 @@ const HEADINGS: [&str; 15] = [
 
 /// Anything bigger is not a song file (a video picked by mistake, say).
 const MAX_FILE: u64 = 1 << 20;
+
+/// The files named after an import; the rest are counted.
+const NAMED: usize = 5;
+
+/// Why a file gave no songs, as a translation key (marked with `tk!`): the log keeps the English, `reason` shows it
+/// translated.
+#[derive(Debug)]
+pub struct Refused(pub &'static str);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl std::error::Error for Refused {}
+
+/// What the user reads about a file that failed: the reason, when it is one they can act on.
+fn reason(e: &Error) -> String {
+    let key = match e.downcast_ref::<Refused>() {
+        Some(refused) => refused.0,
+        None if e.is::<std::io::Error>() => tk!("can't be opened"),
+        None => tk!("damaged, or not a song file"),
+    };
+    t!(key).into_owned()
+}
 
 /// Reads a song file in any supported format, told apart by its content, then its extension.
 /// `name` is the file name: the extension is a hint and the stem the title if the file has none.
@@ -66,14 +92,14 @@ pub fn parse(name: &str, bytes: &[u8]) -> Result<Song> {
         song.title = path.file_stem().map(|s| s.to_string_lossy().trim().to_string()).unwrap_or_default();
     }
     if song.lyrics.trim().is_empty() {
-        bail!("no lyrics found");
+        bail!(Refused(tk!("no lyrics found")));
     }
     Ok(song)
 }
 
 /// Reads and parses each file, and each song file directly inside a folder; a song database
-/// (OpenLP, EasyWorship) gives all its songs. Returns the songs and the names of the files that
-/// failed, in the order given; the reasons go to the error log, and a database's is shown with its name.
+/// (OpenLP, EasyWorship) gives all its songs. Returns the songs and the files that failed, in the
+/// order given, as "name (reason)"; the error log has the details.
 pub fn read_all(paths: &[PathBuf]) -> (Vec<Song>, Vec<String>) {
     // A few files at a time: a folder on a network share or a cloud drive waits on each file in turn otherwise.
     read_in(paths, std::thread::available_parallelism().map_or(1, |n| n.get()).min(8))
@@ -90,45 +116,43 @@ fn read_in(paths: &[PathBuf], threads: usize) -> (Vec<Song>, Vec<String>) {
         parts.into_iter().flat_map(|part| part.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))).collect()
     });
     let (mut songs, mut failed) = (Vec::new(), Vec::new());
-    for (path, name, database, song) in read {
+    for (path, name, song) in read {
         match song {
             Ok(found) => songs.extend(found),
             Err(e) => {
                 log::error!("can't import {}: {e:#}", path.display());
-                // A database is a whole library, and the fix is often the user's (a missing SongWords.db).
-                failed.push(if database { format!("{name} ({e})") } else { name });
+                failed.push(format!("{name} ({})", reason(&e)));
             }
         }
     }
     (songs, failed)
 }
 
-/// One file's songs, opened once: its first bytes tell a song database from a song file. With its path, name and
-/// whether it was a database.
-fn read_one(path: &Path) -> (&Path, String, bool, Result<Vec<Song>>) {
+/// One file's songs, opened once: its first bytes tell a song database from a song file. With its path and name.
+fn read_one(path: &Path) -> (&Path, String, Result<Vec<Song>>) {
     use std::io::Read as _;
     let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
     let mut bytes = Vec::new();
     let file = match std::fs::File::open(path).and_then(|f| (&f).take(16).read_to_end(&mut bytes).map(|_| f)) {
         Ok(file) => file,
-        Err(e) => return (path, name, false, Err(e.into())),
+        Err(e) => return (path, name, Err(e.into())),
     };
     if bytes == b"SQLite format 3\0"
         && let Some(songs) = crate::songimport::read_database(path)
     {
-        return (path, name, true, songs);
+        return (path, name, songs);
     }
     // Word and PowerPoint files carry pictures; only their text is read.
     let max = if crate::songimport::is_office(&name) { crate::songimport::MAX_OFFICE } else { MAX_FILE };
     let song = match (&file).take(max + 1 - bytes.len() as u64).read_to_end(&mut bytes) {
         Err(e) => Err(e.into()),
-        Ok(_) if bytes.len() as u64 > max => Err(anyhow!("too big for a song file")),
+        Ok(_) if bytes.len() as u64 > max => Err(Refused(tk!("too big for a song file")).into()),
         Ok(_) => parse(&name, &bytes).map(|song| vec![song]),
     };
-    (path, name, false, song)
+    (path, name, song)
 }
 
-/// "Imported 42 songs, skipped 3 duplicates, 2 files couldn't be read: a.txt, b.xml".
+/// "Imported 42 songs, skipped 3 duplicates, 2 files couldn't be read: a.txt (no lyrics found), b.xml (…)".
 pub fn import_summary(added: usize, duplicates: usize, failed: &[String]) -> String {
     let mut parts = vec![if added == 1 { t!("Imported 1 song") } else { t!("Imported %{count} songs", count = added) }];
     if duplicates > 0 {
@@ -138,7 +162,10 @@ pub fn import_summary(added: usize, duplicates: usize, failed: &[String]) -> Str
         });
     }
     if !failed.is_empty() {
-        let files = failed.join(", ");
+        let mut files = failed[..failed.len().min(NAMED)].join(", ");
+        if failed.len() > NAMED {
+            files = t!("%{name} and %{count} more", name = files, count = failed.len() - NAMED).into_owned();
+        }
         parts.push(match failed.len() {
             1 => t!("1 file couldn't be read: %{files}", files = files),
             n => t!("%{count} files couldn't be read: %{files}", count = n, files = files),
@@ -1373,6 +1400,9 @@ CCLI License # 1234567
             "Imported 42 songs, skipped 3 duplicates, 2 files couldn't be read: a.txt, b.xml"
         );
         assert_eq!(import_summary(0, 1, &["c".into()]), "Imported 0 songs, skipped 1 duplicate, 1 file couldn't be read: c");
+        let many: Vec<String> = (1..=8).map(|n| format!("{n}.txt")).collect();
+        let summary = import_summary(0, 0, &many);
+        assert!(summary.ends_with("8 files couldn't be read: 1.txt, 2.txt, 3.txt, 4.txt, 5.txt and 3 more"), "{summary}");
         assert_eq!(file_stem("AC/DC: Live\n"), "AC-DC- Live");
         assert_eq!(file_stem(" ..hidden"), "hidden");
         assert_eq!(file_stem("  "), "Song");
@@ -1390,8 +1420,29 @@ CCLI License # 1234567
         assert_eq!(std::fs::read_to_string(dir.join("Oceans.xml"))?, "mine");
         let (songs, failed) = read_all(&[dir.join("Oceans (2).xml"), dir.join("Oceans (3).xml"), dir.join("missing.txt")]);
         assert_eq!(songs, [s.clone(), s]);
-        assert_eq!(failed, ["missing.txt"]);
+        assert_eq!(failed, ["missing.txt (can't be opened)"]);
         std::fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn files_that_fail_say_why_in_plain_words() -> Result<()> {
+        let dir = crate::package::TempDir::new("import-reasons")?;
+        let files: [(&str, &[u8], &str); 7] = [
+            ("empty.txt", b"Only a title", "no lyrics found"),
+            ("empty.show", br#"{"name":"A","slides":{},"layouts":{}}"#, "no lyrics found"),
+            ("broken.xml", b"<song><lyrics", "damaged, or not a song file"),
+            ("broken.pptx", b"PK\x03\x04 not a zip", "damaged, or not a song file"),
+            ("broken.pro", b"\x0a\x00\xff", "damaged, or not a song file"),
+            ("broken.db", b"SQLite format 3\0 and nothing else", "not an OpenLP or EasyWorship song database"),
+            ("video.txt", &[b'x'; MAX_FILE as usize + 1], "too big for a song file"),
+        ];
+        for (name, bytes, why) in files {
+            std::fs::write(dir.join(name), bytes)?;
+            let (songs, failed) = read_all(&[dir.join(name)]);
+            assert!(songs.is_empty(), "{name}");
+            assert_eq!(failed, [format!("{name} ({why})")]);
+        }
         Ok(())
     }
 
@@ -1405,13 +1456,13 @@ CCLI License # 1234567
         }
         std::fs::write(dir.join("big.txt"), vec![b'a'; MAX_FILE as usize + 1])?;
         let titles: Vec<String> = (0..50).filter(|n| n % 7 != 3).map(|n| format!("Song {n:02}")).collect();
-        let empty: Vec<String> = (0..50).filter(|n| n % 7 == 3).map(|n| format!("{n:02}.txt")).collect();
+        let empty: Vec<String> = (0..50).filter(|n| n % 7 == 3).map(|n| format!("{n:02}.txt (no lyrics found)")).collect();
         // More threads than files too: the chunks must still come back in order.
         for threads in [1, 2, 3, 8, 64] {
             let (songs, failed) = read_in(std::slice::from_ref(&dir), threads);
             assert_eq!(songs.iter().map(|s| s.title.clone()).collect::<Vec<_>>(), titles, "{threads} threads");
             assert_eq!(songs[0].lyrics, "Words 0");
-            assert_eq!(failed, [empty.clone(), vec!["big.txt".to_string()]].concat(), "{threads} threads");
+            assert_eq!(failed, [empty.clone(), vec!["big.txt (too big for a song file)".to_string()]].concat(), "{threads} threads");
         }
         std::fs::remove_dir_all(dir)?;
         Ok(())

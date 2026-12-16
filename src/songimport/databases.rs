@@ -2,7 +2,7 @@
 //! `SongWords.db` beside it. Both are opened read-only.
 use super::{attr, reference, rtf, slide_lines};
 use crate::db::Song;
-use crate::songfile::{long_label, lyrics, order_token, tidy};
+use crate::songfile::{Refused, long_label, lyrics, order_token, tidy};
 use anyhow::{Result, bail};
 use quick_xml::Reader;
 use quick_xml::events::Event;
@@ -65,12 +65,12 @@ pub fn read_database(path: &Path) -> Option<Result<Vec<Song>>> {
         Kind::EasyWorship => {
             let words = path.with_file_name("SongWords.db");
             if !words.is_file() {
-                bail!("EasyWorship's SongWords.db must be in the same folder");
+                bail!(Refused(tk!("EasyWorship's SongWords.db must be in the same folder")));
             }
             easyworship(&conn, &open(&words)?)
         }
-        Kind::EasyWorshipWords => bail!("pick Songs.db instead; SongWords.db is read from beside it"),
-        Kind::Other => bail!("not an OpenLP or EasyWorship song database"),
+        Kind::EasyWorshipWords => bail!(Refused(tk!("pick Songs.db instead; SongWords.db is read from beside it"))),
+        Kind::Other => bail!(Refused(tk!("not an OpenLP or EasyWorship song database"))),
     });
     Some(songs.map(|songs| songs.into_iter().filter(|s| !s.title.is_empty() && !s.lyrics.is_empty()).collect()))
 }
