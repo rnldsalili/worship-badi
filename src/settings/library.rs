@@ -256,7 +256,7 @@ fn auto_backup_rows(keep: &Entity<InputState>, cx: &App) -> Div {
                 },
                 h_flex()
                     .gap_2()
-                    .max_w(scaled(380.))
+                    .max_w(relative(0.65))
                     .child(div().min_w_0().text_xs().truncate().text_color(cx.theme().muted_foreground).child(folder))
                     .child(
                         Button::new("auto-backup-show")
@@ -348,7 +348,7 @@ fn inbox_rows(cx: &App) -> Div {
                 Syncthing) are listed in the toolbar's Inbox to import. Files there are never changed or deleted."),
             h_flex()
                 .gap_2()
-                .max_w(scaled(360.))
+                .max_w(relative(0.65))
                 .child(div().min_w_0().text_xs().truncate().text_color(cx.theme().muted_foreground).child(folder))
                 .child(
                     Button::new("inbox-folder")

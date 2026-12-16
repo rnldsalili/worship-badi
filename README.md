@@ -90,16 +90,6 @@ blocks unsigned apps and can't make an exception for one. Use another computer, 
 looks after this one: turning it off lowers protection for the whole computer, and it has to stay off
 for Worship Badi to run.
 
-### Windows
-
-1. Download `Worship-Badi-<version>-x64-setup.exe` and open it. If the browser holds the file back,
-   choose *Keep*.
-2. Windows shows *Windows protected your PC*, because the app isn't signed. Click *More info*, then
-   *Run anyway*. This comes back with every new version.
-3. Follow the installer. It needs no administrator password.
-
-It needs 64-bit Windows 10 or later. A PC with *Smart App Control* on may refuse unsigned apps.
-
 **To update,** run the new installer over the old version. Updating or uninstalling never removes your
 library, media, backups or logs in `%LOCALAPPDATA%\worship-badi`.
 
@@ -254,7 +244,7 @@ Use the same section markers in it.
 #### Find a song
 
 Type in the search box and press Enter to cue the first song found, or move with ↑/↓ first to
-pick another. When no song matches, Enter does nothing.
+pick another. When nothing matches, that is the first of the *Closest matches*.
 
 - Every word you type matches the start of a word in the title, alternate title, writers, tags,
   song book number, lyrics or translation. Case and accents are ignored. Title matches come first.
@@ -442,7 +432,7 @@ Editing during a service is safe. Saving never changes what the next press shows
 is on screen. Corrected words of the song or custom slide on screen go up as soon as you save
 (with the output locked, when you unlock it), and the same slide stays up, even when you add or
 remove others. A new item is only selected, and another song isn't loaded. A countdown keeps
-running when you load it again; *Restart* (in the slide header) starts a *For* countdown over.
+running when you load it again; the timer button in the slide header restarts a *For* countdown.
 
 #### Practice
 
@@ -489,7 +479,8 @@ Give items a planned length (right-click → *Length…*) and give the service a
 #### Check service
 
 *Check service…* lists what would go wrong, before it does: first in the room, then in the items.
-Each line's button leads to it: the item's editor, *Show output*, or the page in Settings.
+Most lines have a button that leads there: the item or its editor, *Show output*, or the page in
+Settings.
 
 This room:
 
@@ -952,8 +943,8 @@ audience never sees it.
 A TV, tablet or phone can show the stage display in its web browser, with no cable and nothing
 to install. It shows the same layout, slides, timers and message as the stage display.
 
-1. Open *Connect a phone or screen* from ⌘K or *Settings → Remote* (on a Mac, also the app menu),
-   and click *Turn on*.
+1. Open *Connect a phone or screen* from ⌘K (on a Mac, also the app menu) and click *Turn on*. Or turn on
+   *Let phones and screens connect* in *Settings → Remote*, then click *Show how to connect…*.
 2. On the device, scan the code with its camera, or type the address shown (for example
    `192.168.1.20`) into its browser. On a Mac, `name.local` works too and keeps working when the
    address changes.
@@ -1005,7 +996,7 @@ someone who can't see the screen, or who reads better in larger type.
 A phone can run the slides from anywhere in the room: a volunteer at the back, the worship leader
 on stage. It uses the phone's web browser; there is nothing to install.
 
-1. Open *Connect a phone or screen* (⌘K or *Settings → Remote*) and click *Turn on*.
+1. Open *Connect a phone or screen* from ⌘K and click *Turn on*.
 2. Scan the **Phone remote** code with the phone's camera and open the link. That's all: the
    phone is signed in and remembers it, also after the computer restarts.
 3. Without the code, open the address shown with `/remote` after it (for example

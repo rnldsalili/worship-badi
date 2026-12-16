@@ -1398,7 +1398,7 @@ _version: 2
   fil: "Backing track (nagsisimula sa unang slide ng kanta)"
   es: "Pista de acompañamiento (empieza con la primera diapositiva de la canción)"
   pt-BR: "Playback (começa com o primeiro slide da música)"
-  ko: "반주 (찬양의 첫 슬라이드와 함께 시작)"
+  ko: "반주 (곡의 첫 슬라이드와 함께 시작)"
   id: "Iringan (mulai bersama slide pertama lagu)"
 
 "Add audio files in the Media tab first":
@@ -2057,7 +2057,7 @@ _version: 2
   es: "Acordes"
   pt-BR: "Acordes"
   ko: "코드"
-  id: "Kord"
+  id: "Akor"
 "Language · %{name}":
   en: "Language · %{name}"
   fil: "Wika · %{name}"
@@ -2774,15 +2774,15 @@ _version: 2
   fil: "Buong kanta"
   es: "Canción completa"
   pt-BR: "Música inteira"
-  ko: "노래 전체"
+  ko: "곡 전체"
   id: "Seluruh lagu"
 "Whole song, chords":
   en: "Whole song, chords"
   fil: "Buong kanta, may mga chord"
   es: "Canción completa, acordes"
   pt-BR: "Música inteira, acordes"
-  ko: "노래 전체, 코드"
-  id: "Seluruh lagu, kord"
+  ko: "곡 전체, 코드"
+  id: "Seluruh lagu, akor"
 
 "More actions":
   en: "More actions"

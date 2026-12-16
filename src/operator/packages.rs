@@ -89,7 +89,12 @@ impl Operator {
             let mut words = Words::Mine;
             if !other.is_empty() {
                 let Ok(answer) = cx.update(|window, cx| settings::ask_other_words(&other, window, cx)) else { return };
-                words = answer.await.unwrap_or(Words::Mine);
+                words = match answer.await {
+                    Some(words) => words,
+                    // No answer: it stays in the inbox, to ask again.
+                    None if from_inbox.is_some() => return,
+                    None => Words::Mine,
+                };
             }
             let here = this.update_in(cx, |this, window, cx| this.report(package::Here::of(&this.db), window, cx));
             let Ok(Some(mut here)) = here else { return };

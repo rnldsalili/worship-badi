@@ -310,7 +310,7 @@ pub fn open_connect_dialog(window: &mut Window, cx: &mut App) {
                             Button::new("remote-words-code")
                                 .small()
                                 .outline()
-                                .label(t!("Add the code to the media bin"))
+                                .label(t!("Add to the media bin"))
                                 .tooltip(t!("Add the code to the media bin"))
                                 .on_click(move |_, window, cx| add_code(&code, window, cx)),
                         )

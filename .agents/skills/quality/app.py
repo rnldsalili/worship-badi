@@ -878,13 +878,24 @@ def seed_old_library(app: App) -> None:
     seed_overlay(app)
 
 
+def write_package(path: Path, name: str, items: list, files: dict | None = None, **content) -> None:
+    """A service package of `items`; `files`: the bytes of its media files by name."""
+    with zipfile.ZipFile(path, 'w') as z:
+        z.writestr('manifest.json', json.dumps({'format': 1, 'app_version': '0.0.0', 'exported': '2026-01-01T00:00:00'}))
+        z.writestr('service.json', json.dumps({'name': name, 'items': items, 'songs': [], 'media': [], **content}))
+        for file, data in (files or {}).items():
+            z.writestr(f'media/{file}', data)
+
+
 def seed_inbox(app: App) -> None:
-    """An inbox folder with a new song, *Amazing Grace* with a fourth verse and a file with nothing in it."""
+    """An inbox folder with a new song, *Amazing Grace* with a fourth verse, a service with it and an empty file."""
     folder = app.dir / 'inbox'
     folder.mkdir()
     more = SONGS['Amazing Grace'] + '\n\n[Verse 4]\nPraise God'
     for name, text in (('Amazing Grace', f'Amazing Grace\n\n{more}\n'), ('Newcomer', 'Newcomer\n\nA new song\n'), ('Empty', '')):
         (folder / f'{name}.txt').write_text(text, encoding='utf-8')
+    write_package(folder / 'Sunday.wbservice', 'Sunday', [{'kind': 'song', 'song_id': 7, 'title': 'Amazing Grace'}],
+                  songs=[{'id': 7, 'title': 'Amazing Grace', 'lyrics': more}])
     app.settings(inbox_dir=str(folder))
 
 
@@ -1539,11 +1550,7 @@ def import_service(t: Run, name: str, items: list, files: dict | None = None, an
     of its media files by name. `answer`: the keys for the question about its songs, when it must ask one."""
     path = t.app.dir / 'seed' / f'{name}.wbservice'
     path.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(path, 'w') as z:
-        z.writestr('manifest.json', json.dumps({'format': 1, 'app_version': '0.0.0', 'exported': '2026-01-01T00:00:00'}))
-        z.writestr('service.json', json.dumps({'name': name, 'items': items, 'songs': [], 'media': [], **content}))
-        for file, data in (files or {}).items():
-            z.writestr(f'media/{file}', data)
+    write_package(path, name, items, files, **content)
     shown = {'service_items': sum(item['kind'] != 'header' for item in items)}
     if answer:
         t.do(f'import/{path}', wait={'dialog': True})
@@ -1977,28 +1984,37 @@ def s_corrected_song_draft(t: Run) -> None:
 
 def s_inbox_song(t: Run) -> None:
     """A song file in the inbox leaves it once it is imported. One whose words differ from the song here stays while its
-    question is open and when that is closed with Esc, and leaves with an answer; one that can't be read stays."""
+    question is open and when that is closed with Esc, and leaves with an answer; one that can't be read stays. So does
+    a service with such a song, and Esc opens nothing."""
     t.start('inbox')
-    files = ['Amazing Grace.txt', 'Empty.txt', 'Newcomer.txt']
+    service = 'Sunday.wbservice'
+    files = ['Amazing Grace.txt', 'Empty.txt', 'Newcomer.txt', service]
 
     def offered(*names: str) -> None:
         t.eventually(lambda: sorted(t.app.state()['inbox']) == list(names), f'the inbox offers {t.app.state()["inbox"]}, not {names}')
 
     offered(*files)
     t.do('inbox/Newcomer.txt', wait={'songs': 4})
-    offered('Amazing Grace.txt', 'Empty.txt')
+    offered('Amazing Grace.txt', 'Empty.txt', service)
     t.expected_log = ["Empty.txt"]
     t.do('inbox/Empty.txt', 'quiet/600', songs=4)
-    offered('Amazing Grace.txt', 'Empty.txt')
+    offered('Amazing Grace.txt', 'Empty.txt', service)
     t.do('inbox/Amazing Grace.txt', wait={'dialog': True})
-    offered('Amazing Grace.txt', 'Empty.txt')
+    offered('Amazing Grace.txt', 'Empty.txt', service)
     t.do('key/escape', 'quiet/300', dialog=False, songs=4)
-    offered('Amazing Grace.txt', 'Empty.txt')
+    offered('Amazing Grace.txt', 'Empty.txt', service)
     # *Keep mine*, the second button, is an answer.
     t.do('inbox/Amazing Grace.txt', wait={'dialog': True})
     t.do('key/shift-tab', 'key/shift-tab', 'key/enter', dialog=False, songs=4)
-    offered('Empty.txt')
+    offered('Empty.txt', service)
     t.do('song/Amazing Grace', slides=3)
+    t.do(f'inbox/{service}', wait={'dialog': True})
+    t.do('key/escape', 'quiet/300', dialog=False, songs=4, service_items=0)
+    offered('Empty.txt', service)
+    t.do(f'inbox/{service}', wait={'dialog': True})
+    t.do('key/enter', wait={'service_items': 1}, dialog=False, songs=4)
+    offered('Empty.txt')
+    t.do('song/Amazing Grace', slides=4)
 
 
 def s_corrected_package(t: Run) -> None:
@@ -2764,6 +2780,9 @@ def s_item_notes(t: Run) -> None:
     t.do('next', item=2, live_item=1, text='Last', note='Pastor prays first', next_note=None)
     t.do('next', live_item=2, note='Pastor prays first', next_note=None)
     t.do('next', item=3, note=None, next_note=None)
+    # A note from the row's menu (Load, Edit, Replace with…, Note…) while the item's editor is open outlives its save.
+    t.do('item/1', 'edit/1', 'key/secondary-3', 'key/shift-f10', *['key/down'] * 4, 'key/enter', 'key/secondary-a', 'type/Two choirs', 'key/enter')
+    t.do('key/secondary-s', editor=None, note='Two choirs')
 
 
 def s_practice(t: Run) -> None:
@@ -3008,11 +3027,12 @@ def s_replace_item(t: Run) -> None:
     import_service(t, 'Plan', [
         custom('One', 'First'),
         {**custom('Two', 'Second\n\nThird'), 'note': 'Stand up', 'planned_minutes': 7, 'band_note': 'Capo 2', 'stage_layout': 'timer'},
-        {'kind': 'header', 'title': 'Prayer', 'note': 'Not found in the library'},
+        # As a list read in Spanish left it.
+        {'kind': 'header', 'title': 'Prayer', 'note': 'No está en la biblioteca'},
         custom('Four', 'Fourth'),
     ])
     rows = lambda: [(row.get('title') or row.get('label'), row.get('note', ''), row.get('planned_minutes')) for row in service_rows(app)]
-    one, two, header, four = ('One', '', None), ('Two', 'Stand up', 7), ('Prayer', 'Not found in the library', None), ('Four', '', None)
+    one, two, header, four = ('One', '', None), ('Two', 'Stand up', 7), ('Prayer', 'No está en la biblioteca', None), ('Four', '', None)
     doxology = ('Doxology', 'Stand up', 7)
     t.check(rows() == [one, two, header, four], f'the service is {rows()}')
     # Dropped with Esc: what ⌘K opens next loads a song again, and replaces nothing.

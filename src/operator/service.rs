@@ -794,8 +794,8 @@ impl Operator {
         let mut items = self.service_items();
         let mut new =
             ServiceItem { note: items[ix].note.clone(), planned_minutes: items[ix].planned_minutes, ..ServiceItem::new(item) };
-        // True of the line the list brought, not of what is there now.
-        if new.note == t!("Not found in the library") {
+        // True of the line the list brought, not of what is there now; in the language the list was read in.
+        if crate::i18n::LANGUAGES.iter().any(|(code, _)| new.note == t!("Not found in the library", locale = code)) {
             new.note.clear();
         }
         let old = std::mem::replace(&mut items[ix], new);
@@ -1316,7 +1316,14 @@ impl Operator {
         }
         let (edited, item, original, note) = (ed.id, ed.value(cx), ed.original.clone(), ed.note(cx));
         let notes = ed.notes.then(|| ed.text.read(cx).value().to_string());
-        let saved = self.update_item(edited, |it| (it.item, it.note) = (item.clone(), note.clone()), window, cx);
+        // Not one the row menu's Note… gave it meanwhile.
+        let new_note = (note != ed.original_note).then(|| note.clone());
+        let saved = self.update_item(edited, |it| {
+            it.item = item.clone();
+            if let Some(note) = new_note {
+                it.note = note;
+            }
+        }, window, cx);
         let id = match saved {
             Some(true) => Some(edited),
             // A new item, or one taken out of its service, is added to the open one.

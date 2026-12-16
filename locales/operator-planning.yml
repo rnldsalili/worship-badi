@@ -2561,13 +2561,13 @@ _version: 2
   ko: "키가 작동하지 않습니다"
   id: "Tombol tidak berfungsi"
 
-"Click a slide first: a text field takes the keys. If Lock is on, press %{keys}.":
-  en: "Click a slide first: a text field takes the keys. If Lock is on, press %{keys}."
-  fil: "Mag-click muna ng slide: kinukuha ng text field ang mga key. Kung naka-lock ang output, pindutin ang %{keys}."
-  es: "Primero haz clic en una diapositiva: un campo de texto se queda con las teclas. Si la salida está bloqueada, pulsa %{keys}."
-  pt-BR: "Primeiro clique em um slide: um campo de texto fica com as teclas. Se a saída estiver bloqueada, pressione %{keys}."
-  ko: "먼저 슬라이드를 클릭하세요. 입력란이 키를 가져갑니다. 출력이 잠겨 있으면 %{keys}을(를) 누르세요."
-  id: "Klik slide dulu: kolom teks mengambil tombolnya. Jika output terkunci, tekan %{keys}."
+"Click the slide marked LIVE: a text field has the keys. If Lock is on, press %{keys}.":
+  en: "Click the slide marked LIVE: a text field has the keys. If Lock is on, press %{keys}."
+  fil: "I-click ang slide na may markang LIVE: nasa isang text field ang mga key. Kung naka-lock ang output, pindutin ang %{keys}."
+  es: "Haz clic en la diapositiva marcada EN VIVO: un campo de texto tiene las teclas. Si la salida está bloqueada, pulsa %{keys}."
+  pt-BR: "Clique no slide marcado AO VIVO: um campo de texto está com as teclas. Se a saída estiver bloqueada, pressione %{keys}."
+  ko: "라이브로 표시된 슬라이드를 클릭하세요. 입력란이 키를 쓰고 있습니다. 출력이 잠겨 있으면 %{keys}을(를) 누르세요."
+  id: "Klik slide bertanda TAYANG: tombolnya sedang dipakai kolom teks. Jika output terkunci, tekan %{keys}."
 
 "The app has closed":
   en: "The app has closed"

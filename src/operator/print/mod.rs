@@ -363,7 +363,7 @@ fn guide() -> Vec<Para> {
         ),
         (
             t!("The keys do nothing"),
-            t!("Click a slide first: a text field takes the keys. If Lock is on, press %{keys}.", keys = lock),
+            t!("Click the slide marked LIVE: a text field has the keys. If Lock is on, press %{keys}.", keys = lock),
         ),
         (
             t!("The app has closed"),

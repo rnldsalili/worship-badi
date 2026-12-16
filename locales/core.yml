@@ -264,7 +264,7 @@ _version: 2
   fil: "masyadong malaki para sa file ng kanta"
   es: "demasiado grande para ser una canción"
   pt-BR: "grande demais para ser uma música"
-  ko: "노래 파일로는 너무 큼"
+  ko: "곡 파일로는 너무 큼"
   id: "terlalu besar untuk file lagu"
 
 "can't be opened":
@@ -280,7 +280,7 @@ _version: 2
   fil: "sira, o hindi file ng kanta"
   es: "dañado, o no es un archivo de canción"
   pt-BR: "danificado, ou não é um arquivo de música"
-  ko: "손상되었거나 노래 파일이 아님"
+  ko: "손상되었거나 곡 파일이 아님"
   id: "rusak, atau bukan file lagu"
 
 "EasyWorship's SongWords.db must be in the same folder":
@@ -304,7 +304,7 @@ _version: 2
   fil: "hindi database ng kanta ng OpenLP o EasyWorship"
   es: "no es una base de datos de canciones de OpenLP ni EasyWorship"
   pt-BR: "não é um banco de músicas do OpenLP nem do EasyWorship"
-  ko: "OpenLP나 EasyWorship의 노래 데이터베이스가 아님"
+  ko: "OpenLP나 EasyWorship의 곡 데이터베이스가 아님"
   id: "bukan database lagu OpenLP atau EasyWorship"
 
 "This Bible file is damaged.":
@@ -532,7 +532,7 @@ _version: 2
   fil: "kanta \"%{name}\""
   es: "canción \"%{name}\""
   pt-BR: "música \"%{name}\""
-  ko: "찬양 \"%{name}\""
+  ko: "곡 \"%{name}\""
   id: "lagu \"%{name}\""
 
 # layers.rs: the two example saved messages, shown until the list is first saved. Keep the `{}`.

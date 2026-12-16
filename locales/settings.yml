@@ -938,7 +938,7 @@ _version: 2
 "An external or cloud-synced folder keeps backups safe if this computer fails.":
   en: "An external or cloud-synced folder keeps backups safe if this computer fails."
   fil: "Ligtas ang mga backup sa external o cloud-synced na folder kung masira ang computer na ito."
-  es: "Una carpeta externa o sincronizada en la nube protege las copias si esta computadora falla."
+  es: "Una carpeta externa o sincronizada en la nube protege las copias si este equipo falla."
   pt-BR: "Uma pasta externa ou sincronizada na nuvem protege os backups se este computador falhar."
   ko: "외장 드라이브나 클라우드와 동기화되는 폴더를 쓰면 이 컴퓨터가 고장 나도 백업이 안전합니다."
   id: "Folder eksternal atau yang tersinkron ke cloud menjaga cadangan tetap aman jika komputer ini rusak."
@@ -2172,7 +2172,7 @@ _version: 2
   fil: "Makakabasa ang sinumang nasa Wi-Fi na ito, nang walang PIN, kahit nakatago ang output. Maaaring hindi saklaw ng lisensya sa pag-project ng mga kanta ang pagpapakita ng mga ito sa phone ng mga tao: itanong sa nagbigay ng lisensya ninyo."
   es: "Cualquiera en esta red Wi-Fi puede seguir la letra, sin PIN, también con la salida oculta. Una licencia para proyectar canciones puede no cubrir mostrarlas en los teléfonos de la gente: consulta a quien te da la licencia."
   pt-BR: "Qualquer pessoa neste Wi-Fi pode acompanhar a letra, sem PIN, mesmo com a saída oculta. Uma licença para projetar músicas pode não cobrir mostrá-las nos celulares das pessoas: pergunte a quem fornece sua licença."
-  ko: "이 Wi-Fi에 연결된 사람은 누구나 PIN 없이 가사를 볼 수 있습니다. 출력이 숨겨져 있을 때도 마찬가지입니다. 찬양을 화면에 띄우는 라이선스가 사람들의 휴대폰에 보여 주는 것까지 허용하지 않을 수 있으니 라이선스 제공처에 문의하세요."
+  ko: "이 Wi-Fi에 연결된 사람은 누구나 PIN 없이 가사를 볼 수 있습니다. 출력이 숨겨져 있을 때도 마찬가지입니다. 곡을 화면에 띄우는 라이선스가 사람들의 휴대폰에 보여 주는 것까지 허용하지 않을 수 있으니 라이선스 제공처에 문의하세요."
   id: "Siapa pun di Wi-Fi ini bisa ikut membaca, tanpa PIN, juga saat output disembunyikan. Lisensi untuk memproyeksikan lagu mungkin tidak mencakup menampilkannya di ponsel jemaat: tanyakan kepada pemberi lisensi Anda."
 "People's phones":
   en: "People's phones"
@@ -2202,6 +2202,13 @@ _version: 2
   pt-BR: "Adicionar o código à galeria de mídia"
   ko: "미디어 보관함에 코드 추가"
   id: "Tambahkan kode ke koleksi media"
+"Add to the media bin":
+  en: "Add to the media bin"
+  fil: "Idagdag sa media bin"
+  es: "Agregar a multimedia"
+  pt-BR: "Adicionar à mídia"
+  ko: "미디어 보관함에 추가"
+  id: "Tambahkan ke media"
 "Words on phones":
   en: "Words on phones"
   fil: "Mga salita sa phone"
