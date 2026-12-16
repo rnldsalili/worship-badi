@@ -901,8 +901,8 @@ When you clear the text or go black, the band still sees the words, marked *CLEA
 | *Next up* | The slide now and the next one at the same size, for singers. |
 | *Timer* | A huge clock and the timers, for the pulpit. |
 | *Chords* | The slide now and the next one, with each chord in blue above the syllable it is played on. Slides without chords look as in *Lyrics*. |
-| *Whole song* | Every slide of the song in the order it is played, the one on screen bright. It moves along by itself, and stays on the song on screen while you load the next one. Countdowns, pictures and videos look as in *Lyrics*. |
-| *Whole song, chords* | The same for the band: every slide with its chords as in *Chords*, and the lines of only chords too. Slides without chords look as in *Whole song*. If a slide is too tall with its chords, the stage display sets the whole song smaller to show all of it; on a tablet, scroll or pick a smaller *Text size*. |
+| *Whole song* | Every slide of the song in the order it is played, the one on screen bright. It moves along by itself, and stays on the song on screen while you load the next one. If a slide is too tall, the stage display sets the whole song smaller to show all of it; on a tablet, scroll or pick a smaller *Text size*. Countdowns, pictures and videos look as in *Lyrics*. |
+| *Whole song, chords* | The same for the band: every slide with its chords as in *Chords*, and the lines of only chords too. Slides without chords look as in *Whole song*. |
 
 An item can have a layout of its own, such as *Timer* for the sermon: right-click it in the service →
 *Stage layout*. The stage has it while that item is on screen, then goes back to the one chosen in the

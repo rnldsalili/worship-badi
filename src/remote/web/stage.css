@@ -120,6 +120,8 @@ body {
 .text.wrap { white-space: normal; overflow-wrap: normal; word-wrap: normal; }
 .text.wrap.breaking { overflow-wrap: break-word; word-wrap: break-word; }
 .second { font-size: .8em; font-style: italic; }
+/* Each line in the direction of its own script, or Arabic and Hebrew have their full stops on the wrong side. */
+.text > div, .verse > div { unicode-bidi: plaintext; }
 
 /* Chords: each chord over the syllable it starts on, light blue, 60% of the words' size. */
 .chart { -webkit-flex: none; flex: none; line-height: 1.2; text-align: center; }

@@ -220,6 +220,8 @@
       drawn.song = key;
       drawn.at = null;
       while (box.firstChild) box.removeChild(box.firstChild);
+      // Another song starts at its slide at once; only moves within it glide.
+      box.style.scrollBehavior = 'auto';
       song.slides.forEach(function (slide, ix) {
         var verse = document.createElement('div');
         // A section in several slides is named once.
@@ -238,6 +240,8 @@
     // A quarter down, or higher for all of a tall one to show.
     var on = box.children[stage.at[1]];
     box.scrollTop = on.offsetTop - Math.max(0, Math.min(box.clientHeight * 0.25, box.clientHeight - on.offsetHeight));
+    void box.scrollTop;
+    box.style.scrollBehavior = '';
   }
 
   function addLine(parent, name, text) {

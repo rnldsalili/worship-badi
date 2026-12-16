@@ -479,6 +479,7 @@ impl Operator {
             *song_id = id;
         }
         self.places.songs_merged(&merged);
+        self.undos.iter().for_each(|undo| undo.songs_merged(&merged));
         if let Some(ed) = &mut self.editor
             && kept(ed.original.id).is_some()
         {

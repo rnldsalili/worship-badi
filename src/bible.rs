@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 use std::path::Path;
 
+use crate::duplicates::fold;
 use anyhow::{anyhow, bail};
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::encoding::{DetectedEncoding, detect_encoding};
@@ -101,10 +102,10 @@ impl Reference {
 
     /// The chapter and first verse of the part that `verses` (its chapters, as a Bible has them) don't hold. A range
     /// that runs past the chapter's end is cut there; one that starts past it loads nothing, so no verse 1 stands in
-    /// for a verse that isn't there. Nor does a list leave out a verse this Bible doesn't have.
+    /// for a verse that isn't there. Nor does the next verse stand in for one this Bible leaves out.
     pub fn missing(&self, verses: &[Verse]) -> Option<(u32, u32)> {
         let found = |&(chapter, first, last): &(u32, u32, u32)| {
-            let last = if self.more.is_empty() { u32::MAX } else { last };
+            let last = if self.more.is_empty() && self.verse_end.is_some() { u32::MAX } else { last };
             verses.iter().any(|v| v.chapter == chapter && v.last >= first && v.verse <= last)
         };
         self.parts().find(|part| !found(part)).map(|(chapter, first, _)| (chapter, first))
@@ -744,9 +745,9 @@ pub fn parse_bible(bytes: &[u8], fallback_name: &str) -> anyhow::Result<ParsedBi
     Ok(ParsedBible { name, copyright: String::new(), books, verses })
 }
 
-/// Lowercase, without spaces or dots: "1 Cor." -> "1cor".
+/// Lowercase, without accents, spaces or dots: "1 Cor." -> "1cor", "Isaías" -> "isaias".
 fn key(s: &str) -> String {
-    s.chars().filter(|c| !c.is_whitespace() && *c != '.').flat_map(char::to_lowercase).collect()
+    s.chars().filter(|c| !c.is_whitespace() && *c != '.').flat_map(char::to_lowercase).map(fold).collect()
 }
 
 /// Splits off the book part (everything up to the last letter: "1 cor", "song of solomon") and
@@ -898,6 +899,17 @@ mod tests {
         assert!(r(Some(177), Some(180)).missing(&chapter).is_some());
         // No such chapter.
         assert!(r(None, None).missing(&[]).is_some());
+        // A verse this Bible leaves out: the next one is no answer, but a range has the rest.
+        let without: Vec<Verse> = chapter.into_iter().filter(|v| v.verse != 4).collect();
+        assert_eq!(r(Some(4), None).missing(&without), Some((119, 4)));
+        assert!(r(Some(4), Some(6)).missing(&without).is_none());
+    }
+
+    #[test]
+    fn a_book_is_found_without_its_accents() {
+        let books = [(6, "Josué"), (18, "Jó"), (23, "Isaías"), (43, "João")].map(|(number, name)| Book { number, name: name.into() });
+        let book = |s| parse_reference(s, &books).map(|r| r.book);
+        assert_eq!(["Isaias 53:5", "isaías 53:5", "Joao 3:16", "Jó 1:1", "jos 1:9"].map(book), [23, 23, 43, 18, 6].map(Some));
     }
 
     const SAMPLE: &str = r#"<?xml version="1.0" encoding="utf-8"?>

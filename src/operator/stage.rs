@@ -1499,7 +1499,7 @@ impl Render for StageSlides {
 }
 
 /// *Whole song*'s text, in hundredths of the window's height; a section's label is 0.7 of it, a row 1.25 of it. Smaller
-/// where a slide with its chords would not fit whole (`chart_scale`).
+/// where a slide with its chords would not fit whole (`song_scale`).
 const SONG_TEXT: f32 = 5.;
 
 /// The slides of *Whole song* from a little before `at`, its slide bright and marked, in an area `height` hundredths of
@@ -1511,7 +1511,7 @@ fn whole_song(slides: &[SongSlide], at: usize, width: Pixels, height: f32, vh: f
     let letters = (f32::from(width) - 8. * vh) / (0.5 * size);
     let rows: Vec<f32> = slides.iter().map(|slide| song_rows(slide, letters)).collect();
     let seen = height / (SONG_TEXT * 1.25);
-    let smaller = chart_scale(slides, &rows, seen * 0.85);
+    let smaller = song_scale(&rows, seen * 0.85);
     let (size, seen) = (size * smaller, seen / smaller);
     // Some room to spare, or a wrong estimate would cut the song's last line.
     let first = first_shown(&rows, at, seen * 0.4, seen * 0.85);
@@ -1547,13 +1547,18 @@ fn song_rows(slide: &SongSlide, letters: f32) -> f32 {
     if slide.chart {
         return 1. + chord_chart::rows(&slide.text, letters);
     }
-    1. + slide.text.lines().map(|line| (line.chars().count() as f32 / letters.max(1.)).ceil().max(1.)).sum::<f32>()
+    1. + slide.text.lines().map(|line| (line.chars().map(letter_width).sum::<f32>() / letters.max(1.)).ceil().max(1.)).sum::<f32>()
 }
 
-/// How much smaller *Whole song*'s text is, for the tallest slide with chords to fit in `seen` rows: one size for all of
-/// them, as no one can scroll this display. `rows` is each slide's height.
-fn chart_scale(slides: &[SongSlide], rows: &[f32], seen: f32) -> f32 {
-    let tallest = slides.iter().zip(rows).filter(|(s, _)| s.chart).map(|(_, rows)| *rows).fold(0., f32::max);
+/// How many average letters `c` is as wide as: two for a Chinese, Japanese or Korean one.
+fn letter_width(c: char) -> f32 {
+    if matches!(c, '\u{1100}'..='\u{115f}' | '\u{2e80}'..='\u{a4cf}' | '\u{ac00}'..='\u{d7a3}' | '\u{f900}'..='\u{faff}' | '\u{ff01}'..='\u{ff60}' | '\u{20000}'..='\u{3ffff}') { 2. } else { 1. }
+}
+
+/// How much smaller *Whole song*'s text is, for the tallest slide to fit in `seen` rows: one size for all of them, as no
+/// one can scroll this display. `rows` is each slide's height.
+fn song_scale(rows: &[f32], seen: f32) -> f32 {
+    let tallest = rows.iter().copied().fold(0., f32::max);
     if tallest > seen { seen / tallest } else { 1. }
 }
 
@@ -1571,7 +1576,7 @@ fn first_shown(rows: &[f32], at: usize, above: f32, seen: f32) -> usize {
 #[cfg(test)]
 mod tests {
     use super::{
-        Pace, Slides, SongSlide, StageInfo, StageLanguage, StageLayout, Stopwatch, elapsed_text, item_left_text, sermon_minutes, sermon_text, stage_screen, chart_scale, first_shown, song_rows,
+        Pace, Slides, SongSlide, StageInfo, StageLanguage, StageLayout, Stopwatch, elapsed_text, item_left_text, sermon_minutes, sermon_text, stage_screen, song_scale, first_shown, song_rows,
         tick_every, time_of_day, until_next_minute, until_next_second, wait_for,
     };
     use crate::media::{Shown, Source};
@@ -1683,28 +1688,27 @@ mod tests {
         let slide = |text: &'static str, chart| SongSlide { text: text.into(), chart, ..SongSlide::default() };
         assert_eq!(song_rows(&slide("Holy holy\nLord God Almighty", false), 10.), 1. + 1. + 2.);
         assert_eq!(song_rows(&slide("", false), 10.), 1.);
+        assert_eq!(song_rows(&slide("여호와는 나의 목자", false), 10.), 1. + 2.);
         // Brackets in an announcement are its words; a chart's are chords, each with a row of its own.
         assert_eq!(song_rows(&slide("[G] [C]\n[G]Holy holy", false), 20.), 1. + 2.);
         assert!((song_rows(&slide("[G] [C]\n[G]Holy holy\nholy", true), 20.) - (1. + 0.6 + 1.6 + 1.)).abs() < 1e-3);
     }
 
-    /// Wherever the song is, the slide on screen ends inside the window, however tall the chords make it.
+    /// Wherever the song is, the slide on screen ends inside the window, however tall it is.
     #[test]
-    fn a_slide_with_chords_is_wholly_in_view() {
+    fn a_tall_slide_is_wholly_in_view() {
         let (short, long) = ("[G]Holy [C]holy\n[G] [C]", "[G]Holy [C]holy\n".repeat(12));
         let slide = |text: &str| SongSlide { text: text.to_string().into(), chart: true, ..SongSlide::default() };
         let slides: Vec<SongSlide> = (0..14).map(|n| slide(if n % 5 == 3 { &long } else { short })).collect();
         let rows: Vec<f32> = slides.iter().map(|s| song_rows(s, 40.)).collect();
         for seen in [10., 12.5, 30.] {
-            let seen = seen / chart_scale(&slides, &rows, seen);
+            let seen = seen / song_scale(&rows, seen);
             for at in 0..slides.len() {
                 let end: f32 = rows[first_shown(&rows, at, seen * 0.4, seen)..=at].iter().sum();
                 assert!(end <= seen + 1e-3, "slide {at} ends {end} rows down of {seen}");
             }
         }
-        // Words alone keep their size.
-        let plain = [SongSlide { text: "Holy\n".repeat(60).into(), ..SongSlide::default() }];
-        assert_eq!(chart_scale(&plain, &[61.], 12.), 1.);
+        assert_eq!([song_scale(&[3., 11.], 12.), song_scale(&[3., 24.], 12.)], [1., 0.5]);
     }
 
     #[test]

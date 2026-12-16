@@ -2,6 +2,7 @@
 //! sixteen", "First Corinthians 13:4-7") and the queue the operator loads them from. Pure and
 //! tested; the speech session and the Listen tab are in `operator/listener.rs`. Nothing here is stored: the queue lives in memory for the session.
 use crate::bible::{ALIASES, BOOK_ABBREVIATIONS, Book, Reference, STANDARD_BOOKS, parse_reference, reference_label};
+use crate::duplicates::fold;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::time::{Duration, Instant};
@@ -60,7 +61,7 @@ impl Token {
     }
 }
 
-/// Words, digit runs, ":" and dashes of `text`; other punctuation only separates.
+/// Words (without accents), digit runs, ":" and dashes of `text`; other punctuation only separates.
 fn tokens(text: &str) -> Vec<Token> {
     let mut out = Vec::new();
     tokenize(text, 0, false, &mut out);
@@ -79,7 +80,7 @@ fn tokenize(text: &str, base: usize, mut stop: bool, out: &mut Vec<Token>) -> bo
                 end = i + c.len_utf8();
                 chars.next();
             }
-            let word = text[at..end].to_lowercase().replace('’', "'");
+            let word: String = text[at..end].to_lowercase().chars().map(|c| if c == '’' { '\'' } else { fold(c) }).collect();
             // "1samuel" is "1" "samuel", but "1st" stays one word.
             let digits = word.find(|c: char| !c.is_ascii_digit()).unwrap_or(word.len());
             if digits > 0 && digits < word.len() && !matches!(&word[digits..], "st" | "nd" | "rd" | "th") {
@@ -184,11 +185,13 @@ impl BookNames {
         Self(by_first)
     }
 
-    /// The names a person writes (`written`): the short ones too ("Rom 8"), but never "song" alone, as "Song 1" in a
-    /// service order is no chapter of Song of Solomon.
+    /// The names a person writes (`written`): the short ones too ("Rom 8"), and "Salmo 23" of the book "Salmos", but
+    /// never "song" alone, as "Song 1" in a service order is no chapter of Song of Solomon.
     pub fn written(books: &[Book]) -> Self {
         let short = BOOK_ABBREVIATIONS.iter().zip(1..).map(|(name, number)| Book { number, name: name.to_string() });
-        let mut names = Self::new(&books.iter().cloned().chain(short).collect::<Vec<_>>());
+        let psalm = books.iter().filter(|b| b.number == 19).filter_map(|b| b.name.strip_suffix('s'));
+        let psalm = psalm.map(|name| Book { number: 19, name: name.to_string() });
+        let mut names = Self::new(&books.iter().cloned().chain(short).chain(psalm).collect::<Vec<_>>());
         names.0.values_mut().for_each(|names| names.retain(|(words, _)| words.len() > 1 || words[0] != "song"));
         names
     }
@@ -376,6 +379,11 @@ pub fn written(text: &str, names: &BookNames, books: &[Book]) -> Vec<Hit> {
         }
     }
     let mut hits = detect_in(&text, &t, t.len(), names, &mut None, None, &|_, _| None);
+    // "Mic 2 – Sarah" and "Dan 2 songs" name a microphone and a person; "Mic 6:8" and "Dan. 2" a chapter.
+    hits.retain(|hit| {
+        let name = text[hit.span.clone()].split_whitespace().next().unwrap_or_default().to_lowercase();
+        hit.reference.verse_start.is_some() || !matches!(name.as_str(), "mic" | "dan")
+    });
     for hit in &mut hits {
         let book = books.iter().find(|b| b.number == hit.reference.book);
         let (Some(book), Some(_)) = (book, hit.reference.verse_start) else { continue };
@@ -1067,6 +1075,10 @@ mod tests {
         let names = BookNames::new(&books);
         let found: Vec<_> = detect("Juan 3:16 at Mga Awit 23.", &names).into_iter().map(|h| h.reference).collect();
         assert_eq!(found, [r(43, 3, Some(16), None), r(19, 23, None, None)]);
+        // Written without its accent, and one psalm of the Psalms.
+        let books = [Book { number: 23, name: "Isaías".into() }, Book { number: 19, name: "Salmos".into() }];
+        let found: Vec<_> = written("Isaias 53:5; Salmo 23", &BookNames::written(&books), &books).into_iter().map(|h| h.reference).collect();
+        assert_eq!(found, [r(23, 53, Some(5), None), r(19, 23, None, None)]);
     }
 
     #[test]

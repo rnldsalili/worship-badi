@@ -186,7 +186,7 @@ pub fn keep_song(db: &Db, id: i64) -> Result<()> {
     if added.songs.len() < before { added.save(db) } else { Ok(()) }
 }
 
-/// Service `id` is being deleted, and its id may come back as another's.
+/// Service `id` is being deleted: the samples have none from now on.
 pub fn forget_service(db: &Db, id: i64) -> Result<()> {
     let mut added = Added::load(db)?;
     if added.service != id || id == 0 {
@@ -385,12 +385,14 @@ mod tests {
         Ok(())
     }
 
-    /// The deleted sample service's id goes to the next service, which stays even when it looks the same.
+    /// Should the next service get the deleted sample service's id, it stays, even when it looks the same.
     #[test]
     fn a_service_with_the_samples_old_id_stays() -> Result<()> {
         let (db, service) = with_samples()?;
         let items = plain_items(&db, service)?;
         db.delete_service(service)?;
+        // As an older version deletes one, which keeps no id taken.
+        db.set_setting("last_services", "0")?;
         let own = db.create_service("Sample service")?;
         db.save_service_items(own, &items)?;
         assert_eq!(own, service);

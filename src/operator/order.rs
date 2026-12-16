@@ -204,10 +204,12 @@ fn hits(db: &Db, text: &str, names: &BookNames, bible: Option<i64>, books: &[Boo
     listener::written(text, names, books).into_iter().filter(has).collect()
 }
 
-/// The passages named in `text`, each once, in order.
+/// The passages named in `text`, each once, in order. Line by line: the number a verse or a point starts with is no part
+/// of the reference above it.
 pub(super) fn passages(db: &Db, text: &str, bible: Option<i64>, books: &[Book]) -> Vec<Reference> {
+    let names = BookNames::written(books);
     let mut found: Vec<Reference> = vec![];
-    for hit in hits(db, text, &BookNames::written(books), bible, books) {
+    for hit in text.lines().flat_map(|line| hits(db, line, &names, bible, books)) {
         if !found.contains(&hit.reference) {
             found.push(hit.reference);
         }
@@ -372,6 +374,10 @@ mod tests {
             ("Psalm 23 (5 min)", "Psalms 23"),
             ("Reading: Rom. 8:28-39 (NIV)", "?Romans 8:28–39"),
             ("Isaiah 53:5 and Romans 5:8", "?Isaiah 53:5 + Romans 5:8"),
+            ("Mic 6:8", "Micah 6:8"),
+            // A microphone and a person.
+            ("Mic 2 - Sarah", "[Mic 2 - Sarah]"),
+            ("Dan 2 songs", "[Dan 2 songs]"),
             // Neither: one word is only the title it is.
             ("Welcome", "[Welcome]"),
             ("Prayer", "[Prayer]"),
@@ -402,5 +408,13 @@ mod tests {
         let found = passages(&db, notes, Some(bible), &books);
         assert_eq!(found.iter().map(|r| reference_label("John", r)).collect::<Vec<_>>(), ["John 3:16", "John 3:17–18"]);
         assert!(passages(&db, notes, None, &books).is_empty());
+        for (notes, expected) in [
+            ("John 3:1-5\n1 There was a man of the Pharisees", "John 3:1–5"),
+            ("John 3:16-17\n16 For God so loved", "John 3:16–17"),
+            ("1. Read John 3\r\n2. Pray", "John 3"),
+        ] {
+            let found = passages(&db, notes, Some(bible), &books);
+            assert_eq!(found.iter().map(|r| reference_label("John", r)).collect::<Vec<_>>(), [expected], "{notes}");
+        }
     }
 }

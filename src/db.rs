@@ -542,6 +542,14 @@ const LAST_SERVICE_ITEM: &str = "last_service_item";
 /// The id of the next new service item, as an expression.
 const NEXT_ITEM_ID: &str = "(SELECT 1 + MAX(IFNULL((SELECT MAX(id) FROM service_items), 0),
     IFNULL((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'last_service_item'), 0)))";
+/// The id of the next new row of `table`, as an expression: above every id there and the highest one `mark_id` kept, as
+/// what ⌘Z puts back may still name a deleted one.
+fn next_id(table: &str) -> String {
+    format!(
+        "(SELECT 1 + MAX(IFNULL((SELECT MAX(id) FROM {table}), 0),
+         IFNULL((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'last_{table}'), 0)))"
+    )
+}
 /// The ids removed Bibles had, by name (JSON): the passages of services still name them, so no other Bible takes one,
 /// and the same Bible imported again gets its own back.
 const REMOVED_BIBLES: &str = "removed_bibles";
@@ -1924,7 +1932,7 @@ impl Db {
         if name.is_empty() {
             bail!("service name must not be empty");
         }
-        self.conn.execute("INSERT INTO services (name) VALUES (?1)", [name])?;
+        self.conn.execute(&format!("INSERT INTO services (id, name) VALUES ({}, ?1)", next_id("services")), [name])?;
         Ok(self.conn.last_insert_rowid())
     }
 
@@ -1968,10 +1976,20 @@ impl Db {
 
     /// `delete_service` inside the caller's transaction.
     pub fn drop_service(&self, id: i64) -> Result<()> {
-        // The next service may get this id.
         crate::samples::forget_service(self, id)?;
         self.mark_items(id)?;
+        self.mark_id("services", id)?;
         self.conn.execute("DELETE FROM services WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    /// Row `id` of `table` is about to go: its id stays taken (`next_id`).
+    fn mark_id(&self, table: &str, id: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('last_' || ?1, ?2)
+             ON CONFLICT (key) DO UPDATE SET value = MAX(CAST(value AS INTEGER), CAST(excluded.value AS INTEGER))",
+            params![table, id],
+        )?;
         Ok(())
     }
 
@@ -2284,8 +2302,11 @@ impl Db {
     pub fn add_media(&self, m: &Media) -> Result<i64> {
         let file = media_relative(&m.path, &self.media);
         self.conn.execute(
-            "INSERT INTO media (name, file, kind, duration_ms, pages, volume, start_ms, end_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            &format!(
+                "INSERT INTO media (id, name, file, kind, duration_ms, pages, volume, start_ms, end_ms)
+                 VALUES ({}, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                next_id("media")
+            ),
             params![
                 m.name, file.to_string_lossy(), m.kind.as_str(), m.duration_ms as i64, m.pages, m.clip.volume,
                 m.clip.start_ms as i64, m.clip.end_ms as i64
@@ -2354,6 +2375,7 @@ impl Db {
                 "UPDATE deleted_songs SET data = json_remove(data, '$.track_id') WHERE data ->> 'track_id' = ?1",
                 [id],
             )?;
+            self.mark_id("media", id)?;
             tx.execute("DELETE FROM media WHERE id = ?1", [id])?;
             tx.commit()?;
             // Only ever a file the bin copied into the media folder: directly in it, so no `..` leads out.
@@ -2656,6 +2678,23 @@ mod tests {
         assert_eq!(db.add_songs(&batch)?.0, 2);
         assert_eq!(titles(db.search_songs("")?), ["Amazing Grace", "Oceans", "Oceans"]);
         assert_eq!(db.add_songs(&batch)?.0, 0);
+        Ok(())
+    }
+
+    /// What ⌘Z puts back still names the service and the media files it was made with.
+    #[test]
+    fn a_deleted_services_or_media_files_id_is_never_used_again() -> Result<()> {
+        let db = Db::open_in_memory()?;
+        db.create_service("Kept")?;
+        let gone = db.create_service("Gone")?;
+        db.delete_service(gone)?;
+        assert!(db.create_service("After")? > gone);
+        let media = |name: &str| Media {
+            id: 0, name: name.into(), path: format!("{name}.png").into(), kind: MediaKind::Image, duration_ms: 0, pages: 0, clip: Clip::default(),
+        };
+        let gone = db.add_media(&media("gone"))?;
+        assert!(db.delete_media(gone)?.is_empty());
+        assert!(db.add_media(&media("after"))? > gone);
         Ok(())
     }
 

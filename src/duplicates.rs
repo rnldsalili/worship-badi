@@ -263,7 +263,7 @@ pub(crate) fn fold_words(s: &str) -> Vec<String> {
 /// A lower-case Latin letter without its accent.
 // shortcut: Latin-1 and common Latin Extended-A letters only (no Unicode decomposition crate in the
 // tree); upgrade if songs in Vietnamese or another script with stacked marks need matching.
-fn fold(c: char) -> char {
+pub(crate) fn fold(c: char) -> char {
     if c.is_ascii() {
         return c;
     }

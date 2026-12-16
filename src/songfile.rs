@@ -20,10 +20,16 @@ const NAMES: [(char, &str); 7] =
     [('v', "Verse"), ('c', "Chorus"), ('b', "Bridge"), ('p', "Pre-Chorus"), ('i', "Intro"), ('e', "Ending"), ('o', "Other")];
 
 /// Words that make a line of their own a section heading ("Verse 1", "CHORUS:", "Pre-Chorus 2").
-const HEADINGS: [&str; 15] = [
+const HEADINGS: [&str; 36] = [
     "verse", "chorus", "refrain", "prechorus", "bridge", "tag", "intro", "ending", "outro", "interlude", "instrumental",
     "vamp", "coda", "misc", "turnaround",
+    // Spanish, Portuguese, Korean, Indonesian and Filipino.
+    "verso", "estrofa", "coro", "estribillo", "precoro", "puente", "estrofe", "refrão", "prérefrão", "ponte", "절",
+    "후렴", "프리코러스", "브릿지", "브리지", "간주", "bait", "reff", "prareff", "berso", "koro",
 ];
+
+/// Deepest an XML song file may nest: far more than any does, and reading a tree goes down by calls.
+const MAX_DEPTH: usize = 200;
 
 /// Anything bigger is not a song file (a video picked by mistake, say).
 const MAX_FILE: u64 = 1 << 20;
@@ -1000,6 +1006,7 @@ fn xml_tree(text: &str) -> Result<El> {
     loop {
         let event = reader.read_event().map_err(|e| anyhow!("invalid XML at byte {}: {e}", reader.error_position()))?;
         let text = match event {
+            Event::Start(_) if stack.len() > MAX_DEPTH => bail!("its XML is nested too deep"),
             Event::Start(e) => {
                 stack.push(element(&e));
                 continue;
@@ -1189,6 +1196,13 @@ mod tests {
     }
 
     #[test]
+    fn xml_nested_without_end_is_refused() {
+        let nested = |deep: usize| format!("<song><lyrics>{}x{}</lyrics></song>", "<a>".repeat(deep), "</a>".repeat(deep));
+        assert!(parse("a.xml", nested(20).as_bytes()).is_ok());
+        assert!(parse("a.xml", nested(20_000).as_bytes()).is_err());
+    }
+
+    #[test]
     fn plain_text_with_bare_headings() {
         let s = song(
             "grace.txt",
@@ -1205,6 +1219,9 @@ mod tests {
         // A file that starts with a heading has no title line: the file name is the title.
         let s = song("Oceans.txt", "Verse 1\nYou call me out\n");
         assert_eq!((s.title.as_str(), s.lyrics.as_str()), ("Oceans", "[Verse 1]\nYou call me out"));
+        // As SongSelect names them in its other languages.
+        let s = song("a.txt", "Grande\n\nVerso 1\na\n\nPré-Refrão\nb\n\n후렴\nc\n\n2절\nd\n");
+        assert_eq!(s.lyrics, "[Verso 1]\na\n\n[Pré-Refrão]\nb\n\n[후렴]\nc\n\n[2절]\nd");
         // Windows line endings, a UTF-8 BOM and UTF-16 all read.
         assert_eq!(song("a.txt", "\u{feff}Title\r\n\r\nline one\r\nline two\r\n").lyrics, "line one\nline two");
         let utf16: Vec<u8> = [0xFF, 0xFE].into_iter().chain("Título\nlínea".encode_utf16().flat_map(u16::to_le_bytes)).collect();

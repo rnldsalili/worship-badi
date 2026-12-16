@@ -7,6 +7,8 @@ body {
 }
 [hidden] { display: none !important; }
 #lines { font-variant-numeric: tabular-nums; }
+/* Each line in the direction of its own script, or Arabic and Hebrew have their full stops on the wrong side. */
+#lines div, #caption { unicode-bidi: plaintext; }
 
 /* ---- the video stream's page ----
    No background colour and no color-scheme here, ever: vMix and OBS then keep it see-through. Colours, sizes and

@@ -41,7 +41,9 @@ Getting a service together from what a church already has: a pasted order of ser
 
 - The short names of `BOOK_ABBREVIATIONS`, with or without a full stop ("Rom. 8:28"), and "II Cor 5:17", "John 3.16".
 - The parts after the first ("John 3:16, 18; 4:2"), as far as `parse_reference` reads them ([bible](bible.md)).
-- **"Song" alone is no book**: "Song 1" is a line of a service order. Never use `parse_reference` on a whole line: it takes any start of a name.
+- Names without their accents ("Isaias"), and "Salmo 23" of a book "Salmos".
+- Notes are read line by line (`passages`): the number the next line starts with is no part of the reference.
+- **"Song" alone is no book**: "Song 1" is a line of a service order. Nor are "Mic 2" and "Dan 2" chapters ("Mic 6:8" is a verse). Never use `parse_reference` on a whole line: it takes any start of a name.
 
 ## Tests
 

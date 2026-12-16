@@ -15,6 +15,8 @@ use zip::result::ZipError;
 /// Most a file may unpack to, and most entries: its images unpack too.
 const MAX_UNPACKED: u64 = 1 << 30;
 const MAX_ENTRIES: usize = 10_000;
+/// Most its words may unpack to, as they are read whole.
+const MAX_TEXT: u64 = 64 << 20;
 
 /// A Word document reads like a text file (title line, headings, blank paragraphs between
 /// slides); a presentation gives a slide per slide, titled by the file name.
@@ -57,8 +59,8 @@ fn read(bytes: &[u8], max: u64) -> Result<Words> {
     let mut zip = ZipArchive::new(Cursor::new(bytes)).context("not a readable zip file")?;
     // The checks `backup::unzip` makes, though nothing is written: names, links, entry count, declared size.
     crate::backup::checked(&mut zip, max, MAX_ENTRIES).context("not a readable zip file")?;
-    let mut left = max;
-    // A part's bytes, None if the zip has no such file; never more than `max` in all, whatever the
+    let mut left = max.min(MAX_TEXT);
+    // A part's bytes, None if the zip has no such file; never more than that in all, whatever the
     // headers say.
     let mut part = |name: &str| -> Result<Option<Vec<u8>>> {
         let mut entry = match zip.by_name(name) {
@@ -118,10 +120,10 @@ fn elements(xml: &str, name: &str) -> Vec<BytesStart<'static>> {
 
 /// A Word document's or a slide's text: a line per paragraph (`w:p`, `a:p`), words from the
 /// `t` runs, `br` breaking lines and a run's `tab` as a space. AlternateContent fallbacks repeat
-/// the text before them, so they are skipped.
+/// the text before them, and a slide's fields (`fld`) are its number and the date, so both are skipped.
 fn paragraphs(xml: &str) -> String {
     let mut reader = Reader::from_str(xml);
-    let (mut out, mut in_text, mut in_run, mut fallback) = (String::new(), false, false, 0);
+    let (mut out, mut in_text, mut in_run, mut skipped) = (String::new(), false, false, 0);
     while let Ok(event) = reader.read_event() {
         let name: &str = match &event {
             Event::Start(e) | Event::Empty(e) => e.local_name().into_inner(),
@@ -130,9 +132,9 @@ fn paragraphs(xml: &str) -> String {
             _ => "",
         };
         match (&event, name) {
-            (Event::Start(_), "Fallback") => fallback += 1,
-            (Event::End(_), "Fallback") => fallback -= 1,
-            _ if fallback > 0 => {}
+            (Event::Start(_), "Fallback" | "fld") => skipped += 1,
+            (Event::End(_), "Fallback" | "fld") => skipped -= 1,
+            _ if skipped > 0 => {}
             (Event::Start(_), "t") => in_text = true,
             (Event::End(_), "t") => in_text = false,
             (Event::Start(_), "r") => in_run = true,
@@ -141,6 +143,7 @@ fn paragraphs(xml: &str) -> String {
             (Event::GeneralRef(r), _) if in_text => out += &reference(r),
             (Event::Start(_) | Event::Empty(_), "br" | "cr") => out.push('\n'),
             (Event::Empty(_), "tab") if in_run => out.push(' '),
+            (Event::Empty(_), "noBreakHyphen") => out.push('-'),
             (Event::End(_) | Event::Empty(_), "p") => out.push('\n'),
             _ => {}
         }
@@ -202,7 +205,11 @@ mod tests {
             "<a:p><a:r><a:t>Verse 1</a:t></a:r></a:p><a:p><a:r><a:t>Amazing </a:t></a:r><a:r><a:t>grace</a:t></a:r>\
              <a:br><a:rPr lang=\"en-US\"/></a:br><a:r><a:t>how sweet &amp; true</a:t></a:r></a:p><a:p/>",
         );
-        let second = slide("<a:p><a:r><a:t>the sound</a:t></a:r></a:p>");
+        // Its number and the date are no words of the song.
+        let second = slide(
+            "<a:p><a:r><a:t>the sound</a:t></a:r></a:p><a:p><a:fld id=\"{1}\" type=\"datetime1\"><a:rPr/><a:t>12/17/2026</a:t></a:fld></a:p>\
+             <a:p><a:fld id=\"{2}\" type=\"slidenum\"><a:rPr/><a:t>2</a:t></a:fld></a:p>",
+        );
         let presentation = format!(
             "<p:presentation {ns} xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\
              <p:sldIdLst><p:sldId id=\"257\" r:id=\"rId3\"/><p:sldId id=\"256\" r:id=\"rId2\"/><p:sldId id=\"258\" r:id=\"rId9\"/></p:sldIdLst></p:presentation>"
@@ -229,7 +236,7 @@ mod tests {
             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><w:body>
             <w:p><w:r><w:t>Amazing Grace</w:t></w:r></w:p><w:p/>
             <w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr><w:r><w:t>Verse 1</w:t></w:r></w:p>
-            <w:p><w:r><w:t xml:space="preserve">Amazing </w:t></w:r><w:r><w:t>grace</w:t><w:br/><w:t>how</w:t><w:tab/><w:t>sweet</w:t></w:r></w:p>
+            <w:p><w:r><w:t xml:space="preserve">Amazing </w:t></w:r><w:r><w:t>grace</w:t><w:br/><w:t>3</w:t><w:noBreakHyphen/><w:t>4</w:t><w:tab/><w:t>sweet</w:t></w:r></w:p>
             <w:p></w:p>
             <w:p><w:r><w:t>Chorus</w:t></w:r></w:p>
             <w:p><mc:AlternateContent><mc:Choice><w:r><w:t>My chains</w:t></w:r></mc:Choice>
@@ -237,9 +244,9 @@ mod tests {
             </w:body></w:document>"#;
         let s = office_file("grace.docx", &[("word/document.xml", doc)]).unwrap();
         assert_eq!(s.title, "Amazing Grace");
-        assert_eq!(s.lyrics, "[Verse 1]\nAmazing grace\nhow sweet\n\n[Chorus]\nMy chains");
+        assert_eq!(s.lyrics, "[Verse 1]\nAmazing grace\n3-4 sweet\n\n[Chorus]\nMy chains");
         let notes = text(&office_bytes(&[("word/document.xml", doc)])).unwrap();
-        assert_eq!(notes, "Amazing Grace\n\nVerse 1\nAmazing grace\nhow sweet\n\nChorus\nMy chains\n");
+        assert_eq!(notes, "Amazing Grace\n\nVerse 1\nAmazing grace\n3-4 sweet\n\nChorus\nMy chains\n");
         // A zip that is neither is refused.
         assert!(office_file("x.pptx", &[("hello.txt", "hi")]).is_err());
     }

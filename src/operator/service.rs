@@ -37,6 +37,17 @@ impl Undo {
         self.0.set(removed);
         item
     }
+
+    /// Duplicate songs were merged (removed id to kept): a song it would put back is the one kept.
+    pub(super) fn songs_merged(&self, merged: &HashMap<i64, i64>) {
+        let mut removed = self.0.take();
+        if let Some(Item::Song { song_id, .. }) = removed.as_mut().map(|r| &mut r.item.item)
+            && let Some(&kept) = merged.get(song_id)
+        {
+            *song_id = kept;
+        }
+        self.0.set(removed);
+    }
 }
 
 /// A service row being dragged to a new place; `ix` is where it started.
@@ -2658,6 +2669,19 @@ mod tests {
         order_services, parse_minutes, reinsert, resume_after_removal, step_index, unique_name, upcoming_instead,
     };
     use std::time::Duration;
+
+    #[test]
+    fn a_removed_songs_item_follows_a_merge() {
+        use super::{Cell, HashMap, Item, Rc, Removed, ServiceItem, Undo};
+        let removed = |song| Removed { service: 1, ix: 0, item: ServiceItem::new(Item::song(song, "Grace".into())), by: None };
+        let undo = |song| Undo(Rc::new(Cell::new(Some(removed(song)))));
+        let merged = HashMap::from([(7, 3)]);
+        for (song, kept) in [(7, 3), (5, 5)] {
+            let undo = undo(song);
+            undo.songs_merged(&merged);
+            assert!(undo.0.take().is_some_and(|r| r.item == removed(kept).item));
+        }
+    }
 
     #[test]
     fn service_names_are_unique() {
