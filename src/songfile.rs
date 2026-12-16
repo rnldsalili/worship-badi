@@ -144,7 +144,7 @@ fn read_one(path: &Path) -> (&Path, String, Result<Vec<Song>>) {
     {
         return (path, name, songs);
     }
-    let max = if crate::songimport::is_large(&name) { crate::songimport::MAX_LARGE } else { MAX_FILE };
+    let max = crate::songimport::max_size(&name).unwrap_or(MAX_FILE);
     let songs = match (&file).take(max + 1 - bytes.len() as u64).read_to_end(&mut bytes) {
         Err(e) => Err(e.into()),
         Ok(_) if bytes.len() as u64 > max => Err(Refused(tk!("too big for a song file")).into()),
