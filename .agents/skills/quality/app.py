@@ -3432,6 +3432,21 @@ def s_removed_item_ids(t: Run) -> None:
     t.check('Amazing Grace' in [row['title'] for row in rows()['rows']], 'the edited slide replaced the song')
     ok({'cmd': 'undo', 'removal': removal})
     t.app.wait({'service_items': 4, 'text': 'Oh Second', 'item_title': 'Two'})
+    # What the item was told comes along, saved from the editor or put back with *Add to service*.
+    told = {'note': 'Stand', 'planned_minutes': 4, 'band_note': 'Capo 2', 'stage_layout': 'timer'}
+    song_item = {'kind': 'song', 'song_id': 7, 'title': 'Amazing Grace'}
+    import_service(t, 'Told', [{**custom('Two', 'Second'), **told}, {**song_item, **told}, custom('End', 'Last')],
+                   songs=[{'id': 7, 'title': 'Amazing Grace', 'lyrics': SONGS['Amazing Grace']}])
+    was_told = lambda title: [{key: row.get(key) for key in told} for row in service_rows(t.app) if row['title'] == title]
+    t.do('item/1', 'edit/1', *TO_SLIDE_TEXT, 'type/Oh ', editor='item')
+    service = rows()
+    ok({'cmd': 'remove', 'id': next(row['id'] for row in service['rows'] if row['title'] == 'Two'), 'version': service['version']})
+    t.do('key/secondary-s', editor=None, service_items=3)
+    t.check(was_told('Two') == [told], f'the slide added again was told {was_told("Two")}')
+    number = [row['title'] for row in service_rows(t.app)].index('Amazing Grace') + 1
+    t.do(f'item/{number}', 'key/backspace', service_items=2, item=None)
+    t.do('header/add', service_items=3, item_title='Amazing Grace')
+    t.check(was_told('Amazing Grace') == [told], f'the song put back was told {was_told("Amazing Grace")}')
     # Two items removed while loaded: Undo of the first doesn't take the second one's place.
     import_service(t, 'Pair', [custom('A', 'Slide A'), custom('B', 'Slide B'), custom('C', 'Slide C')])
     service = rows()

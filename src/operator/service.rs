@@ -29,6 +29,16 @@ pub(super) struct Removed {
 #[derive(Clone)]
 pub(super) struct Undo(Rc<Cell<Option<Removed>>>);
 
+impl Undo {
+    /// The item it would put back, if that is item `id` and nobody has pressed it.
+    fn item(&self, id: i64) -> Option<ServiceItem> {
+        let removed = self.0.take();
+        let item = removed.as_ref().map(|r| &r.item).filter(|it| it.id == id).cloned();
+        self.0.set(removed);
+        item
+    }
+}
+
 /// A service row being dragged to a new place; `ix` is where it started.
 #[derive(Clone)]
 struct DraggedItem {
@@ -679,7 +689,18 @@ impl Operator {
     /// Adds a song or passage from the library like `add_item`, saying where it went. Loads
     /// nothing.
     pub(super) fn add_to_service(&mut self, item: Item, window: &mut Window, cx: &mut Context<Self>) -> Option<i64> {
-        let id = self.add_item(ServiceItem::new(item), window, cx)?;
+        self.add_and_say(ServiceItem::new(item), window, cx)
+    }
+
+    /// `item` for adding item `id` again, which may have been taken out of its service: with its note, length and what
+    /// the band was told, as Undo would bring it back.
+    fn as_taken_out(&self, id: i64, item: Item) -> ServiceItem {
+        let was = self.undos.iter().rev().find_map(|undo| undo.item(id));
+        ServiceItem { id: 0, item: item.clone(), ..was.unwrap_or_else(|| ServiceItem::new(item)) }
+    }
+
+    fn add_and_say(&mut self, item: ServiceItem, window: &mut Window, cx: &mut Context<Self>) -> Option<i64> {
+        let id = self.add_item(item, window, cx)?;
         let at = self.ix_of(Some(id))?;
         let before = at.checked_sub(1).map(|ix| self.service[ix].label.to_string());
         let added = added_message(&self.service_label(), before.as_deref(), at + 1 == self.service.len());
@@ -696,7 +717,11 @@ impl Operator {
             return;
         };
         let elsewhere = self.loaded_item.is_some_and(|id| self.report(self.db.holds_item(id), window, cx) != Some(false));
-        if let Some(id) = self.add_to_service(item, window, cx).filter(|_| !elsewhere) {
+        let item = match self.loaded_item {
+            Some(id) if !elsewhere => self.as_taken_out(id, item),
+            _ => ServiceItem::new(item),
+        };
+        if let Some(id) = self.add_and_say(item, window, cx).filter(|_| !elsewhere) {
             self.loaded_item = Some(id);
             self.service_resume = Some(id);
             // A live slide belongs to the loaded item.
@@ -1297,7 +1322,7 @@ impl Operator {
         let id = match saved {
             Some(true) => Some(edited),
             // A new item, or one taken out of its service, is added to the open one.
-            Some(false) => self.add_item(ServiceItem { note, ..ServiceItem::new(item.clone()) }, window, cx),
+            Some(false) => self.add_item(ServiceItem { note, ..self.as_taken_out(edited, item.clone()) }, window, cx),
             None => None,
         };
         let Some(id) = id else { return };
