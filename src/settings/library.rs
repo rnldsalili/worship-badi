@@ -651,6 +651,9 @@ pub fn ask_other_words(songs: &[OtherWords], window: &mut Window, cx: &mut App) 
     if let Some(names) = names(|s| s.check_order) {
         about.push(t!("The new words have other sections, so check the section order afterwards: %{songs}.", songs = names));
     }
+    if let Some(names) = names(|s| s.check_translation) {
+        about.push(t!("The new words have other lines, so check the translation under them afterwards: %{songs}.", songs = names));
+    }
     let about: Vec<SharedString> = about.into_iter().map(SharedString::from).collect();
     window.open_dialog(cx, move |dialog, _, cx| {
         let muted = cx.theme().muted_foreground;
@@ -682,9 +685,11 @@ pub fn ask_other_words(songs: &[OtherWords], window: &mut Window, cx: &mut App) 
                     .child(button("words-mine", t!("Keep mine"), Words::Mine).outline())
                     .child(button("words-both", t!("Keep both"), Words::Both).outline()),
             )
-            .on_ok(move |_, _, _| {
+            // Closed as its buttons do: the kit would give the keyboard to the window, not to a dialog under this one.
+            .on_ok(move |_, window, cx| {
                 enter();
-                true
+                window.close_dialog(cx);
+                false
             })
             .on_close(move |_, _, _| close())
     });

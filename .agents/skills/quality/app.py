@@ -1897,6 +1897,10 @@ def s_corrected_song(t: Run) -> None:
     t.do(corrected(t, 'learned'), wait={'dialog': True})
     t.do('key/shift-tab', 'key/enter', wait={'songs': 3}, dialog=False, live_ix=1, text=new)
     t.do('previous', 'next', songs=3, text=new)
+    # Two questions at once: Enter answers the upper one and the keys stay with the other, not with the slides.
+    t.do(corrected(t, 'first'), 'quiet/600', corrected(t, 'second'), 'quiet/600', dialog=True)
+    t.do('key/enter', dialog=True, text=new)
+    t.do('key/escape', dialog=False, cleared=False, text=new)
 
 
 def s_corrected_song_draft(t: Run) -> None:

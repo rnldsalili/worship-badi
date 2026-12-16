@@ -112,8 +112,11 @@ pub struct OtherWords {
     pub song: Song,
     /// The song here has chords, the import's has none.
     pub loses_chords: bool,
-    /// The song here has a section order, the import's has none and other sections: the order may leave some out.
+    /// The import's song has other sections, and the song here an order that stays, its own or a named one: that may leave
+    /// some out, or everything.
     pub check_order: bool,
+    /// The translation here stays, under words with other sections or lines.
+    pub check_translation: bool,
 }
 
 /// What the operator wants done with an import's `OtherWords`, one answer for all of them.
@@ -1438,7 +1441,8 @@ impl Db {
 
     /// The songs of an import that aren't here: the new ones, and those here with other words (`duplicates::Here`). Left
     /// out: one with the `song_key` of a song here or of one before it. A song here that the import brings too, as it
-    /// is, is not asked about: another version beside it there is a song of its own.
+    /// is, is not asked about: another version beside it there is a song of its own. So is, of several versions of one
+    /// song here, every one but the likeliest.
     pub fn sort_songs<'a>(&self, songs: &'a [Song]) -> Result<(Vec<&'a Song>, Vec<OtherWords>)> {
         let keys: Vec<(String, String)> = songs.iter().map(|s| song_key(&s.title, &s.lyrics)).collect();
         let brought: std::collections::HashSet<&(String, String)> = keys.iter().collect();
@@ -1454,38 +1458,53 @@ impl Db {
                 None => here.add(r.get(0)?, title, r.get_ref(2)?.as_str()?, lyrics),
             }
         }
-        let (mut new, mut other) = (vec![], vec![]);
-        for (song, key) in songs.iter().zip(&keys) {
-            if seen.insert(key) {
-                match here.other_words(song) {
-                    Some(id) => other.push((id, song)),
-                    None => new.push(song),
-                }
+        let found: Vec<_> =
+            songs.iter().zip(&keys).filter(|(_, key)| seen.insert(key)).map(|(song, _)| (song, here.other_words(song))).collect();
+        let mut likeliest = std::collections::HashMap::new();
+        for &(id, alike) in found.iter().filter_map(|(_, like)| like.as_ref()) {
+            let best = likeliest.entry(id).or_insert(alike);
+            if alike > *best {
+                *best = alike;
             }
         }
-        let mine = self.bare_songs(&other.iter().map(|o| o.0).collect::<Vec<_>>())?;
-        let mine: std::collections::HashMap<i64, Song> = mine.into_iter().map(|s| (s.id, s)).collect();
-        let sections = |lyrics: &str| -> std::collections::BTreeSet<String> {
-            crate::song::parse_slides(lyrics, "", 0).into_iter().map(|slide| slide.label.to_lowercase()).collect()
+        let (mut new, mut other) = (vec![], vec![]);
+        for (song, like) in found {
+            match like {
+                Some((id, alike)) if likeliest.get(&id) == Some(&alike) => {
+                    likeliest.remove(&id);
+                    other.push((id, song));
+                }
+                _ => new.push(song),
+            }
+        }
+        let mine = self.songs(&other.iter().map(|o| o.0).collect::<Vec<_>>())?;
+        // The lines of each section.
+        let shape = |lyrics: &str| {
+            let mut lines = std::collections::BTreeMap::new();
+            for slide in crate::song::parse_slides(lyrics, "", 0) {
+                *lines.entry(slide.label.to_lowercase()).or_insert(0) += slide.text.lines().count();
+            }
+            lines
         };
         let other = other.into_iter().map(|(id, song)| {
             let mine = &mine[&id];
+            let (was, now) = (shape(&mine.lyrics), shape(&song.lyrics));
+            let keeps_order = !mine.arrangement.trim().is_empty() && song.arrangement.trim().is_empty();
             OtherWords {
                 id,
                 title: mine.title.clone(),
                 song: song.clone(),
                 loses_chords: crate::chords::has_chords(&mine.lyrics) && !crate::chords::has_chords(&song.lyrics),
-                check_order: !mine.arrangement.trim().is_empty()
-                    && song.arrangement.trim().is_empty()
-                    && sections(&mine.lyrics) != sections(&song.lyrics),
+                check_order: (keeps_order || !mine.arrangements.is_empty()) && !was.keys().eq(now.keys()),
+                check_translation: !mine.translation.trim().is_empty() && song.translation.trim().is_empty() && was != now,
             }
         });
         Ok((new, other.collect()))
     }
 
     /// Does with the songs `add_songs` left as the operator answered, in one transaction: all of them or none. Returns
-    /// how many were added, and the songs that have new words now. Added as songs of their own with `Words::New`: one
-    /// whose song was deleted since, and a second one for the same song.
+    /// how many were added, and the songs that have new words now. With `Words::New` one whose song was deleted since is
+    /// added too.
     pub fn add_other_words(&self, songs: &[OtherWords], words: Words) -> Result<(usize, Vec<i64>)> {
         if words == Words::Mine {
             return Ok((0, vec![]));
@@ -1499,8 +1518,9 @@ impl Db {
             if keys.contains_key(&key) {
                 continue;
             }
-            if words == Words::New && self.change_words(*id, song, &mut changed)? {
+            if words == Words::New && self.change_words(*id, song)? {
                 keys.insert(key, *id);
+                changed.push(*id);
             } else {
                 keys.insert(key, self.add_song(song)?);
                 added += 1;
@@ -1512,12 +1532,8 @@ impl Db {
 
     /// Gives song `id` the words of `song`, an import's version of it, inside the caller's transaction, and keeps it as
     /// it was in `deleted_songs`. What is the church's own stays: its theme, lines per slide, backing track, tags, notes
-    /// and named arrangements, and every field `song` leaves empty. False, with nothing done, if the song is gone or is
-    /// in `changed`, the songs this import has changed, to which it is added.
-    pub fn change_words(&self, id: i64, song: &Song, changed: &mut Vec<i64>) -> Result<bool> {
-        if changed.contains(&id) {
-            return Ok(false);
-        }
+    /// and named arrangements, and every field `song` leaves empty. False, with nothing done, if the song is gone.
+    pub fn change_words(&self, id: i64, song: &Song) -> Result<bool> {
         let Some(mine) = self.song(id)? else { return Ok(false) };
         self.keep_version(&mine)?;
         let theirs = |theirs: &String, mine: &String| if theirs.trim().is_empty() { mine.clone() } else { theirs.clone() };
@@ -1547,7 +1563,6 @@ impl Db {
         self.write_song(id, &song)?;
         self.write_arrangements(id, &song.arrangements)?;
         self.wrote_songs();
-        changed.push(id);
         Ok(true)
     }
 
@@ -2856,14 +2871,14 @@ mod tests {
     #[test]
     fn a_song_here_with_other_words_waits_for_an_answer() -> Result<()> {
         let fixed = || Song { author: "John Newton".into(), tags: "Theirs".into(), notes: "Theirs".into(), tempo: 60,
-            ..song("AMAZING GRACE (Live)", &format!("{GRACE}\n[Verse 2]\nTwas grace that taught")) };
+            ..song("AMAZING GRACE!", &format!("{GRACE}\n[Verse 2]\nTwas grace that taught")) };
         let batch = [fixed(), song("New song", "New words")];
         for words in [Words::New, Words::Mine, Words::Both] {
             let (db, mine) = with_grace()?;
             let (added, other) = db.add_songs(&batch)?;
             assert_eq!((added, other.len()), (1, 1), "the new one goes in at once");
             assert_eq!((other[0].id, other[0].title.as_str(), &other[0].song), (mine.id, "Amazing Grace", &batch[0]));
-            assert!(other[0].loses_chords && other[0].check_order);
+            assert!(other[0].loses_chords && other[0].check_order && other[0].check_translation);
             assert_eq!(db.song(mine.id)?, Some(mine.clone()), "nothing changed before the answer");
             db.conn.execute("UPDATE songs SET changed = 7 WHERE id = ?1", [mine.id])?;
 
@@ -2916,6 +2931,43 @@ mod tests {
             let here = db.song(other[0].id)?.unwrap();
             assert_eq!((added, here.ccli.as_str()), (0, if ccli.is_empty() { "1037882" } else { "22025" }));
         }
+        // The same number wins over words more alike.
+        db.save_song(&with_ccli("", &format!("{GRACE} we sing")))?;
+        let (_, other) = db.add_songs(&[with_ccli("22025", &format!("{GRACE} we sing it"))])?;
+        assert_eq!(db.song(other[0].id)?.unwrap().ccli, "22025");
+        // Another version by its title is a song of its own, also beside a correction.
+        let live = song("Amazing Grace (Live)", &format!("{GRACE} my chains are gone"));
+        let (added, other) = db.add_songs(&[live, with_ccli("22025", &format!("{GRACE} for ever"))])?;
+        assert_eq!((added, other.len(), other[0].song.lyrics.ends_with("for ever")), (1, 1, true));
+        // No spaces between the words: compared by character.
+        db.add_songs(&[song("奇異恩典", "奇異恩典何等甘甜我罪已得赦免\n前我失喪今被尋回瞎眼今得看見")])?;
+        let (added, other) = db.add_songs(&[song("奇異恩典", "奇異恩典何等甘甜我罪已得赦免\n前我失喪今被尋回瞎眼今能看見")])?;
+        assert_eq!((added, other.len()), (0, 1));
+        Ok(())
+    }
+
+    #[test]
+    fn what_stays_under_new_words_is_named() -> Result<()> {
+        let old = "[Verse 1]\namazing grace how sweet the sound\nthat saved a wretch like me\n[Chorus]\nhow sweet the sound";
+        let mine = song("Amazing Grace", old);
+        let named = Song { arrangements: vec![("Short".into(), "C".into())], ..mine.clone() };
+        let translated = Song { translation: "[Verse 1]\nsublime gracia".into(), ..mine.clone() };
+        let ending = old.replace("Chorus", "Ending");
+        let longer = old.replace("\n[Chorus]", "\noh me\n[Chorus]");
+        // (here, the new words) -> (look at the order, look at the translation)
+        for (mine, words, expected) in [
+            (&mine, &ending, (false, false)),
+            (&named, &ending, (true, false)),
+            (&named, &longer, (false, false)),
+            (&translated, &longer, (false, true)),
+            (&translated, &ending, (false, true)),
+            (&translated, &old.replace("sweet", "kind"), (false, false)),
+        ] {
+            let db = Db::open_in_memory()?;
+            db.save_song(mine)?;
+            let (_, other) = db.add_songs(&[song("Amazing Grace", words)])?;
+            assert_eq!((other[0].check_order, other[0].check_translation), expected, "{words}");
+        }
         Ok(())
     }
 
@@ -2923,17 +2975,17 @@ mod tests {
     fn no_words_are_lost_however_many_versions_come() -> Result<()> {
         let (db, mine) = with_grace()?;
         let version = |end: &str| song("Amazing Grace", &format!("{GRACE} {end}"));
-        // Two files for one song: the first gives it its words, the second becomes a song of its own.
-        let (_, other) = db.add_songs(&[version("one"), version("two")])?;
-        assert_eq!((other.len(), db.add_other_words(&other, Words::New)?), (2, (1, vec![mine.id])));
+        // Two files for one song: the likeliest gives it its words, the other is a song of its own.
+        let (added, other) = db.add_songs(&[version("two and more"), version("one")])?;
+        assert_eq!((added, other.len(), db.add_other_words(&other, Words::New)?), (1, 1, (0, vec![mine.id])));
         assert_eq!(db.song(mine.id)?.unwrap().lyrics, version("one").lyrics);
-        let mut all = vec![mine.lyrics.clone(), version("one").lyrics, version("two").lyrics];
+        let mut all = vec![mine.lyrics.clone(), version("one").lyrics, version("two and more").lyrics];
         all.sort();
         assert_eq!(all_words(&db), all);
 
         // Corrected again: both older versions can come back, in any order.
         let (db, mine) = with_grace()?;
-        for end in ["one", "two"] {
+        for end in ["one", "two and more"] {
             let (_, other) = db.add_songs(&[version(end)])?;
             assert_eq!(db.add_other_words(&other, Words::New)?, (0, vec![mine.id]));
         }

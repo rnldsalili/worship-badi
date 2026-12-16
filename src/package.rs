@@ -580,7 +580,8 @@ fn import_into(
                 track_id.map_or(Ok(()), |track| db.fill_song_track(id, track))?;
                 id
             }
-            (_, Some(mine)) if words == Words::New && db.change_words(mine, &new, &mut summary.songs_changed)? => {
+            (_, Some(mine)) if words == Words::New && db.change_words(mine, &new)? => {
+                summary.songs_changed.push(mine);
                 keys.insert(key, mine);
                 mine
             }
@@ -1212,8 +1213,8 @@ mod tests {
     fn a_packages_other_words_follow_the_answer() {
         const GRACE: &str = "Amazing grace how sweet the sound that saved a wretch like me I once was lost but now am found";
         let a = Db::open_in_memory().unwrap();
-        // The sender has two versions: both are other words for the one here.
-        let sent = ["one", "two"].map(|end| song("Amazing Grace", &format!("{GRACE} {end}")));
+        // The sender has two versions: the likeliest is other words for the one here, the other a song of its own.
+        let sent = ["one", "two and more"].map(|end| song("Amazing Grace", &format!("{GRACE} {end}")));
         let ids = sent.clone().map(|s| a.save_song(&s).unwrap());
         let service = a.create_service("Sunday").unwrap();
         a.save_service_items(service, &ids.map(|id| ServiceItem::new(Item::song(id, "AG".into())))).unwrap();
@@ -1225,7 +1226,7 @@ mod tests {
             let mine = Song { tags: "Hymn".into(), theme_id: Some(look), ..song("Amazing grace", GRACE) };
             let mine = Song { id: b.save_song(&mine).unwrap(), ..mine };
             let other = b.sort_songs(&package.songs().collect::<Vec<_>>()).unwrap().1;
-            assert_eq!(other.iter().map(|o| o.id).collect::<Vec<_>>(), [mine.id; 2]);
+            assert_eq!(other.iter().map(|o| (o.id, &o.song.lyrics)).collect::<Vec<_>>(), [(mine.id, &sent[0].lyrics)]);
 
             let (id, summary) = import_asked(&b, &package, "Sunday", &other, words).unwrap();
             // What each of the service's items shows.
@@ -1236,7 +1237,6 @@ mod tests {
             let counts = (summary.songs_added, summary.songs_reused, summary.songs_changed.len());
             let lyrics = |ix: usize| sent[ix].lyrics.clone();
             match words {
-                // The first takes the place of the one here; the other is a song of its own, as it was there.
                 Words::New => {
                     assert_eq!(counts, (1, 0, 1));
                     assert_eq!((shown[0].clone(), &shown[1].1), ((mine.id, lyrics(0)), &lyrics(1)));
@@ -1247,8 +1247,8 @@ mod tests {
                     assert_eq!(b.restore_song(old.id).unwrap(), mine);
                 }
                 Words::Mine => {
-                    assert_eq!(counts, (0, 2, 0));
-                    assert_eq!(shown, [(mine.id, GRACE.to_string()), (mine.id, GRACE.to_string())]);
+                    assert_eq!(counts, (1, 1, 0));
+                    assert_eq!((shown[0].clone(), &shown[1].1), ((mine.id, GRACE.to_string()), &lyrics(1)));
                 }
                 Words::Both => {
                     assert_eq!(counts, (2, 0, 0));

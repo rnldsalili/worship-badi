@@ -1138,12 +1138,13 @@ slides as they look, save it as PDF and add the PDF to [Media](#media).
 A song whose title and lyrics are already in the library is skipped. Files that can't be read
 are listed afterwards, each with the reason.
 
-When a song is already there with other words, such as a corrected verse, you are asked once for all
-of them:
+When a song with the same title is already there with other words, such as a corrected verse, you are
+asked once for all of them. "(Live)" in the title makes it another song.
 
 - *Use the new words* changes the words, and the details the file brings. The song stays in its
   services and keeps your theme, lines per slide, backing track, tags, notes and named orders. If the
-  new words have no chords, the chords you added go with the old words; the question names those songs.
+  new words have no chords, the chords you added go with the old words. The question names those songs,
+  and the ones whose section order or translation to check afterwards.
 - *Keep mine* changes nothing. Esc does the same.
 - *Keep both* adds the new ones as songs of their own.
 
