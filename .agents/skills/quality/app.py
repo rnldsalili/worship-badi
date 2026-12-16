@@ -878,6 +878,16 @@ def seed_old_library(app: App) -> None:
     seed_overlay(app)
 
 
+def seed_inbox(app: App) -> None:
+    """An inbox folder with a new song, *Amazing Grace* with a fourth verse and a file with nothing in it."""
+    folder = app.dir / 'inbox'
+    folder.mkdir()
+    more = SONGS['Amazing Grace'] + '\n\n[Verse 4]\nPraise God'
+    for name, text in (('Amazing Grace', f'Amazing Grace\n\n{more}\n'), ('Newcomer', 'Newcomer\n\nA new song\n'), ('Empty', '')):
+        (folder / f'{name}.txt').write_text(text, encoding='utf-8')
+    app.settings(inbox_dir=str(folder))
+
+
 # name -> (settings written before the launch, or a function run then; what to do once the app is ready)
 SEEDS: dict = {
     'window': ({'outputs': WINDOW_OUTPUT}, None),
@@ -894,6 +904,7 @@ SEEDS: dict = {
     'stream': ({'outputs': json.dumps([{'name': TITLES['output'], 'target': 'window', 'enabled': True, 'look': 'Stream'}]),
                 'looks': json.dumps([{'name': 'Stream', 'theme': 2, 'bible_theme': 3, 'max_lines': 2}])}, None),
     'songs': (None, seed_songs),
+    'inbox': (seed_inbox, seed_songs),
     'bible': (None, seed_bible),
     'service': (None, seed_service),
     'logo': ({'logo_theme': '1'}, None),
@@ -1937,6 +1948,32 @@ def s_corrected_song_draft(t: Run) -> None:
     t.do('restore_song/Amazing Grace', slides=3, editor='song', songs=2)
     t.do('key/secondary-s', editor=None, songs=3)
     t.do('item/1', 'first', slides=3, text=VERSE[0])
+
+
+def s_inbox_song(t: Run) -> None:
+    """A song file in the inbox leaves it once it is imported. One whose words differ from the song here stays while its
+    question is open and when that is closed with Esc, and leaves with an answer; one that can't be read stays."""
+    t.start('inbox')
+    files = ['Amazing Grace.txt', 'Empty.txt', 'Newcomer.txt']
+
+    def offered(*names: str) -> None:
+        t.eventually(lambda: sorted(t.app.state()['inbox']) == list(names), f'the inbox offers {t.app.state()["inbox"]}, not {names}')
+
+    offered(*files)
+    t.do('inbox/Newcomer.txt', wait={'songs': 4})
+    offered('Amazing Grace.txt', 'Empty.txt')
+    t.expected_log = ["Empty.txt"]
+    t.do('inbox/Empty.txt', 'quiet/600', songs=4)
+    offered('Amazing Grace.txt', 'Empty.txt')
+    t.do('inbox/Amazing Grace.txt', wait={'dialog': True})
+    offered('Amazing Grace.txt', 'Empty.txt')
+    t.do('key/escape', 'quiet/300', dialog=False, songs=4)
+    offered('Amazing Grace.txt', 'Empty.txt')
+    # *Keep mine*, the second button, is an answer.
+    t.do('inbox/Amazing Grace.txt', wait={'dialog': True})
+    t.do('key/shift-tab', 'key/shift-tab', 'key/enter', dialog=False, songs=4)
+    offered('Empty.txt')
+    t.do('song/Amazing Grace', slides=3)
 
 
 def s_corrected_package(t: Run) -> None:

@@ -244,7 +244,7 @@ impl Operator {
             window.push_notification(Notification::warning(message), cx);
         }
         if !songs.is_empty() {
-            settings::import_song_files(songs, window, cx);
+            settings::import_song_files(songs, None, window, cx);
         }
         for path in bibles {
             self.import_bible_file(path, window, cx);
@@ -307,6 +307,8 @@ impl Operator {
             (layers.overlay.is_some(), layers.hide_background, layers.captions.is_some());
         state.check.clone_from(&self.qa_check);
         state.heard = self.qa_heard();
+        let inbox = cx.try_global::<crate::inbox::Inbox>();
+        state.inbox = inbox.map(|i| i.files.iter().map(|f| f.seen.name.clone()).collect()).unwrap_or_default();
         self.qa_media(state, cx);
         Self::qa_remote(state, cx);
         self.qa_stage(state);

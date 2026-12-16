@@ -29,6 +29,7 @@
 //! | `action/<name>` | Dispatches a GPUI action by its full name to the key window's focus: `action/operator::ToggleOutput`, `action/settings::ShowSettings` |
 //! | `import/<absolute path>` | Imports the file or folder as if dropped on the operator window (songs, Bibles, service packages, media): `import//home/me/Song.txt`, `import/C:\Songs\Song.txt` |
 //! | `edit/<n>` | Opens the editor of the open service's item n (as `item/<n>` counts), as its pencil does |
+//! | `inbox/<file name>` | *Import* for that file in the toolbar's Inbox menu |
 //! | `replace/<row>` | *Replace with…* in the row menu of the open service's row of that number, headers counted: opens ⌘K for the pick |
 //! | `lines/<n>/<lines>` | *Lines per slide* in the row menu of the open service's item n, a song (0: no limit) |
 //! | `header/<add or restart>` | *Add to service* or a countdown's *Restart* in the slide header |
@@ -101,6 +102,7 @@
 //! | `video_volume` | The live video's volume, 0 to 1, or null with no video on screen |
 //! | `audio`, `audio_playing`, `audio_at`, `audio_volume` | The background audio's name, whether it plays now, the second it is at and its volume; null, false, 0 and null with none |
 //! | `message`, `overlay`, `hide_background`, `captions` | The audience message's text or null; corner overlay on; Clear background on; live captions on |
+//! | `inbox` | The files the Inbox menu offers, by name, newest first |
 //! | `heard` | The Listen tab's queue, newest first: each entry's reference as the tab shows it, with ` (quoted)` after one found by its words alone |
 //! | `outputs`, `outputs_open`, `stage_open`, `settings_open` | Outputs in Settings → Outputs; output windows open now; whether the stage display and Settings windows are open |
 //! | `remote_url`, `remote_screens`, `remote_phones`, `remote_readers` | The local-network server as this computer reaches it (`http://127.0.0.1:<port>`; a driven app takes any free port and listens on this computer only), or null while it is off or couldn't start; event streams open on it: the stage's and the video stream page's (screens), signed-in phones' and people's phones' |
@@ -266,6 +268,7 @@ enum Command {
     Import(PathBuf),
     /// The number of a service item.
     Edit(usize),
+    Inbox(String),
     Replace(usize),
     Lines(usize, u32),
     /// Restart, else Add to service.
@@ -336,6 +339,7 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
         "action" => Command::Action(given(arg.trim())?),
         "import" => Command::Import(absolute(arg)?),
         "edit" => Command::Edit(arg.trim().parse().ok()?),
+        "inbox" => Command::Inbox(given(arg.trim())?),
         "replace" => Command::Replace(arg.trim().parse().ok()?),
         "lines" => {
             let (n, lines) = arg.trim().split_once('/')?;
@@ -430,6 +434,7 @@ impl Channel {
                     && cx.update(|cx| self.operate(cx, |operator, window, cx| operator.import_dropped(&[path], window, cx)))
             }
             Command::Edit(n) => cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_edit(n, window, cx))),
+            Command::Inbox(name) => cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_inbox(&name, window, cx))),
             Command::Replace(row) => cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_replace(row, window, cx))),
             Command::Lines(n, lines) => {
                 cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_lines(n, lines, window, cx)))
@@ -622,6 +627,7 @@ pub struct State {
     pub overlay: bool,
     pub hide_background: bool,
     pub captions: bool,
+    pub inbox: Vec<String>,
     pub heard: Vec<String>,
     pub outputs: usize,
     pub outputs_open: usize,
@@ -850,6 +856,7 @@ mod tests {
         assert_eq!(parse(&format!("import/{}", path.display())), Some(Command::Import(path)));
         assert_eq!(parse("click/right/20/300"), Some(Command::Click(MouseButton::Right, point(px(20.), px(300.)))));
         assert_eq!(parse("edit/3"), Some(Command::Edit(3)));
+        assert_eq!(parse("inbox/A B.txt"), Some(Command::Inbox("A B.txt".into())));
         assert_eq!(parse("replace/3"), Some(Command::Replace(3)));
         assert_eq!(parse("lines/3/2"), Some(Command::Lines(3, 2)));
         assert_eq!(parse("stage_menu/language/second"), Some(Command::StageMenu("language".into(), "second".into())));
@@ -929,7 +936,7 @@ mod tests {
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "practice", "theme_id", "theme_name", "text_size", "media", "message",
             "video_volume", "audio", "audio_playing", "audio_at", "audio_volume",
-            "overlay", "hide_background", "captions", "heard", "outputs", "outputs_open", "stage_open", "settings_open", "output_themes", "output_texts",
+            "overlay", "hide_background", "captions", "inbox", "heard", "outputs", "outputs_open", "stage_open", "settings_open", "output_themes", "output_texts",
             "remote_url", "remote_screens", "remote_phones", "remote_readers", "sermon_timer", "service_timer", "stage_message", "check", "output_renders", "transition_frames", "transition_ms",
             "transition_max_gap_ms", "transition_gaps_ms", "first_frame_ms", "renders", "key_operator_ms", "key_render_ms",
             "key_present_ms",

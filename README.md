@@ -1168,7 +1168,8 @@ asked once for all of them. "(Live)" in the title makes it another song.
   services and keeps your theme, lines per slide, backing track, tags, notes and named orders. If the
   new words have no chords, the chords you added go with the old words. The question names those songs,
   and the ones whose section order or translation to check afterwards.
-- *Keep mine* changes nothing. Esc does the same.
+- *Keep mine* changes nothing. Esc does the same, but a file from the [Inbox](#inbox) then stays there, to ask
+  again later.
 - *Keep both* adds the new ones as songs of their own.
 
 Words on the screen never change by themselves: the new ones show from the next slide you go to. The
