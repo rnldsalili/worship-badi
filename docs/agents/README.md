@@ -9,7 +9,7 @@ Purpose: the smallest useful context before working. It summarizes **repository 
 3. When the task names a feature in [Feature docs](#feature-docs), load that one file.
 4. Verify definitions and tests before editing; update affected docs with the change ([documentation.md](documentation.md)).
 
-Don't read every doc: search a symbol or path, then read its owning section.
+Don't read every doc: search a symbol or path, then read its section.
 
 ## Project in six facts
 
@@ -81,7 +81,7 @@ One feature's detail across parsing, storage and UI; topics keep only its cross-
 | `src/operator/palette.rs`, `src/operator/commands.rs`, `src/command_url.rs` | [operator-access.md](../features/operator-access.md) |
 | `src/operator/{controls,output_layers,practice}.rs`, `src/layers.rs`, `src/settings/overlay.rs` | [live-controls.md](../features/live-controls.md) |
 | `src/operator/print/` | [print.md](../features/print.md) |
-| `src/package.rs`, `src/inbox.rs`, `src/operator/packages.rs` | [packages.md](../features/packages.md) |
+| `src/{package,inbox,samples}.rs`, `src/operator/{packages,samples}.rs` | [packages.md](../features/packages.md) |
 | `src/listener.rs`, `src/operator/listener.rs`, `src/settings/captions.rs` | [listener.md](../features/listener.md) |
 | `src/media.rs`, `src/operator/media.rs` | [media.md](../features/media.md) |
 | `src/songfile.rs`, `src/songimport/`, `src/settings/library.rs`, `src/duplicates.rs`, `src/settings/duplicates.rs` | [library-files.md](../features/library-files.md) |

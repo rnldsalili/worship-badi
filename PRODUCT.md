@@ -46,7 +46,7 @@ Confirmed in the repository ([README.md](README.md), [docs/features/](docs/featu
 - Command palette (⌘K, Ctrl+K on Windows), `worshipbadi://` URLs for Stream Deck and Shortcuts.
 - Interface in six languages: English, Filipino, Spanish, Brazilian Portuguese, Korean, Indonesian.
 - macOS 12 or later, or 64-bit Windows 10 or later (an unsigned installer, so SmartScreen warns on first run). Version 0.1.2. Not signed with a Developer ID, so Gatekeeper warns on first open; the user decided against code signing (2026-12-16).
-- The app ships no Bible text and no songs; the user imports their own.
+- The app holds the King James Version and a sample service of 17 public-domain hymns, added only when the user asks; the user imports their own songs and other Bibles.
 
 Decided 2026-12-13 by the user: the site says the app supports Mac and Windows, with Linux coming soon. 0.1.2 has a Windows installer; no release has Linux packages yet.
 

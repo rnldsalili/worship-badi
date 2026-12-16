@@ -2,14 +2,14 @@
 //! by hand or automatically once a day.
 use super::{group, library, report, setting_row};
 use crate::db::Db;
-use crate::operator::Operator;
-use crate::{backup, songfile};
+use crate::operator::{AddSamples, Operator, RemoveSamples, adding_samples};
+use crate::{backup, samples, songfile};
 use anyhow::{Context as _, anyhow};
 use gpui_kit::component::button::{Button, ButtonVariant};
 use gpui_kit::component::input::{InputState, NumberInput};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme, Sizable, WindowExt, h_flex};
+use gpui_kit::component::{ActiveTheme, Disableable, Sizable, WindowExt, h_flex};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::borrow::Cow;
@@ -109,6 +109,7 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> Stateful<Div> {
             ),
         ))
         .child(section(t!("Recently deleted"), deleted_rows(cx)))
+        .child(section(t!("Samples"), sample_rows(cx)))
         .child(section(
             t!("Backup"),
             group(
@@ -133,6 +134,28 @@ pub(super) fn render(keep: &Entity<InputState>, cx: &App) -> Stateful<Div> {
         ))
         .child(section(t!("Automatic backups"), auto_backup_rows(keep, cx)))
         .child(section(t!("Inbox"), inbox_rows(cx)))
+}
+
+/// *Add* and *Remove* for the samples of the operator's welcome; the operator does both.
+fn sample_rows(cx: &App) -> Div {
+    let adding = adding_samples(cx);
+    let button = |id: &'static str, label: Cow<'static, str>| Button::new(id).label(label).small().outline();
+    let buttons = h_flex()
+        .gap_2()
+        .child(
+            button("add-samples", t!("Add"))
+                .tooltip(samples::bible_rights())
+                .loading(adding)
+                .on_click(|_, window, cx| window.dispatch_action(Box::new(AddSamples), cx)),
+        )
+        .child(
+            button("remove-samples", t!("Remove"))
+                .disabled(adding || !samples::added(&library(cx).0))
+                .on_click(|_, window, cx| window.dispatch_action(Box::new(RemoveSamples), cx)),
+        );
+    let about = t!("A short service, 17 hymns and the King James Version, to try the app with. Remove takes out the service \
+        and the hymns, but nothing you changed or use in another service. The Bible stays: the Bible tab removes it.");
+    group([setting_row(t!("Sample service"), about, buttons, cx).into_any_element()], cx)
 }
 
 /// The songs deleted in the last 30 days, each with *Restore*, under a line that says what is here.
