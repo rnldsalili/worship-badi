@@ -27,6 +27,8 @@
 //! | `type/<text>` | Types the rest of the line into the key window, one key per character, as a keyboard would: into the field that has the focus, or as the slide keys (`c`, `.`, `l`…) when none has |
 //! | `action/<name>` | Dispatches a GPUI action by its full name to the key window's focus: `action/operator::ToggleOutput`, `action/settings::ShowSettings` |
 //! | `import/<absolute path>` | Imports the file or folder as if dropped on the operator window (songs, Bibles, service packages, media): `import//home/me/Song.txt`, `import/C:\Songs\Song.txt` |
+//! | `edit/<n>` | Opens the editor of the open service's item n (as `item/<n>` counts), as its pencil does |
+//! | `lines/<n>/<lines>` | *Lines per slide* in the row menu of the open service's item n, a song (0: no limit) |
 //! | `window/<operator, settings, output or stage>` | Makes that window the key window (`output`: the first open one). It is not brought to the front. The operator window at launch, and again once the chosen window closes |
 //! | `quiet/<ms>` | The channel sleeps that long after this line's state is written: no look at `commands.txt`, no state written, so a measurement of the idle app does not measure the channel's own 30 ms look. At most 600000 |
 //! | `hear/<text>` | What the speech recognizer has heard so far, as a partial result brings it: the whole text of the running request each time, not only its new words. It goes to the Sermon Listener's detection (`heard`) without a microphone, whether listening is on or not |
@@ -69,6 +71,7 @@
 //! | `tab` | `songs`, `bible`, `service`, `listen` or `media` |
 //! | `item_title`, `item`, `slides` | The item in the slide list: its title, its number in the service as `item/<n>` counts (null when it came from Songs, Bible or Media), how many slides it has |
 //! | `small_slides` | How many of those have the small-text warning, in the list or the grid |
+//! | `editor` | The editor open in place of the slide list: `song`, `item` (a custom slide, a countdown or a song's options), or null |
 //! | `cue_ix`, `live_ix` | The slide `next` shows first, and the slide on the output, counted from 0; null for none |
 //! | `live_row_shown` | Whether the live slide's row is in view in the slide list as drawn last; null with nothing live or before the list drew (the grid view, another window in front) |
 //! | `live_item`, `live_item_title` | The service item whose slide went to the output last: its number and row label, or null |
@@ -239,6 +242,9 @@ enum Command {
     Keys(Vec<Keystroke>),
     Action(String),
     Import(PathBuf),
+    /// The number of a service item.
+    Edit(usize),
+    Lines(usize, u32),
     Window(Target),
     Quiet(Duration),
     Hear(String),
@@ -264,6 +270,11 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
         "type" => Command::Keys(given(arg)?.chars().map(typed).collect()),
         "action" => Command::Action(given(arg.trim())?),
         "import" => Command::Import(Some(PathBuf::from(arg.trim())).filter(|path| path.is_absolute())?),
+        "edit" => Command::Edit(arg.trim().parse().ok()?),
+        "lines" => {
+            let (n, lines) = arg.trim().split_once('/')?;
+            Command::Lines(n.parse().ok()?, lines.parse().ok()?)
+        }
         "window" => Command::Window(match arg.trim().to_ascii_lowercase().as_str() {
             "operator" => Target::Operator,
             "settings" => Target::Settings,
@@ -329,6 +340,10 @@ impl Channel {
             Command::Import(path) => {
                 path.exists()
                     && cx.update(|cx| self.operate(cx, |operator, window, cx| operator.import_dropped(&[path], window, cx)))
+            }
+            Command::Edit(n) => cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_edit(n, window, cx))),
+            Command::Lines(n, lines) => {
+                cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_lines(n, lines, window, cx)))
             }
             Command::Window(target) => {
                 let open = cx.update(|cx| self.find(target, cx)).is_some();
@@ -454,6 +469,7 @@ pub struct State {
     pub item: Option<usize>,
     pub slides: usize,
     pub small_slides: usize,
+    pub editor: Option<&'static str>,
     pub cue_ix: Option<usize>,
     pub live_ix: Option<usize>,
     pub live_row_shown: Option<bool>,
@@ -698,13 +714,15 @@ mod tests {
         assert_eq!(parse("window/Settings"), Some(Command::Window(Target::Settings)));
         let path = std::env::temp_dir().join("Amazing Grace.txt");
         assert_eq!(parse(&format!("import/{}", path.display())), Some(Command::Import(path)));
+        assert_eq!(parse("edit/3"), Some(Command::Edit(3)));
+        assert_eq!(parse("lines/3/2"), Some(Command::Lines(3, 2)));
         assert_eq!(parse("quiet/2500"), Some(Command::Quiet(std::time::Duration::from_millis(2500))));
         assert_eq!(parse("slow_search/300"), Some(Command::SlowSearch(std::time::Duration::from_millis(300))));
         assert_eq!(parse("hear/John 3:16 and/or"), Some(Command::Hear("John 3:16 and/or".into())));
         assert_eq!(parse("delete_song/A/V"), Some(Command::DeleteSong("A/V".into())));
         assert_eq!(parse("restore_song/Amazing Grace"), Some(Command::RestoreSong("Amazing Grace".into())));
         assert_eq!(parse("auto_backup"), Some(Command::AutoBackup));
-        let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1"];
+        let bad = ["", "jump", "quit/now", "auto_backup/now", "key/", "type/", "action/", "import/song.txt", "window/", "window/preview", "next/1", "edit/", "edit/x", "lines/1", "lines/1/x"];
         let bad = bad.into_iter().chain(["hear/", "quiet/", "quiet/soon", "quiet/-1", "quiet/600001", "slow_search/", "slow_search/60001", "delete_song/", "restore_song/ "]);
         for bad in bad {
             assert_eq!(parse(bad), None, "{bad}");
@@ -716,7 +734,7 @@ mod tests {
     fn no_link_reaches_a_qa_command() {
         // An absolute path of this system, the only kind `import/` takes: `/tmp/x` is not one on Windows.
         let import = format!("import/{}", std::env::temp_dir().join("x").display());
-        for line in ["quit", "key/escape", "type/a", "action/app::Quit", &import, "window/operator", "quiet/100", "hear/John 3:16 says", "slow_search/100", "auto_backup", "delete_song/x", "restore_song/x", "song_themes/x"] {
+        for line in ["quit", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "lines/1/1", "window/operator", "quiet/100", "hear/John 3:16 says", "slow_search/100", "auto_backup", "delete_song/x", "restore_song/x", "song_themes/x"] {
             assert!(!matches!(parse(line), None | Some(Command::Url(_))), "{line}");
             assert_eq!(parse_command_url(&format!("worshipbadi://{line}")), None, "{line}");
         }
@@ -758,7 +776,7 @@ mod tests {
         let mut keys: Vec<&str> = state.as_object().unwrap().keys().map(String::as_str).collect();
         keys.sort_unstable();
         let mut expected = [
-            "seq", "bad", "last_bad", "pid", "startup_ms", "key_window", "tab", "item_title", "item", "slides", "small_slides", "cue_ix",
+            "seq", "bad", "last_bad", "pid", "startup_ms", "key_window", "tab", "item_title", "item", "slides", "editor", "small_slides", "cue_ix",
             "live_ix", "live_row_shown", "live_item", "live_item_title", "service_items", "service_top", "songs", "bibles", "bible", "bible_copyright", "text", "second_text", "caption",
             "footer",
             "black", "cleared", "logo", "quick_text", "test_pattern", "locked", "theme_id", "theme_name", "media", "message",

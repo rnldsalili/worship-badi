@@ -405,7 +405,8 @@ PRAGMA user_version = 2;
 /// - `deleted_songs`: songs deleted in the last 30 days, each a `Song` (and its `changed`) as JSON under the id it had, so a restored
 ///   song's service items and usage fit again. Its highest `song_id` is also the mark `NEXT_SONG_ID` counts on from:
 ///   a row with the data `{}` holds only an id, as the one added here does for songs deleted before this version,
-///   which only song usage and service items still name (an id over 32 bits there came from a damaged package).
+///   which only song usage, service items and the groups marked *Not duplicates* still name (an id over 32 bits there
+///   came from a damaged package).
 const MIGRATE_V3: &str = "
 ALTER TABLE songs ADD COLUMN changed INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE songs ADD COLUMN track_id INTEGER;
@@ -428,6 +429,9 @@ INSERT INTO deleted_songs (song_id, day, data) SELECT MAX(id), '', '{}' FROM (
         CASE WHEN json_extract(data, '$.kind') = 'song' AND json_type(data, '$.song_id') = 'integer'
             THEN json_extract(data, '$.song_id') END
         END FROM service_items
+    UNION ALL
+    SELECT ids.value FROM settings, json_tree(CASE WHEN json_valid(settings.value) THEN settings.value ELSE '[]' END) AS ids
+        WHERE settings.key = 'duplicates_dismissed' AND ids.type = 'integer'
 ) WHERE id BETWEEN 1 AND 4294967295 HAVING MAX(id) IS NOT NULL;
 PRAGMA user_version = 3;
 ";
@@ -1221,8 +1225,8 @@ impl Db {
         }
         // A replaced Bible keeps its id, and one removed before gets its own back: the passages in services name it by that.
         tx.execute(
-            "WITH removed AS (SELECT r.key AS name, r.value AS id FROM settings, json_each(settings.value) AS r
-                 WHERE settings.key = ?4 AND json_valid(settings.value))
+            "WITH removed AS (SELECT r.key AS name, r.value AS id FROM settings,
+                 json_each(CASE WHEN json_valid(settings.value) THEN settings.value ELSE '{}' END) AS r WHERE settings.key = ?4)
              INSERT INTO bibles (id, name, copyright) VALUES (COALESCE(?1, (SELECT id FROM removed WHERE name = ?2),
                  1 + MAX(IFNULL((SELECT MAX(id) FROM bibles), 0), IFNULL((SELECT MAX(id) FROM removed), 0))), ?2, ?3)",
             params![old, bible.name, bible.copyright, REMOVED_BIBLES],
@@ -2206,6 +2210,15 @@ mod tests {
             drop(old);
             let next = Db::open(&path)?.save_song(&song("New", "new words"))?;
             assert_eq!(next, item.max(used).unwrap_or(1) + 1);
+        }
+        // Or a group marked *Not duplicates*, which would hide the new song too.
+        for (dismissed, next) in [("[[1,2],[1,12]]", 13), ("not json", 2)] {
+            let path = dir.join(format!("dismissed-{next}.db"));
+            let old = Db::open_at_version(&path, 2)?;
+            old.add_songs_v1(&[song("Kept", "kept words")])?;
+            old.set_setting("duplicates_dismissed", dismissed)?;
+            drop(old);
+            assert_eq!(Db::open(&path)?.save_song(&song("New", "new words"))?, next);
         }
         Ok(())
     }
