@@ -921,9 +921,11 @@ someone who can't see the screen, or who reads better in larger type.
    bin* to show it on the big screen like any picture, or tell people the address under it (for
    example `192.168.1.20/words`). Add it again if the computer's address changes.
 
-- The page shows the slide on screen with its copyright line, the Bible reference, and messages to the
+- The page shows the live slide with its copyright line, the Bible reference, and messages to the
   audience. It never shows the next slide, stage messages, timers or notes. During a picture or video
   it only says that one is on the screen.
+- **It follows the live slide even while the output is hidden.** To click through songs before the
+  service without anyone seeing them, use [*Practice*](#practice).
 - Each person picks the text size, light or dark, and on a Mac whether to read the live captions too.
 - Up to 256 phones can read along. There is no PIN: **anyone on your Wi-Fi can open the page.** They
   can only read; they can't change anything.

@@ -47,7 +47,7 @@ Two pages of the [local-network server](remote.md) that show the words on screen
 - **Readers** (`Kind::Reader`: `/events?for=words`) have 256 places of their own (`MAX_READERS`): such a connection starts among the server's 64 and leaves every count once its request is read (`Open::leave`), so 200 phones, behind one router too, take nothing from screens and signed-in phones. All taken: 503, unless an address holds at least two more than the newcomer's; its oldest then ends (`place`), so one device can't keep the others out. `page=<hex>` names the open page: its new stream replaces one the phone lost without the computer hearing of it.
 - **`/stream`** takes a place among the 64, like a screen, and counts as one in Settings.
 - `Status.readers` follows at most once a second, so a room joining at once doesn't redraw the operator's windows 200 times.
-- **Page loads still share the 64:** many phones behind one address (a router that hides them) can have loads refused; the static text asks to load the page again.
+- **Page loads still share the 64:** many phones behind one address (a router that hides them) can have loads refused; the static text asks to load the page again. Their connections stop waiting once they hold half of the address's places, so the phone remote there keeps working ([limits](remote.md#limits)).
 
 ## Settings
 

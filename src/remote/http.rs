@@ -169,6 +169,17 @@ pub enum Parse<'a> {
     Bad(u16),
 }
 
+/// Whether `Host` names a computer on the church's own network: an address, a name without a dot, or one under a name
+/// kept for local use. A web site whose own name leads here (DNS rebinding) would read the words and the stage display.
+fn is_local(host: &str) -> bool {
+    // An IPv6 address is in brackets.
+    let name = host.rsplit_once(':').map_or(host, |(name, _)| name).trim_end_matches('.').to_ascii_lowercase();
+    host.starts_with('[')
+        || !name.contains('.')
+        || name.parse::<std::net::Ipv4Addr>().is_ok()
+        || [".local", ".lan", ".home", ".internal", ".home.arpa"].iter().any(|local| name.ends_with(local))
+}
+
 /// Reads a request's head from the bytes received so far.
 pub fn parse(buf: &[u8]) -> Parse<'_> {
     let Some(end) = buf.windows(4).position(|w| w == b"\r\n\r\n") else {
@@ -236,6 +247,10 @@ pub fn parse(buf: &[u8]) -> Parse<'_> {
             });
         } else if name.eq_ignore_ascii_case("content-type") {
             request.json = value.split(';').next().is_some_and(|t| t.trim().eq_ignore_ascii_case("application/json"));
+        } else if name.eq_ignore_ascii_case("host") {
+            if !is_local(value) {
+                return Parse::Bad(421);
+            }
         } else if name.eq_ignore_ascii_case("transfer-encoding") {
             // No page sends one; where its body ends is how requests get smuggled.
             return Parse::Bad(400);
@@ -520,6 +535,7 @@ fn reason(status: u16) -> &'static str {
         411 => "Length Required",
         413 => "Content Too Large",
         415 => "Unsupported Media Type",
+        421 => "Misdirected Request",
         429 => "Too Many Requests",
         431 => "Request Header Fields Too Large",
         503 => "Service Unavailable",
@@ -669,6 +685,15 @@ Content-Length: 15\r\n\r\n{\"cmd\":\"next\"}";
         for head in bad {
             assert_eq!(parse(head), Parse::Bad(400), "{}", String::from_utf8_lossy(head));
             assert!(text(reply(parse(head))).starts_with("HTTP/1.1 400 "));
+        }
+        // A web site whose name leads here.
+        for host in ["192.168.1.20:8080", "192.168.1.20", "tv", "Mac.local:8080", "[fe80::1]:80", "localhost:8080", "pc.home.arpa."] {
+            let head = format!("GET /words HTTP/1.1\r\nHost: {host}\r\n\r\n");
+            assert!(matches!(parse(head.as_bytes()), Parse::Done(_)), "{host}");
+        }
+        for host in ["evil.example", "evil.example:8080", "192.168.1.20.evil.example", "notlocal.example."] {
+            let head = format!("GET /words HTTP/1.1\r\nHost: {host}\r\n\r\n");
+            assert_eq!(parse(head.as_bytes()), Parse::Bad(421), "{host}");
         }
         // Noise of every kind: answered or waited for, never a panic.
         let mut seed = 0x2545_f491_4f6c_dd1du64;
