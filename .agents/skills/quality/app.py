@@ -974,8 +974,10 @@ class Run:
 VERSE = ['Amazing grace how sweet the sound\nThat saved a wretch like me',
          'Twas grace that taught my heart to fear\nAnd grace my fears relieved',
          'Through many dangers toils and snares\nI have already come']
-# From the slide editor's title to its text: the theme and the note are between.
-TO_SLIDE_TEXT = ['key/tab'] * 3
+# From a dropped Word or PowerPoint file's question (*Sermon* has the focus) to its *Song* button, pressed.
+SONG_BUTTON = ['key/shift-tab', 'key/enter']
+# From the slide editor's title to its text: the theme, the note and *Split into slides* are between.
+TO_SLIDE_TEXT = ['key/tab'] * 4
 # Tab presses from the song editor's title to its lyrics box.
 LYRICS_TABS = 4
 DOXOLOGY = 'Praise God from whom all blessings flow\nPraise Him all creatures here below'
@@ -2374,6 +2376,50 @@ def s_service_from_list(t: Run) -> None:
     t.do('item/3', item=3, cue_ix=0, text='First')
     # Nothing typed, nothing made.
     t.do('action/operator::NewServiceFromList', 'key/secondary-enter', 'key/escape', service_items=4, item=3)
+
+
+def s_sermon_notes(t: Run) -> None:
+    """A dropped Word file asks once what it is: a sermon opens split into slides, saved only when asked, and the
+    passages it names are kept for the service; a song is imported, as every file of several is without a question."""
+    app = t.start('songs,bible')
+    sentence = 'God so loved the world that he gave his only Son, and whoever believes in him shall live. '
+    paragraphs = ['Grace upon grace', (sentence * 5).strip(), 'Read John 3:16, and Rom. 8:28 at home.']
+    folder = app.dir / 'seed' / 'office'
+    folder.mkdir(parents=True, exist_ok=True)
+
+    def document(name: str, lines: list) -> Path:
+        body = ''.join(f'<w:p><w:r><w:t>{line}</w:t></w:r></w:p>' for line in lines)
+        with zipfile.ZipFile(folder / name, 'w', zipfile.ZIP_DEFLATED) as z:
+            z.writestr('word/document.xml', f'<w:document xmlns:w="w"><w:body>{body}</w:body></w:document>')
+        return folder / name
+
+    notes = document('Grace.docx', paragraphs)
+    t.do('song/Amazing Grace', 'next', live_ix=0, text=VERSE[0])
+    dark = dict(live_ix=0, text=VERSE[0], item_title='Amazing Grace')
+    # Only a question so far: Esc drops it.
+    t.do(f'import/{notes}', 'quiet/300', 'key/escape', 'quiet/300', editor=None, songs=len(SONGS), service_items=0, **dark)
+    t.do(f'import/{notes}', 'quiet/300', 'key/enter', wait={'editor': 'item'}, songs=len(SONGS), service_items=0, **dark)
+    t.do('key/secondary-s', editor=None, service_items=1, **dark)
+    saved, = service_rows(app)
+    slides = saved['text'].split('\n\n')
+    t.check(saved['title'] == 'Grace' and slides[0] == paragraphs[0] and slides[-1] == paragraphs[2] and len(slides) == 4
+            and ' '.join(slides[1:3]) == paragraphs[1], f'the notes were saved as {saved}')
+    # The passages this Bible has, after the notes.
+    t.do('quiet/300', 'add_passages', service_items=2, **dark)
+    t.check([row.get('label') for row in service_rows(app)] == [None, 'John 3:16'], f'the service is {service_rows(app)}')
+    # As a song: the button before *Sermon*.
+    song = document('Doc Song.docx', ['Doc Song', '', 'First line'])
+    t.do(f'import/{song}', 'quiet/300', *SONG_BUTTON, wait={'songs': len(SONGS) + 1}, editor=None, service_items=2, **dark)
+    # Several: songs, and no question.
+    document('Doc Two.docx', ['Doc Two', '', 'Second line'])
+    t.do(f'import/{folder}', wait={'songs': len(SONGS) + 3}, editor=None, service_items=2, **dark)
+    # What isn't a Word file opens nothing.
+    (folder / 'broken.docx').write_bytes(b'PK\x03\x04 not a zip')
+    t.expected_log = ["can't read"]
+    t.do(f'import/{folder / "broken.docx"}', 'quiet/300', 'key/enter', 'quiet/300', editor=None, service_items=2, **dark)
+    # Slides only their own app can draw are left alone.
+    (folder / 'old.ppt').write_bytes(bytes([0xd0, 0xcf, 0x11, 0xe0, 0, 0]))
+    t.do(f'import/{folder / "old.ppt"}', 'quiet/300', editor=None, songs=len(SONGS) + 3, service_items=2, **dark)
 
 
 def s_package_import(t: Run) -> None:

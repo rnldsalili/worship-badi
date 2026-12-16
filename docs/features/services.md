@@ -96,7 +96,7 @@ Two separate states (`service_sel`, `service_resume` in [operator/mod.rs](../../
 
 ## Custom slides and countdowns
 
-- Custom slide: a name (the `title` field; only the Service list shows it, never the output), text (blank line = new slide; empty text = one background-only slide, e.g. an image announcement) and a theme (None = default song theme, shown as *Default (X)*).
+- Custom slide: a name (the `title` field; only the Service list shows it, never the output), text (blank line = new slide; empty text = one background-only slide, e.g. an image announcement) and a theme (None = default song theme, shown as *Default (X)*). [Split into slides](service-drafts.md#sermon-notes-to-slides).
 - Countdown: label (shown as the caption), `minutes` (1–999) or `until` (minutes after local midnight; None = duration mode) and a theme. `until` has `#[serde(default)]`, so rows saved before it existed parse as duration countdowns.
 - Local time comes from `platform` (as the stage clock), never std. An `until` that has passed shows 0:00: it never rolls over to tomorrow. Before it starts, slides show the time left from now (`ends_at`).
 - End times: `countdowns` holds each one by service item id for the session, so loading it again resumes it (0:00 once ended). It starts when first shown and keeps its time across Esc. *Restart* (slide header, duration countdowns only) and saving a new length or target clear it; Restart reaches the output at once when it shows that countdown, also one still running on its old length; under the logo it is what comes back (`logo_countdown`).

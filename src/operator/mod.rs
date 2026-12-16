@@ -17,6 +17,7 @@ mod readiness;
 mod remote;
 mod samples;
 mod scripture;
+mod sermon;
 mod service;
 mod shortcuts;
 mod songs;
@@ -313,6 +314,8 @@ pub struct Operator {
     pub(crate) qa_slow_search: std::time::Duration,
     /// QA channel only: the lines of the last *Check service…*.
     qa_check: Option<Vec<String>>,
+    /// The passages the notes saved last name, and their service item (`sermon::show_passages`).
+    passages: Option<(i64, Vec<Item>)>,
 }
 
 impl Operator {
@@ -502,6 +505,7 @@ impl Operator {
             reader: Default::default(),
             qa_slow_search: Default::default(),
             qa_check: None,
+            passages: None,
         };
         // Before the service: its media items are available when their files are in the bin.
         this.reload_media(window, cx);

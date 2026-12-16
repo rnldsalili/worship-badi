@@ -24,6 +24,36 @@ pub fn parse(name: &str, bytes: &[u8]) -> Result<Song> {
 
 /// `parse`, reading at most `max` unpacked bytes.
 fn parse_within(name: &str, bytes: &[u8], max: u64) -> Result<Song> {
+    let lines: Vec<String> = match read(bytes, max)? {
+        Words::Document(text) => {
+            let stem = Path::new(name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            return crate::songfile::parse(&format!("{stem}.txt"), text.as_bytes());
+        }
+        // A blank line after each slide.
+        Words::Slides(slides) => slides.into_iter().flat_map(|slide| slide_lines(&slide).chain([String::new()]).collect::<Vec<_>>()).collect(),
+    };
+    Ok(Song { lyrics: lyrics(lines.iter().map(String::as_str)), ..Song::default() })
+}
+
+/// The words of a Word document, a line for each paragraph, or of a presentation, a blank line between its slides.
+pub fn text(bytes: &[u8]) -> Result<String> {
+    Ok(match read(bytes, MAX_UNPACKED)? {
+        Words::Document(text) => text,
+        Words::Slides(slides) => {
+            let slides = slides.iter().map(|slide| slide_lines(slide).collect::<Vec<_>>().join("\n"));
+            slides.filter(|slide| !slide.is_empty()).collect::<Vec<_>>().join("\n\n")
+        }
+    })
+}
+
+/// What a file says: a document's text, or each slide's in show order, a line for each paragraph.
+enum Words {
+    Document(String),
+    Slides(Vec<String>),
+}
+
+/// The words of the file `bytes`, reading at most `max` unpacked ones.
+fn read(bytes: &[u8], max: u64) -> Result<Words> {
     let mut zip = ZipArchive::new(Cursor::new(bytes)).context("not a readable zip file")?;
     // The checks `backup::unzip` makes, though nothing is written: names, links, entry count, declared size.
     crate::backup::checked(&mut zip, max, MAX_ENTRIES).context("not a readable zip file")?;
@@ -42,22 +72,20 @@ fn parse_within(name: &str, bytes: &[u8], max: u64) -> Result<Song> {
         Ok(Some(bytes))
     };
     if let Some(xml) = part("word/document.xml")?.and_then(|b| String::from_utf8(b).ok()) {
-        let stem = Path::new(name).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        return crate::songfile::parse(&format!("{stem}.txt"), paragraphs(&xml).as_bytes());
+        return Ok(Words::Document(paragraphs(&xml)));
     }
     let mut text = |name: &str| part(name).map(|b| b.and_then(|b| String::from_utf8(b).ok()).unwrap_or_default());
     let order = slide_order(&text("ppt/_rels/presentation.xml.rels")?, &text("ppt/presentation.xml")?);
-    let mut lines = Vec::new();
+    let mut slides = Vec::new();
     for slide in order {
         let xml = part(&slide)?.with_context(|| format!("can't read {slide}"))?;
         let xml = String::from_utf8(xml).with_context(|| format!("can't read {slide}"))?;
-        lines.extend(slide_lines(&paragraphs(&xml)));
-        lines.push(String::new());
+        slides.push(paragraphs(&xml));
     }
-    if lines.is_empty() {
+    if slides.is_empty() {
         bail!("not a PowerPoint or Word file");
     }
-    Ok(Song { lyrics: lyrics(lines.iter().map(String::as_str)), ..Song::default() })
+    Ok(Words::Slides(slides))
 }
 
 /// The slide parts in show order: `presentation.xml` lists slide relationship ids, which
@@ -191,6 +219,8 @@ mod tests {
         let s = office_file("Grace.pptx", &parts).unwrap();
         assert_eq!(s.title, "Grace");
         assert_eq!(s.lyrics, "[Verse 1]\nAmazing grace\nhow sweet & true\n\nthe sound");
+        // As notes: the words as they are, a blank line between slides.
+        assert_eq!(text(&office_bytes(&parts)).unwrap(), "Verse 1\nAmazing grace\nhow sweet & true\n\nthe sound");
     }
 
     #[test]
@@ -208,6 +238,8 @@ mod tests {
         let s = office_file("grace.docx", &[("word/document.xml", doc)]).unwrap();
         assert_eq!(s.title, "Amazing Grace");
         assert_eq!(s.lyrics, "[Verse 1]\nAmazing grace\nhow sweet\n\n[Chorus]\nMy chains");
+        let notes = text(&office_bytes(&[("word/document.xml", doc)])).unwrap();
+        assert_eq!(notes, "Amazing Grace\n\nVerse 1\nAmazing grace\nhow sweet\n\nChorus\nMy chains\n");
         // A zip that is neither is refused.
         assert!(office_file("x.pptx", &[("hello.txt", "hi")]).is_err());
     }

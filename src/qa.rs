@@ -41,10 +41,11 @@
 //! | `song_themes/<theme>` | A song row's *Theme for all … listed songs* with the theme of that name (nothing after the `/`: the default song theme): opens the question, which `key/enter` answers |
 //! | `usage/<from>/<to>/<all or services>/<absolute path>` | *Export…* in the song usage report's dialog, with these days (yyyy-mm-dd) and *Only days with a service dated that day* off or on, saved to that file: `usage/2026-01-01/2026-12-31/all//home/me/usage.csv` |
 //! | `print/<run, lyrics, song, index or guide>/<absolute path>` | Writes that choice of the Print dialog to the file as a PDF, with the page setup as last used (the `print_*` settings) |
+//! | `add_passages` | *Add to service* in the notice that names the passages of the sermon notes just saved; does nothing without one |
 //! | `check_service` | *Check service…* in the services menu: the state's `check` says what it found |
 //! | `auto_backup` | The check the app otherwise makes after 10 s and then hourly: an automatic backup if one is due, then the notice about the folder if it is time for it. Bad when the library names a backup folder. The settings `last_backup` and `backup_offer` say what it did |
 //!
-//! `quit`, `check_service`, `auto_backup` and the commands with a `/` in this table exist only here: a `worshipbadi://` link can't
+//! `quit`, `add_passages`, `check_service`, `auto_backup` and the commands with a `/` in this table exist only here: a `worshipbadi://` link can't
 //! reach them, since any web page can open one. An empty line does nothing. A line that is none of
 //! these, a keystroke or action name GPUI doesn't know, a path that isn't there and a window that isn't
 //! open are counted in `bad` and do nothing else. A command that is understood but finds nothing (no
@@ -271,6 +272,7 @@ enum Command {
     Usage(UsageSpan, PathBuf),
     /// What, as an index into the Print dialog's choices, and the file.
     Print(usize, PathBuf),
+    AddPassages,
     CheckService,
     AutoBackup,
 }
@@ -284,6 +286,7 @@ fn parse(line: &str, os: OperatingSystem) -> Option<Command> {
     Some(match name.to_ascii_lowercase().as_str() {
         "quit" if line.trim().eq_ignore_ascii_case("quit") => Command::Quit,
         "auto_backup" if line.trim().eq_ignore_ascii_case("auto_backup") => Command::AutoBackup,
+        "add_passages" if line.trim().eq_ignore_ascii_case("add_passages") => Command::AddPassages,
         "check_service" if line.trim().eq_ignore_ascii_case("check_service") => Command::CheckService,
         "print" => {
             let (what, path) = arg.trim().split_once('/')?;
@@ -427,6 +430,7 @@ impl Channel {
             Command::Print(what, path) => {
                 cx.update(|cx| self.operate(cx, |operator, window, cx| operator.qa_print(what, path, window, cx)))
             }
+            Command::AddPassages => cx.update(|cx| self.operate(cx, |operator, window, cx| operator.add_passages(window, cx))),
             Command::CheckService => cx.update(|cx| self.operate(cx, |operator, window, cx| operator.check_service(window, cx))),
             Command::RestoreSong(title) => cx.update(|cx| {
                 let deleted = cx.global::<crate::library::Library>().db.deleted_songs().unwrap_or_default();
@@ -792,6 +796,7 @@ mod tests {
         assert_eq!(parse("restore_song/Amazing Grace"), Some(Command::RestoreSong("Amazing Grace".into())));
         assert_eq!(parse("auto_backup"), Some(Command::AutoBackup));
         assert_eq!(parse("check_service"), Some(Command::CheckService));
+        assert_eq!(parse("add_passages"), Some(Command::AddPassages));
         let path = std::env::temp_dir().join("Guide.pdf");
         assert_eq!(parse(&format!("print/guide/{}", path.display())), Some(Command::Print(4, path)));
         let path = std::env::temp_dir().join("Song usage.csv");
@@ -809,7 +814,7 @@ mod tests {
     fn no_link_reaches_a_qa_command() {
         // An absolute path of this system, the only kind `import/` takes: `/tmp/x` is not one on Windows.
         let import = format!("import/{}", std::env::temp_dir().join("x").display());
-        for line in ["quit", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "lines/1/1", "header/add", "window/operator", "quiet/100", "hear/John 3:16 says", "slow_search/100", "auto_backup", "check_service", "service/x", "second_bible/x", "delete_song/x", "restore_song/x", "song_themes/x"] {
+        for line in ["quit", "key/escape", "type/a", "action/app::Quit", &import, "edit/1", "lines/1/1", "header/add", "window/operator", "quiet/100", "hear/John 3:16 says", "slow_search/100", "auto_backup", "check_service", "add_passages", "service/x", "second_bible/x", "delete_song/x", "restore_song/x", "song_themes/x"] {
             assert!(!matches!(parse(line), None | Some(Command::Url(_))), "{line}");
             assert_eq!(parse_command_url(&format!("worshipbadi://{line}")), None, "{line}");
         }

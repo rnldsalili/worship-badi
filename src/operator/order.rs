@@ -192,11 +192,27 @@ fn read_list(list: &str, titles: &[Title], passages: impl Fn(&str) -> Vec<Hit>) 
 fn read_with(db: &Db, list: &str, bible: Option<i64>, books: &[Book]) -> anyhow::Result<Vec<Line>> {
     let titles: Vec<Title> = db.song_titles()?.into_iter().map(Title::new).collect();
     let names = BookNames::written(books);
+    Ok(read_list(list, &titles, |text| hits(db, text, &names, bible, books)))
+}
+
+/// The references in `text` that `bible` has the verses of.
+fn hits(db: &Db, text: &str, names: &BookNames, bible: Option<i64>, books: &[Book]) -> Vec<Hit> {
     let has = |hit: &Hit| {
         let verses = bible.and_then(|bible| db.passage_verses(bible, &hit.reference).inspect_err(|e| log::error!("{e:#}")).ok());
         verses.is_some_and(|verses| hit.reference.missing(&verses).is_none())
     };
-    Ok(read_list(list, &titles, |text| listener::written(text, &names, books).into_iter().filter(has).collect()))
+    listener::written(text, names, books).into_iter().filter(has).collect()
+}
+
+/// The passages named in `text`, each once, in order.
+pub(super) fn passages(db: &Db, text: &str, bible: Option<i64>, books: &[Book]) -> Vec<Reference> {
+    let mut found: Vec<Reference> = vec![];
+    for hit in hits(db, text, &BookNames::written(books), bible, books) {
+        if !found.contains(&hit.reference) {
+            found.push(hit.reference);
+        }
+    }
+    found
 }
 
 impl Operator {
@@ -292,8 +308,8 @@ impl Operator {
 
 #[cfg(test)]
 mod tests {
-    use super::{BookNames, Found, Title, clean, read_list};
-    use crate::bible::{Book, STANDARD_BOOKS, reference_label};
+    use super::{BookNames, Found, Title, clean, passages, read_list};
+    use crate::bible::{Book, ParsedBible, STANDARD_BOOKS, Verse, reference_label};
     use crate::listener::written;
 
     /// What each line of a list is: a song's title, references or the header's text; "?" before a guess.
@@ -373,5 +389,18 @@ mod tests {
             assert!(!clean(line).is_empty());
             _ = read(line);
         }
+    }
+
+    #[test]
+    fn passages_are_the_ones_the_bible_has_each_once() {
+        let db = crate::db::Db::open_in_memory().unwrap();
+        let books = vec![Book { number: 43, name: "John".into() }];
+        let verse = |verse: u32| Verse { book: 43, chapter: 3, verse, last: verse, text: format!("Verse {verse}") };
+        let bible = ParsedBible { name: "Test".into(), books: books.clone(), verses: (1..=20).map(verse).collect(), copyright: String::new() };
+        let bible = db.import_bible(&bible).unwrap();
+        let notes = "Text: John 3:16.\nAgain John 3:16, then Jn 3:17-18; not John 3:99 and not Rom. 8:28.";
+        let found = passages(&db, notes, Some(bible), &books);
+        assert_eq!(found.iter().map(|r| reference_label("John", r)).collect::<Vec<_>>(), ["John 3:16", "John 3:17–18"]);
+        assert!(passages(&db, notes, None, &books).is_empty());
     }
 }

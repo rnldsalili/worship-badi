@@ -658,3 +658,17 @@ _version: 2
   pt-BR: "King James Version: domínio público, exceto no Reino Unido, onde a Coroa detém o direito de imprimi-la (letters patent)."
   ko: "King James Version: 퍼블릭 도메인입니다. 단, 영국에서는 왕실이 인쇄할 권리를 가집니다(letters patent)."
   id: "King James Version: domain publik, kecuali di Britania Raya, tempat Kerajaan memegang hak untuk mencetaknya (letters patent)."
+"too big for notes":
+  en: "too big for notes"
+  fil: "masyadong malaki para sa notes"
+  es: "demasiado grande para unas notas"
+  pt-BR: "grande demais para anotações"
+  ko: "노트로 쓰기에는 너무 큽니다"
+  id: "terlalu besar untuk catatan"
+"no words found":
+  en: "no words found"
+  fil: "walang nahanap na salita"
+  es: "no se encontraron palabras"
+  pt-BR: "nenhuma palavra encontrada"
+  ko: "글자를 찾지 못했습니다"
+  id: "tidak ada kata yang ditemukan"

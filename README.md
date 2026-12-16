@@ -336,6 +336,15 @@ name (or in ⌘K), paste it, one item on each line, and press *Create*.
 
 Nothing is loaded or shown. Passages use the Bible chosen in the *Bible* tab.
 
+#### Sermon notes to slides
+
+Drop the preacher's Word or PowerPoint file on the window and choose *Sermon*. Its words open as a
+new custom slide, split so that no slide is too long to read. Change what you like, then *Save*.
+
+- Bible passages in the notes are listed in a notice: *Add to service* puts them after the sermon.
+- *Split into slides* above the text does the same to notes you pasted. ⌘Z undoes it.
+- Only the words are read. To show slides as they look, save them as PDF and drop the PDF.
+
 #### Add items
 
 - **From Songs or Bible:** right-click a song, a verse in the search results, or a chapter. The
@@ -539,6 +548,8 @@ Drop files from Finder onto the window to import them.
 | You drop | What happens |
 | --- | --- |
 | Song files, song folders, other apps' song libraries | The same import as *Settings → Library*. Songs already here are skipped; unreadable files are listed. |
+| One Word `.docx` or PowerPoint `.pptx` file | Asks what it is: a [sermon](#sermon-notes-to-slides) or a song. Several at once, or a folder, are imported as songs. |
+| PowerPoint `.ppt`, Keynote `.key`, OpenDocument `.odp` | Left alone. Save them as PDF and drop the PDF. |
 | A Bible file or an eBible.org zip | Imported like *Import…* in the translation menu. |
 | A `.wbservice` file | Imported like *Import service…*. |
 | Pictures, videos, audio, PDFs | Added to the media bin. |

@@ -95,7 +95,7 @@ pub(super) struct ItemEditor {
     original: Item,
     /// Custom slide title, or countdown label.
     title: Entity<InputState>,
-    text: Entity<TextareaState>,
+    pub(super) text: Entity<TextareaState>,
     minutes: Entity<InputState>,
     /// A countdown until a time of day (`time`), rather than for `minutes`.
     until: bool,
@@ -107,6 +107,8 @@ pub(super) struct ItemEditor {
     original_note: String,
     /// A song item's song and choices (arrangement, theme, lines per slide); None otherwise.
     pub(super) song: Option<arrangements::SongOptions>,
+    /// A new custom slide of a sermon's notes: saving it offers the passages they name.
+    pub(super) notes: bool,
     /// Too narrow for the preview beside the form, as measured when last painted.
     narrow: Rc<Cell<bool>>,
 }
@@ -613,15 +615,21 @@ impl Operator {
     /// Adds `item` after the selected one (or at the end), making a service first if there is
     /// none, and selects it. Returns its id.
     pub(super) fn add_item(&mut self, item: ServiceItem, window: &mut Window, cx: &mut Context<Self>) -> Option<i64> {
+        self.add_items(vec![item], window, cx)
+    }
+
+    /// `add_item` of several, in one save. Returns the last one's id.
+    pub(super) fn add_items(&mut self, new: Vec<ServiceItem>, window: &mut Window, cx: &mut Context<Self>) -> Option<i64> {
         if self.service_id.is_none() {
             self.new_service(window, cx)?;
         }
         let at = self.sel_ix().map_or(self.service.len(), |ix| ix + 1);
+        let last = (at + new.len()).checked_sub(1)?;
         let mut items = self.service_items();
-        items.insert(at, item);
-        let id = *self.save_service(items, window, cx)?.get(at)?;
+        items.splice(at..at, new);
+        let id = *self.save_service(items, window, cx)?.get(last)?;
         self.service_sel = Some(id);
-        self.service_reveal = Some(at);
+        self.service_reveal = Some(last);
         Some(id)
     }
 
@@ -1083,7 +1091,7 @@ impl Operator {
     }
 
     /// Opens the editor on `item`, service item `id` (0 = a new item).
-    fn edit_item(&mut self, id: i64, item: Item, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn edit_item(&mut self, id: i64, item: Item, window: &mut Window, cx: &mut Context<Self>) {
         self.unless_unsaved(window, cx, move |this, window, cx| {
             let (title, text, minutes, until, theme_id, title_hint) = match &item {
                 Item::Custom { title, text, theme_id } => {
@@ -1109,8 +1117,10 @@ impl Operator {
             let input = |value: String, placeholder: &'static str, window: &mut Window, cx: &mut Context<Self>| {
                 cx.new(|cx| InputState::new(window, cx).placeholder(t!(placeholder)).default_value(value))
             };
+            let notes = id == 0 && !text.is_empty();
             let editor = ItemEditor {
                 id,
+                notes,
                 title: input(title, title_hint, window, cx),
                 text: cx.new(|cx| {
                     TextareaState::new(window, cx)
@@ -1132,7 +1142,8 @@ impl Operator {
                 narrow: Rc::default(),
                 note: input(note.clone(), tk!("e.g. Leave up during the offering"), window, cx),
                 original_note: note,
-                original: item.clone(),
+                // Notes from a file count as typed: leaving them asks.
+                original: if notes { Item::Custom { title: String::new(), text: String::new(), theme_id: None } } else { item.clone() },
                 song,
             };
             // Keep the preview beside the editor in step with typing.
@@ -1159,6 +1170,7 @@ impl Operator {
             return;
         }
         let (edited, item, original, note) = (ed.id, ed.value(cx), ed.original.clone(), ed.note(cx));
+        let notes = ed.notes.then(|| ed.text.read(cx).value().to_string());
         let saved = self.update_item(edited, |it| (it.item, it.note) = (item.clone(), note.clone()), window, cx);
         let id = match saved {
             Some(true) => Some(edited),
@@ -1196,6 +1208,9 @@ impl Operator {
             if let Some(practice) = &mut self.practice {
                 practice.countdowns.remove(&id);
             }
+        }
+        if let Some(text) = notes {
+            self.offer_passages(id, text, window, cx);
         }
         let ix = self.service.iter().position(|e| e.id == id);
         self.choices_saved(id, &item);
@@ -1935,6 +1950,14 @@ impl Operator {
                                             "Blank line starts a slide · leave empty to show just the \
                                              theme's image or video"
                                         )),
+                                )
+                                .child(
+                                    Button::new("split")
+                                        .xsmall()
+                                        .outline()
+                                        .label(t!("Split into slides"))
+                                        .tooltip(t!("Break text that is too long for one slide: at each line, and after a sentence"))
+                                        .on_click(cx.listener(|this, _, window, cx| this.split_item_text(window, cx))),
                                 ),
                         )
                         .child(div().flex_1().min_h_0().child(Textarea::new(&ed.text).h_full())),
@@ -2214,7 +2237,7 @@ fn item_slides(item: &Item) -> Vec<SlideItem> {
 }
 
 /// Custom slide text split at blank lines. Empty text is one slide with only the background.
-fn custom_slides(text: &str) -> Vec<String> {
+pub(super) fn custom_slides(text: &str) -> Vec<String> {
     let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
     let slides: Vec<String> =
         lines.split(|l| l.trim().is_empty()).filter(|s| !s.is_empty()).map(|s| s.join("\n")).collect();

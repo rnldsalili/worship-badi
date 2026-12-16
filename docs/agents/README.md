@@ -54,7 +54,7 @@ One feature's detail across parsing, storage and UI; topics keep only its cross-
 | Wireless stage, LAN server, phone remote, PIN | [remote.md](../features/remote.md) | [tabs](../features/remote-tabs.md) |
 | Command palette, ⌘K, drag-and-drop import, dropped files, `worshipbadi://` URL scheme, Stream Deck, Shortcuts | [operator-access.md](../features/operator-access.md) | [ui.md](ui.md), [architecture.md](architecture.md) |
 | Service order / set list, Service tab, `]`/`[`, next item at the end of an item, custom slides, announcements, countdown, section headers, item notes, service dates, check service, a song item's own arrangement/theme/lines | [services.md](../features/services.md) | [ui.md](ui.md), [data.md](data.md) |
-| Service from a list, sermon notes to slides, dropped Word/PowerPoint, *Duplicate service*, *Replace with…* | [service-drafts.md](../features/service-drafts.md) | [services.md](../features/services.md) |
+| Service from a list, sermon notes, dropped Word/PowerPoint, *Duplicate service*, *Replace with…* | [service-drafts.md](../features/service-drafts.md) | [services.md](../features/services.md) |
 | Several outputs, Settings → Outputs, looks (theme override, chroma key, transparent, layers), lower third for a livestream, OBS window capture, `outputs`/`looks` settings, `output_display` migration, which output plays video sound | [outputs.md](../features/outputs.md) | [rendering.md](rendering.md), [live-controls.md](../features/live-controls.md) |
 | Logo screen (`l`), quick text (⌘T), output lock (⌘L), practice mode, test pattern, identify displays, transition length and style (Fade, Cut, Slide, Zoom, Rise), audience messages / alerts / ticker (⌘J), corner overlay, clear background, clear all (⇧Esc) | [live-controls.md](../features/live-controls.md) | [rendering.md](rendering.md), [ui.md](ui.md) |
 | Print (⌘P), PDF, run sheet, lyric sheets, hand-outs, page setup, Preview, Core Text, CGPDFContext, cosmic-text, krilla, print fonts | [print.md](../features/print.md) | [ui.md](ui.md), [data.md](data.md) |
@@ -77,7 +77,7 @@ One feature's detail across parsing, storage and UI; topics keep only its cross-
 | `src/bible.rs`, `src/operator/scripture.rs` | [bible.md](../features/bible.md) |
 | `src/theme.rs`, `src/settings/themes.rs` | [themes.md](../features/themes.md) |
 | `src/operator/service.rs`, `src/operator/readiness.rs` | [services.md](../features/services.md) |
-| `src/operator/order.rs` | [service-drafts.md](../features/service-drafts.md) |
+| `src/operator/{order,sermon}.rs` | [service-drafts.md](../features/service-drafts.md) |
 | `src/operator/stage.rs`, `src/operator/chord_chart.rs` | [stage.md](../features/stage.md) |
 | `src/remote/`, `src/{operator,settings}/remote.rs` | [remote.md](../features/remote.md) |
 | `src/operator/palette.rs`, `src/operator/commands.rs`, `src/command_url.rs` | [operator-access.md](../features/operator-access.md) |
