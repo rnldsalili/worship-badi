@@ -67,6 +67,7 @@ While the preacher speaks, the Bible references they say ("John three sixteen", 
 ## Tests and verification
 
 - `layers::tests`: caption style parsing, word wrapping, the last lines scrolling, chaining without a jump, stacking past a message band. `output::tests::captions_never_crossfade`. `command_url::tests::layer_commands` (`captions`).
+- e2e `listener`: `hear/<text>` ([qa.rs](../../src/qa.rs)) feeds text as a partial result to `Operator::hear`, no microphone or `SPEECH` needed; `heard` is the queue.
 - `operator::listener::tests`: the converter against the kit's expected samples, 100 ms batches.
 - `listener::tests`: spoken numbers, references, ranges, ordinal books, run-together digits, false positives, a sample sermon, the Bible's own names, waiting for a half-said reference, snippets, the dedup window, the on-device locale choice, contextual strings.
 - Unverified in the running app at the time of writing: microphone and speech permission prompts, recognition quality and request chaining over a whole sermon, the Listen tab's look, the pill, and the Settings menu. Captions too: their look on a projector, word-by-word updates over a sermon, stacking with a real message band, the stage overlay and the Settings group. A bundled app is needed for permission; `cargo run` refuses with a notice.

@@ -5,7 +5,7 @@
 //! what is heard on the output as a layer ([layers](crate::layers::Captions)), in memory only.
 use super::stage::time_of_day;
 use super::*;
-use crate::bible::STANDARD_BOOKS;
+use crate::bible::{Reference, STANDARD_BOOKS};
 use crate::layers::Captions;
 use crate::listener::{self, BookNames, Queue, Transcript};
 use cpal::traits::{DeviceTrait as _, HostTrait as _, StreamTrait as _};
@@ -221,9 +221,8 @@ impl Operator {
         match event {
             SpeechEvent::Started => (self.listener.started, self.listener.heard) = (Some(Instant::now()), None),
             SpeechEvent::Partial(text) => {
-                self.listener.current = text.to_string();
                 self.listener.heard = Some(Instant::now());
-                self.detect();
+                self.hear(text);
             }
             SpeechEvent::Final(text) => {
                 self.listener.current = text.to_string();
@@ -306,6 +305,12 @@ impl Operator {
         .detach();
     }
 
+    /// `text` is all the running request has heard so far (a partial result); the QA channel's `hear/` comes here too.
+    pub(crate) fn hear(&mut self, text: &str) {
+        self.listener.current = text.to_string();
+        self.detect();
+    }
+
     /// Queues the references in the rolling transcript. One still being said at the end of a
     /// request queues when the next request adds a word: listening goes on.
     fn detect(&mut self) {
@@ -334,6 +339,17 @@ impl Operator {
         self.listener.selected = Some(entry.id);
         let reference = entry.reference.clone();
         self.cue_passage(reference, window, cx);
+    }
+
+    fn heard_label(&self, r: &Reference) -> String {
+        let book = self.books.iter().find(|b| b.number == r.book).map(|b| b.name.as_str());
+        let english = (r.book as usize).checked_sub(1).and_then(|i| STANDARD_BOOKS.get(i).copied());
+        palette::reference_label(book.or(english).unwrap_or("?"), r)
+    }
+
+    /// The queue's references as the Listen tab shows them, for the QA channel.
+    pub(super) fn qa_heard(&self) -> Vec<String> {
+        self.listener.queue.entries.iter().map(|e| self.heard_label(&e.reference)).collect()
     }
 
     /// The verse text of queue entry `ix` in the Bible tab's translation, read once per translation.
@@ -385,9 +401,7 @@ impl Operator {
             .map(|ix| {
                 let text = self.heard_text(ix);
                 let e = &self.listener.queue.entries[ix];
-                let book = self.books.iter().find(|b| b.number == e.reference.book).map(|b| b.name.as_str());
-                let english = (e.reference.book as usize).checked_sub(1).and_then(|i| STANDARD_BOOKS.get(i).copied());
-                let label = palette::reference_label(book.or(english).unwrap_or("?"), &e.reference);
+                let label = self.heard_label(&e.reference);
                 (e.id, label, text, e.snippet.clone(), e.clock.clone())
             })
             .collect();

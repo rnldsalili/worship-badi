@@ -1218,6 +1218,18 @@ def s_bible_passage(t: Run) -> None:
     t.do('bible/not a book 9', item_title='Psalms 23', live_ix=1, bad=0)
 
 
+def s_listener(t: Run) -> None:
+    """Words the recognizer heard queue their references, newest first; nothing is cued or shown until one is loaded."""
+    t.start('bible')
+    t.do('hear/Turn with me to John three', heard=[])
+    t.do('hear/Turn with me to John three sixteen please', heard=['John 3:16'], item_title='', cue_ix=None, live_ix=None)
+    # Read again with more words: still one entry.
+    t.do('hear/Turn with me to John three sixteen please and Psalm 23 verse 2 says', heard=['Psalms 23:2', 'John 3:16'])
+    t.do('action/operator::ShowListener', tab='listen')
+    t.do('key/enter', item_title='Psalms 23', cue_ix=1, live_ix=None, text='')
+    t.do('next', caption='Psalms 23:2 (QAV)')
+
+
 def s_bilingual_song(t: Run) -> None:
     """A song with a translation shows its second-language lines under the first."""
     t.start('service')
@@ -1897,7 +1909,7 @@ def s_remote_themes(t: Run) -> None:
 
 
 SCENARIOS = {fn.__name__[2:]: fn for fn in (
-    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_bilingual_song, s_service_items, s_media_image,
+    s_song_slides, s_slide_keys, s_black_clear, s_pane_redraws, s_video_stills, s_cued_unseen, s_video_background, s_video_under_media, s_video_covered, s_video_short_loop, s_song_use, s_bible_passage, s_listener, s_bilingual_song, s_service_items, s_media_image,
     s_output_window, s_display_output, s_stage_display, s_welcome_search, s_search_enter, s_palette_enter, s_long_list, s_service_edit_stays, s_settings_window, s_palette, s_message, s_output_lock, s_quick_text, s_logo,
     s_overlay_clear_bg, s_remote_stage, s_remote_pin, s_remote_phone, s_remote_bible, s_remote_songs, s_remote_tools,
     s_remote_themes,
