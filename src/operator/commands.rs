@@ -194,10 +194,13 @@ impl Operator {
     }
 
     /// The operator's and the live slide's fields of the QA channel's `state.json` ([qa](crate::qa)).
-    pub fn qa_state(&self, state: &mut crate::qa::State, cx: &mut App) {
+    pub fn qa_state(&self, state: &mut crate::qa::State, window: &Window, cx: &mut App) {
+        state.small_slides = self.qa_small_slides(window, cx);
         state.outputs_open = self.open_outputs(cx).len();
         state.stage_open = self.stage_window(cx).is_some();
         state.outputs = self.prefs.read(cx).outputs.len();
+        state.output_themes = self.qa_outputs(cx).map(|shown| shown.theme.name.clone()).collect();
+        state.output_texts = self.qa_outputs(cx).map(|shown| crate::output::plain_text(&shown.text)).collect();
         let numbers = service::item_numbers(&self.service);
         let entry = |id: Option<i64>| self.service.iter().position(|e| Some(e.id) == id);
         state.tab = ["songs", "bible", "service", "listen", "media"].get(self.tab).copied().unwrap_or_default();

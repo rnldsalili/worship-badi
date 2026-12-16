@@ -539,6 +539,22 @@ _version: 2
   ko: "슬라이드 자체"
   id: "Milik slide"
 
+"As the slide":
+  en: "As the slide"
+  fil: "Ayon sa slide"
+  es: "Como la diapositiva"
+  pt-BR: "Como no slide"
+  ko: "슬라이드대로"
+  id: "Sesuai slide"
+
+"Same as Theme":
+  en: "Same as Theme"
+  fil: "Kapareho ng Tema"
+  es: "Igual que Tema"
+  pt-BR: "Igual ao Tema"
+  ko: "테마와 같음"
+  id: "Sama dengan Tema"
+
 "Key colour":
   en: "Key colour"
   fil: "Kulay ng key"
@@ -682,6 +698,46 @@ _version: 2
   pt-BR: "Cada música como um arquivo na pasta que você escolher, para outro programa ou para guardar: OpenLyrics, ou ChordPro com as cifras para a banda."
   ko: "모든 곡을 선택한 폴더에 파일로 저장합니다. 다른 프로그램용이나 보관용입니다. OpenLyrics, 또는 밴드를 위한 코드가 들어간 ChordPro."
   id: "Setiap lagu sebagai file di folder pilihan Anda, untuk perangkat lunak lain atau sebagai simpanan: OpenLyrics, atau ChordPro dengan chord untuk band."
+
+"Recently deleted":
+  en: "Recently deleted"
+  fil: "Kamakailang na-delete"
+  es: "Eliminadas recientemente"
+  pt-BR: "Apagadas recentemente"
+  ko: "최근 삭제된 곡"
+  id: "Baru dihapus"
+
+"Songs you delete or merge into another stay here for 30 days.":
+  en: "Songs you delete or merge into another stay here for 30 days."
+  fil: "Mananatili rito nang 30 araw ang mga kantang i-delete mo o pagsasamahin sa iba."
+  es: "Las canciones que eliminas o combinas con otra quedan aquí 30 días."
+  pt-BR: "As músicas que você apaga ou mescla em outra ficam aqui por 30 dias."
+  ko: "삭제하거나 다른 곡에 합친 곡은 30일 동안 여기에 남습니다."
+  id: "Lagu yang Anda hapus atau gabungkan ke lagu lain tetap di sini selama 30 hari."
+
+"Deleted %{day}":
+  en: "Deleted %{day}"
+  fil: "Na-delete noong %{day}"
+  es: "Eliminada el %{day}"
+  pt-BR: "Apagada em %{day}"
+  ko: "%{day} 삭제됨"
+  id: "Dihapus %{day}"
+
+"Restore \"%{name}\"":
+  en: "Restore \"%{name}\""
+  fil: "I-restore ang \"%{name}\""
+  es: "Restaurar \"%{name}\""
+  pt-BR: "Restaurar \"%{name}\""
+  ko: "\"%{name}\" 복원"
+  id: "Pulihkan \"%{name}\""
+
+"Restored \"%{name}\"":
+  en: "Restored \"%{name}\""
+  fil: "Na-restore ang \"%{name}\""
+  es: "Se restauró \"%{name}\""
+  pt-BR: "Restaurado: \"%{name}\""
+  ko: "\"%{name}\" 복원됨"
+  id: "\"%{name}\" dipulihkan"
 
 "Backup":
   en: "Backup"
@@ -1194,6 +1250,22 @@ _version: 2
   ko: "%{removed}을(를) \"%{title}\"(으)로 합칩니다: %{changes}. 삭제될 곡: %{removed}."
   id: "Gabungkan %{removed} ke \"%{title}\": %{changes}. Akan dihapus: %{removed}."
 
+"Default look":
+  en: "Default look"
+  fil: "Default na hitsura"
+  es: "Aspecto predeterminado"
+  pt-BR: "Visual padrão"
+  ko: "기본 모양"
+  id: "Tampilan bawaan"
+
+"Easy to read":
+  en: "Easy to read"
+  fil: "Madaling basahin"
+  es: "Fácil de leer"
+  pt-BR: "Fácil de ler"
+  ko: "읽기 쉬움"
+  id: "Mudah dibaca"
+
 "New theme":
   en: "New theme"
   fil: "Bagong tema"
@@ -1201,14 +1273,6 @@ _version: 2
   pt-BR: "Novo tema"
   ko: "새 테마"
   id: "Tema baru"
-
-"New theme, starting from the default look":
-  en: "New theme, starting from the default look"
-  fil: "Bagong tema, mula sa default"
-  es: "Nuevo tema, a partir del predeterminado"
-  pt-BR: "Novo tema, a partir do padrão"
-  ko: "기본값에서 시작하는 새 테마"
-  id: "Tema baru dengan gaya bawaan"
 
 "Rename theme":
   en: "Rename theme"

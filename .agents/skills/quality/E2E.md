@@ -40,6 +40,7 @@ Every command but the last three takes `--session NAME`, so several apps can run
 | `video` | A looping test clip (needs `ffmpeg`) as the song theme's background; not in `all` |
 | `short_video` | `video` with a half-second clip; not in `all` |
 | `lobby` | Two capture windows in one place: *QA Second* (Full look), then *QA Output* over it with a look that shows no media; not in `all` |
+| `stream` | One output window, *QA Output*, with a look that draws songs in *Lower third* and passages in *Light*, in at most two lines; not in `all` |
 | `grid` | Slides as a grid of thumbnails (`slide_view`); not in `all` |
 | `logo` | A logo theme, so `logo` has something to show |
 | `overlay` | A corner overlay image, so `overlay` has something to show |
@@ -56,6 +57,7 @@ Every command but the last three takes `--session NAME`, so several apps can run
 - `type/<text>` types into the focused field, or as the slide keys when none is (`type/c` chorus, `type/2` verse 2, `type/.` Black, `type/l` logo).
 - `action/<name>` dispatches a GPUI action: `action/operator::ToggleStage`, `action/settings::ShowSettings`. `app.py actions [TEXT]` lists every name (`actions pattern` finds `operator::ShowTestPattern`). The URL commands (`next`, `clearall`, `overlay`, `song/…`) are `UrlCommand` in [src/command_url.rs](../../../src/command_url.rs).
 - `window/settings` (or `output`, `stage`, `operator`) picks the window the three above go to; it is bad when that window isn't open.
+- `delete_song/<title>` opens a song row's *Delete…* question (`key/enter` deletes); `restore_song/<title>` is *Undo* and Settings' *Restore*. `song_themes/<theme>` asks to give every listed song that theme (none named: the default).
 - A dialog is driven by its keys: `key/secondary-j`, `type/the message`, `key/enter` shows an audience message; `message/hide` hides it.
 
 ## Screenshots

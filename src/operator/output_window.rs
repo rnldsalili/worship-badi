@@ -641,6 +641,11 @@ impl Operator {
         }
     }
 
+    /// What each open output window draws, for the QA channel's state.
+    pub(super) fn qa_outputs<'a>(&'a self, cx: &'a App) -> impl Iterator<Item = &'a Live> {
+        self.outputs.iter().filter(|w| w.handle.is_some()).filter_map(|w| Some(w.live.as_ref()?.read(cx)))
+    }
+
     /// `next`, what Go shows next (None: nothing), through each output's look as `feed_outputs` feeds it: laid out
     /// ahead (`output::cue`).
     pub(super) fn cue_outputs(&self, next: Option<&Live>, cx: &mut App) {
