@@ -58,7 +58,7 @@ fn shortcut(key: &str) -> &'static str {
 }
 
 /// First `max` characters of `text`, with an ellipsis when cut.
-fn excerpt(text: &str, max: usize) -> String {
+pub(super) fn excerpt(text: &str, max: usize) -> String {
     match text.char_indices().nth(max) {
         Some((at, _)) => format!("{}…", text[..at].trim_end()),
         None => text.to_string(),
