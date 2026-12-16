@@ -92,16 +92,19 @@ pub(super) enum StageLayout {
     Timer,
     /// The slide now and the next one with their chords, for the band.
     Chords,
+    /// Every slide of the item, the one on screen bright.
+    Song,
 }
 
 impl StageLayout {
     /// Each layout, its settings value and its menu label.
-    const ALL: [(StageLayout, &str, &str); 5] = [
+    const ALL: [(StageLayout, &str, &str); 6] = [
         (StageLayout::Lyrics, "lyrics", tk!("Lyrics")),
         (StageLayout::Large, "large", tk!("Lyrics, large")),
         (StageLayout::NextUp, "next", tk!("Next up")),
         (StageLayout::Timer, "timer", tk!("Timer")),
         (StageLayout::Chords, "chords", tk!("Chords")),
+        (StageLayout::Song, "song", tk!("Whole song")),
     ];
 
     /// A saved setting's layout; missing or unknown is Lyrics.
@@ -784,7 +787,10 @@ impl Operator {
         let (slide, song) = on_screen.as_ref().map_or((None, None), |on| (on.slides.get(on.ix), on.song));
         let now_chords = self.stage_chords(slide, song, &now);
         let next_chords = self.stage_chords(next_ix.and_then(|ix| self.slides.get(ix)), self.song.as_ref(), &next);
+        let whole = self.whole_song().filter(|_| self.stage_controls.layout == StageLayout::Song);
+        let song = whole.map(|(slides, ix)| (slides.iter().map(|s| (s.label.clone(), s.text.clone())).collect(), ix));
         StageInfo {
+            song,
             now_chords,
             next_chords,
             transpose: self.stage_controls.transpose,
@@ -897,6 +903,7 @@ impl Operator {
             sermon: watch(&controls.sermon),
             sermon_minutes: controls.sermon_minutes,
             transpose: info.transpose,
+            at: None,
             clock: time_of_day(crate::platform::now()),
             message: info.message.as_ref().map(|(text, n)| (text.to_string(), *n)),
             captions: info.captions.as_ref().map(|c| wire::Captions {
@@ -981,6 +988,9 @@ struct StageInfo {
     next_chords: SharedString,
     /// The band's transpose, shown in the Chords layout's header.
     transpose: i32,
+    /// *Whole song*'s slides (label and text) and the one on screen; None in another layout, and with no item's words on
+    /// screen, when that layout looks as Lyrics.
+    song: Option<(Vec<(SharedString, SharedString)>, usize)>,
 }
 
 pub(super) struct StageView {
@@ -1146,7 +1156,7 @@ impl Render for StageView {
             .when_some(info.countdown.clone(), |d, left| d.child(t!("Countdown %{time}", time = left)))
             .when_some(info.media_times.clone(), |d, times| d.child(div().text_color(white()).child(times)))
             // Layouts without a NEXT bar say what comes next up here.
-            .when(matches!(info.layout, StageLayout::Large | StageLayout::Timer) && !info.next_item.is_empty(), |d| {
+            .when((matches!(info.layout, StageLayout::Large | StageLayout::Timer) || info.song.is_some()) && !info.next_item.is_empty(), |d| {
                 d.child(div().max_w(px(50. * vh)).truncate().child(t!("Then: %{item}", item = info.next_item)))
             })
             .when(!timer, |d| {
@@ -1256,6 +1266,7 @@ struct Slides {
     next_item: SharedString,
     /// A stage message takes its share of the height.
     message: bool,
+    song: Option<(Vec<(SharedString, SharedString)>, usize)>,
 }
 
 impl Slides {
@@ -1278,6 +1289,9 @@ impl Slides {
             next_section: info.next_section.clone(),
             next_item: info.next_item.clone(),
             message: info.message.is_some(),
+            song: info.song.as_ref().map(|(slides, ix)| {
+                (slides.iter().map(|(label, text)| (label.clone(), info.language.of(text))).collect(), *ix)
+            }),
         }
     }
 }
@@ -1316,8 +1330,11 @@ impl Render for StageSlides {
         // The words end the side margin (2 vh) above the bottom edge, out of the last slide's height.
         let edge = || div().flex_none().h(px(2. * vh));
         let page = v_flex().size_full();
+        if let Some((slides, at)) = &info.song {
+            return page.child(whole_song(slides, *at, viewport.width, 92. - message_h, vh));
+        }
         match info.layout {
-            StageLayout::Lyrics => page
+            StageLayout::Lyrics | StageLayout::Song => page
                 .child(slide(&info.now, &self.now_theme, 60. - message_h, window))
                 .child(next_bar(bar(6., vh)))
                 .child(slide(&info.next, &self.next_theme, 24., window))
@@ -1353,10 +1370,65 @@ impl Render for StageSlides {
     }
 }
 
+/// *Whole song*'s text, in hundredths of the window's height; a section's label is 0.7 of it, a row 1.25 of it.
+const SONG_TEXT: f32 = 5.;
+
+/// The slides of *Whole song* from a little before `at`, its slide bright and marked, in an area `height` hundredths of
+/// the window's height (`vh` points each) tall. Only what can be seen is laid out: Psalm 119 has 176 slides.
+fn whole_song(slides: &[(SharedString, SharedString)], at: usize, width: Pixels, height: f32, vh: f32) -> Div {
+    let size = SONG_TEXT * vh;
+    // shortcut: rows are estimated from an average letter's width, so the slide on screen stands a row or two higher or
+    // lower than meant with very wide or narrow text; measure the text if a band notices.
+    let letters = (f32::from(width) - 8. * vh) / (0.5 * size);
+    let rows: Vec<f32> = slides.iter().map(|(_, text)| song_rows(text, letters)).collect();
+    let seen = height / (SONG_TEXT * 1.25);
+    // Some room to spare, or a wrong estimate would cut the song's last line.
+    let first = first_shown(&rows, at, seen * 0.4, seen * 0.85);
+    let mut room = seen * 1.5;
+    let shown = slides.iter().enumerate().skip(first).zip(&rows[first..]).take_while(|(_, rows)| {
+        room -= **rows;
+        room + **rows > 0.
+    });
+    let column = v_flex().px(px(2. * vh)).text_size(px(size)).line_height(relative(1.25));
+    let column = column.children(shown.map(|((ix, (label, text)), _)| {
+        // A section in several slides is named once.
+        let named = !label.is_empty() && (ix == first || slides[ix - 1].0 != *label);
+        v_flex()
+            .flex_none()
+            .mb(px(0.6 * size))
+            .pl(px(1.5 * vh))
+            .border_l(px(0.6 * vh))
+            .border_color(if ix == at { white() } else { black() })
+            .when(ix == at, |d| d.text_color(white()))
+            .when(named, |d| d.child(div().text_size(px(0.7 * size)).font_weight(FontWeight::BOLD).child(label.clone())))
+            .children(text.lines().map(|line| match line.strip_prefix(SECONDARY) {
+                Some(second) => div().text_size(px(0.8 * size)).italic().child(second.to_string()),
+                None => div().child(line.to_string()),
+            }))
+    }));
+    div().flex_none().h(px(height * vh)).overflow_hidden().child(column)
+}
+
+/// A slide's height in *Whole song*, in rows of `letters` letters, its label and the gap below it counted as one.
+fn song_rows(text: &str, letters: f32) -> f32 {
+    1. + text.lines().map(|line| (line.chars().count() as f32 / letters.max(1.)).ceil().max(1.)).sum::<f32>()
+}
+
+/// The first slide to draw so that slide `at` starts at most `above` rows down, or lower where all after it still fits in
+/// the `seen` rows; `rows` is each slide's height.
+fn first_shown(rows: &[f32], at: usize, above: f32, seen: f32) -> usize {
+    let mut room = above.max(seen - rows[at..].iter().sum::<f32>());
+    let before = rows[..at].iter().rev().take_while(|rows| {
+        room -= **rows;
+        room >= 0.
+    });
+    at - before.count()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        Pace, Slides, StageInfo, StageLanguage, StageLayout, Stopwatch, elapsed_text, item_left_text, sermon_minutes, sermon_text, stage_screen,
+        Pace, Slides, StageInfo, StageLanguage, StageLayout, Stopwatch, elapsed_text, item_left_text, sermon_minutes, sermon_text, stage_screen, first_shown, song_rows,
         tick_every, time_of_day, until_next_minute, until_next_second, wait_for,
     };
     use crate::media::{Shown, Source};
@@ -1445,12 +1517,27 @@ mod tests {
         assert_eq!(StageLayout::parse(Some("timer")), StageLayout::Timer);
         assert_eq!(StageLayout::parse(Some("lyrics")), StageLayout::Lyrics);
         assert_eq!(StageLayout::parse(Some("chords")), StageLayout::Chords);
+        assert_eq!(StageLayout::parse(Some("song")), StageLayout::Song);
         assert_eq!(StageLayout::parse(Some("huge")), StageLayout::Lyrics);
         assert_eq!(StageLayout::parse(None), StageLayout::Lyrics);
         assert_eq!(sermon_minutes(Some("45")), 45);
         assert_eq!(sermon_minutes(Some("0")), 30);
         assert_eq!(sermon_minutes(Some("soon")), 30);
         assert_eq!(sermon_minutes(None), 30);
+    }
+
+    /// Nothing is above the first slides, and the one on screen never leaves the upper part, however tall those before it.
+    #[test]
+    fn the_whole_song_starts_a_little_before_the_slide_on_screen() {
+        let even = [3.; 10];
+        assert_eq!((0..5).map(|at| first_shown(&even, at, 6.5, 12.)).collect::<Vec<_>>(), [0, 0, 0, 1, 2]);
+        // The last ones stand lower: what is after them fits, and nothing more comes.
+        assert_eq!([7, 8, 9].map(|at| first_shown(&even, at, 6.5, 12.)), [5, 6, 6]);
+        assert_eq!(first_shown(&[2., 40., 2.], 2, 6.5, 12.), 2);
+        assert_eq!(first_shown(&[2.], 0, 6.5, 12.), 0);
+        // A long line wraps; an empty slide still takes its place.
+        assert_eq!(song_rows("Holy holy\nLord God Almighty", 10.), 1. + 1. + 2.);
+        assert_eq!(song_rows("", 10.), 1.);
     }
 
     #[test]

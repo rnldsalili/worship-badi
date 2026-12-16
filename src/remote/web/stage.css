@@ -121,6 +121,26 @@ body {
 #timer { display: none; }
 .large #next-bar, .large #next, .timer #next-bar, .timer #next, .timer #now, .timer #edge { display: none; }
 .lyrics #next, .chords #next { -webkit-box-flex: 0; -webkit-flex: none; flex: none; height: 2.4rem; }
+/* Whole song: the slide on screen bright and marked, the page scrolling to it; more room below, so the last one can come
+   as high. */
+#song {
+  display: none;
+  position: relative;
+  -webkit-box-flex: 1; -webkit-flex: 1 1 0; flex: 1 1 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
+  padding: 0 .2rem;
+  line-height: 1.25;
+}
+#song:after { content: ''; display: block; height: 6rem; }
+.song #song { display: block; }
+.song #now, .song #next-bar, .song #next { display: none; }
+.verse { margin: 0 0 .6em; padding-left: .3em; border-left: .12em solid transparent; overflow-wrap: break-word; word-wrap: break-word; }
+.verse.on { border-left-color: #fff; color: #fff; }
+.verse .label { font-size: .7em; font-weight: 700; }
 #edge { -webkit-flex: none; flex: none; height: .2rem; }
 .timer #timer {
   display: -webkit-box; display: -webkit-flex; display: flex;
@@ -223,4 +243,5 @@ body.lost #status {
 @media (prefers-reduced-motion: reduce) {
   #banner.flash { -webkit-animation: none; animation: none; }
   #buttons { -webkit-transition: none; transition: none; }
+  #song { scroll-behavior: auto; }
 }

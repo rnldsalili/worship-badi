@@ -74,15 +74,18 @@
   /* ---- state --------------------------------------------------------------------------------- */
 
   var stage = null, reloading = false, layout = null;
-  var drawn = { now: null, next: null, flashed: null };
+  var song = null;
+  var drawn = { now: null, next: null, song: null, at: null, flashed: null };
 
   /* What this device chose for itself, kept in its browser only (which may have no storage): '' is as the computer
-     has it. `chords`: semitones this device moves the chords by. */
+     has it. `chords`: semitones this device moves the chords by. `size`: steps of Whole song's text size. */
   var OWN_KEY = 'worship-badi-stage';
   var LAYOUTS = [['', t('Same as the computer')], ['lyrics', t('Lyrics')], ['large', t('Lyrics, large')], ['next', t('Next up')],
-    ['timer', t('Timer')], ['chords', t('Chords')]];
+    ['timer', t('Timer')], ['chords', t('Chords')], ['song', t('Whole song')]];
   var LANGUAGES = [['', t('Same as the computer')], ['both', t('Both')], ['first', t('First only')], ['second', t('Second only')]];
-  var own = { layout: '', language: '', chords: 0 };
+  var own = { layout: '', language: '', chords: 0, size: 0 };
+  var SIZES = 5;
+  function within(most, value) { return Math.max(-most, Math.min(most, Math.round(value) || 0)); }
   function known(choices, value) {
     return choices.some(function (choice) { return choice[0] === value; }) ? value : '';
   }
@@ -90,13 +93,16 @@
     var saved = JSON.parse(localStorage.getItem(OWN_KEY)) || {};
     own.layout = known(LAYOUTS, saved.layout);
     own.language = known(LANGUAGES, saved.language);
-    own.chords = Math.max(-11, Math.min(11, Math.round(saved.chords) || 0));
+    own.chords = within(11, saved.chords);
+    own.size = within(SIZES, saved.size);
   } catch (e) { /* no storage, or nothing usable in it */ }
 
   function draw(next) {
     var was = layout;
     stage = next;
     layout = own.layout || next.layout;
+    // With no item's words on screen (a countdown, a video), or before its `song` has come, as Lyrics.
+    if (layout === 'song' && !(song && next.at && next.at[0] === song.token)) layout = 'lyrics';
     if ((next.v !== config.v || next.lang !== config.lang) && !reloading) {
       reloading = true;
       // The app was updated or its language changed: load the page it serves now (at most every 5 s).
@@ -104,7 +110,7 @@
     }
     if (layout !== was) {
       page.className = layout;
-      drawn.now = drawn.next = null;
+      drawn.now = drawn.next = drawn.at = null;
     }
     // "Amazing Grace · Verse 1": the section stays whole, the title takes the cut.
     var title = layout === 'timer' ? '' : next.title, cut = title.lastIndexOf(' · ');
@@ -120,7 +126,7 @@
     }
     show($('on-screen'), !!next.on_screen);
     if (next.on_screen) setText($('on-screen'), t('On screen: %{text}', { text: next.on_screen }));
-    var large = layout === 'large' || layout === 'timer';
+    var large = layout === 'large' || layout === 'timer' || layout === 'song';
     show($('then'), large && !!next.next_item);
     setText($('then'), t('Then: %{item}', { item: next.next_item }));
     // The band's steps, then this device's own.
@@ -195,7 +201,42 @@
     return JSON.stringify([words, slide.count !== null, slide.prose]);
   }
 
+  /* Whole song: every slide, the one on screen bright. A player may scroll ahead; the next slide brings it back. */
+  function drawSong() {
+    var box = $('song'), key = JSON.stringify([song.token, own.language || stage.language]);
+    if (drawn.song !== key) {
+      drawn.song = key;
+      drawn.at = null;
+      while (box.firstChild) box.removeChild(box.firstChild);
+      song.slides.forEach(function (slide, ix) {
+        var verse = document.createElement('div');
+        // A section in several slides is named once.
+        if (slide[0] && (!ix || song.slides[ix - 1][0] !== slide[0])) addLine(verse, 'label', slide[0]);
+        spoken(slide[1]).forEach(function (line) { addLine(verse, line[1] ? 'second' : '', line[0]); });
+        box.appendChild(verse);
+      });
+    }
+    // At least 14 px: 5% of the height is small on a phone held sideways.
+    box.style.fontSize = Math.max(14, innerHeight * 0.05 * Math.pow(1.15, own.size)) + 'px';
+    var at = [stage.at[1], box.style.fontSize, box.clientWidth, box.clientHeight].join();
+    if (drawn.at === at) return;
+    drawn.at = at;
+    for (var i = 0; i < box.children.length; i++) box.children[i].className = i === stage.at[1] ? 'verse on' : 'verse';
+    box.scrollTop = box.children[stage.at[1]].offsetTop - box.clientHeight * 0.25;
+  }
+
+  function addLine(parent, name, text) {
+    var line = document.createElement('div');
+    if (name) line.className = name;
+    line.textContent = text || ' ';
+    parent.appendChild(line);
+  }
+
   function drawSlides() {
+    if (layout === 'song') {
+      drawSong();
+      return;
+    }
     var chords = layout === 'chords';
     var nowKey = slideKey(stage.now_slide, chords), nextKey = slideKey(stage.next_slide, chords);
     var resized = boxSizes() !== boxes;
@@ -226,10 +267,7 @@
     text.className = 'text nowrap';
     var lines = slide.count !== null ? [[countText(slide.count), false]] : spoken(slide.lines);
     for (var i = 0; i < lines.length; i++) {
-      var line = document.createElement('div');
-      if (lines[i][1]) line.className = 'second';
-      line.textContent = lines[i][0] || ' ';
-      text.appendChild(line);
+      addLine(text, lines[i][1] ? 'second' : '', lines[i][0]);
     }
     box.appendChild(text);
     fit(box, layout === 'large' ? 0.45 : 0.24, slide.prose);
@@ -469,6 +507,11 @@
       try { next = JSON.parse(event.data); } catch (e) { return; }
       draw(next);
     });
+    me.addEventListener('song', function (event) {
+      heard();
+      try { song = JSON.parse(event.data); } catch (e) { return; }
+      if (stage) draw(stage);
+    });
     me.addEventListener('clock', function (event) {
       heard();
       try { drawClock(JSON.parse(event.data)); } catch (e) { /* a broken message: the next one draws */ }
@@ -585,6 +628,7 @@
   function chooserOpen() { return !panel.hasAttribute('hidden'); }
 
   function choose(open) {
+    if (open) mark();
     show(panel, open);
     (open ? choices[0] : mine).focus();
     wake();
@@ -593,8 +637,8 @@
   /* A choice was made: kept, marked in the panel and drawn, on this device alone. */
   function chosen() {
     try { localStorage.setItem(OWN_KEY, JSON.stringify(own)); } catch (e) { /* no storage: until the page is closed */ }
-    mark();
     if (stage) draw(stage);
+    mark();
   }
 
   function mark() {
@@ -602,6 +646,7 @@
       if (button.group) button.setAttribute('aria-pressed', own[button.group] === button.choice ? 'true' : 'false');
     });
     setText($('steps'), chordSteps());
+    show($('size'), layout === 'song');
   }
 
   function choice(parent, label, does) {
@@ -641,18 +686,23 @@
     setText($('panel-title'), t('These choices change this screen only.'));
     oneOf(t('Layout'), 'layout', LAYOUTS);
     var el = group(t('My chords')), value = document.createElement('span');
-    var step = function (by) {
+    var step = function (name, most, by) {
       return function () {
-        own.chords = Math.max(-11, Math.min(11, own.chords + by));
+        own[name] = within(most, own[name] + by);
         chosen();
       };
     };
-    choice(el, '−', step(-1)).setAttribute('aria-label', t('Down a semitone'));
+    choice(el, '−', step('chords', 11, -1)).setAttribute('aria-label', t('Down a semitone'));
     value.id = 'steps';
     value.className = 'value';
     value.setAttribute('role', 'status');
     el.appendChild(value);
-    choice(el, '+', step(1)).setAttribute('aria-label', t('Up a semitone'));
+    choice(el, '+', step('chords', 11, 1)).setAttribute('aria-label', t('Up a semitone'));
+    // Only Whole song has a size to choose: the others fill the screen.
+    el = group(t('Text size'));
+    el.id = 'size';
+    choice(el, 'A−', step('size', SIZES, -1)).setAttribute('aria-label', t('Smaller text'));
+    choice(el, 'A+', step('size', SIZES, 1)).setAttribute('aria-label', t('Larger text'));
     oneOf(t('Language'), 'language', LANGUAGES);
     choice(group(''), t('Done'), function () { choose(false); });
     mark();
@@ -686,7 +736,9 @@
     var key = event.keyCode;
     if (key >= 37 && key <= 40) {
       event.preventDefault();
-      arrow(key);
+      // Up and down read ahead in Whole song.
+      if (layout === 'song' && !chooserOpen() && (key === 38 || key === 40)) $('song').scrollTop += (key - 39) * innerHeight * 0.3;
+      else arrow(key);
     } else if ((key === 27 || key === 461 || key === 10009) && chooserOpen()) {
       // Esc, or Back on a TV's remote.
       event.preventDefault();

@@ -434,6 +434,15 @@ impl Operator {
         Some(OnScreen { title, song: item.song.as_ref(), custom: item.custom.as_ref(), slides, ix: *ix })
     }
 
+    /// The slides of the item whose words the stage shows, and the one on screen, for *Whole song*: not a countdown's,
+    /// media's, or while quick text or the test pattern stands in for it.
+    pub(super) fn whole_song(&self) -> Option<(&[SlideItem], usize)> {
+        let other = matches!(self.over, Some(controls::Override::QuickText | controls::Override::TestPattern));
+        let on = self.item_on_screen().filter(|_| !other)?;
+        let words = !matches!(on.custom, Some(Item::Countdown { .. } | Item::Media { .. }));
+        (words && on.ix < on.slides.len()).then_some((on.slides, on.ix))
+    }
+
     /// The service or media item whose slide went up last, loaded or on air behind the loaded one, and that slide.
     pub(super) fn custom_on_screen(&self) -> Option<(&Item, usize)> {
         let on_screen = self.item_on_screen()?;

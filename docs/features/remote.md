@@ -60,7 +60,7 @@ What a hostile device or forgotten tabs can take is bounded; a page without the 
 
 ## Events
 
-- `stage` goes to every stream. Phones also get `slides` (`wire::Slides`: the loaded item's title, subtitle, (label, words) per slide and its `token`), `live` (`wire::Live`: `token`, live and cued index, `locked`) `service` (`wire::Service`: `version`, name, loaded id, numbered rows and headers with kind and availability) and `bible` (`bible_wire`: the translations, the Bible tab's, the loaded passage, whether + verse applies). Only names in `server::public` reach non-phones: a new event is private by default. The [words pages](words-pages.md) get `words`, `words_captions` or `stream` and nothing else, and nobody else gets those (`wants`); `now` and `ping` go to every stream.
+- `stage` goes to every stream, `song` (the slides of the item on screen, [whole song](stage.md#whole-song-layout)) to stage screens only. Phones also get `slides` (`wire::Slides`: the loaded item's title, subtitle, (label, words) per slide and its `token`), `live` (`wire::Live`: `token`, live and cued index, `locked`) `service` (`wire::Service`: `version`, name, loaded id, numbered rows and headers with kind and availability) and `bible` (`bible_wire`: the translations, the Bible tab's, the loaded passage, whether + verse applies). Only names in `server::public` reach non-phones: a new event is private by default. The [words pages](words-pages.md) get `words`, `words_captions` or `stream` and nothing else, and nobody else gets those (`wants`); `now` and `ping` go to every stream.
 - `Counts` comes back from the server; the dialog and Settings say "1 phone, 2 screens connected" (`devices_text`).
 
 ## The pages

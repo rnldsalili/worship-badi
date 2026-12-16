@@ -35,10 +35,14 @@ pub(super) struct RemoteServer {
 pub(super) struct Kept {
     slides: Option<(SlidesFrom, u32, Rc<str>)>,
     service: Option<(ServiceFrom, u32, Rc<str>)>,
+    /// The stage screens' `song`, kept the same way.
+    song: Option<(SongFrom, u32, Rc<str>)>,
 }
 
 /// What `slides` is made from: the title, the subtitle and each slide's label and text.
 type SlidesFrom = (SharedString, SharedString, Vec<(SharedString, SharedString)>);
+/// What `song` is made from: each slide's label and text.
+type SongFrom = Vec<(SharedString, SharedString)>;
 /// A service row as `service` shows it: id, title, detail, kind and availability (its number follows from the kinds).
 type RowFrom = (i64, SharedString, SharedString, std::mem::Discriminant<Item>, bool);
 /// What `service` is made from: the service, its name, the loaded item and the rows.
@@ -418,6 +422,22 @@ impl Operator {
         (token, made)
     }
 
+    /// `song` for the stage screens: the slides of the item on screen, made again only when they changed (`Kept`), with
+    /// its token and the slide on screen.
+    fn kept_song(&self) -> Option<((u32, usize), Rc<str>)> {
+        let (slides, ix) = self.whole_song()?;
+        let mut kept = self.remote.kept.borrow_mut();
+        let same = |from: &SongFrom| {
+            from.len() == slides.len() && from.iter().zip(slides).all(|((label, text), s)| *label == s.label && *text == s.text)
+        };
+        if !kept.song.as_ref().is_some_and(|(from, ..)| same(from)) {
+            let from: SongFrom = slides.iter().map(|s| (s.label.clone(), s.text.clone())).collect();
+            let wire = wire::Song::new(&from);
+            kept.song = Some((from, wire.token, json("song", &wire)));
+        }
+        kept.song.as_ref().map(|(_, token, made)| ((*token, ix), made.clone()))
+    }
+
     /// `service`'s version and JSON, made again only when what it is made from changed (`Kept`).
     fn kept_service(&self) -> (u32, Rc<str>) {
         let loaded = self.loaded_item.filter(|_| self.ix_of(self.loaded_item).is_some());
@@ -585,7 +605,7 @@ pub(super) struct RemoteFeed {
     sent: Option<wire::Stage>,
     /// The phones' events as last sent.
     sent_phone: Vec<(&'static str, Rc<str>)>,
-    /// `clock` and `captions` as last sent.
+    /// `clock`, `captions` and `song` as last sent.
     sent_screens: Vec<(&'static str, Rc<str>)>,
     /// `words`, `words_captions` and `stream` as last sent.
     sent_pages: Vec<(&'static str, Rc<str>)>,
@@ -704,6 +724,9 @@ impl RemoteFeed {
             "words_captions" => counts.captioned > 0,
             _ => counts.streams > 0,
         });
+        if counts.screens == 0 {
+            self.sent_screens.retain(|(name, _)| *name != "song");
+        }
         if counts.screens + counts.phones == 0 {
             (self.tick, self.sent) = (None, None);
             self.sent_screens.clear();
@@ -725,7 +748,7 @@ impl RemoteFeed {
         crate::qa::render("remote_feed", cx);
         let Some(counts) = self.server.as_ref().map(Server::counts) else { return };
         if counts.screens + counts.phones > 0 {
-            self.refresh_stage(counts.phones, cx);
+            self.refresh_stage(counts, cx);
         }
         // Last, so a room full of readers never holds back the stage or a phone's answer.
         if counts.readers + counts.streams > 0 {
@@ -763,13 +786,18 @@ impl RemoteFeed {
     }
 
     /// The stage display for screens and phones, and the phones' own events.
-    fn refresh_stage(&mut self, phones: usize, cx: &mut Context<Self>) {
+    fn refresh_stage(&mut self, counts: Counts, cx: &mut Context<Self>) {
         let (Some(server), Some(operator)) = (&self.server, self.operator.upgrade()) else { return };
         let operator = operator.read(cx);
         let mut stage = operator.stage_wire(cx);
         // The time of day and the captions go as events of their own: a minute or a word doesn't send the slides.
         let clock = json("clock", &std::mem::take(&mut stage.clock));
         let captions = json("captions", &stage.captions.take());
+        // Before the stage, whose `at` names it.
+        if let Some((at, song)) = operator.kept_song().filter(|_| counts.screens > 0) {
+            stage.at = Some(at);
+            send(&mut self.sent_screens, server, "song", song);
+        }
         let changed = match &self.sent {
             Some(sent) => {
                 wire::steady(sent, &mut stage);
@@ -786,7 +814,7 @@ impl RemoteFeed {
         }
         send(&mut self.sent_screens, server, "clock", clock);
         send(&mut self.sent_screens, server, "captions", captions);
-        if phones == 0 {
+        if counts.phones == 0 {
             return;
         }
         for (name, json) in operator.phone_events(cx) {

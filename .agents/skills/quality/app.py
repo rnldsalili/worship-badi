@@ -2675,9 +2675,10 @@ def s_remote_stage(t: Run) -> None:
         with socket.create_connection((host, int(port)), timeout=10) as late:
             late.sendall(b'GET /events HTTP/1.1\r\nHost: tv\r\nAccept: text/event-stream\r\n\r\n')
             t.step = 'a late screen'
-            came = [next(got) for got in [events(late)] for _ in range(2)]
-            t.check([name for name, _ in came] == ['now', 'stage'], f'it got {[name for name, _ in came]}')
-            ran = json.loads(came[0][1]) - json.loads(came[1][1])['sermon']['from']
+            got = events(late)
+            first, now = next(got)
+            t.check(first == 'now', f'it got {first} first')
+            ran = json.loads(now) - next(json.loads(data) for name, data in got if name == 'stage')['sermon']['from']
             t.check(1200 <= ran < 8000, f'its sermon timer would read {ran} ms')
     t.step = 'screen gone'
     t.app.wait({'remote_screens': 0})
@@ -2736,6 +2737,39 @@ def s_stage_language(t: Run) -> None:
         t.do(f'stage_menu/language/{language}', second_text='Santo santo santo\nSeñor Dios Todopoderoso')
         until(t, stream, 'stage', lambda s: s['language'] == language and s['now_slide']['lines'] == both)
     t.check(query(t.app.dir / 'library.db', "select value from settings where key = 'stage_language'") == 'first', 'not saved')
+
+
+def s_stage_whole_song(t: Run) -> None:
+    """*Whole song* (docs/features/stage.md): a stage screen gets every slide of the item on screen once, then only where
+    it is. Loading the next item changes neither; a correction, the next item shown and a slide show that moves by
+    itself do, and a countdown has no song."""
+    t.start('songs,remote')
+    song = {'id': 1, 'title': 'Two Verses', 'lyrics': '[Verse 1]\nHoly holy\n\n[Verse 2]\nWorthy worthy'}
+    items = [{'kind': 'song', 'song_id': 1, 'title': 'Two Verses'}, {**custom('Notices', 'One\n\nTwo'), 'advance': 1},
+             {'kind': 'countdown', 'label': 'Soon', 'minutes': 5}]
+    import_service(t, 'Whole', items, songs=[song])
+    address, kept = remote_address(t), []
+    stream = stage_events(address, kept)
+    t.do('stage_menu/layout/song', 'item/1', 'next', live_item=1, text='Holy holy')
+    whole = until(t, stream, 'song')
+    t.check(whole['slides'] == [['Verse 1', [['Holy holy', False]]], ['Verse 2', [['Worthy worthy', False]]]], f'{whole}')
+    until(t, stream, 'stage', lambda s: s['layout'] == 'song' and s['at'] == [whole['token'], 0])
+    t.do('next', live_ix=1)
+    until(t, stream, 'stage', lambda s: s['at'] == [whole['token'], 1])
+    # The next item is loaded, not shown: the band keeps its song. Nothing to send by itself, so the language is.
+    t.do('item/2', 'stage_menu/language/second', item=2, live_item=1)
+    loaded = until(t, stream, 'stage', lambda s: s['language'] == 'second')
+    t.check(loaded['at'] == [whole['token'], 1], f'loading the next item changed the song: {loaded["at"]}')
+    t.do('item/1', 'next', 'edit/1', 'key/down', 'type/Ever ', 'key/secondary-s', editor=None, live_ix=0)
+    edited = until(t, stream, 'song', lambda s: s['slides'][0][1] == [['Ever Holy holy', False]])
+    until(t, stream, 'stage', lambda s: s['at'] == [edited['token'], 0])
+    t.do('item/2', 'next', live_item=2)
+    notices = until(t, stream, 'song')
+    t.check([lines for _, lines in notices['slides']] == [[['One', False]], [['Two', False]]], f'{notices}')
+    for ix in (0, 1, 0):
+        until(t, stream, 'stage', lambda s: s['at'] == [notices['token'], ix])
+    t.do('item/3', 'next', live_item=3)
+    until(t, stream, 'stage', lambda s: s['at'] is None and s['countdown'])
 
 
 REMOTE_PIN = '123456'

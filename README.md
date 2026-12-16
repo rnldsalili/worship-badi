@@ -833,6 +833,7 @@ When you clear the text or go black, the band still sees the words, marked *CLEA
 | *Next up* | The slide now and the next one at the same size, for singers. |
 | *Timer* | A huge clock and the timers, for the pulpit. |
 | *Chords* | The slide now and the next one, with each chord in blue above the syllable it is played on. Slides without chords look as in *Lyrics*. |
+| *Whole song* | Every slide of the song in the order it is played, the one on screen bright. It moves along by itself, and stays on the song on screen while you load the next one. Countdowns, pictures and videos look as in *Lyrics*. |
 
 #### One language
 
@@ -885,6 +886,8 @@ to install. It shows the same layout, slides, timers and message as the stage di
   *Language*, and *My chords*: steps up or down for that player alone, on top of *Transpose for the
   band*. Steps down also read as a capo: *−2 · Capo 2* means put the capo on fret 2 and play the
   chords shown. On a TV, use the remote's arrows, OK and Back.
+- In *Whole song* a player can scroll ahead; the next slide brings the page back. *This screen*
+  then also has a *Text size*.
 - If the computer goes to sleep or the app quits, the screen shows *Reconnecting…* and catches up
   by itself when the app is back.
 - It is off until you turn it on, and nothing goes to the internet: the app only answers the

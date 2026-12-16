@@ -39,6 +39,9 @@ pub struct Stage {
     pub sermon_minutes: u32,
     /// The band's transpose, shown in the Chords layout.
     pub transpose: i32,
+    /// For *Whole song*: the `token` of the `song` this slide is in, and the slide. A page draws the two together only
+    /// when they match. None while nothing of an item with words is on screen; to a phone always.
+    pub at: Option<(u32, usize)>,
     /// The time of day as the operator's computer writes it ("9:41 AM"): a TV with a wrong clock shows the right time.
     /// Sent as its own `clock` event (a JSON string), so a new minute doesn't send the slides again.
     #[serde(skip)]
@@ -66,6 +69,33 @@ pub struct Slide {
     pub chords: Option<Vec<ChordLine>>,
     /// How a device spells them moved by its own steps: `chords::flats_by_step`.
     pub flats: u16,
+}
+
+/// `song`, for stage screens only: the slides of the item on screen, for *Whole song*. Sent when they change, so a new
+/// slide sends only `Stage::at`.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Song {
+    /// Names exactly these slides.
+    pub token: u32,
+    /// Each slide's section label and lines, each with whether it is a second-language one.
+    pub slides: Vec<(String, Vec<(String, bool)>)>,
+}
+
+impl Song {
+    /// From each slide's label and text.
+    pub fn new(slides: &[(impl AsRef<str>, impl AsRef<str>)]) -> Song {
+        let token = token("", slides);
+        Song { token, slides: slides.iter().map(|(label, text)| (label.as_ref().to_string(), text_lines(text.as_ref()))).collect() }
+    }
+}
+
+/// Names a title with exactly these slides.
+fn token(title: &str, slides: &[(impl AsRef<str>, impl AsRef<str>)]) -> u32 {
+    let mut hash = super::http::fnv(title.as_bytes(), 0xcbf2_9ce4_8422_2325);
+    for (label, text) in slides {
+        hash = super::http::fnv(text.as_ref().as_bytes(), super::http::fnv(label.as_ref().as_bytes(), hash ^ 0x1f));
+    }
+    fold(hash)
 }
 
 /// A line of the Chords layout: words of (chord, text) parts that never wrap apart, each chord over the syllable it
@@ -117,11 +147,15 @@ pub fn lines(live: &output::Live) -> Vec<(String, bool)> {
     if live.countdown.is_some() {
         return vec![];
     }
+    text_lines(&live.text)
+}
+
+fn text_lines(text: &str) -> Vec<(String, bool)> {
     let line = |line: &str| match line.strip_prefix(SECONDARY) {
         Some(second) => (second.to_string(), true),
         None => (line.to_string(), false),
     };
-    live.text.lines().map(line).collect()
+    text.lines().map(line).collect()
 }
 
 /// `words`, for people's phones, and `stream`, for a video stream: what the audience sees as words, made from `Live`
@@ -313,11 +347,7 @@ pub struct Slides {
 
 impl Slides {
     pub fn new(title: String, subtitle: String, slides: Vec<(String, String)>) -> Slides {
-        let mut hash = super::http::fnv(title.as_bytes(), 0xcbf2_9ce4_8422_2325);
-        for (label, text) in &slides {
-            hash = super::http::fnv(text.as_bytes(), super::http::fnv(label.as_bytes(), hash ^ 0x1f));
-        }
-        Slides { token: fold(hash), title, subtitle, slides }
+        Slides { token: token(&title, &slides), title, subtitle, slides }
     }
 }
 
