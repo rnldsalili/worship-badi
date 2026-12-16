@@ -161,7 +161,8 @@ Was blind, but now I see
 - `[Verse 1]`, `[Chorus]`, `[Bridge]`… start a section.
 - A blank line starts a new slide.
 - *Order* (for example `V1 C V2 C B C`) repeats sections. Sections left out of it are skipped.
-- Copyright and the CCLI song number go in the footer of the first slide.
+- Copyright and the CCLI song number go in the footer of the first slide. Write "Public domain"
+  for a song nobody owns: it shows without ©.
 - *Theme* picks the song's look. *Default* follows the default song theme. The preview beside
   the editor shows each slide in that theme.
 
@@ -886,7 +887,7 @@ Open Settings with ⌘, or the gear. Changes show on the output straight away.
 
 | Page | Holds |
 | --- | --- |
-| *General* | Light or dark appearance, the interface language, lines per song slide, CCLI licence number. |
+| *General* | Light or dark appearance, the interface language, lines per song slide, CCLI licence number (another licence with its name: "OneLicense A-701234"). |
 | *Outputs* | Outputs and looks, the logo theme, the corner overlay's image, corner, size, margin and opacity. |
 | *Sermon Listener* | Its language, and how captions look. |
 | *Library* | The library's files and backups, the song usage report. |
